@@ -149,6 +149,7 @@ impl Driver {
             withdraw: false,
             fresh: None,
             placement: None,
+            delivery: None,
         };
         let _ = assign(&self.hub, self.cast.coordinator, args).await;
     }

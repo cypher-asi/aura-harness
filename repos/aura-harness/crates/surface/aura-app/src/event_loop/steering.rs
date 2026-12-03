@@ -21,13 +21,22 @@ pub(crate) enum SteerSource {
     /// turn of its own, it carries on with the agent's latest task rather
     /// than starting one (see [`super::tasks`]).
     Harness,
+    /// Another agent's inbox message following up the work the agent is
+    /// on, sent into its turn ([`super::inbox`]). Its next lines are the
+    /// message's own, so the chat folds it like any inbox message.
+    Inbox,
 }
+
+/// The line an inbox message sent into a running turn opens with.
+pub(crate) const INBOX_LABEL: &str =
+    "Follow-up on the work you are on, sent while you were working:\n";
 
 impl SteerSource {
     pub(crate) const fn prefix(self) -> &'static str {
         match self {
             Self::User => "The user sent this message while you were working:\n",
             Self::Harness => aura_ui::inbox::HARNESS_LABEL,
+            Self::Inbox => INBOX_LABEL,
         }
     }
 }

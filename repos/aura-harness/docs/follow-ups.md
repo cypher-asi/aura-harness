@@ -1,0 +1,112 @@
+# Follow-ups: interrupt, inject or queue
+
+A coordinator often writes to a member that is already working: a
+correction to the brief ("keep the text tabs, only remove the repeated
+headers"), a clarification, or a new piece of work. Before this change
+every such message waited in the member's queue until its turn ended, so
+a member could keep building the wrong thing for the rest of its turn.
+
+Now the sender picks, per message, how it reaches a busy agent.
+
+| Mode | What happens | Use it for |
+| --- | --- | --- |
+| `inject` | The message is added to the running turn at its next safe point, before its next model call. The member adjusts without losing its work. | Corrections and clarifications of the task it is on. |
+| `interrupt` | The running turn stops, and the next turn starts at once on the message. | "Stop, that's the wrong direction": every further step of the current turn is waste. |
+| `queue` | The message waits in the member's queue until its turn ends (a coordinator's request ahead of the rest). | Separate work that can wait. |
+
+An agent that isn't working starts on the message at once, whatever the
+mode.
+
+## Where the mode is set
+
+- `send_to_agent` takes `delivery` (`inject`, `interrupt` or `queue`).
+- `assign` takes `delivery` too; it only matters with `to`, as a new
+  member is never busy.
+- Both tools' descriptions, and the coordinator's rules
+  (`COORDINATOR_RULES` in `event_loop/channels/prompt.rs`), say when to
+  use each mode.
+- `assign`'s answer says what happened to a busy member: "added to its
+  running turn at its next step", "its running turn stops and restarts on
+  this", or how many entries wait ahead of it.
+
+The type is `aura_exec_traits::DeliveryMode`, carried on `AgentMessage`.
+The terminal's inbox (`event_loop/inbox/follow_up.rs`) acts on it.
+
+## What the member's chat shows
+
+- Inject: `✉ COO2: Footer · added to the running turn`. In the
+  conversation the message opens with "Follow-up on the work you are on,
+  sent while you were working:", and the chat folds it like any inbox
+  message.
+- A turn that could no longer take input: `✉ COO2: Footer · its turn
+  couldn't take it now, so it waits for the turn to end`.
+- Interrupt: `✉ COO2: Footer · stopped the running turn to run this now`,
+  then the usual "Turn cancelled" line, then the next turn opening on the
+  message, labelled "Your last turn was stopped so you read this
+  follow-up first:".
+
+## Leaving no partial state
+
+- Injected text enters the conversation only through the agent loop's
+  input drain, which runs between model calls and is atomic with
+  cancellation. A message the model never saw (sent as the turn ended)
+  runs next, at the front of the queue, as on a cloud machine
+  (`cloud/steer.rs`).
+- An injected message stays in the saved outbox until its turn ends
+  (`inbox::saved::turn_ended`). A restart meanwhile sends it again
+  instead of losing it.
+- Interrupt stops the turn on the same path as the user's "send now"
+  (`delivery::stop_turn`). What the stopped turn owes waits for the next
+  turn that ends well, and the software factory's flow stays where it
+  was.
+- A follow-up without a todo of its own gets no reply of its own when the
+  same turn also answers other work from the same sender: that work's one
+  report covers it (`follow_up::covered`). A follow-up with a todo still
+  reports, so its todo closes.
+
+A cloud member behaves as a local one. Inject goes through the machine's
+mid-turn input (`TURN_INPUT`), and interrupt cancels the cloud turn.
+
+## Decisions
+
+These are the choices made for this change. Each can be revisited.
+
+1. **The default.** When the sender leaves `delivery` out, the message is
+   injected when it follows up work the recipient has started on for that
+   sender, and queued otherwise. "Follows up" means the recipient owes the
+   sender a request or assignment that a turn took up and the sender
+   didn't take back, and the new message is in the same thread (the same
+   subject) or for the same todo. `send_to_agent` without a subject
+   carries on the last subject between the two agents, so a plain
+   correction to a brief is injected. A message on a new subject, or an
+   assignment for another todo, is queued. This follows the user's
+   guidance: inject for a follow-up on the same subject or task, queue
+   for anything else.
+2. **Inject's safe point is the agent loop's input drain.** That drain
+   runs before each model call, between tool calls and after an answer,
+   so a tool call is never cut and the message lands whole.
+3. **Inject falls back to queue.** When the turn no longer takes input
+   (it is ending, or the cloud node doesn't take input mid-turn), the
+   message is queued as before and the chat says so.
+4. **Interrupt reuses "send now".** One path stops turns for the user and
+   for follow-ups, so owed reports, approvals and the factory flow behave
+   the same either way.
+5. **`fresh` work is always queued.** A fresh assignment starts a new
+   conversation, which can't happen inside a running turn. `assign`
+   refuses `fresh` together with `inject` or `interrupt`, and the default
+   never injects fresh work.
+6. **Injected and interrupting assignments don't restart the factory
+   flow.** They join the task under way, so `on_assignment` isn't called
+   for them. A queued assignment still starts with a plan, as before.
+7. **The mode doesn't travel between processes.** Hooks that leave the
+   terminal (aura-node's cross-agent hook, a remote node's mail) ignore
+   it. Mail a cloud member sends from its machine gets the default.
+   Coordinators run on the terminal, so their choice always applies.
+8. **The mode isn't saved.** It is kept by message id until the loop
+   delivers the message. Mail sent again from the outbox after a restart
+   is queued, which is the safe choice.
+9. **Injected mail stays in the outbox until its turn ends,** so a
+   restart sends it again. A message seen twice beats one lost.
+10. **Follow-up replies fold.** A follow-up with no todo adds to the work
+    it followed up, so the sender gets one report for both instead of a
+    second message for the same turn.

@@ -14,7 +14,7 @@ use aura_core_types::{
 };
 pub use aura_exec_traits::{
     AgentControlHook, AgentMessage, AgentReadHook, BackgroundJob, BackgroundProcess,
-    BackgroundProcessHook, CommandOutputHook, FileChangeHook, SubagentDispatchHook,
+    BackgroundProcessHook, CommandOutputHook, DeliveryMode, FileChangeHook, SubagentDispatchHook,
 };
 use aura_exec_traits::{RunScratch, SpawnHook};
 use std::sync::Arc;
