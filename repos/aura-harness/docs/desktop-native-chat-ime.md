@@ -16,13 +16,13 @@ went through the same steps. RUS267's unit tests and manual checklist
 cover the same code. Its "Every platform" steps 1, 2, 4, 5, 7 and 9 are
 what this script runs. Section 5 gives each bug's status.
 
-**Update, later on 2026-12-03: B1, B2 and B3 are fixed** (RUS284, on
-top of RUS267's fixes). Section 8 has what changed and the run after
-the fixes: every check passes on X11 (ibus, fcitx5 both styles) and on
-sway, but one. ibus over XIM still puts a tall candidate list over the
-text row when the screen has no room for it under the caret, which no
-spot given through XIM can avoid (section 8.3). Sections 1 to 7 are the
-first run, as it was.
+**Update, later on 2026-12-03: B1 and B3 are fixed, and B2 stays
+fixed** (RUS284, on top of RUS267's fixes). Section 8 has what changed
+and the run after the fixes: every check passes on X11 (ibus, fcitx5
+both styles) and on sway, but one, B4. ibus over XIM still puts a
+candidate list too tall for the room under the caret over the text row,
+which no spot given through XIM can avoid (section 8.3). Sections 1 to
+7 are runs 1 and 2, as they were.
 
 The script lives in [`scripts/ime_check/`](../scripts/ime_check/README.md).
 To run it again:
@@ -168,11 +168,12 @@ Screenshots (the bottom of the window; full frames are in each run's
 
 ## 5. Bugs found, and where each stands after RUS267's fixes
 
-All three are fixed; section 8 says how.
+After RUS284: B1, B2 and B3 are fixed and B4 remains a known limit;
+section 8 says how.
 
 **B1 (fixed, section 8.1). ibus on X11: after Escape cancels a composition, the old preedit
 stays on screen and the next Enter types a line break instead of
-sending. Still open on current main (run 2).**
+sending. Still open in run 2; fixed by RUS284.**
 Repro: X11, ibus with Mozc, type `kana`, then Escape, then Enter.
 Expected: the input shows what it had before `kana`, and Enter sends it.
 Seen: かな stays drawn, shaded, after the Escape
@@ -205,8 +206,9 @@ including with fcitx5's default style. The cause was that winit sends
 only the top-left of `set_ime_cursor_area` as the XIM spot
 (`x11/window.rs`, `ImeRequest::Position`).
 
-**B4 (new in run 2, a side effect of the B2 fix; a known limit,
-section 8.3). ibus with Mozc on X11: a candidate list that opens above the caret now covers the text
+**B4 (new in run 2, a side effect of the B2 fix; narrowed by RUS284,
+still a known limit, section 8.3). ibus with Mozc on
+X11: a candidate list that opens above the caret now covers the text
 row.**
 Repro: X11, ibus with Mozc, the window near the bottom of the screen
 (here the input is at y≈800 of a 1000-pixel screen). Type `nihon`,
@@ -227,9 +229,9 @@ point, so no single spot suits both directions. Two options:
 Windows (CFS_EXCLUDE with the whole area) and Wayland (a rectangle)
 don't have this problem.
 
-**B3 (fixed, section 8.2). A long composition at the end of the line
-isn't wrapped: it is cut off at the input box's right edge. RUS267
-fixed the caret part; RUS284 wraps the composition** (checklist step 9).
+**B3 (fixed: the caret by RUS267, the wrap by RUS284, section 8.2). A
+long composition at the end of the line isn't wrapped: it is cut off at
+the input box's right edge.**
 Repro: any display, type wide text until the line is nearly full, then
 compose `nihongo` x6 without committing.
 Seen: the composition is drawn on the caret's row up to the box's edge
@@ -320,16 +322,17 @@ that are never used on Windows, such as `parse_cmdline` in
 them; they aren't IME-related. This shows that the IME code compiles
 for Windows. It doesn't show that the IME code runs there.
 
-## 8. After the fixes (RUS284)
+## 8. After the fixes (RUS284, run 3)
 
 The same scenario, run again on the fixed native panel (grid cells left
-out: the grid is being removed). Three changes to the check came with
-it: the judge no longer takes an input method window's border for the
-input box (`find_box` skips pixels under those windows), the
-fcitx5-popup cell's inline-preedit checks say n/a (fcitx5 draws the
-composition itself in that style and the app is told nothing of it),
-and `IME_CHECK_SCREEN=WxH` and `IME_CHECK_RUST_LOG` let a run use
-another screen size and log level. The app now logs each input method
+out: the grid is being removed). Two changes to the check came with
+it. The judge finds the input box on the composing frame itself, with
+the pixels under the input method's windows left out (`find_box`'s
+`windows`), instead of run 2's frame before the composition: a long
+composition now grows the box, so the box before it is the wrong one.
+And `IME_CHECK_SCREEN=WxH` and `IME_CHECK_RUST_LOG` let a run use
+another screen size and log level. Run 2's n/a for fcitx5's own-window
+style is kept as it was. The app now logs each input method
 event's kind and length (never its text) at debug.
 
 | Check | x11 ibus | x11 fcitx5 | x11 fcitx5-popup | sway fcitx5 |
@@ -341,7 +344,7 @@ event's kind and length (never its text) at debug.
 | Backspace inside a composition | pass | pass | pass | pass |
 | Enter inside a composition commits, doesn't send | pass | pass | pass | pass |
 | Preedit drawn inline | **pass, 6/6** | **pass, 6/6** | n/a, fcitx5 draws it | pass, 6/6 |
-| Candidate window beside the caret | 5/6 (B2, see 8.3) | **pass, 6/6** (B2) | **pass, 6/6** (B2) | n/a |
+| Candidate window beside the caret | 5/6 (B4, see 8.3) | **pass, 6/6** (B2) | **pass, 6/6** (B2) | n/a |
 | Cursor rectangle on the text row | - | - | - | pass |
 | Wide text wraps inside the box | pass | pass | pass | pass |
 | Long composition stays inside the box | **pass** (B3) | **pass** (B3) | n/a | **pass** (B3) |
@@ -394,7 +397,7 @@ setting the preedit into the caret's row itself. A row's `start` still
 counts typed characters only, so a click lands where it should. The
 grid chat never shows a composition (it allows no input method).
 
-### 8.3 B2: X11's spot, and what XIM can't do
+### 8.3 B2 and B4: X11's spot, and what XIM can't do
 
 RUS267 already gave X11 the caret's bottom as the spot, and with it
 fcitx5 (both styles) passes every time, and ibus's windows that open
@@ -460,6 +463,6 @@ change means there:
 - **The cancel waits 150 ms** for the input method's answer before it
   drops the composition shown: long enough for a local input method,
   short enough not to be seen.
-- **ibus's tall list over the row stays a known limit** (section 8.3)
+- **ibus's tall list over the row (B4) stays a known limit** (section 8.3)
   rather than a guess at its height: no spot avoids it, and the room
   rule only switches when nothing fits under the caret.

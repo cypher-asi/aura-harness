@@ -9,4 +9,4 @@
 
 ##### Changed
 
-- `scripts/ime_check`: the judge no longer takes an input method window for the input box, fcitx5's own-window style reports its inline checks as n/a, and `IME_CHECK_SCREEN` and `IME_CHECK_RUST_LOG` set the X11 screen size and the app's log level. The app logs input method events by kind and length at debug.
+- `scripts/ime_check`: the judge finds the input box on the composing frame, skipping the input method's windows, since a long composition now grows the box; `IME_CHECK_SCREEN` and `IME_CHECK_RUST_LOG` set the X11 screen size and the app's log level. The app logs input method events by kind and length at debug.

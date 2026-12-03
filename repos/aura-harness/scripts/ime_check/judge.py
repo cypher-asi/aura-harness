@@ -228,12 +228,6 @@ def judge(session, rec: Recording, sent: list[str]) -> dict:
         results["pixels"] = Result("n/a", "the input box was not found in the first frame")
         return results
     results.update(preedit_checks(rec, frames, box, window))
-    if session.plan.im == "fcitx5-popup":
-        # In its default XIM style fcitx5 draws the composition in its own
-        # window and tells the app nothing of it, so there is none to see.
-        why = "fcitx5 draws the composition in its own window in this style"
-        for check in ("preedit_inline", "long_preedit_inside"):
-            results[check] = Result("n/a", f"{why}; {results[check].detail}")
     results.update(wrap_checks(rec, frames, window))
     if session.plan.display == "x11":
         results.update(candidate_checks_x11(rec, frames, box, window))
