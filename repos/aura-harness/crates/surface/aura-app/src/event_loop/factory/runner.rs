@@ -25,6 +25,7 @@
 //!
 //! [`CloudHub::start_queue_runner`]: aura_engine_cloud::hub::CloudHub::start_queue_runner
 
+use crate::event_loop::channels::system::RunnerSays;
 use crate::event_loop::subagents::AgentHub;
 use aura_config::{QueueRunnerConfig, RunnerIdle};
 use aura_engine_cloud::github::RepoRef;
@@ -163,19 +164,25 @@ impl RunnerHook {
         lock(&self.status).line()
     }
 
-    /// Wait until what the QUEUE tab says of the runner changed.
+    /// What the runner's member row in MEMBERS says of it.
+    pub(super) fn says(&self) -> RunnerSays {
+        lock(&self.status).says()
+    }
+
+    /// Wait until what the QUEUE tab or MEMBERS says of the runner
+    /// changed.
     pub(super) async fn changed(&self) {
         self.changed.notified().await;
     }
 
-    /// Change what the runner's HOST row shows; the QUEUE tab follows
-    /// when its line changed.
+    /// Change what the runner's HOST row shows; the QUEUE tab and its
+    /// member row follow when what they say changed.
     fn show(&self, change: impl FnOnce(&mut status::Shown)) {
         let changed = {
             let mut shown = lock(&self.status);
-            let before = shown.line();
+            let before = (shown.line(), shown.says());
             change(&mut shown);
-            shown.line() != before
+            (shown.line(), shown.says()) != before
         };
         if changed {
             self.changed.notify_one();

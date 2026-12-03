@@ -33,6 +33,7 @@ use super::repos::{
     project_folders,
 };
 use crate::event_loop::agent_events::AgentUi;
+use crate::event_loop::channels::system;
 use crate::event_loop::handlers::system_message;
 use crate::event_loop::notices::Notice;
 use crate::event_loop::subagents::{lock, AgentHub};
@@ -426,8 +427,12 @@ impl QueueService {
         let channels = channels_on(&self.hub, &queue.repo().common).await;
         let views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
         let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
+        let says = repo_queue.runner.as_ref().map(|runner| runner.says());
+        let mut members_changed = false;
         for (channel_id, mut view) in views {
             view.runner.clone_from(&runner);
+            let row = system::runner_row(&channel_id, &view, says.as_ref());
+            members_changed |= system::set_runner(&channel_id, row);
             let command = UiCommand::Channel(ChannelCommand::SetMergeQueue {
                 channel_id,
                 queue: view,
@@ -436,6 +441,9 @@ impl QueueService {
                 // The UI closed: no tab is left to show it to.
                 return;
             }
+        }
+        if members_changed {
+            crate::event_loop::channels::send_channels(&self.hub).await;
         }
     }
 }

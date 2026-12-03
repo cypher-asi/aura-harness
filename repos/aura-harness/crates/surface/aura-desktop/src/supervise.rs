@@ -69,6 +69,20 @@ fn end_of(code: Option<i32>, signal: Option<i32>, asked: bool, ran: Duration) ->
     }
 }
 
+/// How a crashed child ended, as its supervisor member says it: "after it
+/// froze", "after it panicked".
+#[cfg_attr(not(unix), allow(dead_code))]
+fn how_it_ended(code: Option<i32>, signal: Option<i32>) -> String {
+    match (code, signal) {
+        (Some(FROZE_EXIT), _) => "froze".to_string(),
+        (Some(101), _) => "panicked".to_string(),
+        (Some(code), _) => format!("exited with {code}"),
+        (None, Some(9)) => "was killed (out of memory?)".to_string(),
+        (None, Some(signal)) => format!("crashed (signal {signal})"),
+        (None, None) => "ended".to_string(),
+    }
+}
+
 /// The exit code that passes on how a child ended: its own, or 128 plus
 /// the signal that killed it, as a shell has it.
 fn passed(code: Option<i32>, signal: Option<i32>) -> u8 {
@@ -105,7 +119,8 @@ impl Crashes {
 
 #[cfg(unix)]
 mod unix {
-    use super::{end_of, passed, Crashes, End, SUPERVISED};
+    use super::{end_of, how_it_ended, passed, Crashes, End, SUPERVISED};
+    use aura_app::app_log::watchdog::{LAST_END, RESTARTED_AT, RESTARTS};
     use rustix::process::{kill_process, Pid, Signal};
     use serde_json::json;
     use std::path::{Path, PathBuf};
@@ -128,7 +143,7 @@ mod unix {
             .enable_all()
             .build()
             .ok()?;
-        let child = spawn(&exe).ok()?;
+        let child = spawn(&exe, None).ok()?;
         let home = aura_config::AuraHome::resolve().ok().map(|home| home.path);
         Some(runtime.block_on(Supervisor { exe, home }.run(child)))
     }
@@ -144,11 +159,23 @@ mod unix {
         Some(replaced.unwrap_or(exe))
     }
 
-    fn spawn(exe: &Path) -> std::io::Result<Child> {
-        Command::new(exe)
+    /// Start the app; `again` is how many times it was started again and
+    /// how its last run ended, which its supervisor member shows.
+    fn spawn(exe: &Path, again: Option<(u32, &str)>) -> std::io::Result<Child> {
+        let mut command = Command::new(exe);
+        command
             .args(std::env::args_os().skip(1))
-            .env(SUPERVISED, "1")
-            .spawn()
+            .env(SUPERVISED, "1");
+        if let Some((restarts, how)) = again {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_millis());
+            command
+                .env(RESTARTS, restarts.to_string())
+                .env(LAST_END, how)
+                .env(RESTARTED_AT, now.to_string());
+        }
+        command.spawn()
     }
 
     /// The stop signals the supervisor takes and passes on to its child.
@@ -193,6 +220,7 @@ mod unix {
         async fn run(&self, mut child: Child) -> ExitCode {
             let mut stops = Stops::new();
             let mut crashes = Crashes::default();
+            let mut restarts = 0;
             loop {
                 let started = Instant::now();
                 let Ok((status, asked)) = wait(&mut child, &mut stops).await else {
@@ -214,6 +242,7 @@ mod unix {
                                 status,
                                 ran,
                                 json!({
+                                    "how": how_it_ended(code, signal),
                                     "pause_s": pause.as_secs(),
                                     "crashes_10m": crashes.count(),
                                 }),
@@ -222,7 +251,8 @@ mod unix {
                                 () = tokio::time::sleep(pause) => {}
                                 _ = stops.next() => return exit,
                             }
-                            match spawn(&self.exe) {
+                            restarts += 1;
+                            match spawn(&self.exe, Some((restarts, &how_it_ended(code, signal)))) {
                                 Ok(next) => {
                                     child = next;
                                     continue;
@@ -320,6 +350,14 @@ mod tests {
     fn an_app_that_ends_as_it_starts_is_not_started_again() {
         assert_eq!(end_of(Some(1), None, false, S(2)), End::Failed);
         assert_eq!(end_of(None, Some(6), false, S(2)), End::Failed);
+    }
+
+    #[test]
+    fn how_a_crash_ended_reads_as_its_member_says_it() {
+        assert_eq!(how_it_ended(Some(FROZE_EXIT), None), "froze");
+        assert_eq!(how_it_ended(Some(101), None), "panicked");
+        assert_eq!(how_it_ended(None, Some(11)), "crashed (signal 11)");
+        assert!(how_it_ended(None, Some(9)).contains("out of memory"));
     }
 
     #[test]

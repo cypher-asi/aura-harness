@@ -1,6 +1,7 @@
 //! What the HOST tab shows of a repo's runner (its machine, size, state
 //! and costs) and the QUEUE tab says of it, kept as its polls find them.
 
+use crate::event_loop::channels::system::RunnerSays;
 use aura_config::MachineSize;
 use aura_core_types::PriceRates;
 use aura_engine_cloud::provider::{MachineStatus, VmProvider};
@@ -213,6 +214,45 @@ impl Shown {
     }
 }
 
+impl Shown {
+    /// What its member row in MEMBERS says: where merges land, or in red
+    /// why they wait.
+    pub(super) fn says(&self) -> RunnerSays {
+        let machine = self.machine.as_deref().unwrap_or("its machine");
+        let here = |what: String| RunnerSays {
+            title: what,
+            error: None,
+            busy: false,
+        };
+        let waits = |why: String| RunnerSays {
+            title: "Merges wait".to_string(),
+            error: Some(why),
+            busy: false,
+        };
+        match self.state {
+            RunnerState::Starting => RunnerSays {
+                busy: true,
+                ..here("Starting its cloud runner".to_string())
+            },
+            RunnerState::Landing => RunnerSays {
+                busy: true,
+                ..here(format!("Landing on {machine}"))
+            },
+            RunnerState::Idle => here(format!("Ready on {machine}")),
+            RunnerState::Hibernated => here(format!("{machine} asleep until the next push")),
+            RunnerState::Unreachable => waits(format!("{machine} can't be reached; merges wait")),
+            RunnerState::StartFailed => {
+                waits("Its cloud runner can't start; merges wait".to_string())
+            }
+            RunnerState::Fallback => here("On this computer until the runner answers".to_string()),
+            RunnerState::Stopped => here(match &self.stop_why {
+                Some(why) => format!("On this computer; runner stopped ({why}), tried again later"),
+                None => "On this computer; runner stopped".to_string(),
+            }),
+        }
+    }
+}
+
 /// The state a poll's `link` answer means: `None` before the runner was
 /// up; `busy` when entries wait or run; `asleep` when its machine is.
 pub(super) fn state_of(link: Option<LinkState>, busy: bool, asleep: bool) -> RunnerState {
@@ -367,5 +407,28 @@ mod tests {
         assert_eq!(shown.row().state, "starting");
         shown.stopped(None);
         assert!(!shown.stopped_by_app(), "the user's stop is for good");
+    }
+
+    #[test]
+    fn its_member_row_says_where_merges_land_or_in_red_why_they_wait() {
+        let mut shown = Shown::new("aura-harness".to_string());
+        assert!(shown.says().busy, "starting");
+        shown.machine = Some("aura-queue-1".to_string());
+        shown.observe(RunnerState::Landing);
+        assert_eq!(shown.says().title, "Landing on aura-queue-1");
+        assert!(shown.says().busy);
+        shown.observe(RunnerState::Idle);
+        assert!(
+            !shown.says().busy,
+            "idle is not busy, though its line is the same"
+        );
+        shown.observe(RunnerState::Unreachable);
+        assert_eq!(
+            shown.says().error.as_deref(),
+            Some("aura-queue-1 can't be reached; merges wait")
+        );
+        shown.stopped(Some("it landed nothing"));
+        assert!(shown.says().title.contains("(it landed nothing)"));
+        assert_eq!(shown.says().error, None);
     }
 }

@@ -42,6 +42,14 @@ pub const FROZE_EXIT: i32 = 75;
 
 /// Set in the environment of an app its supervisor started.
 pub const SUPERVISED: &str = "AURA_SUPERVISED";
+/// How many times the supervisor started the app again, in the
+/// environment of an app it started.
+pub const RESTARTS: &str = "AURA_SUPERVISOR_RESTARTS";
+/// How the app's last run ended (`froze`, `crashed (signal 11)`), set by
+/// the supervisor once it has started the app again.
+pub const LAST_END: &str = "AURA_SUPERVISOR_LAST_END";
+/// When the supervisor last started the app again, in Unix milliseconds.
+pub const RESTARTED_AT: &str = "AURA_SUPERVISOR_RESTARTED_AT";
 
 /// When the runtime's heartbeat task last ran.
 static BEAT: Mutex<Option<Instant>> = Mutex::new(None);
