@@ -171,6 +171,9 @@ impl ChatPainter {
             (&mut pen, now),
             &mut drawn,
         );
+        if let Some(rect) = super::code::copied_spot(canvas.view.copied, &self.blocks, &placed) {
+            super::code::paint_copied(&mut pen, rect, &mut drawn);
+        }
         let tail_top = end.map_or(top, |end| end + space.gap).min(bottom - tail);
         pen.mono(&canvas.view.tail, tail_top, &mut drawn);
         self.flash(canvas, &placed, &mut drawn);

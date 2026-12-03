@@ -69,11 +69,12 @@ fn clicking_a_code_blocks_copy_button_copies_its_code() {
     let row = row_of(&buffer, "⧉ Copy");
     let (column, _) = find_cell(&buffer, row, "⧉ Copy").unwrap();
 
-    // Hovering paints the button in the accent.
+    // Hovering lights the button as every button lights.
     mouse_at(&mut app, MouseEventKind::Moved, (column, row));
     let buffer = render_buffer(&mut app, 120);
     let (_, style) = find_cell(&buffer, row, "⧉ Copy").unwrap();
-    assert_eq!(style.fg, Some(test_theme().colors.success));
+    assert_eq!(style.fg, Some(test_theme().colors.list_primary));
+    assert_eq!(style.bg, Some(test_theme().colors.surface_hover));
 
     mouse_at(
         &mut app,
@@ -93,6 +94,40 @@ fn clicking_a_code_blocks_copy_button_copies_its_code() {
     assert!(app
         .notification()
         .is_some_and(|(message, _)| message.contains("Copied the code")));
+}
+
+#[test]
+fn a_code_blocks_copy_button_shows_copied_at_once_and_reverts_in_place() {
+    use crate::components::{Message, MessageRole, CODE_COPY};
+
+    let mut app = crate::App::new();
+    app.add_message(Message::new(
+        MessageRole::Assistant,
+        "Run this:\n\n```bash\nls\n```",
+    ));
+    let buffer = render_buffer(&mut app, 120);
+    let row = row_of(&buffer, "⧉ Copy");
+    let (icon, _) = find_cell(&buffer, row, "⧉ Copy").unwrap();
+    // The icon sits after the button's padding and centring.
+    let start = icon - 2;
+    let width = u16::try_from(CODE_COPY.width()).unwrap();
+    let area = ratatui::layout::Rect::new(start, row, width, 1);
+    assert_eq!(shown(&buffer, area), CODE_COPY.text(false));
+    click(&mut app, (icon, row));
+    let buffer = render_buffer(&mut app, 120);
+    assert_eq!(shown(&buffer, area), " ✓ Copied ", "the check, at once");
+    let (_, style) = find_cell(&buffer, row, "✓ Copied").unwrap();
+    assert_eq!(style.fg, Some(test_theme().colors.success));
+    assert_eq!(buffer[(start + width, row)].symbol(), "─", "the border did not move");
+    assert_eq!(app.take_copy_text(&buffer).as_deref(), Some("ls"));
+    // Still showing it copied, the button takes another click.
+    app.drop_covered_code_copies(&buffer);
+    click(&mut app, (icon, row));
+    assert!(app.copy_pending(), "the copied button still copies");
+    app.age_copied(crate::design::COPIED_FLASH);
+    app.tick();
+    let buffer = render_buffer(&mut app, 120);
+    assert_eq!(shown(&buffer, area), CODE_COPY.text(false), "reverted");
 }
 
 #[test]

@@ -89,6 +89,15 @@ fn the_copy_button_copies_the_code() {
         stage.shell.take_effects(),
         [Effect::Copy("ls -la".to_string())]
     );
+    let Some(ChatHit::Copy { block, element }) = stage.shell.painter.chat().hit(copy) else {
+        panic!("the copy button is still under the pointer");
+    };
+    let view = stage.shell.tabs.front().tui.chat_view().expect("handed over");
+    assert_eq!(
+        view.copied,
+        Some((block, element)),
+        "the button shows it copied at once, as the grid's copy buttons do"
+    );
 }
 
 #[test]

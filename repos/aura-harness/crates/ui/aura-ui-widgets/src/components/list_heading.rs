@@ -25,6 +25,12 @@
 //! button. Where the button went is [`ListHeading::button_columns`], for
 //! whoever handles its click.
 //!
+//! A drawer's heading says more and does more: words after the label in
+//! their own styles ([`ListHeading::with_detail`], such as its counts),
+//! cut before the label is, and [`Button`]s at the right end between the
+//! count and the copy button ([`ListHeading::with_actions`]), placed by
+//! [`ListHeading::action_columns`].
+//!
 //! While the heading's name is being edited in place ([`HeadingEdit`]),
 //! the typed text is drawn as typed in place of the label, with the cell
 //! at the caret lit, and no count or button.
@@ -36,6 +42,7 @@
 //!  ▾  CHANNEL                ⧉
 //! ```
 
+use super::button::Button;
 use super::copy_button::CopyButton;
 use super::list_row::{fill_style, icon_lead, truncate_record_info, CellState, StatusIcon};
 use crate::design::{self, NAME_COLUMN, ROW_INSET};
@@ -90,6 +97,11 @@ pub struct ListHeading {
     pub count: Option<usize>,
     /// A copy button at its right end
     pub button: Option<CopyButton>,
+    /// Words after the label, in their own styles; cut before the label
+    pub detail: Vec<Span<'static>>,
+    /// Buttons at its right end, left to right, after the count and
+    /// before the copy button
+    pub actions: Vec<Button>,
 }
 
 impl ListHeading {
@@ -149,6 +161,20 @@ impl ListHeading {
         self
     }
 
+    /// The same heading with `detail` after its label.
+    #[must_use]
+    pub fn with_detail(mut self, detail: Vec<Span<'static>>) -> Self {
+        self.detail = detail;
+        self
+    }
+
+    /// The same heading with `actions` at its right end.
+    #[must_use]
+    pub fn with_actions(mut self, actions: Vec<Button>) -> Self {
+        self.actions = actions;
+        self
+    }
+
     /// The columns of a row `width` wide its button is drawn in, when it
     /// has one and there is room for it beside the label's column.
     #[must_use]
@@ -157,6 +183,35 @@ impl ListHeading {
         let end = width.checked_sub(ROW_INSET)?;
         let start = end.checked_sub(button.width())?;
         (start > NAME_COLUMN).then_some(start..end)
+    }
+
+    /// The columns of a row `width` wide each of its actions is drawn
+    /// in, left to right: all of them when they fit beside the label's
+    /// column, else none.
+    #[must_use]
+    pub fn action_columns(&self, width: usize) -> Vec<Range<usize>> {
+        if self.edit.is_some() || self.actions.is_empty() {
+            return Vec::new();
+        }
+        let Some(mut end) = width.checked_sub(ROW_INSET) else {
+            return Vec::new();
+        };
+        if let Some(button) = self.button_columns(width) {
+            end = button.start;
+        }
+        let mut columns = Vec::with_capacity(self.actions.len());
+        for action in self.actions.iter().rev() {
+            let Some(start) = end.checked_sub(action.width()) else {
+                return Vec::new();
+            };
+            columns.push(start..end);
+            end = start;
+        }
+        if end <= NAME_COLUMN {
+            return Vec::new();
+        }
+        columns.reverse();
+        columns
     }
 
     /// How many rows the heading takes: its own and its blank row.
@@ -203,13 +258,21 @@ impl ListHeading {
         if let Some(count) = self.count {
             end.push(Span::styled(count.to_string(), fill.fg(cell.time)));
         }
-        if let Some(button) = self.button.filter(|_| self.button_columns(width).is_some()) {
+        let actions = self.action_columns(width);
+        if !actions.is_empty() {
             if !end.is_empty() {
+                end.push(Span::styled(" ", fill));
+            }
+            end.extend(self.actions.iter().map(|b| b.span(theme, self.icons, fill)));
+        }
+        if let Some(button) = self.button.filter(|_| self.button_columns(width).is_some()) {
+            if !end.is_empty() && actions.is_empty() {
                 end.push(Span::styled(" ", fill));
             }
             end.push(button.span(theme, self.icons, fill));
         }
-        label_row(width, (lead, &self.label.to_uppercase(), end), (text, fill))
+        let label = (self.label.to_uppercase(), self.detail.clone());
+        label_row(width, (lead, label, end), (text, fill))
     }
 }
 
@@ -218,7 +281,7 @@ impl ListHeading {
 /// ending one inset from the right.
 fn label_row(
     width: usize,
-    (lead, label, end): (Vec<Span<'static>>, &str, Vec<Span<'static>>),
+    (lead, (label, detail), end): (Vec<Span<'static>>, Label, Vec<Span<'static>>),
     (text, fill): (Style, Style),
 ) -> Line<'static> {
     let used = |spans: &[Span<'static>]| spans.iter().map(Span::width).sum::<usize>();
@@ -233,7 +296,7 @@ fn label_row(
     };
     let room = width.saturating_sub(lead_width + end_room);
     let mut spans = lead;
-    spans.push(Span::styled(truncate_record_info(label, room), text));
+    spans.extend(label_spans(&label, detail, room, (text, fill)));
     if end.is_empty() {
         return padded(spans, width, fill);
     }
@@ -241,6 +304,58 @@ fn label_row(
     spans.push(Span::styled(" ".repeat(gap), fill));
     spans.extend(end);
     padded(spans, width, fill)
+}
+
+/// A heading's label in capitals and the detail after it.
+type Label = (String, Vec<Span<'static>>);
+
+/// Blanks between a label and its detail.
+const DETAIL_GAP: usize = 2;
+
+/// `label` in `text`, then `detail` after a gap, in `room` columns: the
+/// detail is cut first, then the label.
+fn label_spans(
+    label: &str,
+    detail: Vec<Span<'static>>,
+    room: usize,
+    (text, fill): (Style, Style),
+) -> Vec<Span<'static>> {
+    let label = truncate_record_info(label, room);
+    let mut left = room.saturating_sub(UnicodeWidthStr::width(label.as_str()));
+    let mut spans = vec![Span::styled(label, text)];
+    if detail.is_empty() || left <= DETAIL_GAP {
+        return spans;
+    }
+    spans.push(Span::styled(" ".repeat(DETAIL_GAP), fill));
+    left -= DETAIL_GAP;
+    for span in detail {
+        if left == 0 {
+            break;
+        }
+        let content = cut(&span.content, left);
+        left = left.saturating_sub(UnicodeWidthStr::width(content.as_str()));
+        spans.push(Span::styled(content, fill.patch(span.style)));
+    }
+    spans
+}
+
+/// `text` in at most `room` columns, ending in `…` where it was cut.
+fn cut(text: &str, room: usize) -> String {
+    if UnicodeWidthStr::width(text) <= room {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + ch_width + 1 > room {
+            break;
+        }
+        used += ch_width;
+        out.push(ch);
+    }
+    out.push('…');
+    out
 }
 
 /// The fold chevron in the muted gray, pointing down while `open`, the

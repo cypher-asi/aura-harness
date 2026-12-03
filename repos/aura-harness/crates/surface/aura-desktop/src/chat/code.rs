@@ -2,14 +2,20 @@
 //! box with its language and a copy button, each line highlighted as the
 //! terminal highlights it; a table set out in monospace columns.
 
-use super::block::Cursor;
+use super::block::{Cursor, Pen};
 use super::hits::{Spot, SpotKind};
+use super::kept::Kept;
 use super::look::{plain, rich_spans};
 use crate::geom::{Point, Rectangle, Size};
-use crate::scene::Quad;
+use crate::scene::{Layers, Quad};
 use crate::text::{Face, Family};
 use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, TableView};
+use aura_ui_terminal::components::COPIED_MARK;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Color as TermColor, Style};
+use rustc_hash::FxHashMap;
 use unicode_width::UnicodeWidthStr;
 
 /// Cells from a code box's sides to its text and its copy button.
@@ -85,6 +91,39 @@ impl Cursor<'_, '_> {
             self.y += self.write(&layout, 0.0, Some(row));
         }
     }
+}
+
+/// Where the copy button of the code block that just copied (`copied`:
+/// its block and element) is on screen, as kept in `blocks` and placed
+/// at `placed`: left, top, right and bottom in the window.
+pub(super) fn copied_spot(
+    copied: Option<(u64, usize)>,
+    blocks: &FxHashMap<u64, Kept>,
+    placed: &[(u64, f32)],
+) -> Option<[f32; 4]> {
+    let (block, element) = copied?;
+    let top = placed.iter().find(|(id, _)| *id == block)?.1;
+    let spot = (blocks.get(&block)?.painted.spots.iter())
+        .find(|spot| matches!(spot.kind, SpotKind::Copy { element: at } if at == element))?;
+    let [x0, y0, x1, y1] = spot.rect;
+    Some([x0, top + y0, x1, top + y1])
+}
+
+/// Over the copy button that just copied, at `rect`: the code box's
+/// shade over its icon, then `✓` in the accent, as the grid's
+/// `CopyButton` shows it copied, until `design::COPIED_FLASH` passes.
+pub(super) fn paint_copied(pen: &mut Pen<'_>, rect: [f32; 4], out: &mut Layers) {
+    let [x0, y0, x1, y1] = rect;
+    out.over.extend(Quad::solid(x0, y0, x1, y1, pen.colors.surface));
+    let [r, g, b, _] = pen.colors.accent;
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 1, 1));
+    buffer.set_string(0, 0, COPIED_MARK, Style::default().fg(TermColor::Rgb(r, g, b)));
+    let mut mark = Layers::default();
+    let left = x0 + ((x1 - x0) - pen.space.cell_w) / 2.0;
+    let style = (pen.metrics, pen.palette);
+    crate::paint::paint_cells(pen.text, style, left, &buffer.content, &mut mark);
+    #[allow(clippy::cast_possible_truncation)]
+    out.extend_lowered(&mark, y0.round() as i32);
 }
 
 /// The rows of `table` as monospace lines: the header, a rule, the body

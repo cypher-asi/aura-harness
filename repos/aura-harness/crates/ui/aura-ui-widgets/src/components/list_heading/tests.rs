@@ -1,5 +1,5 @@
 use super::*;
-use crate::components::{CopyVariant, ROW_INSET};
+use crate::components::{ButtonContent, CopyVariant, ROW_INSET};
 use crate::design::ButtonSize;
 use ratatui::style::Color;
 
@@ -338,4 +338,61 @@ fn a_row_too_narrow_for_the_button_leaves_it_out() {
     let heading = ListHeading::foldable("x", true).with_button(button);
     assert_eq!(heading.button_columns(12), None);
     assert!(!text(&heading.title(12, &theme)).contains("Copy"));
+}
+
+fn drawer_heading() -> ListHeading {
+    let toggle = Button::new(ButtonContent::Icon(Icon::Subtract), ButtonSize::Small);
+    let more = Button::new(ButtonContent::Label("+4 more".into()), ButtonSize::Small);
+    ListHeading::foldable("To-do", true)
+        .with_detail(vec![Span::raw("2 active"), Span::raw(" · 5 done")])
+        .with_actions(vec![more, toggle])
+}
+
+#[test]
+fn a_drawer_heading_reads_label_detail_then_its_actions_at_the_right() {
+    let theme = Theme::cyber();
+    let heading = drawer_heading();
+    let shown = text(&heading.title(50, &theme));
+    assert_eq!(UnicodeWidthStr::width(shown.as_str()), 50, "filled across");
+    let label = shown.find("TO-DO").expect("label");
+    assert_eq!(UnicodeWidthStr::width(&shown[..label]), NAME_COLUMN);
+    assert!(shown.contains("TO-DO  2 active · 5 done"), "{shown:?}");
+    assert!(shown.ends_with(" +4 more  —  "), "{shown:?}");
+}
+
+#[test]
+fn action_columns_are_where_each_action_is_drawn() {
+    let theme = Theme::cyber();
+    let heading = drawer_heading();
+    let columns = heading.action_columns(50);
+    assert_eq!(columns, vec![37..46, 46..49]);
+    let cells: Vec<String> = {
+        let shown = text(&heading.title(50, &theme));
+        let chars: Vec<char> = shown.chars().collect();
+        columns
+            .iter()
+            .map(|range| chars[range.clone()].iter().collect())
+            .collect()
+    };
+    assert_eq!(cells, vec![" +4 more ".to_owned(), " — ".to_owned()]);
+    assert_eq!(columns.last().map(|r| r.end), Some(50 - ROW_INSET));
+}
+
+#[test]
+fn a_narrow_heading_cuts_its_detail_before_its_label_and_drops_actions_that_do_not_fit() {
+    let theme = Theme::cyber();
+    let heading = drawer_heading();
+    let shown = text(&heading.title(28, &theme));
+    assert!(shown.contains("TO-DO"), "{shown:?}");
+    assert!(shown.contains('…'), "detail cut: {shown:?}");
+    assert!(heading.action_columns(12).is_empty());
+    assert!(!text(&heading.title(12, &theme)).contains('—'));
+}
+
+#[test]
+fn a_heading_without_detail_or_actions_draws_as_before() {
+    let theme = Theme::cyber();
+    let plain = ListHeading::foldable("active", true).with_count(3);
+    let with_none = plain.clone().with_detail(Vec::new()).with_actions(Vec::new());
+    assert_eq!(plain.title(30, &theme), with_none.title(30, &theme));
 }
