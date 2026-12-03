@@ -22,7 +22,10 @@
 //! is gone does nothing. A selected entry that leaves the queue hands the
 //! selection to the entry now at its place.
 //!
-//! Mouse: a left press on the header folds or opens the panel; on an
+//! Mouse: a left press on the header folds or opens the panel; on its
+//! `+N more` it expands the panel (expanded, it shows the next entries);
+//! on the `Show less` row under an expanded panel's entries it goes back
+//! to the first view; on an
 //! action shown on screen it runs the action; on a row it waits to see
 //! whether the pointer moves. Moved to another row, it is a drag, and the
 //! release drops the entry at the row under the pointer. A click never
@@ -51,14 +54,16 @@ mod edit;
 mod keys;
 mod mouse;
 mod open;
+mod paging;
 
 use super::{images::PendingAttachment, App};
 use crate::events::{QueuedItemView, UiEvent};
 use ratatui::layout::Rect;
 
-/// Entries the panel shows at most; past this the header's `+N more`
-/// says how many are off screen, and a click on it, or the wheel, shows
-/// the next ones.
+/// Entries the panel's first view shows at most; past this the header's
+/// `+N more` says how many are off screen, and a click on it expands the
+/// panel (a `Show less` row under it goes back), or the wheel shows the
+/// next ones.
 pub(crate) const MAX_VISIBLE_ROWS: usize = 5;
 
 /// Edits waiting for the event loop to confirm them, at most; older ones
@@ -70,8 +75,12 @@ const MAX_PENDING_RENAMES: usize = 32;
 pub(crate) enum QueueSpot {
     /// The header row, which folds or opens the panel
     Header,
-    /// The header's `+N more`, which shows the entries after those shown
+    /// The header's `+N more`, which expands the panel, or once expanded
+    /// shows the entries after those shown
     More,
+    /// `Show less`, under an expanded panel's entries: back to the first
+    /// view
+    Less,
     /// The entry with id `id`, or one of its actions
     Row {
         /// Id of the entry
@@ -117,6 +126,8 @@ pub(crate) struct QueueAreas {
     pub(crate) header: Option<Rect>,
     /// The header's `+N more`, while entries are off screen
     pub(crate) more: Option<Rect>,
+    /// `Show less`, while the panel is expanded
+    pub(crate) less: Option<Rect>,
     /// The entries on screen, top to bottom
     pub(crate) rows: Vec<QueueRowArea>,
 }
@@ -201,6 +212,9 @@ pub(crate) struct QueuePanel {
     areas: QueueAreas,
     /// The first entry shown while the keyboard is on none
     scroll: usize,
+    /// Set while `+N more` expanded the panel: the first entry its first
+    /// view showed, which `Show less` puts back
+    expanded: Option<usize>,
 }
 
 /// Where a drag stands, for drawing it.
@@ -283,46 +297,12 @@ impl App {
         }
     }
 
-    /// Show the entries after those on screen (`+N more`), or by `delta`
-    /// entries for the wheel, the first view's place kept for the next
-    /// frame.
-    pub(crate) fn scroll_queue(&mut self, delta: isize) {
-        let shown = self.queue_panel.areas.rows.len().max(1);
-        let last_start = self.queue().len().saturating_sub(shown);
-        let from = self.queue_first_visible(shown);
-        self.queue_panel.scroll = from.saturating_add_signed(delta).min(last_start);
-    }
-
-    /// The entries' rows, while some are off screen: the wheel over them
-    /// scrolls the panel, not the chat.
-    #[must_use]
-    pub(crate) fn queue_scroll_rows(&self) -> Option<Rect> {
-        let areas = &self.queue_panel.areas;
-        areas.more?;
-        let first = areas.rows.first()?.row;
-        let last = areas.rows.last()?.row;
-        Some(Rect {
-            height: last.bottom() - first.y,
-            ..first
-        })
-    }
-
-    /// The header's `+N more`: the next page of entries.
-    pub(super) fn queue_more(&mut self) {
-        let shown = self.queue_panel.areas.rows.len().max(1);
-        let page = isize::try_from(shown).unwrap_or(isize::MAX);
-        let last_start = self.queue().len().saturating_sub(shown);
-        let from = self.queue_first_visible(shown);
-        // Past the end, back to the first page.
-        self.queue_panel.scroll = if from >= last_start {
-            0
-        } else {
-            from.saturating_add_signed(page).min(last_start)
-        };
-    }
-
-    /// Record where the panel was drawn this frame.
+    /// Record where the panel was drawn this frame. A frame without
+    /// `Show less` leaves the pointer on nothing of it.
     pub(crate) fn set_queue_areas(&mut self, areas: QueueAreas) {
+        if areas.less.is_none() && self.queue_panel.hover == Some(QueueSpot::Less) {
+            self.queue_panel.hover = None;
+        }
         self.queue_panel.areas = areas;
     }
 
@@ -344,6 +324,7 @@ impl App {
         if self.queue_panel.collapsed {
             self.queue_panel.selected = None;
             self.queue_panel.press = None;
+            self.collapse_queue_view();
         }
     }
 
@@ -352,6 +333,7 @@ impl App {
     pub(super) fn leave_queue_panel(&mut self) {
         self.cancel_queue_edit();
         self.drop_parked_edit();
+        self.collapse_queue_view();
         self.queue_panel.selected = None;
         self.queue_panel.hover = None;
         self.queue_panel.press = None;
@@ -394,9 +376,13 @@ impl App {
     }
 
     /// Bring the panel's state back in line after the queue changed: the
-    /// selection moves to the entry now at its place, and a press or
-    /// hover on an entry that is gone ends.
+    /// selection moves to the entry now at its place, a press or hover on
+    /// an entry that is gone ends, and a queue the first view fits again
+    /// goes back to it.
     fn settle_queue_panel(&mut self) {
+        if self.queue().len() <= MAX_VISIBLE_ROWS {
+            self.collapse_queue_view();
+        }
         if let Some(selection) = self.queue_panel.selected {
             self.queue_panel.selected = match self.queue_index_of(selection.id) {
                 Some(at) => Some(QueueSelection { at, ..selection }),
@@ -455,6 +441,9 @@ impl App {
         let areas = &self.queue_panel.areas;
         if super::contains(areas.more, column, row) {
             return Some(QueueSpot::More);
+        }
+        if super::contains(areas.less, column, row) {
+            return Some(QueueSpot::Less);
         }
         if super::contains(areas.header, column, row) {
             return Some(QueueSpot::Header);

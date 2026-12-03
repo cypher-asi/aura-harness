@@ -33,7 +33,7 @@
 mod item;
 
 use crate::components::{
-    as_content, cell_style, content_text, icon_lead, list_row_with_detail, CellState, StatusIcon,
+    as_content, cell_style, content_text, list_row_with_detail, CellState, StatusIcon,
 };
 use crate::events::{TodoState, TodoView};
 use crate::{App, Theme};
@@ -42,13 +42,11 @@ use item::item_text;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-/// Most rows the drawer takes once more to-dos were loaded than its
-/// default view shows: ten of them, so the chat stays usable.
-pub(super) const MAX_LOADED_ROWS: usize = 20;
+/// The drawer's `Show less` row and its cap once more were loaded are
+/// those of every list drawer (`SHOW_LESS` too).
+pub(super) use super::super::list_drawer::{show_less_line, MAX_LOADED_ROWS};
 /// What the history row is called.
 pub(super) const HISTORY: &str = "Finished to-dos";
-/// What the row that goes back to the first view says.
-pub(super) const SHOW_LESS: &str = "Show less";
 
 /// One entry of the drawer under its header: an item, on its rows,
 /// or the history row.
@@ -381,19 +379,6 @@ pub(super) fn entry_lines(
         }
         Entry::ShowLess => vec![show_less_line(app.todo_less_hovered(), theme)],
     }
-}
-
-/// `Show less`, where the items' text starts, `muted` as `+N more` is and
-/// `foreground` under the pointer.
-fn show_less_line(hovered: bool, theme: &Theme) -> Line<'static> {
-    let color = if hovered {
-        theme.colors.foreground
-    } else {
-        theme.colors.muted
-    };
-    let mut spans = icon_lead(StatusIcon::new("", color), Style::default());
-    spans.push(Span::styled(SHOW_LESS, Style::default().fg(color)));
-    Line::from(spans)
 }
 
 /// `▸  Finished to-dos  5` folded, `▾  Finished to-dos` open. The chevron

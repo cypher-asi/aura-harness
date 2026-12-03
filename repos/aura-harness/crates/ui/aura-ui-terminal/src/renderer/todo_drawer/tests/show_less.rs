@@ -1,9 +1,9 @@
 //! `Show less`, after the open to-dos `+N more` loaded, takes the drawer
 //! back to its first view, `+N more` and all; `+N more` then loads again.
 
-use super::super::rows::SHOW_LESS;
 use super::paging::{alt, open_list, scroll_to_end, tall};
 use super::*;
+use crate::renderer::list_drawer::SHOW_LESS;
 
 /// A move of the pointer onto the cell where `needle` starts. Returns
 /// whether it asked for a redraw.
