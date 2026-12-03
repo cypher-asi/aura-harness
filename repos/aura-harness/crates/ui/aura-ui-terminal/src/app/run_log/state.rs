@@ -5,8 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use super::{
-    fade_progress, LogPanel, LogRow, LogState, ParkedLog, COPIED_FLASH, LIVE_EVERY, PARKED_AGENTS,
-    RELOAD_GIVE_UP,
+    fade_progress, LogPanel, LogRow, LogState, ParkedLog, LIVE_EVERY, PARKED_AGENTS, RELOAD_GIVE_UP,
 };
 use crate::events::{LogRunView, LogStepView, LogTurnView, LogView};
 use ratatui::layout::Rect;
@@ -416,23 +415,10 @@ impl LogState {
         self.copy_button = copy_button;
     }
 
-    /// Where `Copy log` was drawn last frame.
+    /// Where the copy button was drawn last frame.
     #[must_use]
     pub const fn copy_button_area(&self) -> Option<Rect> {
         self.copy_button
-    }
-
-    /// A copy from the tab went through (`ok`) or failed.
-    pub(in crate::app) fn copy_finished(&mut self, ok: bool) {
-        if std::mem::take(&mut self.copying) && ok {
-            self.copied_at = Some(Instant::now());
-        }
-    }
-
-    /// Whether a copy from the tab went through a moment ago.
-    #[must_use]
-    pub fn just_copied(&self) -> bool {
-        self.copied_at.is_some_and(|at| at.elapsed() < COPIED_FLASH)
     }
 
     pub(super) fn panel_at(&self, row: u16) -> Option<LogPanel> {

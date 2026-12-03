@@ -6,11 +6,14 @@
 mod activity;
 mod agent_row;
 mod boot;
+mod button;
 mod code_block;
+mod copy_button;
 mod detail_row;
 mod diff;
 mod drop_mark;
 mod header;
+mod icon_view;
 pub mod image_preview;
 mod info;
 mod input;
@@ -39,12 +42,15 @@ pub use boot::{
     boot_duration, wait_clock, BootConsole, BootOutcome, BootStep, BootWait, LIVE_BOOT_LOG_LINES,
     MAX_BOOT_LOG_LINES,
 };
+pub use button::{Button, ButtonContent};
 pub use code_block::{copy_button, unframe_code};
 pub use code_block::{highlight_code_line, CodeBlock, GrowingCodeBlock};
+pub use copy_button::{CopyButton, CopyVariant, COPIED_MARK};
 pub use detail_row::detail_row;
 pub use diff::{DiffLine, DiffLineType, DiffView};
 pub use drop_mark::{mark_drop, DropLine, DROP_RAIL};
 pub use header::HeaderBar;
+pub use icon_view::IconView;
 pub use info::{truncate_line, ButtonSpot, Info, InfoBlock, InfoDoc, Value};
 pub use input::InputField;
 pub use list_heading::{HeadingEdit, HeadingGap, ListHeading};

@@ -130,7 +130,6 @@ impl App {
     pub fn notify_copied(&mut self, chars: usize, result: &std::io::Result<()>) {
         self.ticks.redraw = true;
         let what = self.select.copy_label.take();
-        self.log.copy_finished(result.is_ok());
         self.notifications.show(Some(match result {
             Ok(()) => (
                 match what {
