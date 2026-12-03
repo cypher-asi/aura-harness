@@ -251,6 +251,7 @@ mod node_log;
 mod plan_routes;
 mod previews;
 mod queue_runner;
+mod rebuilt_build;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;

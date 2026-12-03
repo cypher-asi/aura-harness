@@ -15,17 +15,20 @@
 //!   machines never get a half-written build; the hub's next read of the
 //!   build (`CloudHub::hub_build`) sees the new file by its size and
 //!   time, and outdated machines are updated before their next turn.
+//! - A rebuild's end can be waited for ([`CloudBuild::finished`]): a new
+//!   machine that would get the build being replaced waits for the new
+//!   one instead (`CloudHub::await_rebuilt_build`).
 //! - Without the script (a hub installed without its source tree, or a
 //!   test) nothing runs and the old warning stays.
 //! - The script runs with a time limit, killed with its process when it
 //!   passes it, its output in a log file next to the build.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use parking_lot::Mutex;
+use tokio::sync::watch;
 
 /// How long a rebuild may take: the release profile takes minutes, a
 /// container build on a cold cache longer.
@@ -78,7 +81,8 @@ fn is_hub_executable(path: &Path) -> bool {
 pub(super) struct CloudBuild {
     /// The rebuild script; `None` without the source tree, and in tests
     script: Option<PathBuf>,
-    running: Arc<AtomicBool>,
+    /// Whether a rebuild runs
+    running: Arc<watch::Sender<bool>>,
     /// The hub executable's time a rebuild was last tried for
     tried_for: Arc<Mutex<Option<SystemTime>>>,
 }
@@ -94,7 +98,18 @@ impl CloudBuild {
 
     /// Whether a rebuild runs.
     pub(super) fn running(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
+        *self.running.borrow()
+    }
+
+    /// Wait until no rebuild runs: at once when none does.
+    pub(super) async fn finished(&self) {
+        let _ = self.running.subscribe().wait_for(|running| !running).await;
+    }
+
+    /// Say a rebuild runs, or no longer does, as one would.
+    #[cfg(test)]
+    pub(super) fn set_running(&self, running: bool) {
+        self.running.send_replace(running);
     }
 
     /// Rebuild the cloud build at `path`, last changed at `modified`, in
@@ -136,7 +151,7 @@ impl CloudBuild {
         if self.tried_for.lock().replace(hub) == Some(hub) {
             return false;
         }
-        if self.running.swap(true, Ordering::SeqCst) {
+        if self.running.send_replace(true) {
             return false;
         }
         let running = Arc::clone(&self.running);
@@ -153,7 +168,7 @@ impl CloudBuild {
                     "could not rebuild the cloud build; rebuild it with {SCRIPT}"
                 ),
             }
-            running.store(false, Ordering::SeqCst);
+            running.send_replace(false);
         });
         true
     }
@@ -309,5 +324,28 @@ mod tests {
         assert!(!build.running(), "done");
         assert_eq!(std::fs::read_to_string(&out).ok().as_deref(), Some("new"));
         assert!(!build.rebuild(&out), "once per hub executable");
+    }
+
+    #[tokio::test]
+    async fn a_wait_for_the_rebuild_ends_once_its_build_is_installed() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let script = dir.path().join("build.sh");
+        std::fs::write(
+            &script,
+            "sleep 0.2\nprintf new > \"$AURA_CLOUD_BINARY_OUT\"\n",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let build = CloudBuild::new(Some(script));
+        tokio::time::timeout(Duration::from_secs(5), build.finished())
+            .await
+            .unwrap_or_else(|_| panic!("none runs, so no wait"));
+
+        let out = dir.path().join("aura");
+        assert!(build.rebuild(&out));
+        tokio::time::timeout(Duration::from_secs(30), build.finished())
+            .await
+            .unwrap_or_else(|_| panic!("the rebuild ended"));
+        assert!(!build.running());
+        assert_eq!(std::fs::read_to_string(&out).ok().as_deref(), Some("new"));
     }
 }

@@ -196,7 +196,12 @@ impl CloudHub {
             });
         }
         let record = boot
-            .run(BootStage::Snapshot, self.project_snapshot(request, boot))
+            .run(BootStage::Snapshot, async {
+                let record = self.project_snapshot(request, boot).await?;
+                self.await_rebuilt_build(record.aura_build.as_deref(), boot)
+                    .await;
+                Ok::<_, CloudError>(record)
+            })
             .await?;
         Ok(MachineStart {
             origin: MachineOrigin::Snapshot(record.name),

@@ -106,6 +106,18 @@ impl SnapshotBuilder {
         self.cloud_build.running().then(|| log_path(&path))
     }
 
+    /// Wait until no rebuild of the cloud build runs: at once when none
+    /// does.
+    pub(crate) async fn binary_rebuilt(&self) {
+        self.cloud_build.finished().await;
+    }
+
+    /// Say a rebuild of the cloud build runs, or no longer does.
+    #[cfg(test)]
+    pub(crate) fn pretend_rebuilding(&self, running: bool) {
+        self.cloud_build.set_running(running);
+    }
+
     /// Rebuild the cloud build at `path`, last changed at `modified`, in
     /// the background when it is older than the hub's executable.
     pub(crate) fn rebuild_binary_if_stale(
