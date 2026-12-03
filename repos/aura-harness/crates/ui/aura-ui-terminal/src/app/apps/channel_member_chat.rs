@@ -13,8 +13,8 @@
 //! channel's chat. Opening another channel does the same by itself.
 
 use crate::app::mentions::member_role;
-use crate::app::App;
-use crate::events::AgentSummary;
+use crate::app::{App, SidePanelTab};
+use crate::events::{AgentSummary, SystemMember};
 use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
@@ -62,15 +62,23 @@ impl App {
 
     /// Open the chat of member `index` of the open channel, highlighting
     /// its row; past the members, an archived one's, which stays
-    /// archived. The coordinator's row goes back to the channel's chat.
+    /// archived. The coordinator's row goes back to the channel's chat. A
+    /// system member has no chat: the merge runner's row opens the QUEUE
+    /// tab it works through, the supervisor's is only highlighted.
     pub(in crate::app) fn open_channel_member(&mut self, index: usize) {
-        let Some(id) = self
+        let Some((id, system)) = self
             .channel_member_at(index)
-            .map(|member| member.id.clone())
+            .map(|member| (member.id.clone(), member.system))
         else {
             return;
         };
         self.select_channel_member(index);
+        if let Some(system) = system {
+            if system == SystemMember::MergeRunner {
+                self.show_side_tab(SidePanelTab::ChannelQueue);
+            }
+            return;
+        }
         if self.switch_on_screen(&id) {
             self.show_channel_chat();
         }

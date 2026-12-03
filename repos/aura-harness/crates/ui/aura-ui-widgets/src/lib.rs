@@ -14,5 +14,6 @@ pub mod animation;
 pub mod ansi;
 pub mod clipboard;
 pub mod components;
+pub mod design;
 pub mod graphics;
 pub mod themes;

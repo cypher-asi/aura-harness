@@ -9,7 +9,7 @@ use super::{local_channels, LocalChannel, LocalGitDesk};
 use crate::event_loop::channels::create_channel;
 use crate::event_loop::subagents::tests::fixture;
 use crate::event_loop::HubLink;
-use crate::local_git::tests::world;
+use crate::local_git::tests::{git, world};
 use crate::local_git::{SyncKind, SyncState};
 use aura_core_types::AgentId;
 use aura_exec_tools::{Sandbox, Tool, ToolConfig, ToolContext};
@@ -122,7 +122,7 @@ fn wanted_for(world: &crate::local_git::tests::World, coordinator: AgentId) -> W
     };
     Wanted {
         groups: HashMap::from([(world.clone.join(".git"), group)]),
-        why_not: HashMap::new(),
+        ..Wanted::default()
     }
 }
 
@@ -165,6 +165,55 @@ async fn a_worker_syncs_on_start_and_on_request() {
 }
 
 #[tokio::test]
+async fn a_worker_sweeps_member_branches_no_live_member_owns_and_says_so() {
+    let world = world();
+    for branch in [
+        "aura/agent-0214ba1b",
+        "aura/reviewer-005f3098",
+        "aura/tests-0f70e8ba",
+    ] {
+        git(&world.clone, &["branch", branch, "main"]);
+    }
+    let coordinator = AgentId::generate();
+    let desk = LocalGitDesk::default();
+    let heard = Arc::new(Heard::default());
+    let report: Arc<dyn Report> = heard.clone();
+    let wanted = Wanted {
+        keep: HashSet::from(["aura/tests-0f70e8ba".to_string()]),
+        ..wanted_for(&world, coordinator)
+    };
+    desk.apply(wanted, &report, &CancellationToken::new());
+    first_state(&desk, coordinator).await;
+    let listed = || git(&world.clone, &["branch", "--list", "aura/*"]);
+    for _ in 0..200 {
+        if !listed().contains("aura/agent-0214ba1b") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let left = listed();
+    assert!(!left.contains("aura/agent-0214ba1b"), "{left}");
+    assert!(!left.contains("aura/reviewer-005f3098"), "{left}");
+    assert!(
+        left.contains("aura/tests-0f70e8ba"),
+        "a live member's stays: {left}"
+    );
+    for _ in 0..200 {
+        if heard
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|note| note.contains("deleted 2 member"))
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("no sweep note: {:?}", heard.0.lock().unwrap());
+}
+
+#[tokio::test]
 async fn a_dead_worker_is_started_again_and_a_gone_channel_stops_it() {
     let world = world();
     let coordinator = AgentId::generate();
@@ -185,8 +234,8 @@ async fn a_dead_worker_is_started_again_and_a_gone_channel_stops_it() {
     assert_eq!(state.kind, SyncKind::InSync, "and answers");
 
     let gone = Wanted {
-        groups: HashMap::new(),
         why_not: HashMap::from([(coordinator, "you run on a cloud machine".to_string())]),
+        ..Wanted::default()
     };
     desk.apply(gone, &report, &quit);
     assert_eq!(desk.status_line(coordinator), None);

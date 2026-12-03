@@ -1,7 +1,7 @@
 //! A cloud turn or move ending, as the loop hears it ([`Ended`]).
 
 use super::*;
-use crate::event_loop::{agents, channels, inbox};
+use crate::event_loop::{agents, channels, inbox, swarm_log};
 
 /// Let the agent `ended` names take work again: queue again the notices
 /// sent into its turn that the turn didn't take ([`super::steer`]),
@@ -31,6 +31,7 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
             agents::send_agent_list(state).await;
             return;
         }
+        swarm_log::cloud_turn_ended(&state.hub, agent, outcome.failure.as_deref(), interrupted);
         if ok {
             crate::event_loop::recover::model_worked(state, agent).await;
         }
@@ -51,6 +52,8 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
         settle(state, agent, outcome, Settle { interrupted, waits }).await;
         agents::archive_finished(state, agent).await;
         agents::send_agent_list(state).await;
+    } else if turn_ended {
+        swarm_log::turn_ended(&state.hub, agent, "lost", Some("no outcome came back"));
     }
     // The turn may have written or worked through a plan.
     if agent == state.active {
@@ -66,10 +69,14 @@ async fn held(state: &LoopState<'_>, agent: AgentId, failure: Option<&str>) -> b
     let Some(why) = failure.filter(|why| *why != super::submit::STOPPED) else {
         return false;
     };
-    match crate::event_loop::recover::Trouble::of_message(why) {
+    let held = match crate::event_loop::recover::Trouble::of_message(why) {
         Some(trouble) => crate::event_loop::recover::hold_turn(state, agent, &trouble).await,
         None => false,
+    };
+    if held {
+        swarm_log::turn_ended(&state.hub, agent, "held", Some(why));
     }
+    held
 }
 
 /// How a cloud turn's asks are settled.

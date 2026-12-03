@@ -26,6 +26,7 @@ mod router;
 mod scene;
 mod shapes;
 mod shell;
+pub mod supervise;
 mod tab;
 mod tab_bar;
 mod text;
@@ -173,7 +174,6 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
         verbose: args.verbose,
         tabs_file,
         selection_file,
-        native_chat: chat::enabled(),
     };
     let result = shell::run(handles, &options, launched);
     leave_on_force_quit(&result);

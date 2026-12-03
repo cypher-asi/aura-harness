@@ -5,6 +5,10 @@ AURA terminal UI and the desktop window that draws it. The default theme
 (`cyber`) is graphite and gray: the chrome is neutral, and color is kept
 for status.
 
+The sizes, spacing, motion and shared components (headings, rows, icons,
+buttons, the copy button, tabs, the fold) are in the design system:
+[`docs/design-system.md`](../../../docs/design-system.md).
+
 ## Palette
 
 | Color      | Hex Code  | RGB               | Rust Constant | Usage                                  |
@@ -1442,14 +1446,17 @@ let (icon, color) = match status {
 
 `aura-desktop` paints the same cell grid, so it follows this guide. Panel
 item lines marked as content are drawn in the proportional face at the
-grid size, in the columns they already occupy; prose keeps its own size.
+grid size, in the columns they already occupy; prose outside the chat,
+in a plan document or an empty channel's welcome, keeps its own size.
 The words of a row's badge (plan mode's `(P)`, another user's name,
 `zOS`) are marked with the name before them (`components::RowBadge`),
 so they follow the name as it is set instead of keeping the columns
 after its cells; a shape, such as BENCH's fold chevron, keeps to its
 cells.
 
-The native chat (`docs/desktop-native-chat.md`) sets its text in the
+The native chat (`docs/desktop-native-chat.md`) is the desktop's only
+chat: the window always draws the conversation, and the grid's chat it
+replaced is gone. It sets its text in the
 chat's column as the grid lays it out (`HostedChat::text`): the same
 side padding, width limit and centering, so its lines wrap where the
 grid's do: in pixels, the column's left edge is its first cell's

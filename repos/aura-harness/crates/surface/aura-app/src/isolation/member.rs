@@ -4,13 +4,15 @@
 //! A member that joins a local channel whose project folder is in a git
 //! repository works in `<data dir>/worktrees/<agent hex>`, a worktree of
 //! that repository on `aura/<definition>-<hex8>` started at what is
-//! shipped, `origin`'s merge queue target, or at the repository's HEAD
-//! when it has no such ref ([`provision_member_worktree`]). A project folder
-//! below the repository's top maps to the same folder inside the
-//! worktree. When the member is archived its worktree is removed if it
-//! holds no uncommitted work; its branch, with every commit, stays
-//! ([`remove_member_worktree`]). Restoring it adds the worktree back on
-//! its branch.
+//! shipped, `origin`'s merge queue target, else the local target branch,
+//! or at the repository's HEAD when it has neither
+//! ([`provision_member_worktree`]). A project folder below the
+//! repository's top maps to the same folder inside the worktree. When the
+//! member is archived its worktree is removed if it holds no uncommitted
+//! work; its branch, with every commit, stays ([`remove_member_worktree`])
+//! until the local git worker's sweep finds another ref holds all its
+//! commits (`local_git::sweep`). Restoring it adds the worktree back on
+//! its branch, made again at the start point when the sweep deleted it.
 //!
 //! ## Invariant: a member folder is a worktree or nothing
 //!
@@ -380,25 +382,30 @@ fn check_own_top(worktree: &Path) -> Result<(), IsolationError> {
 
 /// Where a new member branch of the repository at `top` starts: what is
 /// shipped, `origin`'s merge queue target, when the repository has it;
-/// else its HEAD. Never the shared checkout's HEAD when `origin` has the
-/// target: that is often another member's task branch, with commits
-/// `origin` lacks that the new member's ships would carry.
+/// else the local target branch; else its HEAD. Never the shared
+/// checkout's HEAD while either target exists: that is often another
+/// member's task branch, with commits `origin` lacks that the new
+/// member's ships would carry.
 fn start_point(top: &Path) -> String {
-    let shipped = format!("refs/remotes/origin/{}", queue_target(top));
-    let found = git_out(
-        top,
-        &[
-            "rev-parse",
-            "--verify",
-            "-q",
-            &format!("{shipped}^{{commit}}"),
-        ],
-    );
-    if found.is_some() {
-        shipped
-    } else {
-        "HEAD".to_string()
-    }
+    let target = queue_target(top);
+    [
+        format!("refs/remotes/origin/{target}"),
+        format!("refs/heads/{target}"),
+    ]
+    .into_iter()
+    .find(|reference| {
+        git_out(
+            top,
+            &[
+                "rev-parse",
+                "--verify",
+                "-q",
+                &format!("{reference}^{{commit}}"),
+            ],
+        )
+        .is_some()
+    })
+    .unwrap_or_else(|| "HEAD".to_string())
 }
 
 /// The merge queue target `.aura/merge-queue.toml` names at `top`, else
@@ -446,11 +453,16 @@ fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
 
 /// `git <args>` in `dir`; its standard output, trimmed.
 fn git_ok(dir: &Path, args: &[&str]) -> Result<String, IsolationError> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .args(args)
         .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()?;
+        .env("GIT_TERMINAL_PROMPT", "0");
+    // A test's folders are under the temp dir; when that is inside a
+    // repository, git must not find it and branch there.
+    #[cfg(test)]
+    command.env("GIT_CEILING_DIRECTORIES", std::env::temp_dir());
+    let output = command.output()?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
     }

@@ -3,8 +3,8 @@
 use super::super::benchmarks::fit;
 use super::super::text::display_width;
 use super::rows::columns;
-use super::{copy_button, COLUMN_HEADS, COPIED_BUTTON};
-use crate::app::run_log::LogState;
+use super::COLUMN_HEADS;
+use crate::components::CopyButton;
 use crate::events::{LogStatus, LogView};
 use crate::Theme;
 use ratatui::{
@@ -14,12 +14,12 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthChar;
 
-/// The header's three lines, and where `Copy log` was drawn: the run's
-/// status and title with the button, its totals with where the log is
-/// stored, and a rule. `look` is the spinner's frame and whether the
-/// front end draws icons itself.
+/// The header's three lines, and where the copy button `copy` was drawn:
+/// the run's status and title with the button, its totals with where the
+/// log is stored, and a rule. `look` is the spinner's frame and whether
+/// the front end draws icons itself.
 pub(super) fn header_lines(
-    state: &LogState,
+    copy: CopyButton,
     view: &LogView,
     area: Rect,
     look: (&'static str, bool),
@@ -30,15 +30,16 @@ pub(super) fn header_lines(
     let status = root.map_or(LogStatus::Ok, |r| r.status);
     let title = root.map_or("Run log", |r| r.title.as_str());
     let detail = root.map_or("", |r| r.detail.as_str());
-    let (title_line, lead, button) = title_line(state, (status, title), area, look, theme);
+    let (title_line, lead, button) = title_line(copy, (status, title), area, look, theme);
     let info = info_line(view, (status, detail), lead, width, theme);
     (vec![title_line, info, rule(width, theme)], button)
 }
 
-/// The run's status and title with `Copy log` at the right when it fits;
-/// also the columns before the title, and where the button was drawn.
+/// The run's status and title with the copy button at the right when it
+/// fits; also the columns before the title, and where the button was
+/// drawn.
 fn title_line(
-    state: &LogState,
+    copy: CopyButton,
     (status, title): (LogStatus, &str),
     area: Rect,
     (spinner, hosted): (&'static str, bool),
@@ -46,12 +47,7 @@ fn title_line(
 ) -> (Line<'static>, usize, Option<Rect>) {
     let width = usize::from(area.width);
     let bold = Style::default().fg(theme.colors.text);
-    let (label, color) = if state.just_copied() {
-        (COPIED_BUTTON.to_owned(), theme.colors.success)
-    } else {
-        (copy_button(hosted), theme.colors.text)
-    };
-    let button_width = display_width(&label);
+    let button_width = copy.width();
     let mut spans = vec![root_glyph(status, spinner, theme), Span::raw(" ")];
     let lead: usize = spans.iter().map(|s| display_width(&s.content)).sum();
     let room = width.saturating_sub(lead + button_width + 2);
@@ -59,10 +55,7 @@ fn title_line(
     let used: usize = spans.iter().map(|s| display_width(&s.content)).sum();
     let button = (width > used + button_width).then(|| {
         spans.push(Span::raw(" ".repeat(width - used - button_width)));
-        spans.push(Span::styled(
-            label,
-            Style::default().fg(color).bg(theme.colors.surface),
-        ));
+        spans.push(copy.span(theme, hosted, Style::default()));
         Rect {
             x: area.x + u16::try_from(width - button_width).unwrap_or(0),
             y: area.y,

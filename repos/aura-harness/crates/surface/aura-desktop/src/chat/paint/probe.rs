@@ -2,11 +2,41 @@
 //! their spots went, and where to point to reach something.
 
 use super::super::hits::{columns_of, ChatHit, Spot, SpotKind};
-use super::super::select::Mark;
+use super::super::select::{part_text, Mark};
 use super::ChatPainter;
 use crate::geom::Point;
+use aura_ui_terminal::view::chat::ChatDoc;
 
 impl ChatPainter {
+    /// The texts of `doc` painted last frame that show in the body, at
+    /// least in part, a line each in reading order: what the chat reads
+    /// on screen.
+    pub fn shown_text(&self, doc: &ChatDoc) -> String {
+        let (body_top, body_bottom) = self.body;
+        let mut out = String::new();
+        for (id, top) in &self.shown {
+            let kept = self.blocks.get(id);
+            let block = doc.blocks.iter().find(|block| block.id == *id);
+            let (Some(kept), Some(block)) = (kept, block) else {
+                continue;
+            };
+            for spot in &kept.painted.spots {
+                let Some((element, part)) = spot.kind.text_part() else {
+                    continue;
+                };
+                let (y0, y1) = (top + spot.rect[1], top + spot.rect[3]);
+                if y1 <= body_top || y0 >= body_bottom {
+                    continue;
+                }
+                if let Some(text) = part_text(block, element, part) {
+                    out.push_str(&text);
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    }
+
     /// Each block on screen as last painted, and its spots.
     pub fn painted_spots(&self) -> Vec<(u64, &[Spot])> {
         (self.shown.iter())

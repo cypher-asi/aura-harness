@@ -12,7 +12,8 @@ pub(crate) const BACK_FOR_WORK: &str =
 
 /// Archive `agent`, `subtree` being it and the agents under it: their
 /// cloud machines go with their records kept, then their worktrees that
-/// hold no uncommitted work.
+/// hold no uncommitted work, and the local git workers are woken to sweep
+/// their branches when those hold no work of their own.
 ///
 /// # Errors
 /// Why the registry couldn't archive it; their machines went already.
@@ -24,6 +25,7 @@ pub(super) async fn archive_subtree(
     super::super::cloud::on_archive(state, subtree);
     lock(&state.hub.registry).archive(agent)?;
     super::worktrees::release(&state.hub, subtree).await;
+    crate::event_loop::local_git::members_changed(&state.hub);
     Ok(())
 }
 
