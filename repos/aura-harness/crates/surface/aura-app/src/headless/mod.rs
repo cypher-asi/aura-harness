@@ -205,9 +205,13 @@ async fn prepare(
 }
 
 /// Where the terminal started in `workspace_root` keeps its agents and
-/// records: `AURA_DATA_DIR`, else `aura_data` there.
+/// records: `AURA_DATA_DIR`, else `aura_data` there. Always absolute: a
+/// relative `AURA_DATA_DIR` is taken from `workspace_root`, as member
+/// worktrees made under it must be ([`crate::isolation::member`]).
 fn data_dir(workspace_root: &std::path::Path) -> PathBuf {
-    std::env::var("AURA_DATA_DIR").map_or_else(|_| workspace_root.join("aura_data"), PathBuf::from)
+    let named =
+        std::env::var("AURA_DATA_DIR").map_or_else(|_| PathBuf::from("aura_data"), PathBuf::from);
+    crate::isolation::member::absolute_in(workspace_root, &named)
 }
 
 /// The harness `aura eval run` runs tasks on under `gate`: `aura -p`'s
@@ -352,12 +356,13 @@ async fn open_stores(
                 store_path.display()
             )
         })?;
-    let registry = AgentRegistry::open(
+    let mut registry = AgentRegistry::open(
         aura_store_db::AgentStore::for_store(&store),
         data_dir,
         workspace_root,
     )
     .context("loading agent registry")?;
+    crate::session::opening::anchor_relative_folders(&mut registry, workspace_root);
     let definitions =
         AgentDefinitions::load_or_seed(data_dir).context("loading permanent agents")?;
     Ok(Stores {
