@@ -4,6 +4,8 @@
 use super::support::{cell_point, click_glyph, row_of};
 use super::*;
 use crate::scene::Fill;
+use crate::shapes::{chevron_in, ChevronFace};
+use aura_ui::icon::Icon;
 
 /// A chat with a plan, two to-dos, one of them finished, and a message
 /// queued.
@@ -130,28 +132,34 @@ fn fold(stage: &mut Stage, needle: &str) -> ([Vec<i32>; 4], [String; 4]) {
     (drawn.try_into().unwrap(), chevrons.try_into().unwrap())
 }
 
-#[test]
-fn folding_the_chat_lists_moves_their_boxes_with_the_turning_chevron() {
-    let mut stage = chat_lists();
-    use crate::shapes::{chevron_in, ChevronFace};
-    use aura_ui::icon::Icon;
-    // Sketched where the grid draws `▸`, Carbon's where it hands the
-    // front end the fold icons.
-    let face = |first: &str| {
-        if first == "▸" || first == "▾" {
-            ChevronFace::Sketched
-        } else {
-            ChevronFace::Carbon
-        }
-    };
-    let turned = |face, degrees: f32| chevron_in(face, degrees).to_string();
-    let rest = |face, open: bool| match (face, open) {
+/// How a fold chevron shown as `first` is drawn: sketched where the grid
+/// draws `▸`, Carbon's where it hands the front end the fold icons.
+fn face(first: &str) -> ChevronFace {
+    if first == "▸" || first == "▾" {
+        ChevronFace::Sketched
+    } else {
+        ChevronFace::Carbon
+    }
+}
+
+/// A chevron of `face` turned `degrees` toward pointing down.
+fn turned(face: ChevronFace, degrees: f32) -> String {
+    chevron_in(face, degrees).to_string()
+}
+
+/// A chevron of `face` at rest, open or folded.
+fn rest(face: ChevronFace, open: bool) -> String {
+    match (face, open) {
         (ChevronFace::Sketched, true) => "▾".to_string(),
         (ChevronFace::Sketched, false) => "▸".to_string(),
         (ChevronFace::Carbon, true) => Icon::FoldOpen.hosted().to_string(),
         (ChevronFace::Carbon, false) => Icon::FoldClosed.hosted().to_string(),
-    };
+    }
+}
 
+#[test]
+fn folding_the_chat_lists_moves_their_boxes_with_the_turning_chevron() {
+    let mut stage = chat_lists();
     let (edges, chevron) = fold(&mut stage, "Finished to-dos");
     let f = face(&chevron[0]);
     let opening = [
