@@ -12,7 +12,7 @@
 //!           │ █ Tools                           8.0k │
 //!           │ █ Messages                       37.5k │
 //!           └───────────────────── click for details ┘
-//!                              ● Ready  ⌂ local  ◔ 25%
+//!                             ● Ready  💻 local  ◔ 25%
 //! ```
 //!
 //! Free space has no row; the bar shows it. On a short Chat column the

@@ -1,7 +1,8 @@
 //! INBOX, REPO, TASKS and QUEUE paint from their views exactly as from
 //! the grid: a mail row, the repo's list under its strip, a task whose
 //! title wraps with its detail under it, and a queue's document over its
-//! four-row entries.
+//! four-row entries. A heading's count shows in the window where the
+//! terminal draws it.
 
 use super::fixtures::{agent, seed};
 use super::panels::{on_row, same_both_ways};
@@ -218,4 +219,45 @@ fn queue_days_fold_on_a_click_in_the_window() {
     );
     assert!(find_text(&h, "fix-lexer").is_some(), "the other day stays");
     same_both_ways("rest-queue-day-folded", &mut h);
+}
+
+/// What the window shows from `label` on, to its panel's right border,
+/// its end trimmed.
+fn shown_from(h: &Stage, label: &str) -> String {
+    use super::panel_docs::find_text;
+    let (x, y) = find_text(h, label).unwrap_or_else(|| panic!("no {label:?} on screen"));
+    let y = u16::try_from(y).unwrap_or(u16::MAX);
+    let row = h.shell.shown_row(y);
+    let text: String = row.iter().skip(x).map(|cell| cell.symbol()).collect();
+    text.split('│').next().unwrap_or("").trim_end().to_string()
+}
+
+#[test]
+fn heading_counts_show_in_the_window_as_in_the_terminal() {
+    use aura_ui_terminal::AgentsTab;
+    let mut h = stage();
+    seed(&mut h);
+    let channel = |slug: &str| ChannelSummary {
+        id: slug.into(),
+        slug: slug.into(),
+        coordinator_id: format!("co-{slug}"),
+        ..ChannelSummary::default()
+    };
+    let channels = ["zode", "acme", "globex"].map(channel).to_vec();
+    h.apply([UiCommand::SetChannels(channels)]);
+    open(&mut h, PaneTab::Agents(AgentsTab::Channels));
+    let tui = &mut h.shell.tabs.front_mut().tui;
+    let id = tui.add_channel_group().expect("room for a group");
+    assert!(tui.rename_channel_group(&id, "companies"));
+    for slug in ["acme", "globex"] {
+        assert!(tui.move_channel_to_group(slug, Some(&id)));
+    }
+    h.shell.frame(h.now);
+    // The group's heading, painted from its list's view.
+    let group = shown_from(&h, "COMPANIES");
+    assert!(group.ends_with(" 2"), "{group:?}");
+    // A section's heading, painted from the grid.
+    let section = shown_from(&h, "CHANNELS ");
+    assert!(section.ends_with(" 3"), "{section:?}");
+    same_both_ways("rest-heading-counts", &mut h);
 }

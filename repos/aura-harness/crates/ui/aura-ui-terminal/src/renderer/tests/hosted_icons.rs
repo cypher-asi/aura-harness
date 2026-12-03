@@ -148,6 +148,18 @@ fn the_section_headings_chevrons_are_hosted_in_place() {
 }
 
 #[test]
+fn the_footers_local_mark_is_the_laptop_and_the_docks_home_the_house() {
+    let (plain, hosted) = twin(|_| {});
+    let found = icons_in_place(&plain, &hosted);
+    assert_has(&found, &[Icon::Laptop, Icon::Home]);
+    let footer = hosted.area.height - 1;
+    let on_footer =
+        |c: char| (0..hosted.area.width).any(|x| hosted[(x, footer)].symbol().starts_with(c));
+    assert!(on_footer(Icon::Laptop.codepoint()), "local is the laptop");
+    assert!(!on_footer(Icon::Home.codepoint()), "not Home's house");
+}
+
+#[test]
 fn a_channels_info_headings_are_hosted_in_place() {
     let plain_app = || super::channels::channel_info_app(None);
     let mut plain = plain_app();

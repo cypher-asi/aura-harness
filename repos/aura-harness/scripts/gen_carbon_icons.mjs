@@ -7,9 +7,9 @@
 // It fetches the 32-unit SVGs of the pinned @carbon/icons from jsDelivr and
 // keeps only their path data, so nothing but strings is bundled. An icon
 // drawn with anything other than plain `<path d>` or a plain `<circle>`,
-// which becomes the same circle as two arcs (a rect, a transform, a fill
-// rule or an opacity), stops it: the Rust side fills
-// paths with the nonzero rule and nothing else.
+// which becomes the same circle as two arcs (a rect, a transform past a
+// hundredth of a unit, a fill rule or an opacity), stops it: the Rust side
+// fills paths with the nonzero rule and nothing else.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -53,6 +53,7 @@ const ICONS = [
   ["SUBTRACT", "subtract"],
   ["CHEVRON_RIGHT", "chevron--right"],
   ["CHEVRON_DOWN", "chevron--down"],
+  ["LAPTOP", "laptop"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -81,8 +82,12 @@ function paths(name, svg) {
       out.push(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`);
       continue;
     }
-    const path = element.match(/^<path d="([^"]+)"\s*\/>$/);
-    if (!path) {
+    const path = element.match(/^<path d="([^"]+)"(?: transform="translate\(([-\d.]+)[ ,]+([-\d.]+)\)")?\s*\/>$/);
+    // A translate of a hundredth of a unit or less (Carbon's `laptop`
+    // nudges its screen by .005) moves nothing at the sizes we draw, so
+    // it is dropped; anything larger would move the outline and stops us.
+    const shifted = path && [path[2], path[3]].some((v) => v !== undefined && Math.abs(Number(v)) > 0.01);
+    if (!path || shifted) {
       throw new Error(`${name}: only plain <path d> is drawn, found ${element}`);
     }
     // One space for each run of whitespace, so the strings stay short.

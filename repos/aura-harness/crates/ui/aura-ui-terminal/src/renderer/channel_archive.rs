@@ -1,6 +1,7 @@
 //! The ACTIVE and ARCHIVED sections of a channel's MEMBERS. ACTIVE is one
-//! header row and starts open. ARCHIVED, once a member is archived, is
-//! its header on the next row and starts folded. Opened, it lists the
+//! header row, ending in how many members it lists, and starts open.
+//! ARCHIVED, once a member is archived, is its header on the next row,
+//! ending in how many are archived, and starts folded. Opened, it lists the
 //! archived members under a one-row heading for each day they were
 //! archived on, the newest first (see `day_heading`), each archived
 //! member two rows as a member does, in gray: the gray dot of an agent
@@ -11,10 +12,10 @@
 //! stays archived.
 //!
 //! ```text
-//!  ▾  ACTIVE
+//!  ▾  ACTIVE                     1
 //!  ●  rust-engineer             REN4
 //!     Working…
-//!  ▾  ARCHIVED
+//!  ▾  ARCHIVED                   1
 //!  ▾  YESTERDAY
 //!  ●  reviewer                  REV2
 //!     Review the parser
@@ -55,7 +56,8 @@ pub(super) fn row(
     theme: &Theme,
 ) -> Option<ListRow> {
     if index == app.channel_active_header() {
-        return Some(section(app, index, "ACTIVE", app.channel_active_open()));
+        let shown = ("ACTIVE", channel.members.len(), app.channel_active_open());
+        return Some(section(app, index, shown));
     }
     if let Some(day) = app.channel_archive_day_at(index) {
         let open = app.channel_day_open(DayList::Archived, day);
@@ -65,7 +67,9 @@ pub(super) fn row(
     }
     let header = app.channel_archive_header()?;
     if index == header {
-        return Some(section(app, index, "ARCHIVED", app.channel_archive_open()));
+        let archived = channel.archived_members.len();
+        let shown = ("ARCHIVED", archived, app.channel_archive_open());
+        return Some(section(app, index, shown));
     }
     let member = channel
         .archived_members
@@ -75,11 +79,12 @@ pub(super) fn row(
     )))
 }
 
-/// A section header on one row: its chevron, lit while the pointer is on
-/// it.
-fn section(app: &App, index: usize, label: &str, open: bool) -> ListRow {
+/// A section header on one row: its chevron, its label and how many
+/// members it holds, lit while the pointer is on it.
+fn section(app: &App, index: usize, (label, count, open): (&str, usize, bool)) -> ListRow {
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
-    ListRow::Heading(ListHeading::foldable(label, open).with_hover(hovered))
+    let heading = ListHeading::foldable(label, open).with_count(count);
+    ListRow::Heading(heading.with_hover(hovered))
 }
 
 /// An archived member, in gray, with the dot of an agent row and the cloud

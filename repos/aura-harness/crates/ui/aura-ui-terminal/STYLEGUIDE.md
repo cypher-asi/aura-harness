@@ -509,18 +509,19 @@ CHANNELS can sort its channels into the user's groups, such as
 heading, so a list with no groups looks as it always did. Each group
 follows in the order it was made, under a blank row (none above the
 first row of the list) and its heading, the standard list heading
-(`components::ListHeading`): its chevron in the icon column and its name
-in capitals where channel names start. A click on a heading folds or
-opens its group, which keeps the fold. Inside a group, channels keep the
+(`components::ListHeading`): its chevron in the icon column, its name
+in capitals where channel names start, and how many channels it holds
+at its right end, in `muted`, folded or not. A click on a heading folds
+or opens its group, which keeps the fold. Inside a group, channels keep the
 user's dragged order; a drag moves a channel only within its section.
 
 ```text
  #  zode
 
- ▾  COMPANIES
+ ▾  COMPANIES              1
  #  acme
 
- ▸  PERSONAL
+ ▸  PERSONAL               3
 ```
 
 Everything else is in the right-click menus, the standard menu:
@@ -802,7 +803,7 @@ under a fold arrow, then the timeline, newest first.
 ├──────────────────────────────────────────────┤
 │  →  Add a follow-up                          │
 └──────────────────────────────────────────────┘
- qwen3:4b · 2 calls     ● Ready  ⌂ local  ◔ 23%
+ qwen3:4b · 2 calls    ● Ready  💻 local  ◔ 23%
 ```
 
 - **Context ring**: how full the agent's context window is ends the
@@ -834,7 +835,7 @@ under a fold arrow, then the timeline, newest first.
          │ █ Tools                           8.0k │
          │ █ Messages                       37.5k │
          └───────────────────── click for details ┘
-                            ● Ready  ⌂ local  ◔ 25%
+                           ● Ready  💻 local  ◔ 25%
 ```
 
 - **CONTEXT panel**: a click on the ring, or `/context`, opens the
@@ -1104,9 +1105,11 @@ under a fold arrow, then the timeline, newest first.
   right, on the screen's last row. Parts that don't fit drop from the
   right.
 - **Placement switch**: the footer's right end, two columns before the
-  context ring, `⌂ local` in `muted` or `☁  cloud` in `primary`, with
+  context ring, `💻 local` in `muted` or `☁  cloud` in `primary`, with
   the machine's state when it isn't ready and the owner for another
-  user's agent. Under the pointer it lights
+  user's agent. Local's mark is `Icon::Laptop` (Carbon's `laptop` on the
+  desktop), "this machine": never Home's house, which is the dock's Home
+  app, nor HOST's `screen`. Both marks take two columns. Under the pointer it lights
   like a button: a `surface_hover` fill one column past each side of the
   label, which reads in `foreground`. It doesn't light while it shows a
   move or on another user's agent. A click shows the move at once: a
@@ -1234,7 +1237,16 @@ column with its panel; the agents panel stays.
   plain one is a label in capitals from the icon column (INTEGRATIONS'
   vault sections); a foldable one has its chevron in the icon column
   and its label where names start (MEMBERS' ACTIVE and ARCHIVED, and
-  every day heading: ARCHIVE, TASKS, QUEUE, HISTORY). The chevron is
+  every day heading: ARCHIVE, TASKS, QUEUE, HISTORY). A heading over a
+  whole list it folds away ends in how many items the list holds
+  (`ListHeading::with_count`): the left panel's sections, CHANNELS'
+  groups (the channels still listed) and MEMBERS' ACTIVE and ARCHIVED.
+  The count sits one column in from the right border in `muted`, on the
+  heading's fill, as a row's time does; a label too long is cut, never
+  the count, and a heading being renamed shows none. Day headings and
+  INFO's sections have no count: a day is a date, and INFO's MEMBERS
+  says `N agents` already. The desktop draws the same count in the same
+  columns. The chevron is
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list
   handed over as a view (`Body::draw_rows`) and the agents panel's

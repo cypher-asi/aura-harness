@@ -73,25 +73,21 @@ impl BarParts {
             .and_then(|button| Some((button, button.cell?)));
         let tabs = &header.tabs;
         let icon_tab = tabs.icon_tab.and_then(|icon| icon.cell);
-        let leads = tabs.lead_icons.iter().filter_map(|icon| icon.cell);
         // A tabbed bar's buttons each sit after a divider of their own, and
         // its tabs stop at the first of those.
         let button_dividers: Vec<u16> = if tabs.layout.cells.is_empty() {
             Vec::new()
         } else {
-            leads
-                .chain(
-                    [
-                        icon_tab,
-                        scope.map(|(_, cell)| cell),
-                        expand.map(|(_, cell)| cell),
-                    ]
-                    .into_iter()
-                    .flatten(),
-                )
-                .map(|cell| cell.x.saturating_sub(bar.x).saturating_sub(1))
-                .filter(|&column| column > 0 && column < last)
-                .collect()
+            [
+                icon_tab,
+                scope.map(|(_, cell)| cell),
+                expand.map(|(_, cell)| cell),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|cell| cell.x.saturating_sub(bar.x).saturating_sub(1))
+            .filter(|&column| column > 0 && column < last)
+            .collect()
         };
         let limit = button_dividers.iter().copied().min().unwrap_or(last);
         let dividers: Vec<u16> = tabs

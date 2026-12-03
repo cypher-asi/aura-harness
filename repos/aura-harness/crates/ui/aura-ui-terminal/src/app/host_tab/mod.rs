@@ -2,7 +2,7 @@
 //! side tab: the vital facts of the host the agent on screen runs on.
 //!
 //! The switch sits at the right end of the footer, after the status
-//! (`● Ready  ⌂ local`). Clicking it, `/cloud` and `/local` send
+//! (`● Ready  💻 local`). Clicking it, `/cloud` and `/local` send
 //! [`UiEvent::SetPlacement`] and show the move at once; the app answers
 //! with [`crate::events::UiCommand::SetPlacement`] as the move starts and
 //! again when it ends, which confirms the switch or puts it back. A busy

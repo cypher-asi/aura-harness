@@ -10,9 +10,9 @@
 //! in a close box; a panel that expands to fill the window has an expand
 //! box left of it. A panel whose lists can show the whole project's items
 //! rather than the active agent's ends in a `*` box, outlined like a shown
-//! tab while it is on, left of its expand box. A tab shown as its icon,
-//! HOST's computer or BENCH's tools, has a square box left of that, lit
-//! as the other tabs are.
+//! tab while it is on, left of its expand box. The one tab shown as its
+//! icon, HOST's computer, has a square box left of that, lit as the other
+//! tabs are.
 //!
 //! The dividers between panels live here too: bands over the gap between
 //! two panels and the border right of it, which drag to move the border.

@@ -67,7 +67,7 @@ pub enum Icon {
     Restore,
     /// Runs in the cloud (`cloud`)
     Cloud,
-    /// Runs on this machine (`home`)
+    /// The Home app, in the dock (`home`)
     Home,
     /// Attach a file (`attachment`)
     Attach,
@@ -96,11 +96,13 @@ pub enum Icon {
     FoldOpen,
     /// What ends a menu row that opens a submenu (`chevron--right`)
     Submenu,
+    /// This machine, where a local agent runs (`laptop`)
+    Laptop,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -132,6 +134,7 @@ impl Icon {
         Self::FoldClosed,
         Self::FoldOpen,
         Self::Submenu,
+        Self::Laptop,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -168,6 +171,7 @@ impl Icon {
             Self::FoldClosed => "▸",
             Self::FoldOpen => "▾",
             Self::Submenu => "›",
+            Self::Laptop => "💻",
         }
     }
 
@@ -210,6 +214,7 @@ impl Icon {
             Self::FoldClosed => "\u{10F01C}",
             Self::FoldOpen => "\u{10F01D}",
             Self::Submenu => "\u{10F01E}",
+            Self::Laptop => "\u{10F01F} ",
         }
     }
 
@@ -275,6 +280,7 @@ impl Icon {
             Self::Subtract => "subtract",
             Self::FoldClosed | Self::Submenu => "chevron--right",
             Self::FoldOpen => "chevron--down",
+            Self::Laptop => "laptop",
         }
     }
 
@@ -311,6 +317,7 @@ impl Icon {
             Self::Subtract => carbon::SUBTRACT,
             Self::FoldClosed | Self::Submenu => carbon::CHEVRON_RIGHT,
             Self::FoldOpen => carbon::CHEVRON_DOWN,
+            Self::Laptop => carbon::LAPTOP,
         }
     }
 

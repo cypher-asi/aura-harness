@@ -203,6 +203,18 @@ fn glyph_picks_hosted_or_fallback() {
 }
 
 #[test]
+fn the_laptop_is_appended_after_the_submenu_mark_and_two_columns_wide() {
+    assert_eq!(u32::from(Icon::Submenu.codepoint()), 0x10_F01E);
+    assert_eq!(u32::from(Icon::Laptop.codepoint()), 0x10_F01F);
+    assert_eq!(Icon::Laptop.fallback(), "💻");
+    // Two columns either way, as the cloud's mark is.
+    assert_eq!(Icon::Laptop.hosted(), "\u{10F01F} ");
+    assert_eq!(Icon::Laptop.carbon_name(), "laptop");
+    assert_ne!(Icon::Laptop.segments(), Icon::Home.segments());
+    assert_ne!(Icon::Laptop.segments(), Icon::Computer.segments());
+}
+
+#[test]
 fn every_carbon_name_is_in_the_notice() {
     let notice = include_str!("../../assets/carbon/NOTICE.md");
     for icon in Icon::ALL {

@@ -30,14 +30,16 @@ impl PlacementView {
     }
 
     /// The mark before the footer's label and after a cloud agent's name:
-    /// [`Icon::Home`] or [`Icon::Cloud`], drawn by the front end when it
-    /// draws icons itself (`hosted`). The cloud's second column is blank:
-    /// one column is too narrow to make a cloud out, so the desktop window
-    /// draws it across both.
+    /// [`Icon::Laptop`] for this machine (not [`Icon::Home`], the dock's
+    /// Home app) or [`Icon::Cloud`], drawn by the front end when it draws
+    /// icons itself (`hosted`). Both take two columns: the cloud's second
+    /// is blank, since one column is too narrow to make a cloud out, so
+    /// the desktop window draws it across both, and the laptop's glyph
+    /// is wide.
     #[must_use]
     pub fn mark(self, hosted: bool) -> String {
         match self {
-            Self::Local => Icon::Home.glyph(hosted).to_owned(),
+            Self::Local => Icon::Laptop.glyph(hosted).to_owned(),
             Self::Cloud => format!("{} ", Icon::Cloud.glyph(hosted)),
         }
     }
@@ -321,5 +323,16 @@ mod tests {
         assert_eq!(PlacementView::default(), PlacementView::Local);
         assert_eq!(PlacementView::Local.moving_label(), "moving to cloud");
         assert_eq!(PlacementView::Cloud.moving_label(), "bringing back");
+    }
+
+    #[test]
+    fn the_local_mark_is_the_laptop_not_homes_house() {
+        assert_eq!(PlacementView::Local.mark(false), "💻");
+        assert_eq!(PlacementView::Local.mark(true), Icon::Laptop.hosted());
+        for hosted in [false, true] {
+            let mark = PlacementView::Local.mark(hosted);
+            assert!(!mark.contains(Icon::Home.codepoint()), "{mark:?}");
+            assert!(!mark.contains(Icon::Home.fallback()), "{mark:?}");
+        }
     }
 }

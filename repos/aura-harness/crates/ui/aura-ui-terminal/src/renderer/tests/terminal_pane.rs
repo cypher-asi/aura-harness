@@ -119,7 +119,7 @@ fn test_outer_text_is_inset_to_panel_borders() {
     assert_eq!(last_col(&rows[0]), inner_right, "{:?}", rows[0]);
     let (_, _, chat_right) = chat_panel(&rows);
     let status: Vec<char> = rows[rows.len() - 1].chars().collect();
-    // The placement switch (`⌂ local`) ends the footer.
+    // The placement switch (`💻 local`) ends the footer.
     assert_eq!(status[chat_right - 1], 'l', "{status:?}");
     assert_eq!(status[chat_right], ' ', "{status:?}");
 }

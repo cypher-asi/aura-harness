@@ -133,7 +133,7 @@ Read once at startup by `GateConfig::from_env` ([`crates/config/aura-config/src/
 
 ## Cloud agents (boxd)
 
-Any agent can run on its own [boxd](https://boxd.sh) microVM instead of this machine: flip the switch at the right of the footer (`⌂ local` / `☁ cloud`), or type `/cloud` and `/local`. The HOST side tab (after PROCESSES) shows the host the agent on screen runs on: this machine's name, OS, addresses, CPU, memory and disk, or the cloud machine's region, size, state, addresses, usage and cost. In project scope it lists every host of the project with its cost per hour.
+Any agent can run on its own [boxd](https://boxd.sh) microVM instead of this machine: flip the switch at the right of the footer (`💻 local` / `☁ cloud`), or type `/cloud` and `/local`. The HOST side tab (after PROCESSES) shows the host the agent on screen runs on: this machine's name, OS, addresses, CPU, memory and disk, or the cloud machine's region, size, state, addresses, usage and cost. In project scope it lists every host of the project with its cost per hour.
 
 Settings are read from the environment, which `.env` files can set: the `.env` found from the working directory upward first, then `AURA_HOME/.env` (`~/.aura/.env`), never overriding a variable already set. `aura cloud setup` (or `/cloud setup`) signs in with the `boxd` CLI, mints a key and writes it to `AURA_HOME/.env` with mode `600`. A key added later is picked up the next time cloud mode is used; no restart. `aura cloud status` shows what is loaded, with the key redacted.
 

@@ -425,3 +425,35 @@ fn a_leading_plan_command_is_drawn_in_the_accent() {
     let (_, slash) = find_cell(&buffer, row, "/plan").unwrap();
     assert_eq!(slash.fg, Some(accent));
 }
+
+#[test]
+fn test_a_channel_groups_heading_ends_in_its_channel_count_folded_or_not() {
+    use crate::events::{ChannelSummary, UiCommand};
+    let mut app = channels_app();
+    let channel = |id: &str| ChannelSummary {
+        id: id.to_string(),
+        slug: id.to_string(),
+        coordinator_id: format!("co-{id}"),
+        ..ChannelSummary::default()
+    };
+    let channels = ["zode", "acme", "globex", "solo"].map(channel).to_vec();
+    app.process_command(UiCommand::SetChannels(channels));
+    let id = app.add_channel_group().expect("room for a group");
+    assert!(app.rename_channel_group(&id, "companies"));
+    for member in ["acme", "globex"] {
+        assert!(app.move_channel_to_group(member, Some(&id)));
+    }
+    let heading = |app: &mut crate::App| {
+        let rows = render_rows(app, 120);
+        let row = rows.iter().find(|row| row.contains("COMPANIES")).cloned();
+        let row = row.unwrap_or_else(|| panic!("no group in:\n{}", rows.join("\n")));
+        let from = &row[row.find("COMPANIES").unwrap_or(0)..];
+        from.split('│').next().unwrap_or("").trim_end().to_string()
+    };
+    assert!(heading(&mut app).ends_with(" 2"), "{:?}", heading(&mut app));
+    app.toggle_channel_group(&id);
+    assert!(
+        heading(&mut app).ends_with(" 2"),
+        "folded, it says what it hides"
+    );
+}
