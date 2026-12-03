@@ -32,7 +32,7 @@ use crate::error::{CloudError, CloudResult};
 /// What a picked-up turn's chat and its agent's row say while the hub
 /// reconnects to its machine.
 pub const RECONNECTING: &str = "Reconnecting…";
-/// What they say once it is reconnected and follows the turn.
+/// What they say once it is reconnected, caught up and follows the turn.
 pub const RECONNECTED: &str = "Following its turn on the cloud machine";
 /// Reconnects at once.
 pub const RECONNECTS_AT_ONCE: usize = 8;
@@ -44,10 +44,21 @@ pub const RECONNECT_DELAYS: [Duration; 4] = [
     Duration::from_secs(30),
 ];
 
+/// A node reached to follow a turn on it.
+pub(super) struct Reached {
+    pub(super) node: NodeClient,
+    /// Whether the [`BootStage::Reattach`] stage was begun: the follow
+    /// ends it once it caught up, then says [`RECONNECTED`]. A machine
+    /// that had to be woken shows its wake instead.
+    pub(super) reattaching: bool,
+}
+
 impl CloudHub {
     /// Reach `hex`'s node to follow the turn running on it: reconnect to
     /// a machine that is up, retrying with backoff, and wake only one that
-    /// sleeps. Shows the claim's progress on `tx`.
+    /// sleeps. Shows the claim's progress on `tx`. A reconnect leaves the
+    /// [`BootStage::Reattach`] stage begun for its caller to end: the
+    /// console stays open, and nothing else is said on `tx`, until then.
     ///
     /// # Errors
     ///
@@ -56,7 +67,7 @@ impl CloudHub {
         self: &Arc<Self>,
         hex: &str,
         tx: &mpsc::Sender<RemoteEvent>,
-    ) -> CloudResult<NodeClient> {
+    ) -> CloudResult<Reached> {
         let _ = tx.send(RemoteEvent::Status(RECONNECTING.into())).await;
         let (boot, forward) = shown_on(tx);
         boot.plan(&[BootStage::Claim, BootStage::Reattach]);
@@ -68,7 +79,8 @@ impl CloudHub {
             self.reconnect_retrying(hex, &boot).await
         };
         if matches!(reached, Ok(Some(_))) {
-            // Ended by the turn's stream once it attaches ([`super::follow`]).
+            // Ended by the turn's follow once it caught up
+            // ([`super::follow`]).
             boot.begin(BootStage::Reattach);
         }
         drop(boot);
@@ -76,12 +88,18 @@ impl CloudHub {
         match reached {
             Ok(Some(node)) => {
                 self.ensure_link(hex);
-                let _ = tx.send(RemoteEvent::Status(RECONNECTED.into())).await;
-                Ok(node)
+                Ok(Reached {
+                    node,
+                    reattaching: true,
+                })
             }
             Ok(None) => {
                 tracing::info!(agent = %hex, "a marked cloud turn's machine sleeps; waking it to copy the turn");
-                self.wake_for_turn(hex, tx).await
+                let node = self.wake_for_turn(hex, tx).await?;
+                Ok(Reached {
+                    node,
+                    reattaching: false,
+                })
             }
             Err(err) => Err(err),
         }
