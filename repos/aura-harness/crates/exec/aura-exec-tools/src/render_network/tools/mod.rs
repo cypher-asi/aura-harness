@@ -6,12 +6,15 @@ mod args;
 mod read;
 mod schemas;
 mod spend;
+mod transfer;
 
 use super::api::{ApiCall, RenderApi};
 use super::ledger::SpendLedger;
 use super::limits::SpendLimits;
+use super::transfer::{TransferLimits, Transfers};
 use super::{AccessToken, RenderError};
 use serde_json::Value;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What a tool's calls do, for the approval prompt and the panel.
@@ -38,6 +41,12 @@ pub enum RenderOp {
     JobStatus,
     /// What a job would cost
     Estimate,
+    /// Where this agent's uploads and downloads are
+    TransferStatus,
+    /// Upload a scene archive from the workspace
+    UploadScene,
+    /// Download a job's approved frames into the workspace
+    DownloadOutputs,
     /// Cancel a job
     CancelJob,
     /// Submit a job
@@ -48,12 +57,15 @@ pub enum RenderOp {
 
 impl RenderOp {
     /// Every operation, reads first.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Account,
         Self::ListScenes,
         Self::ListJobs,
         Self::JobStatus,
         Self::Estimate,
+        Self::TransferStatus,
+        Self::UploadScene,
+        Self::DownloadOutputs,
         Self::CancelJob,
         Self::CreateJob,
         Self::ApproveFrames,
@@ -68,6 +80,9 @@ impl RenderOp {
             Self::ListJobs => "list_jobs",
             Self::JobStatus => "job_status",
             Self::Estimate => "estimate",
+            Self::TransferStatus => "transfer_status",
+            Self::UploadScene => "upload_scene",
+            Self::DownloadOutputs => "download_outputs",
             Self::CancelJob => "cancel_job",
             Self::CreateJob => "create_job",
             Self::ApproveFrames => "approve_frames",
@@ -88,14 +103,16 @@ impl RenderOp {
             | Self::ListScenes
             | Self::ListJobs
             | Self::JobStatus
-            | Self::Estimate => ToolKind::Read,
-            Self::CancelJob => ToolKind::Write,
+            | Self::Estimate
+            | Self::TransferStatus => ToolKind::Read,
+            Self::CancelJob | Self::UploadScene | Self::DownloadOutputs => ToolKind::Write,
             Self::CreateJob | Self::ApproveFrames => ToolKind::Spends,
         }
     }
 
     /// The API calls it can't work without. `estimate` needs none: it
-    /// falls back to Render's formula.
+    /// falls back to Render's formula; nor does `transfer_status`, which
+    /// reads the transfers table.
     #[must_use]
     pub const fn needs(self) -> &'static [ApiCall] {
         match self {
@@ -103,7 +120,9 @@ impl RenderOp {
             Self::ListScenes => &[ApiCall::ListScenes],
             Self::ListJobs => &[ApiCall::ListJobs],
             Self::JobStatus => &[ApiCall::Job],
-            Self::Estimate => &[],
+            Self::Estimate | Self::TransferStatus => &[],
+            Self::UploadScene => &[ApiCall::StartUpload, ApiCall::FinishUpload],
+            Self::DownloadOutputs => &[ApiCall::JobOutputs],
             Self::CancelJob => &[ApiCall::CancelJob],
             // The balance is checked before every submit.
             Self::CreateJob => &[ApiCall::Account, ApiCall::CreateJob],
@@ -112,9 +131,13 @@ impl RenderOp {
     }
 
     /// Whether `api` can make every call it needs: only such tools are
-    /// offered to agents.
+    /// offered to agents. `transfer_status` is offered with either
+    /// transfer tool, since there is nothing to follow without one.
     #[must_use]
     pub fn is_backed_by(self, api: &dyn RenderApi) -> bool {
+        if self == Self::TransferStatus {
+            return Self::UploadScene.is_backed_by(api) || Self::DownloadOutputs.is_backed_by(api);
+        }
         self.needs().iter().all(|call| api.supports(*call))
     }
 
@@ -144,6 +167,15 @@ pub struct RenderSession {
     pub token: AccessToken,
     /// The calling agent (hex id), or `unknown`
     pub agent: String,
+    /// The calling agent's workspace, where transfers read and write;
+    /// `None` when the caller has none (transfers are refused)
+    pub workspace: Option<PathBuf>,
+    /// Whether the call came from a cloud machine through the hub
+    pub from_cloud: bool,
+    /// Running and recent transfers
+    pub transfers: Arc<Transfers>,
+    /// How big transfers may be
+    pub transfer_limits: TransferLimits,
 }
 
 impl RenderSession {
@@ -155,8 +187,14 @@ impl RenderSession {
     /// Bad arguments, a refused limit, a call the backend can't make, a
     /// ledger that can't be read, and Render failures.
     pub async fn call(&self, op: RenderOp, args: &Value) -> Result<Value, RenderError> {
-        if let Some(call) = op.needs().iter().find(|call| !self.api.supports(**call)) {
-            return Err(RenderError::NotPublished { call: call.name() });
+        if !op.is_backed_by(self.api.as_ref()) {
+            let needs = match op {
+                RenderOp::TransferStatus => RenderOp::DownloadOutputs.needs(),
+                other => other.needs(),
+            };
+            let call = needs.iter().find(|call| !self.api.supports(**call));
+            let call = call.map_or("transfer", |call| call.name());
+            return Err(RenderError::NotPublished { call });
         }
         let answer = match op {
             RenderOp::Account => read::account(self).await,
@@ -164,6 +202,9 @@ impl RenderSession {
             RenderOp::ListJobs => read::list_jobs(self, args).await,
             RenderOp::JobStatus => read::job_status(self, args).await,
             RenderOp::Estimate => read::estimate(self, args).await,
+            RenderOp::TransferStatus => transfer::status(self, args),
+            RenderOp::UploadScene => transfer::upload_scene(self, args).await,
+            RenderOp::DownloadOutputs => transfer::download_outputs(self, args).await,
             RenderOp::CancelJob => spend::cancel_job(self, args).await,
             RenderOp::CreateJob => spend::create_job(self, args).await,
             RenderOp::ApproveFrames => spend::approve_frames(self, args).await,

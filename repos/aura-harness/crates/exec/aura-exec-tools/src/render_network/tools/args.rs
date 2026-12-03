@@ -109,7 +109,7 @@ fn tier(tool: &str, args: &Value) -> Result<Tier, RenderError> {
         .ok_or_else(|| RenderError::invalid(tool, "`tier` must be economy or priority"))
 }
 
-fn renderer(tool: &str, args: &Value) -> Result<Option<Renderer>, RenderError> {
+pub(super) fn renderer(tool: &str, args: &Value) -> Result<Option<Renderer>, RenderError> {
     optional_string(tool, args, "renderer")?
         .map(|name| {
             Renderer::parse(&name).ok_or_else(|| {

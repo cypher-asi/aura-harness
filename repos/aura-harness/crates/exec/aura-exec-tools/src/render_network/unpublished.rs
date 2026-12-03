@@ -3,6 +3,7 @@
 //! and invents no endpoint.
 
 use super::api::{Account, ApiCall, FrameSelection, Job, JobRequest, RenderApi, Scene};
+use super::transfer::{OutputFile, PartReceipt, UploadPlan, UploadRequest};
 use super::{AccessToken, RenderError};
 use async_trait::async_trait;
 
@@ -63,5 +64,30 @@ impl RenderApi for UnpublishedApi {
 
     async fn cancel_job(&self, _token: &AccessToken, _job_id: &str) -> Result<(), RenderError> {
         not_published(ApiCall::CancelJob)
+    }
+
+    async fn start_upload(
+        &self,
+        _token: &AccessToken,
+        _request: &UploadRequest,
+    ) -> Result<UploadPlan, RenderError> {
+        not_published(ApiCall::StartUpload)
+    }
+
+    async fn finish_upload(
+        &self,
+        _token: &AccessToken,
+        _upload_id: &str,
+        _parts: &[PartReceipt],
+    ) -> Result<Scene, RenderError> {
+        not_published(ApiCall::FinishUpload)
+    }
+
+    async fn job_outputs(
+        &self,
+        _token: &AccessToken,
+        _job_id: &str,
+    ) -> Result<Vec<OutputFile>, RenderError> {
+        not_published(ApiCall::JobOutputs)
     }
 }
