@@ -435,13 +435,14 @@ fn a_front_end_that_draws_icons_gets_stop_and_attach_in_the_same_cells() {
     let (hosted_stop, hosted_attach, stop_label, attach_glyph) = busy(true);
     assert_eq!(
         (plain_stop.as_str(), plain_attach.as_str()),
-        ("■ Stop", "+")
+        ("■ Stop", "+ ")
     );
     assert_eq!(
         (hosted_stop, hosted_attach),
         (stop, attach),
         "the same cells"
     );
+    assert_eq!(attach.width, 2, "the + and the cell its icon spills into");
     assert_eq!(stop_label, format!("{} Stop", Icon::Stop.hosted()));
-    assert_eq!(attach_glyph, Icon::Attach.hosted());
+    assert_eq!(attach_glyph, format!("{} ", Icon::Add.hosted()));
 }

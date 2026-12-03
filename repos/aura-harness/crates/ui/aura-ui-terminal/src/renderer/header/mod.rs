@@ -14,7 +14,7 @@ use crate::animation::AccentSpan;
 use crate::app::tab_bar::TabLayout;
 #[cfg(doc)]
 use crate::app::SideScope;
-use crate::app::{ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab};
+use crate::app::{AgentsTab, ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab};
 use crate::renderer::text::display_width;
 use crate::{App, Icon, Theme};
 pub(in crate::renderer) use draw::draw_centered;
@@ -124,6 +124,10 @@ pub(super) struct BarEnd {
     /// the first button
     pub tabs: u16,
     pub icon: Option<Rect>,
+    /// The cells of more icon tabs, left of `icon`, from left to right
+    /// (see [`bar_end_led`]); as many as asked for, or none on a bar too
+    /// narrow for icons
+    pub leads: Vec<Rect>,
     pub scope: Option<Rect>,
     pub expand: Option<Rect>,
 }
@@ -145,12 +149,30 @@ pub(super) struct BarEnd {
 /// its tabs; under [`SCOPE_MIN_WIDTH`] it has no buttons.
 pub(super) fn bar_end<T: Copy + PartialEq>(
     bar: Rect,
+    end: (Option<&str>, bool, bool),
+    layout: impl Fn(u16) -> TabLayout<T>,
+) -> BarEnd {
+    bar_end_led(bar, &[], end, layout)
+}
+
+/// [`bar_end`] with more icon tabs, `leads` from left to right, each in a
+/// cell of its own left of the icon's: the agents panel's Archive box and
+/// Integrations plug before BENCH's wrench.
+pub(super) fn bar_end_led<T: Copy + PartialEq>(
+    bar: Rect,
+    leads: &[&str],
     (icon, scope, expand): (Option<&str>, bool, bool),
     layout: impl Fn(u16) -> TabLayout<T>,
 ) -> BarEnd {
     let room = bar.width >= SCOPE_MIN_WIDTH && bar.height > 0;
     let width_of = |icon: &str| u16::try_from(display_width(icon)).unwrap_or(u16::MAX);
     let icon = icon.filter(|_| room).map(width_of);
+    let leads: Vec<u16> = if room {
+        leads.iter().map(|lead| width_of(lead)).collect()
+    } else {
+        Vec::new()
+    };
+    let icon = (icon, leads.as_slice());
     let scope = scope && room;
     let expand = expand && bar.width >= EXPAND_MIN_WIDTH && bar.height > 0;
     // Padded buttons without the expand button leave the tabs about the
@@ -167,7 +189,7 @@ pub(super) fn bar_end<T: Copy + PartialEq>(
 /// `padding` columns wider than its label.
 fn lay_out_end(
     bar: Rect,
-    (icon, scope, expand): (Option<u16>, bool, bool),
+    ((icon, leads), scope, expand): ((Option<u16>, &[u16]), bool, bool),
     padding: u16,
 ) -> BarEnd {
     let row = label_row(bar);
@@ -184,9 +206,17 @@ fn lay_out_end(
     let expand = place(expand.then_some(1));
     let scope = place(scope.then_some(1));
     let icon = place(icon);
+    // Placed from the right, so the rightmost lead first.
+    let mut leads: Vec<Rect> = leads
+        .iter()
+        .rev()
+        .filter_map(|&lead| place(Some(lead)))
+        .collect();
+    leads.reverse();
     BarEnd {
         tabs: (right + 1).saturating_sub(bar.x).min(bar.width),
         icon,
+        leads,
         scope,
         expand,
     }
@@ -296,6 +326,12 @@ impl HostTab for () {
     }
 }
 
+impl HostTab for AgentsTab {
+    fn pane_tab(self) -> Option<PaneTab> {
+        Some(PaneTab::Agents(self))
+    }
+}
+
 impl HostTab for ChatTab {
     fn pane_tab(self) -> Option<PaneTab> {
         Some(PaneTab::Chat(self))
@@ -334,6 +370,11 @@ impl<T: HostTab> PanelHeader<'_, T> {
                 .filter_map(|cell| cell.tab.pane_tab())
                 .collect(),
             icon_tab: tabs.icon_tab.and_then(|icon| icon.tab.pane_tab()),
+            lead_icon_tabs: tabs
+                .lead_icons
+                .iter()
+                .filter_map(|icon| icon.tab.pane_tab())
+                .collect(),
             active: tabs.active.and_then(HostTab::pane_tab),
             accent,
             title: self.title.map(Title::shown),

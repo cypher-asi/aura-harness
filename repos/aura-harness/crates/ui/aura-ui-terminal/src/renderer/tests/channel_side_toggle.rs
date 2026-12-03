@@ -18,10 +18,9 @@ fn test_header_hamburger_hides_and_restores_the_channel_side_panel() {
     use crate::app::HoverTarget;
 
     let mut app = channel_info_app(None);
-    // The agent's own layout, which the channel's button leaves alone.
+    // The agent's own panels, which the button leaves alone.
     app.panels.record_visible = true;
     app.panels.sandbox_visible = false;
-    app.panels.side_column_hidden = Some((true, false));
     let rows = render_rows(&mut app, 140);
     assert!(rows[0].trim_end().ends_with('☰'), "{:?}", rows[0]);
     info_row(&rows, "COORDINATOR");
@@ -34,6 +33,7 @@ fn test_header_hamburger_hides_and_restores_the_channel_side_panel() {
 
     app.handle_mouse(click);
     assert!(!app.side_column_shown());
+    app.settle_side_slide();
     let hidden = render_rows(&mut app, 140);
     let screen = hidden.join("\n");
     assert!(!screen.contains("COORDINATOR"), "{screen}");
@@ -49,18 +49,15 @@ fn test_header_hamburger_hides_and_restores_the_channel_side_panel() {
         app.sandbox_panel_visible(),
         "the channel's panel comes back"
     );
+    app.settle_side_slide();
     let shown = render_rows(&mut app, 140);
     info_row(&shown, "COORDINATOR");
     assert_eq!(app.areas.sandbox, Some(side));
     assert_eq!(app.areas.chat.map(|chat| chat.width), Some(chat));
     assert_eq!(
-        (
-            app.panels.record_visible,
-            app.panels.sandbox_visible,
-            app.panels.side_column_hidden
-        ),
-        (true, false, Some((true, false))),
-        "the agent's layout is untouched"
+        (app.panels.record_visible, app.panels.sandbox_visible),
+        (true, false),
+        "the agent's panels are untouched"
     );
 }
 
@@ -107,6 +104,7 @@ fn test_a_channel_panel_the_hamburger_hid_leaves_no_member_rows_to_hover() {
     );
 
     app.toggle_side_column();
+    app.settle_side_slide();
     let hidden = render_rows(&mut app, 140);
     assert!(
         !hidden.join("\n").contains("subagent"),

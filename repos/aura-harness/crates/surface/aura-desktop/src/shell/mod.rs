@@ -357,12 +357,13 @@ impl Shell {
         let rendered = started.elapsed();
 
         let front = &self.tabs.front().tui;
-        // A notice, a tab's accent or a fold on the move is drawn every
-        // frame.
+        // A notice, a tab's accent, a fold or the right column on the move
+        // is drawn every frame.
         self.dirty = self.pointer.turning.active()
             || self.painter.chat().folding(now)
             || front.notice_animating()
-            || front.tabs_swiping();
+            || front.tabs_swiping()
+            || front.side_sliding();
         self.motion = false;
         self.glide.moved = self.easing();
         let animation = self.tabs.front().tui.animation_frame();

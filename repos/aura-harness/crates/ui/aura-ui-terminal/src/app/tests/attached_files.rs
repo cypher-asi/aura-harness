@@ -39,6 +39,22 @@ fn clicking_the_plus_asks_for_files() {
 }
 
 #[test]
+fn a_failed_picker_warns_and_asks_for_a_path_instead() {
+    let mut app = App::new();
+    type_keys(&mut app, "read ");
+    app.attach_picker_failed("no portal");
+    let (warning, _) = app.notification().expect("a warning");
+    assert!(
+        warning.contains("no portal") && warning.contains("path"),
+        "{warning}"
+    );
+    assert_eq!(app.state(), AppState::AttachPath);
+    assert!(app.input().is_empty(), "the draft is set aside");
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    assert_eq!(app.input(), "read ");
+}
+
+#[test]
 fn the_attach_prompt_attaches_a_path_and_gives_the_draft_back() {
     let dir = tempfile::tempdir().unwrap();
     let path = write(dir.path(), "my notes.md", b"# notes");

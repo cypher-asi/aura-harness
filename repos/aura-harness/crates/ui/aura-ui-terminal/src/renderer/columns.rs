@@ -4,25 +4,22 @@
 use crate::App;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
-/// Whether the right column (Record above Sandbox) has anything to show.
-fn right_column_visible(app: &App) -> bool {
-    app.record_panel_visible() || app.sandbox_panel_visible()
-}
-
 /// Split `area` into the Agents, Chat and right columns. Only `area`'s
-/// width decides where the columns go.
+/// width, and how open the hamburger has the right column
+/// ([`App::side_column_openness`]), decide where the columns go.
 ///
 /// The Agents column's width never depends on whether the right column
 /// is shown: opening or closing the right column only moves the Chat
-/// panel's right edge.
+/// panel's right edge. While it slides, the right column keeps to the
+/// right edge and is drawn narrower or wider.
 pub(super) fn columns(area: Rect, app: &App) -> (Option<Rect>, Rect, Option<Rect>) {
     let swarm_visible = app.swarm_panel_visible();
-    let right_visible = right_column_visible(app);
+    let openness = app.side_column_openness();
     let splits = app.pane_splits();
 
     let left = swarm_visible.then(|| agents_width(area.width, splits.agents));
     let used = left.map_or(0, |left| left + GUTTER);
-    let right = right_visible.then(|| {
+    let full = (openness > 0.0).then(|| {
         // What the Agents column and the Chat panel leave over.
         let room = area.width.saturating_sub(used + MIN_CHAT_WIDTH + GUTTER);
         let default = if swarm_visible {
@@ -36,6 +33,7 @@ pub(super) fn columns(area: Rect, app: &App) -> (Option<Rect>, Rect, Option<Rect
                 dragged(area.width, split).min(room)
             })
     });
+    let right = full.and_then(|full| slid_width(full, openness));
 
     let mut constraints = Vec::with_capacity(3);
     constraints.extend(left.map(Constraint::Length));
@@ -51,6 +49,22 @@ pub(super) fn columns(area: Rect, app: &App) -> (Option<Rect>, Rect, Option<Rect
     let right = right.map(|_| chunks[chunks.len() - 1]);
     (swarm, chat, right)
 }
+
+/// The right column's width `openness` of the way open, `full` wide when
+/// open. A column part way open narrower than [`MIN_SLID_WIDTH`] is not
+/// drawn: it has no room inside its borders.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn slid_width(full: u16, openness: f32) -> Option<u16> {
+    if openness >= 1.0 {
+        return Some(full);
+    }
+    let width = (f32::from(full) * openness.max(0.0)).round() as u16;
+    (width >= MIN_SLID_WIDTH).then_some(width)
+}
+
+/// Columns a sliding right column needs to be drawn: its two borders
+/// and a cell between them.
+const MIN_SLID_WIDTH: u16 = 3;
 
 /// Width of the Agents column in a `width`-wide row. A dragged divider
 /// leaves room for the Chat panel and a narrow right column beside it
@@ -89,7 +103,7 @@ pub(super) fn split_right_column(right: Option<Rect>, app: &App) -> (Option<Rect
     let Some(area) = right else {
         return (None, None);
     };
-    match (app.record_panel_visible(), app.sandbox_panel_visible()) {
+    match (app.record_panel_drawn(), app.sandbox_panel_drawn()) {
         (true, true) => {
             let constraints = app.pane_splits().records.map_or(
                 [Constraint::Percentage(50), Constraint::Percentage(50)],
@@ -108,5 +122,20 @@ pub(super) fn split_right_column(right: Option<Rect>, app: &App) -> (Option<Rect
         (true, false) => (Some(area), None),
         (false, true) => (None, Some(area)),
         (false, false) => (None, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_right_column_narrows_with_the_slide_and_goes_under_three_cells() {
+        assert_eq!(slid_width(30, 1.0), Some(30), "open");
+        assert_eq!(slid_width(30, 0.5), Some(15), "half way");
+        assert_eq!(slid_width(30, 0.1), Some(3), "its borders and a cell");
+        assert_eq!(slid_width(30, 0.05), None, "too narrow to draw");
+        assert_eq!(slid_width(30, 0.0), None, "closed");
+        assert_eq!(slid_width(2, 1.0), Some(2), "open keeps any width");
     }
 }

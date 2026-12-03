@@ -23,6 +23,7 @@ fn chrome(active: usize, accent: Option<AccentSpan>) -> Chrome {
         bar: Rect::new(0, 0, 80, 2),
         tabs: TABS.to_vec(),
         icon_tab: None,
+        lead_icon_tabs: Vec::new(),
         active: Some(TABS[active]),
         accent,
         title: None,

@@ -1,7 +1,7 @@
 //! Panel commands: which panels and tabs show.
 
 use crate::{
-    app::{AgentsTab, App, BenchMode, ChatTab, ShellApp},
+    app::{side_column::ColumnPanel, AgentsTab, App, BenchMode, ChatTab, ShellApp},
     events::UiEvent,
 };
 
@@ -36,9 +36,12 @@ impl App {
         true
     }
 
-    /// `/record`: show or hide the Record panel.
+    /// `/record`: show or hide the Record panel. With the right column
+    /// closed it opens with the Record panel alone.
     fn toggle_record_panel(&mut self) {
-        if self.side_maximized() {
+        if !self.panels.side_open {
+            self.reveal_column_panel(ColumnPanel::Records);
+        } else if self.side_maximized() {
             // Hidden under the side panel, it comes back.
             self.panels.side_expanded = false;
             self.panels.record_visible = true;
@@ -55,9 +58,14 @@ impl App {
         }
     }
 
-    /// `/files`: show or hide the sandbox panel.
+    /// `/files`: show or hide the sandbox panel. With the right column
+    /// closed it opens with the sandbox panel alone.
     fn toggle_sandbox_panel(&mut self) {
-        self.panels.sandbox_visible = !self.panels.sandbox_visible;
+        if self.panels.side_open {
+            self.panels.sandbox_visible = !self.panels.sandbox_visible;
+        } else {
+            self.reveal_column_panel(ColumnPanel::Side);
+        }
         if self.panels.sandbox_visible {
             self.sandbox.refresh();
         } else {

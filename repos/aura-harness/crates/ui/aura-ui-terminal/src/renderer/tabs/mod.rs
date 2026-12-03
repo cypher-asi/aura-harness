@@ -21,7 +21,7 @@ mod draw;
 use crate::animation::AccentSpan;
 use crate::app::tab_bar::TabLayout;
 #[cfg(doc)]
-use crate::app::SidePanelTab;
+use crate::app::{AgentsTab, SidePanelTab};
 pub(super) use draw::{draw_accent, draw_tabs, outline_cell, tab_style};
 use ratatui::layout::Rect;
 
@@ -31,7 +31,8 @@ use ratatui::layout::Rect;
 pub(super) struct IconTab<T> {
     pub tab: T,
     /// Two columns: HOST's computer and a blank (see
-    /// [`SidePanelTab::icon`])
+    /// [`SidePanelTab::icon`]), or the agents panel's archive box, plug
+    /// or wrench (see [`AgentsTab::icon`])
     pub icon: &'static str,
     /// Where it is drawn, from `header::bar_end`; `None` on a bar too
     /// narrow for it
@@ -47,6 +48,9 @@ pub(super) struct Tabs<T> {
     pub hovered: Option<T>,
     /// A tab drawn as its icon, left of any scope button
     pub icon_tab: Option<IconTab<T>>,
+    /// More tabs drawn as their icons, left of `icon_tab`, from left to
+    /// right
+    pub lead_icons: Vec<IconTab<T>>,
 }
 
 impl<T: Copy + PartialEq> Tabs<T> {
@@ -57,7 +61,13 @@ impl<T: Copy + PartialEq> Tabs<T> {
             active,
             hovered,
             icon_tab: None,
+            lead_icons: Vec::new(),
         }
+    }
+
+    /// Every tab drawn as its icon, from left to right.
+    pub(super) fn icons(&self) -> impl Iterator<Item = IconTab<T>> + '_ {
+        self.lead_icons.iter().copied().chain(self.icon_tab)
     }
 
     /// Every tab, left to right: the labelled ones, then the icons. The
@@ -67,7 +77,7 @@ impl<T: Copy + PartialEq> Tabs<T> {
             .cells
             .iter()
             .map(|cell| cell.tab)
-            .chain(self.icon_tab.map(|icon| icon.tab))
+            .chain(self.icons().map(|icon| icon.tab))
             .collect()
     }
 

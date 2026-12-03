@@ -9,7 +9,7 @@
 use super::attach::image_quad;
 use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, ChatColors, Spacing, SANS};
-use super::paint::{clip_into, pixels_of};
+use super::pixels::{clip_into, pixels_of};
 use super::thumbs::Thumbs;
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;

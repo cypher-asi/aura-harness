@@ -195,15 +195,28 @@ impl App {
         self.notifications.lifted.as_ref()
     }
 
-    /// Check if the Record panel is visible. It hides while the side
-    /// panel is maximized over it, and with no agent on screen.
+    /// Check if the Record panel is visible: wanted on screen
+    /// ([`Self::record_panel_wanted`]) and the right column open.
     #[must_use]
     pub fn record_panel_visible(&self) -> bool {
+        self.record_panel_wanted() && self.panels.side_open
+    }
+
+    /// Whether the Record panel belongs on screen, the hamburger aside. It
+    /// hides while the side panel is maximized over it, and with no agent
+    /// on screen.
+    pub(crate) fn record_panel_wanted(&self) -> bool {
         self.shell.app.is_home()
             && self.panels.record_visible
             && !self.panels.chat_expanded
             && !self.side_maximized()
             && !self.no_agent_on_screen()
+    }
+
+    /// Whether the Record panel is drawn this frame: wanted, in a column
+    /// open or sliding.
+    pub(crate) fn record_panel_drawn(&self) -> bool {
+        self.record_panel_wanted() && self.side_column_openness() > 0.0
     }
 
     /// Whether the side panel, shown, takes the Record panel's room too:
@@ -220,21 +233,29 @@ impl App {
         !self.shell.app.is_home() || (self.panels.swarm_visible && !self.panels.chat_expanded)
     }
 
-    /// Check if the Sandbox panel is visible. While a channel is open it
-    /// is the channel's panel, shown whatever the user did to the agent's
-    /// unless the hamburger button hid it; it hides with no agent on
-    /// screen, which leaves it nothing to show.
+    /// Check if the Sandbox panel is visible: wanted on screen
+    /// ([`Self::sandbox_panel_wanted`]) and the right column open.
     #[must_use]
     pub fn sandbox_panel_visible(&self) -> bool {
-        let shown = if self.channel_open() {
-            !self.panels.channel_side_hidden
-        } else {
-            self.panels.sandbox_visible
-        };
+        self.sandbox_panel_wanted() && self.panels.side_open
+    }
+
+    /// Whether the Sandbox panel belongs on screen, the hamburger aside.
+    /// While a channel is open it is the channel's panel, shown whatever
+    /// the user did to the agent's; it hides with no agent on screen,
+    /// which leaves it nothing to show.
+    pub(crate) fn sandbox_panel_wanted(&self) -> bool {
+        let shown = self.channel_open() || self.panels.sandbox_visible;
         // An open workflow's runs and settings take the right column, though
         // no agent is on screen with it.
         let something = !self.no_agent_on_screen() || self.workflow.is_some();
         self.shell.app.is_home() && shown && !self.panels.chat_expanded && something
+    }
+
+    /// Whether the Sandbox panel is drawn this frame: wanted, in a column
+    /// open or sliding.
+    pub(crate) fn sandbox_panel_drawn(&self) -> bool {
+        self.sandbox_panel_wanted() && self.side_column_openness() > 0.0
     }
 
     /// Whether the chat panel fills the screen, the other panels hidden.
@@ -267,61 +288,10 @@ impl App {
     }
 
     /// Whether the right column, the Record panel above the side panel,
-    /// is on screen.
+    /// is open and has something to show.
     #[must_use]
     pub fn side_column_shown(&self) -> bool {
         self.record_panel_visible() || self.sandbox_panel_visible()
-    }
-
-    /// Hide the right column, remembering which of its panels were shown,
-    /// or show those again, as the hamburger button at the right end of
-    /// the header does. With nothing remembered, or nothing to show, both
-    /// come back. While the chat is expanded the column is not on screen,
-    /// so the button restores the chat and shows the column.
-    ///
-    /// Only the panels' own flags change, so `/kernel`, `/files` and the
-    /// tabs that open the Record panel show the column again as usual.
-    /// In a channel the button hides or shows the channel's panel alone,
-    /// leaving the agent panels' flags and what they remember as they were.
-    pub fn toggle_side_column(&mut self) {
-        if self.channel_open() {
-            self.toggle_channel_side();
-            return;
-        }
-        if self.side_column_shown() {
-            self.panels.side_column_hidden =
-                Some((self.panels.record_visible, self.panels.sandbox_visible));
-            self.panels.record_visible = false;
-            self.panels.sandbox_visible = false;
-            return;
-        }
-        self.panels.chat_expanded = false;
-        let remembered = self.panels.side_column_hidden.take();
-        if self.panels.record_visible || self.panels.sandbox_visible {
-            // It was only under the expanded chat.
-            return;
-        }
-        let (records, side) = remembered
-            .filter(|&shown| shown != (false, false))
-            .unwrap_or((true, true));
-        self.panels.record_visible = records;
-        self.panels.sandbox_visible = side;
-        if side {
-            self.sandbox.refresh();
-        }
-    }
-
-    /// [`Self::toggle_side_column`] in a channel: hide the channel's panel,
-    /// its room going to the chat, or show it again. While the chat is
-    /// expanded the panel is not on screen, so the button restores the
-    /// chat and shows the panel, as it does for the agent's column.
-    fn toggle_channel_side(&mut self) {
-        if self.sandbox_panel_visible() {
-            self.panels.channel_side_hidden = true;
-            return;
-        }
-        self.panels.chat_expanded = false;
-        self.panels.channel_side_hidden = false;
     }
 }
 

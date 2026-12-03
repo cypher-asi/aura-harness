@@ -124,7 +124,8 @@ fn inset_edges(area: Rect) -> Rect {
 struct FrameLayout {
     header: Rect,
     swarm: Option<Rect>,
-    /// The dock under the left panel
+    /// The footer lane under the left panel, where the dock's icons sit
+    /// level with the model selector under the Chat column
     dock: Option<Rect>,
     right: Option<Rect>,
     /// The Chat column's rows: chat, plan bar, to-do drawer, benchmarks,
@@ -148,6 +149,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.note_theme(theme);
     app.stage_notification();
     app.begin_tab_frame();
+    app.begin_side_frame();
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
@@ -172,6 +174,10 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         drop_covered(frame, app);
     });
     app.drew_plain_code(plain.then_some(colored));
+    // The right column slides on: draw the next frame too.
+    if app.side_sliding() {
+        app.request_redraw();
+    }
 }
 
 /// Lay out the header row, the side columns and the Chat column's rows. A
@@ -193,7 +199,7 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
     // The input grows upward as it wraps inside the Chat column, so its
     // height comes from where the columns fall.
     let (swarm, column, right) = columns(content, app);
-    let (swarm, dock) = match swarm.map(|side| shell::dock::split(above_footer(side))) {
+    let (swarm, dock) = match swarm.map(|side| shell::dock::split(side, hud::FOOTER_ROWS)) {
         Some((panel, dock)) => (Some(panel), dock),
         None => (None, None),
     };

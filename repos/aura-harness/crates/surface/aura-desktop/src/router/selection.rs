@@ -92,6 +92,18 @@ impl Tabs {
         }
     }
 
+    /// The hamburger in the top bar is the window's, not a tab's: the
+    /// tabs behind the front one keep their right column as the front
+    /// tab's is, open or closed.
+    pub fn share_side_column(&mut self) {
+        let open = self.front().tui.side_column_open();
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            if index != self.front {
+                tab.tui.set_side_column_open(open);
+            }
+        }
+    }
+
     /// What the window has selected now, to save for the next run.
     pub fn last_selection(&self) -> LastSelection {
         let front = self.front().tui.last_selection();

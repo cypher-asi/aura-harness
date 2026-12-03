@@ -208,6 +208,11 @@ impl Tabs {
 
     /// Add a tab with the lists the others have. Returns its index.
     pub(super) fn open(&mut self) -> usize {
+        // The window's hamburger is open or closed for the new tab too.
+        let side_open = self
+            .tabs
+            .get(self.front)
+            .is_none_or(|tab| tab.tui.side_column_open());
         self.tabs.push(Tab::new(self.next_id, self.settings));
         self.next_id += 1;
         let index = self.tabs.len() - 1;
@@ -215,6 +220,7 @@ impl Tabs {
         // listed.
         self.give_remembered(index);
         let tab = &mut self.tabs[index];
+        tab.tui.set_side_column_open(side_open);
         for command in self.lists.iter().flatten() {
             tab.tui.process_command(command.clone());
         }

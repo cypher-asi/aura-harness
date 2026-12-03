@@ -12,11 +12,15 @@ use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, TableView};
 use unicode_width::UnicodeWidthStr;
 
+/// Cells from a code box's sides to its text and its copy button.
+const CODE_INSET: f32 = 2.0;
+
 impl Cursor<'_, '_> {
-    /// A fenced code block.
+    /// A fenced code block. Its text starts [`CODE_INSET`] cells into the
+    /// box, where the grid's sat: past the box's border and a blank.
     pub(super) fn code(&mut self, code: &CodeView) {
         let (space, colors) = (self.pen.space, self.pen.colors);
-        let pad = space.cell_w;
+        let pad = space.cell_w * CODE_INSET;
         self.y += space.line / 2.0;
         let top = self.y;
         let (left, width) = (self.pen.left, self.pen.width);
@@ -38,7 +42,7 @@ impl Cursor<'_, '_> {
             }
             self.y += space.cell_h;
         }
-        let bottom = self.y + pad / 2.0;
+        let bottom = self.y + space.cell_w / 2.0;
         let shade = Quad::solid(left, top, left + width, bottom, colors.surface);
         if let Some(shade) = shade {
             self.out.under.insert(0, shade.rounded(6));

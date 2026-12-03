@@ -370,7 +370,16 @@ the reason is given.
     `+`, Alt+A and `/attach` now open the picker
     (`shell/window/picker.rs`), and the files picked attach through
     `App::attach_paths`. The chip upload state and the hover on the
-    remove buttons came next (decision 13).
+    remove buttons came next (decision 13). The picker first called
+    rfd's blocking dialog on a plain thread, and zbus (built with tokio
+    as its only runtime) panicked there for want of one, so the `+` did
+    nothing: it now awaits rfd's async dialog on a one-worker tokio
+    runtime of the picker's own, kept for the process since ashpd keeps
+    its D-Bus connection, and the task reading it, for good. A picker
+    that fails or panics comes back as `Err` and the input asks for a
+    path (`App::attach_picker_failed`). The `+` is Carbon's `add`
+    (`Icon::Add`) and takes two cells, its icon's and the one it spills
+    into, so both light and click.
 11. **Attachment ids:** an attachment is keyed by `(upload_id, name)`;
     an image's pixel size is not in the model and is decoded off the
     window thread. `ChatDoc`'s `Attachments` comes from
@@ -590,3 +599,4 @@ the reason is given.
 | 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20) |
 | 10 | Landed: the native chat on by default, `AURA_DESKTOP_NATIVE_CHAT=0` for the grid's for one release (decision 21). Still to come: removing the prose-packing path after the release |
 | Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms; ten runs on an idle 4-core machine gave main p99 14.4 to 16.6 ms, which led to the change in decision 18 |
+| Column and room | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's; the grid's blank quarter kept under the end (`HostedChat::room`, `breathing_room`); following, the message last sent heads the view with the reply streaming below it still until its end reaches the room, then the end sits on the room's top edge (`desktop/chat/scroll/mod.rs::follow`) |

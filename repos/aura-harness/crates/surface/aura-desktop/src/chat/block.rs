@@ -36,7 +36,7 @@ pub struct Pen<'a> {
 }
 
 /// A block painted, its top at 0.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Painted {
     pub layers: Layers,
     pub height: f32,
@@ -113,7 +113,11 @@ impl Pen<'_> {
     /// itself and on where the ones before it end, so only the elements
     /// from the first that differs are painted again: while a reply
     /// streams, its open end (phase 8 of `docs/desktop-native-chat.md`).
-    /// A user's block is painted whole, as its band is sized to it.
+    /// A user's block is painted whole, as its band is sized to it. The
+    /// user's text keeps the column's width, so it wraps where the grid's
+    /// rows do, and its band reaches `space.pad` out past the column on
+    /// each side, as the grid's frame reaches two cells out from the
+    /// text.
     pub fn block(
         &mut self,
         block: &ChatBlock,
@@ -132,8 +136,6 @@ impl Pen<'_> {
             index: first,
             spots: std::mem::take(&mut painted.spots),
         };
-        cursor.pen.left += inset;
-        cursor.pen.width -= inset * 2.0;
         let mut starts = painted.starts;
         for (index, element) in block.elements.iter().enumerate().skip(first) {
             starts.push(cursor.start());
@@ -142,8 +144,6 @@ impl Pen<'_> {
         starts.push(cursor.start());
         let height = (cursor.y + inset / 2.0).ceil();
         let (spots, mut layers) = (cursor.spots, cursor.out);
-        self.left -= inset;
-        self.width += inset * 2.0;
         if user {
             layers.under.splice(0..0, self.band(height));
         }
@@ -157,9 +157,11 @@ impl Pen<'_> {
         (painted, anew)
     }
 
-    /// The band under a user's block `height` pixels tall.
+    /// The band under a user's block `height` pixels tall, reaching
+    /// `space.pad` out past the column on each side.
     fn band(&self, height: f32) -> Option<Quad> {
-        let (left, right) = (self.left, self.left + self.width);
+        let pad = self.space.pad;
+        let (left, right) = (self.left - pad, self.left + self.width + pad);
         let band = Quad::solid(left, 0.0, right, height, self.colors.surface);
         band.map(|band| band.rounded(6))
     }

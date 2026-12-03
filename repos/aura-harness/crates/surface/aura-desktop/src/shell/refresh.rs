@@ -32,6 +32,7 @@ impl Shell {
         self.update_bar(area, cols);
         self.save_tabs();
         self.tabs.share_channel_layout();
+        self.tabs.share_side_column();
         self.selection.keep(self.tabs.last_selection());
     }
 

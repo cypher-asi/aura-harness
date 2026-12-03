@@ -4,8 +4,8 @@
 //! for it.
 //!
 //! - **Overview:** the display name or Guest, whether they are signed in
-//!   to zOS, and Sign in, Sign out and Account details (what `/whoami`
-//!   prints, which has the zID, user id and since-date).
+//!   to zOS, the zID, user id and sign-in date of their session, and Sign
+//!   in, Sign out and Account details (what `/whoami` prints).
 //! - **Plans:** the linked subscription plans, and the model, its route
 //!   and the thinking level turns use.
 //! - **Activity:** how many projects, agents, channels, permanent agents
@@ -43,8 +43,9 @@ impl App {
                 },
             )
             .tone(Value::flag_if(user.is_some())),
-            PageRow::heading("Actions"),
         ];
+        rows.extend(self.identity_rows());
+        rows.push(PageRow::heading("Actions"));
         if user.is_some() {
             rows.push(PageRow::control("Sign out", "", RowAction::SignOut));
         } else {
@@ -56,10 +57,30 @@ impl App {
         }
         rows.push(PageRow::control(
             "Account details",
-            "zID, user id, linked plans",
+            "linked plans and usage",
             RowAction::AccountDetails,
         ));
         rows
+    }
+
+    /// The signed-in account's zID, user id and sign-in date, each `not
+    /// available` when the sign-in has no session to read them from (a
+    /// router token from the environment). None for a guest.
+    pub(crate) fn identity_rows(&self) -> Vec<PageRow> {
+        if self.account.user.is_none() {
+            return Vec::new();
+        }
+        let Some(zos) = &self.account.zos else {
+            return ["zID", "User id", "Signed in"]
+                .into_iter()
+                .map(|label| PageRow::info(label, NOT_AVAILABLE).tone(Value::Quiet))
+                .collect();
+        };
+        vec![
+            PageRow::info("zID", zos.zid.as_str()),
+            PageRow::info("User id", zos.user_id.as_str()),
+            PageRow::info("Signed in", sign_in_date(zos.signed_in_at_ms)),
+        ]
     }
 
     fn profile_plans(&self) -> Vec<PageRow> {
@@ -133,6 +154,18 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// What an identity row says when the sign-in does not carry the value.
+const NOT_AVAILABLE: &str = "not available";
+
+/// `ms` (Unix milliseconds) as `/whoami` writes the sign-in date:
+/// `2025-06-15 15:06 UTC`.
+fn sign_in_date(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).map_or_else(
+        || NOT_AVAILABLE.to_string(),
+        |at| at.format("%Y-%m-%d %H:%M UTC").to_string(),
+    )
 }
 
 /// `value`, or `none` when it is empty.

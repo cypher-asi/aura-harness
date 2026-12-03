@@ -1,0 +1,78 @@
+//! What tests ask of the painter about the last frame: where blocks and
+//! their spots went, and where to point to reach something.
+
+use super::super::hits::{columns_of, ChatHit, Spot, SpotKind};
+use super::super::select::Mark;
+use super::ChatPainter;
+use crate::geom::Point;
+
+impl ChatPainter {
+    /// Each block on screen as last painted, and its spots.
+    pub fn painted_spots(&self) -> Vec<(u64, &[Spot])> {
+        (self.shown.iter())
+            .filter_map(|(id, _)| Some((*id, self.blocks.get(id)?.painted.spots.as_slice())))
+            .collect()
+    }
+
+    /// A point of the window a press at would put the caret before
+    /// `mark`, as last painted.
+    pub fn point_of(&self, mark: Mark) -> Option<Point> {
+        let top = self
+            .shown
+            .iter()
+            .find(|(id, _)| *id == mark.block)?
+            .1
+            .round();
+        let kept = self.blocks.get(&mark.block)?;
+        let spot = (kept.painted.spots.iter())
+            .find(|spot| spot.kind.text_part() == Some((mark.element, mark.part)))?;
+        let [x0, y0, _, _] = spot.rect;
+        let (x, y) = match &spot.kind {
+            SpotKind::Text { layout, .. } => {
+                let (line, x) = layout.caret(mark.byte);
+                let line = layout.lines.get(line)?;
+                (x, line.top + line.height / 2.0)
+            }
+            SpotKind::Cells { text, cell, .. } => {
+                let columns = columns_of(text.get(..mark.byte)?);
+                (columns * cell, (spot.rect[3] - y0) / 2.0)
+            }
+            _ => return None,
+        };
+        Some(Point::new(x0 + x + 0.5, top + y0 + y))
+    }
+
+    /// The top of block `id` as last painted, in the window.
+    pub fn top_of(&self, id: u64) -> Option<f32> {
+        (self.shown.iter()).find_map(|(shown, top)| (*shown == id).then_some(*top))
+    }
+
+    /// The bottom of block `id` as last painted, in the window.
+    pub fn bottom_of(&self, id: u64) -> Option<f32> {
+        Some(self.top_of(id)? + self.blocks.get(&id)?.painted.height)
+    }
+
+    /// A point of the window where `want` is under the pointer, scanning
+    /// what was painted two pixels at a time.
+    pub fn find(&self, want: impl Fn(&ChatHit) -> bool) -> Option<Point> {
+        for (id, top) in &self.shown {
+            let kept = self.blocks.get(id)?;
+            for spot in &kept.painted.spots {
+                let [x0, y0, x1, y1] = spot.rect;
+                let mut y = top.round() + y0 + 1.0;
+                while y < top.round() + y1 {
+                    let mut x = x0 + 1.0;
+                    while x < x1 {
+                        let at = Point::new(x, y);
+                        if self.hit(at).as_ref().is_some_and(&want) {
+                            return Some(at);
+                        }
+                        x += 2.0;
+                    }
+                    y += 2.0;
+                }
+            }
+        }
+        None
+    }
+}
