@@ -5,7 +5,7 @@ use super::model_context::flat;
 use super::prompt::code_or_name;
 use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
-use aura_exec_tools::todo::{waits_for, TodoItem};
+use aura_exec_tools::todo::{sharing_paths, waits_for, TodoItem};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -14,7 +14,8 @@ pub(crate) const NOBODY_ON_IT: &str = "nobody on it";
 
 /// The open todos, for the current turn's preamble. Each line ends with
 /// who is on it: the member `on_it` names for it, what only the user can
-/// do, the todo it comes after, or [`NOBODY_ON_IT`]. Closed items are
+/// do, the todo it comes after, the todo in progress that changes the
+/// same paths, or [`NOBODY_ON_IT`]. Closed items are
 /// left out. `None` when nothing is open, so a finished list adds no
 /// bytes. The next turn strips the stored copy
 /// ([`super::prepare_model_context`]).
@@ -44,6 +45,8 @@ fn mark(todos: &[TodoItem], todo: &TodoItem, on_it: &HashMap<String, String>) ->
         format!("needs the user: {}", flat(what))
     } else if let Some(first) = waits_for(todos, todo) {
         format!("after {}", first.id)
+    } else if let Some(busy) = sharing_paths(todos, todo) {
+        format!("waits: {} changes the same paths", busy.id)
     } else {
         NOBODY_ON_IT.to_string()
     }
@@ -73,6 +76,7 @@ mod tests {
             proof: None,
             needs_user: None,
             after: None,
+            paths: Vec::new(),
         }
     }
 
@@ -131,6 +135,25 @@ mod tests {
         );
         assert!(
             block.contains("[ ] uploads: Wire uploads into the panel (after wgpu)\n"),
+            "{block}"
+        );
+    }
+
+    #[test]
+    fn a_todo_on_the_same_paths_as_one_in_progress_waits_for_it() {
+        let todos = vec![
+            TodoItem {
+                paths: vec!["crates/server/**".into()],
+                ..item("routes", "Add the routes", TodoStatus::InProgress)
+            },
+            TodoItem {
+                paths: vec!["crates/server/src/auth.rs".into()],
+                ..item("auth", "Add auth", TodoStatus::Pending)
+            },
+        ];
+        let block = open_todos_block(&todos, &HashMap::new()).unwrap();
+        assert!(
+            block.contains("[ ] auth: Add auth (waits: routes changes the same paths)\n"),
             "{block}"
         );
     }

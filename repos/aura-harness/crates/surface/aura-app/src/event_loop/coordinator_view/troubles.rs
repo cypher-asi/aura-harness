@@ -265,7 +265,8 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
     if quiet {
         return;
     }
-    let Some((channel_id, coordinator)) = crate::event_loop::inbox::member_channel(hub, member)
+    let Some((channel_id, coordinator, boss)) =
+        crate::event_loop::inbox::member_channel(hub, member)
     else {
         return;
     };
@@ -284,7 +285,7 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
         return;
     };
     let hearer = if fixable {
-        Hearer::Coordinator(coordinator)
+        Hearer::Coordinator(boss)
     } else {
         Hearer::Channel(channel_id, coordinator)
     };

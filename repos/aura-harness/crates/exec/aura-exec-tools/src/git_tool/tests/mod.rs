@@ -137,6 +137,7 @@ mod commit;
 mod credit;
 mod fragments;
 mod moved_folders;
+mod preship;
 mod push;
 mod push_policy;
 mod seed;

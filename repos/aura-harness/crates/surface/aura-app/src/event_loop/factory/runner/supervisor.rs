@@ -30,11 +30,12 @@
 //!   restart of the app goes on up the ladder where it was, rather than
 //!   starting a new count it may never finish.
 //! - A runner on another build than the hub's is recycled onto it
-//!   ([`Action::Upgrade`]), at most every [`UPGRADE_EVERY`], only while
-//!   no run is under way there: an idle one at once, a busy one once it
-//!   says it is drained ([`Action::Drain`]: it finished its run and
-//!   starts no other). One that can't be drained keeps landing on its
-//!   own build.
+//!   ([`Action::Upgrade`]) only while no run is under way there: an
+//!   idle one at once, a busy one once it says it is drained
+//!   ([`Action::Drain`]: it finished its run and starts no other). Each
+//!   hub build is tried once; one the runner still isn't on after that
+//!   is tried again every [`UPGRADE_EVERY`]. One that can't be drained
+//!   keeps landing on its own build.
 
 use aura_exec_merge_queue::lease::LeaseSeen;
 use aura_exec_merge_queue::{MergeEntry, MergeStatus};
@@ -55,7 +56,8 @@ pub(super) const RECYCLES: u32 = 2;
 pub(super) const RECYCLE_WAIT: Duration = Duration::minutes(5);
 /// How long after a hand-back the runner is tried again.
 pub(super) const CLOUD_AGAIN_AFTER: Duration = Duration::hours(1);
-/// How often an idle runner on another build is recycled onto the hub's.
+/// How often a runner is recycled onto a hub build it was recycled onto
+/// already and still doesn't run.
 pub(super) const UPGRADE_EVERY: Duration = Duration::hours(6);
 
 /// The runner's node, as the last poll found it.
@@ -82,8 +84,8 @@ pub(super) struct Facts {
     pub(super) reach: Reach,
     /// The lease on GitHub, when it was read
     pub(super) lease: Option<LeaseSeen>,
-    /// The runner's node runs another build than the hub's
-    pub(super) outdated: bool,
+    /// The hub's cloud build, when the runner's node runs another
+    pub(super) outdated: Option<String>,
     /// The runner said it is drained: no run is under way there
     pub(super) drained: bool,
     /// The runner refused a drain: a build from before the call
@@ -110,7 +112,7 @@ impl Facts {
             held: false,
             reach: Reach::Silent,
             lease: None,
-            outdated: false,
+            outdated: None,
             drained: false,
             drain_refused: false,
         }
@@ -145,6 +147,9 @@ pub(super) struct Ladder {
     pub(super) handed_back_why: Option<String>,
     #[serde(default)]
     pub(super) upgraded_at: Option<DateTime<Utc>>,
+    /// The hub build it was recycled onto then
+    #[serde(default)]
+    pub(super) upgraded_to: Option<String>,
 }
 
 impl Ladder {
@@ -210,6 +215,7 @@ pub(super) fn decide(facts: &Facts, ladder: &mut Ladder) -> Action {
         handed_back_at: Some(now),
         handed_back_why: Some(why.clone()),
         upgraded_at: ladder.upgraded_at,
+        upgraded_to: ladder.upgraded_to.take(),
         ..Ladder::default()
     };
     Action::HandBack { why }
@@ -249,20 +255,25 @@ pub(super) fn trouble(facts: &Facts, ladder: &Ladder) -> Option<String> {
     None
 }
 
-/// For a runner that answers on another build and wasn't upgraded
-/// within [`UPGRADE_EVERY`]: [`Action::Upgrade`] when it is idle or
-/// drained, [`Action::Drain`] while it is busy and may be drained; else
-/// [`Action::Wait`].
+/// For a runner that answers on another build than the hub's, unless it
+/// was upgraded to that build within [`UPGRADE_EVERY`]:
+/// [`Action::Upgrade`] when it is idle or drained, [`Action::Drain`]
+/// while it is busy and may be drained; else [`Action::Wait`].
 fn upgrade(facts: &Facts, ladder: &mut Ladder) -> Action {
+    let Some(build) = facts.outdated.as_deref() else {
+        return Action::Wait;
+    };
     let idle = !facts.queued && !facts.running;
-    let due = ladder
-        .upgraded_at
-        .is_none_or(|at| facts.now - at >= UPGRADE_EVERY);
-    if !(facts.outdated && facts.reach == Reach::Answers && due) {
+    let tried = ladder.upgraded_to.as_deref() == Some(build)
+        && ladder
+            .upgraded_at
+            .is_some_and(|at| facts.now - at < UPGRADE_EVERY);
+    if facts.reach != Reach::Answers || tried {
         return Action::Wait;
     }
     if idle || facts.drained {
         ladder.upgraded_at = Some(facts.now);
+        ladder.upgraded_to = Some(build.to_string());
         return Action::Upgrade;
     }
     if facts.drain_refused {

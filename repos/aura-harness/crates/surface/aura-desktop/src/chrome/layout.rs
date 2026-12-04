@@ -331,6 +331,7 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
     BarLayout {
         pane: pane.pane,
         rect,
+        header: pane.title_style == TitleStyle::AgentHeader,
         title,
         tabs,
         info,

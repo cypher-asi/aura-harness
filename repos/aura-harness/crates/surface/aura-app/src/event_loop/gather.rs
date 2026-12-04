@@ -123,13 +123,13 @@ impl Gathering {
 }
 
 /// Whether `work` for `agent` waits in its queue for more: `agent` is a
-/// coordinator with no turn running, and `work` a message that carries
+/// coordinator or a lead with no turn running, and `work` a message that carries
 /// on its work.
 pub(super) fn holds(state: &LoopState<'_>, agent: AgentId, work: &Work) -> bool {
     merged_text(work).is_some()
         && !state.hub.is_running(agent)
         && !state.cloud.is_running(agent)
-        && super::channels::is_coordinator_agent(&state.hub, agent)
+        && super::channels::runs_members_agent(&state.hub, agent)
         && state.hub.loop_work.gather.hold(agent)
 }
 
@@ -174,7 +174,7 @@ pub(super) fn take_next(state: &mut LoopState<'_>, agent: AgentId) -> Option<Wor
     let chars = fold.chars;
     info!(%agent, messages, chars, waited_ms, "Folded queued messages into one turn");
     let mut text = fold.texts.join("\n\n");
-    if !super::channels::is_coordinator_agent(&state.hub, agent) {
+    if !super::channels::runs_members_agent(&state.hub, agent) {
         text = format!("{}\n\n{text}", member_header(&fold.texts));
     }
     Some(Work::Prompt {
