@@ -6,7 +6,7 @@
 //! another palette is one more file beside `cyber.rs` and `day.rs` and an
 //! arm in [`Theme::by_name`], with no widget touched.
 
-use aura_ui::{Appearance, ThemeMode};
+use aura_ui::{Appearance, BorderPanel, PanelBorders, ThemeMode};
 use ratatui::style::Color;
 use serde::{Deserialize, Serialize};
 
@@ -21,9 +21,18 @@ pub struct Theme {
     pub colors: ThemeColors,
     /// Border style preference
     pub border_style: BorderStyle,
-    /// Whether the main panels draw their border lines; off, the lines are
-    /// blank and the panels keep their size
+    /// Whether the panel being drawn draws its border lines; off, the
+    /// lines are blank and the panel keeps its size. The renderer sets it
+    /// for each panel from [`Self::borders`] ([`Self::for_panel`]); a
+    /// theme not yet given to a panel holds the main panel's.
     pub panel_borders: bool,
+    /// Whether each top-level panel draws its border lines, as the user
+    /// chose
+    pub borders: PanelBorders,
+    /// Whether a panel body whose borders are off keeps the line along
+    /// its bottom: the main panel's, while sections sit under it in the
+    /// same column, so the first of them keeps the rule on its top
+    pub body_bottom_rule: bool,
     /// Whether to show icons
     pub show_icons: bool,
     /// Whether to animate spinners
@@ -42,6 +51,8 @@ impl Theme {
             colors,
             border_style: BorderStyle::Rounded,
             panel_borders: true,
+            borders: PanelBorders::all(true),
+            body_bottom_rule: false,
             show_icons: true,
             animate_spinners: true,
             show_timestamps: true,
@@ -56,7 +67,7 @@ impl Theme {
             ThemeMode::Night => Self::cyber(),
             ThemeMode::Day => Self::day(),
         };
-        theme.with_panel_borders(appearance.panel_borders)
+        theme.with_borders(appearance.borders)
     }
 
     /// [`Self::for_appearance`], or the palette named `palette` when a run
@@ -65,8 +76,20 @@ impl Theme {
     #[must_use]
     pub fn chosen(appearance: &Appearance, palette: Option<&str>) -> Self {
         match palette {
-            Some(name) => Self::by_name(name).with_panel_borders(appearance.panel_borders),
+            Some(name) => Self::by_name(name).with_borders(appearance.borders),
             None => Self::for_appearance(appearance),
+        }
+    }
+
+    /// This theme as `panel` draws with it: its own border choice in
+    /// [`Self::panel_borders`], and no bottom rule until the renderer
+    /// asks for one.
+    #[must_use]
+    pub fn for_panel(&self, panel: BorderPanel) -> Self {
+        Self {
+            panel_borders: self.borders.of(panel),
+            body_bottom_rule: false,
+            ..self.clone()
         }
     }
 
@@ -187,10 +210,25 @@ impl Theme {
         }
     }
 
-    /// Set whether the main panels draw their border lines.
+    /// Set whether every panel draws its border lines.
     #[must_use]
-    pub const fn with_panel_borders(mut self, on: bool) -> Self {
-        self.panel_borders = on;
+    pub const fn with_panel_borders(self, on: bool) -> Self {
+        self.with_borders(PanelBorders::all(on))
+    }
+
+    /// Set which panels draw their border lines; until it is given to a
+    /// panel ([`Self::for_panel`]) the theme draws as the main panel.
+    #[must_use]
+    pub const fn with_borders(mut self, borders: PanelBorders) -> Self {
+        self.borders = borders;
+        self.panel_borders = borders.main;
+        self
+    }
+
+    /// Set whether a body with its borders off keeps its bottom line.
+    #[must_use]
+    pub const fn with_body_bottom_rule(mut self, on: bool) -> Self {
+        self.body_bottom_rule = on;
         self
     }
 

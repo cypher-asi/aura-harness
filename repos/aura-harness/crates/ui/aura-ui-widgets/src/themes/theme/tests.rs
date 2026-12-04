@@ -269,7 +269,7 @@ fn the_appearance_picks_the_palette_and_the_borders() {
 
     let day = Theme::for_appearance(&Appearance {
         mode: ThemeMode::Day,
-        panel_borders: false,
+        borders: PanelBorders::all(false),
         icon_font: false,
     });
     assert_eq!(day.name, "day");
@@ -279,15 +279,40 @@ fn the_appearance_picks_the_palette_and_the_borders() {
 }
 
 #[test]
+fn each_panel_draws_with_its_own_border_choice() {
+    let borders = PanelBorders::all(true)
+        .with(BorderPanel::Left, false)
+        .with(BorderPanel::Side, false);
+    let theme = Theme::for_appearance(&Appearance {
+        borders,
+        ..Appearance::default()
+    });
+    assert_eq!(theme.borders, borders);
+    assert!(theme.panel_borders, "a theme not yet given out is main's");
+    let ruled = theme.clone().with_body_bottom_rule(true);
+    for panel in BorderPanel::ALL {
+        let drawn = ruled.for_panel(panel);
+        assert_eq!(drawn.panel_borders, borders.of(panel), "{panel:?}");
+        assert_eq!(drawn.borders, borders, "{panel:?} keeps the choice");
+        assert!(!drawn.body_bottom_rule, "{panel:?} asks for its own rule");
+    }
+    assert_eq!(
+        Theme::cyber().with_panel_borders(false).borders,
+        PanelBorders::all(false)
+    );
+}
+
+#[test]
 fn a_named_palette_wins_over_the_mode_but_keeps_the_borders() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
-        panel_borders: false,
+        borders: PanelBorders::all(true).with(BorderPanel::Main, false),
         icon_font: false,
     };
     let matrix = Theme::chosen(&appearance, Some("matrix"));
     assert_eq!(matrix.name, "matrix");
     assert!(!matrix.panel_borders);
+    assert_eq!(matrix.borders, appearance.borders);
     assert_eq!(Theme::chosen(&appearance, None).name, "day");
 }
 

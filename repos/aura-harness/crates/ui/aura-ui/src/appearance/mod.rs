@@ -1,12 +1,13 @@
-//! How the app looks, as the user chose it: day or night, whether the
-//! main panels draw their border lines, and whether a terminal's font
-//! draws the icons. Every front end reads the same
-//! [`Appearance`] and keeps it in one file between runs.
+//! How the app looks, as the user chose it: day or night, which of the
+//! top-level panels draw their border lines ([`PanelBorders`]), and
+//! whether a terminal's font draws the icons. Every front end reads the
+//! same [`Appearance`] and keeps it in one file between runs.
 //!
 //! This module draws nothing: the terminal UI turns an [`Appearance`] into
 //! colors and border glyphs (`Theme::for_appearance` in
-//! `aura-ui-widgets`). A new option is a new field here, with a serde
-//! default, and the place in the theme that reads it.
+//! `aura-ui-widgets`). A new option is a new field here and in the
+//! stored form below it, with a serde default, and the place in the
+//! theme that reads it.
 //!
 //! ## File
 //!
@@ -15,10 +16,16 @@
 //! Every field is optional, so a file from an older or newer build still
 //! reads.
 //!
+//! The borders are kept twice: `borders`, one flag per panel, and the
+//! older `panel_borders`, one flag for them all, written as the main
+//! panel's. A file with only `panel_borders` (from before the panels had
+//! their own) sets every panel from it; a build from before reads
+//! `panel_borders` and ignores `borders`.
+//!
 //! ## Failure modes
 //!
 //! A missing, unreadable, oversized or corrupt file reads as
-//! [`Appearance::default`] (night, borders on, no icon font), which is how the app
+//! [`Appearance::default`] (night, every border on, no icon font), which is how the app
 //! looked before it had a choice. Saving writes a temporary file and
 //! renames it over the old one, so a crash mid-write leaves the previous
 //! choice, never half of one.
@@ -27,8 +34,11 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod borders;
 #[cfg(test)]
 mod tests;
+
+pub use borders::{BorderPanel, PanelBorders};
 
 /// Name of the file in `AURA_HOME`.
 pub const APPEARANCE_FILE: &str = "appearance.json";
@@ -82,13 +92,13 @@ impl ThemeMode {
 
 /// What the user chose about how the app looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredAppearance", into = "StoredAppearance")]
 pub struct Appearance {
     /// Day or night
     pub mode: ThemeMode,
-    /// Whether the main panels draw their border lines. Off, the lines go
-    /// blank but the panels keep their size.
-    pub panel_borders: bool,
+    /// Which top-level panels draw their border lines. Off, a panel's
+    /// lines go blank but it keeps its size.
+    pub borders: PanelBorders,
     /// Whether the terminal's font draws IBM Carbon's icons at their
     /// private-use codepoints (`aura_ui::icon::Icon::hosted`), so a
     /// terminal writes those instead of the plain glyphs. Off by default:
@@ -101,8 +111,44 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             mode: ThemeMode::Night,
-            panel_borders: true,
+            borders: PanelBorders::default(),
             icon_font: false,
+        }
+    }
+}
+
+/// [`Appearance`] as its file holds it, with the single border flag of
+/// older builds beside the per-panel ones (see the module's docs).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct StoredAppearance {
+    mode: ThemeMode,
+    /// One flag for every panel: what older builds read and wrote
+    panel_borders: Option<bool>,
+    icon_font: bool,
+    borders: Option<PanelBorders>,
+}
+
+impl From<StoredAppearance> for Appearance {
+    fn from(stored: StoredAppearance) -> Self {
+        let borders = stored
+            .borders
+            .unwrap_or_else(|| PanelBorders::all(stored.panel_borders.unwrap_or(true)));
+        Self {
+            mode: stored.mode,
+            borders,
+            icon_font: stored.icon_font,
+        }
+    }
+}
+
+impl From<Appearance> for StoredAppearance {
+    fn from(appearance: Appearance) -> Self {
+        Self {
+            mode: appearance.mode,
+            panel_borders: Some(appearance.borders.main),
+            icon_font: appearance.icon_font,
+            borders: Some(appearance.borders),
         }
     }
 }
