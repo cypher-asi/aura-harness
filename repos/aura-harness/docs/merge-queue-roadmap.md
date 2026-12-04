@@ -101,7 +101,7 @@ Every timer, in one place:
 | `SILENT_AFTER` / `IDLE_AFTER` / `RUN_AFTER` | 3 min / 5 min / 3 h 15 min | `factory/runner/supervisor.rs` | Trouble signals |
 | `RECYCLES`, `RECYCLE_WAIT` | 2, 5 min each | same | Then hand back to the app |
 | `CLOUD_AGAIN_AFTER` | 1 h | same | Runner tried again |
-| `UPGRADE_EVERY`, drain hold | 6 h, 2 min | `supervisor.rs`, `update.rs` | Busy runner drained, then recycled |
+| `UPGRADE_EVERY`, drain hold | 6 h, 2 min | `supervisor.rs`, `update.rs` | Busy runner drained, then recycled; once per hub build, the 6 h only for a build that didn't take |
 | Runner GitHub scan | 5 min | `runner/scan.rs` `RUNNER_SCAN_EVERY` | Open PRs only |
 
 Every external call already has a time limit. The wait that is too
@@ -618,8 +618,8 @@ Each is small enough for one member and one queue entry.
    be told from outside (`/health` reports `git_sha: null` and no boot
    time; the runner's SSH and node routes need the hub's credentials).
    To do: put the runner on the current build (the app's supervisor
-   recycles it onto the hub's, at most every 6 hours, or stop and start
-   it), check its landings carry the trailer, then reboot it once while
+   recycles it onto each new hub build once no run is under way there,
+   since `UPGRADE_EVERY` stopped holding back a new build), check its landings carry the trailer, then reboot it once while
    idle. **Done (RUS339): `/health` reports the node's build and boot
    time without a token**, so this check needs no access to the
    machine: `git_sha` (the commit the binary was built from), `build`

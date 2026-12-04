@@ -14,7 +14,7 @@ const NOTE_PREFIX: &str = "queue-check: note:";
 /// Bytes of a passing check's log read for its notes.
 const NOTES_BYTES: u64 = 64 * 1024;
 /// The variable a check's build cache is passed in.
-const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
+pub(super) const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
 
 impl GitIntegrator {
     /// What every check of a merge onto `target` runs with: this
@@ -139,7 +139,7 @@ impl GitIntegrator {
 /// What a check says for the entry's result: its `queue-check: note: `
 /// lines (a database it couldn't start, say), from the start of its log,
 /// where a check prints them before its tests.
-async fn check_notes(log: &Path) -> Vec<String> {
+pub(super) async fn check_notes(log: &Path) -> Vec<String> {
     use tokio::io::AsyncReadExt;
     let Ok(file) = tokio::fs::File::open(log).await else {
         return Vec::new();
@@ -163,7 +163,7 @@ fn notes_in(output: &str) -> Vec<String> {
 
 /// The failure of check `name` (`build`, `test`): its reason, and the
 /// output after its first line as the excerpt.
-fn check_failed(name: &str, failure: &crate::checks::CheckFailure) -> Stop {
+pub(super) fn check_failed(name: &str, failure: &crate::checks::CheckFailure) -> Stop {
     let output = failure
         .reason
         .split_once('\n')

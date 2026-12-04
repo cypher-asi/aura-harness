@@ -7,7 +7,6 @@ use super::RunnerHook;
 use aura_exec_merge_queue::lease::{LeaseSeen, RemoteLease};
 use aura_exec_merge_queue::runner::LinkState;
 use aura_exec_merge_queue::MergeQueue;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// How often the lease is read from GitHub while work waits.
@@ -57,7 +56,7 @@ impl RunnerHook {
         } else {
             Reach::Silent
         };
-        facts.outdated = self.outdated.load(Ordering::SeqCst);
+        facts.outdated = super::lock(&self.outdated).clone();
         let drain = *super::lock(&self.drain);
         facts.drained = drain.drained;
         facts.drain_refused = drain.refused;

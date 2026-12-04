@@ -112,8 +112,20 @@ pub(crate) async fn coordinated_channel(hub: &AgentHub, caller: AgentId) -> Opti
         .map(|channel| channel.id)
 }
 
-/// The hub and the channel the turn's caller coordinates, or what it is
-/// told when it coordinates none.
+/// The channel `caller` coordinates or is a lead in, for the views of it
+/// a lead shares with its coordinator; `None` when it does neither.
+pub(crate) async fn viewed_channel(hub: &AgentHub, caller: AgentId) -> Option<String> {
+    if let Some(channel) = coordinated_channel(hub, caller).await {
+        return Some(channel);
+    }
+    if !super::channels::runs_members_agent(hub, caller) {
+        return None;
+    }
+    super::inbox::member_channel(hub, caller).map(|(channel, _, _)| channel)
+}
+
+/// The hub and the channel the turn's caller coordinates or leads in, or
+/// what it is told when it does neither.
 async fn scope(
     link: &HubLink,
     ctx: &ToolContext,
@@ -124,9 +136,7 @@ async fn scope(
     let (Some(caller), Some(hub)) = (ctx.caller_agent_id, link.hub()) else {
         return Err(refused());
     };
-    let channel = coordinated_channel(&hub, caller)
-        .await
-        .ok_or_else(refused)?;
+    let channel = viewed_channel(&hub, caller).await.ok_or_else(refused)?;
     Ok((hub, channel))
 }
 

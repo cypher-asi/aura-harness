@@ -103,6 +103,7 @@ fn the_agents_todo_list_is_synced_into_the_plan() {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     });
 
     assert!(sync_todo_list(&file, &items).unwrap());
@@ -400,6 +401,7 @@ fn item(id: &str, content: &str, status: TodoStatus) -> TodoItem {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     }
 }
 

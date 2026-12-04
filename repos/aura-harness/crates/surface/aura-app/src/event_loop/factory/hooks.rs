@@ -78,7 +78,7 @@ fn takes_tasks(hub: &AgentHub, agent: AgentId) -> bool {
     let definition = lock(&hub.registry)
         .find(agent)
         .and_then(|found| found.definition.clone());
-    !channels::is_coordinator(definition.as_deref())
+    !channels::runs_members(definition.as_deref())
 }
 
 /// Whether `prompt` is a new task the user typed into the chat of
@@ -451,7 +451,7 @@ fn shares_folder(hub: &AgentHub, agent: AgentId, folder: &Path) -> bool {
         .any(|other| {
             let works = registry.find(other).is_some_and(|found| {
                 !found.archived
-                    && !crate::event_loop::channels::is_coordinator(found.definition.as_deref())
+                    && !crate::event_loop::channels::runs_members(found.definition.as_deref())
             });
             works && registry.project_folder(other).as_deref() == Some(folder)
         })
