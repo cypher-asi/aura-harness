@@ -28,7 +28,7 @@
 //!   landed before its time ran out ([`Integrator::landed`]); one whose
 //!   branch waits past [`Limits::queued_ttl`] since its last push
 //!   expires.
-//! - An entry that ran into a hold ([`RunOutcome::Held`]) goes back to
+//! - An entry that ran into a hold ([`crate::RunOutcome::Held`]) goes back to
 //!   its place uncharged and is announced as [`QueueEvent::Held`]; the
 //!   queue starts nothing until the hold's retry time, or until the
 //!   target moves when the hold waits for that.
@@ -41,7 +41,7 @@ use crate::error::QueueError;
 use crate::integrate::{Integrator, RepoPaths};
 use crate::live::Feed;
 use crate::report::Hold;
-use crate::state::{Enqueued, QueueState, RunOutcome};
+use crate::state::{Enqueued, QueueState};
 use crate::store::{ProcessorLock, QueueStore};
 use chrono::Utc;
 use std::sync::Arc;
@@ -133,6 +133,8 @@ struct Inner {
     renewals: watchdog::Watch,
     /// Why the next stop charges its run, when it is for trouble ([`stop`])
     charge: std::sync::Mutex<Option<String>>,
+    /// The newest run mirrored from a runner ([`MergeQueue::mirror_runs`])
+    mirrored_run: std::sync::Mutex<Option<runs::RunKey>>,
 }
 
 impl MergeQueue {
@@ -165,6 +167,7 @@ impl MergeQueue {
             drain: std::sync::Mutex::default(),
             renewals: watchdog::Watch::default(),
             charge: std::sync::Mutex::default(),
+            mirrored_run: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -336,19 +339,15 @@ pub struct Processor {
 impl Processor {
     /// Put back what an earlier processor left running, or fail it once
     /// it was interrupted too often, after clearing the git locks it left
-    /// ([`Integrator::clear_stale_locks`]). Returns the entries that failed.
+    /// ([`Integrator::clear_stale_locks`]); each run it finds is recorded
+    /// as cut off by a restart ([`crate::runs`]). Returns the entries that
+    /// failed.
     ///
     /// # Errors
     /// The queue can't be saved.
     pub async fn recover(&self) -> Result<Vec<MergeEntry>, QueueError> {
-        self.queue.inner.integrator.clear_stale_locks().await;
-        let max = self.queue.inner.limits.max_attempts;
-        let failed = self
-            .queue
-            .change(move |state| state.recover(Utc::now(), max))
-            .await?;
-        self.queue.announce_finished(failed.clone());
-        Ok(failed)
+        self.recover_for(crate::runs::RunCause::Restart, runs::RESTARTED)
+            .await
     }
 
     /// Run the oldest queued entry to its end, on its own. Returns it
@@ -360,68 +359,6 @@ impl Processor {
         match self.claim(1).await?.into_iter().next() {
             Some(entry) => self.run_one(entry).await,
             None => Ok(None),
-        }
-    }
-
-    /// Run the claimed `entry` to its end; returns it as it ended (queued
-    /// again when it ran into a hold).
-    async fn run_one(&self, entry: MergeEntry) -> Result<Option<MergeEntry>, QueueError> {
-        let queue = &self.queue;
-        queue.announce(QueueEvent::Changed);
-        tracing::info!(entry = %entry.id, branch = %entry.branch, head = %entry.short_head(), "Merging");
-        let limit = queue.inner.limits.entry_timeout;
-        let outcome =
-            match tokio::time::timeout(limit, queue.inner.integrator.integrate(&entry)).await {
-                Ok(outcome) => outcome,
-                Err(_) => self.timed_out(&entry, limit).await,
-            };
-        let id = entry.id.clone();
-        let held = match &outcome {
-            RunOutcome::Held(hold) => Some(hold.clone()),
-            _ => None,
-        };
-        let stages = queue.inner.feed.take_marks(&id);
-        let ended = held.is_none();
-        let finished = queue
-            .change(move |state| {
-                if ended {
-                    state.set_stages(&id, stages);
-                }
-                state.finish(&id, outcome, Utc::now())
-            })
-            .await?;
-        let Some(finished) = finished else {
-            return Ok(None);
-        };
-        if let Some(hold) = held {
-            self.announce_held(&finished, hold);
-            return Ok(Some(finished));
-        }
-        tracing::info!(entry = %finished.id, status = finished.status.label(), "Merge ended");
-        queue.announce_finished(vec![finished.clone()]);
-        Ok(Some(finished))
-    }
-
-    fn announce_held(&self, entry: &MergeEntry, hold: Hold) {
-        tracing::warn!(entry = %entry.id, reason = %hold.reason, "The merge queue holds");
-        self.queue.announce(QueueEvent::Held {
-            entry: Box::new(entry.clone()),
-            hold,
-        });
-    }
-
-    /// How an entry that ran past `limit` ended: merged when it landed
-    /// before it was cut off, else failed.
-    async fn timed_out(&self, entry: &MergeEntry, limit: Duration) -> RunOutcome {
-        let minutes = limit.as_secs() / 60;
-        let integrator = &self.queue.inner.integrator;
-        match tokio::time::timeout(LANDED_CHECK, integrator.landed(entry)).await {
-            Ok(Some(merged)) => RunOutcome::Merged {
-                merged,
-                note: format!("landed; the run then passed its {minutes} minute limit"),
-                pr: entry.pr.clone(),
-            },
-            _ => RunOutcome::Failed(format!("took longer than {minutes} minutes").into()),
         }
     }
 
@@ -486,6 +423,8 @@ mod lease;
 mod page;
 #[cfg(test)]
 mod recovery_tests;
+mod runs;
+mod single;
 mod stop;
 mod supervise;
 #[cfg(test)]

@@ -88,6 +88,7 @@ impl GitIntegrator {
         .is_ok()
         {
             tracing::warn!(tests = %tests.join(", "), "Flaky tests passed when run again");
+            self.facts().flaky.extend(tests.iter().cloned());
             return Ok(format!(
                 "flaky, passed when run again: {}",
                 tests.join(", ")

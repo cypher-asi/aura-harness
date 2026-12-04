@@ -159,7 +159,9 @@ impl MergeQueue {
             Ok(None) => Next::After(POLL),
             Err(QueueError::Stalled(_)) => {
                 self.inner.feed.end(false);
-                if let Err(error) = processor.recover().await {
+                let stalled =
+                    processor.recover_for(crate::runs::RunCause::Stall, super::runs::STALLED);
+                if let Err(error) = stalled.await {
                     tracing::error!(%error, "Could not put back the run that was cut off");
                 }
                 Next::Now

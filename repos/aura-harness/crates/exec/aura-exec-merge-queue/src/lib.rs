@@ -46,6 +46,8 @@
 //! - [`live`]: each run's steps and check output as they happen.
 //! - [`estimate`]: how long each step usually takes, and when a waiting
 //!   entry should start.
+//! - [`runs`]: every run, with its times, outcome and cause, in
+//!   `merge-runs.jsonl`.
 
 mod batch;
 pub mod changelog;
@@ -82,6 +84,7 @@ mod repo;
 mod report;
 mod resolve;
 pub mod runner;
+pub mod runs;
 pub mod scan;
 mod stale_locks;
 mod state;
@@ -105,6 +108,7 @@ pub use live::{Feed, LiveEvent, LiveKind, LogChunk, LogQuery, RunLogs, Stage, St
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
+pub use runs::{RunCause, RunEntry, RunFacts, RunKind, RunRecord, RunResult, RUNS_FILE};
 pub use state::{
     highest_landed_id, Acted, Cleared, Enqueued, HistoryMark, Naming, Paused, QueueAction,
     QueueState, Refused, RunOutcome, RETRY_BASE, RETRY_CAP,

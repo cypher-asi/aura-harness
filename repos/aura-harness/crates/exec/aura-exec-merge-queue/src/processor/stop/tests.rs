@@ -232,3 +232,28 @@ async fn a_planned_stop_after_a_stop_for_trouble_is_uncharged_again() {
     let entry = &queue.entries().await[0];
     assert_eq!((entry.status, entry.attempts), (MergeStatus::Queued, 1));
 }
+
+#[tokio::test]
+async fn a_stopped_run_is_recorded_as_interrupted_by_a_restart_or_the_runner() {
+    use crate::runs::{RunCause, RunResult};
+    let dir = tempfile::tempdir().unwrap();
+    let queue = open(dir.path(), Arc::new(Hangs)).await;
+    queue.enqueue(request("a")).await.unwrap();
+    run_then_stop(&queue, running).await;
+    run_then_stop_for_trouble(&queue).await;
+
+    let runs = queue.recent_runs(10).await;
+    let read: Vec<_> = runs.iter().map(|run| (run.outcome, run.cause)).collect();
+    assert_eq!(
+        read,
+        [
+            (RunResult::Interrupted, RunCause::Runner),
+            (RunResult::Interrupted, RunCause::Restart),
+        ]
+    );
+    assert_eq!(runs[1].entries[0].branch, "a");
+    assert!(runs[0]
+        .reason
+        .starts_with("restarted by the machine watchdog"));
+    assert_eq!((runs[1].seq, runs[0].seq), (1, 2));
+}

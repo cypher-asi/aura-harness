@@ -145,6 +145,13 @@ pub trait Integrator: Send + Sync {
     /// Remove the git locks a run cut off by a crash left behind, once no
     /// git works in the repo ([`crate::stale_locks`]); nothing by default.
     async fn clear_stale_locks(&self) {}
+
+    /// What it saw since this was last asked ([`crate::runs::RunFacts`]):
+    /// the commits the run merged and tested, and the flaky tests. The
+    /// processor asks before a run, which clears them, and after it.
+    fn take_facts(&self) -> crate::runs::RunFacts {
+        crate::runs::RunFacts::default()
+    }
 }
 
 /// Why landing stopped.
@@ -209,6 +216,8 @@ pub struct GitIntegrator {
     feed: crate::live::Feed,
     /// Which of the repo's git locks a recovery may clear
     lock_scope: LockScope,
+    /// What the run under way saw, for its record ([`Integrator::take_facts`])
+    facts: std::sync::Mutex<crate::runs::RunFacts>,
 }
 
 impl GitIntegrator {
@@ -228,6 +237,7 @@ impl GitIntegrator {
             testing_batch: std::sync::atomic::AtomicBool::new(false),
             feed: crate::live::Feed::recording(repo.run_logs()),
             lock_scope: LockScope::QueueOwned,
+            facts: std::sync::Mutex::default(),
             repo,
         }
     }
@@ -253,6 +263,13 @@ impl GitIntegrator {
     pub fn owns_clone(mut self) -> Self {
         self.lock_scope = LockScope::WholeClone;
         self
+    }
+
+    /// What the run under way saw so far.
+    fn facts(&self) -> std::sync::MutexGuard<'_, crate::runs::RunFacts> {
+        self.facts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The newest target commit known to pass the checks.
@@ -361,6 +378,7 @@ impl GitIntegrator {
                 ),
             ));
         }
+        self.facts().base = Some(tip.stdout.clone());
         Ok(tip.stdout)
     }
 }
@@ -426,5 +444,9 @@ impl Integrator for GitIntegrator {
 
     async fn clear_stale_locks(&self) {
         crate::stale_locks::clear_logged(&self.repo, self.lock_scope).await;
+    }
+
+    fn take_facts(&self) -> crate::runs::RunFacts {
+        std::mem::take(&mut *self.facts())
     }
 }
