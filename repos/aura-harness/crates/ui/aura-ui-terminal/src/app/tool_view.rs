@@ -47,7 +47,7 @@ impl App {
 
 /// The existing plan file a successful call saved (`create_plan`) or read
 /// (`read_file` of a `.plan.md`), whatever the length of its output.
-fn plan_file(step: &ToolStep, root: Option<&Path>) -> Option<PathBuf> {
+pub(super) fn plan_file(step: &ToolStep, root: Option<&Path>) -> Option<PathBuf> {
     if step.status != ToolStatus::Success {
         return None;
     }

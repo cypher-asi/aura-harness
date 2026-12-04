@@ -417,6 +417,10 @@ impl App {
     /// and TASKS lists the side panel's scope again.
     fn left_channel(&mut self) {
         self.close_runner_panel_unless(None);
+        // SWARM is the channel's: CHAT is back in its place.
+        if self.chat_tab() == ChatTab::Swarm {
+            self.show_chat_tab(ChatTab::Chat);
+        }
         self.channels.forget_areas();
         self.channels.awaiting_member = false;
         self.sync_channel_chat_place();

@@ -22,6 +22,7 @@ pub mod layout;
 mod look;
 mod paint;
 mod pixels;
+mod plan_card;
 mod rims;
 mod scroll;
 pub mod select;

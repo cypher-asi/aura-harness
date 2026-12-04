@@ -23,6 +23,7 @@ mod dropdown;
 pub mod file_view;
 pub mod flow;
 mod fold_controls;
+pub mod swarm;
 pub use fold_controls::{FoldControl, FoldExtent, FoldKey, FoldRow};
 pub mod folder_picker;
 mod frame_notes;
@@ -66,6 +67,7 @@ mod panes;
 pub(crate) mod paste;
 mod pending;
 mod plan_bar;
+mod plan_card;
 mod plan_doc;
 pub mod plans;
 mod policies;
@@ -290,6 +292,8 @@ pub enum AppState {
     ShowingContext,
     /// The channel form is open, making or editing a channel
     ChannelForm,
+    /// A plan the chat's plan card opened is shown over the screen
+    ShowingPlan,
 }
 
 /// Main application struct managing UI state.
@@ -410,6 +414,8 @@ pub struct App {
     pub(super) repo: repo_tab::RepoTab,
     /// Flow between agents shown by the chat panel's GRAPH tab
     pub(super) flow: flow::FlowState,
+    /// The open channel's swarm, shown by the chat panel's SWARM tab
+    pub(super) swarm: swarm::SwarmState,
     /// Benchmarks, and the one shown in the BENCH tab
     pub(super) bench: BenchState,
     /// The Integrations panel's list
