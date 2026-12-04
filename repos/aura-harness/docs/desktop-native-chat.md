@@ -576,9 +576,10 @@ the reason is given.
     (`a_url_in_a_warning_is_a_link_alone_or_after_another_notice`), and
     an App test opens it through `ChatAction::OpenLink`.
 23. **The fold of a group of steps.** A click on a group's or a
-    step's row opens or closes it over the grid's `TURN` (150 ms),
-    easing out by the grid's `eased`, both now in `paint/fold.rs` so
-    the two chats keep one time and curve. The block as painted before
+    step's row opens or closes it with the one fold motion,
+    `aura_ui::design::FoldMotion` (`FOLD`, 150 ms, eased out), which
+    the grid's lists run on too, so the two chats keep one time and
+    curve. The block as painted before
     the click is taken from the painter's kept blocks; the block after
     it is painted once, as any block whose revision moved, so nothing
     is laid out again and phase 8's layouts by content stay as they

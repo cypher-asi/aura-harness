@@ -9,6 +9,14 @@ The sizes, spacing, motion and shared components (headings, rows, icons,
 buttons, the copy button, tabs, the fold) are in the design system:
 [`docs/design-system.md`](../../../docs/design-system.md).
 
+**Folds**: every collapsible opens and closes with one motion,
+`aura_ui::design::FoldMotion`: 150 ms (`FOLD`), cubic ease-out
+(`fold_progress`), the same opening and closing, its chevron turning and
+the rows around it sliding together. The desktop draws it; the terminal
+switches at once, as do folds done from the keyboard or a menu. Every
+collapsible and how it moves is listed in
+[`COLLAPSIBLES.md`](COLLAPSIBLES.md).
+
 ## Palette
 
 | Color      | Hex Code  | RGB               | Rust Constant | Usage                                  |

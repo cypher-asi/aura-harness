@@ -84,6 +84,9 @@ pub struct FoldRow {
     pub line: u16,
     pub label: String,
     pub open: bool,
+    /// Lines the row takes from `line`, all of which a click on folds it:
+    /// two for an item with a second row
+    pub lines: u16,
 }
 
 /// This frame's collapsibles.
@@ -125,7 +128,7 @@ impl App {
     }
 
     /// Record the collapsible rows `folds` of a list in `scope` drawn in
-    /// `rows`, one grid row a line, each clicked anywhere on its row.
+    /// `rows`, one grid row a line, each clicked anywhere on its lines.
     pub(crate) fn note_list_folds(
         &mut self,
         scope: impl Hash + Copy,
@@ -145,7 +148,7 @@ impl App {
                 key: FoldKey::new(scope, &fold.label, nth),
                 hit: Rect {
                     y,
-                    height: 1,
+                    height: fold.lines.clamp(1, rows.height - fold.line),
                     ..rows
                 },
                 anchor: Position::new(rows.x, y),
@@ -169,6 +172,7 @@ mod tests {
             line,
             label: label.to_owned(),
             open,
+            lines: 1,
         }
     }
 

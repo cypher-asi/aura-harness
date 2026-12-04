@@ -18,13 +18,17 @@ first, because the build was checked before the app quit.
    recovered by the next processor. The agents' background commands
    (an agent's `cargo test`, say) are killed, so none holds Cargo's lock
    during the check.
-3. Every running turn is cancelled and given **15 s** (`POWER_GRACE`) to
-   end. A cancel lets file writes already under way finish (up to 2 s)
+3. Every running turn is cancelled and given **5 s** (`POWER_GRACE`) to
+   end. The commands its tool calls are running in the foreground are
+   killed. A cancel lets file writes already under way finish (up to 2 s)
    and pairs every tool call with a result, so each turn saves a whole
    session. A turn cut short resumes on the next start. The dialog shows
    how many turns are still ending.
-4. The Processes tab is saved and the run traces are closed.
-5. The build is checked (see below), and the dialog shows the command.
+4. At the same time, the Processes tab is saved and the run traces are
+   closed (within 1.5 s, `SAVE_GRACE`), and the build is checked (see
+   below), with the dialog showing the command. The saved inbox's write,
+   started in step 1, is waited for.
+5. The dialog shows that the stop is over.
 6. If the check passes, or there was nothing to check, the app quits. If
    it fails, the dialog shows the command and its error lines and asks:
    - **Quit anyway** (`q`): quit as is.

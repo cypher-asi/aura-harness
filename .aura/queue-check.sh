@@ -27,12 +27,15 @@
 # Within the harness only the crates an entry can break are checked: the
 # workspace members whose folders it changes, and every member that
 # depends on them (normal, build or dev edges, through `cargo tree
-# --invert`). The whole workspace is checked when the entry changes what
-# every crate builds with (the root manifest, `Cargo.lock`, the
-# toolchain, lint and cargo config, `scripts/`, `workspace-hack/`, the
-# queue config, or a file outside every crate), when it can't tell, or
-# when `cargo tree` fails. An entry that only changes docs or plans
-# checks nothing in the harness.
+# --invert`). A script in the harness's `scripts/` belongs to the crates
+# whose Rust files name it (`script_readers`): a test that runs it, a
+# build script that reads it, a comment on the file it generates; one no
+# crate names checks nothing. The whole workspace is checked when the
+# entry changes what every crate builds with (the root manifest,
+# `Cargo.lock`, the toolchain, lint and cargo config, `workspace-hack/`,
+# the queue config, or a file outside every crate), when it can't tell,
+# or when `cargo tree` or `git grep` fails. An entry that only changes
+# docs or plans checks nothing in the harness.
 #
 # An entry that changes a changelog fragment (`changelog.d/`) or
 # `CHANGELOG.md` of the harness or of aura-db runs the fragment check, the
@@ -91,7 +94,9 @@ TOP_EVERY='^(\.aura/merge-queue\.toml|\.aura/queue-check\.sh|\.aura/queue-postgr
 TOP_NO_CRATE='^(docs/|\.github/|\.cursor/|\.aura/plans/|\.aura/tasks/|\.aura/move-to-repos\.sh$|scripts/[^/]*\.sh$|README\.md$|\.gitignore$)'
 
 # Harness files every crate builds with: a change checks the whole workspace.
-EVERY_CRATE='^(Cargo\.toml|Cargo\.lock|rust-toolchain(\.toml)?|clippy\.toml|rustfmt\.toml|deny\.toml|\.cargo/|scripts/|workspace-hack/|\.aura/merge-queue\.toml)'
+EVERY_CRATE='^(Cargo\.toml|Cargo\.lock|rust-toolchain(\.toml)?|clippy\.toml|rustfmt\.toml|deny\.toml|\.cargo/|workspace-hack/|\.aura/merge-queue\.toml)'
+# The harness's scripts, each read by the crates whose Rust code names it.
+SCRIPTS='^scripts/'
 # Harness files no crate builds or tests with.
 NO_CRATE='^(docs/|changelog\.d/|\.aura/plans/|\.github/|[^/]+\.md$)'
 # The root package's own files; any other root file is outside every crate.
@@ -162,6 +167,20 @@ owner() {
     printf '%s\n' "$best"
 }
 
+# The harness's Rust files outside `scripts/` that name one of the changed
+# scripts `$1` (one per line): a test that runs it, a build script that
+# reads it, or a comment on the file it generates. A file under
+# `scripts/<folder>/` is named by its folder. Fails when git can't search.
+script_readers() {
+    local names=() file name status=0
+    while IFS= read -r file; do
+        name=${file#scripts/}
+        names+=(-e "${name%%/*}")
+    done <<<"$1"
+    git grep -l -F "${names[@]}" -- '*.rs' ':!scripts/' || status=$?
+    [[ $status -le 1 ]]
+}
+
 # The cargo arguments that pick the harness crates the change can break:
 # `--workspace`, `-p` flags one per line, or nothing when it touches no
 # crate.
@@ -171,8 +190,16 @@ harness_selection() {
         echo --workspace
         return
     fi
-    local code
-    code=$(grep -vE "$NO_CRATE" <<<"$files" || true)
+    local code scripts readers
+    code=$(grep -vE "$NO_CRATE" <<<"$files" | grep -vE "$SCRIPTS" || true)
+    scripts=$(grep -E "$SCRIPTS" <<<"$files" || true)
+    if [[ -n "$scripts" ]]; then
+        if ! readers=$(script_readers "$scripts"); then
+            echo --workspace
+            return
+        fi
+        code=$(printf '%s\n%s\n' "$code" "$readers" | grep -v '^$' | sort -u || true)
+    fi
     [[ -n "$code" ]] || return 0
     local list
     if ! list=$(members) || [[ -z "$list" ]]; then
