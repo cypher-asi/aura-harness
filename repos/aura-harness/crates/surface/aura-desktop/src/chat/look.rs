@@ -18,9 +18,11 @@ pub struct ChatColors {
     pub fg: [u8; 4],
     /// Headers, markers, links, meta
     pub muted: [u8; 4],
-    /// Rules and quote bars
+    /// Rules, quote bars and the avatars' borders
     pub faint: [u8; 4],
-    /// The user's band, code boxes, inline code
+    /// The chat's background, inside an avatar's border
+    pub background: [u8; 4],
+    /// Code boxes, inline code
     pub surface: [u8; 4],
     /// File cards and image placeholders
     pub card: [u8; 4],
@@ -38,6 +40,7 @@ impl ChatColors {
             fg: rgba(palette.fg),
             muted: rgba(palette.muted),
             faint: rgba(palette.faint),
+            background: rgba(palette.bg),
             surface: term(theme.colors.surface, palette.hover),
             card: rgba(palette.hover),
             accent: rgba(palette.accent),
@@ -66,8 +69,6 @@ pub struct Spacing {
     pub prose: f32,
     /// A line of prose
     pub line: f32,
-    /// Room left and right of the text
-    pub pad: f32,
     /// Between two blocks
     pub gap: f32,
 }
@@ -81,7 +82,6 @@ impl Spacing {
             mono: metrics.font_size,
             prose: theme::prose_size(metrics.font_size),
             line: cell_h,
-            pad: (cell_w * 2.0).round(),
             gap: cell_h,
         }
     }

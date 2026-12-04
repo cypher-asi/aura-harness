@@ -143,6 +143,42 @@ pub fn short_relative_time_changes<Tz: TimeZone>(
     u64::try_from(secs).ok().map(Duration::from_secs)
 }
 
+/// When `then` was, as a chat message's header shows it at `now`, in
+/// `now`'s time zone: the clock time today (`12:58 PM`), with its date
+/// another day this year (`Nov 26, 12:58 PM`) and its year before that
+/// (`Nov 26 2023, 12:58 PM`).
+#[must_use]
+pub fn clock_time<Tz: TimeZone>(then: &DateTime<Tz>, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: Display,
+{
+    let then = then.with_timezone(&now.timezone());
+    let format = if then.date_naive() == now.date_naive() {
+        "%-I:%M %p"
+    } else if then.year() == now.year() {
+        "%b %-d, %-I:%M %p"
+    } else {
+        "%b %-d %Y, %-I:%M %p"
+    };
+    then.format(format).to_string()
+}
+
+/// How long after `now` [`clock_time`] says something else for `then`:
+/// at the next midnight while `then` is today or ahead, when the date
+/// joins the time; never once it is dated (`None`), but at the new year
+/// that adds the year, which a chat open over it shows on its next
+/// layout.
+#[must_use]
+pub fn clock_time_changes<Tz: TimeZone>(
+    then: &DateTime<Tz>,
+    now: &DateTime<Tz>,
+) -> Option<Duration> {
+    let then = then.with_timezone(&now.timezone());
+    (then.date_naive() >= now.date_naive())
+        .then(|| until_midnight(now))
+        .flatten()
+}
+
 /// Whole seconds from `then` to `now`, negative when `then` is ahead.
 fn seconds_ago<Tz: TimeZone>(then: &DateTime<Tz>, now: &DateTime<Tz>) -> i64 {
     now.clone()

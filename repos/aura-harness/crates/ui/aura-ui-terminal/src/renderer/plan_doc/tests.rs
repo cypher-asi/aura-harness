@@ -186,7 +186,15 @@ fn a_plans_text_sits_in_the_chats_column() {
         assert!(!rows.is_empty(), "width {width}");
         let left = rows.iter().map(|row| row.x).min().unwrap();
         let right = rows.iter().map(|row| row.x + row.width).max().unwrap();
-        assert_eq!(left, chat.x, "starts where the chat does at width {width}");
+        // The chat's text starts right of the avatars' gutter, when it
+        // has room for one; a plan has no avatars and starts at the
+        // gutter's left.
+        let gutter = crate::view::chat::AVATAR_GUTTER;
+        assert!(
+            left == chat.x || left + gutter == chat.x,
+            "{left} starts where the chat does ({}) at width {width}",
+            chat.x
+        );
         assert!(
             right <= chat.right(),
             "{right} past the chat's edge {} at width {width}",

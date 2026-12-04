@@ -39,11 +39,12 @@ fn sent_from_scrolled_up() -> crate::App {
 
 /// The body's rows the chat's text may take, top and bottom, as screen
 /// rows; and the first and last of them anything is drawn on, within the
-/// text column and the frame two cells out from it.
+/// text column and the avatars' gutter left of it.
 fn inked_rows(app: &crate::App, rows: &[String]) -> ((usize, usize), Option<(usize, usize)>) {
     let text = app.areas.chat_text.expect("the chat is drawn");
     let (top, bottom) = (usize::from(text.y), usize::from(text.bottom()) - 1);
-    let columns = usize::from(text.x.saturating_sub(2))..usize::from(text.right()) + 2;
+    let gutter = crate::view::chat::AVATAR_GUTTER;
+    let columns = usize::from(text.x.saturating_sub(gutter))..usize::from(text.right());
     let inked = |y: &usize| {
         let row: Vec<char> = rows[*y].chars().collect();
         row.get(columns.clone())
@@ -64,7 +65,8 @@ fn scrolled_to_the_top_the_first_message_is_on_the_body_first_row() {
     let ((top, _), inked) = inked_rows(&app, &rows);
     let (first, _) = inked.expect("the chat shows");
     assert_eq!(first, top, "no blank band above the first note:\n{screen}");
-    assert_eq!(line_with(&rows, "note 00"), top, "{screen}");
+    // The agent's header heads the first note.
+    assert_eq!(line_with(&rows, "note 00"), top + 1, "{screen}");
 }
 
 #[test]

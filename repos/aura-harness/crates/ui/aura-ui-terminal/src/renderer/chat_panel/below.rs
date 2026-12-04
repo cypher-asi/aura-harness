@@ -1,7 +1,7 @@
 //! The row below the chat's screen, which the smooth scroll slides in.
 
+use super::avatars::{paint_avatars, AvatarRow};
 use super::prose::{pack_prose, prose_columns};
-use super::user_band::{paint_user_band, BandEdge};
 use super::visible::NextRow;
 use crate::renderer::text::Measure;
 use crate::{
@@ -20,6 +20,8 @@ use ratatui::{
 pub(super) struct BelowRow {
     pub(super) next: NextRow,
     pub(super) measure: Measure,
+    /// Columns of gutter left of the text column, for the avatars
+    pub(super) gutter: u16,
     /// How far the chat has faded in, while it does
     pub(super) fade: Option<(usize, usize)>,
 }
@@ -34,16 +36,17 @@ pub(super) fn hand_over_scroll(
     theme: &Theme,
 ) {
     let BelowRow {
-        next: (next, (next_prose, next_user)),
+        next: (next, (next_prose, next_avatar)),
         measure,
+        gutter,
         fade,
     } = below;
     let width = frame.buffer_mut().area.width;
     let mut below = row_below(
         width,
-        (body, padded),
+        (padded, gutter),
         next,
-        (next_prose, next_user),
+        (next_prose, next_avatar),
         measure,
         theme,
     );
@@ -61,12 +64,13 @@ pub(super) fn hand_over_scroll(
 
 /// The chat's `line` below `padded`, drawn alone into a buffer a row high
 /// and `width` wide, with its prose when it has an indent (`prose`), and
-/// the band of a user's message under it when it is one (`user`).
+/// the row of an avatar's box beside it in the `gutter` when it has one
+/// (`avatar`).
 fn row_below(
     width: u16,
-    (body, padded): (Rect, Rect),
+    (padded, gutter): (Rect, u16),
     line: Option<Line<'static>>,
-    (prose, user): (Option<u16>, Option<BandEdge>),
+    (prose, avatar): (Option<u16>, Option<AvatarRow>),
     measure: Measure,
     theme: &Theme,
 ) -> (Buffer, Option<ProseRow>) {
@@ -90,13 +94,8 @@ fn row_below(
         };
         ProseRow::new(&buffer, (row.x, row.y), (width, indent), code)
     });
-    if let Some(edge) = user {
-        let body = Rect {
-            y: 0,
-            height: 1,
-            ..body
-        };
-        paint_user_band(&mut buffer, (body, row), &[(0, edge)], theme);
+    if let Some(edge) = avatar {
+        paint_avatars(&mut buffer, (row, gutter), &[(0, edge)], theme);
     }
     (buffer, prose)
 }

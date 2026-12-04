@@ -15,9 +15,22 @@ use std::sync::Arc;
 pub(super) struct Kept {
     /// The block as it was painted
     pub(super) block: Arc<ChatBlock>,
-    /// Left edge and width it was painted at, as bits
-    pub(super) frame: (u32, u32),
+    /// Left edge, width and avatar gutter it was painted at, as bits
+    pub(super) frame: (u32, u32, u32),
     pub(super) painted: Painted,
+}
+
+impl Kept {
+    /// The left edge and width the block reaches across, its avatar's
+    /// gutter included.
+    pub(super) fn reach(&self) -> (f32, f32) {
+        let (left, width, gutter) = self.frame;
+        let gutter = f32::from_bits(gutter);
+        (
+            f32::from_bits(left) - gutter,
+            f32::from_bits(width) + gutter,
+        )
+    }
 }
 
 /// What painting blocks cost in a frame.
@@ -36,7 +49,11 @@ pub(super) fn painted(
     pen: &mut Pen<'_>,
     block: &Arc<ChatBlock>,
 ) -> f32 {
-    let frame = (pen.left.to_bits(), pen.width.to_bits());
+    let frame = (
+        pen.left.to_bits(),
+        pen.width.to_bits(),
+        pen.gutter.to_bits(),
+    );
     // Painted at another width, nothing of the block holds.
     let before = kept.remove(&block.id).filter(|old| old.frame == frame);
     if let Some(old) = before

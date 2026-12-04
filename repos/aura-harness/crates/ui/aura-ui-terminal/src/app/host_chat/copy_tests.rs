@@ -69,7 +69,7 @@ fn a_consoles_header_hands_its_copy_button_over_at_its_cells() {
     let copy = block.copies[0];
     assert_eq!(copy.row, 0, "on the header");
     assert_eq!(usize::from(copy.width), CODE_COPY.width());
-    let Some(Element::Mono(rows)) = block.elements.first() else {
+    let Some(Element::Mono(rows)) = block.elements.last() else {
         panic!("the console's rows");
     };
     assert_eq!(

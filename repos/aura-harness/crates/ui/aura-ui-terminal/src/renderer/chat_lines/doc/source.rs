@@ -15,7 +15,8 @@ use std::collections::VecDeque;
 impl ChatLineCache {
     /// The chat as a doc: the blocks of the last [`Self::update`], made
     /// from `messages` and `posts` as it made them, each built by
-    /// `builder` unless it has not changed since.
+    /// `builder` unless it has not changed since. A block is headed as
+    /// the line cache headed it.
     pub(crate) fn chat_doc(
         &self,
         (messages, posts): (&VecDeque<Message>, &[ChannelPostView]),
@@ -32,20 +33,11 @@ impl ChatLineCache {
             let members = shown.get(run.clone())?;
             let id = members.first()?.version().0;
             let laid = self.entries.get(&id)?;
-            let header = laid
-                .header
-                .as_ref()
-                .map(super::super::header::Header::source);
-            let author = members
-                .first()
-                .filter(|_| members.len() == 1)
-                .and_then(|message| message.author())
-                .map(|author| (author.to_string(), None));
             Some(BlockSource {
                 id,
                 revision: laid.revision,
                 members,
-                header: header.or(author),
+                header: laid.header.as_ref().map(|header| header.heading().clone()),
                 meta: place.meta.and_then(meta_text),
                 rows: &laid.lines,
                 copies: &laid.codes,

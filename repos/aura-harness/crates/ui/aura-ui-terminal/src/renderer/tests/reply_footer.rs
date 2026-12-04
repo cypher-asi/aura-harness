@@ -10,11 +10,12 @@ fn test_chat_shows_working_indicator_until_reply_streams() {
     let chat = rows.join("\n");
     assert!(!chat.contains("AURA  "), "{chat}");
     let working = rows.iter().find(|r| r.contains("⬢ Thinking…")).unwrap();
-    let prompt = rows.iter().find(|r| r.contains("→ hi")).unwrap();
+    let header = rows.iter().find(|r| r.contains("You ")).unwrap();
+    let name = header[..header.find("You ").unwrap()].chars().count();
     assert_eq!(
         working.chars().position(|c| c == '⬢'),
-        prompt.chars().position(|c| c == '→'),
-        "the hexagon starts at the prompt's column: {chat}"
+        Some(name),
+        "the hexagon starts at the text's column, under the name: {chat}"
     );
 
     app.process_command(UiCommand::StartStreaming);
@@ -44,7 +45,7 @@ fn reply_footer_row(model: &str, usage: Option<CallUsage>, width: u16) -> String
     app.process_command(UiCommand::Complete);
 
     let rows = render_rows(&mut app, width);
-    let prompt = rows.iter().position(|r| r.contains("→ hi")).unwrap();
+    let prompt = rows.iter().position(|r| r.contains("You ")).unwrap();
     assert!(!rows[prompt].contains(" · "), "{:?}", rows[prompt]);
     let reply = rows.iter().position(|r| r.contains("hello")).unwrap();
     // A blank separator row sits between the reply and its footer, so the
