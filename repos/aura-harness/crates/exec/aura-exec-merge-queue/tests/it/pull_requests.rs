@@ -195,7 +195,10 @@ async fn a_failing_test_blocks_the_merge() {
     let world = world();
     let forge = forge(&world);
     let config = QueueConfig {
-        test: Some("echo 'test broken::case ... FAILED'; exit 101".to_string()),
+        // Fails only with the entry's file: main passes it on its own.
+        test: Some(
+            "test ! -f a.txt || { echo 'test broken::case ... FAILED'; exit 101; }".to_string(),
+        ),
         ..QueueConfig::unchecked("main")
     };
     let (queue, processor) = queue_with_forge(&world, config, Arc::clone(&forge)).await;

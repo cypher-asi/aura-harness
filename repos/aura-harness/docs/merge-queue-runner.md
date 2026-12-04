@@ -463,6 +463,22 @@ opening anything; and the run's whole output when that isn't enough.
   screen as output comes; scrolling up stops it (`N more below, End
   follows`), End starts it again. Esc or the close button closes it. It
   has no input: the runner has no chat, and keys scroll the panel.
+- **A merge in full, live.** A click on a QUEUE row opens the merge
+  over the chat (`DetailView::MergeEntry`) with its run's output under
+  `OUTPUT`, fed by the same watch. The first part each watch sends is
+  marked `restart` (`RunOutput::restart`): it is the log from its start
+  (or its last 1 MB) again, so the UI replaces what it held rather than
+  adding the log a second time on every reopen. The UI holds a run's
+  newest 20,000 lines (`RUN_LINES`), split and cleaned (the last `\r`
+  segment, no escape sequences, tabs as spaces) once, as they arrive.
+  The panel counts each line's wrapped rows once, keeps the counts
+  between frames (`app/apps/channels/output_rows.rs`, keyed by run,
+  generation and width) and lays out only the rows on screen
+  (`renderer/detail/source/run.rs`), so a frame costs the same on a run
+  of fifty lines or fifty thousand (`docs/performance.md`, "Merge queue
+  live run view"). It opens at its top and follows the output once
+  scrolled to its bottom. The merge runner's panel still shows a
+  running run's newest 5,000 lines and a finished one's last 40.
 - **QUEUE rows name their entry.** Each row's state line starts with
   the entry's id (`q858 · queued 1 minute ago`), which `waits behind
   q830` refers to. A landed row ends `landed as 5c896bb4`, the commit
@@ -724,6 +740,11 @@ A broken target, a flaky test and an unreachable forge are decided first,
 exactly as for one entry: a failed batch goes through the existing
 diagnosis (rerun the failing tests on `T`; rerun them on `Mk` once to spot
 flakiness). Only a batch whose failure is its own goes to bisection.
+A check that is a script (`.aura/queue-check.sh`) is diagnosed too: it
+runs again whole on the merge, then on `T` with `AURA_QUEUE_TIP` naming
+the merge (so it covers the crates the merge did) and `AURA_QUEUE_TESTS`
+the failing tests (so it runs only those). Until 2026-12-04 a script check
+was never diagnosed (`merge-queue-reliability.md` §4.2).
 
 Only an entry that fails **alone** is failed and reported to its agent.
 A failed batch reports nothing to PRs beyond a pending status. So agents
@@ -869,16 +890,23 @@ before anything is pushed, at the top of the agent's checkout, with
 selects what the branch changes, as the queue does), for at most 30
 minutes. A command that fails means nothing is pushed: the agent is told
 what failed and fixes it on its own branch, where the queue would have
-failed the entry later and sent it back. The command is read from the
+failed the entry later and sent it back. A command that runs past its
+30 minutes, or can't be started, doesn't block: the ship goes on and
+says so, since the queue still checks the entry. The command is read from the
 fetched target, never from the branch, so a branch can't change what it
 is checked with. `AURA_PRESHIP=0` in the agent's environment skips it.
 Each run is logged with its outcome and time, and its output kept in
 `aura-preship.log` in the checkout's git directory.
 
-Hubs and runners older than this change read `.aura/merge-queue.toml`
-strictly and refuse a file with keys they don't know, which stops their
-queue. **Set `pipeline`, `leaves` or `preship` in a repo only once every
-hub and runner working on it has the change that added the key.**
+Hubs and runners from before 2026-12-04 evening read
+`.aura/merge-queue.toml` strictly and refuse a file with keys they don't
+know, which stops their queue; and since the file is read from the
+target, the change that takes the key out can't land through it. **Set
+`pipeline`, `leaves` or `preship` in a repo only once every hub and
+runner working on it has the change that added the key.** Builds since
+`aura/preship-check-on-rus391` log a key they don't know and leave it
+out, refusing only one that reads as a typo of a known key (at most two
+edits away, as `targte`), so later keys are safe to add.
 
 ## 8. Cost
 

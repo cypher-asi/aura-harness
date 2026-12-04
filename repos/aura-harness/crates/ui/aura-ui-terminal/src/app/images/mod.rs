@@ -6,7 +6,7 @@
 //! `/attach` ask for files to attach (see [`attach`]).
 
 use super::agent_views::input_is_prompt_answer;
-use super::image_preview::{ImagePreview, ImageView};
+use super::image_preview::ImagePreview;
 use super::{App, Dialog, ModalKind, NotificationType};
 use crate::clipboard::Clipboard;
 use crate::events::{Attachment, AttachmentKind};
@@ -98,26 +98,6 @@ impl App {
             .collect()
     }
 
-    /// Open `preview` over the chat panel.
-    pub(in crate::app) fn open_image(&mut self, preview: Arc<ImagePreview>, label: usize) {
-        let view = ImageView::new(preview, format!("IMAGE {label}"));
-        self.open_detail(super::DetailView::Image(Box::new(view)));
-    }
-
-    /// Open image `label` waiting in the input, the one entry point a
-    /// click on its thumbnail and one on its token share. Returns whether
-    /// there was one to open.
-    pub(in crate::app) fn open_pending_image(&mut self, label: usize) -> bool {
-        let preview = (self.input.images.iter())
-            .find(|p| p.is_image() && p.label == label)
-            .and_then(|p| p.preview.clone());
-        let Some(preview) = preview else {
-            return false;
-        };
-        self.open_image(preview, label);
-        true
-    }
-
     /// The chat thumbnail at a screen cell, using the last frame.
     fn chat_image_at(&self, column: u16, row: u16) -> Option<super::ImageHit> {
         let area = self.areas.chat_text?;
@@ -136,8 +116,16 @@ impl App {
             .copied()
     }
 
+    /// Open the image under chip `label` in the input in the image
+    /// viewer, at its place in the gallery. Every way to open an image
+    /// waiting in the input goes through here: its thumbnail in the
+    /// ATTACHED strip and its `[image N]` chip. Whether there was one.
+    pub(in crate::app) fn open_pending_image(&mut self, label: usize) -> bool {
+        self.open_gallery_at(GalleryOrigin::Pending { label })
+    }
+
     /// Open the image whose thumbnail is at a screen cell, in the chat or
-    /// above the input. Returns whether one was opened.
+    /// above the input, in the viewer. Returns whether one was opened.
     pub(super) fn open_image_at(&mut self, column: u16, row: u16) -> bool {
         if let Some(&(_, label)) = self
             .chat
@@ -155,19 +143,8 @@ impl App {
         let Some(hit) = self.chat_image_at(column, row) else {
             return false;
         };
-        let preview = self
-            .messages
-            .iter()
-            .find(|m| m.version().0 == hit.message)
-            .and_then(|m| m.images().get(hit.index))
-            .map(Arc::clone);
-        match preview {
-            Some(preview) => {
-                self.open_image(preview, hit.index + 1);
-                true
-            }
-            None => false,
-        }
+        self.sent_image_origin(hit.message, hit.index)
+            .is_some_and(|origin| self.open_gallery_at(origin))
     }
 
     /// The thumbnail at a screen cell, for the hover highlight.
@@ -190,23 +167,6 @@ impl App {
         }
         self.chat_image_at(column, row)
             .map(|hit| super::HoverTarget::ChatImage(hit.message, hit.index))
-    }
-
-    /// Open the image on screen in the system's image viewer.
-    pub(super) fn open_image_externally(&mut self) {
-        let Some(super::DetailView::Image(view)) = &self.detail.view else {
-            return;
-        };
-        self.notifications.show(Some(match view.open_externally() {
-            Ok(path) => (
-                format!("Opened {}", path.display()),
-                NotificationType::Success,
-            ),
-            Err(e) => (
-                format!("Cannot open the image: {e}"),
-                NotificationType::Error,
-            ),
-        }));
     }
 
     /// Put `chip` at the cursor with a blank on either side.
@@ -335,7 +295,11 @@ impl App {
 pub(crate) mod attach;
 mod paths;
 mod placements;
+mod viewer;
+pub(crate) use viewer::{Gallery, GalleryOrigin, ViewerButton};
 mod sent;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tokens;
+#[cfg(test)]
+pub(crate) mod viewer_tests;

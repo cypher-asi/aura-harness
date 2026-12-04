@@ -16,6 +16,7 @@ impl Renderer {
         let frame = frame_buffer(&device);
         let room = ROOM * INSTANCE as u64;
         let instances = instance_buffer(&device, room);
+        let picture = super::picture::PictureTexture::blank(&device, &queue);
         Self {
             device,
             queue,
@@ -28,6 +29,8 @@ impl Renderer {
             uploaded: Vec::new(),
             runs: Vec::new(),
             atlas: None,
+            picture,
+            bind: None,
         }
     }
 }
@@ -39,8 +42,8 @@ fn shader(device: &wgpu::Device) -> wgpu::ShaderModule {
     })
 }
 
-/// The frame's size for the vertex shader, the atlas for the fragment
-/// shader.
+/// The frame's size for the vertex shader, the atlas and the picture for
+/// the fragment shader.
 fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("aura quads"),
@@ -57,6 +60,16 @@ fn bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: false },

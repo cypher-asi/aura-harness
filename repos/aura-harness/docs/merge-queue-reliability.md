@@ -153,6 +153,15 @@ rerun, on the merge or on main. All 21 were charged to the next entry
 in line, and each agent spent about 23 minutes (median) on a failure
 that wasn't theirs.
 
+**Fixed by `aura/diagnose-script-checks-rus391`:** a script check is
+diagnosed like a plain `cargo test`. It runs again whole on the merge
+(flaky). Then it runs on plain main with `AURA_QUEUE_TIP` set to the
+merge, so `queue-check.sh` covers the crates the merge did, and with
+`AURA_QUEUE_TESTS` naming the failing tests, so only those run. If main
+fails them too, the queue holds as a broken target with main's suspects,
+and the entry goes back uncharged. Every one of the 21 failures above
+would have been held that way, not charged to the entry.
+
 Since the runner took over (12-03), direct pushes are rarer, and only
 #512 came from a broken main on 12-04. The diagnosis gap is still open:
 the next broken main fails every entry until someone notices.
@@ -335,6 +344,15 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
   warning. The queue still gates every landing, and a machine that can't
   build shouldn't stop an agent from shipping. Only a check that ran and
   failed blocks.
+- **The `preship` line waits for the builds**: the pre-ship code reached
+  main only with q978 (2026-12-04 15:20 UTC), and a hub or runner built
+  before it refuses the whole config file for the unknown key. Since
+  the file is read from main, the revert couldn't land through the
+  queue either. So the first ship makes the config reader tolerate keys
+  it doesn't know (refusing only near-typos) and makes a pre-ship that
+  times out non-blocking; the one-line `preship` change follows once
+  someone who can see the runner's and the app's builds confirms both
+  include q978.
 - **Broken main and direct pushes**: the queue's side is diagnosis
   (fix 2); stopping direct pushes is the user's call (fix 5).
 - **Conflicts** are not runner code: the queue already names the files.

@@ -33,9 +33,20 @@ echo "test result: ok. 3 passed"
 
 const FAKE_NEXTEST: &str = r#"#!/bin/sh
 [ -f runs.txt ] && echo run >> "$(cat runs.txt)"
+# What the diagnosis tells a script it runs on the target.
+[ -n "$AURA_QUEUE_TESTS" ] && [ -f seen.txt ] && echo "$AURA_QUEUE_TESTS $AURA_QUEUE_TIP" >> "$(cat seen.txt)"
 # `cargo nextest run ...`, its filter ignored: the fake runs both tests.
 echo "    Starting 2 tests across 1 binary"
 echo "        PASS [   0.010s] (1/2) app tests::fine"
+if [ -f broken.txt ]; then
+  echo "        FAIL [   0.020s] (2/2) app tests::broken_on_main"
+  echo "  stderr ───"
+  echo "    assertion failed: main is broken"
+  echo "     Summary [   0.030s] 2 tests run: 1 passed, 1 failed, 0 skipped"
+  echo "        FAIL [   0.020s] app tests::broken_on_main"
+  echo "error: test run failed"
+  exit 100
+fi
 if [ -f entry-breaks.txt ]; then
   echo "        FAIL [   0.020s] (2/2) app tests::entry_case"
   echo "  stdout âââ"
@@ -280,12 +291,60 @@ async fn under_nextest_a_test_only_the_entry_breaks_fails_it_by_name_too() {
     assert!(excerpt.contains("the entry broke it"), "{excerpt}");
     assert!(!excerpt.contains("Summary"), "{excerpt}");
 
-    // A script running nextest, as `queue-check.sh` is: not rerun by
-    // test, but the failure still names the test and shows its output.
+    // A script running nextest, as `queue-check.sh` is: run again whole
+    // on main, where it passes, so the entry is blamed, by name.
     let done = entry_breaking_under("sh ci/nextest").await;
     assert_eq!(done.status, MergeStatus::Failed, "{:?}", done.detail);
     let failure = done.failure.unwrap();
     assert_eq!(failure.tests, vec!["tests::entry_case".to_string()]);
+    assert!(
+        failure.reason.contains("pass on main"),
+        "{}",
+        failure.reason
+    );
     let excerpt = failure.excerpt.unwrap_or_default();
     assert!(excerpt.contains("the entry broke it"), "{excerpt}");
+}
+
+#[tokio::test]
+async fn under_a_script_check_a_broken_main_parks_the_entry_and_the_script_is_told_what_to_run() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let seen = world.root.path().join("seen");
+    main_with(
+        &world,
+        &[
+            ("broken.txt", "bug\n"),
+            ("seen.txt", seen.to_str().unwrap()),
+        ],
+    );
+    let script = QueueConfig {
+        test: Some("sh ci/nextest".to_string()),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, script).await;
+    let mut events = queue.subscribe();
+    let request = agent_pushes(&world, "aura/innocent-rus203", "a.txt", "a\n");
+    queue.enqueue(request).await.unwrap();
+
+    let back = processor.process_next().await.unwrap().unwrap();
+
+    assert_eq!(back.status, MergeStatus::Queued, "{:?}", back.detail);
+    assert!(back.failure.is_none(), "not blamed");
+    let mut held = None;
+    while let Ok(event) = events.try_recv() {
+        if let QueueEvent::Held { hold, .. } = event {
+            held = Some(hold);
+        }
+    }
+    let hold = held.expect("the broken main is announced");
+    assert_eq!(hold.kind, HoldKind::TargetBroken);
+    assert_eq!(hold.tests, vec!["tests::broken_on_main".to_string()]);
+    let told = std::fs::read_to_string(&seen).unwrap_or_default();
+    let mut words = told.split_whitespace();
+    assert_eq!(words.next(), Some("tests::broken_on_main"), "{told}");
+    let tip = words.next().unwrap_or_default();
+    assert_eq!(tip.len(), 40, "the merge's commit: {told}");
 }

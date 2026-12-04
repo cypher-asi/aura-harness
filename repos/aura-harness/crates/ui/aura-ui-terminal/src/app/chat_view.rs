@@ -48,9 +48,13 @@ pub(crate) struct ChatView {
     pub(crate) link_hits: Vec<super::chat_links::ShownLink>,
     /// The agent codes the chat's text makes links of
     pub(crate) agent_codes: std::sync::Arc<super::agent_links::AgentCodes>,
-    /// Links a click opened, which tests read instead of starting a browser
-    #[cfg(test)]
+    /// Links a click opened while [`Self::hold_links`], which tests read
+    /// instead of starting a browser
     pub(crate) opened_links: Vec<String>,
+    /// Keep links in [`Self::opened_links`] instead of handing them to the
+    /// system's opener: always in this crate's tests, and in a front
+    /// end's tests that ask for it ([`super::App::hold_opened_links`])
+    pub(crate) hold_links: bool,
     /// Thumbnails of the images waiting in the input, in the last frame
     pub(crate) pending_image_areas: Vec<(Rect, usize)>,
     /// The cells of the input's `[image N]` tokens and their labels, in
@@ -59,9 +63,6 @@ pub(crate) struct ChatView {
     /// The remove buttons of the attachments waiting in the input, in the
     /// last frame
     pub(crate) pending_remove_areas: Vec<(Rect, crate::events::AttachmentKind, usize)>,
-    /// Absolute cell rect where the detail-view image was drawn in the last
-    /// frame; `None` when no image detail view is open or nothing was drawn.
-    pub(crate) detail_image_rect: Option<Rect>,
     /// Images of messages sent to a busy agent, by message text, until
     /// the chat shows the message
     pub(crate) queued_images: VecDeque<super::images::QueuedAttachments>,
@@ -107,12 +108,11 @@ impl Default for ChatView {
             code_copy_hits: Vec::new(),
             link_hits: Vec::new(),
             agent_codes: std::sync::Arc::default(),
-            #[cfg(test)]
             opened_links: Vec::new(),
+            hold_links: cfg!(test),
             pending_image_areas: Vec::new(),
             input_token_areas: Vec::new(),
             pending_remove_areas: Vec::new(),
-            detail_image_rect: None,
             queued_images: VecDeque::new(),
             early_policies: Vec::new(),
             jump: super::chat_jump::ChatJump::default(),

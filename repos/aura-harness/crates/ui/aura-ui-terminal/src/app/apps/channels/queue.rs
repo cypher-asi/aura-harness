@@ -2,9 +2,10 @@
 //! newest first, each a list item of [`QUEUE_ROWS`] rows, as MEMBERS
 //! lists its members (see `renderer::channel_queue`).
 //!
-//! The merges are listed by when each last changed, newest first, as the
-//! coordinator's `queue_status` lists them, under the day of that change,
-//! a heading that folds the day (see `queue_rows`). The wheel scrolls the
+//! The merges are listed newest queued first ([`newest_queued_first`]),
+//! under the day each was queued on, a heading that folds the day (see
+//! `queue_rows`). Nothing moves as an entry starts, splits out of a
+//! batch, retries or lands; only a new entry comes in, on top. The wheel scrolls the
 //! list. A click on an entry off its links highlights it and opens it in
 //! full in a panel over the chat (see `entry_panel`), the list staying
 //! beside it.
@@ -26,7 +27,10 @@ use crate::app::days::DayRow;
 use crate::app::scroll::InfoScroll;
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App, HoverTarget, NotificationType};
-use crate::events::{parse_queue_action, MergeEntryView, MergeQueueView, MergeStateView, UiEvent};
+use crate::events::{
+    parse_entry_details, parse_queue_action, MergeEntryView, MergeQueueView, MergeStateView,
+    UiEvent,
+};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use std::time::Instant;
@@ -44,8 +48,9 @@ pub(crate) enum QueueLink {
     /// A link of a document: the lines above the list (the hold), or an
     /// entry in full, by its place among them
     Line(usize),
-    /// Link `nth` of list entry `entry`: its agent's code, its branch and
-    /// its PR
+    /// Link `nth` of list entry `entry`: its agent's code (0), its branch
+    /// (1), which opens its details, its PR (2), and the arrow (3) that
+    /// opens its PR or branch on GitHub
     Entry(usize, usize),
 }
 
@@ -95,6 +100,28 @@ pub(crate) fn entry_actions(entry: &MergeEntryView) -> &'static [EntryAction] {
         MergeStateView::Queued => &[PRIORITIZE, CANCEL],
         MergeStateView::Running | MergeStateView::Merged | MergeStateView::Superseded => &[],
     }
+}
+
+/// QUEUE's order: newest queued first, the higher id first on a tie
+/// (`q1024` before `q1023`), so the newest entry is always on top and
+/// nothing moves as entries start, split out of a batch, retry or land.
+/// The hub sends them so; a hub of an older build sent them by last
+/// change, so the tab sorts each queue it is sent too. A time that does
+/// not parse goes last.
+pub(crate) fn newest_queued_first(a: &MergeEntryView, b: &MergeEntryView) -> std::cmp::Ordering {
+    let queued = |entry: &MergeEntryView| {
+        chrono::DateTime::parse_from_rfc3339(entry.queued_at.trim())
+            .ok()
+            .map(|at| at.timestamp_micros())
+    };
+    let seq = |entry: &MergeEntryView| {
+        let id = entry.id.trim();
+        id.strip_prefix('q').and_then(|n| n.parse::<u64>().ok())
+    };
+    queued(b)
+        .cmp(&queued(a))
+        .then_with(|| seq(b).cmp(&seq(a)))
+        .then_with(|| b.id.cmp(&a.id))
 }
 
 /// Where the QUEUE tab is, and what it drew for the pointer and clock.
@@ -156,8 +183,14 @@ impl App {
     }
 
     /// Keep the merge queue of channel `channel_id`'s repo, for its QUEUE
-    /// tab, in place of the one before.
-    pub(in crate::app) fn set_merge_queue(&mut self, channel_id: String, queue: MergeQueueView) {
+    /// tab, in place of the one before, newest queued first
+    /// ([`newest_queued_first`]) whatever order the session sent it in.
+    pub(in crate::app) fn set_merge_queue(
+        &mut self,
+        channel_id: String,
+        mut queue: MergeQueueView,
+    ) {
+        queue.entries.sort_by(newest_queued_first);
         self.channels.merge_queues.insert(channel_id, queue);
     }
 
@@ -353,11 +386,14 @@ impl App {
     }
 
     /// Follow a link of QUEUE or of a merge over the chat: an entry's
-    /// agent opens that agent, as an agent code in the chat does, an
-    /// action runs, and a branch or PR opens its page.
+    /// agent opens that agent, as an agent code in the chat does, its
+    /// branch opens its details in a modal, an action runs, and the arrow
+    /// or a PR opens its page.
     pub(in crate::app) fn follow_queue_link(&mut self, url: &str) {
         if let Some(agent_id) = crate::app::agent_links::agent_link_id(url) {
             self.open_agent_link(agent_id);
+        } else if let Some(entry_id) = parse_entry_details(url) {
+            self.open_entry_modal(entry_id);
         } else if let Some((action, id)) = parse_queue_action(url) {
             self.send_queue_action(action, id);
         } else {

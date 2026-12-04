@@ -62,6 +62,19 @@ pub(super) fn confined(
     reference: &AttachmentRef,
     data: &[u8],
 ) -> Result<PathBuf, UploadError> {
+    confined_as(root, reference, &reference.name, data)
+}
+
+/// Write `data` as `file`, a name made from `reference`'s, in
+/// `reference`'s folder under `root`, with the checks of [`confined`].
+/// `file` is the reference's own name, or a sidecar of it such as its
+/// thumbnail ([`thumbnail_name`]).
+pub(super) fn confined_as(
+    root: &Path,
+    reference: &AttachmentRef,
+    file: &str,
+    data: &[u8],
+) -> Result<PathBuf, UploadError> {
     if !is_sanitized(&reference.name) {
         return Err(UploadError::BadName {
             name: reference.name.clone(),
@@ -70,12 +83,8 @@ pub(super) fn confined(
     fs::create_dir_all(root).map_err(|e| UploadError::io(root, e))?;
     let root = root.canonicalize().map_err(|e| UploadError::io(root, e))?;
     let dir = upload_dir(&root, reference)?;
-    let path = dir.join(&reference.name);
-    let part = dir.join(format!(
-        ".{}.part-{}",
-        reference.name,
-        uuid::Uuid::new_v4().simple()
-    ));
+    let path = dir.join(file);
+    let part = dir.join(format!(".{file}.part-{}", uuid::Uuid::new_v4().simple()));
     fs::write(&part, data).map_err(|e| UploadError::io(&part, e))?;
     // A rename replaces whatever is at `path`, a symlink included, rather
     // than writing through it.
@@ -84,6 +93,13 @@ pub(super) fn confined(
         return Err(UploadError::io(&path, e));
     }
     Ok(path)
+}
+
+/// The name of the thumbnail kept beside the attachment named `name`:
+/// `.<name>.thumb.png`. It starts with a dot, which no sanitized name
+/// does, so it never stands for an attachment.
+pub(super) fn thumbnail_name(name: &str) -> String {
+    format!(".{name}.thumb.png")
 }
 
 /// The upload's folder under the canonical `root`, created if needed and

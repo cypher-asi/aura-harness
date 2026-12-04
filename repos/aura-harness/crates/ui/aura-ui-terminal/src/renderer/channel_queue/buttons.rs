@@ -28,10 +28,11 @@ pub(super) fn add_button(
     (content, url): (ButtonContent, String),
 ) -> usize {
     let button = Button::new(content, ButtonSize::Small).with_hover(marks.next_hovered());
+    let icons = marks.look.icons;
     let lead = ITEM_COLUMN.saturating_sub(ButtonSize::Small.padding());
     let line = Line::from(vec![
         Span::raw(" ".repeat(lead)),
-        button.span(marks.theme, false, Style::default()),
+        button.span(marks.theme, icons, Style::default()),
     ]);
     info.verbatim([line]);
     let at = info.line_count().saturating_sub(1);

@@ -121,7 +121,13 @@ fn a_sent_image_opens_in_the_viewer() {
     stage.shell.pointer_moved(image);
     assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
     click(&mut stage, image);
-    assert!(stage.shell.tabs.front().tui.detail_view().is_some());
+    let tui = &stage.shell.tabs.front().tui;
+    assert_eq!(
+        tui.image_viewer_position(),
+        Some((0, 1)),
+        "the viewer modal"
+    );
+    assert!(tui.detail_view().is_none(), "not a panel view");
 }
 
 #[test]
@@ -132,6 +138,13 @@ fn a_file_without_a_copy_opens_nothing() {
     });
     click(&mut stage, file);
     assert!(stage.shell.tabs.front().tui.detail_view().is_none());
+    assert!(stage
+        .shell
+        .tabs
+        .front()
+        .tui
+        .image_viewer_position()
+        .is_none());
     assert!(stage.shell.take_effects().is_empty());
 }
 

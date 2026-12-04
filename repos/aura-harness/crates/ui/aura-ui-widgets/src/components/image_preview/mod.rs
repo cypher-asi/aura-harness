@@ -29,7 +29,7 @@ mod cells;
 mod view;
 
 use cells::{half_block_lines, octant_lines};
-pub use view::{open_with_system, ImageView};
+pub use view::{image_copy_path, open_image_copy, open_with_system, ImageView};
 
 /// Process-wide counter for assigning unique ids to `ImagePreview` instances.
 ///
@@ -41,6 +41,10 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 /// Largest side kept of a decoded image: enough for a full-screen view,
 /// which has at most a few hundred half-block pixels a side.
 const KEEP_SIDE: u32 = 480;
+
+/// Largest side kept of an image open in the viewer: sharp on a terminal
+/// that shows real pixels, still quick to draw as cells.
+pub const VIEW_SIDE: u32 = 1600;
 
 /// Columns of a thumbnail at most.
 pub const THUMB_COLS: u16 = 24;
@@ -146,6 +150,14 @@ impl ImagePreview {
     /// used instead (non-fatal).
     #[must_use]
     pub fn new(bytes: Vec<u8>, media_type: &str) -> Arc<Self> {
+        Self::with_side(bytes, media_type, KEEP_SIDE)
+    }
+
+    /// [`Self::new`] keeping up to `side` pixels a side of the decoded
+    /// image: the image viewer keeps [`VIEW_SIDE`], so a terminal that
+    /// shows real pixels (Kitty) gets a sharp picture.
+    #[must_use]
+    pub fn with_side(bytes: Vec<u8>, media_type: &str, side: u32) -> Arc<Self> {
         let decoded = image::load_from_memory(&bytes);
         if let Err(e) = &decoded {
             tracing::debug!(error = %e, media_type, "Pasted image does not decode");
@@ -153,9 +165,8 @@ impl ImagePreview {
         let decoded = decoded.ok();
         let size = decoded.as_ref().map(|img| (img.width(), img.height()));
         let pixels = decoded.map(|img| {
-            if img.width() > KEEP_SIDE || img.height() > KEEP_SIDE {
-                img.resize(KEEP_SIDE, KEEP_SIDE, FilterType::Lanczos3)
-                    .to_rgba8()
+            if img.width() > side || img.height() > side {
+                img.resize(side, side, FilterType::Lanczos3).to_rgba8()
             } else {
                 img.to_rgba8()
             }

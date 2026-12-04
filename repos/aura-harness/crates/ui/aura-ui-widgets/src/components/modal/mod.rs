@@ -77,6 +77,10 @@ const MARGIN_Y: u16 = 1;
 /// of border between them.
 const CLOSE_ROOM: u16 = 8;
 
+/// Columns of the close button: a small icon button, its icon and a
+/// blank each side.
+const CLOSE_COLUMNS: u16 = 3;
+
 /// Most rows a status wraps to.
 const STATUS_ROWS: usize = 3;
 
@@ -272,7 +276,14 @@ impl<'t> Modal<'t> {
             .title(Line::from(title));
         if let Some(meta) = &self.meta {
             let meta = Span::styled(format!(" {meta} "), Style::default().fg(colors.muted));
-            block = block.title(Line::from(meta).right_aligned());
+            // With a close button, the meta ends a rule before it.
+            let clear = match self.close {
+                Some(_) => "─".repeat(usize::from(CLOSE_COLUMNS) + 2),
+                None => String::new(),
+            };
+            let border = Style::default().fg(self.border_color());
+            let line = Line::from(vec![meta, Span::styled(clear, border)]);
+            block = block.title(line.right_aligned());
         }
         block.render(frame, buf);
     }

@@ -49,3 +49,40 @@ const fn chat_inset(width: u16) -> u16 {
         2
     }
 }
+
+/// Narrowest the chat's text runs, in columns, after the avatar gutter
+/// is taken off its left; a narrower column keeps no gutter.
+const MIN_CHAT_TEXT: u16 = 30;
+
+/// The column the chat's text is laid out in, inside `padded`, and the
+/// columns of gutter left of it for the avatars beside each group's
+/// header: the gutter comes off the column's left, so every row (steps
+/// and diffs too) is laid out as narrow as it is drawn, and a front end
+/// that draws the chat itself paints its avatars in the same gutter.
+pub(in crate::renderer) const fn chat_column(padded: Rect) -> (Rect, u16) {
+    let gutter = crate::view::chat::AVATAR_GUTTER;
+    if padded.width.saturating_sub(gutter) < MIN_CHAT_TEXT {
+        return (padded, 0);
+    }
+    let column = Rect {
+        x: padded.x.saturating_add(gutter),
+        width: padded.width - gutter,
+        ..padded
+    };
+    (column, gutter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chat_column_gives_up_a_gutter_unless_it_is_too_narrow() {
+        let wide = Rect::new(4, 1, 60, 20);
+        assert_eq!(chat_column(wide), (Rect::new(10, 1, 54, 20), 6));
+        let narrow = Rect::new(4, 1, 35, 20);
+        assert_eq!(chat_column(narrow), (narrow, 0));
+        let least = Rect::new(4, 1, 36, 20);
+        assert_eq!(chat_column(least).1, 6);
+    }
+}

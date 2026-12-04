@@ -68,7 +68,7 @@ that opens only when the runner is stopped or handed back.
 | Lease | `RemoteLease` with a gate | `RemoteLease` | `refs/aura-queue/lease` | An earlier app run's live lease blocks for 12 min: `lease/stale.rs` |
 | GitHub credentials | app's login | boxd secret | | Two queues of one repo replaced each other's token: the 401s |
 | Runner spec and build | `RunnerHook`, ladder in `merge-queue.runner.json` | `merge-queue-runner.json` in the node's data folder (item 4) | | A rebooted node starts its runner from the kept spec; before item 4 it had none until the app called `POST /v1/queue/start` |
-| Live feed, run logs | relayed | `live/`, run logs | | Display only |
+| Live feed, run logs | relayed | `live/`, run logs | | Display only; a watch's first part restarts the UI's copy ([merge-queue-runner.md](merge-queue-runner.md) §4, "A merge in full, live") |
 | Postgres copy | `aura-store-shadow` `merge_queue` | none | | A third copy, of the app's file only |
 
 ### Lease, watchdog and heal

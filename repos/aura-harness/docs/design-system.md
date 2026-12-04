@@ -129,7 +129,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
   says where it went; a press on it closes the dialog as Esc does. The
-  plan dialog has one.
+  plan dialog and the image viewer have one. A dialog with a meta (the
+  viewer's `n of N`) ends it a rule before the button.
 - **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
   the menu a button opens to pick one of a few choices. It is the
   standard menu, one row a choice, the current one with `  current`
@@ -143,6 +144,19 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pick runs `App::run_dropdown` for its `DropdownKind`. A new dropdown
   adds a kind and its arm there. The footer's approval level is the
   first.
+- **Image viewer** (`ui/aura-ui-terminal/src/app/images/viewer.rs`,
+  `renderer/modals/image.rs`; the desktop's `surface/aura-desktop/src/viewer/`):
+  `Dialog::Image`, one image of the chat in a `Modal` as wide and tall
+  as the screen's margins allow. The top border has the image's name,
+  `n of N` and the close button; the bottom border has `‹`, the
+  type and size, and `›`, the arrows lone-mark small buttons. Left and
+  Right (or the arrows) step, Home and End jump, Esc, `q`, the `✕` or
+  a press outside close it, `o` opens a copy in the system's viewer. The
+  terminal draws the image as cells, or Kitty pixels over them. With the
+  chat hosted the App hands the image over (`App::hosted_image`) and
+  the desktop paints the original at the screen's pixels as one
+  `Fill::Picture` quad from a texture of its own (`scene::Picture`,
+  `gpu/picture.rs`), as the atlas is too narrow for it.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these. A tab is exactly as tall as
@@ -220,6 +234,21 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pins a hash of the graph's quads so the graph draws exactly as
   before. The workflow editor's canvas (`canvas::View`) is a separate
   editor with node dragging and keeps its own view.
+- **Message row** (`aura-ui-terminal` `renderer/chat_lines/senders.rs`,
+  `header.rs`, `chat_panel/avatars.rs`; desktop `chat/header.rs`):
+  the row every group of chat messages from one author opens with, in
+  both UIs. An avatar sits in the gutter left of the chat's text column
+  (`view::chat::AVATAR_GUTTER`, 6 columns), top-aligned with a header
+  line: the author's name in `text`, a blank, then the time in
+  `secondary`. The message sits under the name at its left edge, never
+  under the avatar. The avatar is a placeholder for now, an empty
+  square with a rounded `faint` border: in the terminal a 4 by 2 box in
+  the theme's border glyphs (`╭──╮` over `╰──╯` with rounded borders),
+  on the desktop a square two prose lines on a side (36 px at 14 pt)
+  with a 1 px border. The author can be anyone: the user, the chat's
+  agent or coordinator, or any member posting in the channel, by
+  code or name.
+
 - **Swarm view** (`aura-ui-terminal` `app/swarm/`,
   `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
   SWARM tab, an open channel's swarm on the shared canvas. `model.rs`
@@ -404,6 +433,23 @@ These were open questions, settled here. Change them here first.
   its keys work once it is open. No key opens it, since the panels take
   no keys and letters go to the input; without a mouse an entry's detail
   still has its actions as buttons.
+- A QUEUE entry's branch opens its details in a modal (RUS387,
+  `Dialog::MergeEntry`, `renderer/modals/merge_entry.rs`), the plan
+  dialog's frame: centred, closable, Esc closes it. It is the first
+  modal with links in it: it records their places when drawn and
+  `modal_mouse` lights and follows them, and a drag over its body
+  selects its text. A testing entry's `Live run` links to the merge
+  runner panel instead of drawing the live run again.
+- QUEUE's order (RUS387): newest queued first, the higher id on a
+  tie, in the hub's view and again in the app (`newest_queued_first`),
+  days by queue day, so the list never reshuffles. IN FLIGHT, `waits
+  behind` and `starts in` read one run order (`aura_exec_merge_queue::
+  run_order`). The coordinator's `queue_status` stays by last change.
+  QUEUE's row dots are hosted (`StatusIcon::hosted`), centred under the
+  day headings' chevrons on the desktop.
+- `Icon::Launch` (Carbon's `launch`, `↗` in a terminal) is the
+  external-link arrow: a square Small button that opens a page outside
+  the app, as QUEUE's arrow opens an entry's PR or branch on GitHub.
 - KERNEL's kind, what and group columns (`renderer/record_panel.rs`,
   `fit_column`) stay in capitals: they are data columns, not headings.
   Only their status dot's gray moves to `icon_color`.
@@ -513,6 +559,34 @@ These were open questions, settled here. Change them here first.
   kind, a status in capitals) are a bar's title and status in the
   status's color, not list headings, so they keep their colors.
   `renderer/plan_doc/` draws no hand-made headings or chevrons.
+- Images open in the image viewer, a modal over the whole screen, not
+  in a view over the chat panel: an image wants all the room there is,
+  and the modal already has the rules for closing (Esc, a press
+  outside) that every dialog shares. It replaced `DetailView::Image`.
+- The viewer's box fills the modal's room (`Modal::width(u16::MAX)`,
+  a body `body_room` lines tall) and the image is centered in it, fitted
+  with its aspect ratio kept.
+- The viewer never enlarges an image past its own pixels on the
+  desktop: a small image is shown 1:1, centered, and a large one is
+  shrunk with Lanczos3 to the body's physical pixels. It reads the
+  original in the app's upload store first, then the bytes in memory;
+  the thumbnail beside the original (`docs/attachments.md`) is for the
+  chat's inline image only. A terminal's cells are coarser than any
+  image, so there the image fills the body.
+- The arrows stop at the ends rather than wrap: wrapping would jump
+  from the newest image to the oldest without a cue. The arrow of an
+  end stays, in `faint`, and does nothing.
+- The arrows are the `‹` `›` glyphs as lone-mark small buttons on the
+  bottom border, around the type and size: the icon set has no left
+  chevron (as for the vault's back mark), and a mark lights as an icon
+  square on the desktop. One image shows no arrows.
+- The gallery is the images of the conversation on screen in message
+  then attachment order, then the images waiting in the input in chip
+  order. It is taken when the viewer opens; an image that arrives
+  while it is open joins the next time. A failed upload is left out.
+- The terminal shows the viewer with the same keys and clicks, its image
+  as half-blocks or octants, and over them in Kitty terminals as
+  pixels: the viewer's is the only placement while it is on top.
 - Switching between CHAT and TERMINAL moves the input box, not the
   panel's title bar: the border that changes is the rule on the box's
   top, which on TERMINAL becomes the column's bottom corners. It slides
@@ -527,6 +601,44 @@ These were open questions, settled here. Change them here first.
   starts a full `FOLD` from where it is drawn, so nothing jumps; a
   slide past its `FOLD` is dropped before the frame is painted, so none
   is left part way. A terminal switches at once and keeps its layout.
+- A run's output (a merge over the chat, the merge runner's panel)
+  wraps at words and paths, never mid-word when a break point is on
+  the row: after whitespace, after `/` or `\`, and after `::`. A word
+  too wide for a row of its own breaks where it overflows. Each row
+  after a line's first starts under the line's text (a hanging indent:
+  the document's two columns plus the line's own leading spaces, at
+  most half the width), so a wrapped line reads as one
+  (`renderer/detail/wrap.rs`, `hang_wrap`). Records, processes,
+  threads and code keep their own wrapping.
+- Wrapping always follows the panel's width; the expand (maximize)
+  button doesn't turn it off. Expanding or restoring wraps the run
+  again at the new width once (each line measured once), and the view
+  stays on the line it showed: it scrolls by lines, not rows.
+- The footer's `N-M/total` counts lines, not screen rows, in both
+  panels: a line wrapped over three rows counts once, so the total is
+  the same at every width.
+- A merge over the chat opens at its top, its facts first. Scrolled to
+  its bottom it follows the run's output as it comes; scrolled up it
+  stays put and, while the merge runs, its footer adds `· N more below,
+  End follows`, as the merge runner's panel does.
+
+- Chat message rows (the **Message row** component): one group a run
+  of messages from one author with no quiet longer than 10 minutes
+  (`GROUP_WINDOW_MS`) between them; Slack's window is about 5 minutes,
+  but an agent's turn runs longer through its tool calls. The harness's
+  notices belong to nobody: they never head or break a group. The user
+  is named by the signed-in zOS user's name, `You` with nobody signed
+  in. The chat's agent is the coordinator's code in its channel, else
+  the agent's code, else its name. The name is `text` (the chat's
+  first tier; the theme's `primary` is for text on a fill) and the time
+  `secondary`, neither bold. The time is a clock time, `12:58 PM`,
+  dated on another day (`Nov 26, 12:58 PM`) and with its year before
+  this year, the same in both UIs (`components::clock_time`). The
+  user's messages take the same row: their frame and `→ ` prompt are
+  gone, their words stay `foreground`. The gutter is taken off the
+  column's left before the rows are laid out, so steps and diffs keep
+  their columns; a column under 30 columns of text keeps none, and its
+  headers go without avatars.
 
 ## Rollout inventory
 

@@ -58,9 +58,9 @@ pub struct MergeEntryView {
     /// When it was merged or failed, RFC 3339
     #[serde(default)]
     pub finished_at: Option<String>,
-    /// When it last changed, RFC 3339: what QUEUE orders and groups by
-    /// day, newest first, as `queue_status` does. `None` in views from
-    /// before it was sent, which fall back to `queued_at`
+    /// When it last changed, RFC 3339; `None` in views from before it was
+    /// sent. QUEUE orders and groups by `queued_at` instead, so its list
+    /// stays put as entries change
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_at: Option<String>,
     /// How many times it started running
@@ -141,7 +141,9 @@ pub struct MergeQueueView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
     /// Every waiting and running entry, followed live: its steps, its
-    /// feed and how far along it is, oldest in line first
+    /// feed and how far along it is; the running ones first, then the
+    /// line in the order the queue runs it, each with its place, then
+    /// those out of the line (parked, or waiting out their failures)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live: Vec<super::merge_live::MergeLiveView>,
     /// When the cloud runner last answered a poll, Unix seconds
@@ -187,6 +189,19 @@ impl MergeQueueView {
                     MergeStateView::Queued | MergeStateView::Running
                 )
             })
+    }
+
+    /// The page `entry`'s external-link arrow opens: its PR, else its
+    /// branch on GitHub ([`Self::branch_url`]); `None` with neither.
+    #[must_use]
+    pub fn entry_page(&self, entry: &MergeEntryView) -> Option<String> {
+        let pr = entry
+            .pr
+            .as_deref()
+            .map(str::trim)
+            .filter(|pr| !pr.is_empty());
+        pr.map(str::to_string)
+            .or_else(|| self.branch_url(&entry.branch))
     }
 
     /// The page of `branch` on github.com, under [`Self::web`]: `None`
@@ -265,6 +280,23 @@ pub fn parse_queue_action(url: &str) -> Option<(String, Option<String>)> {
 
 /// Links that are QUEUE actions, not pages, start with this.
 pub const QUEUE_ACTION_SCHEME: &str = "aura-queue:";
+
+/// Links that open a QUEUE entry's details in the app, not a page, start
+/// with this, then the entry's id.
+pub const ENTRY_DETAILS_SCHEME: &str = "aura-queue-entry:";
+
+/// The link that opens entry `id`'s details.
+#[must_use]
+pub fn entry_details_url(id: &str) -> String {
+    format!("{ENTRY_DETAILS_SCHEME}{id}")
+}
+
+/// The entry id a details link names, when `url` is one.
+#[must_use]
+pub fn parse_entry_details(url: &str) -> Option<&str> {
+    url.strip_prefix(ENTRY_DETAILS_SCHEME)
+        .filter(|id| !id.is_empty())
+}
 
 #[cfg(test)]
 mod tests {

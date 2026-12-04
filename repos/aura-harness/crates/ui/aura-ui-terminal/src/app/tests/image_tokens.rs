@@ -187,7 +187,12 @@ fn a_token_click_opens_its_image() {
     assert!(!app.open_input_token(1));
     assert!(app.detail_view().is_none());
     assert!(app.open_input_token(7));
-    assert!(matches!(app.detail_view(), Some(DetailView::Image(_))));
+    assert_eq!(
+        app.image_viewer_position(),
+        Some((0, 1)),
+        "the image viewer, at the token's image"
+    );
+    assert!(app.detail_view().is_none(), "not a panel view");
     assert_eq!(app.input(), "see [image 1] here", "the text is untouched");
 }
 

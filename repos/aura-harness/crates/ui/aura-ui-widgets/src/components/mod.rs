@@ -78,8 +78,8 @@ pub use plan_card::{
 };
 pub use progress::ProgressBar;
 pub use relative_time::{
-    exact_time, parse_time, relative_time, relative_time_changes, short_relative_time,
-    short_relative_time_changes,
+    clock_time, clock_time_changes, exact_time, parse_time, relative_time, relative_time_changes,
+    short_relative_time, short_relative_time_changes,
 };
 pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
 pub use search_field::{add_button, SearchField};

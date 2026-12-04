@@ -248,7 +248,7 @@ fn the_check_mark_is_appended_after_the_trash_can_one_column_wide() {
     assert_eq!(check.hosted().chars().count(), 1);
     assert_eq!(check.carbon_name(), "checkmark");
     assert!(!check.segments().is_empty());
-    assert_eq!(Icon::ALL.get(Icon::ALL.len() - 2), Some(&check));
+    assert_eq!(Icon::ALL.get(Icon::ALL.len() - 3), Some(&check));
 }
 
 #[test]
@@ -260,5 +260,17 @@ fn the_activity_pulse_is_appended_after_the_check_mark_one_column_wide() {
     assert_eq!(activity.hosted().chars().count(), 1);
     assert_eq!(activity.carbon_name(), "activity");
     assert!(!activity.segments().is_empty());
-    assert_eq!(Icon::ALL.last(), Some(&activity));
+    assert_eq!(Icon::ALL.get(Icon::ALL.len() - 2), Some(&activity));
+}
+
+#[test]
+fn the_launch_arrow_is_appended_after_the_activity_pulse_one_column_wide() {
+    let launch = Icon::Launch;
+    assert_eq!(u32::from(launch.codepoint()), 0x10_F025);
+    assert_eq!(launch.fallback(), "↗");
+    assert_eq!(launch.fallback().chars().count(), 1);
+    assert_eq!(launch.hosted().chars().count(), 1);
+    assert_eq!(launch.carbon_name(), "launch");
+    assert!(!launch.segments().is_empty());
+    assert_eq!(Icon::ALL.last(), Some(&launch));
 }

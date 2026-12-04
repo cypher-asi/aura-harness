@@ -1,6 +1,7 @@
 //! The Chat panel: the conversation, the terminal, and the other chat
 //! tabs under its header bar.
 
+mod avatars;
 mod below;
 mod copies;
 mod links;
@@ -9,7 +10,6 @@ mod prose;
 mod rows;
 mod terminal;
 mod text_area;
-mod user_band;
 mod visible;
 mod waiting;
 
@@ -74,7 +74,8 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
         terminal::render_terminal(frame, (area, body, padded), app, theme);
         return;
     }
-    app.set_chat_text_area(padded);
+    let (column, gutter) = chat_column(padded, terminal);
+    app.set_chat_text_area(column);
 
     if empty {
         clear_chat_rows(app, padded);
@@ -86,17 +87,29 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
             live_tail(app, theme)
         };
         if !render_waiting(frame, app, padded, (terminal, &tail), theme) {
-            let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
+            let rows = render_chat_lines(frame, (body, column, gutter), app, theme, &tail);
             if app.host_chat() && !terminal {
                 let place = crate::app::HandOver {
                     body,
-                    text: padded,
+                    text: column,
+                    gutter,
                     first: rows.first,
                 };
                 app.hand_over_chat(frame.buffer_mut(), place, &tail.lines, theme);
             }
             render_chat_scroll(frame, app, (area, padded), &rows, theme);
         }
+    }
+}
+
+/// The column the conversation's rows are laid out in, inside `padded`,
+/// and the gutter left of it for the avatars beside each group's header;
+/// the terminal pane keeps none.
+const fn chat_column(padded: Rect, terminal: bool) -> (Rect, u16) {
+    if terminal {
+        (padded, 0)
+    } else {
+        text_area::chat_column(padded)
     }
 }
 

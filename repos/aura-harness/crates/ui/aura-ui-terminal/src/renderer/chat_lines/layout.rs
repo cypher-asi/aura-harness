@@ -4,8 +4,9 @@ use super::group::{group_lines, group_view, more_toggles, single_lines, KeptStep
 use super::header::{self, Header};
 use super::message::message_lines;
 use super::plan_card::card_lines;
+use super::senders::Heading;
 use super::stream::{self, Laid, Settled};
-use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace, USER_FRAME_ROWS};
+use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace};
 use crate::app::{ImageHit, ToggleRow};
 use crate::components::{syntax, Message, MessageRole};
 use crate::renderer::activity::{GroupView, Marks};
@@ -40,8 +41,6 @@ pub(super) struct Layout<'a> {
     pub(super) frame: usize,
     /// Agent codes to make links of, in prose
     pub(super) codes: &'a crate::app::agent_links::AgentCodes,
-    /// Who the coordinator's replies are headed with, if anyone
-    pub(super) sender: Option<&'a str>,
     /// The time the headers read at
     pub(super) now: chrono::DateTime<chrono::FixedOffset>,
 }
@@ -52,6 +51,8 @@ pub(super) struct Stale<'a> {
     pub(super) key: u64,
     pub(super) revision: u64,
     members: &'a [&'a Message],
+    /// The header it opens a group of one author's messages with
+    heading: Option<Heading>,
     view: Option<GroupView>,
     pub(super) live: bool,
     place: TurnPlace<'a>,
@@ -61,7 +62,7 @@ impl<'a> Stale<'a> {
     /// The block of `members`, at `place` in its turn, and what it is drawn
     /// from; `last` when it is the chat's last block.
     pub(super) fn of(
-        members: &'a [&'a Message],
+        (members, heading): (&'a [&'a Message], Option<Heading>),
         place: TurnPlace<'a>,
         groups: &GroupState<'_>,
         last: bool,
@@ -78,12 +79,14 @@ impl<'a> Stale<'a> {
         for member in members {
             member.version().hash(&mut hasher);
         }
-        (view, live, &place).hash(&mut hasher);
+        // A header that comes, goes or changes lays the block out again.
+        (view, live, &place, &heading).hash(&mut hasher);
         let revision = hasher.finish();
         Self {
             key,
             revision,
             members,
+            heading,
             view,
             live,
             place,
@@ -153,22 +156,18 @@ impl Layout<'_> {
             steps,
         } = noting_plain(&mut plain, || self.body(block, before));
         let members = block.members;
-        let header = self.put_header(members, (&mut laid, &mut toggles));
-        let mut images = self.push_images(members, &mut laid.lines);
+        let header = self.put_header(block, (&mut laid, &mut toggles));
+        let images = self.push_images(members, &mut laid.lines);
         if let Some(reply) = block.place.meta {
             push_footer(&mut laid.lines, reply, self.width, self.theme);
         }
         let folded = members[0].inbox_fold().is_some() && !members[0].is_expanded();
-        // A harness notice is drawn as the harness's, not framed as the
-        // user's.
+        // A harness notice is the harness's, not the user's.
         let user = !self.terminal
             && members.len() == 1
             && members[0].role() == MessageRole::User
             && !folded
             && members[0].harness_notice().is_none();
-        if user {
-            frame_user_block(&mut laid, &mut toggles, &mut images);
-        }
         if !self.terminal {
             super::codes::link_agent_codes(&mut laid, self.codes, self.theme);
         }
@@ -194,23 +193,13 @@ impl Layout<'_> {
         }
     }
 
-    /// Put the sender and time line above the block of `members` when it
-    /// has one, or a post's bare author label, and return the header.
-    fn put_header(
-        self,
-        members: &[&Message],
-        laid: (&mut Laid, &mut [ToggleRow]),
-    ) -> Option<Header> {
-        let sender = header::sender_of(members, self.sender).filter(|_| !self.terminal);
-        if let Some(sender) = sender {
-            let (header, line) = Header::new(sender, members[0].timestamp(), &self.now, self.theme);
-            header::put_header(line, laid);
-            return Some(header);
-        }
-        if let Some(author) = members[0].author().filter(|_| members.len() == 1) {
-            header::put_author_label(author, laid, self.theme);
-        }
-        None
+    /// Put the header above `block` when it opens a group of one
+    /// author's messages, and return it.
+    fn put_header(self, block: &Stale<'_>, laid: (&mut Laid, &mut [ToggleRow])) -> Option<Header> {
+        let heading = block.heading.clone()?;
+        let (header, line) = Header::new(heading, &self.now, self.theme);
+        header::put_header(line, laid);
+        Some(header)
     }
 
     /// What `block` is drawn as before its author's label, images, footer
@@ -439,21 +428,4 @@ fn push_footer(lines: &mut Vec<Line<'static>>, reply: &Message, width: usize, th
         lines.push(Line::from(""));
     }
     lines.push(footer);
-}
-/// Make room for the frame around a user's message: [`USER_FRAME_ROWS`]
-/// blank rows before and after its lines, with the rows of its toggles,
-/// images, copy buttons, links and prose moved down to match. The panel
-/// draws the border on the outermost of them.
-fn frame_user_block(laid: &mut Laid, toggles: &mut [ToggleRow], images: &mut [ImageHit]) {
-    let pad = USER_FRAME_ROWS;
-    laid.lines
-        .splice(0..0, std::iter::repeat_n(Line::default(), pad));
-    laid.lines.extend(std::iter::repeat_n(Line::default(), pad));
-    laid.push_down(pad);
-    for toggle in toggles {
-        toggle.line += pad;
-    }
-    for hit in images {
-        hit.line += pad;
-    }
 }

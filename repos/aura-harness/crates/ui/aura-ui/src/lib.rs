@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod account_slug;
 pub mod ansi;
 pub mod appearance;
 pub mod benchmarks;

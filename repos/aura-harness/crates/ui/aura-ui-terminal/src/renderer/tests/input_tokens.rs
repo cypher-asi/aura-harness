@@ -47,16 +47,20 @@ fn a_press_on_a_token_opens_its_image() {
         MouseEventKind::Down(MouseButton::Left),
         (typed + 2, row),
     );
-    assert!(app.detail_view().is_none(), "a typed chip opens nothing");
+    assert!(
+        app.image_viewer_position().is_none(),
+        "a typed chip opens nothing"
+    );
     let (token, _) = find_cell(&buffer, row, "[image 1]").unwrap();
     mouse_at(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
         (token + 4, row),
     );
-    assert!(matches!(
-        app.detail_view(),
-        Some(crate::app::DetailView::Image(_))
-    ));
+    assert_eq!(
+        app.image_viewer_position(),
+        Some((0, 1)),
+        "the image viewer, at the token's image"
+    );
     assert_eq!(app.input(), "see [image 1] and [image 7]");
 }

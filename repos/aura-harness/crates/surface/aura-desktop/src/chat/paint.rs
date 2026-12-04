@@ -216,6 +216,7 @@ impl ChatPainter {
             colors: canvas.colors,
             space,
             left,
+            gutter: f32::from(view.gutter) * space.cell_w,
             width: (right - left).max(space.cell_w * 8.0),
             thumbs: &mut self.thumbs,
         };
