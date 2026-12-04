@@ -153,6 +153,15 @@ rerun, on the merge or on main. All 21 were charged to the next entry
 in line, and each agent spent about 23 minutes (median) on a failure
 that wasn't theirs.
 
+**Fixed by `aura/diagnose-script-checks-rus391`:** a script check is
+diagnosed like a plain `cargo test`. It runs again whole on the merge
+(flaky). Then it runs on plain main with `AURA_QUEUE_TIP` set to the
+merge, so `queue-check.sh` covers the crates the merge did, and with
+`AURA_QUEUE_TESTS` naming the failing tests, so only those run. If main
+fails them too, the queue holds as a broken target with main's suspects,
+and the entry goes back uncharged. Every one of the 21 failures above
+would have been held that way, not charged to the entry.
+
 Since the runner took over (12-03), direct pushes are rarer, and only
 #512 came from a broken main on 12-04. The diagnosis gap is still open:
 the next broken main fails every entry until someone notices.

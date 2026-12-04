@@ -722,6 +722,11 @@ A broken target, a flaky test and an unreachable forge are decided first,
 exactly as for one entry: a failed batch goes through the existing
 diagnosis (rerun the failing tests on `T`; rerun them on `Mk` once to spot
 flakiness). Only a batch whose failure is its own goes to bisection.
+A check that is a script (`.aura/queue-check.sh`) is diagnosed too: it
+runs again whole on the merge, then on `T` with `AURA_QUEUE_TIP` naming
+the merge (so it covers the crates the merge did) and `AURA_QUEUE_TESTS`
+the failing tests (so it runs only those). Until 2026-12-04 a script check
+was never diagnosed (`merge-queue-reliability.md` §4.2).
 
 Only an entry that fails **alone** is failed and reported to its agent.
 A failed batch reports nothing to PRs beyond a pending status. So agents
