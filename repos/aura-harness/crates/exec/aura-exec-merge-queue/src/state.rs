@@ -142,6 +142,11 @@ impl QueueState {
             .find(|entry| entry.branch == push.branch && entry.status == MergeStatus::Queued)
         {
             if entry.head == push.head {
+                // Found on the remote first, the push names no agent yet:
+                // the agent's own push tool says who it is.
+                if entry.origin.agent.is_none() && request.origin.agent.is_some() {
+                    entry.origin = request.origin;
+                }
                 return Enqueued::Duplicate(entry.id.clone());
             }
             entry.pushed_at = Some(now);

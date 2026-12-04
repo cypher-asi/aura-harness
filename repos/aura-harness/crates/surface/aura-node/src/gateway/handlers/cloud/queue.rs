@@ -93,10 +93,12 @@ pub(super) async fn start_runner(spec: RunnerSpec) -> Result<QueueRunner, QueueE
     QueueRunner::start(spec, forge, LeaseTimes::default()).await
 }
 
-/// Put `started` in the node's `slot`, its scan of GitHub's open PRs
-/// going (it scans only while it holds the lease); its page.
+/// Put `started` in the node's `slot`, its intake of the remote's `aura/*`
+/// branches and its scan of GitHub's open PRs going (both run only while
+/// it holds the lease); its page.
 pub(super) async fn host(slot: &mut Option<Arc<QueueRunner>>, started: QueueRunner) -> RunnerPage {
     let started = Arc::new(started);
+    started.watch_pushes();
     if let Some(forge) = started.forge() {
         started.scan_github(forge);
     }

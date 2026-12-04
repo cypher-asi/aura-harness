@@ -31,11 +31,13 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 mod act;
+mod intake;
 mod link;
 mod saved;
 mod scan;
 mod start;
 
+pub use intake::{BranchIntake, IntakeReport, BRANCH_INTAKE_EVERY};
 pub use link::{LinkState, Poll, RunnerLink, StopError, FALLBACK_MISSES};
 pub use scan::RUNNER_SCAN_EVERY;
 

@@ -396,3 +396,20 @@ fn a_superseded_failure_is_not_queued_again_by_hand() {
         .unwrap_err();
     assert!(refused.0.contains("merged since"), "{}", refused.0);
 }
+
+#[test]
+fn a_push_found_on_the_remote_takes_its_agent_when_the_agent_sends_it() {
+    let mut state = QueueState::default();
+    let mut found = request("aura/a-rus1", "h1");
+    found.origin.agent_name = Some("RUS1".to_string());
+    found.origin.found_on_github = true;
+    let id = state.enqueue(found, at(0)).id().clone();
+    let mut sent = request("aura/a-rus1", "h1");
+    sent.origin.agent = Some("ab".repeat(32));
+    sent.origin.channel = Some("c1".to_string());
+    assert_eq!(state.enqueue(sent.clone(), at(1)), Enqueued::Duplicate(id));
+    assert_eq!(state.entries[0].origin, sent.origin, "the agent's own word");
+    let later = request("aura/a-rus1", "h1");
+    state.enqueue(later, at(2));
+    assert_eq!(state.entries[0].origin, sent.origin, "never taken away");
+}
