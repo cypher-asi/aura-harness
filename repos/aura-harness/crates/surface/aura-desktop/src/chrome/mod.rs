@@ -18,13 +18,18 @@
 //! The close, expand and `*` boxes and the icon tabs are icon buttons
 //! (`quads::icon_box`): the design system's square
 //! (`aura_ui::design::icon_button_side`), the window title bar's size,
-//! with no border, filled under the pointer as the title bar's boxes are.
+//! with no border, filled under the pointer as the title bar's boxes are,
+//! the fill's corners rounded (`aura_ui::design::ICON_BUTTON_RADIUS`).
 //!
 //! The chat's bar over an agent with a plan has a PLAN box left of the
 //! others at its right end, which opens the plan over the chat. Over a
-//! channel member's chat the member's name has no box: it sits in the
-//! middle of the bar on the accent, in dark text, so CHAT and TERMINAL
-//! keep their place whatever the name.
+//! channel member's chat the whole bar is an agent's header: filled with
+//! the theme's accent out to the frame's outer edges, down to the body's
+//! top rule, and everything on it, the member's name in the middle with
+//! no box (so CHAT and TERMINAL keep their place whatever the name), its
+//! code and role, the tabs and the boxes, drawn in the palette's dark
+//! `on_accent` ink; a box under the pointer there is the accent moved
+//! toward the page (`quads::accent_palette`).
 //!
 //! The dividers between panels live here too: bands over the gap between
 //! two panels and the border right of it, which drag to move the border.
@@ -158,6 +163,9 @@ struct BarLayout {
     pane: Pane,
     /// Inside the frame
     rect: Rectangle,
+    /// Whether the bar is an agent's header: filled with the accent,
+    /// everything on it drawn in the palette's `on_accent`
+    header: bool,
     /// The title, for a bar that has one, first
     title: Option<Boxed>,
     /// The bar's tabs

@@ -261,7 +261,7 @@ impl AgentHub {
         let instructions = self.instructions.for_workspace(workspace);
         let (mut config, tools) = self.definition_turn(definition, &instructions.text, top_level);
         self.long_run.apply(&mut config);
-        if crate::event_loop::channels::is_coordinator(definition) {
+        if crate::event_loop::channels::runs_members(definition) {
             // Its todos are its members' work, which it can't carry on with.
             config.continue_open_todos = false;
         }
@@ -408,8 +408,8 @@ impl AgentHub {
 
     /// The config and tools of a turn of an instance of `definition`, or
     /// of a user's own agent when `None`. A coordinator's tools are
-    /// [`COORDINATOR_TOOLS`] whatever its file says, even when the file is
-    /// gone.
+    /// [`COORDINATOR_TOOLS`], and a lead's [`LEAD_TOOLS`], whatever its
+    /// file says, even when the file is gone.
     pub(super) fn definition_turn(
         &self,
         definition: Option<&str>,
@@ -426,12 +426,9 @@ impl AgentHub {
             config.system_prompt.push_str(instructions);
         }
         let mut tools = base.tools.clone();
-        let coordinator = crate::event_loop::channels::is_coordinator(definition);
+        let coordinator = crate::event_loop::channels::runs_members(definition);
         if coordinator {
-            tools.extend(assign_tool_definition(&definitions));
-            tools.extend(inbox_tool_definitions());
-            tools.extend(crate::event_loop::coordinator_view::coordinator_view_tool_definitions());
-            tools.retain(|tool| COORDINATOR_TOOLS.contains(&tool.name.as_str()));
+            keep_running_tools(&mut tools, definition, &definitions);
         } else {
             tools.extend(task_tool_definition(&definitions));
             if top_level || self.agents.is_some() {
@@ -471,4 +468,23 @@ impl AgentHub {
         }
         (config, tools)
     }
+}
+
+/// `tools`, with the ones only agents that run members have, down to
+/// those `definition` gets: a lead's [`LEAD_TOOLS`], else a coordinator's
+/// [`COORDINATOR_TOOLS`].
+fn keep_running_tools(
+    tools: &mut Vec<ToolDefinition>,
+    definition: Option<&str>,
+    definitions: &AgentDefinitions,
+) {
+    let allowed = if crate::event_loop::channels::is_lead(definition) {
+        LEAD_TOOLS
+    } else {
+        COORDINATOR_TOOLS
+    };
+    tools.extend(assign_tool_definition(definitions));
+    tools.extend(inbox_tool_definitions());
+    tools.extend(crate::event_loop::coordinator_view::coordinator_view_tool_definitions());
+    tools.retain(|tool| allowed.contains(&tool.name.as_str()));
 }

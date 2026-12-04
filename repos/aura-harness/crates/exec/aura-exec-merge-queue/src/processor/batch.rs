@@ -34,13 +34,22 @@ impl Processor {
     /// # Errors
     /// The queue can't be saved.
     pub async fn process_step(&self) -> Result<Option<Vec<MergeEntry>>, QueueError> {
-        let limit = self.queue.inner.integrator.batch_limit().await;
-        let size = self.planner().next(limit);
-        let claimed = self.claim(size).await?;
+        let integrator = &self.queue.inner.integrator;
+        let limit = integrator.batch_limit().await;
+        let (size, pipelines) = {
+            let planner = self.planner();
+            (planner.next(limit), planner.pipelines())
+        };
+        let depth = if pipelines {
+            integrator.pipeline_limit().await.max(1)
+        } else {
+            1
+        };
+        let claimed = self.claim(size * depth).await?;
         match claimed.len() {
             0 => Ok(None),
             1 => self.step_one(claimed).await.map(Some),
-            _ => self.run_batch(claimed).await.map(Some),
+            _ => self.run_batch(claimed, size).await.map(Some),
         }
     }
 
@@ -91,14 +100,26 @@ impl Processor {
         Ok(finished.into_iter().collect())
     }
 
-    /// Run the claimed `entries` as one batch and record how it ended.
-    async fn run_batch(&self, entries: Vec<MergeEntry>) -> Result<Vec<MergeEntry>, QueueError> {
+    /// Run the claimed `entries` as one batch, or as a pipeline of
+    /// batches of `segment` when there are more, and record how it ended.
+    async fn run_batch(
+        &self,
+        entries: Vec<MergeEntry>,
+        segment: usize,
+    ) -> Result<Vec<MergeEntry>, QueueError> {
         let queue = &self.queue;
         queue.announce(QueueEvent::Changed);
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-        tracing::info!(entries = %ids.join(", "), "Merging a batch");
+        tracing::info!(entries = %ids.join(", "), segment, "Merging a batch");
         let limit = queue.inner.limits.entry_timeout;
-        let integrating = queue.inner.integrator.integrate_batch(&entries);
+        let integrator = &queue.inner.integrator;
+        let integrating = async {
+            if entries.len() > segment {
+                integrator.integrate_pipeline(&entries, segment).await
+            } else {
+                integrator.integrate_batch(&entries).await
+            }
+        };
         let outcome = match tokio::time::timeout(limit, integrating).await {
             Ok(outcome) => outcome,
             Err(_) => {
@@ -109,6 +130,16 @@ impl Processor {
         let ids: Vec<EntryId> = entries.iter().map(|entry| entry.id.clone()).collect();
         match outcome {
             BatchOutcome::Landed(outcomes) => self.batch_landed(ids, outcomes).await,
+            BatchOutcome::Partly {
+                landed,
+                tried,
+                failure,
+            } => {
+                let finished = self.batch_landed(ids, landed).await?;
+                tracing::info!(tried, reason = %failure.reason.lines().next().unwrap_or_default(), "A pipeline's later batch failed; testing fewer together");
+                self.planner().failed(tried);
+                Ok(finished)
+            }
             BatchOutcome::Failed { tried, failure } => {
                 let why = failed_batch_note(tried, &failure);
                 tracing::info!(tried, reason = %failure.reason.lines().next().unwrap_or_default(), tests = %failure.tests.join(", "), "A batch failed; testing fewer together");

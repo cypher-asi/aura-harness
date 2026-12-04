@@ -66,6 +66,7 @@ mod chat;
 mod create;
 mod handlers;
 mod join;
+mod leads;
 mod list;
 mod load;
 mod model_context;
@@ -87,6 +88,7 @@ pub(super) use handlers::{
 #[cfg(test)]
 pub(crate) use join::join_parent_channel;
 pub(crate) use join::{add_agent, add_agent_placed, join_or_warn};
+pub(crate) use leads::{is_lead, is_lead_agent, runs_members, runs_members_agent, Teams};
 use list::project_view;
 #[cfg(test)]
 use list::MISSING_PROJECT;

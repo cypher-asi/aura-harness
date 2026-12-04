@@ -9,7 +9,6 @@ use aura_engine_cloud::hub::CloudHub;
 use aura_engine_cloud::BootReporter;
 use aura_exec_merge_queue::runner::RunnerLink;
 use aura_exec_merge_queue::Origin;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::{debug, info, warn};
@@ -123,7 +122,7 @@ impl RunnerHook {
         let rates = aura_engine_cloud::cost::CostModel::from_config(cloud.config())
             .rates()
             .clone();
-        self.outdated.store(started.outdated, Ordering::SeqCst);
+        *super::lock(&self.outdated) = started.outdated;
         *lock(&self.drain) = super::update::Drain::default();
         self.show(|shown| {
             shown.built(build);
@@ -150,7 +149,7 @@ async fn build_of(started: &StartedRunner) -> status::RunnerBuild {
     info!(
         machine = %started.machine.name,
         size = %started.size,
-        outdated = started.outdated,
+        outdated = started.outdated.is_some(),
         git_sha = health.git_sha.as_deref().unwrap_or("unknown"),
         started_at = health.started_at.as_deref().unwrap_or("unknown"),
         machine_booted_at = health.machine_booted_at.as_deref().unwrap_or("unknown"),
@@ -158,7 +157,7 @@ async fn build_of(started: &StartedRunner) -> status::RunnerBuild {
     );
     status::RunnerBuild {
         git_sha: health.git_sha,
-        outdated: started.outdated,
+        outdated: started.outdated.is_some(),
     }
 }
 

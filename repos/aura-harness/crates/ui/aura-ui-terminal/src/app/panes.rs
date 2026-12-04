@@ -118,9 +118,10 @@ pub enum TitleStyle {
     /// In a box with a faint edge, first on the bar
     #[default]
     Boxed,
-    /// An agent's name in the middle of the bar, on the accent with dark
-    /// text and no edge, so the tabs before it stay where they are
-    /// whatever the name: a channel member's chat
+    /// An agent's name in the middle of the bar, with no edge, so the
+    /// tabs before it stay where they are whatever the name: a channel
+    /// member's chat. The desktop fills the whole bar with the accent and
+    /// draws everything on it in dark text.
     AgentHeader,
 }
 

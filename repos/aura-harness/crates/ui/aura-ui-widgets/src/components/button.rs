@@ -24,7 +24,8 @@
 //! are) with how many columns it takes and which of them holds its
 //! glyph. A front end that draws pixels reads the mark
 //! ([`icon_button_mark`]) and draws every such button as the same square
-//! (`aura_ui::design::icon_button_side`), its icon in the middle,
+//! (`aura_ui::design::icon_button_side`), its hover fill's corners
+//! rounded (`aura_ui::design::ICON_BUTTON_RADIUS`), its icon in the middle,
 //! whatever its columns; a terminal has the marks cleared
 //! ([`clear_icon_button_marks`]) and shows the cells as they are.
 

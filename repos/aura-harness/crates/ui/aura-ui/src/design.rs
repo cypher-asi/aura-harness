@@ -52,17 +52,22 @@ pub fn fold_progress(since: Duration) -> f32 {
 }
 
 /// The side, in whole pixels, of every icon button's square in a front
-/// end that draws pixels, for cells `cell_h` pixels tall: a quarter more
-/// than a row (23 px at the default 14 px font, whose cells are 18 px).
-/// The window's title bar boxes, the panel bars' icon boxes and every
-/// icon-only [`ButtonSize`] button are this square, with an
-/// [`IconSize::Large`] icon in the middle and no border. It is worked
-/// out from the font's cell, not the row's, so a taller list row keeps
-/// the same square.
+/// end that draws pixels, for cells `cell_h` pixels tall: 14/9 of a row
+/// (28 px at the default 14 px font, whose cells are 18 px), so the
+/// hover fill leaves 6 px on each side of the 16 px icon. The window's
+/// title bar boxes, the panel bars' icon boxes and every icon-only
+/// [`ButtonSize`] button, small, large or square, are this square, with
+/// an [`IconSize::Large`] icon in the middle, no border and corners
+/// rounded to [`ICON_BUTTON_RADIUS`]. It is worked out from the font's
+/// cell, not the row's, so a taller list row keeps the same square.
 #[must_use]
 pub fn icon_button_side(cell_h: f32) -> f32 {
-    (cell_h * 1.25).round()
+    (cell_h * 14.0 / 9.0).round()
 }
+
+/// The corner radius, in pixels, of every icon button's hover fill in a
+/// front end that draws pixels.
+pub const ICON_BUTTON_RADIUS: u8 = 3;
 
 /// The two sizes of an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -173,12 +178,14 @@ mod tests {
     }
 
     #[test]
-    fn an_icon_buttons_square_is_a_quarter_taller_than_a_row_with_a_large_icon() {
+    fn an_icon_buttons_square_pads_its_large_icon_six_pixels_each_side() {
         let side = icon_button_side(18.0);
-        assert!((side - 23.0).abs() < f32::EPSILON);
+        assert!((side - 28.0).abs() < f32::EPSILON);
         let icon = IconSize::Large.pixels((8.4, 18.0), (side, side, 1.0));
         assert!((icon - 16.0).abs() < f32::EPSILON);
-        assert!((icon_button_side(36.0) - 45.0).abs() < f32::EPSILON);
+        assert!(((side - icon) / 2.0 - 6.0).abs() < f32::EPSILON);
+        assert!((icon_button_side(36.0) - 56.0).abs() < f32::EPSILON);
+        assert_eq!(ICON_BUTTON_RADIUS, 3);
     }
 
     #[test]

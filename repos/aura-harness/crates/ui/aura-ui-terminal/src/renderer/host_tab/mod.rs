@@ -207,11 +207,14 @@ pub(super) fn render_host(
 ) {
     app.set_host_buttons(Vec::new());
     app.set_host_links(Vec::new());
-    let Some(view) = app.host_view() else {
+    if app.host_view().is_none() {
         render_empty(frame, inner, "Reading the host…", theme);
         return;
+    }
+    let body = Body::document(app, area, inner);
+    let Some(view) = app.host_view() else {
+        return;
     };
-    let body = Body::new(area, inner);
     let project = app.side_scope() == SideScope::Project;
     let actions = view.actions.clone();
     let (hovered, hovered_link) = match app.hover() {

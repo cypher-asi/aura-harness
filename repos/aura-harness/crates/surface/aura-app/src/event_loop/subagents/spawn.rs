@@ -23,13 +23,13 @@ impl AgentHub {
     fn spawnable(&self, name: &str) -> Result<AgentDefinition, String> {
         let definition = lock(&self.definitions)
             .get(name)
-            .filter(|d| !d.is_coordinator())
+            .filter(|d| !d.runs_members())
             .cloned();
         definition.ok_or_else(|| {
             let available: Vec<String> = lock(&self.definitions)
                 .all()
                 .iter()
-                .filter(|d| !d.is_coordinator())
+                .filter(|d| !d.runs_members())
                 .map(|d| d.name.clone())
                 .collect();
             format!(

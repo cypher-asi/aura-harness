@@ -30,6 +30,23 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
     TODO_WRITE_TOOL_NAME,
 ];
 
+/// The tools a lead's turns offer: a coordinator's for its own team, but
+/// none that acts on the whole channel (the merge queue's entries, the
+/// user's checkout), which stays with the channel's coordinator.
+pub const LEAD_TOOLS: &[&str] = &[
+    ASSIGN_TOOL_NAME,
+    QUEUE_STATUS_TOOL_NAME,
+    CHANNEL_TASKS_TOOL_NAME,
+    "cloud_status",
+    "cloud_replace",
+    MEMBER_LOG_TOOL_NAME,
+    MANAGE_MEMBERS_TOOL_NAME,
+    SEND_TO_AGENT_TOOL_NAME,
+    LIST_AGENTS_TOOL_NAME,
+    GET_AGENT_STATE_TOOL_NAME,
+    TODO_WRITE_TOOL_NAME,
+];
+
 /// A coordinator's read-only view of its channel's merge queue.
 pub const QUEUE_STATUS_TOOL_NAME: &str = "queue_status";
 
