@@ -259,11 +259,15 @@ impl App {
     /// Note what of the drawer the pointer at `column`, `row` is on: its
     /// header, its `+N more` (or `less`), an item, its maximize button.
     /// Only an item whose agent can be opened is noted, so only those
-    /// light up as clickable.
+    /// light up as clickable. The header lights its fold toggle anywhere
+    /// but on the buttons that sit in its row, so only the one under the
+    /// pointer lights.
     fn hover_todo_drawer(&mut self, on_header: bool, column: u16, row: u16) {
         let on_more = super::contains(self.todo_drawer.more_row, column, row);
+        self.hover_todo_maximize(column, row);
+        let on_maximize = self.todo_drawer.maximize_hovered;
         self.todo_drawer.more_hovered = on_more;
-        self.todo_drawer.hovered = on_header && !on_more;
+        self.todo_drawer.hovered = on_header && !on_more && !on_maximize;
         let item = self
             .todo_drawer
             .item_hits
@@ -278,7 +282,6 @@ impl App {
                 TodoHit::Merge(_) => true,
             })
             .map(|(at, _)| at);
-        self.hover_todo_maximize(column, row);
     }
 
     /// Record where the header's `+N more` slot went this frame, whether

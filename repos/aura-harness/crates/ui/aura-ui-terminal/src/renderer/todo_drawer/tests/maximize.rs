@@ -174,3 +174,48 @@ fn the_button_does_not_name_itself_under_the_pointer() {
         hovered[at.1 + 1]
     );
 }
+
+/// Where the header's fold toggle is: the first glyph of the subtract
+/// icon right of the maximize button.
+fn fold_toggle(rows: &[String]) -> (usize, usize) {
+    let (x, at) = button(rows, '⤢');
+    let glyph = crate::Icon::Subtract
+        .fallback()
+        .chars()
+        .next()
+        .expect("a glyph");
+    let offset = rows[at]
+        .chars()
+        .skip(x + 1)
+        .position(|c| c == glyph)
+        .expect("the fold toggle right of the maximize button");
+    (x + 1 + offset, at)
+}
+
+#[test]
+fn hovering_a_header_button_lights_only_that_button() {
+    let mut app = App::new();
+    app.process_command(open_list(60));
+    let normal = screen(&mut app);
+
+    press(&mut app, button(&normal, '⤢'), MouseEventKind::Moved);
+    assert!(app.todo_maximize_hovered(), "the maximize button lights");
+    assert!(
+        !app.todo_drawer_hovered(),
+        "the fold toggle beside it stays dark"
+    );
+
+    press(&mut app, fold_toggle(&normal), MouseEventKind::Moved);
+    assert!(app.todo_drawer_hovered(), "the fold toggle lights");
+    assert!(
+        !app.todo_maximize_hovered(),
+        "the maximize button goes dark"
+    );
+
+    press(&mut app, button(&normal, '▾'), MouseEventKind::Moved);
+    assert!(
+        app.todo_drawer_hovered(),
+        "the rest of the header lights it"
+    );
+    assert!(!app.todo_maximize_hovered());
+}
