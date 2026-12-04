@@ -709,3 +709,65 @@ spawned for) takes turns between what it is doing and that task
   sets `status_sliding` and costs no frame of its own. It shows on the
   ticks the member's spinner already draws, and an idle channel asks for
   no frames.
+
+## Merge queue live run view
+
+A click on a QUEUE row opens the merge over the chat with its run's
+output as it comes (`renderer/detail/merge_entry.rs`). On a run of a
+few thousand lines it took half a second a frame, and it draws a frame
+for every wheel tick, pointer move, part of output and the one-second
+live clock. Measured with an ignored test on a 200×60 test terminal:
+
+```sh
+cargo test --release -p aura-ui-terminal --lib merge_entry_perf -- --ignored --nocapture
+```
+
+It takes in N lines of cargo test output (some wider than the panel,
+some long paths) as one part, opens the panel, then times a frame with
+no change, a page scroll and its frame, 20 lines arriving and their
+frame (each averaged over 30), a frame at a new width, and a frame of
+the merge runner's panel on the same run. Each figure is the best of 3.
+`AURA_PERF_LINES` changes the sizes. Before, the UI held at most 5,000
+lines, so the 20,000-line run showed its last 5,000.
+
+| Lines  | When   | Apply    | Open      | Idle      | Scroll    | Follow    | Expand    | Runner panel |
+|-------:|--------|---------:|----------:|----------:|----------:|----------:|----------:|-------------:|
+| 5,000  | Before | 5.43 ms  | 531.88 ms | 515.50 ms | 517.91 ms | 521.25 ms | 510.14 ms | 2.08 ms      |
+| 5,000  | After  | 0.39 ms  | 0.83 ms   | 0.48 ms   | 0.49 ms   | 0.50 ms   | 0.72 ms   | 2.63 ms      |
+| 20,000 | Before | 86.04 ms | 534.51 ms | 528.28 ms | 536.34 ms | 537.61 ms | 530.54 ms | 2.09 ms      |
+| 20,000 | After  | 1.97 ms  | 1.70 ms   | 0.48 ms   | 0.50 ms   | 0.51 ms   | 1.43 ms   | 1.65 ms      |
+
+### What was slow, and the fixes
+
+1. **Placing each line on screen measured every line before it.** The
+   panel worked out the row each line starts on by summing the rows of
+   all the lines above it, for every line: N²/2 line measurements a
+   frame, about 12.5 million at 5,000 lines. Now the document above
+   `OUTPUT` (some 20 lines, where every link and time is) is summed
+   once, and the output's rows come from counts kept between frames.
+2. **Every frame rebuilt the whole log.** Each frame cleaned every
+   output line of escape sequences and tabs and copied it three times
+   into the document. Now lines are cleaned once as they arrive, and the
+   panel lays out only the rows on screen, straight from the run
+   (`Source::Run`).
+3. **Every frame measured every line's wrapping.** Row counts are kept
+   per run, generation and width (`OutputRows`): a frame measures only
+   the lines that arrived since the last, lines dropped at the cap cost
+   nothing, and a new width (expand, restore, a resize) measures each
+   line once.
+4. **Taking in output was quadratic in a part's size.** Splitting a
+   part into lines drained each line from the front of the text, moving
+   the rest every time: 86 ms for the 1.6 MB part. Now one pass splits
+   it, and lines that would be dropped at once are never cleaned.
+5. **Opening the panel again added the log again.** Each new watch
+   reads the log from its start, and the UI appended it to what it held,
+   so a run opened three times showed its lines three times, up to the
+   cap. The watch's first part now says `restart` and replaces it.
+
+The merge runner's panel lays out every run it shows each frame, so it
+keeps to a running run's newest 5,000 lines; it stays near 2 ms.
+
+Not changed: the queue's own log follower (`live/log_tail.rs`,
+`Reading::read_more`) splits lines with the same drain from the front.
+It reads at most 256 KiB at a time and feeds the run's feed and log,
+not this view, so it was left for a follow-up.

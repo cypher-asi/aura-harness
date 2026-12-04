@@ -1,5 +1,13 @@
 //! The lines of a detail view before wrapping, and which of them a view
 //! starts at.
+//!
+//! A run's output ([`Source::Run`]) is measured from the row counts kept
+//! between frames and laid out only for the rows on screen, so placing
+//! a view on it costs the rows it shows, not the lines it holds.
+
+mod run;
+
+pub(super) use run::{output_line_rows, RunBody, RunSource};
 
 use super::super::text::display_width;
 use super::highlight::{highlight_view_line, mark};
@@ -78,6 +86,9 @@ pub(super) fn fully_shown(
 pub(super) enum Source<'a> {
     /// Already styled lines (a record).
     Styled(Vec<Line<'a>>),
+    /// A document and, after it, a run's output, wrapped at words with a
+    /// hanging indent.
+    Run(RunSource<'a>),
     /// Source text highlighted on demand, with a line-number gutter.
     Code {
         language: String,
@@ -137,6 +148,7 @@ impl<'a> Source<'a> {
     pub(super) fn len(&self) -> usize {
         match self {
             Self::Styled(lines) => lines.len(),
+            Self::Run(run) => run.len(),
             Self::Code { lines, .. } => lines.len(),
         }
     }
@@ -144,7 +156,7 @@ impl<'a> Source<'a> {
     /// Columns taken by the line-number gutter, including its separator.
     pub(super) fn gutter_width(&self) -> usize {
         match self {
-            Self::Styled(_) => 0,
+            Self::Styled(_) | Self::Run(_) => 0,
             Self::Code { gutter, .. } => gutter + 3,
         }
     }
@@ -154,22 +166,22 @@ impl<'a> Source<'a> {
         width.saturating_sub(self.gutter_width()).max(1)
     }
 
-    /// Display width of line `index`, not counting the gutter.
-    pub(super) fn line_width(&self, index: usize) -> usize {
-        match self {
-            Self::Styled(lines) => lines[index].width(),
-            Self::Code { lines, .. } => display_width(&sanitize(lines[index])),
-        }
-    }
-
     /// Rows line `index` wraps to with `text_width` columns per row.
     pub(super) fn rows(&self, index: usize, text_width: usize) -> usize {
-        self.line_width(index).div_ceil(text_width).max(1)
+        let line_width = match self {
+            Self::Styled(lines) => lines[index].width(),
+            Self::Run(run) => return run.rows(index, text_width),
+            Self::Code { lines, .. } => display_width(&sanitize(lines[index])),
+        };
+        line_width.div_ceil(text_width).max(1)
     }
 
     /// Wrapped rows of the lines before `first`, in a view `width` wide.
     pub(super) fn rows_before(&self, first: usize, width: usize) -> usize {
         let text_width = self.text_width(width);
+        if let Self::Run(run) = self {
+            return run.rows_before(first, text_width);
+        }
         (0..first.min(self.len()))
             .map(|index| self.rows(index, text_width))
             .sum()
@@ -186,6 +198,9 @@ impl<'a> Source<'a> {
         theme: &Theme,
         vim: Option<&Vim>,
     ) -> (Vec<Line<'a>>, usize) {
+        if let Self::Run(run) = self {
+            return run.visible(first, width, visible);
+        }
         let indent = " ".repeat(self.gutter_width());
         let mut out: Vec<Line<'a>> = Vec::new();
         let mut shown = 0;
@@ -195,6 +210,8 @@ impl<'a> Source<'a> {
             }
             let line = match self {
                 Self::Styled(lines) => lines[index].clone(),
+                // Laid out above, row by row.
+                Self::Run(_) => Line::default(),
                 Self::Code {
                     language,
                     lines,

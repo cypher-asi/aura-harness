@@ -137,6 +137,9 @@ pub(super) struct QueueDoc {
     pub buttons: Vec<usize>,
     pub times: Vec<usize>,
     pub due: Option<Duration>,
+    /// For a merge in full, the first line of its run's output to show
+    /// under the document; `None` when it has none
+    pub output_from: Option<usize>,
 }
 
 /// Where each link QUEUE drew is on screen, with what it opens.
@@ -183,6 +186,7 @@ impl<'a> Marks<'a> {
             buttons: self.buttons,
             times: self.times,
             due: self.due,
+            output_from: None,
         }
     }
 }

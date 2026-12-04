@@ -45,6 +45,7 @@ fn output(app: &mut crate::App, entry_id: &str, text: &str) {
             attempt: 1,
             text: text.to_string(),
             skipped: 0,
+            restart: false,
             path: Some(format!("/work/logs/{entry_id}-1.log")),
         },
     }));

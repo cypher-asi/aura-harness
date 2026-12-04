@@ -39,6 +39,7 @@ use crate::components::{
 use crate::events::{
     queue_action_url, MergeEntryView, MergeQueueView, MergeStateView, RunOutputView,
 };
+use crate::renderer::merge_runner::{output_heading, FINISHED_LINES};
 use crate::Theme;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -47,7 +48,9 @@ use ratatui::text::Line;
 const EXCERPT_LINES: usize = 24;
 
 /// `entry` of `queue` in full, `width` columns wide: BROKEN, the entry,
-/// then `output`, its run's.
+/// then the heading of `output`, its run's. The run's lines are not in
+/// it: the panel draws those straight from the run, from the line
+/// [`QueueDoc::output_from`] says.
 pub(super) fn detail_doc(
     (queue, entry): (Option<&MergeQueueView>, &MergeEntryView),
     output: Option<&RunOutputView>,
@@ -61,11 +64,18 @@ pub(super) fn detail_doc(
         broken_section(&mut info, queue);
     }
     entry_lines(&mut info, queue, entry, theme, &mut marks);
+    let mut output_from = None;
     if output.is_some() || entry.started_at.is_some() {
         let running = entry.state == MergeStateView::Running;
-        crate::renderer::merge_runner::output_lines(&mut info, output, running, theme);
+        // A running merge shows all the panel holds; a finished one its
+        // last lines, as the runner panel does.
+        let most = if running { usize::MAX } else { FINISHED_LINES };
+        output_from = output_heading(&mut info, output, running, most);
     }
-    marks.into_doc(info.into_parts())
+    QueueDoc {
+        output_from,
+        ..marks.into_doc(info.into_parts())
+    }
 }
 
 /// An entry as its own section: its header, its branch on a line of its
