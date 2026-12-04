@@ -17,6 +17,12 @@
 //!   `SIGKILL`), never after a clean stop (`SIGTERM`): a node an older
 //!   hub stops with `pkill` stays stopped until that hub starts it, so a
 //!   restart by systemd never races a start by hand.
+//! - The unit lets the node's main process notify systemd
+//!   (`NotifyAccess=main`) but sets no `WatchdogSec=`: the node turns
+//!   the watchdog on itself once it pings it (`aura-node`
+//!   `queue_watchdog`), so an older node that never pings isn't killed.
+//!   A node whose merge queue lease renewal stalls exits for a restart,
+//!   a failure, so `Restart=on-failure` starts it again.
 //! - The install enables the unit but doesn't start it: a node running
 //!   already keeps running and moves under systemd at its next start
 //!   (a boot, a wake, or the hub's [`crate::snapshots::START_NODE`]).
@@ -61,6 +67,7 @@ StandardError=inherit
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
+NotifyAccess=main
 
 [Install]
 WantedBy=multi-user.target
@@ -92,6 +99,7 @@ mod tests {
             "Restart=on-failure",
             "StartLimitIntervalSec=0",
             "TimeoutStopSec=30",
+            "NotifyAccess=main",
             "WantedBy=multi-user.target",
             "StandardOutput=append:/var/log/aura/node.log",
             "User=@USER@",
@@ -101,6 +109,10 @@ mod tests {
         assert!(
             !NODE_UNIT.contains("Restart=always"),
             "a clean stop stays stopped"
+        );
+        assert!(
+            !NODE_UNIT.contains("WatchdogSec="),
+            "the node turns the watchdog on itself, so an older one isn't killed"
         );
     }
 

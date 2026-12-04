@@ -188,6 +188,14 @@ restarts the node only after a failure, not after a clean stop; the
 hub's node stop and start go through `systemctl` when the unit is
 there, and through the background start on a machine without systemd.
 
+The node is also the machine's watchdog on its runner
+(`handlers/cloud/queue_watchdog`): under systemd it pings the unit's
+watchdog every 20 s, and once a lease renewal (or claim) has waited
+6 minutes it stops the runner, keeping its spec and lease, and exits
+with 75 so systemd starts it again and the runner resumes, well before
+the lease expires. A node wedged as a whole stops pinging and systemd
+kills it after 2 minutes.
+
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
 today.

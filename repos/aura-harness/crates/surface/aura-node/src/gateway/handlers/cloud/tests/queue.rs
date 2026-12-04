@@ -30,7 +30,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A bare origin with `main` and a pushed branch `aura/a`, and the
 /// machine's clone of it. Returns the clone and the branch's head.
-fn repo(root: &Path) -> (std::path::PathBuf, String) {
+pub(super) fn repo(root: &Path) -> (std::path::PathBuf, String) {
     let origin = root.join("origin.git");
     let origin_path = origin.to_str().expect("utf-8 path");
     git(root, &["init", "-q", "--bare", "-b", "main", origin_path]);
@@ -62,7 +62,7 @@ fn repo(root: &Path) -> (std::path::PathBuf, String) {
 }
 
 /// `call` with the node's token, the way the hub sends it.
-async fn node(
+pub(super) async fn node(
     state: &RouterState,
     method: &str,
     uri: &str,
