@@ -34,6 +34,7 @@ fn state_with_role_assignee() -> LoopState {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     }];
     state
 }

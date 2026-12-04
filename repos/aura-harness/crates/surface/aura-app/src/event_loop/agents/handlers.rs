@@ -350,9 +350,10 @@ pub(crate) async fn handle_add_definition_to_project(state: &mut LoopState<'_>, 
     }
 }
 
-/// Why a coordinator can't be started from AGENTS.
+/// Why a coordinator or a lead can't be started from AGENTS.
 pub(super) const COORDINATOR_START_HINT: &str =
-    "Coordinators run channels: make a channel to start one";
+    "Coordinators and leads run channels: make a channel to start one, and its coordinator \
+     starts leads";
 
 /// Register an instance of the permanent agent `name` at `placement` and
 /// switch to it. Reports failures itself and returns `None`.
@@ -363,7 +364,7 @@ pub(super) async fn start_instance(
 ) -> Option<RegisteredAgent> {
     let definition = lock(&state.hub.definitions)
         .get(name)
-        .map(|d| (d.name.clone(), d.is_coordinator()));
+        .map(|d| (d.name.clone(), d.runs_members()));
     let definition = match definition {
         Some((definition, false)) => definition,
         Some((_, true)) => {

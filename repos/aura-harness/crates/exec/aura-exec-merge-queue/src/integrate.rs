@@ -53,6 +53,7 @@ mod batch;
 mod checking;
 mod diagnose;
 mod land;
+mod pipeline;
 mod pull_request;
 mod remote;
 mod run;
@@ -92,6 +93,19 @@ pub trait Integrator: Send + Sync {
     /// merge; by default it can't, and they run one at a time.
     async fn integrate_batch(&self, _entries: &[MergeEntry]) -> BatchOutcome {
         BatchOutcome::Single
+    }
+
+    /// Most batches checked at once ([`crate::batch`], "Pipelines"); 1
+    /// unless the integrator has check workers.
+    async fn pipeline_limit(&self) -> usize {
+        1
+    }
+
+    /// Try to land `entries` (oldest first) as batches of `segment`
+    /// checked at once; by default only the first batch is tried.
+    async fn integrate_pipeline(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
+        self.integrate_batch(entries.get(..segment).unwrap_or(entries))
+            .await
     }
 
     /// Whether this queue may land now, taking or renewing its landing
@@ -437,11 +451,19 @@ impl Integrator for GitIntegrator {
     }
 
     async fn batch_limit(&self) -> usize {
-        self.configured_batch().await
+        self.configured_batch().await.0
     }
 
     async fn integrate_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
         self.land_batch(entries).await
+    }
+
+    async fn pipeline_limit(&self) -> usize {
+        self.configured_batch().await.1
+    }
+
+    async fn integrate_pipeline(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
+        self.land_pipeline(entries, segment).await
     }
 
     async fn push_access(&self) -> Option<Hold> {

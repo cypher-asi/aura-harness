@@ -43,7 +43,7 @@ use super::task_check;
 use super::tasks::{Spawned, TaskBoard};
 use super::trace::Traces;
 use super::GateBase;
-use crate::agent_definitions::{AgentDefinition, AgentDefinitions, COORDINATOR_TOOLS};
+use crate::agent_definitions::{AgentDefinition, AgentDefinitions, COORDINATOR_TOOLS, LEAD_TOOLS};
 use crate::agent_registry::AgentRegistry;
 use crate::event_loop::gate::followup::ended_signal;
 use crate::file_checkpoints::AttemptFiles;

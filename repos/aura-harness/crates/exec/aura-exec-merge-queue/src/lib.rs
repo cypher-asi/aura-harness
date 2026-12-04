@@ -86,9 +86,11 @@ mod target;
 pub mod union_files;
 mod waiting;
 
-pub use batch::{BatchOutcome, DEFAULT_BATCH, MAX_BATCH};
-pub use checks::{BASE_ENV, BATCH_ENV};
-pub use config::{target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET, GIT_TIMEOUT};
+pub use batch::{BatchOutcome, DEFAULT_BATCH, DEFAULT_PIPELINE, MAX_BATCH, MAX_PIPELINE};
+pub use checks::{run_check_on, CheckFailure, BASE_ENV, BATCH_ENV};
+pub use config::{
+    preship_in, target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET, GIT_TIMEOUT,
+};
 pub use entry::{
     short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,
 };

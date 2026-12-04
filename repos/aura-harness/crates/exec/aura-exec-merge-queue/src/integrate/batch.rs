@@ -38,11 +38,11 @@ use crate::state::RunOutcome;
 const BATCH_REF: &str = "refs/aura-queue/batch";
 
 /// One entry joined to the chain.
-struct Link {
+pub(super) struct Link {
     /// The entry, at the head that was tested
-    entry: MergeEntry,
+    pub(super) entry: MergeEntry,
     /// Its merge commit in the chain
-    merged: String,
+    pub(super) merged: String,
     /// How it merged
     how: String,
     /// Its PR, when it lands through one
@@ -50,25 +50,44 @@ struct Link {
 }
 
 impl GitIntegrator {
-    /// The batch size the target's config file sets, read at the target
-    /// as last fetched; 1 when it can't be read.
-    pub(super) async fn configured_batch(&self) -> usize {
+    /// The batch size and pipeline depth the target's config file sets,
+    /// read at the target as last fetched; 1 and 1 when it can't be read.
+    pub(super) async fn configured_batch(&self) -> (usize, usize) {
         let at = match self.resolve(TARGET_REF).await {
             Ok(Some(_)) => TARGET_REF.to_string(),
             _ => format!("refs/heads/{}", self.config.target),
         };
         match self.checks_at(&at, &self.repo.worktree()).await {
-            Ok(config) => config.batch,
-            Err(_) => 1,
+            Ok(config) => (config.batch, config.pipeline),
+            Err(_) => (1, 1),
         }
     }
 
     /// Land `entries` as one tested merge, as far as they go.
     /// Every entry of the batch hears its steps ([`crate::live`]).
     pub(super) async fn land_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
+        self.land_chained(entries, entries.len()).await
+    }
+
+    /// Land `entries` as batches of `segment` checked at once, as far as
+    /// they go ([`crate::batch`], "Pipelines").
+    pub(super) async fn land_pipeline(
+        &self,
+        entries: &[MergeEntry],
+        segment: usize,
+    ) -> BatchOutcome {
+        self.land_chained(entries, segment).await
+    }
+
+    async fn land_chained(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
         self.feed.begin(entries);
-        let outcome = self.try_batch(entries).await;
-        let landed = matches!(&outcome, BatchOutcome::Landed(done) if !done.is_empty());
+        let outcome = self.try_batch(entries, segment).await;
+        let landed = match &outcome {
+            BatchOutcome::Landed(done) | BatchOutcome::Partly { landed: done, .. } => {
+                !done.is_empty()
+            }
+            _ => false,
+        };
         let said = if landed {
             "the batch landed"
         } else {
@@ -80,7 +99,7 @@ impl GitIntegrator {
         outcome
     }
 
-    async fn try_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
+    async fn try_batch(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
         for _ in 0..LAND_ATTEMPTS {
             let said = format!(
                 "merging a batch of {} with {}",
@@ -88,7 +107,7 @@ impl GitIntegrator {
                 self.config.target
             );
             self.feed.stage(Stage::Merge, said);
-            match self.attempt_batch(entries).await {
+            match self.attempt_batch(entries, segment).await {
                 Ok(outcome) => return outcome,
                 Err(Stop::Moved) => {
                     tracing::info!(
@@ -106,10 +125,11 @@ impl GitIntegrator {
         BatchOutcome::Single
     }
 
-    async fn attempt_batch(&self, entries: &[MergeEntry]) -> Step<BatchOutcome> {
+    async fn attempt_batch(&self, entries: &[MergeEntry], segment: usize) -> Step<BatchOutcome> {
         let target = self.fetch_batch(entries).await?;
-        let size = self.checks_at(&target, &self.repo.worktree()).await?.batch;
-        let entries = entries.get(..size).unwrap_or(entries);
+        let config = self.checks_at(&target, &self.repo.worktree()).await?;
+        let (segment, total) = sizes(entries.len(), segment, &config);
+        let entries = entries.get(..total).unwrap_or(entries);
         let Some(first) = entries.first().filter(|_| entries.len() >= 2) else {
             return Ok(BatchOutcome::Single);
         };
@@ -118,6 +138,11 @@ impl GitIntegrator {
         let chain = self.chain(forge.as_deref(), entries, &target).await?;
         if chain.len() < 2 {
             return Ok(BatchOutcome::Single);
+        }
+        if chain.len() > segment {
+            return self
+                .check_pipeline(forge.as_deref(), &chain, segment, &target)
+                .await;
         }
         tracing::info!(entries = chain.len(), target = %short_sha(&target), "Testing a batch");
         let checked = match self.check_batch(&target).await {
@@ -273,7 +298,7 @@ impl GitIntegrator {
 
     /// Land the tested `chain`, built on `target`: the target to the
     /// chain's tip in one move. Nothing is pushed to the PRs' branches.
-    async fn land_chain(
+    pub(super) async fn land_chain(
         &self,
         forge: Option<&dyn Forge>,
         chain: &[Link],
@@ -312,6 +337,14 @@ impl GitIntegrator {
         }
         Ok(BatchOutcome::Landed(outcomes(chain, tip, checked)))
     }
+}
+
+/// The batch size and how many entries a run of `count` claimed entries
+/// takes, asked for batches of `segment`: batches no larger than the
+/// target's `batch`, and at most its `pipeline` of them.
+fn sizes(count: usize, segment: usize, config: &crate::config::QueueConfig) -> (usize, usize) {
+    let segment = segment.clamp(1, config.batch.max(1));
+    (segment, count.min(segment * config.pipeline.max(1)))
 }
 
 /// Whether every PR of `chain` is still open at the head it was tested

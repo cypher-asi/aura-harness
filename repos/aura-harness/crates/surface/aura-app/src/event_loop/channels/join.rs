@@ -33,7 +33,7 @@ pub(crate) fn join_parent_channel(
     let Some((channel_id, channel)) = parent_channel(store, parent)? else {
         return Ok(None);
     };
-    let role = if channel.coordinator == parent {
+    let role = if channel.coordinator == parent || is_lead_agent(&registry, parent) {
         MemberRole::Agent
     } else {
         MemberRole::Subagent
@@ -166,7 +166,8 @@ fn write_member(
     Ok(())
 }
 
-/// Start a new member of the channel the agent `coordinator` runs: an
+/// Start a new member of the channel the agent `coordinator` runs (or
+/// leads part of, [`super::leads`]): an
 /// instance of `definition` at the top of the channel's project, working
 /// in the folder the coordinator works in ([`AgentRegistry::member_draft`]).
 /// It runs where the channel's placement says; see [`add_agent_placed`].
@@ -192,11 +193,14 @@ pub(crate) fn add_agent(
 /// synchronous: callers on the async runtime run it on a blocking thread.
 /// A member that runs in the cloud goes on [`AgentHub::cloud_starts`], so
 /// the loop moves it to a machine before the work it is started for; one
-/// that runs here gets a worktree of its own.
+/// that runs here gets a worktree of its own. A lead runs here, wherever
+/// the channel's members do, and in no worktree: it only runs members, as
+/// the coordinator does.
 ///
 /// # Errors
-/// Returns an error if there is no channel store, `coordinator` runs no
-/// channel or an archived one, the cloud is chosen for a channel without
+/// Returns an error if there is no channel store, `coordinator` neither
+/// runs nor leads in a channel, the channel is archived, the cloud is
+/// chosen for a channel without
 /// a project a machine could start from, or the store cannot be read or
 /// written. Nothing is registered on error.
 pub(crate) fn add_agent_placed(
@@ -209,7 +213,9 @@ pub(crate) fn add_agent_placed(
         bail!("channels are not available without the agent database");
     };
     let mut registry = lock(&hub.registry);
-    let (channel_id, channel) = open_channel_run_by(store, coordinator)?;
+    let (channel_id, channel) = open_channel_run_by(store, &registry, coordinator)?;
+    let lead = is_lead(Some(definition));
+    let chosen = lead.then_some(ChannelPlacement::Local).or(chosen);
     let placement = chosen.unwrap_or(channel.placement);
     if chosen == Some(ChannelPlacement::Cloud) && !has_known_project(&registry, &channel) {
         bail!(
@@ -219,7 +225,7 @@ pub(crate) fn add_agent_placed(
         );
     }
     let mut draft = registry.member_draft(definition, coordinator);
-    if placement != ChannelPlacement::Cloud {
+    if placement != ChannelPlacement::Cloud && !lead {
         give_own_folder(&registry, &mut draft, definition)?;
     }
     let member = MemberRecord {
@@ -273,10 +279,11 @@ fn note_new_member(
     }
 }
 
-/// The id and row of the channel `coordinator` runs, when it isn't
-/// archived.
+/// The id and row of the channel `coordinator` runs or is a lead in,
+/// when it isn't archived.
 fn open_channel_run_by(
     store: &ChannelStore,
+    registry: &AgentRegistry,
     coordinator: AgentId,
 ) -> anyhow::Result<(String, ChannelRecord)> {
     let channel_id = store
@@ -287,8 +294,11 @@ fn open_channel_run_by(
         .get(&channel_id)
         .with_context(|| format!("reading channel {channel_id}"))?
         .with_context(|| format!("channel {channel_id} is missing"))?;
-    if channel.coordinator != coordinator {
-        bail!("only the coordinator of #{} adds members", channel.slug);
+    if channel.coordinator != coordinator && !is_lead_agent(registry, coordinator) {
+        bail!(
+            "only the coordinator of #{} or a lead in it adds members",
+            channel.slug
+        );
     }
     if channel.archived {
         bail!("#{} is archived", channel.slug);

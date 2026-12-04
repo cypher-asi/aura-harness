@@ -678,6 +678,81 @@ they don't count towards `p`. The history file will tell the real check
 failure rate; until then, 34 of 75 ids not landing today is an upper
 bound that includes all of those.
 
+### Pipelines
+
+One processor per repo checks one batch at a time, so a queue fed by
+hundreds of agents waits on a single check however large the machine.
+`pipeline = D` (at most 8, default 1) has it check up to `D` batches side
+by side instead: one lander, many testers.
+
+1. The processor claims `D` batches' worth of entries (`D` times the
+   planner's size) and builds **one** chain of them on `T`, in the queue's
+   worktree, as for a batch.
+2. The chain is cut into segments of the planner's size. Segment `j`'s tip
+   is the chain commit after its last entry, so each tip holds every
+   entry before it: the tips are exactly what landing them in order
+   would test.
+3. Every tip is checked at once. The first runs in the queue's worktree,
+   with the full diagnosis and the live feed. Each other one runs in a
+   worktree of its own (`work/worker-k`, with its own build cache
+   `<CARGO_TARGET_DIR>-worker-k` and its own log), with `AURA_QUEUE_BASE=T`
+   and `AURA_QUEUE_BATCH=1`.
+4. The longest run of passing segments from the front lands, in one
+   fenced push to its last tested tip, exactly as one batch does. The
+   first failing segment's entries go back uncharged as a prefix known to
+   fail, so bisection narrows it down next; whatever was checked after it
+   is thrown away and goes back uncharged too, since it was tested on top
+   of the failure.
+
+While bisection narrows a failure down (and in single mode) one batch is
+checked at a time, as before: only a run with nothing failing pipelines
+(`Planner::pipelines`). A failure on a worker isn't diagnosed there: it
+only ends the run at that segment, and the segment is checked again in
+the queue's worktree, with the full diagnosis, as the known failing
+prefix. Worker worktrees are prepared one after another, since git locks
+the repository to add a worktree, and their checks are killed with the
+run when it ends early.
+
+Wall-clock checks per entry with a busy queue (`batch = 4`, simulated as
+in "What batching saves"), and in brackets the checks run, which is what
+the runner's machine pays for:
+
+| `p` | `D`=1 | `D`=2 | `D`=4 | `D`=8 |
+|---|---|---|---|---|
+| 0 | 0.25 (0.25) | 0.12 (0.25) | 0.06 (0.25) | 0.03 (0.25) |
+| 0.05 | 0.44 (0.44) | 0.32 (0.49) | 0.25 (0.58) | 0.21 (0.74) |
+| 0.10 | 0.61 (0.61) | 0.48 (0.68) | 0.40 (0.82) | 0.35 (1.10) |
+| 0.20 | 0.86 (0.86) | 0.72 (0.96) | 0.63 (1.20) | 0.60 (1.76) |
+
+With checks that rarely fail, `D` batches side by side land `D` times as
+fast for the same checks. The more entries fail, the less a pipeline
+gains, and the more of its checks are thrown away. So what keeps a queue
+of thousands of agents moving is entries that pass: the pre-ship check
+below runs the queue's own check before an agent ships, and leaves the
+queue little to fail. A runner of 8 vCPU checks two batches side by side
+well; a pipeline of 4 or more wants a larger machine (§8), since every
+segment builds at once.
+
+### Pre-ship check
+
+`preship = "<command>"` in `.aura/merge-queue.toml` has `git_ship` run
+`<command>` on the agent's branch, once it is merged with the target and
+before anything is pushed, at the top of the agent's checkout, with
+`AURA_QUEUE_BASE` set to the target's commit (so `scripts/queue-check.sh`
+selects what the branch changes, as the queue does), for at most 30
+minutes. A command that fails means nothing is pushed: the agent is told
+what failed and fixes it on its own branch, where the queue would have
+failed the entry later and sent it back. The command is read from the
+fetched target, never from the branch, so a branch can't change what it
+is checked with. `AURA_PRESHIP=0` in the agent's environment skips it.
+Each run is logged with its outcome and time, and its output kept in
+`aura-preship.log` in the checkout's git directory.
+
+Hubs and runners older than this change read `.aura/merge-queue.toml`
+strictly and refuse a file with keys they don't know, which stops their
+queue. **Set `pipeline` or `preship` in a repo only once every hub and
+runner working on it has this change.** This repo sets neither yet.
+
 ## 8. Cost
 
 boxd bills active vCPU, memory in use and disk written, per second
@@ -745,6 +820,8 @@ The lease lasts 10 minutes and is renewed every minute
 ```toml
 # .aura/merge-queue.toml (the repo's, committed on the target)
 batch = 4                # this repo's; the default 1 is one at a time; up to 8 tested together
+# pipeline = 2           # batches checked side by side (§7, Pipelines); default 1, up to 8
+# preship = "bash scripts/queue-check.sh test"   # run by git_ship before it pushes (§7)
 ```
 
 ## 10. Failure cases

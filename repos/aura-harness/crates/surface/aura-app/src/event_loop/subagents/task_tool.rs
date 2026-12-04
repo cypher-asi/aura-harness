@@ -112,7 +112,7 @@ pub fn task_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefini
     let spawnable: Vec<&AgentDefinition> = definitions
         .all()
         .iter()
-        .filter(|d| !d.is_coordinator())
+        .filter(|d| !d.runs_members())
         .collect();
     if spawnable.is_empty() {
         return None;
@@ -206,7 +206,7 @@ pub fn assign_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefi
     let roles: Vec<&AgentDefinition> = definitions
         .all()
         .iter()
-        .filter(|d| !d.is_coordinator())
+        .filter(|d| !d.runs_members())
         .collect();
     if roles.is_empty() {
         return None;
