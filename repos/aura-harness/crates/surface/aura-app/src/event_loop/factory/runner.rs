@@ -21,7 +21,9 @@
 //!   its node is silent, it starts nothing) has its machine recycled,
 //!   twice, and then the queue is handed back to this computer and the
 //!   runner tried again an hour later. Its ladder is saved with the
-//!   queue ([`ladder`]), so a restart of the app goes on up it.
+//!   queue ([`ladder`]), so a restart of the app goes on up it. A busy
+//!   runner on an older build is drained and upgraded between entries
+//!   ([`update`]).
 //!
 //! The poll runs every [`BUSY_POLL`] while entries wait or run, and
 //! rarely when none does, so an idle runner can hibernate.
@@ -54,6 +56,7 @@ mod live;
 mod start;
 mod status;
 mod supervisor;
+mod update;
 
 pub(crate) use host::{rows, stop_all, stoppable};
 
@@ -97,6 +100,8 @@ pub(super) struct RunnerHook {
     ladder_path: PathBuf,
     /// Its node runs another build than the hub's cloud build
     outdated: AtomicBool,
+    /// What its drain for an upgrade between entries says ([`update`])
+    drain: std::sync::Mutex<update::Drain>,
 }
 
 /// What the poll needs from the service.
@@ -161,6 +166,7 @@ impl RunnerHook {
             changed: Notify::new(),
             ladder_path: ladder::path_in(&repo.queue_dir()),
             outdated: AtomicBool::new(false),
+            drain: std::sync::Mutex::default(),
         }
     }
 
@@ -292,33 +298,6 @@ impl RunnerHook {
         }
     }
 
-    /// Take `action`, or start a runner that isn't `healthy` again every
-    /// [`RESTART_AFTER`] since it was `tried`; whether the poll waits
-    /// before the next (`false` after a hand-back).
-    async fn take(
-        &self,
-        action: Action,
-        healthy: bool,
-        job: &PollJob,
-        (tried, opened): (&mut Option<Instant>, Instant),
-    ) -> bool {
-        match action {
-            Action::HandBack { why } => {
-                self.stop_because(Some(&why)).await;
-                return false;
-            }
-            Action::Recycle { .. } | Action::Upgrade => {
-                self.recycle(job).await;
-                *tried = Some(Instant::now());
-            }
-            Action::Wait if !healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER) => {
-                self.try_start(job, tried, opened).await;
-            }
-            Action::Wait => {}
-        }
-        true
-    }
-
     /// The step `facts` call for: `ladder` climbed, saved when it moved,
     /// and what the runner's rows say of it.
     fn climb(&self, facts: &supervisor::Facts, ladder: &mut Ladder) -> Action {
@@ -346,12 +325,12 @@ impl RunnerHook {
                 warn!(%why, "The merge queue's runner is still in trouble; handing the queue back to this computer");
             }
             Action::Upgrade => {
-                info!("The merge queue's runner is idle on another build; recycling it onto the hub's");
+                info!("The merge queue's runner is idle or drained on another build; recycling it onto the hub's");
             }
-            Action::Wait if supervisor::trouble(facts, ladder).is_none() => {
+            Action::Wait | Action::Drain if supervisor::trouble(facts, ladder).is_none() => {
                 self.show(|shown| shown.troubled(None));
             }
-            Action::Wait => {}
+            Action::Wait | Action::Drain => {}
         }
         action
     }

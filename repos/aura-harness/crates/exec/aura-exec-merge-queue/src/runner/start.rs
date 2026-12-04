@@ -1,0 +1,92 @@
+//! Starting a [`QueueRunner`]: its repo, work folder, cache, lease and
+//! queue opened, and its processor going, all within a time limit
+//! ([`START_LIMIT`]).
+
+use super::{QueueRunner, RunnerSpec, START_LIMIT};
+use crate::config::QueueConfig;
+use crate::error::QueueError;
+use crate::forge::Forge;
+use crate::integrate::{GitIntegrator, RepoPaths};
+use crate::lease::{LeaseTimes, RemoteLease};
+use crate::processor::{Limits, MergeQueue};
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+
+impl QueueRunner {
+    /// Open `spec`'s queue and start landing, through PRs on `forge` when
+    /// there is one, with the lease timed by `times`, within
+    /// [`START_LIMIT`].
+    ///
+    /// # Errors
+    /// The repo, the work folder or the queue file can't be opened, or
+    /// that took longer than [`START_LIMIT`].
+    pub async fn start(
+        spec: RunnerSpec,
+        forge: Option<Arc<dyn Forge>>,
+        times: LeaseTimes,
+    ) -> Result<Self, QueueError> {
+        Self::start_within(spec, forge, times, START_LIMIT).await
+    }
+
+    /// [`Self::start`], given up after `limit`. A node starts its runner
+    /// under the lock every queue route takes, so a start that hung (a
+    /// disk or git that stopped answering) would hang them all, the
+    /// in-place restart included.
+    ///
+    /// # Errors
+    /// As [`Self::start`]; [`QueueError::TimedOut`] past `limit`.
+    pub async fn start_within(
+        spec: RunnerSpec,
+        forge: Option<Arc<dyn Forge>>,
+        times: LeaseTimes,
+        limit: std::time::Duration,
+    ) -> Result<Self, QueueError> {
+        let what = format!("starting the merge queue runner of {}", spec.repo.display());
+        tokio::time::timeout(limit, Self::open(spec, forge, times))
+            .await
+            .unwrap_or(Err(QueueError::TimedOut { what, after: limit }))
+    }
+
+    async fn open(
+        spec: RunnerSpec,
+        forge: Option<Arc<dyn Forge>>,
+        times: LeaseTimes,
+    ) -> Result<Self, QueueError> {
+        let repo = RepoPaths::of(&spec.repo).await?.with_work_root(&spec.work);
+        let cache = repo.check_cache();
+        tokio::fs::create_dir_all(&cache)
+            .await
+            .map_err(|e| QueueError::io(&cache, e))?;
+        let target = crate::target::resolve_target(&repo.top).await;
+        let lease = Arc::new(RemoteLease::new(
+            repo.top.clone(),
+            &spec.remote,
+            &spec.owner,
+            times,
+        ));
+        let cache_env = ("CARGO_TARGET_DIR".to_string(), cache.display().to_string());
+        let cache_env = vec![cache_env];
+        let mut integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(&target))
+            .with_lease(Arc::clone(&lease))
+            .with_check_env(cache_env);
+        if let Some(forge) = &forge {
+            integrator = integrator.with_forge(Arc::clone(forge));
+        }
+        let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default()).await?;
+        let cancel = CancellationToken::new();
+        let (running, token) = (queue.clone(), cancel.clone());
+        let task = tokio::spawn(async move { running.run(token).await });
+        tracing::info!(repo = %spec.repo.display(), owner = %spec.owner, %target, "Merge queue runner started");
+        Ok(Self {
+            spec,
+            cache,
+            queue,
+            lease,
+            forge,
+            times,
+            cancel,
+            task: Mutex::new(Some(task)),
+        })
+    }
+}

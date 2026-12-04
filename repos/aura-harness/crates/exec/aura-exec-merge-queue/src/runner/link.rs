@@ -30,6 +30,7 @@
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
 //!   a runner on a new machine loses it, and only a resume ends it.
 
+mod drain;
 mod live;
 mod pause;
 

@@ -58,6 +58,9 @@ impl RunnerHook {
             Reach::Silent
         };
         facts.outdated = self.outdated.load(Ordering::SeqCst);
+        let drain = *super::lock(&self.drain);
+        facts.drained = drain.drained;
+        facts.drain_refused = drain.refused;
         if facts.queued || facts.running {
             facts.lease = lease.read(&self.lease).await;
         }

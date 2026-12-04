@@ -186,7 +186,7 @@ fn a_hold_or_an_idle_queue_is_never_trouble() {
 }
 
 #[test]
-fn an_idle_runner_on_another_build_is_upgraded_now_and_then_a_busy_one_never() {
+fn an_idle_runner_on_another_build_is_upgraded_now_and_then_a_busy_one_drained_first() {
     let entries = tonight();
     let mut ladder = Ladder::default();
     let outdated = |entries: &[MergeEntry], now| Facts {
@@ -195,8 +195,8 @@ fn an_idle_runner_on_another_build_is_upgraded_now_and_then_a_busy_one_never() {
     };
     assert_eq!(
         decide(&outdated(&entries, at(29)), &mut ladder),
-        Action::Wait,
-        "busy"
+        Action::Drain,
+        "busy: drained first"
     );
     assert_eq!(
         decide(&outdated(&entries[..1], at(29)), &mut ladder),
@@ -210,4 +210,33 @@ fn an_idle_runner_on_another_build_is_upgraded_now_and_then_a_busy_one_never() {
         decide(&outdated(&entries[..1], at(29 + 6 * 60)), &mut ladder),
         Action::Upgrade
     );
+}
+
+#[test]
+fn a_busy_runner_on_another_build_is_upgraded_once_drained_unless_it_refuses() {
+    let entries = tonight();
+    let busy = |drained, drain_refused| Facts {
+        outdated: true,
+        drained,
+        drain_refused,
+        ..facts(&entries, at(29))
+    };
+    let mut ladder = Ladder::default();
+    assert_eq!(decide(&busy(false, false), &mut ladder), Action::Drain);
+    assert_eq!(
+        decide(&busy(false, true), &mut ladder),
+        Action::Wait,
+        "an old build"
+    );
+    assert_eq!(decide(&busy(true, false), &mut ladder), Action::Upgrade);
+    assert_eq!(
+        decide(&busy(false, false), &mut ladder),
+        Action::Wait,
+        "once per {UPGRADE_EVERY}"
+    );
+    let current = Facts {
+        outdated: false,
+        ..busy(false, false)
+    };
+    assert_eq!(decide(&current, &mut Ladder::default()), Action::Wait);
 }

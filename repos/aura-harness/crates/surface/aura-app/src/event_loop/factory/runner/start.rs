@@ -123,6 +123,7 @@ impl RunnerHook {
             .rates()
             .clone();
         self.outdated.store(started.outdated, Ordering::SeqCst);
+        *lock(&self.drain) = super::update::Drain::default();
         self.show(|shown| shown.started(machine, started.size, &rates));
         *slot = Some(link);
         drop(slot);

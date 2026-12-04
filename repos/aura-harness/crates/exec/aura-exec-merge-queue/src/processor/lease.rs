@@ -26,11 +26,17 @@
 //!   ([`Limits::entry_timeout`]). So no hang, whatever its cause, holds
 //!   the lease and the queue for good: the processor starts over, and a
 //!   processor that can't, dies with its renewals and loses the lease.
+//! - A run whose lease renewal waits past [`RENEWAL_STALL`] is cut off
+//!   the same way, in any step: it holds the lease's lock for good, as
+//!   q824 and q844 did on builds from before the renewals were polled
+//!   beside the run ([`super::watchdog`]). That comes 20 minutes before
+//!   the step limit, and needs no step reported to the feed.
 //!
 //! [`Integrator::own_landing`]: crate::Integrator::own_landing
 //! [`Limits::stall`]: super::Limits::stall
 //! [`Limits::entry_timeout`]: super::Limits::entry_timeout
 
+use super::watchdog::{Renewing, Watch, RENEWAL_STALL};
 use super::{MergeEntry, Processor, POLL};
 use crate::error::QueueError;
 use crate::lease::Ownership;
@@ -92,9 +98,10 @@ impl Processor {
         every: Duration,
         watch: Duration,
     ) -> Result<Option<Vec<MergeEntry>>, QueueError> {
+        let renewals = Watch::default();
         let step = self.process_step();
-        let renewing = self.keep_renewing(every);
-        let stalled = self.stalled(watch);
+        let renewing = self.keep_renewing(every, &renewals);
+        let stalled = self.stalled(watch, &renewals);
         tokio::pin!(step, renewing, stalled);
         tokio::select! {
             done = &mut step => done,
@@ -108,14 +115,17 @@ impl Processor {
     }
 
     /// Renew the lease every `every`, from one period on: it was just
-    /// claimed. Never returns.
-    async fn keep_renewing(&self, every: Duration) {
+    /// claimed; each renewal marked on `renewals` while it waits. Never
+    /// returns.
+    async fn keep_renewing(&self, every: Duration, renewals: &Watch) {
         let mut renew = tokio::time::interval(every);
         renew.set_missed_tick_behavior(MissedTickBehavior::Delay);
         renew.tick().await;
         loop {
             renew.tick().await;
+            let renewing = Renewing::start(renewals);
             let ownership = self.queue.inner.integrator.own_landing().await;
+            drop(renewing);
             if ownership != Ownership::Owned {
                 tracing::warn!(
                     ?ownership,
@@ -126,15 +136,23 @@ impl Processor {
     }
 
     /// Ends, saying why, once the run has stayed past [`Limits::stall`]
-    /// in a step other than its checks; looks every `watch`.
+    /// in a step other than its checks, or one of its lease renewals on
+    /// `renewals` has waited past [`RENEWAL_STALL`]; looks every `watch`.
     ///
     /// [`Limits::stall`]: super::Limits::stall
-    async fn stalled(&self, watch: Duration) -> String {
+    async fn stalled(&self, watch: Duration, renewals: &Watch) -> String {
         let limit = self.queue.inner.limits.stall;
         let mut look = tokio::time::interval(watch);
         look.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             look.tick().await;
+            let waited = renewals.pending_for(tokio::time::Instant::now());
+            if waited >= RENEWAL_STALL {
+                return format!(
+                    "its lease renewal waited {} min for the lease's lock, which the run holds",
+                    waited.as_secs() / 60
+                );
+            }
             let Some((stage, for_how_long)) = self.queue.inner.feed.phase() else {
                 continue;
             };
