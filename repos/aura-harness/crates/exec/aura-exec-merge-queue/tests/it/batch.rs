@@ -277,7 +277,7 @@ async fn a_conflict_ends_a_batch_and_the_entry_fails_on_its_own() {
 }
 
 #[tokio::test]
-async fn a_batch_merges_every_pr_at_its_own_link() {
+async fn a_batch_lands_every_pr_with_its_own_link() {
     if !has_git() {
         return;
     }
@@ -308,7 +308,8 @@ async fn a_batch_merges_every_pr_at_its_own_link() {
         assert_eq!(entry.status, MergeStatus::Merged);
         let link = entry.merged.clone().unwrap();
         let pr = forge.pr_of(branch);
-        assert_eq!(pr.head, link, "the PR's head is its own link");
+        assert_eq!(pr.head, entry.head, "the PR's head is the agent's own");
+        assert_eq!(forge.status_of(&pr.head), Some(CheckState::Success));
         assert_eq!(forge.status_of(&link), Some(CheckState::Success));
         assert_eq!(entry.pr.as_ref().unwrap().number, pr.number);
         assert!(forge.tip(branch).is_none(), "the merged branch goes");

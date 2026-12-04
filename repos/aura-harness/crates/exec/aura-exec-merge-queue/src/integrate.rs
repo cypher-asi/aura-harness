@@ -56,7 +56,6 @@ mod land;
 mod pull_request;
 mod remote;
 mod run;
-mod settle;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
