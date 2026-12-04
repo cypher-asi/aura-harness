@@ -177,3 +177,33 @@ fn a_time_is_parsed_from_rfc_3339() {
     assert!(parse_time(" 2024-11-27T20:31:00+01:00 ").is_some());
     assert!(parse_time("yesterday").is_none());
 }
+
+#[test]
+fn a_clock_time_is_the_time_today_and_dated_another_day() {
+    let cases = [
+        (at(2024, 11, 27, 12, 58, 0), "12:58 PM"),
+        (at(2024, 11, 27, 0, 7, 30), "12:07 AM"),
+        (at(2024, 11, 26, 21, 15, 0), "Nov 26, 9:15 PM"),
+        (at(2023, 11, 26, 9, 30, 0), "Nov 26 2023, 9:30 AM"),
+    ];
+    for (then, want) in cases {
+        assert_eq!(clock_time(&then, &now()), want);
+    }
+}
+
+#[test]
+fn a_clock_time_is_read_in_the_zone_of_now() {
+    // 23:30 UTC on the 26th is 00:30 on the 27th an hour east: today.
+    let utc = chrono::Utc.with_ymd_and_hms(2024, 11, 26, 23, 30, 0).unwrap();
+    let then = utc.with_timezone(&zone());
+    assert_eq!(clock_time(&then, &now()), "12:30 AM");
+}
+
+#[test]
+fn a_clock_time_changes_at_midnight_only_while_it_is_today() {
+    let today = at(2024, 11, 27, 12, 58, 0);
+    let left = clock_time_changes(&today, &now()).unwrap();
+    assert_eq!(left, Duration::from_secs(3 * 3600 + 29 * 60));
+    let earlier = at(2024, 11, 26, 12, 58, 0);
+    assert_eq!(clock_time_changes(&earlier, &now()), None);
+}

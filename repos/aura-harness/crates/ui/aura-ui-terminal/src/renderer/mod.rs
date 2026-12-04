@@ -79,6 +79,7 @@ mod tests;
 pub(crate) use crate::components::format_ago;
 pub use app_header::header_status_spans;
 pub(crate) use chat_lines::doc::DocBuilder;
+pub(crate) use chat_lines::senders::{Names, YOU};
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
 pub(crate) use chrome::pad_sides;

@@ -5,7 +5,7 @@ use super::below::{hand_over_scroll, BelowRow};
 use super::links;
 use super::live_tail::LiveTail;
 use super::prose::{pack_prose_mapped, prose_columns, ColumnMap};
-use super::user_band::paint_user_band;
+use super::avatars::paint_avatars;
 use super::visible::{NextRow, VisibleRows};
 use crate::renderer::chat_lines::ChatLineCache;
 use crate::renderer::text::Measure;
@@ -32,10 +32,10 @@ pub(super) struct ChatRows {
 /// scroll position, cloning only those rows out of the line cache, then
 /// `tail` a blank row below them. With smooth scrolling on, the row below
 /// `padded` is drawn on its own too, and `body` is what the front end
-/// slides.
+/// slides. The `gutter` columns left of `padded` hold the avatars.
 pub(super) fn render_chat_lines(
     frame: &mut Frame,
-    (body, padded): (Rect, Rect),
+    (body, padded, gutter): (Rect, Rect, u16),
     app: &mut App,
     theme: &Theme,
     tail: &LiveTail,
@@ -57,7 +57,13 @@ pub(super) fn render_chat_lines(
         (tail, hovered_activity),
         theme,
     );
-    let (fade, packed) = draw_visible(frame, app, (body, padded), visible, (measure, theme));
+    let (fade, packed) = draw_visible(
+        frame,
+        app,
+        (body, padded, gutter),
+        visible,
+        (measure, theme),
+    );
     mark_rows(
         frame.buffer_mut(),
         (app, theme),
@@ -77,6 +83,7 @@ pub(super) fn render_chat_lines(
         let below = BelowRow {
             next,
             measure,
+            gutter,
             fade,
         };
         hand_over_scroll(frame, app, (body, padded, start), below, theme);
@@ -106,24 +113,24 @@ fn visible_rows(
 }
 
 /// Draw the `visible` rows into `padded` with their prose packed and the
-/// user's messages framed, then fade the chat in while it waits; returns
+/// avatars beside the headers in the `gutter`, then fade the chat in while it waits; returns
 /// how far it has faded in, and where each packed row's columns went.
 fn draw_visible(
     frame: &mut Frame,
     app: &mut App,
-    (body, padded): (Rect, Rect),
+    (body, padded, gutter): (Rect, Rect, u16),
     visible: VisibleRows,
     (measure, theme): (Measure, &Theme),
 ) -> (Option<(usize, usize)>, PackedRows) {
     let VisibleRows {
         lines,
         prose,
-        user_rows,
+        avatar_rows,
         ..
     } = visible;
     let (prose, packed) = draw_rows(frame, padded, (lines, prose), measure, theme);
     app.set_prose_rows(prose);
-    paint_user_band(frame.buffer_mut(), (body, padded), &user_rows, theme);
+    paint_avatars(frame.buffer_mut(), (padded, gutter), &avatar_rows, theme);
     // A chat that waited for its history fades in from the background.
     // Only colours change, so the prose rows read above stay valid, and
     // it comes before the smooth scroll takes its print of the body.

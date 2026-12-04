@@ -1,7 +1,6 @@
 //! The chat's blocks as the line cache last laid them out, as sources of
 //! the doc.
 
-use super::senders::Senders;
 use super::{BlockSource, DocBuilder};
 use crate::app::CodeCopyHit;
 use crate::components::Message;
@@ -16,12 +15,12 @@ use std::collections::VecDeque;
 impl ChatLineCache {
     /// The chat as a doc: the blocks of the last [`Self::update`], made
     /// from `messages` and `posts` as it made them, each built by
-    /// `builder` unless it has not changed since. `agent` names the
-    /// chat's agent in the headers of its messages.
+    /// `builder` unless it has not changed since. A block is headed as
+    /// the line cache headed it.
     pub(crate) fn chat_doc(
         &self,
         (messages, posts): (&VecDeque<Message>, &[ChannelPostView]),
-        (builder, agent): (&mut DocBuilder, &str),
+        builder: &mut DocBuilder,
         theme: &Theme,
     ) -> ChatDoc {
         let history = self.history(messages);
@@ -30,7 +29,6 @@ impl ChatLineCache {
         let shown = interleave_posts(history, posts, &post_messages);
         let runs = block_runs(&shown);
         let places = self.places(&shown, &runs);
-        let mut senders = Senders::new(agent);
         let sources = runs.iter().zip(&places).filter_map(|(run, place)| {
             let members = shown.get(run.clone())?;
             let id = members.first()?.version().0;
@@ -39,7 +37,7 @@ impl ChatLineCache {
                 id,
                 revision: laid.revision,
                 members,
-                header: senders.next(members),
+                header: laid.header.as_ref().map(|header| header.heading().clone()),
                 meta: place.meta.and_then(meta_text),
                 rows: &laid.lines,
                 copies: &laid.codes,

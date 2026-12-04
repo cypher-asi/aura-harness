@@ -1,13 +1,16 @@
-//! The line over a message from an agent in a channel's chat: who sent
-//! it and when, as `@ CO1 · 3m ago`. The time reads relative while it is
-//! recent and moves on by itself: the line is kept with the block, and
-//! only that line is drawn again when its time reads differently, never
-//! the message under it.
+//! The line that heads a group of messages from one author in the chat:
+//! the author's name in the chat's text color, then when the group's
+//! first message was sent in the secondary color, `RUS384 12:58 PM`
+//! (see [`super::senders`]). The time is a clock time, dated once the
+//! day is over: the line is kept with the block, and only that line is
+//! drawn again when its time reads differently, never the message under
+//! it.
 
-use super::stream::{is_reply, Laid};
+use super::senders::Heading;
+use super::stream::Laid;
 use super::ChatLineCache;
 use crate::app::ToggleRow;
-use crate::components::{short_relative_time, short_relative_time_changes, Message, MessageRole};
+use crate::components::{clock_time, clock_time_changes};
 use crate::Theme;
 use chrono::{DateTime, FixedOffset, Utc};
 use ratatui::style::Style;
@@ -18,27 +21,22 @@ use std::time::Duration;
 /// The header a block was drawn with: its line is the block's first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Header {
-    /// Who sent the message, as the line names them
-    sender: String,
-    /// When it was sent
-    at: DateTime<Utc>,
+    /// Who sent the message, whether it is the user, and when
+    heading: Heading,
     /// When the line's time next reads differently, in Unix milliseconds;
-    /// `None` when that can't be told
+    /// `None` when it won't
     changes_at_ms: Option<u64>,
 }
 
 impl Header {
-    /// The header of a message `sender` sent `at`, and its line as read
-    /// at `now`.
+    /// The header of `heading`, and its line as read at `now`.
     pub(super) fn new(
-        sender: String,
-        at: DateTime<Utc>,
+        heading: Heading,
         now: &DateTime<FixedOffset>,
         theme: &Theme,
     ) -> (Self, Line<'static>) {
         let mut header = Self {
-            sender,
-            at,
+            heading,
             changes_at_ms: None,
         };
         let line = header.read_at(now, theme);
@@ -47,12 +45,22 @@ impl Header {
 
     /// The line as read at `now`, noting when it next reads differently.
     fn read_at(&mut self, now: &DateTime<FixedOffset>, theme: &Theme) -> Line<'static> {
-        let at = self.at.with_timezone(&now.timezone());
-        self.changes_at_ms = short_relative_time_changes(&at, now).and_then(|left| {
+        let at = (self.heading.at_ms)
+            .and_then(|ms| i64::try_from(ms).ok())
+            .and_then(DateTime::<Utc>::from_timestamp_millis)
+            .map(|at| at.with_timezone(&now.timezone()));
+        self.changes_at_ms = at.as_ref().and_then(|at| {
+            let left = clock_time_changes(at, now)?;
             let left = u64::try_from(left.as_millis()).ok()?;
             unix_ms(now).checked_add(left)
         });
-        header_line(&self.sender, &short_relative_time(&at, now), theme)
+        let when = at.map(|at| clock_time(&at, now));
+        header_line(&self.heading.sender, when.as_deref(), theme)
+    }
+
+    /// Who sent the message, whether it is the user, and when.
+    pub(crate) const fn heading(&self) -> &Heading {
+        &self.heading
     }
 
     /// Whether the line's time reads differently by `now_ms`.
@@ -61,32 +69,18 @@ impl Header {
     }
 }
 
-/// `@ CO1 · 3m ago`: the whole line in the theme's secondary text color
-/// and the same weight, so it names the message without competing with
-/// it. A bold sender drew heavier, and so brighter, than the rest.
-pub(super) fn header_line(sender: &str, when: &str, theme: &Theme) -> Line<'static> {
-    let secondary = Style::default().fg(theme.colors.secondary);
-    Line::from(vec![
-        Span::styled("@ ", secondary),
-        Span::styled(sender.to_string(), secondary),
-        Span::styled(format!(" · {when}"), secondary),
-    ])
-}
-
-/// Who the block of `members` is from, when it gets a header: an agent's
-/// post names its author, and a text reply of the conversation, in the
-/// chat of a channel's coordinator, names `coordinator`. The user's
-/// messages and posts, the agent's steps, notices and boot consoles get
-/// none.
-pub(super) fn sender_of(members: &[&Message], coordinator: Option<&str>) -> Option<String> {
-    let [message] = members else {
-        return None;
-    };
-    if let Some(author) = message.author() {
-        return (message.role() == MessageRole::Assistant).then(|| author.to_string());
+/// `RUS384 12:58 PM`: the author in the chat's `text`, the time a blank
+/// after it in `secondary`, both at regular weight (nothing is bold).
+pub(super) fn header_line(sender: &str, when: Option<&str>, theme: &Theme) -> Line<'static> {
+    let mut spans = vec![Span::styled(
+        sender.to_string(),
+        Style::default().fg(theme.colors.text),
+    )];
+    if let Some(when) = when {
+        let secondary = Style::default().fg(theme.colors.secondary);
+        spans.push(Span::styled(format!(" {when}"), secondary));
     }
-    let reply = is_reply(message) && message.boot_console().is_none();
-    coordinator.filter(|_| reply).map(str::to_string)
+    Line::from(spans)
 }
 
 /// Put `line`, a header, above the block's lines, moving the rows of its
@@ -99,32 +93,18 @@ pub(super) fn put_header(line: Line<'static>, (laid, toggles): (&mut Laid, &mut 
     }
 }
 
-/// Put a post's `author` label above its lines, as the user's posts are
-/// labelled `You`.
-pub(super) fn put_author_label(
-    author: &str,
-    (laid, toggles): (&mut Laid, &mut [ToggleRow]),
-    theme: &Theme,
-) {
-    let style = Style::default().fg(theme.colors.text);
-    put_header(
-        Line::from(Span::styled(author.to_string(), style)),
-        (laid, toggles),
-    );
-}
-
 /// `now` in Unix milliseconds; 0 before 1970.
 fn unix_ms(now: &DateTime<FixedOffset>) -> u64 {
     u64::try_from(now.timestamp_millis()).unwrap_or(0)
 }
 
 impl ChatLineCache {
-    /// Head the coordinator's replies with `sender` from the next
-    /// [`Self::update`] on, or none with `None`. Blocks are laid out
-    /// again only when it changed.
-    pub(crate) fn set_sender(&mut self, sender: Option<&str>) {
-        if self.sender.as_deref() != sender {
-            self.sender = sender.map(str::to_string);
+    /// Name the chat's agent and the user in headers from the next
+    /// [`Self::update`] on. Blocks are laid out again only when either
+    /// name changed.
+    pub(crate) fn set_names(&mut self, names: super::senders::Names) {
+        if self.names != names {
+            self.names = names;
             self.entries.clear();
         }
     }

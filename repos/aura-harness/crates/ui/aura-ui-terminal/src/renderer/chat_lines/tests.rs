@@ -281,7 +281,7 @@ fn a_replys_lines_of_text_are_paragraphs_and_a_prompts_stay_rows() {
     );
     assert_eq!(
         texts(MessageRole::User),
-        ["→ Both are fixed.", "  Should I merge?"]
+        ["Both are fixed.", "Should I merge?"]
     );
 }
 
@@ -309,7 +309,11 @@ fn a_message_from_another_agents_inbox_folds_to_one_line_until_opened() {
         cache
             .blocks()
             .map(|block| {
-                let lines: Vec<String> = block.lines.iter().map(ToString::to_string).collect();
+                // Its sender's header first, then what it folds to.
+                let header = block.lines.first().map(ToString::to_string);
+                assert!(header.is_some_and(|line| line.starts_with("PRC1 ")));
+                let body = block.lines.iter().skip(1);
+                let lines: Vec<String> = body.map(ToString::to_string).collect();
                 let opens = block
                     .toggles
                     .iter()
@@ -331,7 +335,7 @@ fn a_message_from_another_agents_inbox_folds_to_one_line_until_opened() {
     let [(user, lines, opens)] = opened.as_slice() else {
         panic!("one block: {opened:#?}");
     };
-    assert!(*user, "framed as a prompt once open");
+    assert!(*user, "the user's once open");
     assert!(*opens, "it closes again");
     assert!(
         lines

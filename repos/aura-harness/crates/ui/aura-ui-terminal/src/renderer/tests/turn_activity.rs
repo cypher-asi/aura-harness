@@ -147,7 +147,7 @@ fn test_turn_output_starts_right_under_the_prompt_while_steps_arrive() {
         let rows = render_rows(app, 120);
         let prompt = rows
             .iter()
-            .position(|row| row.contains("→ fix it"))
+            .position(|row| row.contains("fix it"))
             .unwrap();
         let below = &rows[prompt + 2];
         let text = below.trim_matches(|c: char| c.is_whitespace() || c == '│');
@@ -300,7 +300,7 @@ fn test_open_thinking_shows_its_reasoning_and_jumps_to_turn_records() {
     click_text(&mut app, "Thought");
     let open = render_rows(&mut app, 120).join("\n");
     assert!(
-        open.contains("the model shared no reasoning text"),
+        open.contains("the model shared no reasoning"),
         "{open}"
     );
     assert!(open.contains("→ records for this turn"), "{open}");

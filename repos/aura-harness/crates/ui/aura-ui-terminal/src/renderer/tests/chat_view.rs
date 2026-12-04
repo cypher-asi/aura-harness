@@ -202,11 +202,11 @@ fn test_chat_runs_from_under_its_top_border_to_the_bottom_border() {
         .iter()
         .position(|row| row.contains("prompt"))
         .unwrap_or_else(|| panic!("the prompt at the top:\n{screen}"));
-    // Above the prompt: its frame's padding row, its top border, then the
-    // panel's top border. The body starts on the row under that border.
-    assert!(rows[first - 2].contains('╭'), "prompt framed:\n{screen}");
+    // Above the prompt: its header, then the panel's top border. The
+    // body starts on the row under that border.
+    assert!(rows[first - 1].contains("You "), "headed:\n{screen}");
     assert!(
-        border(&rows[first - 3]),
+        border(&rows[first - 2]),
         "first line under the top border:\n{screen}"
     );
 }

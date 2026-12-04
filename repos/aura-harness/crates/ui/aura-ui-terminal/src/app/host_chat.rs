@@ -160,28 +160,10 @@ impl App {
 
     /// The chat as a doc, from the blocks the line cache laid out.
     fn build_chat_doc(&mut self, theme: &Theme) -> ChatDoc {
-        let agent = self.chat_sender_label();
         let posts = self.channels.coordinator_posts(&self.active_agent_id);
-        let builder = (&mut self.host.chat.builder, agent.as_str());
         self.chat
             .chat_lines
-            .chat_doc((&self.messages, posts), builder, theme)
-    }
-
-    /// What the headers of the chat's agent call it: the coordinator's
-    /// label in a channel it coordinates, as the grid's headers do, else
-    /// its code, or its name when it has none.
-    fn chat_sender_label(&self) -> String {
-        if let Some(channel) = self.channels.coordinated_by(&self.active_agent_id) {
-            return super::view_state::coordinator_label(channel).to_string();
-        }
-        self.known_agent(&self.active_agent_id)
-            .map_or("Agent", |agent| {
-                (agent.code.as_deref())
-                    .filter(|code| !code.is_empty())
-                    .unwrap_or(&agent.name)
-            })
-            .to_string()
+            .chat_doc((&self.messages, posts), &mut self.host.chat.builder, theme)
     }
 
     /// Do what the front end asks of the chat. Returns whether anything

@@ -170,7 +170,7 @@ fn test_chat_prose_rows_leave_out_code_and_tables() {
         .collect();
     assert_eq!(
         prose,
-        ["→ run the tests", "Run cargo test now.", "All green."],
+        ["run the tests", "Run cargo test now.", "All green."],
         "only flowing text is prose"
     );
     let run = &app.prose_rows()[1];
@@ -206,7 +206,7 @@ fn test_measured_prose_packs_into_the_cells_it_covers() {
                 .collect()
         })
         .collect();
-    assert!(rows.iter().all(|row| row.indent == 2), "after the prompt");
+    assert!(rows.iter().all(|row| row.indent == 0), "no prompt before it");
     assert_eq!(texts.join(" "), prompt, "every character is kept, in order");
     assert!(
         texts[0].chars().count() > usize::from(rows[0].width) * 3 / 2,
@@ -262,22 +262,22 @@ fn test_chat_reads_like_a_terminal_from_the_left_edge() {
         !screen.contains("YOU  ") && !screen.contains("AURA  "),
         "{screen}"
     );
-    let user = rows.iter().position(|r| r.contains("→ hi")).unwrap();
+    let user = rows.iter().position(|r| r.contains("You ")).unwrap();
     let reply = rows.iter().position(|r| r.contains("The task")).unwrap();
-    // The prompt's frame takes a padding row and a border row below it,
-    // then the gap between blocks.
+    // The user's header and text, the gap between blocks, then the
+    // agent's header over its reply.
     assert_eq!(reply, user + 4, "the reply follows the prompt: {screen}");
 
-    let text_col = col(&rows[user], "→ hi");
-    // Measured on the reply's row: the prompt's row has its frame's own
-    // side borders.
+    let text_col = col(&rows[user], "You ");
     let (border, inner) = panel_around(&rows[reply], "The task");
     let base = (inner - 4).min(110);
     let width = (base * 83 + 50) / 100;
+    let gutter = usize::from(crate::view::chat::AVATAR_GUTTER);
     assert_eq!(
         text_col,
-        border + 1 + (inner - width) / 2,
-        "centered with equal padding on both sides: {screen}"
+        border + 1 + (inner - width) / 2 + gutter,
+        "centered with equal padding on both sides, the avatars' gutter \
+         left of the text: {screen}"
     );
     assert_eq!(col(&rows[reply], "The task"), text_col);
 }
@@ -313,52 +313,24 @@ fn panel_around(row: &str, needle: &str) -> (usize, usize) {
 }
 
 #[test]
-fn test_user_message_is_framed_with_padding() {
+fn test_user_message_reads_like_any_other_with_no_frame_or_prompt() {
     use crate::components::{Message, MessageRole};
 
-    let theme = test_theme();
     let mut app = crate::App::new();
     app.add_message(Message::new(MessageRole::User, "hi"));
     app.add_message(Message::new(MessageRole::Assistant, "hello"));
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 20)).unwrap();
     terminal
-        .draw(|frame| super::super::render(frame, &mut app, &theme))
+        .draw(|frame| super::super::render(frame, &mut app, &test_theme()))
         .unwrap();
-    let buffer = terminal.backend().buffer();
-    let rows: Vec<String> = (0..buffer.area.height)
-        .map(|y| {
-            (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect()
-        })
-        .collect();
+    let rows = buffer_rows(terminal.backend().buffer());
     let screen = rows.join("\n");
-    let user = rows.iter().position(|r| r.contains("→ hi")).unwrap();
-    let text = rows[user].find("→ hi").unwrap();
-    let text_col = rows[user][..text].chars().count();
-    let left = text_col - 2;
-
-    let at = |row: usize, x: usize| rows[row].chars().nth(x).unwrap();
-    assert_eq!(at(user - 2, left), '╭', "top border:\n{screen}");
-    assert_eq!(at(user + 2, left), '╰', "bottom border:\n{screen}");
-    for row in user - 1..=user + 1 {
-        assert_eq!(at(row, left), '│', "side border on row {row}:\n{screen}");
-    }
-    let right = rows[user - 2].chars().position(|c| c == '╮').unwrap();
-    assert_eq!(at(user + 2, right), '╯', "{screen}");
-    assert_eq!(at(user, right), '│', "{screen}");
-
-    // The frame is not shaded: no cell in it, border included, carries
-    // the surface background.
-    #[allow(clippy::cast_possible_truncation)]
-    let cell = |row: usize, x: usize| &buffer[(x as u16, row as u16)];
-    for row in user - 2..=user + 2 {
-        for x in left..=right {
-            assert_ne!(
-                cell(row, x).bg,
-                theme.colors.surface,
-                "({x}, {row}):\n{screen}"
-            );
-        }
-    }
+    let header = rows.iter().position(|r| r.contains("You ")).unwrap();
+    let name = rows[header][..rows[header].find("You ").unwrap()].chars().count();
+    let text: String = rows[header + 1].chars().skip(name).take(2).collect();
+    assert_eq!(text, "hi", "under the name, no prompt:\n{screen}");
+    assert!(!screen.contains("→ hi"), "{screen}");
+    // No frame around it: the only rounded corners are the two avatars'.
+    assert_eq!(screen.matches('╭').count(), 2, "{screen}");
+    assert_eq!(screen.matches("╭──╮").count(), 2, "{screen}");
 }

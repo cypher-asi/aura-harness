@@ -150,20 +150,20 @@ pub(super) fn reply_meta(
 }
 
 /// The prompt before a message's first row, its color, and the color of
-/// the message's text. The agent's replies have no prompt.
+/// the message's text. Only the harness's notices have a prompt.
 pub(super) const fn message_style<'a>(
     role: MessageRole,
     theme: &Theme,
 ) -> (&'a str, ratatui::style::Color, ratatui::style::Color) {
     match role {
-        MessageRole::User => (USER_PROMPT, theme.colors.muted, theme.colors.foreground),
+        // The user's messages are headed with the user's name, as every
+        // author's are, so they need no prompt.
+        MessageRole::User => ("", theme.colors.muted, theme.colors.foreground),
         MessageRole::Assistant => ("", theme.colors.muted, theme.colors.text),
         MessageRole::System => (NOTICE_PROMPT, theme.colors.muted, theme.colors.muted),
     }
 }
 
-/// Before a prompt the user sent, as in the input row.
-pub(super) const USER_PROMPT: &str = "→ ";
 /// Before a system message.
 pub(super) const NOTICE_PROMPT: &str = "* ";
 
@@ -202,7 +202,7 @@ pub(super) fn render_text_segment(
     if role == MessageRole::User {
         // Prompts are often written by another agent (a task or a message
         // sent back to a sub-agent) and carry markdown: lists, code spans,
-        // bold. Render it the way replies are, under the `→ ` prompt.
+        // bold. Render it the way replies are.
         return user_markdown_lines(
             lines,
             text,

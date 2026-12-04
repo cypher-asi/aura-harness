@@ -275,8 +275,9 @@ fn laid_out(chat: &VecDeque<Message>) -> ChatDoc {
         turn_live: false,
     };
     let mut cache = ChatLineCache::default();
+    cache.set_names(crate::renderer::Names::agent("AG1"));
     cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
-    cache.chat_doc((chat, &[]), (&mut DocBuilder::default(), "AG1"), &theme)
+    cache.chat_doc((chat, &[]), &mut DocBuilder::default(), &theme)
 }
 
 #[test]
@@ -404,8 +405,9 @@ fn the_doc_follows_the_blocks_the_line_cache_laid_out() {
     reply.set_model("claude-sonnet");
     chat.push_back(reply);
     let mut cache = ChatLineCache::default();
+    cache.set_names(crate::renderer::Names::agent("AG1"));
     cache.update((&chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
-    let doc = cache.chat_doc((&chat, &[]), (&mut DocBuilder::default(), "AG1"), &theme);
+    let doc = cache.chat_doc((&chat, &[]), &mut DocBuilder::default(), &theme);
     let roles: Vec<BlockRole> = doc.blocks.iter().map(|block| block.role).collect();
     assert_eq!(roles, [BlockRole::User, BlockRole::Rows, BlockRole::Agent]);
     assert_eq!(outline(&doc.blocks[0]), ["header You true", "p hello"]);
@@ -445,10 +447,11 @@ fn a_running_console_is_built_again_as_its_clock_moves() {
     let console = BootConsole::new("boot-1", "Moving to the cloud");
     let mut chat = VecDeque::from([Message::boot(console)]);
     let mut cache = ChatLineCache::default();
+    cache.set_names(crate::renderer::Names::agent("AG1"));
     let mut builder = DocBuilder::default();
     let mut frame = |chat: &VecDeque<Message>| {
         cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
-        cache.chat_doc((chat, &[]), (&mut builder, "AG1"), &theme)
+        cache.chat_doc((chat, &[]), &mut builder, &theme)
     };
 
     let first = frame(&chat);

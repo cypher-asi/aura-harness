@@ -19,8 +19,8 @@ fn headers(doc: &ChatDoc) -> Vec<String> {
         .collect()
 }
 
-/// `chat` laid out and built into a doc, its agent `AG1`.
-fn doc_of(chat: &VecDeque<Message>) -> ChatDoc {
+/// `chat` laid out with `names` and built into a doc.
+fn doc_with(chat: &VecDeque<Message>, names: Names) -> ChatDoc {
     let theme = Theme::default();
     let open = HashMap::new();
     let groups = GroupState {
@@ -29,8 +29,20 @@ fn doc_of(chat: &VecDeque<Message>) -> ChatDoc {
         turn_live: false,
     };
     let mut cache = ChatLineCache::default();
+    cache.set_names(names);
     cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
-    cache.chat_doc((chat, &[]), (&mut DocBuilder::default(), "AG1"), &theme)
+    cache.chat_doc((chat, &[]), &mut DocBuilder::default(), &theme)
+}
+
+/// `chat` built into a doc, its agent `AG1` and nobody signed in.
+fn doc_of(chat: &VecDeque<Message>) -> ChatDoc {
+    doc_with(chat, Names::agent("AG1"))
+}
+
+/// 1 Dec 2026, 12:00 UTC, `minutes` later.
+fn at(minutes: i64) -> DateTime<Utc> {
+    let noon = DateTime::from_timestamp_millis(1_796_126_400_000).unwrap();
+    noon + chrono::Duration::minutes(minutes)
 }
 
 fn step() -> Message {
@@ -57,6 +69,16 @@ fn a_turn_reads_as_one_group_of_the_user_then_one_of_the_agent() {
         headers(&doc_of(&chat)),
         ["You true", "AG1 false", "-", "-", "-", "You true"]
     );
+}
+
+#[test]
+fn the_user_is_named_as_signed_in() {
+    let chat = VecDeque::from([said(MessageRole::User, "hello")]);
+    let names = Names {
+        agent: "AG1".to_string(),
+        user: "alice".to_string(),
+    };
+    assert_eq!(headers(&doc_with(&chat, names)), ["alice true"]);
 }
 
 #[test]
@@ -87,15 +109,27 @@ fn a_notice_neither_heads_nor_breaks_a_group() {
 }
 
 #[test]
+fn a_quiet_past_the_window_heads_the_same_author_again() {
+    let names = Names::agent("AG1");
+    let reply = |minutes| said(MessageRole::Assistant, "hi").with_timestamp(at(minutes));
+    let (first, close, late) = (reply(0), reply(9), reply(20));
+    let mut senders = Senders::new(&names);
+    assert!(senders.next(&[&first]).is_some());
+    assert!(senders.next(&[&close]).is_none(), "nine minutes on");
+    let again = senders.next(&[&late]).expect("eleven minutes after the last");
+    assert_eq!(again.at_ms, Some(late.timestamp_ms()));
+}
+
+#[test]
 fn posts_name_their_author_and_inbox_messages_their_sender() {
-    let at: DateTime<Utc> = DateTime::from_timestamp_millis(1_700_000_000_000).unwrap();
+    let names = Names::agent("AG1");
     let post = Message::post(
         (1, 1),
         MessageRole::Assistant,
         "RE36 \u{21a9}".to_string(),
-        ("done", at),
+        ("done", at(0)),
     );
-    let mine = Message::post((2, 1), MessageRole::User, "You".to_string(), ("ok", at));
+    let mine = Message::post((2, 1), MessageRole::User, "You".to_string(), ("ok", at(1)));
     let inbox = said(
         MessageRole::User,
         "PRC1: Fix it\n(inbox assignment 3f9a from PRC1, coordinator)\nplease",
@@ -104,54 +138,28 @@ fn posts_name_their_author_and_inbox_messages_their_sender() {
         MessageRole::User,
         "PRC1: Fix it\n(inbox assignment 3f9a from )\nplease",
     );
-    let mut senders = Senders::new("AG1");
+    let mut senders = Senders::new(&names);
     let post_heading = senders.next(&[&post]).unwrap();
     assert_eq!(post_heading.sender, "RE36 \u{21a9}");
-    assert_eq!(
-        post_heading.at_ms,
-        Some(1_700_000_000_000),
-        "posts show a time"
-    );
+    assert_eq!(post_heading.at_ms, Some(post.timestamp_ms()), "posts show a time");
     let you = senders.next(&[&mine]).unwrap();
     assert_eq!((you.sender.as_str(), you.user), (YOU, true));
     assert_eq!(senders.next(&[&inbox]).unwrap().sender, "PRC1");
-    assert_eq!(sender_of(&[&nameless], "AG1").unwrap().0, "Inbox");
+    assert_eq!(sender_of(&[&nameless], &names).unwrap().0, "Inbox");
 }
 
 #[test]
-fn a_blocks_revision_moves_when_its_header_comes_or_goes() {
-    let message = said(MessageRole::Assistant, "hi");
-    let members = [&message];
-    let source = |header: Option<Heading>| BlockSource {
-        id: 1,
-        revision: 7,
-        members: &members,
-        header,
-        meta: None,
-        rows: &[],
-        copies: &[],
-    };
-    let heading = || {
-        Some(Heading {
-            sender: "AG1".to_string(),
-            at_ms: Some(5),
-            user: false,
-        })
-    };
-    let mut builder = DocBuilder::default();
-    let mut revision = |header| {
-        let doc = builder.build([source(header)], &Theme::default(), &AgentCodes::default());
-        doc.blocks[0].revision
-    };
-    let bare = revision(None);
-    let headed = revision(heading());
-    assert_ne!(bare, headed);
-    assert_eq!(
-        revision(heading()),
-        headed,
-        "the same header, the same block"
+fn a_header_that_comes_or_goes_lays_the_block_out_again() {
+    let chat = VecDeque::from([said(MessageRole::Assistant, "hi")]);
+    let headed = doc_of(&chat);
+    let mut with_user = chat.clone();
+    with_user.push_front(said(MessageRole::Assistant, "before"));
+    let after = doc_of(&with_user);
+    assert_eq!(headers(&after), ["AG1 false", "-"]);
+    assert_ne!(
+        headed.blocks[0].revision, after.blocks[1].revision,
+        "the same message, its header gone"
     );
-    assert_eq!(revision(None), bare);
 }
 
 #[test]

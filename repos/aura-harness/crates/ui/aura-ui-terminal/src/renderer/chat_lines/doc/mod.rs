@@ -16,7 +16,6 @@
 
 mod codes;
 mod content;
-mod senders;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -32,7 +31,7 @@ use crate::Theme;
 use content::{Settled, TextStyle};
 use ratatui::style::Style;
 use ratatui::text::Line;
-use senders::Heading;
+use super::senders::Heading;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -44,15 +43,30 @@ pub(crate) struct BlockSource<'a> {
     pub(crate) revision: u64,
     pub(crate) members: &'a [&'a Message],
     /// Who sent it and when, if it opens a group of messages from one
-    /// sender (see [`senders`])
+    /// author (see [`super::senders`])
     pub(crate) header: Option<Heading>,
     /// The turn's model, tokens and cost, when it is the turn's last
     /// block from the agent
     pub(crate) meta: Option<String>,
-    /// The block as the terminal laid it out
+    /// The block as the terminal laid it out, its header's line first
+    /// when it has a header
     pub(crate) rows: &'a [Line<'static>],
     /// The copy buttons drawn in `rows`
     pub(crate) copies: &'a [CodeCopyHit],
+}
+
+impl BlockSource<'_> {
+    /// The rows the terminal laid out over the block's own: its header's
+    /// line, which the front end draws itself from [`Element::Header`].
+    fn header_rows(&self) -> usize {
+        usize::from(self.header.is_some())
+    }
+
+    /// The block's rows as the terminal laid them out, its header's line
+    /// left out.
+    fn body_rows(&self) -> &[Line<'static>] {
+        self.rows.get(self.header_rows()..).unwrap_or_default()
+    }
 }
 
 /// A block as built, and what a reply being written settled.
@@ -103,22 +117,17 @@ impl DocBuilder {
         theme: &Theme,
         codes: &AgentCodes,
     ) -> Arc<ChatBlock> {
-        // Whether a block is headed hangs on the blocks before it, so its
-        // heading is part of its revision.
-        let revision = senders::revision_with(source.revision, source.header.as_ref());
         if let Some(kept) = self.kept.get(&source.id) {
-            if kept.revision == revision {
+            if kept.revision == source.revision {
                 return Arc::clone(&kept.block);
             }
         }
         let mut settled = self.kept.remove(&source.id).and_then(|kept| kept.settled);
-        let mut block = build_block(source, &mut settled, theme, codes);
-        block.revision = revision;
-        let block = Arc::new(block);
+        let block = Arc::new(build_block(source, &mut settled, theme, codes));
         self.kept.insert(
             source.id,
             Kept {
-                revision,
+                revision: source.revision,
                 block: Arc::clone(&block),
                 settled,
             },
@@ -152,7 +161,7 @@ fn role_of(members: &[&Message]) -> BlockRole {
 }
 
 /// Whether `message` keeps the rows the terminal laid it out in.
-fn is_rows(message: &Message) -> bool {
+pub(super) fn is_rows(message: &Message) -> bool {
     message.activity_step().is_some()
         || message.shell_run().is_some()
         || message.diff_block().is_some()
@@ -184,7 +193,7 @@ fn build_block(
     };
     let links = match (role, source.members) {
         (BlockRole::Rows, _) | (_, []) => {
-            elements.push(Element::Mono(source.rows.to_vec()));
+            elements.push(Element::Mono(source.body_rows().to_vec()));
             Vec::new()
         }
         _ if card.is_some() => {
@@ -213,20 +222,21 @@ fn build_block(
         role,
         elements,
         links,
-        copies: row_copies(role, source.copies),
+        copies: row_copies(role, source),
     }
 }
 
 /// The copy buttons a block of `role` hands over: those drawn in its
 /// rows, when it keeps the terminal's rows.
-fn row_copies(role: BlockRole, copies: &[CodeCopyHit]) -> Vec<RowCopy> {
+fn row_copies(role: BlockRole, source: &BlockSource<'_>) -> Vec<RowCopy> {
     if role != BlockRole::Rows {
         return Vec::new();
     }
-    copies
-        .iter()
-        .map(|hit| RowCopy {
-            row: hit.line,
+    let skip = source.header_rows();
+    (source.copies.iter())
+        .filter_map(|hit| hit.line.checked_sub(skip).map(|row| (row, hit)))
+        .map(|(row, hit)| RowCopy {
+            row,
             column: hit.x,
             width: hit.width,
         })
