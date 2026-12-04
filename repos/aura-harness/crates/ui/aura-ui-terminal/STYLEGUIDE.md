@@ -739,8 +739,10 @@ What the rows are depends on what the tab shows:
   it.
 - **A channel's QUEUE** lists every merge, the one that changed last
   (queued, started or finished) first, as `queue_status` does, under a
-  `MERGES INTO  main` section with the repo's folder, the `BROKEN`
-  section when the target fails its own checks, and the hold (`Held by
+  `Merges into main` row, an item of its own one-row list (a list row's
+  height, face and icon column, the name in the entries' title column),
+  then the `BROKEN` section when the target fails its own checks, and the
+  hold (`Held by
   …`, then `Hold the queue` or `Resume the queue` as a link), then the
   history (`History cleared by …` after a clear, and `Clear the history`
   as a link while there are finished merges; it asks `y` to confirm),

@@ -31,7 +31,7 @@ fn test_a_click_on_a_branch_opens_it_on_github_and_the_header_opens_nothing() {
         app.opened_links(),
         ["https://github.com/o/r/tree/fix/escapes"]
     );
-    let header = linked_queue(&mut app, Some("https://github.com/o/r"), "MERGES INTO");
+    let header = linked_queue(&mut app, Some("https://github.com/o/r"), "Merges into");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), header);
     assert_eq!(app.opened_links().len(), 1);
 }

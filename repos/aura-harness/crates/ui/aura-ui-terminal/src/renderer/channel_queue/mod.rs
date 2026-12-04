@@ -5,8 +5,7 @@
 //! MEMBERS draws its members (see `rows` and `list`):
 //!
 //! ```text
-//!   MERGES INTO  main
-//!   ~/code/zode
+//!     Merges into main
 //!   Hold the queue
 //!  ▾  TODAY
 //!  ●  queue-agent-links-rus206          RUS206
@@ -23,17 +22,18 @@
 //!   ◐ queue-agent-links-rus206   2 min · ~9 min left
 //!     build    ████░░░░░░░░░░░░░░░░ compiling aura-app
 //! ```
-//! Above the list, on lines of their own, a section names the branch
-//! merges land on with the repo's folder under it, then why the target is
-//! broken when the queue found it so (`BROKEN`, with a failed dot), and
-//! the queue's hold: who held it and the link that resumes it, else the
-//! link that holds it; then when the history was last cleared and the
-//! link that clears it (see `history`). Its sections are headed as the
-//! side panel's lists head theirs (`Info::list_headings`), each action is
-//! a small button (see `buttons`), and no blank row parts them from the
-//! list's first day. They are a document, so each
-//! stays one grid row tall on the desktop; the list goes through
-//! `App::list_items`, so its items are drawn taller there.
+//! On top, `Merges into main` names the branch merges land on: a list
+//! item of its own one-row list (see `target`), drawn as tall as any
+//! list row. Under it, on lines of their own, why the target is broken
+//! when the queue found it so (`BROKEN`, with a failed dot), and the
+//! queue's hold: who held it and the link that resumes it, else the link
+//! that holds it; then when the history was last cleared and the link
+//! that clears it (see `history`). Its sections are headed as the side
+//! panel's lists head theirs (`Info::list_headings`), each action is a
+//! small button (see `buttons`), and no blank row parts them from the
+//! list's first day. They are a document, so each stays one grid row
+//! tall on the desktop; the list goes through `App::list_items`, so its
+//! items are drawn taller there.
 //! Under the list, `N older merges` says how many the session has not
 //! sent yet; the last row coming on screen asks for the next page. A
 //! click on a day's heading folds or opens the day.
@@ -78,6 +78,7 @@ mod history;
 pub(super) mod in_flight;
 mod list;
 mod rows;
+mod target;
 mod timing;
 
 pub(super) use detail::state_dot;
@@ -212,6 +213,10 @@ pub(super) fn render_channel_queue(
     match queue.as_ref().filter(|queue| !queue.entries.is_empty()) {
         Some(queue) => list::render_list(frame, (area, inner), app, theme, (queue, look)),
         None => {
+            let inner = match &queue {
+                Some(queue) => target::draw_target(frame, (area, inner), app, theme, queue),
+                None => inner,
+            };
             let doc = empty_doc(queue.as_ref(), width, theme, look);
             draw_doc(frame, (area, inner), app, theme, doc);
         }
@@ -339,8 +344,8 @@ pub(super) fn queue_lines(
     }
 }
 
-/// What QUEUE shows without an entry: its target and hold, then where
-/// merges come from.
+/// What QUEUE shows without an entry, under its target's row: BROKEN
+/// and the hold, then where merges come from.
 fn empty_doc(
     queue: Option<&MergeQueueView>,
     width: usize,
@@ -350,7 +355,7 @@ fn empty_doc(
     let mut marks = Marks::new(look, theme);
     let mut info = doc_info(width, theme);
     if let Some(queue) = queue {
-        target_section(&mut info, queue);
+        broken_section(&mut info, queue);
         hold_lines(&mut info, queue, &mut marks);
         history::history_lines(&mut info, queue, &mut marks);
     }
@@ -358,12 +363,12 @@ fn empty_doc(
     marks.into_doc(info.into_parts())
 }
 
-/// The lines above the list: the target, BROKEN and the hold, with the
-/// first entry right under them.
+/// The lines above the list, under its target's row: BROKEN and the
+/// hold, with the first day right under them.
 fn head_doc(queue: &MergeQueueView, width: usize, theme: &Theme, look: QueueLook<'_>) -> QueueDoc {
     let mut marks = Marks::new(look, theme);
     let mut info = doc_info(width, theme);
-    target_section(&mut info, queue);
+    broken_section(&mut info, queue);
     hold_lines(&mut info, queue, &mut marks);
     history::history_lines(&mut info, queue, &mut marks);
     marks.into_doc(info.into_parts())
@@ -378,28 +383,13 @@ fn doc_info(width: usize, theme: &Theme) -> Info<'_> {
         .list_headings()
 }
 
-/// `MERGES INTO  main`, then the repo's folder under it, where its cloud
-/// runner lands merges (or why they wait), and BROKEN; nothing for a
-/// queue whose target is not known yet.
-fn target_section(info: &mut Info<'_>, queue: &MergeQueueView) {
-    let target = queue.target.trim();
-    if target.is_empty() {
-        return;
-    }
-    info.section("MERGES INTO", Some(target));
-    if !queue.repo.trim().is_empty() {
-        info.item(queue.repo.trim(), None);
-    }
-    if let Some(runner) = queue.runner.as_deref().filter(|r| !r.trim().is_empty()) {
-        info.text(runner.trim(), Value::Plain);
-    }
-    broken_section(info, queue);
-}
-
 /// Why the target is broken, under a failed dot, when the queue found it
 /// failing its own checks.
 fn broken_section(info: &mut Info<'_>, queue: &MergeQueueView) {
     let target = queue.target.trim();
+    if target.is_empty() {
+        return;
+    }
     if let Some(broken) = queue.broken.as_deref().filter(|b| !b.trim().is_empty()) {
         info.marked_section(StatusDot::Failed, "BROKEN", Some(target));
         info.text(&format!("{target} is broken: {broken}"), Value::Plain);
