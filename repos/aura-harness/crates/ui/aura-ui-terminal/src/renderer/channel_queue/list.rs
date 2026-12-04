@@ -25,7 +25,7 @@ pub(super) fn render_list(
     theme: &Theme,
     (queue, look): (&MergeQueueView, QueueLook<'_>),
 ) {
-    let (inner, flight_due) = super::in_flight::draw(frame, inner, theme, (queue, look));
+    let (inner, flight_due) = super::in_flight::draw(frame, (area, inner), theme, (queue, look));
     let head = head_doc(queue, usize::from(pad_sides(inner).width), theme, look);
     let footer = if queue.older > 0 { 2 } else { 0 };
     let room = inner.height.saturating_sub(footer);
