@@ -243,3 +243,27 @@ fn a_menu_frame_has_the_dialog_title_and_its_keys_below() {
     assert_eq!(buf[(2, 0)].fg, theme.colors.text);
     assert_eq!(buf[(30, 3)].fg, theme.colors.muted);
 }
+
+#[test]
+fn a_close_button_sits_on_the_top_border_after_the_meta() {
+    let theme = theme();
+    let mut buf = screen(80, 24);
+    let modal = Modal::new("shot.png", &theme)
+        .meta("2 of 5")
+        .close(false, false);
+    let area = draw(modal, &mut buf, body(3));
+    let close = area.close.expect("a close button");
+    assert_eq!(close.y, area.frame.y, "on the top border");
+    assert_eq!(
+        close.right(),
+        area.frame.right() - 2,
+        "one rule from the corner"
+    );
+    let top = row(&buf, area.frame.y);
+    assert!(top.contains(" 2 of 5 ─ ✕ ─┐"), "{top}");
+    assert_eq!(
+        draw(Modal::new("HELP", &theme), &mut screen(80, 24), body(3)).close,
+        None,
+        "only a dialog that asks has one"
+    );
+}

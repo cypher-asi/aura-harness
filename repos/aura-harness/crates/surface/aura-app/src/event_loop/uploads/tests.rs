@@ -190,3 +190,92 @@ async fn the_chat_is_told_when_attachments_are_stored_or_fail() {
     assert!(attachments.iter().all(|view| view.preview.is_none()));
     assert_eq!(attachments[0].name, "notes.md");
 }
+
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(width, height, image::Rgba([10, 200, 30, 128]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
+fn size_of(png: &[u8]) -> (u32, u32) {
+    let image = image::load_from_memory(png).unwrap();
+    (image.width(), image.height())
+}
+
+#[tokio::test]
+async fn staging_an_image_keeps_the_original_and_adds_a_small_thumbnail() {
+    let data = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(data.path().join("uploads"));
+    let big = png(2000, 1000);
+    let small = png(100, 40);
+    let refs = stage_in(
+        &store,
+        &[
+            attachment(AttachmentKind::Image, "big.png", &big, 1),
+            attachment(AttachmentKind::Image, "small.png", &small, 2),
+            attachment(AttachmentKind::File, "notes.md", b"# hi", 1),
+        ],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(store.read(&refs[0]).await.unwrap(), big, "byte for byte");
+    let thumb = std::fs::read(store.local_thumbnail(&refs[0]).unwrap()).unwrap();
+    assert_eq!(size_of(&thumb), (512, 256), "fits 512 px, aspect kept");
+    assert!(thumb.len() < big.len());
+    let thumb = std::fs::read(store.local_thumbnail(&refs[1]).unwrap()).unwrap();
+    assert_eq!(size_of(&thumb), (100, 40), "never enlarged");
+    assert_eq!(store.local_thumbnail(&refs[2]), None, "files get none");
+}
+
+#[tokio::test]
+async fn bytes_that_are_no_image_get_no_thumbnail_and_still_stage() {
+    let data = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(data.path().join("uploads"));
+    let refs = stage_in(
+        &store,
+        &[attachment(AttachmentKind::Image, "x.png", b"\x89PNG", 1)],
+    )
+    .await
+    .unwrap();
+    assert_eq!(store.read(&refs[0]).await.unwrap(), b"\x89PNG");
+    assert_eq!(store.local_thumbnail(&refs[0]), None);
+}
+
+#[tokio::test]
+async fn a_reloaded_chat_shows_the_thumbnail_and_keeps_the_original_for_the_viewer() {
+    use aura_ui::events::{AttachmentView, MessageData, MessageRole};
+    let data = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(data.path().join("uploads"));
+    let big = png(1200, 600);
+    let refs = stage_in(
+        &store,
+        &[
+            attachment(AttachmentKind::Image, "new.png", &big, 1),
+            attachment(AttachmentKind::Image, "old.png", &big, 2),
+        ],
+    )
+    .await
+    .unwrap();
+    // An image stored before thumbnails were has none.
+    std::fs::remove_file(store.local_thumbnail(&refs[1]).unwrap()).unwrap();
+    let mut message = MessageData::new(MessageRole::User, "see");
+    message.attachments = refs.iter().map(AttachmentView::from).collect();
+
+    let chat = with_local_copies(&store, vec![message]);
+
+    let views = &chat[0].attachments;
+    let thumb = views[0].preview.as_deref().unwrap();
+    assert_eq!(size_of(thumb), (512, 256), "the thumbnail is shown inline");
+    assert_eq!(
+        views[0].local_path,
+        store.local_path(&refs[0]),
+        "the viewer reads the original"
+    );
+    assert_eq!(
+        views[1].preview.as_deref(),
+        Some(big.as_slice()),
+        "an old upload falls back to its original"
+    );
+}

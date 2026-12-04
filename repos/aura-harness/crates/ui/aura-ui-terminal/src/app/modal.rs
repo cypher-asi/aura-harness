@@ -43,19 +43,23 @@ pub enum Dialog {
     ChannelForm,
     /// What fills the context window, `/context` or the footer's ring
     Context,
+    /// An image of the chat at full size, with the chat's others a Left
+    /// or Right away (`images/viewer.rs`)
+    Image,
 }
 
 impl Dialog {
     /// Every dialog, for the tests that go through them all: a dialog
     /// added belongs here.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Help,
         Self::ModelSelector,
         Self::FolderPicker,
         Self::ProjectInfo,
         Self::ChannelForm,
         Self::Context,
+        Self::Image,
     ];
 }
 
@@ -69,6 +73,7 @@ impl Dialog {
             Self::ProjectInfo => AppState::ShowingProjectInfo,
             Self::ChannelForm => AppState::ChannelForm,
             Self::Context => AppState::ShowingContext,
+            Self::Image => AppState::ShowingImage,
         }
     }
 }
@@ -93,6 +98,8 @@ pub(crate) struct ModalLayer {
     area: Option<ModalArea>,
     /// The first line of the help dialog shown
     help_scroll: usize,
+    /// The image viewer's gallery, while it is open
+    pub(in crate::app) gallery: Option<super::images::Gallery>,
 }
 
 impl App {
@@ -194,7 +201,11 @@ impl App {
                 picker.set_scroll(wheeled(picker.scroll(), delta));
                 WheelList::FolderPicker
             }
-            Dialog::Help | Dialog::ProjectInfo | Dialog::ChannelForm | Dialog::Context => return,
+            Dialog::Help
+            | Dialog::ProjectInfo
+            | Dialog::ChannelForm
+            | Dialog::Context
+            | Dialog::Image => return,
         };
         self.panels.wheel.detach(list);
     }
@@ -206,6 +217,7 @@ impl App {
             Some(Dialog::FolderPicker) => self.project_list.folder_picker = None,
             Some(Dialog::ProjectInfo) => self.project_list.project_info = None,
             Some(Dialog::ChannelForm) => self.channel_form = None,
+            Some(Dialog::Image) => self.modals.gallery = None,
             Some(Dialog::Help | Dialog::ModelSelector | Dialog::Context) | None => {}
         }
         self.modals.area = None;
@@ -260,6 +272,13 @@ impl App {
             self.power_mouse(mouse);
             return;
         }
+        if modal == ModalKind::Dialog(Dialog::Image)
+            && !matches!(mouse.kind, MouseEventKind::Down(_))
+        {
+            // Its buttons light, or go dark once the pointer leaves them.
+            self.image_viewer_mouse(mouse);
+            return;
+        }
         let inside = self
             .modals
             .area
@@ -273,6 +292,10 @@ impl App {
         let ModalKind::Dialog(dialog) = modal else {
             return;
         };
+        if dialog == Dialog::Image {
+            self.image_viewer_mouse(mouse);
+            return;
+        }
         let down = match mouse.kind {
             MouseEventKind::ScrollUp => false,
             MouseEventKind::ScrollDown => true,
@@ -293,7 +316,7 @@ impl App {
                 };
             }
             Dialog::ModelSelector | Dialog::FolderPicker => self.wheel_picker(dialog, down),
-            Dialog::ProjectInfo | Dialog::ChannelForm | Dialog::Context => {}
+            Dialog::ProjectInfo | Dialog::ChannelForm | Dialog::Context | Dialog::Image => {}
         }
     }
 }

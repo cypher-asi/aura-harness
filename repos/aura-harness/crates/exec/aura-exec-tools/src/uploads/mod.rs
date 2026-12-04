@@ -17,6 +17,9 @@
 //!   place, so a symlink left at the target is replaced, never followed.
 //! - The workspace's uploads folder holds a `.gitignore` of `*`, so
 //!   committing the workspace never commits uploads.
+//! - An image in the app's store may have a thumbnail beside it,
+//!   `.<name>.thumb.png` ([`UploadStore::put_thumbnail`]), written with
+//!   the same checks. The original is never replaced by it.
 //!
 //! ## Failure modes
 //!
@@ -189,6 +192,37 @@ impl UploadStore {
     #[must_use]
     pub fn local_path(&self, reference: &AttachmentRef) -> Option<PathBuf> {
         self.path_of(reference).ok().filter(|path| path.is_file())
+    }
+
+    /// Write `png` as the thumbnail of `reference`'s image, beside its
+    /// original: `<root>/<upload id>/.<name>.thumb.png`. The original
+    /// stays the full-quality copy; the thumbnail is what the chat shows
+    /// inline. It never goes to a workspace.
+    ///
+    /// # Errors
+    /// See [`UploadError`].
+    pub async fn put_thumbnail(
+        &self,
+        reference: &AttachmentRef,
+        png: &[u8],
+    ) -> Result<PathBuf, UploadError> {
+        let root = self.root.clone();
+        let reference = reference.clone();
+        let png = png.to_vec();
+        write::blocking(&self.root, move || {
+            let file = write::thumbnail_name(&reference.name);
+            write::confined_as(&root, &reference, &file, &png)
+        })
+        .await
+    }
+
+    /// Where the thumbnail of `reference`'s image is in the store, when
+    /// one was made: images stored before thumbnails were have none.
+    #[must_use]
+    pub fn local_thumbnail(&self, reference: &AttachmentRef) -> Option<PathBuf> {
+        let original = self.path_of(reference).ok()?;
+        let path = original.with_file_name(write::thumbnail_name(&reference.name));
+        path.is_file().then_some(path)
     }
 
     fn path_of(&self, reference: &AttachmentRef) -> Result<PathBuf, UploadError> {

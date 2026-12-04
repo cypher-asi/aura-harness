@@ -10,6 +10,9 @@ struct Frame {
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
+// The image viewer's picture, too large for the atlas; 1 x 1 when there
+// is none.
+@group(0) @binding(2) var picture: texture_2d<f32>;
 
 struct Quad {
     @location(0) at: vec2<i32>,
@@ -17,7 +20,7 @@ struct Quad {
     @location(2) texel: vec2<u32>,
     @location(3) color: vec4<f32>,
     // 0: the color; 1: the color through the atlas's coverage; 2: the
-    // atlas's colors
+    // atlas's colors; 3: the picture's colors
     @location(4) fill: u32,
 }
 
@@ -65,6 +68,10 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
         return vec4<f32>(corner.color.rgb, corner.color.a * cover);
     }
     // A pixel's center is half a texel in, so this rounds down to it.
+    if kind == 3u {
+        let shown = textureLoad(picture, vec2<i32>(corner.texel), 0);
+        return vec4<f32>(shown.rgb, corner.color.a * shown.a);
+    }
     let texel = textureLoad(atlas, vec2<i32>(corner.texel), 0);
     let alpha = corner.color.a * texel.a;
     if kind == 1u {

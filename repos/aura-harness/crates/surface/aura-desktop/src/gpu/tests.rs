@@ -262,6 +262,52 @@ fn the_gpu_follows_the_atlas_as_it_grows_and_starts_over() {
     assert!(restarted, "the atlas started over");
 }
 
+#[test]
+#[ignore = "needs a graphics adapter: cargo test -p aura-desktop -- --ignored gpu"]
+fn the_gpu_paints_the_picture_as_the_cpu_does_and_lets_it_go() {
+    let mut gpu = Offscreen::new().expect("a graphics adapter");
+    let mut text = TextSystem::new();
+    let (width, height) = (300_u32, 200_u32);
+    let rgba: Vec<u8> = (0..width * height)
+        .flat_map(|at| {
+            let (x, y) = (at % width, at / width);
+            [
+                u8::try_from(x % 256).unwrap(),
+                u8::try_from(y % 256).unwrap(),
+                120,
+                255,
+            ]
+        })
+        .collect();
+    let picture = crate::scene::Picture {
+        id: 42,
+        width,
+        height,
+        rgba: rgba.into(),
+    };
+    let mut scene = Scene::default();
+    scene.begin(340, 240, [5, 5, 5, 255]);
+    scene.quads.push(Quad {
+        x: 20,
+        y: 20,
+        w: width,
+        h: height,
+        color: [255; 4],
+        fill: Fill::Picture,
+        u: 0,
+        v: 0,
+        radius: 0,
+        motion: Motion::Still,
+    });
+    scene.picture = Some(std::sync::Arc::new(picture));
+    same(&mut gpu, &scene, text.atlas_mut(), "a picture");
+    assert_eq!(gpu.picture_size(), Some((width, height)));
+
+    scene.begin(64, 48, [1, 2, 3, 255]);
+    same(&mut gpu, &scene, text.atlas_mut(), "a frame without it");
+    assert_eq!(gpu.picture_size(), None, "its memory let go");
+}
+
 const COLS: u16 = 48;
 const ROWS: u16 = 6;
 

@@ -141,6 +141,8 @@ impl Shell {
                 },
             ),
         };
+        // The image viewer's image, drawn at the screen's pixels.
+        self.painter.show_image(front.tui.hosted_image().cloned());
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);
         if let Some(lift) = front.tui.notice_lift() {

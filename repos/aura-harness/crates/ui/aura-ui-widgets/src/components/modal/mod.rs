@@ -30,8 +30,11 @@ mod tests;
 pub use backdrop::backdrop;
 pub use parts::{caret_line, choice_line, list_item, popup_block};
 
+use super::button::{Button, ButtonContent};
 use super::info::{truncate_line, wrap};
+use crate::design::ButtonSize;
 use crate::themes::Theme;
+use aura_ui::icon::Icon;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -68,6 +71,13 @@ const MARGIN_X: u16 = 2;
 /// Rows left clear between the box and the top and bottom of the screen.
 const MARGIN_Y: u16 = 1;
 
+/// Columns of the close button: a small icon button, the icon and a
+/// blank each side.
+const CLOSE_COLUMNS: u16 = 3;
+
+/// Narrowest box given a close button.
+const CLOSE_MIN_WIDTH: u16 = 12;
+
 /// Most rows a status wraps to.
 const STATUS_ROWS: usize = 3;
 
@@ -103,6 +113,9 @@ pub struct ModalArea {
     /// Where the body's lines went, inside the padding: line `n` is on
     /// row `body.y + n`
     pub body: Rect,
+    /// The close button on the top border, for a dialog that asked for
+    /// one ([`Modal::close`]): a press on it closes the dialog
+    pub close: Option<Rect>,
 }
 
 /// A dialog's box, its title, border, width and status, which draws the
@@ -116,6 +129,9 @@ pub struct Modal<'t> {
     width: u16,
     status: Option<(String, Color)>,
     scroll: Option<ListScroll>,
+    /// A close button on the top border: lit or not, and whether the
+    /// front end draws icons
+    close: Option<(bool, bool)>,
 }
 
 impl<'t> Modal<'t> {
@@ -131,6 +147,7 @@ impl<'t> Modal<'t> {
             width: STANDARD_WIDTH,
             status: None,
             scroll: None,
+            close: None,
         }
     }
 
@@ -172,6 +189,16 @@ impl<'t> Modal<'t> {
         self
     }
 
+    /// A close button (a small `✕` icon button) at the right end of the
+    /// top border, lit while `hovered`; `icons` when the front end draws
+    /// icons. [`ModalArea::close`] says where it went. Esc and a press
+    /// outside close every dialog; this is for one whose size hides how.
+    #[must_use]
+    pub const fn close(mut self, hovered: bool, icons: bool) -> Self {
+        self.close = Some((hovered, icons));
+        self
+    }
+
     /// Columns of a body line on `screen`.
     #[must_use]
     pub fn body_width(&self, screen: Rect) -> usize {
@@ -191,8 +218,9 @@ impl<'t> Modal<'t> {
     /// cut to [`Modal::body_room`] of them.
     pub fn render(self, buf: &mut Buffer, screen: Rect, lines: Vec<Line<'_>>) -> ModalArea {
         backdrop(buf, screen, self.theme);
-        let area = self.layout(screen, lines.len());
+        let mut area = self.layout(screen, lines.len());
         self.draw_frame(buf, area.frame);
+        area.close = self.draw_close(buf, area.frame);
         Paragraph::new(lines).render(area.body, buf);
         self.draw_status(buf, screen, area);
         self.draw_scrollbar(buf, area);
@@ -225,6 +253,7 @@ impl<'t> Modal<'t> {
         ModalArea {
             frame,
             body: body.intersection(frame),
+            close: None,
         }
     }
 
@@ -240,11 +269,38 @@ impl<'t> Modal<'t> {
             .borders(Borders::ALL)
             .border_style(Style::default().fg(self.border_color()))
             .title(Line::from(title));
+        let border = Style::default().fg(self.border_color());
+        // Room on the border for the close button and a rule each side.
+        let clear = match self.close {
+            Some(_) => "─".repeat(usize::from(CLOSE_COLUMNS) + 2),
+            None => String::new(),
+        };
         if let Some(meta) = &self.meta {
             let meta = Span::styled(format!(" {meta} "), Style::default().fg(colors.muted));
-            block = block.title(Line::from(meta).right_aligned());
+            let line = Line::from(vec![meta, Span::styled(clear, border)]);
+            block = block.title(line.right_aligned());
         }
         block.render(frame, buf);
+    }
+
+    /// The close button at the right end of `frame`'s top border, one
+    /// rule from the corner, where the box is wide enough; its cells.
+    fn draw_close(&self, buf: &mut Buffer, frame: Rect) -> Option<Rect> {
+        let (hovered, icons) = self.close?;
+        if frame.width < CLOSE_MIN_WIDTH || frame.height == 0 {
+            return None;
+        }
+        let button =
+            Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small).with_hover(hovered);
+        let cell = Rect::new(frame.right() - 2 - CLOSE_COLUMNS, frame.y, CLOSE_COLUMNS, 1);
+        let fill = Style::default().bg(self.theme.colors.background);
+        buf.set_span(
+            cell.x,
+            cell.y,
+            &button.span(self.theme, icons, fill),
+            cell.width,
+        );
+        Some(cell)
     }
 
     const fn border_color(&self) -> Color {

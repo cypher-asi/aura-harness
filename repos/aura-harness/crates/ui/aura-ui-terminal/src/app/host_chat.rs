@@ -284,10 +284,14 @@ impl App {
         let Some(item) = item else {
             return false;
         };
-        if let Some(bytes) = item.preview.as_ref().filter(|_| item.has_thumbnail()) {
-            let preview = super::image_preview::ImagePreview::new(bytes.to_vec(), &item.media_type);
-            self.open_image(preview, item.label);
-            return true;
+        if item.kind == crate::events::AttachmentKind::Image {
+            let origin = super::images::GalleryOrigin::Sent {
+                message: block,
+                attachment: index,
+            };
+            if self.open_gallery_at(origin) {
+                return true;
+            }
         }
         let Some(folder) = item.local_path.as_deref().and_then(std::path::Path::parent) else {
             self.notifications.show(Some((

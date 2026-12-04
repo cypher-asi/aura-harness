@@ -66,7 +66,16 @@ is refused, also when read back from a record.
 Writes go through `aura_exec_tools::uploads`:
 
 - The app keeps its own copy of each upload in `<data dir>/uploads/<upload
-  id>/<name>` (`UploadStore`), which the chat reads thumbnails from.
+  id>/<name>` (`UploadStore`): the original, byte for byte, which the
+  image viewer reads.
+- Each image also gets a thumbnail beside it,
+  `<data dir>/uploads/<upload id>/.<name>.thumb.png`
+  (`UploadStore::put_thumbnail`, made by `aura-app`'s
+  `event_loop/uploads/thumbnail.rs`): a PNG at most 512 px a side,
+  aspect and transparency kept, never enlarged. Its name starts with a
+  dot, which no attachment's does, and it never goes to a workspace. A
+  thumbnail that can't be made is logged and the message goes all the
+  same.
 - `place_in_workspace` writes the agent's copy. The `.aura` and `uploads`
   folders are made one at a time, each checked to resolve inside the
   workspace; the upload's folder must be a real folder right under the
@@ -82,6 +91,21 @@ The bytes are never in the record. The `UserPrompt` payload
 upload id, name, media type, kind, size and chip number. The workspace
 path is derived from them. A chat reloaded from the record shows the
 chips, with thumbnails while the app still has its copy.
+
+## Viewing images
+
+A click on an image, in a sent message or in the ATTACHED strip, opens
+the image viewer (`docs/design-system.md`, Image viewer). What reads
+which copy:
+
+| Where | Reads |
+|---|---|
+| A message just sent, the ATTACHED strip | The bytes in memory, the original |
+| A chat reloaded from the record, inline | The thumbnail; for an image stored before thumbnails were, the original (the newest 8 within 16 MiB, as before) |
+| The image viewer | The original in the upload store, else the bytes in memory |
+
+So an image sent before thumbnails existed still opens at full quality
+while the app keeps its copy.
 
 ## Wire format
 

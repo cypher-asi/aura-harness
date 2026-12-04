@@ -119,6 +119,24 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pick runs `App::run_dropdown` for its `DropdownKind`. A new dropdown
   adds a kind and its arm there. The footer's approval level is the
   first.
+- **Modal close button** (`Modal::close`, `components/modal/`): a small
+  `Icon::Close` button at the right end of a dialog's top border, one
+  rule from the corner and after its meta; `ModalArea::close` says
+  where it went. A dialog asks for it; Esc and a press outside close
+  every dialog either way. The image viewer is the first to ask.
+- **Image viewer** (`ui/aura-ui-terminal/src/app/images/viewer.rs`,
+  `renderer/modals/image.rs`; the desktop's `surface/aura-desktop/src/viewer/`):
+  `Dialog::Image`, one image of the chat in a `Modal` as wide and tall
+  as the screen's margins allow. The top border has the image's name,
+  `n of N` and the close button; the bottom border has `‹`, the
+  type and size, and `›`, the arrows lone-mark small buttons. Left and
+  Right (or the arrows) step, Home and End jump, Esc, `q`, the `✕` or
+  a press outside close it, `o` opens a copy in the system's viewer. The
+  terminal draws the image as cells, or Kitty pixels over them. With the
+  chat hosted the App hands the image over (`App::hosted_image`) and
+  the desktop paints the original at the screen's pixels as one
+  `Fill::Picture` quad from a texture of its own (`scene::Picture`,
+  `gpu/picture.rs`), as the atlas is too narrow for it.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these.
@@ -357,6 +375,34 @@ These were open questions, settled here. Change them here first.
   kind, a status in capitals) are a bar's title and status in the
   status's color, not list headings, so they keep their colors.
   `renderer/plan_doc/` draws no hand-made headings or chevrons.
+- Images open in the image viewer, a modal over the whole screen, not
+  in a view over the chat panel: an image wants all the room there is,
+  and the modal already has the rules for closing (Esc, a press
+  outside) that every dialog shares. It replaced `DetailView::Image`.
+- The viewer's box fills the modal's room (`Modal::width(u16::MAX)`,
+  a body `body_room` lines tall) and the image is centered in it, fitted
+  with its aspect ratio kept.
+- The viewer never enlarges an image past its own pixels on the
+  desktop: a small image is shown 1:1, centered, and a large one is
+  shrunk with Lanczos3 to the body's physical pixels. It reads the
+  original in the app's upload store first, then the bytes in memory;
+  the thumbnail beside the original (`docs/attachments.md`) is for the
+  chat's inline image only. A terminal's cells are coarser than any
+  image, so there the image fills the body.
+- The arrows stop at the ends rather than wrap: wrapping would jump
+  from the newest image to the oldest without a cue. The arrow of an
+  end stays, in `faint`, and does nothing.
+- The arrows are the `‹` `›` glyphs as lone-mark small buttons on the
+  bottom border, around the type and size: the icon set has no left
+  chevron (as for the vault's back mark), and a mark lights as an icon
+  square on the desktop. One image shows no arrows.
+- The gallery is the images of the conversation on screen in message
+  then attachment order, then the images waiting in the input in chip
+  order. It is taken when the viewer opens; an image that arrives
+  while it is open joins the next time. A failed upload is left out.
+- The terminal shows the viewer with the same keys and clicks, its image
+  as half-blocks or octants, and over them in Kitty terminals as
+  pixels: the viewer's is the only placement while it is on top.
 
 ## Rollout inventory
 

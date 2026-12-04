@@ -1,7 +1,7 @@
 //! Where images were drawn this frame, and the placements the Kitty
 //! graphics layer puts over them.
 
-use super::super::{App, DetailView, ImageHit};
+use super::super::{App, Dialog, ImageHit, ModalKind};
 use super::ImagePreview;
 use crate::graphics::PlacementSlot;
 use ratatui::layout::Rect;
@@ -21,18 +21,13 @@ impl App {
         self.chat.pending_image_areas = areas;
     }
 
-    /// Record where the full-size image was drawn in the detail view this frame.
-    pub(crate) fn set_detail_image_rect(&mut self, rect: Option<Rect>) {
-        self.chat.detail_image_rect = rect;
-    }
-
     /// All image placements visible this frame, for the Kitty graphics
     /// protocol layer.
     ///
     /// Returns `(slot, rect, preview)` for:
     /// - chat thumbnails whose tile row is currently scrolled into view,
     /// - pending-input thumbnails,
-    /// - the full-size detail view image.
+    /// - or, while the image viewer is on top, its image alone.
     ///
     /// Images whose `graphics_png` is `None` (decode failed) are excluded;
     /// the caller should skip them or they would produce a no-op.
@@ -41,15 +36,19 @@ impl App {
     /// it, nor the extra width a long caption gives its tile, since the
     /// terminal stretches the image over the whole rect.
     ///
-    /// None while a modal is open: the terminal draws images over the
-    /// text, so they would show through the backdrop.
+    /// Only the viewer's image while it is on top, and none while another
+    /// modal is: the terminal draws images over the text, so they would
+    /// show through the backdrop.
     pub(crate) fn visible_image_placements(&self) -> Vec<Placement> {
-        if self.modal().is_some() {
-            return Vec::new();
+        match self.modal() {
+            Some(ModalKind::Dialog(Dialog::Image)) => {
+                return self.viewer_placement().into_iter().collect();
+            }
+            Some(_) => return Vec::new(),
+            None => {}
         }
         let mut out = self.chat_thumbnail_placements();
         out.extend(self.pending_thumbnail_placements());
-        out.extend(self.detail_image_placement());
         out
     }
 
@@ -119,15 +118,13 @@ impl App {
         out
     }
 
-    /// The full-size image of the detail view, when one is open.
-    fn detail_image_placement(&self) -> Option<Placement> {
-        if let (Some(rect), Some(DetailView::Image(view))) =
-            (self.chat.detail_image_rect, &self.detail.view)
-        {
-            if !rect.is_empty() && view.preview.graphics_png().is_some() {
-                return Some((PlacementSlot::Detail, rect, Arc::clone(&view.preview)));
-            }
-        }
-        None
+    /// The image of the viewer, where the terminal drew it last frame.
+    fn viewer_placement(&self) -> Option<Placement> {
+        let gallery = self.gallery()?;
+        let rect = gallery.drawn.filter(|rect| !rect.is_empty())?;
+        let preview = gallery
+            .decoded_preview()
+            .filter(|p| p.graphics_png().is_some())?;
+        Some((PlacementSlot::Detail, rect, Arc::clone(preview)))
     }
 }

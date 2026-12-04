@@ -286,6 +286,8 @@ pub enum AppState {
     ShowingProjectInfo,
     /// Showing what fills the context window
     ShowingContext,
+    /// The image viewer is open over the screen
+    ShowingImage,
     /// The channel form is open, making or editing a channel
     ChannelForm,
 }
