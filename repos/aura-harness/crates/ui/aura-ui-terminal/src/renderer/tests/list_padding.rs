@@ -2,8 +2,10 @@
 //! records a band whose rows are painted taller, a single-line row (KERNEL's
 //! records too) at 1.5 grid rows, each line of a two-line item at 1.25 and
 //! of a four-line QUEUE entry at 1.125, so every item has the same half row
-//! more. QUEUE's document, the empty tab and the lines above the list, stays
-//! at the grid's own row height, and a terminal keeps every list as it was.
+//! more. A channel's MEMBERS, TASKS and HISTORY share the two-line pitch,
+//! so switching between them leaves the day heading where it was. QUEUE's
+//! document, the empty tab and the lines above the list, stays at the
+//! grid's own row height, and a terminal keeps every list as it was.
 
 use super::channels::channels_app;
 use super::*;
@@ -190,4 +192,65 @@ fn a_terminal_keeps_every_item_on_its_own_rows_with_no_spacer() {
             |(at, _)| at,
         );
     assert_eq!(worker, lead + 2, "two rows an item, nothing between");
+}
+
+/// Where the side panel draws its `Today` heading, and the band over it
+/// (its rows, how many it shows and how tall each is), after drawing
+/// `app` on `tab`.
+fn today_on(app: &mut crate::App, tab: SidePanelTab) -> (usize, (std::ops::Range<u16>, u16, u16)) {
+    app.select_pane_tab(PaneTab::Side(tab));
+    let rows = render_rows_sized(app, 160, 40);
+    let side = app.areas.sandbox.expect("the channel's panel");
+    let in_panel = |row: &String| -> String {
+        row.chars()
+            .skip(usize::from(side.x))
+            .take(usize::from(side.width))
+            .collect()
+    };
+    let heading = rows
+        .iter()
+        .position(|row| in_panel(row).to_lowercase().contains("today"))
+        .unwrap_or_else(|| panic!("{tab:?} has no Today heading:\n{}", rows.join("\n")));
+    let y = u16::try_from(heading).unwrap_or(u16::MAX);
+    let band = app
+        .list_bands()
+        .iter()
+        .find(|band| band.rows.contains(&y) && band.columns.contains(&(side.x + 1)))
+        .map_or_else(
+            || panic!("{tab:?}: no band over its Today heading"),
+            |band| (band.rows.clone(), band.shown, band.tall),
+        );
+    (heading, band)
+}
+
+#[test]
+fn a_channels_tasks_members_and_history_share_one_pitch_so_the_day_heading_stays_put() {
+    let now = aura_core_types::time::now_ms();
+    let mut app = super::channel_tasks::channel_tasks_app();
+    app.process_command(UiCommand::SetPlans(vec![crate::events::PlanView {
+        path: ".aura/plans/auth.plan.md".to_string(),
+        name: "Auth rework".to_string(),
+        todos: Vec::new(),
+        changed_ms: Some(now),
+        stage: None,
+    }]));
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
+        channel_id: "c1".to_string(),
+        posts: vec![crate::events::ChannelPostView {
+            seq: 1,
+            author: crate::events::ChannelPostAuthor::User,
+            text: "Kick off the footer work".to_string(),
+            at_ms: now,
+            ..crate::events::ChannelPostView::default()
+        }],
+    }));
+    app.set_list_pitch(DESKTOP);
+
+    let tasks = today_on(&mut app, SidePanelTab::Tasks);
+    let history = today_on(&mut app, SidePanelTab::ChannelHistory);
+    assert_eq!(tasks, history, "TASKS and HISTORY draw Today alike");
+    assert_eq!(tasks.1 .2, TWO_LINES, "two-line items' rows");
+
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
+    assert_eq!(band_over(&mut app, "subagent"), Some(TWO_LINES), "MEMBERS");
 }

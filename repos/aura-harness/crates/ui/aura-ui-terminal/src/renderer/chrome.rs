@@ -149,8 +149,11 @@ impl Body {
     }
 
     /// The body of a list whose items take `item_rows` rows each, such as
-    /// a channel's MEMBERS, its `rows` cut to the whole items that fit at
-    /// the list pitch (see [`App::list_items`]): a terminal keeps them all.
+    /// a channel's MEMBERS, HISTORY and TASKS, its `rows` cut to the whole
+    /// items that fit at the list pitch (see [`App::list_items`]): a
+    /// terminal keeps them all. `item_rows` is the pitch an item counts
+    /// as, so lists that share a panel and pass the same count draw their
+    /// rows equally tall; a TASKS title that wraps past it still fits.
     pub(super) fn items(app: &mut App, (panel, rows): (Rect, Rect), item_rows: usize) -> Self {
         let item_rows = u16::try_from(item_rows).unwrap_or(1);
         Self::new(panel, app.list_items(panel, rows, item_rows))
