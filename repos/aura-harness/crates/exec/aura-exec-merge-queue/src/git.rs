@@ -103,7 +103,7 @@ pub async fn run_as(
 ) -> Result<GitOutput, QueueError> {
     let options = Options {
         author,
-        login: None,
+        ..Options::default()
     };
     run_with(dir, args, timeout, options).await
 }
@@ -116,6 +116,9 @@ pub(crate) struct Options<'a> {
     /// The GitHub login it authenticates with, instead of git's own
     /// credential helpers ([`crate::credentials`])
     pub login: Option<&'a Login>,
+    /// Variables set last, over the queue's own
+    /// ([`crate::GitIntegrator::with_git_env`])
+    pub env: &'a [(String, String)],
 }
 
 /// [`run`] as `options` say. With a login, git asks the queue's helper
@@ -180,6 +183,10 @@ fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // Empty, so git runs no askpass program either (it would before
+        // `core.askPass` and `SSH_ASKPASS`): one from the user's session
+        // that never answers held a push until its timeout.
+        .env("GIT_ASKPASS", "")
         .env("GIT_COMMITTER_NAME", COMMITTER_NAME)
         .env("GIT_COMMITTER_EMAIL", COMMITTER_EMAIL)
         .env(
@@ -190,6 +197,7 @@ fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
             "GIT_AUTHOR_EMAIL",
             author.map_or(COMMITTER_EMAIL, |author| author.email.as_str()),
         )
+        .envs(options.env.iter().map(|(key, value)| (key, value)))
         .stdin(Stdio::null())
         .kill_on_drop(true);
     command
@@ -227,6 +235,41 @@ pub(crate) async fn ok_with(
     })
 }
 
+/// The commit of `tip`'s first-parent history that brought `head` onto
+/// it: the merge that took it in, or `head` itself when it came by a
+/// fast-forward. The caller knows `tip` holds `head`
+/// ([`crate::Integrator::landed`]). `None` when git can't tell (a commit
+/// it lacks).
+pub(crate) async fn landing_commit(
+    dir: &Path,
+    head: &str,
+    tip: &str,
+    timeout: Duration,
+) -> Option<String> {
+    let range = format!("{head}..{tip}");
+    let listed = ok(
+        dir,
+        &["rev-list", "--first-parent", "--ancestry-path", &range],
+        timeout,
+    )
+    .await
+    .ok()?;
+    let Some(oldest) = listed.lines().last().map(str::trim) else {
+        return ok(dir, &["rev-parse", head], timeout).await.ok();
+    };
+    // A head that is itself on the first-parent line came by a
+    // fast-forward: the oldest commit after it is only its child.
+    let parent = ok(dir, &["rev-parse", &format!("{oldest}^1")], timeout)
+        .await
+        .ok()?;
+    let head = ok(dir, &["rev-parse", head], timeout).await.ok()?;
+    Some(if parent == head {
+        head
+    } else {
+        oldest.to_string()
+    })
+}
+
 /// Where `dir`'s repository keeps what all its worktrees share (its
 /// common git dir), absolute.
 ///
@@ -259,3 +302,6 @@ pub async fn main_top(dir: &Path, timeout: Duration) -> Result<std::path::PathBu
         _ => Ok(dir.to_path_buf()),
     }
 }
+
+#[cfg(test)]
+mod tests;

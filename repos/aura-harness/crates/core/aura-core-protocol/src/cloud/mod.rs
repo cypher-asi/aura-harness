@@ -27,8 +27,8 @@ pub mod sync;
 
 pub use host::{HostAddress, HostStats, SnapshotOrigin};
 pub use integration::{
-    HubTool, IntegrationCall, IntegrationResult, INTEGRATION_CALLS_SINCE, MAX_CALL_ARGS_BYTES,
-    MAX_CALL_RESULT_BYTES,
+    HubTool, IntegrationCall, IntegrationResult, NodeTransfer, INTEGRATION_CALLS_SINCE,
+    MAX_CALL_ARGS_BYTES, MAX_CALL_RESULT_BYTES,
 };
 pub use mesh::{
     MeshAgent, MeshFrame, MeshMail, MeshMailKind, MeshPeer, MeshProcess, MESH_PROCESS_AGENT,

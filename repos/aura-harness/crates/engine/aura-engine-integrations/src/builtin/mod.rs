@@ -18,6 +18,7 @@ pub use self::render_network::RenderNetwork;
 pub use self::runpod::Runpod;
 
 use crate::integration::Integration;
+use aura_exec_tools::render_network::transfer::Transfers;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -31,6 +32,9 @@ pub struct BuiltinOptions {
     /// its credential (Render Network's spend ledger). `None` keeps them
     /// in memory.
     pub dir: Option<PathBuf>,
+    /// Where Render Network runs its transfers, when the app keeps them
+    /// (to tell agents when one ends); else Render Network keeps its own.
+    pub render_transfers: Option<Arc<Transfers>>,
 }
 
 /// Every built-in integration, in the panel's order.
@@ -40,10 +44,17 @@ pub fn builtin(options: BuiltinOptions) -> Vec<Arc<dyn Integration>> {
         Arc::new(GitHub::new(options.github_app)),
         Arc::new(Boxd::new()),
         Arc::new(Runpod::new()),
-        Arc::new(RenderNetwork::new(options.dir.map(|dir| {
-            dir.join(aura_exec_tools::render_network::LEDGER_FILE)
-        }))),
+        Arc::new(render_network(options.dir, options.render_transfers)),
     ]
+}
+
+fn render_network(dir: Option<PathBuf>, transfers: Option<Arc<Transfers>>) -> RenderNetwork {
+    let ledger = dir.map(|dir| dir.join(aura_exec_tools::render_network::LEDGER_FILE));
+    let render = RenderNetwork::new(ledger);
+    match transfers {
+        Some(transfers) => render.with_transfers(transfers),
+        None => render,
+    }
 }
 
 /// `d***@example.com`: enough to recognize an account by.

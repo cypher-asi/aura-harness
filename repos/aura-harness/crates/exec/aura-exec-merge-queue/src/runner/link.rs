@@ -16,11 +16,21 @@
 //!   runner is unreachable (with a fallback) or stopped, and the lease
 //!   still has to expire first. When the runner answers again, the hub
 //!   hands the lease back between entries, with its queue.
+//! - One name per entry: the hub's. Each push the runner gets carries the
+//!   hub's id, and each poll has the runner rename a waiting entry it
+//!   knows by another ([`RunnerLink::match_ids`]).
+//! - The runner's run shows as testing on the hub, marked `tested_by`
+//!   ([`crate::QueueState::mirror`]), and is never recovered or counted
+//!   as the hub's own run. One whose head the target holds, still
+//!   reported running a poll later, the hub finishes as merged
+//!   ([`MergeQueue::settle_landed_runs`]): a runner that landed it and
+//!   stopped never holds the queue up.
 //! - One hold by hand: the hub's queue file is its record. A hold or a
 //!   resume is made there first, and every poll and every hand-back
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
 //!   a runner on a new machine loses it, and only a resume ends it.
 
+mod live;
 mod pause;
 
 use super::{RunnerApi, RunnerPage};
@@ -74,10 +84,14 @@ pub struct RunnerLink {
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
     misses: AtomicU32,
+    /// Why the last poll missed, until one answers
+    last_error: std::sync::Mutex<Option<String>>,
     /// Whether missed polls open the gate ([`FALLBACK_MISSES`])
     fallback: bool,
     origins: Option<OriginFill>,
     stopped: AtomicBool,
+    /// Woken when the runner's live feed says a step began or a run ended
+    poll_now: tokio::sync::Notify,
 }
 
 impl RunnerLink {
@@ -97,9 +111,11 @@ impl RunnerLink {
             lease,
             gate,
             misses: AtomicU32::new(0),
+            last_error: std::sync::Mutex::new(None),
             fallback: true,
             origins: None,
             stopped: AtomicBool::new(false),
+            poll_now: tokio::sync::Notify::new(),
         }
     }
 
@@ -136,8 +152,12 @@ impl RunnerLink {
         if self.is_stopped() {
             return Ok(enqueued);
         }
-        if let Err(error) = self.api.enqueue(&request).await {
-            tracing::warn!(%error, branch = %request.push.branch, "The merge queue runner didn't take a push; it is sent again");
+        let named = super::EnqueueRequest {
+            id: Some(enqueued.id().clone()),
+            request,
+        };
+        if let Err(error) = self.api.enqueue(&named).await {
+            tracing::warn!(%error, branch = %named.request.push.branch, "The merge queue runner didn't take a push; it is sent again");
         }
         Ok(enqueued)
     }
@@ -221,13 +241,16 @@ impl RunnerLink {
         let page = match self.api.page(finished).await {
             Ok(page) => page,
             Err(error) => {
+                let state = self.missed(&error);
+                self.settle_landed().await;
                 return Poll {
-                    state: self.missed(&error),
+                    state,
                     added: Vec::new(),
-                }
+                };
             }
         };
         self.misses.store(0, Ordering::SeqCst);
+        *self.error_slot() = None;
         if self.lease.holds().await {
             return Poll {
                 state: self.hand_back(&page).await,
@@ -236,7 +259,11 @@ impl RunnerLink {
         }
         self.gate.store(false, Ordering::SeqCst);
         let entries = self.filled(page.entries.clone());
-        let added = match self.local.mirror(entries, page.hold.clone()).await {
+        let added = match self
+            .local
+            .mirror(entries, &page.owner, page.hold.clone())
+            .await
+        {
             Ok(added) => added,
             Err(error) => {
                 tracing::warn!(%error, "Could not mirror the merge queue runner's queue");
@@ -245,9 +272,20 @@ impl RunnerLink {
         };
         self.match_pause(&page).await;
         self.resend(&page).await;
+        self.match_ids(&page).await;
+        self.settle_landed().await;
         Poll {
             state: LinkState::Runner,
             added,
+        }
+    }
+
+    /// Finish each run the hub only mirrors that landed without the
+    /// runner saying so ([`MergeQueue::settle_landed_runs`], which logs
+    /// each one).
+    async fn settle_landed(&self) {
+        if let Err(error) = self.local.settle_landed_runs().await {
+            tracing::warn!(%error, "Could not settle the runner's landed runs; tried again next poll");
         }
     }
 
@@ -269,6 +307,7 @@ impl RunnerLink {
     fn missed(&self, error: &super::RunnerError) -> LinkState {
         let misses = self.misses.fetch_add(1, Ordering::SeqCst) + 1;
         tracing::warn!(%error, misses, "The merge queue runner can't be reached");
+        *self.error_slot() = Some(error.to_string());
         if misses < FALLBACK_MISSES || !self.fallback {
             return LinkState::Unreachable { misses };
         }
@@ -294,7 +333,7 @@ impl RunnerLink {
         let imported = match &released {
             Ok(page) => self
                 .local
-                .mirror(self.filled(page.entries.clone()), None)
+                .mirror(self.filled(page.entries.clone()), &page.owner, None)
                 .await
                 .map(|_| ()),
             Err(_) => Ok(()),
@@ -304,10 +343,36 @@ impl RunnerLink {
         imported.map_err(StopError::Queue)
     }
 
+    /// Why the last poll couldn't reach the runner; `None` once one did.
+    #[must_use]
+    pub fn last_error(&self) -> Option<String> {
+        self.error_slot().clone()
+    }
+
+    fn error_slot(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.last_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Whether the runner was stopped.
     #[must_use]
     pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Have the runner replace itself with a fresh one on its node
+    /// ([`RunnerApi::restart`]): a processor stuck in a run is stopped,
+    /// and the new one recovers it. The next poll mirrors what it found.
+    ///
+    /// # Errors
+    /// The link was stopped, or the runner can't be reached or can't
+    /// restart in place (a node from before the call).
+    pub async fn restart(&self) -> Result<(), super::RunnerError> {
+        if self.is_stopped() {
+            return Err(super::RunnerError("the runner was stopped".to_string()));
+        }
+        self.api.restart().await.map(|_| ())
     }
 
     /// Send the runner every waiting entry of the hub's it lacks.
@@ -321,10 +386,41 @@ impl RunnerLink {
             if entry.status != MergeStatus::Queued || known(&entry) {
                 continue;
             }
-            if let Err(error) = self.api.enqueue(&request_of(&entry)).await {
+            let named = super::EnqueueRequest {
+                request: request_of(&entry),
+                id: Some(entry.id.clone()),
+            };
+            if let Err(error) = self.api.enqueue(&named).await {
                 tracing::warn!(%error, entry = %entry.id, "Could not send an entry to the merge queue runner");
                 return;
             }
+        }
+    }
+
+    /// Have the runner name its waiting entries as the hub does: send it
+    /// the hub's record of each one it knows under another id, which it
+    /// takes in under the hub's id ([`crate::QueueState::import`]).
+    /// Entries queued before the hub named them, or whose name was taken
+    /// there, agree within a poll or two.
+    async fn match_ids(&self, page: &RunnerPage) {
+        let ours = self.local.entries().await;
+        let misnamed: Vec<MergeEntry> = ours
+            .into_iter()
+            .filter(|entry| entry.status == MergeStatus::Queued)
+            .filter(|entry| {
+                page.entries.iter().any(|theirs| {
+                    theirs.status == MergeStatus::Queued
+                        && theirs.branch == entry.branch
+                        && theirs.head == entry.head
+                        && theirs.id != entry.id
+                })
+            })
+            .collect();
+        if misnamed.is_empty() {
+            return;
+        }
+        if let Err(error) = self.api.handoff(misnamed).await {
+            tracing::warn!(%error, "Could not give the runner the hub's entry ids; tried again next poll");
         }
     }
 
@@ -335,9 +431,10 @@ impl RunnerLink {
     /// yet; the next poll tries again.
     async fn hand_back(&self, page: &RunnerPage) -> LinkState {
         let entries = self.local.entries().await;
+        // A run the hub only mirrored is the runner's, not one of its own.
         if entries
             .iter()
-            .any(|entry| entry.status == MergeStatus::Running)
+            .any(|entry| entry.status == MergeStatus::Running && entry.tested_by.is_none())
         {
             return LinkState::Fallback;
         }

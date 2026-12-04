@@ -46,6 +46,7 @@ Cloud agents behave the same: the hub sends each agent's choice with its turn (`
 | `AURA_TRACE` | `decisions` in the terminal UI; unset elsewhere | Run-trace capture level: `off`, `decisions` or `full`. The terminal UI records every conversation unless set to `off`; the gateway and automaton tasks record only when it is set. See [run-traces.md](run-traces.md). |
 | `AURA_SUBAGENT_MAX_RUNNING` | `32` | Most spawned agents (from `task` or `spawn_agent`) that may run at once across the node. A spawn beyond the limit fails with an error the parent agent sees. |
 | `AURA_LOCAL_GIT` | on | Set to `off`, `0`, `false` or `no` to stop the local git agent, which keeps your own checkout's main in step with what lands for channels whose coordinator runs on this computer. See [local-git.md](local-git.md). |
+| `AURA_LOCAL_GIT_RECOVER` | on | Set to `off`, `0`, `false` or `no` to keep the local git agent from recovering a diverged main: by default, when your main has commits origin lacks and origin moved on, it keeps those commits on an `aura/recovered-<target>-<sha8>` branch and moves main to origin's. See [local-git.md](local-git.md). |
 
 ## Terminal long runs
 

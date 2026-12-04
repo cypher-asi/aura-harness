@@ -2,12 +2,12 @@
 //! their channel's repo, read-only ([`channel_queue`]), and a notice as
 //! entries land, fail or park ([`QueueService::tell_coordinators`]).
 
-use super::{channel_folders, coordinators_on, has_queue_file, QueueService, RepoQueue, SERVICE};
+use super::{channel_folders, coordinators_on, queue_repo, QueueService, RepoQueue, SERVICE};
 use crate::event_loop::coordinator_view::notify::{notice_text, GATHER};
 use crate::event_loop::notices::Notice;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::runner::ActAnswer;
-use aura_exec_merge_queue::{Acted, QueueAction, QueueError, QueuePage, RepoPaths};
+use aura_exec_merge_queue::{Acted, QueueAction, QueueError, QueuePage};
 use std::sync::Arc;
 use tracing::warn;
 
@@ -42,10 +42,12 @@ pub(crate) async fn channel_act(
     by_agent: Option<AgentId>,
 ) -> Option<Result<ActAnswer, QueueError>> {
     let (service, repo_queue) = repo_queue_of(channel_id).await?;
+    let asked = action.clone();
     let done = match &repo_queue.runner {
         Some(runner) => runner.act(&repo_queue.queue, action, by).await,
         None => repo_queue.queue.act(action, by).await,
     };
+    super::journal::acted(&repo_queue, &asked, by, &done);
     if let Ok(Ok(acted)) = &done {
         service.publish(&repo_queue).await;
         service.tell_owner(acted, by, by_agent);
@@ -58,13 +60,8 @@ async fn repo_queue_of(channel_id: &str) -> Option<(Arc<QueueService>, Arc<RepoQ
     let service = Arc::clone(SERVICE.get()?);
     let folders = channel_folders(&service.hub).await;
     let (_, folder) = folders.into_iter().find(|(id, _)| id == channel_id)?;
-    let repo = RepoPaths::of(&folder).await.ok()?;
-    let known = service.queues.lock().await.get(&repo.common).cloned();
-    let repo_queue = match known {
-        Some(found) => found,
-        None if has_queue_file(&repo).await => service.queue_for(repo).await.ok()?,
-        None => return None,
-    };
+    let repo = queue_repo(&service.hub, &folder).await.ok()?;
+    let repo_queue = service.existing(repo).await.ok()??;
     Some((service, repo_queue))
 }
 
@@ -84,7 +81,7 @@ impl QueueService {
             .coordinated
             .local_git
             .landed(&common, newest_landing);
-        let coordinators = coordinators_on(&self.hub, &common).await;
+        let coordinators = coordinators_on(&self.hub, repo_queue.key()).await;
         if !self.notes.look(&common, &entries, &coordinators) {
             return;
         }

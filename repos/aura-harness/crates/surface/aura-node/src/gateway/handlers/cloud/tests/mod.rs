@@ -5,6 +5,7 @@ mod keepalive;
 mod mesh;
 mod patch;
 mod queue;
+mod queue_live;
 mod session;
 mod support;
 mod sync;

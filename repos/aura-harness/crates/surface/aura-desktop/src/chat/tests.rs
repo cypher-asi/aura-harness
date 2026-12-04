@@ -317,6 +317,26 @@ fn a_streaming_reply_paints_only_its_open_end_and_as_painting_it_whole_would() {
     assert_eq!(spots(&painter), spots(&whole));
 }
 
+/// A code box's shade goes under its own element, not the whole block:
+/// put first in the block, it moved the quads of the elements before
+/// it, and the next revision kept the box and lost an inline code shade.
+#[test]
+fn a_streaming_reply_with_code_paints_each_frame_as_a_fresh_painter_would() {
+    let mut app = App::new();
+    app.add_message(Message::new(MessageRole::User, "go"));
+    app.process_command(UiCommand::StartStreaming);
+    let reply = "Then `cargo test` runs.\n\n```rust\nfn main() {}\n```\n\n".repeat(3);
+    let (mut text, mut painter) = (TextSystem::new(), ChatPainter::default());
+    for (i, chunk) in reply.as_bytes().chunks(9).enumerate() {
+        let chunk = std::str::from_utf8(chunk).unwrap();
+        app.process_command(UiCommand::AppendText(chunk.to_string()));
+        hosted(&mut app);
+        let (streamed, _) = paint_with(&app, &mut painter, &mut text);
+        let (fresh, _) = paint_with(&app, &mut ChatPainter::default(), &mut text);
+        assert!(streamed == fresh, "chunk {i} differs from a fresh paint");
+    }
+}
+
 /// A block of `n` elements, each 10 pixels tall with one quad under its
 /// text and one over, a band before them when `band` is set.
 fn ten_pixel_elements(n: usize, band: bool) -> block::Painted {

@@ -76,6 +76,7 @@ pub(super) fn zode_queue() -> MergeQueueView {
         paused: None,
         cleared: None,
         runner: None,
+        live: Vec::new(),
     }
 }
 
@@ -164,7 +165,10 @@ fn test_queue_lists_every_merge_newest_first_four_rows_each() {
         rows[failed + 3].contains("cargo test failed"),
         "why it failed"
     );
-    assert!(rows[merged + 3].contains("q1abc1"), "no PR: its sha");
+    assert!(
+        rows[merged + 3].contains("commit q1abc1"),
+        "no PR: its commit, said as one"
+    );
     // A merge that ran once does not count its attempts; one that ran
     // twice does, on the third row, which a narrow panel cuts.
     let failed_state = app.open_channel_queue().unwrap().entries[1].clone();
@@ -422,10 +426,12 @@ pub(super) fn queue_app_with_events() -> (crate::App, tokio::sync::mpsc::Receive
 }
 
 #[test]
-fn test_an_entry_the_scan_found_says_so_with_its_overlaps() {
+fn test_an_open_entry_says_what_it_waits_for_and_the_detail_where_it_came_from() {
     let mut app = queue_app();
     let mut queue = zode_queue();
     queue.entries[0].found_on_github = true;
+    queue.entries[0].waiting = Some("being built and tested on the cloud runner".to_string());
+    queue.entries[0].pr = Some("https://github.com/o/r/pull/244".to_string());
     queue.entries[0].overlaps = vec![
         "q2 fix/escapes (RE36): src/lexer.rs".to_string(),
         "worktree feat/tokens (RE37): src/lexer.rs".to_string(),
@@ -434,11 +440,19 @@ fn test_an_entry_the_scan_found_says_so_with_its_overlaps() {
     let rows = render_rows_sized(&mut app, 140, TALL);
     let top = line_with(&rows, "lexer");
     assert!(
-        rows[top + 3].contains("on GitHub · overlaps 2"),
+        rows[top + 3].contains("PR #244 · being built and"),
         "{}",
         rows[top + 3]
     );
-    assert_eq!(rows.iter().filter(|r| r.contains("on GitHub")).count(), 1);
+    assert!(!rows
+        .iter()
+        .any(|r| r.contains("on GitHub") || r.contains("overlaps 2")));
+
+    open_entry(&mut app, "lexer");
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    assert!(rows[line_with(&rows, "Found")].contains("on GitHub"));
+    assert!(rows[line_with(&rows, "Commit")].contains("q3abc1"));
+    assert!(rows[line_with(&rows, "Overlaps")].contains("fix/escapes"));
 }
 
 /// The text of row `y` of `buffer`.

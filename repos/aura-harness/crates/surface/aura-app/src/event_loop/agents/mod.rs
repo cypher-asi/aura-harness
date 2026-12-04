@@ -28,8 +28,8 @@ use aura_core_types::time::now_ms;
 use aura_core_types::{AgentId, Identity};
 use aura_exec_tools::agents::task::TASK_TOOL_NAME;
 use aura_exec_tools::todo::{
-    apply_reports, apply_todo_write, assign_task, report_task, reported_pushes, task_todo,
-    TodoItem, ASSIGN_TOOL_NAME, TODO_WRITE_TOOL_NAME,
+    apply_reports, apply_todo_write, assign_task, name_assignee, report_task, reported_pushes,
+    task_todo, TodoItem, ASSIGN_TOOL_NAME, TODO_WRITE_TOOL_NAME,
 };
 use aura_exec_tools::RunScratch;
 use aura_model::{ContentBlock, Message, Role, ToolResultContent};
@@ -61,6 +61,7 @@ pub(crate) use finished::archive_finished;
 pub(crate) use finished::ARCHIVED_DONE;
 pub(crate) use handlers::*;
 pub use kernel::*;
+pub(crate) use worktrees::{release_archived, session_folder};
 
 #[cfg(test)]
 mod check_notice_tests;
@@ -183,8 +184,9 @@ fn result_text(content: &ToolResultContent) -> std::borrow::Cow<'_, str> {
 }
 
 /// The todo list left by the `todo_write` calls in `messages`, with the
-/// todos `task` and `assign` calls gave to agents assigned and, once the
-/// agents reported back (in the call's result, or a later notice or inbox
+/// todos `task` and `assign` calls gave to agents assigned (an `assign`
+/// one to the member its result names by code) and, once the agents
+/// reported back (in the call's result, or a later notice or inbox
 /// reply), closed with the report's proof, proved again when their pushes
 /// landed: the list the agent loop kept as the turns ran.
 pub(crate) fn todos_from_history(messages: &[Message]) -> Vec<TodoItem> {
@@ -208,12 +210,7 @@ pub(crate) fn todos_from_history(messages: &[Message]) -> Vec<TodoItem> {
                     content,
                 } => tasks
                     .get(tool_use_id.as_str())
-                    .and_then(|(name, input)| task_todo(name, input))
-                    .filter(|(_, reports)| *reports)
-                    .and_then(|(id, _)| {
-                        let pushed = reported_pushes(&result_text(content), id);
-                        report_task(&todos, id, !is_error, pushed.as_deref())
-                    }),
+                    .and_then(|&call| task_result(&todos, call, &result_text(content), *is_error)),
                 ContentBlock::Text { text } if message.role == Role::User => {
                     apply_reports(&todos, text)
                 }
@@ -225,4 +222,27 @@ pub(crate) fn todos_from_history(messages: &[Message]) -> Vec<TodoItem> {
         }
     }
     todos
+}
+
+/// `todos` after the result `text` of the `task` or `assign` call `(name,
+/// input)`, `None` when it changes nothing: an `assign` todo goes to the
+/// member the result names, and a `task` that reports in its result
+/// closes its todo.
+fn task_result(
+    todos: &[TodoItem],
+    (name, input): (&str, &serde_json::Value),
+    text: &str,
+    is_error: bool,
+) -> Option<Vec<TodoItem>> {
+    if !is_error {
+        if let Some(named) = name_assignee(todos, name, input, text) {
+            return Some(named);
+        }
+    }
+    let (id, reports) = task_todo(name, input)?;
+    if !reports {
+        return None;
+    }
+    let pushed = reported_pushes(text, id);
+    report_task(todos, id, !is_error, pushed.as_deref())
 }

@@ -15,8 +15,11 @@
 //!    3 · 2 min`, `landed 5 minutes ago · merge b9905703`, `failed 5
 //!    minutes ago · attempt 2`;
 //! 4. why it stopped, for a failed or parked entry (its first failing
-//!    test, else what happened), cut with `…`; else its PR, a link, with
-//!    `on GitHub` for one the scan found and how many it overlaps.
+//!    test, else what happened), cut with `…`; else its PR, a link, and
+//!    for an open entry what it waits for (`PR #244 · waits behind q16`,
+//!    `being built and tested on the cloud runner`); a finished one
+//!    without a PR reads `commit 0123abcd`. Where it was found and what it
+//!    overlaps are the detail's.
 //!
 //! Rows 2 to 4 are `detail_row`s under the title, in the list's second
 //! tier. The whole entry takes one fill when lit. Only the dot is colored, and the agent link
@@ -403,8 +406,8 @@ fn stop_reason(ctx: &RowCtx<'_>, entry: &MergeEntryView) -> Option<String> {
 }
 
 /// Row 4: why the entry stopped ([`stop_reason`]); else its PR, a link
-/// underlined under the pointer, `on GitHub` for one the scan found and
-/// how many entries it overlaps; else its sha.
+/// underlined under the pointer, then what an open entry waits for; a
+/// finished entry without a PR says its commit.
 fn last_row(
     ctx: &RowCtx<'_>,
     (index, entry): (usize, &MergeEntryView),
@@ -422,14 +425,13 @@ fn last_row(
         .filter(|pr| !pr.is_empty());
     let pr_text = pr.map(|pr| format!("PR {}", pr_label(pr)));
     let mut parts: Vec<String> = pr_text.iter().cloned().collect();
-    if entry.found_on_github {
-        parts.push("on GitHub".to_string());
+    let waiting = live_now(ctx, entry).or_else(|| entry.waiting.clone());
+    if let Some(waiting) = waiting.filter(|waiting| !waiting.trim().is_empty()) {
+        parts.push(waiting.trim().to_string());
     }
-    if !entry.overlaps.is_empty() {
-        parts.push(format!("overlaps {}", entry.overlaps.len()));
-    }
-    if parts.is_empty() {
-        parts.push(entry.head.trim().to_string());
+    let head = entry.head.trim();
+    if parts.is_empty() && !head.is_empty() {
+        parts.push(format!("commit {head}"));
     }
     let mut line = detail_row(ctx.width, "", &parts.join(" · "), (bg, style), ctx.theme);
     if let (Some(pr), Some(text)) = (pr, pr_text) {
@@ -451,6 +453,16 @@ fn last_row(
         });
     }
     line
+}
+
+/// What a merge under test does right now, as its live feed last said:
+/// its status, else its newest line.
+fn live_now(ctx: &RowCtx<'_>, entry: &MergeEntryView) -> Option<String> {
+    let live = ctx.queue.live.iter().find(|live| live.id == entry.id)?;
+    live.status
+        .clone()
+        .or_else(|| live.lines.last().map(|line| line.text.clone()))
+        .filter(|_| live.running)
 }
 
 /// Underline the first `width` columns of a detail row's text.

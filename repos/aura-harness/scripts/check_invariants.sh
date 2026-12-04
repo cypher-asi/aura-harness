@@ -133,8 +133,9 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     subcommands in its `READ_ONLY` list, for the REPO tab). Declared
 #     exception in docs/invariants.md.
 #   * `crates/surface/aura-app/src/isolation/member.rs` — a local channel
-#     member's own worktree: `worktree add` / `worktree remove` / `status` /
-#     `rev-parse`, local only. Declared in docs/invariants.md.
+#     member's own worktree: `worktree add` / `worktree prune` /
+#     `worktree remove` / `status` / `rev-parse`, local only. Declared in
+#     docs/invariants.md.
 #   * `crates/surface/aura-app/src/isolation/mod.rs` — `git worktree add` /
 #     `worktree remove` for the workspace copies `/compare` runs in.
 #     Isolation infrastructure, not a mutating commit/push. Declared
@@ -178,7 +179,9 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     keeping the user's checkout in step with origin: `fetch` (into
 #     remote-tracking refs, or a fast-forward of a local branch), reads,
 #     `merge --ff-only` and `switch` with no forcing or discarding
-#     argument. Closed subcommand allowlist and argument guard; no push.
+#     argument; ref writes only in fixed shapes (`branch --no-track`,
+#     `reset --keep`, compare-and-swap `update-ref`, `branch -D` of member
+#     branches). Closed subcommand allowlist and argument guard; no push.
 #     Declared exception in docs/invariants.md.
 #   * `crates/exec/aura-exec-merge-queue/src/git.rs` — the merge queue
 #     landing pushes in a worktree of its own: fetch into private refs,

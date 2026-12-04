@@ -7,9 +7,10 @@
 //! backend says which calls it can make ([`RenderApi::supports`]); the
 //! tools it can't back are not offered to agents.
 
+use super::transfer::{OutputFile, PartReceipt, UploadPlan, UploadRequest};
 use super::{AccessToken, RenderError};
 use async_trait::async_trait;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// One call to Render Network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -30,11 +31,17 @@ pub enum ApiCall {
     ApproveFrames,
     /// Cancel a job
     CancelJob,
+    /// Start a scene upload: presigned part URLs
+    StartUpload,
+    /// Finish a scene upload with the parts' receipts
+    FinishUpload,
+    /// A job's output files: presigned download URLs
+    JobOutputs,
 }
 
 impl ApiCall {
     /// Every call.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Account,
         Self::ListScenes,
         Self::ListJobs,
@@ -43,6 +50,9 @@ impl ApiCall {
         Self::CreateJob,
         Self::ApproveFrames,
         Self::CancelJob,
+        Self::StartUpload,
+        Self::FinishUpload,
+        Self::JobOutputs,
     ];
 
     /// Its name in errors.
@@ -57,12 +67,15 @@ impl ApiCall {
             Self::CreateJob => "create job",
             Self::ApproveFrames => "approve frames",
             Self::CancelJob => "cancel job",
+            Self::StartUpload => "start upload",
+            Self::FinishUpload => "finish upload",
+            Self::JobOutputs => "job outputs",
         }
     }
 }
 
 /// The renderers Render runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Renderer {
     /// Blender Cycles
@@ -189,7 +202,7 @@ pub struct Account {
 }
 
 /// An uploaded scene.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
     /// Scene id
     pub id: String,
@@ -305,4 +318,30 @@ pub trait RenderApi: Send + Sync {
 
     /// Cancel job `job_id`. Work already rendered is still billed.
     async fn cancel_job(&self, token: &AccessToken, job_id: &str) -> Result<(), RenderError>;
+
+    /// Start uploading the archive `request` describes: where each part
+    /// goes. The caller checks the plan ([`UploadPlan::check`]) before
+    /// sending a byte.
+    async fn start_upload(
+        &self,
+        token: &AccessToken,
+        request: &UploadRequest,
+    ) -> Result<UploadPlan, RenderError>;
+
+    /// Finish upload `upload_id` with every part's receipt: the scene it
+    /// made.
+    async fn finish_upload(
+        &self,
+        token: &AccessToken,
+        upload_id: &str,
+        parts: &[PartReceipt],
+    ) -> Result<Scene, RenderError>;
+
+    /// Job `job_id`'s output files so far, approved or not, each with
+    /// where to download it.
+    async fn job_outputs(
+        &self,
+        token: &AccessToken,
+        job_id: &str,
+    ) -> Result<Vec<OutputFile>, RenderError>;
 }

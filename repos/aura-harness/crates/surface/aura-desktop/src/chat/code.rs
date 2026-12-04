@@ -21,6 +21,10 @@ impl Cursor<'_, '_> {
     pub(super) fn code(&mut self, code: &CodeView) {
         let (space, colors) = (self.pen.space, self.pen.colors);
         let pad = space.cell_w * CODE_INSET;
+        // The box goes under this element's quads only: in front of the
+        // block's, it would move the quads of the elements before it off
+        // their recorded starts.
+        let start = self.out.under.len();
         self.y += space.line / 2.0;
         let top = self.y;
         let (left, width) = (self.pen.left, self.pen.width);
@@ -45,7 +49,7 @@ impl Cursor<'_, '_> {
         let bottom = self.y + space.cell_w / 2.0;
         let shade = Quad::solid(left, top, left + width, bottom, colors.surface);
         if let Some(shade) = shade {
-            self.out.under.insert(0, shade.rounded(6));
+            self.out.under.insert(start, shade.rounded(6));
         }
         self.y = bottom + space.line / 2.0;
     }

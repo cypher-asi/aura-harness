@@ -1,5 +1,6 @@
 //! The app's log file, `AURA_HOME/logs/aura.log`, and beside it the boot
-//! journal ([`journal`]).
+//! journal ([`journal`]), the swarm journal ([`swarm`]) and the freeze
+//! watchdog that writes to it ([`watchdog`]).
 //!
 //! Terminal mode draws on stdout and reads stderr's terminal, so its
 //! `tracing` output can't go to either: it goes to this file instead.
@@ -28,6 +29,9 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter, Layer};
 
 pub(crate) mod journal;
 mod mask;
+pub(crate) mod stderr;
+pub mod swarm;
+pub mod watchdog;
 
 /// Largest a log file grows before it rotates.
 pub(crate) const MAX_BYTES: u64 = 10 * 1024 * 1024;
@@ -200,22 +204,25 @@ pub(crate) fn init(home: &Path) -> io::Result<PathBuf> {
         .try_init()
         .map_err(io::Error::other)?;
     journal::open(home);
+    swarm::open(home);
     Ok(log_path(home))
 }
 
 /// Send the desktop window's `tracing` output, as far as `filter` lets
-/// it through, to stderr and to the log in `AURA_HOME`. A log that can't
-/// be opened is skipped: stderr still gets everything.
+/// it through, to stderr (never waiting on it: [`stderr`]) and to the log
+/// in `AURA_HOME`. A log that can't be opened is skipped: stderr still
+/// gets everything.
 pub fn start_desktop(filter: EnvFilter) {
     let home = aura_config::AuraHome::resolve().ok();
     let file = home.as_ref().and_then(|home| log_file(&home.path).ok());
     let started = tracing_subscriber::registry()
         .with(filter)
-        .with(fmt::layer().with_writer(io::stderr))
+        .with(fmt::layer().with_writer(stderr::writer))
         .with(file.map(file_layer))
         .try_init();
     if let Some(home) = &home {
         journal::open(&home.path);
+        swarm::open(&home.path);
     }
     if started.is_ok() {
         tracing::info!(

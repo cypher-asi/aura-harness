@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use aura_core_types::{ToolDefinition, ToolResult};
 use tracing::{info, warn};
 
+use super::checkout::{check_tool, Act};
 use super::push::duration_millis_u64;
 use super::sandbox::{opt_str, push_branch_for, push_policy_for, str_arg, workspace_timeout};
 use super::{git_ship_impl, PushTarget, ShipRequest};
@@ -60,13 +61,15 @@ impl Tool for GitShipTool {
         ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
+        let message = str_arg(&args, "message").map_err(ToolError::from)?;
+        check_tool(ctx, Act::Commit).await?;
         let workspace = ctx.sandbox.root().to_path_buf();
         let target = match opt_str(&args, "target") {
             Some(target) => target.to_string(),
             None => aura_exec_merge_queue::resolve_target(&workspace).await,
         };
         let request = ShipRequest {
-            message: str_arg(&args, "message").map_err(ToolError::from)?,
+            message,
             target: &target,
             push: PushTarget {
                 branch: None,

@@ -1,14 +1,16 @@
 //! The landing lease on a bare origin: two queues of one repo (the cloud
 //! runner's and the hub's) never both hold it, a queue that lost it moves
 //! nothing, a hub that takes over from an unreachable runner lands every
-//! entry exactly once, and a hub whose gate is shut keeps only a lease it
-//! holds itself.
+//! entry exactly once, and a hub restarted with its runner on lets go of
+//! the lease its earlier run held, so the runner lands at once.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use crate::support;
 
-use aura_exec_merge_queue::lease::{Clock, Fenced, LeaseTimes, Ownership, RemoteLease};
+use aura_exec_merge_queue::lease::{
+    Clock, Fenced, LeaseRecord, LeaseTimes, Ownership, RemoteLease, UNREADABLE_OWNER,
+};
 use aura_exec_merge_queue::Integrator;
 use chrono::{Duration, Utc};
 use std::path::PathBuf;
@@ -105,7 +107,7 @@ async fn only_one_queue_holds_the_lease_and_one_that_lost_it_moves_nothing() {
 }
 
 #[tokio::test]
-async fn a_hub_whose_gate_is_shut_leaves_an_earlier_runs_lease_to_its_runner() {
+async fn a_restarted_hub_lets_its_earlier_runs_lease_go_to_the_runner_at_once() {
     if !has_git() {
         return;
     }
@@ -120,22 +122,40 @@ async fn a_hub_whose_gate_is_shut_leaves_an_earlier_runs_lease_to_its_runner() {
     // The hub lands (its runner stopped), then its runner starts again:
     // a lease it holds itself it keeps renewing until it hands it back.
     let gate = Arc::new(AtomicBool::new(true));
-    let hub = gated(&gate);
-    assert_eq!(hub.claim().await, Ownership::Owned);
+    let earlier = gated(&gate);
+    assert_eq!(earlier.claim().await, Ownership::Owned);
     gate.store(false, Ordering::SeqCst);
-    assert_eq!(hub.claim().await, Ownership::Owned, "renewed");
+    assert_eq!(earlier.claim().await, Ownership::Owned, "renewed");
+    let before = origin_main(&world);
+    let commit = landing(&world, &hub_clone, "aura/a", "a.txt");
 
-    // After a restart, with its runner on, it doesn't take that lease
-    // back, though the lease names it and is live.
+    // The app restarts with its runner on: the lease names the hub and is
+    // live, but this run doesn't hold it. It lets it go, dated expired.
     let restarted = gated(&Arc::new(AtomicBool::new(false)));
     assert_eq!(restarted.claim().await, Ownership::Standby);
     assert!(!restarted.holds().await);
-    // The runner takes it once it expired.
+    let released = lease_on_origin(&world);
+    assert_eq!(released.owner, "hub:h1");
+    assert_eq!(released.expires_at, chrono::DateTime::<Utc>::UNIX_EPOCH);
+    // A lease let go of already is left as it is.
+    let lease_sha = || git(&world.origin, &["rev-parse", "refs/aura-queue/lease"]);
+    let sha = lease_sha();
+    assert_eq!(restarted.claim().await, Ownership::Standby);
+    assert_eq!(lease_sha(), sha, "no push for a released lease");
+
+    // The runner takes it on its next poll, not twelve minutes later.
     let runner =
         RemoteLease::new(world.hub.clone(), "origin", "runner:r1", TIMES).with_clock(clock(&now));
-    assert!(matches!(runner.claim().await, Ownership::HeldBy { owner, .. } if owner == "hub:h1"));
-    now.store(13, Ordering::SeqCst);
     assert_eq!(runner.claim().await, Ownership::Owned);
+    // The earlier run, were it alive, lands nothing on the lease it lost.
+    assert_eq!(
+        earlier
+            .push_fenced(&commit, "refs/heads/main")
+            .await
+            .unwrap(),
+        Fenced::NotOwner
+    );
+    assert_eq!(origin_main(&world), before);
     assert!(
         matches!(restarted.claim().await, Ownership::HeldBy { owner, .. } if owner == "runner:r1")
     );
@@ -234,4 +254,75 @@ async fn a_hub_taking_over_from_an_unreachable_runner_lands_each_entry_once() {
     // Three entries, three moves of main, each to a commit one queue
     // tested.
     assert_eq!(main_moves(&world, &before), 3);
+}
+
+/// The lease record on origin now.
+fn lease_on_origin(world: &World) -> LeaseRecord {
+    let message = git(
+        &world.origin,
+        &["log", "-1", "--format=%B", "refs/aura-queue/lease"],
+    );
+    serde_json::from_str(&message).unwrap()
+}
+
+#[tokio::test]
+async fn a_lease_its_holder_never_released_is_taken_over_once_it_expired() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let now = Arc::new(AtomicI64::new(0));
+    // A runner takes the lease and goes away without releasing it.
+    let gone =
+        RemoteLease::new(world.hub.clone(), "origin", "runner:r1", TIMES).with_clock(clock(&now));
+    assert_eq!(gone.claim().await, Ownership::Owned);
+    drop(gone);
+
+    // Another runner waits out its expiry and the skew, then takes it.
+    let next = RemoteLease::new(second_clone(&world, "r2"), "origin", "runner:r2", TIMES)
+        .with_clock(clock(&now));
+    now.store(11, Ordering::SeqCst);
+    assert!(matches!(next.claim().await, Ownership::HeldBy { owner, .. } if owner == "runner:r1"));
+    now.store(13, Ordering::SeqCst);
+    assert_eq!(next.claim().await, Ownership::Owned);
+    assert_eq!(lease_on_origin(&world).epoch, 2);
+    drop(next);
+
+    // So does a hub whose gate is open (its runner stopped); one whose
+    // gate is shut never takes it.
+    let hub_clone = second_clone(&world, "hub2");
+    let shut = RemoteLease::new(hub_clone.clone(), "origin", "hub:h1", TIMES)
+        .with_clock(clock(&now))
+        .with_takeover_gate(Arc::new(AtomicBool::new(false)));
+    let open = RemoteLease::new(hub_clone, "origin", "hub:h1", TIMES)
+        .with_clock(clock(&now))
+        .with_takeover_gate(Arc::new(AtomicBool::new(true)));
+    now.store(26, Ordering::SeqCst);
+    assert_eq!(shut.claim().await, Ownership::Standby);
+    assert_eq!(open.claim().await, Ownership::Owned);
+    let record = lease_on_origin(&world);
+    assert_eq!((record.owner.as_str(), record.epoch), ("hub:h1", 3));
+}
+
+#[tokio::test]
+async fn an_unreadable_lease_is_held_until_its_commit_is_old_then_taken() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let empty = git(&world.hub, &["mktree"]);
+    let junk = git(&world.hub, &["commit-tree", &empty, "-m", "not a lease"]);
+    let spec = format!("{junk}:refs/aura-queue/lease");
+    git(&world.hub, &["push", "-q", "origin", &spec]);
+    let now = Arc::new(AtomicI64::new(0));
+    let runner =
+        RemoteLease::new(world.hub.clone(), "origin", "runner:r1", TIMES).with_clock(clock(&now));
+    let held = |ownership: &Ownership| matches!(ownership, Ownership::HeldBy { owner, .. } if owner == UNREADABLE_OWNER);
+    assert!(held(&runner.claim().await));
+    now.store(11, Ordering::SeqCst);
+    assert!(held(&runner.claim().await), "within the skew");
+    now.store(13, Ordering::SeqCst);
+    assert_eq!(runner.claim().await, Ownership::Owned);
+    let record = lease_on_origin(&world);
+    assert_eq!((record.owner.as_str(), record.epoch), ("runner:r1", 1));
 }

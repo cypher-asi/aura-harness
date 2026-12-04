@@ -94,7 +94,7 @@ impl IconSize {
     }
 }
 
-/// The two sizes of a button. Both are one row tall; they differ in the
+/// The sizes of a button. All are one row tall; they differ in the
 /// padding on each side of what they show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ButtonSize {
@@ -103,6 +103,12 @@ pub enum ButtonSize {
     Small,
     /// In a bar, a dialog or a page header
     Large,
+    /// An icon alone with no padding: an [`IconSize::Small`] icon,
+    /// [`ICON_COLUMNS`] by one row, which is square on the grid (a cell
+    /// is about twice as tall as it is wide). The desktop draws its icon
+    /// at [`IconSize::pixels`] for `Small`, centred in the two cells. The
+    /// dock's icons are these.
+    Square,
 }
 
 impl ButtonSize {
@@ -112,6 +118,7 @@ impl ButtonSize {
         match self {
             Self::Small => 1,
             Self::Large => 2,
+            Self::Square => 0,
         }
     }
 }
@@ -150,5 +157,10 @@ mod tests {
     fn large_buttons_pad_more_than_small_ones() {
         assert_eq!(ButtonSize::Small.padding(), 1);
         assert_eq!(ButtonSize::Large.padding(), 2);
+    }
+
+    #[test]
+    fn a_square_button_has_no_padding() {
+        assert_eq!(ButtonSize::Square.padding(), 0);
     }
 }

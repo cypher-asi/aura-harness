@@ -47,3 +47,6 @@ coverage/
 # per-machine runtime state, not source.
 .aura/tasks/*.json
 dhat-heap*.json
+
+# Python bytecode
+__pycache__/

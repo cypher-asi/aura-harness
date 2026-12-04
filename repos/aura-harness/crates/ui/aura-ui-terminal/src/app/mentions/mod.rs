@@ -56,7 +56,8 @@ pub struct MentionMember {
 
 /// The members of a channel coordinated by `coordinator_id` whose code or
 /// name starts with `query`, ignoring case, in the channel's order. A
-/// member without a code cannot be mentioned, so is left out.
+/// member without a code cannot be mentioned, nor can a system member,
+/// which reads no messages, so both are left out.
 fn member_matches(
     members: &[AgentSummary],
     coordinator_id: &str,
@@ -65,6 +66,7 @@ fn member_matches(
     let query = query.to_lowercase();
     members
         .iter()
+        .filter(|member| member.system.is_none())
         .filter_map(|member| {
             let code = member.code.as_deref().filter(|code| !code.is_empty())?;
             let matches = code.to_lowercase().starts_with(&query)

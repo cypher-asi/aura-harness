@@ -1,7 +1,8 @@
 //! Thin `aura` binary entrypoint.
 //!
 //! The desktop window has to own the main thread, so it opens here,
-//! before any async runtime starts; everything else runs
+//! before any async runtime starts, in a child of this process that
+//! `aura_desktop::supervise` starts again after a crash; everything else runs
 //! `aura_cli::run_cli` on a Tokio runtime, whose threads run below the
 //! terminal UI's when there is one.
 
@@ -20,6 +21,9 @@ fn main() -> anyhow::Result<ExitCode> {
 
     #[cfg(feature = "desktop")]
     if let Some(desktop) = aura_cli::desktop_launch(&cli) {
+        if let Some(exit) = aura_desktop::supervise::parent() {
+            return Ok(exit);
+        }
         let options = aura_desktop::DesktopOptions {
             approval: cli.approval.map(Into::into),
             ..desktop_options(desktop)

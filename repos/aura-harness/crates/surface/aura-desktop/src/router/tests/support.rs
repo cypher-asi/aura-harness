@@ -11,7 +11,6 @@ pub(super) fn tabs_with(restore: &[&[&str]]) -> (Tabs, mpsc::Receiver<UiEvent>) 
         appearance: aura_ui_terminal::Appearance::default(),
         alerts: AlertSettings::from_env(),
         measure: crate::text::prose_cells,
-        native_chat: false,
     };
     let restore = restore
         .iter()

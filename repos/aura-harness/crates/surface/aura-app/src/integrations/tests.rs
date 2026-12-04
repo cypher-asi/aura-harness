@@ -23,6 +23,7 @@ impl Echo {
             input_schema: serde_json::json!({"type": "object"}),
             effect: ToolEffect::Read,
             timeout: None,
+            on_node: None,
         }];
         Self(manifest)
     }

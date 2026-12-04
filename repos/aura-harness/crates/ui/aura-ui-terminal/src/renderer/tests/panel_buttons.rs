@@ -1,5 +1,8 @@
 use super::*;
 
+/// The archive button's icon as a terminal draws it.
+const ARCHIVE: &str = crate::Icon::Archive.fallback();
+
 #[test]
 fn test_chat_panel_tabs_switch_between_chat_and_terminal() {
     use crate::app::ChatTab;
@@ -112,21 +115,25 @@ fn check_archive_button_with_no_time(app: &mut crate::App, before: &[String]) ->
         .find(|&(_, c)| c == '│')
         .map(|(i, _)| i)
         .expect("panel border");
-    app.handle_mouse(moved(edge - 4, other));
+    // The small button ` 📦 ` then the row's inset: its box is
+    // `edge - 5..=edge - 2`, the icon at `edge - 4`.
+    app.handle_mouse(moved(edge - 6, other));
     assert!(matches!(app.hover(), Some(HoverTarget::ProjectRow(_))));
-    // Off the button it stays muted like the time; on it, it lights up.
+    // Off the button it is at rest, muted like the time; on it, it takes
+    // the button's hover.
     let colors = test_theme().colors;
     let row = u16::try_from(other).unwrap();
     let buffer = render_buffer(app, 120);
-    let (_, archive) = find_cell(&buffer, row, "✕").expect("archive button");
+    let (_, archive) = find_cell(&buffer, row, ARCHIVE).expect("archive button");
     assert_eq!(archive.fg, Some(colors.muted));
     app.handle_mouse(moved(edge - 2, other));
     assert!(matches!(app.hover(), Some(HoverTarget::ArchiveAgent(_))));
     let no_time = render_rows(app, 120);
-    assert_eq!(glyph_at(&no_time[other], edge - 2), Some('✕'));
+    assert_eq!(glyph_at(&no_time[other], edge - 4), Some('📦'));
     let buffer = render_buffer(app, 120);
-    let (_, archive) = find_cell(&buffer, row, "✕").expect("archive button");
-    assert_eq!(archive.fg, Some(colors.foreground));
+    let (_, archive) = find_cell(&buffer, row, ARCHIVE).expect("archive button");
+    assert_eq!(archive.fg, Some(colors.list_primary));
+    assert_eq!(archive.bg, Some(colors.surface_hover));
     other
 }
 
@@ -140,31 +147,37 @@ fn test_hovered_agent_row_shows_an_archive_button_left_of_its_time() {
         .iter()
         .position(|r| r.contains("Terminal Agent"))
         .expect("agent row");
-    assert!(!before[line].contains('✕'), "{}", before[line]);
+    assert!(!before[line].contains(ARCHIVE), "{}", before[line]);
     let time = char_col(&before[line], " 3m ") + 1;
     let name = char_col(&before[line], "Terminal Agent");
 
-    // Hovering the row anywhere shows ` ✕` just left of ` 3m `, and no
-    // other button.
+    // Hovering the row anywhere shows the small button ` 📦 ` just left
+    // of ` 3m `, and no other button.
     app.handle_mouse(moved(name, line));
     let row_index = match app.hover() {
         Some(HoverTarget::ProjectRow(index)) => index,
         other => panic!("{other:?}"),
     };
     let hovered = render_rows(&mut app, 120);
-    assert!(hovered[line].contains(" ✕ 3m "), "{}", hovered[line]);
+    // The cell under the icon's right half is blank.
+    let shown = format!(" {ARCHIVE}   3m ");
+    assert!(hovered[line].contains(&shown), "{}", hovered[line]);
     assert!(!hovered[line].contains('↗'), "{}", hovered[line]);
-    assert_eq!(glyph_at(&hovered[line], time - 2), Some('✕'));
-    assert_eq!(glyph_at(&hovered[line], time - 4), Some(' '));
+    assert_eq!(glyph_at(&hovered[line], time - 4), Some('📦'));
+    assert_eq!(
+        glyph_at(&hovered[line], time - 5),
+        Some(' '),
+        "the button's padding"
+    );
     assert_eq!(char_col(&hovered[line], " 3m ") + 1, time, "the time stays");
 
-    // The glyph is where the hit test puts the button; left of it is the
-    // row.
-    app.handle_mouse(moved(time - 2, line));
+    // The button is where the hit test puts it, padding and all; left of
+    // it is the row.
+    app.handle_mouse(moved(time - 4, line));
     assert_eq!(app.hover(), Some(HoverTarget::ArchiveAgent(row_index)));
     let on_button = render_rows(&mut app, 120);
-    assert_eq!(glyph_at(&on_button[line], time - 2), Some('✕'));
-    app.handle_mouse(moved(time - 4, line));
+    assert_eq!(glyph_at(&on_button[line], time - 4), Some('📦'));
+    app.handle_mouse(moved(time - 6, line));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(row_index)));
 
     let other = check_archive_button_with_no_time(&mut app, &before);

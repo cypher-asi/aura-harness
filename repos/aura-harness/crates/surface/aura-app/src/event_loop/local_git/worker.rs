@@ -1,11 +1,13 @@
 //! One repo's local git worker: syncs the user's checkout when a landing
-//! wakes it, when asked, and every [`PERIOD`], and checks out branches
-//! for review. Every git command on its repo runs from this one task, so
-//! two never interleave.
+//! wakes it, when asked, and every [`PERIOD`], sweeping the member
+//! branches that hold no work of their own after each of those syncs,
+//! and checks out branches for review. Every git command on its repo runs
+//! from this one task, so two never interleave.
 
 use super::reports::{self, Report};
 use crate::local_git::{self, Repo, Reviewed, SyncKind, SyncState, Synced};
 use aura_core_types::AgentId;
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
@@ -39,11 +41,18 @@ pub(crate) struct Shared {
     /// The local channels on the repo, `(channel id, coordinator)`, who
     /// hear what it does
     pub(crate) channels: Mutex<Vec<(String, AgentId)>>,
+    /// The member branches of live agents, which the sweep leaves; `None`
+    /// until the hub has said, and no sweep runs before it has
+    pub(crate) keep: Mutex<Option<HashSet<String>>>,
 }
 
 impl Shared {
     fn channels(&self) -> Vec<(String, AgentId)> {
         crate::event_loop::subagents::lock(&self.channels).clone()
+    }
+
+    fn keep(&self) -> Option<HashSet<String>> {
+        crate::event_loop::subagents::lock(&self.keep).clone()
     }
 }
 
@@ -145,6 +154,7 @@ impl Worker {
                     }
                     // A failure is logged and kept in the state by `failed`.
                     let _ = self.cycle().await;
+                    self.sweep().await;
                 }
                 Next::Job(job) => self.job(job).await,
             }
@@ -190,10 +200,30 @@ impl Worker {
     fn settled(&mut self, synced: Synced) -> SyncState {
         self.failures = 0;
         let before = self.shared.state.borrow().clone();
-        let note = reports::note_for(&before, &synced.state, synced.moved.as_ref());
+        let note = match &synced.recovered {
+            Some(recovered) => Some(reports::recovered_note(&synced.state, recovered)),
+            None => reports::note_for(&before, &synced.state, synced.moved.as_ref()),
+        };
         self.shared.state.send_replace(synced.state.clone());
         self.tell(note);
         synced.state
+    }
+
+    /// Delete the member branches that hold no work of their own, once
+    /// the hub has said which live members' branches to leave, and tell
+    /// the channels how many went.
+    async fn sweep(&mut self) {
+        let Some(keep) = self.shared.keep() else {
+            return;
+        };
+        let top = self.repo.top.clone();
+        match tokio::time::timeout(CYCLE_LIMIT, local_git::sweep(&top, &keep)).await {
+            Ok(Ok(swept)) => self.tell(reports::swept_note(&swept)),
+            Ok(Err(error)) => {
+                warn!(top = %top.display(), %error, "A sweep of the member branches failed");
+            }
+            Err(_) => warn!(top = %top.display(), "A sweep of the member branches took too long"),
+        }
     }
 
     /// A sync failed with `why`: shown as unavailable after

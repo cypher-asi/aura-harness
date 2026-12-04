@@ -20,7 +20,7 @@ twice.
 Status:
 
 - Built: batching (`batch` in `.aura/merge-queue.toml`, default 1: one
-  entry at a time), the landing lease (`aura_exec_merge_queue::lease`), the runner
+  entry at a time; this repo sets `batch = 4` since 2026-12-03, §7), the landing lease (`aura_exec_merge_queue::lease`), the runner
   (`aura_exec_merge_queue::runner::QueueRunner`, served by a cloud node
   at `/v1/queue/*`, called through `NodeClient` as a `RunnerApi`), the
   hub's side of it (`runner::RunnerLink`: journal, mirror, fallback,
@@ -150,11 +150,13 @@ That's the same path cloud agents push with today.
 | Route | What it does |
 |---|---|
 | `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent |
-| `POST /v1/queue/entries` | Queue a `MergeRequest`; idempotent on branch and head |
+| `POST /v1/queue/entries` | Queue a `MergeRequest`, under the hub's entry id when it sends one (`EnqueueRequest`); idempotent on branch and head |
 | `POST /v1/queue/files` | Record an entry's changed files (overlap warnings) |
 | `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
 | `POST /v1/queue/release` | Stop landing and release the lease |
+| `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
+| `POST /v1/queue/restart` | Replace the runner with a fresh one of the same spec, as a new process would start it: the old one is stopped (aborted after 30 s when it won't stop), the new one keeps the lease (same owner, same epoch) and recovers the run the old one left running. `409` when none runs |
 
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
@@ -169,12 +171,34 @@ With the runner on, the hub:
    the runner. An entry the runner hasn't acknowledged is sent again on
    the next poll. Enqueue is idempotent, so resending never makes a
    second entry.
-2. **Mirrors the runner.** It polls `page` and imports what it reads into
-   its local copy (`QueueState::import`: the record changed last wins, a
-   finish beats a wait). The Queue tab, the agent
-   notices and the overlap warnings read that copy, so they behave the
-   same whether the runner or the hub lands.
-3. **Doesn't land.** Its local processor's lease is gated
+2. **Mirrors the runner.** It polls `page` and mirrors what it reads
+   into its local copy (`QueueState::mirror`): the runner's state wins,
+   so the entry it tests shows as testing, with its start time, marked
+   `tested_by` the runner's lease owner. The hub never recovers such a
+   run as its own; it puts it back to wait only once it lands itself.
+   One exception: a run whose head the target holds, which the runner
+   still reports as running on the next poll, the hub finishes as merged
+   itself (`MergeQueue::settle_landed_runs`), recorded with the commit
+   that brought the head onto the target and announced like any finish.
+   A runner that pushed its landing and then stopped before saving it
+   would otherwise leave the run testing on the hub for good, and every
+   entry behind it waiting (q824 on 2026-12-03). The check costs one
+   `ls-remote` per poll while a run is under test, and a fetch only when
+   the target moved.
+   A branch left waiting twice keeps its newest push; the older entry
+   fails as superseded by it. The Queue tab, the agent notices and the
+   overlap warnings read that copy, so they behave the same whether the
+   runner or the hub lands, and each open entry says what it waits for
+   (`waits`): `being built and tested on the cloud runner`, `next, after
+   q15 finishes testing`, `waits behind q16 and 2 more`.
+3. **Names the entries.** Every push it sends carries the hub's id, and
+   the runner's copy takes it; an entry queued before (or one whose id
+   the runner had given to another) gets the hub's id on the next poll
+   (`RunnerLink::match_ids`, through `handoff`), unless it is already
+   under test, whose id can't change mid-run: a change by hand on it is
+   answered in the hub's id. So `q808` is `q808` in the tab, in
+   `queue_status` and in the runner's answers.
+4. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no
    fallback (`RunnerLink::without_fallback`): a runner that misses polls
@@ -183,9 +207,86 @@ With the runner on, the hub:
    starts it again every 2 minutes. Only the user's stop opens the gate.
    A lease left by an earlier run of the hub, before a restart, isn't
    taken back while the gate is shut: a gated lease renews only one it
-   holds itself, in this process. A link with a fallback (the library's
+   holds itself, in this process. It lets go of it instead, dated expired
+   (`lease/stale.rs`), so the runner takes it on its next poll rather
+   than waiting out the ttl and the skew (§12). A link with a fallback (the library's
    default) instead takes the lease once the runner missed three polls in
    a row (`FALLBACK_MISSES`) and its lease expired.
+
+### Live feed and progress
+
+The QUEUE tab follows each run as it happens, the way an agent's chat
+shows its work, and shows a bar for every merge in flight.
+
+This design (PR #424, RUS271) was chosen by the channel's coordinator
+over a parallel one (`aura/live-progress-in-the-merge-queue-view-2-rus276`,
+RUS276), which was cancelled in the queue: it builds on the fix that
+makes the tab show the runner's entry under test with one id per entry
+(PR #423), and it covers the live feed from the runner, the IN FLIGHT
+bars and the estimates from recent runs.
+
+Design choices, each one the user can revisit:
+
+- **Four steps.** A run is `merge` (fetch the branch, merge it with the
+  target), `build`, `test` and `land` (push the tested merge to the
+  target, through its PR). The integrator says when each starts
+  (`Feed::stage`), and the run's end ends the last one, passed or failed
+  (`Feed::end`). A run that starts over because the target moved starts
+  its steps over. Each step's start and end are saved on the entry when
+  it finishes (`MergeEntry::stages`), so history keeps them.
+- **The check script narrates; nothing else changes.** While a check
+  runs, its log is followed as it grows (`live::LogTail`, a read every
+  250 ms from where the last stopped). `queue-check: <scope>: ...` and
+  `queue-check: note: ...` lines become feed lines (Postgres starting,
+  aura-db's live tests, what each project builds and tests), with cargo
+  commands said plainly; cargo's `Compiling x` becomes the status;
+  nextest's `Starting N tests` and its `PASS`/`FAIL` lines become the
+  test count, and each failure a red line. The status and count go out
+  at most once a second.
+- **Pushed, not polled.** The runner's node serves its feed on
+  `WS /v1/queue/live` (what it sent so far first, then each event; a
+  ping every 20 s). The hub follows it (`RunnerLink::follow_live`) while
+  its queue has entries waiting or running, so an idle runner can still
+  hibernate, and opens it again after 2 s, doubling to 60 s, when it
+  drops. Each event goes into the hub's own feed under the hub's id for
+  the entry. A step that begins or a run that ends wakes the hub's poll
+  at once (`RunnerLink::poll_now`), so the tab's states follow within a
+  moment; the 15 s poll stays as the fallback, and the runner's page
+  carries a running entry's steps so far, so the bars stay right without
+  the socket. Without a runner, the hub's own processor reports into the
+  same feed: everything downstream reads one source.
+- **What reaches the tab.** Lines, the status and the test count go to
+  every channel on the repo as `ChannelCommand::MergeLive`, between whole
+  queues; a step or an end sends the whole queue again. The queue view
+  carries each waiting and running entry live (`MergeLiveView`): its
+  steps with their usual times, its last 200 feed lines (each under the
+  step it came in), its place in line and when it should start. The feed
+  is memory only (the last 300 step and line events, and each entry's
+  latest status and count); a tab opened mid-run gets that backlog.
+- **The estimate.** A step's usual time is the median of the times it
+  took in the newest 10 landed entries that recorded it
+  (`estimate::expected`), so one cold build or one docs-only change
+  barely moves it. A running bar weighs each step by its usual time: a
+  step done counts whole, the step under way counts its time so far
+  against its usual time, never past 95% of it, and the test step counts
+  its tests run of all when nextest reports them (`progress_at`). Time
+  left is what the step under way has left plus the usual time of the
+  steps after it; once a step runs past its usual time the tab says
+  `longer than usual` instead of guessing. A waiting entry starts when
+  the runs under test have finished, then one usual run per free entry
+  ahead of it (`estimate::starts_at`); none is guessed while the queue
+  holds, nor for a parked entry. Without a landed entry that recorded a
+  step, the bar counts steps alike and only the time so far is shown.
+- **The tab.** `IN FLIGHT`, pinned under the list in at most a third of
+  the panel, has two rows per merge, in the app's info style: its dot,
+  title and `4 min · ~6 min left`, then a bar labeled with the step under
+  way and, in the test step, `812/2115 tests`. A waiting merge shows
+  `#2 in line` (or why it waits) and an empty bar with `starts in ~14
+  min`. The running merge's last row in the list says what it does now.
+  Its detail opens with `LIVE`: each step with its dot, how long it took
+  and what it does, the feed's lines under the step they came in, and
+  the test count and status last. While a merge runs, the tab redraws
+  every second, so the time and the bar move.
 
 ## 5. The lease
 
@@ -223,6 +324,30 @@ that could leak from a public repo.
   lease. Clocks only decide when a lease may be taken over.
 - **Release.** The holder pushes a lease commit with `expires_at` in the
   past, again as a compare and swap.
+- **Never held for good.** A holder that stops renewing without
+  releasing (a crash, a machine gone, a hub closed) loses the lease at
+  `expires_at` plus the skew: the next claim of any other owner that may
+  take leases (a runner, or a hub whose gate is open) takes it at
+  `epoch + 1`. This was checked against the code and is tested
+  (`tests/it/lease.rs`). The one way it could be held for good was a
+  lease commit whose message isn't a lease record (written by hand, or
+  by another version): every claim failed to read it. Such a lease is now
+  held by `unreadable` until 10 minutes (the ttl) after its commit's
+  committer time, then taken like any expired lease
+  (`lease::UNREADABLE_OWNER`). A hub restarted while it landed (its
+  runner stopped) comes back with its runner on and its gate shut; the
+  lease its earlier run left still names it, so the runner waited the
+  full 12 minutes for it (2026-12-03: q819 landed by the hub at 20:55:30,
+  the app restarted, and the runner started q827 only at 21:10:44). Now
+  the restarted hub's first claim lets go of that lease, and the runner
+  lands within a poll (§12).
+- **One hub queue per repo.** A hub opens one queue, and so one
+  `RunnerHook` and one lease owner, per repo: separate clones of the repo
+  share it ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue),
+  "One queue per repo"). A
+  second hub queue of the same repo started the runner again every two
+  minutes, each start replacing the runner's token, which knocked out
+  the other queue's and filled the log with `401 Unauthorized`.
 
 A repo with no remote (a local target) has no runner and no lease; its
 local `ProcessorLock` is enough, as today.
@@ -251,6 +376,8 @@ switch-over, the new owner starts from the union of both (§6).
 | Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
 | Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
 | Runner stopped (HOST tab, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
+| Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left, the app's heal sees merges waiting with none running, restarts the runner after 5 minutes and hands the queue back to the hub 10 minutes after that if it still lands nothing. |
+| Heal restarts a runner | A start of the same spec only answers with the runner the node already runs, stuck or not. So the heal's restart asks the node to replace its runner (`POST /v1/queue/restart`, `RunnerLink::restart`): the stuck processor is stopped, the new runner takes its own lease back and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. A node from before the route answers `404`, and the hub starts the runner as before. |
 
 The one stale case: the runner failed an entry after the hub's last
 mirror, then became unreachable. The hub still has the entry as queued,
@@ -262,7 +389,35 @@ tested. Nothing untested lands either way.
 
 `batch = N` in `.aura/merge-queue.toml` sets the largest batch, at most
 8. The default is 1: no batches, so each entry's own checks pass before
-it lands, one at a time.
+it lands, one at a time. **This repo runs batches of 4** (`batch = 4` in
+its `.aura/merge-queue.toml`, since 2026-12-03, §12): with 15 entries
+waiting at 4 to 5 minutes each, one at a time left the queue an hour
+behind. The queue reads the size from the target's config file at each
+step (`GitIntegrator::configured_batch`), so a change to it takes effect
+on the next run after it lands, with no restart; `batch = 1` turns
+batches off the same way.
+
+### When a batch fails
+
+- **A failing batch never lands a broken entry.** Nothing of a failed
+  batch lands; the target only ever moves to a tested chain tip, in one
+  push. Its entries go back to their places uncharged, and the next run
+  tries half as many (bisection, below) until the culprit runs alone,
+  fails with its own report and is the only entry failed.
+- **A passing entry isn't stuck behind a failing one.** Once the culprit
+  is out, the entries before and after it are tested together again and
+  land; with a culprit at the front, the two behind it land as their own
+  batch (`tests/it/batch.rs`, a culprit in the middle and at the front).
+- **What isn't the entries' fault is decided first.** A conflict, a
+  commit gone, an entry already on the target, a moved branch or a
+  closed PR cuts the chain before anything is tested, and that entry
+  runs on its own next. A failing test is rerun on the target (a broken
+  target parks the queue) and on the batch tip (a flaky test passes),
+  as for one entry. A batch that runs past the entry timeout lands
+  nothing more and the next entry runs alone.
+- **Repeated failures fall back to one at a time.** Every failed run
+  halves the size tried next and every pass grows it by one, so a run of
+  failures soon tests entries alone.
 
 ### Building a batch
 
@@ -363,7 +518,7 @@ Without the adaptive size, batching loses badly once more than a quarter
 of entries fail their checks; with it, the worst case stays within 15% of
 one at a time. `N = 4` gets nearly all of the gain at low failure rates,
 and small batches keep each bisection short; a repo that wants it sets
-it, and the default stays one at a time. Conflicts,
+it (this one does: `batch = 4`), and the default stays one at a time. Conflicts,
 closed PRs and already-landed entries cut the chain before any test, so
 they don't count towards `p`. The history file will tell the real check
 failure rate; until then, 34 of 75 ids not landing today is an upper
@@ -435,7 +590,7 @@ The lease lasts 10 minutes and is renewed every minute
 
 ```toml
 # .aura/merge-queue.toml (the repo's, committed on the target)
-batch = 1                # the default: one at a time; up to 8 tested together
+batch = 4                # this repo's; the default 1 is one at a time; up to 8 tested together
 ```
 
 ## 10. Failure cases
@@ -446,6 +601,8 @@ batch = 1                # the default: one at a time; up to 8 tested together
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
+| Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. |
+| Runner answers but its processor is stuck | Its polls show work that never moves. The app's heal restarts it in place on its node (§6); a stop is bounded (30 s, then the processor is aborted), so a release always ends. Still stuck 10 minutes later, the queue is handed back to the hub. |
 | Runner loses the lease mid-check | The renewal fails; it abandons the run. The atomic push would have been rejected anyway. |
 | Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |
 | GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |
@@ -469,3 +626,28 @@ Each step is its own PR through the queue:
    on `FakeProvider`.
 6. The hub as a client: the journal, mirroring for the Queue tab and
    notices, fallback and hand-back.
+
+## 12. Decisions
+
+- **A restarted hub lets go of its earlier run's lease at once**, rather
+  than leaving it to expire (ttl plus skew, 12 minutes of nothing
+  landing). A gated claim that finds a live lease under its own owner
+  that it doesn't hold in this process releases it with the usual
+  compare-and-swap, dated expired. It is safe because owners are one per
+  queue (`hub:` and a tag of the repo's common dir) and only a processor,
+  holding the repo's OS-level `ProcessorLock`, claims: such a lease was
+  left by a run that is gone. Were that run somehow alive, its fenced
+  push finds the lease moved and lands nothing. A lease already released
+  or expired past the skew is left alone, so polls don't push it again.
+  It assumes no two hubs share an owner, as the lease already does: two
+  hubs of one owner would each renew the other's lease.
+- **This repo tests up to 4 entries together** (`batch = 4`). Four is
+  §7's pick: at 5 to 10% of entries failing their checks it brings test
+  runs per entry down to 0.44 to 0.60, nearly what 8 gets, while each
+  bisection stays two halvings short, and with the adaptive size the
+  worst case stays within 15% of one at a time. The costs: entries of a
+  batch land together only once the whole batch passed, with
+  `--no-fail-fast`, so a failing batch takes longer to report; a flaky
+  test the rerun doesn't catch costs a bisection; PRs show a pending
+  "in a batch" status while tested. If failures climb past a quarter of
+  entries, `batch = 1` turns it off with no restart.

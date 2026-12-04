@@ -293,6 +293,17 @@ hub without a boxd key.
   - A repo's queue is keyed by its common git dir. Every worktree and
     clone path of the repo inside the hub therefore shares one queue and
     one processor.
+  - A separate full clone (a common git dir of its own) whose `origin` is
+    the same repo shares it too: a push from it goes to the queue of the
+    channel project's repo it is a clone of, and a clone's QUEUE tab
+    shows that queue (`factory/repos.rs` `queue_repo`, `RepoKey`). The
+    `origin` is compared normalized: `github.com/<owner>/<name>` for any
+    form of a GitHub URL, host and path for another host, the canonical
+    path for a local one (`aura_exec_merge_queue::forge::origin_key`).
+    Each queue with a cloud runner starts the runner, and each start
+    hands it a fresh token that knocks out the other queue's, so two
+    queues of one repo fought with `401 Unauthorized` errors until a clone
+    shared its repo's queue.
   - Only a `Processor` lands entries, and one exists per repo: it holds an
     OS lock on `merge-queue.lock` for as long as it lives. The lock goes
     with its process however that ends, so nothing refreshes it and no
@@ -457,7 +468,7 @@ build = "cargo build --workspace"  # "" turns the build check off
 test = "cargo test --workspace"    # "" turns the test check off
 check_timeout_secs = 3600
 land = "auto"                      # through the PR (default); "pull_request" requires it; "push" merges straight into the target
-batch = 1                          # entries tested together: 1 (the default) = one at a time; at most 8
+batch = 1                          # entries tested together: 1 (the default) = one at a time; at most 8 (this repo: 4)
 ```
 
 By default each entry is built and tested on its own, merged with the
@@ -465,7 +476,14 @@ latest target, and lands only once its own checks pass; then the next
 one starts. With `batch` above 1, the queue tests up to that many waiting entries as
 one combined merge, lands them together at exactly the tested commit, and
 narrows a failing batch down until its culprit fails on its own, so only
-that entry is failed and reported. Checks get the target commit the merge
+that entry is failed and reported. A failing batch lands nothing and
+charges no entry an attempt; once its culprit is out, the entries around
+it are tested together again and land, so a passing entry is never stuck
+behind a failing one. Conflicts, moved branches and closed PRs cut a
+batch before it is tested; a broken target or a flaky test is diagnosed
+before bisection, as for one entry. This repo runs `batch = 4`
+(2026-12-03): the size is read from the target at each step, so a change
+takes effect once it lands, with no restart. Checks get the target commit the merge
 is onto as `AURA_QUEUE_BASE`. See
 [merge-queue-runner.md §7](../repos/aura-harness/docs/merge-queue-runner.md#7-batching). Hubs from
 before batching reject a `batch` key, so set it only once every hub that
@@ -692,8 +710,8 @@ to open a pull request. Three things keep them in the queue:
   - The branch starts at what is shipped, `origin/<target>` (the target
     `.aura/merge-queue.toml` names, else `main`), never at the shared
     checkout's HEAD, which is often an older member's task branch with
-    commits `origin` lacks. Without that ref it starts at HEAD. It tracks
-    nothing.
+    commits `origin` lacks. Without that ref it starts at the local
+    target branch, and only without that at HEAD. It tracks nothing.
   - The worktree is a checkout of the channel's repository: same history,
     same `origin`, and the same common git dir, which is what the merge
     queue keys on, so `git_ship` from it lands in the channel's queue.
@@ -710,13 +728,73 @@ to open a pull request. Three things keep them in the queue:
     `run_command` work there as in a main checkout. Only a real worktree
     counts: its gitdir must point back at the `.git` file naming it.
   - Archiving a member removes its worktree if it holds no uncommitted
-    work, and keeps it otherwise. The branch and its commits always
-    stay. Restoring the member adds the worktree back on its branch.
+    work, and keeps it otherwise; startup does the same for archived
+    members whose worktree is still there. The branch and its commits
+    stay, and restoring the member adds the worktree back on its
+    branch. The local git worker later deletes member branches no live
+    member owns, but only those whose every commit another branch or
+    tag holds, so no commit is lost (`local_git/sweep.rs`, see
+    `repos/aura-harness/docs/local-git.md`).
+  - A member folder is a worktree or nothing. A folder under
+    `worktrees/` without a `.git` of its own is no checkout: git there
+    walks up to whatever repository holds the data dir, which is the
+    user's checkout when the app runs from it, on `main`. The app made
+    such folders: viewing an archived member re-created its folder empty,
+    a remove that failed halfway left one, and restoring only re-added a
+    worktree whose folder was gone. Now every session open
+    (`agents/worktrees.rs` `session_folder`) and every restore makes a
+    member worktree without `.git` again first: an empty folder is
+    removed, one with files is moved aside to `<id>.stray-<unix secs>`,
+    stale registrations are pruned (`git worktree prune`), the worktree
+    is added on the member's branch, and git must then find the worktree
+    itself as its top. A session never opens in a member folder that
+    can't be made a worktree again. Nothing creates a missing member
+    folder any more.
+  - A member a coordinator spawns with `task` gets its worktree when it
+    joins the channel, and its first session opens only after that, in
+    the worktree (`subagents/spawn.rs` `open_instance`). It used to open
+    first, in the coordinator's folder, the user's checkout, and often
+    worked there until the app restarted.
+  - The git tools guard the user's checkout
+    (`aura-exec-tools/src/git_tool/checkout.rs`). Every one of
+    `git_commit`, `git_push`, `git_commit_push`, `git_ship` and
+    `git_start_task` refuses a workspace without a `.git` of its own.
+    For a channel agent (coordinators and subagents included) the hub
+    also sets a `CheckoutGuard`: the tools refuse the repository top of
+    any project folder, the user's own checkouts, and refuse to commit
+    while `HEAD` is on `main`, `master` or the queue's target. Every
+    refusal comes before anything is staged, and says what to do.
   - A project folder outside git, or a repository with no commit yet,
     keeps the old shared folder. There the hub still doesn't ask an
     agent to ship in a folder another member shares.
+  - A member a coordinator adds with `manage_members` is not added when
+    its worktree can't be made. One that joins through a `task` spawn
+    shares the project folder then (logged), and the guard keeps its
+    commits out of it.
   - A member that joined before worktrees existed keeps the project
     folder it was given; nothing moves it.
+
+### Decisions (agent workspaces and one queue per repo)
+
+The user can change these; each is the safe default chosen.
+
+- **Strays are moved aside, never deleted.** A member folder that lost
+  its `.git` but holds files goes to `<id>.stray-<unix secs>` next to it,
+  with a warning, before the worktree is made again.
+- **Channel agents never commit in the user's checkout.** That includes
+  coordinators and members of older channels that still work in the
+  project folder: they get a clear error and work from their own
+  worktree. Agents outside channels, the dev loop and cloud nodes keep
+  working as before; only the missing-`.git` refusal applies to them,
+  and git failed there already.
+- **A spawn that can't get a worktree still runs.** The `task` join path
+  warns and shares the project folder, protected by the guard;
+  `manage_members` refuses instead.
+- **Clones are matched by `origin`.** A clone whose `origin` points at
+  the user's checkout (not GitHub) gets another key and keeps its own
+  queue, as before; that case starts no runner. When two clones both
+  have queue files, the one opened first keeps landing and the other's
+  file is left as it is.
 
 ## 8. Fewer conflicts between parallel agents
 
@@ -1318,7 +1396,7 @@ an urgent message or notice adds `· urgent`, and the header counts
 | Is each entry gated on build and tests? | Yes. Configured or inferred build and test must pass on the exact commit that lands. A repo with nothing to check merges unchecked, and says so. |
 | How many processors? | One per repo, enforced in the process and across processes, and on the repo's remote by the landing lease. |
 | Where does the queue run? | On a cloud runner, one boxd machine per repo, for a repo on GitHub once a boxd key is set; merges wait for it rather than land on the user's machine, until the user stops it. `AURA_QUEUE_RUNNER=0`, or a repo off GitHub, keeps it on the user's machine. |
-| Tested together or one at a time? | One at a time: each entry lands only once its own checks pass. `batch` in `.aura/merge-queue.toml` tests several together. |
+| Tested together or one at a time? | One at a time by default: each entry lands only once its own checks pass. `batch` in `.aura/merge-queue.toml` tests several together; this repo sets `batch = 4`, so up to four waiting entries are tested as one merge and land together, and a failing batch lands nothing and is halved until its culprit fails alone. |
 | What happens on failure? | The entry is marked failed with its reason, and the reason goes to the owning agent, which is prompted to fix and re-ship. It also shows in the channel's QUEUE tab. |
 | Which branches are protected? | `main` and `master`. Agents can never push them. |
 | What does a new cloud machine start on? | The hub's HEAD, never its uncommitted changes, with GitHub's latest merge queue target (`main` by default) merged on top. If the merge isn't clean, it starts on the hub's commits alone and says why. |

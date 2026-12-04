@@ -18,6 +18,12 @@
 //!   forced: only the lease ref is.
 //! - Clocks decide only when an expired lease may be taken over (after
 //!   [`LeaseTimes::skew`] more); never whether a push lands.
+//! - Nothing holds the lease for good: a holder that stops renewing it
+//!   loses it at expiry plus the skew, to any queue that may take leases,
+//!   and a lease commit that says no record expires [`LeaseTimes::ttl`]
+//!   after its commit ([`UNREADABLE_OWNER`]). A queue that may not take
+//!   the lease lets go of its own owner's live one it doesn't hold, an
+//!   earlier run's, at once (`lease/stale.rs`).
 //! - Taking, renewing and the fenced push are serialized in this process
 //!   (one async lock), so a renewal never races this queue's own landing.
 
@@ -159,8 +165,8 @@ impl RemoteLease {
     async fn remote_git(&self, args: &[&str]) -> Result<git::GitOutput, QueueError> {
         let login = Login::of(self.credentials.as_deref()).await;
         let options = git::Options {
-            author: None,
             login: login.as_ref(),
+            ..git::Options::default()
         };
         git::run_with(&self.top, args, self.git_timeout, options).await
     }
@@ -169,8 +175,8 @@ impl RemoteLease {
     async fn remote_ok(&self, args: &[&str]) -> Result<String, QueueError> {
         let login = Login::of(self.credentials.as_deref()).await;
         let options = git::Options {
-            author: None,
             login: login.as_ref(),
+            ..git::Options::default()
         };
         git::ok_with(&self.top, args, self.git_timeout, options).await
     }
@@ -247,6 +253,9 @@ impl RemoteLease {
             Ok(epoch) => epoch,
             Err(ownership) => {
                 *held = None;
+                if ownership == Ownership::Standby {
+                    self.let_go_of_earlier_run(current.as_ref(), now).await;
+                }
                 return Ok(ownership);
             }
         };
@@ -293,8 +302,9 @@ impl RemoteLease {
         match current {
             // Its own lease: renewed while this queue holds it and it is
             // live, or taken back while this queue may take leases (a
-            // runner after a restart). A hub whose gate is shut leaves the
-            // lease an earlier run of it held to expire: its runner lands.
+            // runner after a restart). A hub whose gate is shut lets go of
+            // the lease an earlier run of it held (`stale.rs`): its runner
+            // lands.
             Some(found)
                 if own(found)
                     && (self.may_take() || (holding && now < found.record.expires_at)) =>
@@ -371,17 +381,13 @@ impl RemoteLease {
         let spec = format!("+{LEASE_REF}:refs/aura-queue/lease-seen");
         let args = [&git::FETCH_ARGS[..], &[&self.remote, &spec]].concat();
         self.remote_ok(&args).await?;
-        let message = git::ok(
+        let said = git::ok(
             &self.top,
-            &["log", "-1", "--format=%B", &sha],
+            &["log", "-1", "--format=%ct%n%B", &sha],
             self.git_timeout,
         )
         .await?;
-        let record = serde_json::from_str(&message).map_err(|e| {
-            QueueError::Corrupt(format!(
-                "the lease at {LEASE_REF} ({sha}) is not a lease: {e}"
-            ))
-        })?;
+        let record = record_of(&said, &sha, self.times.ttl);
         Ok(Some(Held { sha, record }))
     }
 
@@ -444,44 +450,36 @@ fn fenced_outcome(pushed: &git::GitOutput) -> Option<Fenced> {
     rejected(pushed).then_some(Fenced::Moved)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Who holds a lease whose commit says no [`LeaseRecord`].
+pub const UNREADABLE_OWNER: &str = "unreadable";
 
-    fn output(ok: bool, stdout: &str) -> git::GitOutput {
-        git::GitOutput {
-            ok,
-            stdout: stdout.to_string(),
-            stderr: String::new(),
+/// The record of lease commit `sha`, from `said`: its committer time
+/// (unix seconds) on the first line, its message after. A message that
+/// is no record (written by hand, or by a future version) is held by
+/// [`UNREADABLE_OWNER`] at epoch 0 until `ttl` after its commit, so any
+/// queue may take it over once that passed, plus the skew, as an expired
+/// lease of anyone: an unreadable lease never holds the landing for good.
+fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
+    let (time, message) = said.split_once('\n').unwrap_or((said, ""));
+    match serde_json::from_str(message.trim()) {
+        Ok(record) => record,
+        Err(error) => {
+            let committed = time
+                .trim()
+                .parse::<i64>()
+                .ok()
+                .and_then(|secs| DateTime::from_timestamp(secs, 0))
+                .unwrap_or(DateTime::<Utc>::UNIX_EPOCH);
+            tracing::warn!(%sha, %error, "The landing lease is not a lease record; it expires as one written when its commit was");
+            LeaseRecord {
+                owner: UNREADABLE_OWNER.to_string(),
+                epoch: 0,
+                expires_at: committed + ttl,
+            }
         }
     }
-
-    #[test]
-    fn a_stale_lease_means_this_queue_no_longer_owns_the_landing() {
-        let said = "To origin\n!\tabc:refs/heads/main\t[rejected] (atomic push failed)\n\
-                    !\tdef:refs/aura-queue/lease\t[rejected] (stale info)\nDone";
-        assert_eq!(fenced_outcome(&output(false, said)), Some(Fenced::NotOwner));
-    }
-
-    #[test]
-    fn a_target_that_moved_is_tried_again() {
-        let said = "To origin\n!\tabc:refs/heads/main\t[rejected] (non-fast-forward)\n\
-                    !\tdef:refs/aura-queue/lease\t[rejected] (atomic push failed)\nDone";
-        assert_eq!(fenced_outcome(&output(false, said)), Some(Fenced::Moved));
-        assert_eq!(fenced_outcome(&output(true, "")), Some(Fenced::Pushed));
-        assert_eq!(fenced_outcome(&output(false, "fatal: no remote")), None);
-    }
-
-    #[test]
-    fn a_lease_record_round_trips_through_its_commit_message() {
-        let record = LeaseRecord {
-            owner: "runner:aura-queue-o-r".to_string(),
-            epoch: 7,
-            expires_at: DateTime::parse_from_rfc3339("2026-11-29T05:10:00Z")
-                .unwrap()
-                .with_timezone(&Utc),
-        };
-        let text = serde_json::to_string(&record).unwrap();
-        assert_eq!(serde_json::from_str::<LeaseRecord>(&text).unwrap(), record);
-    }
 }
+
+mod stale;
+#[cfg(test)]
+mod tests;

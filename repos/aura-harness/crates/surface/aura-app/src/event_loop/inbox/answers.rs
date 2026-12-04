@@ -44,7 +44,9 @@ pub(crate) fn answer_seen(hub: &AgentHub, agent_id: AgentId, messages: &[Message
 /// (its last text, after its last tool call): those are its last words,
 /// whatever the copy of its conversation, which can be the one an
 /// earlier turn left when this turn's copy failed, holds. A turn that
-/// answers several senders gives each its own part ([`super::parts`]).
+/// answers several senders gives each its own part ([`super::parts`]),
+/// and a follow-up the report on the work it followed up covers gets no
+/// reply of its own ([`super::follow_up::covered`]).
 pub(crate) fn answer_turn(
     hub: &AgentHub,
     agent_id: AgentId,
@@ -52,7 +54,7 @@ pub(crate) fn answer_turn(
     said: Option<&str>,
 ) {
     let streamed = said.filter(|said| !said.trim().is_empty());
-    let answered = take_answered(hub, agent_id, messages);
+    let answered = super::follow_up::covered(take_answered(hub, agent_id, messages));
     let codes = super::parts::sender_codes(hub, &answered);
     for (owed, at) in answered {
         let said = streamed

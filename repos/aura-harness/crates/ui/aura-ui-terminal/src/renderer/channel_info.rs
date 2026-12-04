@@ -225,10 +225,12 @@ fn section_rows(
             }
         }
         InfoSection::Members => {
-            let count = channel.members.len();
+            let count = (channel.members.iter())
+                .filter(|member| member.system.is_none())
+                .count();
             let unit = if count == 1 { "agent" } else { "agents" };
             info.text(&format!("{count} {unit}"), Value::Quiet);
-            agents.extend(0..count);
+            agents.extend(0..channel.members.len());
         }
         InfoSection::Project => project_lines(&mut info, channel),
         InfoSection::Placement => placement_lines(&mut info, channel),

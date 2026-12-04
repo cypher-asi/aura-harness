@@ -185,6 +185,30 @@ fn a_repo_without_origin_starts_members_at_its_head() {
 }
 
 #[test]
+fn a_repo_without_origin_starts_members_at_its_target_not_a_feature_head() {
+    if !has_git() {
+        return;
+    }
+    let (_root, repo, _origin, data) = project();
+    git(&repo, &["remote", "remove", "origin"]);
+    let target = git(&repo, &["rev-parse", "main"]);
+    git(
+        &repo,
+        &["checkout", "-q", "-b", "aura/archive-finished-members"],
+    );
+    std::fs::write(repo.join("feature.txt"), "unlanded\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "feature work"]);
+
+    let worktree = member_worktree_path(&data, "cdcd8888");
+    let folder = provision_member_worktree(&repo, &worktree, "aura/reviewer-cdcd8888")
+        .unwrap()
+        .unwrap();
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), target);
+    assert!(!folder.join("feature.txt").exists());
+}
+
+#[test]
 fn a_folder_outside_git_gets_no_worktree() {
     let dir = tempfile::tempdir().unwrap();
     let got = provision_member_worktree(dir.path(), &dir.path().join("w"), "aura/x").unwrap();
@@ -221,3 +245,88 @@ fn archiving_removes_a_clean_worktree_keeps_a_dirty_one_and_always_the_branch() 
         "aura/a-dddd4444"
     );
 }
+
+#[test]
+fn an_emptied_worktree_folder_is_made_a_worktree_again() {
+    if !has_git() {
+        return;
+    }
+    let (_root, repo, _origin, data) = project();
+    let worktree = member_worktree_path(&data, "a1a1a1a1");
+    provision_member_worktree(&repo, &worktree, "aura/x-a1a1a1a1").unwrap();
+    assert_eq!(remove_member_worktree(&worktree).unwrap(), Removal::Removed);
+    // Viewing the archived member, or a sandbox, made the folder again.
+    std::fs::create_dir_all(&worktree).unwrap();
+
+    let folder = provision_member_worktree(&repo, &worktree, "aura/x-a1a1a1a1")
+        .unwrap()
+        .unwrap();
+    assert_eq!(folder, worktree);
+    assert_eq!(
+        git(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "aura/x-a1a1a1a1"
+    );
+}
+
+#[test]
+fn a_worktree_that_lost_its_git_is_moved_aside_and_made_again() {
+    if !has_git() {
+        return;
+    }
+    let (_root, repo, _origin, _data) = project();
+    // The app's data dir inside the user's checkout, as when it runs
+    // from it: a member folder without `.git` resolves to the checkout.
+    let data = repo.join("aura_data");
+    let worktree = member_worktree_path(&data, "b2b2b2b2");
+    provision_member_worktree(&repo, &worktree, "aura/x-b2b2b2b2").unwrap();
+    std::fs::write(worktree.join("wip.txt"), "unsaved\n").unwrap();
+    std::fs::remove_file(worktree.join(".git")).unwrap();
+    let canonical_repo = repo.canonicalize().unwrap();
+    assert_eq!(
+        Path::new(&git(&worktree, &["rev-parse", "--show-toplevel"])),
+        canonical_repo,
+        "the bug: git reaches the user's checkout"
+    );
+
+    provision_member_worktree(&repo, &worktree, "aura/x-b2b2b2b2").unwrap();
+    assert_eq!(
+        Path::new(&git(&worktree, &["rev-parse", "--show-toplevel"])),
+        worktree.canonicalize().unwrap()
+    );
+    assert_eq!(
+        git(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "aura/x-b2b2b2b2"
+    );
+    // Its files were moved aside, not deleted.
+    let aside: Vec<PathBuf> = std::fs::read_dir(data.join("worktrees"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains("b2b2b2b2.stray-"))
+        .collect();
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert!(aside[0].join("wip.txt").exists());
+}
+
+#[test]
+fn the_shared_checkouts_are_the_project_folders_repository_tops() {
+    if !has_git() {
+        return;
+    }
+    let (root, repo, _origin, _data) = project();
+    let outside = root.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    let app = repo.join("app");
+    let tops = shared_checkouts([repo.as_path(), app.as_path(), outside.as_path()]);
+    assert_eq!(tops, [repo.canonicalize().unwrap()]);
+}
+
+#[test]
+fn a_member_worktree_root_is_its_first_folder_under_worktrees() {
+    let data = Path::new("/data");
+    let worktree = member_worktree_root(data, Path::new("/data/worktrees/abcd/app/src"));
+    assert_eq!(worktree, Path::new("/data/worktrees/abcd"));
+    let other = member_worktree_root(data, Path::new("/elsewhere/app"));
+    assert_eq!(other, Path::new("/elsewhere/app"));
+}
+
+mod misplaced;

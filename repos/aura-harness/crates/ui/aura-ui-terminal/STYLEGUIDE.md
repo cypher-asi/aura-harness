@@ -283,33 +283,40 @@ above it runs the full height of the column.
 │              │ ├──────────────────────────────────────┤
 │              │ │ > message                            │
 └──────────────┘ └──────────────────────────────────────┘
- ⌂   ▓☺▓  ⚙  PROFILE qwen3:4b · auto thinking   ● Ready
+  ⌂    ☺▓   ⚙     qwen3:4b · auto thinking   ● Ready
 ```
 
-- **Cells**: four columns each, a blank column, the icon's two columns
-  and a blank column, so a front end painting the icon has its second
-  cell blank. The cells are one blank column apart. A cell the lane
-  can't fit is left out.
-- **Colors**: the app in front takes the accent (`success`), the others
-  `muted`. The pointer fills its cell with `surface_hover`, the same as
-  a list row.
-- **The name**: neither front end has tooltips, so the pointer on an
-  icon writes the app's name in `muted` one blank column after the last
-  icon, cut to the lane. Nothing is written while the pointer is
-  elsewhere, and a click on the name or a gap switches nothing.
+- **Cells**: each is the design system's square icon-only button
+  (`Button::square`, `ButtonSize::Square`): the icon's own two columns
+  on one row, with no padding. A cell is about twice as tall as it is
+  wide, so that is the grid's square, and every icon's cell is the same
+  size. A front end painting the icon draws it at the small icon's size
+  (`IconSize::Small.pixels`) in the middle of the cell, over its second
+  column, which is left blank. The cells are three blank columns apart. A cell
+  the lane can't fit is left out.
+- **Colors**: a button's. At rest the icon is `muted` on no fill; under
+  the pointer it takes the button's hover (`list_primary` on
+  `surface_hover`). The app in front stays in the accent (`success`),
+  under the pointer too.
+- **No text on hover**: the pointer on an icon only fills its cell; the
+  dock writes no name or tooltip beside it, and a click on a gap
+  switches nothing.
 - The dock shows whenever the left column does.
 
-**Decisions** (RUS258; change them here and in
+**Decisions** (RUS258, RUS281; change them here and in
 `renderer/shell/dock.rs`):
 
-- The icons are left-aligned, starting one column in from the lane
-  (`EDGE_INSET`), as the footer under the Chat column starts its model
-  selector. Each icon then sits two columns in from the panel's side
-  border, where a list row's text starts.
-- The cells are spaced one column apart (`CELL_GAP`), the gap between
-  panels side by side.
-- The app's name under the pointer stands in for a tooltip, in the lane
-  itself, so it never covers a panel.
+- The icons are left-aligned, the first cell two columns in from the
+  lane (`LEAD`: the footer's `EDGE_INSET` and a blank column), so each
+  icon sits two columns in from the panel's side border, where a list
+  row's text starts.
+- The cells are spaced three columns apart (`CELL_GAP`), keeping the
+  icons five columns apart.
+- Hovering an icon shows no text beside it (RUS281): the icons speak for
+  themselves, and the shortcuts and `/help` name the apps.
+- Two columns by one row is the dock's square: square to within a pixel
+  or two at every font size, and the icon inside it is drawn exactly
+  square at the small icon's size (RUS287).
 
 ### Panel Headers
 
@@ -1442,14 +1449,17 @@ let (icon, color) = match status {
 
 `aura-desktop` paints the same cell grid, so it follows this guide. Panel
 item lines marked as content are drawn in the proportional face at the
-grid size, in the columns they already occupy; prose keeps its own size.
+grid size, in the columns they already occupy; prose outside the chat,
+in a plan document or an empty channel's welcome, keeps its own size.
 The words of a row's badge (plan mode's `(P)`, another user's name,
 `zOS`) are marked with the name before them (`components::RowBadge`),
 so they follow the name as it is set instead of keeping the columns
 after its cells; a shape, such as BENCH's fold chevron, keeps to its
 cells.
 
-The native chat (`docs/desktop-native-chat.md`) sets its text in the
+The native chat (`docs/desktop-native-chat.md`) is the desktop's only
+chat: the window always draws the conversation, and the grid's chat it
+replaced is gone. It sets its text in the
 chat's column as the grid lays it out (`HostedChat::text`): the same
 side padding, width limit and centering, so its lines wrap where the
 grid's do: in pixels, the column's left edge is its first cell's

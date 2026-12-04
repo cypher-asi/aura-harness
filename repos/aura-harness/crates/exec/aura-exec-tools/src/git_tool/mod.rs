@@ -14,6 +14,9 @@
 //!   rooted workspace. No caller-supplied cwd is honored, and git never
 //!   looks above the root for a repository: a root that isn't the top of
 //!   its own repository fails instead of committing the checkout around it.
+//! - Refuses, before git runs, a workspace without a `.git` of its own,
+//!   and under a [`CheckoutGuard`] the user's own checkout and commits on
+//!   the queue's target ([`mod@checkout`]).
 //! - Restricts itself to the allow-listed subcommand (`add`, `commit`,
 //!   `push`, `fetch` and `merge` for `git_ship`'s pull, plus the
 //!   read-only helpers `diff --cached`, `rev-parse` and `remote get-url`
@@ -70,6 +73,7 @@ use thiserror::Error;
 use crate::error::ToolError;
 
 mod branches;
+mod checkout;
 mod commit;
 mod commit_push;
 mod executor;
@@ -87,6 +91,7 @@ mod tools_start;
 mod tests;
 
 pub use branches::{agent_code, allowed_by_pin, start_task_branch, task_branch, Started};
+pub use checkout::CheckoutGuard;
 pub use commit::{git_commit_credited, git_commit_impl};
 pub use commit_push::git_commit_push_impl;
 pub use push::git_push_impl;
@@ -108,6 +113,24 @@ pub use tools_start::GitStartTaskTool;
 pub enum GitToolError {
     #[error("git subcommand '{0}' is not on the allow-list (add, commit, push)")]
     DisallowedSubcommand(String),
+
+    /// The workspace has no `.git` of its own: git would find the
+    /// checkout around it. Nothing was committed, pushed or branched.
+    #[error(
+        "{workspace} is not a git checkout of its own (it has no .git), so nothing was \
+         committed, pushed or branched: git there would reach the checkout around it. Work \
+         in your own worktree or clone, or ask the coordinator for one"
+    )]
+    NotOwnCheckout { workspace: String },
+
+    /// The workspace is the user's own checkout. Nothing was committed,
+    /// pushed or branched.
+    #[error(
+        "{workspace} is the user's own checkout, which agents never commit, push or branch \
+         in: other work sits there uncommitted. Nothing was done. Work in your own worktree \
+         (your channel block names it), or ask the coordinator for one"
+    )]
+    SharedCheckout { workspace: String },
 
     #[error("missing required argument: {0}")]
     MissingArg(&'static str),
@@ -248,6 +271,9 @@ impl From<GitToolError> for ToolError {
             err @ (GitToolError::DetachedHead
             | GitToolError::BranchNotAllowed { .. }
             | GitToolError::ProtectedBranch { .. }) => Self::InvalidArguments(err.to_string()),
+            err @ (GitToolError::NotOwnCheckout { .. } | GitToolError::SharedCheckout { .. }) => {
+                Self::CommandFailed(err.to_string())
+            }
             err @ (GitToolError::NoOrigin
             | GitToolError::Unauthorized { .. }
             | GitToolError::MergeConflict { .. }

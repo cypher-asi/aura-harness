@@ -2,18 +2,18 @@
 //! the agents they spawned, with "+ New project" pinned to the bottom.
 
 use super::drop_marks::drop_line_at;
-use super::{agent_badge, agent_cloud, split_pinned, working_icon};
+use super::{agent_badge, agent_cloud, fold_icon, new_row, row_icon, split_pinned, working_icon};
 pub(in crate::renderer) use crate::components::DROP_RAIL;
-use crate::components::{cell_style, format_ago, CellState, RowBadge, StatusDot, StatusIcon};
+use crate::components::{format_ago, CellState, RowBadge, StatusDot, StatusIcon};
 use crate::renderer::chrome::Body;
 use crate::view::{ItemBadge, ItemButton, ItemCloud, ListItem, ListRow, ListView, RowEnd};
 use crate::{
     animation::AURA_WIDTH,
-    app::{AgentButton, AgentsTab, HoverTarget, MenuTarget, ProjectListRow},
+    app::{project_add_button, AgentButton, AgentsTab, HoverTarget, MenuTarget, ProjectListRow},
     App, Icon, PaneTab, Theme,
 };
 use aura_core_types::time::now_ms;
-use ratatui::{layout::Rect, style::Style, Frame};
+use ratatui::{layout::Rect, Frame};
 use std::ops::Range;
 
 /// Draw the PROJECTS tab into `body`, the inside of the panel bordered
@@ -45,8 +45,9 @@ pub(super) fn render_projects(
     body.draw_list(frame, app, (tab, list), theme);
 }
 
-/// A project is its own row under a folder icon, with a "+" on the right
-/// that adds an agent to it, and its agents below it, each followed by
+/// A project is its own row under a folder icon, its name in a heading's
+/// gray capitals, with a small "+" button on the right that adds an agent
+/// to it, and its agents below it, each followed by
 /// the agents it spawned indented further. Each agent shows how long ago
 /// it was last active on the right, then its code, padded so the codes
 /// line up; a row too narrow to leave its name four columns beside the
@@ -257,7 +258,7 @@ impl<'s> Swarm<'s> {
             } else {
                 Icon::Folder
             };
-            StatusIcon::new(app.icon(folder), theme.colors.muted)
+            row_icon(app, folder, theme)
         };
         self.project_item(&project_label(&app.agents()[root]), icon, state)
     }
@@ -269,20 +270,20 @@ impl<'s> Swarm<'s> {
             .get(project)
             .map(|p| p.name.to_uppercase())
             .unwrap_or_default();
-        let icon = StatusIcon::new(self.app.icon(Icon::Folder), self.theme.colors.muted);
+        let icon = row_icon(self.app, Icon::Folder, self.theme);
         self.project_item(&name, icon, state)
     }
 
-    /// A project row: its folder, its name, and "+" at the right, lit
-    /// while the pointer is on it.
+    /// A project row: its folder, its name as a heading over its agents,
+    /// and the "+" button at the right, lit while the pointer is on it.
     fn project_item(&self, name: &str, icon: StatusIcon, state: RowState) -> ListItem {
         let cell = CellState::of(state.is_selected, state.is_hovered);
-        let mut item = ListItem::new(cell, icon, name);
-        item.end = Some(RowEnd::Text(self.app.icon(Icon::Add).into()));
-        if state.add_hovered {
-            item.end_color = Some(self.theme.colors.foreground);
+        let add = project_add_button().with_hover(state.add_hovered);
+        ListItem {
+            heading: true,
+            end: Some(RowEnd::Button(add)),
+            ..ListItem::new(cell, icon, name)
         }
-        item
     }
 
     fn agent_line(&self, index: usize, row_index: usize, state: RowState) -> ListItem {
@@ -306,24 +307,14 @@ impl<'s> Swarm<'s> {
             color: cloud.color,
         });
         item.end = ago.map(RowEnd::Text);
-        // The buttons show only under the pointer, muted like the time,
-        // and the one that is hovered lights up. A selected row's time
-        // is the selection color, which the button takes too.
+        // The buttons show only under the pointer, at rest like the time,
+        // and the one that is hovered lights up (`ListItem::buttons`).
         if state.pointer_on_row {
-            let time = if state.is_selected {
-                theme.colors.on_selection
-            } else {
-                theme.colors.muted
-            };
             item.buttons = AgentButton::ALL
                 .into_iter()
-                .map(|button| ItemButton {
-                    kind: button,
-                    color: if self.button_hovered(button, row_index) && !state.is_selected {
-                        theme.colors.foreground
-                    } else {
-                        time
-                    },
+                .map(|kind| ItemButton {
+                    kind,
+                    hovered: self.button_hovered(kind, row_index),
                 })
                 .collect();
         }
@@ -332,16 +323,13 @@ impl<'s> Swarm<'s> {
 
     /// The icon column of the agent at `index`: the spinner while it
     /// works, the red failed dot once its work failed, else its fold
-    /// marker, ▾ over its spawns or ▸ folded over them, blank without any.
+    /// marker, the fold chevron open over its spawns or folded over them
+    /// ([`fold_icon`]), blank without any.
     fn agent_icon(&self, index: usize) -> StatusIcon {
         let app = self.app;
-        let marker = app.agent_has_spawns(index).then(|| {
-            if app.agent_folded(index) {
-                "▸"
-            } else {
-                "▾"
-            }
-        });
+        let marker = app
+            .agent_has_spawns(index)
+            .then(|| fold_icon(app, !app.agent_folded(index), self.theme));
         // A busy agent's spinner sits in the icon column and stands in
         // for its fold marker, open or folded; clicking it still
         // folds, as `fold_marker_at` says.
@@ -353,26 +341,13 @@ impl<'s> Swarm<'s> {
             let dot = StatusDot::Failed;
             StatusIcon::new(dot.glyph(), dot.color(self.theme))
         } else {
-            StatusIcon::new(marker.unwrap_or(""), self.theme.colors.muted)
+            marker.unwrap_or_else(|| StatusIcon::new("", self.theme.colors.muted))
         }
     }
 
     fn new_project_line(&self, state: RowState) -> ListItem {
-        let theme = self.theme;
-        let cell = cell_style(
-            theme,
-            CellState::of(state.is_selected, state.is_hovered),
-            Style::default().fg(theme.colors.muted),
-        );
-        let icon = StatusIcon::new(
-            self.app.icon(Icon::Add),
-            cell.text.fg.unwrap_or(theme.colors.muted),
-        );
-        ListItem::new(
-            CellState::of(state.is_selected, state.is_hovered),
-            icon,
-            "New project",
-        )
+        let cell = CellState::of(state.is_selected, state.is_hovered);
+        new_row(self.app, cell, "New project", self.theme)
     }
 }
 

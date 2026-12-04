@@ -6,7 +6,7 @@
 //! ever grow, so a tab never loses what it scrolled to.
 
 use super::view::queue_view;
-use aura_exec_merge_queue::MergeQueue;
+use aura_exec_merge_queue::{EntryId, MergeQueue, QueuePage};
 use aura_ui::events::{HistoryClearedView, MergeQueueView};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
@@ -62,6 +62,8 @@ pub(crate) async fn views(
             Entry::Vacant(slot) => {
                 let page = queue.page(window).await;
                 let mut view = queue_view(target, &repo, &page.entries, page.older, web.clone());
+                with_waits(&mut view, &page, target);
+                view.live = super::live::live_views(&page, queue.feed(), chrono::Utc::now());
                 view.broken = page.held;
                 view.paused = page
                     .paused
@@ -74,6 +76,15 @@ pub(crate) async fn views(
         out.push((channel_id, view));
     }
     out
+}
+
+/// Say under each open entry of `view` what it waits for, as `page` of
+/// the queue merging into `target` has it now.
+fn with_waits(view: &mut MergeQueueView, page: &QueuePage, target: &str) {
+    let mut waits = aura_exec_merge_queue::waits(page, target, chrono::Utc::now());
+    for entry in &mut view.entries {
+        entry.waiting = waits.remove(&EntryId::new(entry.id.as_str()));
+    }
 }
 
 /// The last clear of a queue's history as QUEUE shows it.
@@ -101,6 +112,44 @@ mod tests {
         assert_eq!(view.by, "the user");
         assert_eq!(view.at, "2023-11-14T22:13:20+00:00");
         assert_eq!(view.merges, 12);
+    }
+
+    #[test]
+    fn each_open_entry_of_the_view_says_what_it_waits_for() {
+        use aura_exec_merge_queue::{MergeRequest, Origin, QueueState, QueuedPush};
+        let now = chrono::Utc::now();
+        let mut state = QueueState::default();
+        for branch in ["aura/a", "aura/b"] {
+            let push = QueuedPush {
+                branch: branch.to_string(),
+                head: format!("{branch}-head"),
+                remote: None,
+            };
+            let origin = Origin::default();
+            state.enqueue(MergeRequest { push, origin }, now);
+        }
+        state.claim_next(now);
+        if let Some(running) = state.entries.first_mut() {
+            running.tested_by = Some("runner:m1".to_string());
+        }
+        let page = QueuePage {
+            entries: state.entries.clone(),
+            ..QueuePage::default()
+        };
+        let mut view = queue_view("main", "/repo", &page.entries, 0, None);
+        with_waits(&mut view, &page, "main");
+        let said: Vec<(&str, Option<&str>)> = view
+            .entries
+            .iter()
+            .map(|entry| (entry.id.as_str(), entry.waiting.as_deref()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("q2", Some("next, after q1 finishes testing")),
+                ("q1", Some("being built and tested on the cloud runner")),
+            ]
+        );
     }
 
     #[test]

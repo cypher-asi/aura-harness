@@ -1,8 +1,11 @@
-//! A button in the design system's two sizes: the one way a row, a
-//! heading, a bar or a dialog draws something to click.
+//! A button in the design system's sizes: the one way a row, a heading,
+//! a bar, a dialog or the dock draws something to click.
 //!
 //! It shows an icon, a label, or both, padded on each side by its size
-//! ([`ButtonSize::padding`]), one row tall. At rest it is the muted gray
+//! ([`ButtonSize::padding`]), one row tall. A square button
+//! ([`Button::square`], [`ButtonSize::Square`]) is an icon alone with no
+//! padding: an [`IconView`] Small, [`ICON_COLUMNS`] by one row, square on
+//! the grid. At rest it is the muted gray
 //! on no fill; under the pointer the item gray on the hover fill; once
 //! what it did worked ([`Button::done`]) the accent. A button may be
 //! given a content width ([`Button::with_content_width`]) to centre in,
@@ -13,9 +16,11 @@
 //!  ⧉ Copy       Small, icon and label
 //!   ⧉ Copy      Large
 //!  ✕            Small, icon only
+//! ✕·            Square: the icon's two columns, no padding
 //! ```
 
-use crate::design::{self, ButtonSize};
+use super::icon_view::IconView;
+use crate::design::{self, ButtonSize, IconSize, ICON_COLUMNS};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
 use ratatui::style::Style;
@@ -64,6 +69,13 @@ impl Button {
         }
     }
 
+    /// A square icon-only button showing `icon`, at rest: the small icon
+    /// in its [`ICON_COLUMNS`] by one row, with no padding.
+    #[must_use]
+    pub const fn square(icon: Icon) -> Self {
+        Self::new(ButtonContent::Icon(icon), ButtonSize::Square)
+    }
+
     /// The same button, lit or not as under the pointer.
     #[must_use]
     pub const fn with_hover(mut self, hovered: bool) -> Self {
@@ -103,19 +115,49 @@ impl Button {
     /// icons.
     #[must_use]
     pub fn width(&self) -> usize {
+        if let Some(icon) = self.square_icon() {
+            return icon.width();
+        }
         let content = UnicodeWidthStr::width(self.content_text(false).as_str());
-        content.max(self.content_width) + 2 * self.size.padding()
+        content.max(self.room()) + 2 * self.size.padding()
     }
 
-    /// What it writes, padding included, the content centred.
+    /// What it writes, padding included, the content centred. A square
+    /// icon button writes its [`IconView`]: the glyph, then the blank
+    /// cell a front end that draws icons draws it across.
     #[must_use]
     pub fn text(&self, hosted: bool) -> String {
+        if let Some(icon) = self.square_icon() {
+            return icon.text(hosted);
+        }
         let content = self.content_text(hosted);
         let drawn = UnicodeWidthStr::width(self.content_text(false).as_str());
-        let room = drawn.max(self.content_width);
+        let room = drawn.max(self.room());
         let before = (room - drawn) / 2 + self.size.padding();
         let after = room - drawn - (room - drawn) / 2 + self.size.padding();
         format!("{}{content}{}", " ".repeat(before), " ".repeat(after))
+    }
+
+    /// The small icon a square button shows, when it shows one alone.
+    /// Its color is the button's style's, so it is left unset here.
+    fn square_icon(&self) -> Option<IconView> {
+        match (&self.content, self.size) {
+            (ButtonContent::Icon(icon), ButtonSize::Square) => Some(IconView::new(
+                *icon,
+                IconSize::Small,
+                ratatui::style::Color::Reset,
+            )),
+            _ => None,
+        }
+    }
+
+    /// Columns the content is centred in: its content width, and at
+    /// least the icon column for a square button.
+    fn room(&self) -> usize {
+        match self.size {
+            ButtonSize::Square => self.content_width.max(ICON_COLUMNS),
+            ButtonSize::Small | ButtonSize::Large => self.content_width,
+        }
     }
 
     /// Its style: at rest, lit or done.
@@ -185,5 +227,58 @@ mod tests {
         assert_eq!(lit.fg, Some(theme.colors.list_primary));
         let done = rest.with_done(true).style(&theme);
         assert_eq!(done.fg, Some(theme.colors.success));
+    }
+
+    #[test]
+    fn a_square_button_is_the_small_icons_columns_drawn_or_hosted() {
+        for icon in Icon::ALL {
+            let button = Button::square(icon);
+            assert_eq!(button.width(), ICON_COLUMNS, "{icon:?}");
+            for hosted in [false, true] {
+                let text = button.text(hosted);
+                assert_eq!(
+                    UnicodeWidthStr::width(text.as_str()),
+                    ICON_COLUMNS,
+                    "{icon:?} hosted {hosted}: {text:?}"
+                );
+                let view = IconView::new(icon, IconSize::Small, ratatui::style::Color::Reset);
+                assert_eq!(text, view.text(hosted), "{icon:?} hosted {hosted}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hosted_square_button_has_the_blank_cell_its_icon_is_drawn_across() {
+        let text = Button::square(Icon::Home).text(true);
+        assert!(text.starts_with(Icon::Home.hosted()), "{text:?}");
+        assert!(text.ends_with(' '), "{text:?}");
+    }
+
+    #[test]
+    fn a_square_button_has_no_padding_where_small_and_large_do() {
+        let square = Button::square(Icon::Close).text(false);
+        assert!(square.starts_with(Icon::Close.glyph(false)), "{square:?}");
+        assert_eq!(square, format!("{} ", Icon::Close.glyph(false)));
+        for size in [ButtonSize::Small, ButtonSize::Large] {
+            let padded = Button::new(ButtonContent::Icon(Icon::Close), size).text(false);
+            assert!(padded.starts_with(' '), "{size:?}: {padded:?}");
+        }
+    }
+
+    #[test]
+    fn a_square_label_is_centred_in_the_icon_column() {
+        let initial = Button::new(ButtonContent::Label("H".into()), ButtonSize::Square);
+        assert_eq!(initial.text(false), "H ");
+        assert_eq!(initial.width(), ICON_COLUMNS);
+    }
+
+    #[test]
+    fn a_square_button_lights_with_the_buttons_hover_fill() {
+        let theme = Theme::default();
+        let rest = Button::square(Icon::Settings);
+        assert_eq!(rest.style(&theme), design::button_text(&theme));
+        let lit = rest.with_hover(true).style(&theme);
+        assert_eq!(lit, design::button_hover(&theme));
+        assert_eq!(lit.bg, Some(theme.colors.surface_hover));
     }
 }

@@ -57,6 +57,7 @@ impl LoopTimings {
     /// Note that the loop spent `took` on one event of `kind`, logging it
     /// when it was slow.
     pub(crate) fn record(&self, kind: &'static str, took: Duration) {
+        crate::app_log::swarm::loop_ended(kind, took);
         if took >= SLOW_EVENT {
             let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
             warn!(kind, ms, "The event loop was held up by one event");

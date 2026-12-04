@@ -89,8 +89,29 @@ fn entry_lines(
         None => {}
     }
     failure_first(info, entry, theme);
+    live_first(info, queue, entry, theme, marks);
     entry_facts(info, entry, marks);
     action_lines(info, entry, marks);
+}
+
+/// A waiting or running merge's run as it happens, before its facts
+/// ([`super::feed`]); the tab redraws every second while it runs.
+fn live_first(
+    info: &mut Info<'_>,
+    queue: Option<&MergeQueueView>,
+    entry: &MergeEntryView,
+    theme: &Theme,
+    marks: &mut Marks<'_>,
+) {
+    let live = queue.and_then(|queue| queue.live.iter().find(|live| live.id == entry.id));
+    let Some(live) = live else {
+        return;
+    };
+    let now = marks.look.now.timestamp();
+    super::feed::live_section(info, live, entry.waiting.as_deref(), theme, now);
+    if live.running {
+        marks.due_in(std::time::Duration::from_secs(1));
+    }
 }
 
 /// What can be done to `entry` by hand, each a button of its own line
@@ -138,7 +159,8 @@ fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>) {
     marks.links.push((line, format!("{AGENT_LINK_SCHEME}{id}")));
 }
 
-/// An entry's facts under its branch: who pushed it, when it was queued,
+/// An entry's facts under its branch: who pushed it, where it was found,
+/// the commit it merges, when it was queued,
 /// started and finished, its attempts when it ran more than once, what
 /// the target moved to, the other work that changes the same files, and
 /// what happened. None of it is colored.
@@ -148,6 +170,9 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
     }
     if entry.found_on_github {
         info.fact("Found", "on GitHub", Value::Quiet);
+    }
+    if !entry.head.trim().is_empty() {
+        info.fact("Commit", entry.head.trim(), Value::Quiet);
     }
     time_fact(info, "Queued", &entry.queued_at, marks);
     if let Some(started) = entry.started_at.as_deref() {

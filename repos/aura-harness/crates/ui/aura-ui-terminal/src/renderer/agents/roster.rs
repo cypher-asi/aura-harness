@@ -1,13 +1,13 @@
 //! The agents panel's AGENTS tab: the roster of permanent agents, with
 //! "+ New agent" pinned to the bottom.
 
-use super::split_pinned;
+use super::{new_row, split_pinned};
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{CellState, StatusIcon};
 use crate::renderer::chrome::Body;
 use crate::renderer::text::display_width;
 use crate::view::{ListItem, ListRow, ListView, RowEnd};
-use crate::{App, Icon, Theme};
+use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
 
 /// Draw the AGENTS tab into `body`, the inside of the panel bordered by
@@ -73,10 +73,11 @@ pub(in crate::renderer) fn roster_list(
             })
         })
         .collect();
-    let new_agent = ListItem::new(
+    let new_agent = new_row(
+        app,
         CellState::of(false, hovered(definitions.len())),
-        StatusIcon::new(app.icon(Icon::Add), theme.colors.muted),
         "New agent",
+        theme,
     );
     ListView {
         rows,

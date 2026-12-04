@@ -2,13 +2,19 @@
 //! the integration's crate. Hidden from docs; not a backend.
 //!
 //! Render's wire format isn't published, so the tests fake the
-//! [`RenderApi`] seam rather than a guessed HTTP server.
+//! [`RenderApi`] seam rather than a guessed HTTP server. The fake also
+//! stands in for Render's transfer endpoints: upload plans whose part
+//! URLs point at a [`MemoryMover`] the test gives, and job outputs
+//! served from it ([`transfers`]).
+
+mod transfers;
 
 use super::api::{Account, ApiCall, FrameSelection, Job, JobRequest, JobState, RenderApi, Scene};
+use super::transfer::{MemoryMover, OutputFile, PartReceipt, UploadPlan, UploadRequest};
 use super::{AccessToken, RenderError};
 use async_trait::async_trait;
-use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 #[derive(Debug)]
 struct State {
@@ -17,7 +23,12 @@ struct State {
     jobs: Vec<Job>,
     estimate: Option<f64>,
     calls: Vec<ApiCall>,
-    created: Vec<JobRequest>,
+    created: Vec<(String, JobRequest)>,
+    uploads: Vec<(UploadPlan, UploadRequest)>,
+    outputs: HashMap<String, Vec<OutputFile>>,
+    advancing: bool,
+    part_bytes: u64,
+    store: Option<Arc<MemoryMover>>,
 }
 
 /// A Render Network in memory. Every call needs the token it was made
@@ -32,7 +43,8 @@ pub struct FakeRender {
 
 impl FakeRender {
     /// A fake accepting `token`, supporting every call, with an account
-    /// holding 100 credits, no scenes or jobs, and no estimates.
+    /// holding 100 credits, no scenes or jobs, and no estimates. Jobs
+    /// stay where they are unless [`Self::advancing`].
     #[must_use]
     pub fn new(token: &str) -> Self {
         Self {
@@ -49,6 +61,11 @@ impl FakeRender {
                 estimate: None,
                 calls: Vec::new(),
                 created: Vec::new(),
+                uploads: Vec::new(),
+                outputs: HashMap::new(),
+                advancing: false,
+                part_bytes: super::transfer::MAX_PART_BYTES,
+                store: None,
             }),
         }
     }
@@ -90,6 +107,33 @@ impl FakeRender {
         self
     }
 
+    /// This fake moving each job one step on every read of it: queued,
+    /// rendering, then awaiting approval (finished with auto approve).
+    #[must_use]
+    pub fn advancing(self) -> Self {
+        self.state().advancing = true;
+        self
+    }
+
+    /// This fake planning uploads in parts of `bytes`, and keeping
+    /// uploaded parts and job outputs in `store`.
+    #[must_use]
+    pub fn with_store(self, store: Arc<MemoryMover>, part_bytes: u64) -> Self {
+        {
+            let mut state = self.state();
+            state.store = Some(store);
+            state.part_bytes = part_bytes.max(1);
+        }
+        self
+    }
+
+    /// This fake answering `job_outputs` for `job_id` with `files`.
+    #[must_use]
+    pub fn with_outputs(self, job_id: &str, files: Vec<OutputFile>) -> Self {
+        self.state().outputs.insert(job_id.to_string(), files);
+        self
+    }
+
     /// Report job `job_id` as having cost `credits` so far.
     pub fn set_cost(&self, job_id: &str, credits: f64) {
         if let Some(job) = self.state().jobs.iter_mut().find(|job| job.id == job_id) {
@@ -112,7 +156,17 @@ impl FakeRender {
     /// The jobs submitted.
     #[must_use]
     pub fn created(&self) -> Vec<JobRequest> {
-        self.state().created.clone()
+        self.state()
+            .created
+            .iter()
+            .map(|(_, r)| r.clone())
+            .collect()
+    }
+
+    /// The scenes uploaded so far, finished ones included.
+    #[must_use]
+    pub fn scenes(&self) -> Vec<Scene> {
+        self.state().scenes.clone()
     }
 
     /// Job `job_id`'s state now.
@@ -176,7 +230,10 @@ impl RenderApi for FakeRender {
     }
 
     async fn job(&self, token: &AccessToken, job_id: &str) -> Result<Job, RenderError> {
-        let state = self.enter(ApiCall::Job, token)?;
+        let mut state = self.enter(ApiCall::Job, token)?;
+        if state.advancing {
+            state.advance(job_id);
+        }
         let job = state.jobs.iter().find(|job| job.id == job_id);
         job.cloned().ok_or_else(|| not_found(ApiCall::Job, job_id))
     }
@@ -203,7 +260,7 @@ impl RenderApi for FakeRender {
             frames_total: Some(request.frames.count()),
             cost_credits: None,
         };
-        state.created.push(request.clone());
+        state.created.push((job.id.clone(), request.clone()));
         state.jobs.push(job.clone());
         Ok(job)
     }
@@ -212,14 +269,14 @@ impl RenderApi for FakeRender {
         &self,
         token: &AccessToken,
         job_id: &str,
-        _frames: &FrameSelection,
+        frames: &FrameSelection,
     ) -> Result<(), RenderError> {
-        let state = self.enter(ApiCall::ApproveFrames, token)?;
-        if state.jobs.iter().any(|job| job.id == job_id) {
-            Ok(())
-        } else {
-            Err(not_found(ApiCall::ApproveFrames, job_id))
+        let mut state = self.enter(ApiCall::ApproveFrames, token)?;
+        if !state.jobs.iter().any(|job| job.id == job_id) {
+            return Err(not_found(ApiCall::ApproveFrames, job_id));
         }
+        state.approve(job_id, frames);
+        Ok(())
     }
 
     async fn cancel_job(&self, token: &AccessToken, job_id: &str) -> Result<(), RenderError> {
@@ -228,5 +285,37 @@ impl RenderApi for FakeRender {
         let job = job.ok_or_else(|| not_found(ApiCall::CancelJob, job_id))?;
         job.state = JobState::Cancelled;
         Ok(())
+    }
+
+    async fn start_upload(
+        &self,
+        token: &AccessToken,
+        request: &UploadRequest,
+    ) -> Result<UploadPlan, RenderError> {
+        Ok(self
+            .enter(ApiCall::StartUpload, token)?
+            .plan_upload(request))
+    }
+
+    async fn finish_upload(
+        &self,
+        token: &AccessToken,
+        upload_id: &str,
+        parts: &[PartReceipt],
+    ) -> Result<Scene, RenderError> {
+        self.enter(ApiCall::FinishUpload, token)?
+            .finish_upload(upload_id, parts)
+    }
+
+    async fn job_outputs(
+        &self,
+        token: &AccessToken,
+        job_id: &str,
+    ) -> Result<Vec<OutputFile>, RenderError> {
+        let state = self.enter(ApiCall::JobOutputs, token)?;
+        if !state.jobs.iter().any(|job| job.id == job_id) {
+            return Err(not_found(ApiCall::JobOutputs, job_id));
+        }
+        Ok(state.outputs.get(job_id).cloned().unwrap_or_default())
     }
 }

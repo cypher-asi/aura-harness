@@ -7,18 +7,20 @@
 //! ┌──────────────┐ ┌──────────────────────────────────────┐
 //! │ SETTINGS     │ │ NOTIFICATIONS                        │
 //! ├──────────────┤ ├──────────────────────────────────────┤
-//! │ Appearance   │ │ WHEN A LONG TURN ENDS                │
-//! │▓Notifications│ │ Terminal bell             on         │
-//! │ Keyboard     │ │▓Alert after               10 s      ▓│
+//! │ Appearance   │ │    WHEN A LONG TURN ENDS             │
+//! │▓Notifications│ │    Terminal bell          on         │
+//! │ Keyboard     │ │▓   Alert after            10 s      ▓│
 //! └──────────────┘ └──────────────────────────────────────┘
-//!  ⌂    ☺   ▓⚙▓     qwen3:4b · auto thinking        ● Ready
+//!   ⌂    ☺    ⚙▓    qwen3:4b · auto thinking        ● Ready
 //! ```
 //!
 //! The dock's icons sit in the footer lane under the left panel
 //! ([`dock`]), so the left panel ends level with the main panel.
 //!
 //! Colors are the theme's: the picked row takes `selection` and
-//! `on_selection`, a hovered one `surface_hover`, headings `muted`.
+//! `on_selection`, a hovered one `surface_hover`. Page headings are the
+//! design system's `ListHeading`s and account commands its `Button`s
+//! ([`page`]).
 
 pub(super) mod dock;
 mod page;

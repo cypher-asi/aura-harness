@@ -88,6 +88,11 @@ pub struct MergeEntryView {
     /// own push
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub found_on_github: bool,
+    /// What it waits for, in a sentence, while it waits or runs: `waits
+    /// behind q16`, `being built and tested on the cloud runner`. `None`
+    /// once it finished, and in views from before it was sent
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
 }
 
 /// A repo's merge queue.
@@ -122,6 +127,10 @@ pub struct MergeQueueView {
     /// when its cloud runner lands them (one sentence)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
+    /// Every waiting and running entry, followed live: its steps, its
+    /// feed and how far along it is, oldest in line first
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live: Vec<super::merge_live::MergeLiveView>,
 }
 
 /// A clear of a queue's finished history by hand: the queue keeps every

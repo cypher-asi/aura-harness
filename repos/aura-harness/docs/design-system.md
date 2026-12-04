@@ -29,6 +29,7 @@ which re-exports the rest.
 | `IconSize::Large` | 4 columns, a blank on each side; 16 px with 1 px lines, smaller in a tight box | Bars and large buttons. `IconSize::pixels` is `shapes::icon::boxed_size`. |
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
 | `ButtonSize::Large` | padding 2 columns each side, one row | Buttons in a bar, dialog or page header. |
+| `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid; the desktop draws the icon at `IconSize::Small.pixels` | Icon-only buttons such as the dock's. |
 | `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
@@ -63,7 +64,10 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
 - **`Button`** (`button.rs`): an icon, a label, both, or a mark, at
   `ButtonSize::Small` or `Large`. It has rest, hover and done styles, and
   an optional content width so a button whose content changes keeps its
-  width.
+  width. `Button::square(icon)` is the square icon-only button
+  (`ButtonSize::Square`): its text is the icon's `IconView` Small, the
+  glyph and the blank cell the desktop draws it across, with no padding,
+  and it lights with the same hover fill. The dock's icons are these.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
   `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
   reads `⧉`, then `✓`. Both states take the same columns. The app side
@@ -165,22 +169,59 @@ fold and should switch to the components above. Paths are under
 
 ### Left panel (agents panel)
 
-- `renderer/agents/projects.rs`: project rows are headers over their
-  agents but draw as items in `list_primary`, and their `+` is a bare
-  glyph. Move them to `heading_text`, and the `+` to `Button`/`IconView`.
-- `renderer/agents/mod.rs`: the panel's top tabs are already the tabs
-  component; its icon tabs (archive, plug, wrench) go to `IconView`
-  Large.
-- `renderer/agents/roster.rs`, `renderer/agents/workflows.rs`,
-  `renderer/agents/integrations.rs`,
-  `renderer/agents/integrations/vault.rs` (the pinned `‹ Vault` row),
-  `renderer/agents/archive.rs`, `renderer/agents/channels.rs` and
-  `renderer/agents/bench/`: the New rows' `+`, back marks and row
-  actions go to `Button` or `IconView`.
-- `ui/aura-ui-widgets/src/components/agent_row.rs` (`AgentButton`):
-  becomes a `Button` with `ButtonContent::Icon`.
-- `renderer/side_list.rs`, `renderer/agents/drop_marks.rs`: check the
-  row spacing against the tokens.
+Done (RUS286). Every row of the agents panel is on the components and
+tokens; `renderer/tests/left_panel_design.rs` checks the columns, sizes
+and grays.
+
+- `renderer/agents/projects.rs`: a project row stays an item, so it
+  keeps its folder, fold and drag, but its name is a heading's
+  (`ListItem::heading`, `heading_text`) at `NAME_COLUMN`. Its `+` is a
+  small `Button` (`app::project_add_button`, ending one `ROW_INSET` from
+  the border), at rest in `button_text` and lit with `button_hover`; the
+  renderer draws it and the pointer finds it by the same width.
+- `renderer/agents/mod.rs`: `row_icon` puts an `IconView` Small in the
+  icon gray in a row's icon column, `fold_icon` the fold chevron there,
+  `row_mark` a mark that is not an icon, and `new_row` the pinned
+  `+  New …` row. CHANNELS, PROJECTS, AGENTS, WORKFLOWS, BENCH and the
+  vault's `Add secret…` all use `new_row`; their `+` was the item gray
+  in four lists and a literal `+` in the vault.
+- `renderer/agents/integrations.rs`: `› Vault` is `Icon::Submenu`.
+  `renderer/agents/integrations/vault.rs`: `‹ Vault` is a mark in the
+  icon gray (see below).
+- `renderer/agents/archive.rs` and PROJECTS' agent rows: the fold
+  chevron is `Icon::FoldOpen`/`FoldClosed` in the icon column, as a
+  heading's is, so the desktop draws and turns Carbon's chevron there.
+- `ui/aura-ui-widgets/src/components/agent_row.rs`: `AgentButton::button`
+  is a small `Button` with `ButtonContent::Icon(Icon::Archive)`.
+  `agent_button_offset` and `agent_button_at` measure from its width:
+  its whole box, padding included, is the click.
+- `ui/aura-ui-terminal/src/view/item.rs`: `RowEnd::Button` ends a row in
+  a `Button`; an `ItemButton` is lit by `hovered` instead of carrying a
+  color, and `ListItem::end_color` is gone. Other rollouts can end a row
+  in a button the same way.
+- `renderer/agents/mod.rs` (the bar): the icon tabs stay on the tabs
+  component, whose padded icon cell is the `IconView` Large box (four
+  columns, a blank each side); a test pins it.
+- `renderer/side_list.rs` draws no rows of its own: lists go through
+  `list_row`, on `ROW_INSET`, `ICON_COLUMNS` and `ICON_GAP`.
+  `renderer/agents/drop_marks.rs` draws a drop under the row above the
+  edge and adds no row, as `HEADING_ROWS` asks; a unit test checks it.
+
+Decisions taken in the left panel:
+
+- The vault audit's back mark stays the `‹` glyph, drawn in the icon
+  column in `icon_color`. The icons have no back arrow, and one would
+  need new icon data, as the `✓` decision above avoids.
+- BENCH keeps its fold chevron after the name: its icon column holds the
+  benchmark's state dot.
+- AGENTS' `@` and CHANNELS' `#` stay text marks in the icon column, in
+  `muted`: they are not icons and the inventory did not list them.
+- The archive button shows the archive icon in a terminal too (`📦`, as
+  the ARCHIVE tab does), where it showed `✕`. As a small button it is
+  four columns, so it sits one column further from the name, and its
+  right padding and the time's blank leave two blanks before the time.
+- `side_list`'s `EMPTY_INDENT` (2) stays: it places an empty list's
+  message, not a row, and every side panel's empty state shares it.
 
 ### Info and side panel
 
@@ -225,14 +266,13 @@ checks the columns, the grays and that no row in these lists is blank.
 
 ### Settings, Home and Profile
 
-- `renderer/shell/page.rs`, `app/shell/page.rs` (`PageRow`),
-  `app/settings/`, `app/profile.rs`: page section headings go to
-  `ListHeading`, row actions to `Button`.
-- `renderer/shell/dock.rs`: each dock icon is a 2-column by 1-row area
-  with no hover text (RUS281), as square as the grid allows. It becomes
-  the square icon-only button: an `IconView` Small (`ICON_COLUMNS`, one
-  row) with a `Button`'s hover fill and no side padding, which the
-  desktop draws exactly square (`IconSize::Small.pixels`).
+Done (RUS287). Page headings in Profile and Settings
+(`renderer/shell/page.rs`) are `ListHeading`s with no blank row, labels
+start at `NAME_COLUMN`, and the account commands (Sign in, Sign out,
+Account details; `RowAction::is_command`) are Small `Button`s that light
+and take clicks on their own columns. The dock (`renderer/shell/dock.rs`)
+draws each icon as `Button::square`. Home has no page of its own: its
+panels are under the other sections.
 
 ### Menus and dialogs
 

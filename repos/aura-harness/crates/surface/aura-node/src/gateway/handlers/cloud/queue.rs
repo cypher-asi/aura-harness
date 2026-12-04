@@ -8,14 +8,15 @@
 use super::*;
 use aura_exec_merge_queue::forge::{origin_slug, Forge, GhForge};
 use aura_exec_merge_queue::lease::LeaseTimes;
-use aura_exec_merge_queue::runner::{FilesRecord, Handoff, QueueRunner, RunnerSpec};
-use aura_exec_merge_queue::MergeRequest;
+use aura_exec_merge_queue::runner::{
+    EnqueueRequest, FilesRecord, Handoff, QueueRunner, RunnerPage, RunnerSpec,
+};
 
 /// Most finished entries one page shows.
 const MAX_FINISHED: usize = 500;
 
 /// The runner, once started; `409` before.
-async fn runner(state: &RouterState) -> ApiResult<Arc<QueueRunner>> {
+pub(super) async fn runner(state: &RouterState) -> ApiResult<Arc<QueueRunner>> {
     if !state.cloud.enabled() {
         return Err(not_cloud());
     }
@@ -50,27 +51,60 @@ pub(in crate::gateway) async fn queue_start_handler(
         Some(slug) => Some(Arc::new(GhForge::new(slug))),
         None => None,
     };
-    let started = QueueRunner::start(spec, forge.clone(), LeaseTimes::default())
+    let started = QueueRunner::start(spec, forge, LeaseTimes::default())
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(host(&mut slot, started).await))
+}
+
+/// Put `started` in the node's `slot`, its scan of GitHub's open PRs
+/// going (it scans only while it holds the lease); its page.
+async fn host(slot: &mut Option<Arc<QueueRunner>>, started: QueueRunner) -> RunnerPage {
     let started = Arc::new(started);
-    // Its scan of GitHub's open PRs runs only while it holds the lease.
-    if let Some(forge) = forge {
+    if let Some(forge) = started.forge() {
         started.scan_github(forge);
     }
     let page = started.page(0).await;
     *slot = Some(started);
-    Ok(Json(page))
+    page
 }
 
-/// `POST /v1/queue/entries`: queue a push.
+/// `POST /v1/queue/restart`: replace the runner with a fresh one of the
+/// same spec, as a new process would start it. A start of the same spec
+/// only answers with the runner already here, so a processor stuck in a
+/// run stays stuck; this one is stopped (aborted when it won't stop) and
+/// the new one takes its lease back and recovers its run. When the new
+/// one can't start, nothing runs here, and the hub's next start makes
+/// one.
+pub(in crate::gateway) async fn queue_restart_handler(
+    State(state): State<RouterState>,
+) -> ApiResult<impl IntoResponse> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
+    }
+    let mut slot = state.queue.lock().await;
+    let Some(running) = slot.take() else {
+        return Err((
+            StatusCode::CONFLICT,
+            "no merge queue runs here; POST /v1/queue/start first".to_string(),
+        ));
+    };
+    let started = running
+        .restart()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(host(&mut slot, started).await))
+}
+
+/// `POST /v1/queue/entries`: queue a push, under the hub's id when it
+/// names one.
 pub(in crate::gateway) async fn queue_enqueue_handler(
     State(state): State<RouterState>,
-    Json(request): Json<MergeRequest>,
+    Json(request): Json<EnqueueRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let runner = runner(&state).await?;
     let answer = runner
-        .enqueue(request)
+        .enqueue_as(request)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(answer))

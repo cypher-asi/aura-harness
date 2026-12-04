@@ -1,16 +1,30 @@
-//! An inbox message that arrives while its agent's turn runs waits in the
-//! agent's queue: it never goes into the running turn, which would carry
-//! on past the reply it was writing, and it starts the next turn instead.
+//! An inbox message queued for a busy agent waits in the agent's queue:
+//! it never goes into the running turn, and it starts the next turn
+//! instead. A message on a new subject is queued by default; the sender
+//! can queue a follow-up too ([`DeliveryMode::Queue`]). See
+//! `follow_ups.rs` for the messages that go into a running turn or stop
+//! it.
 
 use super::inbox::{assign_footer_asking, channel_with_member, code, SLOW_FOOTER};
 use super::*;
 use crate::event_loop::inbox::{HubLink, PeerHooks};
-use aura_exec_tools::{AgentControlHook, AgentMessage};
+use aura_exec_tools::{AgentControlHook, AgentMessage, DeliveryMode};
 
 const RE_REVIEW: &str = "Re-review: two fixes on the footer.";
 
 #[tokio::test]
-async fn an_inbox_message_mid_turn_waits_for_the_turn_to_end() {
+async fn an_inbox_message_queued_mid_turn_waits_for_the_turn_to_end() {
+    waits_for_the_turn_to_end(None, Some(DeliveryMode::Queue)).await;
+}
+
+#[tokio::test]
+async fn a_message_on_a_new_subject_mid_turn_is_queued_by_default() {
+    waits_for_the_turn_to_end(Some("Release notes"), None).await;
+}
+
+/// The coordinator writes [`RE_REVIEW`] about `subject`, delivered as
+/// `delivery`, to a member busy on its assignment: the message waits.
+async fn waits_for_the_turn_to_end(subject: Option<&str>, delivery: Option<DeliveryMode>) {
     let (fixture, _commands) = fixture();
     let coordinator = channel_with_member(&fixture).await;
     let member = fixture.second;
@@ -24,7 +38,7 @@ async fn an_inbox_message_mid_turn_waits_for_the_turn_to_end() {
     assert!(state.hub.is_running(member), "the assignment is under way");
 
     // The coordinator writes to it while it works.
-    write(&fixture, coordinator, &worker).await;
+    write(&fixture, coordinator, &worker, subject, delivery).await;
     let request = notices.try_recv().unwrap();
     notices::handle_notice(&mut state, request).await;
     assert!(
@@ -61,18 +75,29 @@ async fn an_inbox_message_mid_turn_waits_for_the_turn_to_end() {
     );
 }
 
-/// `RE_REVIEW` from `from` to `to`, sent as its `send_to_agent` sends it.
-async fn write(fixture: &Fixture, from: AgentId, to: &str) {
+/// `RE_REVIEW` from `from` to `to`, about `subject`, delivered as
+/// `delivery`, sent as its `send_to_agent` sends it.
+async fn write(
+    fixture: &Fixture,
+    from: AgentId,
+    to: &str,
+    subject: Option<&str>,
+    delivery: Option<DeliveryMode>,
+) {
     let link = HubLink::default();
     link.set(&fixture.hub);
+    let message = AgentMessage {
+        delivery,
+        ..AgentMessage::new(to, RE_REVIEW)
+    };
     PeerHooks::new(link, from, None)
-        .deliver_message(AgentMessage::new(to, RE_REVIEW))
+        .deliver_message_in_thread(message, subject)
         .await
         .unwrap();
 }
 
 /// The text of each message of the conversation `done` left.
-fn texts_of(done: &WorkDone) -> Vec<String> {
+pub(super) fn texts_of(done: &WorkDone) -> Vec<String> {
     done.session.as_ref().map_or_else(Vec::new, |session| {
         session
             .messages

@@ -1,21 +1,42 @@
 //! Keeping the local target where origin's is: fetch, read where it
 //! stands ([`super::observe`]), decide ([`decide`], pure) and move it,
-//! only ever by fast-forward.
+//! by fast-forward, or by recovery when both moved.
 //!
 //! A checked-out target moves with `merge --ff-only` in its worktree, and
 //! only when no uncommitted path there is one the update changes. A
 //! target checked out nowhere moves with `fetch . <origin's>:<target>`,
 //! which git refuses unless it is a fast-forward and refuses for a branch
 //! checked out in any worktree, in one step.
+//!
+//! A diverged target (commits origin lacks, and origin moved on) is
+//! recovered, under the same conditions as a fast-forward of a checked
+//! out one: its local commits are kept on `aura/recovered-<target>-<sha8>`
+//! first, then it moves to origin's with `reset --keep` where it is
+//! checked out (git refuses that rather than drop a local change), else
+//! with `update-ref` from the tip it was read at. [`RECOVER_SWITCH`]
+//! `=off` leaves it blocked instead.
 
 use super::git::{self, GitError};
 use super::observe::{self, clashes, Observation, Repo};
-use super::state::{SyncKind, SyncState};
+use super::state::{short, SyncKind, SyncState};
 use std::fmt;
 use std::path::PathBuf;
 
 /// Most clashing files a reason names.
 const NAMED_FILES: usize = 5;
+
+/// The setting that turns recovery of a diverged target off.
+pub(crate) const RECOVER_SWITCH: &str = "AURA_LOCAL_GIT_RECOVER";
+
+/// Whether [`RECOVER_SWITCH`] leaves recovery on (it is unless off).
+fn recovery_on() -> bool {
+    !std::env::var(RECOVER_SWITCH).is_ok_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "off" | "0" | "false" | "no"
+        )
+    })
+}
 
 /// What to do with the local target.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +47,9 @@ pub(crate) enum Decision {
     FastForwardCheckout(PathBuf),
     /// Fast-forward the branch itself: no worktree has it
     FastForwardRef,
+    /// Keep its local commits on a branch, then move it to origin's: in
+    /// the worktree that has it checked out, else the ref itself
+    Recover(Option<PathBuf>),
     /// Leave it: moving it would lose or clash with the user's work
     Blocked(Block),
     /// Nothing to follow
@@ -91,8 +115,14 @@ impl fmt::Display for Block {
     }
 }
 
-/// What to do with the local target, from `seen`.
+/// What to do with the local target, from `seen`; a diverged one is
+/// recovered unless [`RECOVER_SWITCH`] is off.
 pub(crate) fn decide(seen: &Observation) -> Decision {
+    decide_with(seen, recovery_on())
+}
+
+/// [`decide`], recovering a diverged target when `recover`.
+pub(crate) fn decide_with(seen: &Observation, recover: bool) -> Decision {
     let Some(remote) = &seen.remote else {
         return Decision::Unavailable(format!("origin has no {} branch", seen.target));
     };
@@ -106,6 +136,7 @@ pub(crate) fn decide(seen: &Observation) -> Decision {
         (0, 0) => Decision::InSync,
         (ahead, 0) => Decision::Blocked(Block::Ahead { ahead }),
         (0, _) => fast_forward(seen),
+        (_, _) if recover => recover_diverged(seen),
         (ahead, behind) => Decision::Blocked(Block::Diverged { ahead, behind }),
     }
 }
@@ -115,14 +146,37 @@ fn fast_forward(seen: &Observation) -> Decision {
     let Some(checkout) = seen.checkout.clone() else {
         return Decision::FastForwardRef;
     };
-    if let Some(what) = seen.in_progress {
-        return Decision::Blocked(Block::InProgress { what, checkout });
-    }
-    let files = clashes(&seen.incoming, &seen.dirty);
-    if !files.is_empty() {
-        return Decision::Blocked(Block::Clash { files, checkout });
+    if let Some(block) = checkout_block(seen, &checkout) {
+        return Decision::Blocked(block);
     }
     Decision::FastForwardCheckout(checkout)
+}
+
+/// How to recover the target `seen` found diverged.
+fn recover_diverged(seen: &Observation) -> Decision {
+    let Some(checkout) = seen.checkout.clone() else {
+        return Decision::Recover(None);
+    };
+    if let Some(block) = checkout_block(seen, &checkout) {
+        return Decision::Blocked(block);
+    }
+    Decision::Recover(Some(checkout))
+}
+
+/// What keeps the target checked out at `checkout` from moving: an
+/// operation under way, or uncommitted paths the move changes.
+fn checkout_block(seen: &Observation, checkout: &std::path::Path) -> Option<Block> {
+    if let Some(what) = seen.in_progress {
+        return Some(Block::InProgress {
+            what,
+            checkout: checkout.to_path_buf(),
+        });
+    }
+    let files = clashes(&seen.incoming, &seen.dirty);
+    (!files.is_empty()).then(|| Block::Clash {
+        files,
+        checkout: checkout.to_path_buf(),
+    })
 }
 
 /// The local target moved.
@@ -136,12 +190,28 @@ pub(crate) struct Moved {
     pub(crate) commits: u32,
 }
 
+/// A diverged target's local commits, kept on a branch before it moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Recovered {
+    /// The branch they are on
+    pub(crate) branch: String,
+    /// How many there are
+    pub(crate) commits: u32,
+}
+
 /// How a sync went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Synced {
     pub(crate) state: SyncState,
     /// The move it made, if any
     pub(crate) moved: Option<Moved>,
+    /// The local commits a recovery kept on a branch, if it made one
+    pub(crate) recovered: Option<Recovered>,
+}
+
+/// The branch a diverged `target` at `local` keeps its commits on.
+pub(crate) fn recovery_branch(target: &str, local: &str) -> String {
+    format!("aura/recovered-{target}-{}", short(local))
 }
 
 /// Fetch origin's target, then bring the local one to it if that is
@@ -163,6 +233,9 @@ pub(crate) async fn sync(repo: &Repo) -> Result<Synced, GitError> {
 pub(crate) async fn settle(repo: &Repo) -> Result<Synced, GitError> {
     let seen = observe::observe(repo).await?;
     let decision = decide(&seen);
+    if let Decision::Recover(checkout) = &decision {
+        return recover(repo, &seen, checkout.as_deref()).await;
+    }
     let moved = match &decision {
         Decision::FastForwardCheckout(checkout) => {
             let args = ["merge", "--ff-only", "--quiet", &repo.remote_ref()];
@@ -186,7 +259,67 @@ pub(crate) async fn settle(repo: &Repo) -> Result<Synced, GitError> {
         commits: seen.behind,
     });
     let state = state_of(repo, &after, &decide(&after));
-    Ok(Synced { state, moved })
+    Ok(Synced {
+        state,
+        moved,
+        recovered: None,
+    })
+}
+
+/// Recover the diverged target `seen` read: keep its local commits on
+/// [`recovery_branch`], then move it to origin's, in `checkout` when it
+/// is checked out there. A move git refuses leaves it where it was, its
+/// commits on that branch as well.
+async fn recover(
+    repo: &Repo,
+    seen: &Observation,
+    checkout: Option<&std::path::Path>,
+) -> Result<Synced, GitError> {
+    let (Some(local), Some(remote)) = (seen.local.as_deref(), seen.remote.as_deref()) else {
+        return Ok(unmoved(repo, seen, &decide_with(seen, false)));
+    };
+    let branch = recovery_branch(&repo.target, local);
+    match observe::tip(&repo.top, &format!("refs/heads/{branch}")).await {
+        Some(tip) if tip == local => {}
+        Some(_) => {
+            let why = format!("{branch} exists at another commit; the local commits stay put");
+            return Ok(unmoved(repo, seen, &Decision::Blocked(Block::Refused(why))));
+        }
+        None => {
+            let made = git::run(&repo.top, &["branch", "--no-track", &branch, local]).await?;
+            if !made.ok {
+                let refused = Decision::Blocked(Block::Refused(first_line(&made.stderr)));
+                return Ok(unmoved(repo, seen, &refused));
+            }
+        }
+    }
+    let moved = match checkout {
+        Some(checkout) => git::run(checkout, &["reset", "--quiet", "--keep", remote]).await?,
+        None => {
+            let args = ["update-ref", &repo.local_ref(), remote, local];
+            git::run(&repo.top, &args).await?
+        }
+    };
+    if !moved.ok {
+        let why = format!(
+            "{} (its local commits are kept on {branch})",
+            first_line(&moved.stderr)
+        );
+        return Ok(unmoved(repo, seen, &Decision::Blocked(Block::Refused(why))));
+    }
+    let after = observe::observe(repo).await?;
+    Ok(Synced {
+        state: state_of(repo, &after, &decide(&after)),
+        moved: after.local.clone().map(|to| Moved {
+            from: seen.local.clone(),
+            to,
+            commits: seen.behind,
+        }),
+        recovered: Some(Recovered {
+            branch,
+            commits: seen.ahead,
+        }),
+    })
 }
 
 /// The first line of git's `stderr`, or a word when it said nothing.
@@ -203,6 +336,7 @@ fn unmoved(repo: &Repo, seen: &Observation, decision: &Decision) -> Synced {
     Synced {
         state: state_of(repo, seen, decision),
         moved: None,
+        recovered: None,
     }
 }
 
@@ -211,6 +345,13 @@ pub(crate) fn state_of(repo: &Repo, seen: &Observation, decision: &Decision) -> 
     let (kind, reason) = match decision {
         Decision::InSync => (SyncKind::InSync, None),
         Decision::FastForwardCheckout(_) | Decision::FastForwardRef => (SyncKind::Behind, None),
+        Decision::Recover(_) => (
+            SyncKind::Behind,
+            Some(format!(
+                "{} local commit(s) not on origin are kept on a branch before it follows origin",
+                seen.ahead
+            )),
+        ),
         Decision::Blocked(block) => (SyncKind::Blocked, Some(block.to_string())),
         Decision::Unavailable(why) => (SyncKind::Unavailable, Some(why.clone())),
     };

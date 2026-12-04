@@ -39,6 +39,10 @@
 //! - [`runner`]: a repo's queue on a machine of its own, the cloud runner.
 //! - [`batch`]: several entries tested as one merge, when a repo's config
 //!   asks for it, and narrowing down a failed one.
+//! - [`waiting`]: what each open entry waits for, in a sentence.
+//! - [`live`]: each run's steps and check output as they happen.
+//! - [`estimate`]: how long each step usually takes, and when a waiting
+//!   entry should start.
 
 mod batch;
 pub mod changelog;
@@ -48,6 +52,7 @@ pub mod conflict_probe;
 pub mod credentials;
 mod entry;
 mod error;
+pub mod estimate;
 pub mod failure;
 pub mod forge;
 mod git;
@@ -66,6 +71,7 @@ pub const MERGE_ACROSS_MOVES: [(&str, &str); 2] = [
 mod history;
 mod integrate;
 pub mod lease;
+pub mod live;
 mod lock;
 pub mod overlap;
 mod processor;
@@ -78,6 +84,7 @@ mod state;
 mod store;
 mod target;
 pub mod union_files;
+mod waiting;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, MAX_BATCH};
 pub use checks::{BASE_ENV, BATCH_ENV};
@@ -87,6 +94,7 @@ pub use entry::{
 };
 pub use error::QueueError;
 pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths, LOGIN_EXPIRED};
+pub use live::{Feed, LiveEvent, LiveKind, Stage, StageMark, Tone};
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
@@ -97,3 +105,4 @@ pub use state::{
 pub use store::{QueueStore, QUEUE_FILE};
 pub use target::resolve_target;
 pub use union_files::UnionFiles;
+pub use waiting::waits;

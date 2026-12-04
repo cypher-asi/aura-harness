@@ -14,9 +14,12 @@ async fn notices_a_cloud_turn_never_took_run_next_oldest_first() {
     let mut state = loop_state(&fixture, &mut b);
     let label = SteerSource::Harness.prefix();
     for text in ["Seen.", "First missed.", "Second missed."] {
-        state
-            .cloud
-            .note_steered(member, format!("{label}{text}"), text.to_string());
+        state.cloud.note_steered(
+            member,
+            SteerSource::Harness,
+            format!("{label}{text}"),
+            text.to_string(),
+        );
     }
 
     subagents::lock(&state.hub.cloud_turns).insert(member);

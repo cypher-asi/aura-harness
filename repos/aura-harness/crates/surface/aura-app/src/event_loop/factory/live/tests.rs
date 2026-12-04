@@ -1,0 +1,142 @@
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+use aura_exec_merge_queue::{MergeRequest, Origin, QueueState, QueuedPush, RunOutcome, StageMark};
+
+fn push(branch: &str) -> MergeRequest {
+    MergeRequest {
+        push: QueuedPush {
+            branch: branch.to_string(),
+            head: format!("{branch}-head"),
+            remote: None,
+        },
+        origin: Origin::default(),
+    }
+}
+
+fn at(minutes: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp(1_700_000_000, 0).unwrap() + Duration::minutes(minutes)
+}
+
+fn mark(stage: Stage, from: i64, to: Option<i64>) -> StageMark {
+    StageMark {
+        stage,
+        started_at: at(from),
+        ended_at: to.map(at),
+        passed: to.map(|_| true),
+    }
+}
+
+/// A queue whose `aura/done` landed in 10 minutes (2 merge, 4 build,
+/// 3 test, 1 land), `aura/run` under test since minute 100 in its build,
+/// and `aura/a`, a parked `aura/p` and `aura/b` waiting.
+fn queue() -> QueueState {
+    let mut state = QueueState::default();
+    for branch in ["aura/done", "aura/run", "aura/a", "aura/p", "aura/b"] {
+        state.enqueue(push(branch), at(0));
+    }
+    let done = state.claim_next(at(0)).unwrap().id;
+    state.set_stages(
+        &done,
+        vec![
+            mark(Stage::Merge, 0, Some(2)),
+            mark(Stage::Build, 2, Some(6)),
+            mark(Stage::Test, 6, Some(9)),
+            mark(Stage::Land, 9, Some(10)),
+        ],
+    );
+    let merged = RunOutcome::Merged {
+        merged: "m".to_string(),
+        note: String::new(),
+        pr: None,
+    };
+    state.finish(&done, merged, at(10));
+    let run = state.claim_next(at(100)).unwrap().id;
+    state.set_stages(
+        &run,
+        vec![
+            mark(Stage::Merge, 100, Some(101)),
+            mark(Stage::Build, 101, None),
+        ],
+    );
+    state.entries[3].parked_at = Some("tip".to_string());
+    state
+}
+
+#[test]
+fn each_open_entry_is_followed_with_its_steps_place_and_start() {
+    let state = queue();
+    let page = QueuePage {
+        entries: state.entries.clone(),
+        ..QueuePage::default()
+    };
+    let feed = Feed::new();
+    feed.begin(&state.entries[1..2]);
+    feed.stage(Stage::Build, "build: cargo build");
+    feed.line("harness: building", Tone::Plain);
+    feed.status("compiling serde");
+    let views = live_views(&page, &feed, at(102));
+    let ids: Vec<&str> = views.iter().map(|view| view.id.as_str()).collect();
+    assert_eq!(ids, ["q2", "q3", "q4", "q5"], "open entries, oldest first");
+
+    let run = &views[0];
+    assert!(run.running);
+    assert_eq!(run.started, Some(at(100).timestamp()));
+    let build = &run.stages[1];
+    assert_eq!(build.stage, "build");
+    assert_eq!(build.usual, Some(4 * 60));
+    assert_eq!(build.said.as_deref(), Some("build: cargo build"));
+    assert_eq!(
+        (build.started, build.ended),
+        (Some(at(101).timestamp()), None)
+    );
+    assert_eq!(run.lines.len(), 1);
+    assert_eq!(
+        run.lines[0].stage.as_deref(),
+        Some("build"),
+        "said in the build"
+    );
+    assert_eq!(run.status.as_deref(), Some("compiling serde"));
+    assert_eq!(run.place, None);
+
+    // The run has 3 build, 3 test and 1 land minutes left at minute 102.
+    let (a, p, b) = (&views[1], &views[2], &views[3]);
+    assert_eq!((a.place, a.starts), (Some(1), Some(at(109).timestamp())));
+    assert_eq!((p.place, p.starts), (None, None), "parked");
+    assert_eq!((b.place, b.starts), (Some(2), Some(at(119).timestamp())));
+    assert!(a.stages.iter().all(|stage| stage.started.is_none()));
+}
+
+#[test]
+fn lines_status_and_counts_go_to_the_tab_and_steps_send_the_whole_queue() {
+    let event = |kind| LiveEvent {
+        id: EntryId::new("q2"),
+        branch: "aura/run".to_string(),
+        head: "h".to_string(),
+        at: at(1),
+        kind,
+    };
+    let line = LiveKind::Line {
+        text: "FAIL: x".to_string(),
+        tone: Tone::Bad,
+    };
+    assert_eq!(
+        update_of(&event(line)),
+        Some(LiveUpdate::Line(FeedLineView {
+            at: at(1).timestamp(),
+            text: "FAIL: x".to_string(),
+            tone: FeedTone::Bad,
+            stage: None,
+        }))
+    );
+    assert_eq!(
+        update_of(&event(LiveKind::Tests { done: 3, total: 9 })),
+        Some(LiveUpdate::Tests(3, 9))
+    );
+    let stage = LiveKind::Stage {
+        stage: Stage::Land,
+        said: "landing".to_string(),
+    };
+    assert_eq!(update_of(&event(stage)), None);
+    assert_eq!(update_of(&event(LiveKind::Ended { passed: true })), None);
+}

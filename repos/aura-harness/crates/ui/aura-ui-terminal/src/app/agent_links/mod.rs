@@ -158,13 +158,11 @@ fn token_at(text: &str, i: usize) -> Option<(usize, &str, usize)> {
 
 impl App {
     /// Rebuild the codes the chat makes links of, from the listed agents,
-    /// the archive and the listed channels' members. The chat lays itself
-    /// out again only when they changed (see [`AgentCodes::fingerprint`]).
+    /// the archive and the listed channels' members (not their system
+    /// members, which have no chat to open). The chat lays itself out
+    /// again only when they changed (see [`AgentCodes::fingerprint`]).
     pub(crate) fn refresh_agent_codes(&mut self) {
-        let channel_members = self
-            .channels()
-            .iter()
-            .flat_map(|channel| channel.members.iter());
+        let channel_members = self.channel_agents();
         let codes = AgentCodes::of(
             self.agents
                 .iter()
@@ -187,8 +185,16 @@ impl App {
         self.agents
             .iter()
             .chain(&self.archived.items)
-            .chain(self.channels().iter().flat_map(|c| c.members.iter()))
+            .chain(self.channel_agents())
             .find(|agent| agent.id == agent_id)
+    }
+
+    /// The listed channels' members but their system members.
+    fn channel_agents(&self) -> impl Iterator<Item = &AgentSummary> {
+        self.channels()
+            .iter()
+            .flat_map(|channel| channel.members.iter())
+            .filter(|member| member.system.is_none())
     }
 
     /// Open the chat of `agent_id`, whose code was clicked in the chat:
@@ -223,7 +229,7 @@ impl App {
             .agents
             .iter()
             .chain(&self.archived.items)
-            .chain(self.channels().iter().flat_map(|c| c.members.iter()))
+            .chain(self.channel_agents())
             .filter(|agent| agent.name == label)
             .map(|agent| agent.id.as_str());
         let first = named.next()?;
