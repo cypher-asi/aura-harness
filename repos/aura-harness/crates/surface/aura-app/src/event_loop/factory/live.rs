@@ -41,7 +41,8 @@ fn live_view(
     sent: &[LiveEvent],
 ) -> MergeLiveView {
     let running = entry.status == MergeStatus::Running;
-    let ours = this_run(&entry.id, sent);
+    let since = entry.started_at.filter(|_| running);
+    let ours = this_run(&entry.id, since, sent);
     let mut view = MergeLiveView {
         id: entry.id.to_string(),
         running,
@@ -78,9 +79,20 @@ fn in_stage(update: LiveUpdate, stage: Option<&String>) -> LiveUpdate {
     }
 }
 
-/// The events of `id`'s run under way: from its last merge step on.
-fn this_run<'a>(id: &EntryId, sent: &'a [LiveEvent]) -> Vec<&'a LiveEvent> {
-    let ours: Vec<&LiveEvent> = sent.iter().filter(|event| &event.id == id).collect();
+/// The events of `id`'s run under way: from its last merge step on, and
+/// none from before the run started at `since`. A run whose own events
+/// haven't come yet has none, so it never shows an earlier run's lines
+/// or reads as quiet since that run's last word.
+fn this_run<'a>(
+    id: &EntryId,
+    since: Option<DateTime<Utc>>,
+    sent: &'a [LiveEvent],
+) -> Vec<&'a LiveEvent> {
+    let ours: Vec<&LiveEvent> = sent
+        .iter()
+        .filter(|event| &event.id == id)
+        .filter(|event| since.is_none_or(|since| event.at >= since))
+        .collect();
     let start = ours
         .iter()
         .rposition(|event| {

@@ -65,6 +65,10 @@ pub struct QueueState {
     /// shown starts
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleared: Option<Cleared>,
+    /// When the newest entry archived to the history file finished
+    /// ([`QueueState::archived_away`])
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_through: Option<DateTime<Utc>>,
 }
 
 /// How far the history file is committed: entries and bytes.
@@ -87,6 +91,7 @@ impl Default for QueueState {
             broken: None,
             paused: None,
             cleared: None,
+            archived_through: None,
         }
     }
 }
@@ -354,6 +359,7 @@ impl QueueState {
             }
         }
         self.entries = kept;
+        self.note_archived(&taken);
         taken
     }
 
@@ -458,6 +464,7 @@ fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
 }
 
 mod actions;
+mod archived;
 mod batch;
 mod clear;
 mod import;

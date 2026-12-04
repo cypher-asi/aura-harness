@@ -1,6 +1,6 @@
 //! The runner's live feed socket (`WS /v1/queue/live`): each event goes
 //! to the hub as one JSON text frame, in the order the feed sent them,
-//! and the pump ends once the feed or the socket does.
+//! and the pump closes the socket once the feed ends, or ends with it.
 
 use super::super::queue_live::pump;
 use aura_exec_merge_queue::{Feed, LiveEvent, LiveKind, Stage};
@@ -77,4 +77,9 @@ async fn each_event_goes_out_as_a_json_frame_in_order_and_the_pump_ends_with_the
     );
     assert_eq!(kinds.last(), Some(&LiveKind::Ended { passed: true }));
     assert_eq!(kinds.len(), 3);
+    let last = frames.lock().expect("frames").last().cloned();
+    assert!(
+        matches!(last, Some(WsMessage::Close(_))),
+        "the socket is closed once the feed ends, so the hub opens the next: {last:?}"
+    );
 }
