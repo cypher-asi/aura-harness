@@ -84,13 +84,27 @@ fn test_input_shows_image_chips_and_pasted_newlines() {
     assert!(first_row.contains("│ +  first "), "{first_row:?}");
     assert!(!first_row.contains('↵') && !input_row.contains('↵'));
 
-    let spans = super::super::input::prose_spans("see @src/a.rs and [image 2] me@x", &theme);
-    let picked: Vec<&str> = spans
-        .iter()
-        .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
-        .map(|s| s.content.as_ref())
-        .collect();
-    assert_eq!(picked, ["@src/a.rs", "[image 2]"]);
+    let picked = |live: &[String]| {
+        let spans =
+            super::super::input::prose_spans("see @src/a.rs and [image 2] me@x", &theme, live);
+        (spans.iter())
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| (s.content.to_string(), s.style.fg))
+            .collect::<Vec<_>>()
+    };
+    let (mention, accent) = (Some(theme.colors.foreground), Some(theme.colors.success));
+    assert_eq!(
+        picked(&["[image 2]".to_string()]),
+        [
+            ("@src/a.rs".to_string(), mention),
+            ("[image 2]".to_string(), accent)
+        ]
+    );
+    assert_eq!(
+        picked(&[]),
+        [("@src/a.rs".to_string(), mention)],
+        "a chip with no image under it is text"
+    );
 
     submit(&mut app, "");
     let screen = render_rows(&mut app, 120).join("\n");

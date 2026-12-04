@@ -10,41 +10,56 @@ use std::ops::Range;
 
 /// A chat draft: [`prose_spans`], with every `/plan` word in the theme's
 /// accent (bold) so it reads as "this goes in plan mode", like the badge.
-pub(in crate::renderer) fn chat_spans<'a>(text: &'a str, theme: &Theme) -> Vec<Span<'a>> {
+pub(in crate::renderer) fn chat_spans<'a>(
+    text: &'a str,
+    theme: &Theme,
+    live: &[String],
+) -> Vec<Span<'a>> {
     let ranges = crate::app::plan_ranges(text);
     if ranges.is_empty() {
-        return prose_spans(text, theme);
+        return prose_spans(text, theme, live);
     }
     let accent = Style::default().fg(theme.colors.success);
     let mut spans = Vec::new();
     let mut last = 0;
     for range in ranges {
-        spans.extend(prose_spans(&text[last..range.start], theme));
+        spans.extend(prose_spans(&text[last..range.start], theme, live));
         spans.push(Span::styled(&text[range.clone()], accent));
         last = range.end;
     }
-    spans.extend(prose_spans(&text[last..], theme));
+    spans.extend(prose_spans(&text[last..], theme, live));
     spans
 }
 
-/// Typed text in the reply color, with `@path` mentions and `[image N]`
-/// (or `[file N]`)
-/// chips picked out so it is clear what will be attached.
-pub(in crate::renderer) fn prose_spans<'a>(text: &'a str, theme: &Theme) -> Vec<Span<'a>> {
+/// Typed text in the reply color, with `@path` mentions picked out and
+/// each attachment token (an `[image N]` or `[file N]` among `live`, the
+/// chips of the attachments waiting) in the accent, so it is clear what
+/// will be attached. A chip typed with nothing under it is plain text.
+/// Both are underlined: a front end that draws the text itself shades
+/// underlined spans as chips.
+pub(in crate::renderer) fn prose_spans<'a>(
+    text: &'a str,
+    theme: &Theme,
+    live: &[String],
+) -> Vec<Span<'a>> {
     let plain = Style::default().fg(theme.colors.text);
-    let chip = Style::default()
+    let mention = Style::default()
         .fg(theme.colors.foreground)
         .add_modifier(Modifier::UNDERLINED);
+    let token = crate::design::attachment_token(theme).add_modifier(Modifier::UNDERLINED);
     let mut spans = Vec::new();
     let mut start = 0;
     let mut i = 0;
     while i < text.len() {
         let rest = &text[i..];
         let at_word_start = i == 0 || text[..i].ends_with(char::is_whitespace);
-        let token_len = if at_word_start && rest.starts_with('@') && rest.len() > 1 {
-            rest.find(char::is_whitespace).unwrap_or(rest.len())
+        let (token_len, style) = if at_word_start && rest.starts_with('@') && rest.len() > 1 {
+            (
+                rest.find(char::is_whitespace).unwrap_or(rest.len()),
+                mention,
+            )
         } else {
-            image_chip_len(rest)
+            (live_chip_len(rest, live), token)
         };
         if token_len == 0 {
             i += rest.chars().next().map_or(1, char::len_utf8);
@@ -53,7 +68,7 @@ pub(in crate::renderer) fn prose_spans<'a>(text: &'a str, theme: &Theme) -> Vec<
         if start < i {
             spans.push(Span::styled(&text[start..i], plain));
         }
-        spans.push(Span::styled(&text[i..i + token_len], chip));
+        spans.push(Span::styled(&text[i..i + token_len], style));
         i += token_len;
         start = i;
     }
@@ -103,17 +118,25 @@ pub(super) fn select_spans<'a>(
     out
 }
 
-/// Length of an `[image N]` or `[file N]` chip at the start of `text`,
-/// or 0.
-fn image_chip_len(text: &str) -> usize {
-    ["[image ", "[file "]
+/// Length of an `[image N]` or `[file N]` chip at the start of `text`
+/// that is one of `live`, or 0.
+fn live_chip_len(text: &str, live: &[String]) -> usize {
+    let len = ["[image ", "[file "]
         .iter()
         .find_map(|prefix| {
             let rest = text.strip_prefix(prefix)?;
             let digits = rest.chars().take_while(char::is_ascii_digit).count();
             (digits > 0 && rest[digits..].starts_with(']')).then(|| prefix.len() + digits + 1)
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    let is_live = text
+        .get(..len)
+        .is_some_and(|chip| live.iter().any(|l| l == chip));
+    if len > 0 && is_live {
+        len
+    } else {
+        0
+    }
 }
 
 /// `[user@host dir]$ ` with the user in the success color and `@host` muted;

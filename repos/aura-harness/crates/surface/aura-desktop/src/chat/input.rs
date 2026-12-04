@@ -1,7 +1,8 @@
 //! The chat's input box drawn natively (phase 9 of
 //! `docs/desktop-native-chat.md`): the rows the App wrapped, each set in
 //! the prose face (decision 3) on its grid row, `[image N]`, `[file N]`
-//! and `@path` chips shaded, the selection filled with the accent as the
+//! and `@path` chips shaded (an attachment token in the accent, the
+//! App's colour for it), the selection filled with the accent as the
 //! chat's is, the caret, an IME's text being composed,
 //! and the ATTACHED strip's thumbnails as pixels. The box, the `+` and
 //! stop buttons, the strip's captions and remove buttons stay in the
@@ -52,39 +53,72 @@ pub struct InputCanvas<'a> {
 /// What the input was painted as, for the pointer and the input method.
 #[derive(Default)]
 pub struct InputPainted {
-    /// Each row: its left, top, right and bottom, its layout, the
-    /// character of the input it starts at, and the bytes of it being
-    /// composed
     rows: Vec<PaintedRow>,
     /// The caret: its left, top and height
     caret: Option<(f32, f32, f32)>,
 }
 
-type PaintedRow = ([f32; 4], Arc<RichLayout>, usize, Option<Range<usize>>);
+/// One row of the input as painted.
+struct PaintedRow {
+    /// Its left, top, right and bottom
+    rect: [f32; 4],
+    layout: Arc<RichLayout>,
+    /// The character of the input it starts at
+    start: usize,
+    /// The bytes of it being composed
+    composing: Option<Range<usize>>,
+    /// The bytes of its chips: attachment tokens and `@path` mentions
+    chips: Vec<Range<usize>>,
+}
 
-impl InputPainted {
-    /// The character of the input a press at `at` puts the cursor before:
-    /// characters being composed aren't typed, so don't count.
-    pub fn char_at(&self, at: Point) -> Option<usize> {
-        let (rect, layout, start, composing) =
-            (self.rows.iter()).find(|([x0, y0, x1, y1], _, _, _)| {
-                at.y >= *y0 && at.y < *y1 && at.x >= *x0 && at.x < *x1
-            })?;
-        let byte = layout.byte_at(at.x - rect[0], layout.height / 2.0);
-        let typed = |bytes: Range<usize>| layout.text.get(bytes).map_or(0, |s| s.chars().count());
-        let chars = match composing {
+impl PaintedRow {
+    /// How many typed characters of the row come before `byte` of its
+    /// text: characters being composed aren't typed, so don't count.
+    fn typed_chars(&self, byte: usize) -> usize {
+        let text = &self.layout.text;
+        let typed = |bytes: Range<usize>| text.get(bytes).map_or(0, |s| s.chars().count());
+        match &self.composing {
             Some(range) if byte > range.start => {
                 typed(0..range.start) + typed(range.end.min(byte)..byte)
             }
             _ => typed(0..byte),
-        };
-        Some(start + chars)
+        }
+    }
+}
+
+impl InputPainted {
+    /// The row painted under `at`.
+    fn row_at(&self, at: Point) -> Option<&PaintedRow> {
+        (self.rows.iter()).find(|row| {
+            let [x0, y0, x1, y1] = row.rect;
+            at.y >= y0 && at.y < y1 && at.x >= x0 && at.x < x1
+        })
+    }
+
+    /// The character of the input a press at `at` puts the cursor before.
+    pub fn char_at(&self, at: Point) -> Option<usize> {
+        let row = self.row_at(at)?;
+        let layout = &row.layout;
+        let byte = layout.byte_at(at.x - row.rect[0], layout.height / 2.0);
+        Some(row.start + row.typed_chars(byte))
+    }
+
+    /// The character of the input where the chip under `at` starts, if a
+    /// chip is drawn there: the App says whether it is an image's token.
+    pub fn chip_at(&self, at: Point) -> Option<usize> {
+        let row = self.row_at(at)?;
+        let x = at.x - row.rect[0];
+        let chip = (row.chips.iter()).find(|chip| {
+            let (x0, x1) = (row.layout.caret(chip.start).1, row.layout.caret(chip.end).1);
+            x >= x0 && x < x1
+        })?;
+        Some(row.start + row.typed_chars(chip.start))
     }
 
     /// Row `index` as painted: left, top, right and bottom.
     #[cfg(test)]
     pub fn row(&self, index: usize) -> Option<[f32; 4]> {
-        self.rows.get(index).map(|(rect, _, _, _)| *rect)
+        self.rows.get(index).map(|row| row.rect)
     }
 
     /// How many rows were painted.
@@ -97,22 +131,20 @@ impl InputPainted {
     /// in it.
     #[cfg(test)]
     pub fn row_text(&self, index: usize) -> Option<&str> {
-        self.rows
-            .get(index)
-            .map(|(_, layout, _, _)| layout.text.as_str())
+        self.rows.get(index).map(|row| row.layout.text.as_str())
     }
 
     /// The bytes of row `index`'s text being composed, shaded.
     #[cfg(test)]
     pub fn row_composing(&self, index: usize) -> Option<Range<usize>> {
-        self.rows.get(index).and_then(|row| row.3.clone())
+        self.rows.get(index).and_then(|row| row.composing.clone())
     }
 
     /// The right edge of the widest text painted, past its row's left.
     #[cfg(test)]
     pub fn widest_text(&self) -> f32 {
         (self.rows.iter())
-            .map(|([left, ..], layout, _, _)| left + layout.width)
+            .map(|row| row.rect[0] + row.layout.width)
             .fold(0.0, f32::max)
     }
 
@@ -149,9 +181,13 @@ pub fn paint(pen: &mut InputPen<'_>, canvas: &InputCanvas<'_>, out: &mut Layers)
         let frame = [left, y, right, y + space.cell_h];
         let laid = paint_row(pen, canvas, (index, row, empty), frame, &mut drawn);
         painted.caret = laid.1.or(painted.caret);
-        painted
-            .rows
-            .push((frame, laid.0, row.start, row.composing.clone()));
+        painted.rows.push(PaintedRow {
+            rect: frame,
+            layout: laid.0,
+            start: row.start,
+            composing: row.composing.clone(),
+            chips: row.chips.clone(),
+        });
     }
     for thumb in canvas.thumbs {
         thumbnail(pen, thumb, &mut drawn);

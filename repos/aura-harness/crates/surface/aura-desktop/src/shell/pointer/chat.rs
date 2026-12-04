@@ -108,6 +108,30 @@ impl Shell {
         }
     }
 
+    /// A left press at `in_grid` on an image's token in the input's text
+    /// opens the image, as a press on its thumbnail does, and the cursor
+    /// stays where it was. Returns whether one opened.
+    pub(super) fn press_input_token(&mut self, in_grid: Point) -> bool {
+        let at = self.chat_point(in_grid);
+        let Some(chars) = self.painter.chat().input().chip_at(at) else {
+            return false;
+        };
+        let opened = self.tabs.front_mut().tui.open_input_token(chars);
+        self.dirty |= opened;
+        opened
+    }
+
+    /// Whether the pointer is over an image's token in the input's text,
+    /// which a click opens.
+    pub(super) fn over_input_token(&self) -> bool {
+        let Some(in_grid) = self.pointer.on_grid else {
+            return false;
+        };
+        let at = self.chat_point(in_grid);
+        let chip = self.painter.chat().input().chip_at(at);
+        chip.is_some_and(|chars| self.tabs.front().tui.input_token_at(chars).is_some())
+    }
+
     /// The left button came up after a press the chat took: what it
     /// selected is copied, as a selection of the grid's cells is. Returns
     /// whether there was one.
