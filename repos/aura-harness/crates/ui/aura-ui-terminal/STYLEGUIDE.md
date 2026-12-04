@@ -1258,9 +1258,14 @@ under a fold arrow, then the timeline, newest first.
   app, nor HOST's `screen`. Both marks take two columns. Under the pointer it lights
   like a button: a `surface_hover` fill one column past each side of the
   label, which reads in `foreground`. It doesn't light while it shows a
-  move or on another user's agent. A click shows the move at once: a
+  move or on another user's agent. A click opens the standard menu
+  above it, "Run on this machine" and "Run in the cloud", with
+  `current` in the second gray beside where the agent runs now and the
+  other one highlighted. Picking one shows the move at once: a
   `success` `◐` turning a quarter at a time, then `moving to cloud` or
-  `bringing back` with the chat's working shimmer. When the move lands,
+  `bringing back` with the chat's working shimmer. A click while it
+  shows a move or on another user's agent opens no menu and says why.
+  When the move lands,
   one `success` band crosses the new label. With spinners off, a move
   reads all in `success` and nothing sweeps.
 
@@ -1442,7 +1447,14 @@ column with its panel; the agents panel stays.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
-  it; a click opens web and mail links only. Web addresses in the
+  it; a click opens web and mail links only. The desktop, which draws
+  the chat itself, underlines every line of the link under the pointer
+  in the link's own color, as thick and as low as the grid's underlines
+  (`chat::hover`). Every link, in the chat, on QUEUE, in a merge's
+  detail and on HOST, shows the pointing hand on the desktop
+  (`App::hovers_link`). On the grid a link takes its look from
+  `design::link_style`, an agent link from `design::agent_link_style`.
+  Web addresses in the
   harness's own lines are links too: notices, warnings, errors and longer
   system messages such as `/login`'s sign-in URL, shown in full (it may
   be used on another machine) and one link on every row it wraps over;
@@ -1452,7 +1464,8 @@ column with its panel; the agents panel stays.
   accent (`success`) when they name an agent the user can open (listed,
   archived, or a member of a listed channel), plain otherwise, and
   always plain in inline code, code blocks and tool output. The pointer
-  over one underlines it and shows a one-row box under it, shaded as a
+  over one underlines it (in the accent on the desktop too) and shows a
+  one-row box under it, shaded as a
   hovered button (`surface_hover`, `foreground`):
   `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
   a TASKS row does; a code two agents share stays plain.
@@ -1576,9 +1589,12 @@ they asked `Info` to show, block by block (`components::InfoDoc`: a
 section, a fact and how its value reads, a bar, a link, the buttons and
 which one is under the pointer), and draw it through `Body::draw_doc`.
 The terminal draws the document's lines; the desktop paints the same
-document from its view (`view::DocView`) at the grid's own row height,
-and what is drawn over it, such as the channel's menu, still comes from
-the grid.
+document from its view (`view::DocView`), each line a single-line list
+row tall at the list pitch (`Body::document`), so a document's section
+headers and lines are as tall as every list's rows, as a channel's INFO
+(a list of the standard headings and rows) is. What is drawn over it,
+such as the channel's menu, still comes from the grid. Only REPO's filter
+strip keeps the grid's own row height (`App::flat_band`).
 
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)

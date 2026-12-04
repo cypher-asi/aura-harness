@@ -218,6 +218,36 @@ async fn a_stopped_cloud_turn_says_so_without_an_error() {
     );
 }
 
+/// Once its machine takes the turn the footer says it works, not where:
+/// the placement switch beside it already says the cloud.
+#[tokio::test]
+async fn a_cloud_turn_its_machine_took_reads_working() {
+    let (ui, mut rx) = chat();
+    let (tx, mut events) = mpsc::channel(8);
+    tx.send(RemoteEvent::Status(crate::cloud::hub::WORKING.into()))
+        .await
+        .unwrap();
+    tx.send(done(10)).await.unwrap();
+    drop(tx);
+
+    forward(
+        &ui,
+        &mut events,
+        &mut TurnExtras::default(),
+        &CancellationToken::new(),
+    )
+    .await;
+
+    let statuses: Vec<String> = commands(&mut rx)
+        .into_iter()
+        .filter_map(|command| match command {
+            UiCommand::SetStatus(status) => Some(status),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(statuses, ["Working"]);
+}
+
 #[test]
 fn a_cloud_turn_s_row_ends_as_the_turn_did() {
     assert_eq!(TurnEnd::Done.status(false), ProcessStatus::Exited);

@@ -7,7 +7,7 @@ pub use aura_ui::design::*;
 
 use crate::components::as_content;
 use crate::themes::Theme;
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
 
 /// A heading's label: item size on the content face, in the secondary
 /// gray. It is drawn in capitals.
@@ -49,6 +49,29 @@ pub fn button_done(theme: &Theme) -> Style {
     Style::default().fg(theme.colors.success)
 }
 
+/// A link: `rest` until the pointer is on it, then underlined, as the
+/// chat's links are.
+#[must_use]
+pub fn link_style(rest: Style, hovered: bool) -> Style {
+    if hovered {
+        rest.add_modifier(Modifier::UNDERLINED)
+    } else {
+        rest
+    }
+}
+
+/// A link to an agent: `rest` at rest, and in the accent and underlined
+/// under the pointer, as the chat's agent codes light. Every agent link
+/// drawn on the grid takes its look from here.
+#[must_use]
+pub fn agent_link_style(theme: &Theme, rest: Style, hovered: bool) -> Style {
+    if hovered {
+        link_style(rest.fg(theme.colors.success), true)
+    } else {
+        rest
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +91,24 @@ mod tests {
         let theme = Theme::default();
         assert_eq!(button_hover(&theme).bg, Some(theme.colors.surface_hover));
         assert_eq!(button_text(&theme).bg, None);
+    }
+
+    #[test]
+    fn a_link_is_underlined_only_under_the_pointer() {
+        let rest = Style::default().fg(Color::Gray);
+        assert_eq!(link_style(rest, false), rest);
+        let lit = link_style(rest, true);
+        assert!(lit.add_modifier.contains(Modifier::UNDERLINED));
+        assert_eq!(lit.fg, Some(Color::Gray), "its own color");
+    }
+
+    #[test]
+    fn an_agent_link_takes_the_accent_and_underline_under_the_pointer() {
+        let theme = Theme::default();
+        let rest = Style::default().fg(theme.colors.muted);
+        assert_eq!(agent_link_style(&theme, rest, false), rest);
+        let lit = agent_link_style(&theme, rest, true);
+        assert_eq!(lit.fg, Some(theme.colors.success));
+        assert!(lit.add_modifier.contains(Modifier::UNDERLINED));
     }
 }

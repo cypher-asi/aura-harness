@@ -147,6 +147,7 @@ impl Shell {
     pub(super) fn chat_inputs(&self, composing: bool) -> ChatInputs {
         ChatInputs {
             selection: self.chat_selection(),
+            hovered_link: self.chat_link_hover(),
             composing,
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
@@ -282,6 +283,7 @@ pub(super) fn canvas_of<'a>(
 #[derive(Clone, Copy)]
 pub(super) struct ChatInputs {
     selection: Option<(crate::chat::select::Mark, crate::chat::select::Mark)>,
+    hovered_link: Option<(u64, usize)>,
     composing: bool,
     colors: crate::chat::ChatColors,
     slide: f32,
@@ -310,6 +312,7 @@ pub(super) fn chat_of(front: &Tab, with: ChatInputs) -> Option<crate::chat::Chat
         colors: with.colors,
         slide: with.slide,
         selection: with.selection,
+        hovered_link: with.hovered_link,
         input,
         now: with.now,
     })

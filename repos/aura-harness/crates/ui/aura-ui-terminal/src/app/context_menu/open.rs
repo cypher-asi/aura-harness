@@ -3,6 +3,7 @@
 use super::{ContextMenu, MenuItem, MenuTarget, Submenu};
 use crate::app::{App, ProjectListRow, SidePanelTab};
 use crate::events::IntegrationState;
+use crate::host::PlacementView;
 use ratatui::layout::{Position, Rect};
 
 impl App {
@@ -72,6 +73,26 @@ impl App {
             MenuItem::VaultCopy => "Copy value…",
             MenuItem::VaultRekey => "Rekey vault…",
             MenuItem::VaultBack => "Back to integrations",
+            MenuItem::RunLocal => "Run on this machine",
+            MenuItem::RunCloud => "Run in the cloud",
+        }
+    }
+
+    /// What an item says beside its label: `current` on the placement
+    /// menu's item for where the agent runs now, else nothing.
+    pub(crate) fn menu_detail(&self, menu: &ContextMenu, item: MenuItem) -> &'static str {
+        let MenuTarget::Placement(id) = &menu.target else {
+            return "";
+        };
+        let here = match item {
+            MenuItem::RunLocal => PlacementView::Local,
+            MenuItem::RunCloud => PlacementView::Cloud,
+            _ => return "",
+        };
+        if self.placement_of(id) == here {
+            "  current"
+        } else {
+            ""
         }
     }
 

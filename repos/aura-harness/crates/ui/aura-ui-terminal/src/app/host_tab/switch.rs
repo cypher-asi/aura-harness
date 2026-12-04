@@ -29,7 +29,7 @@ pub(super) struct Landing {
 }
 
 /// Who placed a cloud agent, when it is not the user signed in here.
-fn foreign_owner(state: &PlacementState) -> Option<&str> {
+pub(super) fn foreign_owner(state: &PlacementState) -> Option<&str> {
     state
         .owner
         .as_deref()
@@ -164,15 +164,15 @@ impl App {
         }
     }
 
-    /// A left press on the switch flips the agent's placement. Returns
-    /// whether the press was on it.
+    /// A left press on the switch opens the placement menu (see
+    /// `menu.rs`). Returns whether the press was on it.
     pub(in crate::app) fn click_placement_switch(&mut self, mouse: MouseEvent) -> bool {
         if mouse.kind != MouseEventKind::Down(MouseButton::Left)
             || !self.on_placement_switch(mouse.column, mouse.row)
         {
             return false;
         }
-        self.request_placement(self.placement().placement.flipped());
+        self.open_placement_menu();
         true
     }
 

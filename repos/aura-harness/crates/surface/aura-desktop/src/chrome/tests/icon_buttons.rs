@@ -1,10 +1,11 @@
 //! The bars' icon buttons, the close, expand and `*` boxes and the icon
 //! tabs: the window title bar's square, with no border, filled only
-//! under the pointer.
+//! under the pointer with its corners rounded.
 
 use super::*;
 use crate::scene::{Fill, Layers, Quad};
 use crate::text::TextSystem;
+use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::AgentsTab;
 
 /// The four panels with every icon button a bar can have: a closable,
@@ -84,7 +85,7 @@ fn every_icon_box_is_there_to_test() {
 fn every_icon_box_is_the_title_bars_square() {
     let model = every_icon_button();
     let side = crate::tab_bar::box_height(&model.metrics);
-    assert!((side - 23.0).abs() < f32::EPSILON, "{side}");
+    assert!((side - 28.0).abs() < f32::EPSILON, "{side}");
     let mut chrome = Chrome::default();
     chrome.update(model, None);
     for (rect, hit) in icon_boxes(&chrome) {
@@ -120,6 +121,7 @@ fn an_icon_box_under_the_pointer_is_one_square_hover_fill() {
             panic!("{hit:?}: one fill, no edge: {:?}", solids_in(&out, rect));
         };
         assert_eq!(fill.color, hover, "{hit:?}");
+        assert_eq!(fill.radius, ICON_BUTTON_RADIUS, "{hit:?}: rounded");
         let drawn = (fill.x as f32, fill.y as f32, fill.w as f32, fill.h as f32);
         let want = (rect.x.round(), rect.y.round(), rect.width, rect.height);
         assert_eq!(drawn, want, "{hit:?}");
@@ -141,4 +143,40 @@ fn a_shown_icon_tab_is_in_the_accent_with_no_border() {
         |q: &&Quad| q.fill == Fill::Mask && rect.contains(Point::new(q.x as f32, q.y as f32));
     let icon = out.under.iter().find(inside).expect("the icon");
     assert_eq!(icon.color, accent);
+}
+
+/// Whether `a` and `b` share any pixel.
+fn overlap(a: Rectangle, b: Rectangle) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+#[test]
+fn every_box_keeps_inside_its_bar_and_off_its_neighbours() {
+    let mut chrome = Chrome::default();
+    chrome.update(every_icon_button(), None);
+    for bar in &chrome.layout.bars {
+        let mut boxes: Vec<Rectangle> = bar.close.into_iter().chain(bar.plan).collect();
+        boxes.extend(bar.expand.map(|(rect, _)| rect));
+        boxes.extend(bar.scope.map(|(rect, _)| rect));
+        boxes.extend(bar.tabs.icons().map(|(rect, _)| rect));
+        boxes.extend(bar.tabs.labels.iter().map(|tab| tab.rect));
+        boxes.extend(bar.title.as_ref().map(|title| title.rect));
+        let frame = bar.rect;
+        for rect in &boxes {
+            // A pixel clear of the frame's line above and the rule below.
+            assert!(
+                rect.y > frame.y + 1.0,
+                "{:?}: {rect:?} in {frame:?}",
+                bar.pane
+            );
+            let (bottom, end) = (rect.y + rect.height, frame.y + frame.height);
+            assert!(bottom < end - 1.0, "{:?}: {rect:?} in {frame:?}", bar.pane);
+            assert!(rect.x >= frame.x && rect.x + rect.width <= frame.x + frame.width);
+        }
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                assert!(!overlap(*a, *b), "{:?}: {a:?} and {b:?}", bar.pane);
+            }
+        }
+    }
 }
