@@ -96,7 +96,7 @@ fn members_active_archived_and_an_archived_day_fold_with_the_one_motion() {
 #[test]
 fn info_sections_fold_with_the_one_motion() {
     let mut stage = channel_stage(SidePanelTab::ChannelInfo, channel(2));
-    for label in ["COORDINATOR", "COORDINATOR", "MEMBERS", "MEMBERS"] {
+    for label in ["COORDINATOR", "COORDINATOR", "AGENTS RUN", "AGENTS RUN"] {
         folds_smoothly(&mut stage, label);
     }
 }
