@@ -1,7 +1,8 @@
 # Merge queue runner and batching
 
 > Where this goes next (one owner, cloud supervision, several runners as
-> a tree): [merge-queue-roadmap.md](merge-queue-roadmap.md).
+> a tree): [merge-queue-roadmap.md](merge-queue-roadmap.md). Why entries
+> fail and what to fix first: [merge-queue-reliability.md](merge-queue-reliability.md).
 
 The merge queue ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue))
 landed one entry at a time from inside the hub app on the user's machine.
