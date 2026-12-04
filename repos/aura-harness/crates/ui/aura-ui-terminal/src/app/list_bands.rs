@@ -99,6 +99,15 @@ pub struct ListBand {
     pub shown: u16,
     /// Pixels each of those rows is painted
     pub tall: u16,
+    /// Pixels a single-line row is painted: a heading's line and the
+    /// pinned row's, whatever the items' lines are
+    pub single: u16,
+    /// The band's drawn rows, from its top, that hold a heading's title,
+    /// in order: drawn [`Self::single`] tall
+    pub heads: Vec<u16>,
+    /// The grid row under the band holds the list's pinned item ("+ New
+    /// channel"), drawn [`Self::single`] tall with the band's rows
+    pub pinned: bool,
     /// The band's cells as the panels drew them, row after row
     cells: Vec<Cell>,
     /// Spans drawn over the band later, by grid row
@@ -116,9 +125,19 @@ impl ListBand {
             rows,
             shown,
             tall,
+            single: tall,
+            heads: Vec::new(),
+            pinned: false,
             cells: Vec::new(),
             covered: Vec::new(),
         }
+    }
+
+    /// The grid rows the band keeps a copy of: its own, and the pinned
+    /// row under them when it has one.
+    #[must_use]
+    pub fn kept_rows(&self) -> Range<u16> {
+        self.rows.start..self.rows.end.saturating_add(u16::from(self.pinned))
     }
 
     /// The band's row `y` (a grid row) as the panels drew it, across
@@ -169,7 +188,8 @@ impl ListBand {
     /// `y` as an index into the copied cells, when the band has that row.
     fn row_index(&self, y: u16) -> Option<usize> {
         let index = usize::from(y.checked_sub(self.rows.start)?);
-        (index < usize::from(self.rows.end.saturating_sub(self.rows.start))).then_some(index)
+        let kept = self.kept_rows();
+        (index < usize::from(kept.end.saturating_sub(kept.start))).then_some(index)
     }
 
     /// The copied cell at column `x` of row `index`.
@@ -184,7 +204,7 @@ impl ListBand {
     /// Copy the band's cells from `buffer`, as the panels drew them.
     pub fn capture(&mut self, buffer: &Buffer) {
         self.cells.clear();
-        for y in self.rows.clone() {
+        for y in self.kept_rows() {
             for x in self.columns.clone() {
                 self.cells
                     .push(buffer.cell((x, y)).cloned().unwrap_or_default());
@@ -197,7 +217,7 @@ impl ListBand {
     pub fn cover(&mut self, buffer: &Buffer) {
         self.covered.clear();
         let width = usize::from(self.columns.end - self.columns.start);
-        for (index, y) in self.rows.clone().enumerate() {
+        for (index, y) in self.kept_rows().enumerate() {
             let mut run: Option<u16> = None;
             for (at, x) in self.columns.clone().enumerate() {
                 let copied = self.cells.get(index * width + at);
@@ -226,7 +246,8 @@ impl ListBand {
         if start >= end {
             return;
         }
-        for y in area.y.max(self.rows.start)..area.bottom().min(self.rows.end) {
+        let kept = self.kept_rows();
+        for y in area.y.max(kept.start)..area.bottom().min(kept.end) {
             let (mut from, mut to) = (start, end);
             self.covered.retain(|(row, span)| {
                 let meets = *row == y && span.start <= to && from <= span.end;
@@ -275,10 +296,32 @@ impl App {
         }
         let shown = pitch.fit(rows.height, item_rows);
         self.push_band(panel, rows, (shown, pitch.tall(item_rows)));
+        if let Some(band) = self.panels.list_bands.bands.last_mut() {
+            band.single = pitch.tall(1);
+        }
         Rect {
             height: shown,
             ..rows
         }
+    }
+
+    /// Tell the band of the list drawn in `rows` which of its drawn rows
+    /// hold a heading's title (`heads`, from its top) and whether the
+    /// list's pinned item is on the row right under it (`pinned`), so a
+    /// front end draws those a single-line row tall. Without a band, as in
+    /// a terminal, nothing changes.
+    pub(crate) fn shape_list_band(&mut self, rows: Rect, heads: Vec<u16>, pinned: Option<Rect>) {
+        let band = self
+            .panels
+            .list_bands
+            .bands
+            .iter_mut()
+            .find(|band| band.rows.start == rows.y && band.columns.contains(&rows.x));
+        let Some(band) = band else {
+            return;
+        };
+        band.heads = heads.into_iter().filter(|&k| k < band.shown).collect();
+        band.pinned = pinned.is_some_and(|row| row.height > 0 && row.y == band.rows.end);
     }
 
     /// At a taller pitch, record the `rows` an info document in `panel`

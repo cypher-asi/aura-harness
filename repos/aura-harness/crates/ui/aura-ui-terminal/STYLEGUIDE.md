@@ -1363,7 +1363,12 @@ column with its panel; the agents panel stays.
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list
   handed over as a view (`Body::draw_rows`) follows `App::host_icons`
-  on its own. A heading may take
+  on its own. On the desktop a heading is as tall as a single-line row
+  and its label as big as an item's name, and a one-column mark in an
+  item's icon column (an agent's dot, the spinner, `#`, `@`) is centred
+  across the two-cell column, as the chevron and the other icons are
+  (`StatusIcon::hosted`, `ICON_MARK`), so the chevron lines up with the
+  dots and marks under it. A heading may take
   a blank row above or below and fills across on hover.
 - **Icons in a terminal** are the plain glyphs. A terminal whose font
   draws IBM Carbon at the icons' private-use codepoints (U+10F000 on)
@@ -1615,7 +1620,15 @@ the lists of the side and Kernel panels) is 1.5 rows tall, a two-line
 item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of
 its lines 1.25, and a QUEUE entry 4.5, each of its four lines 1.125, so
 the gap between any two items is the same. Text stays
-centred in its row. The terminal UI lays every list out through
+centred in its row. A heading (`ListRow::Heading`) and the item pinned
+under a list ("+ New channel") are always a single-line row tall, in a
+two-line or four-line list too: the list tells the window which of its
+drawn rows hold a heading's title and that the row under it is pinned
+(`ListBand::heads`, `ListBand::pinned`, through `App::shape_list_band`),
+and the window scales the items' lines, the headings and the pinned row
+by one factor so together they fill the panel, the pinned row down to
+the bottom border's stroke or to the panel's foot when its borders are
+off. The terminal UI lays every list out through
 `App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
 or `App::list_items` (several, via `Body::items` or
 `split_pinned_items`): the desktop sets a `ListPitch` of its cell height

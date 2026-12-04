@@ -161,3 +161,54 @@ fn an_area_drawn_over_is_covered_where_its_cells_match_the_lists() {
     assert!(band.is_covered(7, 2));
     assert!(!band.is_covered(4, 2));
 }
+
+#[test]
+fn channels_band_knows_its_group_heading_and_its_pinned_row() {
+    let mut app = many_channels(4);
+    app.set_list_pitch(DESKTOP);
+    let id = app.add_channel_group().expect("a group");
+    assert!(app.move_channel_to_group("c2", Some(&id)));
+    let buffer = draw(&mut app, 40);
+    let band = app
+        .list_bands()
+        .first()
+        .cloned()
+        .expect("CHANNELS is a band");
+    assert_eq!((band.tall, band.single), (27, 27), "one line for all");
+    assert!(band.pinned, "+ New channel is right under the band");
+    assert_eq!(band.kept_rows(), band.rows.start..band.rows.end + 1);
+    let text = |y: u16| -> String {
+        band.columns
+            .clone()
+            .map(|x| buffer[(x, y)].symbol().to_string())
+            .collect()
+    };
+    assert!(
+        text(band.rows.end).contains("New channel"),
+        "{:?}",
+        text(band.rows.end)
+    );
+    assert_eq!(band.heads.len(), 1, "{:?}", band.heads);
+    let head = band.rows.start + band.heads[0];
+    assert!(text(head).contains("NEW GROUP"), "{:?}", text(head));
+    assert_eq!(
+        band.row(band.rows.end).len(),
+        band.columns.len(),
+        "the pinned row is kept"
+    );
+}
+
+#[test]
+fn a_two_line_band_draws_its_headings_a_single_line_tall() {
+    let mut app = App::new();
+    app.set_list_pitch(DESKTOP);
+    let panel = Rect::new(1, 3, 32, 22);
+    let rows = app.list_items(panel, Rect::new(2, 4, 30, 20), 2);
+    app.shape_list_band(rows, vec![0, 3, 40], Some(Rect::new(2, 24, 30, 1)));
+    let band = &app.list_bands()[0];
+    assert_eq!((band.tall, band.single), (23, 27));
+    assert_eq!(band.heads, [0, 3], "only heads among the drawn rows");
+    assert!(band.pinned);
+    app.shape_list_band(rows, Vec::new(), Some(Rect::new(2, 26, 30, 1)));
+    assert!(!app.list_bands()[0].pinned, "not right under the band");
+}

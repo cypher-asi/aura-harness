@@ -221,6 +221,8 @@ impl Body {
     ) {
         let list = list.with_icons(app.host_icons());
         self.draw(frame, &list.lines(self.rows.width, theme), scroll, theme);
+        let heads = list.heading_lines(self.visible());
+        app.shape_list_band(self.rows, heads, self.pinned);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
                 frame.render_widget(Paragraph::new(line), row);
