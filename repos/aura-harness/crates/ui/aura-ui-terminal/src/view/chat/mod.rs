@@ -207,9 +207,6 @@ pub struct HostedChat {
     /// The column of `body` the conversation's text runs in: the chat's
     /// side padding, width limit and centering, as the grid lays it out
     pub text: ratatui::layout::Rect,
-    /// Rows kept blank under the conversation's end while it follows the
-    /// end: the bottom quarter of the chat
-    pub room: u16,
     /// The input box under it, which the grid still draws
     pub input: Option<ratatui::layout::Rect>,
     /// The block at the top of the body as the grid scrolled it, and

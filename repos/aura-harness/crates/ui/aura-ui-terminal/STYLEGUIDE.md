@@ -270,7 +270,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   border to border, and the heads over a list's columns, such as LOG's
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
-  gap. The chat keeps its breathing room above the input.
+  gap. The chat runs flush too: its last line sits on the input.
 
 ### The Dock
 
@@ -939,18 +939,16 @@ under a fold arrow, then the timeline, newest first.
   text on the column's first cell; prose, list markers and a code box's
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
-- **Room below**: once the conversation reaches it, a quarter of the
-  chat's rows (rounded down) stays blank under its last line, so new
-  text scrolls up with space below it instead of running into the
-  border. It has been a quarter since the rule began. The terminal
-  pane's output runs down to its prompt.
-- **Sending**: sending a message scrolls the chat so the message sits
-  at the top, under its frame's border, even when the chat was scrolled
-  up. The reply streams in below it and the view holds still. Once the
-  reply's last line reaches the blank room below, the chat follows the
-  end with that room kept blank, and the sent message scrolls up off
-  the top. Nothing jumps where one gives way to the other. A chat with
-  nothing sent yet starts at its first message.
+- **Flush ends**: no blank band at either end. Scrolled to the top,
+  the first message's first row is the body's first; scrolled to the
+  end, the last line (or the working line under it) is the body's last,
+  right on the input. No blank rows are added after the end, so there
+  is nothing past it to scroll into. A conversation shorter than the
+  body starts at its top, the blank below its end. The terminal pane's
+  output runs down to its prompt.
+- **Sending**: sending a message scrolls the chat to its end, even when
+  it was scrolled up; the message sits on the input and the reply
+  streams in under it, the chat following the end as it grows.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1492,10 +1490,10 @@ grid's do: in pixels, the column's left edge is its first cell's
 sent message's band reaches two cells past the column on each side, as
 the grid's frame does; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
-first cell, as the grid's. It keeps the same blank room below
-(`HostedChat::room`, a quarter of the chat's rows) when it sits on the
-end, while a reply streams and after the window is resized, and follows
-the **Sending** rule above.
+first cell, as the grid's. It keeps the **Flush ends** rule above in
+pixels: scrolled to the top its first block's top is the body's top, and
+on the end its last block ends on the body's bottom (the working line a
+gap under it), while a reply streams and after the window is resized.
 
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen
