@@ -19,6 +19,7 @@ mod slash;
 pub(crate) use slash::plan_ranges;
 mod context_menu;
 pub(crate) mod days;
+mod dropdown;
 pub mod file_view;
 pub mod flow;
 mod fold_controls;
@@ -176,11 +177,12 @@ pub(crate) use apps::{EntryPanel, RunnerPanel};
 pub(crate) use chat_links::is_openable_url;
 pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
-pub(crate) use context_menu::{MenuTarget, SubmenuEntry};
+pub(crate) use context_menu::{ContextMenu, MenuTarget, SubmenuEntry};
 pub use context_menu::{WorkspaceMove, WorkspaceTarget};
 pub use context_panel::{ContextIndicator, ContextShare};
 pub use detail::DetailView;
 use detail_state::DetailState;
+pub(crate) use dropdown::approval_label;
 use file_view::FileView;
 pub(crate) use hit_targets::{
     CodeCopyHit, CopyText, HoverTarget, ImageHit, LinkHit, ProjectListRow, ToggleRow, ToggleTarget,

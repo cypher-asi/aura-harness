@@ -33,7 +33,7 @@ pub mod panels;
 pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
 pub use cells::paint_cells;
-pub(crate) use fold::{eased, row_tops, rows_of, Fold, TURN};
+pub(crate) use fold::{row_tops, rows_of, Fold};
 pub use panels::PanelList;
 
 use crate::canvas::workflow::WorkflowCanvas;

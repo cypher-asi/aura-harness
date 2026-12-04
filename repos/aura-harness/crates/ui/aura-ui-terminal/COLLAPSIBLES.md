@@ -1,0 +1,95 @@
+# Collapsibles
+
+Every collapsible in the desktop app, and in the terminal UI where it
+shares the code, and how it opens and closes. The style guide
+(`STYLEGUIDE.md`) and the design system (`docs/design-system.md`,
+"Fold motion") describe the motion; this is the list of what uses it.
+
+## The one fold motion
+
+Every collapsible opens and closes with one motion,
+`aura_ui::design::FoldMotion`: `FOLD`, 150 ms, eased out by
+`fold_progress` (cubic), the same both ways. The chevron turns, and the
+rows under the collapsible open or close between their neighbours while
+the rows around it slide, all on the same clock. The desktop runs it in
+`surface/aura-desktop/src/shell/pointer/turn.rs` (grid and hosted lists,
+drawers) and `surface/aura-desktop/src/chat/fold.rs` (the native chat).
+
+The desktop starts it in one of three ways, by how the collapsible is
+found:
+
+- **Recorded**: the component that draws the collapsible records it as a
+  `FoldControl` (`src/app/fold_controls.rs`). A click that changes its
+  `FoldExtent` starts the motion: a foldable `ListHeading`, an item with
+  the fold chevron, a heading item (a project), an item with a `▸`/`▾`
+  badge (a benchmark), or a drawer header (`list_drawer::Header`).
+- **Chevron**: nothing records it, and a click flips a `▸`/`▾` (or
+  Carbon's fold icons) on the row it lands on. The rows around that
+  chevron move with the same motion.
+- **Native chat block**: the desktop's own chat folds a block of steps
+  (`ChatAction::ToggleGroup`) with the same motion, in `chat/fold.rs`.
+
+The terminal UI draws in whole cells, so it switches at once. It shares
+the code that draws and records every collapsible below; only the motion
+is the desktop's. Folds done from the keyboard (`Ctrl+O`, Space, Enter,
+`e`/`c`) and from a context menu's Collapse/Expand switch at once
+everywhere: a menu fold would start from a frame with the menu still
+painted over the rows.
+
+## Index
+
+"Before" says whether the collapsible animated before the fold motion
+became one shared value (RUS375). "Shared" says whether the terminal UI
+draws it with the same code.
+
+| Area | Collapsible | Where (`src/` of aura-ui-terminal unless noted) | How it moves | Before | Shared |
+|---|---|---|---|---|---|
+| Right panel | INFO's sections | `renderer/channel_info.rs` | Recorded, heading | Yes | Yes |
+| Right panel | MEMBERS' ACTIVE, ARCHIVED and archived days | `renderer/channel_side.rs`, `renderer/channel_archive.rs` | Recorded, heading | Yes | Yes |
+| Right panel | MEMBERS' member with subagents | `renderer/channel_side.rs` | Recorded, chevron item | Yes | Yes |
+| Right panel | QUEUE's days | `renderer/channel_queue/` | Recorded, heading | Yes | Yes |
+| Right panel | TASKS' days, plans and rounds | `renderer/tasks/mod.rs` | Recorded, heading and chevron item | Yes | Yes |
+| Right panel | HISTORY's days | `renderer/channel_history.rs` | Recorded, heading | Yes | Yes |
+| Right panel | REPO's uncommitted changes | `renderer/repo_tab/rows.rs` | Recorded, chevron item | Yes | Yes |
+| Right panel | SANDBOX's folders | `renderer/sandbox.rs` | Recorded, chevron item | Yes | Yes |
+| Right panel | INBOX's thread messages (over the chat) | `renderer/inbox/mod.rs` | Chevron | Yes, untested | Yes |
+| Right panel | INBOX's threads | `renderer/inbox/mod.rs` | Menu only: switches at once | No | Yes |
+| Chat column | To-do drawer: fold, `+N more`, `less`, maximize | `renderer/todo_drawer/`, `renderer/list_drawer/` | Recorded, drawer | Yes | Yes |
+| Chat column | Queued messages panel: fold, `+N more`, `Show less` | `renderer/queue_panel/`, `renderer/list_drawer/` | Recorded, drawer | Yes | Yes |
+| Chat column | The chat's lists (finished to-dos, queued, active) | `renderer/chat_panel/` | Chevron | Yes | Yes |
+| Chat column | Steps, tool calls, thinking, `… more lines`, turn records (grid chat) | `renderer/chat_lines/group.rs` | Chevron | Yes | Yes |
+| Chat column | Step groups, tool calls, thinking and boot consoles (desktop native chat) | `surface/aura-desktop/src/chat/fold.rs` | Native chat block | Yes | Rows yes, motion desktop |
+| Chat column | LOG's run, turn and step panels | `renderer/run_log/` | Chevron | Yes, untested | Yes |
+| Chat column | GRAPH's run tree | `renderer/graph.rs` | Keyboard only: switches at once | No | Yes |
+| Chat column | Time tab's agents | `renderer/flow_timeline.rs` | Chevron | Yes, untested | Yes |
+| Left panel | CHANNELS' groups | `renderer/agents/channels.rs` | Recorded, heading | Yes | Yes |
+| Left panel | PROJECTS' projects | `renderer/agents/projects.rs` | Recorded, heading item | **No: snapped** | Yes |
+| Left panel | PROJECTS' agents with spawns | `renderer/agents/projects.rs` | Recorded, chevron item | Yes | Yes |
+| Left panel | ARCHIVE's days and agents | `renderer/agents/archive.rs` | Recorded, heading and chevron item | Yes | Yes |
+| Left panel | BENCH's benchmarks | `renderer/agents/bench/mod.rs` | Recorded, badge | **Partly: a click on the row's second line snapped** | Yes |
+| Settings, Profile, Home | Nothing folds | `renderer/shell/` | None | n/a | n/a |
+
+## Not folds
+
+These change size but are not an up/down fold, so they keep their own
+motion or none:
+
+- The flow canvas's cards (GRAPH): folding a card lays the 2D graph out
+  again (`surface/aura-desktop/src/canvas/`).
+- A panel's maximize and restore, and `/expand`: the layout switches.
+- The hamburger's right-column slide: sideways, over `TAB_SWIPE`
+  (150 ms, the same cubic ease-out), in `app/side_column.rs`.
+
+## Tests
+
+- `aura-ui` `design.rs`: `FoldMotion` opening and closing mirror each
+  other on one curve and both end at `FOLD`.
+- `aura-ui-terminal` `view/tests.rs`: which list rows are recorded.
+- `aura-desktop` `shell/pointer/tests/fold_samples.rs`: a project, a
+  CHANNELS group, a HISTORY day, a benchmark, a LOG panel, an INBOX
+  message and a Time row, each folded and opened by a click, move
+  smoothly through the one motion, which runs for `FOLD` and stops.
+- `aura-desktop` `shell/pointer/tests/fold_motion.rs`, `side_folds.rs`,
+  `chat_folds.rs` and `chat/fold/tests.rs`: MEMBERS, INFO, the drawers,
+  an agent with subagents, the chat's lists and the native chat's
+  groups.

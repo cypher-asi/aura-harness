@@ -1,7 +1,7 @@
 use super::*;
 use crate::components::{StatusIcon, ICON_MARK};
 use crate::design::NAME_COLUMN;
-use ratatui::style::Modifier;
+use ratatui::style::{Color, Modifier};
 
 fn item(name: &str, state: CellState) -> ListItem {
     ListItem {
@@ -281,6 +281,7 @@ fn fold_rows_are_the_foldable_headings_and_the_items_with_the_fold_chevron() {
         line,
         label: label.to_owned(),
         open,
+        lines: 1,
     };
     assert_eq!(
         list.fold_rows(20),
@@ -292,6 +293,88 @@ fn fold_rows_are_the_foldable_headings_and_the_items_with_the_fold_chevron() {
         "a plain heading folds nothing; a gap row comes before the title"
     );
     assert_eq!(list.fold_rows(5).len(), 2, "off screen is left out");
+}
+
+/// A row of PROJECTS: a heading item under `icon`, padded to the icon
+/// column as the icon column pads a one-column glyph.
+fn project(name: &str, icon: Icon, hosted: bool) -> ListRow {
+    let mut row = item(name, CellState::Normal);
+    row.heading = true;
+    row.icon = StatusIcon::new(&format!("{} ", icon.glyph(hosted)), Color::Gray);
+    ListRow::Item(row)
+}
+
+/// A row with `badge` after its name, as BENCH's arrow.
+fn badged(name: &str, badge: &str) -> ListRow {
+    let mut row = item(name, CellState::Normal);
+    let badge = crate::components::RowBadge::shape(badge, Color::Gray);
+    row.badge = Some(ItemBadge::from_row(badge));
+    ListRow::Item(row)
+}
+
+/// A row whose icon is `glyph`, heading the rows under it or not.
+fn iconed(name: &str, glyph: &str, heading: bool) -> ListRow {
+    let mut row = item(name, CellState::Normal);
+    row.heading = heading;
+    row.icon = StatusIcon::new(glyph, Color::Gray);
+    ListRow::Item(row)
+}
+
+#[test]
+fn a_project_folds_by_its_folder_and_a_benchmark_by_its_arrow() {
+    let padded = format!("{} ", Icon::FoldClosed.glyph(true));
+    let list = ListView {
+        rows: vec![
+            iconed("Agent a0", &padded, false),
+            project("AURA", Icon::FolderOpen, true),
+            project("ZODE", Icon::Folder, false),
+            iconed("BUSY", "⠋", true),
+            iconed("notes", Icon::FolderOpen.glyph(true), false),
+            badged("speed", " ▾"),
+            badged("tokens", " ▸"),
+            badged("plan", "(P)"),
+        ],
+        total: 8,
+        ..ListView::default()
+    };
+    let folds: Vec<(String, bool)> = (list.fold_rows(20).into_iter())
+        .map(|fold| (fold.label, fold.open))
+        .collect();
+    let want = [
+        ("Agent a0", false),
+        ("AURA", true),
+        ("ZODE", false),
+        ("BUSY", false),
+        ("speed", true),
+        ("tokens", false),
+    ];
+    let want: Vec<(String, bool)> = want.iter().map(|(l, o)| ((*l).to_owned(), *o)).collect();
+    assert_eq!(
+        folds, want,
+        "a folder on a row that heads nothing and another badge fold nothing"
+    );
+}
+
+#[test]
+fn a_two_line_row_is_clicked_on_either_line() {
+    let mut two = two_line("latency");
+    let badge = badged("latency", " ▾")
+        .item()
+        .and_then(|item| item.badge.clone());
+    if let ListRow::Item(item) = &mut two {
+        item.badge = badge;
+    }
+    let list = ListView {
+        rows: vec![ListRow::Heading(ListHeading::foldable("Active", true)), two],
+        total: 2,
+        ..ListView::default()
+    };
+    let lines: Vec<u16> = list.fold_rows(20).iter().map(|fold| fold.lines).collect();
+    assert_eq!(
+        lines,
+        [1, 2],
+        "a heading's title is one line; an item all of its own"
+    );
 }
 
 #[test]
