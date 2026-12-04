@@ -7,8 +7,9 @@
 //! Its links work inside the modal: the agent's code closes it and opens
 //! the agent as a code does elsewhere, the arrow opens the entry's PR or
 //! branch on GitHub, and a running entry's Live run closes it and opens
-//! the merge runner panel at its run (the live run view, linked rather
-//! than drawn twice). A drag over its text selects it and copies it, as
+//! the entry panel over the chat on it (`open_merge_entry`, the live run
+//! view: its LIVE section and its run's output, linked rather than drawn
+//! twice). A drag over its text selects it and copies it, as
 //! a drag over the chat does.
 //!
 //! The modal keeps the merge's id, so a new queue arriving keeps it on
@@ -22,7 +23,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
 /// Where a running entry's Live run button goes, then the entry's id: the
-/// app opens the runner panel at its run, no page.
+/// app opens the entry panel over the chat on it, no page.
 pub(crate) const LIVE_RUN_SCHEME: &str = "aura-queue-live:";
 
 /// The entry the modal shows, and what it drew last frame.
@@ -132,7 +133,7 @@ impl App {
         if let Some(entry_id) = url.strip_prefix(LIVE_RUN_SCHEME) {
             let entry_id = entry_id.to_string();
             self.close_dialog();
-            self.open_merge_runner_at(&entry_id);
+            self.open_merge_entry(&entry_id);
             return;
         }
         if crate::app::agent_links::agent_link_id(url).is_some() {
