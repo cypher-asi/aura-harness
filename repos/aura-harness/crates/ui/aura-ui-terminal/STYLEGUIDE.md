@@ -716,13 +716,12 @@ What the rows are depends on what the tab shows:
   opens it; each channel remembers which are folded, and all start
   open. Nothing on it is bold.
 - **Channel panel day headings**: QUEUE, HISTORY and MEMBERS' ARCHIVED
-  list their items under a heading for the local day each was queued,
-  sent or archived on, newest first, read as `Today`, `Yesterday`, then
+  list their items under a heading for the local day each last changed
+  on (QUEUE: queued, started or finished), was sent on or was archived
+  on, newest first, read as `Today`, `Yesterday`, then
   the date in full (`Wednesday, September 16 2026`), and `Earlier` for
-  no known time. It is the same foldable `ListHeading`: two rows tall
-  on QUEUE and HISTORY, beside their taller items (the list's first with
-  its blank row below, every later one with it above), and one row
-  under ARCHIVED, as MEMBERS' headings are. A click folds the day to its heading
+  no known time. It is the same foldable `ListHeading`, one row, with
+  no blank row under it or after a day's last item. A click folds the day to its heading
   or opens it; each channel remembers its folded days, and all start
   open. The agents panel's ARCHIVE heads its days with the same one-row
   heading, folded by a click; its folded days are kept while another
@@ -734,7 +733,8 @@ What the rows are depends on what the tab shows:
   neutral `●` in `muted`. A member over folded subagents shows its
   chevron there, and a subagent the line from the member that spawned
   it.
-- **A channel's QUEUE** lists every merge, newest first, under a
+- **A channel's QUEUE** lists every merge, the one that changed last
+  (queued, started or finished) first, as `queue_status` does, under a
   `MERGES INTO  main` section with the repo's folder, the `BROKEN`
   section when the target fails its own checks, and the hold (`Held by
   …`, then `Hold the queue` or `Resume the queue` as a link), then the
