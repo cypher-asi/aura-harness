@@ -74,11 +74,13 @@ pub(crate) const KEYS: [(&str, &str); 22] = [
 ];
 
 /// The keys of the dialogs, which show none themselves.
-pub(crate) const DIALOG_KEYS: [(&str, &str); 4] = [
+pub(crate) const DIALOG_KEYS: [(&str, &str); 6] = [
     ("Esc, click outside", "Close; deny an approval"),
     ("Type, Tab", "Models: filter, switch tab"),
     ("n ~ . Space", "Folders: new, home, hidden, pick"),
     ("←/→ Ctrl+Enter", "Channel: project, submit"),
+    ("Click an image", "Open it full size"),
+    ("←/→ Home/End o", "Image: previous, next, ends, open"),
 ];
 
 /// The help's sections, in order: a title and its entries, each the keys

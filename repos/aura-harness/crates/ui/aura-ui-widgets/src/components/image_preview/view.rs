@@ -1,15 +1,16 @@
-//! [`ImageView`]: a pasted image open over the chat panel.
+//! [`ImageView`]: an image open in the image viewer, drawn as cells.
 
 use super::ImagePreview;
 use ratatui::text::Line;
 use std::sync::Arc;
 
-/// A pasted image open over the chat panel.
+/// An image open in the image viewer, drawn as cells at the size of the
+/// last frame.
 #[derive(Debug, Clone)]
 pub struct ImageView {
     /// The image
     pub preview: Arc<ImagePreview>,
-    /// `IMAGE 2`, for the panel header
+    /// Its name, `shot.png`
     pub title: String,
     /// The image drawn at the size of the last frame
     drawn: Option<((u16, u16), Vec<Line<'static>>)>,
@@ -72,24 +73,39 @@ impl ImageView {
     /// # Errors
     /// Returns why the copy could not be written or the viewer started.
     pub fn open_externally(&self) -> std::io::Result<std::path::PathBuf> {
-        let extension = match self.preview.media_type() {
-            "image/jpeg" => "jpg",
-            "image/gif" => "gif",
-            "image/webp" => "webp",
-            _ => "png",
-        };
-        let bytes = self.preview.bytes();
-        let mut hasher = std::hash::DefaultHasher::new();
-        std::hash::Hash::hash(bytes, &mut hasher);
-        let name = format!(
-            "aura-image-{:016x}.{extension}",
-            std::hash::Hasher::finish(&hasher)
-        );
-        let path = std::env::temp_dir().join(name);
-        std::fs::write(&path, bytes)?;
-        open_with_system(&path)?;
-        Ok(path)
+        open_image_copy(self.preview.bytes(), self.preview.media_type())
     }
+}
+
+/// Open image `bytes` of `media_type` in the system's viewer, from a copy
+/// in the temp folder named by their hash, never from where they are
+/// kept; returns the copy's path.
+///
+/// # Errors
+/// Returns why the copy could not be written or the viewer started.
+pub fn open_image_copy(bytes: &[u8], media_type: &str) -> std::io::Result<std::path::PathBuf> {
+    let path = image_copy_path(bytes, media_type);
+    std::fs::write(&path, bytes)?;
+    open_with_system(&path)?;
+    Ok(path)
+}
+
+/// Where [`open_image_copy`] writes its copy of `bytes`.
+#[must_use]
+pub fn image_copy_path(bytes: &[u8], media_type: &str) -> std::path::PathBuf {
+    let extension = match media_type {
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => "png",
+    };
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(bytes, &mut hasher);
+    let name = format!(
+        "aura-image-{:016x}.{extension}",
+        std::hash::Hasher::finish(&hasher)
+    );
+    std::env::temp_dir().join(name)
 }
 
 /// Open `target`, a file or a web page, in the app the system picks for

@@ -63,9 +63,6 @@ pub(crate) struct ChatView {
     /// The remove buttons of the attachments waiting in the input, in the
     /// last frame
     pub(crate) pending_remove_areas: Vec<(Rect, crate::events::AttachmentKind, usize)>,
-    /// Absolute cell rect where the detail-view image was drawn in the last
-    /// frame; `None` when no image detail view is open or nothing was drawn.
-    pub(crate) detail_image_rect: Option<Rect>,
     /// Images of messages sent to a busy agent, by message text, until
     /// the chat shows the message
     pub(crate) queued_images: VecDeque<super::images::QueuedAttachments>,
@@ -116,7 +113,6 @@ impl Default for ChatView {
             pending_image_areas: Vec::new(),
             input_token_areas: Vec::new(),
             pending_remove_areas: Vec::new(),
-            detail_image_rect: None,
             queued_images: VecDeque::new(),
             early_policies: Vec::new(),
             jump: super::chat_jump::ChatJump::default(),

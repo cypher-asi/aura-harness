@@ -84,7 +84,11 @@ fn a_press_on_a_token_opens_its_image_and_leaves_the_cursor() {
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
     let tui = &stage.shell.tabs.front().tui;
-    assert!(tui.detail_view().is_some(), "the image is open");
+    assert_eq!(
+        tui.image_viewer_position(),
+        Some((1, 2)),
+        "the image viewer at the token's image, after the chat's sent one"
+    );
     assert_eq!(tui.cursor_pos(), cursor, "the cursor stayed");
     assert_eq!(tui.input(), "see [image 1] ");
 }
@@ -98,7 +102,7 @@ fn a_press_on_plain_text_still_moves_the_cursor() {
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
     let tui = &stage.shell.tabs.front().tui;
-    assert!(tui.detail_view().is_none());
+    assert!(tui.image_viewer_position().is_none());
     assert_eq!(tui.cursor_pos(), 1);
 }
 

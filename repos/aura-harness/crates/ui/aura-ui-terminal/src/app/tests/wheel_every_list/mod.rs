@@ -340,6 +340,7 @@ fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
         Dialog::Context => drop(app.handle_command("/context")),
         Dialog::Plan => super::plan_card::open_long_plan(app),
         Dialog::MergeEntry => fill_entry_modal(app),
+        Dialog::Image => crate::app::images::viewer_tests::open_viewer(app, 3, 1),
     }
     let highlight: fn(&App) -> Option<usize> = match dialog {
         Dialog::ModelSelector => |app| Some(app.model_picker().cursor()),
@@ -350,7 +351,8 @@ fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
         | Dialog::ChannelForm
         | Dialog::Context
         | Dialog::Plan
-        | Dialog::MergeEntry => |_| None,
+        | Dialog::MergeEntry
+        | Dialog::Image => |_| None,
     };
     List {
         name: format!("{dialog:?}"),
