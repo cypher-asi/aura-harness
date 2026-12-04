@@ -1,8 +1,9 @@
 //! The landing lease on a bare origin: two queues of one repo (the cloud
 //! runner's and the hub's) never both hold it, a queue that lost it moves
 //! nothing, a hub that takes over from an unreachable runner lands every
-//! entry exactly once, and a hub restarted with its runner on lets go of
-//! the lease its earlier run held, so the runner lands at once.
+//! entry exactly once, a hub restarted with its runner on lets go of
+//! the lease its earlier run held, so the runner lands at once, and a
+//! gated hub sees a runner's lease go dead from its own reads.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -325,4 +326,56 @@ async fn an_unreadable_lease_is_held_until_its_commit_is_old_then_taken() {
     assert_eq!(runner.claim().await, Ownership::Owned);
     let record = lease_on_origin(&world);
     assert_eq!((record.owner.as_str(), record.epoch), ("runner:r1", 1));
+}
+
+#[tokio::test]
+async fn a_gated_hub_sees_a_runners_lease_go_dead_and_a_stale_read_says_nothing() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let now = Arc::new(AtomicI64::new(0));
+    let hub = RemoteLease::new(second_clone(&world, "hub2"), "origin", "hub:h1", TIMES)
+        .with_clock(clock(&now))
+        .with_takeover_gate(Arc::new(AtomicBool::new(false)));
+    assert_eq!(hub.seen(), None);
+    assert!(!hub.looks_dead(), "no read yet");
+    // No lease at all: nobody lands.
+    assert_eq!(hub.claim().await, Ownership::Standby);
+    assert!(hub.seen().is_some_and(|seen| seen.record.is_none()));
+    assert!(hub.looks_dead());
+
+    // The runner takes the lease and lands; then it hangs, as q844's did,
+    // and renews it no more.
+    let runner =
+        RemoteLease::new(world.hub.clone(), "origin", "runner:r1", TIMES).with_clock(clock(&now));
+    assert_eq!(runner.claim().await, Ownership::Owned);
+    assert!(matches!(hub.claim().await, Ownership::HeldBy { .. }));
+    assert!(!hub.looks_dead(), "live");
+    now.store(11, Ordering::SeqCst);
+    assert!(matches!(hub.claim().await, Ownership::HeldBy { .. }));
+    assert!(!hub.looks_dead(), "expired, but within the skew");
+    now.store(13, Ordering::SeqCst);
+    // The gated hub may not take it: it answers standby, but has seen it.
+    assert_eq!(hub.claim().await, Ownership::Standby);
+    let seen = hub.seen().unwrap();
+    assert_eq!(seen.record.unwrap().owner, "runner:r1");
+    assert!(hub.looks_dead());
+    // Without a newer read, it says nothing once the read is stale.
+    now.store(16, Ordering::SeqCst);
+    assert!(!hub.looks_dead(), "stale");
+
+    // A released lease is dead from the first read that finds it.
+    let restarted =
+        RemoteLease::new(world.hub.clone(), "origin", "runner:r1", TIMES).with_clock(clock(&now));
+    assert_eq!(
+        restarted.claim().await,
+        Ownership::Owned,
+        "its own, taken back"
+    );
+    assert!(matches!(hub.claim().await, Ownership::HeldBy { .. }));
+    assert!(!hub.looks_dead());
+    restarted.release().await.unwrap();
+    assert_eq!(hub.claim().await, Ownership::Standby);
+    assert!(hub.looks_dead());
 }
