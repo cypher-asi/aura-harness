@@ -176,11 +176,11 @@ impl Body {
     pub(super) fn draw(
         &self,
         frame: &mut Frame,
-        lines: Vec<Line<'_>>,
+        lines: &[Line<'_>],
         view: ScrollView,
         theme: &Theme,
     ) {
-        frame.render_widget(Paragraph::new(lines), self.rows);
+        crate::view::draw_lines(frame.buffer_mut(), self.rows, lines);
         render_scrollbar(frame, self.panel, self.rows, view, theme);
     }
 
@@ -215,7 +215,7 @@ impl Body {
         theme: &Theme,
     ) {
         let list = list.with_icons(app.host_icons());
-        self.draw(frame, list.lines(self.rows.width, theme), scroll, theme);
+        self.draw(frame, &list.lines(self.rows.width, theme), scroll, theme);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
                 frame.render_widget(Paragraph::new(line), row);

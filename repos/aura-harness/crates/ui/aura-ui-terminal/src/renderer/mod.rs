@@ -68,6 +68,8 @@ mod workflow_canvas;
 #[cfg(test)]
 mod bench;
 #[cfg(test)]
+mod members_bench;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use crate::components::format_ago;
