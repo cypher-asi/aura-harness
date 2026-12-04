@@ -41,12 +41,10 @@ fn test_placement_switch_lights_under_the_pointer_and_turns_once_clicked() {
     );
     assert_eq!(buffer[(laptop, footer)].style().fg, Some(colors.foreground));
 
-    // The click shows the move on the next frame, unlit, and it turns.
-    mouse_at(
-        &mut app,
-        MouseEventKind::Down(MouseButton::Left),
-        (laptop, footer),
-    );
+    // The click opens the placement menu above the footer, and a click
+    // on "Run in the cloud" shows the move on the next frame, unlit, and
+    // it turns.
+    pick_from_the_switch(&mut app, (laptop, footer), "Run in the cloud");
     let buffer = render_buffer(&mut app, 120);
     let (glyph, moving) =
         find_cell(&buffer, footer, "◐ moving to cloud").expect("the move shows at once");
@@ -57,4 +55,20 @@ fn test_placement_switch_lights_under_the_pointer_and_turns_once_clicked() {
     }
     let buffer = render_buffer(&mut app, 120);
     assert_eq!(buffer[(glyph, footer)].symbol(), "◓", "a quarter turn on");
+}
+
+/// Click the switch at `switch`, see its menu open above the footer
+/// with both placements, and click its item `item`.
+fn pick_from_the_switch(app: &mut crate::App, switch: (u16, u16), item: &str) {
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), switch);
+    let buffer = render_buffer(app, 120);
+    let row = row_of(&buffer, item);
+    assert!(row < switch.1, "the menu opens above the footer");
+    row_of(&buffer, "Run on this machine");
+    let (column, _) = find_cell(&buffer, row, item).expect("drawn");
+    mouse_at(
+        app,
+        MouseEventKind::Down(MouseButton::Left),
+        (column + 1, row),
+    );
 }

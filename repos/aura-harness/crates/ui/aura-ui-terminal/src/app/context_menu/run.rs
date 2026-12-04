@@ -85,6 +85,7 @@ impl App {
             target @ (MenuTarget::Vault | MenuTarget::VaultEntry(_)) => {
                 self.run_vault_item(item, target);
             }
+            MenuTarget::Placement(id) => self.run_placement_item(item, &id),
             target => self.run_list_item(item, target),
         }
     }

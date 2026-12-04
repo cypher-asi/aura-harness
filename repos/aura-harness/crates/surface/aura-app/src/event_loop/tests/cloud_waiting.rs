@@ -3,7 +3,7 @@
 //! gets going or ends.
 
 use super::*;
-use crate::cloud::hub::WAITING;
+use crate::cloud::hub::{WAITING, WORKING};
 use crate::cloud::RemoteEvent;
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::standing::{state_of, WAITING_STATE};
@@ -45,9 +45,7 @@ async fn a_turn_waiting_on_its_busy_machine_shows_as_waiting_until_it_runs() {
     assert!(hub.status.is_waiting(member), "its rows show it too");
 
     // The machine took the turn: it works.
-    tx.send(RemoteEvent::Status("Working in the cloud".into()))
-        .await
-        .unwrap();
+    tx.send(RemoteEvent::Status(WORKING.into())).await.unwrap();
     until_state(&hub, member, "working").await;
 
     // Waiting again, then the turn ends: no wait is left behind.

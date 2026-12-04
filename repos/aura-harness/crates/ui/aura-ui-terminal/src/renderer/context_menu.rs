@@ -2,7 +2,9 @@
 //! component (`components::menu`), which places, draws and hit-tests
 //! every menu alike. Here the open menu's items and its submenu's entries
 //! become the component's rows: an item's label, the submenu mark
-//! (`Icon::Submenu`, `›` in a terminal) on an item with a submenu, and a submenu entry's label with what it says beside it (a
+//! (`Icon::Submenu`, `›` in a terminal) on an item with a submenu, what
+//! an item says beside its label (the placement menu's `current`), and a
+//! submenu entry's label with what it says beside it (a
 //! workspace's title, a setting's value).
 //!
 //! Every right-click menu goes through this component; a new menu adds
@@ -36,7 +38,7 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
             let row = if item.has_submenu() {
                 MenuRow::submenu(label)
             } else {
-                MenuRow::new(label)
+                MenuRow::with_detail(label, app.menu_detail(menu, item))
             };
             row.disabled(menu.is_disabled(item))
         })

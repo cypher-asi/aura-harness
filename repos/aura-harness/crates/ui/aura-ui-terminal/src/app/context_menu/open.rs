@@ -3,6 +3,7 @@
 use super::{ContextMenu, MenuItem, MenuTarget, Submenu};
 use crate::app::{App, ProjectListRow, SidePanelTab};
 use crate::events::IntegrationState;
+use crate::host::PlacementView;
 use ratatui::layout::{Position, Rect};
 
 impl App {
@@ -73,17 +74,27 @@ impl App {
             MenuItem::GoToTask => "Go to task",
             MenuItem::OpenInGraph => "Open in graph",
             MenuItem::OpenChat => "Open chat",
-            MenuItem::VaultAdd => "Add",
-            MenuItem::VaultRotate => "Rotate…",
-            MenuItem::VaultAccess => "Access",
-            MenuItem::VaultCloud => "Cloud delivery",
-            MenuItem::VaultAudit => "Audit",
-            MenuItem::VaultCopy => "Copy value…",
-            MenuItem::VaultRekey => "Rekey vault…",
-            MenuItem::VaultBack => "Back to integrations",
-            item @ (MenuItem::Cut | MenuItem::Copy | MenuItem::Paste | MenuItem::SelectAll) => {
-                super::text::label(item)
-            }
+            MenuItem::RunLocal => "Run on this machine",
+            MenuItem::RunCloud => "Run in the cloud",
+            item => vault_or_text_label(item),
+        }
+    }
+
+    /// What an item says beside its label: `current` on the placement
+    /// menu's item for where the agent runs now, else nothing.
+    pub(crate) fn menu_detail(&self, menu: &ContextMenu, item: MenuItem) -> &'static str {
+        let MenuTarget::Placement(id) = &menu.target else {
+            return "";
+        };
+        let here = match item {
+            MenuItem::RunLocal => PlacementView::Local,
+            MenuItem::RunCloud => PlacementView::Cloud,
+            _ => return "",
+        };
+        if self.placement_of(id) == here {
+            "  current"
+        } else {
+            ""
         }
     }
 
@@ -230,5 +241,20 @@ impl App {
                 area: None,
             });
         }
+    }
+}
+
+/// What an item of the vault's menus, or of the text menu, reads.
+const fn vault_or_text_label(item: MenuItem) -> &'static str {
+    match item {
+        MenuItem::VaultAdd => "Add",
+        MenuItem::VaultRotate => "Rotate…",
+        MenuItem::VaultAccess => "Access",
+        MenuItem::VaultCloud => "Cloud delivery",
+        MenuItem::VaultAudit => "Audit",
+        MenuItem::VaultCopy => "Copy value…",
+        MenuItem::VaultRekey => "Rekey vault…",
+        MenuItem::VaultBack => "Back to integrations",
+        _ => super::text::label(item),
     }
 }
