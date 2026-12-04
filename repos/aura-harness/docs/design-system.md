@@ -373,13 +373,29 @@ These were open questions, settled here. Change them here first.
   column. QUEUE's actions (Hold, Resume, Clear the history, an entry's
   Queue again, Run next, Cancel) and `← QUEUE` are Small buttons on lines
   of their own (`renderer/channel_queue/buttons.rs`), and only the
-  button's columns take the pointer. An entry's row ends in its actions
-  as Small buttons, with no `·` between them. MEMORY's `← MEMORY` is one
-  too.
-  An entry's buttons show once the pointer lights it, so one can land
-  under a pointer that has not moved: the app keeps the pointer's last
-  cell and hands the hover to that entry's own button after the frame
-  (`settle_queue_hover`); the wheel still leaves the hover alone.
+  button's columns take the pointer. MEMORY's `← MEMORY` is one too.
+- A QUEUE entry's row (RUS387) never shows its actions: the pointer only
+  lights the entry, so nothing covers the top right. Its actions (Queue
+  again, Let it run, Run next, Cancel, each where its state allows), then
+  Open agent and Open PR page where they apply, are the entry's
+  right-click menu, the app's one context menu (`MenuTarget::Merge`,
+  `app/apps/channels/queue_menu.rs`), so it looks and works as every
+  other row's. The menu keeps the merge's id, and the entry stays lit
+  under it, as a member's row does. The detail keeps its buttons.
+- The top right of a QUEUE entry is the code of the agent that pushed
+  it (`RUS376`), not its name (`rust-engineer #376`), against the row's
+  inset as RUS381 lined up the other code columns. It is the chat's
+  agent link (`agent_link_style`, a hand over it): a click opens the
+  agent in the main panel the way a code in the chat does
+  (`open_agent_link`). The detail's `Agent` fact names it by the same
+  code. A label the app can't resolve to an agent (another user's, or a
+  code it doesn't know) stays plain, as the queue gave it; no code is
+  guessed from a role and number, since registry prefixes are not
+  always the role's abbreviation. A narrow row drops the code.
+- In a terminal the same holds: a right click opens the same menu and
+  its keys work once it is open. No key opens it, since the panels take
+  no keys and letters go to the input; without a mouse an entry's detail
+  still has its actions as buttons.
 - KERNEL's kind, what and group columns (`renderer/record_panel.rs`,
   `fit_column`) stay in capitals: they are data columns, not headings.
   Only their status dot's gray moves to `icon_color`.
