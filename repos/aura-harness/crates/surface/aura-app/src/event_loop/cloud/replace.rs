@@ -164,6 +164,7 @@ impl ReplaceJob {
             ui: ui.clone(),
             shared,
             start: Start::Member,
+            cancel: None,
         };
         let (ok, note) = swap(&agents, ui, (destroying, placing), request, &said.reason).await;
         let outcome = if ok { "done" } else { "failed" };

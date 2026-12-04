@@ -100,6 +100,11 @@ fn cause_of(state: &LoopState<'_>, agent: AgentId, cause: StartCause) -> String 
 /// After `agent`'s move ended: whether it was a new member's start that
 /// failed, which then fails the member. The start is over either way.
 pub(in crate::event_loop) async fn settle_start(state: &mut LoopState<'_>, agent: AgentId) -> bool {
+    // A cancelled start is never failed, held or reported, and what it
+    // queued was dropped at the cancel: nothing of it starts.
+    if super::settled_cancelled(state, agent) {
+        return false;
+    }
     state.hub.status.set_starting(agent, false);
     let failed = state.cloud.shared.failed_starts.lock().remove(&agent);
     let Some(failure) = failed else {

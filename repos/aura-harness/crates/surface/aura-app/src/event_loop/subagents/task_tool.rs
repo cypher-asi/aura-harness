@@ -273,7 +273,7 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
             },
             "withdraw": {
                 "type": "boolean",
-                "description": "Take back the work given to the member in `to` that it hasn't started, instead of assigning more: it won't start. Work already under way is not stopped. `subject` and `prompt` may then say why."
+                "description": "Take back the work given to the member in `to` that it hasn't started, instead of assigning more: it won't start. Work already under way is not stopped. A member still starting whose only work this was stops starting. `subject` and `prompt` may then say why."
             },
             "delivery": {
                 "type": "string",

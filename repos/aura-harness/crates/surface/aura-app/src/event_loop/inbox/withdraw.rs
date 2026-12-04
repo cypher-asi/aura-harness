@@ -10,6 +10,7 @@
 //! coordinator stopped the turn ([`take_back`]).
 
 use super::*;
+use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk};
 
 /// Mark as withdrawn the assignments `coordinator` gave `member` that
 /// are still owed. Returns how many were marked.
@@ -80,6 +81,97 @@ pub(crate) fn withdraw_todo(
         }
     }
     taken
+}
+
+/// Whether `text`, work queued for `agent`, is an assignment its
+/// coordinator took back: as [`take_withdrawn`], but forgetting nothing.
+pub(in crate::event_loop) fn is_withdrawn_work(hub: &AgentHub, agent: AgentId, text: &str) -> bool {
+    lock(&hub.inbox.state).owed.get(&agent).is_some_and(|owed| {
+        owed.iter().any(|request| {
+            request.withdrawn && text.contains(&inbox::marker(request.kind, &request.id))
+        })
+    })
+}
+
+/// Whether `member` owes anyone work that wasn't taken back.
+pub(in crate::event_loop) fn owes_live(hub: &AgentHub, member: AgentId) -> bool {
+    lock(&hub.inbox.state)
+        .owed
+        .get(&member)
+        .is_some_and(|owed| owed.iter().any(|request| !request.withdrawn))
+}
+
+/// What the loop answers a [`MemberAction::CancelStart`] of a member that
+/// isn't starting.
+pub(in crate::event_loop) const NOT_STARTING: &str = "it isn't starting";
+
+/// Longest the loop may take to cancel a start.
+const CANCEL_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Cancel the start of `member`, whose work `coordinator` just took back,
+/// when that was all it had: a member still starting for nothing must not
+/// go on booting a machine. Returns what the coordinator is told, when
+/// the member was starting.
+pub(crate) async fn cancel_start_if_idle(
+    hub: &AgentHub,
+    coordinator: AgentId,
+    member: AgentId,
+) -> Option<String> {
+    let starting = hub.status.is_starting(member)
+        || hub.recovery.start_wait(member)
+        || lock(&hub.cloud_starts).contains(&member);
+    if !starting {
+        return None;
+    }
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    let ask = MemberAsk {
+        action: MemberAction::CancelStart,
+        by: coordinator,
+        members: vec![member],
+        reason: None,
+        reply,
+    };
+    if !hub.coordinated.members.ask(ask) {
+        return None;
+    }
+    let outcome = match tokio::time::timeout(CANCEL_WAIT, answer).await {
+        Ok(Ok(mut outcomes)) => outcomes.pop()?,
+        _ => return Some("Its start couldn't be cancelled in time; it may still start.".into()),
+    };
+    match outcome {
+        Ok(said) => Some(said),
+        Err(why) if why == NOT_STARTING => None,
+        Err(why) => Some(why),
+    }
+}
+
+/// Give up what `agent`, whose start was cancelled, owes that wasn't
+/// taken back, telling the senders `why`, and forget what was taken back
+/// of `dropped`, the texts of the work its queue held. Work taken back
+/// that hasn't reached its queue yet stays owed, marked, so it is
+/// dropped unrun when it arrives instead of starting the member again.
+pub(in crate::event_loop) fn give_up_cancelled(
+    hub: &AgentHub,
+    agent: AgentId,
+    dropped: &[String],
+    why: &str,
+) {
+    for text in dropped {
+        take_withdrawn(hub, agent, text);
+    }
+    let live = {
+        let mut state = lock(&hub.inbox.state);
+        let Some(owed) = state.owed.remove(&agent) else {
+            return;
+        };
+        let (withdrawn, live): (Vec<Owed>, Vec<Owed>) =
+            owed.into_iter().partition(|request| request.withdrawn);
+        if !withdrawn.is_empty() {
+            state.owed.insert(agent, withdrawn);
+        }
+        live
+    };
+    super::answers::give_up_owed(hub, agent, &live, why);
 }
 
 /// Whether `text`, work about to start for `agent`, is an assignment its

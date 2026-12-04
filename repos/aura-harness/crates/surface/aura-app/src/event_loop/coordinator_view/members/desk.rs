@@ -35,6 +35,10 @@ pub(crate) enum MemberAction {
     FallbackZos,
     /// Stop at a Claude plan's limit again
     FallbackOff,
+    /// Cancel the start of a member whose only work its coordinator took
+    /// back (`assign` with `withdraw`): the app's own, never a call's
+    #[serde(skip_deserializing)]
+    CancelStart,
 }
 
 impl MemberAction {
@@ -57,6 +61,7 @@ impl MemberAction {
             Self::Retry => Self::NAMES[3],
             Self::FallbackZos => Self::NAMES[4],
             Self::FallbackOff => Self::NAMES[5],
+            Self::CancelStart => "cancel_start",
         }
     }
 }
