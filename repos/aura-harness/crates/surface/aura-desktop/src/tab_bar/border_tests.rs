@@ -32,6 +32,7 @@ fn model(front: usize, font_size: f32) -> Model {
         width: 1300.0,
         metrics: Metrics::new(font_size),
         palette: Palette::from_theme(&Theme::by_name("cyber")),
+        overview: false,
     }
 }
 

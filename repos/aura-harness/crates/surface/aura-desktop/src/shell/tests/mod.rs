@@ -1,6 +1,7 @@
 use super::*;
 use crate::paint::View;
 use crate::raster;
+use crate::text;
 use aura_ui::events::AgentSummary;
 use aura_ui_terminal::{AnimationPace, Load};
 use std::time::Duration;

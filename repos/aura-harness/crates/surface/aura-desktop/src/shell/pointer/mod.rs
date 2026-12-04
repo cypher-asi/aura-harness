@@ -74,10 +74,10 @@ pub struct Pointer {
     /// ask for may close tabs mid-drag and shift the rest
     pub(super) tab_drag: Option<u64>,
     /// The window side or corner under it
-    edge: Option<ResizeDirection>,
+    pub(super) edge: Option<ResizeDirection>,
     /// When empty tab bar space was last pressed, for a double click
     last_bar_press: Option<Instant>,
-    left_down: bool,
+    pub(super) left_down: bool,
     /// Scroll distance not yet turned into whole lines
     scroll: f32,
     canvas: Option<CanvasPress>,
@@ -107,6 +107,7 @@ impl Shell {
         let bar = tab_bar::height(&self.metrics);
         // A drag that began in the grid keeps selecting there.
         if at.y < bar && !pointer.left_down && pointer.dragging.is_none() {
+            self.overview_pointer_left();
             self.point_bar(at, hovers);
             return;
         }
@@ -114,7 +115,11 @@ impl Shell {
         let in_grid = Point::new(at.x, at.y - bar);
         pointer.on_grid = Some(in_grid);
         self.bar.point(None);
-        if let Some(divider) = pointer.dragging {
+        if self.overview_pointer(at) {
+            self.dirty |= hovers.0.is_some();
+            return;
+        }
+        if let Some(divider) = self.pointer.dragging {
             self.drag_divider(divider, in_grid);
             return;
         }
@@ -237,6 +242,7 @@ impl Shell {
         self.pointer.on_bar = None;
         self.pointer.on_grid = None;
         self.pointer.edge = None;
+        self.overview_pointer_left();
         self.bar.point(None);
         self.chrome.point(None);
         self.dirty |= hovers != (self.bar.hover(), self.chrome.hover());
@@ -246,6 +252,9 @@ impl Shell {
     /// A mouse button went down (`pressed`) or came up.
     pub fn button(&mut self, button: MouseButton, pressed: bool, now: Instant) {
         let started = Instant::now();
+        if self.overview_button(button, pressed, now) {
+            return;
+        }
         let kind = if pressed {
             self.button_down(button, now, started)
         } else {
@@ -350,7 +359,8 @@ impl Shell {
 
     /// The wheel turned, or two fingers moved on a touchpad.
     pub fn wheel(&mut self, delta: MouseScrollDelta, now: Instant) {
-        if self.pointer.on_bar.is_some() || self.glide_wheel(delta, now) {
+        let overview = self.overview_wheel(delta, now);
+        if overview || self.pointer.on_bar.is_some() || self.glide_wheel(delta, now) {
             return;
         }
         let started = Instant::now();

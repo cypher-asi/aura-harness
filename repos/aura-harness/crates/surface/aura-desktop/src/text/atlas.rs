@@ -207,6 +207,44 @@ impl Atlas {
         slot
     }
 
+    /// A slot of its own for `width` × `height` RGBA pixels, kept by no
+    /// key: the caller holds the slot and rewrites it
+    /// ([`Self::rewrite`]). `None` when the pixels don't fit.
+    pub fn image(&mut self, width: u32, height: u32, rgba: &[u8]) -> Option<Slot> {
+        if rgba.len() != (width as usize) * (height as usize) * 4 {
+            return None;
+        }
+        self.store(&Bitmap {
+            dx: 0,
+            dy: 0,
+            width,
+            height,
+            pixels: Pixels::Rgba(rgba.to_vec()),
+        })
+    }
+
+    /// Write `rgba` over the pixels of `slot`, which [`Self::image`]
+    /// handed out in this generation, and mark its rows written. `false`
+    /// when `rgba` is not the slot's size or the slot is outside.
+    pub fn rewrite(&mut self, slot: &Slot, rgba: &[u8]) -> bool {
+        let row_bytes = slot.w as usize * 4;
+        let inside = slot.u + slot.w <= self.width && slot.v + slot.h <= self.height;
+        if !inside || rgba.len() != row_bytes * slot.h as usize {
+            return false;
+        }
+        for (row, from) in rgba.chunks_exact(row_bytes).enumerate() {
+            let y = slot.v as usize + row;
+            let start = (y * self.width as usize + slot.u as usize) * 4;
+            self.pixels[start..start + row_bytes].copy_from_slice(from);
+        }
+        let rows = slot.v..slot.v + slot.h;
+        self.dirty = Some(match self.dirty.take() {
+            Some(dirty) => dirty.start.min(rows.start)..dirty.end.max(rows.end),
+            None => rows,
+        });
+        true
+    }
+
     /// Copy `bitmap` in, starting the atlas over when it is full.
     pub(super) fn store(&mut self, bitmap: &Bitmap) -> Option<Slot> {
         let (w, h) = (bitmap.width, bitmap.height);

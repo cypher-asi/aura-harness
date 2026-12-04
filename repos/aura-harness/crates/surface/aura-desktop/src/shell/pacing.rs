@@ -52,6 +52,8 @@ impl Shell {
             }
             self.handled(started, &marks);
             self.stats.report(now);
+            // A desktop behind the overview changed: its thumbnail.
+            self.overview.moving |= self.thumbnail_due(now);
         } else if self.animating() {
             self.step_animation_if_due(now);
         }
@@ -183,6 +185,6 @@ impl Shell {
 
     /// Whether the cursor is on screen and blinking.
     const fn blinking(&self) -> bool {
-        self.focused && self.cursor.is_some()
+        self.focused && self.cursor.is_some() && !self.overview.shown()
     }
 }
