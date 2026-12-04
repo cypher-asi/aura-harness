@@ -9,7 +9,6 @@
 //! ([`super::RunnerLink::with_origins`]).
 
 use super::QueueRunner;
-use crate::entry::Origin;
 use crate::forge::Forge;
 use crate::scan::{scan, ScanError, ScanReport};
 use std::sync::Arc;
@@ -29,12 +28,7 @@ impl QueueRunner {
             return Ok(None);
         }
         let target = crate::target::resolve_target(&self.queue.repo().top).await;
-        let owner = |code: &str| -> Option<Origin> {
-            Some(Origin {
-                agent_name: Some(code.to_ascii_uppercase()),
-                ..Origin::default()
-            })
-        };
+        let owner = |code: &str| Some(super::intake::owner_of_code(code));
         scan(&self.queue, forge, &target, &owner).await.map(Some)
     }
 
