@@ -210,6 +210,9 @@ fn queue_days_fold_on_a_click_in_the_window() {
     h.shell.pointer_moved(point_of(&h, &day(true, "MONDAY")));
     h.shell.button(MouseButton::Left, true, h.now);
     h.shell.button(MouseButton::Left, false, h.now);
+    // A one-row day heading folds with the shared motion: its chevron
+    // turns over `FOLD`, then rests folded.
+    h.now += aura_ui::design::FOLD;
     h.shell.frame(h.now);
     let folded = find_text(&h, &day(false, "MONDAY"));
     assert!(folded.is_some(), "its chevron turns");

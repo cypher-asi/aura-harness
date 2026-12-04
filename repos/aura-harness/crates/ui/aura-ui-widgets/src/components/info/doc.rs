@@ -89,6 +89,8 @@ pub struct InfoDoc {
     pub wrap_values: bool,
     /// Its words are in a side panel's gray ([`Info::side_panel`])
     pub side_panel: bool,
+    /// Its sections are headed as a list's are ([`Info::list_headings`])
+    pub list_headings: bool,
     pub blocks: Vec<InfoBlock>,
 }
 
@@ -103,6 +105,9 @@ impl InfoDoc {
         }
         if self.side_panel {
             info = info.side_panel();
+        }
+        if self.list_headings {
+            info = info.list_headings();
         }
         for block in &self.blocks {
             info.lay_out(block);

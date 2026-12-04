@@ -53,7 +53,7 @@ pub use header::HeaderBar;
 pub use icon_view::IconView;
 pub use info::{truncate_line, ButtonSpot, Info, InfoBlock, InfoDoc, Value};
 pub use input::InputField;
-pub use list_heading::{HeadingEdit, HeadingGap, ListHeading};
+pub use list_heading::{fold_chevron, HeadingEdit, HeadingGap, ListHeading};
 pub use list_row::{
     as_content, cell_style, chat_content, content_text, fill_style, format_ago, icon_lead,
     list_primary, list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,

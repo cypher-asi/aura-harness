@@ -3,7 +3,6 @@
 //! agent link (`aura-agent:<id>`, #175), so its click and hover are the
 //! chat's.
 
-use crate::app::agent_links::agent_link_id;
 use crate::renderer::text::display_width;
 use crate::App;
 use ratatui::{layout::Rect, text::Line};
@@ -23,15 +22,12 @@ pub(super) fn targets(app: &App) -> HashMap<String, String> {
         .collect()
 }
 
-/// Where the pointer opens `url`, drawn on document line `line` in
-/// `area`: an agent link only on its name, the fact's last span, so its
-/// label stays plain; any other link on its whole row, as before.
-pub(super) fn on_value(lines: &[Line<'_>], line: usize, url: &str, area: Rect) -> Rect {
-    let Some(spans) = lines
-        .get(line)
-        .filter(|_| agent_link_id(url).is_some())
-        .map(|line| &line.spans)
-    else {
+/// Where the pointer takes the link on document line `line` in `area`:
+/// when `narrow` (an agent link, on its name, so its label stays plain;
+/// a button, on its own columns), the line's last span; any other link
+/// its whole row, as before.
+pub(super) fn on_last_span(lines: &[Line<'_>], line: usize, narrow: bool, area: Rect) -> Rect {
+    let Some(spans) = lines.get(line).filter(|_| narrow).map(|line| &line.spans) else {
         return area;
     };
     let Some((value, lead)) = spans.split_last() else {

@@ -1,5 +1,5 @@
 //! QUEUE's lines about its finished history, under the hold: when it was
-//! last cleared, and the link that clears it; and what it says while it
+//! last cleared, and the button that clears it; and what it says while it
 //! shows no merge.
 //!
 //! ```text
@@ -7,9 +7,10 @@
 //!   Clear the history
 //! ```
 //!
-//! The link shows only while there are finished merges to clear; the app
+//! The button shows only while there are finished merges to clear; the app
 //! asks to confirm before it sends the clear (`app::CLEAR_HISTORY`).
 
+use super::buttons::{add_button, label};
 use super::Marks;
 use crate::app::CLEAR_HISTORY;
 use crate::components::{parse_time, relative_time, relative_time_changes, Info, Value};
@@ -35,11 +36,8 @@ pub(super) fn history_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: 
         info.text(&line, Value::Plain);
     }
     if queue.has_history() {
-        let hovered = marks.next_hovered();
-        let line = info.link("Clear the history", hovered);
-        marks
-            .links
-            .push((line, queue_action_url(CLEAR_HISTORY, None)));
+        let url = queue_action_url(CLEAR_HISTORY, None);
+        add_button(info, marks, (label("Clear the history"), url));
     }
 }
 

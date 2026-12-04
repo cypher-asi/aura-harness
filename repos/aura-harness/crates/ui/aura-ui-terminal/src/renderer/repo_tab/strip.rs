@@ -1,10 +1,13 @@
-//! The REPO tab's strip of filters: the picked one lit as a shown tab
-//! is, and on a panel too narrow for all of them, those around it with
-//! `‹` and `›` where it is cut.
+//! The REPO tab's strip of filters, drawn with the tabs component (see
+//! `renderer::tabs`): the picked one lit as a shown tab is, and on a
+//! panel too narrow for all of them, those around it with `‹` and `›`
+//! where it is cut.
 
 use crate::app::repo_tab::RepoFilter;
+use crate::app::tab_bar::{TabCell, TabFit, TabLayout};
 use crate::app::HoverTarget;
-use crate::renderer::tabs::tab_style;
+use crate::design;
+use crate::renderer::tabs::{draw_tabs, Tabs};
 use crate::view::{BodyView, ListRow, ListView, PaneView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::text::{Line, Span};
@@ -113,10 +116,12 @@ pub(super) fn render_strip(
     let chips = draw_pieces(buf, drawn, (start, end, strip.y), lit, theme);
     let back = (cut && shown.start > 0).then(|| Rect::new(strip.x, strip.y, 1, 1));
     let on = (cut && shown.end < pieces.len()).then(|| Rect::new(end, strip.y, 1, 1));
-    let muted = Style::default().fg(theme.colors.muted);
+    // No left chevron is among the icons, so the overflow marks stay
+    // glyphs, in the icon gray.
+    let mark = Style::default().fg(design::icon_color(theme));
     for (step, glyph) in [(back, "‹"), (on, "›")] {
         if let Some(cell) = step {
-            buf.set_string(cell.x, cell.y, glyph, muted);
+            buf.set_string(cell.x, cell.y, glyph, mark);
         }
     }
     app.set_repo_strip(chips, (back, on));
@@ -152,7 +157,11 @@ fn row_of(buf: &Buffer, strip: Rect) -> Line<'static> {
 }
 
 /// Draw `pieces`, as many columns wide as their `widths`, on row `y` from
-/// column `start` up to `end`, returning where each filter went.
+/// column `start` up to `end`, returning where each filter went. The
+/// filters are tabs of the one tabs component ([`draw_tabs`]), each cell
+/// as wide as its label with a blank on each side, the picked one lit as
+/// a shown tab and the one under the pointer shaded; the bar between the
+/// timeline's filters and the lists is a divider.
 fn draw_pieces(
     buf: &mut Buffer,
     (pieces, widths): (&[Piece], &[u16]),
@@ -160,22 +169,24 @@ fn draw_pieces(
     lit: Lit,
     theme: &Theme,
 ) -> Vec<(Rect, RepoFilter)> {
+    let strip = Rect::new(start, y, end.saturating_sub(start), 1);
     let mut x = start;
+    let mut cells = Vec::new();
     let mut chips = Vec::new();
     for (&piece, &width) in pieces.iter().zip(widths) {
         let width = width.min(end.saturating_sub(x));
         if width == 0 {
             break;
         }
-        let cell = Rect::new(x, y, width, 1);
         match piece {
             Piece::Filter(filter) => {
-                let hovered = lit.hovered == Some(filter);
-                let style = tab_style(filter == lit.active, hovered, theme);
-                buf.set_style(cell, style);
-                let room = usize::from(width.saturating_sub(1));
-                buf.set_stringn(x + 1, y, filter.label(), room, style);
-                chips.push((cell, filter));
+                cells.push(TabCell {
+                    tab: filter,
+                    label: filter.label(),
+                    start: x - start,
+                    width,
+                });
+                chips.push((Rect::new(x, y, width, 1), filter));
             }
             Piece::Bar => {
                 buf.set_string(x, y, "│", Style::default().fg(theme.colors.faint));
@@ -183,5 +194,12 @@ fn draw_pieces(
         }
         x += width;
     }
+    let layout = TabLayout {
+        fit: TabFit::Padded,
+        cells,
+        info: None,
+    };
+    let tabs = Tabs::new(layout, Some(lit.active), lit.hovered);
+    draw_tabs(buf, strip, strip.width, &tabs, theme);
     chips
 }

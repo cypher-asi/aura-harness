@@ -14,7 +14,7 @@
 use super::fold_icon;
 use super::projects::spawn_guides;
 use crate::app::{AgentsTab, ArchiveRow, HoverTarget, MenuTarget, PaneTab};
-use crate::components::{format_ago, CellState, HeadingGap, StatusIcon};
+use crate::components::{format_ago, CellState, StatusIcon};
 use crate::renderer::chrome::Body;
 use crate::renderer::day_heading::day_heading;
 use crate::view::{ListItem, ListRow, ListView, RowEnd};
@@ -99,8 +99,7 @@ impl Archive<'_> {
     fn day_row(&self, at: usize, day: Option<chrono::NaiveDate>) -> ListRow {
         let app = self.app;
         let hovered = app.hover() == Some(HoverTarget::ArchiveDay(at));
-        let heading = day_heading(day, app.archive_day_open(day), false, hovered);
-        ListRow::Heading(heading.with_gap(HeadingGap::None))
+        ListRow::Heading(day_heading(day, app.archive_day_open(day), hovered))
     }
     /// The item of archived agent `index`, `None` when there is none.
     fn agent_item(&self, index: usize) -> Option<ListItem> {

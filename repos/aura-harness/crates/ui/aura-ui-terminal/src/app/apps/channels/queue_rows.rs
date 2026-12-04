@@ -1,55 +1,25 @@
 //! QUEUE's list as rows: the merges of the open channel's queue, newest
 //! first, under a heading for each day they were queued on (see
-//! `renderer::day_heading`). A heading takes [`DAY_HEADING_ROWS`] rows and
-//! a merge [`QUEUE_ROWS`], so the list scrolls by rows and finds what is
+//! `renderer::day_heading`). A heading takes one row and a merge
+//! [`QUEUE_ROWS`], so the list scrolls by rows and finds what is
 //! under the pointer by walking them, as TASKS does. A folded day keeps
 //! its heading and leaves its merges out.
 
 use super::folds::DayList;
 use super::queue::QUEUE_ROWS;
-use crate::app::days::{day_rows, rfc3339_day, row_of_item, DayRow, DAY_HEADING_ROWS};
+use crate::app::days::{self, day_rows, rfc3339_day, row_of_item, DayRow};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App};
 use chrono::NaiveDate;
 
 /// Screen rows `row` takes.
 pub(crate) const fn queue_row_lines(row: DayRow) -> usize {
-    match row {
-        DayRow::Day(_) => DAY_HEADING_ROWS,
-        DayRow::Item(_) => QUEUE_ROWS,
-    }
+    days::day_row_lines(row, QUEUE_ROWS)
 }
 
 /// Screen rows above row `index` of `rows`.
 pub(crate) fn queue_line_of(rows: &[DayRow], index: usize) -> usize {
-    rows.iter().take(index).copied().map(queue_row_lines).sum()
-}
-
-/// The row `line` screen rows below the top of row `from`.
-fn queue_row_at_line(rows: &[DayRow], from: usize, line: usize) -> Option<usize> {
-    let mut at = 0;
-    for (index, &row) in rows.iter().enumerate().skip(from) {
-        at += queue_row_lines(row);
-        if line < at {
-            return Some(index);
-        }
-    }
-    None
-}
-
-/// How many rows from `from` fit whole in `lines` screen rows: at least
-/// one.
-fn rows_that_fit(rows: &[DayRow], from: usize, lines: usize) -> usize {
-    let mut used = 0;
-    let mut fit = 0;
-    for &row in rows.iter().skip(from) {
-        used += queue_row_lines(row);
-        if used > lines {
-            break;
-        }
-        fit += 1;
-    }
-    fit.max(1)
+    days::line_of(rows, QUEUE_ROWS, index)
 }
 
 impl App {
@@ -83,7 +53,7 @@ impl App {
         let selected = row_of_item(&days, open, chosen).unwrap_or(0);
         let state = &mut self.channels.queue;
         state.selected = chosen;
-        let visible = rows_that_fit(rows, state.scroll.min(selected), lines);
+        let visible = days::rows_that_fit(rows, QUEUE_ROWS, (state.scroll.min(selected), lines));
         let at = (state.scroll, selected);
         state.scroll = self
             .panels
@@ -104,7 +74,8 @@ impl App {
             .rows_area
             .filter(|&rows| contains(Some(rows), column, row))?;
         let rows = self.channel_queue_rows();
-        let at = queue_row_at_line(&rows, state.scroll, usize::from(row - area.y))?;
+        let line = usize::from(row - area.y);
+        let at = days::row_at_line(&rows, QUEUE_ROWS, (state.scroll, line))?;
         Some((at, *rows.get(at)?))
     }
 
@@ -112,30 +83,5 @@ impl App {
     /// first row on screen.
     pub(in crate::app) fn channel_queue_top_line(&self) -> usize {
         queue_line_of(&self.channel_queue_rows(), self.channels.queue.scroll)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rows_of_two_heights_are_walked_by_their_lines() {
-        let rows = [
-            DayRow::Day(None),
-            DayRow::Item(0),
-            DayRow::Item(1),
-            DayRow::Day(None),
-            DayRow::Item(2),
-        ];
-        assert_eq!(queue_line_of(&rows, 0), 0);
-        assert_eq!(queue_line_of(&rows, 1), DAY_HEADING_ROWS);
-        assert_eq!(queue_line_of(&rows, 3), DAY_HEADING_ROWS + 2 * QUEUE_ROWS);
-        assert_eq!(queue_row_at_line(&rows, 0, 1), Some(0));
-        assert_eq!(queue_row_at_line(&rows, 0, DAY_HEADING_ROWS), Some(1));
-        assert_eq!(queue_row_at_line(&rows, 1, QUEUE_ROWS), Some(2));
-        assert_eq!(queue_row_at_line(&rows, 4, QUEUE_ROWS), None);
-        assert_eq!(rows_that_fit(&rows, 0, DAY_HEADING_ROWS + QUEUE_ROWS), 2);
-        assert_eq!(rows_that_fit(&rows, 1, 1), 1, "at least one");
     }
 }

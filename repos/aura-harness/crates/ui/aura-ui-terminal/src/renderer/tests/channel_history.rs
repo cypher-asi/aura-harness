@@ -33,7 +33,7 @@ fn worker() -> ChannelPostAuthor {
 
 /// `#zode` open on its coordinator's chat, with `posts` and a long
 /// conversation before them, on the HISTORY tab.
-fn history_app(posts: Vec<ChannelPostView>) -> crate::App {
+pub(super) fn history_app(posts: Vec<ChannelPostView>) -> crate::App {
     let mut app = channels_app();
     app.process_command(UiCommand::SetActiveAgent("co".to_string()));
     app.open_channel_by_id("c1");
@@ -56,7 +56,7 @@ fn history_app(posts: Vec<ChannelPostView>) -> crate::App {
     app
 }
 
-fn three_posts() -> Vec<ChannelPostView> {
+pub(super) fn three_posts() -> Vec<ChannelPostView> {
     vec![
         post(1, ChannelPostAuthor::User, "Kick off the footer work"),
         post(2, worker(), "On it, reading the footer"),
