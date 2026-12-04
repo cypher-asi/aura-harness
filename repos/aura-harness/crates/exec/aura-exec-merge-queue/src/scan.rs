@@ -5,7 +5,8 @@
 //! by hand with plain git or `gh`, or by an old cloud machine whose push
 //! result names no commits, never reaches it and sits open. [`scan`]
 //! lists the target's open PRs ([`Forge::open_pulls`], one read) and
-//! [`pick`] chooses which to queue.
+//! [`pick`] chooses which to queue. [`branches`] finds pushes with no PR
+//! yet the same way, from the remote's `aura/*` branches.
 //!
 //! ## Invariants
 //!
@@ -39,6 +40,8 @@ use crate::report::PrRef;
 use crate::state::Enqueued;
 use std::collections::HashSet;
 use std::path::Path;
+
+pub mod branches;
 
 /// Finished entries a scan checks heads against, archived ones included
 /// ([`MergeQueue::page`]): a failed head older than these whose PR is
@@ -104,20 +107,74 @@ fn decide(
     if pull.fork {
         return Err("from a fork".to_string());
     }
-    if pull.branch == target {
-        return Err("its branch is the target".to_string());
+    let push = Push {
+        branch: &pull.branch,
+        head: &pull.head,
+    };
+    decide_push(push, entries, target, owner, made_by_queue).map_err(|skip| skip.why)
+}
+
+/// A branch and the head it points at on the remote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Push<'a> {
+    pub branch: &'a str,
+    pub head: &'a str,
+}
+
+/// Why a push found on the forge isn't queued, and whether a later look
+/// may queue it ([`Skip::again`]) or it is settled for that head.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skip {
+    /// Why, for the log
+    pub why: String,
+    /// Whether the same head may be queued on a later look: what stopped
+    /// it may pass (a run ending, a draft made ready, a read that failed)
+    pub again: bool,
+}
+
+impl Skip {
+    pub(crate) fn settled(why: impl Into<String>) -> Self {
+        Self {
+            why: why.into(),
+            again: false,
+        }
     }
-    if !pull.branch.starts_with(AGENT_BRANCH_PREFIX) {
-        return Err(format!("{} is not an agent's branch", pull.branch));
+
+    pub(crate) fn for_now(why: impl Into<String>) -> Self {
+        Self {
+            why: why.into(),
+            again: true,
+        }
     }
-    handled_by_queue(pull, entries, made_by_queue)?;
-    let code =
-        code_of(&pull.branch).ok_or_else(|| format!("{} names no agent code", pull.branch))?;
-    let origin = owner(code).ok_or_else(|| format!("no agent has code {code}"))?;
+}
+
+/// The rules every push found on the forge passes before it is queued,
+/// open PR or bare branch: an agent's branch other than the target, not
+/// in the queue's hands already, with an agent behind its code.
+pub(crate) fn decide_push(
+    push: Push<'_>,
+    entries: &[MergeEntry],
+    target: &str,
+    owner: &dyn Fn(&str) -> Option<Origin>,
+    made_by_queue: &dyn Fn(&str) -> bool,
+) -> Result<MergeRequest, Skip> {
+    if push.branch == target {
+        return Err(Skip::settled("its branch is the target"));
+    }
+    if !push.branch.starts_with(AGENT_BRANCH_PREFIX) {
+        return Err(Skip::settled(format!(
+            "{} is not an agent's branch",
+            push.branch
+        )));
+    }
+    handled_by_queue(push, entries, made_by_queue)?;
+    let code = code_of(push.branch)
+        .ok_or_else(|| Skip::settled(format!("{} names no agent code", push.branch)))?;
+    let origin = owner(code).ok_or_else(|| Skip::settled(format!("no agent has code {code}")))?;
     Ok(MergeRequest {
         push: QueuedPush {
-            branch: pull.branch.clone(),
-            head: pull.head.clone(),
+            branch: push.branch.to_string(),
+            head: push.head.to_string(),
             remote: Some("origin".to_string()),
         },
         origin: Origin {
@@ -127,24 +184,24 @@ fn decide(
     })
 }
 
-/// Why the queue has `pull` in hand already, if it does: its head is an
+/// Why the queue has `push` in hand already, if it does: its head is an
 /// entry's; its branch has an entry running; or its head is a commit the
 /// queue made, left on the branch by a queue from before it landed main
 /// only (it pushed its merge to the PR's branch first).
 fn handled_by_queue(
-    pull: &OpenPull,
+    push: Push<'_>,
     entries: &[MergeEntry],
     made_by_queue: &dyn Fn(&str) -> bool,
-) -> Result<(), String> {
-    let of_branch = || entries.iter().filter(|entry| entry.branch == pull.branch);
-    if of_branch().any(|entry| entry.head == pull.head) {
-        return Err("its head is in the queue already".to_string());
+) -> Result<(), Skip> {
+    let of_branch = || entries.iter().filter(|entry| entry.branch == push.branch);
+    if of_branch().any(|entry| entry.head == push.head) {
+        return Err(Skip::settled("its head is in the queue already"));
     }
     if of_branch().any(|entry| entry.status == MergeStatus::Running) {
-        return Err("its branch has an entry running".to_string());
+        return Err(Skip::for_now("its branch has an entry running"));
     }
-    if made_by_queue(&pull.head) {
-        return Err("its head is a commit the merge queue made".to_string());
+    if made_by_queue(push.head) {
+        return Err(Skip::settled("its head is a commit the merge queue made"));
     }
     Ok(())
 }
@@ -205,13 +262,23 @@ pub async fn scan(
 /// itself, as the repo at `top` has them. The queue makes its merge
 /// commits in that repo's worktree, so it has every one it made.
 async fn queue_made_heads(top: &Path, pulls: &[OpenPull], target: &str) -> HashSet<String> {
-    let mut made = HashSet::new();
     let agents = pulls
         .iter()
-        .filter(|pull| pull.branch != target && pull.branch.starts_with(AGENT_BRANCH_PREFIX));
-    for pull in agents {
-        if crate::git::made_by_queue(top, &pull.head, GIT_TIMEOUT).await {
-            made.insert(pull.head.clone());
+        .filter(|pull| pull.branch != target && pull.branch.starts_with(AGENT_BRANCH_PREFIX))
+        .map(|pull| pull.head.as_str());
+    made_heads(top, agents).await
+}
+
+/// Which of `heads` the queue committed itself, as the repo at `top` has
+/// them ([`crate::git::made_by_queue`]).
+pub(crate) async fn made_heads<'a>(
+    top: &Path,
+    heads: impl Iterator<Item = &'a str>,
+) -> HashSet<String> {
+    let mut made = HashSet::new();
+    for head in heads {
+        if crate::git::made_by_queue(top, head, GIT_TIMEOUT).await {
+            made.insert(head.to_string());
         }
     }
     made
