@@ -6,7 +6,8 @@
 //! subagents it spawned in a tree below it, drawn as nested agents are
 //! under PROJECTS. Each takes two rows: the permanent agent it is an
 //! instance of (`subagent` for a subagent of none), with its code at the
-//! right, then what it is doing. While it works that line follows the
+//! right, right-aligned so every code ends in one column, then what it is
+//! doing. While it works that line follows the
 //! step (`Read parser.rs`, `Thinking`, `Writing`), and a new step slides
 //! up into the row; a member with a task takes turns between that and
 //! its title, 6 s on the step and 3 s on the title, fading each in (see

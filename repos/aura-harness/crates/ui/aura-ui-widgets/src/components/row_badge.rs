@@ -33,7 +33,8 @@ pub struct RowBadge<'a> {
 }
 
 /// A cloud agent's cloud, drawn after a blank in its row's cloud column
-/// ([`super::AgentRowEnd::with_cloud`]), so the clouds of a list line up:
+/// ([`super::AgentRowEnd::with_cloud`]), so the clouds of a list line up
+/// beside its times, or sit just left of a code, which is right-aligned:
 /// `text` (`☁ `, or `☁ !` while its node couldn't be updated) in `color`,
 /// which it keeps on selected and hovered rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
