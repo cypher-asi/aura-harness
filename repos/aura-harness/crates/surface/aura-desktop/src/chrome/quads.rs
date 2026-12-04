@@ -1,6 +1,6 @@
 //! The title bars as quads.
 
-use super::{BarLayout, Boxed, Chrome, Hit, Info};
+use super::{BarLayout, Boxed, Chrome, Hit, Info, PLAN};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, Layers, Quad};
@@ -11,7 +11,7 @@ use crate::tab_bar::{
     unit,
 };
 use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
-use aura_ui_terminal::{Icon, SideScope};
+use aura_ui_terminal::{Icon, SideScope, TitleStyle};
 
 /// What every section of the bars is drawn with.
 pub(super) struct Pen {
@@ -77,6 +77,9 @@ impl Chrome {
             if let Some(expand) = bar.expand {
                 self.expand_quads(&pen, bar, expand, (text, out));
             }
+            if let Some(plan) = bar.plan {
+                self.plan_quads(&pen, bar, plan, (text, out));
+            }
         }
     }
 
@@ -132,6 +135,30 @@ impl Chrome {
         );
     }
 
+    /// The PLAN box and its label, lit like the `*` box under the
+    /// pointer.
+    fn plan_quads(
+        &self,
+        pen: &Pen,
+        bar: &BarLayout,
+        mut rect: Rectangle,
+        (text, out): (&mut TextSystem, &mut Layers),
+    ) {
+        rect.y += pen.top;
+        let over = self.hover == Some(Hit::Plan(bar.pane));
+        let ink = tab_box(&mut out.under, rect, (false, over), &pen.palette, pen.line);
+        let label = Label {
+            text: PLAN,
+            color: rgba(ink),
+            ..pen.plain
+        };
+        text.write(
+            &mut out.over,
+            &label,
+            Point::new(rect.center_x(), rect.center_y()),
+        );
+    }
+
     /// The expand box and its icon: Maximize, or Restore while expanded.
     fn expand_quads(
         &self,
@@ -161,18 +188,45 @@ impl Chrome {
     }
 }
 
-/// A title in its faint box, in the content gray.
+/// The ink of an agent's header, on the accent: near black, whatever the
+/// theme, as the accents are all bright.
+pub(super) fn header_ink() -> Color {
+    Color::from_rgb8(0x1a, 0x1a, 0x1a)
+}
+
+/// A title, in its faint box or as an agent's header.
 fn title_quads(pen: &Pen, title: &Boxed, text: &mut TextSystem, out: &mut Layers) {
     let mut rect = title.rect;
     rect.y += pen.top;
-    outline(&mut out.under, rect, pen.palette.faint, pen.line);
+    let ink = title_box_quads(&mut out.under, rect, title.style, (&pen.palette, pen.line));
     let label = Label {
         text: &title.text,
-        color: rgba(pen.palette.text),
+        color: rgba(ink),
         ..pen.plain
     };
     let middle = Point::new(rect.center_x(), rect.center_y());
     text.write(&mut out.over, &label, middle);
+}
+
+/// A title's box at `rect`: outlined faintly, the title in the content
+/// gray; or, for an agent's header, filled with the accent and no edge,
+/// the name in [`header_ink`]. Gives the ink of the title.
+pub(super) fn title_box_quads(
+    out: &mut Vec<Quad>,
+    rect: Rectangle,
+    style: TitleStyle,
+    (palette, line): (&Palette, f32),
+) -> Color {
+    match style {
+        TitleStyle::Boxed => {
+            outline(out, rect, palette.faint, line);
+            palette.text
+        }
+        TitleStyle::AgentHeader => {
+            fill(out, rect.x, rect.y, rect.width, rect.height, palette.accent);
+            header_ink()
+        }
+    }
 }
 
 /// The panel's info, right-aligned at the bar's end.

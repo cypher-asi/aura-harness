@@ -127,6 +127,39 @@ fn the_expand_box_fills_the_window_with_the_chat_and_restores_it() {
 }
 
 #[test]
+fn the_plan_box_opens_the_agents_plan_over_the_chat() {
+    let mut stage = stage();
+    stage.seed(false);
+    stage.draw();
+    assert!(!stage.chat().plan, "no plan yet");
+    assert!(stage.shell.chrome.plan_box(Pane::Chat).is_none());
+
+    stage.shell.commands([
+        UiCommand::SetSandboxRoot(env!("CARGO_MANIFEST_DIR").into()),
+        UiCommand::SetPlan(Some(aura_ui::events::PlanView {
+            path: "Cargo.toml".to_string(),
+            ..aura_ui::events::PlanView::default()
+        })),
+    ]);
+    stage.draw();
+    assert!(stage.chat().plan, "the agent has a plan");
+    let plan = stage
+        .shell
+        .chrome
+        .plan_box(Pane::Chat)
+        .expect("the PLAN box is drawn");
+    let middle = Point::new(plan.center_x(), plan.center_y());
+    stage.shell.pointer_moved(Point::new(
+        middle.x,
+        middle.y + tab_bar::height(&stage.shell.metrics),
+    ));
+    assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
+    stage.drag(middle, middle);
+    assert!(stage.shell.tabs.front().tui.detail_view().is_some());
+    assert!(stage.chat().closable, "the plan over the chat closes");
+}
+
+#[test]
 fn the_star_box_switches_the_side_panels_lists_to_the_project() {
     use aura_ui_terminal::SideScope;
     let mut stage = stage();
