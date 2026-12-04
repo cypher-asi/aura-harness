@@ -191,8 +191,8 @@ pub use modal::{Dialog, ModalKind};
 pub use model_picker::{ModelPicker, ModelTab, PickerLayout, PickerTarget};
 pub use notifications::NoticeLift;
 use notifications::Notifications;
-pub(crate) use now_line::MemberLine;
 pub use now_line::TextSlide;
+pub(crate) use now_line::{offset_of, phase, MemberLine, Phase, Shows, FADE_STEPS};
 pub use panel_areas::PanelAreas;
 use panel_areas::{contains, tab_at};
 pub(crate) use panel_areas::{follow_selection, InputRows, InputView};
@@ -411,9 +411,17 @@ pub struct App {
     pub(super) settings: settings::SettingsState,
 }
 
-/// Columns of the " + " at the right end of a project's row, which adds an
-/// agent to the project when clicked.
-pub(crate) const PROJECT_ADD_WIDTH: u16 = 3;
+/// The button at the right end of a project's row, which adds an agent
+/// to the project when clicked: the design system's small `+` button,
+/// flush with the border, its padding the row's inset. The renderer
+/// draws it and the pointer finds it by its width, so the two agree.
+pub(crate) const fn project_add_button() -> crate::components::Button {
+    use crate::components::{Button, ButtonContent};
+    Button::new(
+        ButtonContent::Icon(crate::Icon::Add),
+        crate::design::ButtonSize::Small,
+    )
+}
 
 pub(crate) use crate::components::{agent_button_at, AgentButton, AgentRowEnd};
 

@@ -5,3 +5,7 @@
 target = "main"
 build = "bash .aura/queue-check.sh build"
 test = "bash .aura/queue-check.sh test"
+# Test up to 4 waiting entries as one merge and land them together at the
+# tested commit; a failing batch lands nothing and is halved until its
+# culprit fails alone (repos/aura-harness/docs/merge-queue-runner.md §7).
+batch = 4

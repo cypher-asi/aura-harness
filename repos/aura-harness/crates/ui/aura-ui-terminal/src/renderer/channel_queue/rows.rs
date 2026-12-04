@@ -413,13 +413,9 @@ fn last_row(
         .filter(|pr| !pr.is_empty());
     let pr_text = pr.map(|pr| format!("PR {}", pr_label(pr)));
     let mut parts: Vec<String> = pr_text.iter().cloned().collect();
-    let waiting = entry
-        .waiting
-        .as_deref()
-        .map(str::trim)
-        .filter(|waiting| !waiting.is_empty());
-    if let Some(waiting) = waiting {
-        parts.push(waiting.to_string());
+    let waiting = live_now(ctx, entry).or_else(|| entry.waiting.clone());
+    if let Some(waiting) = waiting.filter(|waiting| !waiting.trim().is_empty()) {
+        parts.push(waiting.trim().to_string());
     }
     let head = entry.head.trim();
     if parts.is_empty() && !head.is_empty() {
@@ -445,6 +441,16 @@ fn last_row(
         });
     }
     line
+}
+
+/// What a merge under test does right now, as its live feed last said:
+/// its status, else its newest line.
+fn live_now(ctx: &RowCtx<'_>, entry: &MergeEntryView) -> Option<String> {
+    let live = ctx.queue.live.iter().find(|live| live.id == entry.id)?;
+    live.status
+        .clone()
+        .or_else(|| live.lines.last().map(|line| line.text.clone()))
+        .filter(|_| live.running)
 }
 
 /// Underline the first `width` columns of a detail row's text.

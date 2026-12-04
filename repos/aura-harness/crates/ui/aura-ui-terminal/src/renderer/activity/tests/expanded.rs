@@ -143,7 +143,7 @@ fn each_page_moves_the_cut_of_a_result_until_it_is_all_shown() {
             result,
             diff: 0,
         };
-        super::super::activity_lines(&step, shown, None, "⠋", 80, &theme)
+        super::super::activity_lines(&step, shown, None, drawn("⠋"), 80, &theme)
     };
     let (lines, more) = draw(0);
     assert_eq!(more, [(lines.len() - 1, MoreSection::Result)]);

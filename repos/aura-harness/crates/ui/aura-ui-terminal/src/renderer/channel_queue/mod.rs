@@ -14,12 +14,16 @@
 //!  ●  queue-agent-links-rus206          RUS206
 //!     aura/queue-agent-links-rus206
 //!     testing in batch of 3 · 2 min
-//!     PR #244 · on GitHub
+//!     PR #244 · harness: testing with nextest
 //!  ●  fix-parser-rus201                 RUS201
 //!     aura/fix-parser-rus201
 //!     failed 5 minutes ago · attempt 2
 //!     parser::escapes
 //! 150 older merges
+//!
+//! IN FLIGHT  1 testing · 1 waiting
+//!   ◐ queue-agent-links-rus206   2 min · ~9 min left
+//!     build    ████░░░░░░░░░░░░░░░░ compiling aura-app
 //! ```
 //! Above the list, on lines of their own, a section names the branch
 //! merges land on with the repo's folder under it, then why the target is
@@ -33,10 +37,16 @@
 //! sent yet; the last row coming on screen asks for the next page. A
 //! click on a day's heading folds or opens the day.
 //!
+//! Under it all, `IN FLIGHT` (see `in_flight`) has a bar for each merge
+//! waiting or running, and a running merge's last row says what it does
+//! now, as its live feed said last; `MergeLive` commands bring the feed
+//! between whole queues.
+//!
 //! Enter, or a click on an entry off its links, shows the entry's full
 //! detail in place of the list (see `detail`): every fact the list leaves
 //! out, the failing tests and their output first, under a `← QUEUE` row
-//! that goes back, as Esc does.
+//! that goes back, as Esc does. A merge waiting or running shows its run
+//! there as it happens (see `feed`).
 //!
 //! Times read as people say them (`components::relative_time`). The tab
 //! records when the soonest of them next reads differently, and the app
@@ -58,7 +68,9 @@ use std::time::{Duration, Instant};
 
 mod agents;
 mod detail;
+mod feed;
 mod history;
+pub(super) mod in_flight;
 mod list;
 mod rows;
 mod timing;

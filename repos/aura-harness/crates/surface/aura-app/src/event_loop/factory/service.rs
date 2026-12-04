@@ -19,9 +19,12 @@
 //!   drops what still waits in the agent's queue about it.
 
 mod coordinators;
+mod feed;
+mod journal;
 mod open;
 mod reports;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act};
+pub(crate) use journal::queues_now;
 
 use super::notes::queued_note;
 use super::observe::{self, ObservedPush};
@@ -31,6 +34,7 @@ use super::repos::{
     RepoKey,
 };
 use crate::event_loop::agent_events::AgentUi;
+use crate::event_loop::channels::system;
 use crate::event_loop::handlers::system_message;
 use crate::event_loop::notices::Notice;
 use crate::event_loop::subagents::{lock, AgentHub};
@@ -247,6 +251,7 @@ impl QueueService {
                 None => repo_queue.queue.enqueue(request).await,
             }
             .map_err(|e| e.to_string())?;
+            journal::enqueued(&repo_queue, agent, &branch, &enqueued);
             if !matches!(enqueued, Enqueued::Duplicate(_)) {
                 self.retire(agent, &branch);
                 self.scan_overlaps(&repo_queue, enqueued.id());
@@ -255,6 +260,7 @@ impl QueueService {
         };
         let note = queued.await.unwrap_or_else(|why| {
             warn!(%agent, %why, "Could not queue a push");
+            journal::not_queued(agent, &why);
             Some(format!("Merge queue: could not queue the push: {why}"))
         });
         if let Some(note) = note {
@@ -313,6 +319,7 @@ impl QueueService {
         let (repo_queue, forge) = open::open_queue(repo.clone(), origin).await?;
         queues.insert(repo.common.clone(), Arc::clone(&repo_queue));
         drop(queues);
+        journal::opened(&repo_queue);
         // Recovery's failures come back as events once it holds the lock.
         self.spawn_processor(&repo_queue);
         if let Some(forge) = forge {
@@ -353,6 +360,9 @@ impl QueueService {
             top: repo_queue.queue.repo().top.clone(),
             quit: self.quit.child_token(),
         };
+        let following =
+            Arc::clone(&runner).follow_live(repo_queue.queue.clone(), self.quit.child_token());
+        tokio::spawn(following);
         tokio::spawn(runner.run(job));
     }
 
@@ -362,6 +372,7 @@ impl QueueService {
         let cancel = self.quit.child_token();
         tokio::spawn(async move { queue.run(cancel).await });
         tokio::spawn(Arc::clone(self).watch(Arc::clone(repo_queue), events));
+        self.spawn_feed(repo_queue);
     }
 
     /// Follow `repo_queue`'s changes into the QUEUE tabs and back to the
@@ -382,6 +393,7 @@ impl QueueService {
             };
             match event {
                 Ok(QueueEvent::Finished(entry)) => {
+                    journal::finished(&repo_queue, &entry);
                     self.hub
                         .workflows
                         .live
@@ -394,6 +406,7 @@ impl QueueService {
                     }
                 }
                 Ok(QueueEvent::Held { entry, hold }) => {
+                    journal::held(&repo_queue, &entry, &hold);
                     self.tell_held(&entry, &hold).await;
                     if hold.kind == HoldKind::TargetBroken {
                         self.report_broken(&repo_queue, &hold).await;
@@ -415,8 +428,12 @@ impl QueueService {
         let channels = channels_on(&self.hub, repo_queue.key()).await;
         let views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
         let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
+        let says = repo_queue.runner.as_ref().map(|runner| runner.says());
+        let mut members_changed = false;
         for (channel_id, mut view) in views {
             view.runner.clone_from(&runner);
+            let row = system::runner_row(&channel_id, &view, says.as_ref());
+            members_changed |= system::set_runner(&channel_id, row);
             let command = UiCommand::Channel(ChannelCommand::SetMergeQueue {
                 channel_id,
                 queue: view,
@@ -425,6 +442,9 @@ impl QueueService {
                 // The UI closed: no tab is left to show it to.
                 return;
             }
+        }
+        if members_changed {
+            crate::event_loop::channels::send_channels(&self.hub).await;
         }
     }
 }

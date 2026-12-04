@@ -102,8 +102,29 @@ fn entry_lines(
         None => {}
     }
     failure_first(info, entry, theme);
+    live_first(info, queue, entry, theme, marks);
     entry_facts(info, entry, marks);
     action_lines(info, entry, marks);
+}
+
+/// A waiting or running merge's run as it happens, before its facts
+/// ([`super::feed`]); the tab redraws every second while it runs.
+fn live_first(
+    info: &mut Info<'_>,
+    queue: Option<&MergeQueueView>,
+    entry: &MergeEntryView,
+    theme: &Theme,
+    marks: &mut Marks<'_>,
+) {
+    let live = queue.and_then(|queue| queue.live.iter().find(|live| live.id == entry.id));
+    let Some(live) = live else {
+        return;
+    };
+    let now = marks.look.now.timestamp();
+    super::feed::live_section(info, live, entry.waiting.as_deref(), theme, now);
+    if live.running {
+        marks.due_in(std::time::Duration::from_secs(1));
+    }
 }
 
 /// What can be done to `entry` by hand, each a link of its own line

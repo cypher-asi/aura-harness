@@ -6,6 +6,7 @@
 //! lead to.
 
 mod history;
+mod members;
 mod panels;
 mod scroll;
 mod stream;

@@ -148,3 +148,98 @@ fn a_member_no_frame_draws_is_forgotten() {
     assert!(!now.asked("a", "t1"));
     assert!(now.motion.is_empty());
 }
+
+/// `command` for `agent`'s chat.
+fn to(agent: &str, command: UiCommand) -> UiCommand {
+    UiCommand::ForAgent {
+        agent_id: agent.into(),
+        command: Box::new(command),
+    }
+}
+
+fn read_file(id: &str) -> UiCommand {
+    UiCommand::ShowTool(crate::events::ToolData {
+        id: id.into(),
+        name: "read_file".into(),
+        args: r#"{"path":"src/parser.rs"}"#.into(),
+    })
+}
+
+/// `co` on screen, `a` and `b` at work off screen.
+fn working_app() -> App {
+    let mut app = App::new();
+    app.process_command(UiCommand::SetActiveAgent("co".into()));
+    for agent in ["a", "b"] {
+        app.process_command(to(agent, UiCommand::TurnStarted { prompt: None }));
+    }
+    app
+}
+
+/// `agent`'s line, and whether reading it read the chat.
+fn read(app: &App, agent: &str) -> (String, bool) {
+    let before = app.now_lines_computed();
+    let line = app.now_line(agent).expect("a chat held");
+    (line.text, app.now_lines_computed() > before)
+}
+
+#[test]
+fn a_line_is_read_from_its_chat_once_while_nothing_changes() {
+    let app = working_app();
+    assert_eq!(read(&app, "a"), ("Thinking".to_string(), true));
+    for _ in 0..3 {
+        assert_eq!(read(&app, "a"), ("Thinking".to_string(), false));
+    }
+}
+
+#[test]
+fn only_a_command_for_its_own_chat_reads_it_again() {
+    let mut app = working_app();
+    read(&app, "a");
+    read(&app, "b");
+    app.process_command(to("b", read_file("t1")));
+    assert!(!read(&app, "a").1, "b's tool leaves a alone");
+    assert_eq!(read(&app, "b"), ("Read parser.rs".to_string(), true));
+
+    app.process_command(to("a", read_file("t2")));
+    assert_eq!(read(&app, "a"), ("Read parser.rs".to_string(), true));
+}
+
+#[test]
+fn streamed_text_reads_the_chat_once_when_the_reply_starts() {
+    let mut app = working_app();
+    app.process_command(to("a", UiCommand::StartStreaming));
+    assert_eq!(read(&app, "a"), ("Thinking".to_string(), true));
+    app.process_command(to("a", UiCommand::AppendText("Here".into())));
+    assert_eq!(read(&app, "a"), ("Writing".to_string(), true));
+    for chunk in [" is", " what", " I found"] {
+        app.process_command(to("a", UiCommand::AppendText(chunk.into())));
+        assert_eq!(read(&app, "a"), ("Writing".to_string(), false));
+    }
+}
+
+#[test]
+fn a_running_tools_line_goes_stale_when_it_may_be_shortened() {
+    let mut app = working_app();
+    app.process_command(to("a", read_file("t1")));
+    let (messages, _) = app.agent_chat("a").expect("a chat held");
+    let (line, until) = app.read_now_line("a", messages, false);
+    assert!(!line.can_shorten);
+    let until = until.expect("stale once the tool has run a while");
+    assert!(until > Instant::now() && until <= Instant::now() + ASK_AFTER);
+
+    app.age_tools("a", ASK_AFTER * 2);
+    let (messages, _) = app.agent_chat("a").expect("a chat held");
+    let (line, until) = app.read_now_line("a", messages, false);
+    assert!(line.can_shorten);
+    assert_eq!(until, None);
+}
+
+#[test]
+fn a_command_for_the_chat_on_screen_reads_it_again() {
+    let mut app = working_app();
+    read(&app, "a");
+    app.process_command(UiCommand::SetActiveAgent("a".into()));
+    assert_eq!(read(&app, "a").0, "Thinking", "the same chat, on screen");
+    app.process_command(read_file("t1"));
+    assert_eq!(read(&app, "a"), ("Read parser.rs".to_string(), true));
+}

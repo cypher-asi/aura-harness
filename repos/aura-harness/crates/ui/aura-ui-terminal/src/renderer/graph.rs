@@ -8,7 +8,8 @@ use super::header::HeaderInfo;
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::app::graph::GraphRow;
-use crate::components::truncate_record_info;
+use crate::components::{truncate_record_info, IconView};
+use crate::design::ICON_COLUMNS;
 use crate::events::{TraceNode, TraceNodeStatus};
 use crate::{App, Theme};
 use ratatui::{
@@ -38,7 +39,7 @@ fn kind_color(kind: &str, theme: &Theme) -> Color {
     }
 }
 
-fn tree_prefix(row: &GraphRow) -> String {
+fn tree_prefix(row: &GraphRow, hosted: bool, theme: &Theme) -> String {
     let mut out = String::new();
     for (depth, &more) in row.guides.iter().enumerate() {
         if depth == 0 {
@@ -49,24 +50,24 @@ fn tree_prefix(row: &GraphRow) -> String {
     if !row.guides.is_empty() {
         out.push_str(if row.last { "└─" } else { "├─" });
     }
-    out.push_str(match (row.has_children, row.collapsed) {
-        (true, true) => "▸ ",
-        (true, false) => "▾ ",
-        (false, _) => "  ",
-    });
+    if row.has_children {
+        let chevron = IconView::chevron(!row.collapsed, theme.colors.muted);
+        out.push_str(&chevron.text(hosted));
+    } else {
+        out.push_str(&" ".repeat(ICON_COLUMNS));
+    }
     out
 }
 
 fn tree_line<'a>(
     row: &GraphRow,
     node: &TraceNode,
-    selected: bool,
-    linked: bool,
+    (selected, linked, hosted): (bool, bool, bool),
     width: usize,
     theme: &Theme,
 ) -> Line<'a> {
     let (glyph, color) = status_glyph(node.status, theme);
-    let prefix = tree_prefix(row);
+    let prefix = tree_prefix(row, hosted, theme);
     let marker = if linked { "↔ " } else { "" };
     let used = display_width(&prefix) + 2 + display_width(marker);
     let label = truncate_record_info(&node.label, width.saturating_sub(used).max(1));
@@ -167,6 +168,7 @@ fn tree_lines<'a>(
 ) -> Vec<Line<'a>> {
     let selected = app.graph().selected_row(rows);
     let linked = app.graph().linked_to_selected();
+    let hosted = app.host_icons();
     rows.iter()
         .enumerate()
         .skip(first)
@@ -176,8 +178,7 @@ fn tree_lines<'a>(
             tree_line(
                 row,
                 node,
-                i == selected,
-                linked.contains(node.id.as_str()),
+                (i == selected, linked.contains(node.id.as_str()), hosted),
                 width,
                 theme,
             )

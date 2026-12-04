@@ -364,5 +364,7 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
             post(cloud::queue_handoff_handler).route_layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         .route("/v1/queue/release", post(cloud::queue_release_handler))
+        .route("/v1/queue/restart", post(cloud::queue_restart_handler))
         .route("/v1/queue/act", post(cloud::queue_act_handler))
+        .route("/v1/queue/live", get(cloud::queue_live_handler))
 }

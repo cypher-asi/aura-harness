@@ -3,7 +3,7 @@
 use super::stream::Laid;
 use super::timeline::is_notice;
 use crate::components::{Message, MessageRole, MoreSection};
-use crate::renderer::activity::{activity_lines, Shown};
+use crate::renderer::activity::{activity_lines, Marks, Shown};
 use crate::renderer::boot::{boot_copy, boot_lines};
 use crate::renderer::command::shell_lines;
 use crate::renderer::diff::diff_message_lines;
@@ -32,7 +32,10 @@ pub(super) fn message_lines(
             activity,
             Shown::of(message),
             None,
-            spinner,
+            Marks {
+                spinner,
+                hosted: measure.icons(),
+            },
             width,
             theme,
         ));

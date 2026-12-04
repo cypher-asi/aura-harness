@@ -264,6 +264,11 @@ pub struct MergeEntry {
     /// in this queue's own processor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tested_by: Option<String>,
+    /// When each step of its last run started and ended
+    /// ([`crate::live`]): saved when it finishes, shown while it runs,
+    /// and what later runs' estimates are made of ([`crate::estimate`])
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<crate::live::StageMark>,
 }
 
 impl MergeEntry {
@@ -402,6 +407,7 @@ mod tests {
             parked_at: Some("feedc0de".to_string()),
             superseded_by: Some(EntryId::from_seq(9)),
             tested_by: Some("runner:m1".to_string()),
+            stages: Vec::new(),
         };
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(serde_json::from_str::<MergeEntry>(&json).unwrap(), entry);

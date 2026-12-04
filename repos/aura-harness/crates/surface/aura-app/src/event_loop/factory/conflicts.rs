@@ -187,6 +187,7 @@ mod tests {
             parked_at: None,
             superseded_by: None,
             tested_by: None,
+            stages: Vec::new(),
         }
     }
 

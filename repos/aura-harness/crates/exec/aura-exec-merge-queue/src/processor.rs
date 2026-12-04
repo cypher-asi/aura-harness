@@ -30,6 +30,7 @@ use crate::batch::Planner;
 use crate::entry::{EntryId, MergeEntry, MergeRequest};
 use crate::error::QueueError;
 use crate::integrate::{Integrator, RepoPaths};
+use crate::live::Feed;
 use crate::report::Hold;
 use crate::state::{Enqueued, QueueState, RunOutcome};
 use crate::store::{ProcessorLock, QueueStore};
@@ -106,6 +107,11 @@ struct Inner {
     /// The hold last mirrored from another queue, announced once
     /// ([`MergeQueue::mirror`])
     mirrored_hold: std::sync::Mutex<Option<Hold>>,
+    /// Its runs' steps as they happen ([`crate::live`])
+    feed: Feed,
+    /// What the last checks of mirrored runs against the target found
+    /// ([`MergeQueue::settle_landed_runs`])
+    landed: std::sync::Mutex<landed::LandedMemo>,
 }
 
 impl MergeQueue {
@@ -123,6 +129,7 @@ impl MergeQueue {
         let loading = store.clone();
         let (state, _) = blocking(move || loading.load()).await?;
         let (events, _) = broadcast::channel(256);
+        let feed = integrator.feed().unwrap_or_default();
         let inner = Inner {
             repo,
             store,
@@ -132,10 +139,19 @@ impl MergeQueue {
             integrator,
             limits,
             mirrored_hold: std::sync::Mutex::new(None),
+            feed,
+            landed: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
         })
+    }
+
+    /// Its live feed: each run's steps and output as they happen, its
+    /// own runs' or those a mirrored runner sends ([`crate::live`]).
+    #[must_use]
+    pub fn feed(&self) -> &Feed {
+        &self.inner.feed
     }
 
     /// The repo this queue lands entries in.
@@ -208,7 +224,7 @@ impl MergeQueue {
         match read {
             Ok((state, page)) => {
                 *self.inner.seen.lock().await = state;
-                page
+                self.with_live_stages(page)
             }
             Err(error) => {
                 tracing::warn!(%error, "Could not read the merge queue; showing the last one read");
@@ -342,8 +358,15 @@ impl Processor {
             RunOutcome::Held(hold) => Some(hold.clone()),
             _ => None,
         };
+        let stages = queue.inner.feed.take_marks(&id);
+        let ended = held.is_none();
         let finished = queue
-            .change(move |state| state.finish(&id, outcome, Utc::now()))
+            .change(move |state| {
+                if ended {
+                    state.set_stages(&id, stages);
+                }
+                state.finish(&id, outcome, Utc::now())
+            })
             .await?;
         let Some(finished) = finished else {
             return Ok(None);
@@ -435,6 +458,7 @@ mod access;
 mod actions;
 mod batch;
 mod import;
+mod landed;
 mod lease;
 mod page;
 #[cfg(test)]

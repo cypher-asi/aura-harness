@@ -1,6 +1,6 @@
 //! A group's summary line: what its steps add up to.
 
-use super::{display_width, truncate, GroupView, Theme, INDENT};
+use super::{display_width, marker_text, truncate, GroupView, Marks, Theme, INDENT};
 use super::{format_elapsed, Activity, ToolStatus, BRIEF_THOUGHT_MS};
 use crate::app::format::{file_name, parse_tool_args};
 use ratatui::{
@@ -19,33 +19,28 @@ pub(in crate::renderer) fn group_header(
     view: GroupView,
     live: bool,
     progress: &str,
-    spinner: &str,
+    marks: Marks<'_>,
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
     let tally = Tally::of(steps.iter().map(|step| StepTally::of(step)));
-    group_header_of(&tally, view, live, progress, spinner, width, theme)
+    group_header_of(&tally, view, live, progress, marks, width, theme)
 }
 
-/// [`group_header`] for steps already added up into `tally`.
+/// [`group_header`] for steps already added up into `tally`: the spinner
+/// while `live`, else the group's fold chevron.
 pub(in crate::renderer) fn group_header_of(
     tally: &Tally,
     view: GroupView,
     live: bool,
     progress: &str,
-    spinner: &str,
+    marks: Marks<'_>,
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let marker = if live {
-        spinner
-    } else if view == GroupView::Collapsed {
-        "▸"
-    } else {
-        "▾"
-    };
+    let marker = marker_text(live, view != GroupView::Collapsed, marks, theme);
     let marker = Span::styled(
-        format!("{INDENT}{marker} "),
+        format!("{INDENT}{marker}"),
         Style::default().fg(theme.colors.faint),
     );
     let failed = if tally.failed > 0 {

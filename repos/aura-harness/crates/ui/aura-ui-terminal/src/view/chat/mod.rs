@@ -221,6 +221,10 @@ pub struct HostedChat {
     pub tail: Vec<Line<'static>>,
     /// The block a jump from HISTORY just landed on, lit while it flashes
     pub flash: Option<u64>,
+    /// The code block whose copy button shows it copied, for
+    /// `design::COPIED_FLASH` after the click: its block and the element
+    /// in it
+    pub copied: Option<(u64, usize)>,
 }
 
 /// Where the chat is scrolled to: a block and a distance into it.

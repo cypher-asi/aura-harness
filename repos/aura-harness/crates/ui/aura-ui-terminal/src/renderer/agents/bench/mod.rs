@@ -36,14 +36,14 @@ mod label;
 mod tests;
 
 use super::projects::{spawn_guides_below, status_guides};
-use super::{split_pinned_items, working_icon};
+use super::{new_row, split_pinned_items, working_icon};
 use crate::app::{AgentsTab, BenchAgent, BenchRow, HoverTarget, BENCH_ROWS};
-use crate::components::{cell_style, CellState, RowBadge, StatusIcon};
+use crate::components::{CellState, RowBadge, StatusIcon};
 use crate::renderer::chrome::{Body, ScrollView};
 use crate::view::{ItemBadge, ListItem, ListRow, ListView, RowEnd, SecondRow};
-use crate::{App, Icon, PaneTab, Theme};
+use crate::{App, PaneTab, Theme};
 use chrono::{DateTime, Local};
-use ratatui::{layout::Rect, style::Style, Frame};
+use ratatui::{layout::Rect, Frame};
 
 /// Columns kept for the short id at a row's right end.
 const CODE_WIDTH: usize = 4;
@@ -113,12 +113,7 @@ fn row_state(app: &App, index: usize, selected: bool) -> CellState {
 
 /// `+  New bench`, the one item on a single row.
 fn new_bench_item(app: &App, state: CellState, theme: &Theme) -> ListItem {
-    let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let icon = StatusIcon::new(
-        app.icon(Icon::Add),
-        cell.text.fg.unwrap_or(theme.colors.muted),
-    );
-    ListItem::new(state, icon, "New bench")
+    new_row(app, state, "New bench", theme)
 }
 
 /// An item of the list.

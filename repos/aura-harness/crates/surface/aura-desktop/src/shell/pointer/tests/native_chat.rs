@@ -55,7 +55,7 @@ fn view(kind: AttachmentKind, name: &str, preview: Option<Arc<[u8]>>) -> Attachm
 }
 
 /// Where `want` is under the pointer, as the window's pointer gets it.
-fn spot(stage: &Stage, want: impl Fn(&ChatHit) -> bool) -> Point {
+pub(super) fn spot(stage: &Stage, want: impl Fn(&ChatHit) -> bool) -> Point {
     stage
         .shell
         .painter
@@ -94,6 +94,21 @@ fn the_copy_button_copies_the_code() {
     assert_eq!(
         stage.shell.take_effects(),
         [Effect::Copy("ls -la".to_string())]
+    );
+    let Some(ChatHit::Copy { block, element }) = stage.shell.painter.chat().hit(copy) else {
+        panic!("the copy button is still under the pointer");
+    };
+    let view = stage
+        .shell
+        .tabs
+        .front()
+        .tui
+        .chat_view()
+        .expect("handed over");
+    assert_eq!(
+        view.copied,
+        Some((block, element)),
+        "the button shows it copied at once, as the grid's copy buttons do"
     );
 }
 

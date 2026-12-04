@@ -11,7 +11,7 @@ mod stream;
 mod timeline;
 
 use super::activity::{
-    activity_lines, running_tool_lines, Shown, StepNumber, StepTally, ToolParts,
+    activity_lines, running_tool_lines, Marks, Shown, StepNumber, StepTally, ToolParts,
 };
 use super::text::Measure;
 use super::MoreRows;
@@ -183,14 +183,14 @@ impl StepLines {
     /// The lines of `step`, `member`'s, numbered `number`: the ones kept
     /// when it was drawn the same way before, else laid out afresh and
     /// kept when `keeping`. A finished step keeps its lines; a running
-    /// tool keeps all but its header, which turns `spinner` and counts
+    /// tool keeps all but its header, which turns the spinner and counts
     /// the seconds.
     fn draw(
         &mut self,
         (member, step): (&Message, &Activity),
         number: Option<StepNumber>,
         keeping: bool,
-        (width, theme, spinner): (usize, &Theme, &str),
+        (width, theme, marks): (usize, &Theme, Marks<'_>),
     ) -> (Vec<Line<'static>>, MoreRows) {
         if let Some((drawn_as, lines, more)) = &self.lines {
             if *drawn_as == number {
@@ -204,11 +204,11 @@ impl StepLines {
                     Some((drawn_as, parts)) if drawn_as == number => parts,
                     _ => ToolParts::of(tool, shown, number, width, theme),
                 };
-                let drawn = running_tool_lines(tool, &parts, number, spinner, width, theme);
+                let drawn = running_tool_lines(tool, &parts, number, marks, width, theme);
                 self.running = Some((number, parts));
                 drawn
             }
-            _ => activity_lines(step, shown, number, spinner, width, theme),
+            _ => activity_lines(step, shown, number, marks, width, theme),
         });
         // Code drawn plain is drawn again until it is highlighted.
         if plain {

@@ -185,6 +185,30 @@ fn a_repo_without_origin_starts_members_at_its_head() {
 }
 
 #[test]
+fn a_repo_without_origin_starts_members_at_its_target_not_a_feature_head() {
+    if !has_git() {
+        return;
+    }
+    let (_root, repo, _origin, data) = project();
+    git(&repo, &["remote", "remove", "origin"]);
+    let target = git(&repo, &["rev-parse", "main"]);
+    git(
+        &repo,
+        &["checkout", "-q", "-b", "aura/archive-finished-members"],
+    );
+    std::fs::write(repo.join("feature.txt"), "unlanded\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "feature work"]);
+
+    let worktree = member_worktree_path(&data, "cdcd8888");
+    let folder = provision_member_worktree(&repo, &worktree, "aura/reviewer-cdcd8888")
+        .unwrap()
+        .unwrap();
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), target);
+    assert!(!folder.join("feature.txt").exists());
+}
+
+#[test]
 fn a_folder_outside_git_gets_no_worktree() {
     let dir = tempfile::tempdir().unwrap();
     let got = provision_member_worktree(dir.path(), &dir.path().join("w"), "aura/x").unwrap();
@@ -304,3 +328,5 @@ fn a_member_worktree_root_is_its_first_folder_under_worktrees() {
     let other = member_worktree_root(data, Path::new("/elsewhere/app"));
     assert_eq!(other, Path::new("/elsewhere/app"));
 }
+
+mod misplaced;

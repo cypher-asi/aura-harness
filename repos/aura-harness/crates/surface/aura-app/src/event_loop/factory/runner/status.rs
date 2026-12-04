@@ -1,6 +1,7 @@
 //! What the HOST tab shows of a repo's runner (its machine, size, state
 //! and costs) and the QUEUE tab says of it, kept as its polls find them.
 
+use crate::event_loop::channels::system::RunnerSays;
 use aura_config::MachineSize;
 use aura_core_types::PriceRates;
 use aura_engine_cloud::provider::{MachineStatus, VmProvider};
@@ -20,6 +21,10 @@ pub(super) struct Shown {
     since: Instant,
     /// Whether its last start failed
     failed: bool,
+    /// Why its last poll couldn't reach it, for the swarm journal
+    error: Option<String>,
+    /// Why the app stopped it, when the user didn't
+    stop_why: Option<String>,
 }
 
 impl Shown {
@@ -34,6 +39,8 @@ impl Shown {
             currency: "eur".to_string(),
             since: Instant::now(),
             failed: false,
+            error: None,
+            stop_why: None,
         }
     }
 
@@ -49,12 +56,40 @@ impl Shown {
         self.meter = Some(SpendMeter::new(size, rates));
         self.currency.clone_from(&rates.currency);
         self.failed = false;
+        self.journal("queue_runner_started", None);
     }
 
     /// Its start failed; it is tried again later.
     pub(super) fn start_failed(&mut self) {
         self.failed = true;
         self.observe(RunnerState::StartFailed);
+    }
+
+    /// Its start failed because of `why`.
+    pub(super) fn failed_start(&mut self, why: &str) {
+        self.journal("queue_runner_start_failed", Some(why));
+        self.start_failed();
+    }
+
+    /// A poll couldn't reach it because of `error`, or (`None`) reached it.
+    pub(super) fn heard(&mut self, error: Option<String>) {
+        if error != self.error {
+            self.error = error;
+            self.journal("queue_runner_error", self.error.as_deref());
+        }
+    }
+
+    /// Write `event` with its state and `why` to the swarm journal.
+    fn journal(&self, event: &str, why: Option<&str>) {
+        let size = self.size.map(|size| size.as_spec());
+        let fields = serde_json::json!({
+            "repo": self.repo,
+            "machine": self.machine,
+            "size": size,
+            "state": self.state.label(),
+            "why": why.map(crate::app_log::swarm::text),
+        });
+        crate::app_log::swarm::record(event, fields);
     }
 
     /// A poll found it in `state`: the time since the last one is billed
@@ -65,16 +100,46 @@ impl Shown {
             return;
         }
         self.bill();
+        let was = self.state;
         self.state = match state {
             RunnerState::Starting if self.failed => RunnerState::StartFailed,
             state => state,
         };
+        if self.state != was {
+            self.journal("queue_runner", self.error.as_deref());
+        }
     }
 
-    /// The user stopped it.
-    pub(super) fn stopped(&mut self) {
+    /// The user stopped it, or (`why`) the app did.
+    pub(super) fn stopped(&mut self, why: Option<&str>) {
         self.bill();
         self.state = RunnerState::Stopped;
+        self.stop_why = why.map(str::to_string);
+        self.journal("queue_runner", Some(why.unwrap_or("stopped by the user")));
+    }
+
+    /// The app starts it again after it stopped it.
+    pub(super) fn resumed(&mut self) {
+        self.bill();
+        self.state = RunnerState::Starting;
+        self.failed = false;
+        self.stop_why = None;
+        self.journal("queue_runner", Some("tried again after a hand-back"));
+    }
+
+    /// The queue landed nothing for `stuck` while work waited: the app
+    /// takes `step`.
+    pub(super) fn healing(&self, step: &str, stuck: std::time::Duration) {
+        let why = format!(
+            "{step}: nothing started or finished for {} min",
+            stuck.as_secs() / 60
+        );
+        self.journal("queue_runner_heal", Some(&why));
+    }
+
+    /// Whether the app stopped it, not the user.
+    pub(super) const fn stopped_by_app(&self) -> bool {
+        self.stop_why.is_some()
     }
 
     /// Whether the user stopped it.
@@ -138,9 +203,52 @@ impl Shown {
                 "The cloud runner can't be reached; merges land on this computer until it answers."
                     .to_string()
             }
-            RunnerState::Stopped => {
-                "The cloud runner is stopped; merges land on this computer.".to_string()
+            RunnerState::Stopped => match &self.stop_why {
+                Some(why) => format!(
+                    "The cloud runner is stopped ({why}); merges land on this computer, and the \
+                     runner is tried again later."
+                ),
+                None => "The cloud runner is stopped; merges land on this computer.".to_string(),
+            },
+        }
+    }
+}
+
+impl Shown {
+    /// What its member row in MEMBERS says: where merges land, or in red
+    /// why they wait.
+    pub(super) fn says(&self) -> RunnerSays {
+        let machine = self.machine.as_deref().unwrap_or("its machine");
+        let here = |what: String| RunnerSays {
+            title: what,
+            error: None,
+            busy: false,
+        };
+        let waits = |why: String| RunnerSays {
+            title: "Merges wait".to_string(),
+            error: Some(why),
+            busy: false,
+        };
+        match self.state {
+            RunnerState::Starting => RunnerSays {
+                busy: true,
+                ..here("Starting its cloud runner".to_string())
+            },
+            RunnerState::Landing => RunnerSays {
+                busy: true,
+                ..here(format!("Landing on {machine}"))
+            },
+            RunnerState::Idle => here(format!("Ready on {machine}")),
+            RunnerState::Hibernated => here(format!("{machine} asleep until the next push")),
+            RunnerState::Unreachable => waits(format!("{machine} can't be reached; merges wait")),
+            RunnerState::StartFailed => {
+                waits("Its cloud runner can't start; merges wait".to_string())
             }
+            RunnerState::Fallback => here("On this computer until the runner answers".to_string()),
+            RunnerState::Stopped => here(match &self.stop_why {
+                Some(why) => format!("On this computer; runner stopped ({why}), tried again later"),
+                None => "On this computer; runner stopped".to_string(),
+            }),
         }
     }
 }
@@ -226,7 +334,7 @@ mod tests {
         assert!(landing.per_hour.starts_with('€') && landing.per_hour.ends_with("/h"));
         assert!(landing.today.ends_with(" today"));
 
-        shown.stopped();
+        shown.stopped(None);
         assert!(shown.is_stopped());
         shown.observe(RunnerState::Landing);
         assert_eq!(shown.row().state, "stopped: the hub lands", "a stop sticks");
@@ -276,10 +384,51 @@ mod tests {
         assert!(shown.line().starts_with(
             "The cloud runner aura-queue-1a2b3c4d can't be reached; merges wait for it."
         ));
-        shown.stopped();
+        shown.stopped(None);
         assert_eq!(
             shown.line(),
             "The cloud runner is stopped; merges land on this computer."
         );
+    }
+
+    #[test]
+    fn a_runner_the_app_stopped_says_why_and_starts_again() {
+        let mut shown = Shown::new("aura-harness".to_string());
+        shown.stopped(Some("it landed nothing"));
+        assert!(shown.is_stopped() && shown.stopped_by_app());
+        assert!(
+            shown.line().contains("(it landed nothing)"),
+            "{}",
+            shown.line()
+        );
+        assert!(shown.line().contains("tried again later"));
+        shown.resumed();
+        assert!(!shown.is_stopped() && !shown.stopped_by_app());
+        assert_eq!(shown.row().state, "starting");
+        shown.stopped(None);
+        assert!(!shown.stopped_by_app(), "the user's stop is for good");
+    }
+
+    #[test]
+    fn its_member_row_says_where_merges_land_or_in_red_why_they_wait() {
+        let mut shown = Shown::new("aura-harness".to_string());
+        assert!(shown.says().busy, "starting");
+        shown.machine = Some("aura-queue-1".to_string());
+        shown.observe(RunnerState::Landing);
+        assert_eq!(shown.says().title, "Landing on aura-queue-1");
+        assert!(shown.says().busy);
+        shown.observe(RunnerState::Idle);
+        assert!(
+            !shown.says().busy,
+            "idle is not busy, though its line is the same"
+        );
+        shown.observe(RunnerState::Unreachable);
+        assert_eq!(
+            shown.says().error.as_deref(),
+            Some("aura-queue-1 can't be reached; merges wait")
+        );
+        shown.stopped(Some("it landed nothing"));
+        assert!(shown.says().title.contains("(it landed nothing)"));
+        assert_eq!(shown.says().error, None);
     }
 }

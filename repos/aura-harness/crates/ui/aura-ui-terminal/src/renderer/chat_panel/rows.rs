@@ -178,6 +178,8 @@ fn mark_rows(
 ) {
     let height = padded.height as usize;
     highlight_hovered(buffer, app.hover(), layout, (padded, height), theme);
+    let start = layout.start;
+    super::copies::paint_code_copies(buffer, app, &layout.code_hits, (padded, start), theme);
     light_jumped(buffer, layout, (body, height), theme);
     place_links(buffer, app, (layout, packed), (padded, height));
 }
@@ -415,8 +417,8 @@ fn draw_rows(
     (rows, packed)
 }
 
-/// Light up the image caption or the copy button the pointer (`hover`)
-/// is on, when it falls in the `height` rows of `padded`.
+/// Light up the image caption the pointer (`hover`) is on, when it falls
+/// in the `height` rows of `padded`.
 fn highlight_hovered(
     buffer: &mut Buffer,
     hover: Option<HoverTarget>,
@@ -446,35 +448,4 @@ fn highlight_hovered(
             crate::renderer::images::highlight_caption(buffer, row, theme);
         }
     }
-    if let Some(HoverTarget::CopyCode(line)) = hover {
-        if let Some(hit) = layout.code_hits.iter().find(|hit| hit.line == line) {
-            highlight_copy_button(buffer, hit, (padded, start), theme);
-        }
-    }
-}
-
-/// Draw a hovered code block's copy button in the accent, so it reads as
-/// something to click; `start` is the chat line at the top of `padded`.
-fn highlight_copy_button(
-    buffer: &mut Buffer,
-    hit: &CodeCopyHit,
-    (padded, start): (Rect, usize),
-    theme: &Theme,
-) {
-    let Some(row) = hit
-        .line
-        .checked_sub(start)
-        .and_then(|row| u16::try_from(row).ok())
-        .filter(|row| *row < padded.height)
-    else {
-        return;
-    };
-    let button = Rect {
-        x: padded.x.saturating_add(hit.x),
-        y: padded.y + row,
-        width: hit.width,
-        height: 1,
-    }
-    .intersection(padded);
-    buffer.set_style(button, Style::default().fg(theme.colors.success));
 }

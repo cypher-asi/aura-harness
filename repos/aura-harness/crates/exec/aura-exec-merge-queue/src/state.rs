@@ -435,6 +435,7 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
         parked_at: None,
         superseded_by: None,
         tested_by: None,
+        stages: Vec::new(),
     }
 }
 

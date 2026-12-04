@@ -43,7 +43,7 @@ pub use boot::{
     MAX_BOOT_LOG_LINES,
 };
 pub use button::{Button, ButtonContent};
-pub use code_block::{copy_button, unframe_code};
+pub use code_block::{copy_button, unframe_code, CODE_COPY};
 pub use code_block::{highlight_code_line, CodeBlock, GrowingCodeBlock};
 pub use copy_button::{CopyButton, CopyVariant, COPIED_MARK};
 pub use detail_row::detail_row;
@@ -57,8 +57,8 @@ pub use list_heading::{HeadingEdit, HeadingGap, ListHeading};
 pub use list_row::{
     as_content, cell_style, chat_content, content_text, fill_style, format_ago, icon_lead,
     list_primary, list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,
-    truncate_record_info, wrap_name, wrap_title, wrapped_list_row, CellState, StatusIcon,
-    CONTENT_MARK, MAX_NAME_ROWS, ROW_INSET, TIME_COLUMNS,
+    truncate_record_info, wrap_name, wrap_title, wrapped_list_row, CellState, CellStyle,
+    StatusIcon, CONTENT_MARK, MAX_NAME_ROWS, ROW_INSET, TIME_COLUMNS,
 };
 pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
 pub use menu::{MenuRow, MenuStep};

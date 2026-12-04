@@ -177,7 +177,7 @@ async fn a_turn_that_timed_out_while_owing_a_report_is_retried_until_done() {
 
     assert!(state.hub.recovery.is_held(member));
     let why = row(&state, member).error.unwrap_or_default();
-    assert!(why.contains("Retrying after an error (1/3)"), "{why}");
+    assert!(why.contains("Retrying after an error (1/15)"), "{why}");
     assert_eq!(state.hub.inbox.owed_by(member), 1);
     assert!(notices.try_recv().is_err(), "no report given up");
 
@@ -200,7 +200,7 @@ async fn a_turn_that_timed_out_while_owing_a_report_is_retried_until_done() {
 }
 
 #[tokio::test]
-async fn past_three_retries_a_turn_that_keeps_timing_out_fails_in_red() {
+async fn past_its_quick_and_slow_retries_a_turn_that_keeps_timing_out_fails_in_red() {
     let (fixture, _commands) = fixture();
     let coordinator = channel_with_member(&fixture).await;
     let member = fixture.second;
@@ -212,12 +212,13 @@ async fn past_three_retries_a_turn_that_keeps_timing_out_fails_in_red() {
     let task = "provider keeps timing out: fix the footer links";
     assign_footer_asking(&fixture, coordinator, &code(&fixture, member), task).await;
     run_next_notice(&mut state, &mut done, &mut notices).await;
-    for retry in 1..=3 {
+    // Three quick retries, then twelve every half hour.
+    for retry in 1..=15 {
         assert!(
             state.hub.recovery.is_held(member),
             "held before retry {retry}"
         );
-        tick_at(&mut state, now() + 10 * MINUTE_MS).await;
+        tick_at(&mut state, now() + 31 * MINUTE_MS).await;
         assert!(state.hub.is_running(member), "retry {retry}");
         finish_turns(&mut state, &mut done, 1).await;
     }
@@ -327,7 +328,7 @@ async fn a_failed_cloud_start_keeps_its_work_and_tries_again() {
     assert!(notices.try_recv().is_err(), "nobody told it failed");
     let why = state.hub.status.failure(member).unwrap();
     assert!(
-        why.contains("Retrying the start in 10 min (try 1 of 6)"),
+        why.contains("Retrying the start in 10 min (try 1 of 18)"),
         "{why}"
     );
 

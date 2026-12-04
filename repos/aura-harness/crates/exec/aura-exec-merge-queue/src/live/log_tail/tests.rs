@@ -1,0 +1,151 @@
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+
+/// Every line of `log` read at once, then what was left to flush.
+fn read_all(log: &str) -> Vec<Said> {
+    let mut parser = Parser::default();
+    let start = Instant::now();
+    let mut said = Vec::new();
+    for line in log.lines() {
+        said.extend(parser.read(line, start));
+    }
+    said.extend(parser.flush());
+    said
+}
+
+fn line(text: &str) -> Said {
+    Said::Line(text.to_string(), Tone::Plain)
+}
+
+#[test]
+fn the_scripts_own_lines_are_said_plainly() {
+    let cases = [
+        (
+            "queue-check: harness: cargo nextest run --no-tests=pass -p aura-app",
+            line("harness: testing with nextest"),
+        ),
+        (
+            "queue-check: aura-db: cargo build --manifest-path repos/aura-db/Cargo.toml",
+            line("aura-db: building"),
+        ),
+        (
+            "queue-check: harness: cargo test --doc -p x",
+            line("harness: running doctests"),
+        ),
+        (
+            "queue-check: postgres: postgres:17 with docker on 127.0.0.1:5433",
+            line("postgres: postgres:17 with docker on 127.0.0.1:5433"),
+        ),
+        (
+            "queue-check: note: postgres: aura-db's live tests ran on postgres:17",
+            line("postgres: aura-db's live tests ran on postgres:17"),
+        ),
+        (
+            "error[E0425]: cannot find value `x` in this scope",
+            Said::Line(
+                "error[E0425]: cannot find value `x` in this scope".to_string(),
+                Tone::Bad,
+            ),
+        ),
+    ];
+    for (text, want) in cases {
+        assert_eq!(read_all(text), [want], "{text}");
+    }
+}
+
+#[test]
+fn nextest_counts_its_tests_and_names_each_failure_once() {
+    let log = "\
+    Finished `test` profile [unoptimized] target(s) in 0.30s
+    Starting 3 tests across 2 binaries
+        PASS [   0.004s] aura-ui tests::one
+        FAIL [   0.010s] aura-ui tests::two
+        PASS [   0.002s] aura-app tests::three
+------------
+     Summary [   0.050s] 3 tests run: 2 passed, 1 failed, 0 skipped
+        FAIL [   0.010s] aura-ui tests::two";
+    let said = read_all(log);
+    assert_eq!(
+        said,
+        [
+            line("running 3 tests"),
+            Said::Tests(0, 3),
+            Said::Line("FAIL: aura-ui tests::two".to_string(), Tone::Bad),
+            Said::Line(
+                "Summary [   0.050s] 3 tests run: 2 passed, 1 failed, 0 skipped".to_string(),
+                Tone::Bad
+            ),
+            Said::Tests(3, 3),
+        ]
+    );
+}
+
+#[test]
+fn a_status_goes_out_at_most_once_a_second_and_the_last_at_the_end() {
+    let mut parser = Parser::default();
+    let start = Instant::now();
+    let first = parser.read("   Compiling serde v1.0.228", start);
+    assert_eq!(first, [Said::Status("compiling serde".to_string())]);
+    let soon = start + Duration::from_millis(300);
+    assert!(parser.read("   Compiling tokio v1.48.0", soon).is_empty());
+    assert!(parser
+        .read("   Compiling aura-app v0.1.0 (/x)", soon)
+        .is_empty());
+    let later = start + Duration::from_millis(1100);
+    assert_eq!(
+        parser.read("unrelated", later),
+        [Said::Status("compiling aura-app".to_string())]
+    );
+    parser.read("   Compiling aura-node v0.1.0", later);
+    assert_eq!(
+        parser.flush(),
+        [Said::Status("compiling aura-node".to_string())]
+    );
+}
+
+#[test]
+fn a_long_line_is_cut() {
+    let long = format!("queue-check: note: {}", "x".repeat(400));
+    let said = read_all(&long);
+    let [Said::Line(text, _)] = said.as_slice() else {
+        panic!("one line: {said:?}");
+    };
+    assert_eq!(text.chars().count(), LINE_CHARS + 1);
+    assert!(text.ends_with('…'));
+}
+
+#[tokio::test]
+async fn a_growing_log_is_followed_into_the_feed_and_a_replaced_one_from_its_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("check.log");
+    let feed = Feed::new();
+    let entry = crate::live::tests::entry("q1", "aura/x");
+    feed.begin(std::slice::from_ref(&entry));
+    let (_, mut rx) = feed.subscribe();
+    let tail = LogTail::follow(log.clone(), feed.clone());
+    tokio::fs::write(&log, "queue-check: harness: cargo build -p x\n")
+        .await
+        .unwrap();
+    let first = rx.recv().await.unwrap();
+    assert_eq!(
+        first.kind,
+        crate::LiveKind::Line {
+            text: "harness: building".to_string(),
+            tone: Tone::Plain
+        }
+    );
+    // The next check replaces the log with a shorter one.
+    tokio::fs::write(&log, "queue-check: note: ok\n")
+        .await
+        .unwrap();
+    tail.finish().await;
+    let next = rx.recv().await.unwrap();
+    assert_eq!(
+        next.kind,
+        crate::LiveKind::Line {
+            text: "ok".to_string(),
+            tone: Tone::Plain
+        }
+    );
+}

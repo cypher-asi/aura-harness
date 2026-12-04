@@ -2,8 +2,10 @@
 //! buttons, time and code cells, shared by the renderer that draws them
 //! and the hit-testing that finds the buttons.
 
+use super::button::{Button, ButtonContent};
 use super::list_row::TIME_COLUMNS;
 use crate::animation::AURA_WIDTH;
+use crate::design::ButtonSize;
 use aura_ui::icon::Icon;
 use unicode_width::UnicodeWidthStr;
 
@@ -11,12 +13,6 @@ use unicode_width::UnicodeWidthStr;
 /// what follows it (`☁ !`, the blank the desktop's cloud icon spans and
 /// the `!` of a node that couldn't be updated).
 pub const CLOUD_COLUMNS: usize = 4;
-
-/// Glyph of the archive button drawn on a hovered agent's row in the
-/// projects list: [`Icon::Close`]'s plain glyph, what a terminal shows and
-/// what the hit-testing counts. A front end that draws icons itself
-/// shows [`Icon::Archive`] in its cell instead ([`AgentButton::drawn`]).
-pub const AGENT_ARCHIVE_GLYPH: &str = Icon::Close.fallback();
 
 /// A button drawn on a hovered agent's row in the projects list. Clicking
 /// elsewhere on the row already shows the agent, so there is no button
@@ -31,34 +27,20 @@ impl AgentButton {
     /// The buttons, left to right as drawn.
     pub const ALL: [Self; 1] = [Self::Archive];
 
-    pub const fn glyph(self) -> &'static str {
-        match self {
-            Self::Archive => AGENT_ARCHIVE_GLYPH,
-        }
-    }
-
-    /// What the button draws: a space, then its glyph.
-    pub fn label(self) -> String {
-        format!(" {}", self.glyph())
-    }
-
-    /// The icon a front end that draws icons itself shows for the button.
+    /// The icon the button shows: the same in a terminal, as its plain
+    /// glyph, and where the front end draws icons itself.
     pub const fn icon(self) -> Icon {
         match self {
             Self::Archive => Icon::Archive,
         }
     }
 
-    /// What the button draws, as [`Self::label`] or, when `icons`, a space
-    /// then its icon's private-use character. That takes the glyph's one
-    /// column: the icon is drawn across it and the cell after it, which is
-    /// always blank, as the cloud column and the time cell start with one.
-    pub fn drawn(self, icons: bool) -> String {
-        if icons {
-            format!(" {}", self.icon().hosted().trim_end())
-        } else {
-            self.label()
-        }
+    /// The design system's button it is drawn as: its icon alone, small,
+    /// as every button in a row is. Its text is what the row writes and
+    /// its width what the hit-testing counts.
+    #[must_use]
+    pub const fn button(self) -> Button {
+        Button::new(ButtonContent::Icon(self.icon()), ButtonSize::Small)
     }
 }
 
@@ -216,44 +198,82 @@ fn columns(text: &str) -> u16 {
     u16::try_from(text_width(text)).unwrap_or(u16::MAX)
 }
 
-/// Column of `button`'s glyph on an agent's row in the projects list,
-/// counted from the row's left edge, for a row `width` columns wide that
-/// ends in `end`. The renderer lays the row out from the same pieces:
-/// each button's [`AgentButton::label`] in [`AgentButton::ALL`] order,
-/// then [`AgentRowEnd::text`], flush with the right edge.
-pub fn agent_button_offset(width: u16, end: &AgentRowEnd<'_>, button: AgentButton) -> u16 {
-    let after: u16 = AgentButton::ALL
+/// Columns of `button` as drawn, its padding included.
+fn button_columns(button: AgentButton) -> u16 {
+    u16::try_from(button.button().width()).unwrap_or(u16::MAX)
+}
+
+/// Column where `button`'s box starts on an agent's row in the projects
+/// list, counted from the row's left edge, for a row `width` columns wide
+/// that ends in `end`. The renderer lays the row out from the same
+/// pieces: each button's [`AgentButton::button`] in [`AgentButton::ALL`]
+/// order, then [`AgentRowEnd::text`], flush with the right edge.
+fn agent_button_start(width: u16, end: &AgentRowEnd<'_>, button: AgentButton) -> u16 {
+    let from: u16 = AgentButton::ALL
         .iter()
         .skip_while(|&&b| b != button)
-        .skip(1)
-        .map(|b| columns(&b.label()))
+        .map(|&b| button_columns(b))
         .fold(0, u16::saturating_add);
-    let glyph = columns(button.glyph());
-    width.saturating_sub(
-        columns(&end.text(true))
-            .saturating_add(after)
-            .saturating_add(glyph),
-    )
+    width.saturating_sub(columns(&end.text(true)).saturating_add(from))
+}
+
+/// Column of `button`'s icon on an agent's row in the projects list:
+/// where its box starts ([`agent_button_start`]) plus the button's
+/// padding.
+pub fn agent_button_offset(width: u16, end: &AgentRowEnd<'_>, button: AgentButton) -> u16 {
+    let padding = u16::try_from(button.button().size.padding()).unwrap_or(u16::MAX);
+    agent_button_start(width, end, button).saturating_add(padding)
 }
 
 /// The button at column `offset` of an agent's row laid out as
-/// [`agent_button_offset`] says. Each button takes its glyph and the space
-/// left of it, so the zones don't overlap; the last also takes the space
-/// between it and the time.
+/// [`agent_button_offset`] says. Each button takes its whole box, its
+/// padding included, so the zones meet and don't overlap.
 pub fn agent_button_at(width: u16, end: &AgentRowEnd<'_>, offset: u16) -> Option<AgentButton> {
-    let last = AgentButton::ALL.len() - 1;
-    AgentButton::ALL
-        .iter()
-        .enumerate()
-        .find(|&(i, &button)| {
-            let glyph = agent_button_offset(width, end, button);
-            let end = glyph.saturating_add(columns(button.glyph()));
-            let end = if i == last {
-                end.saturating_add(1)
-            } else {
-                end
-            };
-            (glyph.saturating_sub(1)..end).contains(&offset)
-        })
-        .map(|(_, &button)| button)
+    AgentButton::ALL.into_iter().find(|&button| {
+        let start = agent_button_start(width, end, button);
+        let stop = start.saturating_add(button_columns(button)).min(width);
+        (start..stop).contains(&offset)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_archive_button_is_the_small_icon_button() {
+        let button = AgentButton::Archive.button();
+        assert_eq!(button.size, ButtonSize::Small);
+        assert_eq!(button.content, ButtonContent::Icon(Icon::Archive));
+        assert_eq!(
+            button.text(false),
+            format!(" {} ", Icon::Archive.fallback())
+        );
+        assert_eq!(button.width(), 2 + 2 * ButtonSize::Small.padding());
+    }
+
+    #[test]
+    fn the_buttons_box_ends_where_the_time_starts_and_is_its_click_zone() {
+        let width = 30;
+        for end in [
+            AgentRowEnd::time(Some("5m")),
+            AgentRowEnd::time(None),
+            AgentRowEnd::time(Some("now")).with_cloud(true),
+        ] {
+            let button = AgentButton::Archive;
+            let columns = button_columns(button);
+            let start = width - columns - columns_of(&end);
+            let icon = agent_button_offset(width, &end, button);
+            assert_eq!(icon, start + 1, "the icon after the button's padding");
+            assert_eq!(agent_button_at(width, &end, start.saturating_sub(1)), None);
+            for offset in start..start + columns {
+                assert_eq!(agent_button_at(width, &end, offset), Some(button));
+            }
+            assert_eq!(agent_button_at(width, &end, start + columns), None);
+        }
+    }
+
+    fn columns_of(end: &AgentRowEnd<'_>) -> u16 {
+        columns(&end.text(true))
+    }
 }

@@ -134,6 +134,13 @@ pub struct AgentSummary {
     /// member's machine is gone, and its row still shows the cloud.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cloud_machine: bool,
+    /// Set on a channel's system member, a part of the app listed with
+    /// its agents (`id` is [`SystemMember::row_id`]): it has no chat, and
+    /// `title` and `error` say how it stands
+    ///
+    /// [`SystemMember::row_id`]: crate::events::SystemMember::row_id
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<crate::events::SystemMember>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

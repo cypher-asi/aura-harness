@@ -77,11 +77,18 @@ fn hovered_agent_row_draws_its_button_where_the_hit_test_puts_it_beside_the_time
 
     app.handle_mouse(moved(name, line));
     let hovered = render_rows(&mut app, 120);
-    assert!(hovered[line].contains(" ✕ 3m │"), "{:?}", hovered[line]);
-    let glyph_at = |row: &str, column: usize| row.chars().nth(column);
+    // The small button ` 📦 `, the cell under the icon's right half
+    // blank, then the time.
+    let archive = crate::Icon::Archive.fallback();
+    assert!(
+        hovered[line].contains(&format!(" {archive}   3m │")),
+        "{:?}",
+        hovered[line]
+    );
     assert_eq!(
-        glyph_at(&hovered[line], offset(AgentButton::Archive)),
-        Some('✕')
+        char_column(&hovered[line], archive),
+        offset(AgentButton::Archive),
+        "the icon is where the hit test puts it"
     );
     assert_eq!(
         char_column(&hovered[line], " 3m "),
@@ -90,6 +97,10 @@ fn hovered_agent_row_draws_its_button_where_the_hit_test_puts_it_beside_the_time
     );
 
     app.handle_mouse(moved(offset(AgentButton::Archive), line));
+    assert!(matches!(app.hover(), Some(HoverTarget::ArchiveAgent(_))));
+    // The button's padding is its own: the column before the icon still
+    // hits it, the one before the button does not.
+    app.handle_mouse(moved(offset(AgentButton::Archive) - 1, line));
     assert!(matches!(app.hover(), Some(HoverTarget::ArchiveAgent(_))));
     app.handle_mouse(moved(offset(AgentButton::Archive) - 2, line));
     assert!(matches!(app.hover(), Some(HoverTarget::ProjectRow(_))));
@@ -108,11 +119,11 @@ fn a_tree_row_keeps_its_whole_width_at_narrow_widths() {
             .map(|span| span.content.as_ref())
             .collect()
     };
-    let buttons = AgentButton::ALL.map(|button| (button, theme.colors.muted));
-    // ` `, the icon column and its pad, ` ✕`, then ` 3m ` is 10 columns.
-    // Below that the fixed parts alone are wider than the row, which no
-    // row layout cuts.
-    let around = 1 + crate::animation::AURA_WIDTH + 1 + 2 + 4;
+    let buttons = AgentButton::ALL.map(|button| (button, button.button().style(&theme)));
+    // ` `, the icon column and its pad, the button, then ` 3m `. Below
+    // that the fixed parts alone are wider than the row, which no row
+    // layout cuts.
+    let around = 1 + crate::animation::AURA_WIDTH + 1 + AgentButton::Archive.button().width() + 4;
     for width in around..=around + 10 {
         let end = AgentRowEnd::agent(Some("3m"));
         for buttons in [&buttons[..], &[]] {
@@ -151,8 +162,8 @@ fn agent_rows_without_codes_are_laid_out_as_before() {
             .map(|span| span.content.as_ref())
             .collect()
     };
-    let buttons = AgentButton::ALL.map(|button| (button, theme.colors.muted));
-    let row = |ago: Option<&str>, buttons: &[(AgentButton, Color)]| {
+    let buttons = AgentButton::ALL.map(|button| (button, button.button().style(&theme)));
+    let row = |ago: Option<&str>, buttons: &[(AgentButton, Style)]| {
         let cell = cell_style(&theme, CellState::Normal, Style::default());
         let icon = StatusIcon::new("", theme.colors.muted);
         let end = AgentRowEnd::agent(ago);
@@ -172,13 +183,16 @@ fn agent_rows_without_codes_are_laid_out_as_before() {
         format!("{lead}{:<16} 3m ", "Researcher")
     );
     assert_eq!(row(None, &[]), format!("{lead}{:<20}", "Researcher"));
+    // The button is the small one, ` 📦 `, its own padding before the
+    // time's blank.
+    let button = AgentButton::Archive.button().text(false);
     assert_eq!(
         row(Some("3m"), &buttons),
-        format!("{lead}{:<14} ✕ 3m ", "Researcher")
+        format!("{lead}{:<12}{button} 3m ", "Researcher")
     );
     assert_eq!(
         row(None, &buttons),
-        format!("{lead}{:<17} ✕ ", "Researcher")
+        format!("{lead}{:<15}{button} ", "Researcher")
     );
 
     // In the panel, a coded agent gets the same rows as one without.

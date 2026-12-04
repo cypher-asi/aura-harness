@@ -116,7 +116,8 @@ fn check_hover_colors(app: &mut crate::App, r: ProjectRows) {
     let buffer = render_buffer(app, 120);
     let (_, project) = find_cell(&buffer, r.researcher_project, "RESEARCHER").unwrap();
     assert_eq!(project.bg, Some(colors.surface_hover));
-    assert_eq!(project.fg, Some(colors.list_primary));
+    // A project heads its agents: its name is a heading's gray.
+    assert_eq!(project.fg, Some(colors.list_secondary));
     assert!(!project.add_modifier.contains(Modifier::BOLD));
     let (_, agent) = find_cell(&buffer, r.researcher_agent, "Researcher").unwrap();
     assert_eq!(agent.bg, Some(Color::Reset));
@@ -186,7 +187,8 @@ fn check_fold_and_reopen(app: &mut crate::App, r: ProjectRows, left: u16) {
     let buffer = render_buffer(app, 120);
     let (_, project) = find_cell(&buffer, r.project_row, "TERMINAL AGENT").unwrap();
     assert_eq!(project.bg, Some(Color::Reset));
-    assert_eq!(project.fg, Some(colors.list_primary));
+    // A project heads its agents: its name is a heading's gray.
+    assert_eq!(project.fg, Some(colors.list_secondary));
     assert!((r.project_row..buffer.area.height)
         .all(|y| buffer[(left, y)].style().bg != Some(colors.selection)));
     click_row(app, r.project_row);
@@ -204,15 +206,16 @@ fn check_away_from_the_panel(app: &mut crate::App, r: ProjectRows, right: u16) {
     let colors = test_theme().colors;
     // Away from the panel, the agent shown in the chat stays selected
     // wherever the cursor was. The other rows sit on the panel background,
-    // projects and agents alike in the list's first tier, none of them bold.
+    // none of them bold: agents in the list's first tier, projects, which
+    // head them, in a heading's secondary gray.
     mouse_at(app, MouseEventKind::Moved, (right + 10, r.researcher_agent));
     let buffer = render_buffer(app, 120);
     let (_, active) = find_cell(&buffer, r.selected_row, "Terminal Agent").unwrap();
     assert_eq!(active.bg, Some(colors.selection));
     assert_eq!(active.fg, Some(colors.on_selection));
     for (row, name, fg) in [
-        (r.project_row, "TERMINAL AGENT", colors.list_primary),
-        (r.researcher_project, "RESEARCHER", colors.list_primary),
+        (r.project_row, "TERMINAL AGENT", colors.list_secondary),
+        (r.researcher_project, "RESEARCHER", colors.list_secondary),
         (r.researcher_agent, "Researcher", colors.list_primary),
     ] {
         let (_, cell) = find_cell(&buffer, row, name).unwrap();

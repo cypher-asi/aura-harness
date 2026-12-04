@@ -179,7 +179,7 @@ fn record_view_covers_exactly_the_chat_body() {
     assert_eq!(corners, ["┌", "┐", "└", "┘"], "{text}");
     let header: String = rows[top - 2][left..=right].concat();
     assert!(header.starts_with("│ RECORD #60 "), "{header}");
-    assert!(header.ends_with(" ✓ POLICY ⤢ ✕ │"), "{header}");
+    assert!(header.ends_with(" ✓ POLICY ⤢  ✕ │"), "{header}");
     assert!(!text.contains("TERMINAL"), "the tabs give way: {text}");
     let border: String = rows[top][left..=right].concat();
     assert!(border.trim_matches(['┌', '─', '┐']).is_empty(), "{border}");
@@ -213,7 +213,7 @@ fn the_record_expand_button_widens_the_chat_and_restores_it() {
     assert!(wide_left < left && wide_right > right, "the chat widens");
     let header: String = header[wide_left..=wide_right].concat();
     assert!(header.starts_with("│ RECORD #60 "), "{header}");
-    assert!(header.ends_with(" ✓ POLICY ⤡ ✕ │"), "{header}");
+    assert!(header.ends_with(" ✓ POLICY ⤡  ✕ │"), "{header}");
     app.handle_mouse(header_mouse(
         top - 2,
         wide_right - 4,
@@ -312,7 +312,7 @@ fn file_view_numbers_lines_and_scrolls() {
         .lines()
         .find(|row| row.contains("│ main.rs "))
         .unwrap_or_else(|| panic!("no file header: {first}"));
-    assert!(header.contains(" 100 LINES ⤢ ✕ │"), "{header}");
+    assert!(header.contains(" 100 LINES ⤢  ✕ │"), "{header}");
     assert!(!first.contains("TERMINAL"), "{first}");
     assert!(first.contains("  1 │ let x1 = 1;"), "{first}");
 

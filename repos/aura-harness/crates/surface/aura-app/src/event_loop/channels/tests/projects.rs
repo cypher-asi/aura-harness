@@ -106,7 +106,10 @@ async fn spawns_of_a_projected_channel_work_in_its_project_and_are_listed_under_
     assert_nested_under_project(&fixture, &project_id, members);
 
     let summary = summary_of(&channel_summaries(&fixture.hub).await.unwrap(), &channel.id).unwrap();
-    let ids: Vec<String> = summary.members.iter().map(|m| m.id.clone()).collect();
+    let ids: Vec<String> = (summary.members.iter())
+        .filter(|m| m.system.is_none())
+        .map(|m| m.id.clone())
+        .collect();
     assert_eq!(ids, members.map(|member| member.to_hex()));
 }
 

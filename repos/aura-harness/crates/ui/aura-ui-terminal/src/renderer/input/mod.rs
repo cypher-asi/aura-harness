@@ -43,6 +43,8 @@ pub(in crate::renderer) use rows::split_rows;
 pub(super) use spans::{chat_spans, prompt_spans, prose_spans};
 
 use super::text::display_width;
+use crate::components::{Button, ButtonContent};
+use crate::design::ButtonSize;
 use crate::{
     app::{AppState, InputRows},
     input_wrap::{row_starts, wrapped_cursor},
@@ -74,14 +76,26 @@ const FOLLOW_UP_PLACEHOLDER: &str = "Add a follow-up";
 /// No gap: the placeholder starts where typed text does, the same column
 /// as a plan name and a to-do title.
 const PLACEHOLDER_GAP: u16 = 0;
-/// Label of the button that stops the running turn: the stop icon, the
-/// front end's own when it draws icons itself, and `Stop`. It takes the
-/// same columns either way.
-fn stop_label(app: &App) -> String {
-    format!("{} Stop", app.icon(Icon::Stop))
+/// The button that stops the running turn: the stop icon, the front
+/// end's own when it draws icons itself, and `Stop`, a small [`Button`]
+/// lit while `hovered`. It takes the same columns either way.
+fn stop_button(hovered: bool) -> Button {
+    let content = ButtonContent::IconLabel(Icon::Stop, "Stop".to_owned());
+    Button::new(content, ButtonSize::Small).with_hover(hovered)
 }
-/// Blank columns between the typed text and the stop button.
-const STOP_GAP: u16 = 1;
+
+/// The attach button, the `+` that asks for files: a small [`Button`]
+/// lit while `hovered`.
+fn attach_button(hovered: bool) -> Button {
+    Button::new(ButtonContent::Icon(Icon::Add), ButtonSize::Small).with_hover(hovered)
+}
+
+/// Blank columns a small button pads its content with on each side. The
+/// stop button's is the blank between the typed text and its icon, and
+/// its right one falls in the box's side padding.
+fn button_pad() -> u16 {
+    u16::try_from(ButtonSize::Small.padding()).unwrap_or(1)
+}
 /// Fewest columns the stop button leaves for typing; a narrower box goes
 /// without it (Ctrl+C still stops the turn).
 const MIN_TYPING: u16 = 8;
@@ -278,27 +292,25 @@ fn placeholder(app: &App, input: &str, prompt: &str) -> Option<String> {
     })
 }
 
-/// Column where the stop button starts, right-aligned before the box's
-/// right padding, while the agent on screen is busy and the box leaves
-/// [`MIN_TYPING`] columns to type in beside it.
+/// Column where the stop button starts, its icon and label right-aligned
+/// before the box's right padding (its own right padding in the box's),
+/// while the agent on screen is busy and the box leaves [`MIN_TYPING`]
+/// columns to type in beside it.
 fn stop_button_x(app: &App, typing_x: u16, right: u16) -> Option<u16> {
     // With no agent on screen there is no turn of its to stop.
     if !app.is_busy() || app.no_agent_on_screen() {
         return None;
     }
-    let label = u16::try_from(display_width(&stop_label(app))).ok()?;
-    let x = right.checked_sub(label)?;
-    let typing = x.checked_sub(STOP_GAP)?.checked_sub(typing_x)?;
+    let width = u16::try_from(stop_button(false).width()).ok()?;
+    let x = (right + button_pad()).checked_sub(width)?;
+    let typing = x.checked_sub(typing_x)?;
     (typing >= MIN_TYPING).then_some(x)
 }
 
-/// Column the typed text ends before: the gap before the stop button,
-/// else `right`.
+/// Column the typed text ends before: the stop button, whose padding is
+/// the blank after the text, else `right`.
 fn text_right(stop_x: Option<u16>, right: u16) -> u16 {
-    match stop_x {
-        Some(x) => x.saturating_sub(STOP_GAP),
-        None => right,
-    }
+    stop_x.unwrap_or(right)
 }
 
 /// Rows of text the input wants in a box spanning `area`'s columns, at

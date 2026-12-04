@@ -65,6 +65,7 @@ pub type NoticeSender = mpsc::UnboundedSender<Notice>;
 /// no prompt only shows its line, and drops the agent's queued notices
 /// on its topic.
 pub(super) async fn handle_notice(state: &mut LoopState<'_>, notice: Notice) {
+    super::swarm_log::notice(&state.hub, &notice);
     if let Some(kind) = notice.inbox {
         super::inbox::deliver(state, notice, kind).await;
         return;

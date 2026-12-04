@@ -14,14 +14,27 @@
 //! and its clock, an error) and a row seen again after it was off screen
 //! just show the new text. The cells always hold the new line, so a
 //! terminal just changes the words.
+//!
+//! A frame reads a member's line from its chat only when a command for
+//! that chat may have changed it (see `memo`), so the text members stream
+//! costs no reads. A working member with a task takes turns between this
+//! line and its task title (see `rotation`); those turns fade rather
+//! than slide, and the row remembers since when, on the frame clock, it
+//! has shown the member at work.
 
 use super::format::{format_tool_label_of, ToolArgs};
 use super::App;
 use crate::components::{truncate_record_info, Activity, Message, ToolStep};
-use crate::events::UiEvent;
+use crate::events::{UiCommand, UiEvent};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
+
+mod memo;
+mod rotation;
+pub(crate) use memo::changes_line;
+use memo::{Memo, Stamp};
+pub(crate) use rotation::{offset_of, phase, Phase, Shows, FADE_STEPS};
 
 /// How long the old line takes to leave and the new one to arrive.
 pub(crate) const SLIDE: Duration = Duration::from_millis(180);
@@ -48,6 +61,9 @@ pub(crate) enum Named {
     Step { id: String, shortened: bool },
     /// The member's title or subtask, or that it works or is idle
     Resting,
+    /// A working member's task title, its turn in the rotation (see
+    /// `rotation`): the row turns to it and back without a swipe
+    Title,
 }
 
 /// A member's second row: what it says and what it names.
@@ -80,6 +96,20 @@ impl MemberLine {
             can_shorten: false,
         }
     }
+
+    /// A working member's task title, in its turn.
+    pub(crate) fn title(text: String) -> Self {
+        Self {
+            text,
+            named: Some(Named::Title),
+            can_shorten: false,
+        }
+    }
+
+    /// Whether the line is a working member's: its step or its title.
+    pub(crate) fn is_live(&self) -> bool {
+        matches!(self.named, Some(Named::Step { .. } | Named::Title))
+    }
 }
 
 /// The old and new text of one status line, and how far the swipe has gone.
@@ -106,6 +136,9 @@ struct Motion {
     shown: String,
     leaving: Option<String>,
     started: Instant,
+    /// Since when, on the frame clock, the row has shown a working
+    /// member's line: what its rotation counts from
+    live_since: Option<Instant>,
     /// Whether the frame being drawn, else the one before, drew the row
     drawn: bool,
 }
@@ -129,7 +162,15 @@ pub(super) struct NowState {
     asked: HashMap<String, VecDeque<(String, Option<String>)>>,
     /// Each drawn member's running tool's line
     tools: RefCell<HashMap<String, ToolLine>>,
+    /// Each drawn member's line as last read from its chat
+    memo: RefCell<Memo>,
     slides: Vec<TextSlide>,
+    /// Lines read from a chat, for the members benchmark
+    #[cfg(test)]
+    computed: std::cell::Cell<usize>,
+    /// Every frame reads every line, as before `memo`, for the benchmark
+    #[cfg(test)]
+    memo_off: bool,
 }
 
 impl NowState {
@@ -210,6 +251,7 @@ impl NowState {
                     shown,
                     leaving: None,
                     started: Instant::now(),
+                    live_since: None,
                     drawn: true,
                 },
             );
@@ -217,7 +259,10 @@ impl NowState {
         };
         motion.drawn = true;
         let same = motion.named.as_ref() == named;
-        let moved_on = !same && named.is_some() && motion.named.is_some() && motion.shown != shown;
+        // A turn to the title or back fades instead (see `rotation`).
+        let swipes = |named: Option<&Named>| named.is_some_and(|named| *named != Named::Title);
+        let moved_on =
+            !same && swipes(named) && swipes(motion.named.as_ref()) && motion.shown != shown;
         if moved_on && animate {
             motion.leaving = Some(std::mem::replace(&mut motion.shown, shown));
             motion.started = Instant::now();
@@ -256,6 +301,24 @@ impl NowState {
         self.tools
             .get_mut()
             .retain(|agent, _| motion.contains_key(agent));
+        self.memo
+            .get_mut()
+            .retain(|agent| motion.contains_key(agent));
+    }
+
+    /// Note whether `agent`'s row, drawn this frame at `now`, shows a
+    /// working member's line, and since when it has.
+    fn note_live(&mut self, agent: &str, live: bool, now: Instant) {
+        if let Some(motion) = self.motion.get_mut(agent) {
+            motion.live_since = live.then(|| motion.live_since.unwrap_or(now));
+        }
+    }
+
+    /// Forget `agent`'s line when `command` for its chat can change it.
+    pub(super) fn heard(&mut self, agent: &str, command: &UiCommand) {
+        if changes_line(command) {
+            self.memo.get_mut().forget(agent);
+        }
     }
 }
 
@@ -270,39 +333,65 @@ fn live_step(messages: &VecDeque<Message>) -> Option<&Activity> {
 impl App {
     /// What `agent`'s second row says while it works, from its chat: the
     /// tool it runs, else that it writes, else that it thinks. `None` when
-    /// no chat is held for it.
+    /// no chat is held for it. Read from the chat only when it may have
+    /// changed since the last frame (see `memo`).
     pub(crate) fn now_line(&self, agent: &str) -> Option<MemberLine> {
         let (messages, streaming) = self.agent_chat(agent)?;
+        let stamp = Stamp {
+            messages: messages.len(),
+            writing: !streaming.is_empty(),
+        };
+        let kept = self
+            .now
+            .memo
+            .borrow()
+            .get(agent, stamp, Instant::now())
+            .cloned();
+        #[cfg(test)]
+        let kept = kept.filter(|_| !self.now.memo_off);
+        if kept.is_some() {
+            return kept;
+        }
+        #[cfg(test)]
+        self.now.computed.set(self.now.computed.get() + 1);
+        let (line, until) = self.read_now_line(agent, messages, !streaming.is_empty());
+        (self.now.memo.borrow_mut()).keep(agent, stamp, until, line.clone());
+        Some(line)
+    }
+
+    /// [`Self::now_line`] read from `agent`'s `messages`, and when it goes
+    /// stale with no command: when a running tool's line may be shortened.
+    fn read_now_line(
+        &self,
+        agent: &str,
+        messages: &VecDeque<Message>,
+        writing: bool,
+    ) -> (MemberLine, Option<Instant>) {
+        let mut until = None;
         let (id, text, can_shorten) = match live_step(messages) {
             Some(Activity::Tool(tool)) => {
                 let (text, complete) = self.now.tool_line(agent, tool);
                 let ran = tool
                     .started
                     .is_none_or(|started| started.elapsed() >= ASK_AFTER);
+                if complete && !ran {
+                    until = tool.started.map(|started| started + ASK_AFTER);
+                }
                 (tool.id.as_str(), text, complete && ran)
             }
-            None if !streaming.is_empty() => ("writing", WRITING.to_string(), false),
+            None if writing => ("writing", WRITING.to_string(), false),
             Some(Activity::Thinking(_)) | None => ("thinking", THINKING.to_string(), false),
         };
-        let line = match self.now.shorter(agent, id) {
-            Some(shorter) => MemberLine {
-                text: shorter.to_string(),
-                named: Some(Named::Step {
-                    id: id.to_string(),
-                    shortened: true,
-                }),
-                can_shorten: false,
-            },
-            None => MemberLine {
-                text,
-                named: Some(Named::Step {
-                    id: id.to_string(),
-                    shortened: false,
-                }),
-                can_shorten,
-            },
+        let shortened = self.now.shorter(agent, id);
+        let line = MemberLine {
+            text: shortened.map_or(text, str::to_string),
+            named: Some(Named::Step {
+                id: id.to_string(),
+                shortened: shortened.is_some(),
+            }),
+            can_shorten: can_shorten && shortened.is_none(),
         };
-        Some(line)
+        (line, until)
     }
 
     /// Note `agent`'s second row as drawn this frame, at screen row `y`
@@ -322,8 +411,9 @@ impl App {
                 self.ask_shorter(agent, id, &line.text);
             }
         }
-        let Some((from, to, t)) = self.now.advance(agent, line.named.as_ref(), shown, animate)
-        else {
+        let slide = self.now.advance(agent, line.named.as_ref(), shown, animate);
+        self.now.note_live(agent, line.is_live(), self.frame_now());
+        let Some((from, to, t)) = slide else {
             return;
         };
         self.now.slides.push(TextSlide {
@@ -367,7 +457,15 @@ impl App {
         });
         if running && !line.is_empty() {
             self.now.remember(agent, step, Some(line.to_string()));
+            self.now.memo.get_mut().forget(agent);
         }
+    }
+
+    /// How long `agent`'s row has shown it at work, by the frame clock,
+    /// as of the frame before: `None` for a row that didn't.
+    pub(crate) fn member_worked(&self, agent: &str) -> Option<Duration> {
+        let since = self.now.motion.get(agent)?.live_since?;
+        Some(self.frame_now().saturating_duration_since(since))
     }
 
     /// Start drawing a frame: drop the last one's swipes, and forget the
@@ -387,34 +485,9 @@ impl App {
     pub fn status_sliding(&self) -> bool {
         self.now.sliding()
     }
-
-    /// Treat every swipe as over, so the next frame shows the new line
-    /// still.
-    #[cfg(test)]
-    pub(crate) fn expire_status_slides(&mut self) {
-        let started = Instant::now()
-            .checked_sub(SLIDE)
-            .unwrap_or_else(Instant::now);
-        for motion in self.now.motion.values_mut() {
-            motion.started = started;
-        }
-    }
-
-    /// Start `agent`'s tools `by` earlier, as if they had run that long.
-    #[cfg(test)]
-    pub(crate) fn age_tools(&mut self, agent: &str, by: Duration) {
-        let Some(messages) = self.agent_messages_mut(agent) else {
-            return;
-        };
-        for message in messages.iter_mut() {
-            message.update_activity(|activity| {
-                if let Activity::Tool(tool) = activity {
-                    tool.started = tool.started.and_then(|started| started.checked_sub(by));
-                }
-            });
-        }
-    }
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;

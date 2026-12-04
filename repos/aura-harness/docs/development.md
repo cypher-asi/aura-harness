@@ -32,6 +32,7 @@ cargo test --release -p aura-desktop -- --ignored --nocapture timings
 
 # The same conversation and reply in the terminal UI alone
 cargo test --release -p aura-ui-terminal -- --ignored --nocapture timings
+# (its members_timings: a channel's MEMBERS with 24 and 48 members at work)
 
 # Many agents at once: turns through the kernel and record store, and the
 # terminal UI applying and drawing their streams

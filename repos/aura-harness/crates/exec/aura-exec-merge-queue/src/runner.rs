@@ -39,6 +39,8 @@ pub use scan::RUNNER_SCAN_EVERY;
 
 /// Finished entries a released runner hands back.
 const RELEASE_PAGE: usize = 500;
+/// Longest a stop waits for the processor to end before it aborts it.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// What a runner runs: the hub's `POST /v1/queue/start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +156,21 @@ pub trait RunnerApi: Send + Sync {
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError>;
     /// Stop landing and give the lease up; the queue as it ended.
     async fn release(&self) -> Result<RunnerPage, RunnerError>;
+    /// Its live feed ([`crate::live`]): what it sent so far, then each
+    /// event as it happens, until the receiver is dropped or the runner
+    /// goes. A runner that doesn't know the call refuses it.
+    async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
+        Err(RunnerError("this runner has no live feed".to_string()))
+    }
+
+    /// Replace the runner with a fresh one of the same spec, which keeps
+    /// the lease and recovers what the old one left running; its queue.
+    /// A runner that doesn't know the call refuses it.
+    async fn restart(&self) -> Result<RunnerPage, RunnerError> {
+        Err(RunnerError(
+            "this runner can't be restarted in place".to_string(),
+        ))
+    }
     /// Make a change by hand ([`crate::QueueAction`]). A runner that
     /// doesn't know the call refuses it.
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
@@ -207,6 +224,10 @@ impl RunnerApi for QueueRunner {
         self.act_for_hub(request).await
     }
 
+    async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
+        Ok(crate::live::forward(self.queue.feed()))
+    }
+
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {
         self.queue
             .import(entries)
@@ -229,6 +250,10 @@ pub struct QueueRunner {
     cache: PathBuf,
     queue: MergeQueue,
     lease: Arc<RemoteLease>,
+    /// Where it lands through PRs, and how long its lease lasts: what a
+    /// restart starts with again
+    forge: Option<Arc<dyn Forge>>,
+    times: LeaseTimes,
     cancel: CancellationToken,
     task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -269,8 +294,8 @@ impl QueueRunner {
         let mut integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(&target))
             .with_lease(Arc::clone(&lease))
             .with_check_env(cache_env);
-        if let Some(forge) = forge {
-            integrator = integrator.with_forge(forge);
+        if let Some(forge) = &forge {
+            integrator = integrator.with_forge(Arc::clone(forge));
         }
         let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default()).await?;
         let cancel = CancellationToken::new();
@@ -282,6 +307,8 @@ impl QueueRunner {
             cache,
             queue,
             lease,
+            forge,
+            times,
             cancel,
             task: Mutex::new(Some(task)),
         })
@@ -297,6 +324,12 @@ impl QueueRunner {
     #[must_use]
     pub fn queue(&self) -> &MergeQueue {
         &self.queue
+    }
+
+    /// Where it lands through PRs, when it does.
+    #[must_use]
+    pub fn forge(&self) -> Option<Arc<dyn Forge>> {
+        self.forge.clone()
     }
 
     /// Its build cache.
@@ -337,14 +370,45 @@ impl QueueRunner {
     }
 
     /// Stop landing: the running entry, if any, is cut off and goes back
-    /// in its place when a processor next recovers the queue.
+    /// in its place when a processor next recovers the queue. A processor
+    /// that doesn't end within [`STOP_WAIT`] of the cancel is aborted, so
+    /// a stop never hangs on a stuck run.
     pub async fn stop(&self) {
         self.cancel.cancel();
-        if let Some(task) = self.task.lock().await.take() {
-            if let Err(error) = task.await {
+        let Some(mut task) = self.task.lock().await.take() else {
+            return;
+        };
+        match tokio::time::timeout(STOP_WAIT, &mut task).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
                 tracing::warn!(%error, "The merge queue runner's task ended badly");
             }
+            Err(_) => {
+                tracing::warn!(
+                    wait_s = STOP_WAIT.as_secs(),
+                    "The merge queue runner didn't stop when asked; aborting it"
+                );
+                task.abort();
+                // Its end drops the processor's lock for the next one.
+                let _ = task.await;
+            }
         }
+    }
+
+    /// Stop this runner and start a fresh one of the same spec, forge and
+    /// lease times, as a new process would. The lease isn't given up: the
+    /// new runner holds it as the same owner, at the same epoch, so no
+    /// other queue lands in between. Its processor recovers the run this
+    /// one left running, which finds a landed head on the target and is
+    /// recorded merged without landing twice.
+    ///
+    /// # Errors
+    /// The new runner couldn't open the repo, work folder or queue file;
+    /// this one is stopped all the same.
+    pub async fn restart(&self) -> Result<Self, QueueError> {
+        self.stop().await;
+        tracing::info!(repo = %self.spec.repo.display(), "Restarting the merge queue runner");
+        Self::start(self.spec.clone(), self.forge.clone(), self.times).await
     }
 
     /// Stop landing and give the lease up, for a hand-off to the hub.

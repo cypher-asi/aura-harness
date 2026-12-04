@@ -16,12 +16,12 @@
 //! its drags; let go where it went down, it opens the channel.
 //!
 //! Once the user has groups, the ungrouped channels come first and each
-//! group follows under a blank row and its heading, the standard list
-//! heading with its fold chevron (see `app::apps::channels::rows`):
+//! group follows under its heading, the standard list heading with its
+//! fold chevron, with no blank row above it (see
+//! `app::apps::channels::rows`):
 //!
 //! ```text
 //!  #  zode
-//!
 //!  ▾  COMPANIES
 //!  #  acme
 //! ```
@@ -30,13 +30,13 @@
 //! chat panel, and its members and details in the right column. The open
 //! channel's row is lit, as PROJECTS lights the agent on screen.
 
-use super::{split_pinned, working_icon};
+use super::{new_row, split_pinned, working_icon};
 use crate::app::{AgentsTab, ChannelRow, HoverTarget, PaneTab};
-use crate::components::{cell_style, content_text, CellState, DropLine, ListHeading, StatusIcon};
+use crate::components::{CellState, DropLine, ListHeading, StatusIcon};
 use crate::events::ChannelSummary;
 use crate::renderer::chrome::Body;
 use crate::view::{ListItem, ListRow, ListView};
-use crate::{App, Icon, Theme};
+use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
 
 /// What the list says when there are no channels.
@@ -84,14 +84,12 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
         .collect();
     let total = app.channel_rows().len();
     let state = row_state(app, total, (false, false));
-    let fg = cell_style(theme, state, content_text(theme)).text.fg;
-    let icon = StatusIcon::new(app.icon(Icon::Add), fg.unwrap_or(theme.colors.muted));
     ListView {
         rows,
         first,
         total,
         empty: app.channels().is_empty().then(|| NO_CHANNELS.to_owned()),
-        pinned: Some(ListItem::new(state, icon, "New channel")),
+        pinned: Some(new_row(app, state, "New channel", theme)),
         drop: drag
             .and_then(|drag| drag.edge)
             .and_then(|edge| edge.checked_sub(1))

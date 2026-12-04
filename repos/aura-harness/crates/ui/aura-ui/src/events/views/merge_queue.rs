@@ -127,6 +127,10 @@ pub struct MergeQueueView {
     /// when its cloud runner lands them (one sentence)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
+    /// Every waiting and running entry, followed live: its steps, its
+    /// feed and how far along it is, oldest in line first
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live: Vec<super::merge_live::MergeLiveView>,
 }
 
 /// A clear of a queue's finished history by hand: the queue keeps every

@@ -15,6 +15,8 @@ use crate::app::tab_bar::TabLayout;
 #[cfg(doc)]
 use crate::app::SideScope;
 use crate::app::{AgentsTab, ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab};
+use crate::components::{Button, ButtonContent};
+use crate::design::ButtonSize;
 use crate::renderer::text::display_width;
 use crate::{App, Icon, Theme};
 pub(in crate::renderer) use draw::draw_centered;
@@ -42,13 +44,22 @@ const EXPAND_MIN_WIDTH: u16 = 20;
 /// divider before it.
 const EXPAND_COLUMNS: u16 = 4;
 
-/// The expand button's glyph, and the one that restores the panel. The
-/// terminal draws these bars only where the front end doesn't (it draws
-/// its own, with Carbon's icons), so they are always the plain glyphs.
-const EXPAND_GLYPH: &str = Icon::Maximize.fallback();
-const RESTORE_GLYPH: &str = Icon::Restore.fallback();
-/// The close button's glyph.
-const CLOSE_GLYPH: &str = Icon::Close.fallback();
+/// The size of a bar's close, expand and scope buttons: small, a column
+/// of padding each side, so each is the three-column cell [`close_cell`],
+/// [`expand_cell`] and a padded [`bar_end`] cell ([`BUTTON_PADDING`]) give
+/// it. A large one would need two more columns per button, taken from
+/// the tabs ([`EXPAND_COLUMNS`], [`tabs_beside_expand`]).
+const BUTTON_SIZE: ButtonSize = ButtonSize::Small;
+
+/// The terminal draws these bars only where the front end doesn't (it
+/// draws its own, with Carbon's icons), so their buttons show the plain
+/// glyphs.
+const HOSTED_ICONS: bool = false;
+
+/// The close button, lit while `hovered`.
+fn close_button(hovered: bool) -> Button {
+    Button::new(ButtonContent::Icon(Icon::Close), BUTTON_SIZE).with_hover(hovered)
+}
 
 /// Narrowest bar with room for a scope button or an icon tab beside its
 /// tabs.
@@ -85,12 +96,12 @@ pub(super) fn close_cell(bar: Rect) -> Option<Rect> {
     Some(Rect::new(bar.right() - 4, label_row(bar), 3, 1))
 }
 
-/// The cells of `bar`'s expand button. Beside a close button it is the
-/// glyph and the space before it, left of the `✕`; otherwise a cell of
+/// The cells of `bar`'s expand button, a small button like the close
+/// button: beside a close button, left of its cell; otherwise a cell of
 /// its own against the right border, after the tabs' last divider.
 ///
 /// ```text
-/// │ src/main.rs     100 LINES ⤢ ✕ │
+/// │ src/main.rs    100 LINES ⤢  ✕ │
 /// │  CHAT  │ TERMINAL │ GRAPH │ ⤢ │
 /// ```
 pub(super) fn expand_cell(bar: Rect, beside_close: bool) -> Option<Rect> {
@@ -99,7 +110,7 @@ pub(super) fn expand_cell(bar: Rect, beside_close: bool) -> Option<Rect> {
     }
     let row = label_row(bar);
     Some(if beside_close {
-        Rect::new(bar.right() - 6, row, 2, 1)
+        Rect::new(bar.right() - 7, row, 3, 1)
     } else {
         Rect::new(bar.right() - 4, row, 3, 1)
     })
@@ -243,6 +254,19 @@ pub(super) struct ExpandButton {
     pub cell: Option<Rect>,
 }
 
+impl ExpandButton {
+    /// The [`Button`] it draws: [`Icon::Maximize`], or [`Icon::Restore`]
+    /// while expanded, lit under the pointer.
+    pub(super) fn button(&self) -> Button {
+        let icon = if self.expanded {
+            Icon::Restore
+        } else {
+            Icon::Maximize
+        };
+        Button::new(ButtonContent::Icon(icon), BUTTON_SIZE).with_hover(self.hovered)
+    }
+}
+
 /// A bar's scope button, [`SideScope::BUTTON`], lit while the panel's
 /// lists show the whole project's items rather than the active agent's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -252,6 +276,15 @@ pub(super) struct ScopeButton {
     /// Where it is drawn, from [`bar_end`]; `None` on a bar too narrow
     /// for it
     pub cell: Option<Rect>,
+}
+
+impl ScopeButton {
+    /// The [`Button`] it draws: its mark, which is not one of the icons,
+    /// lit under the pointer.
+    pub(super) fn button(&self) -> Button {
+        let mark = ButtonContent::Mark(crate::app::SideScope::BUTTON, None);
+        Button::new(mark, BUTTON_SIZE).with_hover(self.hovered)
+    }
 }
 
 /// Text for a header's info cell. `short` stands in when `text` does not

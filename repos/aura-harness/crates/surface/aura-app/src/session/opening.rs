@@ -3,6 +3,7 @@
 //! is never loaded twice.
 
 use crate::agent_registry::{AgentRegistry, RegisteredAgent};
+use crate::isolation::member::absolute_in;
 use aura_core_types::AgentId;
 use aura_store_db::{ChannelStore, RocksStore};
 use std::path::PathBuf;
@@ -35,15 +36,46 @@ impl OpenOn {
 }
 
 /// The data directory `options` name: `dir`, else `AURA_DATA_DIR`, else
-/// `./aura_data`. A UI reads what it saved there before the session
-/// starts.
+/// `./aura_data`, made absolute against the working directory. A UI
+/// reads what it saved there before the session starts.
+///
+/// Absolute because member worktrees are made under it by git run in
+/// another folder (the repository's top): a relative path would put them
+/// where the app never looks ([`crate::isolation::member`]).
 #[must_use]
 pub fn data_dir(options: &super::SessionOptions) -> PathBuf {
-    options
+    let named = options
         .dir
         .clone()
         .or_else(|| std::env::var("AURA_DATA_DIR").ok().map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("./aura_data"))
+        .unwrap_or_else(|| PathBuf::from("./aura_data"));
+    // `absolute` fails only on an empty path or an unreadable working
+    // directory; the path as named is the best there is then.
+    std::path::absolute(&named).unwrap_or(named)
+}
+
+/// Anchor each agent's own folder that is stored relative (as builds
+/// with a relative data directory stored member worktrees) to `root`, the
+/// launch directory the app resolved it against, so worktree checks and
+/// repairs see where it really is. A folder that can't be saved is
+/// logged and left as it is.
+pub(crate) fn anchor_relative_folders(registry: &mut AgentRegistry, root: &std::path::Path) {
+    let relative: Vec<(AgentId, PathBuf)> = registry
+        .agents()
+        .iter()
+        .filter_map(|agent| {
+            let folder = agent
+                .folder
+                .as_ref()
+                .filter(|folder| folder.is_relative())?;
+            Some((agent.agent_id(), absolute_in(root, folder)))
+        })
+        .collect();
+    for (agent, folder) in relative {
+        if let Err(error) = registry.set_folder(agent, folder) {
+            warn!(%agent, %error, "Could not anchor an agent's relative folder");
+        }
+    }
 }
 
 /// Where the user's appearance (day or night, panel borders) is kept:
