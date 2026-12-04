@@ -7,6 +7,9 @@
 //! A left press on it opens the plan over the chat. A pointer move over
 //! it lights it and is never used up, so the rest of the screen still
 //! sees where the pointer went.
+//!
+//! The chat's title bar, where the front end draws it, has a PLAN button
+//! for the same plan ([`App::header_plan`]), named or not.
 
 use super::App;
 use crate::events::PlanView;
@@ -32,6 +35,28 @@ impl App {
         }
         self.active_plan()
             .filter(|plan| !plan.name.trim().is_empty())
+    }
+
+    /// The path of the plan the chat bar's PLAN button opens: the active
+    /// plan's, when an agent is on screen, named or not.
+    #[must_use]
+    pub(crate) fn header_plan(&self) -> Option<&str> {
+        if self.no_agent_on_screen() {
+            return None;
+        }
+        self.active_plan()
+            .map(|plan| plan.path.as_str())
+            .filter(|path| !path.trim().is_empty())
+    }
+
+    /// Open the plan of [`Self::header_plan`] over the chat, as the PLAN
+    /// button does; nothing without one.
+    pub(crate) fn open_agent_plan(&mut self) {
+        let Some(path) = self.header_plan().map(str::to_string) else {
+            return;
+        };
+        self.clear_selection();
+        self.open_plan_at(&path, None);
     }
 
     /// Record where the bar went this frame, with the plan's path; `None`
@@ -110,6 +135,45 @@ mod tests {
         app.set_agents_tab(AgentsTab::Integrations);
         assert!(app.no_agent_on_screen());
         assert!(app.plan_bar_plan().is_none(), "no agent on screen");
+    }
+
+    #[test]
+    fn the_header_offers_any_plan_with_a_path_of_the_agent_on_screen() {
+        let mut app = App::new();
+        assert_eq!(app.header_plan(), None, "no plan");
+        app.process_command(plan(" "));
+        assert_eq!(
+            app.header_plan(),
+            Some(".aura/plans/a.plan.md"),
+            "a plan with no name still has a button"
+        );
+        app.process_command(UiCommand::SetPlan(Some(PlanView::default())));
+        assert_eq!(app.header_plan(), None, "a plan with no path");
+        app.process_command(plan("Auth"));
+        app.set_agents_tab(AgentsTab::Integrations);
+        assert_eq!(app.header_plan(), None, "no agent on screen");
+    }
+
+    #[test]
+    fn the_chat_bars_plan_button_opens_the_plan_over_the_chat() {
+        use crate::app::{DetailView, Pane};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".aura/plans")).unwrap();
+        std::fs::write(
+            dir.path().join(".aura/plans/a.plan.md"),
+            "---\nname: Auth\ntodos: []\n---\n\n# Auth\n",
+        )
+        .unwrap();
+        let mut app = App::new();
+        app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
+        app.open_pane_plan(Pane::Chat);
+        assert!(app.detail_view().is_none(), "no plan, nothing opens");
+
+        app.process_command(plan("Auth"));
+        app.open_pane_plan(Pane::Side);
+        assert!(app.detail_view().is_none(), "only the chat's bar has one");
+        app.open_pane_plan(Pane::Chat);
+        assert!(matches!(app.detail_view(), Some(DetailView::Plan(_))));
     }
 
     #[test]

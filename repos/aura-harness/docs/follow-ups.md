@@ -55,8 +55,8 @@ The terminal's inbox (`event_loop/inbox/follow_up.rs`) acts on it.
 - An injected message stays in the saved outbox until its turn ends
   (`inbox::saved::turn_ended`). A restart meanwhile sends it again
   instead of losing it.
-- Interrupt stops the turn on the same path as the user's "send now"
-  (`delivery::stop_turn`). What the stopped turn owes waits for the next
+- Interrupt stops the turn on the path the user's "send now" takes for
+  work a running turn can't take (`delivery::stop_turn`). What the stopped turn owes waits for the next
   turn that ends well, and the software factory's flow stays where it
   was.
 - A follow-up without a todo of its own gets no reply of its own when the
@@ -88,8 +88,8 @@ These are the choices made for this change. Each can be revisited.
 3. **Inject falls back to queue.** When the turn no longer takes input
    (it is ending, or the cloud node doesn't take input mid-turn), the
    message is queued as before and the chat says so.
-4. **Interrupt reuses "send now".** One path stops turns for the user and
-   for follow-ups, so owed reports, approvals and the factory flow behave
+4. **Interrupt stops turns as "send now" does.** One path
+   (`delivery::stop_turn`) stops turns for the user and for follow-ups, so owed reports, approvals and the factory flow behave
    the same either way.
 5. **`fresh` work is always queued.** A fresh assignment starts a new
    conversation, which can't happen inside a running turn. `assign`

@@ -198,7 +198,7 @@ pub use panel_areas::PanelAreas;
 use panel_areas::{contains, tab_at};
 pub(crate) use panel_areas::{follow_selection, InputRows, InputView};
 use panel_layout::PanelLayout;
-pub use panes::{Pane, PaneChrome, PaneSplits, PaneTab};
+pub use panes::{Pane, PaneChrome, PaneSplits, PaneTab, TitleStyle};
 use pending::Pending;
 pub(crate) use plan_doc::{Fact, FactTone, PlanDoc, PlanFacts};
 pub use power::PowerExit;
