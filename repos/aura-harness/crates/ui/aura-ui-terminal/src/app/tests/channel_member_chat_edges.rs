@@ -147,7 +147,7 @@ fn test_a_dropped_member_gives_way_even_when_the_session_cannot_be_told() {
     app.process_command(UiCommand::SetChannels(channels));
     assert_eq!(app.active_agent_id(), "co", "not an outsider under #zode");
     assert!(app.channel_open());
-    assert_eq!(app.member_chat_title(), None);
+    assert_eq!(app.member_chat_heading(true), None);
     assert!(!app.chat_loading(), "no history is coming to wait for");
 
     // The session still had the member active; its late word for it puts

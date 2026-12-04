@@ -33,6 +33,8 @@ fn chrome(active: usize, accent: Option<AccentSpan>) -> Chrome {
         closable: false,
         expand: None,
         scope: None,
+        title_style: aura_ui_terminal::TitleStyle::Boxed,
+        plan: false,
     };
     let mut chrome = Chrome::default();
     chrome.update(

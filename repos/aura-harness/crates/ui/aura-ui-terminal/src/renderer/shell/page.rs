@@ -1,37 +1,30 @@
-//! A page of Profile or Settings: its rows, a label and a value each,
-//! drawn from the top of the main panel's body, scrolled so the picked
-//! row shows.
+//! A page of Profile or Settings as list rows: its headings, facts,
+//! settings and commands built into the design system's shared rows, so
+//! the page reads as every other list does.
 //!
 //! ```text
 //!     WHEN A LONG TURN ENDS                 a heading
-//!     Terminal bell         on              a setting
-//!    ▓Sign out▓                             a command, a Small button
+//!  ●  Terminal bell  on                     a setting that is on
+//!     Alert after  10 s                     a setting
+//!     Sign out                              a command
 //! ```
 //!
-//! - A heading is the design system's [`ListHeading`]: one row, in
-//!   capitals in the heading gray, its label at `NAME_COLUMN`, with no
-//!   blank row above or below it.
-//! - Labels start at `NAME_COLUMN` too, under the headings' labels, as
-//!   item names do. A fact's label is muted and its value in the text
-//!   gray; a setting's label is in the list's first tier and its value
-//!   takes its tone (the accent for a setting that is on).
-//! - A command (sign in or out, the account's details) is a Small
-//!   [`Button`] reading its label, its text still at `NAME_COLUMN`; the
-//!   pointer lights the button alone, and only the button takes a click.
-//! - The picked control is filled border to border with `selection`, in
-//!   `on_selection`; a hovered setting with `surface_hover`.
+//! - A heading is the shared [`ListHeading`]: one row, in capitals in the
+//!   heading gray, its label at `NAME_COLUMN`, with no blank row.
+//! - Every other row is a [`ListItem`]: its label as the item's name, its
+//!   value as the item's muted detail after it. A command (sign in or
+//!   out, the account's details) is an item like any other, its whole row
+//!   taking the click, as CHANNELS' "New channel" does.
+//! - A value's tone shows in the icon column as the shared
+//!   [`StatusDot`]: the accent dot for a value that is on or needs
+//!   attention, the error dot for a failure; other rows leave it blank.
+//! - A row that can be worked is selected while picked on a focused page
+//!   and hovered under the pointer; a fact never lights.
 
-use crate::app::follow_selection;
 use crate::app::shell::{PageRow, RowKind};
-use crate::components::{Button, ButtonContent, ListHeading, Value};
-use crate::design::{ButtonSize, NAME_COLUMN};
-use crate::renderer::chrome::PAD_SIDE;
-use crate::renderer::text::display_width;
+use crate::components::{CellState, ListHeading, StatusDot, StatusIcon, Value};
+use crate::view::{ListItem, ListRow};
 use crate::Theme;
-use ratatui::{buffer::Buffer, layout::Rect, style::Color, style::Style};
-
-/// Narrowest label column.
-const MIN_LABEL: usize = 12;
 
 /// How the page is drawn: the picked row, the hovered one, the theme.
 pub(super) struct Look<'t> {
@@ -40,296 +33,146 @@ pub(super) struct Look<'t> {
     pub(super) theme: &'t Theme,
 }
 
-/// Where a row's text goes across the body.
-struct Columns {
-    /// Where labels start: the body's `NAME_COLUMN`
-    text_x: u16,
-    /// Columns from `text_x` to the right padding
-    text_width: usize,
-    /// Columns of the label column
-    label_width: usize,
-}
-
-impl Columns {
-    fn of(body: Rect, rows: &[PageRow]) -> Self {
-        let lead = u16::try_from(NAME_COLUMN)
-            .unwrap_or(u16::MAX)
-            .min(body.width);
-        let text_width = usize::from(body.width.saturating_sub(lead + PAD_SIDE));
-        Self {
-            text_x: body.x + lead,
-            text_width,
-            label_width: label_width(rows, text_width),
-        }
-    }
-
-    /// Where values start.
-    fn value_x(&self) -> u16 {
-        self.text_x + u16::try_from(self.label_width).unwrap_or(0)
-    }
-}
-
-/// The label column's width for `rows` in a page `width` columns wide.
-fn label_width(rows: &[PageRow], width: usize) -> usize {
-    let widest = rows
-        .iter()
-        .filter(|row| row.kind != RowKind::Heading)
-        .map(|row| display_width(&row.label))
-        .max()
-        .unwrap_or(0);
-    (widest + 2).max(MIN_LABEL).min(width / 2)
-}
-
-/// The color of a value drawn in `tone`.
-const fn tone_color(tone: Value, theme: &Theme) -> Color {
+/// The dot a value in `tone` shows in its row's icon column, if any.
+const fn tone_dot(tone: Value) -> Option<StatusDot> {
     match tone {
-        Value::Plain => theme.colors.text,
-        Value::Quiet => theme.colors.muted,
-        Value::Flag => theme.colors.success,
-        Value::Error => theme.colors.error,
+        Value::Flag => Some(StatusDot::Ok),
+        Value::Error => Some(StatusDot::Failed),
+        Value::Plain | Value::Quiet => None,
     }
 }
 
-/// Whether `row` is a command, drawn as a button.
-fn is_command(row: &PageRow) -> bool {
-    row.action().is_some_and(|action| action.is_command())
-}
-
-/// The label's and the value's styles for `row`, and the row's fill.
-fn row_styles(row: &PageRow, index: usize, look: &Look<'_>) -> (Style, Style, Option<Color>) {
+/// Row `index` of the page, `row`, as a list row.
+fn list_row(row: &PageRow, index: usize, look: &Look<'_>) -> ListRow {
+    if row.kind == RowKind::Heading {
+        return ListRow::Heading(ListHeading::plain(row.label.as_str()));
+    }
+    let workable = row.action().is_some();
+    let state = CellState::of(
+        workable && look.picked == Some(index),
+        workable && look.hovered == Some(index),
+    );
     let colors = &look.theme.colors;
-    if look.picked == Some(index) && row.action().is_some() {
-        let on = Style::default()
-            .fg(colors.on_selection)
-            .bg(colors.selection);
-        return (on, on, Some(colors.selection));
-    }
-    let hovered = look.hovered == Some(index) && !is_command(row);
-    let fill = hovered.then_some(colors.surface_hover);
-    let with_fill = |style: Style| fill.map_or(style, |bg| style.bg(bg));
-    let label = match row.kind {
-        RowKind::Heading | RowKind::Info => colors.muted,
-        RowKind::Control(_) => colors.list_primary,
-    };
-    let value = Style::default().fg(tone_color(row.tone, look.theme));
-    (
-        with_fill(Style::default().fg(label)),
-        with_fill(value),
-        fill,
-    )
+    let icon = tone_dot(row.tone).map_or_else(
+        || StatusIcon::new("", colors.muted),
+        |dot| StatusIcon::new(dot.glyph(), dot.color(look.theme)),
+    );
+    ListRow::Item(ListItem {
+        detail: (!row.value.is_empty()).then(|| row.value.clone()),
+        ..ListItem::new(state, icon, row.label.as_str())
+    })
 }
 
-/// Draw `row`, a heading, across `area`.
-fn draw_heading(buffer: &mut Buffer, area: Rect, row: &PageRow, theme: &Theme) {
-    let line = ListHeading::plain(row.label.as_str()).title(usize::from(area.width), theme);
-    buffer.set_line(area.x, area.y, &line, area.width);
-}
-
-/// Draw `row`, a command, as a Small button whose text starts at the
-/// label column; returns the button's columns, where it takes a click.
-fn draw_command(
-    buffer: &mut Buffer,
-    (area, index): (Rect, usize),
-    row: &PageRow,
-    columns: &Columns,
-    look: &Look<'_>,
-) -> Rect {
-    let button = Button::new(ButtonContent::Label(row.label.clone()), ButtonSize::Small)
-        .with_hover(look.hovered == Some(index));
-    let pad = u16::try_from(ButtonSize::Small.padding()).unwrap_or(0);
-    let x = columns.text_x.saturating_sub(pad).max(area.x);
-    let room = area.right().saturating_sub(x);
-    let width = u16::try_from(button.width()).unwrap_or(u16::MAX).min(room);
-    let spot = Rect::new(x, area.y, width, 1);
-    if look.picked == Some(index) {
-        draw_row(buffer, area, row, columns, row_styles(row, index, look));
-    } else {
-        let style = button.style(look.theme);
-        buffer.set_stringn(x, area.y, button.text(false), usize::from(width), style);
-        let (_, value, _) = row_styles(row, index, look);
-        let room = columns.text_width.saturating_sub(columns.label_width);
-        buffer.set_stringn(columns.value_x(), area.y, &row.value, room, value);
-    }
-    spot
-}
-
-/// Draw `row`'s label and value across `area` in `styles`.
-fn draw_row(
-    buffer: &mut Buffer,
-    area: Rect,
-    row: &PageRow,
-    columns: &Columns,
-    (label, value, fill): (Style, Style, Option<Color>),
-) {
-    if let Some(bg) = fill {
-        buffer.set_style(area, Style::default().bg(bg));
-    }
-    let label_room = columns.label_width.min(columns.text_width);
-    buffer.set_stringn(columns.text_x, area.y, &row.label, label_room, label);
-    let room = columns.text_width.saturating_sub(columns.label_width);
-    buffer.set_stringn(columns.value_x(), area.y, &row.value, room, value);
-}
-
-/// Draw `rows` into `body`; returns where each control takes a click.
-pub(super) fn render(
-    buffer: &mut Buffer,
-    body: Rect,
-    rows: &[PageRow],
-    look: &Look<'_>,
-) -> Vec<(Rect, usize)> {
-    let top = body.y.saturating_add(1);
-    let visible = usize::from(body.bottom().saturating_sub(top));
-    let picked = look.picked.unwrap_or(0);
-    let scroll = follow_selection(0, picked, visible, rows.len());
-    let columns = Columns::of(body, rows);
-    let mut spots = Vec::new();
-    for (offset, (index, row)) in rows
-        .iter()
+/// The page's `rows` as list rows, one line each, in their order.
+pub(super) fn list_rows(rows: &[PageRow], look: &Look<'_>) -> Vec<ListRow> {
+    rows.iter()
         .enumerate()
-        .skip(scroll)
-        .take(visible)
-        .enumerate()
-    {
-        let y = top + u16::try_from(offset).unwrap_or(u16::MAX);
-        let area = Rect::new(body.x, y, body.width, 1);
-        if row.kind == RowKind::Heading {
-            draw_heading(buffer, area, row, look.theme);
-        } else if is_command(row) {
-            let spot = draw_command(buffer, (area, index), row, &columns, look);
-            spots.push((spot, index));
-        } else {
-            draw_row(buffer, area, row, &columns, row_styles(row, index, look));
-            if row.action().is_some() {
-                spots.push((area, index));
-            }
-        }
-    }
-    spots
+        .map(|(index, row)| list_row(row, index, look))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::shell::RowAction;
+    use crate::design::NAME_COLUMN;
 
-    /// The text of `buffer`'s row `y`.
-    fn row_text(buffer: &Buffer, y: u16) -> String {
-        (0..buffer.area.width)
-            .map(|x| buffer[(x, y)].symbol())
-            .collect()
-    }
-
-    fn draw(rows: &[PageRow], look: &Look<'_>) -> (Buffer, Vec<(Rect, usize)>) {
-        let body = Rect::new(0, 0, 40, 10);
-        let mut buffer = Buffer::empty(body);
-        let spots = render(&mut buffer, body, rows, look);
-        (buffer, spots)
-    }
-
-    #[test]
-    fn headings_are_list_headings_with_no_blank_row_and_line_up_with_labels() {
-        let theme = Theme::cyber();
-        let rows = [
-            PageRow::heading("Theme"),
-            PageRow::control("Mode", "night", RowAction::Night),
-            PageRow::heading("Main panel"),
-            PageRow::info("Border lines", "on"),
-        ];
-        let look = Look {
-            picked: None,
-            hovered: None,
-            theme: &theme,
-        };
-        let (buffer, _) = draw(&rows, &look);
-        let start = u16::try_from(NAME_COLUMN).unwrap();
-        // One row each, the first under the body's top blank row.
-        let shown: Vec<String> = (1..5).map(|y| row_text(&buffer, y)).collect();
-        assert!(shown[0].starts_with("    THEME"), "{shown:?}");
-        assert!(shown[1].starts_with("    Mode"), "{shown:?}");
-        assert!(shown[2].starts_with("    MAIN PANEL"), "{shown:?}");
-        assert!(shown[3].starts_with("    Border lines"), "{shown:?}");
-        let heading = &buffer[(start, 1)];
-        assert_eq!(heading.fg, theme.colors.list_secondary);
-        assert_eq!(heading.symbol(), "T");
-    }
-
-    #[test]
-    fn a_command_is_a_small_button_lit_alone_and_clicked_alone() {
-        let theme = Theme::cyber();
-        let rows = [
-            PageRow::heading("Actions"),
-            PageRow::control("Sign out", "", RowAction::SignOut),
-            PageRow::control("Bell", "on", RowAction::Bell),
-        ];
-        let start = u16::try_from(NAME_COLUMN).unwrap();
-        let look = Look {
-            picked: None,
-            hovered: Some(1),
-            theme: &theme,
-        };
-        let (buffer, spots) = draw(&rows, &look);
-        let button = Button::new(ButtonContent::Label("Sign out".into()), ButtonSize::Small);
-        let width = u16::try_from(button.width()).unwrap();
-        // The button's padding sits left of the label column, so its
-        // text starts where every label does.
-        let spot = Rect::new(start - 1, 2, width, 1);
-        assert_eq!(spots[0], (spot, 1));
-        assert!(row_text(&buffer, 2).starts_with("    Sign out "));
-        let lit = crate::design::button_hover(&theme).bg.unwrap();
-        for x in 0..buffer.area.width {
-            let lit_here = buffer[(x, 2)].bg == lit;
-            assert_eq!(lit_here, spot.left() <= x && x < spot.right(), "column {x}");
+    fn look(theme: &Theme, picked: Option<usize>, hovered: Option<usize>) -> Look<'_> {
+        Look {
+            picked,
+            hovered,
+            theme,
         }
-        // A setting still takes the whole row.
-        assert_eq!(spots[1], (Rect::new(0, 3, 40, 1), 2));
+    }
 
-        // At rest the button is the muted gray on no fill.
-        let rest = Look {
-            hovered: None,
-            ..look
-        };
-        let (buffer, _) = draw(&rows, &rest);
-        assert_eq!(buffer[(start, 2)].fg, theme.colors.muted);
-        assert_eq!(buffer[(start, 2)].bg, Color::Reset);
+    fn item(row: &ListRow) -> &ListItem {
+        row.item().expect("an item")
     }
 
     #[test]
-    fn a_picked_command_fills_its_row_like_every_picked_row() {
+    fn a_heading_is_a_plain_list_heading_of_one_row() {
         let theme = Theme::cyber();
-        let rows = [PageRow::control(
-            "Sign in",
-            "email and password",
-            RowAction::SignIn,
-        )];
-        let look = Look {
-            picked: Some(0),
-            hovered: None,
-            theme: &theme,
+        let rows = list_rows(&[PageRow::heading("Theme")], &look(&theme, None, None));
+        let ListRow::Heading(heading) = &rows[0] else {
+            panic!("not a heading: {:?}", rows[0]);
         };
-        let (buffer, _) = draw(&rows, &look);
-        for x in 0..buffer.area.width {
-            assert_eq!(buffer[(x, 1)].bg, theme.colors.selection, "column {x}");
-        }
-        assert!(row_text(&buffer, 1).starts_with("    Sign in"));
+        assert_eq!(heading, &ListHeading::plain("Theme"));
+        assert_eq!(heading.height(), 1);
     }
 
     #[test]
-    fn the_picked_row_scrolls_into_view_and_is_filled() {
+    fn a_fact_is_an_item_named_by_its_label_with_its_value_as_detail() {
         let theme = Theme::cyber();
-        let rows: Vec<PageRow> = (0..20)
-            .map(|n| PageRow::control(&format!("row {n}"), "x", RowAction::Bell))
+        let rows = list_rows(
+            &[PageRow::info("Name", "Ada"), PageRow::info("Empty", "")],
+            &look(&theme, None, None),
+        );
+        let fact = item(&rows[0]);
+        assert_eq!(fact.name, "Name");
+        assert_eq!(fact.detail.as_deref(), Some("Ada"));
+        assert_eq!(
+            (fact.second.as_ref(), fact.state),
+            (None, CellState::Normal)
+        );
+        assert_eq!(item(&rows[1]).detail, None);
+        let line: String = rows[0]
+            .line(30, &theme)
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
             .collect();
-        let body = Rect::new(0, 0, 30, 6);
-        let mut buffer = Buffer::empty(body);
-        let look = Look {
-            picked: Some(15),
-            hovered: None,
-            theme: &theme,
-        };
-        let spots = render(&mut buffer, body, &rows, &look);
-        assert_eq!(spots.last().map(|&(_, index)| index), Some(15));
-        let (area, _) = spots[spots.len() - 1];
-        let cell = &buffer[(area.x, area.y)];
-        assert_eq!(cell.bg, theme.colors.selection);
+        assert_eq!(line.find("Name"), Some(NAME_COLUMN), "{line:?}");
+    }
+
+    #[test]
+    fn only_rows_that_can_be_worked_light() {
+        let theme = Theme::cyber();
+        let rows = [
+            PageRow::control("Bell", "on", RowAction::Bell),
+            PageRow::info("API", "active"),
+            PageRow::control("Alert after", "10 s", RowAction::NotifyAfter),
+        ];
+        let picked = list_rows(&rows, &look(&theme, Some(0), Some(2)));
+        assert_eq!(item(&picked[0]).state, CellState::Selected);
+        assert_eq!(item(&picked[2]).state, CellState::Hovered);
+        let fact = list_rows(&rows, &look(&theme, Some(1), Some(1)));
+        assert_eq!(item(&fact[1]).state, CellState::Normal);
+    }
+
+    #[test]
+    fn a_tone_shows_as_the_shared_status_dot() {
+        let theme = Theme::cyber();
+        let rows = [
+            PageRow::info("zOS", "signed in").tone(Value::Flag),
+            PageRow::info("Database sync", "down").tone(Value::Error),
+            PageRow::info("Route", "x").tone(Value::Quiet),
+        ];
+        let rows = list_rows(&rows, &look(&theme, None, None));
+        let ok = StatusDot::Ok;
+        let failed = StatusDot::Failed;
+        assert_eq!(
+            item(&rows[0]).icon,
+            StatusIcon::new(ok.glyph(), ok.color(&theme))
+        );
+        assert_eq!(
+            item(&rows[1]).icon,
+            StatusIcon::new(failed.glyph(), failed.color(&theme))
+        );
+        assert_eq!(item(&rows[2]).icon, StatusIcon::new("", theme.colors.muted));
+    }
+
+    #[test]
+    fn a_command_is_a_plain_item_whose_row_lights_whole() {
+        let theme = Theme::cyber();
+        let rows = [PageRow::control("Sign out", "", RowAction::SignOut)];
+        let rows = list_rows(&rows, &look(&theme, None, Some(0)));
+        let command = item(&rows[0]);
+        assert_eq!(command.name, "Sign out");
+        assert_eq!(command.state, CellState::Hovered);
+        let line = rows[0].line(30, &theme);
+        assert!(line
+            .spans
+            .iter()
+            .all(|span| span.style.bg == Some(theme.colors.surface_hover)));
     }
 }

@@ -21,9 +21,10 @@ use ratatui::{
     Frame,
 };
 
-/// Render the Kernel panel: a KERNEL | MEMBERS | POLICIES header bar, with
-/// the open tab's count or permissions after the tabs, over the kernel's
-/// records, the agents of the run, or the policy the kernel enforces.
+/// Render the Kernel panel: a KERNEL | MEMBERS | POLICIES | INBOX | MEMORY
+/// header bar, with POLICIES' permissions after the tabs, over the
+/// kernel's records, the agents of the run, the policy the kernel
+/// enforces, the mail between agents or the memories.
 pub(super) fn render_record_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let hosted = app.host_chrome();
     let panel = area;
@@ -71,34 +72,12 @@ pub(super) fn render_record_panel(frame: &mut Frame, area: Rect, app: &mut App, 
     render_records(frame, area, inner, app, theme);
 }
 
-/// The open tab's count or permissions, shown after the tabs.
+/// What shows after the tabs: POLICIES' permissions. The other tabs show
+/// nothing there, no count of their rows.
 fn header_info(app: &App, tab: RecordsTab, theme: &Theme) -> Option<HeaderInfo> {
     match tab {
-        RecordsTab::Kernel => Some(HeaderInfo::count(
-            app.records().len(),
-            "RECORDS",
-            theme.colors.muted,
-        )),
-        RecordsTab::Members => {
-            let count = app.members().len();
-            let unit = if count == 1 { "AGENT" } else { "AGENTS" };
-            Some(HeaderInfo::count(count, unit, theme.colors.muted))
-        }
         RecordsTab::Policies => super::policies::header_info(app, theme),
-        RecordsTab::Inbox => {
-            let (unread, threads) = app.inbox_header_counts();
-            Some(if unread > 0 {
-                HeaderInfo::count(unread, "NEW", theme.colors.warning)
-            } else {
-                let unit = if threads == 1 { "THREAD" } else { "THREADS" };
-                HeaderInfo::count(threads, unit, theme.colors.muted)
-            })
-        }
-        RecordsTab::Memory => {
-            let count = app.memories().len();
-            let unit = if count == 1 { "MEMORY" } else { "MEMORIES" };
-            Some(HeaderInfo::count(count, unit, theme.colors.muted))
-        }
+        RecordsTab::Kernel | RecordsTab::Members | RecordsTab::Inbox | RecordsTab::Memory => None,
     }
 }
 

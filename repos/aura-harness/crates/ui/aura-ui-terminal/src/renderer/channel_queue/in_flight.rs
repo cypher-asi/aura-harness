@@ -1,8 +1,10 @@
 //! QUEUE's `IN FLIGHT` section, pinned under the list: every waiting
 //! and running merge with a bar of how far along it is, drawn as the
-//! app's info documents draw bars (`Info::bar`):
+//! app's info documents draw bars (`Info::bar`), under a rule in the
+//! panel's border color that parts it from the list:
 //!
 //! ```text
+//! ├──────────────────────────────────────────────────────┤
 //!   IN FLIGHT  1 testing · 2 waiting
 //!   ◐ queue-tab-live-rus271   4 min · ~6 min left
 //!     test     ████████░░░░░░░░░░░░ 812/2115 tests
@@ -23,7 +25,7 @@ use super::rows::title;
 use super::QueueLook;
 use crate::components::{Info, StatusDot, Value};
 use crate::events::{MergeLiveView, MergeQueueView};
-use crate::renderer::chrome::pad_sides;
+use crate::renderer::chrome::{pad_sides, render_divider};
 use crate::Theme;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
@@ -36,11 +38,13 @@ const LEAST_ROWS: u16 = 3;
 /// How often a running merge's time and bar are drawn again.
 const TICK: Duration = Duration::from_secs(1);
 
-/// Draw the section at the bottom of `inner` when a merge is in flight;
-/// the rows left above it, and when it next needs drawing.
+/// Draw the section at the bottom of `inner`, the inside of the panel
+/// bordered by `panel`, when a merge is in flight, with a rule on the
+/// row above it; the rows left above that, and when it next needs
+/// drawing. Without the section there is no rule.
 pub(super) fn draw(
     frame: &mut Frame,
-    inner: Rect,
+    (panel, inner): (Rect, Rect),
     theme: &Theme,
     (queue, look): (&MergeQueueView, QueueLook<'_>),
 ) -> (Rect, Option<Duration>) {
@@ -63,8 +67,11 @@ pub(super) fn draw(
         ..inner
     };
     frame.render_widget(Paragraph::new(lines), pad_sides(area));
+    // `most` is a third of `inner`, so a row is always left for the rule.
+    let rule = area.y.saturating_sub(1).max(inner.y);
+    render_divider(frame, (panel, inner), rule, theme);
     let left = Rect {
-        height: inner.height - height,
+        height: rule - inner.y,
         ..inner
     };
     let ticking = queue.live.iter().any(|live| live.running);

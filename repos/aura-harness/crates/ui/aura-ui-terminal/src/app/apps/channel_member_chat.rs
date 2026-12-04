@@ -37,8 +37,10 @@ impl App {
     /// subtask), else its name, then its code, role and the channel's
     /// `#slug`, as `RE36 · reviewer · #zode`. The role is the permanent
     /// agent it is an instance of, else what it is in the channel.
+    /// The desktop's bar names no channel, so it asks without the `#slug`
+    /// (`with_channel` false).
     #[must_use]
-    pub(crate) fn member_chat_title(&self) -> Option<(String, String)> {
+    pub(crate) fn member_chat_heading(&self, with_channel: bool) -> Option<(String, String)> {
         let channel = self.open_channel()?;
         let member = self.member_chat()?;
         let title = member
@@ -50,8 +52,8 @@ impl App {
             .definition
             .as_deref()
             .unwrap_or_else(|| member_role(member, &channel.coordinator_id));
-        let slug = format!("#{}", channel.slug);
-        let info = [member.code.as_deref(), Some(role), Some(slug.as_str())]
+        let slug = with_channel.then(|| format!("#{}", channel.slug));
+        let info = [member.code.as_deref(), Some(role), slug.as_deref()]
             .into_iter()
             .flatten()
             .filter(|part| !part.is_empty())

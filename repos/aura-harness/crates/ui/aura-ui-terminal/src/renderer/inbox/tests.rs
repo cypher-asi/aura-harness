@@ -58,12 +58,11 @@ fn mail(id: u64, from: &str, to: &str, text: &str) -> MailView {
 }
 
 #[test]
-fn the_inbox_bar_counts_unread_threads() {
+fn the_inbox_bar_shows_its_tab_and_no_keys() {
     let mut app = app_with_two_threads();
     app.select_pane_tab(PaneTab::Records(RecordsTab::Inbox));
     let screen = render_rows(&mut app).join("\n");
     assert!(screen.contains("INBOX"), "{screen}");
-    assert!(screen.contains("2 NEW │"), "{screen}");
     assert!(!screen.contains("⏎ open"), "no keys: {screen}");
 }
 
@@ -178,7 +177,6 @@ fn an_empty_inbox_says_so() {
         screen.contains("No messages between agents yet."),
         "{screen}"
     );
-    assert!(screen.contains("0 THREADS │"), "{screen}");
 }
 
 /// Lead on screen with thread t1 (two messages, the second a reply)
