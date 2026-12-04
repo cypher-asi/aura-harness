@@ -23,15 +23,15 @@ impl GitIntegrator {
         match outcome {
             RunOutcome::Merged { note, .. } => {
                 self.feed
-                    .line(format!("landed: {}", first(note)), Tone::Good);
+                    .say(format!("landed: {}", first(note)), Tone::Good);
             }
             RunOutcome::Failed(failure) => {
                 self.feed
-                    .line(format!("failed: {}", first(&failure.reason)), Tone::Bad);
+                    .say(format!("failed: {}", first(&failure.reason)), Tone::Bad);
             }
             RunOutcome::Held(hold) => {
                 self.feed
-                    .line(format!("waits: {}", first(&hold.reason)), Tone::Plain);
+                    .say(format!("waits: {}", first(&hold.reason)), Tone::Plain);
             }
         }
         self.feed.end(matches!(outcome, RunOutcome::Merged { .. }));
@@ -75,7 +75,7 @@ impl GitIntegrator {
                 Err(Stop::Moved) => {
                     tracing::info!(entry = %entry.id, "Target moved while checking; trying again");
                     self.feed
-                        .line(format!("{target} moved while checking; again"), Tone::Plain);
+                        .say(format!("{target} moved while checking; again"), Tone::Plain);
                 }
             }
         }

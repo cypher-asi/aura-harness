@@ -33,7 +33,7 @@ const FEED_INDENT: &str = "  ";
 
 /// Add `live`'s section to `info` at `now` (Unix seconds); `waiting` is
 /// what the entry waits for, when it says.
-pub(super) fn live_section(
+pub(in crate::renderer) fn live_section(
     info: &mut Info<'_>,
     live: &MergeLiveView,
     waiting: Option<&str>,
@@ -58,6 +58,15 @@ pub(super) fn live_section(
         (None, false) => ran,
     };
     info.section("LIVE", Some(&note));
+    if let Some(quiet) = live.quiet_at(now) {
+        let minutes = quiet.secs / 60;
+        let (text, kind) = if quiet.stuck {
+            (format!("No word for {minutes} min"), Value::Error)
+        } else {
+            (format!("Quiet for {minutes} min"), Value::Flag)
+        };
+        info.text(&text, kind);
+    }
     let width = live.stages.iter().map(|s| s.stage.len()).max().unwrap_or(0);
     for stage in &live.stages {
         stage_row(info, stage, width, theme, now);

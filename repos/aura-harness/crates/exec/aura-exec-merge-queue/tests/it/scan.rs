@@ -1,6 +1,7 @@
 //! The scan of GitHub's open PRs: a PR the queue never heard of is
 //! queued once as its agent's and lands; a moved head is queued again;
-//! a refused sign-in fails clearly.
+//! a refused sign-in fails clearly; a head the queue itself left on a
+//! branch is not queued.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -168,4 +169,54 @@ async fn an_archived_failed_head_with_its_pr_still_open_is_not_queued_again() {
     let again = scan(&queue, forge.as_ref(), "main", &owner).await.unwrap();
     assert!(again.queued.is_empty(), "{:?}", again.skipped);
     assert_eq!(again.skipped[0].1, "its head is in the queue already");
+}
+
+#[tokio::test]
+async fn a_head_the_queue_left_on_a_branch_after_a_batch_ended_is_not_queued() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let forge = Arc::new(FakeForge::new(world.origin.clone()));
+    // A check of its own: without one, the inferred checks set no batch.
+    let config = QueueConfig {
+        test: Some("true".to_string()),
+        batch: 4,
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue_with_forge(&world, config, Arc::clone(&forge)).await;
+    let first = agent_pushes(&world, "aura/first-rus1", "a.txt", "x\n");
+    let first_head = first.push.head.clone();
+    queue.enqueue(first).await.unwrap();
+    queue
+        .enqueue(agent_pushes(&world, "aura/second-rus1", "b.txt", "x\n"))
+        .await
+        .unwrap();
+    // The second PR is closed while the batch is tested: the batch ends,
+    // the first branch left at the queue's merge commit.
+    let closing = Arc::clone(&forge);
+    forge.before_next_merge(move || closing.close(2));
+    processor.process_step().await.unwrap();
+    let left = forge.tip("aura/first-rus1").unwrap();
+    assert_ne!(left, first_head, "the queue's link is on the branch");
+
+    let report = scan(&queue, forge.as_ref(), "main", &owner).await.unwrap();
+
+    assert!(report.queued.is_empty(), "{:?}", report.queued);
+    assert!(
+        report
+            .skipped
+            .iter()
+            .any(|(_, why)| why == "its head is a commit the merge queue made"),
+        "{:?}",
+        report.skipped
+    );
+    let entries = queue.entries().await;
+    let entry = entries
+        .iter()
+        .find(|entry| entry.branch == "aura/first-rus1")
+        .unwrap();
+    assert_eq!(entry.status, MergeStatus::Queued);
+    assert_eq!(entry.head, first_head, "the entry keeps its own head");
+    assert!(!entry.origin.found_on_github);
 }

@@ -98,6 +98,14 @@ pub struct MergeEntryView {
     /// once it finished, and in views from before it was sent
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<String>,
+    /// Where it is or was tested: the cloud runner's machine, or `this
+    /// computer`; `None` before it first runs
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested_on: Option<String>,
+    /// The channel of the agent that pushed it, when known: a queue's
+    /// view goes to every channel on its repo, each showing its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
 }
 
 /// A repo's merge queue.
@@ -136,18 +144,9 @@ pub struct MergeQueueView {
     /// feed and how far along it is, oldest in line first
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live: Vec<super::merge_live::MergeLiveView>,
-}
-
-/// A clear of a queue's finished history by hand: the queue keeps every
-/// merge on disk and shows those that finished since.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryClearedView {
-    /// Who cleared it
-    pub by: String,
-    /// When, RFC 3339
-    pub at: String,
-    /// How many finished merges it cleared from view
-    pub merges: u64,
+    /// When the cloud runner last answered a poll, Unix seconds
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_heard: Option<i64>,
 }
 
 impl MergeEntryView {
@@ -160,6 +159,24 @@ impl MergeEntryView {
 }
 
 impl MergeQueueView {
+    /// The entries under test now, oldest started first.
+    #[must_use]
+    pub fn running(&self) -> Vec<&MergeEntryView> {
+        let mut running: Vec<&MergeEntryView> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.state == MergeStateView::Running)
+            .collect();
+        running.sort_by(|a, b| a.started_at.cmp(&b.started_at));
+        running
+    }
+
+    /// Entry `id` followed live, while it waits or runs.
+    #[must_use]
+    pub fn live_of(&self, id: &str) -> Option<&super::merge_live::MergeLiveView> {
+        self.live.iter().find(|live| live.id == id)
+    }
+
     /// Whether the queue has finished merges to clear: shown or older.
     #[must_use]
     pub fn has_history(&self) -> bool {
@@ -191,6 +208,28 @@ impl MergeQueueView {
         }
         Some(format!("{web}/tree{path}"))
     }
+}
+
+/// The number of a PR's address: `424` for `.../pull/424`.
+#[must_use]
+pub fn pr_number(url: &str) -> Option<&str> {
+    url.trim()
+        .trim_end_matches('/')
+        .rsplit_once("/pull/")
+        .map(|(_, number)| number)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A clear of a queue's finished history by hand: the queue keeps every
+/// merge on disk and shows those that finished since.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryClearedView {
+    /// Who cleared it
+    pub by: String,
+    /// When, RFC 3339
+    pub at: String,
+    /// How many finished merges it cleared from view
+    pub merges: u64,
 }
 
 /// `segment` with every byte but an unreserved one percent-encoded.

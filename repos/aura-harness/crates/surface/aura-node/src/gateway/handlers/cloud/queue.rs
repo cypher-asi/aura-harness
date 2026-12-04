@@ -9,11 +9,14 @@ use super::*;
 use aura_exec_merge_queue::forge::{origin_slug, Forge, GhForge};
 use aura_exec_merge_queue::lease::LeaseTimes;
 use aura_exec_merge_queue::runner::{
-    EnqueueRequest, FilesRecord, Handoff, QueueRunner, RunnerPage, RunnerSpec,
+    DrainRequest, EnqueueRequest, FilesRecord, Handoff, QueueRunner, RunnerPage, RunnerSpec,
 };
 
 /// Most finished entries one page shows.
 const MAX_FINISHED: usize = 500;
+/// Longest one drain ask holds the runner: a hub that asked and went
+/// away can't stop it for longer.
+const MAX_DRAIN_SECS: u64 = 30 * 60;
 
 /// The runner, once started; `409` before.
 pub(super) async fn runner(state: &RouterState) -> ApiResult<Arc<QueueRunner>> {
@@ -168,6 +171,35 @@ pub(in crate::gateway) async fn queue_act_handler(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(done))
+}
+
+/// `POST /v1/queue/log`: part of a run's whole log, `404` when the
+/// runner kept none of it.
+pub(in crate::gateway) async fn queue_log_handler(
+    State(state): State<RouterState>,
+    Json(query): Json<aura_exec_merge_queue::LogQuery>,
+) -> ApiResult<impl IntoResponse> {
+    use aura_exec_merge_queue::runner::RunnerApi;
+    let runner = runner(&state).await?;
+    let chunk = RunnerApi::log(runner.as_ref(), &query)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let chunk = chunk.ok_or_else(|| (StatusCode::NOT_FOUND, "no such run log".to_string()))?;
+    // The hub's node client reads that text as "no log", not a failure.
+    Ok(Json(chunk))
+}
+
+/// `POST /v1/queue/drain`: finish the run under way and start no other
+/// for the hold asked (renewed by each ask; zero ends it), so the hub can
+/// give the runner a newer build between entries. Says whether it is
+/// drained now.
+pub(in crate::gateway) async fn queue_drain_handler(
+    State(state): State<RouterState>,
+    Json(request): Json<DrainRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    let hold = std::time::Duration::from_secs(request.hold_secs.min(MAX_DRAIN_SECS));
+    Ok(Json(runner.queue().drain_for(hold)))
 }
 
 /// `POST /v1/queue/release`: stop landing and give the lease up; the

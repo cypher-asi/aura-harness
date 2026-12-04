@@ -30,6 +30,7 @@
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
 //!   a runner on a new machine loses it, and only a resume ends it.
 
+mod drain;
 mod live;
 mod pause;
 
@@ -373,6 +374,17 @@ impl RunnerLink {
             return Err(super::RunnerError("the runner was stopped".to_string()));
         }
         self.api.restart().await.map(|_| ())
+    }
+
+    /// Part of a run's whole log, as the runner kept it.
+    ///
+    /// # Errors
+    /// The runner can't be reached or keeps no logs.
+    pub async fn log(
+        &self,
+        query: &crate::live::LogQuery,
+    ) -> Result<Option<crate::live::LogChunk>, super::RunnerError> {
+        self.api.log(query).await
     }
 
     /// Send the runner every waiting entry of the hub's it lacks.

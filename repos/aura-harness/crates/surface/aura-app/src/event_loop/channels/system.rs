@@ -11,7 +11,9 @@
 //!   runner; every channel lists the supervisor, off when there is none.
 
 use crate::app_log::watchdog::{LAST_END, RESTARTED_AT, RESTARTS, SUPERVISED};
-use aura_ui::events::{AgentSummary, MergeQueueView, MergeStateView, SystemMember};
+use aura_ui::events::{
+    pr_number, AgentSummary, MergeEntryView, MergeQueueView, MergeStateView, SystemMember,
+};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -57,34 +59,109 @@ pub(crate) fn runner_row(
     view: &MergeQueueView,
     says: Option<&RunnerSays>,
 ) -> AgentSummary {
+    runner_row_at(channel_id, view, says, chrono::Utc::now().timestamp())
+}
+
+/// [`runner_row`] at `now`, Unix seconds. While merges run it names them
+/// (`q830 · RUS271 #424 · test · since 18:51`, or `batch of 3 · build ·
+/// since 18:51`); else it says where merges land and what waits. A run
+/// silent past [`aura_ui::events::STUCK_AFTER`] shows in red.
+fn runner_row_at(
+    channel_id: &str,
+    view: &MergeQueueView,
+    says: Option<&RunnerSays>,
+    now: i64,
+) -> AgentSummary {
     let count = |state| view.entries.iter().filter(|e| e.state == state).count();
     let (queued, landing) = (
         count(MergeStateView::Queued),
         count(MergeStateView::Running),
     );
-    let place = says.map_or("On this computer", |says| says.title.as_str());
-    let place = match &view.paused {
-        Some(held) => format!("Held: {held}"),
-        None => place.to_string(),
-    };
-    let counts = match (landing, queued) {
-        (0, 0) => String::new(),
-        (0, queued) => format!(" · {queued} queued"),
-        (landing, 0) => format!(" · {landing} landing"),
-        (landing, queued) => format!(" · {landing} landing, {queued} queued"),
+    let running = view.running();
+    let title = if running.is_empty() {
+        let place = says.map_or("On this computer", |says| says.title.as_str());
+        let place = match &view.paused {
+            Some(held) => format!("Held: {held}"),
+            None => place.to_string(),
+        };
+        let counts = match queued {
+            0 => String::new(),
+            queued => format!(" · {queued} queued"),
+        };
+        format!("{place}{counts}")
+    } else {
+        let queued = match queued {
+            0 => String::new(),
+            queued => format!(" · {queued} queued"),
+        };
+        format!("{}{queued}", running_title(view, &running))
     };
     let error = view
         .broken
         .as_ref()
         .map(|why| format!("{} is broken: {why}", view.target))
-        .or_else(|| says.and_then(|says| says.error.clone()));
+        .or_else(|| says.and_then(|says| says.error.clone()))
+        .or_else(|| stuck_line(view, &running, now));
     system_row(
         SystemMember::MergeRunner,
         channel_id,
-        format!("{place}{counts}"),
+        title,
         error,
         landing > 0 || says.is_some_and(|says| says.busy),
     )
+}
+
+/// What the merges under test do: the one's id, owner, PR, step and
+/// start, or a batch's size, step and start.
+fn running_title(view: &MergeQueueView, running: &[&MergeEntryView]) -> String {
+    let Some(first) = running.first() else {
+        return String::new();
+    };
+    let step = view
+        .live_of(&first.id)
+        .and_then(|live| live.open_stage())
+        .map_or("starting", |stage| stage.stage.as_str());
+    let since = first
+        .started_at
+        .as_deref()
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string());
+    let since = since.map(|at| format!(" · since {at}")).unwrap_or_default();
+    if running.len() > 1 {
+        return format!("batch of {} · {step}{since}", running.len());
+    }
+    let owner = first
+        .agent
+        .as_deref()
+        .filter(|agent| !agent.is_empty())
+        .map(|agent| format!(" · {agent}"))
+        .unwrap_or_default();
+    let pr = first
+        .pr
+        .as_deref()
+        .and_then(pr_number)
+        .map(|number| format!(" #{number}"))
+        .unwrap_or_default();
+    let owned = match (owner.is_empty(), pr.is_empty()) {
+        (true, false) => format!(" ·{pr}"),
+        _ => format!("{owner}{pr}"),
+    };
+    format!("{}{owned} · {step}{since}", first.id)
+}
+
+/// `q830: no word from the run for 12 min`, for the first merge under
+/// test that is stuck at `now`.
+fn stuck_line(view: &MergeQueueView, running: &[&MergeEntryView], now: i64) -> Option<String> {
+    running.iter().find_map(|entry| {
+        let quiet = view.live_of(&entry.id)?.quiet_at(now)?;
+        quiet.stuck.then(|| {
+            format!(
+                "{}: no word from the run for {} min",
+                entry.id,
+                quiet.secs / 60
+            )
+        })
+    })
 }
 
 fn system_row(
@@ -173,20 +250,91 @@ mod tests {
 
     #[test]
     fn a_queue_on_this_computer_says_so_with_what_waits() {
-        use MergeStateView::{Merged, Queued, Running};
-        let row = runner_row("c1", &view(&[Queued, Running, Queued, Merged]), None);
+        use MergeStateView::{Merged, Queued};
+        let row = runner_row("c1", &view(&[Queued, Queued, Merged]), None);
         assert_eq!(row.id, "system:merge-runner:c1");
         assert_eq!(row.definition.as_deref(), Some("merge-runner"));
-        assert_eq!(
-            row.title.as_deref(),
-            Some("On this computer · 1 landing, 2 queued")
-        );
-        assert!(row.running);
+        assert_eq!(row.title.as_deref(), Some("On this computer · 2 queued"));
+        assert!(!row.running);
         assert_eq!(row.error, None);
         assert_eq!(row.system, Some(SystemMember::MergeRunner));
         let idle = runner_row("c1", &view(&[Merged]), None);
         assert_eq!(idle.title.as_deref(), Some("On this computer"));
         assert!(!idle.running);
+    }
+
+    /// A queue with `q830` of RUS271's PR #424 under test since `started`
+    /// (Unix seconds), in its test step, last heard at `heard`, and one
+    /// merge waiting.
+    fn testing(started: i64, heard: i64) -> MergeQueueView {
+        let at = chrono::DateTime::from_timestamp(started, 0).unwrap_or_default();
+        let mut queue = view(&[MergeStateView::Queued]);
+        queue.entries.push(MergeEntryView {
+            id: "q830".to_string(),
+            agent: Some("RUS271".to_string()),
+            pr: Some("https://github.com/o/r/pull/424".to_string()),
+            started_at: Some(at.to_rfc3339()),
+            ..entry(MergeStateView::Running)
+        });
+        queue.live.push(aura_ui::events::MergeLiveView {
+            id: "q830".to_string(),
+            running: true,
+            started: Some(started),
+            heard: Some(heard),
+            stages: vec![aura_ui::events::StageView {
+                stage: "test".to_string(),
+                started: Some(started),
+                ..aura_ui::events::StageView::default()
+            }],
+            ..aura_ui::events::MergeLiveView::default()
+        });
+        queue
+    }
+
+    #[test]
+    fn a_merge_under_test_is_named_with_its_owner_pr_step_and_start() {
+        let started = 1_700_000_000;
+        let since = chrono::DateTime::from_timestamp(started, 0)
+            .unwrap_or_default()
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string();
+        let row = runner_row_at("c1", &testing(started, started), None, started + 60);
+        assert_eq!(
+            row.title.as_deref(),
+            Some(format!("q830 · RUS271 #424 · test · since {since} · 1 queued").as_str())
+        );
+        assert!(row.running);
+        assert_eq!(row.error, None);
+
+        let mut batch = testing(started, started);
+        batch.entries.push(MergeEntryView {
+            id: "q831".to_string(),
+            started_at: batch.entries[1].started_at.clone(),
+            ..entry(MergeStateView::Running)
+        });
+        let row = runner_row_at("c1", &batch, None, started + 60);
+        assert_eq!(
+            row.title.as_deref(),
+            Some(format!("batch of 2 · test · since {since} · 1 queued").as_str())
+        );
+    }
+
+    #[test]
+    fn a_merge_silent_past_the_stuck_time_shows_in_red() {
+        let started = 1_700_000_000;
+        let quiet = runner_row_at(
+            "c1",
+            &testing(started, started),
+            None,
+            started + aura_ui::events::QUIET_AFTER,
+        );
+        assert_eq!(quiet.error, None, "quiet is not stuck yet");
+        let stuck = runner_row_at("c1", &testing(started, started), None, started + 12 * 60);
+        assert_eq!(
+            stuck.error.as_deref(),
+            Some("q830: no word from the run for 12 min")
+        );
     }
 
     #[test]

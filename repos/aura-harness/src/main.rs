@@ -32,9 +32,10 @@ fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    aura_cli::runtime_builder(&cli)
-        .build()?
-        .block_on(aura_cli::run_cli(cli))
+    let runtime = aura_cli::runtime_builder(&cli).build()?;
+    let exit = runtime.block_on(aura_cli::run_cli(cli));
+    aura_cli::stop_runtime(runtime);
+    exit
 }
 
 #[cfg(feature = "desktop")]

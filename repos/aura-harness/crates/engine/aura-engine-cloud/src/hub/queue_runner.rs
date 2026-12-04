@@ -13,7 +13,18 @@
 //! A runner made, or woken from sleep, whose node runs another aura than
 //! the hub's cloud build gets the hub's before it starts: the runner lands
 //! with the merge queue the user runs. One found running may be landing,
-//! so it keeps its build until it next sleeps.
+//! so it keeps its build, and says so ([`StartedRunner::outdated`]): the
+//! hub recycles it once it is idle or stuck.
+//!
+//! A runner is recycled ([`CloudHub::recycle_queue_runner`]) by putting
+//! its machine to sleep and starting it again, never by asking its node:
+//! a stuck node, or one of a build without the call, can't be relied on
+//! to answer. Hibernation ends every process on the machine and keeps
+//! its disk (the clone, the cache, the queue file), and the wake installs
+//! the hub's build. The runner's processor then recovers its queue.
+//!
+//! A start (and so a recycle) ends within [`START_TIMEOUT`]: the app
+//! awaits it in the loop that polls and supervises the runner.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -33,6 +44,13 @@ use crate::queue_runner::{choose_size, ensure_runner, runner_spec, Provisioned, 
 
 /// Longest the runner's first clone may take.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// Longest a recycled runner's machine may take to go to sleep.
+const SLEEP_WAIT: Duration = Duration::from_secs(3 * 60);
+/// How often its state is read while it does.
+const SLEEP_POLL: Duration = Duration::from_secs(2);
+/// Longest a whole start of the runner may take: a base snapshot build,
+/// a cold clone and the runner's own start, with room to spare.
+pub const START_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// A runner the hub started.
 #[derive(Debug, Clone)]
@@ -45,6 +63,9 @@ pub struct StartedRunner {
     pub spec: RunnerSpec,
     /// The size it was asked for
     pub size: MachineSize,
+    /// Its node runs another aura build than the hub's cloud build: it
+    /// was found running, or the install failed
+    pub outdated: bool,
 }
 
 impl CloudHub {
@@ -55,8 +76,20 @@ impl CloudHub {
     /// # Errors
     ///
     /// The runner is off, or a step fails: boxd, the claim, the clone or
-    /// the runner's start. The hub then keeps the queue.
+    /// the runner's start, or the whole took longer than
+    /// [`START_TIMEOUT`]. The hub then keeps the queue.
     pub async fn start_queue_runner(
+        &self,
+        repo: &RepoRef,
+        target: &str,
+        config: &QueueRunnerConfig,
+        boot: &BootReporter,
+    ) -> CloudResult<StartedRunner> {
+        let start = self.start_runner(repo, target, config, boot);
+        within(START_TIMEOUT, "queue runner start", start).await
+    }
+
+    async fn start_runner(
         &self,
         repo: &RepoRef,
         target: &str,
@@ -78,7 +111,7 @@ impl CloudHub {
             Some(status.secret),
             identity.as_ref(),
         );
-        let token = self.claim_runner(&machine, git, quiet, boot).await?;
+        let (token, outdated) = self.claim_runner(&machine, git, quiet, boot).await?;
         let spec = runner_spec(&machine.name, &repo.full_name());
         self.clone_on(&machine.name, &repo.https_url(), &spec)
             .await?;
@@ -90,13 +123,61 @@ impl CloudHub {
                 op: "queue runner start",
                 message: e.to_string(),
             })?;
-        tracing::info!(machine = %machine.name, %size, "The merge queue runner is up");
+        tracing::info!(machine = %machine.name, %size, outdated, "The merge queue runner is up");
         Ok(StartedRunner {
             machine,
             client,
             spec,
             size,
+            outdated,
         })
+    }
+
+    /// Start `repo`'s runner afresh on its machine `machine`: put the
+    /// machine to sleep, which ends whatever its node was stuck in, then
+    /// start the runner as [`Self::start_queue_runner`] does a sleeping
+    /// one, on the hub's build.
+    ///
+    /// # Errors
+    ///
+    /// boxd refused, the machine didn't go to sleep within
+    /// [`SLEEP_WAIT`], or the start failed.
+    pub async fn recycle_queue_runner(
+        &self,
+        machine: &str,
+        (repo, target): (&RepoRef, &str),
+        config: &QueueRunnerConfig,
+        boot: &BootReporter,
+    ) -> CloudResult<StartedRunner> {
+        tracing::warn!(%machine, "Recycling the merge queue runner: its machine sleeps, then starts again");
+        self.put_to_sleep(machine).await?;
+        self.start_queue_runner(repo, target, config, boot).await
+    }
+
+    /// Hibernate `machine` and wait until boxd lists it asleep. One that
+    /// is gone or asleep already is left as it is.
+    pub(super) async fn put_to_sleep(&self, machine: &str) -> CloudResult<()> {
+        let provider = self.fleet.provider();
+        let asleep = |info: Option<MachineInfo>| {
+            info.is_none_or(|info| crate::queue_runner::is_asleep(&info.status))
+        };
+        if asleep(provider.get(machine).await?) {
+            return Ok(());
+        }
+        provider.hibernate(machine).await?;
+        let deadline = tokio::time::Instant::now() + SLEEP_WAIT;
+        loop {
+            if asleep(provider.get(machine).await?) {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(CloudError::InvalidResponse {
+                    op: "queue runner recycle",
+                    message: format!("{machine} didn't go to sleep within 3 minutes"),
+                });
+            }
+            tokio::time::sleep(SLEEP_POLL).await;
+        }
     }
 
     /// The runner's machine as `plan` says, up, at its size and with its
@@ -127,22 +208,24 @@ impl CloudHub {
     }
 
     /// Claim the runner's `machine` with `git`; the token the hub calls
-    /// it with. A `quiet` machine (nothing runs on it yet) whose node runs
-    /// another aura than the hub's cloud build is given the hub's first
-    /// and claimed again. When that install fails, it keeps its own.
+    /// it with, and whether its node runs another build than the hub's
+    /// cloud build. A `quiet` machine (nothing runs on it yet) whose node
+    /// runs another aura than the hub's cloud build is given the hub's
+    /// first and claimed again. When that install fails, it keeps its own.
     async fn claim_runner(
         &self,
         machine: &MachineInfo,
         git: Option<GitClaim>,
         quiet: bool,
         boot: &BootReporter,
-    ) -> CloudResult<BoxdToken> {
+    ) -> CloudResult<(BoxdToken, bool)> {
         let (claimed, token) = self.fleet.claim_machine(machine, git.clone()).await?;
         if !quiet {
-            return Ok(token);
+            let outdated = self.runs_other_build(claimed.build.as_deref()).await;
+            return Ok((token, outdated));
         }
         let Some(binary) = self.build_to_install(claimed.build.as_deref()).await else {
-            return Ok(token);
+            return Ok((token, false));
         };
         let installed = self
             .fleet
@@ -151,8 +234,17 @@ impl CloudHub {
         if let Err(error) = installed {
             tracing::warn!(machine = %machine.name, %error, "Could not give the merge queue runner the hub's aura build; it keeps its own");
         }
-        let (_, token) = self.fleet.claim_machine(machine, git).await?;
-        Ok(token)
+        let (claimed, token) = self.fleet.claim_machine(machine, git).await?;
+        let outdated = self.runs_other_build(claimed.build.as_deref()).await;
+        Ok((token, outdated))
+    }
+
+    /// Whether a node that says it runs `build` runs another than the
+    /// hub's cloud build; `false` when the hub has none.
+    async fn runs_other_build(&self, build: Option<&str>) -> bool {
+        self.hub_build()
+            .await
+            .is_some_and(|hub| build != Some(hub.as_str()))
     }
 
     /// The plan of `repo`'s runner: the size the org's quota allows, the
@@ -248,6 +340,17 @@ impl CloudHub {
     }
 }
 
+/// `work`, failing as a timeout of `op` after `limit`.
+async fn within<T>(
+    limit: Duration,
+    op: &'static str,
+    work: impl std::future::Future<Output = CloudResult<T>>,
+) -> CloudResult<T> {
+    tokio::time::timeout(limit, work)
+        .await
+        .unwrap_or(Err(CloudError::Timeout { op, after: limit }))
+}
+
 /// Puts Docker on a machine that has neither it nor podman, and starts
 /// its daemon; once per machine, as its disk keeps it.
 pub const ENGINE_SCRIPT: &str = "set -e; \
@@ -272,6 +375,18 @@ pub fn clone_script(url: &str, dir: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_start_that_never_ends_fails_as_a_timeout() {
+        let hung = std::future::pending::<CloudResult<()>>();
+        let ended = within(START_TIMEOUT, "queue runner start", hung).await;
+        assert!(
+            matches!(ended, Err(CloudError::Timeout { op: "queue runner start", after }) if after == START_TIMEOUT),
+            "{ended:?}"
+        );
+        let quick = within(START_TIMEOUT, "queue runner start", async { Ok(7) }).await;
+        assert_eq!(quick.ok(), Some(7));
+    }
 
     #[test]
     fn a_machine_with_an_engine_installs_none() {

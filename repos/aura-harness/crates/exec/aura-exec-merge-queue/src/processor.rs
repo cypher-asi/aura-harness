@@ -17,6 +17,10 @@
 //!   too, in the same change: the processor runs one step at a time, so
 //!   an entry still running at a claim is one whose end was never saved.
 //! - A processor that panics starts again ([`MergeQueue::run`]).
+//! - A run stuck past [`Limits::stall`] in a step other than its checks
+//!   is cut off and its entries go back in their place, charged one
+//!   attempt, as after a crash: the processor never hangs for good on
+//!   a step that won't end.
 //! - An entry that runs past [`Limits::entry_timeout`] fails, unless it
 //!   landed before its time ran out ([`Integrator::landed`]); one whose
 //!   branch waits past [`Limits::queued_ttl`] since its last push
@@ -25,6 +29,8 @@
 //!   its place uncharged and is announced as [`QueueEvent::Held`]; the
 //!   queue starts nothing until the hold's retry time, or until the
 //!   target moves when the hold waits for that.
+//! - A drained queue starts no step until its drain ends or runs out
+//!   ([`MergeQueue::drain_for`]).
 
 use crate::batch::Planner;
 use crate::entry::{EntryId, MergeEntry, MergeRequest};
@@ -54,6 +60,10 @@ pub struct Limits {
     pub max_attempts: u32,
     /// Longest one entry may run
     pub entry_timeout: Duration,
+    /// Longest a run may stay in a step other than its checks (fetching
+    /// and merging, landing) before the processor cuts it off and puts
+    /// its entries back ([`Processor::step_renewing`])
+    pub stall: Duration,
     /// Longest an entry may wait after its branch's last push
     pub queued_ttl: chrono::Duration,
     /// Finished entries kept in the queue file; older ones move to the
@@ -66,6 +76,7 @@ impl Default for Limits {
         Self {
             max_attempts: 3,
             entry_timeout: Duration::from_secs(3 * 60 * 60),
+            stall: Duration::from_secs(30 * 60),
             queued_ttl: chrono::Duration::hours(24),
             keep_finished: 100,
         }
@@ -112,6 +123,8 @@ struct Inner {
     /// What the last checks of mirrored runs against the target found
     /// ([`MergeQueue::settle_landed_runs`])
     landed: std::sync::Mutex<landed::LandedMemo>,
+    /// Whether it may start a step ([`drain`])
+    drain: std::sync::Mutex<drain::Drain>,
 }
 
 impl MergeQueue {
@@ -141,6 +154,7 @@ impl MergeQueue {
             mirrored_hold: std::sync::Mutex::new(None),
             feed,
             landed: std::sync::Mutex::default(),
+            drain: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -152,6 +166,12 @@ impl MergeQueue {
     #[must_use]
     pub fn feed(&self) -> &Feed {
         &self.inner.feed
+    }
+
+    /// Each run's whole log, as this queue's runs wrote it.
+    #[must_use]
+    pub fn run_logs(&self) -> crate::live::RunLogs {
+        self.inner.repo.run_logs()
     }
 
     /// The repo this queue lands entries in.
@@ -457,6 +477,7 @@ async fn blocking<T: Send + 'static>(
 mod access;
 mod actions;
 mod batch;
+mod drain;
 mod import;
 mod landed;
 mod lease;
@@ -466,6 +487,7 @@ mod recovery_tests;
 mod supervise;
 #[cfg(test)]
 mod tests;
+mod watchdog;
 
 use page::page_of;
 pub use page::QueuePage;

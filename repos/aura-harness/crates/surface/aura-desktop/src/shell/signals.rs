@@ -5,7 +5,9 @@
 //! background commands its agents started, which lead their own process
 //! groups, run on with nothing to stop them. So the first closes the
 //! window as its close button does, and the session shuts down after
-//! it; a second exits at once, for when that shutdown hangs.
+//! it; a second exits at once, for when that shutdown hangs. So does the
+//! first, when the window had already closed and the shutdown is under
+//! way.
 
 use super::window::Wake;
 
@@ -13,8 +15,9 @@ use super::window::Wake;
 const INTERRUPTED: i32 = 130;
 
 /// Close the window with `wake` on the first signal, and exit the
-/// process on the second. Never returns once the signals are taken,
-/// since the system no longer stops the process on them.
+/// process on the second, or on the first when `wake` finds the window
+/// gone. Never returns once the signals are taken, since the system no
+/// longer stops the process on them.
 pub async fn quit_on_signal(wake: impl Fn(Wake) -> bool) {
     let mut signals = match Signals::new() {
         Ok(signals) => signals,
@@ -24,9 +27,10 @@ pub async fn quit_on_signal(wake: impl Fn(Wake) -> bool) {
         }
     };
     signals.next().await;
-    tracing::info!("stop signal received; closing the window");
-    wake(Wake::Quit);
-    signals.next().await;
+    if wake(Wake::Quit) {
+        tracing::info!("stop signal received; closing the window");
+        signals.next().await;
+    }
     std::process::exit(INTERRUPTED);
 }
 

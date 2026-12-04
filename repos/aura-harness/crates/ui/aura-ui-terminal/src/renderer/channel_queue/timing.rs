@@ -1,9 +1,10 @@
-//! The third row of a QUEUE entry: its state and when, as people say
-//! it (`components::relative_time`): `queued 3 minutes ago`, `parked ·
-//! queued 3 minutes ago`, `testing · 2 min` (from when it last started,
-//! else when it was queued), `testing in batch of 3 · 2 min` while more
-//! entries run with it, `landed 5 minutes ago · merge b9905703`, `failed
-//! 5 minutes ago · attempt 2`. Each says how long until it reads
+//! The third row of a QUEUE entry: its id, which other entries' rows
+//! name it by (`waits behind q830`), then its state and when, as people
+//! say it (`components::relative_time`): `q855 · queued 3 minutes ago`,
+//! `parked · queued 3 minutes ago`, `testing · 2 min` (from when it last
+//! started, else when it was queued), `in batch of 3 · 2 min`
+//! while more entries run with it, `landed 5 minutes ago`, `failed 5
+//! minutes ago · attempt 2`. Each says how long until it reads
 //! differently, so the tab redraws then.
 
 use crate::components::{parse_time, relative_time, relative_time_changes};
@@ -73,20 +74,14 @@ pub(super) fn state_text(
         MergeStateView::Running => {
             let since = entry.started_at.as_deref().or_else(queued);
             let batch = if running > 1 {
-                format!("testing in batch of {running}")
+                format!("in batch of {running}")
             } else {
                 "testing".to_string()
             };
             let ran = running_for(since, now, &mut due);
             ran.map_or_else(|| batch.clone(), |ran| format!("{batch} · {ran}"))
         }
-        MergeStateView::Merged => {
-            let landed = with("landed", said_at(finished, now, &mut due));
-            match entry.merged.as_deref().filter(|sha| !sha.trim().is_empty()) {
-                Some(sha) => format!("{landed} · merge {}", sha.trim()),
-                None => landed,
-            }
-        }
+        MergeStateView::Merged => with("landed", said_at(finished, now, &mut due)),
         MergeStateView::Failed => {
             let failed = with("failed", said_at(finished, now, &mut due));
             if entry.attempts > 1 {
@@ -97,5 +92,8 @@ pub(super) fn state_text(
         }
         MergeStateView::Superseded => with("superseded", said_at(finished, now, &mut due)),
     };
-    (text, due)
+    match entry.id.trim() {
+        "" => (text, due),
+        id => (format!("{id} · {text}"), due),
+    }
 }

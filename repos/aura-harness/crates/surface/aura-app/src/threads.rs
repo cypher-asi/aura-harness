@@ -10,6 +10,30 @@
 //! ([`crate::priority`]).
 
 use std::num::NonZeroUsize;
+use std::time::{Duration, Instant};
+
+/// How long [`stop_runtime`] waits for blocking work still running.
+pub const RUNTIME_TEARDOWN: Duration = Duration::from_secs(5);
+
+/// Stop `runtime`, waiting at most [`RUNTIME_TEARDOWN`] for its blocking
+/// threads. Dropping it instead waits for them without end, and one stuck
+/// on a lock or a pipe keeps the process, and the database lock it holds,
+/// alive with Ctrl+C no longer heard. What is still running is left to
+/// end with the process.
+pub fn stop_runtime(runtime: tokio::runtime::Runtime) {
+    stop_runtime_within(runtime, RUNTIME_TEARDOWN);
+}
+
+fn stop_runtime_within(runtime: tokio::runtime::Runtime, limit: Duration) {
+    let started = Instant::now();
+    runtime.shutdown_timeout(limit);
+    if started.elapsed() >= limit {
+        tracing::warn!(
+            waited_ms = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX),
+            "Blocking work was still running at exit; leaving it behind"
+        );
+    }
+}
 
 /// Threads for each pool on this machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,5 +108,15 @@ mod tests {
         );
         assert_eq!(Budget::for_cores(1).compute, 1);
         assert_eq!(Budget::for_cores(0).cores, 1);
+    }
+
+    #[test]
+    fn a_runtime_stops_in_time_with_blocking_work_stuck() {
+        let runtime = Budget::for_cores(2).runtime().build().unwrap();
+        let (_hold, stuck) = std::sync::mpsc::channel::<()>();
+        runtime.spawn_blocking(move || stuck.recv());
+        let started = Instant::now();
+        stop_runtime_within(runtime, Duration::from_millis(100));
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

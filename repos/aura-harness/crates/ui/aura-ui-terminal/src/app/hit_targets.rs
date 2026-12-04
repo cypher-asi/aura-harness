@@ -52,6 +52,10 @@ pub(crate) enum HoverTarget {
     ChannelInfoHeading(InfoSection),
     /// A time of a channel's QUEUE tab, by its place among them
     ChannelQueueTime(usize),
+    /// A link of the merge over the chat, by its place among them
+    MergeEntryLink(usize),
+    /// A time of the merge over the chat, by its place among them
+    MergeEntryTime(usize),
     /// A row in the Archive.
     ArchivedRow(usize),
     /// A day heading of the Archive, by its row in the list

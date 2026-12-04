@@ -40,6 +40,7 @@ mod member_tooltip;
 mod members;
 mod memory;
 mod mention_menu;
+mod merge_runner;
 mod modals;
 mod overlays;
 mod plan_bar;

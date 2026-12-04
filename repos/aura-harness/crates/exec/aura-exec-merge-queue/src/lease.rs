@@ -480,6 +480,9 @@ fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
     }
 }
 
+mod peek;
 mod stale;
 #[cfg(test)]
 mod tests;
+
+pub use peek::LeaseSeen;

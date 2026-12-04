@@ -93,6 +93,12 @@ impl RepoPaths {
         self.work.join("check.log")
     }
 
+    /// Where each run's whole log is kept ([`crate::live::RunLogs`]).
+    #[must_use]
+    pub fn run_logs(&self) -> crate::live::RunLogs {
+        crate::live::RunLogs::new(self.work.join("logs"))
+    }
+
     /// Where the worktree was before it moved out of `.git`.
     #[must_use]
     pub fn legacy_worktree(&self) -> PathBuf {

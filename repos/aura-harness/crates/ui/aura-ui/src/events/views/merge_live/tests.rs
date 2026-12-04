@@ -118,3 +118,35 @@ fn a_line_taken_in_belongs_to_the_step_under_way() {
     assert_eq!(live.status.as_deref(), Some("compiling serde"));
     assert_eq!(live.tests, Some((1, 2)));
 }
+
+#[test]
+fn a_run_that_says_nothing_reads_quiet_then_stuck() {
+    let mut live = running(stages(USUAL, 1, Some(60)));
+    assert_eq!(
+        live.quiet_at(QUIET_AFTER - 1),
+        None,
+        "counted from its start"
+    );
+    let quiet = live.quiet_at(QUIET_AFTER).unwrap();
+    assert!(!quiet.stuck);
+    assert_eq!(quiet.label(), "quiet 3 min");
+    let stuck = live.quiet_at(STUCK_AFTER + 120).unwrap();
+    assert!(stuck.stuck);
+    assert_eq!(stuck.label(), "no word for 12 min");
+
+    live.apply_at(LiveUpdate::Status("compiling serde".to_string()), 1_000);
+    assert_eq!(live.heard, Some(1_000));
+    assert_eq!(live.quiet_at(1_000 + QUIET_AFTER - 1), None, "it spoke up");
+    live.apply_at(LiveUpdate::Tests(1, 2), 900);
+    assert_eq!(live.heard, Some(1_000), "never goes back");
+}
+
+#[test]
+fn a_waiting_merge_or_one_with_no_start_is_never_quiet() {
+    let mut waiting = running(Vec::new());
+    waiting.running = false;
+    assert_eq!(waiting.quiet_at(STUCK_AFTER * 2), None);
+    let mut unknown = running(Vec::new());
+    unknown.started = None;
+    assert_eq!(unknown.quiet_at(STUCK_AFTER * 2), None);
+}

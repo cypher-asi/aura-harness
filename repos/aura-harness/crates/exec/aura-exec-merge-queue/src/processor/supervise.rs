@@ -12,17 +12,36 @@
 //! - Recovery runs as soon as the lock is held, before waiting for the
 //!   landing lease: what this queue left running isn't running, whoever
 //!   lands now.
+//! - A run cut off for stalling ([`QueueError::Stalled`]) is recovered
+//!   at once, as a crashed one would be at the next start: its entries
+//!   go back in their place, and one that landed before it stalled is
+//!   found on the target by its next run.
 //! - Dropping [`MergeQueue::run`]'s future aborts the loop's task.
 //! - No step starts while the queue's GitHub login is refused
 //!   ([`Processor::check_access`]): checked at start and before each step.
+//! - No step starts while the queue is drained ([`MergeQueue::drain_for`]);
+//!   the lease is still taken and renewed every turn.
 
 use super::{MergeQueue, Processor, POLL, SAVE_RETRY};
+use crate::error::QueueError;
 use std::time::Duration;
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
 /// How long a loop that panicked waits before it starts again.
 const RESTART_AFTER: Duration = Duration::from_secs(2);
+
+/// What the loop does after one turn.
+enum Next {
+    /// Run the next step at once
+    Now,
+    /// Wait this long, or until woken by a push or the drain's end
+    After(Duration),
+    /// Wait this long, whatever comes
+    Sleep(Duration),
+    /// It was cancelled
+    Cancelled,
+}
 
 /// Aborts a task when dropped.
 struct AbortOnDrop(AbortHandle);
@@ -75,31 +94,57 @@ impl MergeQueue {
             if !processor.wait_for_landing(cancel).await {
                 return;
             }
-            processor.expire().await;
-            processor.release_hold().await;
-            if !processor.access_for_step().await {
-                tokio::select! {
-                    () = cancel.cancelled() => return,
-                    () = tokio::time::sleep(POLL) => {}
+            let pause = match self.next_step(&processor, cancel).await {
+                Next::Now => continue,
+                Next::After(pause) => pause,
+                Next::Sleep(pause) => {
+                    tokio::select! {
+                        () = cancel.cancelled() => return,
+                        () = tokio::time::sleep(pause) => {}
+                    }
+                    continue;
                 }
-                continue;
-            }
-            let step = tokio::select! {
-                () = cancel.cancelled() => return,
-                step = processor.step_renewing() => step,
-            };
-            let pause = match step {
-                Ok(Some(_)) => continue,
-                Ok(None) => POLL,
-                Err(error) => {
-                    tracing::error!(%error, "The merge queue could not save its state");
-                    SAVE_RETRY
-                }
+                Next::Cancelled => return,
             };
             tokio::select! {
                 () = cancel.cancelled() => return,
                 () = self.inner.wake.notified() => {}
                 () = tokio::time::sleep(pause) => {}
+            }
+        }
+    }
+
+    /// One turn of the loop once the lease is held: expire, end a hold
+    /// whose target moved, then run a step, unless the login is refused
+    /// or the queue is drained ([`MergeQueue::drain_for`]).
+    async fn next_step(&self, processor: &Processor, cancel: &CancellationToken) -> Next {
+        processor.expire().await;
+        processor.release_hold().await;
+        if !processor.access_for_step().await {
+            return Next::Sleep(POLL);
+        }
+        let _stepping = match self.begin_step() {
+            Ok(stepping) => stepping,
+            // Drained: woken when the drain ends, else at its end.
+            Err(left) => return Next::After(left.min(POLL)),
+        };
+        let step = tokio::select! {
+            () = cancel.cancelled() => return Next::Cancelled,
+            step = processor.step_renewing() => step,
+        };
+        match step {
+            Ok(Some(_)) => Next::Now,
+            Ok(None) => Next::After(POLL),
+            Err(QueueError::Stalled(_)) => {
+                self.inner.feed.end(false);
+                if let Err(error) = processor.recover().await {
+                    tracing::error!(%error, "Could not put back the run that was cut off");
+                }
+                Next::Now
+            }
+            Err(error) => {
+                tracing::error!(%error, "The merge queue could not save its state");
+                Next::After(SAVE_RETRY)
             }
         }
     }

@@ -1,6 +1,6 @@
 //! The merge queue runner a cloud node hosts: nothing runs until the hub
-//! starts it, then pushes queued over `/v1/queue/*` land and its page
-//! shows them, and a release hands the lease back.
+//! starts it, then pushes queued over `/v1/queue/*` land, its page shows
+//! them and each run's log reads back, and a release hands the lease back.
 
 use super::support::{call, claim, cloud_state, NODE_TOKEN};
 use crate::gateway::RouterState;
@@ -121,6 +121,14 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "added");
     assert!(landed(&state).await, "the runner landed the push");
+    let id = body["id"].clone();
+    let (status, log) = node(&state, "POST", "/v1/queue/log", Some(json!({"id": id}))).await;
+    assert_eq!(status, StatusCode::OK, "{log}");
+    let text = log["text"].as_str().unwrap_or_default();
+    assert!(text.contains("aura/a") && text.contains("landed"), "{text}");
+    let missing = json!({"id": "q99"});
+    let (status, _) = node(&state, "POST", "/v1/queue/log", Some(missing)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 
     let (status, body) = node(&state, "POST", "/v1/queue/release", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -194,6 +202,47 @@ async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
         shows(&state, "merged").await,
         "the new runner recorded it merged"
     );
+    let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_drained_runner_starts_nothing_until_the_hub_ends_the_drain() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    let hold = json!({"hold_secs": 600});
+    let (status, _) = node(&state, "POST", "/v1/queue/drain", Some(hold.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no runner to drain");
+
+    let (clone, head) = repo(dir.path());
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.get("drained").is_none(), "not drained: not said");
+    let (status, body) = node(&state, "POST", "/v1/queue/drain", Some(hold)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!(true), "an idle runner is drained at once");
+    let push = json!({
+        "push": {"branch": "aura/a", "head": head, "remote": "origin"},
+        "origin": {},
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let (_, page) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(page["drained"], true);
+    assert_eq!(page["entries"][0]["status"], "queued", "nothing started");
+
+    let end = json!({"hold_secs": 0});
+    let (status, body) = node(&state, "POST", "/v1/queue/drain", Some(end)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(landed(&state).await, "it lands once the drain ends");
     let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
     assert_eq!(status, StatusCode::OK);
 }

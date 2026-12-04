@@ -36,6 +36,18 @@ pub enum QueueError {
     /// The folder is not in a git repository.
     #[error("{0} is not in a git repository")]
     NotARepo(String),
+    /// A run stayed in one step past its limit and was cut off; its
+    /// entries go back in their place.
+    #[error("the merge queue's run was cut off: {0}")]
+    Stalled(String),
+    /// Something the queue waits for took longer than its limit.
+    #[error("{what} took longer than {}s", after.as_secs())]
+    TimedOut {
+        /// What timed out
+        what: String,
+        /// The limit it hit
+        after: std::time::Duration,
+    },
 }
 
 impl QueueError {

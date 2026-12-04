@@ -71,6 +71,7 @@ pub(super) fn draw_file(
         top_row: source.rows_before(first, width),
         view,
         thread_headers: Vec::new(),
+        focus: None,
     }
 }
 

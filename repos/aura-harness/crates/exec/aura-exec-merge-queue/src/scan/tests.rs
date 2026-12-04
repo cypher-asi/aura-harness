@@ -50,6 +50,11 @@ fn owner(code: &str) -> Option<Origin> {
     })
 }
 
+/// No head is the queue's own commit.
+fn none(_head: &str) -> bool {
+    false
+}
+
 fn picked(scanned: &Scanned) -> Vec<u64> {
     scanned.queue.iter().map(|(pr, _)| pr.number).collect()
 }
@@ -70,7 +75,13 @@ fn a_branch_names_its_agent_code() {
 
 #[test]
 fn an_unseen_pr_is_queued_as_its_agent_found_on_github() {
-    let scanned = pick(&[pull(172, "aura/fix-rus12", "h1")], &[], "main", &owner);
+    let scanned = pick(
+        &[pull(172, "aura/fix-rus12", "h1")],
+        &[],
+        "main",
+        &owner,
+        &none,
+    );
     assert_eq!(picked(&scanned), [172]);
     let request = &scanned.queue[0].1;
     assert_eq!(request.push.head, "h1");
@@ -89,12 +100,71 @@ fn a_head_in_the_queue_in_any_state_is_skipped_and_a_moved_one_is_not() {
         MergeStatus::Failed,
     ] {
         let entries = [entry("aura/fix-rus12", "h1", status)];
-        let scanned = pick(&[pull(1, "aura/fix-rus12", "h1")], &entries, "main", &owner);
+        let scanned = pick(
+            &[pull(1, "aura/fix-rus12", "h1")],
+            &entries,
+            "main",
+            &owner,
+            &none,
+        );
         assert!(scanned.queue.is_empty(), "{status:?}");
         assert_eq!(scanned.skipped[0].1, "its head is in the queue already");
-        let moved = pick(&[pull(1, "aura/fix-rus12", "h2")], &entries, "main", &owner);
+        if status == MergeStatus::Running {
+            continue;
+        }
+        let moved = pick(
+            &[pull(1, "aura/fix-rus12", "h2")],
+            &entries,
+            "main",
+            &owner,
+            &none,
+        );
         assert_eq!(picked(&moved), [1], "a moved head after {status:?}");
     }
+}
+
+#[test]
+fn a_branch_with_an_entry_running_is_skipped_whatever_its_head() {
+    let entries = [
+        entry("aura/fix-rus12", "h1", MergeStatus::Running),
+        entry("aura/other-rus12", "o1", MergeStatus::Running),
+    ];
+    // The queue's merge commit, pushed to the branch while it lands.
+    let scanned = pick(
+        &[pull(1, "aura/fix-rus12", "m1")],
+        &entries,
+        "main",
+        &owner,
+        &none,
+    );
+    assert!(scanned.queue.is_empty());
+    assert_eq!(scanned.skipped[0].1, "its branch has an entry running");
+    // Another branch's running entry doesn't stop this one.
+    let queued = [entry("aura/fix-rus12", "h1", MergeStatus::Queued)];
+    let moved = pick(
+        &[pull(1, "aura/fix-rus12", "h2")],
+        &queued,
+        "main",
+        &owner,
+        &none,
+    );
+    assert_eq!(picked(&moved), [1]);
+}
+
+#[test]
+fn a_head_the_queue_made_is_skipped() {
+    let made = |head: &str| head == "m1";
+    let entries = [entry("aura/fix-rus12", "h1", MergeStatus::Queued)];
+    let pulls = [
+        pull(1, "aura/fix-rus12", "m1"),
+        pull(2, "aura/new-rus12", "n1"),
+    ];
+    let scanned = pick(&pulls, &entries, "main", &owner, &made);
+    assert_eq!(picked(&scanned), [2]);
+    assert_eq!(
+        scanned.skipped[0].1,
+        "its head is a commit the merge queue made"
+    );
 }
 
 #[test]
@@ -109,7 +179,7 @@ fn drafts_forks_the_target_and_other_branches_are_skipped() {
         pull(3, "main", "h"),
         pull(4, "dependabot/cargo-x", "h"),
     ];
-    let scanned = pick(&pulls, &[], "main", &owner);
+    let scanned = pick(&pulls, &[], "main", &owner, &none);
     assert!(scanned.queue.is_empty());
     let why: Vec<&str> = scanned
         .skipped
@@ -133,7 +203,7 @@ fn an_unknown_owner_is_skipped_not_guessed() {
         pull(1, "aura/x-rus99", "h"),
         pull(2, "aura/integrations-menu", "h"),
     ];
-    let scanned = pick(&pulls, &[], "main", &owner);
+    let scanned = pick(&pulls, &[], "main", &owner, &none);
     assert!(scanned.queue.is_empty());
     assert_eq!(scanned.skipped[0].1, "no agent has code rus99");
     assert_eq!(

@@ -366,7 +366,7 @@ impl App {
     }
 
     /// A left click in the chat panel: its close, expand and tab buttons,
-    /// the graph, a thread, the log, the flow view or the bench.
+    /// the graph, a thread or merge, the log, the flow view or the bench.
     fn click_chat_panel(&mut self, column: u16, row: u16) {
         if self.detail_close_at(column, row) {
             self.close_chat_view();
@@ -378,7 +378,7 @@ impl App {
             self.clear_selection();
         } else if self.detail.view == Some(DetailView::Graph) {
             self.click_graph(column, row);
-        } else if self.click_thread(column, row)
+        } else if self.click_over_chat(column, row)
             || (self.detail.view.is_none()
                 && ((self.log.is_open() && self.click_log(column, row))
                     || (self.flow.is_open() && self.click_flow(column, row))

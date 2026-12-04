@@ -214,13 +214,16 @@ impl App {
     }
 
     /// What time moves on its own between frames: a drag held past a
-    /// list's edge scrolls it, and a QUEUE time or a chat header's time
-    /// that reads differently by now draws the screen again.
+    /// list's edge scrolls it, and a QUEUE time, a chat header's time, a
+    /// merge under test in the to-do drawer or a time of the merge over
+    /// the chat that reads differently by now draws the screen again.
     fn timed_steps(&mut self) {
         self.reorder_tick();
         let queue = self.take_channel_queue_time_due();
         let chat = self.take_chat_time_due();
-        if queue || chat {
+        let merges = self.take_todo_merge_due();
+        let entry = self.take_merge_entry_due();
+        if queue || chat || merges || entry {
             self.ticks.redraw = true;
         }
     }
@@ -333,7 +336,8 @@ impl App {
             || self.copy_flashing()
     }
 
-    /// Whether a spinner turns for an agent, task or process at work.
+    /// Whether a spinner turns for an agent, task, process or merge at
+    /// work.
     pub(super) fn spinners_turning(&self) -> bool {
         // A cloud start's row shows its step's time and a spinner, which
         // must move while it starts.
@@ -360,5 +364,8 @@ impl App {
                 .items
                 .iter()
                 .any(|process| process.status == crate::events::ProcessStatus::Running)
+            || self
+                .open_channel_queue()
+                .is_some_and(|queue| !queue.running().is_empty())
     }
 }

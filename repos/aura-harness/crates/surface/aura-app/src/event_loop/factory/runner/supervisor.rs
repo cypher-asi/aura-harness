@@ -1,0 +1,275 @@
+//! Keeping a repo's merge queue landing while its cloud runner is on,
+//! whatever goes wrong on the runner, without waiting for the user.
+//!
+//! The runner can fail in more ways than anyone lists (a node that
+//! answers while its processor hangs, one that never answers, a build
+//! without the calls the hub would heal it with), so nothing here asks
+//! it how it is. Each poll gathers [`Facts`] that don't depend on it
+//! (the lease on GitHub, the hub's own copy of the queue, whether its
+//! node answered) and [`decide`] climbs one [`Ladder`]: recycle the
+//! runner's machine, again, then land on this computer.
+//!
+//! # Invariants
+//!
+//! - The runner is in trouble only while work waits on it and the queue
+//!   doesn't hold on purpose ([`trouble`]): its lease ran out (only a
+//!   runner whose processor stopped lets it run out), its node hasn't
+//!   answered for [`SILENT_AFTER`], it started nothing for
+//!   [`IDLE_AFTER`] while entries waited, or its run hasn't moved for
+//!   [`RUN_AFTER`].
+//! - Trouble recycles the runner ([`Action::Recycle`]) at most
+//!   [`RECYCLES`] times, each given [`RECYCLE_WAIT`] to get going; then
+//!   the queue is handed back to this computer ([`Action::HandBack`]),
+//!   whose lease takes the runner's once it runs out, so one owner lands
+//!   at a time. The runner is tried again [`CLOUD_AGAIN_AFTER`] later.
+//! - Any start or end of a run starts the ladder over. Entries finished
+//!   without running (cancelled, superseded) aren't the runner's doing
+//!   and don't.
+//! - Every time is a wall-clock time from the queue file, the lease or
+//!   the ladder, and the ladder is saved with the queue (`ladder.rs`): a
+//!   restart of the app goes on up the ladder where it was, rather than
+//!   starting a new count it may never finish.
+//! - A runner on another build than the hub's is recycled onto it
+//!   ([`Action::Upgrade`]), at most every [`UPGRADE_EVERY`], only while
+//!   no run is under way there: an idle one at once, a busy one once it
+//!   says it is drained ([`Action::Drain`]: it finished its run and
+//!   starts no other). One that can't be drained keeps landing on its
+//!   own build.
+
+use aura_exec_merge_queue::lease::LeaseSeen;
+use aura_exec_merge_queue::{MergeEntry, MergeStatus};
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+
+/// How long the runner's node may not answer while work waits.
+pub(super) const SILENT_AFTER: Duration = Duration::minutes(3);
+/// How long entries may wait with nothing running on a runner that
+/// answers.
+pub(super) const IDLE_AFTER: Duration = Duration::minutes(5);
+/// How long a run may go without moving: past the runner's own limit
+/// on one entry (3 hours), with a margin.
+pub(super) const RUN_AFTER: Duration = Duration::minutes(3 * 60 + 15);
+/// Recycles before the queue is handed back.
+pub(super) const RECYCLES: u32 = 2;
+/// How long a recycled runner has to get going.
+pub(super) const RECYCLE_WAIT: Duration = Duration::minutes(5);
+/// How long after a hand-back the runner is tried again.
+pub(super) const CLOUD_AGAIN_AFTER: Duration = Duration::hours(1);
+/// How often an idle runner on another build is recycled onto the hub's.
+pub(super) const UPGRADE_EVERY: Duration = Duration::hours(6);
+
+/// The runner's node, as the last poll found it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reach {
+    /// It answered
+    Answers,
+    /// It didn't, or no runner is linked yet
+    Silent,
+}
+
+/// What one poll found, none of it from the runner's word but `reach`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Facts {
+    pub(super) now: DateTime<Utc>,
+    pub(super) queued: bool,
+    pub(super) running: bool,
+    /// The latest start or end of a run
+    pub(super) moved: Option<DateTime<Utc>>,
+    /// Since when entries wait with nothing moving
+    pub(super) waiting_since: Option<DateTime<Utc>>,
+    /// The queue holds on purpose: by hand, or for a broken target
+    pub(super) held: bool,
+    pub(super) reach: Reach,
+    /// The lease on GitHub, when it was read
+    pub(super) lease: Option<LeaseSeen>,
+    /// The runner's node runs another build than the hub's
+    pub(super) outdated: bool,
+    /// The runner said it is drained: no run is under way there
+    pub(super) drained: bool,
+    /// The runner refused a drain: a build from before the call
+    pub(super) drain_refused: bool,
+}
+
+impl Facts {
+    /// The facts of the hub's queue `entries` at `now`; the rest as
+    /// found.
+    pub(super) fn of(entries: &[MergeEntry], now: DateTime<Utc>) -> Self {
+        let has = |status| entries.iter().any(|entry| entry.status == status);
+        let moved = entries.iter().filter_map(moved).max();
+        let oldest = entries
+            .iter()
+            .filter(|entry| entry.status == MergeStatus::Queued)
+            .map(|entry| entry.enqueued_at)
+            .min();
+        Self {
+            now,
+            queued: has(MergeStatus::Queued),
+            running: has(MergeStatus::Running),
+            moved,
+            waiting_since: oldest.map(|oldest| moved.map_or(oldest, |moved| moved.max(oldest))),
+            held: false,
+            reach: Reach::Silent,
+            lease: None,
+            outdated: false,
+            drained: false,
+            drain_refused: false,
+        }
+    }
+}
+
+/// When `entry` last moved: it started, or it ended after running.
+fn moved(entry: &MergeEntry) -> Option<DateTime<Utc>> {
+    let ended = entry.finished_at.filter(|_| entry.started_at.is_some());
+    entry.started_at.max(ended)
+}
+
+/// How far up the ladder the queue is, saved with the queue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Ladder {
+    /// The latest move it saw: another starts the ladder over
+    #[serde(default)]
+    pub(super) moved: Option<DateTime<Utc>>,
+    /// Since when the runner hasn't answered
+    #[serde(default)]
+    pub(super) silent_since: Option<DateTime<Utc>>,
+    /// Recycles since the last move
+    #[serde(default)]
+    pub(super) recycles: u32,
+    #[serde(default)]
+    pub(super) recycled_at: Option<DateTime<Utc>>,
+    /// When the queue was handed back to this computer, while it is
+    #[serde(default)]
+    pub(super) handed_back_at: Option<DateTime<Utc>>,
+    /// Why it was
+    #[serde(default)]
+    pub(super) handed_back_why: Option<String>,
+    #[serde(default)]
+    pub(super) upgraded_at: Option<DateTime<Utc>>,
+}
+
+impl Ladder {
+    /// Whether the queue was handed back to this computer, and the
+    /// runner isn't due to be tried again at `now`.
+    pub(super) fn handed_back(&self, now: DateTime<Utc>) -> bool {
+        self.handed_back_at
+            .is_some_and(|at| now - at < CLOUD_AGAIN_AFTER)
+    }
+}
+
+/// What to do about the runner after a poll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Action {
+    Wait,
+    /// Put its machine to sleep and start it again; the `attempt`th
+    /// time, because of `why`
+    Recycle {
+        why: String,
+        attempt: u32,
+    },
+    /// Stop it and land on this computer, because of `why`
+    HandBack {
+        why: String,
+    },
+    /// Recycle an idle or drained runner onto the hub's build
+    Upgrade,
+    /// Ask a busy runner on another build to drain, so it can be
+    /// upgraded between entries
+    Drain,
+}
+
+/// The step `facts` call for, `ladder` climbed by it.
+pub(super) fn decide(facts: &Facts, ladder: &mut Ladder) -> Action {
+    let now = facts.now;
+    match facts.reach {
+        Reach::Silent => {
+            ladder.silent_since.get_or_insert(now);
+        }
+        Reach::Answers => ladder.silent_since = None,
+    }
+    if facts.moved != ladder.moved {
+        ladder.moved = facts.moved;
+        ladder.recycles = 0;
+        ladder.recycled_at = None;
+    }
+    let Some(why) = trouble(facts, ladder) else {
+        return upgrade(facts, ladder);
+    };
+    if ladder.recycled_at.is_some_and(|at| now - at < RECYCLE_WAIT) {
+        return Action::Wait;
+    }
+    if ladder.recycles < RECYCLES {
+        ladder.recycles += 1;
+        ladder.recycled_at = Some(now);
+        return Action::Recycle {
+            why,
+            attempt: ladder.recycles,
+        };
+    }
+    *ladder = Ladder {
+        moved: ladder.moved,
+        handed_back_at: Some(now),
+        handed_back_why: Some(why.clone()),
+        upgraded_at: ladder.upgraded_at,
+        ..Ladder::default()
+    };
+    Action::HandBack { why }
+}
+
+/// Why the runner fails the work waiting on it, if it does.
+pub(super) fn trouble(facts: &Facts, ladder: &Ladder) -> Option<String> {
+    if facts.held || !(facts.queued || facts.running) {
+        return None;
+    }
+    let now = facts.now;
+    if let Some(LeaseSeen::Expired { owner, at }) = &facts.lease {
+        if owner.starts_with("runner:") {
+            return Some(format!(
+                "its lease ran out at {} UTC, so it stopped working",
+                at.format("%H:%M")
+            ));
+        }
+    }
+    let minutes = |since: DateTime<Utc>| (now - since).num_minutes();
+    if let Some(since) = ladder.silent_since.filter(|&at| now - at >= SILENT_AFTER) {
+        return Some(format!("it hasn't answered for {} min", minutes(since)));
+    }
+    let waited = facts.waiting_since.filter(|&at| now - at >= IDLE_AFTER);
+    if let (Reach::Answers, true, false, Some(since)) =
+        (facts.reach, facts.queued, facts.running, waited)
+    {
+        return Some(format!(
+            "it started nothing for {} min while merges waited",
+            minutes(since)
+        ));
+    }
+    let stalled = facts.moved.filter(|&at| now - at >= RUN_AFTER);
+    if let (true, Some(since)) = (facts.running, stalled) {
+        return Some(format!("its run hasn't moved for {} min", minutes(since)));
+    }
+    None
+}
+
+/// For a runner that answers on another build and wasn't upgraded
+/// within [`UPGRADE_EVERY`]: [`Action::Upgrade`] when it is idle or
+/// drained, [`Action::Drain`] while it is busy and may be drained; else
+/// [`Action::Wait`].
+fn upgrade(facts: &Facts, ladder: &mut Ladder) -> Action {
+    let idle = !facts.queued && !facts.running;
+    let due = ladder
+        .upgraded_at
+        .is_none_or(|at| facts.now - at >= UPGRADE_EVERY);
+    if !(facts.outdated && facts.reach == Reach::Answers && due) {
+        return Action::Wait;
+    }
+    if idle || facts.drained {
+        ladder.upgraded_at = Some(facts.now);
+        return Action::Upgrade;
+    }
+    if facts.drain_refused {
+        return Action::Wait;
+    }
+    Action::Drain
+}
+
+#[cfg(test)]
+mod tests;

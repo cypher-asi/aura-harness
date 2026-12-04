@@ -12,7 +12,7 @@
 //! when it last changed, by whom and how (`relative_time`, `detail_row`).
 //! Opening one lists its transactions, oldest first: the record sequence,
 //! the change, who made it and when, then what it said after. `← MEMORY`
-//! above them goes back to the list, as QUEUE's `← QUEUE` does.
+//! above them goes back to the list.
 
 use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;

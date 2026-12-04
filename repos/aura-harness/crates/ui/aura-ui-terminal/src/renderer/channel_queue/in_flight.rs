@@ -13,7 +13,8 @@
 //! A running merge's bar counts its steps by their usual times
 //! ([`MergeLiveView::progress_at`]); it reads its time so far, and the
 //! time left when an estimate can be made, or `longer than usual` once a
-//! step ran past its usual time. A waiting one has an empty bar, its
+//! step ran past its usual time; its marker is the spinner until it goes
+//! silent (`StatusDot::Failed` then). A waiting one has an empty bar, its
 //! place in line and when it should start, or why it waits. The section
 //! takes at most a third of the panel; past that, `and N more`. While a
 //! merge runs the tab redraws every second, so its time and bar move.
@@ -53,6 +54,7 @@ pub(super) fn draw(
         width,
         theme,
         (look.now.timestamp(), usize::from(most)),
+        look.spinner,
     );
     let height = u16::try_from(lines.len()).unwrap_or(u16::MAX).min(most);
     let area = Rect {
@@ -70,12 +72,14 @@ pub(super) fn draw(
 }
 
 /// The section's lines, `width` columns wide, at `now` (Unix seconds),
-/// in at most `most` rows.
+/// in at most `most` rows, a merge under test marked by `spinner` when
+/// it turns.
 pub(in crate::renderer) fn section_lines(
     queue: &MergeQueueView,
     width: usize,
     theme: &Theme,
     (now, most): (i64, usize),
+    spinner: Option<&'static str>,
 ) -> Vec<Line<'static>> {
     let live = &queue.live;
     let fits = most.saturating_sub(1) / 2;
@@ -93,14 +97,13 @@ pub(in crate::renderer) fn section_lines(
         .max()
         .unwrap_or(0);
     for merge in live.iter().take(shown) {
-        let dot = dot(queue, merge);
-        let glyph = (dot.glyph(), dot.color(theme));
+        let glyph = super::merge_marker(dot(queue, merge, now), spinner, theme);
         info.marked(
             glyph,
             (name(queue, merge), name_width),
             &when(queue, merge, now),
         );
-        let (label, percent, value) = bar(merge, now);
+        let (label, percent, value) = bar(queue, merge, now);
         info.bar(&label, percent, &value, Value::Quiet);
     }
     if live.len() > shown {
@@ -129,25 +132,31 @@ fn name<'a>(queue: &'a MergeQueueView, live: &'a MergeLiveView) -> &'a str {
         .map_or(live.id.as_str(), title)
 }
 
-/// Busy while it runs, waiting in line, hollow when it waits on
-/// something else.
-fn dot(queue: &MergeQueueView, live: &MergeLiveView) -> StatusDot {
+/// Busy while it runs, failed once it is stuck, waiting in line, hollow
+/// when it waits on something else.
+fn dot(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> StatusDot {
     let parked = queue
         .entries
         .iter()
         .any(|entry| entry.id == live.id && entry.parked);
+    let stuck = live.quiet_at(now).is_some_and(|quiet| quiet.stuck);
     match (live.running, live.place) {
+        (true, _) if stuck => StatusDot::Failed,
         (true, _) => StatusDot::Busy,
         (false, Some(_)) if !parked => StatusDot::Waiting,
         _ => StatusDot::Off,
     }
 }
 
-/// Its time: `4 min · ~6 min left`, `12 min · longer than usual`; for
-/// one waiting, `#2 in line`, or why it waits.
+/// Its time: `4 min · ~6 min left`, `12 min · longer than usual`, or
+/// `14 min · no word for 12 min` once it went silent; for one waiting,
+/// `#2 in line`, or why it waits.
 fn when(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> String {
     if let Some(progress) = live.progress_at(now) {
         let ran = span(progress.elapsed);
+        if let Some(quiet) = live.quiet_at(now) {
+            return format!("{ran} · {}", quiet.label());
+        }
         return match (progress.left, progress.over) {
             (_, true) => format!("{ran} · longer than usual"),
             (Some(left), false) => format!("{ran} · ~{} left", span(left)),
@@ -156,23 +165,28 @@ fn when(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> String {
     }
     match live.place {
         Some(place) => format!("#{place} in line"),
-        None => queue
-            .entries
-            .iter()
-            .find(|entry| entry.id == live.id)
-            .and_then(|entry| entry.waiting.clone())
-            .unwrap_or_else(|| "waits".to_string()),
+        None => waits_for(queue, live).unwrap_or_else(|| "waits".to_string()),
     }
+}
+
+/// What `live`'s entry waits for, in a sentence, when the hub said.
+fn waits_for(queue: &MergeQueueView, live: &MergeLiveView) -> Option<String> {
+    queue
+        .entries
+        .iter()
+        .find(|entry| entry.id == live.id)
+        .and_then(|entry| entry.waiting.clone())
 }
 
 /// The bar's label, how full it is and what follows it: the step under
 /// way and its tests (`test`, `812/2115 tests`); for a waiting merge,
-/// when it should start.
-fn bar(live: &MergeLiveView, now: i64) -> (String, u8, String) {
+/// when it should start, or without an estimate what it waits for.
+fn bar(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> (String, u8, String) {
     let Some(progress) = live.progress_at(now) else {
         let starts = live
             .starts
             .map(|at| format!("starts in ~{}", span((at - now).max(60))))
+            .or_else(|| waits_for(queue, live))
             .unwrap_or_default();
         return ("waiting".to_string(), 0, starts);
     };
@@ -191,7 +205,7 @@ fn bar(live: &MergeLiveView, now: i64) -> (String, u8, String) {
 }
 
 /// `secs` as people say a length: `under a minute`, `4 min`, `1 h 5 min`.
-pub(super) fn span(secs: i64) -> String {
+pub(in crate::renderer) fn span(secs: i64) -> String {
     let minutes = secs.max(0) / 60;
     match (minutes / 60, minutes % 60) {
         (0, 0) => "under a minute".to_string(),
