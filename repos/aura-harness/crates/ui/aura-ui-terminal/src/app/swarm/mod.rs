@@ -16,6 +16,7 @@
 pub mod layout;
 pub mod model;
 pub mod motion;
+pub mod open;
 pub mod slots;
 
 use super::App;
@@ -178,7 +179,8 @@ impl App {
     /// front end keeps drawing frames.
     #[must_use]
     pub fn swarm_animating(&self) -> bool {
-        self.swarm.is_open() && self.swarm.animating(self.frame_now())
+        (self.swarm.is_open() && self.swarm.animating(self.frame_now()))
+            || self.swarm_detail_opening()
     }
 
     /// The screen cells of the SWARM tab's canvas in the last frame, when
