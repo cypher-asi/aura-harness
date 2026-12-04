@@ -140,6 +140,8 @@ impl Tabs {
             .map(|tab| (self.projects_of(tab), self.agents_of(tab)))
             .collect();
         for (tab, (projects, agents)) in self.tabs.iter_mut().zip(lists) {
+            // A channel can be given a project another tab holds.
+            tab.tui.set_every_project(self.projects.clone());
             tab.tui.process_command(UiCommand::SetProjects(projects));
             tab.tui.process_command(UiCommand::SetAgents(agents));
         }

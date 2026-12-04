@@ -76,9 +76,10 @@ pub fn height(metrics: &Metrics) -> f32 {
     metrics.pad + box_height(metrics)
 }
 
-/// Side of a window box, and of the hamburger box.
+/// Side of a window box, and of the hamburger box: the design system's
+/// icon-button square.
 pub(crate) fn box_height(metrics: &Metrics) -> f32 {
-    (metrics.cell.height * 1.25).round()
+    aura_ui::design::icon_button_side(metrics.cell.height)
 }
 
 pub(crate) fn label_size(metrics: &Metrics) -> f32 {

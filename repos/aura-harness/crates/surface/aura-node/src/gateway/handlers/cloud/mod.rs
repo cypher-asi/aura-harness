@@ -14,7 +14,7 @@
 //! | `PUT /v1/cloud/skills/:agent_id` | hub | the agent's skill folders, for `load_skill` |
 //! | `POST /v1/mesh/mail` | hub, peers | one message for an agent here |
 //! | `WS /v1/mesh` | hub | mail both ways, directory, host stats, keep-alive |
-//! | `POST /v1/queue/start` | hub | host the repo's merge queue runner |
+//! | `POST /v1/queue/start` | hub | host the repo's merge queue runner, its spec kept for the node's next start |
 //! | `POST /v1/queue/entries` | hub | queue a push in it |
 //! | `POST /v1/queue/files` | hub | an entry's changed files |
 //! | `GET /v1/queue/page?finished=` | hub | the queue, for the Queue tab and notices |
@@ -22,7 +22,7 @@
 //! | `POST /v1/queue/act` | hub | a change by hand: requeue, cancel, prioritize, unpark, hold, resume |
 //! | `WS /v1/queue/live` | hub | the runner's live feed: each run's steps and check output as they happen |
 //! | `POST /v1/queue/log` | hub | part of a run's whole log, from a byte on |
-//! | `POST /v1/queue/release` | hub | stop landing and give the lease up |
+//! | `POST /v1/queue/release` | hub | stop landing, give the lease up and drop the kept spec |
 //! | `POST /v1/queue/restart` | hub | replace a stuck runner with a fresh one, keeping its lease |
 //!
 //! Every route sits behind the cloud-node token check
@@ -62,7 +62,9 @@ mod keepalive;
 mod mesh;
 mod patch;
 mod queue;
+mod queue_boot;
 mod queue_live;
+mod queue_watchdog;
 mod skills;
 mod sync;
 #[cfg(test)]
@@ -77,7 +79,9 @@ pub(in crate::gateway) use queue::{
     queue_handoff_handler, queue_log_handler, queue_page_handler, queue_release_handler,
     queue_restart_handler, queue_start_handler,
 };
+pub(in crate::gateway) use queue_boot::resume_saved_runner;
 pub(in crate::gateway) use queue_live::queue_live_handler;
+pub(in crate::gateway) use queue_watchdog::watch_queue;
 pub(in crate::gateway) use skills::skills_put_handler;
 pub use skills::HUB_SKILLS_DIR;
 pub(in crate::gateway) use sync::{

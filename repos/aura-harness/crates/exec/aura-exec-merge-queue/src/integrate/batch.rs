@@ -253,7 +253,9 @@ impl GitIntegrator {
 
     /// The head entry `index` is tested at: through a PR, its branch's
     /// tip as fetched, which must still hold the queued commit; by push,
-    /// the queued commit. `None` when that is gone.
+    /// the queued commit. `None` when that is gone, or when the tip is a
+    /// merge the queue made: the entry then runs on its own, which lands
+    /// the agent's head under it ([`super::agent_head`]).
     async fn batch_head(
         &self,
         through_pr: bool,
@@ -267,6 +269,9 @@ impl GitIntegrator {
         let Some(tip) = self.resolve(&format!("{BATCH_REF}/{index}")).await? else {
             return Ok(None);
         };
+        if self.made_by_queue(&tip).await {
+            return Ok(None);
+        }
         let holds = git::run(
             &self.repo.top,
             &["merge-base", "--is-ancestor", &entry.head, &tip],

@@ -98,11 +98,17 @@ pub enum Icon {
     Submenu,
     /// This machine, where a local agent runs (`laptop`)
     Laptop,
+    /// Hold something running, such as a queue (Carbon `pause`)
+    Pause,
+    /// Start or resume something held (Carbon `play`)
+    Play,
+    /// Delete or clear (Carbon `trash-can`)
+    TrashCan,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 35] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -135,6 +141,9 @@ impl Icon {
         Self::FoldOpen,
         Self::Submenu,
         Self::Laptop,
+        Self::Pause,
+        Self::Play,
+        Self::TrashCan,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -172,6 +181,9 @@ impl Icon {
             Self::FoldOpen => "▾",
             Self::Submenu => "›",
             Self::Laptop => "💻",
+            Self::Pause => "⏸",
+            Self::Play => "▶",
+            Self::TrashCan => "⌫",
         }
     }
 
@@ -215,6 +227,9 @@ impl Icon {
             Self::FoldOpen => "\u{10F01D}",
             Self::Submenu => "\u{10F01E}",
             Self::Laptop => "\u{10F01F} ",
+            Self::Pause => "\u{10F020}",
+            Self::Play => "\u{10F021}",
+            Self::TrashCan => "\u{10F022}",
         }
     }
 
@@ -281,6 +296,9 @@ impl Icon {
             Self::FoldClosed | Self::Submenu => "chevron--right",
             Self::FoldOpen => "chevron--down",
             Self::Laptop => "laptop",
+            Self::Pause => "pause",
+            Self::Play => "play",
+            Self::TrashCan => "trash-can",
         }
     }
 
@@ -318,6 +336,9 @@ impl Icon {
             Self::FoldClosed | Self::Submenu => carbon::CHEVRON_RIGHT,
             Self::FoldOpen => carbon::CHEVRON_DOWN,
             Self::Laptop => carbon::LAPTOP,
+            Self::Pause => carbon::PAUSE,
+            Self::Play => carbon::PLAY,
+            Self::TrashCan => carbon::TRASH_CAN,
         }
     }
 

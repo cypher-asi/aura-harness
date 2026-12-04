@@ -68,7 +68,8 @@ pub(in crate::event_loop) fn steered(
 /// Put the messages sent into `agent`'s turn, which just ended, that its
 /// conversation `messages` doesn't show the model got at the front of its
 /// queue, the oldest to run first. Without a conversation to tell by, all
-/// of them: a message run twice beats one lost.
+/// of them: a message run twice beats one lost. A user's message is in
+/// the chat already, so its turn doesn't show it again.
 pub(super) fn requeue_unseen(
     state: &mut LoopState<'_>,
     agent: AgentId,
@@ -76,7 +77,7 @@ pub(super) fn requeue_unseen(
 ) {
     let sent = state.cloud.shared.steered.0.lock().remove(&agent);
     for (source, text) in unseen(sent.unwrap_or_default(), messages).into_iter().rev() {
-        let work = prompt_work(source, text, false);
+        let work = prompt_work(source, text, true);
         state.queued.push_front(agent, work);
     }
 }

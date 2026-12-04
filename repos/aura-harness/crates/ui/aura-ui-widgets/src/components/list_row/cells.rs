@@ -42,6 +42,14 @@ pub struct CellStyle {
 /// the run, so a terminal never shows it.
 pub const CONTENT_MARK: Color = Color::Rgb(0, 1, 2);
 
+/// Marks a row's one-column icon glyph (an agent's dot, the spinner, a
+/// `#` or `@` mark) for a front end that draws icons itself: it centres
+/// the glyph across the two-cell icon column, where it draws a two-cell
+/// icon such as the fold chevron, so the two line up. Not a drawn
+/// underline. The terminal UI clears it unless the front end draws the
+/// icons, so a terminal never shows it.
+pub const ICON_MARK: Color = Color::Rgb(0, 1, 4);
+
 /// Content-face text in a list's first tier: what an item is.
 #[must_use]
 pub fn content_text(theme: &Theme) -> Style {

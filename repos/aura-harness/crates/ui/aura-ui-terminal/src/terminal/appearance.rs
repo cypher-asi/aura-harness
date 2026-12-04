@@ -24,6 +24,7 @@ impl Looks {
         let shown = Appearance {
             mode: theme.mode,
             borders: theme.borders,
+            tab_style: theme.tab_style,
             icon_font: false,
         };
         Self {
@@ -100,9 +101,14 @@ mod tests {
 
     #[test]
     fn a_given_theme_is_followed_as_its_mode() {
-        let looks = Looks::of(&Theme::cyber().with_panel_borders(false));
+        let theme = Theme::cyber()
+            .with_panel_borders(false)
+            .with_tab_style(crate::TabStyle::Bottom);
+        let looks = Looks::of(&theme);
         assert_eq!(looks.choice.theme().name, "cyber");
         assert!(!looks.choice.appearance().borders.main);
+        assert_eq!(looks.choice.appearance().tab_style, crate::TabStyle::Bottom);
+        assert_eq!(looks.choice.theme().tab_style, crate::TabStyle::Bottom);
         assert_eq!(looks.file.path(), None);
     }
 }

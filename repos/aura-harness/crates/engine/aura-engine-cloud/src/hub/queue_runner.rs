@@ -7,8 +7,11 @@
 //! which is captured at one size, so a new runner is resized to its own
 //! after it comes up. boxd reboots it for that, and the node the snapshot
 //! had running doesn't come back, so a runner whose node doesn't answer
-//! has it started before its claim. The repository's GitHub token reaches
-//! it only as its boxd secret, as for agent machines.
+//! has it started before its claim. Before the resize its node is made a
+//! systemd service ([`crate::queue_runner::boot`]): from then on every
+//! boot starts it, and it starts the runner it kept the spec of. The
+//! repository's GitHub token reaches it only as its boxd secret, as for
+//! agent machines.
 //!
 //! A runner made, or woken from sleep, whose node runs another aura than
 //! the hub's cloud build gets the hub's before it starts: the runner lands
@@ -40,10 +43,13 @@ use crate::error::{CloudError, CloudResult};
 use crate::github::RepoRef;
 use crate::machine_up::await_up;
 use crate::provider::{MachineInfo, MachineOrigin};
+use crate::queue_runner::boot::{install_unit_script, NODE_UNIT, NO_SYSTEMD};
 use crate::queue_runner::{choose_size, ensure_runner, runner_spec, Provisioned, RunnerPlan};
 
 /// Longest the runner's first clone may take.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// Longest installing the node's systemd unit may take.
+const UNIT_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 /// Longest a recycled runner's machine may take to go to sleep.
 const SLEEP_WAIT: Duration = Duration::from_secs(3 * 60);
 /// How often its state is read while it does.
@@ -200,6 +206,8 @@ impl CloudHub {
             Provisioned::Running(machine) => (machine, false),
         };
         await_up(provider.as_ref(), &machine.name, BootStage::Create, boot).await?;
+        // Before the resize, whose reboot then starts the node under systemd.
+        self.start_node_at_boot(&machine.name).await;
         let machine = self.sized(machine, plan.size, boot).await?;
         if self.fleet.start_node_unless_up(&machine.name).await? {
             tracing::info!(machine = %machine.name, "Started the merge queue runner's node: it didn't answer on its machine");
@@ -318,6 +326,38 @@ impl CloudHub {
 }
 
 impl CloudHub {
+    /// Make the node on the runner's `machine` a systemd service that
+    /// starts at every boot ([`crate::queue_runner::boot`]), so after a
+    /// reboot or a wake it starts the runner it kept the spec of without
+    /// the hub. Once per start, and idempotent. Best effort: a machine
+    /// that can't take it keeps the node's background start, which the
+    /// hub starts again when it doesn't answer, so a failure is logged
+    /// and the runner goes on.
+    async fn start_node_at_boot(&self, machine: &str) {
+        let script = install_unit_script();
+        let unit = Some(NODE_UNIT.as_bytes().to_vec());
+        let out = self
+            .fleet
+            .provider()
+            .exec(machine, &script, unit, UNIT_TIMEOUT)
+            .await;
+        match out {
+            Ok(out) if out.success() => {
+                if String::from_utf8_lossy(&out.stdout).contains(NO_SYSTEMD) {
+                    tracing::warn!(%machine, "The merge queue runner's machine has no systemd; its node doesn't start at boot");
+                } else {
+                    tracing::info!(%machine, "The merge queue runner's node starts at boot");
+                }
+            }
+            Ok(out) => {
+                tracing::warn!(%machine, stderr = %out.stderr_summary(300), "Could not make the merge queue runner's node start at boot");
+            }
+            Err(error) => {
+                tracing::warn!(%machine, %error, "Could not make the merge queue runner's node start at boot");
+            }
+        }
+    }
+
     /// Give the runner's machine a container engine, for the throwaway
     /// Postgres of aura-db's live tests (`scripts/queue-postgres.sh`).
     /// Best effort: without one those tests skip with a note, so a

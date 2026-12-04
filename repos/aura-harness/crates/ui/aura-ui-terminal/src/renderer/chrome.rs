@@ -102,6 +102,34 @@ pub(super) fn stacked_block<'a>(theme: &Theme) -> Block<'a> {
         .border_style(Style::default().fg(border_color(theme)))
 }
 
+/// Draw a rule across `inner`, the inside of the panel bordered by
+/// `panel`, on its row `y`, in the border's color: the divider between
+/// two parts of one panel's body. With the panel's borders on, its ends
+/// join the side borders; off, the rule stays and the sides stay blank,
+/// as the main panel's inline sections keep theirs.
+pub(super) fn render_divider(
+    frame: &mut Frame,
+    (panel, inner): (Rect, Rect),
+    y: u16,
+    theme: &Theme,
+) {
+    let style = Style::default().fg(border_color(theme));
+    let buf = frame.buffer_mut();
+    for x in inner.left()..inner.right() {
+        if let Some(cell) = buf.cell_mut((x, y)) {
+            cell.set_symbol("─").set_style(style);
+        }
+    }
+    if !theme.panel_borders || panel.width < 2 {
+        return;
+    }
+    for (x, joint) in [(panel.x, "├"), (panel.right() - 1, "┤")] {
+        if let Some(cell) = buf.cell_mut((x, y)) {
+            cell.set_symbol(joint).set_style(style);
+        }
+    }
+}
+
 /// A panel's border is dim gray. The accent outlines the selected tab,
 /// not the panel.
 pub(super) const fn border_color(theme: &Theme) -> Color {
@@ -149,8 +177,11 @@ impl Body {
     }
 
     /// The body of a list whose items take `item_rows` rows each, such as
-    /// a channel's MEMBERS, its `rows` cut to the whole items that fit at
-    /// the list pitch (see [`App::list_items`]): a terminal keeps them all.
+    /// a channel's MEMBERS, HISTORY and TASKS, its `rows` cut to the whole
+    /// items that fit at the list pitch (see [`App::list_items`]): a
+    /// terminal keeps them all. `item_rows` is the pitch an item counts
+    /// as, so lists that share a panel and pass the same count draw their
+    /// rows equally tall; a TASKS title that wraps past it still fits.
     pub(super) fn items(app: &mut App, (panel, rows): (Rect, Rect), item_rows: usize) -> Self {
         let item_rows = u16::try_from(item_rows).unwrap_or(1);
         Self::new(panel, app.list_items(panel, rows, item_rows))
@@ -221,6 +252,8 @@ impl Body {
     ) {
         let list = list.with_icons(app.host_icons());
         self.draw(frame, &list.lines(self.rows.width, theme), scroll, theme);
+        let heads = list.heading_lines(self.visible());
+        app.shape_list_band(self.rows, heads, self.pinned);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
                 frame.render_widget(Paragraph::new(line), row);

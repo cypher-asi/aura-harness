@@ -163,3 +163,41 @@ fn the_archive_button_is_the_small_button_where_the_offset_says() {
     ));
     assert_eq!(start + button.size.padding(), icon, "{:?}", text(&line));
 }
+
+/// The icon glyph's span of a row whose icon is `glyph`, hosted or not.
+fn icon_span(glyph: &str, icons: bool) -> Span<'static> {
+    let theme = Theme::default();
+    let icon = StatusIcon::new(glyph, Color::Gray).hosted(icons);
+    let cell = cell_style(&theme, CellState::Normal, Style::default());
+    let line = list_row(30, 0, icon, "name", cell, None);
+    line.spans[1].clone()
+}
+
+#[test]
+fn a_hosted_one_column_glyph_is_marked_to_be_centred() {
+    for glyph in ["●", "#", "@", "⠋"] {
+        let span = icon_span(glyph, true);
+        assert_eq!(span.content, glyph);
+        assert_eq!(span.style.underline_color, Some(ICON_MARK), "{glyph}");
+        let lead = icon_lead(
+            StatusIcon::new(glyph, Color::Gray).hosted(true),
+            Style::default(),
+        );
+        assert_eq!(lead[1].style.underline_color, Some(ICON_MARK), "{glyph}");
+    }
+}
+
+#[test]
+fn an_icon_a_two_column_glyph_or_a_terminal_row_is_never_marked() {
+    let chevron = aura_ui::icon::Icon::FoldOpen.hosted();
+    for (glyph, icons) in [
+        ("●", false),
+        ("#", false),
+        (chevron, true),
+        ("◜◝", true),
+        ("", true),
+    ] {
+        let span = icon_span(glyph, icons);
+        assert_ne!(span.style.underline_color, Some(ICON_MARK), "{glyph:?}");
+    }
+}

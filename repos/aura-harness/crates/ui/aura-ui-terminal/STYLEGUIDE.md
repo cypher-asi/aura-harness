@@ -160,7 +160,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
     both in red. Other harness notes keep `* ` in `muted`.
 
   The red is `failure_color(theme)` (`renderer/mod.rs`), the one the
-  input's `■ Stop` is drawn in, never a red of its own. Any new way an
+  input's `■` stop button is drawn in, never a red of its own. Any new way an
   agent fails uses it and the same red dot.
 - **Waiting for sign-in**: an agent the model refused for its sign-in
   (a 401, or a 403 that isn't Cloudflare's) is paused, not failed: its
@@ -270,7 +270,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   border to border, and the heads over a list's columns, such as LOG's
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
-  gap. The chat keeps its breathing room above the input.
+  gap. The chat runs flush too: its last line sits on the input.
 
 ### The Dock
 
@@ -328,9 +328,9 @@ Every panel has its own header bar above its body: a bordered frame of
 equal-width tab cells, then an info cell filling the rest of the width.
 Most tab bars spread their tabs over the whole width. The Kernel panel's
 KERNEL | MEMBERS | POLICIES | INBOX | MEMORY bar keeps its tabs at their own
-width and leaves the rest to the info cell, which shows the open tab's
-count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
-threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
+width and leaves the rest to the info cell. On POLICIES that cell shows the
+agent's `MODE/APPROVAL` on its right; the other tabs leave it empty and
+show no count of their rows. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
 without tabs (a record or file shown over the chat, a member's chat, a
 benchmark or a workflow) show a title on the left of the info cell. An
@@ -351,7 +351,7 @@ case matters in a path.
 
 ```text
 ┌──────────┬──────────┬──────────┬──────────┬────────────┐
-│  KERNEL  │▓MEMBERS ▓│ POLICIES │  INBOX   │   3 AGENTS │
+│  KERNEL  │▓MEMBERS ▓│ POLICIES │  INBOX   │            │
 └──────────┴──────────┴──────────┴──────────┴────────────┘
 ```
 
@@ -366,7 +366,7 @@ TOOLS rows mark each tool `✓`, `?` or `✗` in the accent, then give its
 state (`on`, `ask`, `off`) and the deciding rule in `muted`. Only what
 weakens the guardrails takes the accent: `yolo`, commands that can't be
 confined, no live prompts. The header's `MODE/APPROVAL` info stays
-`muted` like every other count.
+`muted`.
 
 The INBOX tab lists the threads of mail between the agents of the run,
 the most recently active first. A thread row starts with the unread dot
@@ -738,14 +738,35 @@ What the rows are depends on what the tab shows:
   chevron there, and a subagent the line from the member that spawned
   it.
 - **A channel's QUEUE** lists every merge, the one that changed last
-  (queued, started or finished) first, as `queue_status` does, under a
-  `MERGES INTO  main` section with the repo's folder, the `BROKEN`
-  section when the target fails its own checks, and the hold (`Held by
-  …`, then `Hold the queue` or `Resume the queue` as a link), then the
-  history (`History cleared by …` after a clear, and `Clear the history`
-  as a link while there are finished merges; it asks `y` to confirm),
-  each on a line of its own. The merges are under day headings (see
-  **Channel panel day headings**). Each merge is one list item of four
+  (queued, started or finished) first, as `queue_status` does, under
+  one `Merges into main` row with the first day's heading right under it
+  (see **Channel panel day headings**); nothing sits between them.
+  Decided: the row is the queue's head and carries its state and actions.
+  - **The row** is a shared `ListItem`, a list row's face, inset and icon
+    column, its name in the entries' title column. Its muted detail says
+    `held by <who>` while the queue is held, then why the target is
+    broken, joined with ` · ` and cut with `…`.
+  - **Broken:** when the queue found the target failing its own checks,
+    the icon column holds `StatusDot::Failed` (red `●`) and `broken` in
+    `error` stands before the buttons. In a panel too narrow for it,
+    `broken` gives way to the name and the red dot alone says so; the
+    entry's detail has `BROKEN` and the reason in full.
+  - **Buttons** at its right end, flush with the border, small icon-only
+    `Button`s (the desktop draws each as the `icon_button_side` square):
+    `Icon::Pause` (`⏸`) holds the queue, `Icon::Play` (`▶`) resumes a
+    held one, and `Icon::TrashCan` (`⌫`), shown only while there are
+    finished merges, clears the history (it asks `y` to confirm). Each
+    is a QUEUE link on its own columns, lit under the pointer.
+  - **Height:** the row is the head of the entries' band
+    (`App::list_items_led`, `ListBand::heads` `[0]`): on the desktop it
+    is a single-line list row (27 px at the default font, scaled with
+    the band's other rows as every list's are) and the first day's
+    heading starts at its bottom. A terminal draws it on its own row, the day on
+    the next.
+  - **Empty:** with no merge it leads one plain list, the last clear
+    (`History cleared by …`, shown only here) and where merges come from,
+    muted in the names' column. Without a known target, the note alone.
+  The merges are under day headings. Each merge is one list item of four
   rows (`QUEUE_ROWS`), drawn like MEMBERS:
   - **Row 1** is a `list_row`: the shared `StatusDot` in the icon
     column (`Waiting` queued, `Busy` testing, alone or in a batch,
@@ -780,6 +801,11 @@ What the rows are depends on what the tab shows:
   - **Under test:** a running merge's icon column is the spinner, `muted`,
     as a working member's is, in place of its dot; IN FLIGHT marks it
     the same until it goes silent, and the to-do drawer's merge row too.
+  - **In flight:** IN FLIGHT, pinned under the list while a merge waits
+    or runs, sits under a `─` rule in the panel's border color
+    (`chrome::render_divider`), joined to the side borders as `├`/`┤`
+    while the panel's borders are on and kept without them while off.
+    With nothing in flight the section and its rule are gone.
   - **Detail:** a click on an entry off its links highlights it and opens
     it over the chat, as a member's row opens that member's chat; QUEUE
     keeps its list beside it. The chat's bar reads `MERGE Q830
@@ -939,26 +965,26 @@ under a fold arrow, then the timeline, newest first.
   text on the column's first cell; prose, list markers and a code box's
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
-- **Room below**: once the conversation reaches it, a quarter of the
-  chat's rows (rounded down) stays blank under its last line, so new
-  text scrolls up with space below it instead of running into the
-  border. It has been a quarter since the rule began. The terminal
-  pane's output runs down to its prompt.
-- **Sending**: sending a message scrolls the chat so the message sits
-  at the top, under its frame's border, even when the chat was scrolled
-  up. The reply streams in below it and the view holds still. Once the
-  reply's last line reaches the blank room below, the chat follows the
-  end with that room kept blank, and the sent message scrolls up off
-  the top. Nothing jumps where one gives way to the other. A chat with
-  nothing sent yet starts at its first message.
+- **Flush ends**: no blank band at either end. Scrolled to the top,
+  the first message's first row is the body's first; scrolled to the
+  end, the last line (or the working line under it) is the body's last,
+  right on the input. No blank rows are added after the end, so there
+  is nothing past it to scroll into. A conversation shorter than the
+  body starts at its top, the blank below its end. The terminal pane's
+  output runs down to its prompt.
+- **Sending**: sending a message scrolls the chat to its end, even when
+  it was scrolled up; the message sits on the input and the reply
+  streams in under it, the chat following the end as it grows.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
   next command is typed, highlighted as a command, on the row after the
   last line, lined up with the output. Once the output fills the body it
-  scrolls up and the prompt keeps the body's last rows. While a command
-  runs, `■ Stop` sits at the prompt row's right end. A view over the chat
-  brings the input box back for as long as it covers the terminal.
+  scrolls up and the prompt keeps the body's last rows. No stop button
+  shows in the terminal, even while a command runs: the prompt takes the
+  whole row, Ctrl+T stops the command and Ctrl+C cancels. The stop
+  button is the CHAT tab's only. A view over the chat brings the input
+  box back for as long as it covers the terminal.
 
 ```text
 │  [u@h aura]$ echo hi                         │
@@ -1083,10 +1109,14 @@ under a fold arrow, then the timeline, newest first.
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
   A click on `+N more` expands a drawer, at most 20 rows tall
-  (`MAX_LOADED_ROWS`), and a `muted` `Show less` row under its last item,
-  where the items' text starts (`foreground` under the pointer,
-  `list_drawer::show_less_line`), takes it back to its first view with
-  `+N more` again.
+  (`MAX_LOADED_ROWS`). The to-do drawer then shows `less` in the same
+  header cell, a small button centred in the columns `+N more` took
+  (`list_drawer::Toggle::Less`), so it is as wide, styled and lit the
+  same and nothing beside it moves; a click on it takes the drawer back
+  to its first view with `+N more` again, as often as it is clicked.
+  The queued-messages panel instead has a `muted` `Show less` row under
+  its last item, where the items' text starts (`foreground` under the
+  pointer, `list_drawer::show_less_line`), that does the same.
 - **Plan row**: while the agent on screen works to a plan with a name,
   a bar sits straight under the Chat body, in the same column of
   borders, above the to-do drawer, the benchmark panel and the queued
@@ -1166,12 +1196,14 @@ under a fold arrow, then the timeline, newest first.
   `+N more` in the header, right-aligned before its buttons, counts the
   items left out. A click on it, or `Alt+M`, loads the next 20 items
   still open (`TODO_PAGE`): the drawer then lists them in order from
-  where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and `+N more`
-  counts the rest until nothing is left. Under the last item loaded, a
-  `muted` `Show less` row where the items' text starts (`foreground`
-  under the pointer) goes back to the first view, the same rows with
-  `+N more` again; `Alt+L` does the same. A maximized drawer, which
-  loads its items itself, has no `Show less`. The item under the pointer
+  where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and loads the
+  next 20 each time the last one loaded scrolls into view. Meanwhile the
+  header's `+N more` cell reads `less`, centred in the same columns and
+  in the same style (`foreground` under the pointer); a click on it, or
+  `Alt+L`, goes back to the first view, the same rows with `+N more`
+  again, and it keeps working as items are added or finish. A maximized
+  drawer, which loads its items itself, keeps `+N more` and has no
+  `less`. The item under the pointer
   fills all its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
   and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
   drawn. While its rows scroll the drawer keeps its full height, so
@@ -1363,7 +1395,12 @@ column with its panel; the agents panel stays.
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list
   handed over as a view (`Body::draw_rows`) follows `App::host_icons`
-  on its own. A heading may take
+  on its own. On the desktop a heading is as tall as a single-line row
+  and its label as big as an item's name, and a one-column mark in an
+  item's icon column (an agent's dot, the spinner, `#`, `@`) is centred
+  across the two-cell column, as the chevron and the other icons are
+  (`StatusIcon::hosted`, `ICON_MARK`), so the chevron lines up with the
+  dots and marks under it. A heading may take
   a blank row above or below and fills across on hover.
 - **Icons in a terminal** are the plain glyphs. A terminal whose font
   draws IBM Carbon at the icons' private-use codepoints (U+10F000 on)
@@ -1492,10 +1529,10 @@ grid's do: in pixels, the column's left edge is its first cell's
 sent message's band reaches two cells past the column on each side, as
 the grid's frame does; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
-first cell, as the grid's. It keeps the same blank room below
-(`HostedChat::room`, a quarter of the chat's rows) when it sits on the
-end, while a reply streams and after the window is resized, and follows
-the **Sending** rule above.
+first cell, as the grid's. It keeps the **Flush ends** rule above in
+pixels: scrolled to the top its first block's top is the body's top, and
+on the end its last block ends on the body's bottom (the working line a
+gap under it), while a reply streams and after the window is resized.
 
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen
@@ -1615,7 +1652,15 @@ the lists of the side and Kernel panels) is 1.5 rows tall, a two-line
 item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of
 its lines 1.25, and a QUEUE entry 4.5, each of its four lines 1.125, so
 the gap between any two items is the same. Text stays
-centred in its row. The terminal UI lays every list out through
+centred in its row. A heading (`ListRow::Heading`) and the item pinned
+under a list ("+ New channel") are always a single-line row tall, in a
+two-line or four-line list too: the list tells the window which of its
+drawn rows hold a heading's title and that the row under it is pinned
+(`ListBand::heads`, `ListBand::pinned`, through `App::shape_list_band`),
+and the window scales the items' lines, the headings and the pinned row
+by one factor so together they fill the panel, the pinned row down to
+the bottom border's stroke or to the panel's foot when its borders are
+off. The terminal UI lays every list out through
 `App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
 or `App::list_items` (several, via `Body::items` or
 `split_pinned_items`): the desktop sets a `ListPitch` of its cell height

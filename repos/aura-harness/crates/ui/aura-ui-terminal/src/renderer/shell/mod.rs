@@ -7,9 +7,9 @@
 //! ┌──────────────┐ ┌──────────────────────────────────────┐
 //! │ SETTINGS     │ │ NOTIFICATIONS                        │
 //! ├──────────────┤ ├──────────────────────────────────────┤
-//! │ Appearance   │ │    WHEN A LONG TURN ENDS             │
-//! │▓Notifications│ │    Terminal bell          on         │
-//! │ Keyboard     │ │▓   Alert after            10 s      ▓│
+//! │   Appearance │ │    WHEN A LONG TURN ENDS             │
+//! │▓  Notificati▓│ │ ●  Terminal bell  on                 │
+//! │   Keyboard   │ │▓   Alert after  10 s                ▓│
 //! └──────────────┘ └──────────────────────────────────────┘
 //!   ⌂    ☺    ⚙▓    qwen3:4b · auto thinking        ● Ready
 //! ```
@@ -17,22 +17,26 @@
 //! The dock's icons sit in the footer lane under the left panel
 //! ([`dock`]), so the left panel ends level with the main panel.
 //!
-//! Colors are the theme's: the picked row takes `selection` and
-//! `on_selection`, a hovered one `surface_hover`. Page headings are the
-//! design system's `ListHeading`s and account commands its `Button`s
-//! ([`page`]).
+//! Both panels are lists of the design system's shared rows, as CHANNELS
+//! is: each area and each page row a [`ListItem`](crate::view::ListItem),
+//! each page heading a `ListHeading`, built into a [`ListView`] and drawn
+//! through the panel [`Body`] at the list pitch ([`App::list_rows`]), so
+//! their rows are as tall, as padded and as lit as every other list's.
+//! The page's rows are built in [`page`].
 
 pub(super) mod dock;
 mod page;
 
-use super::chrome::render_body_block;
+use super::chrome::{render_body_block, Body, ScrollView};
 use super::header::{self, PanelHeader, Title};
 use super::panel_themes::PanelThemes;
 use super::tabs::Tabs;
+use crate::app::follow_selection;
 use crate::app::shell::{ScreenFocus, ShellHover};
-use crate::components::ROW_INSET;
+use crate::components::{CellState, StatusIcon};
+use crate::view::{ListItem, ListRow, ListView};
 use crate::{App, Pane, Theme};
-use ratatui::{layout::Rect, style::Style, Frame};
+use ratatui::{layout::Rect, Frame};
 
 /// Draw Profile or Settings in the left column `swarm` and the chat
 /// column `main`, each with its panel's theme, returning the main
@@ -56,14 +60,15 @@ pub(super) fn render_shell_screen(
     body
 }
 
-/// The bar of `pane`, covering `area`, titled `title`; returns the body.
+/// The bar of `pane`, covering `area`, titled `title`; returns the
+/// bordered body under the bar and the inside of its border.
 fn titled_panel(
     frame: &mut Frame,
     (pane, area): (Pane, Rect),
     title: &str,
     app: &mut App,
     theme: &Theme,
-) -> Option<Rect> {
+) -> Option<(Rect, Rect)> {
     let hosted = app.host_chrome();
     let (bar, body) = header::split(area, hosted);
     let bar_header = PanelHeader::<()> {
@@ -76,11 +81,52 @@ fn titled_panel(
         hosted,
     };
     header::show(frame, app, (pane, area, bar), &bar_header, theme);
-    render_body_block(frame, body, hosted, theme)
+    render_body_block(frame, body, hosted, theme).map(|inner| (body, inner))
 }
 
-/// The left panel: the app's name over its areas, the picked one
-/// filled. Returns where each area's row went.
+/// Draw `rows`, a whole list, inside `inner`, the border of `panel`,
+/// scrolled so row `keep` shows, as every panel list is drawn: its rows
+/// cut to the list pitch, its icons the front end's when it draws them,
+/// its scrollbar on the border. Returns each drawn row's full-width
+/// line with the row's index.
+///
+/// Every row here is one line (no item has a row under its name, no
+/// heading a blank row), so row `first + k` is drawn on line `k`.
+fn draw_list(
+    frame: &mut Frame,
+    (panel, inner): (Rect, Rect),
+    (rows, keep): (Vec<ListRow>, usize),
+    app: &mut App,
+    theme: &Theme,
+) -> Vec<(Rect, usize)> {
+    let body = Body::list(app, panel, inner);
+    let area = body.rows();
+    let total = rows.len();
+    let first = follow_selection(0, keep, body.visible(), total);
+    let shown: Vec<ListRow> = rows.into_iter().skip(first).take(body.visible()).collect();
+    let spots = (first..first + shown.len())
+        .zip(area.y..area.bottom())
+        .map(|(index, y)| (Rect::new(area.x, y, area.width, 1), index))
+        .collect();
+    let list = ListView {
+        rows: shown,
+        first,
+        total,
+        ..ListView::default()
+    }
+    .with_icons(app.host_icons());
+    let scroll = ScrollView {
+        total,
+        visible: body.visible(),
+        first,
+    };
+    body.draw(frame, &list.lines(area.width, theme), scroll, theme);
+    spots
+}
+
+/// The left panel: the app's name over its areas, each a list item, the
+/// picked one lit as CHANNELS lights the open channel. Returns where each
+/// area's row went.
 fn render_area_list(
     frame: &mut Frame,
     area: Rect,
@@ -88,41 +134,36 @@ fn render_area_list(
     theme: &Theme,
 ) -> Vec<(Rect, usize)> {
     let label = app.shell_app().label();
-    let Some(body) = titled_panel(frame, (Pane::Agents, area), label, app, theme) else {
+    let Some(panel) = titled_panel(frame, (Pane::Agents, area), label, app, theme) else {
         return Vec::new();
     };
     let screen = app.shell_screen().copied().unwrap_or_default();
-    let hovered = app.shell_hover();
-    let colors = &theme.colors;
-    let mut rows = Vec::new();
-    for (index, name) in app.shell_area_names().iter().enumerate() {
-        let y = body.y + 1 + u16::try_from(index).unwrap_or(u16::MAX);
-        if y >= body.bottom() {
-            break;
-        }
-        let row = Rect::new(body.x, y, body.width, 1);
-        let style = if index == screen.area {
-            let fill = if screen.focus == ScreenFocus::List {
-                colors.selection
-            } else {
-                colors.surface
-            };
-            Style::default().fg(colors.on_selection).bg(fill)
-        } else if hovered == Some(ShellHover::Area(index)) {
-            Style::default()
-                .fg(colors.list_primary)
-                .bg(colors.surface_hover)
-        } else {
-            Style::default().fg(colors.list_primary)
-        };
-        let buffer = frame.buffer_mut();
-        buffer.set_style(row, style);
-        let inset = u16::try_from(ROW_INSET).unwrap_or(1).min(row.width);
-        let room = usize::from(row.width - inset);
-        buffer.set_stringn(row.x + inset, y, name, room, style);
-        rows.push((row, index));
-    }
-    rows
+    let rows = area_rows(
+        app.shell_area_names(),
+        screen.area,
+        app.shell_hover(),
+        theme,
+    );
+    draw_list(frame, panel, (rows, screen.area), app, theme)
+}
+
+/// The areas `names` as list items: `picked` selected, the one under the
+/// pointer hovered, each with a blank icon column.
+fn area_rows(
+    names: &[&str],
+    picked: usize,
+    hover: Option<ShellHover>,
+    theme: &Theme,
+) -> Vec<ListRow> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let state = CellState::of(index == picked, hover == Some(ShellHover::Area(index)));
+            let icon = StatusIcon::new("", theme.colors.muted);
+            ListRow::Item(ListItem::new(state, icon, *name))
+        })
+        .collect()
 }
 
 /// The main panel: the picked area's name over its page. Returns its
@@ -139,7 +180,7 @@ fn render_page_panel(
         .get(screen.area)
         .copied()
         .unwrap_or_default();
-    let Some(body) = titled_panel(frame, (Pane::Chat, area), title, app, theme) else {
+    let Some(panel) = titled_panel(frame, (Pane::Chat, area), title, app, theme) else {
         return (area, Vec::new());
     };
     let rows = app.shell_page_rows();
@@ -153,6 +194,33 @@ fn render_page_panel(
         hovered,
         theme,
     };
-    let spots = page::render(frame.buffer_mut(), body, &rows, &look);
-    (body, spots)
+    let list = page::list_rows(&rows, &look);
+    let spots = draw_list(frame, panel, (list, picked.unwrap_or(0)), app, theme);
+    let pickable = spots
+        .into_iter()
+        .filter(|&(_, index)| rows.get(index).and_then(|row| row.action()).is_some())
+        .collect();
+    (panel.1, pickable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picked_area_is_selected_and_the_hovered_one_hovered() {
+        let theme = Theme::cyber();
+        let rows = area_rows(&["A", "B", "C"], 1, Some(ShellHover::Area(2)), &theme);
+        let states: Vec<CellState> = rows
+            .iter()
+            .filter_map(|row| row.item().map(|item| item.state))
+            .collect();
+        assert_eq!(
+            states,
+            [CellState::Normal, CellState::Selected, CellState::Hovered]
+        );
+        let item = rows[0].item().unwrap();
+        assert_eq!(item.name, "A");
+        assert_eq!(item.second, None);
+    }
 }

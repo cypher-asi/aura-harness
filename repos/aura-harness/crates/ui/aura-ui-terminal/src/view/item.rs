@@ -196,6 +196,13 @@ impl ListItem {
         lines
     }
 
+    /// How many rows the item takes ([`Self::lines`]), without drawing
+    /// them: its name's, then the row under it when it has one.
+    #[must_use]
+    pub fn height(&self) -> usize {
+        self.titles.len().max(1) + usize::from(self.second.is_some())
+    }
+
     /// The item's name row `width` columns wide.
     #[must_use]
     pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
@@ -234,7 +241,7 @@ impl ListItem {
         wrapped_list_row(
             width,
             self.depth,
-            self.icon.clone(),
+            self.icon.clone().hosted(self.icons),
             &self.titles,
             self.cell(theme),
             end,
@@ -287,7 +294,8 @@ impl ListItem {
             .bg
             .map_or_else(Style::default, |bg| Style::default().bg(bg));
         if self.state == CellState::Selected {
-            Span::styled(button.text(self.icons), fill.fg(theme.colors.on_selection))
+            let style = button.marked(fill.fg(theme.colors.on_selection));
+            Span::styled(button.text(self.icons), style)
         } else {
             button.span(theme, self.icons, fill)
         }
@@ -296,10 +304,11 @@ impl ListItem {
     /// The style of `button` on this row: the design system's button,
     /// lit under the pointer, or the selection's color on a selected row.
     fn item_button_style(&self, button: ItemButton, theme: &Theme) -> Style {
+        let drawn = button.kind.button().with_hover(button.hovered);
         if self.state == CellState::Selected {
-            Style::default().fg(theme.colors.on_selection)
+            drawn.marked(Style::default().fg(theme.colors.on_selection))
         } else {
-            button.kind.button().with_hover(button.hovered).style(theme)
+            drawn.style(theme)
         }
     }
 
@@ -314,7 +323,7 @@ impl ListItem {
             }
         };
         end = end.with_cloud(self.cloud.is_some());
-        let icon = self.icon.clone();
+        let icon = self.icon.clone().hosted(self.icons);
         let buttons: Vec<_> = self
             .buttons
             .iter()

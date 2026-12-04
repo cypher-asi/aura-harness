@@ -478,6 +478,10 @@ async fn run_headless(args: RunArgs) -> anyhow::Result<()> {
     let mut config = aura_node::NodeConfig::from_env();
     config.allow_unrestricted_full_access |= args.allow_unrestricted_full_access;
 
+    // The node's `/health` names the commit this binary was built from.
+    if let Some(sha) = aura_app::git_sha() {
+        aura_node::stamp_git_sha(sha);
+    }
     aura_node::Node::new(config).run().await
 }
 

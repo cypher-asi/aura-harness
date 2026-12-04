@@ -7,6 +7,8 @@ use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::style::{Color as TermColor, Style};
 
+mod content;
+mod icon_column;
 mod prose;
 
 const COLS: u16 = 20;

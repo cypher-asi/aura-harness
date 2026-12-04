@@ -1,6 +1,7 @@
 //! The queue runner on a bare origin, as the cloud machine runs it: it
 //! lands an entry at exactly the commit it tested, keeps its build cache
-//! warm across entries and restarts, and recovers an entry a crash cut off.
+//! warm across entries and restarts, and puts back uncharged an entry a
+//! planned stop cut off.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -12,7 +13,7 @@ use std::time::Duration;
 use support::*;
 
 /// Main gets a queue config whose test is `test`.
-fn main_tests_with(world: &World, test: &str) {
+pub(crate) fn main_tests_with(world: &World, test: &str) {
     let agent = &world.agent;
     git(agent, &["checkout", "-q", "-B", "setup", "origin/main"]);
     std::fs::create_dir_all(agent.join(".aura")).unwrap();
@@ -24,7 +25,7 @@ fn main_tests_with(world: &World, test: &str) {
     git(agent, &["push", "-q", "origin", "setup:main"]);
 }
 
-fn spec(world: &World) -> RunnerSpec {
+pub(crate) fn spec(world: &World) -> RunnerSpec {
     RunnerSpec {
         repo: world.hub.clone(),
         work: world.root.path().join("runner-work"),
@@ -33,14 +34,14 @@ fn spec(world: &World) -> RunnerSpec {
     }
 }
 
-async fn start(world: &World) -> QueueRunner {
+pub(crate) async fn start(world: &World) -> QueueRunner {
     QueueRunner::start(spec(world), None, LeaseTimes::default())
         .await
         .unwrap()
 }
 
 /// Wait until `branch`'s entry is `status`; panics after a minute.
-async fn wait_for(runner: &QueueRunner, branch: &str, status: MergeStatus) -> u32 {
+pub(crate) async fn wait_for(runner: &QueueRunner, branch: &str, status: MergeStatus) -> u32 {
     for _ in 0..1200 {
         let page = runner.page(100).await;
         let found = page
@@ -141,7 +142,7 @@ async fn the_build_cache_stays_warm_across_entries_and_restarts() {
 }
 
 #[tokio::test]
-async fn a_runner_cut_off_mid_check_recovers_the_entry_and_lands_it_once() {
+async fn planned_stops_mid_check_cost_no_attempt_and_the_entry_lands_once() {
     if !has_git() {
         return;
     }
@@ -156,25 +157,57 @@ async fn a_runner_cut_off_mid_check_recovers_the_entry_and_lands_it_once() {
         &format!("while [ ! -f \"{}\" ]; do sleep 0.05; done", go.display()),
     );
     let before = origin_main(&world);
+    let mut runner = start(&world).await;
+    runner
+        .enqueue(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    // Three restarts mid-check, as recycles and app restarts make them.
+    for _ in 0..3 {
+        wait_for(&runner, "aura/a", MergeStatus::Running).await;
+        runner.stop().await;
+        let attempts = wait_for(&runner, "aura/a", MergeStatus::Queued).await;
+        assert_eq!(attempts, 0, "a planned stop costs no attempt");
+        assert_eq!(origin_main(&world), before);
+        runner = start(&world).await;
+    }
+    std::fs::write(&go, "").unwrap();
+    let attempts = wait_for(&runner, "aura/a", MergeStatus::Merged).await;
+    runner.stop().await;
+
+    assert_eq!(attempts, 1, "only the run that landed counts");
+    let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
+    assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 1);
+}
+
+#[tokio::test]
+async fn a_stop_for_trouble_mid_check_costs_one_attempt() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let go = world.root.path().join("go");
+    main_tests_with(
+        &world,
+        &format!("while [ ! -f \"{}\" ]; do sleep 0.05; done", go.display()),
+    );
     let runner = start(&world).await;
     runner
         .enqueue(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
         .await
         .unwrap();
     wait_for(&runner, "aura/a", MergeStatus::Running).await;
-    // The machine goes down mid-check.
-    runner.stop().await;
-    drop(runner);
-    assert_eq!(origin_main(&world), before);
+    runner
+        .stop_for_trouble("restarted by the machine watchdog")
+        .await;
+    let attempts = wait_for(&runner, "aura/a", MergeStatus::Queued).await;
+    assert_eq!(attempts, 1, "a stop for trouble costs one attempt");
 
     let runner = start(&world).await;
     std::fs::write(&go, "").unwrap();
     let attempts = wait_for(&runner, "aura/a", MergeStatus::Merged).await;
     runner.stop().await;
-
-    assert_eq!(attempts, 2, "the cut-off run counts as one attempt");
-    let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
-    assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 1);
+    assert_eq!(attempts, 2, "the watchdog's stop and the landing");
 }
 
 #[tokio::test]

@@ -22,7 +22,7 @@ use super::text::Measure;
 use crate::{
     app::{
         scrollbar::{ScrollTarget, ScrollbarArea},
-        ChatTab, HoverTarget, Pane,
+        ChatTab, HoverTarget, Pane, TitleStyle,
     },
     App, Theme,
 };
@@ -38,7 +38,7 @@ use rows::{render_chat_lines, ChatRows};
 
 pub(crate) use live_tail::format_elapsed;
 pub(super) use prose::{pack_prose, prose_columns};
-pub(super) use text_area::{breathing_room, terminal_text_area};
+pub(super) use text_area::terminal_text_area;
 
 /// Render the Chat panel: a CHAT | TERMINAL | GRAPH header bar over the
 /// conversation, the terminal (its commands and output, then its prompt),
@@ -88,11 +88,9 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
         if !render_waiting(frame, app, padded, (terminal, &tail), theme) {
             let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
             if app.host_chat() && !terminal {
-                let room = breathing_room(usize::from(padded.height));
                 let place = crate::app::HandOver {
                     body,
                     text: padded,
-                    room: u16::try_from(room).unwrap_or(padded.height),
                     first: rows.first,
                 };
                 app.hand_over_chat(frame.buffer_mut(), place, &tail.lines, theme);
@@ -120,7 +118,8 @@ fn expand_button(app: &App, cell: Option<Rect>) -> header::ExpandButton {
 /// │ CHAT │ TERMINAL │ REVIEWER    RE36 · agent · #zode │ ⤢  ✕ │
 /// ```
 fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<HeaderInfo>)> {
-    let (name, about) = app.member_chat_title()?;
+    // The front end's bar leaves out the channel's `#slug`.
+    let (name, about) = app.member_chat_heading(!app.host_chrome())?;
     let short = app
         .member_chat()
         .and_then(|member| member.code.clone())
@@ -190,7 +189,17 @@ fn render_member_bar(
         scope: None,
         hosted,
     };
-    header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
+    let agent = header::AgentBar {
+        plan: app.header_plan().is_some(),
+        title: TitleStyle::AgentHeader,
+    };
+    header::show_agent(
+        frame,
+        app,
+        (Pane::Chat, panel, bar),
+        (&header, agent),
+        theme,
+    );
 }
 
 /// Columns the member chat's tabs take. The close button and the expand
@@ -220,11 +229,14 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
         _ => None,
     };
     let app_title = app.app_chat_title();
+    // The front end's bar ends in the PLAN button rather than the
+    // channel's name.
+    let channel_name = hosted && app.channel_app();
     let (title, info) = match &app_title {
         Some((name, about)) => (
             name.as_deref().map(header::Title::Name),
             Some(about)
-                .filter(|about| !about.trim().is_empty())
+                .filter(|about| !about.trim().is_empty() && !channel_name)
                 .map(|about| HeaderInfo {
                     text: about.clone(),
                     short: String::new(),
@@ -242,7 +254,17 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
         scope: None,
         hosted,
     };
-    header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
+    let agent = header::AgentBar {
+        plan: app.header_plan().is_some(),
+        title: TitleStyle::Boxed,
+    };
+    header::show_agent(
+        frame,
+        app,
+        (Pane::Chat, panel, bar),
+        (&header, agent),
+        theme,
+    );
 }
 
 /// Draw the benchmark, the flow or the run log when one of them takes the
@@ -335,7 +357,7 @@ fn render_chat_scroll(
     let last = view.total.saturating_sub(view.visible);
     let scrollbar = chat_scrollbar(ScrollTarget::Chat, (area, padded), view, last);
     app.set_chat_scrollbar(scrollbar, frame.buffer_mut());
-    let below = app.scroll_offset().saturating_sub(rows.padding);
+    let below = app.scroll_offset();
     render_lines_below_hint(frame, area, below, theme);
 }
 

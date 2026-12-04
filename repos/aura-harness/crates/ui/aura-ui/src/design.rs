@@ -51,6 +51,19 @@ pub fn fold_progress(since: Duration) -> f32 {
     1.0 - (1.0 - t.min(1.0)).powi(3)
 }
 
+/// The side, in whole pixels, of every icon button's square in a front
+/// end that draws pixels, for cells `cell_h` pixels tall: a quarter more
+/// than a row (23 px at the default 14 px font, whose cells are 18 px).
+/// The window's title bar boxes, the panel bars' icon boxes and every
+/// icon-only [`ButtonSize`] button are this square, with an
+/// [`IconSize::Large`] icon in the middle and no border. It is worked
+/// out from the font's cell, not the row's, so a taller list row keeps
+/// the same square.
+#[must_use]
+pub fn icon_button_side(cell_h: f32) -> f32 {
+    (cell_h * 1.25).round()
+}
+
 /// The two sizes of an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IconSize {
@@ -157,6 +170,15 @@ mod tests {
     fn large_buttons_pad_more_than_small_ones() {
         assert_eq!(ButtonSize::Small.padding(), 1);
         assert_eq!(ButtonSize::Large.padding(), 2);
+    }
+
+    #[test]
+    fn an_icon_buttons_square_is_a_quarter_taller_than_a_row_with_a_large_icon() {
+        let side = icon_button_side(18.0);
+        assert!((side - 23.0).abs() < f32::EPSILON);
+        let icon = IconSize::Large.pixels((8.4, 18.0), (side, side, 1.0));
+        assert!((icon - 16.0).abs() < f32::EPSILON);
+        assert!((icon_button_side(36.0) - 45.0).abs() < f32::EPSILON);
     }
 
     #[test]

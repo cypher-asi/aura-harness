@@ -119,7 +119,7 @@ async fn assign_now(
         .filter(Circle::coordinates)
         .ok_or_else(|| "assign: only a channel's coordinator assigns work".to_string())?;
     if args.withdraw {
-        return take_back(hub, caller, &circle, &args);
+        return take_back(hub, caller, &circle, &args).await;
     }
     let brief = brief_of(&args)?;
     refuse_fresh_follow_up(&args)?;
@@ -159,16 +159,36 @@ async fn assign_now(
             " Took the todo back from {}: what it hadn't started won't start.",
             codes(&circle, &taken_from)
         ));
+        said.push_str(&cancel_idle_starts(hub, caller, &circle, &taken_from).await);
     }
     Ok(said)
 }
 
+/// Cancel the start of each of `members`, of `circle`, whose todo the
+/// coordinator `caller` handed to another member, when that was all it
+/// had. Returns what the coordinator is told of them.
+async fn cancel_idle_starts(
+    hub: &AgentHub,
+    caller: AgentId,
+    circle: &Circle,
+    members: &[AgentId],
+) -> String {
+    let mut said = String::new();
+    for &member in members {
+        if let Some(start) = super::withdraw::cancel_start_if_idle(hub, caller, member).await {
+            said.push_str(&format!(" {}: {start}", codes(circle, &[member])));
+        }
+    }
+    said
+}
+
 /// `assign` with `withdraw`: take back what the coordinator `caller` gave
-/// the member `args.to` that it hasn't started.
+/// the member `args.to` that it hasn't started. A member still starting
+/// for only that work stops starting ([`super::withdraw::cancel_start_if_idle`]).
 ///
 /// # Errors
 /// What the coordinator is told when `to` names no member.
-fn take_back(
+async fn take_back(
     hub: &AgentHub,
     caller: AgentId,
     circle: &Circle,
@@ -180,15 +200,23 @@ fn take_back(
         .find(&to)
         .filter(|peer| peer.relation == Relation::Member)
         .ok_or_else(|| no_member(circle, &to))?;
-    let taken = super::withdraw::withdraw(hub, caller, peer.agent.agent_id);
+    let member = peer.agent.agent_id;
+    let taken = super::withdraw::withdraw(hub, caller, member);
     let who = peer.agent.full();
-    Ok(match taken {
+    let mut said = match taken {
         0 => format!("{who} owes you no assignment; nothing to take back."),
         n => format!(
             "Took back {n} assignment(s) from {who}: what it hasn't started won't start. Work \
              already under way is not stopped and still reports."
         ),
-    })
+    };
+    if taken > 0 {
+        if let Some(start) = super::withdraw::cancel_start_if_idle(hub, caller, member).await {
+            said.push(' ');
+            said.push_str(&start);
+        }
+    }
+    Ok(said)
 }
 
 /// The codes, as `circle` names them, of `agents`.

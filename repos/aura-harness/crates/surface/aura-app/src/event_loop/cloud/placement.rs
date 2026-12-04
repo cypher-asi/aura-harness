@@ -135,6 +135,8 @@ pub(super) fn place(
 ) {
     let agent = request.agent;
     let shared = Arc::clone(&state.cloud.shared);
+    // A member's start may be cancelled at any step ([`cancel_start`]).
+    let cancel = (start == Start::Member).then(|| shared.starts.begin(agent));
     // The local kernel must not write for it from here on, and
     // its machine traces the conversation as a run of its own.
     state.idle.remove(&agent);
@@ -148,6 +150,7 @@ pub(super) fn place(
             ui,
             shared,
             start,
+            cancel,
         };
         let (ok, note) = console
             .within(place_reported(placing, request, &boot))
@@ -166,11 +169,14 @@ pub(super) struct Placing {
     pub(super) ui: AgentUi,
     pub(super) shared: Arc<Shared>,
     pub(super) start: Start,
+    /// Cancels a member's start, which then fails nothing
+    pub(super) cancel: Option<CancellationToken>,
 }
 
 /// Place the agent `request` asks for, showing it on `boot`; whether it
 /// went, and what to say. A member's failed start is kept for the loop
-/// ([`super::member_start::settle_start`]) to fail or hold it by.
+/// ([`super::member_start::settle_start`]) to fail or hold it by; a
+/// cancelled one is not, whatever the placing came to.
 pub(super) async fn place_reported(
     placing: Placing,
     request: PlaceRequest,
@@ -181,11 +187,20 @@ pub(super) async fn place_reported(
         ui,
         shared,
         start,
+        cancel,
     } = placing;
     let agent = request.agent;
     let (watched, snapshot) = watch_snapshot_stage(boot);
-    let result = start_within(START_TIMEOUT, snapshot, hub.place(request, &watched)).await;
+    let placed = start_within(START_TIMEOUT, snapshot, hub.place(request, &watched));
+    let placed = until_cancelled(cancel.as_ref(), placed).await;
     drop(watched);
+    let result = match placed {
+        Some(result) if !cancel.as_ref().is_some_and(CancellationToken::is_cancelled) => result,
+        _ => {
+            info!(%agent, "placement cancelled");
+            return (false, CANCELLED_NOTE.to_string());
+        }
+    };
     if result.is_ok() {
         let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
         ui.send(UiCommand::SetSandboxRemote(root)).await;
@@ -294,12 +309,18 @@ pub(super) fn place_request(
     })
 }
 
-/// Archiving a cloud agent pulls its work and destroys its machine.
+/// Archiving a cloud agent pulls its work and destroys its machine. One
+/// whose start was cancelled is left to that start's letting go.
 pub(in crate::event_loop) fn on_archive(state: &LoopState<'_>, agents: &[AgentId]) {
     let Some(hub) = state.cloud.hub() else {
         return;
     };
-    for agent in agents.iter().copied().filter(|agent| hub.is_placed(*agent)) {
+    let starts = &state.cloud.shared.starts;
+    for agent in agents
+        .iter()
+        .copied()
+        .filter(|agent| hub.is_placed(*agent) && !starts.holds(*agent))
+    {
         let mark = MoveMark::take(&state.cloud.shared, agent);
         recall(state, &hub, agent, "agent archived", mark);
     }

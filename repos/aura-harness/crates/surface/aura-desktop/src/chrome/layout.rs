@@ -2,11 +2,11 @@
 //! is over.
 
 use super::tabs::TabStrip;
-use super::{Band, BarLayout, Boxed, Divider, Hit, Info, Layout, Model, SIDE};
+use super::{Band, BarLayout, Boxed, Divider, Hit, Info, Layout, Model, PLAN, SIDE};
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid;
 use crate::tab_bar::unit;
-use aura_ui_terminal::{Pane, PaneChrome, SideScope};
+use aura_ui_terminal::{Pane, PaneChrome, SideScope, TitleStyle};
 use ratatui::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
@@ -134,6 +134,9 @@ impl Layout {
         if bar.scope.is_some_and(|(scope, _)| scope.contains(at)) {
             return Some(Hit::Scope(bar.pane));
         }
+        if bar.plan.is_some_and(|plan| plan.contains(at)) {
+            return Some(Hit::Plan(bar.pane));
+        }
         Some(bar.tabs.hit(at).map_or(Hit::Bar(bar.pane), Hit::Tab))
     }
 }
@@ -181,6 +184,20 @@ impl Row {
             (rect, on)
         })
     }
+
+    /// A box as wide as `text`'s label at the right end, when `wanted`
+    /// and there is room: the PLAN box.
+    fn text_box(&mut self, wanted: bool, text: &str) -> Option<Rectangle> {
+        let w = self.width(text);
+        (wanted && self.end - self.start >= 3.0 * w).then(|| {
+            let rect = Rectangle::new(
+                Point::new(self.end - w, self.top),
+                Size::new(w, self.height),
+            );
+            self.end = rect.x - self.gap;
+            rect
+        })
+    }
 }
 
 /// The inside of a bar's frame, in pixels.
@@ -202,7 +219,7 @@ fn bar_rect(model: &Model, bar: Rect) -> Rectangle {
 fn row(model: &Model, rect: Rectangle) -> Row {
     let cell = model.metrics.cell;
     let unit = unit(&model.metrics);
-    let height = (cell.height * 1.25).round().min(rect.height - 4.0);
+    let height = aura_ui::design::icon_button_side(cell.height).min(rect.height - 4.0);
     let margin = ((rect.height - height) / 2.0).floor();
     Row {
         unit,
@@ -229,8 +246,58 @@ fn title_box(row: &Row, pane: &PaneChrome) -> (Option<Boxed>, f32) {
     let boxed = Boxed {
         rect,
         text: text.clone(),
+        style: TitleStyle::Boxed,
     };
     (Some(boxed), row.start + w + row.gap)
+}
+
+/// An agent's name in the middle of `rect`, the bar, when there is room
+/// for it between `from`, where the tabs left of it end, and the boxes at
+/// the right end of `row`: moved off the middle as far as it must, or
+/// left out.
+fn header_box(row: &Row, pane: &PaneChrome, rect: Rectangle, from: f32) -> Option<Boxed> {
+    let text = pane.title.as_ref()?;
+    let w = row.width(text);
+    let left = (rect.center_x() - w / 2.0)
+        .round()
+        .max(from)
+        .min(row.end - w);
+    (left >= from).then(|| Boxed {
+        rect: Rectangle::new(Point::new(left, row.top), Size::new(w, row.height)),
+        text: text.clone(),
+        style: TitleStyle::AgentHeader,
+    })
+}
+
+/// The bar's title and labelled tabs, and where the room after them
+/// starts. A boxed title goes first, the tabs after it; an agent's header
+/// goes in the middle, after tabs packed from the start, which so stay
+/// put whatever the name.
+fn title_and_tabs(
+    row: &Row,
+    pane: &PaneChrome,
+    rect: Rectangle,
+    tabs: &mut TabStrip,
+) -> (Option<Boxed>, f32) {
+    match pane.title_style {
+        TitleStyle::Boxed => {
+            let (title, x) = title_box(row, pane);
+            let x = tabs.place_labels(row, pane, x);
+            if title.is_none() && tabs.labels.is_empty() {
+                (title, row.start)
+            } else {
+                (title, x + row.gap)
+            }
+        }
+        TitleStyle::AgentHeader => {
+            let x = tabs.place_labels(row, pane, row.start);
+            let header = header_box(row, pane, rect, x);
+            let end = header
+                .as_ref()
+                .map_or(x, |header| header.rect.x + header.rect.width + row.gap);
+            (header, end + row.gap)
+        }
+    }
 }
 
 /// The panel's info, long or short, if one fits right of `after`.
@@ -257,14 +324,9 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
         .expand
         .and_then(|expanded| Some((row.square(true)?, expanded)));
     let scope = pane.scope.and_then(|on| row.scope(on));
+    let plan = row.text_box(pane.plan, PLAN);
     let mut tabs = TabStrip::place_icons(&mut row, pane);
-    let (title, x) = title_box(&row, pane);
-    let x = tabs.place_labels(&row, pane, x);
-    let after = if title.is_none() && tabs.labels.is_empty() {
-        row.start
-    } else {
-        x + row.gap
-    };
+    let (title, after) = title_and_tabs(&row, pane, rect, &mut tabs);
     let info = info(model, pane, &row, rect, after);
     BarLayout {
         pane: pane.pane,
@@ -275,5 +337,6 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
         close,
         expand,
         scope,
+        plan,
     }
 }

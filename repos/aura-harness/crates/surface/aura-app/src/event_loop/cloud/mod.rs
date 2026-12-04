@@ -57,6 +57,7 @@ use crate::cloud::{CloudHub, PlaceRequest, RemoteEvent};
 
 mod blocked_starts;
 mod boot;
+mod cancel_start;
 pub(in crate::event_loop) mod canceller;
 mod copy_note;
 mod disk_watch;
@@ -101,6 +102,8 @@ use blocked_starts::{start_within, watch_snapshot_stage, StartFailure};
 #[cfg(test)]
 pub(super) use boot::{fail_start_events, show_start_events, show_turn_events};
 use boot::{BootConsoleUi, BootKind};
+pub(in crate::event_loop) use cancel_start::{cancel_start, is_letting_go, start_under_way};
+use cancel_start::{settled_cancelled, until_cancelled, Starts, CANCELLED_NOTE};
 pub(super) use ended::handle_ended;
 pub(in crate::event_loop) use machine::node_offers_ship;
 use machine::MachineRows;
@@ -178,6 +181,8 @@ struct Shared {
     plans: Mutex<std::collections::HashMap<AgentId, Vec<(String, String)>>>,
     /// Moves and destroys the user was warned of, until asked again
     confirms: move_anyway::Confirms,
+    /// Member starts under way, each cancellable ([`cancel_start`])
+    starts: Starts,
 }
 
 impl Shared {

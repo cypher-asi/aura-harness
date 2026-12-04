@@ -57,6 +57,9 @@ impl UiCommandSink {
             return;
         };
         self.state.plan_path = Some(path.to_string());
+        if let Some(hub) = self.plan.hub.hub() {
+            hub.set_turn_plan(self.plan.agent, Some(path.to_string()));
+        }
         // A new plan is not the one being built.
         self.plan.building = None;
         self.plan.tasks.set_plan(self.plan.agent, path).await;

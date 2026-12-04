@@ -167,7 +167,7 @@ fn app() -> &'static App {
     static APP: OnceLock<App> = OnceLock::new();
     APP.get_or_init(|| App {
         version: env!("CARGO_PKG_VERSION"),
-        git: option_env!("AURA_GIT_SHA").filter(|sha| !sha.is_empty()),
+        git: crate::git_sha(),
         built_at: std::env::current_exe()
             .and_then(std::fs::metadata)
             .and_then(|meta| meta.modified())

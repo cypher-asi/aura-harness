@@ -5,9 +5,7 @@
 //! MEMBERS draws its members (see `rows` and `list`):
 //!
 //! ```text
-//!   MERGES INTO  main
-//!   ~/code/zode
-//!   Hold the queue
+//!     Merges into main                          ⏸  ⌫
 //!  ▾  TODAY
 //!  ●  queue-agent-links-rus206          RUS206
 //!     aura/queue-agent-links-rus206
@@ -18,27 +16,24 @@
 //!     q15 · failed 5 minutes ago · attempt 2
 //!     parser::escapes
 //! 150 older merges
-//!
+//! ───────────────────────────────────────────────
 //! IN FLIGHT  1 testing · 1 waiting
 //!   ◐ queue-agent-links-rus206   2 min · ~9 min left
 //!     build    ████░░░░░░░░░░░░░░░░ compiling aura-app
 //! ```
-//! Above the list, on lines of their own, a section names the branch
-//! merges land on with the repo's folder under it, then why the target is
-//! broken when the queue found it so (`BROKEN`, with a failed dot), and
-//! the queue's hold: who held it and the link that resumes it, else the
-//! link that holds it; then when the history was last cleared and the
-//! link that clears it (see `history`). Its sections are headed as the
-//! side panel's lists head theirs (`Info::list_headings`), each action is
-//! a small button (see `buttons`), and no blank row parts them from the
-//! list's first day. They are a document, so each
-//! stays one grid row tall on the desktop; the list goes through
-//! `App::list_items`, so its items are drawn taller there.
+//! On top, `Merges into main` names the branch merges land on (see
+//! `target`): a list row whose detail says who held the queue and why
+//! the target is broken, with a failed dot and `broken` when it is, and
+//! icon buttons at its right end that hold or resume the queue and clear
+//! its history. The first day's heading is right under it: it leads the
+//! list's band (`App::list_items_led`), so on the desktop it is a
+//! single-line row tall and the list's items are drawn taller under it.
 //! Under the list, `N older merges` says how many the session has not
 //! sent yet; the last row coming on screen asks for the next page. A
 //! click on a day's heading folds or opens the day.
 //!
-//! Under it all, `IN FLIGHT` (see `in_flight`) has a bar for each merge
+//! Under it all, below a rule in the panel's border color, `IN FLIGHT`
+//! (see `in_flight`) has a bar for each merge
 //! waiting or running, and a running merge's last row says what it does
 //! now, as its live feed said last; `MergeLive` commands bring the feed
 //! between whole queues.
@@ -55,14 +50,14 @@
 //! redraws then, not every frame.
 //!
 //! Only the dots are colored, and an agent link under the pointer;
-//! nothing is bold. Without a queue, or with nothing in it, a note says
-//! where merges come from.
+//! nothing is bold. With nothing in it, the target's row leads a note
+//! saying where merges come from; without a known target the note alone.
 
 use super::chrome::{pad_sides, Body};
 use crate::app::agent_links::agent_link_id;
 use crate::app::{HoverTarget, Pane, QueueLink};
 use crate::components::{Info, InfoDoc, StatusDot, Value};
-use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, RunOutputView};
+use crate::events::{MergeEntryView, MergeQueueView, RunOutputView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use chrono::{DateTime, Local};
 use ratatui::{layout::Rect, text::Line, Frame};
@@ -77,6 +72,7 @@ mod history;
 pub(super) mod in_flight;
 mod list;
 mod rows;
+mod target;
 mod timing;
 
 pub(super) use detail::state_dot;
@@ -210,10 +206,23 @@ pub(super) fn render_channel_queue(
     let width = usize::from(pad_sides(inner).width);
     match queue.as_ref().filter(|queue| !queue.entries.is_empty()) {
         Some(queue) => list::render_list(frame, (area, inner), app, theme, (queue, look)),
-        None => {
-            let doc = empty_doc(queue.as_ref(), width, theme, look);
-            draw_doc(frame, (area, inner), app, theme, doc);
-        }
+        None => match queue
+            .as_ref()
+            .filter(|queue| !queue.target.trim().is_empty())
+        {
+            Some(queue) => {
+                let pen = target::Pen {
+                    look,
+                    theme,
+                    icons: app.host_icons(),
+                };
+                target::render_empty(frame, (area, inner), app, pen, queue);
+            }
+            None => {
+                let doc = empty_doc(queue.as_ref(), width, theme, look);
+                draw_doc(frame, (area, inner), app, theme, doc);
+            }
+        },
     }
 }
 
@@ -323,8 +332,9 @@ fn draw_doc(
     body.draw_doc(frame, app, (tab, first), (doc.lines, doc.doc), theme);
 }
 
-/// The lines above the list, or what an empty queue says, `width`
-/// columns wide.
+/// What QUEUE says above or instead of its list, `width` columns wide:
+/// the target's row, then the note an empty queue has; the note alone
+/// without a known target.
 #[cfg(test)]
 pub(super) fn queue_lines(
     queue: Option<&MergeQueueView>,
@@ -332,39 +342,34 @@ pub(super) fn queue_lines(
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     let look = QueueLook::at(Local::now());
-    match queue.filter(|queue| !queue.entries.is_empty()) {
-        Some(queue) => head_doc(queue, width, theme, look).lines,
-        None => empty_doc(queue, width, theme, look).lines,
+    let pen = target::Pen {
+        look,
+        theme,
+        icons: false,
+    };
+    let row = Rect::new(0, 0, u16::try_from(width).unwrap_or(u16::MAX), 1);
+    let head = queue.and_then(|queue| target::target_row(queue, pen, row));
+    let Some(head) = head else {
+        return empty_doc(queue, width, theme, look).lines;
+    };
+    let mut lines = vec![head.line];
+    if let Some(queue) = queue.filter(|queue| queue.entries.is_empty()) {
+        lines.extend(target::note_lines(queue, pen, width).0);
     }
+    lines
 }
 
-/// What QUEUE shows without an entry: its target and hold, then where
-/// merges come from.
+/// What QUEUE says while it does not know its target: where merges come
+/// from.
 fn empty_doc(
     queue: Option<&MergeQueueView>,
     width: usize,
     theme: &Theme,
     look: QueueLook<'_>,
 ) -> QueueDoc {
-    let mut marks = Marks::new(look, theme);
+    let marks = Marks::new(look, theme);
     let mut info = doc_info(width, theme);
-    if let Some(queue) = queue {
-        target_section(&mut info, queue);
-        hold_lines(&mut info, queue, &mut marks);
-        history::history_lines(&mut info, queue, &mut marks);
-    }
     info.note(&history::no_merges(queue));
-    marks.into_doc(info.into_parts())
-}
-
-/// The lines above the list: the target, BROKEN and the hold, with the
-/// first entry right under them.
-fn head_doc(queue: &MergeQueueView, width: usize, theme: &Theme, look: QueueLook<'_>) -> QueueDoc {
-    let mut marks = Marks::new(look, theme);
-    let mut info = doc_info(width, theme);
-    target_section(&mut info, queue);
-    hold_lines(&mut info, queue, &mut marks);
-    history::history_lines(&mut info, queue, &mut marks);
     marks.into_doc(info.into_parts())
 }
 
@@ -377,28 +382,13 @@ fn doc_info(width: usize, theme: &Theme) -> Info<'_> {
         .list_headings()
 }
 
-/// `MERGES INTO  main`, then the repo's folder under it, where its cloud
-/// runner lands merges (or why they wait), and BROKEN; nothing for a
-/// queue whose target is not known yet.
-fn target_section(info: &mut Info<'_>, queue: &MergeQueueView) {
-    let target = queue.target.trim();
-    if target.is_empty() {
-        return;
-    }
-    info.section("MERGES INTO", Some(target));
-    if !queue.repo.trim().is_empty() {
-        info.item(queue.repo.trim(), None);
-    }
-    if let Some(runner) = queue.runner.as_deref().filter(|r| !r.trim().is_empty()) {
-        info.text(runner.trim(), Value::Plain);
-    }
-    broken_section(info, queue);
-}
-
 /// Why the target is broken, under a failed dot, when the queue found it
 /// failing its own checks.
 fn broken_section(info: &mut Info<'_>, queue: &MergeQueueView) {
     let target = queue.target.trim();
+    if target.is_empty() {
+        return;
+    }
     if let Some(broken) = queue.broken.as_deref().filter(|b| !b.trim().is_empty()) {
         info.marked_section(StatusDot::Failed, "BROKEN", Some(target));
         info.text(&format!("{target} is broken: {broken}"), Value::Plain);
@@ -412,21 +402,4 @@ fn older_merges(older: u64) -> String {
         1 => "1 older merge".to_string(),
         n => format!("{n} older merges"),
     }
-}
-
-/// The queue's hold by hand, if one, and the button that holds or
-/// resumes it.
-fn hold_lines(info: &mut Info<'_>, queue: &MergeQueueView, marks: &mut Marks<'_>) {
-    if queue.target.trim().is_empty() {
-        return;
-    }
-    let (action, label) = match queue.paused.as_deref() {
-        Some(paused) => {
-            info.text(&format!("Held by {paused}"), Value::Plain);
-            ("resume", "Resume the queue")
-        }
-        None => ("hold", "Hold the queue"),
-    };
-    let button = (buttons::label(label), queue_action_url(action, None));
-    buttons::add_button(info, marks, button);
 }

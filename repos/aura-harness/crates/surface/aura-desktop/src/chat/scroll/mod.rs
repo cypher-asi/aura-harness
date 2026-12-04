@@ -10,14 +10,12 @@
 //! between rows is scaled the same way, so a scroll moves without a jump
 //! where the App takes its next row.
 //!
-//! Following the end, the chat keeps the grid's rule
-//! (`renderer/chat_panel/rows.rs::end_padding`): the head, the latest
-//! message the user sent (or the first block when none was), sits at the
-//! top of the body and the reply streams in below it with the view
-//! still. Once the end would reach the blank bottom quarter
-//! ([`Scroll::room`]), the end sits on that room's top edge and the head
-//! scrolls up off the top. Both put the end in the same place at the
-//! crossover, so nothing jumps.
+//! The blocks run flush to the body's edges: scrolled to the top, the
+//! first block's top is the body's top; following the end, the last
+//! block ends on the body's bottom (above the working line, when there
+//! is one), right on the input. No blank band is kept at either end. A
+//! conversation shorter than the body sits at its top, the blank below
+//! its end.
 //!
 //! Scrolled near the end, the blocks under the anchor may end higher
 //! than following would put the end when they are shorter in pixels than
@@ -25,7 +23,7 @@
 //! than the end.
 
 use super::look::Spacing;
-use aura_ui_terminal::view::chat::{BlockRole, ChatAnchor, ChatBlock, HostedChat};
+use aura_ui_terminal::view::chat::{ChatAnchor, ChatBlock, HostedChat};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -37,18 +35,9 @@ pub struct Scroll {
     /// The body's top and the bottom blocks may reach, in pixels
     pub top: f32,
     pub bottom: f32,
-    /// Pixels kept blank above `bottom` while following the end
-    pub room: f32,
     /// Pixels of a grid row the chat is drawn higher than its rows say,
     /// the glide's slide
     pub slide: f32,
-}
-
-impl Scroll {
-    /// The lowest the conversation's end comes while following.
-    fn limit(&self, space: Spacing) -> f32 {
-        self.bottom - self.room.max(space.pad / 2.0)
-    }
 }
 
 /// Blocks on screen with the top of each, in order.
@@ -98,7 +87,7 @@ fn from_anchor(
     // Pixels per grid row of the anchor block, for the slide.
     #[allow(clippy::cast_precision_loss)]
     let scale = unit / (anchor.of.max(1) as f32 * space.cell_h);
-    let mut y = scroll.top + space.pad / 2.0 - anchor.share() * unit - scroll.slide * scale;
+    let mut y = scroll.top - anchor.share() * unit - scroll.slide * scale;
     let mut placed = Vec::new();
     for (index, block) in blocks.iter().enumerate().skip(first) {
         if index > first || first > 0 {
@@ -115,34 +104,29 @@ fn from_anchor(
 }
 
 /// The blocks as the chat follows its end, and where the end is: the
-/// head at the top as a jump puts a block, unless the blocks from it
-/// down pass the room line, when the end sits on that line.
+/// last block ends on the bottom, unless the whole conversation is
+/// shorter than the body, when it starts on the top instead.
 fn follow(
     blocks: &[Arc<ChatBlock>],
     space: Spacing,
     scroll: Scroll,
     height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> (Placed, f32) {
-    let limit = scroll.limit(space);
-    let head = (blocks.iter())
-        .rposition(|block| block.role == BlockRole::User)
-        .unwrap_or(0);
-    let mut y = scroll.top + space.pad / 2.0;
-    let mut placed = Vec::new();
-    for (index, block) in blocks.iter().enumerate().skip(head) {
-        if index > 0 {
-            y += space.gap;
-        }
-        placed.push((block.id, y));
-        y += height_of(block);
-        if y > limit {
-            return (from_end(blocks, space, scroll.top, limit, height_of), limit);
-        }
+    let mut placed = from_end(blocks, space, scroll.top, scroll.bottom, height_of);
+    let short = placed.len() == blocks.len();
+    let lift = match placed.first() {
+        Some((_, first)) if short => (first - scroll.top).max(0.0),
+        Some(_) => 0.0,
+        None => return (placed, scroll.top),
+    };
+    for (_, top) in &mut placed {
+        *top -= lift;
     }
-    (placed, y)
+    (placed, scroll.bottom - lift)
 }
 
-/// The blocks up from the end, the last one ending on `end`.
+/// The blocks up from the end, the last one ending on `end`, as far up
+/// as `top`.
 fn from_end(
     blocks: &[Arc<ChatBlock>],
     space: Spacing,

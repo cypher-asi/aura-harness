@@ -41,6 +41,8 @@ pub(crate) enum RowAction {
     AccountDetails,
     /// Day or night mode
     Night,
+    /// How the panels' tabs are drawn
+    TabStyle,
     /// One top-level panel's border lines
     PanelBorder(aura_ui::BorderPanel),
     /// Whether the terminal's font draws Carbon's icons
@@ -65,14 +67,6 @@ pub(crate) enum RowAction {
     NotifyAfter,
 }
 
-impl RowAction {
-    /// Whether the row does something once, as a button does, rather
-    /// than step a value: signing in or out and the account's details.
-    pub(crate) const fn is_command(self) -> bool {
-        matches!(self, Self::SignIn | Self::SignOut | Self::AccountDetails)
-    }
-}
-
 /// What kind of row it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowKind {
@@ -85,7 +79,9 @@ pub(crate) enum RowKind {
     Control(RowAction),
 }
 
-/// One row of a page: a label, and a value at the right of it.
+/// One row of a page: a label, and a value said after it. The renderer
+/// draws it as a shared list item, the label its name and the value its
+/// detail, the tone a status dot in its icon column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PageRow {
     pub(crate) label: String,
@@ -122,7 +118,7 @@ impl PageRow {
         }
     }
 
-    /// This row with its value drawn in `tone`.
+    /// This row with its value in `tone`, shown as its status dot.
     pub(crate) const fn tone(mut self, tone: Value) -> Self {
         self.tone = tone;
         self
@@ -138,7 +134,7 @@ impl PageRow {
 }
 
 /// A control row that turns something on or off, its value `on` or
-/// `off`, in the accent while on.
+/// `off`, with the accent dot while on.
 pub(crate) fn on_off_row(label: &str, on: bool, action: RowAction) -> PageRow {
     PageRow::control(label, if on { "on" } else { "off" }, action).tone(Value::flag_if(on))
 }

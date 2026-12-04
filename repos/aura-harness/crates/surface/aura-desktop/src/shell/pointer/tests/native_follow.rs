@@ -1,6 +1,7 @@
-//! The native chat following its end: a message sent comes to the top of
-//! the chat, and the reply streams in below it with the view still until
-//! it reaches the blank bottom quarter.
+//! The native chat's scroll bounds, on the real painter: scrolled to the
+//! top, the first block sits on the body's top; following the end, the
+//! last block ends on the body's bottom (the working line under it, when
+//! there is one), right on the input. No blank band shows at either end.
 
 use super::native_chat::native;
 use super::*;
@@ -9,6 +10,10 @@ use aura_ui::events::{MessageData, MessageRole};
 use aura_ui_terminal::view::chat::{BlockRole, HostedChat};
 
 const NONE: ModifiersState = ModifiersState::empty();
+
+/// Within this many pixels counts as on the edge: tops are rounded to
+/// whole pixels when painted.
+const ON: f32 = 0.5;
 
 fn view(stage: &Stage) -> &HostedChat {
     stage
@@ -28,9 +33,8 @@ fn last_of(stage: &Stage, role: BlockRole) -> u64 {
         .expect("a block of the role")
 }
 
-/// [`native`]'s chat with 40 notes under it, scrolled up from its end,
-/// then a message typed and sent with Enter.
-fn sent_from_scrolled_up() -> Stage {
+/// [`native`]'s chat with 40 notes under it, at its end.
+fn with_notes() -> Stage {
     let mut stage = native();
     let notes = (0..40).map(|i| {
         UiCommand::ShowMessage(MessageData::new(
@@ -40,6 +44,14 @@ fn sent_from_scrolled_up() -> Stage {
     });
     stage.shell.commands(notes);
     stage.draw();
+    stage.draw();
+    stage
+}
+
+/// [`with_notes`] scrolled up from its end, then a message typed and
+/// sent with Enter.
+fn sent_from_scrolled_up() -> Stage {
+    let mut stage = with_notes();
     stage.shell.tabs.front_mut().tui.scroll_up(12);
     stage.draw();
     assert!(!view(&stage).following, "scrolled up");
@@ -50,68 +62,24 @@ fn sent_from_scrolled_up() -> Stage {
     stage
 }
 
-#[test]
-fn a_sent_message_comes_to_the_top_of_the_chat() {
-    let stage = sent_from_scrolled_up();
-    assert!(view(&stage).following, "sending follows the end");
-    let sent = last_of(&stage, BlockRole::User);
+/// Whether the topmost block on screen starts on the body's top or, the
+/// block above it off the top, at most the gap between two blocks under
+/// it.
+fn top_filled(stage: &Stage) -> bool {
     let chat = stage.shell.painter.chat();
     let (top, _) = chat.body();
-    let head = chat.top_of(sent).expect("the sent message shows");
-    let cell = stage.shell.metrics.cell;
-    assert!(
-        head > top && head < top + 2.0 * cell.height,
-        "at the top: {head} under {top}"
-    );
-    let blocks = &view(&stage).doc.blocks;
-    let above = blocks[blocks.len() - 2].id;
-    assert!(chat.top_of(above).is_none(), "nothing above it shows");
+    let first = (view(stage).doc.blocks.iter())
+        .find_map(|block| chat.top_of(block.id))
+        .expect("a block shows");
+    first <= top + stage.shell.metrics.cell.height + ON
 }
 
-#[test]
-fn the_reply_streams_below_the_sent_message_until_it_reaches_the_room_below() {
-    let mut stage = sent_from_scrolled_up();
-    let sent = last_of(&stage, BlockRole::User);
-    let head = stage.shell.painter.chat().top_of(sent).unwrap();
-    let cell = stage.shell.metrics.cell;
-    stage.shell.commands([UiCommand::StartStreaming]);
-    let (mut still, mut line) = (false, None::<f32>);
-    for i in 0..60 {
-        let text = format!("\n\nline {i:02}");
-        stage.shell.commands([UiCommand::AppendText(text)]);
-        stage.draw();
-        let chat = stage.shell.painter.chat();
-        let (_, bottom) = chat.body();
-        let room = f32::from(view(&stage).room) * cell.height;
-        let reply = last_of(&stage, BlockRole::Agent);
-        let end = chat.bottom_of(reply).expect("the reply shows");
-        assert!(
-            end <= bottom - room + 0.5,
-            "{end} in the room over {bottom}"
-        );
-        match chat.top_of(sent) {
-            Some(top) if (top - head).abs() < 0.5 => still = true,
-            moved => {
-                assert!(moved.is_none_or(|top| top < head), "it moves up");
-                // Following, the end keeps to the room's top edge.
-                let (end, room_line) = end_and_room_line(&stage);
-                assert!((end - room_line).abs() < 0.5, "{end} off {room_line}");
-                line = Some(end);
-            }
-        }
-    }
-    assert!(still, "the view held still while the reply was short");
-    assert!(line.is_some(), "the reply outgrew the space above the room");
-}
-
-/// Where the reply's end is drawn and where following should keep it:
-/// the room's top edge, less the working line a row under the reply.
-fn end_and_room_line(stage: &Stage) -> (f32, f32) {
+/// Where the last block is drawn to, and where it should end at the end:
+/// the body's bottom, less the working line a gap under the last block.
+fn end_and_line(stage: &Stage) -> (f32, f32) {
     let chat = stage.shell.painter.chat();
     let (_, bottom) = chat.body();
     let row = stage.shell.metrics.cell.height;
-    let room = f32::from(view(stage).room) * row;
-    assert!(room > 0.0, "a room is kept");
     let tail = view(stage).tail.len();
     #[allow(clippy::cast_precision_loss)]
     let working = if tail > 0 {
@@ -119,13 +87,80 @@ fn end_and_room_line(stage: &Stage) -> (f32, f32) {
     } else {
         0.0
     };
-    let reply = last_of(stage, BlockRole::Agent);
-    let end = chat.bottom_of(reply).expect("the reply shows");
-    (end, bottom - room - working)
+    let last = view(stage).doc.blocks.last().expect("a block").id;
+    let end = chat.bottom_of(last).expect("the last block shows");
+    (end, bottom - working)
 }
 
 #[test]
-fn the_room_below_holds_after_resizing_and_clicks_hit_what_is_drawn() {
+fn scrolled_to_the_top_the_first_block_is_on_the_body_top() {
+    let mut stage = with_notes();
+    stage.shell.tabs.front_mut().tui.scroll_up(10_000);
+    stage.draw();
+    stage.draw();
+    assert!(!view(&stage).following, "scrolled up");
+    let chat = stage.shell.painter.chat();
+    let (top, _) = chat.body();
+    let first = view(&stage).doc.blocks[0].id;
+    let at = chat.top_of(first).expect("the first block shows");
+    assert!(
+        (at - top).abs() < ON,
+        "the first block at {at}, the body at {top}"
+    );
+}
+
+#[test]
+fn at_the_end_the_last_block_is_on_the_body_bottom() {
+    let stage = with_notes();
+    assert!(view(&stage).following, "at the end");
+    let (end, line) = end_and_line(&stage);
+    assert!(
+        (end - line).abs() < ON,
+        "the end at {end}, the bottom at {line}"
+    );
+    assert!(top_filled(&stage), "nothing blank above");
+}
+
+#[test]
+fn a_short_chat_sits_on_the_body_top() {
+    let stage = native();
+    let chat = stage.shell.painter.chat();
+    let (top, bottom) = chat.body();
+    let first = view(&stage).doc.blocks[0].id;
+    let at = chat.top_of(first).expect("the first block shows");
+    assert!(
+        (at - top).abs() < ON,
+        "the first block at {at}, the body at {top}"
+    );
+    let (end, _) = end_and_line(&stage);
+    assert!(end < bottom - ON, "blank below a short chat's end");
+}
+
+#[test]
+fn a_sent_message_and_its_streaming_reply_keep_to_the_bottom() {
+    let mut stage = sent_from_scrolled_up();
+    assert!(view(&stage).following, "sending follows the end");
+    let (end, line) = end_and_line(&stage);
+    assert!(
+        (end - line).abs() < ON,
+        "the sent message at {end}, not {line}"
+    );
+    stage.shell.commands([UiCommand::StartStreaming]);
+    for i in 0..60 {
+        let text = format!("\n\nline {i:02}");
+        stage.shell.commands([UiCommand::AppendText(text)]);
+        stage.draw();
+        let (end, line) = end_and_line(&stage);
+        assert!((end - line).abs() < ON, "line {i:02}: {end} off {line}");
+        let reply = last_of(&stage, BlockRole::Agent);
+        let chat = stage.shell.painter.chat();
+        assert_eq!(chat.bottom_of(reply), Some(end), "the reply is the end");
+        assert!(top_filled(&stage), "nothing blank above");
+    }
+}
+
+#[test]
+fn the_end_holds_after_resizing_and_clicks_hit_what_is_drawn() {
     let mut stage = sent_from_scrolled_up();
     let long: Vec<String> = (0..80).map(|i| format!("line {i:02}")).collect();
     let reply = MessageData::new(MessageRole::Assistant, long.join("\n\n"));
@@ -138,9 +173,9 @@ fn the_room_below_holds_after_resizing_and_clicks_hit_what_is_drawn() {
         stage.draw();
         stage.draw();
         assert!(view(&stage).following, "still on the end");
-        let (end, line) = end_and_room_line(&stage);
+        let (end, line) = end_and_line(&stage);
         assert!(
-            (end - line).abs() < 0.5,
+            (end - line).abs() < ON,
             "{end} off {line} at {width}x{height}"
         );
         let reply = last_of(&stage, BlockRole::Agent);

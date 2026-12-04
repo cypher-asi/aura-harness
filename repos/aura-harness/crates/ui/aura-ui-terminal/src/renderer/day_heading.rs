@@ -1,5 +1,5 @@
 //! The heading over a day of a list grouped by day (a channel's QUEUE,
-//! HISTORY and MEMBERS' archived members, and the agents panel's
+//! HISTORY and MEMBERS' archived members, TASKS, and the agents panel's
 //! ARCHIVE): the one list heading ([`ListHeading`]), foldable, reading
 //! the day as the Archive and TASKS name it. It is one row, however tall
 //! the items under it are, and the day's first item follows it directly,

@@ -67,7 +67,7 @@ that opens only when the runner is stopped or handed back.
 | Manual hold, history clear | app is the record | pushed each poll (`link/pause.rs`) | none | Lost on a lease swap without the push-back |
 | Lease | `RemoteLease` with a gate | `RemoteLease` | `refs/aura-queue/lease` | An earlier app run's live lease blocks for 12 min: `lease/stale.rs` |
 | GitHub credentials | app's login | boxd secret | | Two queues of one repo replaced each other's token: the 401s |
-| Runner spec and build | `RunnerHook`, ladder in `merge-queue.runner.json` | node memory only | | A rebooted node has no queue until the app calls `POST /v1/queue/start` |
+| Runner spec and build | `RunnerHook`, ladder in `merge-queue.runner.json` | `merge-queue-runner.json` in the node's data folder (item 4) | | A rebooted node starts its runner from the kept spec; before item 4 it had none until the app called `POST /v1/queue/start` |
 | Live feed, run logs | relayed | `live/`, run logs | | Display only |
 | Postgres copy | `aura-store-shadow` `merge_queue` | none | | A third copy, of the app's file only |
 
@@ -86,6 +86,8 @@ Every timer, in one place:
 | Lease ttl / skew | 10 min / 2 min | `lease.rs` `LeaseTimes` | An expired lease may be taken 12 min after its last renewal |
 | Renewal | every 60 s | `processor/lease.rs` `RENEW` | Polled beside the run since q824; never waits on a landing push since item 5 |
 | `RENEWAL_STALL` | 10 min | `processor/watchdog.rs` | A renewal stuck that long cuts the run off (RUS308, q871); a backstop since item 5 |
+| Machine watchdog `RESTART_AFTER` / `PING_EVERY` | 6 min / 20 s | `aura-node` `handlers/cloud/queue_watchdog` | A lease call pending that long stops the runner and exits the node (75) for systemd to restart (3.1) |
+| systemd `WATCHDOG_USEC` | 2 min | same, sent by the node | No ping that long: systemd kills and restarts the node |
 | `Limits::stall` | 30 min | `processor.rs` | A non-check step that long is cut off |
 | `Limits::entry_timeout` | 3 h | `processor.rs` | Checks |
 | `Limits::max_attempts` | 3 | `processor.rs`, `state.rs` `recover` | "interrupted 3 times while merging" |
@@ -114,14 +116,15 @@ only by the 5-minute git timeout) went with item 5.
 | q808 vs q15, q851 as q56 | Two id counters | `state/naming.rs`, `match_ids`, `EnqueueRequest.id` |
 | Every entry "queued" while one was under test | The app showed its copy, not the run | `tested_by` in the mirror |
 | q824 landed, never reported | The app waits for the runner's word | `processor/landed.rs` `settle_landed_runs` |
-| q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308); fixed by item 5 (RUS312): the lock isn't held across the push |
+| q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308); fixed by item 5 (RUS312): the lock isn't held across the push; a renewal that stalls on anything else restarts the node at 6 min (3.1) |
 | 12-minute stall after an app restart | The app held its own old lease | `lease/stale.rs` |
 | 401s | Two queues of one repo, each rewriting the token | One queue per repo (RUS292) |
-| "interrupted N times while merging" | Planned stops count as crashes | none yet |
+| "interrupted N times while merging" | Planned stops count as crashes | Planned stops put the run back uncharged (3.3, RUS313) |
 | q874 merged three times on one main | A retry after the unfenced push of the tested merge onto the PR branch merged that merge again (confirmed, 3.4) | Fixed by item 5 (RUS312): main only is pushed |
-| Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain |
+| q883 merged twice on one main | The same nesting, by a runner still on a build from before q881 (3.4) | Upgrade the runner; a queue-made branch tip is now unwrapped, and every merge is rebuilt the same (3.4, RUS318) |
+| Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain; the node restarts itself under systemd (3.1) |
 
-Five of the nine are the two queues disagreeing.
+Five of the ten are the two queues disagreeing.
 
 ## 2. Simplify: the cloud runner is the only owner
 
@@ -253,6 +256,55 @@ lease renewal, so a renewal that stalls restarts the process. The saved
 confirm), a restart loop in the machine's start script with a heartbeat
 file does the same.
 
+**Confirmed: boxd machines run systemd.** A machine of the base image
+(checked on 2026-12-04) runs Ubuntu 24.04 with systemd 255 as PID 1,
+`systemctl is-system-running` says `running`, boxd's own agent daemon
+is `boxd-agentd.service`, and the machine's user has passwordless
+`sudo`. So the start-script loop isn't built.
+
+**First half, done (work item 4).** The node keeps the spec it was
+started with (`runner/saved.rs`, `merge-queue-runner.json` in its data
+folder, `/var/lib/aura`) and starts the runner from it when it starts
+(`handlers/cloud/queue_boot.rs`), taking the runner's slot before it
+serves so a start from the app waits and gets the same runner. A
+release drops the spec. The hub makes a runner machine's node the
+systemd unit `aura-node.service` (`aura-engine-cloud`
+`queue_runner/boot.rs`) before its resize, so a reboot, a wake or a
+crash of the node starts it again, and the runner with it, with no app.
+A machine without systemd gets no unit and keeps the background start.
+
+**Second half, done: the machine's watchdog.** Since item 5 a renewal
+no longer waits for a landing push, so a stall now means something else
+holds the lease call (a git call stuck past its own timeout, a wedged
+runtime); whatever it is, the machine recovers. The queue times every
+lease call on one `Watch` (`processor/watchdog.rs`, now queue-wide:
+renewals beside a run and claims between steps), read by
+`MergeQueue::renewal_waited` and `QueueRunner::renewal_waited`. On a
+node systemd started (`NOTIFY_SOCKET` set), `handlers/cloud/
+queue_watchdog` looks every 20 s. While no lease call has waited 6 min
+(`RESTART_AFTER`) it sends `WATCHDOG=1`; at 6 min it logs the stall,
+stops the runner (`QueueRunner::stop`, at most 45 s: the spec is kept
+and the lease isn't given up) and exits with 75, a failure, so
+`Restart=on-failure` starts the node 5 s later and the boot resume
+starts the runner, which renews the lease as the same owner. Only a
+call still pending counts, as in RUS308's rule. 6 min is past git's
+own 5 min timeout and leaves 3 to 4 min of the lease's 10 min ttl for
+the restart. The node turns systemd's watchdog on itself
+(`WATCHDOG_USEC`, 2 min) once it pings, so a node wedged as a whole is
+killed and restarted too, and an older node under the new unit, which
+never pings, isn't. The unit only gains `NotifyAccess=main`. No GitHub
+is polled. Tests: `a_stalled_renewal_stops_the_runner_and_restarts_the_node`,
+`a_healthy_renewal_is_pinged_and_never_restarted` (aura-node), and
+`processor/lease/tests/waited.rs` (a stuck renewal or claim shows its
+wait, a healthy queue none).
+
+The watchdog's restart uses up one of the running entry's attempts: it
+stops the runner through `QueueRunner::stop_for_trouble` (RUS313), not
+the uncharged `QueueRunner::stop` of 3.3, because it is a recycle for
+trouble (see 3.3). The unit stops the node with `SIGTERM`, then
+`SIGKILL` after 30 s (`TimeoutStopSec=30`); a `SIGTERM` from a stop of
+the unit is a planned stop and costs no attempt (3.3).
+
 ### 3.2 The queue is its own process (likely, medium cost)
 
 **Failure.** The runner sits in `aura-node`'s `state.queue` behind one
@@ -267,20 +319,68 @@ routes, its own port). A restart is a process restart;
 coordinating it. Removes the recycle-by-hibernation path and the 60-min
 inline start in the app.
 
-### 3.3 Planned stops don't use up attempts (likely, low cost)
+### 3.3 Planned stops don't use up attempts (done)
 
 **Failure.** `claim` adds one to `attempts` (`state.rs`) and `recover`
 fails the entry at 3. A recycle, an upgrade, a hibernation or an app
 restart is charged the same as a crash, so entries fail as "interrupted
 3 times while merging" with nothing wrong with them.
 
-**Fix.** A stop the queue chose (drain, shutdown signal) puts its run
-back uncharged, as a hold already does (`attempts.saturating_sub(1)`),
-before it exits. Only a run found still running at start without a
-clean stop marker counts. Add a test that three clean restarts in a row
-leave the entry queued.
+**Fix (done, RUS313).** A cancel of `MergeQueue::run` is a planned stop.
+The loop puts its own runs back uncharged
+(`QueueState::put_back_stopped`, `state/stop.rs`) and saves that before
+it lets go of the processor lock (`processor/stop.rs`,
+`processor/supervise.rs`). That saved put-back is the clean stop marker:
+a run still marked running at the next start had no clean stop (crash,
+kill, abort after the runner's 30 s `STOP_WAIT`, panic, stall cut-off)
+and `recover` charges it as before. A run in git or GitHub work when the
+stop comes (fetching and merging, landing) goes on for up to
+`STOP_GRACE` (20 s), until it ends or its checks start: a landing push
+under way is recorded merged instead of redone, and no git call is
+killed half way with a ref still locked (which, in testing, left the
+next runner unable to take the lease or fetch). Checks are dropped at
+once. A run cut off anyway is found on the target by its next run. Who
+stops cleanly now:
 
-### 3.4 Every landing step can be resumed (likely, medium cost)
+- The runner's `stop`, `restart` (`/v1/queue/restart`) and `release`
+  (`/v1/queue/release`, the app's hand-back) already cancel and wait.
+- A node told to shut down (SIGTERM, as systemd sends when
+  `aura-node.service` stops, or Ctrl-C) stops its hosted runner beside
+  its server's drain (`RouterState::stop_queue_runner`, at most 27 s, so
+  it ends before systemd's kill at 30 s).
+- The app stops its own processors at quit, within the turns' shutdown
+  grace (`factory/service/stop.rs`, `lifecycle.rs`).
+
+Tests: three clean stops in a row leave the entry queued with attempts
+0 and it then lands with attempts 1 (`state/stop.rs`,
+`processor/stop/tests.rs`, `tests/it/runner.rs`, the node's and the
+app's own); after them, three crashes still fail it; an abort still
+counts; a landing under way at a stop is recorded merged; a merge under
+way runs on to its checks, then waits uncharged.
+
+A watchdog restart (a lease call stuck 6 min, 3.1) is a trouble recycle
+and is charged one attempt, so an entry that keeps hanging the lease
+still fails after three; it stops through `stop_for_trouble()`, not the
+uncharged `stop()` (`QueueRunner::stop_for_trouble`,
+`MergeQueue::charge_next_stop`, `QueueState::put_back_charged`). Its
+grace for git work under way is the same. Tests: a stop for trouble
+costs one attempt and three fail the entry (`state/stop.rs`,
+`processor/stop/tests.rs`, `tests/it/runner.rs`), and the node's
+watchdog stop leaves the entry queued with attempts 1
+(`tests/queue_watchdog.rs`).
+
+**Locks a crash left (done, RUS319).** A crash, a `SIGKILL`, an abort or
+a stall cut-off still kills git half way, and git's `*.lock` files stay:
+the next fetch of that ref failed the entry ("cannot lock ref"), and a
+locked lease ref kept the runner from its lease. `Processor::recover`,
+which runs at every processor start and after a stall cut-off, first
+clears them (`stale_locks.rs`), once no git process works in the repo.
+Test: `runner_crash::a_runner_killed_mid_fetch_leaves_a_lock_the_next_one_clears`
+kills a runner while its fetch holds `refs/aura-queue/entry.lock`; the
+next runner on the same disk lands the entry with attempts 2, the
+crash's and the landing's (without the cleanup it never lands).
+
+### 3.4 Every landing step can be resumed (done, RUS318)
 
 **Failure.** The landing wasn't idempotent. After the tested merge was
 pushed onto the PR branch, a retry merged main into the queue's own
@@ -305,12 +405,39 @@ every trigger harmless: a retry merges the agent's head again, so it
 can't nest. Test: `pull_requests::a_landing_tried_again_after_main_moved_merges_the_agents_head_once`
 fails on the old code exactly as q874 did.
 
-**Fix, the rest.** Make each step a pure function of `(target, heads)`
-that can be redone: build the merge deterministically (fixed author and
-committer dates from the inputs, so the same inputs give the same sha),
-find an existing tested merge of the same inputs before building one. A
-run cut off anywhere then either finds its head on main (recorded
-merged, as today) or starts over at the same commit.
+**Done (RUS318): the merge is built deterministically.** The queue's
+merge commit is now a function of `(target tip, agent head, entry)`
+alone (`integrate/stamp.rs`): `git merge`, the mechanical resolution of
+generated files and the moved-roots fix only decide its tree; the
+commit is then written with `commit-tree`, parents the target's tip (or
+the batch chain so far) then the agent's head, the queue as committer,
+the credited agent (or the queue) as author, both dates the later
+parent's committer time, never signed, and the fixed message with its
+`Aura-Queue-Entry` trailer. A run cut off anywhere now either finds its
+head on main and records the merge that took it in (`landing_of`, not
+main's tip, which may have moved on), or rebuilds the identical commit.
+A branch tip the queue made is never merged again: it is unwrapped to
+the agent's own head under it (`integrate/agent_head.rs`) and its PR
+closed with a comment once that head landed. Tests:
+`reproducible_landing::two_runs_of_one_landing_build_the_same_merge_commit`,
+`::a_retry_after_a_cut_off_run_records_its_own_merge_on_main`,
+`::a_push_whose_reply_was_lost_is_recorded_without_a_second_merge` and
+`::a_queue_merge_on_the_branch_lands_the_agents_own_head_once`; the
+first, second and fourth fail on the old code.
+
+**Finding (RUS318): q883's two merges were an old runner build, not a
+gap in item 5.** Main has `128974a` (04:56:18), the merge of main
+`b68cd03` (q881) with the agent's head `797e48d`, then `5028ea3`
+(04:59:32), the merge of the same `b68cd03` with `128974a`, with the
+same tree: q874's nesting. PR #467's timeline shows the queue
+committing both onto the branch, and GitHub took `5028ea3` as the PR's
+head and merge commit. Only the branch push item 5 removed did that;
+q881 had landed at 04:51:57, minutes before, while the runner upgrades
+every 6 h (`UPGRADE_EVERY`), and neither merge carries the
+`Aura-Queue-Entry` trailer q883 itself added. So the runner still ran a
+build from before q881: a runner must run a build at or after q881
+(`b68cd03`), and now this one, to be rid of it. The unwrap above makes
+even such a tip harmless.
 
 ### 3.5 Only the lease holder has side effects (unlikely, medium cost)
 
@@ -460,12 +587,56 @@ Each is small enough for one member and one queue entry.
    `next_seq` from the highest `(qN)` on main's first-parent history;
    add `Aura-Queue-Entry:` to each merge commit the queue makes. Test: a
    runner on an empty disk never reuses an id main already has.
-3. **Planned stops don't use up attempts** (3.3). Test: three clean
-   restarts in a row leave the entry queued with attempts 0.
-4. **The runner saves its spec and starts at boot** (3.1, first half).
-   `RunnerSpec` written next to the queue file; the node starts the
-   runner from it when it boots, without `POST /v1/queue/start`. Test: a
-   node restarted with a saved spec serves the queue routes.
+3. **Done (RUS313).** **Planned stops don't use up attempts** (3.3).
+   Test: three clean restarts in a row leave the entry queued with
+   attempts 0.
+4. **Done: the runner saves its spec and starts at boot** (3.1, first
+   half). The node keeps `RunnerSpec` in its data folder and starts the
+   runner from it when it starts, without `POST /v1/queue/start`; on a
+   runner machine the node is a systemd unit, so it starts at every
+   boot. Test: a node restarted with a saved spec serves the queue
+   routes and lands (`a_node_restarted_with_a_saved_spec_serves_the_queue_routes`).
+   **Also done: the machine's watchdog** (3.1, second half). The node
+   exits for systemd to restart it once a lease call has waited 6 min,
+   and pings systemd's watchdog while none has. Tests: a stalled
+   renewal restarts, a healthy one doesn't
+   (`aura-node` `handlers/cloud/queue_watchdog/tests.rs`).
+   **Reboot check on the real runner (RUS317, 2026-12-04): not done;
+   the runner isn't on item 4's build.** The user rebuilt the app on
+   main at `0cc721d3` (with `a1e413fe`), quit it and rebooted
+   `aura-queue-8ca31cee`. Afterwards the node answered `/health` and the
+   runner held the lease as `runner:aura-queue-8ca31cee`, epoch 11 (as
+   since at least 04:45Z), renewing it every minute, and it landed q952
+   15 s after its push with the app closed. But no landing on main
+   carries the `Aura-Queue-Entry` trailer, which every landing has had
+   since item 2 (q883, 04:56Z), and q952's merges are dated by the clock
+   and nested three deep (one per retried landing), which item 3.4's
+   deterministic merge (q888) ended. So the runner runs a build from
+   before q883: before item 4 itself (q885), the watchdog (q894) and
+   `a1e413fe`. It was never recycled onto the hub's build, so this boot
+   tested nothing of item 4; whether the machine rebooted at all can't
+   be told from outside (`/health` reports `git_sha: null` and no boot
+   time; the runner's SSH and node routes need the hub's credentials).
+   To do: put the runner on the current build (the app's supervisor
+   recycles it onto each new hub build once no run is under way there,
+   since `UPGRADE_EVERY` stopped holding back a new build), check its landings carry the trailer, then reboot it once while
+   idle. **Done (RUS339): `/health` reports the node's build and boot
+   time without a token**, so this check needs no access to the
+   machine: `git_sha` (the commit the binary was built from), `build`
+   (the digest the hub compares), `started_at`/`uptime_secs` (the node
+   process) and `machine_booted_at` (the machine's boot). For the check:
+   `git_sha` should be `git rev-parse --short=12 origin/main` (or a
+   commit after q894), and after the reboot both `machine_booted_at`
+   and `started_at` should be later than the reboot was asked, a
+   minute or so apart; a `started_at` well after `machine_booted_at`
+   is only a node restart. A `null` `git_sha` means a build from before
+   this change, so the runner is behind too. How to read it:
+   `merge-queue-runner.md` §3, "Reading a runner from outside"; the
+   HOST tab's runner row shows the same build. A
+   false alarm along the way, q886, was reverted by q889: a node systemd
+   starts lacks boxd's `AURA_GH_*`, but it never fills a claim's GitHub
+   placeholder itself; `aura node claim --stdin` does that in the hub's
+   exec session.
 5. **Done (RUS312): the lease's lock isn't held across the push, and
    the queue lands main only** (2.5). Tests: a renewal while a push
    waits on the remote returns within a second
@@ -503,6 +674,77 @@ Each is the conventional, safe option; the user can change any of them.
 - **Direct pushes to main:** recommended, a GitHub ruleset allowing only
   the queue's identity to push main. Left to the user, since it also
   blocks pushes by hand.
+- **The runner's node is a systemd service** (item 4), not a restart
+  loop in a start script. Why: boxd machines run systemd, and it already
+  restarts boxd's own daemon. A machine without it keeps the background
+  start, which the hub starts again when it doesn't answer.
+- **`Restart=on-failure`, not `always`.** A crash, an abort or a
+  `SIGKILL` restarts the node; a clean `SIGTERM` doesn't. Why: an older
+  hub stops the node with `pkill` and then starts it itself, and a
+  restart by systemd in between would race that start. The hub's own
+  stop and start go through `systemctl` when the unit is there.
+- **The spec is kept in the node's data folder** (`merge-queue-runner.json`),
+  not next to the queue file. Why: the queue file's folder is in the
+  spec, so the node couldn't find it without the spec; the data folder
+  is on the same persistent disk.
+- **A release drops the kept spec.** Why: a runner that handed its queue
+  over gave the lease up on purpose and must not take it back at its
+  next boot.
+- **The unit is enabled, not started, when installed.** Why: a node
+  running already may be landing; it moves under systemd at its next
+  start (the resize's reboot for a new runner, a wake, or the hub's
+  restart of the node).
+- **The node, not the unit, turns systemd's watchdog on** (3.1, second
+  half): the unit has `NotifyAccess=main` and no `WatchdogSec=`; the
+  node sends `WATCHDOG_USEC` when its watchdog starts. Why: the hub
+  installs the unit on every runner start, while the node is upgraded
+  separately, and a `WatchdogSec=` would kill an older node that never
+  pings.
+- **The stall restarts the node, not the runner in place.** Why: a
+  renewal stuck that long may mean a wedged runtime or a leaked lock the
+  in-place restart (`/v1/queue/restart`) would keep; a fresh process
+  starts clean, and the kept spec brings the runner back within about
+  a minute.
+- **6 minutes, not the lease's 10.** Why: past git's own 5 min timeout,
+  so a slow renewal git would end isn't cut short, and early enough that
+  the restarted runner renews the lease before it expires; RUS308's
+  10 min cut-off stays for nodes without systemd.
+- **The clean stop marker is the saved put-back itself** (3.3), not a
+  file of its own. Why: a stop that couldn't save it is treated as a
+  crash, which is the safe side.
+- **Recycles for trouble still count** (3.3). The supervisor hibernates
+  a runner that went silent, let its lease lapse, or whose run hasn't
+  moved for 3 h, and the machine watchdog restarts a node whose lease
+  call waited 6 min; the run either cuts off may be the cause, and
+  charging it keeps a bad entry from looping. The upgrade recycle waits for a drain,
+  so it cuts nothing off.
+- **Git work under way at a stop gets 20 s** (3.3): a merge or a
+  landing, not the checks. It fits the runner's 30 s stop wait and the
+  30 s systemd gives `aura-node.service` between SIGTERM and its kill.
+  The app gives its own runs only its 5 s quit grace; one still in git
+  work then is charged as before (local landing only).
+- **Resuming partway through a step stays with 3.4.** A planned stop
+  restarts the run from the merge, except git work under way, which
+  finishes; the "already on the target" check covers a landing cut off
+  anyway.
+- **Stale git locks are cleared at recovery** (3.3): when a processor
+  starts, and after a stall cut-off, before the entry it cut off runs
+  again. Only while no git process works in the repo: none named `git*`,
+  not a zombie, with its folder in the repo's top, git dir or the
+  queue's work folder, read from `/proc`, so git orphaned by a crashed
+  parent counts too. It waits up to 20 s for them; past that it leaves
+  every lock, as before. Only a lock that is still the file listed before
+  that check (same inode and modification time) is removed, so a git
+  that started meanwhile keeps its own.
+- **What the cleanup may remove depends on who owns the clone.** The
+  runner owns its clone: every git lock in it (top-level files such as
+  `index.lock`, `refs/`, `logs/`, `worktrees/`, `objects/info` and
+  `objects/pack`). The app's local queue runs in the user's own repo, so
+  only the queue's own: `refs/aura-queue/*` and its worktree's. Neither
+  ever touches `<git dir>/aura/`, whose files are the queue's held
+  locks, and neither follows a symlink.
+- **Linux only.** The process check needs `/proc`; elsewhere (the app on
+  macOS or Windows) nothing is removed, as before. The runner is Linux.
 
 ### Decisions made building items 1 and 2
 
@@ -537,3 +779,26 @@ Each is the conventional, safe option; the user can change any of them.
   local queue without a forge lands that way; the runner's PR landings
   are always merge commits. While the hub lands (fallback), it lands
   under its own ids, as before; 2.4 removes that path.
+
+### Decisions made building 3.4
+
+- **The merge's dates are the later parent's committer time, not the
+  clock.** It is the newest moment the inputs name, so it never goes
+  back before either side, and it is the same on every run. A merge
+  therefore shows when its inputs were made, not when it landed; the
+  landing time is in the queue's history and on GitHub.
+- **No search for an existing tested merge.** Rebuilding gives the same
+  commit id, so a cut-off run simply starts over and lands that commit;
+  a merge already on main is found by the head being on main
+  (`landing_of`), as before.
+- **The message is always the canonical one.** A merge that conflicted
+  in generated files used to keep git's conflict message and the queue
+  as author; it now has the same subject, trailer and credited author
+  as any other merge.
+- **A branch tip the queue made is unwrapped, not restored.** The queue
+  follows such a tip's second parents (at most 8) to the first commit it
+  didn't make, lands that, and closes the PR with a comment; it never
+  pushes to the branch to put the agent's head back (item 5's rule). In
+  a batch such an entry leaves the chain and runs on its own.
+- **A fast-forward landing stays a fast-forward** (local queue without a
+  forge): it makes no commit, so there is nothing to rebuild.

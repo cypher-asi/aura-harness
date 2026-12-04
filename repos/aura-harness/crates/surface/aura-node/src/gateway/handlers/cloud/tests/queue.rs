@@ -1,6 +1,7 @@
 //! The merge queue runner a cloud node hosts: nothing runs until the hub
 //! starts it, then pushes queued over `/v1/queue/*` land, its page shows
 //! them and each run's log reads back, and a release hands the lease back.
+//! A node started again with the spec it kept runs the runner on its own.
 
 use super::support::{call, claim, cloud_state, NODE_TOKEN};
 use crate::gateway::RouterState;
@@ -29,7 +30,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A bare origin with `main` and a pushed branch `aura/a`, and the
 /// machine's clone of it. Returns the clone and the branch's head.
-fn repo(root: &Path) -> (std::path::PathBuf, String) {
+pub(super) fn repo(root: &Path) -> (std::path::PathBuf, String) {
     let origin = root.join("origin.git");
     let origin_path = origin.to_str().expect("utf-8 path");
     git(root, &["init", "-q", "--bare", "-b", "main", origin_path]);
@@ -61,7 +62,7 @@ fn repo(root: &Path) -> (std::path::PathBuf, String) {
 }
 
 /// `call` with the node's token, the way the hub sends it.
-async fn node(
+pub(super) async fn node(
     state: &RouterState,
     method: &str,
     uri: &str,
@@ -137,7 +138,7 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
 }
 
 /// Whether the runner's first entry shows `status` within 30 s.
-async fn shows(state: &RouterState, status: &str) -> bool {
+pub(super) async fn shows(state: &RouterState, status: &str) -> bool {
     for _ in 0..600 {
         let (_, page) = node(state, "GET", "/v1/queue/page?finished=10", None).await;
         if page["entries"][0]["status"] == status {
@@ -146,6 +147,60 @@ async fn shows(state: &RouterState, status: &str) -> bool {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     false
+}
+
+/// Give main of `repo`'s origin a check that waits for a file that never
+/// comes, and fetch it into the machine's `clone`.
+pub(super) fn never_ending_check(root: &Path, clone: &Path) {
+    let seed = root.join("seed");
+    git(&seed, &["checkout", "-q", "main"]);
+    std::fs::create_dir_all(seed.join(".aura")).expect("mkdir");
+    let never = root.join("never");
+    let config = format!(
+        "test = 'while [ ! -f \"{}\" ]; do sleep 0.05; done'\n",
+        never.display()
+    );
+    std::fs::write(seed.join(".aura/merge-queue.toml"), config).expect("write");
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "slow check"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    git(clone, &["fetch", "-q", "origin"]);
+}
+
+#[tokio::test]
+async fn a_node_shutting_down_puts_its_run_back_uncharged() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    state.stop_queue_runner().await;
+
+    let (clone, head) = repo(dir.path());
+    never_ending_check(dir.path(), &clone);
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let push = json!({
+        "push": {"branch": "aura/a", "head": head, "remote": "origin"},
+        "origin": {},
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(shows(&state, "running").await, "the run started");
+
+    state.stop_queue_runner().await;
+
+    let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "stopped: nothing runs");
+    let store = aura_exec_merge_queue::QueueStore::new(clone.join(".git").join("aura"));
+    let (saved, _) = store.load().expect("the queue file reads");
+    let entry = &saved.entries[0];
+    assert_eq!(entry.status, aura_exec_merge_queue::MergeStatus::Queued);
+    assert_eq!(entry.attempts, 0, "a shutdown costs no attempt");
 }
 
 #[tokio::test]
@@ -159,18 +214,7 @@ async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
     let (clone, head) = repo(dir.path());
     // Main's check waits for a file that never comes: the run never ends.
     let seed = dir.path().join("seed");
-    git(&seed, &["checkout", "-q", "main"]);
-    std::fs::create_dir_all(seed.join(".aura")).expect("mkdir");
-    let never = dir.path().join("never");
-    let config = format!(
-        "test = 'while [ ! -f \"{}\" ]; do sleep 0.05; done'\n",
-        never.display()
-    );
-    std::fs::write(seed.join(".aura/merge-queue.toml"), config).expect("write");
-    git(&seed, &["add", "-A"]);
-    git(&seed, &["commit", "-qm", "slow check"]);
-    git(&seed, &["push", "-q", "origin", "main"]);
-    git(&clone, &["fetch", "-q", "origin"]);
+    never_ending_check(dir.path(), &clone);
     let spec = json!({
         "repo": clone,
         "work": dir.path().join("queue-work"),
@@ -245,4 +289,53 @@ async fn a_drained_runner_starts_nothing_until_the_hub_ends_the_drain() {
     assert!(landed(&state).await, "it lands once the drain ends");
     let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_node_restarted_with_a_saved_spec_serves_the_queue_routes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let saved = dir.path().join("merge-queue-runner.json");
+    let (clone, head) = repo(dir.path());
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    {
+        let state = cloud_state(dir.path());
+        claim(&state);
+        let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(saved.exists(), "the node kept the runner's spec");
+        // The process ends without a release, as on a reboot or a crash.
+        let running = state.queue.lock().await.take().expect("a runner");
+        running.stop().await;
+    }
+
+    let state = cloud_state(dir.path());
+    let resumed = super::super::resume_saved_runner(&state).expect("the start at boot");
+    claim(&state);
+    resumed.await.expect("the start at boot ended");
+    let (status, page) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["owner"], "runner:test");
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "the hub's start finds it: {body}");
+
+    let push = json!({
+        "push": {"branch": "aura/a", "head": head, "remote": "origin"},
+        "origin": {},
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(landed(&state).await, "the runner started at boot lands");
+
+    let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!saved.exists(), "a released runner doesn't start at boot");
+    let again = super::super::resume_saved_runner(&state).expect("the start at boot");
+    again.await.expect("ended");
+    let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "nothing runs");
 }

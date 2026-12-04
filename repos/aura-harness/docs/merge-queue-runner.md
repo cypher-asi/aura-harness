@@ -58,8 +58,10 @@ Status:
   runner at once; a build the runner still isn't on after its upgrade is
   tried again every 6 hours. A node from before the drain call keeps its
   build until it is idle.
-- The HOST tab's MERGE QUEUE RUNNER row (state, size, cost per hour and
-  today's estimated spend) and **stop queue runner** (`x`,
+- The HOST tab's MERGE QUEUE RUNNER row (state, size, the build its node
+  runs and whether that is this app's, cost per hour and today's
+  estimated spend; §3, "Reading a runner from outside") and **stop
+  queue runner** (`x`,
   `/cloud stop-runner`): `RunnerLink::stop` has the runner release the
   lease and hands its queue to the hub, whose gate opens, and the
   machine hibernates (`queue_runner::status::stop`). The QUEUE tab says
@@ -162,12 +164,12 @@ That's the same path cloud agents push with today.
 
 | Route | What it does |
 |---|---|
-| `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent |
+| `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent. The node keeps the spec (`merge-queue-runner.json` in its data folder) and starts the runner from it on its own when it starts again |
 | `POST /v1/queue/entries` | Queue a `MergeRequest`, under the hub's entry id when it sends one (`EnqueueRequest`); idempotent on branch and head |
 | `POST /v1/queue/files` | Record an entry's changed files (overlap warnings) |
 | `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
-| `POST /v1/queue/release` | Stop landing and release the lease |
+| `POST /v1/queue/release` | Stop landing, release the lease and drop the kept spec, so the runner doesn't start again at the next boot |
 | `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
 | `POST /v1/queue/restart` | Replace the runner with a fresh one of the same spec, as a new process would start it: the old one is stopped (aborted after 30 s when it won't stop), the new one keeps the lease (same owner, same epoch) and recovers the run the old one left running. `409` when none runs |
 | `POST /v1/queue/drain` | `{"hold_secs": N}`: finish the run under way and start no other for `N` seconds (at most 30 minutes), renewed by each ask; `0` ends the drain. Answers whether it is drained now; the page says `drained: true` while it is. The lease is still renewed while drained. `409` when none runs |
@@ -181,9 +183,66 @@ start or recycle of the runner (`hub::queue_runner::START_TIMEOUT`: a
 base snapshot build and a cold clone), since the app awaits it in the
 loop that polls and supervises the runner.
 
+On a runner machine the node is the systemd unit `aura-node.service`
+(`queue_runner/boot.rs`), installed and enabled by the hub before the
+machine's resize. Every boot (a reboot, a wake from hibernation) and
+every crash of the node starts it again, and it starts the runner from
+the spec it kept, with no hub: the queue resumes on its own. The unit
+restarts the node only after a failure, not after a clean stop; the
+hub's node stop and start go through `systemctl` when the unit is
+there, and through the background start on a machine without systemd.
+
+The node is also the machine's watchdog on its runner
+(`handlers/cloud/queue_watchdog`): under systemd it pings the unit's
+watchdog every 20 s, and once a lease renewal (or claim) has waited
+6 minutes it stops the runner, keeping its spec and lease but charging
+the running entry one attempt (`QueueRunner::stop_for_trouble`), and exits
+with 75 so systemd starts it again and the runner resumes, well before
+the lease expires. A node wedged as a whole stops pinging and systemd
+kills it after 2 minutes.
+
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
 today.
+
+### Reading a runner from outside
+
+The node's `GET /health` needs no token and says which build it runs
+and when it started, so whether a runner is on main's build, and
+whether it restarted or rebooted, can be told without the hub's
+credentials:
+
+```sh
+curl -s https://aura-queue-8ca31cee.boxd.sh/health \
+  | jq '{git_sha, build, started_at, uptime_secs, machine_booted_at}'
+git fetch -q origin main && git rev-parse --short=12 origin/main
+```
+
+| Field | What it says |
+|---|---|
+| `git_sha` | The commit the node's binary was built from (12 hex digits): stamped by `aura-app`'s `build.rs` and handed to the node when `aura run --ui none` starts it (`scripts/build-cloud-binary.sh` passes it into its container build). The container images' `AURA_HARNESS_GIT_SHA` otherwise; `null` when neither says |
+| `build` | The blake3 digest of the node's executable, the one the hub compares with its cloud build to call a runner outdated; `null` until the node read it (cloud nodes read it at start) |
+| `started_at`, `uptime_secs` | When this node process started (RFC 3339, UTC) and the seconds since |
+| `machine_booted_at` | When the machine booted (Linux `btime`, RFC 3339, UTC); `null` when it can't be read |
+
+- **Behind main?** The runner is on main's build when `git_sha` is
+  `origin/main`'s commit; otherwise `git merge-base --is-ancestor
+  <git_sha> origin/main` says it is an older build of main, and
+  `git log --oneline <git_sha>..origin/main` what it lacks. A `null`
+  `git_sha` is a build from before this field: older than 2026-12-04.
+- **Restarted or rebooted?** A `started_at` within a minute or so of
+  `machine_booted_at` is a boot (a reboot, a wake from hibernation); a
+  `started_at` well after it is the node restarted on a machine that
+  stayed up (the watchdog, a crash, a hub's restart). Both times
+  later than a check began mean the check's reboot happened.
+
+None of these is secret: a public commit, a digest and two times. The
+app reads the same `/health` each time it links the hub's queue to a
+runner (a start or a recycle), logs it, and the HOST tab's MERGE QUEUE
+RUNNER row shows the build: `build 0cc721d3a1e4`, or `build
+0cc721d3a1e4, not this app's 2e0123be9d98` while the runner is on
+another build than the hub's (the supervisor upgrades it, as Status at
+the top says); `build unknown` from a node that doesn't say.
 
 ## 4. The hub as a client
 
@@ -510,9 +569,18 @@ local `ProcessorLock` is enough, as today.
 
 An entry has landed when its head is an ancestor of the target. Every run
 already checks that first (`Integrator::landed`, the `on_target` check in
-`pull_request.rs`) and marks the entry merged without pushing. A new
-owner working from a stale copy of the queue can only re-run an entry,
-find it on the target, and record it as merged. It can't land it again.
+`pull_request.rs`) and marks the entry merged without pushing, recording
+the merge that took the head in. A new owner working from a stale copy
+of the queue can only re-run an entry, find it on the target, and record
+it as merged. It can't land it again.
+
+A run cut off before its push lands nothing, and its retry builds the
+same merge commit again: the queue writes each merge from its tree with
+fixed parents (the target, then the agent's head), identity, message and
+dates (the later parent's), so the same target tip and agent head always
+give the same commit id (`integrate/stamp.rs`, roadmap 3.4). A branch tip
+the queue made is never merged; the agent's own head under it is
+(`integrate/agent_head.rs`).
 
 ### Why no entry is lost
 
@@ -579,7 +647,8 @@ The processor claims up to `N` waiting entries, oldest first, that land
 the same way (same remote, through PRs or by push). The integrator builds
 a chain on the latest target `T`, each step a merge commit exactly as a
 single landing makes one (the target first, then the branch, with
-generated files resolved):
+generated files resolved, built the same way on every run, so a rebuilt
+chain has the same ids):
 
 ```text
 T ── M1 ── M2 ── M3 ── M4        Mi = merge(M(i-1), head of entry i)
@@ -832,6 +901,9 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | Failure | Behaviour |
 |---|---|
 | Runner crashes mid-check | On restart it recovers its queue file: running entries go back in their place (charged one attempt, as today). Its lease is still its own (same owner id, kept on disk), so it goes on. |
+| Runner stopped on purpose mid-check (stop, restart, release, node SIGTERM, app quit) | The processor puts its run back uncharged before it ends (`processor/stop.rs`); git work under way (a merge or a landing) gets up to 20 s to finish first, checks are dropped at once. Only a stop that couldn't save that is charged, as a crash. |
+| Machine watchdog restarts the node (a lease call pending 6 minutes) | A recycle for trouble, not a planned stop: the runner stops through `QueueRunner::stop_for_trouble`, with the same 20 s grace for git work under way, and its running entry goes back charged one attempt, failing after three as after a crash. The spec and lease are kept, and systemd starts the node again. |
+| Runner crashed, killed or aborted mid-git (a fetch, a merge, a landing): git's `*.lock` files stay behind | The next processor clears them before it recovers the queue (`stale_locks.rs`), at its start and after a stall cut-off, once no git process works in the clone (from `/proc`, waiting up to 20 s; else it leaves them and logs the pid). Only locks unchanged since they were listed go, never `<git dir>/aura/`. The entry is charged only the crash's attempt and lands. Before, its next fetch failed it with "cannot lock ref", and a locked lease ref kept the runner from its lease. |
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |

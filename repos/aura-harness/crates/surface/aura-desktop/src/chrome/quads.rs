@@ -1,6 +1,6 @@
 //! The title bars as quads.
 
-use super::{BarLayout, Boxed, Chrome, Hit, Info};
+use super::{BarLayout, Boxed, Chrome, Hit, Info, PLAN};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, Layers, Quad};
@@ -11,7 +11,7 @@ use crate::tab_bar::{
     unit,
 };
 use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
-use aura_ui_terminal::{Icon, SideScope};
+use aura_ui_terminal::{Icon, SideScope, TitleStyle};
 
 /// What every section of the bars is drawn with.
 pub(super) struct Pen {
@@ -77,16 +77,9 @@ impl Chrome {
             if let Some(expand) = bar.expand {
                 self.expand_quads(&pen, bar, expand, (text, out));
             }
-        }
-    }
-
-    /// The edge and ink of a window-style box, brighter while `hit` is
-    /// under the pointer.
-    fn box_colors(&self, pen: &Pen, hit: Hit) -> (Color, Color) {
-        if self.hover == Some(hit) {
-            (pen.palette.muted, pen.palette.fg)
-        } else {
-            (pen.palette.faint, pen.palette.muted)
+            if let Some(plan) = bar.plan {
+                self.plan_quads(&pen, bar, plan, (text, out));
+            }
         }
     }
 
@@ -100,8 +93,8 @@ impl Chrome {
         out: &mut Layers,
     ) {
         rect.y += pen.top;
-        let (edge, ink) = self.box_colors(pen, Hit::Close(bar.pane));
-        outline(&mut out.under, rect, edge, pen.line);
+        let over = self.hover == Some(Hit::Close(bar.pane));
+        let ink = icon_box(&mut out.under, rect, (false, over), &pen.palette);
         let arm = (pen.unit * 0.55).round();
         let middle = Point::new(rect.center_x(), rect.center_y());
         cross(text, out, middle, (arm, pen.line), ink);
@@ -119,9 +112,33 @@ impl Chrome {
         let (mut rect, on) = scope;
         rect.y += pen.top;
         let lit = (on, self.hover == Some(Hit::Scope(bar.pane)));
-        let ink = tab_box(&mut out.under, rect, lit, &pen.palette, pen.line);
+        let ink = icon_box(&mut out.under, rect, lit, &pen.palette);
         let label = Label {
             text: SideScope::BUTTON,
+            color: rgba(ink),
+            ..pen.plain
+        };
+        text.write(
+            &mut out.over,
+            &label,
+            Point::new(rect.center_x(), rect.center_y()),
+        );
+    }
+
+    /// The PLAN box and its label, lit like the `*` box under the
+    /// pointer.
+    fn plan_quads(
+        &self,
+        pen: &Pen,
+        bar: &BarLayout,
+        mut rect: Rectangle,
+        (text, out): (&mut TextSystem, &mut Layers),
+    ) {
+        rect.y += pen.top;
+        let over = self.hover == Some(Hit::Plan(bar.pane));
+        let ink = tab_box(&mut out.under, rect, (false, over), &pen.palette, pen.line);
+        let label = Label {
+            text: PLAN,
             color: rgba(ink),
             ..pen.plain
         };
@@ -142,8 +159,8 @@ impl Chrome {
     ) {
         let (mut rect, expanded) = expand;
         rect.y += pen.top;
-        let (edge, ink) = self.box_colors(pen, Hit::Expand(bar.pane));
-        outline(&mut out.under, rect, edge, pen.line);
+        let over = self.hover == Some(Hit::Expand(bar.pane));
+        let ink = icon_box(&mut out.under, rect, (false, over), &pen.palette);
         let icon = if expanded {
             Icon::Restore
         } else {
@@ -161,18 +178,45 @@ impl Chrome {
     }
 }
 
-/// A title in its faint box, in the content gray.
+/// The ink of an agent's header, on the accent: near black, whatever the
+/// theme, as the accents are all bright.
+pub(super) fn header_ink() -> Color {
+    Color::from_rgb8(0x1a, 0x1a, 0x1a)
+}
+
+/// A title, in its faint box or as an agent's header.
 fn title_quads(pen: &Pen, title: &Boxed, text: &mut TextSystem, out: &mut Layers) {
     let mut rect = title.rect;
     rect.y += pen.top;
-    outline(&mut out.under, rect, pen.palette.faint, pen.line);
+    let ink = title_box_quads(&mut out.under, rect, title.style, (&pen.palette, pen.line));
     let label = Label {
         text: &title.text,
-        color: rgba(pen.palette.text),
+        color: rgba(ink),
         ..pen.plain
     };
     let middle = Point::new(rect.center_x(), rect.center_y());
     text.write(&mut out.over, &label, middle);
+}
+
+/// A title's box at `rect`: outlined faintly, the title in the content
+/// gray; or, for an agent's header, filled with the accent and no edge,
+/// the name in [`header_ink`]. Gives the ink of the title.
+pub(super) fn title_box_quads(
+    out: &mut Vec<Quad>,
+    rect: Rectangle,
+    style: TitleStyle,
+    (palette, line): (&Palette, f32),
+) -> Color {
+    match style {
+        TitleStyle::Boxed => {
+            outline(out, rect, palette.faint, line);
+            palette.text
+        }
+        TitleStyle::AgentHeader => {
+            fill(out, rect.x, rect.y, rect.width, rect.height, palette.accent);
+            header_ink()
+        }
+    }
 }
 
 /// The panel's info, right-aligned at the bar's end.
@@ -187,10 +231,34 @@ fn info_quads(pen: &Pen, info: &Info, text: &mut TextSystem, out: &mut Layers) {
     text.write(&mut out.over, &label, end);
 }
 
-/// A box lit like a tab, the `*` box: outlined in the accent while on,
-/// with the label in the content gray; shaded under the pointer;
-/// otherwise outlined faintly with a muted label. Gives the ink of what
-/// is drawn in it. The tabs themselves are drawn by `tabs::TabStrip`.
+/// An icon button's box in a bar, the design system's square with no
+/// border, as the window's title bar draws its boxes: the close, expand
+/// and `*` boxes and the icon tabs. Filled while the pointer is over it
+/// unless it is `on` (the tab shown, the `*` box switched on). Gives the
+/// ink of what is drawn in it: the accent while on, the content gray
+/// under the pointer, muted at rest. The labelled tabs are drawn by
+/// `tabs::TabStrip`.
+pub(super) fn icon_box(
+    out: &mut Vec<Quad>,
+    rect: Rectangle,
+    (on, over): (bool, bool),
+    palette: &Palette,
+) -> Color {
+    if on {
+        return palette.accent;
+    }
+    if over {
+        fill(out, rect.x, rect.y, rect.width, rect.height, palette.hover);
+        return palette.fg;
+    }
+    palette.muted
+}
+
+/// A labelled box lit like a tab, the PLAN box: outlined in the accent
+/// while `shown`, with the label in the content gray; shaded under the
+/// pointer; otherwise outlined faintly with a muted label. Gives the ink
+/// of what is drawn in it. The tabs themselves are drawn by
+/// `tabs::TabStrip`, the icon boxes by [`icon_box`].
 pub(super) fn tab_box(
     out: &mut Vec<Quad>,
     rect: Rectangle,

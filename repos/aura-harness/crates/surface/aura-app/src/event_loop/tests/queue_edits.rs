@@ -253,8 +253,8 @@ async fn edit_queued_changes_a_message_and_leaves_commands_alone() {
 }
 
 #[tokio::test]
-async fn send_queued_item_now_runs_that_item_next() {
-    let (fixture, _commands) = fixture();
+async fn send_queued_item_now_puts_that_message_into_the_running_turn() {
+    let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let first = fixture.first;
@@ -263,26 +263,34 @@ async fn send_queued_item_now_runs_that_item_next() {
 
     busy_with_queue(&mut state, &links, first, &["older", "urgent"]).await;
     let id = id_of(&state, first, "urgent");
+    drain(&mut commands);
     let event = UiEvent::SendQueuedItemNow {
         agent_id: first.to_hex(),
         id,
     };
     handle_ui_event(&mut state, event, &links).await;
-    // Only the cancellation ends the slow turn; see
-    // `send_queued_now_cancels_the_turn_and_runs_the_message_next`.
-    let finished = next_done(&mut done).await;
-    fixture.gate.add_permits(2);
-    handle_work_done(&mut state, finished).await;
 
-    assert!(state.hub.is_running(first), "the chosen message started");
+    assert!(
+        state.hub.is_running(first),
+        "the turn goes on, not cancelled"
+    );
     assert_eq!(queue_texts(&state, first), ["older"], "the old front waits");
+    let shown = last_queue_shown(&mut commands, first).unwrap();
+    let texts: Vec<&str> = shown.iter().map(|v| v.text.as_str()).collect();
+    assert_eq!(texts, ["older"], "the chosen message left the panel");
+
+    // The permit lets the slow turn's model call through; it reads the
+    // message and ends, and "older" runs next.
+    fixture.gate.add_permits(1);
     let finished = next_done(&mut done).await;
+    assert!(finished.unseen.is_empty(), "the turn took the message");
     handle_work_done(&mut state, finished).await;
     let finished = next_done(&mut done).await;
     handle_work_done(&mut state, finished).await;
 
-    let texts = user_texts(&state, first);
-    let position = |text: &str| texts.iter().position(|t| t == text);
-    assert!(position("urgent") < position("older"), "{texts:?}");
+    let texts = user_texts(&state, first).join("\n");
+    let urgent = texts.find("urgent").expect("the turn got the message");
+    let older = texts.find("older").expect("the old front ran");
+    assert!(urgent < older, "{texts}");
     assert!(state.queued.is_empty());
 }

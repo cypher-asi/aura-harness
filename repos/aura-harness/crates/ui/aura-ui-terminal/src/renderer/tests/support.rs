@@ -215,12 +215,6 @@ pub(super) fn find_cell(
     Some((col, buffer[(col, y)].style()))
 }
 
-/// Blank rows the chat keeps below its last line, as it was last drawn.
-pub(super) fn chat_room(app: &crate::App) -> usize {
-    let text = app.areas.chat_text.expect("the chat is drawn");
-    super::super::chat_panel::breathing_room(usize::from(text.height))
-}
-
 /// The right border of the body of the panel whose header bar holds
 /// `title`, top to bottom, without its corners.
 pub(super) fn right_border(rows: &[String], title: &str) -> String {

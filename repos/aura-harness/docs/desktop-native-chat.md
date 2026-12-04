@@ -436,7 +436,9 @@ the reason is given.
     way it asks, with a block and an offset, without a second scroll
     state that could disagree with the App's. Near the end, where the
     blocks below the anchor are shorter in pixels than in rows, the chat
-    sits on its end rather than leave a gap. A jump lights its block
+    sits on its end rather than leave a gap. Neither end keeps a blank
+    band: the first block starts on the body's top, the last ends on its
+    bottom. A jump lights its block
     with an accent band under its text while `App::chat_flash` lasts
     (`HostedChat::flash`). The grid's row that slides in under the body
     is not drawn while the window draws the chat.
@@ -725,5 +727,5 @@ the reason is given.
 | 9b | Landed: the input box drawn natively, its text in Inter with chips, caret and clicks, the ATTACHED strip's thumbnails as pixels, IME preedit and commit (decisions 19 and 20). Later, IME gaps fixed and covered by synthetic event tests before the manual check (decision 24, [checklist](desktop-native-chat-ime-checklist.md)) |
 | 10 | Landed: the native chat on by default with the grid's for one release (decision 21), then the grid's chat and its switch removed, the hosted chat's pixel scrolling fixed (decision 25). `ProseRow`, `pack_prose` and the `Slide` stay for the plan document, the channel welcome and the TERMINAL tab |
 | Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms; ten runs on an idle 4-core machine gave main p99 14.4 to 16.6 ms, which led to the change in decision 18 |
-| Column and room | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's; the grid's blank quarter kept under the end (`HostedChat::room`, `breathing_room`); following, the message last sent heads the view with the reply streaming below it still until its end reaches the room, then the end sits on the room's top edge (`desktop/chat/scroll/mod.rs::follow`) |
+| Column and flush ends | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's. The blocks run flush to the body: scrolled to the top the first block's top is the body's top, and following, the last block ends on the body's bottom (the working line a gap under it), right on the input; a chat shorter than the body sits at its top (`desktop/chat/scroll/mod.rs::follow`). This replaced the blank bottom quarter (`breathing_room`, `HostedChat::room`), the rule that brought the message last sent to the top of the view, and a half-cell pad above and below the blocks, all of which showed as an empty band at the ends; the grid's chat adds no blank rows after its end either, so both front ends scroll the same rows |
 | Input in every state | Landed: the input box and the TERMINAL tab's prompt drawn natively, with input methods, in a chat with no messages, one loading, an empty channel's welcome and an app with nothing to show (decision 26) |

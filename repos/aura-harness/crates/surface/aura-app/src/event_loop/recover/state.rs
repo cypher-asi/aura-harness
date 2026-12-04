@@ -378,6 +378,15 @@ impl Recovery {
         self.state().held.contains_key(&agent)
     }
 
+    /// Whether `agent` is held for a cloud start: a failed one waiting for
+    /// its retry, or for the cloud build to change.
+    pub(crate) fn start_wait(&self, agent: AgentId) -> bool {
+        matches!(
+            self.state().held.get(&agent),
+            Some(Hold::Start { .. } | Hold::CloudBinary { .. })
+        )
+    }
+
     /// Why `agent` waits for a sign-in, while it does.
     pub(crate) fn sign_in_wait(&self, agent: AgentId) -> Option<String> {
         match self.state().held.get(&agent) {

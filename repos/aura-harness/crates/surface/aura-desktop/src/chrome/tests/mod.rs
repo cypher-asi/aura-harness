@@ -19,6 +19,8 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         closable: false,
         expand: None,
         scope: None,
+        title_style: aura_ui_terminal::TitleStyle::Boxed,
+        plan: false,
     }
 }
 
@@ -87,7 +89,7 @@ fn untabbed_panels_show_a_title_box_and_their_info() {
 }
 
 #[test]
-fn the_kernel_bar_has_its_tabs_and_keeps_its_count() {
+fn the_kernel_bar_has_its_tabs_and_the_policy_info() {
     let tabs = vec![
         PaneTab::Records(RecordsTab::Kernel),
         PaneTab::Records(RecordsTab::Members),
@@ -95,8 +97,8 @@ fn the_kernel_bar_has_its_tabs_and_keeps_its_count() {
         PaneTab::Records(RecordsTab::Inbox),
     ];
     let mut records = pane(Pane::Records, Rect::new(100, 0, 50, 20), tabs);
-    records.active = Some(PaneTab::Records(RecordsTab::Members));
-    records.info = Some("3 AGENTS".into());
+    records.active = Some(PaneTab::Records(RecordsTab::Policies));
+    records.info = Some("AGENT/ASK".into());
     let layout = Layout::of(&model(vec![records]));
     let bar = &layout.bars[0];
     let tabs: Vec<PaneTab> = bar.tabs.labels.iter().map(|label| label.tab).collect();
@@ -112,8 +114,8 @@ fn the_kernel_bar_has_its_tabs_and_keeps_its_count() {
     assert_eq!(bar.tabs.labels[1].text, "MEMBERS");
     assert_eq!(bar.tabs.labels[2].text, "POLICIES");
     assert_eq!(bar.tabs.labels[3].text, "INBOX");
-    let info = bar.info.as_ref().expect("room for the count");
-    assert_eq!(info.text, "3 AGENTS");
+    let info = bar.info.as_ref().expect("room for the policy");
+    assert_eq!(info.text, "AGENT/ASK");
     assert!(info.end.x > bar.tabs.labels[3].rect.x + bar.tabs.labels[3].rect.width);
 }
 
@@ -234,24 +236,20 @@ fn scoped_bars_end_in_a_star_box_after_their_tabs() {
 }
 
 #[test]
-fn the_shown_tab_has_an_accent_edge_and_the_others_a_faint_one() {
+fn an_icon_box_has_no_edge_and_is_filled_only_under_the_pointer() {
     let palette = four_panes().palette;
-    let rect = Rectangle::new(Point::new(10.0, 4.0), crate::geom::Size::new(40.0, 20.0));
+    let rect = Rectangle::new(Point::new(10.0, 4.0), crate::geom::Size::new(23.0, 23.0));
     let drawn = |lit| {
         let mut out = Vec::new();
-        let ink = quads::tab_box(&mut out, rect, lit, &palette, 1.0);
+        let ink = quads::icon_box(&mut out, rect, lit, &palette);
         let colors: Vec<[u8; 4]> = out.iter().map(|quad| quad.color).collect();
         (colors, ink)
     };
-    let edge = |color| vec![crate::geom::rgba(color); 4];
-
-    assert_eq!(drawn((true, false)), (edge(palette.accent), palette.text));
-    assert_eq!(drawn((true, true)), (edge(palette.accent), palette.text));
-    assert_eq!(drawn((false, false)), (edge(palette.faint), palette.muted));
-    let (hovered, ink) = drawn((false, true));
-    assert_eq!(hovered[0], crate::geom::rgba(palette.hover), "a fill");
-    assert_eq!(hovered[1..], edge(palette.faint)[..]);
-    assert_eq!(ink, palette.muted);
+    assert_eq!(drawn((true, false)), (Vec::new(), palette.accent));
+    assert_eq!(drawn((true, true)), (Vec::new(), palette.accent));
+    assert_eq!(drawn((false, false)), (Vec::new(), palette.muted));
+    let hover = vec![crate::geom::rgba(palette.hover)];
+    assert_eq!(drawn((false, true)), (hover, palette.fg), "one fill");
 }
 
 #[test]
@@ -415,3 +413,5 @@ fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
 }
 
 mod agents_bar;
+mod chat_header;
+mod icon_buttons;

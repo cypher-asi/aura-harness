@@ -291,4 +291,36 @@ mod tests {
     fn empty_text_has_no_spans() {
         assert!(shimmer_spans("", 3, Style::default(), (BASE, LIGHT)).is_empty());
     }
+
+    /// Every frame of a pass and its rest, held or not, is as wide as the
+    /// plain text and takes `style` with only its colors changed, so the
+    /// band never adds weight, cells or spacing that would move the text.
+    #[test]
+    fn only_the_colors_change_on_every_frame() {
+        use ratatui::style::Modifier;
+        let label = "Working on it…";
+        let bold = Style::default().add_modifier(Modifier::BOLD | Modifier::ITALIC);
+        let styles = [bold, bold.underline_color(Color::Red)];
+        let plain = Span::styled(label, bold).width();
+        let frames = shimmer_pass_frames(label) + REST_FRAMES + 1;
+        for held in [false, true] {
+            let _hold = hold_glyphs(held);
+            for style in styles {
+                for frame in 0..frames {
+                    let spans = shimmer_spans(label, frame, style, (BASE, LIGHT));
+                    let width: usize = spans.iter().map(Span::width).sum();
+                    assert_eq!(width, plain, "frame {frame}, held {held}");
+                    for span in &spans {
+                        let colorless = Style {
+                            fg: style.fg,
+                            bg: style.bg,
+                            underline_color: style.underline_color,
+                            ..span.style
+                        };
+                        assert_eq!(colorless, style, "frame {frame}, held {held}");
+                    }
+                }
+            }
+        }
+    }
 }

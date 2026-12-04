@@ -2,7 +2,7 @@
 //! bound to a cell grid can set it in a proportional font.
 
 use super::App;
-use crate::components::CONTENT_MARK;
+use crate::components::{CONTENT_MARK, ICON_MARK};
 use crate::renderer::ChatLineCache;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::style::{Color, Modifier};
@@ -101,6 +101,16 @@ pub(crate) fn content_runs_in(buffer: &mut Buffer) -> Vec<ContentRun> {
     runs
 }
 
+/// Clear every cell's [`ICON_MARK`] back to an ordinary underline color,
+/// for a terminal, which draws a glyph in its own cell.
+fn clear_icon_marks(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if cell.underline_color == ICON_MARK {
+            cell.underline_color = Color::Reset;
+        }
+    }
+}
+
 fn symbols(buffer: &Buffer, x: u16, y: u16, width: u16) -> String {
     (x..x.saturating_add(width))
         .filter_map(|x| buffer.cell((x, y)))
@@ -135,6 +145,9 @@ impl App {
     /// a terminal presents ordinary cells.
     pub(crate) fn collect_content_runs(&mut self, buffer: &mut Buffer) {
         self.chat.content_runs = content_runs_in(buffer);
+        if !self.front_end_draws_icons() {
+            clear_icon_marks(buffer);
+        }
     }
 
     /// The chat's prose rows in the last frame, top to bottom.

@@ -12,6 +12,10 @@ use std::collections::HashSet;
 pub(crate) struct ProjectList {
     /// Listed projects, in list order
     pub(crate) projects: Vec<ProjectSummary>,
+    /// Every project of the session, when the front end lists only some
+    /// in [`Self::projects`] (a desktop tab lists its own): a channel can
+    /// be given any of them
+    pub(crate) every: Option<Vec<ProjectSummary>>,
     /// Key of the project whose details are shown
     pub(crate) project_info: Option<String>,
     /// Highlighted row of the projects list (headers, agents, "+ New project")
@@ -36,4 +40,11 @@ pub(crate) struct ProjectList {
     pub(crate) folded_archive_days: HashSet<Option<NaiveDate>>,
     /// Folder browser for a new project, while it is open
     pub(crate) folder_picker: Option<FolderPicker>,
+}
+
+impl ProjectList {
+    /// The projects a channel can be given, in list order.
+    pub(crate) fn every(&self) -> &[ProjectSummary] {
+        self.every.as_deref().unwrap_or(&self.projects)
+    }
 }

@@ -12,8 +12,11 @@
 //!   entry runs at a time ([`QueueState::claim_next`]).
 //! - Recovery happens once the lock is held, before the landing lease is
 //!   waited for: an entry left running then was cut off by its
-//!   processor's end, so it goes back in its place, or fails once it was
-//!   interrupted [`Limits::max_attempts`] times. Every claim recovers
+//!   processor's crash, so it goes back in its place, or fails once it
+//!   was interrupted [`Limits::max_attempts`] times. A planned stop put
+//!   its run back uncharged already (`stop.rs`). Git locks a crash left
+//!   are cleared first, once no git works in the repo (`stale_locks`).
+//!   Every claim recovers
 //!   too, in the same change: the processor runs one step at a time, so
 //!   an entry still running at a claim is one whose end was never saved.
 //! - A processor that panics starts again ([`MergeQueue::run`]).
@@ -56,7 +59,8 @@ const LANDED_CHECK: Duration = Duration::from_secs(120);
 /// The queue's limits.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    /// Times an entry may be interrupted by a crash before it fails
+    /// Times an entry may be interrupted by a crash before it fails; a
+    /// planned stop doesn't count (`stop.rs`)
     pub max_attempts: u32,
     /// Longest one entry may run
     pub entry_timeout: Duration,
@@ -125,6 +129,10 @@ struct Inner {
     landed: std::sync::Mutex<landed::LandedMemo>,
     /// Whether it may start a step ([`drain`])
     drain: std::sync::Mutex<drain::Drain>,
+    /// The lease call under way, timed ([`watchdog`])
+    renewals: watchdog::Watch,
+    /// Why the next stop charges its run, when it is for trouble ([`stop`])
+    charge: std::sync::Mutex<Option<String>>,
 }
 
 impl MergeQueue {
@@ -155,6 +163,8 @@ impl MergeQueue {
             feed,
             landed: std::sync::Mutex::default(),
             drain: std::sync::Mutex::default(),
+            renewals: watchdog::Watch::default(),
+            charge: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -322,11 +332,13 @@ pub struct Processor {
 
 impl Processor {
     /// Put back what an earlier processor left running, or fail it once
-    /// it was interrupted too often. Returns the entries that failed.
+    /// it was interrupted too often, after clearing the git locks it left
+    /// ([`Integrator::clear_stale_locks`]). Returns the entries that failed.
     ///
     /// # Errors
     /// The queue can't be saved.
     pub async fn recover(&self) -> Result<Vec<MergeEntry>, QueueError> {
+        self.queue.inner.integrator.clear_stale_locks().await;
         let max = self.queue.inner.limits.max_attempts;
         let failed = self
             .queue
@@ -471,6 +483,7 @@ mod lease;
 mod page;
 #[cfg(test)]
 mod recovery_tests;
+mod stop;
 mod supervise;
 #[cfg(test)]
 mod tests;

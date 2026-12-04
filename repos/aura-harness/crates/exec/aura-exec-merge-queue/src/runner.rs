@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 mod act;
 mod intake;
 mod link;
+mod saved;
 mod scan;
 mod seed;
 mod start;
@@ -370,10 +371,29 @@ impl QueueRunner {
         }
     }
 
-    /// Stop landing: the running entry, if any, is cut off and goes back
-    /// in its place when a processor next recovers the queue. A processor
-    /// that doesn't end within [`STOP_WAIT`] of the cancel is aborted, so
-    /// a stop never hangs on a stuck run.
+    /// How long its lease call under way has waited; zero with none
+    /// ([`MergeQueue::renewal_waited`]).
+    #[must_use]
+    pub fn renewal_waited(&self) -> std::time::Duration {
+        self.queue.renewal_waited()
+    }
+
+    /// [`Self::stop`] because the runner is in trouble (the machine
+    /// watchdog restarting a node whose lease renewal stalled): the same
+    /// stop, grace for git work under way included, but the running entry
+    /// is charged one attempt, saying `why`, and fails after three as
+    /// after a crash ([`MergeQueue::charge_next_stop`]).
+    pub async fn stop_for_trouble(&self, why: &str) {
+        self.queue.charge_next_stop(why);
+        self.stop().await;
+    }
+
+    /// Stop landing: a planned stop, so the running entry, if any, goes
+    /// back in its place uncharged once git work under way finished
+    /// (`processor/stop.rs`). A processor that doesn't end within
+    /// [`STOP_WAIT`] of the cancel is aborted, so a stop never hangs on a
+    /// stuck run; its entry is then charged at the next start, as after
+    /// a crash.
     pub async fn stop(&self) {
         self.cancel.cancel();
         let Some(mut task) = self.task.lock().await.take() else {
@@ -394,6 +414,29 @@ impl QueueRunner {
                 let _ = task.await;
             }
         }
+    }
+
+    /// End this runner as a crash or a kill would: its processor is
+    /// aborted without a cancel, so nothing is put back or saved, and git
+    /// under way is killed (`kill_on_drop`). Returns once the processor
+    /// let go of its lock, as a dead process's is freed at once. For the
+    /// crash tests; a runner is stopped with [`Self::stop`].
+    #[doc(hidden)]
+    pub async fn abort(&self) {
+        let Some(task) = self.task.lock().await.take() else {
+            return;
+        };
+        task.abort();
+        let _ = task.await;
+        // The processor runs in a task of its own, aborted as this one
+        // ends; it lets go of the lock once that task is dropped.
+        for _ in 0..250 {
+            if matches!(self.queue.processor().await, Ok(Some(_))) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tracing::warn!("The aborted merge queue runner still holds its processor lock");
     }
 
     /// Stop this runner and start a fresh one of the same spec, forge and

@@ -32,6 +32,11 @@
 //!   anything else (a claim's own git calls end within their timeout).
 //!   It comes 20 minutes before the step limit, and needs no step
 //!   reported to the feed.
+//! - Every lease call, a renewal beside a run or a claim between steps,
+//!   is timed on the queue's one [`Watch`]: one processor makes one call
+//!   at a time. [`super::MergeQueue::renewal_waited`] reads it, so the
+//!   machine's watchdog restarts a node whose renewal stalls (the node's
+//!   `queue_watchdog`) well before this cut-off.
 //!
 //! [`Integrator::own_landing`]: crate::Integrator::own_landing
 //! [`Limits::stall`]: super::Limits::stall
@@ -57,7 +62,9 @@ impl Processor {
     pub(super) async fn wait_for_landing(&self, cancel: &CancellationToken) -> bool {
         let mut said = None;
         loop {
+            let renewing = Renewing::start(&self.queue.inner.renewals);
             let ownership = self.queue.inner.integrator.own_landing().await;
+            drop(renewing);
             if ownership == Ownership::Owned {
                 if said.is_some() {
                     tracing::info!("This merge queue holds the landing lease now");
@@ -99,10 +106,10 @@ impl Processor {
         every: Duration,
         watch: Duration,
     ) -> Result<Option<Vec<MergeEntry>>, QueueError> {
-        let renewals = Watch::default();
+        let renewals = &self.queue.inner.renewals;
         let step = self.process_step();
-        let renewing = self.keep_renewing(every, &renewals);
-        let stalled = self.stalled(watch, &renewals);
+        let renewing = self.keep_renewing(every, renewals);
+        let stalled = self.stalled(watch, renewals);
         tokio::pin!(step, renewing, stalled);
         tokio::select! {
             done = &mut step => done,

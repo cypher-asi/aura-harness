@@ -40,8 +40,8 @@ impl App {
         });
     }
 
-    /// Run entry `id` now: it goes to the front of the queue and the
-    /// running turn is cancelled for it.
+    /// Run entry `id` now: it goes to the front of the queue and the event
+    /// loop sends it into the running turn, or cancels the turn for it.
     pub(crate) fn send_queued_item_now(&mut self, id: u64) {
         let Some(index) = self.queue_index_of(id) else {
             return;

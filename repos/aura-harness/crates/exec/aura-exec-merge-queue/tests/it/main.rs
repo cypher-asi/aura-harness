@@ -21,7 +21,10 @@ mod overlap;
 mod pipeline;
 mod pull_requests;
 mod push_auth;
+mod reproducible_landing;
 mod runner;
+#[cfg(target_os = "linux")]
+mod runner_crash;
 mod runner_hold;
 mod runner_hub;
 mod runner_ids;

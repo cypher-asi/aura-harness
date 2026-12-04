@@ -15,6 +15,10 @@
 //!
 //! The carets mark the columns whose frame takes the accent, top and
 //! bottom; a divider on the labels' row takes it while its column does.
+//! The theme's tab style ([`crate::TabStyle`]) can draw less: under
+//! `Bottom` the tabs lose the dividers between them and the accent lights
+//! only the line under the shown one; under `Borderless` no line takes
+//! it, and the shown tab's label is in the accent.
 
 mod draw;
 

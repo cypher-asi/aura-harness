@@ -327,6 +327,39 @@ fn plus_on_a_folder_already_a_project_brings_its_tab_forward() {
 }
 
 #[test]
+fn plus_on_a_folder_the_session_finds_in_a_project_brings_its_tab_forward() {
+    let (mut tabs, mut events) = two_tabs();
+    tabs.focus(0);
+    tabs.forward_events();
+    let _ = sent(&mut events);
+
+    tabs.new_tab();
+    let folder = std::path::PathBuf::from("/a3/repos/inner");
+    tabs.forward(
+        0,
+        UiEvent::CreateProject {
+            folder: folder.clone(),
+            switch: true,
+        },
+    );
+    assert!(sent(&mut events)
+        .iter()
+        .any(|e| e.starts_with("CreateProject")));
+    tabs.apply(UiCommand::ProjectOpened(aura_ui::events::ProjectOpened {
+        folder,
+        project_id: "a3".into(),
+        new: false,
+    }));
+    assert_eq!(tabs.front_index(), 1);
+
+    // A later project is not taken for the one `+` asked for.
+    tabs.focus(0);
+    let more: Agents = &[("a1", 0), ("a1.1", 1), ("p2", 0), ("a3", 0), ("p4", 0)];
+    switch(&mut tabs, more, "p4");
+    assert_eq!(tabs.len(), 2);
+}
+
+#[test]
 fn a_failed_create_opens_no_tab() {
     let (mut tabs, _events) = tabs();
     start(&mut tabs, ONE, "a1");

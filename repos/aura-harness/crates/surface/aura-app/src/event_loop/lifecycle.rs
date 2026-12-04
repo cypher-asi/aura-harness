@@ -31,10 +31,13 @@ pub(super) async fn shut_down_within(
         "Shutting down; cancelling agent work"
     );
     let started = tokio::time::Instant::now();
+    let deadline = started + grace;
+    // Alongside the turns, within the same grace: a merge run cut off by
+    // the quit waits again uncharged rather than counting as a crash.
+    let queues = tokio::spawn(super::factory::service::stop_processors(deadline));
     state.queued.clear();
     state.approvals.cancel_all();
     state.hub.cancel_all();
-    let deadline = started + grace;
     report_stopping(state, progress).await;
     while state.in_flight > 0 {
         match tokio::time::timeout_at(deadline, done_rx.recv()).await {
@@ -50,6 +53,10 @@ pub(super) async fn shut_down_within(
                 break;
             }
         }
+    }
+    // It ends by the deadline on its own.
+    if let Err(error) = queues.await {
+        warn!(%error, "Stopping the merge queue processors failed");
     }
     info!(
         in_flight = state.in_flight,

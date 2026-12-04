@@ -14,7 +14,9 @@ use crate::animation::AccentSpan;
 use crate::app::tab_bar::TabLayout;
 #[cfg(doc)]
 use crate::app::SideScope;
-use crate::app::{AgentsTab, ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab};
+use crate::app::{
+    AgentsTab, ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab, TitleStyle,
+};
 use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
 use crate::renderer::text::display_width;
@@ -417,8 +419,18 @@ impl<T: HostTab> PanelHeader<'_, T> {
             closable: self.close.is_some(),
             expand: self.expand.map(|button| button.expanded),
             scope: self.scope.map(|button| button.on),
+            title_style: TitleStyle::Boxed,
+            plan: false,
         }
     }
+}
+
+/// What the chat bar over an agent hands the front end beside its
+/// header: whether it has a PLAN button, and how it shows its title.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct AgentBar {
+    pub plan: bool,
+    pub title: TitleStyle,
 }
 
 /// Draw the header of `pane`, which covers `area`, into `bar`; a hosted
@@ -428,8 +440,19 @@ impl<T: HostTab> PanelHeader<'_, T> {
 pub(super) fn show<T: HostTab>(
     frame: &mut Frame,
     app: &mut App,
-    (pane, area, bar): (Pane, Rect, Rect),
+    at: (Pane, Rect, Rect),
     header: &PanelHeader<'_, T>,
+    theme: &Theme,
+) {
+    show_agent(frame, app, at, (header, AgentBar::default()), theme);
+}
+
+/// [`show`] for a bar over an agent, handing the front end `agent` too.
+pub(super) fn show_agent<T: HostTab>(
+    frame: &mut Frame,
+    app: &mut App,
+    (pane, area, bar): (Pane, Rect, Rect),
+    (header, agent): (&PanelHeader<'_, T>, AgentBar),
     theme: &Theme,
 ) {
     let tabs = &header.tabs;
@@ -445,7 +468,12 @@ pub(super) fn show<T: HostTab>(
     }
     render_panel_header(frame, bar, header, accent, theme);
     if header.hosted {
-        app.push_pane_chrome(header.chrome((pane, area, bar), accent));
+        let chrome = PaneChrome {
+            title_style: agent.title,
+            plan: agent.plan,
+            ..header.chrome((pane, area, bar), accent)
+        };
+        app.push_pane_chrome(chrome);
     }
 }
 

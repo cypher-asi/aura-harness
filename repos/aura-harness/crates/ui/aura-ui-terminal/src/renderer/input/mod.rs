@@ -15,11 +15,13 @@
 //! the right end of the first row, and the text wraps before it:
 //!
 //! ```text
-//! │  →  Add a follow-up            ■ Stop  │
+//! │  →  Add a follow-up                 ■  │
 //! ```
 //!
 //! In the terminal the prompt has no box: it follows the output in the
-//! Chat body, as a terminal's does (see `chat_panel::terminal`).
+//! Chat body, as a terminal's does (see `chat_panel::terminal`). The
+//! stop button is the CHAT tab's only, so the terminal's prompt takes
+//! the whole row.
 
 mod composing;
 mod draw;
@@ -46,7 +48,7 @@ use super::text::display_width;
 use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
 use crate::{
-    app::{AppState, InputRows},
+    app::{AppState, ChatTab, InputRows},
     input_wrap::{row_starts, wrapped_cursor},
     App, Icon, Theme,
 };
@@ -76,12 +78,12 @@ const FOLLOW_UP_PLACEHOLDER: &str = "Add a follow-up";
 /// No gap: the placeholder starts where typed text does, the same column
 /// as a plan name and a to-do title.
 const PLACEHOLDER_GAP: u16 = 0;
-/// The button that stops the running turn: the stop icon, the front
-/// end's own when it draws icons itself, and `Stop`, a small [`Button`]
-/// lit while `hovered`. It takes the same columns either way.
+/// The button that stops the running turn: the stop icon alone, the
+/// front end's own when it draws icons itself, a small icon [`Button`]
+/// like the attach button, lit while `hovered`. It takes the same
+/// columns either way.
 fn stop_button(hovered: bool) -> Button {
-    let content = ButtonContent::IconLabel(Icon::Stop, "Stop".to_owned());
-    Button::new(content, ButtonSize::Small).with_hover(hovered)
+    Button::new(ButtonContent::Icon(Icon::Stop), ButtonSize::Small).with_hover(hovered)
 }
 
 /// The attach button, the `+` that asks for files: a small [`Button`]
@@ -295,10 +297,12 @@ fn placeholder(app: &App, input: &str, prompt: &str) -> Option<String> {
 /// Column where the stop button starts, its icon and label right-aligned
 /// before the box's right padding (its own right padding in the box's),
 /// while the agent on screen is busy and the box leaves [`MIN_TYPING`]
-/// columns to type in beside it.
+/// columns to type in beside it. Only the CHAT tab shows it: the
+/// TERMINAL's prompt takes the whole row, and Ctrl+T stops a command
+/// (Ctrl+C cancels, as ever).
 fn stop_button_x(app: &App, typing_x: u16, right: u16) -> Option<u16> {
     // With no agent on screen there is no turn of its to stop.
-    if !app.is_busy() || app.no_agent_on_screen() {
+    if !app.is_busy() || app.no_agent_on_screen() || app.chat_tab() == ChatTab::Terminal {
         return None;
     }
     let width = u16::try_from(stop_button(false).width()).ok()?;

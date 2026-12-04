@@ -32,7 +32,7 @@ TypeScript bindings for the wire types are generated into [`crates/core/aura-cor
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/health` | Liveness probe. |
+| GET | `/health` | Liveness probe, without a token. Also says which build the node runs and when it started: `git_sha` (the commit its binary was built from, or `null`), `build` (its executable's digest on a cloud node, or `null`), `started_at`, `uptime_secs` and `machine_booted_at` (RFC 3339 UTC, or `null`); see `merge-queue-runner.md` §3, "Reading a runner from outside". |
 | GET | `/api/files` | List files in the workspace root: `AURA_PROJECT_BASE`, else `AURA_WORKSPACE` (a cloud machine's project directory), else the workspaces directory. |
 | GET | `/api/read-file` | Read a file from the workspace root. |
 | PUT | `/api/write-file` | Write a file under the workspace root. |
