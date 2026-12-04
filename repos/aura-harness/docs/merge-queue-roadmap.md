@@ -142,6 +142,10 @@ call to the runner becomes an optional wake-up that only makes it
 sooner. Removes: `RunnerLink::forward`'s journal role and the resend on
 every poll.
 
+**Done** (work item 1, q877): `scan/branches.rs` and `runner/intake.rs`,
+every 30 s while the runner holds the lease. The forward and the resend
+stay as a wake-up until 2.3 removes them.
+
 ### 2.2 Entries are named by content (high payoff, low cost)
 
 Everything already matches entries on `(branch, head)`
@@ -153,6 +157,15 @@ logs. The runner's `next_seq` must survive a new disk: seed it from the
 highest `(qN)` on main's first-parent history at start. Each landing
 commit also gets a trailer, `Aura-Queue-Entry: q874 <branch> <head>`, so
 a landing names its entry even when no queue file does.
+
+**Half done** (work item 2, branch `aura/runner-only-entry-ids-rus315`):
+the runner alone hands out ids, seeded from main at start, and every
+merge commit carries the trailer. `EnqueueRequest.id`, `enqueue_as`,
+`match_ids` and the hub's renaming of the runner's entries are gone;
+`state/naming.rs` now holds the hub's side, taking the runner's names
+(`take_name`). The hub still keeps a mirror with provisional ids, and the
+act and log translation by `(branch, head)` stays, until 2.3 deletes the
+mirror.
 
 ### 2.3 The app is a read-only view (highest payoff, medium cost)
 
@@ -401,7 +414,7 @@ a tester made from a snapshot of the coordinator's cache starts warm.
 
 | Phase | What | Shippable alone |
 |---|---|---|
-| 1 | Ingest from GitHub; key entries by `(branch, head)` (2.1, 2.2) | yes |
+| 1 | Ingest from GitHub; key entries by `(branch, head)` (2.1, 2.2) | yes; 2.1 and the id half of 2.2 done |
 | 2 | App read-only; delete the sync code (2.3, 2.4) | yes |
 | 3 | Queue as its own service with the watchdog on the machine (3.1, 3.2) | yes |
 | 4 | Queue state in Postgres; standby takeover (4.3, 4.4) | yes |
@@ -412,11 +425,12 @@ a tester made from a snapshot of the coordinator's cache starts warm.
 
 Each is small enough for one member and one queue entry.
 
-1. **The runner picks up `aura/*` branches itself.** In
+1. **Done (q877).** **The runner picks up `aura/*` branches itself.** In
    `runner/scan.rs` and `scan.rs`, list branch heads with one
    `ls-remote` per poll and queue unseen heads with the scan's rules.
    Test: a push the app never forwarded is queued and lands.
-2. **Ids from the runner only, and a trailer on each landing.** Seed
+2. **Done (`aura/runner-only-entry-ids-rus315`).** **Ids from the
+   runner only, and a trailer on each landing.** Seed
    `next_seq` from the highest `(qN)` on main's first-parent history;
    add `Aura-Queue-Entry:` to each merge commit the queue makes. Test: a
    runner on an empty disk never reuses an id main already has.
@@ -456,3 +470,37 @@ Each is the conventional, safe option; the user can change any of them.
 - **Direct pushes to main:** recommended, a GitHub ruleset allowing only
   the queue's identity to push main. Left to the user, since it also
   blocks pushes by hand.
+
+### Decisions made building items 1 and 2
+
+- **Branch intake every 30 s, beside the 5-min PR scan.** One
+  `ls-remote` is cheap, and a quiet poll reads nothing else: heads judged
+  for good are remembered in memory (`BranchIntake`), and a restart only
+  judges them once more. The PR scan stays for PRs from branches the
+  intake skips, and for the hub when it lands.
+- **What branch intake skips beyond the PR scan's rules:** a head the
+  target holds already; a head committed more than 24 h ago (the queue's
+  `queued_ttl`, after which a waiting entry expires anyway), so a fresh
+  disk doesn't queue every old branch; and a branch whose open PR is a
+  draft, until it is made ready. A stale branch is still queued by a new
+  push, or by hand.
+- **A push found on GitHub first takes the agent's origin** when the
+  app's forward arrives, so its notices reach the agent.
+- **The old `id` on the wire is ignored.** An older app still sends
+  `EnqueueRequest.id`; serde drops it, so neither side needs upgrading
+  first.
+- **The hub takes the runner's ids.** The answer to a forward renames the
+  hub's entry, so the agent hears the runner's number; an entry queued
+  while the runner was away waits under a provisional hub id until the
+  next mirror names it. A waiting hub entry holding a runner id moves to
+  a new one. Only a running or finished hub entry from before this
+  change can hold one; it keeps it, the mirrored entry keeps a hub id,
+  and the clash is logged (`Imported::kept_ids`).
+- **The seed reads main's whole first-parent history** at runner start
+  (about 1,600 commits, milliseconds), from merge subjects and trailers,
+  within 20 s; a failed seed is logged and the start goes on. A runner
+  taking in a hand-back also counts past every id handed to it.
+- **A fast-forward landing has no trailer:** it makes no commit. Only the
+  local queue without a forge lands that way; the runner's PR landings
+  are always merge commits. While the hub lands (fallback), it lands
+  under its own ids, as before; 2.4 removes that path.

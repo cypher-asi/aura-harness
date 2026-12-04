@@ -101,15 +101,14 @@ pub(in crate::gateway) async fn queue_restart_handler(
     Ok(Json(host(&mut slot, started).await))
 }
 
-/// `POST /v1/queue/entries`: queue a push, under the hub's id when it
-/// names one.
+/// `POST /v1/queue/entries`: queue a push, under an id of the runner's.
 pub(in crate::gateway) async fn queue_enqueue_handler(
     State(state): State<RouterState>,
     Json(request): Json<EnqueueRequest>,
 ) -> ApiResult<impl IntoResponse> {
     let runner = runner(&state).await?;
     let answer = runner
-        .enqueue_as(request)
+        .enqueue(request.request)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(answer))

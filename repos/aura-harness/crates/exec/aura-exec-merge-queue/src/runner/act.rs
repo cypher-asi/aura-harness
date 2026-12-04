@@ -1,6 +1,9 @@
 //! A runner's side of a change by hand the hub sends
 //! (`POST /v1/queue/act`): the entry is found by the hub's id, else by
 //! its branch and head, and the answer names the entry as the hub does.
+//! The runner names entries and the hub takes its names, so the two ids
+//! differ only for an entry the hub queued while the runner was away,
+//! until the next mirror names it.
 
 use super::{ActAnswer, ActRequest, QueueRunner, RunnerError};
 use crate::entry::{EntryId, MergeEntry};

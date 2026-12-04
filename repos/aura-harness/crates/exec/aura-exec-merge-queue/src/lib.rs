@@ -99,8 +99,8 @@ pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
 pub use state::{
-    Acted, Cleared, Enqueued, HistoryMark, Paused, QueueAction, QueueState, Refused, RunOutcome,
-    RETRY_BASE, RETRY_CAP,
+    highest_landed_id, Acted, Cleared, Enqueued, HistoryMark, Naming, Paused, QueueAction,
+    QueueState, Refused, RunOutcome, RETRY_BASE, RETRY_CAP,
 };
 pub use store::{QueueStore, QUEUE_FILE};
 pub use target::resolve_target;
