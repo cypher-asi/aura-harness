@@ -20,8 +20,13 @@ fn inline_bold_italic_strike_and_code() {
     assert!(!has(both, Modifier::BOLD) && has(both, Modifier::ITALIC));
     assert!(has(span_style(&spans, "gone"), Modifier::CROSSED_OUT));
     let code = span_style(&spans, "x * y");
-    assert_eq!(code.fg, base().fg, "the gray of the text around it");
-    assert_eq!(code.bg, Some(theme().colors.surface));
+    assert_eq!(
+        code.fg,
+        Some(theme().colors.secondary),
+        "secondary terminal text"
+    );
+    assert_eq!(code.bg, None, "no shade");
+    assert!(crate::design::is_terminal_text(code));
 }
 
 #[test]
@@ -83,4 +88,38 @@ fn inline_link_with_url_as_label_shows_url_once() {
     let spans = parse_inline("[https://x.dev](https://x.dev)", base(), &theme());
     let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
     assert_eq!(text, "https://x.dev");
+}
+
+#[test]
+fn identifiers_in_prose_are_secondary_terminal_text() {
+    let theme = theme();
+    let spans = parse_inline(
+        "*edit* src/lib.rs at 6f1c3aa for q1061, or [see docs/x.md](https://x.dev) and `cargo test`",
+        base(),
+        &theme,
+    );
+    let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(
+        text,
+        "edit src/lib.rs at 6f1c3aa for q1061, or see docs/x.md (https://x.dev) and cargo test"
+    );
+    for identifier in ["src/lib.rs", "6f1c3aa", "q1061", "cargo test"] {
+        let style = span_style(&spans, identifier);
+        assert_eq!(style.fg, Some(theme.colors.secondary), "{identifier}");
+        assert!(crate::design::is_terminal_text(style), "{identifier}");
+    }
+    assert_eq!(span_style(&spans, " at "), base(), "prose keeps its style");
+    assert_eq!(span_style(&spans, ", or "), base());
+    let label = span_style(&spans, "see docs/x.md");
+    assert!(
+        !crate::design::is_terminal_text(label),
+        "a link's label stays"
+    );
+}
+
+#[test]
+fn identifiers_in_table_cells_stay_as_written() {
+    let theme = theme();
+    let spans = super::super::inline::parse_cell("src/lib.rs", base(), &theme);
+    assert_eq!(span_style(&spans, "src/lib.rs"), base());
 }

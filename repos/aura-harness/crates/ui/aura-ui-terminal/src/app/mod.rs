@@ -220,7 +220,7 @@ pub use power::PowerExit;
 pub(crate) use power::{PowerItem, PowerStage};
 pub use processes::SidePanelTab;
 use project_list::ProjectList;
-pub(crate) use prose::content_runs_in;
+pub(crate) use prose::{clear_terminal_marks, content_runs_in};
 pub use prose::{ContentRun, ProseMeasure, ProseRow};
 use ratatui::{buffer::Buffer, layout::Rect};
 use record_list::RecordList;

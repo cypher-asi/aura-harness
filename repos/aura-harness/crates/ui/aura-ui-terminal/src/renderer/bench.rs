@@ -90,8 +90,7 @@ impl Bench {
     /// how long that took.
     fn lines(&mut self) -> Duration {
         let spinner = self.app.spinner_char();
-        let measure =
-            Measure::prose(self.app.prose_measure(), &self.theme).with_icons(self.app.host_icons());
+        let measure = Measure::prose(self.app.prose_measure()).with_icons(self.app.host_icons());
         let width = usize::from(self.app.chat_width());
         let (shown, cache, groups) = self.app.chat_line_cache();
         let t = Instant::now();

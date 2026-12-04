@@ -297,9 +297,8 @@ fn an_unfolded_message_wraps_on_words_and_draws_markdown() {
     }
     let code = lines.iter().skip(1).any(|line| {
         line.spans.iter().any(|span| {
-            span.content.contains("repos/wilder")
-                && span.style.bg == Some(Theme::cyber().colors.surface)
+            span.content.contains("repos/wilder") && crate::design::is_terminal_text(span.style)
         })
     });
-    assert!(code, "inline code keeps its shaded face:\n{joined}");
+    assert!(code, "inline code is terminal text:\n{joined}");
 }

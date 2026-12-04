@@ -8,9 +8,10 @@
 
 use super::inline::{parse_linked, Linked};
 use super::urls::linked_plain;
-use super::{expand_tabs, fields, heading, is_inline_code, is_rule, item_spans, list_item, table};
+use super::{expand_tabs, fields, heading, is_rule, item_spans, list_item, table};
 use super::{Block, Breaks, BULLETS};
 use crate::components::syntax::{syntax_for_token, LineHighlighter};
+use crate::design::is_terminal_text;
 use crate::view::chat::{CodeView, Element, Span, SpanStyle, TableView};
 use crate::Theme;
 use ratatui::style::{Modifier, Style};
@@ -25,7 +26,7 @@ pub(crate) struct DocText {
 }
 
 /// How a span the terminal styled is set.
-pub(crate) fn style_of(style: Style, theme: &Theme) -> SpanStyle {
+pub(crate) fn style_of(style: Style) -> SpanStyle {
     let has = |modifier| style.add_modifier.contains(modifier);
     SpanStyle {
         fg: style.fg,
@@ -33,13 +34,13 @@ pub(crate) fn style_of(style: Style, theme: &Theme) -> SpanStyle {
         bold: has(Modifier::BOLD),
         italic: has(Modifier::ITALIC),
         strike: has(Modifier::CROSSED_OUT),
-        code: is_inline_code(style, theme),
+        code: is_terminal_text(style),
     }
 }
 
 impl DocText {
     /// `linked` as spans, its links numbered after the ones kept.
-    fn spans(&mut self, linked: Linked, theme: &Theme) -> Vec<Span> {
+    fn spans(&mut self, linked: Linked) -> Vec<Span> {
         let offset = self.links.len();
         self.links.extend(linked.urls);
         linked
@@ -48,7 +49,7 @@ impl DocText {
             .zip(linked.links)
             .map(|(span, link)| Span {
                 text: span.content.into_owned(),
-                style: style_of(span.style, theme),
+                style: style_of(span.style),
                 link: link.map(|link| link + offset),
             })
             .collect()
@@ -59,10 +60,9 @@ impl DocText {
         &mut self,
         text: &str,
         (style, link_style): (Style, Style),
-        theme: &Theme,
     ) -> Vec<Span> {
         let linked = linked_plain(text, style, link_style);
-        self.spans(linked, theme)
+        self.spans(linked)
     }
 
     /// The markdown `lines` (no fenced code) as elements, text in `base`,
@@ -119,7 +119,7 @@ impl DocText {
             let linked = parse_linked(title, base.fg(theme.colors.text), theme);
             Element::Heading {
                 level: u8::try_from(level).unwrap_or(6),
-                spans: self.spans(linked, theme),
+                spans: self.spans(linked),
             }
         } else if is_rule(trimmed) {
             Element::Rule
@@ -136,11 +136,11 @@ impl DocText {
                 marker,
                 depth: u16::try_from(indent / 2).unwrap_or(u16::MAX),
                 task: item.task,
-                spans: self.spans(linked, theme),
+                spans: self.spans(linked),
             }
         } else {
             let linked = parse_linked(trimmed, base, theme);
-            Element::Paragraph(self.spans(linked, theme))
+            Element::Paragraph(self.spans(linked))
         };
         self.elements.push(element);
     }
@@ -156,7 +156,7 @@ impl DocText {
         let linked = parse_linked(rest.trim(), base.add_modifier(Modifier::ITALIC), theme);
         Element::Quote {
             depth,
-            spans: self.spans(linked, theme),
+            spans: self.spans(linked),
         }
     }
 
@@ -167,7 +167,7 @@ impl DocText {
             row.into_iter()
                 .map(|cell| {
                     cell.into_iter()
-                        .map(|span| Span::plain(span.content, style_of(span.style, theme)))
+                        .map(|span| Span::plain(span.content, style_of(span.style)))
                         .collect()
                 })
                 .collect()
@@ -190,7 +190,7 @@ impl DocText {
                 Some(highlighter) => highlighter
                     .spans(line, theme)
                     .into_iter()
-                    .map(|span| Span::plain(span.content, style_of(span.style, theme)))
+                    .map(|span| Span::plain(span.content, style_of(span.style)))
                     .collect(),
                 None => vec![Span::plain(*line, SpanStyle::default())],
             })

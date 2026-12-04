@@ -337,8 +337,7 @@ fn render_waiting(
         clear_chat_rows(app, padded);
         match app.channel_welcome() {
             Some(welcome) => {
-                let measure =
-                    Measure::prose(app.prose_measure(), theme).with_icons(app.host_icons());
+                let measure = Measure::prose(app.prose_measure()).with_icons(app.host_icons());
                 let prose = super::channel_welcome::render_channel_welcome(
                     frame,
                     padded,

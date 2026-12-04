@@ -50,6 +50,13 @@ pub const CONTENT_MARK: Color = Color::Rgb(0, 1, 2);
 /// icons, so a terminal never shows it.
 pub const ICON_MARK: Color = Color::Rgb(0, 1, 4);
 
+/// Marks a cell as terminal-face text inside prose: an identifier or
+/// inline code (`design::terminal_text`). A front end that sets prose in
+/// a proportional face keeps these cells monospace. Not a drawn
+/// underline. The terminal UI clears it before a frame is shown, so a
+/// terminal never shows it.
+pub const TERMINAL_MARK: Color = Color::Rgb(0, 1, 5);
+
 /// Content-face text in a list's first tier: what an item is.
 #[must_use]
 pub fn content_text(theme: &Theme) -> Style {

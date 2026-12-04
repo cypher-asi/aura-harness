@@ -1,26 +1,21 @@
 //! Prose rows: how many columns a prose line covers, and how it is packed
 //! into the cells it covers in the front end's face.
 
-use crate::renderer::markdown::is_inline_code;
+use crate::design::is_terminal_text;
 use crate::renderer::text::{display_width, Measure};
-use crate::Theme;
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, text::Line};
 use std::ops::Range;
 
 /// How many of `area`'s columns a prose `line` covers, and where its
-/// inline code falls.
-pub(in crate::renderer) fn prose_columns(
-    line: &Line<'_>,
-    area: Rect,
-    theme: &Theme,
-) -> (u16, Vec<Range<u16>>) {
+/// terminal-face text (inline code and identifiers) falls.
+pub(in crate::renderer) fn prose_columns(line: &Line<'_>, area: Rect) -> (u16, Vec<Range<u16>>) {
     let mut code: Vec<Range<u16>> = Vec::new();
     let mut column = area.x;
     let end = area.right();
     for span in &line.spans {
         let width = u16::try_from(span.width()).unwrap_or(u16::MAX);
         let next = column.saturating_add(width).min(end);
-        if is_inline_code(span.style, theme) && next > column {
+        if is_terminal_text(span.style) && next > column {
             match code.last_mut() {
                 Some(last) if last.end == column => last.end = next,
                 _ => code.push(column..next),
@@ -34,16 +29,16 @@ pub(in crate::renderer) fn prose_columns(
 /// Write a prose `line` into `row` with its text after `indent` columns
 /// packed into the cells it covers in the front end's face, `measure`
 /// wide: each run of one style gets the cells its width rounds to, its
-/// characters spread across them. Inline code keeps a cell per column.
-/// Returns the columns the line covers and where its inline code falls.
+/// characters spread across them. Terminal-face text (inline code and
+/// identifiers) keeps a cell per column. Returns the columns the line
+/// covers and where its terminal-face text falls.
 pub(in crate::renderer) fn pack_prose(
     buffer: &mut Buffer,
     line: &Line<'_>,
     (row, indent): (Rect, u16),
     measure: Measure,
-    theme: &Theme,
 ) -> (u16, Vec<Range<u16>>) {
-    pack_prose_mapped(buffer, line, (row, indent), measure, theme).0
+    pack_prose_mapped(buffer, line, (row, indent), measure).0
 }
 
 /// [`pack_prose`], and which cells each of the line's columns went to.
@@ -52,7 +47,6 @@ pub(in crate::renderer) fn pack_prose_mapped(
     line: &Line<'_>,
     (row, indent): (Rect, u16),
     measure: Measure,
-    theme: &Theme,
 ) -> ((u16, Vec<Range<u16>>), ColumnMap) {
     let (runs, skipped) = style_runs(line, indent);
     let grid: Vec<u16> = runs
@@ -64,9 +58,9 @@ pub(in crate::renderer) fn pack_prose_mapped(
         .collect();
     let code_runs: Vec<bool> = runs
         .iter()
-        .map(|(_, style)| is_inline_code(*style, theme))
+        .map(|(_, style)| is_terminal_text(*style))
         .collect();
-    let (cell, cells) = pack_runs(buffer, runs, (row, indent), measure, theme);
+    let (cell, cells) = pack_runs(buffer, runs, (row, indent), measure);
     for x in cell..row.width {
         if let Some(slot) = buffer.cell_mut((row.x + x, row.y)) {
             slot.reset();
@@ -171,21 +165,20 @@ fn pack_runs(
     runs: Vec<(Vec<&str>, Style)>,
     (row, indent): (Rect, u16),
     measure: Measure,
-    theme: &Theme,
 ) -> (u16, Vec<Range<u16>>) {
     let mut packed: Vec<Range<u16>> = Vec::with_capacity(runs.len());
     let mut cell = indent;
     let mut position = f32::from(indent);
     let mut last = None;
     for (symbols, style) in runs {
-        let width = if is_inline_code(style, theme) {
+        let width = if is_terminal_text(style) {
             symbols.iter().map(|s| display_width(s)).sum::<usize>() as f32
         } else {
             measure.width(&symbols.concat(), style)
         };
         let start = cell;
         position += width;
-        let end = if is_inline_code(style, theme) {
+        let end = if is_terminal_text(style) {
             start.saturating_add(width as u16)
         } else {
             (position.round() as u16).max(start + 1)

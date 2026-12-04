@@ -1166,9 +1166,21 @@ under a fold arrow, then the timeline, newest first.
 
 - **User messages**: `foreground` text under the user's header, with
   no prompt and no frame
-- **Replies**: `text`, list markers `muted`, inline code in the gray of
-  the text around it on `surface`; each line of text is a paragraph, a
-  blank row above it even where the reply put no empty line before it
+- **Replies**: `text`, list markers `muted`, inline code and
+  identifiers as secondary terminal text (see **Identifiers**); each
+  line of text is a paragraph, a blank row above it even where the reply
+  put no empty line before it
+- **Identifiers**: inline code, agent codes and names, file paths,
+  branch names, commit hashes (short and full), queue ids (`q1061`) and
+  PR numbers (`#424`) in flowing text are secondary terminal text
+  (`design::terminal_text`): the terminal face in `secondary`, as the
+  chat's system lines read, with no shade and never the accent. They
+  are found by shape (`markdown/identifiers.rs`), which leaves words
+  such as `and/or`, `e.g.`, `v1.2.3`, `example.com` or `1234567` as
+  prose. The text of a link and table cells stay as written. The face
+  is carried by `TERMINAL_MARK` on the cell, cleared before a terminal
+  sees it; the desktop keeps those columns monospace (`ProseRow::code`,
+  `SpanStyle::code`)
 - **Fields**: a list item that starts with a short label (`- Path: …`)
   has the label `muted`; blank lines between two such items are not
   drawn, and where the first label of a run of them comes back, a blank
@@ -1439,7 +1451,7 @@ under a fold arrow, then the timeline, newest first.
   a plan from before these were recorded shows only its status. The
   rows stay on the grid, like the `TODOS` label.
 - Flowing text is prose, so the desktop sets it in its proportional face
-  with inline code in monospace; code blocks, tables and rules stay on
+  with inline code and identifiers in monospace; code blocks, tables and rules stay on
   the grid.
 - Opening at a todo scrolls it near the top once. `s` shows the source in
   the file view, on that todo's checklist item.
@@ -1584,12 +1596,14 @@ column with its panel; the agents panel stays.
   be used on another machine) and one link on every row it wraps over;
   the rest of the line keeps its color. A right click on a web link
   copies its full address, with no line breaks.
-- **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`): in the
-  accent (`success`) when they name an agent the user can open (listed,
-  archived, or a member of a listed channel), plain otherwise, and
-  always plain in inline code, code blocks and tool output. The pointer
-  over one underlines it (in the accent on the desktop too) and shows a
-  one-row box under it, shaded as a
+- **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`), and
+  agent names with a digit in them (`rust-engineer #401`): links in
+  secondary terminal text (**Identifiers**) when they name an agent the
+  user can open (listed, archived, or a member of a listed channel),
+  plain otherwise, and never links inside longer inline code, code
+  blocks and tool output. A backticked code alone (`` `RUS207` ``) is a
+  link. The pointer over one underlines it in its own gray (on the
+  desktop too) and shows a one-row box under it, shaded as a
   hovered button (`surface_hover`, `foreground`):
   `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
   a TASKS row does; a code two agents share stays plain.

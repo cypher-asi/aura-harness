@@ -1,5 +1,5 @@
-//! Agent codes in the chat as links: drawn in the accent color, underlined
-//! under the pointer, and opening their agent's chat.
+//! Agent codes in the chat as links: drawn as secondary terminal text,
+//! underlined under the pointer, and opening their agent's chat.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -46,17 +46,43 @@ fn cell_after(buffer: &ratatui::buffer::Buffer, lead: &str, needle: &str) -> (u1
 }
 
 #[test]
-fn a_known_code_is_drawn_in_the_accent_and_unknown_ones_stay_plain() {
-    let mut app = chat("Ask RUS207 about it, not ABC12, and `RUS207` stays code.");
+fn a_known_code_is_secondary_terminal_text_and_unknown_ones_stay_plain() {
+    let mut app = chat("Ask RUS207 about it, not ABC12, and `RUS207` is code.");
     let buffer = render_buffer(&mut app, WIDTH);
     let theme = test_theme();
     let (x, y) = cell_after(&buffer, "Ask ", "RUS207");
-    assert_eq!(buffer[(x, y)].fg, theme.colors.success);
+    assert_eq!(buffer[(x, y)].fg, theme.colors.secondary);
+    assert_ne!(buffer[(x, y)].fg, theme.colors.success, "never the accent");
+    assert_eq!(
+        buffer[(x, y)].underline_color,
+        ratatui::style::Color::Reset,
+        "the terminal never sees the mark"
+    );
     let (x, y) = cell_after(&buffer, "Ask ", "ABC12");
-    assert_ne!(buffer[(x, y)].fg, theme.colors.success);
+    assert_eq!(buffer[(x, y)].fg, theme.colors.text, "prose");
     let (x, y) = cell_after(&buffer, "and ", "RUS207");
-    assert_ne!(buffer[(x, y)].fg, theme.colors.success, "inline code");
-    assert_eq!(buffer[(x, y)].bg, theme.colors.surface, "still code");
+    assert_eq!(buffer[(x, y)].fg, theme.colors.secondary, "inline code");
+    assert_ne!(buffer[(x, y)].bg, theme.colors.surface, "no shade");
+    mouse_at(&mut app, MouseEventKind::Moved, (x + 1, y));
+    assert!(app.hovers_link(), "a backticked code links too");
+}
+
+#[test]
+fn identifiers_in_a_reply_are_secondary_and_the_prose_is_not() {
+    let mut app = chat("Landed q1061 at 6f1c3aa from aura/x-rus401 in src/lib.rs today.");
+    let buffer = render_buffer(&mut app, WIDTH);
+    let theme = test_theme();
+    for (lead, identifier) in [
+        ("Landed ", "q1061"),
+        ("at ", "6f1c3aa"),
+        ("from ", "aura/x-rus401"),
+        ("in ", "src/lib.rs"),
+    ] {
+        let (x, y) = cell_after(&buffer, lead, identifier);
+        assert_eq!(buffer[(x, y)].fg, theme.colors.secondary, "{identifier}");
+    }
+    let (x, y) = cell_after(&buffer, "Landed ", "today");
+    assert_eq!(buffer[(x, y)].fg, theme.colors.text);
 }
 
 #[test]
@@ -64,7 +90,8 @@ fn a_code_in_a_code_block_stays_plain() {
     let mut app = chat("Run this:\n\n```\nnotify RUS207\n```");
     let buffer = render_buffer(&mut app, WIDTH);
     let (x, y) = cell_after(&buffer, "notify ", "RUS207");
-    assert_ne!(buffer[(x, y)].fg, test_theme().colors.success);
+    mouse_at(&mut app, MouseEventKind::Moved, (x + 1, y));
+    assert!(!app.hovers_link(), "no link in a code block");
 }
 
 #[test]
@@ -111,11 +138,7 @@ fn a_code_turns_into_a_link_once_its_agent_is_known() {
     app.add_message(Message::new(MessageRole::Assistant, "Ask FEN6 about it."));
     let buffer = render_buffer(&mut app, WIDTH);
     let (x, y) = cell_after(&buffer, "Ask ", "FEN6");
-    assert_ne!(
-        buffer[(x, y)].fg,
-        test_theme().colors.success,
-        "unknown yet"
-    );
+    assert_eq!(buffer[(x, y)].fg, test_theme().colors.text, "unknown yet");
     app.process_command(UiCommand::SetAgents(vec![agent(
         "cc03",
         "FEN6",
@@ -123,7 +146,11 @@ fn a_code_turns_into_a_link_once_its_agent_is_known() {
     )]));
     let buffer = render_buffer(&mut app, WIDTH);
     let (x, y) = cell_after(&buffer, "Ask ", "FEN6");
-    assert_eq!(buffer[(x, y)].fg, test_theme().colors.success, "a link now");
+    assert_eq!(
+        buffer[(x, y)].fg,
+        test_theme().colors.secondary,
+        "a link now"
+    );
 }
 
 #[test]
@@ -132,6 +159,6 @@ fn a_users_message_and_an_at_mention_link_too() {
     app.add_message(Message::new(MessageRole::User, "please ping @RUS207 now"));
     let buffer = render_buffer(&mut app, WIDTH);
     let (x, y) = cell_after(&buffer, "ping ", "@RUS207");
-    assert_eq!(buffer[(x, y)].fg, test_theme().colors.success);
-    assert_eq!(buffer[(x + 1, y)].fg, test_theme().colors.success);
+    assert_eq!(buffer[(x, y)].fg, test_theme().colors.secondary);
+    assert_eq!(buffer[(x + 1, y)].fg, test_theme().colors.secondary);
 }
