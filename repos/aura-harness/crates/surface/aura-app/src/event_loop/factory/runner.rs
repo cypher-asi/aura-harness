@@ -17,8 +17,9 @@
 //!   the runner's lease is gone. One landing owner at a time, always.
 //! - The user stops a runner for good (the HOST tab's Stop,
 //!   `/cloud stop-runner`). The app stops one whose queue lands nothing
-//!   while merges wait, after starting it again once ([`heal`]), and
-//!   tries it again an hour later once this computer lands nothing.
+//!   while merges wait, after replacing it on its machine once ([`heal`]),
+//!   or at once when its machine can't, and tries it again an hour later
+//!   once this computer lands nothing.
 //!
 //! The poll runs every [`BUSY_POLL`] while entries wait or run, and
 //! rarely when none does, so an idle runner can hibernate.
@@ -59,6 +60,9 @@ pub(super) const BUSY_POLL: Duration = Duration::from_secs(15);
 const RESTART_AFTER: Duration = Duration::from_secs(2 * 60);
 /// Why the app stopped a runner, on its HOST row and QUEUE line.
 const HANDED_BACK: &str = "it landed nothing for 15 minutes while merges waited";
+/// Why, when its machine couldn't restart it in place.
+const CANT_RESTART: &str =
+    "it landed nothing for 5 minutes while merges waited, and its machine can't restart it";
 /// Finished entries each poll mirrors.
 const POLL_PAGE: usize = 100;
 
@@ -257,16 +261,18 @@ impl RunnerHook {
             };
             let healthy = state == Some(LinkState::Runner);
             self.note(state, &job.queue).await;
-            let step = self.heal_step(&mut heal, state, &job.queue).await;
+            let mut step = self.heal_step(&mut heal, state, &job.queue).await;
+            let mut why = HANDED_BACK;
+            if step == heal::Step::Restart && healthy {
+                step = self.restart(&mut heal).await;
+                why = CANT_RESTART;
+            }
             if step == heal::Step::HandBack {
                 handed_back = Instant::now();
-                self.stop_because(Some(HANDED_BACK)).await;
+                self.stop_because(Some(why)).await;
                 continue;
             }
-            // A restart replaces the runner on its node; a node that can't
-            // gets started again, as before.
-            let restart = step == heal::Step::Restart && healthy && !self.restart_in_place().await;
-            if restart || (!healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER)) {
+            if !healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER) {
                 self.try_start(&job, &mut tried, opened).await;
             }
             let pause = self.pause(&job.queue).await;

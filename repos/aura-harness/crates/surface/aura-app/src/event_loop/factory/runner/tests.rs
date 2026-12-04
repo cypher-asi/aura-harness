@@ -122,8 +122,39 @@ async fn a_heal_restart_replaces_the_runner_on_its_node() {
     assert_eq!(node.restarts.load(Ordering::SeqCst), 1);
 }
 
+/// A heal that has just come to [`heal::Step::Restart`].
+fn due_a_restart() -> heal::Heal {
+    let mut heal = heal::Heal::default();
+    let stuck = heal::Look {
+        waiting: true,
+        moved: None,
+    };
+    let t0 = Instant::now();
+    heal.look(stuck, t0);
+    assert_eq!(
+        heal.look(stuck, t0 + heal::STUCK_AFTER),
+        heal::Step::Restart
+    );
+    heal
+}
+
 #[tokio::test]
-async fn a_node_that_cannot_restart_in_place_is_started_again_instead() {
+async fn a_heal_restart_that_replaces_the_runner_waits_on_it() {
+    let (hook, _) = hook();
+    let dir = tempfile::tempdir().unwrap();
+    let node = Arc::new(Node {
+        restarts: Default::default(),
+        can_restart: true,
+    });
+    link(&hook, Arc::clone(&node), dir.path()).await;
+
+    let mut heal = due_a_restart();
+    assert_eq!(hook.restart(&mut heal).await, heal::Step::Wait);
+    assert_eq!(node.restarts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_node_that_cannot_restart_in_place_has_the_queue_handed_back_at_once() {
     let (hook, _) = hook();
     let dir = tempfile::tempdir().unwrap();
     let node = Arc::new(Node {
@@ -132,6 +163,16 @@ async fn a_node_that_cannot_restart_in_place_is_started_again_instead() {
     });
     link(&hook, Arc::clone(&node), dir.path()).await;
 
-    assert!(!hook.restart_in_place().await, "the caller starts it");
+    let mut heal = due_a_restart();
+    assert_eq!(
+        hook.restart(&mut heal).await,
+        heal::Step::HandBack,
+        "a start would only reconnect to the stuck runner"
+    );
     assert_eq!(node.restarts.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        heal.stuck_for(Instant::now()),
+        Duration::ZERO,
+        "the count starts over for when the runner is tried again"
+    );
 }
