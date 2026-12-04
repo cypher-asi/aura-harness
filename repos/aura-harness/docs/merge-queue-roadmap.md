@@ -1,0 +1,458 @@
+# Merge queue roadmap: one owner, cloud supervision, runners as a tree
+
+A review of the merge queue runner as it stood on 2026-12-04 (main at
+`1d59c72`, after q874), and where it should go next. It builds on
+[merge-queue-runner.md](merge-queue-runner.md), the design of the runner,
+the lease and batching, and doesn't repeat it.
+
+The short version: **stop running two queues.** The cloud runner keeps a
+full queue and processor, and the app on the user's computer keeps a
+second one. About 4,350 lines (5,000 with the parts of the status code
+and node routes that would shrink) exist only to keep the two in step.
+Most of the last week's incidents are the two copies disagreeing. With
+the runner as the only owner, that code goes, the incident types go with
+it, and the queue gets the base it needs for several runners at once.
+
+The guarantee doesn't change at any step: **the target only ever moves
+to a commit every check passed on, with one fenced push, and no entry is
+lost or landed twice.**
+
+Where this doc says *likely*, the cause couldn't be confirmed from git
+and the code alone; it names what would confirm it (usually the runner's
+`merge-history.jsonl`, which lives on the runner's disk).
+
+## 1. How it works today
+
+```mermaid
+flowchart LR
+  subgraph App["App (user's computer)"]
+    P[agent push] --> HQ[hub MergeQueue<br/>merge-queue.json]
+    HQ -->|forward, resend| L[RunnerLink]
+    L -->|poll: mirror| HQ
+    S[supervisor ladder] -->|recycle, hand back| CH[CloudHub]
+    HQ -. gate open .-> HP[hub Processor]
+  end
+  subgraph Runner["Runner machine (boxd)"]
+    N[aura-node /v1/queue/*] --> RQ[runner MergeQueue + Processor]
+    RQ --> W[worktree + warm cache]
+  end
+  subgraph GitHub
+    M[refs/heads/main]
+    LR[refs/aura-queue/lease]
+    PR[PRs, aura/* branches]
+  end
+  L <--> N
+  RQ -->|fenced push: main + lease| M
+  RQ --> PR
+  HP -->|fenced push| M
+```
+
+A push lands in the app's queue file first (the journal), is forwarded
+to the runner with the app's id (`RunnerLink::forward`,
+`EnqueueRequest.id`), and is resent on every poll until the runner has
+it. The runner tests and lands it while it holds the lease. Every poll
+(`BUSY_POLL`, 15 s) mirrors the runner's page into the app's queue
+(`QueueState::mirror`), and the QUEUE tab and the agents' notices read
+the app's copy. The app's own processor stays behind a takeover gate
+that opens only when the runner is stopped or handed back.
+
+### Who owns what
+
+| State | App copy | Runner copy | GitHub | How it drifts |
+|---|---|---|---|---|
+| Entries | `merge-queue.json` (journal + mirror) | its own `merge-queue.json` | open PRs, `aura/*` heads | Two writers; reconciled by `state/mirror.rs`, `state/import.rs` (newest `updated_at` wins) |
+| Entry ids | own `next_seq` | own `next_seq` | `(qN)` in merge subjects | A runner on a fresh disk counts from q1: main has `(q1)`, `(q6)`, `(q8)`, `(q12)` to `(q18)` between q781 and q874, and hub q851 landed as runner q56. Patched by `state/naming.rs`, `match_ids` |
+| Running entry | mirrored, `tested_by` set | the real run | none until the push | A landing the runner never reported stays "testing" on the app: `processor/landed.rs` (q824) |
+| Landed or not | entry status | entry status | head reachable from main | The only copy that can't be wrong is GitHub's |
+| Manual hold, history clear | app is the record | pushed each poll (`link/pause.rs`) | none | Lost on a lease swap without the push-back |
+| Lease | `RemoteLease` with a gate | `RemoteLease` | `refs/aura-queue/lease` | An earlier app run's live lease blocks for 12 min: `lease/stale.rs` |
+| GitHub credentials | app's login | boxd secret | | Two queues of one repo replaced each other's token: the 401s |
+| Runner spec and build | `RunnerHook`, ladder in `merge-queue.runner.json` | node memory only | | A rebooted node has no queue until the app calls `POST /v1/queue/start` |
+| Live feed, run logs | relayed | `live/`, run logs | | Display only |
+| Postgres copy | `aura-store-shadow` `merge_queue` | none | | A third copy, of the app's file only |
+
+### Lease, watchdog and heal
+
+The lease is a ref on the remote (`lease.rs`): changed only by
+compare-and-swap (`--force-with-lease`), and every landing is one atomic
+push of main plus a lease renewal (`RemoteLease::push_fenced`). A queue
+that lost the lease can't move main, whatever its clock says. That part
+is sound and stays.
+
+Every timer, in one place:
+
+| Timer | Value | Where | What it does |
+|---|---|---|---|
+| Lease ttl / skew | 10 min / 2 min | `lease.rs` `LeaseTimes` | An expired lease may be taken 12 min after its last renewal |
+| Renewal | every 60 s | `processor/lease.rs` `RENEW` | Polled beside the run since q824 |
+| `RENEWAL_STALL` | 10 min | `processor/watchdog.rs` | A renewal stuck that long cuts the run off (RUS308, q871) |
+| `Limits::stall` | 30 min | `processor.rs` | A non-check step that long is cut off |
+| `Limits::entry_timeout` | 3 h | `processor.rs` | Checks |
+| `Limits::max_attempts` | 3 | `processor.rs`, `state.rs` `recover` | "interrupted 3 times while merging" |
+| `Limits::queued_ttl` | 24 h | `processor.rs` | Waiting entries expire |
+| Git calls | 5 min | `config::GIT_TIMEOUT` | Killed on timeout |
+| gh calls | `FORGE_TIMEOUT` | `forge/gh.rs` | |
+| Settle after a branch push | about 30 s | `integrate/settle.rs` (RUS305, q864) | Waits for GitHub to show the push |
+| Runner start in node | 60 s | `runner.rs` `START_LIMIT` | |
+| Node client start / restart | 90 s / 2 min | `hub/node_client/queue.rs` | |
+| Whole start or recycle from the app | 60 min | `hub/queue_runner.rs` `START_TIMEOUT` | Awaited inline in the app's runner loop |
+| `SILENT_AFTER` / `IDLE_AFTER` / `RUN_AFTER` | 3 min / 5 min / 3 h 15 min | `factory/runner/supervisor.rs` | Trouble signals |
+| `RECYCLES`, `RECYCLE_WAIT` | 2, 5 min each | same | Then hand back to the app |
+| `CLOUD_AGAIN_AFTER` | 1 h | same | Runner tried again |
+| `UPGRADE_EVERY`, drain hold | 6 h, 2 min | `supervisor.rs`, `update.rs` | Busy runner drained, then recycled |
+| Runner GitHub scan | 5 min | `runner/scan.rs` `RUNNER_SCAN_EVERY` | Open PRs only |
+
+Every external call already has a time limit. The waits that are too
+long are the app's 60-minute inline start (the poll and the supervisor
+stop meanwhile) and the lease lock held across a network push (bounded
+only by the 5-minute git timeout).
+
+### The incidents, traced
+
+| Incident | Root cause | Patch added |
+|---|---|---|
+| q808 vs q15, q851 as q56 | Two id counters | `state/naming.rs`, `match_ids`, `EnqueueRequest.id` |
+| Every entry "queued" while one was under test | The app showed its copy, not the run | `tested_by` in the mirror |
+| q824 landed, never reported | The app waits for the runner's word | `processor/landed.rs` `settle_landed_runs` |
+| q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308) |
+| 12-minute stall after an app restart | The app held its own old lease | `lease/stale.rs` |
+| 401s | Two queues of one repo, each rewriting the token | One queue per repo (RUS292) |
+| "interrupted N times while merging" | Planned stops count as crashes | none yet |
+| q874 merged three times on one main | Retry after the unfenced branch push (likely) | none yet |
+| Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain |
+
+Five of the nine are the two queues disagreeing.
+
+## 2. Simplify: the cloud runner is the only owner
+
+Ranked by payoff against cost. Steps 2.1 to 2.3 are mostly deletions.
+
+### 2.1 GitHub is the journal (high payoff, low cost)
+
+The runner already scans open PRs (`QueueRunner::scan_github`, every
+5 min). Make a push the enqueue: each poll, the runner lists the
+`aura/*` branch heads with one `git ls-remote origin 'refs/heads/aura/*'`
+and queues any head it hasn't seen, through the same rules `scan.rs`
+applies to PRs (skip running branches, skip heads the queue made). A
+`git_ship` push has no PR until the queue opens one, which is why the
+branch list is needed and the PR list isn't enough.
+
+Then a push can't be lost even while the app is closed, and the app's
+call to the runner becomes an optional wake-up that only makes it
+sooner. Removes: `RunnerLink::forward`'s journal role and the resend on
+every poll.
+
+### 2.2 Entries are named by content (high payoff, low cost)
+
+Everything already matches entries on `(branch, head)`
+(`QueueState::import`, the scan, the mirror). Make that the key and let
+the runner alone hand out the display number (`q830`). Removes
+`state/naming.rs` (144 lines), `RunnerLink::match_ids`,
+`EnqueueRequest.id`, and the id juggling in `runner/act.rs` and the run
+logs. The runner's `next_seq` must survive a new disk: seed it from the
+highest `(qN)` on main's first-parent history at start. Each landing
+commit also gets a trailer, `Aura-Queue-Entry: q874 <branch> <head>`, so
+a landing names its entry even when no queue file does.
+
+### 2.3 The app is a read-only view (highest payoff, medium cost)
+
+`RunnerLink::poll` becomes "fetch `RunnerPage`, render it". No
+`MergeQueue` with a gated processor on the app side for a repo with a
+runner. Actions (requeue, cancel, hold, clear) are calls to the runner,
+which keeps the manual hold and the history clear in its own queue file.
+
+Removes, with tests (line counts today):
+
+| File | Lines |
+|---|---|
+| `aura-exec-merge-queue/src/state/mirror.rs` + `mirror/tests.rs` | 551 |
+| `src/state/import.rs` | 169 |
+| `src/processor/import.rs` | 189 |
+| `src/processor/landed.rs` | 179 |
+| `src/runner/link.rs` (most of it), `link/pause.rs` | 647 |
+| `src/lease/stale.rs` | 56 |
+| `tests/it/runner_mirror.rs`, `runner_link.rs`, `runner_hub.rs` (most) | 857 |
+| `aura-app` `factory/runner/supervisor.rs` + tests, `ladder.rs`, `facts.rs` (after 3.1) | 657 |
+
+Plus the takeover gate (`RemoteLease::with_takeover_gate`),
+`FALLBACK_MISSES`, `hand_back`, and the node's `/v1/queue/handoff` and
+`/v1/queue/release` routes. The agents' notices and the
+`aura-store-shadow` copy read the runner's page (or, in 4.4, the
+coordinator's store) instead of the app's file.
+
+### 2.4 Local landing is a mode, not a fallback (decision, low cost)
+
+A repo without GitHub or a boxd key keeps the local queue exactly as
+today: same `MergeQueue`, same `Processor`. A repo with a runner never
+switches to landing on the user's computer; the last resort for a broken
+runner is a fresh runner machine (3.1) or a standby taking the lease
+(4.3). See Decisions.
+
+### 2.5 Smaller simplifications
+
+- **Land main only; stop pushing onto the PR branch** (medium payoff,
+  low cost, needs one check). `test_and_merge` in
+  `integrate/pull_request.rs` pushes the tested merge onto the PR's
+  branch (`push_to_branch`, unfenced), waits for GitHub to show it
+  (`integrate/settle.rs`, up to about 30 s), then pushes main. GitHub
+  marks a PR merged whenever its head commit is reachable from the base,
+  and the tested merge has the head as its second parent, so the branch
+  push isn't needed for that. Removes `push_to_branch`, `settle.rs` and
+  the RUS305 class of bug, and makes the landing idempotent (3.4).
+  Confirm first on a scratch repo that GitHub marks the PR merged.
+- **The lease's lock isn't held across the push.** `push_fenced` holds
+  `held: Mutex<Option<Held>>` while git talks to GitHub. Read the held
+  record, release the lock, push, then compare-and-set the cache. The
+  remote compare-and-swap is the real fence; the in-process lock only
+  guards the cache. Removes the deadlock class of q824 and q844 and,
+  once deployed everywhere, `processor/watchdog.rs`.
+- **One configuration for the runner.** `RunnerSpec` is saved on the
+  machine's disk with the queue (3.1), so a start needs no app.
+
+## 3. Resilience: recovery doesn't depend on the user's computer
+
+Ranked by how likely the failure is and how much it costs when it
+happens.
+
+### 3.1 Supervision moves onto the machine (likely, high cost today)
+
+**Failure.** A stuck runner is recovered only while the app is open,
+because the recycle ladder runs in `aura-app` (`factory/runner/
+supervisor.rs`). The node is started with `nohup aura run ... &`
+(`aura-engine-cloud/src/snapshots/mod.rs`) and nothing restarts it; the
+runner starts only when the app calls `POST /v1/queue/start`.
+
+**Fix.** The lease is already the heartbeat. Run the queue under the
+machine's process supervisor: a systemd service with `Restart=always`
+and `WatchdogSec=`, the queue pinging the watchdog after each successful
+lease renewal, so a renewal that stalls restarts the process. The saved
+`RunnerSpec` starts it at boot. If boxd machines don't run systemd (to
+confirm), a restart loop in the machine's start script with a heartbeat
+file does the same.
+
+### 3.2 The queue is its own process (likely, medium cost)
+
+**Failure.** The runner sits in `aura-node`'s `state.queue` behind one
+mutex, so a hung start blocked every queue route. That is where
+`START_LIMIT`, `/v1/queue/restart`, the stop-then-abort logic and the
+"hibernate the machine to unstick it" recycle came from.
+
+**Fix.** A separate `aura queue serve` process (same crate, same
+routes, its own port). A restart is a process restart;
+`Processor::recover` already makes that safe at any point. An upgrade is
+"drain, swap the binary, restart", done on the machine, with no app
+coordinating it. Removes the recycle-by-hibernation path and the 60-min
+inline start in the app.
+
+### 3.3 Planned stops don't use up attempts (likely, low cost)
+
+**Failure.** `claim` adds one to `attempts` (`state.rs`) and `recover`
+fails the entry at 3. A recycle, an upgrade, a hibernation or an app
+restart is charged the same as a crash, so entries fail as "interrupted
+3 times while merging" with nothing wrong with them.
+
+**Fix.** A stop the queue chose (drain, shutdown signal) puts its run
+back uncharged, as a hold already does (`attempts.saturating_sub(1)`),
+before it exits. Only a run found still running at start without a
+clean stop marker counts. Add a test that three clean restarts in a row
+leave the entry queued.
+
+### 3.4 Every landing step can be resumed (likely, medium cost)
+
+**Failure.** The landing isn't idempotent. After the tested merge is
+pushed onto the PR branch, a retry merges main into the queue's own
+earlier merge. q874 shows three nested merges of one branch on the same
+main `40325ef`: `22b3ec4` (03:56 UTC), `3c580ee` (04:00) and `1d59c72`
+(04:03). The likely trigger is a stale read of the PR after the branch
+push or a cut-off run; the runner's `merge-history.jsonl` for q874 would
+confirm it.
+
+**Fix.** Make each step a pure function of `(target, heads)` that can be
+redone: build the merge deterministically (fixed author and committer
+dates from the inputs, so the same inputs give the same sha), find an
+existing tested merge of the same inputs before building one, and land
+main only (2.5). A run cut off anywhere then either finds its head on
+main (recorded merged, as today) or starts over at the same commit.
+
+### 3.5 Only the lease holder has side effects (unlikely, medium cost)
+
+**Failure.** Only the main push is fenced. Branch pushes, branch
+deletes, PR statuses, comments and scan enqueues run on a runner that
+may have lost its lease.
+
+**Fix.** Check the held lease (not expired, by this process's clock,
+with the skew as margin) before each side effect, and drop the branch
+push (2.5). A runner with a stale lease can still never push main: the
+atomic push fails on the lease ref.
+
+### 3.6 One source of truth for entry ids (certain today, low cost)
+
+Covered by 2.2: ids from the runner only, seeded from main's history,
+with a trailer in each landing commit.
+
+### 3.7 Time limits on every wait (rare, low cost)
+
+Every external call has one today (section 1). Two need shortening: the
+app's 60-min inline start goes with 3.2, and the lease lock across the
+push goes with 2.5. Add a time limit on the runner's whole poll handler
+(30 s) so a slow page can't hold a route.
+
+### 3.8 Direct pushes skip the queue (happens, decision)
+
+GitHub Actions is off, so the queue is the only gate, and main's
+first-parent history has commits pushed directly (`f963c43`, `643195e`,
+and `7f7ee52` merged by hand). A GitHub ruleset on main that allows only
+the queue's identity to push would close it. See Decisions.
+
+## 4. Several runners at once, as a tree
+
+### 4.1 Two roles
+
+- **One coordinator** holds the lease, owns the queue state, plans the
+  runs, and is the only one that pushes main or touches PRs.
+- **Any number of testers** are stateless. Each gets a base commit, a
+  list of branch heads and the check scope, builds the merge, runs the
+  checks and returns per-crate results with the commit sha it tested.
+  They never touch the lease, main or PRs.
+
+Main still moves only to a fully tested commit, because only the
+coordinator's fenced push moves it, and only to a sha a tester reported
+passing. A tester's result is checked against the sha the coordinator
+built (or rebuilt deterministically, 3.4), so a confused tester can
+waste work but can't land anything.
+
+### 4.2 How the testers are used, in order of payoff
+
+**1. Test each prefix of a batch on its own tester.** `integrate/
+batch.rs` already builds the chain `T → M1 → M2 → M3 → M4`. Test each
+`Mi` on a separate tester at once, then land the longest prefix that
+passed. If `M3` fails and `M2` passed, entry 3 is the culprit with no
+bisection rounds. With `k` entries this costs `k` testers for one round
+where today's bisection takes up to `log2 k` rounds. This reuses nearly
+all of the batch code; `Planner` in `batch.rs` stays the fallback when
+fewer testers are free.
+
+**2. Test as a tree.** Leaves test each entry alone on `T`, in parallel,
+which also gives each agent its own report early. Inner nodes test the
+merge of their children; the root is the batch tip that lands. A failed
+inner node with passing children is an interaction between the two
+halves: rebuild that subtree with one side dropped. A failed leaf drops
+its entry and the subtree above it is rebuilt without it.
+
+```text
+               M1234  (lands)
+             /       \
+          M12         M34
+         /   \       /   \
+       e1    e2    e3    e4     each tested alone on T
+```
+
+**3. Reuse check results by content: the Merkle part.** Git trees are
+already Merkle trees, and a crate's folder hash changes exactly when its
+contents change. Key each crate's check result by a hash of the
+toolchain, `Cargo.lock`, and the tree hashes of the crate and every
+workspace crate it depends on. A merge whose inputs for crate X match
+what a leaf already tested reuses that result with no loss of the
+guarantee, since X ran on identical inputs. This makes inner nodes
+cheap.
+
+Two caveats. [merge-queue-runner.md](merge-queue-runner.md) §1 found
+that almost everything depends on the root crate, so a change there
+invalidates every result. And a test that reads anything outside its
+declared inputs (aura-db's live Postgres tests, a `build.rs` reading
+environment variables, files outside the crate) must be marked
+non-reusable. How much this saves depends on an audit of how hermetic
+the tests are; `.aura/queue-check.sh` already has the per-project and
+per-crate selection to build on.
+
+### 4.3 Lease and fencing for N runners
+
+- One lease per repo, as today. The coordinator is whoever holds it.
+- Testers hold no lease. A work item is `(epoch, base, heads, scope)`;
+  the coordinator ignores a result for an epoch that isn't its own.
+- A standby runner watches the lease and takes it at expiry plus the
+  skew (epoch + 1), which the protocol already supports. It reads the
+  queue state from the shared store (4.4) and recovers runs as
+  `Processor::recover` does.
+
+### 4.4 Where the queue state lives
+
+With more than one machine, queue state can't live on one disk. The
+`merge_queues` and `merge_history` tables that `aura-store-shadow`
+already copies to Postgres become the source of truth, with the row lock
+`docs/postgres-migration.md` already plans (`SELECT ... FOR UPDATE` on
+`merge_queues`, with a lease). Queue state stays out of git refs: the
+design deliberately keeps it out of public repos, and only the lease
+lives on the remote.
+
+### 4.5 Cost in machines
+
+At the boxd rates in [merge-queue-runner.md](merge-queue-runner.md) §8,
+an `S8x32` tester costs about €0.45 to €0.55 per hour while testing and
+about €0.003 to €0.005 per hour hibernated. Testers are made on demand
+and hibernate when idle, so N testers cost about N times as much only
+while a burst runs: a burst of 8 entries tested as prefixes on 4 testers
+costs about the same machine-hours as today's bisection, in a quarter of
+the wall time. The coordinator can be small (it builds merges, runs no
+checks) once testers exist. Each tester needs a warm cache to be fast;
+a tester made from a snapshot of the coordinator's cache starts warm.
+
+### 4.6 Phased path
+
+| Phase | What | Shippable alone |
+|---|---|---|
+| 1 | Ingest from GitHub; key entries by `(branch, head)` (2.1, 2.2) | yes |
+| 2 | App read-only; delete the sync code (2.3, 2.4) | yes |
+| 3 | Queue as its own service with the watchdog on the machine (3.1, 3.2) | yes |
+| 4 | Queue state in Postgres; standby takeover (4.3, 4.4) | yes |
+| 5 | Coordinator and testers; batch prefixes in parallel (4.2.1) | yes |
+| 6 | Per-crate result cache; tree merges (4.2.2, 4.2.3) | yes, after the hermeticity audit |
+
+## 5. First five work items
+
+Each is small enough for one member and one queue entry.
+
+1. **The runner picks up `aura/*` branches itself.** In
+   `runner/scan.rs` and `scan.rs`, list branch heads with one
+   `ls-remote` per poll and queue unseen heads with the scan's rules.
+   Test: a push the app never forwarded is queued and lands.
+2. **Ids from the runner only, and a trailer on each landing.** Seed
+   `next_seq` from the highest `(qN)` on main's first-parent history;
+   add `Aura-Queue-Entry:` to each merge commit the queue makes. Test: a
+   runner on an empty disk never reuses an id main already has.
+3. **Planned stops don't use up attempts** (3.3). Test: three clean
+   restarts in a row leave the entry queued with attempts 0.
+4. **The runner saves its spec and starts at boot** (3.1, first half).
+   `RunnerSpec` written next to the queue file; the node starts the
+   runner from it when it boots, without `POST /v1/queue/start`. Test: a
+   node restarted with a saved spec serves the queue routes.
+5. **The lease's lock isn't held across the push** (2.5). Test: a
+   renewal while a slow push runs returns within a second.
+
+After these, phase 2 (the app read-only) is the large deletion.
+
+## 6. Decisions
+
+Each is the conventional, safe option; the user can change any of them.
+
+- **Last resort for a repo with a runner:** a fresh runner machine or a
+  standby taking the lease, not landing on the user's computer. Local
+  landing stays only as a mode for repos without GitHub or a boxd key,
+  or with the runner turned off explicitly. Why: it deletes the
+  hand-back, gate and mirror code, and the laptop is the least available
+  machine in the system.
+- **The fence stays the lease on GitHub.** Why: it is the one check that
+  holds whatever any process believes; Postgres adds a coordinator lock,
+  never a second fence on main.
+- **One coordinator with stateless testers,** not equal runners
+  competing for the lease. Why: one writer keeps the queue's ordering
+  and "no entry lands twice" simple to reason about.
+- **Entries are keyed by `(branch, head)`; the runner gives display
+  numbers.** Why: the content is what every match already uses.
+- **Queue state goes to Postgres, not git refs.** Why: it stays out of
+  public repos, and the tables already exist.
+- **The per-crate result cache is opt-in per project** and waits for the
+  hermeticity audit. Why: a wrong reuse would land an untested commit.
+- **Direct pushes to main:** recommended, a GitHub ruleset allowing only
+  the queue's identity to push main. Left to the user, since it also
+  blocks pushes by hand.
