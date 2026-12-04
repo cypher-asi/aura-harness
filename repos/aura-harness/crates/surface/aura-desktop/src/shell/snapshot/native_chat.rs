@@ -60,14 +60,7 @@ fn the_native_chat_paints_messages_code_and_attachments() {
     );
     let view = h.shell.tabs.front().tui.chat_view().expect("handed over");
     assert_eq!(view.doc.blocks.len(), 2);
-    for _ in 0..500 {
-        if !h.shell.painter.chat().waiting() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        h.shell.dirty = true;
-        h.shell.frame(h.now);
-    }
+    h.land_thumbnails();
     h.shell.dirty = true;
     snapshot("native_chat", &mut h);
 }
