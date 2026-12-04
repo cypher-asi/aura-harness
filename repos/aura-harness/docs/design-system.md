@@ -381,6 +381,16 @@ These were open questions, settled here. Change them here first.
   its keys work once it is open. No key opens it, since the panels take
   no keys and letters go to the input; without a mouse an entry's detail
   still has its actions as buttons.
+- A QUEUE entry's branch opens its details in a modal (RUS387,
+  `Dialog::MergeEntry`, `renderer/modals/merge_entry.rs`), the plan
+  dialog's frame: centred, closable, Esc closes it. It is the first
+  modal with links in it: it records their places when drawn and
+  `modal_mouse` lights and follows them, and a drag over its body
+  selects its text. A testing entry's `Live run` links to the merge
+  runner panel instead of drawing the live run again.
+- `Icon::Launch` (Carbon's `launch`, `↗` in a terminal) is the
+  external-link arrow: a square Small button that opens a page outside
+  the app, as QUEUE's arrow opens an entry's PR or branch on GitHub.
 - KERNEL's kind, what and group columns (`renderer/record_panel.rs`,
   `fit_column`) stay in capitals: they are data columns, not headings.
   Only their status dot's gray moves to `icon_color`.

@@ -59,8 +59,9 @@ pub use views::merge_live::{
     QUIET_AFTER, STUCK_AFTER,
 };
 pub use views::merge_queue::{
-    parse_queue_action, pr_number, queue_action_url, HistoryClearedView, MergeEntryView,
-    MergeQueueView, MergeStateView, QUEUE_ACTION_SCHEME,
+    entry_details_url, parse_entry_details, parse_queue_action, pr_number, queue_action_url,
+    HistoryClearedView, MergeEntryView, MergeQueueView, MergeStateView, ENTRY_DETAILS_SCHEME,
+    QUEUE_ACTION_SCHEME,
 };
 pub use views::merge_runner::{MergeRunnerLogs, RunOutput, RunOutputView, RUN_LINES};
 pub use views::messages::{

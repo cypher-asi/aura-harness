@@ -303,11 +303,11 @@ impl App {
 
     /// Show `folder` in the system's file manager.
     fn reveal_folder(&mut self, folder: &std::path::Path) {
-        #[cfg(test)]
-        self.chat
-            .opened_links
-            .push(format!("folder:{}", folder.display()));
-        #[cfg(not(test))]
+        if self.chat.hold_links {
+            let shown = format!("folder:{}", folder.display());
+            self.chat.opened_links.push(shown);
+            return;
+        }
         if let Err(error) = super::image_preview::open_with_system(folder) {
             self.notifications.show(Some((
                 format!("Could not open {}: {error}", folder.display()),

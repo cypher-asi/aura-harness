@@ -816,9 +816,9 @@ What the rows are depends on what the tab shows:
     opens the agent in the main panel; one the app can't open stays
     plain, as the queue gave it.
   - **Rows 2 to 4** are `detail_row`s in `list_secondary` under the title: the
-    branch, underlined under the pointer and a click opens it on GitHub
-    (`https://github.com/owner/repo/tree/<branch>`; plain off GitHub);
-    the state and its timing through `components::relative_time`
+    branch, underlined under the pointer, a click opening the entry's
+    details in a modal (see **Entry details**), with the arrow at its
+    right end; the state and its timing through `components::relative_time`
     (`queued 3 minutes ago`, `parked · queued …`, `testing · 2 min` from
     when it last started, `testing in batch of 3 · 2 min` while several
     run, `landed 5 minutes ago · merge b9905703`, `failed … · attempt
@@ -826,6 +826,29 @@ What the rows are depends on what the tab shows:
     first failing test, else what happened), else `PR #12` as a link
     (underlined under the pointer, a click opens the PR) with `on
     GitHub` for one the scan found and `overlaps 2`.
+  - **The arrow** (RUS387): a small square icon button, `Icon::Launch`
+    (Carbon's `launch`, `↗` in a terminal), at the right end of row 2
+    against the row's inset. It opens the entry's PR in the browser, else
+    its branch on GitHub (`https://github.com/owner/repo/tree/<branch>`),
+    and is left out with neither. It takes the button hover. A row too
+    narrow to keep the branch eight columns drops it.
+  - **Entry details** (RUS387): the modal a click on the branch opens,
+    the app's dialog (`Dialog::MergeEntry`, drawn like the plan dialog):
+    wide, centred, titled `MERGE Q1023`, a close button on its border,
+    closed by Esc, the button or a press off it, scrolling by the wheel
+    and the arrows. It shows as wrapped text, nothing cut: the full
+    branch, the agent's code (the chat's agent link: a click closes the
+    modal and opens the agent), the state and id, when it was queued,
+    started and finished, the runner, the PR number, the commit it
+    landed as, the head it was pushed at, its batch while it runs in
+    one, its attempts, what it waits behind, and for a failure the
+    reason, the failing tests and their output. Then its buttons: the
+    same arrow as `↗ Open PR` or `↗ Open branch`, and for a testing
+    entry `Live run`, which closes the modal and opens the merge runner
+    panel at its run: the modal links to the live run view, it doesn't
+    draw a second one. A drag over its text selects it and copies it.
+    A click elsewhere on the entry still opens the entry panel over the
+    chat, and the right-click menu is as before.
   - **Lit:** the pointer fills all four rows, as MEMBERS fills its two.
     Nothing else changes on a lit entry: no actions cover the code. A
     narrow row drops the code.

@@ -26,7 +26,10 @@ use crate::app::days::DayRow;
 use crate::app::scroll::InfoScroll;
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App, HoverTarget, NotificationType};
-use crate::events::{parse_queue_action, MergeEntryView, MergeQueueView, MergeStateView, UiEvent};
+use crate::events::{
+    parse_entry_details, parse_queue_action, MergeEntryView, MergeQueueView, MergeStateView,
+    UiEvent,
+};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use std::time::Instant;
@@ -44,8 +47,9 @@ pub(crate) enum QueueLink {
     /// A link of a document: the lines above the list (the hold), or an
     /// entry in full, by its place among them
     Line(usize),
-    /// Link `nth` of list entry `entry`: its agent's code, its branch and
-    /// its PR
+    /// Link `nth` of list entry `entry`: its agent's code (0), its branch
+    /// (1), which opens its details, its PR (2), and the arrow (3) that
+    /// opens its PR or branch on GitHub
     Entry(usize, usize),
 }
 
@@ -353,11 +357,14 @@ impl App {
     }
 
     /// Follow a link of QUEUE or of a merge over the chat: an entry's
-    /// agent opens that agent, as an agent code in the chat does, an
-    /// action runs, and a branch or PR opens its page.
+    /// agent opens that agent, as an agent code in the chat does, its
+    /// branch opens its details in a modal, an action runs, and the arrow
+    /// or a PR opens its page.
     pub(in crate::app) fn follow_queue_link(&mut self, url: &str) {
         if let Some(agent_id) = crate::app::agent_links::agent_link_id(url) {
             self.open_agent_link(agent_id);
+        } else if let Some(entry_id) = parse_entry_details(url) {
+            self.open_entry_modal(entry_id);
         } else if let Some((action, id)) = parse_queue_action(url) {
             self.send_queue_action(action, id);
         } else {

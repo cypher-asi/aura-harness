@@ -1,6 +1,6 @@
-//! QUEUE's links and times: an entry's branch opens on GitHub and its PR
-//! opens the PR, each underlining under the pointer; its times read
-//! relative and redraw the tab only once due.
+//! QUEUE's links and times: an entry's branch opens its details in a
+//! modal and its PR opens the PR, each underlining under the pointer; its
+//! times read relative and redraw the tab only once due.
 
 use super::channel_queue::{queue_app, queue_buffer, row_text, send_queue, zode_queue, TALL};
 use super::*;
@@ -23,25 +23,31 @@ fn linked_queue(app: &mut crate::App, web: Option<&str>, text: &str) -> (u16, u1
 }
 
 #[test]
-fn test_a_click_on_a_branch_opens_it_on_github_and_the_header_opens_nothing() {
+fn test_a_click_on_a_branch_opens_its_details_and_no_page() {
     let mut app = queue_app();
     let at = linked_queue(&mut app, Some("https://github.com/o/r"), "fix/escapes");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
-    assert_eq!(
-        app.opened_links(),
-        ["https://github.com/o/r/tree/fix/escapes"]
-    );
-    let header = linked_queue(&mut app, Some("https://github.com/o/r"), "Merges into");
-    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), header);
-    assert_eq!(app.opened_links().len(), 1);
+    assert_eq!(app.dialog(), Some(crate::app::Dialog::MergeEntry));
+    assert_eq!(app.entry_modal_id(), Some("q2"));
+    assert!(app.opened_links().is_empty(), "no page");
 }
 
 #[test]
-fn test_a_branch_of_a_repo_off_github_opens_nothing() {
+fn test_a_click_on_the_target_row_opens_nothing() {
+    let mut app = queue_app();
+    let header = linked_queue(&mut app, Some("https://github.com/o/r"), "Merges into");
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), header);
+    assert!(app.opened_links().is_empty());
+    assert_eq!(app.dialog(), None);
+}
+
+#[test]
+fn test_a_branch_of_a_repo_off_github_opens_its_details_too() {
     let mut app = queue_app();
     let at = linked_queue(&mut app, None, "fix/escapes");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     assert!(app.opened_links().is_empty());
+    assert_eq!(app.entry_modal_id(), Some("q2"));
 }
 
 #[test]
@@ -131,7 +137,7 @@ fn queue_with_pr(app: &mut crate::App, pr: &str) {
 }
 
 #[test]
-fn test_a_click_on_a_pr_opens_it_and_the_branch_still_opens_the_branch() {
+fn test_a_click_on_a_pr_opens_it_and_the_branch_opens_the_details() {
     let mut app = queue_app();
     queue_with_pr(&mut app, "https://github.com/o/r/pull/12");
     let rows = render_rows_sized(&mut app, 140, TALL);
@@ -152,13 +158,8 @@ fn test_a_click_on_a_pr_opens_it_and_the_branch_still_opens_the_branch() {
         click,
         (branch_x, u16::try_from(branch_row).unwrap()),
     );
-    assert_eq!(
-        app.opened_links(),
-        [
-            "https://github.com/o/r/pull/12",
-            "https://github.com/o/r/tree/docs/readme"
-        ]
-    );
+    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
+    assert_eq!(app.entry_modal_id(), Some("q1"));
 }
 
 #[test]
