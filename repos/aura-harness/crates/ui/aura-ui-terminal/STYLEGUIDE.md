@@ -1636,9 +1636,12 @@ strip keeps the grid's own row height (`App::flat_band`).
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)
 and `+`, the name of what the front tab shows in the middle, and at the
-right end the sign-in status the header row shows in a terminal, the
-hamburger that hides or shows the right column, and the minimize,
-maximize and close boxes. The box under the pointer fills with
+right end what the header row shows there in a terminal (the API dot,
+the model, its thinking level and the two-letter slug of the account
+serving the model, `● Sonnet 4.6 · auto · CM`, the slug `muted` like
+the model and the account's full label left to Profile and Settings),
+the hamburger that hides or shows the right column, and the minimize,
+maximize and power boxes. The box under the pointer fills with
 `surface_hover`, and a window tab whose agent works has a bar of the
 status accent along its bottom. The grid has no header row then
 (`App::set_host_chrome`) and sits centered down the room under the bar:

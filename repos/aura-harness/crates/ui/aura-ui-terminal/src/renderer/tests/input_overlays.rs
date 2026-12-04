@@ -166,10 +166,13 @@ fn test_agent_space_shows_permanent_agents_to_add() {
 }
 
 #[test]
-fn test_header_shows_local_and_model_moves_to_the_footer() {
+fn test_header_shows_model_thinking_and_local_slug_and_model_stays_in_the_footer() {
     let rows = render_with_user(None, 120);
-    assert!(rows[0].trim_end().ends_with("● local ☰"));
-    assert!(!rows[0].contains("qwen3:4b"));
+    let header = rows[0].trim_end();
+    assert!(header.ends_with("● qwen3:4b · auto · LO ☰"), "{header:?}");
+    assert!(!header.contains("local"), "{header:?}");
+    let footer = &rows[rows.len() - 1];
+    assert!(footer.contains("qwen3:4b"), "{footer:?}");
 
     let n = rows.len();
     let (_, chat_left, chat_right) = chat_panel(&rows);

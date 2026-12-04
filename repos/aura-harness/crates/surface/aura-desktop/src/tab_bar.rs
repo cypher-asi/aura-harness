@@ -1,7 +1,8 @@
 //! The strip above the grid, which is also the window's title bar: AURA,
 //! a small box per tab holding its number, the one in front filled, a
 //! `+` box after the last, the name of what the tab in front shows in the
-//! middle, and at the right end the tab's sign-in status, the hamburger
+//! middle, and at the right end the tab's model, thinking level and
+//! account slug (`aura_ui_terminal::header_status_spans`), the hamburger
 //! box that hides or shows the right column, the minimize and maximize
 //! boxes, and right of those the power box, which opens the power menu
 //! (Shut down, Restart, Force quit). The bar has no close box: the
@@ -61,8 +62,8 @@ pub struct Model {
     pub front: usize,
     /// What the tab in front shows, for the middle of the bar.
     pub title: String,
-    /// The tab in front's sign-in status, as runs of text in their
-    /// colors, for the right end.
+    /// The tab in front's model, thinking level and account slug, as runs
+    /// of text in their colors, for the right end.
     pub status: Vec<(String, Color)>,
     /// Left edge and width of the grid below, which the bar lines up with.
     pub x: f32,
