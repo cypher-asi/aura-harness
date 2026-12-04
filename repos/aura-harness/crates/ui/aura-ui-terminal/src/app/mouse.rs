@@ -305,6 +305,9 @@ impl App {
                 self.clear_selection();
                 self.scroll_flow(mouse.kind, mouse.modifiers, step);
             }
+            // The swarm's text has nothing to scroll; its canvas pans in
+            // the front end that draws it.
+            _ if panel == Pane::Chat && self.swarm.is_open() => {}
             // Lists scroll their rows and keep their highlight.
             MouseEventKind::ScrollUp => self.wheel_panel_rows(panel, -WHEEL_DELTA),
             MouseEventKind::ScrollDown => self.wheel_panel_rows(panel, WHEEL_DELTA),

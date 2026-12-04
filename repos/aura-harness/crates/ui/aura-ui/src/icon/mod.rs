@@ -106,11 +106,13 @@ pub enum Icon {
     TrashCan,
     /// Done, such as a copy button once it copied (Carbon `checkmark`)
     Checkmark,
+    /// Something live, running now: the PROCESSES tab (Carbon `activity`)
+    Activity,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -147,6 +149,7 @@ impl Icon {
         Self::Play,
         Self::TrashCan,
         Self::Checkmark,
+        Self::Activity,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -188,6 +191,7 @@ impl Icon {
             Self::Play => "▶",
             Self::TrashCan => "⌫",
             Self::Checkmark => "✓",
+            Self::Activity => "∿",
         }
     }
 
@@ -235,6 +239,7 @@ impl Icon {
             Self::Play => "\u{10F021}",
             Self::TrashCan => "\u{10F022}",
             Self::Checkmark => "\u{10F023}",
+            Self::Activity => "\u{10F024}",
         }
     }
 
@@ -305,6 +310,7 @@ impl Icon {
             Self::Play => "play",
             Self::TrashCan => "trash-can",
             Self::Checkmark => "checkmark",
+            Self::Activity => "activity",
         }
     }
 
@@ -346,6 +352,7 @@ impl Icon {
             Self::Play => carbon::PLAY,
             Self::TrashCan => carbon::TRASH_CAN,
             Self::Checkmark => carbon::CHECKMARK,
+            Self::Activity => carbon::ACTIVITY,
         }
     }
 

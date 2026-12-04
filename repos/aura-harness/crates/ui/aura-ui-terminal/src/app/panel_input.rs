@@ -68,7 +68,6 @@ impl App {
 
     /// Light whatever is at a screen cell, a panel hit or anything else.
     pub(super) fn panel_hover_at(&mut self, column: u16, row: u16) {
-        self.note_queue_pointer(column, row);
         self.hover = self.hover_target(column, row);
     }
 

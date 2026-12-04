@@ -89,7 +89,7 @@ impl App {
         match modal {
             ModalKind::Power => self.power_key(key),
             ModalKind::Approval => self.handle_approval_key(key),
-            ModalKind::Dialog(Dialog::Help) => self.help_key(key),
+            ModalKind::Dialog(Dialog::Help | Dialog::Plan) => self.help_key(key),
             ModalKind::Dialog(Dialog::ProjectInfo | Dialog::Context) => self.close_dialog(),
             ModalKind::Dialog(Dialog::ModelSelector) => self.handle_model_selector_key(key),
             ModalKind::Dialog(Dialog::FolderPicker) => self.handle_folder_picker_key(key),

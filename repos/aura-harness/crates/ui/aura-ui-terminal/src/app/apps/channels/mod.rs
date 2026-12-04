@@ -54,6 +54,7 @@ mod info;
 mod layout;
 mod list;
 mod queue;
+mod queue_menu;
 pub(crate) mod queue_rows;
 mod rename;
 mod rows;
@@ -65,7 +66,7 @@ pub(crate) use entry_panel::EntryPanel;
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
-pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_ROWS};
+pub(crate) use queue::{entry_actions, EntryAction, QueueLink, CLEAR_HISTORY, QUEUE_ROWS};
 pub(crate) use rows::ChannelRow;
 pub(crate) use runner_panel::RunnerPanel;
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
@@ -416,6 +417,10 @@ impl App {
     /// and TASKS lists the side panel's scope again.
     fn left_channel(&mut self) {
         self.close_runner_panel_unless(None);
+        // SWARM is the channel's: CHAT is back in its place.
+        if self.chat_tab() == ChatTab::Swarm {
+            self.show_chat_tab(ChatTab::Chat);
+        }
         self.channels.forget_areas();
         self.channels.awaiting_member = false;
         self.sync_channel_chat_place();
