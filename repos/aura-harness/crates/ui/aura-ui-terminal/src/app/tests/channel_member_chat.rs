@@ -161,7 +161,7 @@ fn test_a_member_chat_sends_to_the_member_and_names_it() {
         "the channel's own bar, which the member's covers"
     );
     assert_eq!(
-        app.member_chat_title(),
+        app.member_chat_heading(true),
         Some(("Reviewer".to_string(), "RE36 · agent · #zode".to_string()))
     );
 
@@ -184,12 +184,12 @@ fn test_a_member_chat_sends_to_the_member_and_names_it() {
     channels[0].members[1].definition = Some("reviewer".to_string());
     app.process_command(UiCommand::SetChannels(channels));
     assert_eq!(
-        app.member_chat_title().map(|(_, info)| info),
+        app.member_chat_heading(true).map(|(_, info)| info),
         Some("RE36 · reviewer · #zode".to_string())
     );
     app.open_channel_member(2);
     assert_eq!(
-        app.member_chat_title(),
+        app.member_chat_heading(true),
         Some(("Scout".to_string(), "SUB2 · subagent · #zode".to_string()))
     );
 }
