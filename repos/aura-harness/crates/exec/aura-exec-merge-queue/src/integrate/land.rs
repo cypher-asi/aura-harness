@@ -134,6 +134,14 @@ impl GitIntegrator {
         self.holds(TARGET_REF, commit).await
     }
 
+    /// The commit of the target's tip `tip` that brought `head` onto it
+    /// ([`git::landing_commit`]): the queue's own merge, when a run cut
+    /// off after its push (or whose push reply was lost) landed it, even
+    /// with the target moved on since. `None` when git can't tell.
+    pub(super) async fn landing_of(&self, head: &str, tip: &str) -> Option<String> {
+        git::landing_commit(&self.repo.top, head, tip, self.config.git_timeout).await
+    }
+
     /// The tip of `reference` when it holds `commit`.
     pub(super) async fn holds(&self, reference: &str, commit: &str) -> Option<String> {
         let timeout = self.config.git_timeout;

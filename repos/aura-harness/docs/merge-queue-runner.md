@@ -507,9 +507,18 @@ local `ProcessorLock` is enough, as today.
 
 An entry has landed when its head is an ancestor of the target. Every run
 already checks that first (`Integrator::landed`, the `on_target` check in
-`pull_request.rs`) and marks the entry merged without pushing. A new
-owner working from a stale copy of the queue can only re-run an entry,
-find it on the target, and record it as merged. It can't land it again.
+`pull_request.rs`) and marks the entry merged without pushing, recording
+the merge that took the head in. A new owner working from a stale copy
+of the queue can only re-run an entry, find it on the target, and record
+it as merged. It can't land it again.
+
+A run cut off before its push lands nothing, and its retry builds the
+same merge commit again: the queue writes each merge from its tree with
+fixed parents (the target, then the agent's head), identity, message and
+dates (the later parent's), so the same target tip and agent head always
+give the same commit id (`integrate/stamp.rs`, roadmap 3.4). A branch tip
+the queue made is never merged; the agent's own head under it is
+(`integrate/agent_head.rs`).
 
 ### Why no entry is lost
 
@@ -576,7 +585,8 @@ The processor claims up to `N` waiting entries, oldest first, that land
 the same way (same remote, through PRs or by push). The integrator builds
 a chain on the latest target `T`, each step a merge commit exactly as a
 single landing makes one (the target first, then the branch, with
-generated files resolved):
+generated files resolved, built the same way on every run, so a rebuilt
+chain has the same ids):
 
 ```text
 T ── M1 ── M2 ── M3 ── M4        Mi = merge(M(i-1), head of entry i)
