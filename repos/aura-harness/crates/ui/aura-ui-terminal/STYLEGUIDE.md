@@ -908,6 +908,20 @@ What the rows are depends on what the tab shows:
     last its run's `OUTPUT`, streamed while it runs. The links work as
     on QUEUE; the pointer on a time shows it in full (`2024-11-27
     20:31:05 +01:00`). A merge that left the queue says so.
+  - **Run output:** a run's output, here, in the merge runner's panel
+    and in the feed under each step of `LIVE`, reads in two tiers
+    (`renderer/run_output`): what matters in `text` (the step, the crate
+    compiled, a test and its result, a warning, the check's command up
+    to its first flag) and what supports it in secondary terminal text
+    (`design::terminal_text`: cargo's verbs, versions, paths, times,
+    hashes, flags and `-p` lists). An error, a failed test, a panic, a
+    count of failures and `▸ did not land` are `error` whole. Runner
+    paths are cut to the path in the repo (`/…/repo-1e3d…/worktree/repos/x`
+    reads `repos/x`) and a step's header drops its name said twice
+    (`▸ build · bash .aura/queue-check.sh build · 21:29:36`), on screen
+    only. The `OUTPUT` heading of a merge over the chat carries a
+    labelled copy button (`⧉ Copy`, `✓ Copied`) that copies the output
+    as it came, paths in full.
   - The list's last lines, a blank and `N older merges`, count what the
     session has not sent; the last entry coming on screen asks for the next page. The
     tab is drawn again when a time next reads differently, never every
