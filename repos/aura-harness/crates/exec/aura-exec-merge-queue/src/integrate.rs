@@ -40,6 +40,7 @@ use crate::git;
 use crate::lease::{Ownership, RemoteLease};
 use crate::report::{Failure, FailureKind, Hold};
 use crate::resolve::{self, conflict_reason, Settled};
+use crate::stale_locks::LockScope;
 use crate::state::RunOutcome;
 use async_trait::async_trait;
 use std::path::Path;
@@ -112,6 +113,10 @@ pub trait Integrator: Send + Sync {
     fn feed(&self) -> Option<crate::live::Feed> {
         None
     }
+
+    /// Remove the git locks a run cut off by a crash left behind, once no
+    /// git works in the repo ([`crate::stale_locks`]); nothing by default.
+    async fn clear_stale_locks(&self) {}
 }
 
 /// Why landing stopped.
@@ -174,6 +179,8 @@ pub struct GitIntegrator {
     testing_batch: std::sync::atomic::AtomicBool,
     /// Where its runs report their steps ([`crate::live`])
     feed: crate::live::Feed,
+    /// Which of the repo's git locks a recovery may clear
+    lock_scope: LockScope,
 }
 
 impl GitIntegrator {
@@ -192,6 +199,7 @@ impl GitIntegrator {
             git_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
             feed: crate::live::Feed::recording(repo.run_logs()),
+            lock_scope: LockScope::QueueOwned,
             repo,
         }
     }
@@ -208,6 +216,14 @@ impl GitIntegrator {
     #[must_use]
     pub fn with_lease(mut self, lease: Arc<RemoteLease>) -> Self {
         self.lease = Some(lease);
+        self
+    }
+
+    /// This integrator, owning its clone as a runner does: a recovery may
+    /// clear any git lock in it, not only the queue's own.
+    #[must_use]
+    pub fn owns_clone(mut self) -> Self {
+        self.lock_scope = LockScope::WholeClone;
         self
     }
 
@@ -461,5 +477,9 @@ impl Integrator for GitIntegrator {
 
     fn feed(&self) -> Option<crate::live::Feed> {
         Some(self.feed.clone())
+    }
+
+    async fn clear_stale_locks(&self) {
+        crate::stale_locks::clear_logged(&self.repo, self.lock_scope).await;
     }
 }

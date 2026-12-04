@@ -14,7 +14,9 @@
 //!   waited for: an entry left running then was cut off by its
 //!   processor's crash, so it goes back in its place, or fails once it
 //!   was interrupted [`Limits::max_attempts`] times. A planned stop put
-//!   its run back uncharged already (`stop.rs`). Every claim recovers
+//!   its run back uncharged already (`stop.rs`). Git locks a crash left
+//!   are cleared first, once no git works in the repo (`stale_locks`).
+//!   Every claim recovers
 //!   too, in the same change: the processor runs one step at a time, so
 //!   an entry still running at a claim is one whose end was never saved.
 //! - A processor that panics starts again ([`MergeQueue::run`]).
@@ -324,11 +326,13 @@ pub struct Processor {
 
 impl Processor {
     /// Put back what an earlier processor left running, or fail it once
-    /// it was interrupted too often. Returns the entries that failed.
+    /// it was interrupted too often, after clearing the git locks it left
+    /// ([`Integrator::clear_stale_locks`]). Returns the entries that failed.
     ///
     /// # Errors
     /// The queue can't be saved.
     pub async fn recover(&self) -> Result<Vec<MergeEntry>, QueueError> {
+        self.queue.inner.integrator.clear_stale_locks().await;
         let max = self.queue.inner.limits.max_attempts;
         let failed = self
             .queue

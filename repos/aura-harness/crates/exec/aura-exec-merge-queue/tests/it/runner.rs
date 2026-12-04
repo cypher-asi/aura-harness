@@ -13,7 +13,7 @@ use std::time::Duration;
 use support::*;
 
 /// Main gets a queue config whose test is `test`.
-fn main_tests_with(world: &World, test: &str) {
+pub(crate) fn main_tests_with(world: &World, test: &str) {
     let agent = &world.agent;
     git(agent, &["checkout", "-q", "-B", "setup", "origin/main"]);
     std::fs::create_dir_all(agent.join(".aura")).unwrap();
@@ -25,7 +25,7 @@ fn main_tests_with(world: &World, test: &str) {
     git(agent, &["push", "-q", "origin", "setup:main"]);
 }
 
-fn spec(world: &World) -> RunnerSpec {
+pub(crate) fn spec(world: &World) -> RunnerSpec {
     RunnerSpec {
         repo: world.hub.clone(),
         work: world.root.path().join("runner-work"),
@@ -34,14 +34,14 @@ fn spec(world: &World) -> RunnerSpec {
     }
 }
 
-async fn start(world: &World) -> QueueRunner {
+pub(crate) async fn start(world: &World) -> QueueRunner {
     QueueRunner::start(spec(world), None, LeaseTimes::default())
         .await
         .unwrap()
 }
 
 /// Wait until `branch`'s entry is `status`; panics after a minute.
-async fn wait_for(runner: &QueueRunner, branch: &str, status: MergeStatus) -> u32 {
+pub(crate) async fn wait_for(runner: &QueueRunner, branch: &str, status: MergeStatus) -> u32 {
     for _ in 0..1200 {
         let page = runner.page(100).await;
         let found = page

@@ -328,6 +328,17 @@ app's own); after them, three crashes still fail it; an abort still
 counts; a landing under way at a stop is recorded merged; a merge under
 way runs on to its checks, then waits uncharged.
 
+**Locks a crash left (done, RUS319).** A crash, a `SIGKILL`, an abort or
+a stall cut-off still kills git half way, and git's `*.lock` files stay:
+the next fetch of that ref failed the entry ("cannot lock ref"), and a
+locked lease ref kept the runner from its lease. `Processor::recover`,
+which runs at every processor start and after a stall cut-off, first
+clears them (`stale_locks.rs`), once no git process works in the repo.
+Test: `runner_crash::a_runner_killed_mid_fetch_leaves_a_lock_the_next_one_clears`
+kills a runner while its fetch holds `refs/aura-queue/entry.lock`; the
+next runner on the same disk lands the entry with attempts 2, the
+crash's and the landing's (without the cleanup it never lands).
+
 ### 3.4 Every landing step can be resumed (likely, medium cost)
 
 **Failure.** The landing wasn't idempotent. After the tested merge was
@@ -600,6 +611,24 @@ Each is the conventional, safe option; the user can change any of them.
   restarts the run from the merge, except git work under way, which
   finishes; the "already on the target" check covers a landing cut off
   anyway.
+- **Stale git locks are cleared at recovery** (3.3): when a processor
+  starts, and after a stall cut-off, before the entry it cut off runs
+  again. Only while no git process works in the repo: none named `git*`,
+  not a zombie, with its folder in the repo's top, git dir or the
+  queue's work folder, read from `/proc`, so git orphaned by a crashed
+  parent counts too. It waits up to 20 s for them; past that it leaves
+  every lock, as before. Only a lock that is still the file listed before
+  that check (same inode and modification time) is removed, so a git
+  that started meanwhile keeps its own.
+- **What the cleanup may remove depends on who owns the clone.** The
+  runner owns its clone: every git lock in it (top-level files such as
+  `index.lock`, `refs/`, `logs/`, `worktrees/`, `objects/info` and
+  `objects/pack`). The app's local queue runs in the user's own repo, so
+  only the queue's own: `refs/aura-queue/*` and its worktree's. Neither
+  ever touches `<git dir>/aura/`, whose files are the queue's held
+  locks, and neither follows a symlink.
+- **Linux only.** The process check needs `/proc`; elsewhere (the app on
+  macOS or Windows) nothing is removed, as before. The runner is Linux.
 
 ### Decisions made building items 1 and 2
 

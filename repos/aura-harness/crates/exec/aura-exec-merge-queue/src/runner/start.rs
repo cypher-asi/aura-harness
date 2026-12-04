@@ -69,7 +69,8 @@ impl QueueRunner {
         let cache_env = vec![cache_env];
         let mut integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(&target))
             .with_lease(Arc::clone(&lease))
-            .with_check_env(cache_env);
+            .with_check_env(cache_env)
+            .owns_clone();
         if let Some(forge) = &forge {
             integrator = integrator.with_forge(Arc::clone(forge));
         }

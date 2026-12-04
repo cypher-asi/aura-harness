@@ -399,6 +399,29 @@ impl QueueRunner {
         }
     }
 
+    /// End this runner as a crash or a kill would: its processor is
+    /// aborted without a cancel, so nothing is put back or saved, and git
+    /// under way is killed (`kill_on_drop`). Returns once the processor
+    /// let go of its lock, as a dead process's is freed at once. For the
+    /// crash tests; a runner is stopped with [`Self::stop`].
+    #[doc(hidden)]
+    pub async fn abort(&self) {
+        let Some(task) = self.task.lock().await.take() else {
+            return;
+        };
+        task.abort();
+        let _ = task.await;
+        // The processor runs in a task of its own, aborted as this one
+        // ends; it lets go of the lock once that task is dropped.
+        for _ in 0..250 {
+            if matches!(self.queue.processor().await, Ok(Some(_))) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tracing::warn!("The aborted merge queue runner still holds its processor lock");
+    }
+
     /// Stop this runner and start a fresh one of the same spec, forge and
     /// lease times, as a new process would. The lease isn't given up: the
     /// new runner holds it as the same owner, at the same epoch, so no
