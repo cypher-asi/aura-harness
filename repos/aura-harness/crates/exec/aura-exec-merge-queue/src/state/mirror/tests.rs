@@ -336,3 +336,64 @@ fn the_hubs_own_run_is_never_finished_as_a_landed_mirror() {
         .is_none());
     assert_eq!(hub.entries, before);
 }
+
+#[test]
+fn a_runner_failure_queued_again_there_follows_the_runner_until_it_lands() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    for branch in ["a", "b"] {
+        hub.enqueue(push(branch, &format!("{branch}1")), now);
+        runner.enqueue(push(branch, &format!("{branch}1")), now);
+    }
+    let run = runner.claim_next(now).unwrap();
+    let failure = Failure::new(FailureKind::Check, "tests failed");
+    runner.finish(&run.id, RunOutcome::Failed(failure), now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert_eq!(by_branch(&hub, "a")[0].status, MergeStatus::Failed);
+
+    // Queued again on the runner, under the same id, at the end.
+    let later = now + Duration::minutes(5);
+    let requeue = crate::QueueAction::Requeue { id: run.id.clone() };
+    runner.act(&requeue, "COO2", later).unwrap();
+    hub.mirror(runner.entries.clone(), OWNER, later);
+    assert_eq!(
+        ids_by_branch(&hub),
+        [("b", "q2"), ("a", "q1")],
+        "at the end, as there"
+    );
+    let a = by_branch(&hub, "a")[0];
+    assert_eq!(a.status, MergeStatus::Queued, "waits again");
+    assert_eq!(a.failure, None);
+
+    // It runs and lands there: the hub says landed, and announces it.
+    let landed_at = later + Duration::minutes(10);
+    // `b` waits ahead of it now: it runs first.
+    let b = runner.claim_next(later).unwrap();
+    assert_eq!(b.branch, "b");
+    runner.finish(&b.id, merged("m0"), later);
+    assert_eq!(runner.claim_next(later).unwrap().id, run.id);
+    runner.finish(&run.id, merged("m1"), landed_at);
+    let imported = hub.mirror(runner.entries.clone(), OWNER, landed_at);
+    let a = by_branch(&hub, "a")[0];
+    assert_eq!(a.status, MergeStatus::Merged);
+    assert_eq!(a.merged.as_deref(), Some("m1"));
+    let told = imported.finished.iter().any(|e| e.id == run.id);
+    assert!(told, "its landing is told");
+}
+
+#[test]
+fn a_failure_of_the_hubs_own_run_is_not_reopened_by_the_runner() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    let id = hub.enqueue(push("a", "a1"), now).id().clone();
+    runner.enqueue(push("a", "a1"), now);
+    hub.claim_next(now).unwrap();
+    hub.finish(&id, RunOutcome::Failed("tests failed".into()), now);
+    runner.entries[0].updated_at = Some(now + Duration::minutes(1));
+    hub.mirror(runner.entries.clone(), OWNER, now + Duration::minutes(1));
+    assert_eq!(
+        hub.entries[0].status,
+        MergeStatus::Failed,
+        "its own result stays"
+    );
+}

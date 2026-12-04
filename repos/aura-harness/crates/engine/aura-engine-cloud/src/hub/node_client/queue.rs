@@ -134,9 +134,15 @@ impl RunnerApi for NodeClient {
 
 /// Events a live socket's reader holds before it waits on the hub.
 const LIVE_BUFFER: usize = 256;
+/// Longest a live socket may bring no frame at all before the hub gives
+/// up on it and opens another: three of the node's pings (every 20 s).
+const LIVE_IDLE: Duration = Duration::from_secs(60);
 
-/// The events `socket` brings, on a channel, until it closes or the
-/// receiver is dropped. A frame that isn't an event is skipped.
+/// The events `socket` brings, on a channel, until it closes, errs,
+/// brings nothing (not even a ping) for [`LIVE_IDLE`], or the receiver
+/// is dropped. A frame that isn't an event is skipped. A socket whose
+/// node stopped sending without closing it would otherwise be followed
+/// for ever, and the hub's live view would keep the last run's lines.
 fn read_live<S>(socket: S) -> mpsc::Receiver<LiveEvent>
 where
     S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
@@ -147,7 +153,15 @@ where
     let (tx, rx) = mpsc::channel(LIVE_BUFFER);
     tokio::spawn(async move {
         let mut socket = socket;
-        while let Some(Ok(message)) = socket.next().await {
+        loop {
+            let message = match tokio::time::timeout(LIVE_IDLE, socket.next()).await {
+                Ok(Some(Ok(message))) => message,
+                Ok(Some(Err(_)) | None) => return,
+                Err(_) => {
+                    tracing::debug!("The runner's live feed went silent; opening it again");
+                    return;
+                }
+            };
             let Message::Text(text) = message else {
                 continue;
             };
@@ -187,5 +201,26 @@ mod tests {
         let mut events = read_live(futures_util::stream::iter(frames));
         assert_eq!(events.recv().await, Some(event));
         assert_eq!(events.recv().await, None, "ends with the socket");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_live_socket_that_brings_nothing_for_a_minute_ends() {
+        let silent = futures_util::stream::pending::<
+            Result<Message, tokio_tungstenite::tungstenite::Error>,
+        >();
+        let mut events = read_live(silent);
+        let ended = tokio::time::timeout(LIVE_IDLE * 2, events.recv()).await;
+        assert_eq!(ended, Ok(None), "given up on, so the hub opens another");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pings_keep_a_quiet_live_socket_open() {
+        let pings = futures_util::stream::unfold(0u32, |sent| async move {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            Some((Ok(Message::Ping(Vec::new().into())), sent + 1))
+        });
+        let mut events = read_live(Box::pin(pings));
+        let waited = tokio::time::timeout(LIVE_IDLE * 5, events.recv()).await;
+        assert!(waited.is_err(), "still open after five minutes of pings");
     }
 }

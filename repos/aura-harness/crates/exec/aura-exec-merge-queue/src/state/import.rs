@@ -30,8 +30,9 @@ impl QueueState {
     /// keeps this queue's id: the runner names entries. The next id moves
     /// past every id taken in, so this queue never gives one of them to
     /// another push. Entries never change order. A finished entry this
-    /// queue lacks that finished before its last clear stays out
-    /// ([`QueueState::cleared_away`]).
+    /// queue lacks that finished before its last clear, or no later than
+    /// the newest entry it archived, stays out
+    /// ([`QueueState::cleared_away`], [`QueueState::archived_away`]).
     pub fn import(&mut self, entries: Vec<MergeEntry>, now: DateTime<Utc>) -> Imported {
         let mut imported = Imported::default();
         for incoming in entries {
@@ -44,7 +45,7 @@ impl QueueState {
                 .position(|entry| entry.branch == incoming.branch && entry.head == incoming.head);
             match known {
                 Some(at) => self.take_known(at, incoming, &mut imported),
-                None if self.cleared_away(&incoming) => {}
+                None if self.cleared_away(&incoming) || self.archived_away(&incoming) => {}
                 None => self.add_imported(incoming, now, &mut imported),
             }
         }
