@@ -15,14 +15,17 @@ use std::time::Duration;
 /// An item's rows, each `room` columns wide, on the list row the members
 /// use: ` ◐  Fix the redirect`, its text wrapped under the title, then
 /// under the title and in the second tier, [`detail`]: `FEN6 · working 4m`.
+/// Where the front end draws icons (`icons`), the dot is centred across
+/// the icon column, under the chevrons of the header and "Finished
+/// to-dos".
 pub(super) fn item_lines(
     todo: &TodoView,
     agent: Option<&TodoAgent>,
-    room: usize,
+    (room, icons): (usize, bool),
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     let dot = item_dot(todo);
-    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
+    let icon = StatusIcon::new(dot.glyph(), dot.color(theme)).hosted(icons);
     let names = item_text(todo, room);
     let cell = cell_style(theme, CellState::Normal, content_text(theme));
     let mut lines = wrapped_list_row(room, 0, icon, &names, cell, None);
