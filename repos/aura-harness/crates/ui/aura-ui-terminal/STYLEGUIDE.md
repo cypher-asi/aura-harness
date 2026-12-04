@@ -755,9 +755,8 @@ What the rows are depends on what the tab shows:
   opens it; each channel remembers which are folded, and all start
   open. Nothing on it is bold.
 - **Channel panel day headings**: QUEUE, HISTORY and MEMBERS' ARCHIVED
-  list their items under a heading for the local day each last changed
-  on (QUEUE: queued, started or finished), was sent on or was archived
-  on, newest first, read as `Today`, `Yesterday`, then
+  list their items under a heading for the local day each was queued
+  on (QUEUE), was sent on or was archived on, newest first, read as `Today`, `Yesterday`, then
   the date in full (`Wednesday, September 16 2026`), and `Earlier` for
   no known time. It is the same foldable `ListHeading`, one row, with
   no blank row under it or after a day's last item. A click folds the day to its heading
@@ -772,10 +771,27 @@ What the rows are depends on what the tab shows:
   neutral `●` in `muted`. A member over folded subagents shows its
   chevron there, and a subagent the line from the member that spawned
   it.
-- **A channel's QUEUE** lists every merge, the one that changed last
-  (queued, started or finished) first, as `queue_status` does, under
+- **A channel's QUEUE** lists every merge newest queued first, under
   day headings (see **Channel panel day headings**), the first day's on
-  the body's first row. One `Merges into main` row is docked on the
+  the body's first row.
+  Decided (RUS387): within each day, entries are sorted by when they
+  were queued, newest first, the higher id first on a tie, so the
+  newest entry is always on top. Waiting, testing, landed and failed
+  entries all keep the place their queue time gives them: nothing moves
+  when a batch splits, an entry is retried at a smaller size, starts or
+  lands; only a new entry comes in, on top. The hub sends the list so,
+  and the app sorts each queue it is sent the same way, so a hub of an
+  older build reads stable too. The list had been sorted by last change,
+  which every claim, split and landing bumps; that is why a split
+  batch's entries jumped. IN FLIGHT lists what runs next in its own
+  order: the running merges, then the line in the order the queue runs
+  it (`run_order`: queued, not parked, not of a branch waiting out its
+  failures, in the queue's order), each `#N in line`, then the ones out
+  of the line. An entry's `waits behind` text, its place and its
+  `starts in` estimate all come from that one order, so they agree with
+  each other and with what the queue claims next. The coordinator's
+  `queue_status` tool keeps listing by last change, as its `since`
+  filter means "changed since". One `Merges into main` row is docked on the
   panel's last row, under IN FLIGHT when merges are in flight.
   Decided: the row is the queue's own section and carries its state and
   actions.

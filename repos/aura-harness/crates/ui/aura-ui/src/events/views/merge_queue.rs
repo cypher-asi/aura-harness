@@ -58,9 +58,9 @@ pub struct MergeEntryView {
     /// When it was merged or failed, RFC 3339
     #[serde(default)]
     pub finished_at: Option<String>,
-    /// When it last changed, RFC 3339: what QUEUE orders and groups by
-    /// day, newest first, as `queue_status` does. `None` in views from
-    /// before it was sent, which fall back to `queued_at`
+    /// When it last changed, RFC 3339; `None` in views from before it was
+    /// sent. QUEUE orders and groups by `queued_at` instead, so its list
+    /// stays put as entries change
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed_at: Option<String>,
     /// How many times it started running
@@ -141,7 +141,9 @@ pub struct MergeQueueView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
     /// Every waiting and running entry, followed live: its steps, its
-    /// feed and how far along it is, oldest in line first
+    /// feed and how far along it is; the running ones first, then the
+    /// line in the order the queue runs it, each with its place, then
+    /// those out of the line (parked, or waiting out their failures)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live: Vec<super::merge_live::MergeLiveView>,
     /// When the cloud runner last answered a poll, Unix seconds

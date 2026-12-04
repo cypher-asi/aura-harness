@@ -6,27 +6,35 @@
 
 use aura_exec_merge_queue::estimate::{expected, starts_at};
 use aura_exec_merge_queue::{
-    EntryId, Feed, LiveEvent, LiveKind, MergeEntry, MergeStatus, QueuePage, Stage, Tone,
+    run_order, EntryId, Feed, LiveEvent, LiveKind, MergeEntry, MergeStatus, QueuePage, Stage, Tone,
 };
 use aura_ui::events::{FeedLineView, FeedTone, LiveUpdate, MergeLiveView, StageView};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
 
-/// Every waiting and running entry of `page` live at `now`, oldest
-/// first, with what `feed` said of it.
+/// Every waiting and running entry of `page` live at `now`, with what
+/// `feed` said of it, in the order IN FLIGHT lists them: the running
+/// ones, then the line in the order the queue runs it
+/// ([`run_order`]), each with its place, then the ones out of the line
+/// (parked, or of a branch waiting out its failures). Places and starts
+/// come from that one order, as what each entry waits behind does.
 pub(crate) fn live_views(page: &QueuePage, feed: &Feed, now: DateTime<Utc>) -> Vec<MergeLiveView> {
     let usual = expected(&page.entries);
     let starts = starts_at(page, &usual, now);
     let (sent, _) = feed.subscribe();
-    let mut place = 0;
-    page.entries
-        .iter()
-        .filter(|entry| matches!(entry.status, MergeStatus::Queued | MergeStatus::Running))
+    let line = run_order(page, now);
+    let places: HashMap<&EntryId, usize> = (line.iter().enumerate())
+        .map(|(at, entry)| (&entry.id, at + 1))
+        .collect();
+    let running = (page.entries.iter()).filter(|entry| entry.status == MergeStatus::Running);
+    let held = (page.entries.iter())
+        .filter(|entry| entry.status == MergeStatus::Queued && !places.contains_key(&entry.id));
+    running
+        .chain(line.iter().copied())
+        .chain(held)
         .map(|entry| {
-            let free = entry.status == MergeStatus::Queued && entry.parked_at.is_none();
-            place += usize::from(free);
             let mut view = live_view(entry, &usual, &sent);
-            view.place = free.then_some(place);
+            view.place = places.get(&entry.id).copied();
             view.starts = starts.get(&entry.id).map(DateTime::timestamp);
             view
         })
