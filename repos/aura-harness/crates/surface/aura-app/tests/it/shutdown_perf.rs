@@ -151,7 +151,9 @@ fn shutdown_after_work() {
     std::env::set_var("AURA_STATE_KEY_FILE", key.path());
     std::fs::remove_file(key.path()).ok();
     let home = tempfile::tempdir().unwrap();
-    std::env::set_var("AURA_HOME", home.path());
+    // The run traces go to its `.aura` (`AuraHome::resolve`), not the
+    // user's.
+    std::env::set_var("HOME", home.path());
     // Not Gate, whose pick with no sign-in is a local model the mock
     // provider is never asked for.
     std::env::set_var("AURA_DEFAULT_MODEL", "claude-sonnet-4-5");
@@ -177,7 +179,8 @@ fn shutdown_after_work() {
         aura_app::threads::stop_runtime(runtime);
         let total = begin.elapsed();
         let left = sleeping();
-        let runs = std::fs::read_dir(home.path().join("runs")).map_or(0, Iterator::count);
+        let runs =
+            std::fs::read_dir(home.path().join(".aura").join("runs")).map_or(0, Iterator::count);
         println!(
             "{agents:>6} {} {}   {} {left:>12}   ({runs} run traces)",
             ms(finished),
