@@ -42,6 +42,11 @@ impl Offscreen {
         self.renderer.atlas_limit()
     }
 
+    /// The size of the picture the GPU holds, if it holds one.
+    pub const fn picture_size(&self) -> Option<(u32, u32)> {
+        self.renderer.picture_size()
+    }
+
     /// `scene` as RGBA rows, top to bottom: what [`crate::raster::paint`]
     /// gives.
     pub fn read(&mut self, scene: &Scene, atlas: &mut Atlas) -> Vec<u8> {

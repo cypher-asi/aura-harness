@@ -262,7 +262,7 @@ impl App {
 impl DetailView {
     /// Whether the view scrolls by source line under a scrollbar.
     const fn scrolls(&self) -> bool {
-        !matches!(self, Self::Graph | Self::Image(_))
+        !matches!(self, Self::Graph)
     }
 }
 
