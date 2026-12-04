@@ -4,7 +4,7 @@ use super::{BarLayout, Boxed, Chrome, Hit, Info, PLAN};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::Palette;
 use crate::scene::{fill, fill_round, Layers, Quad};
-use crate::shapes::icon::{boxed_size, icon_in};
+use crate::shapes::icon::{boxed_size, icon_in, line_width};
 use crate::shapes::light_stroke;
 use crate::tab_bar::{
     label_size,
@@ -30,7 +30,8 @@ const HOVER_ON_ACCENT: f32 = 0.25;
 /// What every section of the bars is drawn with.
 pub(super) struct Pen {
     pub palette: Palette,
-    /// Stroke thickness
+    /// Stroke thickness, and the tabs' accent border's
+    /// ([`line_width`], shared with the title bar's numbered tabs)
     pub line: f32,
     /// Size of the glyphs in the window boxes
     pub unit: f32,
@@ -81,7 +82,7 @@ impl Chrome {
             cell: model.metrics.cell,
             border: light_stroke(model.metrics.cell.width),
             palette: model.palette,
-            line: (model.metrics.font_size / 14.0).round().max(1.0),
+            line: line_width(&model.metrics),
             unit: unit(&model.metrics),
             top,
             plain: Label {
