@@ -219,7 +219,8 @@ impl Metrics {
 }
 
 /// Colors that ratatui's `Reset` stands for, and the theme colors the
-/// window draws with outside the grid.
+/// window draws with outside the grid, with the way it draws the panels'
+/// tabs.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
     pub fg: Color,
@@ -237,6 +238,8 @@ pub struct Palette {
     pub selection: Color,
     /// The fill of a box under the pointer.
     pub hover: Color,
+    /// How the panels' tabs are drawn, as the user chose
+    pub tab_style: aura_ui_terminal::TabStyle,
 }
 
 impl Palette {
@@ -265,6 +268,7 @@ impl Palette {
             faint,
             selection: color(theme.colors.selection, muted),
             hover: color(theme.colors.surface_hover, faint),
+            tab_style: theme.tab_style,
         }
     }
 }

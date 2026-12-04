@@ -18,12 +18,22 @@
 //!  ✕            Small, icon only
 //! ✕·            Square: the icon's two columns, no padding
 //! ```
+//!
+//! An icon-only button, at any size, marks its cells ([`Button::mark`],
+//! an underline color no theme uses, as the content and shimmer marks
+//! are) with how many columns it takes and which of them holds its
+//! glyph. A front end that draws pixels reads the mark
+//! ([`icon_button_mark`]) and draws every such button as the same square
+//! (`aura_ui::design::icon_button_side`), its icon in the middle,
+//! whatever its columns; a terminal has the marks cleared
+//! ([`clear_icon_button_marks`]) and shows the cells as they are.
 
 use super::icon_view::IconView;
 use crate::design::{self, ButtonSize, IconSize, ICON_COLUMNS};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
-use ratatui::style::Style;
+use ratatui::buffer::{Buffer, Cell};
+use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use unicode_width::UnicodeWidthStr;
 
@@ -138,6 +148,39 @@ impl Button {
         format!("{}{content}{}", " ".repeat(before), " ".repeat(after))
     }
 
+    /// Whether it shows a glyph alone: an icon, or a mark with no words.
+    #[must_use]
+    pub const fn is_icon_only(&self) -> bool {
+        matches!(
+            self.content,
+            ButtonContent::Icon(_) | ButtonContent::Mark(_, None)
+        )
+    }
+
+    /// The column of its glyph, from its first.
+    fn glyph_offset(&self) -> usize {
+        if self.square_icon().is_some() {
+            return 0;
+        }
+        let drawn = UnicodeWidthStr::width(self.content_text(false).as_str());
+        let room = drawn.max(self.room());
+        (room - drawn) / 2 + self.size.padding()
+    }
+
+    /// The mark an icon-only button's cells carry as their underline
+    /// color: its width and its glyph's column, a nibble each. `None` for
+    /// a button with words, or one too wide to say.
+    #[must_use]
+    pub fn mark(&self) -> Option<Color> {
+        if !self.is_icon_only() {
+            return None;
+        }
+        let nibble = |n: usize| u8::try_from(n).ok().filter(|&n| n <= NIBBLE);
+        let width = nibble(self.width()).filter(|&width| width > 0)?;
+        let offset = nibble(self.glyph_offset())?;
+        Some(Color::Rgb(0, MARK_GREEN, width << 4 | offset))
+    }
+
     /// The small icon a square button shows, when it shows one alone.
     /// Its color is the button's style's, so it is left unset here.
     fn square_icon(&self) -> Option<IconView> {
@@ -160,7 +203,8 @@ impl Button {
         }
     }
 
-    /// Its style: at rest, lit or done.
+    /// Its style: at rest, lit or done, with its [`Self::mark`] when it
+    /// shows an icon alone.
     #[must_use]
     pub fn style(&self, theme: &Theme) -> Style {
         let base = if self.hovered {
@@ -168,10 +212,21 @@ impl Button {
         } else {
             design::button_text(theme)
         };
-        if self.done {
+        let base = if self.done {
             base.patch(design::button_done(theme))
         } else {
             base
+        };
+        self.marked(base)
+    }
+
+    /// `style` with the button's [`Self::mark`], for a caller that colors
+    /// the button itself, such as on a selected row.
+    #[must_use]
+    pub fn marked(&self, style: Style) -> Style {
+        match self.mark() {
+            Some(mark) => style.underline_color(mark),
+            None => style,
         }
     }
 
@@ -182,103 +237,35 @@ impl Button {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The green of an icon button's mark; the content and shimmer marks'
+/// is 1.
+const MARK_GREEN: u8 = 2;
 
-    fn copy(size: ButtonSize) -> Button {
-        Button::new(ButtonContent::IconLabel(Icon::Copy, "Copy".into()), size)
-    }
+/// The most a nibble of the mark holds.
+const NIBBLE: u8 = 0x0F;
 
-    #[test]
-    fn sizes_differ_only_in_padding() {
-        assert_eq!(copy(ButtonSize::Small).text(false), " ⧉ Copy ");
-        assert_eq!(copy(ButtonSize::Large).text(false), "  ⧉ Copy  ");
-        let close = Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small);
-        assert_eq!(close.text(false), " ✕ ");
-    }
-
-    #[test]
-    fn a_hosted_button_is_as_wide_as_a_drawn_one() {
-        for size in [ButtonSize::Small, ButtonSize::Large] {
-            let button = copy(size);
-            let hosted = button.text(true);
-            assert_eq!(UnicodeWidthStr::width(hosted.as_str()), button.width());
-            assert!(hosted.contains(Icon::Copy.hosted()));
+/// Where an icon-only button that covers `cell` lies, from its mark
+/// ([`Button::mark`]): the columns it takes and the column of its glyph
+/// among them. `None` for a cell no such button covers.
+#[must_use]
+pub fn icon_button_mark(cell: &Cell) -> Option<(u16, u16)> {
+    match cell.underline_color {
+        Color::Rgb(0, MARK_GREEN, packed) if packed >> 4 > 0 => {
+            Some((u16::from(packed >> 4), u16::from(packed & NIBBLE)))
         }
-    }
-
-    #[test]
-    fn content_is_centred_in_its_content_width() {
-        let button =
-            Button::new(ButtonContent::Label("ok".into()), ButtonSize::Small).with_content_width(6);
-        assert_eq!(button.text(false), "   ok   ");
-        assert_eq!(button.width(), 8);
-    }
-
-    #[test]
-    fn a_button_lights_under_the_pointer_and_turns_the_accent_when_done() {
-        let theme = Theme::default();
-        let rest = copy(ButtonSize::Small);
-        assert_eq!(rest.style(&theme).fg, Some(theme.colors.muted));
-        assert_eq!(rest.style(&theme).bg, None);
-        let lit = rest.clone().with_hover(true).style(&theme);
-        assert_eq!(lit.bg, Some(theme.colors.surface_hover));
-        assert_eq!(lit.fg, Some(theme.colors.list_primary));
-        let done = rest.with_done(true).style(&theme);
-        assert_eq!(done.fg, Some(theme.colors.success));
-    }
-
-    #[test]
-    fn a_square_button_is_the_small_icons_columns_drawn_or_hosted() {
-        for icon in Icon::ALL {
-            let button = Button::square(icon);
-            assert_eq!(button.width(), ICON_COLUMNS, "{icon:?}");
-            for hosted in [false, true] {
-                let text = button.text(hosted);
-                assert_eq!(
-                    UnicodeWidthStr::width(text.as_str()),
-                    ICON_COLUMNS,
-                    "{icon:?} hosted {hosted}: {text:?}"
-                );
-                let view = IconView::new(icon, IconSize::Small, ratatui::style::Color::Reset);
-                assert_eq!(text, view.text(hosted), "{icon:?} hosted {hosted}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_hosted_square_button_has_the_blank_cell_its_icon_is_drawn_across() {
-        let text = Button::square(Icon::Home).text(true);
-        assert!(text.starts_with(Icon::Home.hosted()), "{text:?}");
-        assert!(text.ends_with(' '), "{text:?}");
-    }
-
-    #[test]
-    fn a_square_button_has_no_padding_where_small_and_large_do() {
-        let square = Button::square(Icon::Close).text(false);
-        assert!(square.starts_with(Icon::Close.glyph(false)), "{square:?}");
-        assert_eq!(square, format!("{} ", Icon::Close.glyph(false)));
-        for size in [ButtonSize::Small, ButtonSize::Large] {
-            let padded = Button::new(ButtonContent::Icon(Icon::Close), size).text(false);
-            assert!(padded.starts_with(' '), "{size:?}: {padded:?}");
-        }
-    }
-
-    #[test]
-    fn a_square_label_is_centred_in_the_icon_column() {
-        let initial = Button::new(ButtonContent::Label("H".into()), ButtonSize::Square);
-        assert_eq!(initial.text(false), "H ");
-        assert_eq!(initial.width(), ICON_COLUMNS);
-    }
-
-    #[test]
-    fn a_square_button_lights_with_the_buttons_hover_fill() {
-        let theme = Theme::default();
-        let rest = Button::square(Icon::Settings);
-        assert_eq!(rest.style(&theme), design::button_text(&theme));
-        let lit = rest.with_hover(true).style(&theme);
-        assert_eq!(lit, design::button_hover(&theme));
-        assert_eq!(lit.bg, Some(theme.colors.surface_hover));
+        _ => None,
     }
 }
+
+/// Clear every icon button's mark in `buffer` back to an ordinary
+/// underline color, so a terminal shows the cells as written.
+pub fn clear_icon_button_marks(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if icon_button_mark(cell).is_some() {
+            cell.underline_color = Color::Reset;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

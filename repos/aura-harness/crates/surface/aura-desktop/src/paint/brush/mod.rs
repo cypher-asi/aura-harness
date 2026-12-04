@@ -1,5 +1,6 @@
 //! Painting rows of cells: their looks, backgrounds, glyphs and prose.
 
+mod buttons;
 mod glyphs;
 mod prose;
 
@@ -200,6 +201,14 @@ impl Brush<'_> {
         let flow = prose.map_or(columns.end..columns.end, |p| {
             prose_columns(p, row.cells.len())
         });
+        let mut found = buttons::find(row, &columns, self.palette.bg);
+        found.retain(|button| button.columns.end <= flow.start || flow.end <= button.columns.start);
+        let hidden = (!found.is_empty()).then(|| buttons::hidden(row.looks, &found));
+        let marked = row;
+        let row = &Row {
+            cells: row.cells,
+            looks: hidden.as_deref().unwrap_or(row.looks),
+        };
         let content: Vec<Range<usize>> = content
             .iter()
             .filter_map(|run| {
@@ -227,6 +236,9 @@ impl Brush<'_> {
         }
         if let Some(prose) = prose {
             self.prose(out, row, flow, &prose.code);
+        }
+        for button in &found {
+            self.icon_button(out, marked, button);
         }
     }
 

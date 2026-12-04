@@ -75,6 +75,26 @@ fn a_taller_pitch_fits_fewer_rows_from_the_top() {
 }
 
 #[test]
+fn a_short_list_takes_the_whole_grid_rows_that_hold_its_items() {
+    for (pitch, (items, item_rows), rows) in [
+        (ListPitch::default(), (1, 1), 1),
+        (ListPitch::default(), (3, 2), 6),
+        (DESKTOP, (1, 1), 2),
+        (DESKTOP, (2, 1), 3),
+        (DESKTOP, (1, 4), 5),
+        (DESKTOP, (0, 1), 0),
+    ] {
+        let span = pitch.rows_for(items, item_rows);
+        assert_eq!(span, rows, "{pitch:?} {items}×{item_rows}");
+        assert_eq!(
+            pitch.fit(span, item_rows),
+            items * item_rows,
+            "{pitch:?}: the span holds the whole items, no more"
+        );
+    }
+}
+
+#[test]
 fn channels_keep_their_highlight_in_the_rows_they_keep() {
     let mut app = many_channels(40);
     app.set_list_pitch(DESKTOP);

@@ -98,9 +98,30 @@ mod tests {
             Appearance {
                 mode: ThemeMode::Night,
                 borders: PanelBorders::all(false),
+                tab_style: aura_ui_terminal::TabStyle::Full,
                 icon_font: false,
             }
         );
+    }
+
+    #[test]
+    fn a_tab_style_reaches_the_windows_palette_and_every_tab() {
+        use aura_ui_terminal::TabStyle;
+
+        let mut h = stage();
+        h.shell
+            .tabs
+            .front_mut()
+            .tui
+            .set_tab_style(TabStyle::Borderless);
+        h.shell.follow_appearance();
+        assert_eq!(h.shell.tui_theme.tab_style, TabStyle::Borderless);
+        assert_eq!(h.shell.palette.tab_style, TabStyle::Borderless);
+        assert_eq!(h.shell.looks.appearance().tab_style, TabStyle::Borderless);
+        assert!(h.shell.dirty());
+        for tab in h.shell.tabs.iter() {
+            assert_eq!(tab.tui.appearance().tab_style, TabStyle::Borderless);
+        }
     }
 
     #[test]

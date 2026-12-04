@@ -144,7 +144,7 @@ fn test_while_busy_the_stop_button_does_not_share_its_row_with_the_ring() {
     assert!(app.is_busy());
     let rows = render_rows(&mut app, 170);
     let y = rows.len() - INPUT_FROM_BOTTOM;
-    assert!(rows[y].contains("■ Stop"), "{:?}", rows[y]);
+    assert!(rows[y].contains(" ■  │"), "{:?}", rows[y]);
     assert!(!rows[y].contains('◔'), "{:?}", rows[y]);
     let ring = app.context_ring_area().expect("the ring in the footer");
     assert_eq!(usize::from(ring.y), rows.len() - 1);

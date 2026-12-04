@@ -270,9 +270,12 @@ fn the_appearance_picks_the_palette_and_the_borders() {
     let day = Theme::for_appearance(&Appearance {
         mode: ThemeMode::Day,
         borders: PanelBorders::all(false),
+        tab_style: TabStyle::Borderless,
         icon_font: false,
     });
     assert_eq!(day.name, "day");
+    assert_eq!(day.tab_style, TabStyle::Borderless);
+    assert_eq!(night.tab_style, TabStyle::Full);
     assert_eq!(day.mode, ThemeMode::Day);
     assert!(!day.panel_borders);
     assert!(day.fills_background());
@@ -307,10 +310,13 @@ fn a_named_palette_wins_over_the_mode_but_keeps_the_borders() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
         borders: PanelBorders::all(true).with(BorderPanel::Main, false),
+        tab_style: TabStyle::Bottom,
         icon_font: false,
     };
     let matrix = Theme::chosen(&appearance, Some("matrix"));
     assert_eq!(matrix.name, "matrix");
+    assert_eq!(matrix.tab_style, TabStyle::Bottom, "the tabs are kept too");
+    assert_eq!(Theme::chosen(&appearance, None).tab_style, TabStyle::Bottom);
     assert!(!matrix.panel_borders);
     assert_eq!(matrix.borders, appearance.borders);
     assert_eq!(Theme::chosen(&appearance, None).name, "day");

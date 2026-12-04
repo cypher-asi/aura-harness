@@ -160,7 +160,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
     both in red. Other harness notes keep `* ` in `muted`.
 
   The red is `failure_color(theme)` (`renderer/mod.rs`), the one the
-  input's `■ Stop` is drawn in, never a red of its own. Any new way an
+  input's `■` stop button is drawn in, never a red of its own. Any new way an
   agent fails uses it and the same red dot.
 - **Waiting for sign-in**: an agent the model refused for its sign-in
   (a 401, or a 403 that isn't Cloudflare's) is paused, not failed: its
@@ -739,8 +739,10 @@ What the rows are depends on what the tab shows:
   it.
 - **A channel's QUEUE** lists every merge, the one that changed last
   (queued, started or finished) first, as `queue_status` does, under a
-  `MERGES INTO  main` section with the repo's folder, the `BROKEN`
-  section when the target fails its own checks, and the hold (`Held by
+  `Merges into main` row, an item of its own one-row list (a list row's
+  height, face and icon column, the name in the entries' title column),
+  then the `BROKEN` section when the target fails its own checks, and the
+  hold (`Held by
   …`, then `Hold the queue` or `Resume the queue` as a link), then the
   history (`History cleared by …` after a clear, and `Clear the history`
   as a link while there are finished merges; it asks `y` to confirm),

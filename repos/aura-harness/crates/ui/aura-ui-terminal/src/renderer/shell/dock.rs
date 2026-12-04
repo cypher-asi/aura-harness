@@ -196,6 +196,18 @@ mod tests {
         assert_eq!(style.fg, Some(theme.colors.success));
         assert_eq!(style.bg, Some(theme.colors.surface_hover));
         let rest = cell_style(&cell_button(ShellApp::Profile), false, &theme);
-        assert_eq!(rest, crate::design::button_text(&theme));
+        let plain = crate::design::button_text(&theme);
+        assert_eq!((rest.fg, rest.bg), (plain.fg, plain.bg));
+    }
+
+    #[test]
+    fn every_cell_carries_the_icon_button_mark_of_a_square() {
+        let theme = Theme::default();
+        for app in ShellApp::ALL {
+            let mut cell = ratatui::buffer::Cell::default();
+            cell.set_style(cell_style(&cell_button(app), false, &theme));
+            let mark = crate::components::icon_button_mark(&cell);
+            assert_eq!(mark, Some((CELL_WIDTH, 0)), "{app:?}");
+        }
     }
 }

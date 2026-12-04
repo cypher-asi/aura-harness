@@ -6,7 +6,7 @@ use crate::animation::AccentSpan;
 use crate::components::{truncate_record_info, Button};
 use crate::renderer::tabs::{draw_accent, draw_tabs, outline_cell, tab_style};
 use crate::renderer::text::display_width;
-use crate::Theme;
+use crate::{TabStyle, Theme};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 
 /// Draw `header` into `bar`, the area `split` gave it, its tabs' accent
@@ -30,13 +30,14 @@ pub(in crate::renderer) fn render_panel_header<T: Copy + PartialEq>(
         }
         return;
     }
-    let parts = BarParts::new(bar, header);
+    let parts = BarParts::new(bar, header, theme.tab_style);
     draw_frame(buf, &parts, (frame_style, theme.panel_borders));
     draw_tabs(buf, bar, parts.limit, &header.tabs, theme);
     draw_scope_button(buf, &parts, theme);
     if let Some(accent) = accent {
         let color = theme.colors.success;
-        draw_accent(buf, bar, parts.limit, (&header.tabs, accent), color);
+        let lines = (color, theme.tab_style);
+        draw_accent(buf, bar, parts.limit, (&header.tabs, accent), lines);
     }
     draw_info_cell(buf, &parts, header, theme);
     draw_buttons(buf, &parts, theme);
@@ -59,7 +60,10 @@ struct BarParts {
 }
 
 impl BarParts {
-    fn new<T: Copy>(bar: Rect, header: &PanelHeader<'_, T>) -> Self {
+    /// Where `header`'s parts fall in `bar`. Tabs drawn whole
+    /// (`tab_style`) sit between dividers; otherwise only the buttons
+    /// keep theirs.
+    fn new<T: Copy>(bar: Rect, header: &PanelHeader<'_, T>, tab_style: TabStyle) -> Self {
         let framed = bar.height >= FRAMED_HEIGHT;
         let middle = if framed { bar.y + 1 } else { bar.y };
         let last = bar.width - 1;
@@ -96,7 +100,7 @@ impl BarParts {
             .cells
             .iter()
             .map(|cell| cell.start + cell.width)
-            .filter(|&column| column < limit)
+            .filter(|&column| column < limit && tab_style.is_full())
             .chain(button_dividers.iter().copied())
             .collect();
         Self {
