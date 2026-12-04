@@ -71,6 +71,60 @@ impl RichLayout {
     pub fn link_at(&self, x: f32, y: f32) -> Option<usize> {
         self.span_at(x, y).and_then(|span| span.link)
     }
+
+    /// Where link `link` is drawn: one run a line it is on, from its
+    /// first glyph to its last, in the color of its first span. Spaces
+    /// at a run's ends are left out, so a link that wraps after a word
+    /// is not underlined past it. No runs when no text is that link.
+    pub fn link_runs(&self, link: usize) -> Vec<LinkRun> {
+        let Some(color) = self
+            .spans
+            .iter()
+            .find(|span| span.link == Some(link))
+            .map(|span| span.color)
+        else {
+            return Vec::new();
+        };
+        let mut runs = Vec::new();
+        for (index, line) in self.lines.iter().enumerate() {
+            let inked = self.line_glyphs(line).iter().filter(|glyph| {
+                let in_link = self
+                    .spans
+                    .get(glyph.metadata)
+                    .is_some_and(|span| span.link == Some(link));
+                let blank = self
+                    .text
+                    .get(glyph.start..glyph.end)
+                    .is_none_or(|text| text.trim().is_empty());
+                in_link && !blank
+            });
+            let extent = inked.fold(None, |extent: Option<(f32, f32)>, glyph| {
+                let (left, right) = (glyph.x, glyph.x + glyph.w);
+                Some(extent.map_or((left, right), |(l, r)| (l.min(left), r.max(right))))
+            });
+            if let Some((left, right)) = extent {
+                runs.push(LinkRun {
+                    line: index,
+                    left,
+                    right,
+                    color,
+                });
+            }
+        }
+        runs
+    }
+}
+
+/// A link's stretch of one line, as [`RichLayout::link_runs`] finds it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LinkRun {
+    /// The line, in [`RichLayout::lines`]
+    pub line: usize,
+    /// From the line's left to the link's first glyph and past its last
+    pub left: f32,
+    pub right: f32,
+    /// The link's color
+    pub color: [u8; 4],
 }
 
 /// `part` of `whole` as a fraction. Clusters are a few bytes long.

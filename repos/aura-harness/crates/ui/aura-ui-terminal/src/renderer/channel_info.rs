@@ -73,7 +73,9 @@ pub(super) fn render_channel_info(
     let Some(channel) = app.open_channel().cloned() else {
         return;
     };
-    let body = Body::new(area, inner);
+    // A list of single-line rows, as every side panel's: at a taller
+    // pitch its headings and lines are as tall as the other lists' rows.
+    let body = Body::list(app, area, inner);
     let rows = info_rows(app, &channel, body.text_width(), theme);
     let total = rows.len();
     let first = app.sync_channel_info_scroll(total, body.visible());
@@ -100,8 +102,6 @@ pub(super) fn render_channel_info(
         total,
         ..ListView::default()
     };
-    // Flat, as a document's: INFO's rows are one grid row each.
-    app.document_band(area, body.rows());
     let tab = PaneTab::Side(SidePanelTab::ChannelInfo);
     body.draw_list(frame, app, (tab, list), theme);
 }

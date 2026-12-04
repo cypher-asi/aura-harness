@@ -3,10 +3,11 @@
 use super::{label_size, unit, Bar, Hit, Status, Title, BRAND, CONTROLS};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
-use crate::scene::{fill, Layers, Quad};
+use crate::scene::{fill, fill_round, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in};
 use crate::shapes::{self, LineCap, LineJoin, Outline};
 use crate::text::{Align, Face, Label, ShapeKey, Shaping, TextSystem, LABEL_LINE_EM};
+use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::Icon;
 use unicode_width::UnicodeWidthStr;
 
@@ -106,7 +107,7 @@ impl Bar {
                 );
                 palette.fg
             } else {
-                self.hover_fill(pen, Hit::Tab(index), *rect, out)
+                self.hover_fill(pen, (Hit::Tab(index), 0), *rect, out)
             };
             let label = Label {
                 text: &item.label,
@@ -129,34 +130,36 @@ impl Bar {
         }
     }
 
-    /// Fill `rect` while `hit` is under the pointer, and give the ink of
-    /// what is drawn in it: brighter then.
-    fn hover_fill(&self, pen: &Pen, hit: Hit, rect: Rectangle, out: &mut Layers) -> Color {
+    /// Fill `rect` while `hit` is under the pointer, its corners rounded
+    /// to `radius`, and give the ink of what is drawn in it: brighter
+    /// then. The icon boxes are rounded to [`ICON_BUTTON_RADIUS`]; the
+    /// numbered tabs stay square, like the filled one in front.
+    fn hover_fill(
+        &self,
+        pen: &Pen,
+        (hit, radius): (Hit, u8),
+        rect: Rectangle,
+        out: &mut Layers,
+    ) -> Color {
         if self.hover != Some(hit) {
             return pen.palette.muted;
         }
-        fill(
-            &mut out.under,
-            rect.x,
-            rect.y,
-            rect.width,
-            rect.height,
-            pen.palette.hover,
-        );
+        let (x, y, w, h) = (rect.x, rect.y, rect.width, rect.height);
+        fill_round(&mut out.under, x, y, w, h, pen.palette.hover, radius);
         pen.palette.fg
     }
 
     /// The `+` box that opens a tab, with Carbon's plus.
     fn plus_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let rect = self.layout.plus;
-        let ink = self.hover_fill(pen, Hit::New, rect, out);
+        let ink = self.hover_fill(pen, (Hit::New, ICON_BUTTON_RADIUS), rect, out);
         boxed_icon(Icon::Add, rect, pen, rgba(ink), (text, out));
     }
 
     /// The menu box that hides or shows the right column.
     fn side_toggle_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let rect = self.layout.side_toggle;
-        let ink = self.hover_fill(pen, Hit::SideToggle, rect, out);
+        let ink = self.hover_fill(pen, (Hit::SideToggle, ICON_BUTTON_RADIUS), rect, out);
         boxed_icon(Icon::Menu, rect, pen, rgba(ink), (text, out));
     }
 
@@ -164,7 +167,7 @@ impl Bar {
     fn controls_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let (line, arm) = (pen.line, pen.arm);
         for (rect, control) in self.layout.controls.iter().zip(CONTROLS) {
-            let ink = self.hover_fill(pen, control, *rect, out);
+            let ink = self.hover_fill(pen, (control, ICON_BUTTON_RADIUS), *rect, out);
             let (cx, cy) = (rect.center_x().round(), rect.center_y().round());
             match control {
                 Hit::Minimize => fill(

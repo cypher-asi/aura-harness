@@ -10,14 +10,17 @@
 //! that fit at the taller pitch. The list draws, scrolls and hit-tests
 //! those rows as it always does; it simply has fewer of them. The area is
 //! recorded as a [`ListBand`] for the front end, which paints the drawn
-//! rows so they fill the band and maps the pointer back through them. A side panel's info document is recorded as a flat band, its
-//! rows a cell tall ([`App::document_band`]): nothing in it is stretched,
-//! but a front end that paints the document from its view knows what was
-//! drawn over it, as it does over a list.
+//! rows so they fill the band and maps the pointer back through them. A
+//! side panel's info document is a list of single-line rows here: its
+//! section headers and lines are as tall as every list's rows. A strip
+//! that is neither, REPO's filters, is recorded as a flat band, its rows a
+//! cell tall ([`App::flat_band`]): nothing in it is stretched, but a front
+//! end that paints it from its view knows what was drawn over it, as it
+//! does over a list.
 //!
 //! Invariants:
 //! - With the default pitch (no gap), `list_rows` and `list_items` return
-//!   their area unchanged and record nothing, nor does `document_band`, so
+//!   their area unchanged and record nothing, nor does `flat_band`, so
 //!   a terminal draws exactly as before.
 //! - A band's rows below [`ListBand::shown`] are left blank by the list
 //!   (apart from its borders). The front end shares the pixels those
@@ -86,8 +89,8 @@ impl ListPitch {
     }
 }
 
-/// A list drawn at the taller pitch this frame, or a document at the
-/// grid's own (a flat band, its rows [`ListPitch::cell`] tall).
+/// A list drawn at the taller pitch this frame, or a strip at the grid's
+/// own (a flat band, its rows [`ListPitch::cell`] tall).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListBand {
     /// The grid columns the band covers: its panel's, borders included,
@@ -333,11 +336,12 @@ impl App {
         band.pinned = pinned.is_some_and(|row| row.height > 0 && row.y == band.rows.end);
     }
 
-    /// At a taller pitch, record the `rows` an info document in `panel`
-    /// draws in as a flat band, each row [`ListPitch::cell`] pixels as the
-    /// grid's are, so a front end that paints the document from its view
-    /// knows what is drawn over it.
-    pub(crate) fn document_band(&mut self, panel: Rect, rows: Rect) {
+    /// At a taller pitch, record the `rows` a strip in `panel` that is
+    /// neither a list nor a document (REPO's filter strip) draws in as a
+    /// flat band, each row [`ListPitch::cell`] pixels as the grid's are, so
+    /// a front end that paints it from its view knows what is drawn over
+    /// it. Lists and info documents take [`Self::list_rows`] instead.
+    pub(crate) fn flat_band(&mut self, panel: Rect, rows: Rect) {
         let pitch = self.panels.list_bands.pitch;
         if pitch.is_tall() && rows.height > 0 {
             self.push_band(panel, rows, (rows.height, pitch.cell));

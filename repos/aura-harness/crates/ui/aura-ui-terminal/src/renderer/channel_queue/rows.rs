@@ -38,11 +38,11 @@ use crate::components::{
     cell_style, detail_row, list_primary, list_row, Button, ButtonContent, CellState, StatusDot,
     StatusIcon, ROW_INSET,
 };
-use crate::design::ButtonSize;
+use crate::design::{self, ButtonSize};
 use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
 use crate::renderer::text::display_width;
 use crate::Theme;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use std::time::Duration;
 
@@ -103,15 +103,6 @@ pub(super) fn entry_rows(
 fn muted(theme: &Theme, state: CellState) -> (Option<Color>, Style) {
     let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
     (cell.bg, cell.text)
-}
-
-/// `style`, underlined while `hovered`.
-fn underlined(style: Style, hovered: bool) -> Style {
-    if hovered {
-        style.add_modifier(Modifier::UNDERLINED)
-    } else {
-        style
-    }
 }
 
 /// The dot of an entry: a parked one is hollow, as it waits on nothing
@@ -207,33 +198,24 @@ fn end_of(
         if !shown.is_empty() {
             end.push("  ", fill);
         }
-        code(ctx, &mut end, (index, label), (plain, fill));
+        code(ctx, &mut end, (index, label), plain);
     }
     end.push(" ", fill);
     end
 }
 
-/// The agent's code on the first row: the chat's agent link, plain at
-/// rest and in the accent, underlined, under the pointer, when the app
-/// can open the agent; plain text otherwise.
-fn code(
-    ctx: &RowCtx<'_>,
-    end: &mut End,
-    (index, label): (usize, &str),
-    (plain, fill): (Style, Style),
-) {
+/// The agent's code on the first row: the chat's agent link
+/// ([`design::agent_link_style`]) when the app can open the agent; plain
+/// text otherwise.
+fn code(ctx: &RowCtx<'_>, end: &mut End, (index, label): (usize, &str), plain: Style) {
     let shown = label.trim();
     let Some(id) = ctx.look.agents.and_then(|ids| ids.get(label)) else {
         end.push(shown, plain);
         return;
     };
     let key = QueueLink::Entry(index, 0);
-    let style = if ctx.look.hovered_link == Some(key) {
-        fill.fg(ctx.theme.colors.success)
-            .add_modifier(Modifier::UNDERLINED)
-    } else {
-        plain
-    };
+    let hovered = ctx.look.hovered_link == Some(key);
+    let style = design::agent_link_style(ctx.theme, plain, hovered);
     end.link(key, shown, style, format!("{AGENT_LINK_SCHEME}{id}"));
 }
 
@@ -305,7 +287,7 @@ fn branch_row(
         ctx.width,
         "",
         branch,
-        (bg, underlined(style, hovered)),
+        (bg, design::link_style(style, hovered)),
         ctx.theme,
     );
     if let Some(url) = url {
@@ -434,7 +416,7 @@ fn underline_start(line: &mut Line<'static>, width: usize) {
         })
         .map_or(text.content.len(), |(at, _)| at);
     let (head, rest) = text.content.split_at(split);
-    let head = Span::styled(head.to_string(), underlined(text.style, true));
+    let head = Span::styled(head.to_string(), design::link_style(text.style, true));
     let rest = Span::styled(rest.to_string(), text.style);
     line.spans.splice(1..2, [head, rest]);
 }

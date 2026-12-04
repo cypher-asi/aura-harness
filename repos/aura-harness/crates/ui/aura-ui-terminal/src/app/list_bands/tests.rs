@@ -87,9 +87,9 @@ fn a_band_whose_first_drawn_row_is_a_heading_leads_with_a_single_line_row() {
     app.shape_list_band(rows, vec![4], None);
     assert_eq!(app.list_bands()[0].lead, None, "an item on top");
 
-    // A flat band (a document's, or INFO's) leads the same way.
+    // A flat band leads the same way.
     let flat = Rect::new(40, 4, 30, 20);
-    app.document_band(Rect::new(39, 3, 32, 22), flat);
+    app.flat_band(Rect::new(39, 3, 32, 22), flat);
     app.shape_list_band(flat, vec![0], None);
     let band = &app.list_bands()[1];
     assert_eq!((band.tall, band.lead), (18, Some(27)));

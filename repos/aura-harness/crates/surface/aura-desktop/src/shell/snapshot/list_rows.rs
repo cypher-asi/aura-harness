@@ -1,9 +1,10 @@
 //! Headings, items and the pinned "+ New …" row share one leading
 //! column, one row height and one font size, measured on the window's
-//! pixels: CHANNELS with a group, and a channel's MEMBERS under ACTIVE.
+//! pixels: CHANNELS with a group, a channel's MEMBERS under ACTIVE, and
+//! a channel's INFO, whose headings and lines are CHANNELS' rows.
 
 use super::fixtures::{agent, seed};
-use super::panels::{list_of, on_row, same_both_ways, view_of};
+use super::panels::{band_of, list_of, on_row, same_both_ways, view_of};
 use crate::shell::tests::{stage, Stage};
 use crate::{raster, tab_bar, text};
 use aura_ui::events::{ChannelSummary, UiCommand};
@@ -15,6 +16,7 @@ use winit::event::MouseButton;
 
 const CHANNELS: PaneTab = PaneTab::Agents(AgentsTab::Channels);
 const MEMBERS: PaneTab = PaneTab::Side(SidePanelTab::ChannelMembers);
+const INFO: PaneTab = PaneTab::Side(SidePanelTab::ChannelInfo);
 
 /// The window as the CPU rasterizer paints it.
 struct Shot {
@@ -292,4 +294,51 @@ fn members_active_lines_up_with_its_members_and_is_a_single_line_tall() {
     let member = lit_height(&mut h, point, right);
     assert_eq!(heading, 27, "ACTIVE is a single-line row");
     assert!(member >= 46, "a member's two lines are {member} px");
+}
+
+/// Where row `k` of the band the list `tab` shows is painted: its height
+/// in whole pixels.
+fn painted_height(h: &Stage, tab: PaneTab, k: u16) -> f32 {
+    let view = view_of(h, tab);
+    let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
+    let band = band.unwrap_or_else(|| panic!("{tab:?} is drawn as a band"));
+    let grid = (h.shell.cells.as_slice(), usize::from(h.shell.cols));
+    let (top, next) = crate::paint::band_row_span(band, h.shell.metrics, grid, k);
+    next.round() - top.round()
+}
+
+#[test]
+fn a_channels_info_has_the_lists_row_height_and_icon_column() {
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    h.shell.tabs.front_mut().tui.select_pane_tab(INFO);
+    h.shell.frame(h.now);
+    same_both_ways("rows-channel-info", &mut h);
+
+    // INFO's headings and lines are CHANNELS' rows: one nominal height,
+    // and painted within the few pixels each list stretches by.
+    let bands = h.shell.tabs.front().tui.list_bands();
+    let info = band_of(bands, &view_of(&h, INFO)).expect("INFO's band");
+    let channels = band_of(bands, &view_of(&h, CHANNELS)).expect("CHANNELS' band");
+    assert_eq!((info.tall, info.single), (channels.tall, channels.tall));
+    let cell = h.shell.metrics.cell.height;
+    for k in 0..3 {
+        let (row, list) = (painted_height(&h, INFO, k), painted_height(&h, CHANNELS, 0));
+        assert!(
+            (row - list).abs() <= 3.0,
+            "INFO row {k}: {row} px, CHANNELS' {list}"
+        );
+        assert!(
+            row > cell * 1.25,
+            "INFO row {k}: {row} px, a grid row {cell}"
+        );
+    }
+
+    // Its chevrons and the agent's dot sit where every list's icons do.
+    let at = place(&h, INFO);
+    let shot = Shot::of(&mut h);
+    let icons = shot.blobs(&at.icons(), at.top..at.bottom, &at.inside);
+    assert!(icons.len() >= 4, "chevrons and a dot: {icons:?}");
+    assert_lined_up(&at, &icons, "INFO's chevrons and the agent's dot");
 }

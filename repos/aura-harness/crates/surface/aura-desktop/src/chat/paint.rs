@@ -11,6 +11,7 @@
 use super::block::Pen;
 use super::fold::Folds;
 use super::hits::{mark_in, ChatHit};
+use super::hover::underline_link;
 use super::input::{InputCanvas, InputPainted, InputPen};
 use super::kept::{painted, Kept, Laid};
 use super::layout::ChatLayouts;
@@ -46,6 +47,9 @@ pub struct ChatCanvas<'a> {
     pub slide: f32,
     /// The text selected, its first and last place
     pub selection: Option<(Mark, Mark)>,
+    /// The link under the pointer, by its block's id and its index in
+    /// the block: underlined on every line it is on
+    pub hovered_link: Option<(u64, usize)>,
     /// The input box's text and the strip's thumbnails, when handed over
     pub input: Option<InputCanvas<'a>>,
     /// When the frame is drawn, for a group of steps opening or closing
@@ -216,6 +220,7 @@ impl ChatPainter {
         pen.mono(&view.tail, tail_top, &mut drawn);
         self.flash((view, canvas.colors), &placed, &mut drawn);
         self.light((view, canvas), &placed, &mut drawn);
+        self.underline(canvas, (&placed, metrics.font_size), &mut drawn);
         self.body = (top, bottom);
         self.cut(canvas.clip, (origin, &metrics), &drawn, out);
         self.shown = placed;
@@ -390,6 +395,35 @@ impl ChatPainter {
                 );
             }
         }
+    }
+
+    /// Underline the link under the pointer, when its block is on screen
+    /// and no group of steps is folding (the blocks move under it then).
+    fn underline(
+        &self,
+        canvas: &ChatCanvas<'_>,
+        (placed, font_size): (&[(u64, f32)], f32),
+        drawn: &mut Layers,
+    ) {
+        let Some((id, link)) = canvas.hovered_link else {
+            return;
+        };
+        if self.folds.active(canvas.now) {
+            return;
+        }
+        let Some((kept, top)) = (placed.iter())
+            .find(|(placed, _)| *placed == id)
+            .and_then(|(id, top)| Some((self.blocks.get(id)?, top.round())))
+        else {
+            return;
+        };
+        let thickness = crate::theme::underline_thickness(font_size);
+        underline_link(
+            &kept.painted.spots,
+            (top, link),
+            thickness,
+            &mut drawn.under,
+        );
     }
 
     /// Start the fold a click asked for, when the block it is on was

@@ -6,7 +6,7 @@ use super::{Info, Value, BAR_WIDTH, BUTTON_GAP, INDENT, MIN_DETAIL};
 use crate::components::{Button, ButtonContent, StatusDot};
 use crate::design::{self, ButtonSize};
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Color, Style},
     text::{Line, Span},
 };
 use unicode_width::UnicodeWidthStr;
@@ -127,11 +127,7 @@ impl Info<'_> {
 
     fn lay_out_link(&mut self, text: &str, hovered: bool) {
         let text = truncate_line(text, self.width.saturating_sub(INDENT.len()));
-        let style = if hovered {
-            self.plain().add_modifier(Modifier::UNDERLINED)
-        } else {
-            self.plain()
-        };
+        let style = design::link_style(self.plain(), hovered);
         self.lines.push(Line::from(vec![
             Span::raw(INDENT),
             Span::styled(text, style),
@@ -141,15 +137,12 @@ impl Info<'_> {
     /// A fact line whose value is a link, plain until it is `hovered`,
     /// then underlined, and in the accent too for an `agent`.
     fn lay_out_link_fact(&mut self, label: &str, value: &str, (hovered, agent): (bool, bool)) {
-        let hover = if agent {
-            self.plain()
-                .fg(self.theme.colors.success)
-                .add_modifier(Modifier::UNDERLINED)
+        let style = if agent {
+            design::agent_link_style(self.theme, self.plain(), hovered)
         } else {
-            self.plain().add_modifier(Modifier::UNDERLINED)
+            design::link_style(self.plain(), hovered)
         };
         let room = self.width.saturating_sub(INDENT.len() + self.label_width);
-        let style = if hovered { hover } else { self.plain() };
         let label = self.label(label);
         self.lines.push(Line::from(vec![
             Span::raw(INDENT),

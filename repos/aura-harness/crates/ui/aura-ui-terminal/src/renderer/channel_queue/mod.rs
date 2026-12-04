@@ -321,7 +321,7 @@ fn draw_doc(
     theme: &Theme,
     doc: QueueDoc,
 ) {
-    let body = Body::new(area, inner);
+    let body = Body::document(app, area, inner);
     let first = app.sync_channel_queue_scroll(doc.lines.len(), body.visible());
     app.set_document_rows(Pane::Side, body.rows(), first);
     let rows = pad_sides(body.rows());

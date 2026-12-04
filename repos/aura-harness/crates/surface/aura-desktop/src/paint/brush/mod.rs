@@ -403,7 +403,7 @@ impl Brush<'_> {
 
     pub(super) fn decorate(&self, out: &mut Layers, look: &Look, x0: f32, x1: f32) {
         let cell = self.metrics.cell;
-        let t = (self.metrics.font_size / 14.0).round().max(1.0);
+        let t = theme::underline_thickness(self.metrics.font_size);
         if let Some(color) = look.underline {
             fill(&mut out.under, x0, cell.height - 2.0 * t, x1 - x0, t, color);
         }

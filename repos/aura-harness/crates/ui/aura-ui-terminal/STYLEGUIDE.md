@@ -1447,7 +1447,14 @@ column with its panel; the agents panel stays.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
-  it; a click opens web and mail links only. Web addresses in the
+  it; a click opens web and mail links only. The desktop, which draws
+  the chat itself, underlines every line of the link under the pointer
+  in the link's own color, as thick and as low as the grid's underlines
+  (`chat::hover`). Every link, in the chat, on QUEUE, in a merge's
+  detail and on HOST, shows the pointing hand on the desktop
+  (`App::hovers_link`). On the grid a link takes its look from
+  `design::link_style`, an agent link from `design::agent_link_style`.
+  Web addresses in the
   harness's own lines are links too: notices, warnings, errors and longer
   system messages such as `/login`'s sign-in URL, shown in full (it may
   be used on another machine) and one link on every row it wraps over;
@@ -1457,7 +1464,8 @@ column with its panel; the agents panel stays.
   accent (`success`) when they name an agent the user can open (listed,
   archived, or a member of a listed channel), plain otherwise, and
   always plain in inline code, code blocks and tool output. The pointer
-  over one underlines it and shows a one-row box under it, shaded as a
+  over one underlines it (in the accent on the desktop too) and shows a
+  one-row box under it, shaded as a
   hovered button (`surface_hover`, `foreground`):
   `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
   a TASKS row does; a code two agents share stays plain.
@@ -1580,9 +1588,12 @@ they asked `Info` to show, block by block (`components::InfoDoc`: a
 section, a fact and how its value reads, a bar, a link, the buttons and
 which one is under the pointer), and draw it through `Body::draw_doc`.
 The terminal draws the document's lines; the desktop paints the same
-document from its view (`view::DocView`) at the grid's own row height,
-and what is drawn over it, such as the channel's menu, still comes from
-the grid.
+document from its view (`view::DocView`), each line a single-line list
+row tall at the list pitch (`Body::document`), so a document's section
+headers and lines are as tall as every list's rows, as a channel's INFO
+(a list of the standard headings and rows) is. What is drawn over it,
+such as the channel's menu, still comes from the grid. Only REPO's filter
+strip keeps the grid's own row height (`App::flat_band`).
 
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)
@@ -1679,9 +1690,8 @@ and that gap, the list draws in the whole items that fit at it, and the
 window paints those rows stretched, the panel's borders with them,
 mapping the pointer back through them. What is drawn over a list later,
 a menu or a notice, is painted where the grid has it, unstretched.
-QUEUE's IN FLIGHT section, the to-do drawer and the documents keep the
-grid's rows: they are sections
-a blank row apart, or sit under the chat.
+QUEUE's IN FLIGHT section and the to-do drawer keep the grid's rows:
+they are sections docked under a list, or sit under the chat.
 
 A terminal's rows are whole cells, so lists there keep one cell per row
 and no spacer: a blank row under each two-line item would show a third

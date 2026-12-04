@@ -139,7 +139,7 @@ fn the_title_gives_way_to_the_status_and_both_are_cut_to_their_room() {
     let status = layout.status.expect("room for the status");
     assert_eq!(status.runs, model_.status, "the status stays whole");
 
-    let mut crowded = model(9, "AURA-HARNESS", 520.0);
+    let mut crowded = model(9, "AURA-HARNESS", 600.0);
     let offline = "Database offline, 3 changes waiting to sync · ".to_string();
     crowded.status.insert(0, (offline, crowded.palette.muted));
     let layout = Layout::of(&crowded);
@@ -242,5 +242,40 @@ fn the_plus_and_menu_boxes_hold_carbon_icons_in_their_middles() {
             (centre.1 - rect.center_y()).abs() <= 1.0,
             "{icon:?} in {rect:?}"
         );
+    }
+}
+
+#[test]
+fn a_lit_icon_box_has_rounded_corners_and_a_lit_tab_square_ones() {
+    use crate::scene::{Fill, Layers};
+    use crate::text::TextSystem;
+    let model = model(2, "AURA-HARNESS", 1300.0);
+    let hover = crate::geom::rgba(model.palette.hover);
+    let mut bar = Bar::default();
+    let hits = [
+        Hit::New,
+        Hit::SideToggle,
+        Hit::Power,
+        Hit::Close,
+        Hit::Tab(1),
+    ];
+    for hit in hits {
+        let at = {
+            bar.update(model.clone(), None);
+            bar.spot(hit).expect("drawn")
+        };
+        bar.update(model.clone(), Some(at));
+        assert_eq!(bar.hover(), Some(hit));
+        let (mut text, mut out) = (TextSystem::new(), Layers::default());
+        bar.quads(&mut text, &mut out);
+        let rect = bar.layout.rect(hit).expect("drawn");
+        let fill = out
+            .under
+            .iter()
+            .find(|q| q.fill == Fill::Solid && q.color == hover)
+            .unwrap_or_else(|| panic!("{hit:?}: a hover fill"));
+        assert_eq!((fill.w as f32, fill.h as f32), (rect.width, rect.height));
+        let radius = if matches!(hit, Hit::Tab(_)) { 0 } else { 3 };
+        assert_eq!(fill.radius, radius, "{hit:?}");
     }
 }
