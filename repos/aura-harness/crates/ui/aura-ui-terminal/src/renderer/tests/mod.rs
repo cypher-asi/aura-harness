@@ -74,6 +74,7 @@ mod merge_entry_panel;
 mod merge_runner;
 mod modals;
 mod model_selector;
+mod notice_borders;
 mod notice_links;
 mod notifications;
 mod panel_border_toggles;

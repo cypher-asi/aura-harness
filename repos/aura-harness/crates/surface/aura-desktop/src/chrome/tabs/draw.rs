@@ -8,7 +8,7 @@ use crate::scene::{fill, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in};
 use crate::tab_bar::quads::outline;
 use crate::text::{Label, TextSystem};
-use aura_ui_terminal::{Icon, PaneTab};
+use aura_ui_terminal::{Icon, PaneTab, TabStyle};
 
 impl TabStrip {
     /// The tabs' quads, `hover` the tab under the pointer.
@@ -51,9 +51,12 @@ impl TabStrip {
     }
 
     /// `tab`'s box at `rect`: shaded under the pointer unless shown,
-    /// outlined faintly, then lit in the accent over the share of it the
-    /// accent covers. Gives the ink of what is drawn in it: the content
-    /// gray for the shown tab, at once, and muted for the others.
+    /// lined faintly, then lit in the accent over the share of it the
+    /// accent covers, as the tab style says ([`TabStyle`]): the whole
+    /// outline, its bottom stroke alone, or no lines. Gives the ink of
+    /// what is drawn in it: for the shown tab, at once, the content gray,
+    /// or the accent when there are no lines to mark it; muted for the
+    /// others.
     pub(super) fn tab_box(
         &self,
         out: &mut Vec<Quad>,
@@ -66,18 +69,30 @@ impl TabStrip {
         if hover == Some(tab) && !shown {
             fill(out, rect.x, rect.y, rect.width, rect.height, palette.hover);
         }
-        outline(out, rect, palette.faint, pen.line);
         let lit = self
             .index(tab)
             .zip(self.accent)
             .and_then(|(index, accent)| accent.cover(index));
-        if let Some(share) = lit {
-            accent_strokes(out, rect, share, (palette.accent, pen.line));
+        let accent = (palette.accent, pen.line);
+        match palette.tab_style {
+            TabStyle::Full => {
+                outline(out, rect, palette.faint, pen.line);
+                if let Some(share) = lit {
+                    accent_strokes(out, rect, share, accent);
+                }
+            }
+            TabStyle::Bottom => {
+                bottom_stroke(out, rect, (0.0, 1.0), (palette.faint, pen.line));
+                if let Some(share) = lit {
+                    bottom_stroke(out, rect, share, accent);
+                }
+            }
+            TabStyle::Borderless => {}
         }
-        if shown {
-            palette.text
-        } else {
-            palette.muted
+        match (shown, palette.tab_style) {
+            (true, TabStyle::Borderless) => palette.accent,
+            (true, _) => palette.text,
+            (false, _) => palette.muted,
         }
     }
 }
@@ -97,20 +112,11 @@ pub(super) fn accent_strokes(
     (from, to): (f32, f32),
     (color, line): (Color, f32),
 ) {
-    let left = (rect.x + from * rect.width).round();
-    let right = (rect.x + to * rect.width).round();
-    if right <= left {
+    let Some((left, right)) = share_edges(rect, (from, to)) else {
         return;
-    }
+    };
     fill(out, left, rect.y, right - left, line, color);
-    fill(
-        out,
-        left,
-        rect.y + rect.height - line,
-        right - left,
-        line,
-        color,
-    );
+    bottom_stroke(out, rect, (from, to), (color, line));
     if left < rect.x + line {
         fill(out, rect.x, rect.y, line, rect.height, color);
     }
@@ -124,4 +130,26 @@ pub(super) fn accent_strokes(
             color,
         );
     }
+}
+
+/// The box's bottom stroke over the share `(from, to)` of it, measured
+/// from its left edge, to the pixel.
+fn bottom_stroke(
+    out: &mut Vec<Quad>,
+    rect: Rectangle,
+    share: (f32, f32),
+    (color, line): (Color, f32),
+) {
+    if let Some((left, right)) = share_edges(rect, share) {
+        let y = rect.y + rect.height - line;
+        fill(out, left, y, right - left, line, color);
+    }
+}
+
+/// The left and right pixel edges of the share `(from, to)` of the box
+/// at `rect`, when it covers any pixel.
+fn share_edges(rect: Rectangle, (from, to): (f32, f32)) -> Option<(f32, f32)> {
+    let left = (rect.x + from * rect.width).round();
+    let right = (rect.x + to * rect.width).round();
+    (right > left).then_some((left, right))
 }

@@ -1,6 +1,7 @@
 //! How the app looks, as the user chose it: day or night, which of the
-//! top-level panels draw their border lines ([`PanelBorders`]), and
-//! whether a terminal's font draws the icons. Every front end reads the
+//! top-level panels draw their border lines ([`PanelBorders`]), how the
+//! panels' tabs are drawn ([`TabStyle`]), and whether a terminal's font
+//! draws the icons. Every front end reads the
 //! same [`Appearance`] and keeps it in one file between runs.
 //!
 //! This module draws nothing: the terminal UI turns an [`Appearance`] into
@@ -25,7 +26,8 @@
 //! ## Failure modes
 //!
 //! A missing, unreadable, oversized or corrupt file reads as
-//! [`Appearance::default`] (night, every border on, no icon font), which is how the app
+//! [`Appearance::default`] (night, every border on, full tabs, no icon
+//! font), which is how the app
 //! looked before it had a choice. Saving writes a temporary file and
 //! renames it over the old one, so a crash mid-write leaves the previous
 //! choice, never half of one.
@@ -35,10 +37,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 mod borders;
+mod tab_style;
 #[cfg(test)]
 mod tests;
 
 pub use borders::{BorderPanel, PanelBorders};
+pub use tab_style::TabStyle;
 
 /// Name of the file in `AURA_HOME`.
 pub const APPEARANCE_FILE: &str = "appearance.json";
@@ -99,6 +103,9 @@ pub struct Appearance {
     /// Which top-level panels draw their border lines. Off, a panel's
     /// lines go blank but it keeps its size.
     pub borders: PanelBorders,
+    /// How the panels' tabs are drawn: whole, only their bottom line, or
+    /// with no lines and the shown one's label in the accent
+    pub tab_style: TabStyle,
     /// Whether the terminal's font draws IBM Carbon's icons at their
     /// private-use codepoints (`aura_ui::icon::Icon::hosted`), so a
     /// terminal writes those instead of the plain glyphs. Off by default:
@@ -112,6 +119,7 @@ impl Default for Appearance {
         Self {
             mode: ThemeMode::Night,
             borders: PanelBorders::default(),
+            tab_style: TabStyle::Full,
             icon_font: false,
         }
     }
@@ -127,6 +135,7 @@ struct StoredAppearance {
     panel_borders: Option<bool>,
     icon_font: bool,
     borders: Option<PanelBorders>,
+    tab_style: TabStyle,
 }
 
 impl From<StoredAppearance> for Appearance {
@@ -137,6 +146,7 @@ impl From<StoredAppearance> for Appearance {
         Self {
             mode: stored.mode,
             borders,
+            tab_style: stored.tab_style,
             icon_font: stored.icon_font,
         }
     }
@@ -149,6 +159,7 @@ impl From<Appearance> for StoredAppearance {
             panel_borders: Some(appearance.borders.main),
             icon_font: appearance.icon_font,
             borders: Some(appearance.borders),
+            tab_style: appearance.tab_style,
         }
     }
 }

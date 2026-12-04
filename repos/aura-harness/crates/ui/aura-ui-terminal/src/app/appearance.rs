@@ -8,7 +8,7 @@
 //! the desktop each turn it into their own colors.
 
 use super::App;
-use aura_ui::{Appearance, BorderPanel, PanelBorders, ThemeMode};
+use aura_ui::{Appearance, BorderPanel, PanelBorders, TabStyle, ThemeMode};
 
 /// The appearance and whether it changed since a front end last took it.
 #[derive(Debug, Default)]
@@ -19,8 +19,8 @@ pub(crate) struct AppearanceState {
 }
 
 impl App {
-    /// How the app looks: day or night, the panels' borders and the icon
-    /// font.
+    /// How the app looks: day or night, the panels' borders, the tabs'
+    /// style and the icon font.
     #[must_use]
     pub const fn appearance(&self) -> Appearance {
         self.appearance.current
@@ -50,6 +50,15 @@ impl App {
         let mode = self.appearance().mode.toggled();
         self.set_theme_mode(mode);
         mode
+    }
+
+    /// Draw the panels' tabs whole, with only their bottom line, or with
+    /// no lines.
+    pub fn set_tab_style(&mut self, tab_style: TabStyle) {
+        self.set_appearance(Appearance {
+            tab_style,
+            ..self.appearance()
+        });
     }
 
     /// Turn every top-level panel's border lines on or off.
@@ -123,6 +132,7 @@ mod tests {
         let day = Appearance {
             mode: ThemeMode::Day,
             borders: PanelBorders::all(false),
+            tab_style: TabStyle::Full,
             icon_font: false,
         };
         app.restore_appearance(day);
@@ -134,6 +144,7 @@ mod tests {
             Some(Appearance {
                 mode: ThemeMode::Day,
                 borders: PanelBorders::all(true),
+                tab_style: TabStyle::Full,
                 icon_font: false,
             })
         );
