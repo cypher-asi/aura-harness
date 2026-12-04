@@ -55,7 +55,7 @@ fn view(kind: AttachmentKind, name: &str, preview: Option<Arc<[u8]>>) -> Attachm
 }
 
 /// Where `want` is under the pointer, as the window's pointer gets it.
-fn spot(stage: &Stage, want: impl Fn(&ChatHit) -> bool) -> Point {
+pub(super) fn spot(stage: &Stage, want: impl Fn(&ChatHit) -> bool) -> Point {
     stage
         .shell
         .painter
