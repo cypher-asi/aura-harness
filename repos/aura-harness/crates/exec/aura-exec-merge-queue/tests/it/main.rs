@@ -35,6 +35,7 @@ mod runner_link;
 mod runner_mirror;
 mod runner_runs;
 mod runner_start;
+mod runner_trouble;
 mod scan;
 mod support;
 mod target_and_worktree;

@@ -93,6 +93,10 @@ pub(super) fn held_line(entry: &MergeEntry, hold: &Hold) -> String {
         HoldKind::ForgeUnavailable => "GitHub can't be reached or refused the queue's login",
         HoldKind::TargetBroken => "the target branch itself fails its checks",
         HoldKind::LeaseLost => "another merge queue of this repo is landing now",
+        HoldKind::Runner => {
+            "the queue's runner can't run the checks: its machine or tools are in trouble"
+        }
+        HoldKind::Unknown => "the queue is held for a reason this build doesn't know",
     };
     format!(
         "Merge queue: {} keeps its place and waits: {why}. Nothing is wrong with it; the queue \
@@ -291,6 +295,25 @@ mod tests {
         assert!(prompt.contains("through the queue for RUS204"), "{prompt}");
         assert!(prompt.contains("git_start_task"), "{prompt}");
         assert!(!broken_target_prompt("main", &hold, &named, false).contains("Your merge"));
+    }
+
+    #[test]
+    fn a_runner_hold_tells_the_agent_its_entry_waits_through_no_fault_of_its_own() {
+        let entry = failed_entry("x".into());
+        let hold = Hold {
+            reason: "the runner can't run build `sh ci/check` (exit 127)".to_string(),
+            kind: HoldKind::Runner,
+            since: chrono::Utc::now(),
+            retry_at: chrono::Utc::now(),
+            target_tip: None,
+            tests: Vec::new(),
+            excerpt: None,
+            suspects: Vec::new(),
+        };
+        let line = held_line(&entry, &hold);
+        assert!(line.contains("runner can't run the checks"), "{line}");
+        assert!(line.contains("Nothing is wrong with it"), "{line}");
+        assert!(line.contains("exit 127"), "{line}");
     }
 
     #[test]

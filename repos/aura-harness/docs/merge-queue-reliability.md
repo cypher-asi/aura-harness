@@ -334,7 +334,7 @@ batch).
 | 5 | **Only the queue pushes to main** (roadmap 3.8: a ruleset that allows only the queue's app) | The root cause of nearly every broken main | A GitHub setting | The user |
 | 6 | **Give the GitHub App "Commit statuses: write"** | Missing PR statuses since 12-04 | A GitHub setting | The user |
 | 7 | **Assign hot files to one member at a time** (the Postgres files, the roadmap doc) | Repeat conflicts (half of all failures) | Coordination | Coordinators |
-| 8 | **File runner failures as holds, not entry failures**: a build that fails on a missing manifest, a linker symbol or exit 127 retries once on a clean cache, then holds the queue | Runner or infra: 5 (5%) | Small to medium | Later |
+| 8 | **File runner failures as holds, not entry failures**: a build that fails on a missing manifest, a linker symbol or exit 127 retries once on a clean cache, then holds the queue. **Done** (`aura/merge-queue-runner-failures-as-holds-rus402`, "How fix 8 works" in section 8). | Runner or infra: 5 (5%) | Small to medium | RUS402 |
 
 Fix 1 comes before fix 2 although it prevents fewer failures overall:
 it is a config line, and it prevents more of the failures still
@@ -350,7 +350,58 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
 | 4 | Run record (`merge-runs.jsonl`, `recent_runs`) | **Needs its own member.** It spans the runner's processor, the runner API page, the node route, the hub's mirror and `queue_status`, with a protocol change both builds must share. |
 | 5, 6 | Only the queue pushes main; App "Commit statuses: write" | **The user's settings** |
 | 7 | Hot files to one member at a time | **Coordinators** |
-| 8 | Runner failures as holds | Not started; next after 4 |
+| 8 | Runner failures as holds | **Done** (`aura/merge-queue-runner-failures-as-holds-rus402`); see "How fix 8 works" below. |
+
+### How fix 8 works (RUS402)
+
+The queue now fails an entry only for what the entry did. When the
+runner's machine, its tools or GitHub can't do the work, the queue
+**holds** with a reason instead, and the entry keeps its place, uncharged
+(`aura-exec-merge-queue` `integrate/trouble/`):
+
+- **Git errors.** Every git error the integrator meets is read by
+  `git_trouble`. Network and GitHub errors (host not resolved, connection
+  refused, reset or timed out, early EOF, RPC failed, HTTP 5xx, TLS) and
+  a timed-out fetch, push or `ls-remote` hold as `forge_unavailable`
+  (retry in 5 minutes). The machine's own trouble (git won't start, no
+  space left, disk quota, read-only file system, out of memory, too many
+  open files, a leftover `.lock`, a corrupt object, a timed-out local git
+  command) holds as the new `runner` kind (retry in 10 minutes, sooner
+  when main moves). A file the queue can't write in its own worktree
+  folders holds as `runner` too. An error it doesn't recognize still
+  fails the entry as `other`.
+- **Missing branches.** A fetch that can't find the entry's branch asks
+  the remote again with `ls-remote`. A branch the remote still lists is
+  the runner's fetch failing: it holds. A branch the remote lacks is
+  gone, and the entry fails with "branch X is gone from origin". A target
+  branch the remote (or the local repo) lacks holds: every entry would
+  fail the same way. A head commit missing after a good fetch still fails
+  the entry (the branch was force-pushed).
+- **Checks that fail the way a runner does** (it couldn't start, exit
+  127, `undefined hidden symbol`, a missing or killed linker, `requires
+  rustc`, no space left, a missing manifest):
+  1. The check runs once more on the same merge after the incremental
+     build state of its cache is removed. Passing, the entry goes on and
+     its result says "build passed when run again on a clean build cache".
+  2. Failing again without such a symptom, it is an ordinary failure:
+     the usual report, and the diagnosis for tests (fix 2).
+  3. Failing again with one, the check runs on plain main, over what the
+     merge picked (`AURA_QUEUE_TIP`). Failing there too, the queue holds
+     as `runner` with the symptom, main's tip and the output. Passing
+     there, the entry broke it, and fails as a check failure saying it
+     "fails on the merge (exit 127) and passes on main".
+
+A held run is recorded with outcome `held` and cause `runner` or
+`forge`, so `recent_runs` and `run_stats` count runner trouble apart from
+entry faults. `queue_status` shows the queue's own hold as `hold` (kind,
+reason, since, retry time, main's tip and the runner's output) beside
+the `held` line, and the agent of a held entry is told it waits through
+no fault of its own. Of the five runner failures in 4.5, #183 (old
+rustc), #277 (exit 127) and #326 (linker symbol) now hold or pass on the
+retry; #164 (a stale workspace member) reads as a missing manifest and
+holds when main fails the same way; #499 (a rejected fenced push) was
+already a hold when the lease is lost, and a network error there now
+holds as `forge`.
 
 ### Pre-ship builds checked (RUS400, 2026-12-04 20:35 UTC)
 
@@ -442,9 +493,38 @@ went to `aura-preship.log` in the checkout's git directory.
   rides on the runner's existing page rather than a new endpoint, so the
   node needs no change and an older hub or runner just sees no runs.
 - **A failed batch's cause is `batch`**, not its culprit's: the rounds
-  that narrow it down carry the culprit's own cause. `FailureKind::Other`
-  stays `other`, not `runner`, until fix 8 tells the runner's failures
-  apart.
+  that narrow it down carry the culprit's own cause. Since fix 8 the
+  runner's trouble is a hold (`held`/`runner` or `forge`), so a
+  `FailureKind::Other` left is an error the queue doesn't recognize, and
+  stays `other`.
+- **Fix 8: what "a clean cache" means.** Only the incremental build
+  state is removed before the retry, not the whole build cache. Stale
+  incremental state is the known linker cause (#326), and wiping the
+  whole cache would make each retry a cold build of the workspace.
+- **Fix 8: main decides after a second symptom.** A failure that still
+  looks like the runner's after the retry is compared against plain
+  main: failing there holds, passing there fails the entry. That keeps an
+  entry that really breaks the build (deletes a manifest, calls a
+  missing script) from holding the queue forever, without a per-entry
+  cap that would fail entries during a long runner outage.
+- **Fix 8: retry times.** A runner hold tries again after 10 minutes, or
+  as soon as main moves; a forge hold keeps its 5 minutes.
+- **Fix 8: timeouts stay entry failures.** A check or run past its time
+  limit may be the entry's own hung test, and a hung check is not run
+  again. A timed-out *git* command is trouble: the network's for a
+  fetch, push or `ls-remote`, the runner's for a local one.
+- **Fix 8: crash and stall recovery is unchanged.** Those runs already
+  go back to wait (`interrupted`/`restart` or `stall`). Failing an entry
+  after `max_attempts` interruptions stays as the guard against an entry
+  that crashes the runner.
+- **Fix 8: only listed markers hold.** An unknown git error still fails
+  the entry (`other`), so a new kind of entry fault can't block the
+  queue; a marker is added when a runner failure is found filed as
+  `other`.
+- **Fix 8: new hold kinds are tolerated.** `HoldKind` reads a kind it
+  doesn't know as `unknown`. A hub older than this change can't read a
+  `runner` hold, but the supervisor runs the runner on the hub's own
+  build, so the hub is never the older one.
 - **No `feed_heard_at` in `queue_status`**: with runs counted from their
   own start and dead sockets dropped within a minute, a silent feed
   already reads as a quiet run beside a fresh `runner_heard_at`. An idle
@@ -492,11 +572,11 @@ in `by`) and any run the hub made itself while it held the lease. Past
 | `conflict` | The entry conflicts with main. | Assignment of hot files (fix 7). |
 | `batch` | A batch's combination failed. Its rounds follow it. | The rounds. |
 | `target_broken` | Main fails the tests on its own; the queue holds. | Direct pushes (fix 5). |
-| `forge`, `lease` | GitHub refused or couldn't be reached; another queue held the lease. | GitHub, the runner's login. |
+| `forge`, `lease` | GitHub refused or couldn't be reached (`held` when the network failed, fix 8); another queue held the lease. | GitHub, the runner's login. |
 | `timeout`, `stall` | The run passed its time limit; a step stalled past its limit. | The runner's machine. |
-| `restart`, `runner` | Cut off by a stop, restart or crash of the queue's process; by a stop for trouble (the machine watchdog). | Deploys, the watchdog. |
+| `restart`, `runner` | Cut off by a stop, restart or crash of the queue's process; by a stop for trouble (the machine watchdog). `held`/`runner`: the runner's machine or tools couldn't do the work (fix 8); `reason` names it. | Deploys, the watchdog, the runner's machine. |
 | `cancelled` | A person cancelled it. | |
-| `other` | Anything else (a git error, a missing branch). | The reason; fix 8. |
+| `other` | Anything else: a git error the queue doesn't recognize, a branch gone from the remote, a target that kept moving. | The reason; a runner failure here needs a marker in `integrate/trouble/`. |
 
 **A batch failure reads in order.** Oldest first, a 4-entry batch whose
 third entry is bad reads: `batch` `split`/`batch` (4 entries), then

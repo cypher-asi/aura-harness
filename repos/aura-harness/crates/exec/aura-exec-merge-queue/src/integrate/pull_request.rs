@@ -30,7 +30,7 @@
 //!   and a failure status, and the entry fails with the files or output.
 //! - A moved branch or target is retried from the fetch
 //!   ([`super::LAND_ATTEMPTS`]); a forge that can't be reached holds the
-//!   queue ([`HoldKind::ForgeUnavailable`]).
+//!   queue ([`crate::HoldKind::ForgeUnavailable`]).
 //! - A branch is deleted only with a lease on the commit that merged (or
 //!   was abandoned), so newer work on it is never lost.
 
@@ -39,12 +39,9 @@ use super::{GitIntegrator, Step, Stop};
 use crate::entry::{short_sha, MergeEntry};
 use crate::forge::{CheckState, Forge, ForgeError, PrRequest, PrState, PullRequest};
 use crate::git;
-use crate::report::{Failure, FailureKind, Hold, HoldKind};
+use crate::report::{Failure, FailureKind};
 use crate::state::RunOutcome;
-use chrono::Utc;
 
-/// How long a queue waits before trying an unreachable forge again.
-const FORGE_RETRY: chrono::Duration = chrono::Duration::minutes(5);
 /// Most characters of output a failure comment quotes.
 const COMMENT_EXCERPT_CHARS: usize = 6_000;
 /// Most commit subjects a PR the queue opens lists.
@@ -394,19 +391,9 @@ pub(super) async fn status(forge: &dyn Forge, sha: &str, state: CheckState, text
 /// queue, any other error fails it.
 pub(super) fn forge_stop(error: ForgeError) -> Stop {
     match error {
-        ForgeError::Unavailable(why) => {
-            let now = Utc::now();
-            Stop::Hold(Box::new(Hold {
-                reason: format!("GitHub can't be reached: {why}"),
-                kind: HoldKind::ForgeUnavailable,
-                since: now,
-                retry_at: now + FORGE_RETRY,
-                target_tip: None,
-                tests: Vec::new(),
-                excerpt: None,
-                suspects: Vec::new(),
-            }))
-        }
+        ForgeError::Unavailable(why) => Stop::Hold(Box::new(super::trouble::forge_hold(format!(
+            "GitHub can't be reached: {why}"
+        )))),
         ForgeError::Failed(why) => Stop::fail(FailureKind::Refused, why),
     }
 }

@@ -8,8 +8,11 @@
 //!   already passed flaky tests and held for a broken target.
 //! - A failed batch is the batch's ([`RunCause::Batch`]); the rounds
 //!   that narrow it down name the culprit with their own causes.
-//! - A [`FailureKind::Other`] stays [`RunCause::Other`]: the queue can't
-//!   yet tell a git error from a missing branch.
+//! - Runner and infrastructure trouble never fails an entry: the
+//!   integrator holds for it (`integrate/trouble.rs`), so such a run is
+//!   `held` with cause [`RunCause::Runner`] or [`RunCause::Forge`]. A
+//!   [`FailureKind::Other`] left is an error the queue doesn't recognize,
+//!   and stays [`RunCause::Other`].
 
 use super::{RunCause, RunFacts, RunResult};
 use crate::batch::BatchOutcome;
@@ -80,6 +83,8 @@ const fn hold_cause(kind: HoldKind) -> RunCause {
         HoldKind::TargetBroken => RunCause::TargetBroken,
         HoldKind::ForgeUnavailable => RunCause::Forge,
         HoldKind::LeaseLost => RunCause::Lease,
+        HoldKind::Runner => RunCause::Runner,
+        HoldKind::Unknown => RunCause::Unknown,
     }
 }
 

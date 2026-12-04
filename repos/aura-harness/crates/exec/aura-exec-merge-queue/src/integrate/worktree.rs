@@ -9,9 +9,9 @@
 //! - This runs only in the processor, which holds the repo's processor
 //!   lock, so no other processor is using any of them.
 
+use super::trouble::runner_hold;
 use super::{GitIntegrator, Step, Stop};
 use crate::git;
-use crate::report::FailureKind;
 use std::path::{Path, PathBuf};
 
 impl GitIntegrator {
@@ -68,8 +68,8 @@ impl GitIntegrator {
         let path = legacy.display().to_string();
         let removed = git::run(top, &["worktree", "remove", "--force", &path], timeout).await;
         if !removed.as_ref().is_ok_and(|out| out.ok) || legacy.exists() {
-            if let Err(Stop::Fail(why)) = remove_folder(legacy.clone()).await {
-                tracing::warn!(path = %path, why = %why.reason, "Could not remove the old merge worktree");
+            if let Err(stop) = remove_folder(legacy.clone()).await {
+                tracing::warn!(path = %path, why = %stop_reason(&stop), "Could not remove the old merge worktree");
                 return;
             }
             if let Err(error) = git::run(top, &["worktree", "prune"], timeout).await {
@@ -98,9 +98,22 @@ async fn create_folder(folder: PathBuf) -> Step<()> {
     .await
 }
 
+/// Run file `work` in the queue's own folders off the runtime. What fails
+/// there is the runner's trouble (its disk, its permissions), never the
+/// entry's: the queue holds.
 async fn blocking(work: impl FnOnce() -> Result<(), String> + Send + 'static) -> Step<()> {
+    let runner = |why: String| Stop::Hold(Box::new(runner_hold(why, None, None)));
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|e| Stop::fail(FailureKind::Other, format!("file work stopped: {e}")))?
-        .map_err(|why| Stop::fail(FailureKind::Other, why))
+        .map_err(|e| runner(format!("the queue's file work stopped: {e}")))?
+        .map_err(|why| runner(format!("the queue's worktree: {why}")))
+}
+
+/// What `stop` says, for a log line.
+fn stop_reason(stop: &Stop) -> &str {
+    match stop {
+        Stop::Fail(failure) => &failure.reason,
+        Stop::Hold(hold) => &hold.reason,
+        Stop::Moved => "the target moved",
+    }
 }

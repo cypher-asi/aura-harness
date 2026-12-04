@@ -85,6 +85,7 @@ fn a_single_run_reads_as_its_outcome_and_whose_fault_it_was() {
             R::Held,
             C::Lease,
         ),
+        (held_by(HoldKind::Runner), none(), false, R::Held, C::Runner),
     ];
     for (outcome, facts, timed_out, result, cause) in cases {
         let verdict = single(&outcome, &facts, timed_out);

@@ -132,4 +132,25 @@ pub enum HoldKind {
     /// Another queue of the repo holds the landing lease ([`crate::lease`]):
     /// this one lands nothing until it holds it again
     LeaseLost,
+    /// The runner's machine or tools can't do the work (a check that
+    /// can't start or link on the plain target too, a full disk, a git
+    /// that won't run); nothing is wrong with the entry
+    Runner,
+    /// Written by a newer queue
+    #[serde(other)]
+    Unknown,
+}
+
+impl HoldKind {
+    /// Its name, as a page writes it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ForgeUnavailable => "forge_unavailable",
+            Self::TargetBroken => "target_broken",
+            Self::LeaseLost => "lease_lost",
+            Self::Runner => "runner",
+            Self::Unknown => "unknown",
+        }
+    }
 }

@@ -1,8 +1,9 @@
 //! Running an entry's checks: the ones the target's config file sets,
 //! else the inferred ones, in the queue's worktree.
 
+use super::trouble::{Check, Settled};
 use super::{GitIntegrator, Step, Stop};
-use crate::checks::{run_check_on, BASE_ENV, BATCH_ENV};
+use crate::checks::{run_check_on, CheckFailure, BASE_ENV, BATCH_ENV};
 use crate::config::QueueConfig;
 use crate::git;
 use crate::live::{LogTail, Stage};
@@ -58,7 +59,7 @@ impl GitIntegrator {
         self.note_merge(&worktree).await;
         let log = self.repo.check_log();
         let mut passed = Vec::new();
-        let mut flaky = None;
+        let mut remarks = Vec::new();
         let mut notes = Vec::new();
         for (name, command) in [("build", &config.build), ("test", &config.test)] {
             let Some(command) = command.as_deref() else {
@@ -68,14 +69,13 @@ impl GitIntegrator {
                 .followed_check(name, (&worktree, &log), (command, &config), target)
                 .await;
             if let Err(failure) = checked {
-                let stop = check_failed(name, &failure);
-                // A hung check is not run again: a rerun would only hang
-                // too, and one cut off on the target would read as a
-                // broken target.
-                if name != "test" || failure.timed_out {
-                    return Err(stop);
-                }
-                flaky = Some(self.diagnose(command, &config, target, stop).await?);
+                let check = Check {
+                    name,
+                    command,
+                    config: &config,
+                    target,
+                };
+                remarks.push(self.after_failure(&check, failure).await?);
             }
             notes.extend(check_notes(&log).await);
             passed.push(name);
@@ -85,13 +85,29 @@ impl GitIntegrator {
         } else {
             format!("{} passed", passed.join(" and "))
         };
-        if let Some(flaky) = flaky {
-            said.push_str(&format!("; {flaky}"));
-        }
-        for note in notes {
+        for note in remarks.into_iter().chain(notes) {
             said.push_str(&format!("; {note}"));
         }
         Ok(said)
+    }
+
+    /// What follows `failure` of `check`: the runner's trouble settled
+    /// ([`GitIntegrator::settle_trouble`]), then a failed test diagnosed
+    /// ([`GitIntegrator::diagnose`]). `Ok` with a note when the check
+    /// passes after all (run again on a clean cache, or flaky).
+    async fn after_failure(&self, check: &Check<'_>, failure: CheckFailure) -> Step<String> {
+        let failure = match self.settle_trouble(check, failure).await? {
+            Settled::Passed(note) => return Ok(note),
+            Settled::Failed(failure) => failure,
+        };
+        let stop = check_failed(check.name, &failure);
+        // A hung check is not run again: a rerun would only hang too, and
+        // one cut off on the target would read as a broken target.
+        if check.name != "test" || failure.timed_out {
+            return Err(stop);
+        }
+        self.diagnose(check.command, check.config, check.target, stop)
+            .await
     }
 
     /// Note the commit checked out in `worktree` as the one the run's
@@ -142,7 +158,10 @@ impl GitIntegrator {
         let base = self.config.clone();
         tokio::task::spawn_blocking(move || base.with_checks(text.as_deref(), &tree))
             .await
-            .map_err(|e| Stop::fail(FailureKind::Other, format!("reading the checks: {e}")))?
+            .map_err(|e| {
+                let why = format!("reading the checks stopped: {e}");
+                Stop::Hold(Box::new(super::trouble::runner_hold(why, None, None)))
+            })?
             .map_err(Stop::from)
     }
 }

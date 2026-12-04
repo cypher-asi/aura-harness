@@ -93,12 +93,17 @@ fn without_userinfo(line: &str) -> String {
 }
 
 /// How a push that git reports failed stops the entry: a refused login
-/// holds the queue, anything else fails it with `what` and git's error.
+/// or the network's or runner's trouble ([`super::trouble`]) holds the
+/// queue, anything else fails it with `what` and git's error.
 pub(super) fn push_failed(what: &str, stderr: &str) -> Stop {
     if refused_login(stderr) {
         return Stop::Hold(Box::new(login_hold(stderr)));
     }
-    Stop::fail(FailureKind::Other, format!("{what}: {stderr}"))
+    let said = format!("{what}: {stderr}");
+    match super::trouble::git_trouble("push", stderr) {
+        Some(trouble) => Stop::Hold(Box::new(trouble.hold(said))),
+        None => Stop::fail(FailureKind::Other, said),
+    }
 }
 
 impl GitIntegrator {
@@ -179,15 +184,21 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_push_holds_and_any_other_failure_fails() {
+    fn a_refused_push_or_the_networks_trouble_holds_and_any_other_failure_fails() {
         let held = push_failed(
             "pushing to origin",
             "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
         );
         assert!(matches!(held, Stop::Hold(hold) if hold.reason == LOGIN_EXPIRED));
-        let failed = push_failed("pushing to origin", "fatal: the remote end hung up");
+        let dropped = push_failed("pushing to origin", "fatal: the remote end hung up");
         assert!(
-            matches!(failed, Stop::Fail(failure) if failure.reason == "pushing to origin: fatal: the remote end hung up")
+            matches!(dropped, Stop::Hold(hold) if hold.kind == HoldKind::ForgeUnavailable),
+            "the network's trouble is not the entry's"
+        );
+        let protected = "remote: error: GH006: Protected branch update failed for refs/heads/main.";
+        let failed = push_failed("pushing to origin", protected);
+        assert!(
+            matches!(failed, Stop::Fail(failure) if failure.reason == format!("pushing to origin: {protected}"))
         );
     }
 }
