@@ -67,6 +67,7 @@ mod footer_buttons;
 mod hosted_icons;
 mod input_box;
 mod input_overlays;
+mod input_slot;
 mod left_panel_design;
 mod list_padding;
 mod list_rows;
