@@ -424,8 +424,9 @@ These were open questions, settled here. Change them here first.
   dialog's frame: centred, closable, Esc closes it. It is the first
   modal with links in it: it records their places when drawn and
   `modal_mouse` lights and follows them, and a drag over its body
-  selects its text. A testing entry's `Live run` links to the merge
-  runner panel instead of drawing the live run again.
+  selects its text. A testing entry's `Live run` opens the entry panel
+  over the chat on it (`open_merge_entry`, the live run view) instead of
+  drawing the live run again.
 - `Icon::Launch` (Carbon's `launch`, `↗` in a terminal) is the
   external-link arrow: a square Small button that opens a page outside
   the app, as QUEUE's arrow opens an entry's PR or branch on GitHub.

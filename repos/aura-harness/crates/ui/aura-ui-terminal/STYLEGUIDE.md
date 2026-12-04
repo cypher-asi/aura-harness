@@ -844,9 +844,10 @@ What the rows are depends on what the tab shows:
     one, its attempts, what it waits behind, and for a failure the
     reason, the failing tests and their output. Then its buttons: the
     same arrow as `↗ Open PR` or `↗ Open branch`, and for a testing
-    entry `Live run`, which closes the modal and opens the merge runner
-    panel at its run: the modal links to the live run view, it doesn't
-    draw a second one. A drag over its text selects it and copies it.
+    entry `Live run`, which closes the modal and opens the entry panel
+    over the chat on it (`open_merge_entry`: its LIVE section and its
+    run's output), the live run view RUS388 keeps: the modal links to
+    it, it doesn't draw a second one. A drag over its text selects it and copies it.
     A click elsewhere on the entry still opens the entry panel over the
     chat, and the right-click menu is as before.
   - **Lit:** the pointer fills all four rows, as MEMBERS fills its two.
