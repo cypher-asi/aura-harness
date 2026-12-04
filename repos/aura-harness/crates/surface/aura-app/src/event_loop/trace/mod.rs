@@ -25,6 +25,7 @@ use aura_ui::UiCommand;
 use tokio::sync::mpsc;
 use tracing::warn;
 
+mod close;
 mod commands;
 mod graph;
 mod observer;
@@ -171,28 +172,6 @@ impl Traces {
     /// The database runs are mirrored into, if any.
     pub(crate) fn store(&self) -> Option<Arc<TraceStore>> {
         self.store.clone()
-    }
-
-    /// Finish the run of `agent`, so its next turn starts a new run.
-    pub(crate) fn close(&self, agent: AgentId) {
-        let run = lock(&self.live).remove(&agent);
-        if let Some(router) = &self.router {
-            router.detach(agent);
-        }
-        if let Some(run) = run {
-            run.recorder.finish();
-        }
-    }
-
-    /// Finish every open run.
-    pub(crate) fn close_all(&self) {
-        let runs: Vec<(AgentId, LiveRun)> = lock(&self.live).drain().collect();
-        for (agent, run) in runs {
-            if let Some(router) = &self.router {
-                router.detach(agent);
-            }
-            run.recorder.finish();
-        }
     }
 
     /// The latest stored run of `agent`: from the database, else its

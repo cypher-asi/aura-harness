@@ -39,9 +39,30 @@ impl RunRecorder {
         }
     }
 
+    /// Close the run as an app quits or its session resets: what
+    /// [`Self::finish`] does, but only when the bundle gained something
+    /// since the last scorecard and log were written, or a write is due.
+    /// A run whose last turn was written up already is left as it is:
+    /// its files hold everything, and its end is that turn's end. Returns
+    /// the scorecard when it wrote one.
+    pub fn close(&self) -> Option<RunScorecard> {
+        // Record rows still on their way count as changes.
+        self.take_records_in_flight();
+        let _writing = lock(&self.writing);
+        let due = self.due_ms.swap(0, Ordering::AcqRel);
+        let unchanged =
+            self.changes.load(Ordering::Acquire) == self.written.load(Ordering::Acquire);
+        if due == 0 && unchanged {
+            return None;
+        }
+        self.write_up(if due == 0 { now_ms() } else { due })
+    }
+
     fn write_up(&self, ended_ms: u64) -> Option<RunScorecard> {
+        // What this write covers: a change after this is written next time.
+        let covered = self.changes.load(Ordering::Acquire);
         self.flush();
-        self.update_meta(|m| m.ended_at_ms = Some(ended_ms));
+        self.write_meta_with(|m| m.ended_at_ms = Some(ended_ms));
         let trace = RunTrace::load(&self.bundle).ok();
         let card = trace.as_ref().map(RunTrace::scorecard);
         if let Some(trace) = &trace {
@@ -64,6 +85,7 @@ impl RunRecorder {
                 sink.summary(&run_id, card);
             }
         }
+        self.written.store(covered, Ordering::Release);
         card
     }
 }

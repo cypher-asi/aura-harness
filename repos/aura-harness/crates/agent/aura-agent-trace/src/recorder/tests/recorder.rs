@@ -86,3 +86,38 @@ fn off_level_records_nothing() {
         .is_none());
     assert!(bundle::list_run_dirs(home.path()).is_empty());
 }
+
+#[test]
+fn close_leaves_a_run_written_up_since_its_last_change() {
+    let (_home, rec) = one_turn();
+    assert!(rec.finish_later());
+    rec.finish_due();
+    let summary = rec.bundle().path(bundle::SUMMARY_FILE);
+    std::fs::remove_file(&summary).unwrap();
+
+    assert!(rec.close().is_none(), "nothing changed since the write-up");
+    assert!(!summary.exists(), "the summary was not written again");
+
+    rec.on_event(&exchange(1, &[]));
+    assert!(rec.close().is_some(), "a new step is written up");
+    assert_eq!(rec.bundle().read_summary().unwrap().model_calls, 2);
+}
+
+#[test]
+fn close_writes_up_a_run_with_a_write_due() {
+    let (_home, rec) = one_turn();
+    assert!(rec.finish_later());
+
+    assert!(rec.close().is_some());
+
+    assert_eq!(rec.bundle().read_summary().unwrap().model_calls, 1);
+    assert!(rec.close().is_none(), "and only once");
+}
+
+#[test]
+fn close_writes_up_a_run_never_written_up() {
+    let (_home, rec) = one_turn();
+
+    assert!(rec.close().is_some());
+    assert!(rec.bundle().read_meta().unwrap().ended_at_ms.is_some());
+}

@@ -39,6 +39,7 @@ mod log_view;
 pub(crate) mod mail;
 pub(crate) mod modes;
 pub(crate) mod uploads;
+mod wind_down;
 pub(crate) use modes::Permissions;
 pub(crate) mod notices;
 pub(crate) mod os_processes;
@@ -102,8 +103,9 @@ use aura_auth::{AuthManager, PendingLink};
 use aura_core_types::{AgentId, Transaction};
 use aura_ui::{UiCommand, UiEvent};
 use delivery::{start_next, submit};
-use lifecycle::{handle_completion, handle_work_done, shut_down};
-use power_stop::LoopEnd;
+#[cfg(test)]
+use lifecycle::shut_down;
+use lifecycle::{handle_completion, handle_work_done};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -113,14 +115,24 @@ use turns::WorkDone;
 use ui_events::handle_ui_event;
 
 /// How long quitting waits for cancelled turns to record how they ended.
-const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// A cancel ends a turn within milliseconds, or within the 2 s file
+/// writes already under way get to settle; its foreground commands are
+/// killed. A turn still going after this resumes from its last
+/// checkpoint on the next start.
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+
+/// How long quitting waits for the Processes tab's save and the run
+/// traces' write-ups, which run at the same time once the turns ended.
+const SAVE_GRACE: Duration = Duration::from_millis(1500);
 
 /// How long `SessionTask::finish` waits for the loop to end once told to
 /// quit: the [`SHUTDOWN_GRACE`] its turns get to end and save their
-/// sessions, plus time to save the Processes tab and close the traces
-/// after them. It must stay longer than [`SHUTDOWN_GRACE`], or the turns
-/// still running at quit are dropped without saving.
-pub(crate) const FINISH_GRACE: Duration = SHUTDOWN_GRACE.saturating_add(Duration::from_secs(3));
+/// sessions, then the [`SAVE_GRACE`] of the saves after them, and a
+/// little for the saved inbox's write. It must stay longer than both,
+/// or the turns still running at quit are dropped without saving.
+pub(crate) const FINISH_GRACE: Duration = SHUTDOWN_GRACE
+    .saturating_add(SAVE_GRACE)
+    .saturating_add(Duration::from_millis(500));
 
 /// Bundled dependencies for the event loop, reducing parameter count.
 pub struct EventLoopContext<'a> {
@@ -293,24 +305,13 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
     let mut startup = startup::Startup::new(restored);
 
     let end = run::run_loop(&mut state, &mut inbox, &mut startup).await;
-    state.stop_side_panels();
-    inbox::flush_saved(&state).await;
-    let unfinished = match end {
-        LoopEnd::Quit => {
-            shut_down(&mut state, &mut inbox.done_rx).await;
-            0
-        }
-        LoopEnd::Power(stop) => {
-            power_stop::stop_work(&mut state, &mut inbox.done_rx, &inbox.quit, stop).await
-        }
+    let ending = wind_down::Ending {
+        end,
+        done_rx: &mut inbox.done_rx,
+        quit: &inbox.quit,
+        publisher: Some(publisher),
     };
-    publisher.abort();
-    state.processes.save();
-    state.hub.traces.close_all();
-    if let LoopEnd::Power(stop) = end {
-        let build = power_stop::current_build().await;
-        power_stop::check_build(&commands, stop, unfinished, build).await;
-    }
+    wind_down::wind_down(&mut state, ending).await;
     Ok(())
 }
 
