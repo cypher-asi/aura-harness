@@ -76,6 +76,7 @@ pub(super) fn zode_queue() -> MergeQueueView {
         paused: None,
         cleared: None,
         runner: None,
+        runner_heard: None,
         live: Vec::new(),
     }
 }
@@ -166,9 +167,13 @@ fn test_queue_lists_every_merge_newest_first_four_rows_each() {
         "why it failed"
     );
     assert!(
-        rows[merged + 3].contains("commit q1abc1"),
-        "no PR: its commit, said as one"
+        rows[merged + 3].contains("landed as 9f8e7d6"),
+        "the commit it landed as: {}",
+        rows[merged + 3]
     );
+    for (top, id) in [(running, "q3 · "), (failed, "q2 · "), (merged, "q1 · ")] {
+        assert!(rows[top + 2].contains(id), "its id: {}", rows[top + 2]);
+    }
     // A merge that ran once does not count its attempts; one that ran
     // twice does, on the third row, which a narrow panel cuts.
     let failed_state = app.open_channel_queue().unwrap().entries[1].clone();
@@ -213,9 +218,11 @@ fn test_each_state_has_its_dot_its_title_in_list_primary_and_muted_rows() {
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
     let c = &theme.colors;
+    // A merge under test spins, as a working member does.
+    let spinner = app.spinner_char();
     for (title, glyph, color, said) in [
         ("queued-one", "●", c.muted, "queued Nov 27 2024"),
-        ("testing-one", "◐", c.success, "testing · "),
+        ("testing-one", spinner, c.muted, "testing · "),
         ("landed-one", "●", c.success, "landed Nov 27 2024"),
         ("failed-one", "●", c.error, "failed Nov 27 2024"),
         ("parked-one", "○", c.muted, "parked · queued"),
@@ -254,10 +261,8 @@ fn test_entries_running_together_say_they_run_as_a_batch() {
     let testing = line_with(&rows, "testing-one");
     // Four run: each says so, and how long it has run.
     let said = &rows[testing + 2];
-    assert!(said.contains("testing in batch of 4 · 2"), "{said}");
-    let batches = rows
-        .iter()
-        .filter(|row| row.contains("testing in batch of 4"));
+    assert!(said.contains("in batch of 4 · 2"), "{said}");
+    let batches = rows.iter().filter(|row| row.contains("in batch of 4"));
     assert_eq!(batches.count(), 4);
 }
 
@@ -451,7 +456,7 @@ fn test_an_open_entry_says_what_it_waits_for_and_the_detail_where_it_came_from()
     open_entry(&mut app, "lexer");
     let rows = render_rows_sized(&mut app, 140, TALL);
     assert!(rows[line_with(&rows, "Found")].contains("on GitHub"));
-    assert!(rows[line_with(&rows, "Commit")].contains("q3abc1"));
+    assert!(rows[line_with(&rows, "Pushed")].contains("q3abc1"));
     assert!(rows[line_with(&rows, "Overlaps")].contains("fix/escapes"));
 }
 

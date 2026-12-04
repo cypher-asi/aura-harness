@@ -63,9 +63,11 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
         ToolDefinition::new(
             QUEUE_STATUS_TOOL_NAME,
             "Read your channel's merge queue as its QUEUE tab shows it: each entry's id, PR, \
-             branch, owner, state (queued, testing, landed, failed, parked), times, merge commit \
-             and why it failed; what is under test and for how many minutes; whether main is broken; recent landings. \
-             Read-only.",
+             branch, owner, state (queued, testing, landed, failed, parked), times, where it was tested, \
+             merge commit and why it failed; what is under test and for how many minutes, and under \
+             testing.live how each such run does: its step, percent done and minutes left, test count, \
+             last feed lines, when it last said anything, quiet_minutes and stuck (silent 10 minutes or \
+             more); whether main is broken; recent landings. Read-only.",
             serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -195,15 +197,17 @@ impl Tool for QueueStatusTool {
             state: args.state,
             limit: args.limit.unwrap_or(queue::DEFAULT_LIMIT),
         };
-        let Some((target, repo, page)) =
-            super::factory::service::channel_queue(&channel, queue::MAX_LIMIT).await
+        let Some(read) = super::factory::service::channel_queue(&channel, queue::MAX_LIMIT).await
         else {
             return Ok(ToolResult::success(
                 QUEUE_STATUS_TOOL_NAME,
                 serde_json::json!({"queue": null, "why": "this channel's project has no merge queue yet"}).to_string(),
             ));
         };
-        let status = queue::queue_status(&target, &repo, &page, &query, chrono::Utc::now());
+        let now = chrono::Utc::now();
+        let mut status = queue::queue_status(&read.target, &read.repo, &read.page, &query, now);
+        status["testing"]["live"] =
+            queue::live::testing_live(&read.page, &read.live, read.runner_heard, now).into();
         Ok(ToolResult::success(
             QUEUE_STATUS_TOOL_NAME,
             status.to_string(),

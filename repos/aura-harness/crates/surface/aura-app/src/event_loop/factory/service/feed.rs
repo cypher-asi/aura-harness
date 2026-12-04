@@ -99,3 +99,16 @@ impl QueueService {
         true
     }
 }
+
+/// How often a queue with a merge under test is published while nothing
+/// changes, so a run gone silent reads as quiet, then stuck.
+pub(super) const REFRESH: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether `queue` has a merge under test.
+pub(super) async fn has_running(queue: &aura_exec_merge_queue::MergeQueue) -> bool {
+    queue
+        .entries()
+        .await
+        .iter()
+        .any(|entry| entry.status == aura_exec_merge_queue::MergeStatus::Running)
+}

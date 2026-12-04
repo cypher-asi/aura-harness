@@ -98,6 +98,9 @@ fn each_open_entry_is_followed_with_its_steps_place_and_start() {
     );
     assert_eq!(run.status.as_deref(), Some("compiling serde"));
     assert_eq!(run.place, None);
+    let newest = feed.subscribe().0.iter().map(|e| e.at.timestamp()).max();
+    assert_eq!(run.heard, newest, "heard when its feed last said anything");
+    assert_eq!(views[1].heard, None, "a waiting merge isn't heard from");
 
     // The run has 3 build, 3 test and 1 land minutes left at minute 102.
     let (a, p, b) = (&views[1], &views[2], &views[3]);

@@ -170,6 +170,22 @@ pub(in crate::gateway) async fn queue_act_handler(
     Ok(Json(done))
 }
 
+/// `POST /v1/queue/log`: part of a run's whole log, `404` when the
+/// runner kept none of it.
+pub(in crate::gateway) async fn queue_log_handler(
+    State(state): State<RouterState>,
+    Json(query): Json<aura_exec_merge_queue::LogQuery>,
+) -> ApiResult<impl IntoResponse> {
+    use aura_exec_merge_queue::runner::RunnerApi;
+    let runner = runner(&state).await?;
+    let chunk = RunnerApi::log(runner.as_ref(), &query)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let chunk = chunk.ok_or_else(|| (StatusCode::NOT_FOUND, "no such run log".to_string()))?;
+    // The hub's node client reads that text as "no log", not a failure.
+    Ok(Json(chunk))
+}
+
 /// `POST /v1/queue/release`: stop landing and give the lease up; the
 /// runner is gone until started again.
 pub(in crate::gateway) async fn queue_release_handler(

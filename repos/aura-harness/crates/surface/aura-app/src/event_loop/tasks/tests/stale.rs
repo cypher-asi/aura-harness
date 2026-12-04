@@ -1,5 +1,6 @@
 //! The startup cleanup: stale tasks are done only when their items are
-//! proved, by an inbox report or a landed queue entry, and closed else.
+//! proved, by an inbox report (one that shipped code included) or a
+//! landed queue entry, and closed else.
 
 use super::super::stale::{clean_up, Cleanup};
 use super::*;
@@ -149,7 +150,10 @@ fn assert_items(dir: &Path) {
         }),
         "its push landed: the item is done"
     );
-    assert!(!is_done("unlanded", 0), "its push never landed");
+    assert!(
+        is_done("unlanded", 0),
+        "shipped: done on its push, landed or not"
+    );
     assert!(is_done("newest", 0) && is_done("marked", 0) && is_done("answered", 0));
     assert_eq!(view("marked").items[1].state, TodoState::Closed);
     assert!(!is_done("left", 0), "marked in a turn cut off");

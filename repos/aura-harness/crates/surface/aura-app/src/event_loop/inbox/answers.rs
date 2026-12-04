@@ -302,8 +302,8 @@ enum Outcome<'a> {
 
 /// Send `agent_id`'s answer `said` to `owed`, ending as `outcome`, closing
 /// the sender's todo when it named one. A finished one's report names the
-/// branches the agent pushed since its last reply, so the todo counts as
-/// done only once they land.
+/// branches the agent pushed since its last reply: the todo is done, and
+/// a real failure of their merge reopens it.
 fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, said: &str) {
     let (ok, pushed) = reported(owed, outcome);
     let (from, to) = {

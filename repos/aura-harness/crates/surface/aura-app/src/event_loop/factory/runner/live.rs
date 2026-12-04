@@ -2,15 +2,29 @@
 //! ([`RunnerLink::follow_live`]) while the hub's queue has entries
 //! waiting or running: an idle runner may hibernate, so nothing keeps a
 //! socket to it open then. A step that begins or a run that ends on the
-//! runner wakes the poll at once ([`RunnerLink::poll_now`]).
+//! runner wakes the poll at once ([`RunnerLink::poll_now`]). And the
+//! runs' whole logs, which stay on the runner, read on demand.
 
 use super::{queue_busy, RunnerHook, BUSY_POLL};
 use aura_exec_merge_queue::runner::RunnerLink;
-use aura_exec_merge_queue::MergeQueue;
+use aura_exec_merge_queue::{LogChunk, LogQuery, MergeQueue};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 impl RunnerHook {
+    /// Part of a run's whole log, as the linked runner kept it; `None`
+    /// when no runner is linked or it has no such log.
+    pub(in crate::event_loop::factory) async fn log(&self, query: &LogQuery) -> Option<LogChunk> {
+        let link = self.link.read().await.clone()?;
+        match link.log(query).await {
+            Ok(chunk) => chunk,
+            Err(error) => {
+                tracing::debug!(%error, entry = %query.id, "The runner sent no run log");
+                None
+            }
+        }
+    }
+
     /// Follow the runner's live feed into `queue`'s whenever it is busy,
     /// until `quit`.
     pub(in crate::event_loop::factory) async fn follow_live(

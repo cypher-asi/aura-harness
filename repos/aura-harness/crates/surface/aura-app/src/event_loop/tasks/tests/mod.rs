@@ -123,14 +123,6 @@ fn a_turn_ending_closes_its_task_without_marking_it_done() {
     assert_eq!(request_state(false, false, &[]), TaskState::Closed);
     let half = [done_item("a"), item("b", TodoState::Completed)];
     assert_eq!(request_state(false, false, &half), TaskState::Closed);
-    let pushed = TodoView {
-        proof: Some(aura_ui::events::TodoProof::Reported {
-            pushed: Some(vec!["aura/fix-rus1".into()]),
-        }),
-        ..item("a", TodoState::Completed)
-    };
-    assert!(!pushed.is_done(), "its push hasn't landed");
-    assert_eq!(request_state(false, false, &[pushed]), TaskState::Closed);
 }
 
 /// The request `lead` kept in `workspace` after a turn that left `items`
@@ -179,22 +171,32 @@ async fn a_todo_marked_completed_in_a_failed_or_stopped_turn_is_not_done() {
 }
 
 #[tokio::test]
-async fn a_todo_reported_with_an_unlanded_push_keeps_its_request_closed() {
+async fn a_todo_shipped_to_the_queue_is_done_before_its_merge_lands() {
     let dir = tempfile::tempdir().unwrap();
     let shipped = TodoView {
-        proof: Some(aura_ui::events::TodoProof::Reported {
-            pushed: Some(vec!["aura/fix-rus1".into()]),
+        proof: Some(aura_ui::events::TodoProof::Shipped {
+            branches: vec!["aura/fix-rus1".into()],
         }),
         ..item("ship the fix", TodoState::Completed)
     };
+    let old = TodoView {
+        proof: Some(aura_ui::events::TodoProof::Reported {
+            pushed: Some(vec!["aura/old-rus2".into()]),
+        }),
+        ..item("an older report", TodoState::Completed)
+    };
     let items = vec![
         ("a".to_string(), shipped),
-        todo("b", "answer", TodoState::Completed),
+        ("b".to_string(), old),
+        todo("c", "answer", TodoState::Completed),
     ];
     let view = ended_with(dir.path(), items, (false, false)).await;
-    assert_eq!(view.state, TaskState::Closed, "the push hasn't landed");
-    assert!(!view.items[0].is_done());
-    assert!(view.items[1].is_done());
+    assert_eq!(
+        view.state,
+        TaskState::Completed,
+        "the merge is the queue's work"
+    );
+    assert!(view.items.iter().all(TodoView::is_done));
 }
 
 #[tokio::test]

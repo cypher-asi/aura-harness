@@ -53,6 +53,7 @@ fn live_view(
         ..MergeLiveView::default()
     };
     if running {
+        view.heard = ours.iter().map(|event| event.at.timestamp()).max();
         let mut stage = None;
         for event in ours {
             if let LiveKind::Stage { stage: now, .. } = &event.kind {

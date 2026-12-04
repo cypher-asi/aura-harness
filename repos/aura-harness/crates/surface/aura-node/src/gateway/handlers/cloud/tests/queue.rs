@@ -1,6 +1,6 @@
 //! The merge queue runner a cloud node hosts: nothing runs until the hub
-//! starts it, then pushes queued over `/v1/queue/*` land and its page
-//! shows them, and a release hands the lease back.
+//! starts it, then pushes queued over `/v1/queue/*` land, its page shows
+//! them and each run's log reads back, and a release hands the lease back.
 
 use super::support::{call, claim, cloud_state, NODE_TOKEN};
 use crate::gateway::RouterState;
@@ -121,6 +121,14 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "added");
     assert!(landed(&state).await, "the runner landed the push");
+    let id = body["id"].clone();
+    let (status, log) = node(&state, "POST", "/v1/queue/log", Some(json!({"id": id}))).await;
+    assert_eq!(status, StatusCode::OK, "{log}");
+    let text = log["text"].as_str().unwrap_or_default();
+    assert!(text.contains("aura/a") && text.contains("landed"), "{text}");
+    let missing = json!({"id": "q99"});
+    let (status, _) = node(&state, "POST", "/v1/queue/log", Some(missing)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 
     let (status, body) = node(&state, "POST", "/v1/queue/release", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");

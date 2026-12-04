@@ -4,23 +4,35 @@
 
 use super::{channel_folders, coordinators_on, queue_repo, QueueService, RepoQueue, SERVICE};
 use crate::event_loop::coordinator_view::notify::{notice_text, GATHER};
+use crate::event_loop::factory::live::live_views;
 use crate::event_loop::notices::Notice;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::runner::ActAnswer;
 use aura_exec_merge_queue::{Acted, QueueAction, QueueError, QueuePage};
+use aura_ui::events::MergeLiveView;
 use std::sync::Arc;
 use tracing::warn;
 
-/// The queue channel `channel_id`'s repo has: what it merges into, the
-/// repo folder's name, and its live entries with the newest `finished`
-/// finished ones. `None` when the service isn't running or the repo has
-/// no queue.
-pub(crate) async fn channel_queue(
-    channel_id: &str,
-    finished: usize,
-) -> Option<(String, String, QueuePage)> {
+/// The queue of a channel's repo, as its coordinator reads it.
+pub(crate) struct ChannelQueue {
+    /// The branch it merges into
+    pub target: String,
+    /// The repo folder's name
+    pub repo: String,
+    /// Its open entries with the newest finished ones
+    pub page: QueuePage,
+    /// Each waiting and running entry live, as QUEUE follows it
+    pub live: Vec<MergeLiveView>,
+    /// When its cloud runner last answered, Unix seconds
+    pub runner_heard: Option<i64>,
+}
+
+/// The queue channel `channel_id`'s repo has, with the newest `finished`
+/// finished entries. `None` when the service isn't running or the repo
+/// has no queue.
+pub(crate) async fn channel_queue(channel_id: &str, finished: usize) -> Option<ChannelQueue> {
     let (_, repo_queue) = repo_queue_of(channel_id).await?;
-    let name = repo_queue
+    let repo = repo_queue
         .queue
         .repo()
         .top
@@ -28,7 +40,17 @@ pub(crate) async fn channel_queue(
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let page = repo_queue.queue.page(finished).await;
-    Some((repo_queue.target.clone(), name, page))
+    let live = live_views(&page, repo_queue.queue.feed(), chrono::Utc::now());
+    Some(ChannelQueue {
+        target: repo_queue.target.clone(),
+        repo,
+        page,
+        live,
+        runner_heard: repo_queue
+            .runner
+            .as_ref()
+            .and_then(|runner| runner.heard_at()),
+    })
 }
 
 /// Make `action`, asked by `by`, on the queue of channel `channel_id`'s
@@ -56,7 +78,7 @@ pub(crate) async fn channel_act(
 }
 
 /// The service and the queue of channel `channel_id`'s repo.
-async fn repo_queue_of(channel_id: &str) -> Option<(Arc<QueueService>, Arc<RepoQueue>)> {
+pub(super) async fn repo_queue_of(channel_id: &str) -> Option<(Arc<QueueService>, Arc<RepoQueue>)> {
     let service = Arc::clone(SERVICE.get()?);
     let folders = channel_folders(&service.hub).await;
     let (_, folder) = folders.into_iter().find(|(id, _)| id == channel_id)?;
@@ -82,7 +104,14 @@ impl QueueService {
             .local_git
             .landed(&common, newest_landing);
         let coordinators = coordinators_on(&self.hub, repo_queue.key()).await;
-        if !self.notes.look(&common, &entries, &coordinators) {
+        let gathered = self.notes.look(&common, &entries, &coordinators);
+        for (to, line) in self.notes.take_starts() {
+            let shown = format!("Merge queue: {line}");
+            if self.hub.notices.send(Notice::line(to, shown)).is_err() {
+                warn!(%to, "The loop is gone; a run starting went untold");
+            }
+        }
+        if !gathered {
             return;
         }
         let service = Arc::clone(self);

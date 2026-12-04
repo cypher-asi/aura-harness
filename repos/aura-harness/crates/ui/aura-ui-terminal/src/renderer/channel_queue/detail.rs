@@ -1,9 +1,8 @@
-//! An entry of QUEUE in full, in place of the list: the document QUEUE
-//! showed for each entry before its entries were rows, for that entry
-//! alone, so nothing about it is lost.
+//! An entry of QUEUE in full, for the panel over the chat a click on its
+//! row opens (`renderer::detail::merge_entry`): every fact the rows leave
+//! out, so nothing about it is lost.
 //!
 //! ```text
-//!  ← QUEUE
 //! ● FAILED  a1b2c3d
 //!   feat/parser
 //!   Failing   parser::escapes
@@ -16,53 +15,56 @@
 //!   Overlaps  q4 feat/lexer (RE37): src/parser.rs
 //!   cargo test failed: parser::escapes
 //!   Queue again
+//!
+//! OUTPUT  full log /work/logs/q4-2.log
+//!   running 2115 tests
 //! ```
 //!
-//! `← QUEUE` goes back to the list, as Esc does. It and every action are
-//! small buttons (see `buttons`), and no blank row follows a section. A broken target's
-//! `BROKEN` comes first, then the entry: its state and sha, its branch
-//! (a link to it on GitHub when the repo is there), the tests that failed
-//! it and their output right under its branch, then its facts and what
-//! can be done to it, each action a link. The pointer on a time shows it
-//! in full; on the agent it is the chat's agent link.
+//! A broken target's `BROKEN` comes first, then the entry: its state and
+//! sha, its branch (a link to it on GitHub when the repo is there), the
+//! tests that failed it and their output right under its branch, its run
+//! as it happens, then its facts and what can be done to it, each action
+//! a small button (see `buttons`), and last its run's output when the
+//! session sent it. No blank row follows a section. The pointer on a time
+//! shows it in full; on the agent it is the chat's agent link.
 
 use super::buttons::{add_button, label};
 use super::{broken_section, Marks, QueueDoc, QueueLook};
 use crate::app::agent_links::AGENT_LINK_SCHEME;
-use crate::app::{entry_actions, QUEUE_BACK_LINK};
+use crate::app::entry_actions;
 use crate::components::{
-    exact_time, parse_time, relative_time, relative_time_changes, truncate_line, ButtonContent,
-    Info, StatusDot, Value,
+    exact_time, parse_time, relative_time, relative_time_changes, truncate_line, Info, StatusDot,
+    Value,
 };
-use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
+use crate::events::{
+    queue_action_url, MergeEntryView, MergeQueueView, MergeStateView, RunOutputView,
+};
 use crate::Theme;
 use ratatui::style::Style;
 use ratatui::text::Line;
 
-/// What the button the detail opens with, which goes back to the list,
-/// says after its arrow.
-const BACK: &str = "QUEUE";
-
 /// Most lines of a failure's output the detail shows.
 const EXCERPT_LINES: usize = 24;
 
-/// `entry` of `queue` in full, `width` columns wide: `← QUEUE` (its
-/// first link), BROKEN, then the entry.
+/// `entry` of `queue` in full, `width` columns wide: BROKEN, the entry,
+/// then `output`, its run's.
 pub(super) fn detail_doc(
-    queue: Option<&MergeQueueView>,
-    entry: &MergeEntryView,
+    (queue, entry): (Option<&MergeQueueView>, &MergeEntryView),
+    output: Option<&RunOutputView>,
     width: usize,
     theme: &Theme,
     look: QueueLook<'_>,
 ) -> QueueDoc {
     let mut marks = Marks::new(look, theme);
-    let mut info = super::doc_info(width, theme);
-    let back = ButtonContent::Mark("←", Some(BACK.to_owned()));
-    add_button(&mut info, &mut marks, (back, QUEUE_BACK_LINK.to_string()));
+    let mut info = Info::new(width, theme).wrap_values().list_headings();
     if let Some(queue) = queue {
         broken_section(&mut info, queue);
     }
     entry_lines(&mut info, queue, entry, theme, &mut marks);
+    if output.is_some() || entry.started_at.is_some() {
+        let running = entry.state == MergeStateView::Running;
+        crate::renderer::merge_runner::output_lines(&mut info, output, running, theme);
+    }
     marks.into_doc(info.into_parts())
 }
 
@@ -91,7 +93,51 @@ fn entry_lines(
     failure_first(info, entry, theme);
     live_first(info, queue, entry, theme, marks);
     entry_facts(info, entry, marks);
+    where_facts(info, queue, entry, marks);
     action_lines(info, entry, marks);
+}
+
+/// Where `entry` is tested and, while it runs, when its run and the
+/// cloud runner were last heard from.
+fn where_facts(
+    info: &mut Info<'_>,
+    queue: Option<&MergeQueueView>,
+    entry: &MergeEntryView,
+    marks: &mut Marks<'_>,
+) {
+    if let Some(on) = entry.tested_on.as_deref().filter(|on| !on.is_empty()) {
+        info.fact("Where", on, Value::Plain);
+    }
+    if entry.state != MergeStateView::Running {
+        return;
+    }
+    let now = marks.look.now.timestamp();
+    let heard = queue
+        .and_then(|queue| queue.live_of(&entry.id))
+        .and_then(|live| live.heard.or(live.started));
+    if let Some(heard) = heard {
+        info.fact("Heard", &ago(now - heard), Value::Plain);
+    }
+    let runner = queue.and_then(|queue| queue.runner_heard);
+    if let Some(runner) = runner.filter(|_| entry.tested_on.as_deref() != Some(THIS_COMPUTER)) {
+        info.fact(
+            "Runner",
+            &format!("seen {}", ago(now - runner)),
+            Value::Quiet,
+        );
+    }
+}
+
+/// Where a merge the hub tests itself is tested, as the session says.
+const THIS_COMPUTER: &str = "this computer";
+
+/// `secs` ago as people say it: `just now`, `40 s ago`, `4 min ago`.
+fn ago(secs: i64) -> String {
+    match secs.max(0) {
+        0..=4 => "just now".to_string(),
+        secs @ 5..=59 => format!("{secs} s ago"),
+        secs => format!("{} ago", super::in_flight::span(secs)),
+    }
 }
 
 /// A waiting or running merge's run as it happens, before its facts
@@ -172,7 +218,7 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
         info.fact("Found", "on GitHub", Value::Quiet);
     }
     if !entry.head.trim().is_empty() {
-        info.fact("Commit", entry.head.trim(), Value::Quiet);
+        info.fact("Pushed", entry.head.trim(), Value::Quiet);
     }
     time_fact(info, "Queued", &entry.queued_at, marks);
     if let Some(started) = entry.started_at.as_deref() {
@@ -185,7 +231,7 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
         info.fact("Attempts", &entry.attempts.to_string(), Value::Plain);
     }
     if let Some(merged) = entry.merged.as_deref().filter(|sha| !sha.is_empty()) {
-        info.fact("Merged", merged, Value::Quiet);
+        info.fact("Landed", merged, Value::Quiet);
     }
     if let Some(pr) = entry.pr.as_deref().filter(|pr| !pr.trim().is_empty()) {
         let hovered = marks.next_hovered();
@@ -215,7 +261,7 @@ pub(super) fn pr_label(url: &str) -> String {
 /// The dot of a merge's state: landed `Ok`, failed `Failed`, running
 /// `Busy`, so it stands apart from a landed one, waiting `Waiting`, and
 /// superseded by a later merge `Off`: history, not a failure.
-pub(super) const fn state_dot(state: MergeStateView) -> StatusDot {
+pub(in crate::renderer) const fn state_dot(state: MergeStateView) -> StatusDot {
     match state {
         MergeStateView::Merged => StatusDot::Ok,
         MergeStateView::Failed => StatusDot::Failed,

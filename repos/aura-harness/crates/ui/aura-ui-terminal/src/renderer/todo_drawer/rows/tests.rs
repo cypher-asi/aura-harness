@@ -199,16 +199,26 @@ fn an_item_marked_completed_without_evidence_is_closed_not_done() {
     assert_eq!(glyph_span(&lines[0]).style.fg, Some(theme.colors.muted));
     let alone = item_lines(&marked, None, 60, &theme);
     assert_eq!(texts(&alone), [" ○  Fix the redirect", "    Closed"]);
-    let unlanded = TodoView {
-        proof: Some(crate::events::TodoProof::Reported {
-            pushed: Some(vec!["aura/fix-fen6".into()]),
+    let unread = TodoView {
+        proof: Some(crate::events::TodoProof::Reported { pushed: None }),
+        ..todo(TodoState::Completed)
+    };
+    let unread = item_lines(&unread, Some(&by), 60, &theme);
+    assert_eq!(
+        texts(&unread),
+        [" ○  Fix the redirect", "    FEN6 · closed"]
+    );
+    let shipped = TodoView {
+        proof: Some(crate::events::TodoProof::Shipped {
+            branches: vec!["aura/fix-fen6".into()],
         }),
         ..todo(TodoState::Completed)
     };
-    let waiting = item_lines(&unlanded, Some(&by), 60, &theme);
+    let shipped = item_lines(&shipped, Some(&by), 60, &theme);
     assert_eq!(
-        texts(&waiting),
-        [" ○  Fix the redirect", "    FEN6 · closed"]
+        texts(&shipped),
+        [" ●  Fix the redirect", "    FEN6 · done"],
+        "shipped to the queue: done, its merge the queue's"
     );
 }
 

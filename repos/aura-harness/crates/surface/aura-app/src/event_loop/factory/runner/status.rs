@@ -25,6 +25,8 @@ pub(super) struct Shown {
     error: Option<String>,
     /// Why the app stopped it, when the user didn't
     stop_why: Option<String>,
+    /// When a poll last reached it, Unix seconds
+    heard_at: Option<i64>,
 }
 
 impl Shown {
@@ -41,7 +43,13 @@ impl Shown {
             failed: false,
             error: None,
             stop_why: None,
+            heard_at: None,
         }
+    }
+
+    /// When a poll last reached it, Unix seconds.
+    pub(super) const fn heard_at(&self) -> Option<i64> {
+        self.heard_at
     }
 
     /// Its machine, once started.
@@ -73,6 +81,9 @@ impl Shown {
 
     /// A poll couldn't reach it because of `error`, or (`None`) reached it.
     pub(super) fn heard(&mut self, error: Option<String>) {
+        if error.is_none() {
+            self.heard_at = Some(chrono::Utc::now().timestamp());
+        }
         if error != self.error {
             self.error = error;
             self.journal("queue_runner_error", self.error.as_deref());

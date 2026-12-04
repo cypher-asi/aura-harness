@@ -170,6 +170,11 @@ impl RunnerHook {
         lock(&self.status).says()
     }
 
+    /// When a poll last reached the runner, Unix seconds.
+    pub(super) fn heard_at(&self) -> Option<i64> {
+        lock(&self.status).heard_at()
+    }
+
     /// Wait until what the QUEUE tab or MEMBERS says of the runner
     /// changed.
     pub(super) async fn changed(&self) {

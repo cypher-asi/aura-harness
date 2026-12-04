@@ -375,6 +375,17 @@ impl RunnerLink {
         self.api.restart().await.map(|_| ())
     }
 
+    /// Part of a run's whole log, as the runner kept it.
+    ///
+    /// # Errors
+    /// The runner can't be reached or keeps no logs.
+    pub async fn log(
+        &self,
+        query: &crate::live::LogQuery,
+    ) -> Result<Option<crate::live::LogChunk>, super::RunnerError> {
+        self.api.log(query).await
+    }
+
     /// Send the runner every waiting entry of the hub's it lacks.
     async fn resend(&self, page: &RunnerPage) {
         let known = |entry: &MergeEntry| {

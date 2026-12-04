@@ -32,7 +32,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::broadcast;
 
 mod log_tail;
+mod run_log;
 pub(crate) use log_tail::LogTail;
+pub use run_log::{LogChunk, LogQuery, RunLogs, READ_MAX};
 
 /// Step and line events a new listener gets first.
 pub const BACKLOG: usize = 300;
@@ -202,6 +204,8 @@ pub struct Feed {
 struct Inner {
     tx: broadcast::Sender<LiveEvent>,
     state: Mutex<FeedState>,
+    /// Where its own runs' whole output goes, when kept
+    logs: Option<RunLogs>,
 }
 
 #[derive(Default)]
@@ -212,6 +216,8 @@ struct FeedState {
     marks: HashMap<EntryId, Vec<StageMark>>,
     /// The entries of the run under way here: id, branch, head
     running: Vec<(EntryId, String, String)>,
+    /// The same entries with their attempts: the run logs written to
+    logged: Vec<(EntryId, u32)>,
 }
 
 impl Default for Feed {
@@ -230,13 +236,39 @@ impl Feed {
     /// A feed no one listens to yet.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_logs(None)
+    }
+
+    /// A feed that keeps each of its runs' whole output in `logs`.
+    #[must_use]
+    pub fn recording(logs: RunLogs) -> Self {
+        Self::with_logs(Some(logs))
+    }
+
+    fn with_logs(logs: Option<RunLogs>) -> Self {
         let (tx, _) = broadcast::channel(CHANNEL);
         Self {
             inner: Arc::new(Inner {
                 tx,
                 state: Mutex::new(FeedState::default()),
+                logs,
             }),
         }
+    }
+
+    /// Where its runs' whole output is kept, when it is.
+    #[must_use]
+    pub fn logs(&self) -> Option<&RunLogs> {
+        self.inner.logs.as_ref()
+    }
+
+    /// Add `bytes` to the logs of the run under way.
+    pub fn output(&self, bytes: &[u8]) {
+        let Some(logs) = &self.inner.logs else {
+            return;
+        };
+        let logged = self.state().logged.clone();
+        logs.append(&logged, bytes);
     }
 
     fn state(&self) -> MutexGuard<'_, FeedState> {
@@ -293,19 +325,40 @@ impl Feed {
 
     /// A run of `entries` starts here: what follows is about them.
     pub fn begin(&self, entries: &[MergeEntry]) {
-        self.state().running = entries
+        let logged: Vec<(EntryId, u32)> = entries
             .iter()
-            .map(|entry| (entry.id.clone(), entry.branch.clone(), entry.head.clone()))
+            .map(|entry| (entry.id.clone(), entry.attempts.max(1)))
             .collect();
+        {
+            let mut state = self.state();
+            state.running = entries
+                .iter()
+                .map(|entry| (entry.id.clone(), entry.branch.clone(), entry.head.clone()))
+                .collect();
+            state.logged.clone_from(&logged);
+        }
+        if let Some(logs) = &self.inner.logs {
+            logs.begin(&logged, &run_header(entries));
+        }
     }
 
     /// The run under way enters `stage`, doing what `said` says.
     pub fn stage(&self, stage: Stage, said: impl Into<String>) {
         let said = said.into();
+        let at = Utc::now().format("%H:%M:%S");
+        self.output(format!("\n▸ {} · {said} · {at}\n", stage.label()).as_bytes());
         self.each(|| LiveKind::Stage {
             stage,
             said: said.clone(),
         });
+    }
+
+    /// A line for the run's feed, kept in its log too: the integrator's
+    /// own words, not the check's output.
+    pub fn say(&self, text: impl Into<String>, tone: Tone) {
+        let text = text.into();
+        self.output(format!("{text}\n").as_bytes());
+        self.line(text, tone);
     }
 
     /// A line for the run's feed.
@@ -330,8 +383,13 @@ impl Feed {
 
     /// The run under way ended, landing its entries or not.
     pub fn end(&self, passed: bool) {
+        let how = if passed { "landed" } else { "did not land" };
+        let at = Utc::now().format("%H:%M:%S");
+        self.output(format!("\n▸ {how} · {at}\n").as_bytes());
         self.each(|| LiveKind::Ended { passed });
-        self.state().running.clear();
+        let mut state = self.state();
+        state.running.clear();
+        state.logged.clear();
     }
 
     /// Send `kind` for each entry of the run under way.
@@ -348,6 +406,22 @@ impl Feed {
             });
         }
     }
+}
+
+/// The line a run's log starts with, for each of its entries.
+fn run_header(entries: &[MergeEntry]) -> String {
+    let at = Utc::now().format("%Y-%m-%d %H:%M:%S UTC");
+    let mut header = String::new();
+    for entry in entries {
+        let head: String = entry.head.chars().take(8).collect();
+        let attempt = entry.attempts.max(1);
+        header.push_str(&format!(
+            "── {} · {} @ {head} · attempt {attempt} · {at}\n",
+            entry.id.as_str(),
+            entry.branch
+        ));
+    }
+    header
 }
 
 /// Events a [`forward`]ed receiver holds before the feed waits on it.

@@ -37,6 +37,11 @@ impl App {
                 entry_id,
                 update,
             } => self.merge_live(&channel_id, &entry_id, update),
+            ChannelCommand::MergeRunnerOutput {
+                channel_id,
+                entry_id,
+                output,
+            } => self.merge_runner_output(channel_id, &entry_id, output),
         }
     }
 }

@@ -4,10 +4,10 @@
 //!
 //! The merges are listed by when each last changed, newest first, as the
 //! coordinator's `queue_status` lists them, under the day of that change,
-//! a heading that folds the day (see `queue_rows`). The wheel scrolls the list. A click on an entry off its links opens
-//! the entry's full detail, a document that scrolls by lines; a click on
-//! its `← QUEUE` row goes back to the list. An entry that leaves the
-//! queue while shown gives the list back.
+//! a heading that folds the day (see `queue_rows`). The wheel scrolls the
+//! list. A click on an entry off its links highlights it and opens it in
+//! full in a panel over the chat (see `entry_panel`), the list staying
+//! beside it.
 //!
 //! What can be done to an entry by hand ([`entry_actions`]) is a link on
 //! its first row while the pointer is on it, and in its detail: requeue
@@ -37,15 +37,11 @@ pub(crate) const CLEAR_HISTORY: &str = "clear_history";
 /// then why it stopped or its PR.
 pub(crate) const QUEUE_ROWS: usize = 4;
 
-/// The link QUEUE's `← QUEUE` row opens: back from an entry's detail to
-/// the list. No page and no `aura-queue:` action.
-pub(crate) const QUEUE_BACK_LINK: &str = "aura-queue-back";
-
 /// Which link of QUEUE a link is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum QueueLink {
-    /// A link of a document: the lines above the list (the hold), or the
-    /// open entry's detail, by its place among them
+    /// A link of a document: the lines above the list (the hold), or an
+    /// entry in full, by its place among them
     Line(usize),
     /// Link `nth` of list entry `entry`: its code, branch and PR first,
     /// then its actions, so the actions showing while it is lit leave
@@ -117,9 +113,7 @@ pub(crate) struct QueueState {
     pub(super) scroll: usize,
     /// Where the list's rows were drawn this frame
     pub(super) rows_area: Option<Rect>,
-    /// The entry whose full detail shows, by id
-    detail: Option<String>,
-    /// How far the detail, or the note of an empty queue, is scrolled
+    /// How far the note of an empty queue is scrolled
     doc_scroll: InfoScroll,
     /// Where QUEUE drew each link this frame, with what it opens
     links: Vec<(QueueLink, Rect, String)>,
@@ -143,7 +137,6 @@ impl QueueState {
         self.selected = 0;
         self.scroll = 0;
         self.rows_area = None;
-        self.detail = None;
         self.doc_scroll = InfoScroll::default();
     }
 
@@ -188,7 +181,7 @@ impl App {
             .get_mut(channel_id)
             .and_then(|queue| queue.live.iter_mut().find(|live| live.id == entry_id));
         if let Some(live) = live {
-            live.apply(update);
+            live.apply_at(update, chrono::Utc::now().timestamp());
         }
     }
 
@@ -199,19 +192,7 @@ impl App {
         self.channels.queue.selected
     }
 
-    /// The entry whose full detail QUEUE shows, while it is still in the
-    /// queue.
-    #[must_use]
-    pub(crate) fn channel_queue_detail(&self) -> Option<&MergeEntryView> {
-        let id = self.channels.queue.detail.as_deref()?;
-        self.open_channel_queue()?
-            .entries
-            .iter()
-            .find(|entry| entry.id == id)
-    }
-
-    /// Keep QUEUE's document (an entry's detail, or what an empty queue
-    /// says) inside its `total` lines shown `visible` at a time,
+    /// Keep QUEUE's document (what an empty queue says) inside its `total` lines shown `visible` at a time,
     /// returning the first line to show.
     pub(crate) fn sync_channel_queue_scroll(&mut self, total: usize, visible: usize) -> usize {
         self.channels.queue.doc_scroll.sync(total, visible)
@@ -253,12 +234,8 @@ impl App {
     }
 
     /// Scroll QUEUE `delta` as the wheel does: the list an entry a notch,
-    /// leaving the highlight where it is, or the open detail by lines.
+    /// leaving the highlight where it is.
     pub(in crate::app) fn wheel_channel_queue(&mut self, delta: isize) {
-        if self.channel_queue_detail().is_some() {
-            self.channels.queue.doc_scroll.by(delta);
-            return;
-        }
         let scroll = self.channels.queue.scroll;
         let scroll = self.wheel_list(WheelList::ChannelQueue, scroll, delta.signum());
         self.channels.queue.scroll = scroll;
@@ -273,32 +250,15 @@ impl App {
         self.channels.queue.selected = index.min(len.saturating_sub(1));
     }
 
-    /// Show entry `index`'s full detail in place of the list.
+    /// Show entry `index` in full over the chat.
     fn open_channel_queue_entry(&mut self, index: usize) {
-        let Some(id) = self
+        let id = self
             .open_channel_queue()
             .and_then(|queue| queue.entries.get(index))
-            .map(|entry| entry.id.clone())
-        else {
-            return;
-        };
-        self.channels.queue.detail = Some(id);
-        self.channels.queue.doc_scroll = InfoScroll::default();
-        self.channels.queue.rows_area = None;
-    }
-
-    /// Back from an entry's detail to the list, the highlight on it.
-    fn close_channel_queue_entry(&mut self) -> bool {
-        let Some(id) = self.channels.queue.detail.take() else {
-            return false;
-        };
-        let at = self
-            .open_channel_queue()
-            .and_then(|queue| queue.entries.iter().position(|entry| entry.id == id));
-        if let Some(at) = at {
-            self.select_channel_queue(at);
+            .map(|entry| entry.id.clone());
+        if let Some(id) = id {
+            self.open_merge_entry(&id);
         }
-        true
     }
 
     /// Record what QUEUE drew this frame for the pointer and the clock:
@@ -396,9 +356,9 @@ impl App {
     }
 
     /// A click on QUEUE: a branch or PR opens its page, an entry's agent
-    /// opens that agent, an action runs, `← QUEUE` goes back to the list;
-    /// anywhere else on an entry highlights it and opens its detail, and
-    /// on a day heading folds or opens that day.
+    /// opens that agent, an action runs; anywhere else on an entry
+    /// highlights it and opens it over the chat, and on a day heading
+    /// folds or opens that day.
     pub(in crate::app) fn click_channel_queue(&mut self, column: u16, row: u16) {
         let Some(url) = self
             .channel_queue_link(column, row)
@@ -414,15 +374,19 @@ impl App {
             }
             return;
         };
-        if url == QUEUE_BACK_LINK {
-            self.close_channel_queue_entry();
-        } else if let Some(agent_id) = crate::app::agent_links::agent_link_id(&url) {
-            // An entry's agent opens it, as an agent code in the chat does.
+        self.follow_queue_link(&url);
+    }
+
+    /// Follow a link of QUEUE or of a merge over the chat: an entry's
+    /// agent opens that agent, as an agent code in the chat does, an
+    /// action runs, and a branch or PR opens its page.
+    pub(in crate::app) fn follow_queue_link(&mut self, url: &str) {
+        if let Some(agent_id) = crate::app::agent_links::agent_link_id(url) {
             self.open_agent_link(agent_id);
-        } else if let Some((action, id)) = parse_queue_action(&url) {
+        } else if let Some((action, id)) = parse_queue_action(url) {
             self.send_queue_action(action, id);
         } else {
-            self.open_link(&url);
+            self.open_link(url);
         }
     }
 
