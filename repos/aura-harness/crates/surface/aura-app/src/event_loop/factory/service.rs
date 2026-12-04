@@ -38,9 +38,9 @@ use super::repos::{
     RepoKey,
 };
 use crate::event_loop::agent_events::AgentUi;
-use crate::event_loop::channels::system;
 use crate::event_loop::handlers::system_message;
 use crate::event_loop::notices::Notice;
+use crate::event_loop::programmed;
 use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::forge::origin_key;
@@ -438,23 +438,24 @@ impl QueueService {
     async fn publish(&self, repo_queue: &RepoQueue) {
         let queue = &repo_queue.queue;
         let channels = channels_on(&self.hub, repo_queue.key()).await;
-        let views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
+        let mut views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
         let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
-        let says = repo_queue.runner.as_ref().map(|runner| runner.says());
         let heard = repo_queue
             .runner
             .as_ref()
             .and_then(|runner| runner.heard_at());
-        let mut members_changed = false;
-        for (channel_id, mut view) in views {
+        for (_, view) in &mut views {
             view.runner.clone_from(&runner);
             view.runner_heard = heard;
-            let row = system::runner_row(&channel_id, &view, says.as_ref());
-            members_changed |= system::set_runner(&channel_id, row);
-            let command = UiCommand::Channel(ChannelCommand::SetMergeQueue {
-                channel_id,
-                queue: view,
-            });
+        }
+        let members_changed = programmed::publish_runner(
+            &self.commands,
+            &super::runner::update_of(queue.repo(), repo_queue.runner.as_deref()),
+            &views,
+        )
+        .await;
+        for (channel_id, queue) in views {
+            let command = UiCommand::Channel(ChannelCommand::SetMergeQueue { channel_id, queue });
             if self.commands.send(command).await.is_err() {
                 // The UI closed: no tab is left to show it to.
                 return;

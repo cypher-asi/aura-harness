@@ -49,6 +49,17 @@ impl App {
         self.open_runner_panel(Some(entry_id.to_string()));
     }
 
+    /// Open channel `channel_id`'s merge runner panel over the chat, as its
+    /// instance in AGENTS does.
+    pub(crate) fn open_runner_panel_of(&mut self, channel_id: String) {
+        self.open_detail(DetailView::MergeRunner(Box::new(RunnerPanel {
+            channel_id,
+            follow: true,
+            max_scroll: 0,
+            focus: None,
+        })));
+    }
+
     fn open_runner_panel(&mut self, focus: Option<String>) {
         let Some(channel_id) = self.channels.open.clone() else {
             return;

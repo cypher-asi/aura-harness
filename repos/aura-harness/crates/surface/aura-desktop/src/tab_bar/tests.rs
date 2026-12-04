@@ -19,6 +19,7 @@ fn model(tabs: usize, title: &str, width: f32) -> Model {
         width,
         metrics: Metrics::new(14.0),
         palette,
+        overview: false,
     }
 }
 
@@ -257,6 +258,7 @@ fn a_lit_icon_box_has_rounded_corners_and_a_lit_tab_square_ones() {
     let mut bar = Bar::default();
     let hits = [
         Hit::New,
+        Hit::Overview,
         Hit::SideToggle,
         Hit::Power,
         Hit::Maximize,

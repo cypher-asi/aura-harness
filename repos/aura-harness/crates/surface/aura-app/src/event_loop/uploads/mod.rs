@@ -105,7 +105,8 @@ fn unsent_without_bytes(attachment: &Attachment) -> AttachmentView {
     }
 }
 
-/// Stage `attachments` in `store` under one new upload.
+/// Stage `attachments` in `store` under one new upload, with a thumbnail
+/// beside each image's original.
 ///
 /// # Errors
 /// Why they could not be staged, for the user.
@@ -123,10 +124,13 @@ pub(crate) async fn stage_in(
             data: &a.data,
         })
         .collect();
-    store
+    let refs = store
         .stage_all(now_ms(), &new)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let data: Vec<&[u8]> = attachments.iter().map(|a| &*a.data).collect();
+    thumbnail::store_thumbnails(store, &refs, &data).await;
+    Ok(refs)
 }
 
 /// What a local turn's model gets for its attachments.
@@ -231,5 +235,6 @@ pub(crate) fn image_block(reference: &AttachmentRef, data: &[u8]) -> ContentBloc
 mod reload;
 #[cfg(test)]
 mod tests;
+mod thumbnail;
 
 pub(crate) use reload::with_local_copies;

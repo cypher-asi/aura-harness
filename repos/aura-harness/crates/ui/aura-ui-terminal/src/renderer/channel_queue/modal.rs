@@ -19,7 +19,8 @@
 //!
 //! The agent's code is the chat's agent link. The arrow opens the PR,
 //! else the branch on GitHub, and is left out with neither; a running
-//! entry has Live run, which opens the merge runner panel at its run.
+//! entry has Live run, which opens its live run in the entry panel over
+//! the chat.
 
 use super::buttons::add_button;
 use super::detail::{agent_fact, pr_label, state_dot, time_fact};

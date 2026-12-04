@@ -524,6 +524,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "image",
  "mimalloc",
  "parking_lot",
  "ratatui",

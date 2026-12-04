@@ -31,6 +31,7 @@ mod tab;
 mod tab_bar;
 mod text;
 mod theme;
+mod viewer;
 
 use anyhow::Context;
 use aura_app::session::SessionOptions;

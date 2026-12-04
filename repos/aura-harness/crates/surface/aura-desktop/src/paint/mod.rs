@@ -21,6 +21,7 @@
 #![allow(clippy::cast_precision_loss)]
 
 mod bands;
+mod basis;
 mod bleed;
 mod brush;
 mod cells;
@@ -54,6 +55,7 @@ use crate::scene::{Layers, RowCache, Scene};
 use crate::tab_bar::{self, Bar};
 use crate::text::{self, TextSystem};
 use aura_ui_terminal::{ContentRun, ListBand, ProseRow, TextSlide};
+use basis::Basis;
 use bleed::Borders;
 use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
@@ -107,16 +109,6 @@ pub struct View<'a> {
     pub chat: Option<crate::chat::ChatCanvas<'a>>,
 }
 
-/// What the kept rows were painted for, besides their cells.
-#[derive(Clone, Copy, PartialEq)]
-struct Basis {
-    metrics: Metrics,
-    palette: Palette,
-    /// Left edge of the grid
-    origin: f32,
-    atlas: u64,
-}
-
 /// Turns [`View`]s into [`Scene`]s, keeping what the next frame can use.
 #[derive(Default)]
 pub struct Painter {
@@ -136,6 +128,10 @@ pub struct Painter {
     cuts: Vec<usize>,
     /// The native chat's blocks as painted
     chat: crate::chat::ChatPainter,
+    /// The image viewer's image, while it is on top, and what paints it
+    image: Option<aura_ui_terminal::view::chat::HostedImage>,
+    viewer: crate::viewer::ImageViewer,
+    picture: Option<std::sync::Arc<crate::scene::Picture>>,
 }
 
 impl Painter {
@@ -147,6 +143,22 @@ impl Painter {
     /// The chat the window draws, to ask a group of steps to fold.
     pub const fn chat_mut(&mut self) -> &mut crate::chat::ChatPainter {
         &mut self.chat
+    }
+
+    /// The image the viewer shows from the next frame on, if any.
+    pub fn show_image(&mut self, image: Option<aura_ui_terminal::view::chat::HostedImage>) {
+        self.image = image;
+    }
+
+    /// Block until the viewer's picture asked for is made.
+    #[cfg(test)]
+    pub fn wait_for_picture(&mut self) {
+        self.viewer.wait_ready();
+    }
+
+    /// Whether the viewer's picture is being made, so a frame should come.
+    pub const fn viewer_waiting(&self) -> bool {
+        self.image.is_some() && self.viewer.waiting()
     }
 
     /// The scene of `view`, with the process's fonts and atlas.
@@ -174,6 +186,7 @@ impl Painter {
         self.scene.quads.extend_from_slice(&self.frame.over);
         self.scene.quads.extend_from_slice(&self.top.under);
         self.scene.quads.extend_from_slice(&self.top.over);
+        self.scene.picture.clone_from(&self.picture);
         if let Some(fold) = view.fold.as_ref() {
             fold::apply(&mut self.scene.quads, view, fold);
         }
@@ -244,31 +257,13 @@ impl Painter {
         if let Some(indicator) = view.context {
             crate::context::paint(indicator, brush.text, metrics, grid, palette, &mut self.top);
         }
+        self.picture = (self.image.as_ref()).and_then(|image| {
+            let pen = (&mut *brush.text, metrics, palette);
+            self.viewer.paint(image, pen, grid, &mut self.top)
+        });
 
         self.paint_cursor(&mut brush, view, top);
         self.built = self.rows.finish_frame() + self.tall_rows.finish_frame();
-    }
-
-    /// Drop the kept rows unless they were painted for the same metrics,
-    /// palette, origin and atlas; clear the atlas when zoomed.
-    fn rebase(&mut self, metrics: Metrics, palette: Palette, origin: f32, text: &mut TextSystem) {
-        if self.basis.is_some_and(|basis| basis.metrics != metrics) {
-            // Zoomed: nothing in the atlas is the size of anything drawn
-            // from here on.
-            text.atlas_mut().clear();
-        }
-        let basis = Basis {
-            metrics,
-            palette,
-            origin,
-            atlas: text.atlas().generation(),
-        };
-        if self.basis != Some(basis) {
-            self.rows.clear();
-            self.tall_rows.clear();
-            self.chat.clear();
-            self.basis = Some(basis);
-        }
     }
 
     /// The grid's rows from `top`, each `height` pixels, and the row

@@ -27,8 +27,9 @@ impl Shell {
             } else {
                 self.ticked + TICK * ticks
             };
-            // Thumbnails decoding are painted when they come.
-            self.dirty |= self.painter.chat().waiting();
+            // Thumbnails decoding, and the viewer's picture, are painted
+            // when they come.
+            self.dirty |= self.painter.chat().waiting() || self.painter.viewer_waiting();
             self.scroll_chat_selection();
             for tab in self.tabs.iter_mut() {
                 for _ in 0..ticks {
@@ -51,6 +52,8 @@ impl Shell {
             }
             self.handled(started, &marks);
             self.stats.report(now);
+            // A desktop behind the overview changed: its thumbnail.
+            self.overview.moving |= self.thumbnail_due(now);
         } else if self.animating() {
             self.step_animation_if_due(now);
         }
@@ -162,6 +165,7 @@ impl Shell {
         let front = &self.tabs.front().tui;
         self.tabs.iter().any(Tab::busy)
             || self.painter.chat().waiting()
+            || self.painter.viewer_waiting()
             || front.selection_scrolling()
             || self.chat_selection_scrolling()
             || front.bench_animating()
@@ -181,6 +185,6 @@ impl Shell {
 
     /// Whether the cursor is on screen and blinking.
     const fn blinking(&self) -> bool {
-        self.focused && self.cursor.is_some()
+        self.focused && self.cursor.is_some() && !self.overview.shown()
     }
 }

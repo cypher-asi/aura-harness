@@ -38,6 +38,9 @@ pub(crate) enum HoverTarget {
     ListSearch,
     /// A row in the roster, including the search row's "+".
     DefinitionRow(usize),
+    /// A programmed agent's instance in the roster, by its index among
+    /// the instances.
+    InstanceRow(usize),
     /// A selectable row of the CHANNELS tab: a channel or the search row's "+".
     ChannelRow(usize),
     /// A row of BENCH's list, by its index in `App::bench_rows`: a

@@ -7,6 +7,7 @@
 
 mod history;
 mod members;
+mod overview;
 mod panels;
 mod scroll;
 mod stream;

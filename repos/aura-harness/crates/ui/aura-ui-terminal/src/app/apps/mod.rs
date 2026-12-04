@@ -44,6 +44,8 @@ mod channel_member_chat;
 mod channels;
 mod empty;
 pub(crate) mod integrations;
+mod programmed;
+pub(crate) use programmed::RosterRow;
 mod projects;
 mod remembered;
 mod roster;
@@ -184,9 +186,10 @@ impl App {
             AgentsTab::Channels => self
                 .channel_row_at(column, row)
                 .map(HoverTarget::ChannelRow),
-            AgentsTab::Roster => self
-                .definition_row_at(column, row)
-                .map(HoverTarget::DefinitionRow),
+            AgentsTab::Roster => self.roster_row_at(column, row).map(|row| match row {
+                RosterRow::Definition(index) => HoverTarget::DefinitionRow(index),
+                RosterRow::Instance(index) => HoverTarget::InstanceRow(index),
+            }),
             AgentsTab::Bench => self.bench_row_at(column, row).map(HoverTarget::BenchRow),
             AgentsTab::Archive => self.hovered_archive_row(column, row),
             AgentsTab::Integrations => self

@@ -262,7 +262,12 @@ impl App {
         {
             return Vec::new();
         }
-        prefix_first(&self.definitions.items, query, |d| d.name.as_str())
+        let startable = self
+            .definitions
+            .items
+            .iter()
+            .filter(|d| d.programmed.is_none());
+        prefix_first(startable, query, |d| d.name.as_str())
     }
 
     /// Rows in the open menu: matching commands, or else agents to add.

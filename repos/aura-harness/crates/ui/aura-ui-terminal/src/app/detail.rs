@@ -13,8 +13,6 @@ pub enum DetailView {
     Process(Box<ProcessSummary>),
     /// The run graph (`/graph`).
     Graph,
-    /// A pasted image, as large as the panel allows.
-    Image(Box<image_preview::ImageView>),
     /// A thread of mail between agents, from the INBOX tab, kept up to
     /// date as its messages arrive.
     Thread(Box<ThreadView>),
@@ -26,6 +24,8 @@ pub enum DetailView {
     MergeRunner(Box<RunnerPanel>),
     /// A merge of a channel's queue in full, from its QUEUE row.
     MergeEntry(Box<EntryPanel>),
+    /// A programmed agent's instance, by its code, from AGENTS or MEMBERS.
+    Instance(String),
     /// A task, an agent, main or the archived agents, clicked on the
     /// SWARM tab's canvas.
     Swarm(Box<super::swarm::open::SwarmDetail>),
@@ -120,14 +120,6 @@ impl App {
     pub(crate) fn file_view_mut(&mut self) -> Option<(&mut FileView, &mut usize)> {
         match self.detail.view.as_mut() {
             Some(DetailView::File(file)) => Some((file.as_mut(), &mut self.detail.scroll)),
-            _ => None,
-        }
-    }
-
-    /// The open image, to draw it.
-    pub(crate) fn image_view_mut(&mut self) -> Option<&mut image_preview::ImageView> {
-        match self.detail.view.as_mut() {
-            Some(DetailView::Image(view)) => Some(view.as_mut()),
             _ => None,
         }
     }

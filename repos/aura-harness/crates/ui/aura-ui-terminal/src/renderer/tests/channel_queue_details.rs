@@ -3,7 +3,7 @@
 //! the button; the arrow at the end of the branch's row opens the entry's
 //! PR, else its branch on GitHub, and is left out with neither. In the
 //! modal the agent's code opens the agent, its arrow opens the same page,
-//! a running entry's Live run opens the runner panel at its run, and a
+//! a running entry's Live run opens its live run over the chat, and a
 //! drag selects its text.
 
 use super::channel_queue::{press, queue_app_with_events, send_queue, sent, zode_queue, TALL};
@@ -185,13 +185,23 @@ fn test_the_details_arrow_opens_the_pr_and_the_agent_opens_the_agent() {
 }
 
 #[test]
-fn test_a_running_entry_s_live_run_opens_the_runner_panel_at_its_run() {
-    let (mut app, _rx) = app();
+fn test_a_running_entry_s_live_run_opens_its_live_run_over_the_chat() {
+    let (mut app, mut rx) = app();
     let shown = open_details(&mut app, "feat/lexer");
+    sent(&mut rx);
     click(&mut app, at(&shown, "Live run"));
-    assert_eq!(app.dialog(), None);
-    let focus = app.runner_panel().and_then(|panel| panel.focus.clone());
-    assert_eq!(focus.as_deref(), Some("q3"));
+    assert_eq!(app.dialog(), None, "the modal closes first");
+    let panel = app.merge_entry_panel().map(|panel| panel.entry_id.clone());
+    assert_eq!(panel.as_deref(), Some("q3"), "the entry panel on it");
+    assert!(app.runner_panel().is_none(), "not the all-runs view");
+    let events = sent(&mut rx);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            UiEvent::WatchMergeRunner { entry: Some(id), .. } if id == "q3"
+        )),
+        "its output is watched: {events:?}"
+    );
 }
 
 #[test]

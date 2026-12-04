@@ -1,9 +1,12 @@
-//! The runners as the HOST tab sees them: a row each, and its Stop button
-//! (`/cloud stop-runner`), which gives every repo's queue back to the hub.
+//! The runners as the HOST tab sees them (a row each), their programmed
+//! instances' Stop, and `/cloud stop-runner`, which gives every repo's
+//! queue back to the hub.
 
 use super::{lock, RunnerHook};
+use crate::event_loop::programmed::{self, RunnerUpdate};
 use aura_engine_cloud::hub::CloudHub;
 use aura_exec_merge_queue::runner::RunnerLink;
+use aura_exec_merge_queue::RepoPaths;
 use std::sync::{Arc, Weak};
 
 /// Every repo's runner hook.
@@ -20,24 +23,44 @@ pub(super) fn live_hooks() -> Vec<Arc<RunnerHook>> {
     hooks.iter().filter_map(Weak::upgrade).collect()
 }
 
-/// The HOST tab's runner rows.
+/// The HOST tab's runner rows, each named by its programmed instance's
+/// code.
 pub(crate) fn rows() -> Vec<aura_ui::host::RunnerRow> {
     live_hooks()
         .iter()
-        .map(|hook| lock(&hook.status).row())
+        .map(|hook| aura_ui::host::RunnerRow {
+            code: programmed::code_of(&hook.key).unwrap_or_default(),
+            ..lock(&hook.status).row()
+        })
         .collect()
 }
 
-/// Whether a runner may be stopped now (the HOST tab's Stop button): one
-/// the app stopped may be, so it isn't tried again.
-pub(crate) fn stoppable() -> bool {
-    live_hooks().iter().any(|hook| {
-        let shown = lock(&hook.status);
-        !shown.is_stopped() || shown.stopped_by_app()
-    })
+/// The key a repo's runner is kept by: its common dir.
+pub(super) fn repo_key(repo: &RepoPaths) -> String {
+    repo.common.display().to_string()
 }
 
-/// Stop every runner (the Stop button); what to tell the user.
+/// What `repo`'s queue publishes of its merge runner: with its cloud
+/// runner's `hook`, what that saw.
+pub(in crate::event_loop::factory) fn update_of(
+    repo: &RepoPaths,
+    hook: Option<&RunnerHook>,
+) -> RunnerUpdate {
+    RunnerUpdate {
+        key: repo_key(repo),
+        label: super::repo_name(repo),
+        facts: hook.map(|hook| lock(&hook.status).facts()),
+    }
+}
+
+/// Stop the cloud runner of the repo kept by `key` (its instance's Stop
+/// in AGENTS); what to tell the user, or `None` when it has none.
+pub(crate) async fn stop_repo(key: &str) -> Option<String> {
+    let hook = live_hooks().into_iter().find(|hook| hook.key == key)?;
+    Some(hook.stop().await)
+}
+
+/// Stop every runner (`/cloud stop-runner`); what to tell the user.
 pub(crate) async fn stop_all() -> String {
     let hooks = live_hooks();
     if hooks.is_empty() {

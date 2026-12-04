@@ -279,6 +279,9 @@ pub enum UiCommand {
     /// Update the list of permanent agents
     SetAgentDefinitions(Vec<AgentDefinitionSummary>),
 
+    /// Update the running instances of the programmed agents
+    SetProgrammedInstances(Vec<crate::events::ProgrammedInstance>),
+
     /// Suspend the UI and open a file in the user's editor
     OpenEditor(PathBuf),
 

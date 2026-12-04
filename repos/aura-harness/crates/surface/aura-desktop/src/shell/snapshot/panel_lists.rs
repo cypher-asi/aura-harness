@@ -122,6 +122,7 @@ fn the_roster_paints_its_codes_from_its_view_under_its_menu() {
         name: name.into(),
         description: format!("What {name} does"),
         abbreviation: abbreviation.map(Into::into),
+        programmed: None,
     };
     h.apply([UiCommand::SetAgentDefinitions(vec![
         definition("reviewer", Some("REV")),

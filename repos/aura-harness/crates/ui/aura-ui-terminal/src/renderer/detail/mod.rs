@@ -19,7 +19,6 @@ use super::inbox::thread_lines;
 use super::overlays::{record_detail_lines, record_status};
 use super::processes::{process_detail_lines, status_glyph};
 use crate::app::file_view::{FileBody, FileView};
-use crate::app::image_preview::ImageView;
 use crate::app::scrollbar::ScrollTarget;
 use crate::app::DetailView;
 use crate::components::truncate_record_info;
@@ -58,7 +57,6 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
         DetailView::File(file) => Some(file_header(file, theme)),
         DetailView::Process(process) => Some(process_header(process, theme)),
         DetailView::Graph => Some(super::graph::graph_header(app, theme)),
-        DetailView::Image(view) => Some(image_header(view, theme)),
         DetailView::Thread(view) => {
             let count = app.thread_messages(&view.thread_id).len();
             let unit = if count == 1 { "MESSAGE" } else { "MESSAGES" };
@@ -85,6 +83,7 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
         }
         DetailView::MergeEntry(panel) => Some(merge_entry::entry_header(app, panel, theme)),
         DetailView::Swarm(detail) => Some(swarm::swarm_header(app, detail, theme)),
+        DetailView::Instance(code) => Some(super::programmed::instance_header(app, code, theme)),
     }
 }
 
@@ -93,7 +92,7 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
 /// capitals.
 pub(super) fn bar_title<'a>(app: &App, title: &'a str) -> Title<'a> {
     match app.detail_view() {
-        Some(DetailView::File(_) | DetailView::Image(_)) => Title::Path(title),
+        Some(DetailView::File(_)) => Title::Path(title),
         _ => Title::Name(title),
     }
 }
@@ -123,16 +122,6 @@ fn process_header(
     )
 }
 
-/// An image's header: its title and size.
-fn image_header(view: &ImageView, theme: &Theme) -> (String, Option<HeaderInfo>) {
-    let info = HeaderInfo {
-        text: view.info(),
-        short: String::new(),
-        color: theme.colors.muted,
-    };
-    (view.title.clone(), Some(info))
-}
-
 /// A file's header: its title, and its line count unless it is empty.
 fn file_header(file: &FileView, theme: &Theme) -> (String, Option<HeaderInfo>) {
     let info = match &file.body {
@@ -158,13 +147,6 @@ pub(super) fn render_detail_view(frame: &mut Frame, area: Rect, app: &mut App, t
     }
     let hosted = app.host_chrome();
     let rows = pad_sides(body_block(hosted, theme).inner(area));
-    if let Some(view) = app.image_view_mut() {
-        let rect = draw_image(frame, (area, rows, hosted), view, theme);
-        app.set_detail_image_rect(Some(rect));
-        return;
-    }
-    // Not an image view: clear any stale detail image rect.
-    app.set_detail_image_rect(None);
     let (text, bounds) = draw_text_view(frame, (area, rows, hosted), app, theme);
     if let Some(drawn) = bounds {
         apply_drawn(frame, app, (area, text), drawn);
@@ -269,12 +251,16 @@ fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<Record
         DetailView::Swarm(detail) => {
             Some((swarm::swarm_lines(app, detail, theme), Vec::new(), None))
         }
+        DetailView::Instance(code) => {
+            let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0);
+            let lines = super::programmed::instance_lines(app, code, rows.width, now, theme);
+            Some((lines, Vec::new(), None))
+        }
         // Drawn by `plan_doc::draw_plan`, `draw_file`, `merge_entry` and
         // their own.
         DetailView::Plan(_)
         | DetailView::File(_)
         | DetailView::Graph
-        | DetailView::Image(_)
         | DetailView::MergeEntry(_) => None,
     }
 }
@@ -344,33 +330,6 @@ fn draw_record(
         thread_headers,
         focus,
     })
-}
-
-/// Draw the image as large as fits, centered in the panel.
-/// Returns the absolute cell rect of the drawn image for the graphics layer.
-fn draw_image(
-    frame: &mut Frame,
-    (area, rows, hosted): (Rect, Rect, bool),
-    view: &mut ImageView,
-    theme: &Theme,
-) -> Rect {
-    let lines = view.lines(rows.width, rows.height).to_vec();
-    let width = lines.iter().map(Line::width).max().unwrap_or(0);
-    let width = u16::try_from(width).unwrap_or(u16::MAX).min(rows.width);
-    let height = u16::try_from(lines.len())
-        .unwrap_or(u16::MAX)
-        .min(rows.height);
-    let centered = Rect {
-        x: rows.x + (rows.width - width) / 2,
-        y: rows.y + (rows.height - height) / 2,
-        width,
-        height,
-    };
-    let block = body_block(hosted, theme);
-    frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
-    frame.render_widget(Paragraph::new(lines), centered);
-    centered
 }
 
 /// The chat panel's body border around `lines`, with `footer` on its

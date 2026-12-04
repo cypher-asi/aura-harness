@@ -142,6 +142,8 @@ impl Shell {
                 },
             ),
         };
+        // The image viewer's image, drawn at the screen's pixels.
+        self.painter.show_image(front.tui.hosted_image().cloned());
         // After the UI is rendered: it measures prose with these fonts.
         self.input_slides
             .paint(&mut self.painter, &view, front, now);
@@ -241,6 +243,7 @@ impl Shell {
             width: f32::from(right - left - 1) * cell.width,
             metrics: self.metrics,
             palette: self.palette,
+            overview: self.overview.is_open(),
         };
         self.bar.update(model, self.pointer.on_bar);
     }
@@ -331,6 +334,23 @@ pub(super) struct ChatInputs {
     slide: f32,
     caret_on: bool,
     now: Instant,
+}
+
+impl ChatInputs {
+    /// A chat no pointer is over, nothing selected or composed in it and
+    /// its caret hidden: a desktop drawn offscreen for the overview.
+    pub(super) const fn still(colors: crate::chat::ChatColors, now: Instant) -> Self {
+        Self {
+            selection: None,
+            hovered_link: None,
+            hovered_plan: None,
+            composing: false,
+            colors,
+            slide: 0.0,
+            caret_on: false,
+            now,
+        }
+    }
 }
 
 /// The chat the window draws in `front`, its input included, if any: a

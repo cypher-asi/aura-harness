@@ -32,6 +32,7 @@ mod glide;
 mod ime;
 mod input_slide;
 mod keys;
+mod overview;
 mod pacing;
 mod pointer;
 mod power;
@@ -43,6 +44,7 @@ mod selection;
 mod signals;
 #[cfg(test)]
 mod snapshot;
+mod startup;
 mod stats;
 mod window;
 
@@ -52,17 +54,18 @@ use crate::chrome::Chrome;
 use crate::geom::Size;
 use crate::grid::{Metrics, Palette};
 use crate::paint::{Painter, PanelList};
-use crate::router::{self, Arrangement, Tabs};
+use crate::router::{Arrangement, Tabs};
 use crate::scene::Scene;
-use crate::tab::{Settings, Tab};
+use crate::tab::Tab;
 use crate::tab_bar::{self, Bar};
-use crate::{text, theme};
+use crate::theme;
 use aura_ui::events::{UiCommand, UiEvent};
 use aura_ui_terminal::{PowerExit, ProseRow};
 use pointer::Pointer;
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
 use selection::SelectionFile;
+use startup::{open_tabs, tab_settings};
 use stats::Stats;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -187,6 +190,8 @@ pub struct Shell {
     glide: glide::Glide,
     /// The input box sliding out and back as the chat switches tabs
     input_slides: input_slide::InputSlides,
+    /// The row of every desktop, zoomed out, while it is open
+    overview: overview::Overview,
     focused: bool,
     blink_from: Instant,
     /// Whether the last frame painted showed the cursor
@@ -210,25 +215,6 @@ pub struct Shell {
     stats: Stats,
 }
 
-/// The split of projects over tabs kept from the last run, if any.
-fn saved_arrangement(options: &Options) -> Arrangement {
-    options
-        .tabs_file
-        .as_deref()
-        .map(router::load_arrangement)
-        .unwrap_or_default()
-}
-
-/// What every tab's terminal UI is set up with.
-fn tab_settings(options: &Options, appearance: aura_ui_terminal::Appearance) -> Settings {
-    Settings {
-        verbose: options.verbose,
-        appearance,
-        alerts: aura_ui_terminal::AlertSettings::from_env(),
-        measure: text::prose_cells,
-    }
-}
-
 impl Shell {
     /// The window's contents at its opening size, talking to the session
     /// through `events`.
@@ -237,10 +223,8 @@ impl Shell {
         let settings = tab_settings(options, looks.appearance());
         let tui_theme = looks.theme();
         let now = Instant::now();
-        let saved = saved_arrangement(options);
         let font_size = theme::initial_font_size();
-        let mut tabs = Tabs::new(events, settings, saved.clone());
-        let selection = SelectionFile::open(options.selection_file.clone(), &mut tabs);
+        let (tabs, saved, selection) = open_tabs(events, options, settings);
         Self {
             tabs,
             tabs_file: options.tabs_file.clone(),
@@ -270,6 +254,7 @@ impl Shell {
             ime: ime::Ime::default(),
             glide: glide::Glide::default(),
             input_slides: input_slide::InputSlides::default(),
+            overview: overview::Overview::default(),
             focused: true,
             blink_from: now,
             cursor_shown: true,
@@ -288,7 +273,7 @@ impl Shell {
     /// Whether the window looks different from the last frame drawn, the
     /// loading animation in front stepped, or the chat is sliding.
     pub const fn dirty(&self) -> bool {
-        self.dirty || self.motion || self.glide.moved
+        self.dirty || self.motion || self.glide.moved || self.overview.moving
     }
 
     /// What the window is asked to do since this was last called.
@@ -356,6 +341,15 @@ impl Shell {
     /// painted from the grid as it was, and one that only steps the
     /// loading animation retouches the quads already painted.
     pub fn frame(&mut self, now: Instant) -> &Scene {
+        if self.overview.shown() {
+            return self.overview_frame(now);
+        }
+        self.frame_front(now);
+        self.painter.scene()
+    }
+
+    /// [`Self::frame`] of the desktop in front, into the painter's scene.
+    fn frame_front(&mut self, now: Instant) {
         let started = Instant::now();
         // Easing may scroll whole rows, which marks the window dirty.
         self.ease(now);
@@ -386,7 +380,6 @@ impl Shell {
         }
         // The input box on the move is drawn every frame too.
         self.dirty |= self.input_slides.sliding(now);
-        self.painter.scene()
     }
 
     /// The loading animation's frame to draw: the tab in front's, but at

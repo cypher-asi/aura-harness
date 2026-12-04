@@ -129,7 +129,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
   says where it went; a press on it closes the dialog as Esc does. The
-  plan dialog has one.
+  plan dialog and the image viewer have one. A dialog with a meta (the
+  viewer's `n of N`) ends it a rule before the button.
 - **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
   the menu a button opens to pick one of a few choices. It is the
   standard menu, one row a choice, the current one with `  current`
@@ -143,6 +144,19 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pick runs `App::run_dropdown` for its `DropdownKind`. A new dropdown
   adds a kind and its arm there. The footer's approval level is the
   first.
+- **Image viewer** (`ui/aura-ui-terminal/src/app/images/viewer.rs`,
+  `renderer/modals/image.rs`; the desktop's `surface/aura-desktop/src/viewer/`):
+  `Dialog::Image`, one image of the chat in a `Modal` as wide and tall
+  as the screen's margins allow. The top border has the image's name,
+  `n of N` and the close button; the bottom border has `‹`, the
+  type and size, and `›`, the arrows lone-mark small buttons. Left and
+  Right (or the arrows) step, Home and End jump, Esc, `q`, the `✕` or
+  a press outside close it, `o` opens a copy in the system's viewer. The
+  terminal draws the image as cells, or Kitty pixels over them. With the
+  chat hosted the App hands the image over (`App::hosted_image`) and
+  the desktop paints the original at the screen's pixels as one
+  `Fill::Picture` quad from a texture of its own (`scene::Picture`,
+  `gpu/picture.rs`), as the atlas is too narrow for it.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these. A tab is exactly as tall as
@@ -156,6 +170,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   FILES, REPO, TRACE and TASKS in full and draws PROCESSES as an icon tab
   (`Icon::Activity`) so they fit; see the STYLEGUIDE's side panel bar for
   why that tab, and for the 42-column right column the desktop opens.
+- **Desktop overview** (`surface/aura-desktop/src/shell/overview/`): the
+  title bar's box left of `+` (an `icon_button_side` square, a grid of
+  four outlined squares, `selection` fill while open) zooms the window
+  out to a row of every desktop's thumbnail, the front one outlined in
+  `accent`, on a backdrop of `bg` toward `selection`. It opens, closes
+  and glides on `FoldMotion`. See `docs/desktop-overview.md`.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
   every foldable `ListHeading`, every item row with the fold chevron,
@@ -424,8 +444,9 @@ These were open questions, settled here. Change them here first.
   dialog's frame: centred, closable, Esc closes it. It is the first
   modal with links in it: it records their places when drawn and
   `modal_mouse` lights and follows them, and a drag over its body
-  selects its text. A testing entry's `Live run` links to the merge
-  runner panel instead of drawing the live run again.
+  selects its text. A testing entry's `Live run` opens the entry panel
+  over the chat on it (`open_merge_entry`, the live run view) instead of
+  drawing the live run again.
 - QUEUE's order (RUS387): newest queued first, the higher id on a
   tie, in the hub's view and again in the app (`newest_queued_first`),
   days by queue day, so the list never reshuffles. IN FLIGHT, `waits
@@ -545,6 +566,34 @@ These were open questions, settled here. Change them here first.
   kind, a status in capitals) are a bar's title and status in the
   status's color, not list headings, so they keep their colors.
   `renderer/plan_doc/` draws no hand-made headings or chevrons.
+- Images open in the image viewer, a modal over the whole screen, not
+  in a view over the chat panel: an image wants all the room there is,
+  and the modal already has the rules for closing (Esc, a press
+  outside) that every dialog shares. It replaced `DetailView::Image`.
+- The viewer's box fills the modal's room (`Modal::width(u16::MAX)`,
+  a body `body_room` lines tall) and the image is centered in it, fitted
+  with its aspect ratio kept.
+- The viewer never enlarges an image past its own pixels on the
+  desktop: a small image is shown 1:1, centered, and a large one is
+  shrunk with Lanczos3 to the body's physical pixels. It reads the
+  original in the app's upload store first, then the bytes in memory;
+  the thumbnail beside the original (`docs/attachments.md`) is for the
+  chat's inline image only. A terminal's cells are coarser than any
+  image, so there the image fills the body.
+- The arrows stop at the ends rather than wrap: wrapping would jump
+  from the newest image to the oldest without a cue. The arrow of an
+  end stays, in `faint`, and does nothing.
+- The arrows are the `‹` `›` glyphs as lone-mark small buttons on the
+  bottom border, around the type and size: the icon set has no left
+  chevron (as for the vault's back mark), and a mark lights as an icon
+  square on the desktop. One image shows no arrows.
+- The gallery is the images of the conversation on screen in message
+  then attachment order, then the images waiting in the input in chip
+  order. It is taken when the viewer opens; an image that arrives
+  while it is open joins the next time. A failed upload is left out.
+- The terminal shows the viewer with the same keys and clicks, its image
+  as half-blocks or octants, and over them in Kitty terminals as
+  pixels: the viewer's is the only placement while it is on top.
 - Switching between CHAT and TERMINAL moves the input box, not the
   panel's title bar: the border that changes is the rule on the box's
   top, which on TERMINAL becomes the column's bottom corners. It slides
@@ -656,6 +705,15 @@ Decisions taken in the left panel:
   benchmark's state dot.
 - AGENTS' `@` and CHANNELS' `#` stay text marks in the icon column, in
   `muted`: they are not icons and the inventory did not list them.
+- A programmed agent's row in AGENTS (`merge-runner`, `supervisor`;
+  `docs/programmed-agents.md`) has `Icon::Settings` in the icon column
+  (`row_icon`) where an LLM agent has its `@`: the gear says its behavior
+  is code. Its instances hang one level in under it, single-line items
+  like the rest of AGENTS, with the status dots (`StatusDot`): running
+  `Ok`, idle `Waiting`, stuck `Failed` with the name in the failure
+  color, stopped `Off`. A one-line row has no cloud column, so a cloud
+  instance's detail starts with the cloud mark; its code ends the row in
+  the abbreviations' column.
 - The archive button shows the archive icon in a terminal too (`📦`, as
   the ARCHIVE tab does), where it showed `✕`. As a small button it is
   four columns, so it sits one column further from the name, and its
