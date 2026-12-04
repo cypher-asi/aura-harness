@@ -80,6 +80,9 @@ impl App {
         }
         if !matches!(cmd, UiCommand::ForAgent { .. }) {
             self.ticks.redraw = true;
+            // The chat on screen is the active agent's, or a held one
+            // swapped in for the time being, whose own command did this.
+            self.now.heard(&self.active_agent_id, &cmd);
         }
         let unhandled = self
             .turn_ui_command(cmd)

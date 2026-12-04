@@ -8,7 +8,9 @@
 //! instance of (`subagent` for a subagent of none), with its code at the
 //! right, then what it is doing. While it works that line follows the
 //! step (`Read parser.rs`, `Thinking`, `Writing`), and a new step slides
-//! up into the row; otherwise it is the title (a subagent's subtask),
+//! up into the row; a member with a task takes turns between that and
+//! its title, 6 s on the step and 3 s on the title, fading each in (see
+//! `now_line::rotation`). Otherwise it is the title (a subagent's subtask),
 //! else `Working…` or `Idle`. A member has a dot in its icon column, as
 //! every agent row of the channel panel does ([`member_dot`]): red once
 //! its work failed, else gray; a subagent has the line from the member
@@ -36,9 +38,11 @@ use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
-use crate::app::{HoverTarget, MemberLine, CHANNEL_MEMBER_ROWS};
+use crate::app::{
+    offset_of, phase, HoverTarget, MemberLine, Phase, Shows, CHANNEL_MEMBER_ROWS, FADE_STEPS,
+};
 use crate::components::{CellState, StatusDot, StatusIcon, ROW_INSET};
-use crate::events::{AgentSummary, ChannelSummary};
+use crate::events::AgentSummary;
 use crate::view::{ItemBadge, ItemCloud, ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{layout::Rect, style::Color, Frame};
@@ -74,10 +78,10 @@ pub(super) fn render_channel_members(
     app: &mut App,
     theme: &Theme,
 ) {
-    let Some(channel) = app.open_channel().cloned() else {
+    let Some(empty) = app.open_channel().map(|channel| channel.members.is_empty()) else {
         return;
     };
-    if channel.members.is_empty() {
+    if empty {
         render_empty(frame, inner, "No members yet.", theme);
         return;
     }
@@ -86,16 +90,18 @@ pub(super) fn render_channel_members(
     app.set_channel_member_rows_area(body.rows());
     // A panel too short for one member's two rows still shows its name.
     let first = app.sync_channel_members_scroll((visible / CHANNEL_MEMBER_ROWS).max(1));
-    let width = body.width();
-    let code_width = channel_archive::code_width(app, &channel);
     let shown = app.shown_channel_members();
-    let rows = rows_on_screen(
+    let (rows, notes) = rows_on_screen(
         app,
-        &channel,
-        (width, code_width),
+        body.width(),
         (&shown, first, visible),
         (body.rows(), theme),
     );
+    for (note, y) in &notes {
+        let column = usize::from(body.rows().x) + note.lead;
+        let at = (*y, column, note.room);
+        app.note_member_status(&note.agent, &note.said, theme.animate_spinners, at);
+    }
     let list = ListView {
         rows,
         first,
@@ -112,18 +118,27 @@ pub(super) fn render_channel_members(
     body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
 
-/// The members on screen from `first`, and where a member's status slides
-/// in. `rows` is where they are drawn, `visible` how many lines fit.
+/// The members on screen from `first`, and each one's status row with
+/// the screen row it is on, to note once the rows are built. `rows` is
+/// where they are drawn, `visible` how many lines fit. Reads the open
+/// channel in place: it holds every member, archived ones too.
 fn rows_on_screen(
-    app: &mut App,
-    channel: &ChannelSummary,
-    (width, code_width): (usize, usize),
+    app: &App,
+    width: usize,
     (shown, first, visible): (&[usize], usize, usize),
     (rows, theme): (Rect, &Theme),
-) -> Vec<ListRow> {
-    let mut y = rows.y;
-    let mut drawn = 0;
-    let mut lines = Vec::new();
+) -> (Vec<ListRow>, Vec<(MemberNote, u16)>) {
+    let (mut lines, mut notes) = (Vec::new(), Vec::new());
+    let Some(channel) = app.open_channel() else {
+        return (lines, notes);
+    };
+    let code_width = channel_archive::code_width(app, channel);
+    // The member lit as the agent in the chat, or the one it is folded
+    // under: found once, not on every row.
+    let lit = (channel.members.iter())
+        .position(|member| member.id == app.active_agent_id())
+        .map(|active| app.shown_channel_member_of(active));
+    let (mut y, mut drawn) = (rows.y, 0);
     for &index in shown.iter().skip(first) {
         if drawn >= visible {
             break;
@@ -136,22 +151,18 @@ fn rows_on_screen(
             lines.push(row);
             continue;
         }
-        let (item, note) = member_item(app, (width, code_width), &channel.members, index, theme);
+        let at = (index, lit == Some(index));
+        let (item, note) = member_item(app, (width, code_width), &channel.members, at, theme);
         drawn += 1;
         y = y.saturating_add(1);
         if drawn < visible {
-            app.note_member_status(
-                &note.agent,
-                &note.said,
-                theme.animate_spinners,
-                (y, usize::from(rows.x) + note.lead, note.room),
-            );
+            notes.push((note, y));
             drawn += 1;
             y = y.saturating_add(1);
         }
         lines.push(ListRow::Item(item));
     }
-    lines
+    (lines, notes)
 }
 
 /// What a member's second row says, and where on the row it is drawn, for
@@ -169,27 +180,24 @@ struct MemberNote {
 /// under the guides from the agent that spawned it, after its icon
 /// ([`member_icon`]) and its plan mode ([`agent_badge`]), with its cloud
 /// ([`agent_cloud`]) and its code at the right, the code in a column
-/// `code_width` wide; then, under the name, what it works on. Lit when it
-/// is the agent in the chat, or the folded member that agent is hidden
-/// under. `width` places the sliding status line.
+/// `code_width` wide; then, under the name, what it works on. Lit when
+/// `selected`: it is the agent in the chat, or the folded member that
+/// agent is hidden under. `width` places the sliding status line.
 fn member_item(
     app: &App,
     (width, code_width): (usize, usize),
     members: &[AgentSummary],
-    index: usize,
+    (index, selected): (usize, bool),
     theme: &Theme,
 ) -> (ListItem, MemberNote) {
     let member = &members[index];
-    let selected = members
-        .iter()
-        .position(|member| member.id == app.active_agent_id())
-        .is_some_and(|active| app.shown_channel_member_of(active) == index);
     let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
     let state = CellState::of(selected, hovered);
     let guides = spawn_guides(members, index);
     let mark = super::agents::cloud_mark(app, member);
     let cloud = agent_cloud(theme, app.cloud_agent_active(member), mark.as_ref());
     let (said, color) = member_status(app, member, theme);
+    let fade = status_fade(app, member, &said, theme);
     let detail = status_guides(&guides);
     let (lead, room) = status_room(&detail, width);
     let item = ListItem {
@@ -208,6 +216,7 @@ fn member_item(
             text: said.text.clone(),
             color,
         }),
+        second_fade: fade,
         ..ListItem::new(
             state,
             member_icon(app, (member, index), theme),
@@ -290,7 +299,7 @@ pub(super) fn member_name(member: &AgentSummary) -> &str {
 /// failed, in red; that it is starting on its cloud machine, that its
 /// turn waits for the one already under way there, or that Aura
 /// reconnects to the turn running there; else, while it works, the step
-/// it is on; else its title, else the subtask it was spawned for, else
+/// it is on, or in its turn its task ([`rotated`]); else its title, else the subtask it was spawned for, else
 /// whether it is working, in gray. Only the step and the title or idle
 /// line slide when they change.
 fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine, Color) {
@@ -329,8 +338,48 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine
     if let Some((said, color)) = update_failed_line(app, member, theme) {
         return fixed(said, color);
     }
-    let said = live_line(app, member).unwrap_or_else(|| resting_line(app, member));
-    (said, theme.colors.muted)
+    match live_line(app, member) {
+        Some(info) => (rotated(app, member, info), theme.colors.muted),
+        None => (resting_line(app, member), theme.colors.muted),
+    }
+}
+
+/// A working member's `info`, or in its turn its task title (see
+/// `now_line::rotation`). A member with no task shows its info alone.
+fn rotated(app: &App, member: &AgentSummary, info: MemberLine) -> MemberLine {
+    let phase = task_title(member).zip(member_phase(app, member));
+    match phase {
+        Some((title, phase)) if phase.shows == Shows::Title => MemberLine::title(title.to_string()),
+        _ => info,
+    }
+}
+
+/// How far a working member's row has faded in since it turned between
+/// its step and its task, while it fades: `said` is what it says.
+fn status_fade(
+    app: &App,
+    member: &AgentSummary,
+    said: &MemberLine,
+    theme: &Theme,
+) -> Option<(usize, usize)> {
+    let phase = member_phase(app, member).filter(|_| said.is_live())?;
+    let fades = theme.animate_spinners && task_title(member).is_some() && !phase.still();
+    fades.then_some((phase.faded, FADE_STEPS))
+}
+
+/// Where a member's rotation is, once its row has shown it at work.
+fn member_phase(app: &App, member: &AgentSummary) -> Option<Phase> {
+    let worked = app.member_worked(&member.id)?;
+    Some(phase(worked, offset_of(&member.id)))
+}
+
+/// The task a member works on: its title, else the subtask it was
+/// spawned for.
+fn task_title(member: &AgentSummary) -> Option<&str> {
+    (member.title.as_deref())
+        .or(member.subtitle.as_deref())
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
 }
 
 /// What a system member's second row says: in red why it can't do its
@@ -357,23 +406,17 @@ fn live_line(app: &App, member: &AgentSummary) -> Option<MemberLine> {
 
 /// The title or subtask a member rests on, else `Working…` or `Idle`.
 fn resting_line(app: &App, member: &AgentSummary) -> MemberLine {
-    let said = member
-        .title
-        .as_deref()
-        .or(member.subtitle.as_deref())
-        .map(str::trim)
-        .filter(|status| !status.is_empty())
-        .map_or_else(
-            || {
-                if app.agent_thinking(member) {
-                    WORKING
-                } else {
-                    IDLE
-                }
-                .to_string()
-            },
-            str::to_string,
-        );
+    let said = task_title(member).map_or_else(
+        || {
+            if app.agent_thinking(member) {
+                WORKING
+            } else {
+                IDLE
+            }
+            .to_string()
+        },
+        str::to_string,
+    );
     MemberLine::resting(said)
 }
 
