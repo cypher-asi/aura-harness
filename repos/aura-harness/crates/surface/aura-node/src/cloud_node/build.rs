@@ -42,6 +42,12 @@ pub(crate) fn own() -> Option<String> {
     .clone()
 }
 
+/// This node's build digest when it was already read; never reads the
+/// executable itself, so a request can ask (`/health`).
+pub(crate) fn cached() -> Option<String> {
+    OWN.get().cloned().flatten()
+}
+
 /// The digest of the file at `path`: blake3, hex, its first 16 characters.
 pub(crate) fn digest(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;

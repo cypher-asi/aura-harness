@@ -620,8 +620,19 @@ Each is small enough for one member and one queue entry.
    To do: put the runner on the current build (the app's supervisor
    recycles it onto the hub's, at most every 6 hours, or stop and start
    it), check its landings carry the trailer, then reboot it once while
-   idle. Wanted: `/health` reporting the node's build and boot time
-   without a token, so this check needs no access to the machine. A
+   idle. **Done (RUS339): `/health` reports the node's build and boot
+   time without a token**, so this check needs no access to the
+   machine: `git_sha` (the commit the binary was built from), `build`
+   (the digest the hub compares), `started_at`/`uptime_secs` (the node
+   process) and `machine_booted_at` (the machine's boot). For the check:
+   `git_sha` should be `git rev-parse --short=12 origin/main` (or a
+   commit after q894), and after the reboot both `machine_booted_at`
+   and `started_at` should be later than the reboot was asked, a
+   minute or so apart; a `started_at` well after `machine_booted_at`
+   is only a node restart. A `null` `git_sha` means a build from before
+   this change, so the runner is behind too. How to read it:
+   `merge-queue-runner.md` §3, "Reading a runner from outside"; the
+   HOST tab's runner row shows the same build. A
    false alarm along the way, q886, was reverted by q889: a node systemd
    starts lacks boxd's `AURA_GH_*`, but it never fills a claim's GitHub
    placeholder itself; `aura node claim --stdin` does that in the hub's

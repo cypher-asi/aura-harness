@@ -60,13 +60,24 @@ pub(super) async fn terminal_ws_handler(
 /// denial. Fields are additive — a missing field in older harness
 /// versions means "unknown", and the desktop treats unknown as a warn
 /// (not a hard-fail) so mixed-version fleets keep working.
+///
+/// The build and boot fields (`git_sha`, `build`, `started_at`,
+/// `uptime_secs`, `machine_booted_at`) say which build the node runs and
+/// whether it restarted or its machine rebooted, so a merge queue
+/// runner can be checked against main without its credentials
+/// (`docs/merge-queue-runner.md` §3). None is secret: a public commit, a
+/// digest of the executable and two times. `build` is only reported once
+/// a cloud node read it; the request never hashes the executable.
 pub(super) async fn health_handler(State(state): State<RouterState>) -> impl IntoResponse {
+    let uptime = crate::build_info::uptime();
     Json(serde_json::json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
-        // Build-time git commit baked into the container image (see
-        // Dockerfile ARG GIT_SHA). Absent for local/non-container builds.
-        "git_sha": std::env::var("AURA_HARNESS_GIT_SHA").ok().filter(|s| !s.is_empty()),
+        "git_sha": crate::build_info::git_sha(),
+        "build": crate::cloud_node::build::cached(),
+        "started_at": uptime.started_at,
+        "uptime_secs": uptime.uptime_secs,
+        "machine_booted_at": uptime.machine_booted_at,
         "run_command_enabled": state.tool_config.command.enabled,
         "shell_enabled": state.tool_config.command.allow_shell,
         "allowed_commands": state.tool_config.command.command_allowlist,

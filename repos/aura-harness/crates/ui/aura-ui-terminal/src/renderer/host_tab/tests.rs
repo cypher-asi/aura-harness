@@ -80,6 +80,7 @@ fn the_runner_row_shows_each_state_and_its_costs() {
             machine: "aura-queue-1a2b3c4d".into(),
             size: "16x64".into(),
             state: state.into(),
+            build: String::new(),
             per_hour: "€0.94/h".into(),
             today: "€2.10 today".into(),
         }];
@@ -96,6 +97,32 @@ fn the_runner_row_shows_each_state_and_its_costs() {
     assert!(!text(&host_lines(&view(), false, 140, &theme))
         .join("\n")
         .contains("MERGE QUEUE RUNNER"));
+}
+
+#[test]
+fn the_runner_row_shows_its_build_after_its_state() {
+    use crate::host::RunnerRow;
+    let theme = Theme::cyber();
+    for build in [
+        "build 0cc721d3a1e4",
+        "build 0cc721d3a1e4, not this app's 2e0123be9d98",
+        "build unknown",
+    ] {
+        let mut view = view();
+        view.runners = vec![RunnerRow {
+            repo: "cypher-asi/aura-harness".into(),
+            machine: "aura-queue-8ca31cee".into(),
+            size: "16x64".into(),
+            state: "idle".into(),
+            build: build.into(),
+            per_hour: "€0.94/h".into(),
+            today: "€2.10 today".into(),
+        }];
+        let shown = text(&host_lines(&view, false, 200, &theme)).join("\n");
+        let detail =
+            format!("aura-queue-8ca31cee · 16x64 · idle · {build} · €0.94/h · €2.10 today");
+        assert!(shown.contains(&detail), "{build}: {shown}");
+    }
 }
 
 #[test]

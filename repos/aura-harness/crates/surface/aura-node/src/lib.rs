@@ -38,6 +38,7 @@
 
 #![forbid(unsafe_code)]
 
+mod build_info;
 pub mod cloud_node;
 mod config;
 pub mod console_format;
@@ -52,6 +53,7 @@ pub mod state_migration;
 pub(crate) mod tool_permissions;
 pub mod trigger_registrar;
 
+pub use build_info::stamp_git_sha;
 pub use config::NodeConfig;
 pub use node::Node;
 

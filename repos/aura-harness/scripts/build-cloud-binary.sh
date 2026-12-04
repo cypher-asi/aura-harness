@@ -28,6 +28,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AURA_HOME="${AURA_HOME:-$HOME/.aura}"
 OUT="${AURA_CLOUD_BINARY_OUT:-$AURA_HOME/cloud/bin/aura}"
 IMAGE="${AURA_CLOUD_BUILD_IMAGE:-rust:1-bookworm}"
+# The commit the binary is built from, stamped into it (`aura-app`'s
+# build.rs reads AURA_GIT_SHA first) so the node's `/health` names it.
+# Passed in rather than read by build.rs: the container mounts only this
+# project, without the repository's `.git`.
+AURA_GIT_SHA="${AURA_GIT_SHA:-$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || true)}"
+# An empty value would stop build.rs reading HEAD itself.
+if [ -n "$AURA_GIT_SHA" ]; then export AURA_GIT_SHA; else unset AURA_GIT_SHA; fi
 
 if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
   FORCE_DOCKER=1
@@ -73,6 +80,7 @@ build_docker() {
     -v "$ROOT":/src -w /src \
     -v aura-cloud-cargo-registry:/usr/local/cargo/registry \
     -e CARGO_TARGET_DIR=/src/target/cloud-docker \
+    -e AURA_GIT_SHA="${AURA_GIT_SHA:-}" \
     "$IMAGE" bash -c "
       set -e
       apt-get update -qq

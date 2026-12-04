@@ -52,3 +52,11 @@ pub mod threads;
 mod turn_calls;
 
 pub use long_run::parse_duration;
+
+/// The commit this build was made from: `AURA_GIT_SHA` as `build.rs`
+/// stamps it (or the environment set it while building); `None` outside
+/// a git checkout.
+#[must_use]
+pub fn git_sha() -> Option<&'static str> {
+    option_env!("AURA_GIT_SHA").filter(|sha| !sha.is_empty())
+}
