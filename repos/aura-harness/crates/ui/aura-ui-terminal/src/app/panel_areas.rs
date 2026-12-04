@@ -51,6 +51,9 @@ pub struct PanelAreas {
     pub new_project_row: Option<Rect>,
     /// The search row at the top of the agents panel's list
     pub list_search: Option<Rect>,
+    /// The cell the search row's caret stands in while keys go to it, as
+    /// last drawn
+    pub list_search_caret: Option<ratatui::layout::Position>,
     /// Header bar of the agents panel, up to its first icon
     pub agent_tabs: Option<Rect>,
     /// Where each of [`AgentsTab::ICON_TABS`] (ARCHIVE's box,

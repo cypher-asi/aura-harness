@@ -187,6 +187,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         render_below_chat(frame, &layout, app, main);
         render_popups(frame, chat, app, main);
         drop_covered(frame, app);
+        agents::place_search_cursor(frame, app);
     });
     app.drew_plain_code(plain.then_some(colored));
     // The right column slides on: draw the next frame too.
