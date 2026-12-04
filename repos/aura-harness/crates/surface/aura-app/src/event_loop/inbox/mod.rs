@@ -136,7 +136,10 @@ pub(super) use saved::{
     flush_saved, restore_saved, resume_prompt_for, resume_saved, save_due, save_paced, turn_ended,
 };
 pub(super) use starts::give_up_unstarted;
-pub(super) use withdraw::{take_back, take_withdrawn, withdraw};
+pub(super) use withdraw::{
+    give_up_cancelled, is_withdrawn_work, owes_live, take_back, take_withdrawn, withdraw,
+    NOT_STARTING,
+};
 
 /// Requests one thread between two agents carries; then they have to
 /// settle it some other way.

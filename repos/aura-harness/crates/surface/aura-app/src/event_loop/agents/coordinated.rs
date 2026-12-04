@@ -52,7 +52,43 @@ async fn act(
         MemberAction::Retry => retry(state, member).await,
         MemberAction::FallbackZos => fallback(state, member, PlanLimitFallback::Zos).await,
         MemberAction::FallbackOff => fallback(state, member, PlanLimitFallback::Off).await,
+        MemberAction::CancelStart => cancel_withdrawn_start(state, member).await,
     }
+}
+
+/// What the coordinator hears of a member stopped while it started.
+const STOPPED_STARTING: &str = "stopped before its first turn: its start was cancelled and \
+     anything it made is let go; your work for it was taken back: assign again to start it afresh";
+/// Why a cancelled start's other senders hear it stopped.
+const START_CANCELLED: &str = "its start was cancelled by its channel's coordinator";
+
+/// Cancel the start of `member`, whose coordinator took back its work,
+/// when nothing else waits for it: no one else's work, nothing queued but
+/// what was taken back.
+async fn cancel_withdrawn_start(
+    state: &mut LoopState<'_>,
+    member: AgentId,
+) -> Result<String, String> {
+    if !cloud::start_under_way(state, member) {
+        return Err(inbox::NOT_STARTING.to_string());
+    }
+    let only_withdrawn = state
+        .queued
+        .items()
+        .into_iter()
+        .filter(|(agent, _)| *agent == member)
+        .all(|(_, work)| match work {
+            crate::event_loop::turns::Work::Prompt { prompt, .. } => {
+                inbox::is_withdrawn_work(&state.hub, member, &prompt.text)
+            }
+            _ => false,
+        });
+    if !only_withdrawn || inbox::owes_live(&state.hub, member) {
+        return Err("It has other work waiting, so its start goes on.".to_string());
+    }
+    cloud::cancel_start(state, member, START_CANCELLED).await;
+    info!(%member, "A coordinator took back a starting member's only work; its start is cancelled");
+    Ok("It hadn't started, so its start was cancelled; anything it made is let go.".to_string())
 }
 
 /// Archive `member`, its task done. What it owes `by` is taken back
@@ -70,6 +106,8 @@ async fn archive(
     inbox::withdraw(&state.hub, by, member);
     for &id in &subtree {
         state.hub.inbox.take_interrupted(id);
+        // A start under way, at whatever step, is cancelled first.
+        cloud::cancel_start(state, id, inbox::ARCHIVED).await;
         if state.hub.recovery.release(id).is_some() {
             state.hub.inbox.unpark(id);
         }
@@ -99,15 +137,20 @@ fn archive_refusal(state: &LoopState<'_>, member: AgentId, subtree: &[AgentId]) 
     {
         return Some("it is working: `stop` it first, or wait until its turn ends".to_string());
     }
+    // A start is cancelled by the archive, and a cancelled one's letting
+    // go of its machine goes on by itself.
+    let starting = |id: AgentId| cloud::start_under_way(state, id);
+    let letting_go = |id: AgentId| cloud::is_letting_go(state, id);
     if subtree
         .iter()
-        .any(|&id| hub.status.is_starting(id) || state.cloud.is_moving(id))
+        .any(|&id| state.cloud.is_moving(id) && !starting(id) && !letting_go(id))
     {
-        return Some(
-            "it is starting or moving on a cloud machine; wait until it is done".to_string(),
-        );
+        return Some("it is moving between machines; wait until the move ends".to_string());
     }
-    if subtree.iter().any(|&id| state.queued.len(id) > 0) {
+    if subtree
+        .iter()
+        .any(|&id| state.queued.len(id) > 0 && !starting(id))
+    {
         return Some("work is queued for it: cancel that first, or let it run".to_string());
     }
     cloud::archive_refusal(state, subtree)
@@ -132,11 +175,18 @@ async fn unarchive(state: &mut LoopState<'_>, member: AgentId) -> Result<String,
     Ok("back from the archive, free for work".to_string())
 }
 
-/// Stop `member`'s turn, here or on its machine. What `by` asked of it is
-/// taken back first ([`inbox::take_back`]), so the stopped turn's giving
-/// up tells `by` nothing; others it owes hear it stopped.
+/// Stop `member`'s turn, here or on its machine, or its start at whatever
+/// step it is. What `by` asked of it is taken back first
+/// ([`inbox::take_back`]), so the stopped turn's giving up tells `by`
+/// nothing; others it owes hear it stopped.
 async fn stop(state: &mut LoopState<'_>, by: AgentId, member: AgentId) -> Result<String, String> {
     if !state.hub.is_running(member) && !state.cloud.is_running(member) {
+        if cloud::start_under_way(state, member) {
+            inbox::take_back(&state.hub, by, member);
+            cloud::cancel_start(state, member, START_CANCELLED).await;
+            info!(%member, coordinator = %by, "A coordinator stopped a member's start");
+            return Ok(STOPPED_STARTING.to_string());
+        }
         let why = if state.hub.is_working(member) {
             "its machine is busy outside a turn, which can't be stopped from here"
         } else {
@@ -219,7 +269,10 @@ fn chat_line(action: MemberAction, reason: Option<&str>) -> String {
             "archived this member; it is under ARCHIVED in the channel's MEMBERS"
         }
         MemberAction::Unarchive => "brought this member back from the Archive",
-        MemberAction::Stop => "stopped this member's turn",
+        MemberAction::Stop => "stopped this member",
+        MemberAction::CancelStart => {
+            "took back this member's only work before it started, so its start was cancelled"
+        }
         MemberAction::Retry => "had this member try again now",
         MemberAction::FallbackZos => {
             "let this member go on with zOS credits at its Claude plan's limit, with the \

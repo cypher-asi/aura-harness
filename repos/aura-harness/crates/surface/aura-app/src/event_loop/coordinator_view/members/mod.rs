@@ -48,10 +48,11 @@ const NOT_COORDINATOR: &str = "only a channel's coordinator acts on its members"
 pub(crate) fn definition() -> ToolDefinition {
     ToolDefinition::new(
         MANAGE_MEMBERS_TOOL_NAME,
-        "Act on members of your channel: `archive` finished ones, `unarchive`, `stop` a turn \
-         (your work for it is taken back), `retry` a held one now, `fallback_zos` let one go on \
-         with zOS credits at its Claude plan's limit (costs money: only with `user_approved` \
-         once the user said yes), `fallback_off`. Their chats are told.",
+        "Act on members of your channel: `archive` finished or still-starting ones, \
+         `unarchive`, `stop` a turn or a start at any step (its machine is let go; your work \
+         for it is taken back), `retry` a held one now, `fallback_zos` let one go on with zOS \
+         credits at its Claude plan's limit (costs money: only with `user_approved` once the \
+         user said yes), `fallback_off`. Their chats are told.",
         json!({
             "type": "object",
             "properties": {
