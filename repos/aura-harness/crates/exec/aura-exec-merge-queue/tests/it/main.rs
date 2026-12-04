@@ -10,6 +10,7 @@ mod conflicts;
 mod credit;
 mod fetch_refs;
 mod git_integration;
+mod github_lag;
 mod landed_entries;
 mod lease;
 mod live_feed;

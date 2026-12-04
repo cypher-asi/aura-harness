@@ -9,8 +9,10 @@
 //!    entry that can't join (it conflicts, its commit is gone, it is on
 //!    the target already) ends the chain; it runs on its own later.
 //! 3. Run the checks once, on the chain's tip.
-//! 4. Passed: move each PR's branch to its own link, read every PR again,
-//!    check the target didn't move, and push the tip to the target, once.
+//! 4. Passed: move each PR's branch to its own link, read every PR again
+//!    (waiting up to about 30 seconds for GitHub to show those pushes,
+//!    [`super::settle`]), check the target didn't move, and push the tip
+//!    to the target, once.
 //!
 //! ## Invariants
 //!
@@ -24,6 +26,7 @@
 //!   ([`super::LAND_ATTEMPTS`]).
 
 use super::pull_request::{forge_stop, status};
+use super::settle::{read_after_push, SETTLE_WAITS};
 use super::{GitIntegrator, Step, Stop, LAND_ATTEMPTS, TARGET_REF};
 use crate::batch::BatchOutcome;
 use crate::entry::{short_sha, MergeEntry};
@@ -315,15 +318,27 @@ impl GitIntegrator {
 }
 
 /// Whether every PR of `chain` is still open at its link. One that was
-/// closed, merged or pushed to since ends the batch, unlanded.
+/// closed, merged or pushed to since ends the batch, unlanded. GitHub
+/// showing the queue's own push late is waited out
+/// ([`read_after_push`]), so a stale read doesn't end a passed batch.
 async fn prs_ready(forge: &dyn Forge, chain: &[Link]) -> Step<bool> {
     for link in chain {
         let Some(pr) = &link.pr else {
             continue;
         };
-        let now = forge.pr(pr.pr.number).await.map_err(forge_stop)?;
+        let number = pr.pr.number;
+        let now = read_after_push(forge, number, &link.merged, &link.entry.head, &SETTLE_WAITS)
+            .await
+            .map_err(forge_stop)?;
         if now.state != PrState::Open || now.head != link.merged {
-            tracing::info!(entry = %link.entry.id, pr = pr.pr.number, "A PR changed while its batch was tested; landing nothing");
+            tracing::info!(
+                entry = %link.entry.id,
+                pr = number,
+                state = ?now.state,
+                head = %short_sha(&now.head),
+                link = %short_sha(&link.merged),
+                "A PR changed while its batch was tested; landing nothing"
+            );
             return Ok(false);
         }
     }

@@ -110,9 +110,9 @@ impl Processor {
         match outcome {
             BatchOutcome::Landed(outcomes) => self.batch_landed(ids, outcomes).await,
             BatchOutcome::Failed { tried, failure } => {
-                tracing::info!(tried, reason = %failure.reason.lines().next().unwrap_or_default(), "A batch failed; testing fewer together");
+                let why = failed_batch_note(tried, &failure);
+                tracing::info!(tried, reason = %failure.reason.lines().next().unwrap_or_default(), tests = %failure.tests.join(", "), "A batch failed; testing fewer together");
                 self.planner().failed(tried);
-                let why = format!("its batch of {tried} failed; testing fewer together");
                 self.put_back(ids, why).await
             }
             BatchOutcome::Held(hold) => self.batch_held(ids, hold).await,
@@ -200,5 +200,52 @@ impl Processor {
             .await?;
         self.queue.announce(QueueEvent::Changed);
         Ok(Vec::new())
+    }
+}
+
+/// Most failing tests a failed batch's note names.
+const NOTE_TESTS: usize = 5;
+
+/// What the entries of a failed batch of `tried` say while they wait:
+/// that it failed, and the tests that failed in it, so a test that
+/// fails only under a batch's load is named where the entries show.
+fn failed_batch_note(tried: usize, failure: &crate::report::Failure) -> String {
+    let mut note = format!("its batch of {tried} failed; testing fewer together");
+    if failure.tests.is_empty() {
+        return note;
+    }
+    let named: Vec<&str> = failure
+        .tests
+        .iter()
+        .take(NOTE_TESTS)
+        .map(String::as_str)
+        .collect();
+    note.push_str(&format!("; failing tests: {}", named.join(", ")));
+    let more = failure.tests.len().saturating_sub(NOTE_TESTS);
+    if more > 0 {
+        note.push_str(&format!(" and {more} more"));
+    }
+    note
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::*;
+    use crate::report::{Failure, FailureKind};
+
+    #[test]
+    fn a_failed_batch_names_its_failing_tests_when_it_has_them() {
+        let mut failure = Failure::new(FailureKind::Check, "tests failed");
+        assert_eq!(
+            failed_batch_note(4, &failure),
+            "its batch of 4 failed; testing fewer together"
+        );
+        failure.tests = vec!["a::one".to_string(), "b::two".to_string()];
+        assert_eq!(
+            failed_batch_note(4, &failure),
+            "its batch of 4 failed; testing fewer together; failing tests: a::one, b::two"
+        );
+        failure.tests = (1..=7).map(|n| format!("t{n}")).collect();
+        assert!(failed_batch_note(2, &failure).ends_with("t1, t2, t3, t4, t5 and 2 more"));
     }
 }
