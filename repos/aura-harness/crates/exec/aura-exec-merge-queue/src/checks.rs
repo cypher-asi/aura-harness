@@ -37,6 +37,9 @@ pub struct CheckFailure {
     pub reason: String,
     /// It ran past its time limit and was killed
     pub timed_out: bool,
+    /// It ran to its end and exited with a failure: the check's own
+    /// verdict, not a check that couldn't start, be waited for or finish
+    pub exited: bool,
 }
 
 /// Run `command` through `sh -c` in `dir`, within `timeout`, writing its
@@ -59,6 +62,7 @@ pub async fn run_check_on(
         command: command.to_string(),
         reason,
         timed_out: false,
+        exited: false,
     };
     let mut child = spawn(dir, command, log, env)
         .await
@@ -91,10 +95,13 @@ pub async fn run_check_on(
     let code = status
         .code()
         .map_or_else(|| "a signal".to_string(), |code| format!("exit {code}"));
-    Err(failure(format!(
-        "ended with {code}:\n{}",
-        tail(&read_tail(log).await)
-    )))
+    Err(CheckFailure {
+        exited: true,
+        ..failure(format!(
+            "ended with {code}:\n{}",
+            tail(&read_tail(log).await)
+        ))
+    })
 }
 
 async fn spawn(
@@ -256,6 +263,7 @@ mod tests {
             .0
             .unwrap_err();
         assert!(failure.timed_out);
+        assert!(!failure.exited, "no verdict of its own");
         assert!(
             failure.reason.starts_with("check timed out after 100 ms"),
             "{}",
@@ -271,6 +279,7 @@ mod tests {
             .0
             .unwrap_err();
         assert!(!failure.timed_out);
+        assert!(failure.exited, "its own verdict");
     }
 
     #[test]
