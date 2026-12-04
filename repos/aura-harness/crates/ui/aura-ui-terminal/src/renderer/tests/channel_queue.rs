@@ -167,9 +167,13 @@ fn test_queue_lists_every_merge_newest_first_four_rows_each() {
         "why it failed"
     );
     assert!(
-        rows[merged + 3].contains("commit q1abc1"),
-        "no PR: its commit, said as one"
+        rows[merged + 3].contains("landed as 9f8e7d6"),
+        "the commit it landed as: {}",
+        rows[merged + 3]
     );
+    for (top, id) in [(running, "q3 · "), (failed, "q2 · "), (merged, "q1 · ")] {
+        assert!(rows[top + 2].contains(id), "its id: {}", rows[top + 2]);
+    }
     // A merge that ran once does not count its attempts; one that ran
     // twice does, on the third row, which a narrow panel cuts.
     let failed_state = app.open_channel_queue().unwrap().entries[1].clone();
@@ -255,10 +259,8 @@ fn test_entries_running_together_say_they_run_as_a_batch() {
     let testing = line_with(&rows, "testing-one");
     // Four run: each says so, and how long it has run.
     let said = &rows[testing + 2];
-    assert!(said.contains("testing in batch of 4 · 2"), "{said}");
-    let batches = rows
-        .iter()
-        .filter(|row| row.contains("testing in batch of 4"));
+    assert!(said.contains("in batch of 4 · 2"), "{said}");
+    let batches = rows.iter().filter(|row| row.contains("in batch of 4"));
     assert_eq!(batches.count(), 4);
 }
 
@@ -452,7 +454,7 @@ fn test_an_open_entry_says_what_it_waits_for_and_the_detail_where_it_came_from()
     open_entry(&mut app, "lexer");
     let rows = render_rows_sized(&mut app, 140, TALL);
     assert!(rows[line_with(&rows, "Found")].contains("on GitHub"));
-    assert!(rows[line_with(&rows, "Commit")].contains("q3abc1"));
+    assert!(rows[line_with(&rows, "Pushed")].contains("q3abc1"));
     assert!(rows[line_with(&rows, "Overlaps")].contains("fix/escapes"));
 }
 

@@ -231,7 +231,7 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
         info.fact("Found", "on GitHub", Value::Quiet);
     }
     if !entry.head.trim().is_empty() {
-        info.fact("Commit", entry.head.trim(), Value::Quiet);
+        info.fact("Pushed", entry.head.trim(), Value::Quiet);
     }
     time_fact(info, "Queued", &entry.queued_at, marks);
     if let Some(started) = entry.started_at.as_deref() {
@@ -244,7 +244,7 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
         info.fact("Attempts", &entry.attempts.to_string(), Value::Plain);
     }
     if let Some(merged) = entry.merged.as_deref().filter(|sha| !sha.is_empty()) {
-        info.fact("Merged", merged, Value::Quiet);
+        info.fact("Landed", merged, Value::Quiet);
     }
     if let Some(pr) = entry.pr.as_deref().filter(|pr| !pr.trim().is_empty()) {
         let hovered = marks.next_hovered();

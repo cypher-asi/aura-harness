@@ -13,11 +13,11 @@
 //!
 //!  ●  queue-agent-links-rus206          RUS206
 //!     aura/queue-agent-links-rus206
-//!     testing in batch of 3 · 2 min
+//!     q16 · in batch of 3 · 2 min
 //!     PR #244 · harness: testing with nextest
 //!  ●  fix-parser-rus201                 RUS201
 //!     aura/fix-parser-rus201
-//!     failed 5 minutes ago · attempt 2
+//!     q15 · failed 5 minutes ago · attempt 2
 //!     parser::escapes
 //! 150 older merges
 //!

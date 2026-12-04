@@ -10,15 +10,17 @@
 //!    drops the code first, then the last actions, so the title keeps
 //!    [`MIN_TITLE`] columns; the keys and the detail still have them all;
 //! 2. the branch, a link to it on GitHub when the repo is there;
-//! 3. its state and timing: `queued 3 minutes ago`, `testing in batch of
-//!    3 · 2 min`, `landed 5 minutes ago · merge b9905703`, `failed 5
-//!    minutes ago · attempt 2`;
+//! 3. its id, which other entries' rows name it by, then its state and
+//!    timing: `q855 · queued 3 minutes ago`, `in batch of 3 · 2
+//!    min`, `landed 5 minutes ago`, `failed 5 minutes ago · attempt 2`;
 //! 4. why it stopped, for a failed or parked entry (its first failing
 //!    test, else what happened), cut with `…`; else its PR, a link, and
 //!    for an open entry what it waits for (`PR #244 · waits behind q16`,
-//!    `being built and tested on the cloud runner`); a finished one
-//!    without a PR reads `commit 0123abcd`. Where it was found and what it
-//!    overlaps are the detail's.
+//!    `being built and tested on the cloud runner`); a landed one
+//!    names the commit it became on the target, `landed as 5c896bb4`, and
+//!    another finished one without a PR the branch head it was pushed at,
+//!    `pushed 0123abcd`. Where it was found and what it overlaps are the
+//!    detail's.
 //!
 //! Rows 2 to 4 are `detail_row`s under the title, in the list's second
 //! tier. The whole entry takes one fill when lit. Only the dot is colored, and the agent link
@@ -418,8 +420,15 @@ fn last_row(
         parts.push(waiting.trim().to_string());
     }
     let head = entry.head.trim();
-    if parts.is_empty() && !head.is_empty() {
-        parts.push(format!("commit {head}"));
+    let merged = entry
+        .merged
+        .as_deref()
+        .map(str::trim)
+        .filter(|sha| !sha.is_empty());
+    match merged.filter(|_| entry.state == MergeStateView::Merged) {
+        Some(sha) => parts.push(format!("landed as {sha}")),
+        None if parts.is_empty() && !head.is_empty() => parts.push(format!("pushed {head}")),
+        None => {}
     }
     let mut line = detail_row(ctx.width, "", &parts.join(" · "), (bg, style), ctx.theme);
     if let (Some(pr), Some(text)) = (pr, pr_text) {
