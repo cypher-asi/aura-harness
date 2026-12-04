@@ -2,7 +2,7 @@
 //! build and costs) and the QUEUE tab says of it, kept as its polls find
 //! them.
 
-use crate::event_loop::channels::system::RunnerSays;
+use crate::event_loop::programmed::{RunnerFacts, RunnerSays};
 use aura_config::MachineSize;
 use aura_core_types::PriceRates;
 use aura_engine_cloud::provider::{MachineStatus, VmProvider};
@@ -32,6 +32,8 @@ pub(super) struct Shown {
     trouble: Option<String>,
     /// The build its node runs, once it was linked
     build: Option<RunnerBuild>,
+    /// When its machine last came up, Unix milliseconds
+    started_ms: Option<u64>,
 }
 
 /// The build a runner's node runs: the commit its `/health` names, and
@@ -82,6 +84,7 @@ impl Shown {
             heard_at: None,
             trouble: None,
             build: None,
+            started_ms: None,
         }
     }
 
@@ -107,6 +110,7 @@ impl Shown {
         self.meter = Some(SpendMeter::new(size, rates));
         self.currency.clone_from(&rates.currency);
         self.failed = false;
+        self.started_ms = u64::try_from(chrono::Utc::now().timestamp_millis()).ok();
         self.journal("queue_runner_started", None);
     }
 
@@ -224,6 +228,7 @@ impl Shown {
             None => (String::new(), String::new()),
         };
         RunnerRow {
+            code: String::new(),
             repo: self.repo.clone(),
             machine: self.machine.clone().unwrap_or_default(),
             size: self.size.map(|size| size.as_spec()).unwrap_or_default(),
@@ -247,7 +252,8 @@ impl Shown {
     /// or why they wait and how to land them here instead.
     pub(super) fn line(&self) -> String {
         let machine = self.machine.as_deref().unwrap_or_default();
-        let here = "Stop it on the HOST tab (/cloud stop-runner) to land them on this computer.";
+        let here =
+            "Stop its merge-runner in AGENTS (/cloud stop-runner) to land them on this computer.";
         if let (Some(trouble), false) = (&self.trouble, self.is_stopped()) {
             return trouble.clone();
         }
@@ -284,6 +290,18 @@ impl Shown {
 }
 
 impl Shown {
+    /// What its programmed agent's instance is made from.
+    pub(super) fn facts(&self) -> RunnerFacts {
+        RunnerFacts {
+            state: self.state,
+            machine: self.machine.clone(),
+            started_ms: self.started_ms,
+            trouble: self.trouble.is_some() && !self.is_stopped(),
+            stoppable: !self.is_stopped() || self.stopped_by_app(),
+            says: self.says(),
+        }
+    }
+
     /// What its member row in MEMBERS says: where merges land, or in red
     /// why they wait.
     pub(super) fn says(&self) -> RunnerSays {

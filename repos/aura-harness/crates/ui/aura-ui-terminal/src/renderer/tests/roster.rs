@@ -300,6 +300,7 @@ fn roster_app(definitions: &[(&str, Option<&str>)]) -> crate::App {
                 name: name.to_string(),
                 description: format!("What {name} does"),
                 abbreviation: abbreviation.map(str::to_string),
+                programmed: None,
             })
             .collect(),
     ));

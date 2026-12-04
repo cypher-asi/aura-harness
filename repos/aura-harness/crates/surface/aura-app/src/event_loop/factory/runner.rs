@@ -30,7 +30,6 @@
 //!
 //! [`CloudHub::start_queue_runner`]: aura_engine_cloud::hub::CloudHub::start_queue_runner
 
-use crate::event_loop::channels::system::RunnerSays;
 use crate::event_loop::subagents::AgentHub;
 use aura_config::{QueueRunnerConfig, RunnerIdle};
 use aura_engine_cloud::hub::CloudHub;
@@ -58,7 +57,8 @@ mod status;
 mod supervisor;
 mod update;
 
-pub(crate) use host::{rows, stop_all, stoppable};
+pub(super) use host::update_of;
+pub(crate) use host::{rows, stop_all, stop_repo};
 
 /// How often the runner is polled while entries wait or run.
 pub(super) const BUSY_POLL: Duration = Duration::from_secs(15);
@@ -87,6 +87,8 @@ fn cloud() -> Option<Arc<CloudHub>> {
 
 /// One repo's runner, from the hub.
 pub(super) struct RunnerHook {
+    /// Its repo's key, its common dir, which its programmed instance has
+    key: String,
     config: QueueRunnerConfig,
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
@@ -157,6 +159,7 @@ impl RunnerHook {
             lease = lease.with_git_credentials(credentials);
         }
         Self {
+            key: host::repo_key(repo),
             config,
             lease: Arc::new(lease),
             gate,
@@ -179,11 +182,6 @@ impl RunnerHook {
     /// they wait.
     pub(super) fn line(&self) -> String {
         lock(&self.status).line()
-    }
-
-    /// What the runner's member row in MEMBERS says of it.
-    pub(super) fn says(&self) -> RunnerSays {
-        lock(&self.status).says()
     }
 
     /// When a poll last reached the runner, Unix seconds.
@@ -459,7 +457,7 @@ fn fill_origin(agents: &AgentHub, origin: &Origin) -> Option<Origin> {
 }
 
 /// The repo's name as its row shows it: its folder's name.
-fn repo_name(repo: &RepoPaths) -> String {
+pub(super) fn repo_name(repo: &RepoPaths) -> String {
     repo.top.file_name().map_or_else(
         || repo.top.display().to_string(),
         |name| name.to_string_lossy().into_owned(),

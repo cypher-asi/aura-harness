@@ -34,6 +34,17 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             let watch = crate::event_loop::factory::service::Watch { on, entry };
             crate::event_loop::factory::service::watch_runner(state.commands, channel_id, watch);
         }
+        UiEvent::Programmed(aura_ui::events::ProgrammedAction::Stop { code }) => {
+            let commands = state.commands.clone();
+            tokio::spawn(async move {
+                let note = crate::event_loop::programmed::stop(&code).await;
+                let message =
+                    aura_ui::events::MessageData::new(aura_ui::events::MessageRole::System, note);
+                let _ = commands
+                    .send(aura_ui::UiCommand::ShowMessage(message))
+                    .await;
+            });
+        }
         channel_event => channel(state, channel_event).await,
     }
 }

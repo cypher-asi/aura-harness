@@ -255,11 +255,13 @@ impl Demo {
                 name: "reviewer".into(),
                 description: "Reviews a diff for bugs and missing tests.".into(),
                 abbreviation: Some("REV".into()),
+                programmed: None,
             },
             AgentDefinitionSummary {
                 name: "researcher".into(),
                 description: "Reads docs and code to answer a question.".into(),
                 abbreviation: Some("RES".into()),
+                programmed: None,
             },
         ]))
         .await;

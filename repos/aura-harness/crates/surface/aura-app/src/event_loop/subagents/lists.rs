@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_loop::programmed;
 use crate::event_loop::titles;
 
 impl AgentHub {
@@ -9,37 +10,57 @@ impl AgentHub {
     }
 
     /// Rows for the roster (the agents panel's Agents tab), each with its
-    /// abbreviation. Definitions without one yet reserve it now, in roster
-    /// order (see [`AgentRegistry::reserve_prefixes`]); when that cannot
-    /// be saved the roster still shows them, and the next save keeps them.
+    /// abbreviation: the LLM agents, then the programmed ones
+    /// ([`crate::event_loop::programmed`]). Definitions without one yet
+    /// reserve it now, in roster order (see
+    /// [`AgentRegistry::reserve_prefixes`]); when that cannot be saved the
+    /// roster still shows them, and the next save keeps them. A user's
+    /// definition named as a programmed agent is left out.
     pub fn definition_summaries(&self) -> Vec<AgentDefinitionSummary> {
         let mut summaries: Vec<AgentDefinitionSummary> = lock(&self.definitions)
             .all()
             .iter()
+            .filter(|d| {
+                let reserved = programmed::is_reserved(&d.name);
+                if reserved {
+                    tracing::warn!(definition = %d.name, "An agent definition has a programmed agent's name; it is left out");
+                }
+                !reserved
+            })
             .map(|d| AgentDefinitionSummary {
                 name: d.name.clone(),
                 description: d.description.clone(),
-                abbreviation: None,
+                ..AgentDefinitionSummary::default()
             })
             .collect();
-        let names: Vec<&str> = summaries.iter().map(|s| s.name.as_str()).collect();
-        let abbreviations = {
-            let mut registry = lock(&self.registry);
-            registry.reserve_prefixes(&names).or_else(|error| {
+        let mut names: Vec<&str> = summaries.iter().map(|s| s.name.as_str()).collect();
+        names.extend(programmed::names());
+        let mut abbreviations = self.reserve_abbreviations(&names);
+        let ours = abbreviations.split_off(summaries.len().min(abbreviations.len()));
+        for (summary, abbreviation) in summaries.iter_mut().zip(abbreviations) {
+            summary.abbreviation = Some(abbreviation);
+        }
+        programmed::set_prefixes(&ours);
+        summaries.extend(programmed::summaries(&ours));
+        summaries
+    }
+
+    /// The abbreviations of the definitions `names`, reserved now where
+    /// they have none; empty when the registry can't give them.
+    fn reserve_abbreviations(&self, names: &[&str]) -> Vec<String> {
+        let mut registry = lock(&self.registry);
+        registry
+            .reserve_prefixes(names)
+            .or_else(|error| {
                 tracing::warn!(
                     error = %format!("{:#}", anyhow::Error::from(error)),
                     "could not save the permanent agents' abbreviations"
                 );
                 // Reserved in memory all the same, so asking again
                 // reserves nothing new and saves nothing.
-                registry.reserve_prefixes(&names)
+                registry.reserve_prefixes(names)
             })
-        }
-        .unwrap_or_default();
-        for (summary, abbreviation) in summaries.iter_mut().zip(abbreviations) {
-            summary.abbreviation = Some(abbreviation);
-        }
-        summaries
+            .unwrap_or_default()
     }
 
     /// Rows for the Agents panel, without the members of channels that

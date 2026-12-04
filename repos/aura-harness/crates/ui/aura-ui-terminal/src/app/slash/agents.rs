@@ -75,7 +75,7 @@ impl App {
             .definitions
             .items
             .iter()
-            .find(|d| d.name.eq_ignore_ascii_case(arg))
+            .find(|d| d.programmed.is_none() && d.name.eq_ignore_ascii_case(arg))
             .map(|d| d.name.clone());
         match name {
             Some(name) => self.instantiate_definition(&name),
@@ -84,6 +84,7 @@ impl App {
                     .definitions
                     .items
                     .iter()
+                    .filter(|d| d.programmed.is_none())
                     .map(|d| d.name.as_str())
                     .collect();
                 self.notifications.show(Some((

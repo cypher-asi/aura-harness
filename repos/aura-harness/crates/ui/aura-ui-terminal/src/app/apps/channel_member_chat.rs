@@ -14,7 +14,7 @@
 
 use crate::app::mentions::member_role;
 use crate::app::App;
-use crate::events::{AgentSummary, SystemMember};
+use crate::events::{AgentSummary, ProgrammedAgent};
 use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
@@ -77,7 +77,7 @@ impl App {
         };
         self.select_channel_member(index);
         if let Some(system) = system {
-            if system == SystemMember::MergeRunner {
+            if system == ProgrammedAgent::MergeRunner {
                 self.open_merge_runner();
             }
             return;

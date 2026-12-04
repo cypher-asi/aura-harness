@@ -10,6 +10,7 @@ use tempfile::TempDir;
 
 mod lifecycle;
 mod naming;
+mod programmed;
 mod prompts;
 mod skills;
 mod spawn;

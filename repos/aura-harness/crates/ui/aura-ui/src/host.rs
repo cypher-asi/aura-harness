@@ -159,6 +159,10 @@ pub struct HostRow {
 /// The merge queue's cloud runner, as the HOST tab lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerRow {
+    /// Its programmed agent instance's code (`MRU1`), which names it in
+    /// AGENTS; empty before it has one.
+    #[serde(default)]
+    pub code: String,
     /// The repository it lands for (`owner/name`).
     pub repo: String,
     /// Its machine (`aura-queue-1a2b3c4d`), once there is one.

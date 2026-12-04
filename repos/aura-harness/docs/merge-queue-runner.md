@@ -59,11 +59,13 @@ Status:
   runner at once; a build the runner still isn't on after its upgrade is
   tried again every 6 hours. A node from before the drain call keeps its
   build until it is idle.
-- The HOST tab's MERGE QUEUE RUNNER row (state, size, the build its node
-  runs and whether that is this app's, cost per hour and today's
-  estimated spend; §3, "Reading a runner from outside") and **stop
-  queue runner** (`x`,
-  `/cloud stop-runner`): `RunnerLink::stop` has the runner release the
+- The runner is a programmed agent's instance (`docs/programmed-agents.md`):
+  `merge-runner` in AGENTS, an instance per repo (`MRU1`) with its state,
+  machine, start and log. The HOST tab's MERGE QUEUE RUNNER row, named by
+  that code (state, size, the build its node runs and whether that is
+  this app's, cost per hour and today's estimated spend; §3, "Reading a
+  runner from outside"), and **Stop** on the instance (or
+  `/cloud stop-runner` for every repo): `RunnerLink::stop` has the runner release the
   lease and hands its queue to the hub, whose gate opens, and the
   machine hibernates (`queue_runner::status::stop`). The QUEUE tab says
   under the repo where merges land, or why they wait.
@@ -446,7 +448,7 @@ opening anything; and the run's whole output when that isn't enough.
   branch and head.
 - **The merge runner's panel.** Clicking the MERGE RUNNER row opens a
   panel over the chat, as a member's row opens its chat
-  (`DetailView::MergeRunner`), headed `MERGE RUNNER  MQ · SYSTEM ·
+  (`DetailView::MergeRunner`), headed `MERGE RUNNER  MRU1 · PROGRAMMED ·
   #zode`. It shows where merges land, what runs now, what waits and when
   the runner was last heard; `RECENT`, the newest 12 queueings, starts
   and ends, read off the entries; then each run (the newest 3 finished,
@@ -617,7 +619,7 @@ switch-over, the new owner starts from the union of both (§6).
 | Runner unreachable, lease still live | The hub keeps journalling pushes and retrying. It doesn't land, because the runner may still be landing behind a network partition. |
 | Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
 | Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
-| Runner stopped (HOST tab, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
+| Runner stopped (its instance's Stop in AGENTS, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
 | Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left and its lease run out, the app's supervisor recycles the runner (§4 item 5). |
 | The app recycles a runner | A start of the same spec only answers with the runner the node already runs, stuck or not, and a stuck node may not answer a restart (`POST /v1/queue/restart` is still served, but nothing relies on it). So a recycle works on the machine: hibernate, wait until asleep, wake with the hub's build installed, claim, start. The new runner takes its own lease back (same owner, kept on disk) and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. Two recycles that land nothing hand the queue back to the hub, which takes the lease once it expired. |
 

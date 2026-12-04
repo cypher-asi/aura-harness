@@ -180,8 +180,8 @@ fn buttons(actions: &[HostAction], hovered: Option<usize>) -> Vec<(&'static str,
 }
 
 /// The merge queue runners' rows, under their own heading, in the list
-/// rows the PROJECT hosts use: the repository, then its machine, size,
-/// state, build and costs.
+/// rows the PROJECT hosts use: its merge-runner instance's code and the
+/// repository, then its machine, size, state, build and costs.
 fn runner_lines(info: &mut Info, runners: &[crate::host::RunnerRow]) {
     if runners.is_empty() {
         return;
@@ -202,7 +202,12 @@ fn runner_lines(info: &mut Info, runners: &[crate::host::RunnerRow]) {
             "{machine}{} · {}{build} · {} · {}",
             row.size, row.state, row.per_hour, row.today
         );
-        info.item(&row.repo, Some(&detail));
+        let name = if row.code.is_empty() {
+            row.repo.clone()
+        } else {
+            format!("{} {}", row.code, row.repo)
+        };
+        info.item(&name, Some(&detail));
     }
 }
 

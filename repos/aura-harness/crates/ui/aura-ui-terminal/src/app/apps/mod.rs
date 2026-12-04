@@ -44,6 +44,7 @@ mod channel_member_chat;
 mod channels;
 mod empty;
 pub(crate) mod integrations;
+mod programmed;
 mod projects;
 mod remembered;
 mod roster;
