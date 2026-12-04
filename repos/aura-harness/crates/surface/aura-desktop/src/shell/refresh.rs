@@ -158,6 +158,7 @@ impl Shell {
         ChatInputs {
             selection: self.chat_selection(),
             hovered_link: self.chat_link_hover(),
+            hovered_plan: self.chat_plan_hover(),
             composing,
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
@@ -303,6 +304,7 @@ pub(super) fn canvas_of<'a>(
 pub(super) struct ChatInputs {
     selection: Option<(crate::chat::select::Mark, crate::chat::select::Mark)>,
     hovered_link: Option<(u64, usize)>,
+    hovered_plan: Option<u64>,
     composing: bool,
     colors: crate::chat::ChatColors,
     slide: f32,
@@ -338,6 +340,7 @@ pub(super) fn chat_of<'a>(
         slide: with.slide,
         selection: with.selection,
         hovered_link: with.hovered_link,
+        hovered_plan: with.hovered_plan,
         input,
         now: with.now,
     })

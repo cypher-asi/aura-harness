@@ -45,6 +45,9 @@ which re-exports the rest.
 | `button_text` | `muted`, no fill | A button at rest. |
 | `button_hover` | `list_primary` on `surface_hover` | A button under the pointer. |
 | `button_done` | `success` | A button that just worked, such as a copy button's check. |
+| `card_fill` | `surface` | A card's inside, a shade lighter than the chat: the plan card. |
+| `card_hover` | `surface_hover` | A card's inside under the pointer, the fill a button lights with. |
+| `card_border` | `faint` | A card's rounded border. |
 
 ## Components
 
@@ -104,6 +107,26 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   button shows the check at once, and the tick reverts it after
   `COPIED_FLASH`. A button something is drawn over is dropped, so a menu
   takes the click.
+- **`PlanCard`** (`plan_card/`): a plan the agent wrote or is writing,
+  shown in the chat in place of its `create_plan` step, as a block of
+  its own. A small muted label, `Creating plan...` while the call runs
+  (swept by the working line's shimmer) then `Created Plan`, over the
+  plan's title in larger regular text, and `Icon::Submenu`'s chevron on
+  the right, in a rounded card across the chat's column: `card_border`
+  round `card_fill`, `card_hover` under the pointer with the chevron in
+  `list_primary`, and a hand cursor on the desktop. `PlanCard::of` reads
+  a step (a failed or denied call is no card, and stays a step);
+  `lines` gives the terminal's four rows, `light` lights them. The
+  desktop paints it from `Element::PlanCard`
+  (`surface/aura-desktop/src/chat/plan_card/`), its label's glyphs
+  tagged `Motion::Shimmer` while it is written, the chevron centred
+  between label and title. A click on any of it opens the plan dialog
+  (`Dialog::Plan`, `ChatAction::OpenPlan`).
+- **`Modal::closable`** (`modal/`): a close button on a dialog's top
+  border, a small icon `Button` of `Icon::Close` one column in from the
+  corner, `button_hover` while the pointer is on it. `ModalArea::close`
+  says where it went; a press on it closes the dialog as Esc does. The
+  plan dialog has one.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these.
@@ -129,6 +152,23 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   switches at once.
 
 ## Decisions
+- A plan the agent writes shows as a plan card, not as a `create_plan`
+  step in its group of steps, and nothing else says planning started:
+  the software factory's "Planning first" note is gone. The label keeps
+  the user's wording, `Creating plan...` with three dots, though the
+  working line ends in `…`.
+- What a terminal cannot do the card does the nearest way: a box of
+  rounded line characters for the rounded card, the chevron at the end
+  of the title's row rather than centred between two rows, the shimmer
+  cell by cell, and the plan dialog drawn on the grid as every dialog
+  is (on the desktop too, over the native chat).
+- The plan dialog reads the saved plan file when this computer has it
+  inside the sandbox, so its to-dos stand as they do now; otherwise (a
+  cloud agent's plan, or one still being written) it reads the
+  `create_plan` call's arguments (`PlanDoc::from_call`), and reads again
+  when the call changes while it is open. It scrolls as help does, and
+  closes on Esc or any other key, a press off its box, or its close
+  button.
 
 These were open questions, settled here. Change them here first.
 

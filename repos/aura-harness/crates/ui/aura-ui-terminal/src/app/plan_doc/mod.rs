@@ -8,6 +8,7 @@
 //! and todos from the frontmatter, and any other Markdown file reads as its
 //! own body under a title from its first heading or its file name.
 
+mod call;
 mod facts;
 mod follow;
 mod frontmatter;

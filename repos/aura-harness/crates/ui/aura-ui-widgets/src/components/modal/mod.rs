@@ -31,7 +31,10 @@ pub use backdrop::backdrop;
 pub use parts::{caret_line, choice_line, list_item, popup_block};
 
 use super::info::{truncate_line, wrap};
+use super::{Button, ButtonContent};
+use crate::design::ButtonSize;
 use crate::themes::Theme;
+use aura_ui::icon::Icon;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -42,6 +45,7 @@ use ratatui::{
         Widget,
     },
 };
+use unicode_width::UnicodeWidthStr;
 
 /// Columns of most dialogs, their border included.
 pub const STANDARD_WIDTH: u16 = 64;
@@ -67,6 +71,11 @@ const MARGIN_X: u16 = 2;
 
 /// Rows left clear between the box and the top and bottom of the screen.
 const MARGIN_Y: u16 = 1;
+
+/// Columns of the top border a close button needs besides its own and
+/// the title's: the corners, the blanks round the title, and a stretch
+/// of border between them.
+const CLOSE_ROOM: u16 = 8;
 
 /// Most rows a status wraps to.
 const STATUS_ROWS: usize = 3;
@@ -103,6 +112,9 @@ pub struct ModalArea {
     /// Where the body's lines went, inside the padding: line `n` is on
     /// row `body.y + n`
     pub body: Rect,
+    /// The close button on the top border, when the dialog has one
+    /// ([`Modal::closable`]): a press on it closes the dialog
+    pub close: Option<Rect>,
 }
 
 /// A dialog's box, its title, border, width and status, which draws the
@@ -116,6 +128,9 @@ pub struct Modal<'t> {
     width: u16,
     status: Option<(String, Color)>,
     scroll: Option<ListScroll>,
+    /// The close button: whether it is lit, and whether the front end
+    /// draws icons
+    close: Option<(bool, bool)>,
 }
 
 impl<'t> Modal<'t> {
@@ -131,6 +146,7 @@ impl<'t> Modal<'t> {
             width: STANDARD_WIDTH,
             status: None,
             scroll: None,
+            close: None,
         }
     }
 
@@ -172,6 +188,16 @@ impl<'t> Modal<'t> {
         self
     }
 
+    /// A close button at the right end of the top border: a small icon
+    /// [`Button`] of [`Icon::Close`], lit as under the pointer while
+    /// `lit`, its icon the front end's own when `hosted`. Where it went
+    /// is [`ModalArea::close`].
+    #[must_use]
+    pub const fn closable(mut self, lit: bool, hosted: bool) -> Self {
+        self.close = Some((lit, hosted));
+        self
+    }
+
     /// Columns of a body line on `screen`.
     #[must_use]
     pub fn body_width(&self, screen: Rect) -> usize {
@@ -196,7 +222,10 @@ impl<'t> Modal<'t> {
         Paragraph::new(lines).render(area.body, buf);
         self.draw_status(buf, screen, area);
         self.draw_scrollbar(buf, area);
-        area
+        ModalArea {
+            close: self.draw_close(buf, area.frame),
+            ..area
+        }
     }
 
     fn box_width(&self, screen: Rect) -> u16 {
@@ -225,6 +254,7 @@ impl<'t> Modal<'t> {
         ModalArea {
             frame,
             body: body.intersection(frame),
+            close: None,
         }
     }
 
@@ -245,6 +275,24 @@ impl<'t> Modal<'t> {
             block = block.title(Line::from(meta).right_aligned());
         }
         block.render(frame, buf);
+    }
+
+    /// The close button on the top border of `frame`, one column in from
+    /// its corner, when the dialog has one and the border has room for
+    /// it beside the title; where it went.
+    fn draw_close(&self, buf: &mut Buffer, frame: Rect) -> Option<Rect> {
+        let (lit, hosted) = self.close?;
+        let button =
+            Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small).with_hover(lit);
+        let width = u16::try_from(button.width()).ok()?;
+        let title = u16::try_from(self.title.width()).unwrap_or(u16::MAX);
+        if frame.width < width.saturating_add(title).saturating_add(CLOSE_ROOM) {
+            return None;
+        }
+        let at = Rect::new(frame.right() - 2 - width, frame.y, width, 1);
+        let fill = Style::default().bg(self.theme.colors.background);
+        buf.set_span(at.x, at.y, &button.span(self.theme, hosted, fill), width);
+        Some(at)
     }
 
     const fn border_color(&self) -> Color {
