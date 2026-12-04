@@ -332,6 +332,12 @@ fn end_spans<'a>(
         .iter()
         .map(|&(button, style)| Span::styled(button.button().text(icons), fill.patch(style)))
         .collect();
+    // A short code is right-aligned in its column: the blanks go before
+    // the cloud, which stays beside the code.
+    let pad = end.code_pad();
+    if !pad.is_empty() {
+        spans.push(Span::styled(pad, fill));
+    }
     let column = end.cloud_cell();
     if !column.is_empty() {
         let (text, color) = cloud.map_or(("", cell.time), |cloud| (cloud.text, cloud.color));

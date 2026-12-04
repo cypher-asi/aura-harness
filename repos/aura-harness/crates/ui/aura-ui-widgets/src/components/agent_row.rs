@@ -56,8 +56,9 @@ fn agent_row_lead(depth: usize) -> usize {
 }
 
 /// What a projects-list or roster row shows right of its buttons, flush
-/// with the right edge: a cloud agent's cloud column, the time cell, then
-/// the code cell (on roster rows, the definition's abbreviation).
+/// with the right edge: with a code column, the blanks a short code leaves
+/// of it; then a cloud agent's cloud column, the time cell, then the code
+/// cell (on roster rows, the definition's abbreviation).
 ///
 /// The cloud column is [`CLOUD_COLUMNS`] wide, on a cloud agent's row
 /// only. The time cell is the time with a space on each side (` 5m `).
@@ -66,9 +67,10 @@ fn agent_row_lead(depth: usize) -> usize {
 /// a code column. Beside a cloud with no code column it is always
 /// [`TIME_COLUMNS`] wide, the time at its right, so every cloud in a list
 /// is in one column whatever the times read. The code cell is the agent's
-/// code, left-aligned and padded to the code column's width so codes line
-/// up, then one space before the panel's edge; with no code column it is
-/// empty.
+/// code then one space before the panel's edge, right-aligned in the code
+/// column: the blanks that pad it to the column's width come first, before
+/// the cloud, so every code ends in one column and a cloud stays beside
+/// its code. With no code column both are empty.
 ///
 /// The renderer draws these cells and the hit-testing finds the buttons
 /// from them, so the two cannot drift apart.
@@ -173,20 +175,29 @@ impl<'a> AgentRowEnd<'a> {
         }
     }
 
-    /// The code cell: empty with no code column.
-    pub fn code_cell(&self) -> String {
+    /// The blanks that fill the code column left of a code narrower than
+    /// it, drawn before the cloud column so the cloud stays beside its
+    /// code: empty with no code column.
+    pub fn code_pad(&self) -> String {
         if self.code_width == 0 {
             return String::new();
         }
         let code = self.code.unwrap_or_default();
-        let pad = self.code_width.saturating_sub(text_width(code));
-        format!("{code}{} ", " ".repeat(pad))
+        " ".repeat(self.code_width.saturating_sub(text_width(code)))
     }
 
-    /// The whole text right of the buttons: the cloud column, the time
-    /// cell, then the code cell.
+    /// The code cell, the code then one space: empty with no code column.
+    pub fn code_cell(&self) -> String {
+        if self.code_width == 0 {
+            return String::new();
+        }
+        format!("{} ", self.code.unwrap_or_default())
+    }
+
+    /// The whole text right of the buttons: the code column's padding,
+    /// the cloud column, the time cell, then the code cell.
     pub fn text(&self, has_buttons: bool) -> String {
-        self.cloud_cell() + &self.time_cell(has_buttons) + &self.code_cell()
+        self.code_pad() + &self.cloud_cell() + &self.time_cell(has_buttons) + &self.code_cell()
     }
 }
 
@@ -275,5 +286,29 @@ mod tests {
 
     fn columns_of(end: &AgentRowEnd<'_>) -> u16 {
         columns(&end.text(true))
+    }
+
+    #[test]
+    fn codes_of_any_length_end_in_one_column_with_the_cloud_beside_each() {
+        let ends = |cloud: bool| -> Vec<String> {
+            ["MQ", "SV", "COO2", "RUS376"]
+                .map(|code| {
+                    AgentRowEnd::definition(40, (Some(code), 6))
+                        .with_cloud(cloud)
+                        .text(false)
+                })
+                .to_vec()
+        };
+        for cloud in [false, true] {
+            let texts = ends(cloud);
+            let gap = if cloud { CLOUD_COLUMNS + 1 } else { 1 };
+            for (text, code) in texts.iter().zip(["MQ", "SV", "COO2", "RUS376"]) {
+                assert_eq!(text_width(text), text_width(&texts[3]), "{text:?}");
+                let snug = format!("{}{code} ", " ".repeat(gap));
+                assert!(text.ends_with(&snug), "{text:?} ends in {snug:?}");
+            }
+        }
+        assert_eq!(ends(false)[0], "     MQ ");
+        assert_eq!(ends(true)[0], "         MQ ");
     }
 }

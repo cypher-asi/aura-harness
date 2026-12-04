@@ -42,7 +42,7 @@ impl FlowState {
     /// be put away.
     pub(in crate::app) fn restore_mode(&mut self, mode: FlowMode) {
         self.mode = mode;
-        self.drag = None;
+        self.viewport.end_drag();
         self.minimap_drag = false;
     }
 

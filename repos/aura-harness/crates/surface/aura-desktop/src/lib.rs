@@ -142,18 +142,26 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
     }
 
     let runtime = agent_runtime()?;
-    let result = run_on(&runtime, args, mode, launched);
+    let mut limit = None;
+    let result = run_on(&runtime, args, mode, launched, &mut limit);
+    let mut steps = aura_app::shutdown::Steps::start("runtime");
     aura_app::threads::stop_runtime(runtime);
+    steps.mark("runtime teardown");
+    steps.report();
+    drop(limit);
     result
 }
 
 /// [`run_window`] on `runtime`, which it stops once this returns, however
-/// this ends.
+/// this ends. Once the window closed, `limit` holds the time limit on
+/// the rest of the quit ([`aura_app::shutdown::QUIT_LIMIT`]), for the
+/// caller to keep through the runtime's teardown.
 fn run_on(
     runtime: &tokio::runtime::Runtime,
     args: DesktopOptions,
     mode: Option<AgentMode>,
     launched: Instant,
+    limit: &mut Option<aura_app::shutdown::QuitLimit>,
 ) -> anyhow::Result<Option<PowerExit>> {
     let _guard = runtime.enter();
 
@@ -190,8 +198,17 @@ fn run_on(
     };
     let result = shell::run(handles, &options, launched);
     leave_on_force_quit(&result);
+    // One stuck piece can't keep the process, and the database's lock,
+    // alive with no window.
+    *limit = Some(aura_app::shutdown::QuitLimit::arm(
+        aura_app::shutdown::QUIT_LIMIT,
+    ));
+    let mut steps = aura_app::shutdown::Steps::start("desktop");
     if let Some(task) = task {
-        runtime.block_on(task.finish())?;
+        let finished = runtime.block_on(task.finish());
+        steps.mark("session finish");
+        steps.report();
+        finished?;
     }
     result.context("desktop window failed")
 }

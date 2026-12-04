@@ -2,7 +2,7 @@
 //! checked, and the UI hears each step in order.
 
 use super::*;
-use crate::event_loop::power_stop::{check_build, stop_work};
+use crate::event_loop::power_stop::{check_build, stop_work, LoopEnd};
 use aura_ui::events::{BuildCheck, PowerProgress, PowerStop, StopStage};
 use std::sync::atomic::{AtomicBool, Ordering};
 
