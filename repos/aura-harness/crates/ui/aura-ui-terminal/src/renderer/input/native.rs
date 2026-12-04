@@ -13,14 +13,15 @@ use unicode_width::UnicodeWidthChar;
 
 /// The input of `plan`, its text in `text`, as handed over, its cells
 /// left blank and marked for [`crate::app::App::input_clip`]; the caret
-/// shows unless a modal hides it.
+/// shows unless a modal hides it or keys go to a list's search, whose
+/// caret is the cursor then.
 pub(super) fn hosted(
     buffer: &mut Buffer,
     plan: &Plan<'_>,
     text: &TextArea,
     app: &App,
 ) -> HostedInput {
-    let caret = app.modal().is_none();
+    let caret = app.modal().is_none() && !app.typing_in_search();
     let shown = plan.shown;
     let rows: Vec<InputRow> = (plan.rows.iter().take(shown.visible).enumerate())
         .map(|(i, spans)| {

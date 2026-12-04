@@ -33,7 +33,8 @@
 //! - Every tab's first row is its search row ([`split_search`],
 //!   [`search_row`]), the shared `SearchField`: what is typed filters
 //!   the list under it, and its `+`, for a list that makes something
-//!   new, does what the list's "+ New …" row did.
+//!   new, does what the list's "+ New …" row did. While keys go to it,
+//!   the cursor stands at its caret ([`place_search_cursor`]).
 
 mod archive;
 mod bench;
@@ -57,7 +58,10 @@ use crate::{
     host::PlacementView,
     App, Icon, Theme,
 };
-use ratatui::{layout::Rect, Frame};
+use ratatui::{
+    layout::{Position, Rect},
+    Frame,
+};
 
 /// Render the agents panel: a CHANNELS | PROJECTS | AGENTS | WORKFLOWS
 /// header bar ending in the icon tabs, over the shown tab's list alone:
@@ -212,7 +216,12 @@ fn search_row(
     if let Some(hovered) = add {
         field = field.with_add(hovered);
     }
-    app.set_search_area(search);
+    let caret = field
+        .caret_column(usize::from(search.width))
+        .and_then(|column| u16::try_from(column).ok())
+        .and_then(|column| search.x.checked_add(column))
+        .map(|x| Position::new(x, search.y));
+    app.set_search_area(search, caret);
     let plus = field
         .button_columns(usize::from(search.width))
         .and_then(|columns| {
@@ -222,6 +231,19 @@ fn search_row(
         })
         .unwrap_or_default();
     (field, plus)
+}
+
+/// Put the cursor at the search row's caret while keys go to the search,
+/// as the input box puts it at its own, so it blinks as that one does: a
+/// terminal blinks its cursor, the desktop paints it as its caret. A
+/// modal hides it, as it hides the input's.
+pub(super) fn place_search_cursor(frame: &mut Frame, app: &App) {
+    if app.modal().is_some() {
+        return;
+    }
+    if let Some(at) = app.search_caret_cell() {
+        frame.set_cursor_position(at);
+    }
 }
 
 /// What follows an agent's name in every list it is in: `(P)` while it

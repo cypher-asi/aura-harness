@@ -29,6 +29,7 @@ mod native_hover;
 mod native_input;
 mod native_sent;
 mod queue_show_less;
+mod search_caret;
 mod side_folds;
 mod side_slide;
 mod support;
