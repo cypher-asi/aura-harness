@@ -19,6 +19,17 @@ impl GitIntegrator {
         self
     }
 
+    /// This integrator, running every git call to the remote with `env`
+    /// set over the queue's own variables. Tests give git a home and
+    /// config of their own with it, so the machine's credential helpers,
+    /// `.netrc` and config in the environment can't answer a login.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_git_env(mut self, env: Vec<(String, String)>) -> Self {
+        self.git_env = env;
+        self
+    }
+
     /// Whether this integrator lands on GitHub: it has a forge or a login.
     pub(super) fn lands_on_github(&self) -> bool {
         self.forge.is_some() || self.credentials.is_some()
@@ -36,6 +47,7 @@ impl GitIntegrator {
         let options = Options {
             author: None,
             login: login.as_ref(),
+            env: &self.git_env,
         };
         git::run_with(&self.repo.top, args, self.config.git_timeout, options).await
     }
@@ -46,6 +58,7 @@ impl GitIntegrator {
         let options = Options {
             author: None,
             login: login.as_ref(),
+            env: &self.git_env,
         };
         git::ok_with(&self.repo.top, args, self.config.git_timeout, options).await
     }

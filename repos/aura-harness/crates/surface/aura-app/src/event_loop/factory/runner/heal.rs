@@ -8,8 +8,11 @@
 //!   started or finished for [`STUCK_AFTER`]: entries queued and none
 //!   running while the runner answers; any queued or running while it
 //!   doesn't. A queue held or paused waits on purpose and is never stuck.
-//! - A stuck queue's runner is started again once ([`Step::Restart`]);
-//!   still stuck [`HAND_BACK_AFTER`] later, the queue is handed back to
+//! - A stuck queue's runner is started again once ([`Step::Restart`]):
+//!   replaced on its node by a fresh one ([`RunnerHook::restart_in_place`]),
+//!   since a start only reconnects to the runner its node runs, stuck or
+//!   not; a node that can't restart it in place is started as before.
+//!   Still stuck [`HAND_BACK_AFTER`] later, the queue is handed back to
 //!   this computer ([`Step::HandBack`]) as the user's Stop would, so one
 //!   landing owner at a time still holds.
 //! - The runner is tried again [`CLOUD_AGAIN_AFTER`] after a hand-back,
@@ -148,6 +151,26 @@ impl RunnerHook {
         );
         lock(&self.status).healing(word, stuck);
         step
+    }
+
+    /// Have the linked runner replaced by a fresh one on its node; whether
+    /// it was. `false` with no link, or when the node refused or couldn't
+    /// be reached (logged): the caller starts it as before.
+    pub(super) async fn restart_in_place(&self) -> bool {
+        let Some(link) = self.link.read().await.clone() else {
+            return false;
+        };
+        match link.restart().await {
+            Ok(()) => {
+                info!("Replaced the merge queue's stuck runner on its machine");
+                self.wake.notify_one();
+                true
+            }
+            Err(error) => {
+                warn!(%error, "Could not restart the merge queue runner in place; starting it again");
+                false
+            }
+        }
     }
 
     /// Whether the runner the app stopped at `handed_back` is tried again

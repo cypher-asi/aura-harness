@@ -163,8 +163,8 @@ impl RemoteLease {
     async fn remote_git(&self, args: &[&str]) -> Result<git::GitOutput, QueueError> {
         let login = Login::of(self.credentials.as_deref()).await;
         let options = git::Options {
-            author: None,
             login: login.as_ref(),
+            ..git::Options::default()
         };
         git::run_with(&self.top, args, self.git_timeout, options).await
     }
@@ -173,8 +173,8 @@ impl RemoteLease {
     async fn remote_ok(&self, args: &[&str]) -> Result<String, QueueError> {
         let login = Login::of(self.credentials.as_deref()).await;
         let options = git::Options {
-            author: None,
             login: login.as_ref(),
+            ..git::Options::default()
         };
         git::ok_with(&self.top, args, self.git_timeout, options).await
     }

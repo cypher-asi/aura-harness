@@ -7,15 +7,17 @@
 //! - The hub names entries: a mirrored entry keeps the hub's id, and one
 //!   the hub lacks keeps the runner's only when the hub never gave it.
 //! - The runner's run shows as running, marked [`MergeEntry::tested_by`],
-//!   with when it started; the hub's processor never finishes or
-//!   recovers it, and puts it back to wait only when it lands itself
-//!   ([`QueueState::take_back_mirrored_runs`]).
+//!   with when it started; the hub's processor never recovers it, and
+//!   puts it back to wait only when it lands itself
+//!   ([`QueueState::take_back_mirrored_runs`]). The hub finishes it only
+//!   once the target holds its head and the runner still reports it
+//!   running ([`QueueState::finish_landed_mirror`]).
 //! - A finish on the hub is never undone, and a mirror with no news
 //!   changes nothing.
 //! - A branch has at most one waiting entry: older pushes waiting beside
 //!   it are retired as superseded by the newest.
 
-use super::{Imported, QueueState};
+use super::{Imported, QueueState, RunOutcome};
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
 use crate::report::{Failure, FailureKind};
 use chrono::{DateTime, Utc};
@@ -159,6 +161,33 @@ impl QueueState {
             }
         }
         taken
+    }
+
+    /// Finish the mirrored run `id` at `head` as merged in `merged` at
+    /// `now`: the target holds its head, but the runner never reported
+    /// it finished. Only a run still mirrored at that head is finished;
+    /// returns it, `None` (nothing changed) for any other entry.
+    pub fn finish_landed_mirror(
+        &mut self,
+        id: &EntryId,
+        head: &str,
+        merged: &str,
+        note: String,
+        now: DateTime<Utc>,
+    ) -> Option<MergeEntry> {
+        let entry = self.entries.iter_mut().find(|entry| {
+            &entry.id == id
+                && entry.head == head
+                && entry.status == MergeStatus::Running
+                && entry.tested_by.is_some()
+        })?;
+        entry.tested_by = None;
+        let outcome = RunOutcome::Merged {
+            merged: merged.to_string(),
+            note,
+            pr: None,
+        };
+        self.finish(id, outcome, now)
     }
 
     /// Retire every waiting entry of a branch but its newest push, as
