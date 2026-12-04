@@ -24,7 +24,8 @@ motion beside them are in the [design system](design-system.md).
 | `matrix`, `synthwave`, `minimal` | `themes/theme.rs` | night, by name with `--theme` |
 
 `Theme` also carries the choices that are not colors: `mode` (day or
-night), `panel_borders`, `border_style`, `show_icons`, and so on.
+night), `borders` (each panel's) and `panel_borders` (the panel being
+drawn), `border_style`, `show_icons`, and so on.
 
 ## What the user chose: `Appearance`
 
@@ -33,12 +34,17 @@ user's choice, with nothing about how it is drawn:
 
 ```rust
 pub struct Appearance {
-    pub mode: ThemeMode,      // Night (default) or Day
-    pub panel_borders: bool,  // true by default
-    pub icon_font: bool,      // false by default: the terminal's font
-                              // draws Carbon at the icons' codepoints
+    pub mode: ThemeMode,         // Night (default) or Day
+    pub borders: PanelBorders,   // each panel's border lines, all on by default
+    pub icon_font: bool,         // false by default: the terminal's font
+                                 // draws Carbon at the icons' codepoints
 }
+
+pub struct PanelBorders { pub left: bool, pub main: bool, pub kernel: bool, pub side: bool }
 ```
+
+`BorderPanel` names the four top-level panels (`Left`, `Main`, `Kernel`,
+`Side`) with the label Settings shows for each.
 
 `icon_font` changes no colour: a terminal that turns it on (Settings ›
 Appearance › Icons) writes the icons' private-use characters
@@ -60,6 +66,11 @@ more fields still reads. Writes go to a temporary file renamed into
 place. The terminal and the desktop don't sync while both run; the last
 change made is the one the next run opens with.
 
+The file keeps the borders twice: `borders`, one flag per panel, and
+the older `panel_borders`, written as the main panel's flag. A file
+with only `panel_borders` sets every panel from it, and an older build
+reads `panel_borders` and ignores the rest.
+
 ## Changing it: the API
 
 On `aura_ui_terminal::App`, the state every front end shares:
@@ -70,7 +81,8 @@ On `aura_ui_terminal::App`, the state every front end shares:
 | `set_appearance(Appearance)` | Change it, as the user asked. |
 | `set_theme_mode(ThemeMode)` | Day or night. |
 | `toggle_theme_mode() -> ThemeMode` | Switch, returning the new mode. |
-| `set_panel_borders(bool)` | Borders on or off. |
+| `set_panel_borders(bool)` | Every panel's borders on or off. |
+| `set_panel_border(BorderPanel, bool)` | One panel's borders on or off. |
 | `set_icon_font(bool)` | Whether the terminal's font draws Carbon's icons. |
 | `restore_appearance(Appearance)` | Show it without counting it as a change (startup, other tabs). |
 | `take_appearance_change() -> Option<Appearance>` | For front ends: the change since the last call. |
@@ -83,13 +95,23 @@ it in every desktop tab and writes the file:
 - desktop: `shell/appearance.rs`, from the start of `Shell::refresh`.
 
 The commands `/theme [day|night]` and `/borders [on|off]` go through the
-same calls (`app/slash/appearance.rs`).
+same calls (`app/slash/appearance.rs`). `/borders` sets every panel at
+once; bare, it turns them all off while all are on, else all on. One
+panel at a time is Settings › Appearance › Panel borders.
 
 ## Panel borders
 
-With `panel_borders` off the lines of the main panels go blank and
-nothing else moves: the panels keep their size, so layout, clicks,
-scrollbars and the desktop's bands and folds stay where they were.
+Each top-level panel has its own toggle: the left panel (agents, or the
+areas of Settings and Profile), the main panel (the chat column with
+everything opened over it, the sections and the input under it, a
+Settings page and a workflow's canvas), the Kernel panel and the side
+panel (with a channel's or a workflow's panel in the right column).
+`renderer/panel_themes.rs` gives each panel the theme it draws with,
+`Theme::for_panel`, whose `panel_borders` is that panel's flag.
+
+With a panel's borders off its lines go blank and nothing else moves:
+the panels keep their size, so layout, clicks, scrollbars and the
+desktop's bands and folds stay where they were.
 
 - A panel's body (`renderer/chrome.rs`, `body_block`) draws a blank
   border; its scrollbar keeps its thumb and drops the track.
@@ -99,6 +121,10 @@ scrollbars and the desktop's bands and folds stay where they were.
 - The parts stacked under the chat (queued messages, bench progress,
   plan bar, to-do drawer and the input, `chrome::stacked_block`) drop
   their sides and keep the rule under each.
+- The sections inline in the main panel (plan bar, to-do drawer, bench
+  progress, queue) always keep the rule on their top: while any is
+  shown the chat body keeps its bottom line (`Theme::body_bottom_rule`),
+  and each section's own bottom rule tops the next.
 
 Popups, menus, notices and dialogs keep their outlines: they float over
 the panels and need an edge.

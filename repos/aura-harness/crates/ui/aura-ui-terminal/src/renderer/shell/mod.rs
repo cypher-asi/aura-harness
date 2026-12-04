@@ -27,6 +27,7 @@ mod page;
 
 use super::chrome::render_body_block;
 use super::header::{self, PanelHeader, Title};
+use super::panel_themes::PanelThemes;
 use super::tabs::Tabs;
 use crate::app::shell::{ScreenFocus, ShellHover};
 use crate::components::ROW_INSET;
@@ -34,20 +35,23 @@ use crate::{App, Pane, Theme};
 use ratatui::{layout::Rect, style::Style, Frame};
 
 /// Draw Profile or Settings in the left column `swarm` and the chat
-/// column `main`, returning the main panel's body.
+/// column `main`, each with its panel's theme, returning the main
+/// panel's body.
 pub(super) fn render_shell_screen(
     frame: &mut Frame,
     (swarm, main): (Option<Rect>, Rect),
     app: &mut App,
-    theme: &Theme,
+    themes: &PanelThemes,
 ) -> Rect {
     app.set_panel_areas(crate::app::PanelAreas {
         swarm,
         chat: Some(main),
         ..crate::app::PanelAreas::default()
     });
-    let list = swarm.map_or_else(Vec::new, |swarm| render_area_list(frame, swarm, app, theme));
-    let (body, rows) = render_page_panel(frame, main, app, theme);
+    let list = swarm.map_or_else(Vec::new, |swarm| {
+        render_area_list(frame, swarm, app, &themes.left)
+    });
+    let (body, rows) = render_page_panel(frame, main, app, &themes.main);
     app.set_shell_rows(list, rows);
     body
 }

@@ -106,7 +106,7 @@ impl App {
     /// Change the setting `action` stands for, a choice stepping `step`.
     pub(super) fn run_setting(&mut self, action: RowAction, step: Step) {
         match action {
-            RowAction::Night | RowAction::PanelBorders | RowAction::IconFont => {
+            RowAction::Night | RowAction::PanelBorder(_) | RowAction::IconFont => {
                 self.step_appearance(action);
             }
             RowAction::Bell | RowAction::DesktopNotify | RowAction::NotifyAfter => {

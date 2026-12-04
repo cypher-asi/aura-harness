@@ -73,7 +73,7 @@ mod tests {
 
     const DAY: Appearance = Appearance {
         mode: ThemeMode::Day,
-        panel_borders: true,
+        borders: aura_ui::PanelBorders::all(true),
         icon_font: false,
     };
 
@@ -95,7 +95,7 @@ mod tests {
         ] {
             let choice = ThemeChoice::new(DAY, Some(word));
             assert_eq!(choice.appearance().mode, mode, "{word}");
-            assert!(choice.appearance().panel_borders, "{word}");
+            assert!(choice.appearance().borders.all_on(), "{word}");
         }
     }
 
@@ -105,12 +105,13 @@ mod tests {
         assert_eq!(choice.theme().name, "matrix");
 
         choice.change(Appearance {
-            panel_borders: false,
+            borders: aura_ui::PanelBorders::all(true).with(aura_ui::BorderPanel::Main, false),
             ..choice.appearance()
         });
         let theme = choice.theme();
         assert_eq!(theme.name, "matrix", "borders keep the palette");
         assert!(!theme.panel_borders);
+        assert!(theme.for_panel(aura_ui::BorderPanel::Left).panel_borders);
 
         choice.change(Appearance {
             mode: ThemeMode::Day,

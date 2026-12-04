@@ -54,12 +54,17 @@ pub(super) fn render_body_block(
     (inner.height > 0).then_some(inner)
 }
 
-/// The border of a panel's body, below its header bar. With the panels'
-/// borders off its lines are blank, and the body keeps its size.
+/// The border of a panel's body, below its header bar. With the panel's
+/// borders off its lines are blank, and the body keeps its size; the
+/// main panel's keeps its bottom line while sections sit under it
+/// (`Theme::body_bottom_rule`), the rule on top of the first of them.
 pub(super) fn body_block<'a>(hosted: bool, theme: &Theme) -> Block<'a> {
     let border_color = border_color(theme);
     let border_set = if !theme.panel_borders {
-        ratatui::symbols::border::EMPTY
+        ratatui::symbols::border::Set {
+            horizontal_bottom: if theme.body_bottom_rule { "─" } else { " " },
+            ..ratatui::symbols::border::EMPTY
+        }
     } else if hosted {
         ratatui::symbols::border::Set {
             top_left: "├",

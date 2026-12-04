@@ -64,7 +64,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use crate::shell::tests::stage;
-    use aura_ui_terminal::{Appearance, ThemeMode};
+    use aura_ui_terminal::{Appearance, BorderPanel, PanelBorders, ThemeMode};
 
     #[test]
     fn a_change_in_one_tab_repaints_the_window_and_reaches_every_tab() {
@@ -97,10 +97,26 @@ mod tests {
             h.shell.looks.appearance(),
             Appearance {
                 mode: ThemeMode::Night,
-                panel_borders: false,
+                borders: PanelBorders::all(false),
                 icon_font: false,
             }
         );
+    }
+
+    #[test]
+    fn one_panels_border_reaches_the_window_and_every_tab() {
+        let mut h = stage();
+        h.shell
+            .tabs
+            .front_mut()
+            .tui
+            .set_panel_border(BorderPanel::Side, false);
+        h.shell.follow_appearance();
+        let borders = PanelBorders::all(true).with(BorderPanel::Side, false);
+        assert_eq!(h.shell.tui_theme.borders, borders);
+        for tab in h.shell.tabs.iter() {
+            assert_eq!(tab.tui.appearance().borders, borders);
+        }
     }
 
     #[test]

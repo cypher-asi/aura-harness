@@ -23,7 +23,7 @@ impl Looks {
     pub(super) fn of(theme: &Theme) -> Self {
         let shown = Appearance {
             mode: theme.mode,
-            panel_borders: theme.panel_borders,
+            borders: theme.borders,
             icon_font: false,
         };
         Self {
@@ -102,7 +102,7 @@ mod tests {
     fn a_given_theme_is_followed_as_its_mode() {
         let looks = Looks::of(&Theme::cyber().with_panel_borders(false));
         assert_eq!(looks.choice.theme().name, "cyber");
-        assert!(!looks.choice.appearance().panel_borders);
+        assert!(!looks.choice.appearance().borders.main);
         assert_eq!(looks.file.path(), None);
     }
 }
