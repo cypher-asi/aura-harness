@@ -20,10 +20,11 @@ mod source;
 #[cfg(test)]
 mod tests;
 
+use super::plan_card;
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
 use crate::app::CodeCopyHit;
-use crate::components::{Message, MessageRole};
+use crate::components::{Message, MessageRole, PlanCard};
 use crate::renderer::markdown::{Breaks, DocText};
 use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy};
 use crate::Theme;
@@ -123,6 +124,8 @@ impl DocBuilder {
 /// text or a run of notices, whose web addresses stay links.
 fn role_of(members: &[&Message]) -> BlockRole {
     match members {
+        // A plan card is the agent's, drawn as a card rather than rows.
+        [message] if plan_card(message).is_some() => BlockRole::Agent,
         // A notice the harness gave the agent reads as the harness's.
         [message] if message.harness_notice().is_some() => BlockRole::System,
         [message] if !is_rows(message) => match message.role() {
@@ -159,8 +162,13 @@ fn build_block(
     codes: &AgentCodes,
 ) -> ChatBlock {
     let role = role_of(source.members);
+    let card = match source.members {
+        [message] => plan_card(message),
+        _ => None,
+    };
     let (elements, links) = match (role, source.members) {
         (BlockRole::Rows, _) | (_, []) => (vec![Element::Mono(source.rows.to_vec())], Vec::new()),
+        _ if card.is_some() => (card_elements(source, card), Vec::new()),
         (_, [message, ..]) => {
             let mut text = body(source.members, role, settled, theme);
             if matches!(role, BlockRole::User | BlockRole::Agent) {
@@ -190,6 +198,17 @@ fn build_block(
         links,
         copies: row_copies(role, source.copies),
     }
+}
+
+/// The elements of a plan card's block: its header when it has one,
+/// `card`, and the turn's footer when it ends the turn.
+fn card_elements(source: &BlockSource<'_>, card: Option<PlanCard>) -> Vec<Element> {
+    let header = (source.header.clone()).map(|(sender, at_ms)| Element::Header { sender, at_ms });
+    header
+        .into_iter()
+        .chain(card.map(Element::PlanCard))
+        .chain(source.meta.clone().map(Element::Meta))
+        .collect()
 }
 
 /// The copy buttons a block of `role` hands over: those drawn in its

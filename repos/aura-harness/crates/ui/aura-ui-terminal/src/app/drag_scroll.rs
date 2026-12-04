@@ -39,7 +39,7 @@ impl App {
                 RecordsTab::Policies => vec![document(areas.records_document)],
             },
             Pane::Side => match self.side.tab {
-                SidePanelTab::Sandbox => vec![(areas.sandbox_rows, areas.sandbox_scroll)],
+                SidePanelTab::Files => vec![(areas.sandbox_rows, areas.sandbox_scroll)],
                 SidePanelTab::Repo => vec![(areas.repo_rows, areas.repo_scroll)],
                 SidePanelTab::Processes => vec![(areas.process_rows, areas.processes_scroll)],
                 SidePanelTab::Trace => vec![(areas.trace_rows, areas.trace_scroll)],

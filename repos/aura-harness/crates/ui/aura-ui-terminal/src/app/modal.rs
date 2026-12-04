@@ -11,7 +11,9 @@
 //! pointer before anything under it. Esc backs out of it, and so does a
 //! press off its box: the approval is denied, the channel form cancelled,
 //! the folder browser cancelled (back to the channel form, when the form
-//! opened it), any other dialog closed.
+//! opened it), any other dialog closed. A dialog with a close button on
+//! its border ([`crate::components::Modal::closable`]) closes on a press
+//! on it, and lights while the pointer is on it.
 
 use super::wheel_views::{wheeled, WheelList};
 use super::{contains, App, AppState};
@@ -43,6 +45,8 @@ pub enum Dialog {
     ChannelForm,
     /// What fills the context window, `/context` or the footer's ring
     Context,
+    /// A plan the chat's plan card opened
+    Plan,
     /// An image of the chat at full size, with the chat's others a Left
     /// or Right away (`images/viewer.rs`)
     Image,
@@ -52,13 +56,14 @@ impl Dialog {
     /// Every dialog, for the tests that go through them all: a dialog
     /// added belongs here.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Help,
         Self::ModelSelector,
         Self::FolderPicker,
         Self::ProjectInfo,
         Self::ChannelForm,
         Self::Context,
+        Self::Plan,
         Self::Image,
     ];
 }
@@ -73,6 +78,7 @@ impl Dialog {
             Self::ProjectInfo => AppState::ShowingProjectInfo,
             Self::ChannelForm => AppState::ChannelForm,
             Self::Context => AppState::ShowingContext,
+            Self::Plan => AppState::ShowingPlan,
             Self::Image => AppState::ShowingImage,
         }
     }
@@ -89,15 +95,19 @@ pub enum ModalKind {
 }
 
 /// The dialog open over the screen, the modal on top as last drawn, and
-/// the help dialog's scroll.
+/// the scroll of a dialog that reads as a document.
 #[derive(Debug, Default)]
 pub(crate) struct ModalLayer {
     /// The dialog open, under an approval or not
     dialog: Option<Dialog>,
     /// Where the modal on top was drawn, for the pointer
     area: Option<ModalArea>,
-    /// The first line of the help dialog shown
+    /// The first line shown of the help or plan dialog
     help_scroll: usize,
+    /// Whether the pointer is on the dialog's close button
+    close_lit: bool,
+    /// The plan the plan dialog shows
+    pub(super) plan: Option<super::plan_card::PlanModal>,
     /// The image viewer's gallery, while it is open
     pub(in crate::app) gallery: Option<super::images::Gallery>,
 }
@@ -146,13 +156,18 @@ impl App {
         self.modals.area
     }
 
-    /// The first line of the help dialog to show.
+    /// Whether the pointer is on the close button of the dialog on top.
+    pub(crate) const fn modal_close_lit(&self) -> bool {
+        self.modals.close_lit
+    }
+
+    /// The first line of the help or plan dialog to show.
     pub(crate) const fn help_scroll(&self) -> usize {
         self.modals.help_scroll
     }
 
-    /// Keep the help dialog's first line where it was drawn from, inside
-    /// the help.
+    /// Keep the help or plan dialog's first line where it was drawn from,
+    /// inside it.
     pub(crate) const fn set_help_scroll(&mut self, first: usize) {
         self.modals.help_scroll = first;
     }
@@ -163,6 +178,7 @@ impl App {
     pub(super) fn replace_dialog(&mut self, dialog: Dialog) {
         self.modals.dialog = Some(dialog);
         self.modals.help_scroll = 0;
+        self.modals.close_lit = false;
         self.modals.area = None;
         self.release_pointer();
         self.clear_selection();
@@ -176,6 +192,7 @@ impl App {
         }
         self.modals.dialog = Some(dialog);
         self.modals.help_scroll = 0;
+        self.modals.close_lit = false;
         // A picker opens on its highlight, wherever the wheel left the last.
         self.panels.wheel.release(WheelList::ModelPicker);
         self.panels.wheel.release(WheelList::FolderPicker);
@@ -205,7 +222,8 @@ impl App {
             | Dialog::ProjectInfo
             | Dialog::ChannelForm
             | Dialog::Context
-            | Dialog::Image => return,
+            | Dialog::Plan => return,
+            Dialog::Image => return,
         };
         self.panels.wheel.detach(list);
     }
@@ -217,10 +235,12 @@ impl App {
             Some(Dialog::FolderPicker) => self.project_list.folder_picker = None,
             Some(Dialog::ProjectInfo) => self.project_list.project_info = None,
             Some(Dialog::ChannelForm) => self.channel_form = None,
+            Some(Dialog::Plan) => self.modals.plan = None,
             Some(Dialog::Image) => self.modals.gallery = None,
             Some(Dialog::Help | Dialog::ModelSelector | Dialog::Context) | None => {}
         }
         self.modals.area = None;
+        self.modals.close_lit = false;
     }
 
     /// Let go of what the pointer held under a modal: the highlight under
@@ -248,8 +268,8 @@ impl App {
         }
     }
 
-    /// A key while the help dialog is on top: the arrows, the page keys,
-    /// Home and End scroll it, and any other key closes it.
+    /// A key while the help or plan dialog is on top: the arrows, the
+    /// page keys, Home and End scroll it, and any other key closes it.
     pub(super) fn help_key(&mut self, key: KeyEvent) {
         let scroll = &mut self.modals.help_scroll;
         match key.code {
@@ -272,19 +292,25 @@ impl App {
             self.power_mouse(mouse);
             return;
         }
-        if modal == ModalKind::Dialog(Dialog::Image)
-            && !matches!(mouse.kind, MouseEventKind::Down(_))
-        {
+        let area = self.modals.area;
+        let on_close = area.and_then(|area| area.close);
+        let on_close = contains(on_close, mouse.column, mouse.row);
+        self.modals.close_lit = on_close;
+        if on_close {
+            if matches!(mouse.kind, MouseEventKind::Down(_)) {
+                self.dismiss_modal();
+            }
+            return;
+        }
+        let inside = area.is_some_and(|area| contains(Some(area.frame), mouse.column, mouse.row));
+        let pressed = matches!(mouse.kind, MouseEventKind::Down(_));
+        if modal == ModalKind::Dialog(Dialog::Image) && (inside || !pressed) {
             // Its buttons light, or go dark once the pointer leaves them.
             self.image_viewer_mouse(mouse);
             return;
         }
-        let inside = self
-            .modals
-            .area
-            .is_some_and(|area| contains(Some(area.frame), mouse.column, mouse.row));
         if !inside {
-            if matches!(mouse.kind, MouseEventKind::Down(_)) {
+            if pressed {
                 self.dismiss_modal();
             }
             return;
@@ -292,10 +318,6 @@ impl App {
         let ModalKind::Dialog(dialog) = modal else {
             return;
         };
-        if dialog == Dialog::Image {
-            self.image_viewer_mouse(mouse);
-            return;
-        }
         let down = match mouse.kind {
             MouseEventKind::ScrollUp => false,
             MouseEventKind::ScrollDown => true,
@@ -306,8 +328,14 @@ impl App {
                 return;
             }
         };
+        self.wheel_dialog(dialog, down);
+    }
+
+    /// A notch of the wheel over `dialog`, `down` or up: the help and the
+    /// plan scroll, the pickers move through their lists.
+    fn wheel_dialog(&mut self, dialog: Dialog, down: bool) {
         match dialog {
-            Dialog::Help => {
+            Dialog::Help | Dialog::Plan => {
                 let scroll = &mut self.modals.help_scroll;
                 *scroll = if down {
                     scroll.saturating_add(WHEEL_LINES)

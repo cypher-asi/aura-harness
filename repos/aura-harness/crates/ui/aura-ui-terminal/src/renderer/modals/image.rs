@@ -65,7 +65,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
     let title_width = usize::from(screen.width).saturating_sub(TITLE_ROOM).max(8);
     let mut modal = Modal::new(truncate_record_info(&shown.image.name, title_width), theme)
         .width(u16::MAX)
-        .close(shown.hover == Some(ViewerButton::Close), app.host_icons());
+        .closable(app.modal_close_lit(), app.host_icons());
     if count > 1 {
         modal = modal.meta(format!("{} of {count}", at + 1));
     }

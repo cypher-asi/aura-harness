@@ -25,6 +25,7 @@ pub use attach::{AttachmentItem, AttachmentKey};
 pub use input::{HostedInput, InputRow, PendingThumb};
 pub use viewer::{GalleryImage, HostedImage, ImageSource, MOST_IMAGE_BYTES};
 
+use crate::components::PlanCard;
 use crate::events::AttachmentKind;
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -138,6 +139,9 @@ pub enum Element {
     Meta(String),
     /// Rows laid out in the terminal's cells, drawn cell by cell
     Mono(Vec<Line<'static>>),
+    /// A plan the agent wrote or is writing, as a card that opens it
+    /// ([`ChatAction::OpenPlan`]): its label, title and a chevron
+    PlanCard(PlanCard),
 }
 
 /// A fenced code block.
@@ -304,6 +308,8 @@ pub enum ChatAction {
     /// Open attachment `index` of block `block`: an image in the app's
     /// viewer, a file shown in the system's file manager, never run
     OpenAttachment { block: u64, index: usize },
+    /// Open the plan card that is block `block` in the plan dialog
+    OpenPlan { block: u64 },
     /// Scroll the chat
     Scroll(ChatScrollRequest),
 }

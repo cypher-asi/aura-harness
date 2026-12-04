@@ -2,8 +2,9 @@
 //! bars and the tab bar up to date with it, and painting the frame.
 
 use super::{editor, Effect, Shell};
+use crate::canvas::swarm::SwarmCanvas;
 use crate::canvas::workflow::WorkflowCanvas;
-use crate::canvas::{self, Canvas};
+use crate::canvas::{self, Canvas, TabCanvas};
 use crate::chrome;
 use crate::geom::{Point, Size};
 use crate::grid::{self, Palette};
@@ -123,7 +124,7 @@ impl Shell {
             chrome: &self.chrome,
             slide: self.glide.slide(&front.tui),
             slides: front.tui.text_slides(),
-            canvas: canvas_of(front, &self.tui_theme, self.palette),
+            canvas: canvas_of(front, (&self.tui_theme, self.palette), now),
             workflow: workflow_of(
                 front,
                 (&self.tui_theme, self.palette),
@@ -144,7 +145,8 @@ impl Shell {
         // The image viewer's image, drawn at the screen's pixels.
         self.painter.show_image(front.tui.hosted_image().cloned());
         // After the UI is rendered: it measures prose with these fonts.
-        self.painter.paint(&view);
+        self.input_slides
+            .paint(&mut self.painter, &view, front, now);
         if let Some(lift) = front.tui.notice_lift() {
             self.painter.lift_notice(&view, lift);
         }
@@ -160,6 +162,7 @@ impl Shell {
         ChatInputs {
             selection: self.chat_selection(),
             hovered_link: self.chat_link_hover(),
+            hovered_plan: self.chat_plan_hover(),
             composing,
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
@@ -285,18 +288,31 @@ pub(super) fn workflow_of<'a>(
     })
 }
 
-/// The GRAPH tab's canvas, when `tab` shows it.
+/// The GRAPH or SWARM tab's canvas, when `tab` shows one.
 pub(super) fn canvas_of<'a>(
     tab: &'a Tab,
-    theme: &aura_ui_terminal::Theme,
-    palette: Palette,
-) -> Option<Canvas<'a>> {
+    (theme, palette): (&aura_ui_terminal::Theme, Palette),
+    now: Instant,
+) -> Option<TabCanvas<'a>> {
     let tui = &tab.tui;
-    tui.flow_canvas().map(|area| Canvas {
-        flow: tui.flow(),
-        area,
-        clip: tui.flow_canvas_clip(),
-        colors: canvas::Colors::new(theme, palette),
+    let colors = canvas::Colors::new(theme, palette);
+    if let Some(area) = tui.flow_canvas() {
+        return Some(TabCanvas::Flow(Canvas {
+            flow: tui.flow(),
+            area,
+            clip: tui.flow_canvas_clip(),
+            colors,
+        }));
+    }
+    let swarm = tui.swarm();
+    tui.swarm_canvas().map(|area| {
+        TabCanvas::Swarm(SwarmCanvas {
+            swarm,
+            area,
+            clip: swarm.viewport().clip(),
+            colors,
+            now,
+        })
     })
 }
 
@@ -305,6 +321,7 @@ pub(super) fn canvas_of<'a>(
 pub(super) struct ChatInputs {
     selection: Option<(crate::chat::select::Mark, crate::chat::select::Mark)>,
     hovered_link: Option<(u64, usize)>,
+    hovered_plan: Option<u64>,
     composing: bool,
     colors: crate::chat::ChatColors,
     slide: f32,
@@ -340,6 +357,7 @@ pub(super) fn chat_of<'a>(
         slide: with.slide,
         selection: with.selection,
         hovered_link: with.hovered_link,
+        hovered_plan: with.hovered_plan,
         input,
         now: with.now,
     })

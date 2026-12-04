@@ -174,3 +174,85 @@ fn test_the_detail_names_the_agent_by_the_same_link() {
         "{events:?}"
     );
 }
+
+/// [`app`] with the newest entry pushed by `RE36`'s name, as the hub
+/// labels a local agent's merges.
+fn app_by_name() -> (crate::App, tokio::sync::mpsc::Receiver<UiEvent>) {
+    let (mut app, rx) = app();
+    let mut queue = queue_with_agents();
+    queue.entries[0].agent = Some("rust-engineer #36".to_string());
+    send_queue(&mut app, queue);
+    (app, rx)
+}
+
+/// Whether `events` open agent `re`.
+fn opens_re(events: &[UiEvent]) -> bool {
+    events.iter().any(
+        |event| matches!(event, UiEvent::SelectAgent(id) | UiEvent::FocusAgent(id) if id == "re"),
+    )
+}
+
+#[test]
+fn test_an_agent_named_by_its_name_shows_its_code_at_the_right_inset() {
+    let (mut app, _rx) = app_by_name();
+    let buffer = draw(&mut app);
+    let y = row_of(&buffer, "lexer");
+    let row = super::channel_queue::row_text(&buffer, y);
+    assert!(!row.contains("rust-engineer"), "no name: {row}");
+    let (x, _) = code_cell(&buffer, "lexer", "RE36");
+    assert_eq!(buffer[(x + 4, y)].symbol(), " ", "the row's inset: {row}");
+    assert_eq!(buffer[(x + 5, y)].symbol(), "│", "then the border: {row}");
+
+    super::channel_queue::open_entry(&mut app, "lexer");
+    let detail = draw(&mut app);
+    let fact = (0..detail.area.height)
+        .map(|y| super::channel_queue::row_text(&detail, y))
+        .find(|text| text.contains("Agent"))
+        .unwrap_or_default();
+    assert!(fact.contains("RE36"), "{fact}");
+    assert!(!fact.contains("rust-engineer"), "{fact}");
+}
+
+#[test]
+fn test_the_code_of_a_named_agent_lights_and_opens_it() {
+    let (mut app, mut rx) = app_by_name();
+    let buffer = draw(&mut app);
+    let at = code_cell(&buffer, "lexer", "RE36");
+    mouse_at(&mut app, MouseEventKind::Moved, at);
+    assert!(app.hovers_link(), "a hand over the code");
+    let lit = draw(&mut app);
+    assert!(lit[at].modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(lit[at].fg, test_theme().colors.success, "the accent");
+    super::channel_queue::sent(&mut rx);
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    let events = super::channel_queue::sent(&mut rx);
+    assert!(opens_re(&events), "{events:?}");
+    assert!(app.opened_links().is_empty(), "never the system's opener");
+}
+
+#[test]
+fn test_open_agent_in_the_entry_menu_opens_it() {
+    let (mut app, mut rx) = app_by_name();
+    let buffer = draw(&mut app);
+    let (x, y) = code_cell(&buffer, "lexer", "RE36");
+    let title = find_cell(&buffer, y, "lexer").map_or(0, |(x, _)| x);
+    mouse_at(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Right),
+        (title, y + 2),
+    );
+    let labels: Vec<&str> = app.context_menu().map_or_else(Vec::new, |menu| {
+        let items = menu.items.iter();
+        items.map(|&item| app.menu_label(menu, item)).collect()
+    });
+    assert_eq!(labels, ["Open agent"], "a running merge has no actions");
+    let menu = draw(&mut app);
+    let item = (0..menu.area.height)
+        .find_map(|y| find_cell(&menu, y, "Open agent").map(|(x, _)| (x, y)))
+        .expect("the menu is drawn");
+    super::channel_queue::sent(&mut rx);
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), item);
+    let events = super::channel_queue::sent(&mut rx);
+    assert!(opens_re(&events), "{events:?}");
+    assert!(x > title, "the code is right of the title");
+}

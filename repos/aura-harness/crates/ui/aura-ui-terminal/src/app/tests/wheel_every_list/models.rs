@@ -1,9 +1,9 @@
-//! The model picker filled with more models than it shows.
+//! The model picker, filled with more models than it shows.
 
 use super::*;
 
-/// Open the model picker over [`ROWS`] models.
-pub(super) fn open_many_models(app: &mut App) {
+/// Offer more models than the picker shows, and open it.
+pub(super) fn fill_models(app: &mut App) {
     let options = (0..ROWS)
         .map(|n| crate::events::ModelOptionView {
             id: format!("local/m{n:02}"),

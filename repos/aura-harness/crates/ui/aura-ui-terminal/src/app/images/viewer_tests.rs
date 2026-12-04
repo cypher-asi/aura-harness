@@ -356,3 +356,18 @@ fn open_viewer_at_newest(app: &mut App) {
         attachment: 0
     }));
 }
+
+#[test]
+fn an_image_waiting_in_the_input_opens_at_its_place_after_the_chats() {
+    let mut app = App::new();
+    open_viewer(&mut app, 2, 0);
+    key(&mut app, KeyCode::Esc);
+    app.attach_image(&png(8, 8)).unwrap();
+    app.attach_image(&png(9, 9)).unwrap();
+    assert!(app.open_pending_image(2));
+    assert_eq!(app.image_viewer_position(), Some((3, 4)), "[image 2]");
+    assert_eq!(app.image_viewer_image().unwrap().name, "image-2.png");
+    key(&mut app, KeyCode::Esc);
+    assert!(!app.open_pending_image(7), "no such chip");
+    assert_eq!(app.dialog(), None);
+}

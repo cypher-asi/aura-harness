@@ -172,6 +172,7 @@ impl App {
             ChatAction::CopyRow { block, index } => self.copy_chat_row(block, index),
             ChatAction::ToggleGroup { block } => self.toggle_chat_block(block),
             ChatAction::OpenAttachment { block, index } => self.open_attachment(block, index),
+            ChatAction::OpenPlan { block } => self.open_plan_card(block),
             ChatAction::Scroll(request) => {
                 self.scroll_chat(request);
                 true

@@ -15,9 +15,9 @@ use crate::repo::{EventKind, EventState, RepoEvent, RepoTarget, RepoView};
 use crossterm::event::MouseEventKind;
 
 mod agents;
-use agents::fill_agents;
 mod models;
-use models::open_many_models;
+use agents::fill_agents;
+use models::fill_models;
 
 /// Rows of each list: more than any panel shows on the screen drawn.
 pub(super) const ROWS: usize = 40;
@@ -167,7 +167,7 @@ pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
 /// Fill what the side panel's `tab` lists.
 fn side_rows(app: &mut App, tab: SidePanelTab, dir: &std::path::Path) {
     match tab {
-        SidePanelTab::Sandbox => {
+        SidePanelTab::Files => {
             for n in 0..ROWS {
                 std::fs::write(dir.join(format!("file{n:02}.rs")), "").unwrap();
             }
@@ -301,7 +301,7 @@ pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path)
     side_rows(app, tab, dir);
     app.show_side_tab(tab);
     let highlight: fn(&App) -> Option<usize> = match tab {
-        SidePanelTab::Sandbox => |app| Some(app.sandbox().selected()),
+        SidePanelTab::Files => |app| Some(app.sandbox().selected()),
         SidePanelTab::Repo => |app| Some(app.repo_selected()),
         SidePanelTab::Processes => |app| Some(app.side.processes.selected),
         SidePanelTab::Trace => |app| Some(app.trace_feed().selected()),
@@ -323,7 +323,7 @@ pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path)
 fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
     match dialog {
         Dialog::Help => drop(app.handle_command("/help")),
-        Dialog::ModelSelector => open_many_models(app),
+        Dialog::ModelSelector => fill_models(app),
         Dialog::FolderPicker => {
             for n in 0..ROWS {
                 std::fs::create_dir_all(dir.join(format!("dir{n:02}"))).unwrap();
@@ -336,14 +336,19 @@ fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
         }
         Dialog::ChannelForm => app.start_new_channel(),
         Dialog::Context => drop(app.handle_command("/context")),
+        Dialog::Plan => super::plan_card::open_long_plan(app),
         Dialog::Image => crate::app::images::viewer_tests::open_viewer(app, 3, 1),
     }
     let highlight: fn(&App) -> Option<usize> = match dialog {
         Dialog::ModelSelector => |app| Some(app.model_picker().cursor()),
         Dialog::FolderPicker => |app| app.folder_picker().map(|picker| picker.selected()),
         // A document that scrolls, a page of facts, a form.
-        Dialog::Help | Dialog::ProjectInfo | Dialog::ChannelForm | Dialog::Context => |_| None,
-        Dialog::Image => |_| None,
+        Dialog::Help
+        | Dialog::ProjectInfo
+        | Dialog::ChannelForm
+        | Dialog::Context
+        | Dialog::Plan
+        | Dialog::Image => |_| None,
     };
     List {
         name: format!("{dialog:?}"),

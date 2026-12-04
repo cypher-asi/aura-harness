@@ -116,6 +116,14 @@ impl App {
             .copied()
     }
 
+    /// Open the image under chip `label` in the input in the image
+    /// viewer, at its place in the gallery. Every way to open an image
+    /// waiting in the input goes through here: its thumbnail in the
+    /// ATTACHED strip and its `[image N]` chip. Whether there was one.
+    pub(in crate::app) fn open_pending_image(&mut self, label: usize) -> bool {
+        self.open_gallery_at(GalleryOrigin::Pending { label })
+    }
+
     /// Open the image whose thumbnail is at a screen cell, in the chat or
     /// above the input, in the viewer. Returns whether one was opened.
     pub(super) fn open_image_at(&mut self, column: u16, row: u16) -> bool {
@@ -125,7 +133,7 @@ impl App {
             .iter()
             .find(|(area, _)| super::contains(Some(*area), column, row))
         {
-            if self.open_gallery_at(GalleryOrigin::Pending { label }) {
+            if self.open_pending_image(label) {
                 return true;
             }
         }
