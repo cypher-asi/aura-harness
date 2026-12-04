@@ -142,6 +142,11 @@ impl QueueState {
             .find(|entry| entry.branch == push.branch && entry.status == MergeStatus::Queued)
         {
             if entry.head == push.head {
+                // Found on the remote first, the push names no agent yet:
+                // the agent's own push tool says who it is.
+                if entry.origin.agent.is_none() && request.origin.agent.is_some() {
+                    entry.origin = request.origin;
+                }
                 return Enqueued::Duplicate(entry.id.clone());
             }
             entry.pushed_at = Some(now);
@@ -456,11 +461,15 @@ mod clear;
 mod import;
 mod mirror;
 mod naming;
+mod seed;
 mod stop;
 mod throttle;
 pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use clear::Cleared;
 pub use import::Imported;
+pub use naming::Naming;
+pub use seed::highest_landed_id;
+pub(crate) use seed::ENTRY_TRAILER;
 pub use throttle::{RETRY_BASE, RETRY_CAP};
 #[cfg(test)]
 mod tests;

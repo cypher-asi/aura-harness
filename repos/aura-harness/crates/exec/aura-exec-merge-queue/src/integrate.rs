@@ -56,7 +56,6 @@ mod land;
 mod pull_request;
 mod remote;
 mod run;
-mod settle;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
@@ -355,9 +354,14 @@ impl GitIntegrator {
     async fn merge_commit(&self, entry: &MergeEntry, target: &str) -> Step<(String, String)> {
         let worktree = self.repo.worktree();
         let timeout = self.config.git_timeout;
+        // The trailer names the entry for good: a runner starting on a
+        // fresh disk counts on from the highest one (`runner/seed.rs`).
         let message = format!(
-            "Merge {} ({}) through the merge queue",
-            entry.branch, entry.id
+            "Merge {branch} ({id}) through the merge queue\n\n{trailer}: {id} {branch} {head}",
+            branch = entry.branch,
+            id = entry.id,
+            head = entry.head,
+            trailer = crate::state::ENTRY_TRAILER,
         );
         let credit = self
             .credit

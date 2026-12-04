@@ -24,8 +24,14 @@
 //!   after its commit ([`UNREADABLE_OWNER`]). A queue that may not take
 //!   the lease lets go of its own owner's live one it doesn't hold, an
 //!   earlier run's, at once (`lease/stale.rs`).
-//! - Taking, renewing and the fenced push are serialized in this process
-//!   (one async lock), so a renewal never races this queue's own landing.
+//! - Taking and renewing the lease are serialized in this process (one
+//!   async lock, `held`), and the fenced push takes that lock only to
+//!   prepare and to record how it went, never while git talks to the
+//!   remote (`lease/fenced.rs`). A renewal made while a landing push is
+//!   under way answers from what this queue holds, at once: it never
+//!   waits on a push (q824, q844), and never swaps the lease under the
+//!   push's compare-and-swap. The remote's compare-and-swap, not the
+//!   lock, keeps a queue that lost the lease from landing.
 
 use crate::credentials::{GitCredentials, Login};
 use crate::error::QueueError;
@@ -118,7 +124,13 @@ pub struct RemoteLease {
     times: LeaseTimes,
     git_timeout: std::time::Duration,
     clock: Clock,
+    /// The lease as this queue last took or renewed it. Locked only for
+    /// cache reads and writes and the claim's own swaps, never across a
+    /// landing push ([`Self::push_fenced`])
     held: Mutex<Option<Held>>,
+    /// Held while a landing push is under way. Awaited before `held`,
+    /// never after it; a claim only tries it, so it never waits for a push
+    pushing: Mutex<()>,
     /// When set, the lease is taken from no one (or from an expired
     /// owner) only while this is `true`: a hub whose runner lands
     takeover: Option<Arc<AtomicBool>>,
@@ -148,6 +160,7 @@ impl RemoteLease {
             git_timeout: crate::config::GIT_TIMEOUT,
             clock: Arc::new(Utc::now),
             held: Mutex::new(None),
+            pushing: Mutex::new(()),
             takeover: None,
             credentials: None,
         }
@@ -216,20 +229,39 @@ impl RemoteLease {
 
     /// Take the lease, or renew it when this queue holds it. Taken from
     /// another owner only once it expired, plus the skew margin.
+    ///
+    /// While this queue's landing push is under way it answers at once,
+    /// from what this queue holds, without touching the remote: that push
+    /// renews the lease itself, and a swap now would make the push's
+    /// compare-and-swap fail.
     pub async fn claim(&self) -> Ownership {
         let mut held = self.held.lock().await;
+        let Ok(_no_push) = self.pushing.try_lock() else {
+            return self.while_pushing(held.as_ref());
+        };
         match self.try_claim(&mut held).await {
             Ok(ownership) => ownership,
             Err(error) => Ownership::Unknown(error.to_string()),
         }
     }
 
+    /// Who lands, as far as this queue knows, while its push is under way.
+    fn while_pushing(&self, held: Option<&Held>) -> Ownership {
+        let now = (self.clock)();
+        match held {
+            Some(current) if now < current.record.expires_at => Ownership::Owned,
+            _ => Ownership::Unknown("a landing push is under way".to_string()),
+        }
+    }
+
     /// Give the lease up, when this queue holds it: it is dated expired
-    /// long ago, so no clock, however wrong, takes it for live.
+    /// long ago, so no clock, however wrong, takes it for live. Waits
+    /// for a landing push under way to end first.
     ///
     /// # Errors
     /// The remote couldn't be written.
     pub async fn release(&self) -> Result<(), QueueError> {
+        let _pushing = self.pushing.lock().await;
         let mut held = self.held.lock().await;
         let Some(current) = held.take() else {
             return Ok(());
@@ -318,55 +350,6 @@ impl RemoteLease {
         }
     }
 
-    /// Push `landing` to `branch` (`refs/heads/main`) on the remote,
-    /// atomically with a renewal of the lease this queue holds: both, or
-    /// neither. The branch is never forced.
-    ///
-    /// # Errors
-    /// Git failed for another reason than a rejection (the push may have
-    /// landed all the same when it timed out).
-    pub async fn push_fenced(&self, landing: &str, branch: &str) -> Result<Fenced, QueueError> {
-        let mut held = self.held.lock().await;
-        let now = (self.clock)();
-        let expired = held
-            .as_ref()
-            .is_none_or(|current| current.record.expires_at <= now);
-        if expired && self.try_claim(&mut held).await? != Ownership::Owned {
-            return Ok(Fenced::NotOwner);
-        }
-        let Some(current) = held.clone() else {
-            return Ok(Fenced::NotOwner);
-        };
-        let record = LeaseRecord {
-            expires_at: now + self.times.ttl,
-            ..current.record
-        };
-        let sha = self.commit(&record).await?;
-        let lease = format!("--force-with-lease={LEASE_REF}:{}", current.sha);
-        let target_spec = format!("{landing}:{branch}");
-        let lease_spec = format!("{sha}:{LEASE_REF}");
-        let args = [
-            "push",
-            "--atomic",
-            "--porcelain",
-            &lease,
-            &self.remote,
-            &target_spec,
-            &lease_spec,
-        ];
-        let pushed = self.remote_git(&args).await?;
-        let fenced = fenced_outcome(&pushed);
-        match fenced {
-            Some(Fenced::Pushed) => *held = Some(Held { sha, record }),
-            Some(Fenced::NotOwner) => *held = None,
-            _ => {}
-        }
-        fenced.ok_or_else(|| QueueError::Git {
-            command: "push".to_string(),
-            reason: format!("fenced push to {}: {}", self.remote, pushed.stderr),
-        })
-    }
-
     /// The lease on the remote now, if any.
     async fn read(&self) -> Result<Option<Held>, QueueError> {
         let listed = self
@@ -431,25 +414,6 @@ fn rejected(pushed: &git::GitOutput) -> bool {
     said.contains("[rejected]") || said.contains("stale info") || said.contains("fetch first")
 }
 
-/// How an atomic fenced push went, from its porcelain output; `None`
-/// when it failed for another reason.
-fn fenced_outcome(pushed: &git::GitOutput) -> Option<Fenced> {
-    if pushed.ok {
-        return Some(Fenced::Pushed);
-    }
-    let said = format!("{}\n{}", pushed.stdout, pushed.stderr);
-    let lease_line = said
-        .lines()
-        .find(|line| line.contains(LEASE_REF) && line.starts_with('!'));
-    if lease_line.is_some_and(|line| line.contains("stale info")) {
-        return Some(Fenced::NotOwner);
-    }
-    if said.contains("non-fast-forward") || said.contains("fetch first") {
-        return Some(Fenced::Moved);
-    }
-    rejected(pushed).then_some(Fenced::Moved)
-}
-
 /// Who holds a lease whose commit says no [`LeaseRecord`].
 pub const UNREADABLE_OWNER: &str = "unreadable";
 
@@ -480,6 +444,7 @@ fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
     }
 }
 
+mod fenced;
 mod peek;
 mod stale;
 #[cfg(test)]

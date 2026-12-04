@@ -1,7 +1,8 @@
 //! Following the runner's live feed into the hub's
 //! (`docs/merge-queue-runner.md`, "Live feed and progress"): each event
 //! the runner sends goes into the hub's queue's feed under the hub's id
-//! for its entry, which the QUEUE tab streams; a step that begins or a
+//! for its entry (the runner's, once a mirror named it), which the QUEUE
+//! tab streams; a step that begins or a
 //! run that ends wakes the hub's poll at once ([`RunnerLink::poll_now`]),
 //! so the tab's state follows within a moment, not a poll later.
 //!

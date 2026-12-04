@@ -263,22 +263,9 @@ impl MergeQueue {
     /// # Errors
     /// The queue can't be saved; the request is not queued then.
     pub async fn enqueue(&self, request: MergeRequest) -> Result<Enqueued, QueueError> {
-        self.enqueue_as(request, None).await
-    }
-
-    /// Queue `request` under `id`, the hub's name for it, when given
-    /// ([`QueueState::enqueue_as`]), and wake the processor.
-    ///
-    /// # Errors
-    /// The queue can't be saved; the request is not queued then.
-    pub async fn enqueue_as(
-        &self,
-        request: MergeRequest,
-        id: Option<EntryId>,
-    ) -> Result<Enqueued, QueueError> {
         let now = Utc::now();
         let enqueued = self
-            .change(move |state| state.enqueue_as(request, id.as_ref(), now))
+            .change(move |state| state.enqueue(request, now))
             .await?;
         self.inner.wake.notify_one();
         self.announce(QueueEvent::Changed);

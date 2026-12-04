@@ -1,6 +1,7 @@
-//! GitHub showing the queue's push to a PR's branch a few seconds late:
-//! a batch that passed its checks still lands, and a single entry lands
-//! without being checked twice.
+//! GitHub showing a PR a few seconds out of date: a batch that passed
+//! its checks still lands, and a single entry lands without being
+//! checked twice. The queue pushes nothing to a PR's branch, so a stale
+//! read still shows the head that was tested.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

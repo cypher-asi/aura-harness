@@ -14,6 +14,8 @@ mod git_integration;
 mod github_lag;
 mod landed_entries;
 mod lease;
+#[cfg(unix)]
+mod lease_push;
 mod live_feed;
 mod overlap;
 mod pull_requests;
@@ -21,6 +23,8 @@ mod push_auth;
 mod runner;
 mod runner_hold;
 mod runner_hub;
+mod runner_ids;
+mod runner_intake;
 mod runner_landed;
 mod runner_link;
 mod runner_mirror;

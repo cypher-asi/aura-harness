@@ -74,6 +74,7 @@ impl QueueRunner {
             integrator = integrator.with_forge(Arc::clone(forge));
         }
         let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default()).await?;
+        super::seed::seed_ids(&queue, &queue.repo().top, &spec.remote, &target).await;
         let cancel = CancellationToken::new();
         let (running, token) = (queue.clone(), cancel.clone());
         let task = tokio::spawn(async move { running.run(token).await });

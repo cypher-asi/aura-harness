@@ -1,4 +1,6 @@
+use super::fenced::fenced_outcome;
 use super::*;
+use git::GitOutput;
 
 fn output(ok: bool, stdout: &str) -> git::GitOutput {
     git::GitOutput {
@@ -13,6 +15,26 @@ fn a_stale_lease_means_this_queue_no_longer_owns_the_landing() {
     let said = "To origin\n!\tabc:refs/heads/main\t[rejected] (atomic push failed)\n\
                 !\tdef:refs/aura-queue/lease\t[rejected] (stale info)\nDone";
     assert_eq!(fenced_outcome(&output(false, said)), Some(Fenced::NotOwner));
+}
+
+#[test]
+fn a_lease_taken_while_the_push_was_under_way_lands_nothing() {
+    let said = GitOutput {
+        ok: false,
+        stdout: "To origin\n!\tdef:refs/aura-queue/lease\t[remote rejected] (atomic transaction failed)\n\
+                 !\tabc:refs/heads/main\t[remote rejected] (atomic transaction failed)\nDone"
+            .to_string(),
+        stderr: "remote: error: cannot lock ref 'refs/aura-queue/lease': is at 1 but expected 2\n\
+                 error: failed to push some refs to 'origin'"
+            .to_string(),
+    };
+    assert_eq!(fenced_outcome(&said), Some(Fenced::NotOwner));
+    let moved = GitOutput {
+        stderr: "remote: error: cannot lock ref 'refs/heads/main': is at 1 but expected 2"
+            .to_string(),
+        ..said
+    };
+    assert_eq!(fenced_outcome(&moved), Some(Fenced::Moved));
 }
 
 #[test]
