@@ -101,10 +101,11 @@ impl Node {
             state.resume_queue_runner();
             state.start_queue_watchdog();
         }
+        let hosted = state.clone();
         let app = create_router(state);
 
         info!(%addr, "HTTP server listening");
-        serve(listener, app).await
+        serve_then_stop_runner(listener, app, &hosted).await
     }
 
     /// Create the database and workspaces directories; returns the db path.
@@ -263,14 +264,49 @@ fn build_automaton(
     (automaton_bridge, automaton_controller)
 }
 
-/// Serve HTTP until a shutdown signal arrives.
-async fn serve(listener: TcpListener, app: axum::Router) -> anyhow::Result<()> {
+/// Serve HTTP until a shutdown signal (SIGTERM from systemd stopping
+/// `aura-node.service`, or Ctrl-C) arrives, and stop the hosted merge
+/// queue runner as soon as it does, beside the server's drain: a planned
+/// stop, so its run waits again uncharged rather than being counted as a
+/// crash at the next start. Both fit in the 30 s systemd gives before
+/// its kill.
+async fn serve_then_stop_runner(
+    listener: TcpListener,
+    app: axum::Router,
+    hosted: &RouterState,
+) -> anyhow::Result<()> {
+    let stop = tokio_util::sync::CancellationToken::new();
+    let signalled = stop.clone();
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        signalled.cancel();
+    });
+    let serving = async {
+        let served = serve(listener, app, stop.clone().cancelled_owned()).await;
+        // A server that ended on its own stops the runner too.
+        stop.cancel();
+        served
+    };
+    let stopping = async {
+        stop.cancelled().await;
+        hosted.stop_queue_runner().await;
+    };
+    let (served, ()) = tokio::join!(serving, stopping);
+    served
+}
+
+/// Serve HTTP until `shutdown` resolves.
+async fn serve(
+    listener: TcpListener,
+    app: axum::Router,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     // `into_make_service_with_connect_info::<SocketAddr>()` is
     // required for the tower_governor `PeerIpKeyExtractor` layered
     // inside `create_router` (phase 9 rate limiting). Without it,
     // every request would be rejected with `UnableToExtractKey`.
     //
-    // `with_graceful_shutdown(shutdown_signal())` is the other
+    // `with_graceful_shutdown` on `shutdown_signal()` is the other
     // half of the port-leak fix: pre-fix the server awaited
     // forever with no signal handler, so on Windows a Ctrl-C in
     // the foreground `cargo run` console did not propagate to
@@ -285,7 +321,7 @@ async fn serve(listener: TcpListener, app: axum::Router) -> anyhow::Result<()> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(shutdown)
     .await
     .context("running HTTP server")?;
 
