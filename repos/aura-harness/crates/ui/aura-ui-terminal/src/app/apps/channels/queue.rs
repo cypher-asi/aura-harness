@@ -2,8 +2,9 @@
 //! newest first, each a list item of [`QUEUE_ROWS`] rows, as MEMBERS
 //! lists its members (see `renderer::channel_queue`).
 //!
-//! The merges are listed under the day each was queued on, a heading
-//! that folds the day (see `queue_rows`). The wheel scrolls the list. A click on an entry off its links opens
+//! The merges are listed by when each last changed, newest first, as the
+//! coordinator's `queue_status` lists them, under the day of that change,
+//! a heading that folds the day (see `queue_rows`). The wheel scrolls the list. A click on an entry off its links opens
 //! the entry's full detail, a document that scrolls by lines; a click on
 //! its `← QUEUE` row goes back to the list. An entry that leaves the
 //! queue while shown gives the list back.
