@@ -67,6 +67,7 @@ mod list_padding;
 mod list_rows;
 mod low_disk;
 mod member_live_state;
+mod merge_runner;
 mod modals;
 mod model_selector;
 mod notice_links;

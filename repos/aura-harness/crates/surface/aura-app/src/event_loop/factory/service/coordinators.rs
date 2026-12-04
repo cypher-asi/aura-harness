@@ -56,7 +56,7 @@ pub(crate) async fn channel_act(
 }
 
 /// The service and the queue of channel `channel_id`'s repo.
-async fn repo_queue_of(channel_id: &str) -> Option<(Arc<QueueService>, Arc<RepoQueue>)> {
+pub(super) async fn repo_queue_of(channel_id: &str) -> Option<(Arc<QueueService>, Arc<RepoQueue>)> {
     let service = Arc::clone(SERVICE.get()?);
     let folders = channel_folders(&service.hub).await;
     let (_, folder) = folders.into_iter().find(|(id, _)| id == channel_id)?;

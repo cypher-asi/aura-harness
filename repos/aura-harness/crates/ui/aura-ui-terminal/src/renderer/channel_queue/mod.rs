@@ -75,6 +75,10 @@ mod list;
 mod rows;
 mod timing;
 
+pub(super) use detail::state_dot;
+pub(super) use feed::live_section;
+pub(super) use rows::title;
+
 /// What QUEUE is drawn for: the time it is, the link and the time under
 /// the pointer, and the agents its entries' codes open.
 #[derive(Debug, Clone, Copy)]

@@ -184,7 +184,7 @@ impl App {
             .get_mut(channel_id)
             .and_then(|queue| queue.live.iter_mut().find(|live| live.id == entry_id));
         if let Some(live) = live {
-            live.apply(update);
+            live.apply_at(update, chrono::Utc::now().timestamp());
         }
     }
 

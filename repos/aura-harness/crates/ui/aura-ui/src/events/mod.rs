@@ -55,12 +55,14 @@ pub use views::integrations::{
 };
 pub use views::mail::MailView;
 pub use views::merge_live::{
-    FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, StageView, FEED_LINES,
+    FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, Quiet, StageView, FEED_LINES,
+    QUIET_AFTER, STUCK_AFTER,
 };
 pub use views::merge_queue::{
-    parse_queue_action, queue_action_url, HistoryClearedView, MergeEntryView, MergeQueueView,
-    MergeStateView, QUEUE_ACTION_SCHEME,
+    parse_queue_action, pr_number, queue_action_url, HistoryClearedView, MergeEntryView,
+    MergeQueueView, MergeStateView, QUEUE_ACTION_SCHEME,
 };
+pub use views::merge_runner::{MergeRunnerLogs, RunOutput, RunOutputView, RUN_LINES};
 pub use views::messages::{
     ActivityData, FileDiffData, MessageData, MessageRole, ModelOptionView, ToolData,
 };

@@ -104,7 +104,51 @@ fn entry_lines(
     failure_first(info, entry, theme);
     live_first(info, queue, entry, theme, marks);
     entry_facts(info, entry, marks);
+    where_facts(info, queue, entry, marks);
     action_lines(info, entry, marks);
+}
+
+/// Where `entry` is tested and, while it runs, when its run and the
+/// cloud runner were last heard from.
+fn where_facts(
+    info: &mut Info<'_>,
+    queue: Option<&MergeQueueView>,
+    entry: &MergeEntryView,
+    marks: &mut Marks<'_>,
+) {
+    if let Some(on) = entry.tested_on.as_deref().filter(|on| !on.is_empty()) {
+        info.fact("Where", on, Value::Plain);
+    }
+    if entry.state != MergeStateView::Running {
+        return;
+    }
+    let now = marks.look.now.timestamp();
+    let heard = queue
+        .and_then(|queue| queue.live_of(&entry.id))
+        .and_then(|live| live.heard.or(live.started));
+    if let Some(heard) = heard {
+        info.fact("Heard", &ago(now - heard), Value::Plain);
+    }
+    let runner = queue.and_then(|queue| queue.runner_heard);
+    if let Some(runner) = runner.filter(|_| entry.tested_on.as_deref() != Some(THIS_COMPUTER)) {
+        info.fact(
+            "Runner",
+            &format!("seen {}", ago(now - runner)),
+            Value::Quiet,
+        );
+    }
+}
+
+/// Where a merge the hub tests itself is tested, as the session says.
+const THIS_COMPUTER: &str = "this computer";
+
+/// `secs` ago as people say it: `just now`, `40 s ago`, `4 min ago`.
+fn ago(secs: i64) -> String {
+    match secs.max(0) {
+        0..=4 => "just now".to_string(),
+        secs @ 5..=59 => format!("{secs} s ago"),
+        secs => format!("{} ago", super::in_flight::span(secs)),
+    }
 }
 
 /// A waiting or running merge's run as it happens, before its facts
@@ -230,7 +274,7 @@ pub(super) fn pr_label(url: &str) -> String {
 /// The dot of a merge's state: landed `Ok`, failed `Failed`, running
 /// `Busy`, so it stands apart from a landed one, waiting `Waiting`, and
 /// superseded by a later merge `Off`: history, not a failure.
-pub(super) const fn state_dot(state: MergeStateView) -> StatusDot {
+pub(in crate::renderer) const fn state_dot(state: MergeStateView) -> StatusDot {
     match state {
         MergeStateView::Merged => StatusDot::Ok,
         MergeStateView::Failed => StatusDot::Failed,

@@ -174,7 +174,7 @@ pub(super) const fn row_dot(entry: &MergeEntryView) -> StatusDot {
 
 /// What an entry is called on its first row: its branch's last segment,
 /// else its sha, else its id.
-pub(super) fn title(entry: &MergeEntryView) -> &str {
+pub(in crate::renderer) fn title(entry: &MergeEntryView) -> &str {
     let branch = entry
         .branch
         .trim()

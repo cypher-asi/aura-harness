@@ -154,6 +154,12 @@ impl MergeQueue {
         &self.inner.feed
     }
 
+    /// Each run's whole log, as this queue's runs wrote it.
+    #[must_use]
+    pub fn run_logs(&self) -> crate::live::RunLogs {
+        self.inner.repo.run_logs()
+    }
+
     /// The repo this queue lands entries in.
     #[must_use]
     pub fn repo(&self) -> &RepoPaths {

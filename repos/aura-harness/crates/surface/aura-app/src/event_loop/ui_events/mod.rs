@@ -92,7 +92,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::CreateChannel { .. } | E::OpenChannel(_) | E::CloseChannel => Domain::Places,
         E::LoadOlderMerges { .. } | E::QueueAction { .. } | E::Integration { .. } => Domain::Places,
         E::UpdateChannel { .. } | E::ArchiveChannel(_) | E::PlanInChannel { .. } => Domain::Places,
-        E::ListSandbox(_) | E::ReadSandboxFile(_) => Domain::Places,
+        E::ListSandbox(_) | E::ReadSandboxFile(_) | E::WatchMergeRunner { .. } => Domain::Places,
         E::WorkflowRequest(_) | E::Vault(_) => Domain::Places,
         E::LoginCredentials { .. } | E::Logout | E::Whoami | E::ShowLogPath => Domain::Account,
         E::LinkSubscription { .. } | E::LinkCode(_) | E::Unlink(_) => Domain::Account,

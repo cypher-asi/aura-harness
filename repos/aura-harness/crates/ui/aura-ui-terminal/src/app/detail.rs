@@ -21,6 +21,9 @@ pub enum DetailView {
     /// A plan file read as a document: title, overview, todo checklist
     /// and body, without its frontmatter. `s` shows its source.
     Plan(Box<PlanDoc>),
+    /// The merge runner of a channel's repo: what it did lately and each
+    /// run's whole output as it comes, from its MEMBERS row.
+    MergeRunner(Box<RunnerPanel>),
 }
 
 impl App {
@@ -32,18 +35,22 @@ impl App {
 
     /// Show `view` over the chat panel, starting at its top.
     pub(crate) fn open_detail(&mut self, view: DetailView) {
+        let was = self.runner_panel_channel();
         self.detail.view = Some(view);
         self.detail.scroll = 0;
         self.graph.behind = false;
         self.clear_selection();
+        self.runner_panel_changed(was);
     }
 
     /// Close the view over the chat panel.
     pub(crate) fn close_detail(&mut self) {
+        let was = self.runner_panel_channel();
         self.detail.view = None;
         self.detail.scroll = 0;
         self.graph.behind = false;
         self.clear_selection();
+        self.runner_panel_changed(was);
     }
 
     /// Whether a screen cell is on the chat panel's close button, drawn
@@ -88,13 +95,15 @@ impl App {
 
     /// An open file's cursor follows a scroll instead of pulling it back;
     /// an open plan stops scrolling to its focused todo, so a later frame
-    /// does not snap back to it.
+    /// does not snap back to it; the merge runner panel follows its output
+    /// only while scrolled to its bottom.
     pub(super) fn detail_scrolled(&mut self) {
         match self.detail.view.as_mut() {
             Some(DetailView::File(file)) => file.vim.scrolled(),
             Some(DetailView::Plan(doc)) => doc.scroll_to_focus = false,
             _ => {}
         }
+        self.runner_panel_scrolled();
     }
 
     /// Lines a page key moves the detail view.

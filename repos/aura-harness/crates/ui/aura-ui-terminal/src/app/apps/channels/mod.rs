@@ -56,6 +56,7 @@ mod queue;
 pub(crate) mod queue_rows;
 mod rename;
 mod rows;
+mod runner_panel;
 mod side;
 mod welcome;
 
@@ -64,6 +65,7 @@ pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
 pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_BACK_LINK, QUEUE_ROWS};
 pub(crate) use rows::ChannelRow;
+pub(crate) use runner_panel::RunnerPanel;
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
 pub(crate) use welcome::ChannelWelcome;
 
@@ -120,6 +122,8 @@ pub(crate) struct ChannelState {
     folds: folds::SectionFolds,
     /// The merge queue of each channel's repo, by channel id
     merge_queues: HashMap<String, MergeQueueView>,
+    /// Each run's output for the merge runner panel, by channel id
+    runner_logs: HashMap<String, crate::events::MergeRunnerLogs>,
     /// The QUEUE side tab: where it is, and what it drew
     queue: queue::QueueState,
     /// The HISTORY side tab: where it is, and its summaries
@@ -357,6 +361,7 @@ impl App {
             self.channels.side_tab_before = Some(self.side.tab);
         }
         self.channels.open = Some(id.to_string());
+        self.close_runner_panel_unless(Some(id));
         if self.apps.channel.as_deref() != Some(id) {
             self.channels.member_selected = 0;
             self.channels.member_scroll = 0;
@@ -403,6 +408,7 @@ impl App {
     /// `channels.open` is `None`: show the side tab there was before it,
     /// and TASKS lists the side panel's scope again.
     fn left_channel(&mut self) {
+        self.close_runner_panel_unless(None);
         self.channels.forget_areas();
         self.channels.awaiting_member = false;
         self.sync_channel_chat_place();

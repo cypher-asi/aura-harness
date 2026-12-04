@@ -77,6 +77,9 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
                 )),
             ))
         }
+        DetailView::MergeRunner(panel) => {
+            Some(super::merge_runner::runner_header(app, panel, theme))
+        }
     }
 }
 
@@ -200,6 +203,7 @@ fn apply_drawn(frame: &mut Frame, app: &mut App, (area, text): (Rect, Rect), mut
     if matches!(app.detail_view(), Some(DetailView::Thread(_))) {
         app.set_thread_header_rows(std::mem::take(&mut drawn.thread_headers));
     }
+    app.runner_panel_drawn(drawn.max_scroll);
     app.set_detail_bounds(drawn.max_scroll, drawn.shown);
     app.set_chat_rows(Some((text, drawn.top_row)));
     let scrollbar = chat_scrollbar(
@@ -243,6 +247,10 @@ fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<Record
             Some((lines, Vec::new()))
         }
         DetailView::Thread(view) => Some(thread_lines(app, view, rows.width, theme)),
+        DetailView::MergeRunner(panel) => {
+            let lines = super::merge_runner::runner_lines(app, panel, rows.width, theme);
+            Some((lines, Vec::new()))
+        }
         // Drawn by `plan_doc::draw_plan`.
         DetailView::Plan(_) | DetailView::File(_) | DetailView::Graph | DetailView::Image(_) => {
             None
@@ -267,11 +275,25 @@ fn draw_record(
     let visible = usize::from(rows.height);
     let total = source.len();
     let max_scroll = last_page_start(&source, width, visible);
-    let first = app.detail_scroll().min(max_scroll);
+    let first = if app.detail_follows() {
+        max_scroll
+    } else {
+        app.detail_scroll().min(max_scroll)
+    };
     let (lines, shown) = source.visible(first, width, visible, theme, None);
 
+    let below = total.saturating_sub(first + shown);
+    let paused = if app.runner_panel().is_some() && !app.detail_follows() && below > 0 {
+        format!("· {below} more below, End follows ")
+    } else {
+        String::new()
+    };
     let footer = Line::from(Span::styled(
-        format!(" {}-{}/{total} ", (first + 1).min(total), first + shown),
+        format!(
+            " {}-{}/{total} {paused}",
+            (first + 1).min(total),
+            first + shown
+        ),
         Style::default().fg(theme.colors.muted),
     ));
     let view = ScrollView {

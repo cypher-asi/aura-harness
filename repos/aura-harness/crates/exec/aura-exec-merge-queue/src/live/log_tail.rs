@@ -244,6 +244,7 @@ impl Reading {
             .await
             .unwrap_or(0);
         self.offset += read as u64;
+        feed.output(&bytes);
         self.partial.push_str(&String::from_utf8_lossy(&bytes));
         let now = Instant::now();
         while let Some(end) = self.partial.find('\n') {

@@ -288,6 +288,58 @@ Design choices, each one the user can revisit:
   the test count and status last. While a merge runs, the tab redraws
   every second, so the time and the bar move.
 
+### Seeing a run live
+
+Who is under test, where, and whether the run still talks, without
+opening anything; and the run's whole output when that isn't enough.
+
+- **The MERGE RUNNER row.** Its title names the merge under test, its
+  owner, PR and step: `q830 · RUS271 #424 · test · since 19:23 · 2
+  queued` (`batch of 3 · test · since …` for a batch); otherwise where
+  merges land, or why they're held, and what waits. The row shows the
+  step only, not the test count, so the channel list isn't sent again
+  for every test.
+- **Where and when last heard.** Each entry says where it is tested
+  (`tested_on`: the runner's machine, or `this computer`). A running
+  entry's live view keeps when its run last said anything (`heard`, the
+  newest feed event), and the queue view when the cloud runner last
+  answered a poll (`runner_heard`). A detail shows `Where`, `Heard` and,
+  for a cloud run, `Runner  seen 4 min ago`.
+- **Quiet, then stuck.** A run that has said nothing for 3 minutes reads
+  `quiet 4 min` in IN FLIGHT and `Quiet for 4 min` in its detail; past
+  10 minutes it reads `no word for 12 min`, in red, its dot drawn failed,
+  and the MERGE RUNNER row turns red with `q830: no word from the run for
+  12 min`. A queue with a merge under test is published again every
+  30 s while nothing changes, so a run that went silent still turns
+  stuck on screen.
+- **Each run's whole log.** The queue's own feed writes each run's
+  output to `<work>/logs/<entry>-<attempt>.log` as it goes
+  (`live::RunLogs`, the newest 30 kept): a header naming every entry of
+  the run, each step as it starts, the integrator's own lines
+  (`Feed::say`), the check's raw output as the log tail reads it, and
+  how the run ended. The runner's node serves them on
+  `POST /v1/queue/log` (`{id, attempt?, from, entry?: [branch, head]}`,
+  at most 1 MB a read, cut on a whole line; `404` with `no such run log`
+  when it has none). A runner whose id for the entry differs finds it by
+  branch and head.
+- **The merge runner's panel.** Clicking the MERGE RUNNER row opens a
+  panel over the chat, as a member's row opens its chat
+  (`DetailView::MergeRunner`), headed `MERGE RUNNER  MQ · SYSTEM ·
+  #zode`. It shows where merges land, what runs now, what waits and when
+  the runner was last heard; `RECENT`, the newest 12 queueings, starts
+  and ends, read off the entries; then each run (the newest 3 finished,
+  then those running) with its steps or how it ended, and its output
+  under `OUTPUT` with where the full log is. A finished run shows its
+  last 40 lines, a running one up to the newest 5,000; lines left out
+  are counted. While the panel is open the UI tells the hub
+  (`UiEvent::WatchMergeRunner`), which reads each shown run's log every
+  second, from the queue's own logs or the runner's, and sends what is
+  new (`ChannelCommand::MergeRunnerOutput`); closing it, opening another
+  channel or leaving channels stops that. The panel keeps its bottom on
+  screen as output comes; scrolling up stops it (`N more below, End
+  follows`), End starts it again. Esc or the close button closes it. It
+  has no input: the runner has no chat, and keys scroll the panel.
+
 ## 5. The lease
 
 The lease is a ref on the repo's remote, `refs/aura-queue/lease`, pointing

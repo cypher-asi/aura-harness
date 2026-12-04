@@ -93,7 +93,7 @@ pub(in crate::renderer) fn section_lines(
         .max()
         .unwrap_or(0);
     for merge in live.iter().take(shown) {
-        let dot = dot(queue, merge);
+        let dot = dot(queue, merge, now);
         let glyph = (dot.glyph(), dot.color(theme));
         info.marked(
             glyph,
@@ -129,25 +129,31 @@ fn name<'a>(queue: &'a MergeQueueView, live: &'a MergeLiveView) -> &'a str {
         .map_or(live.id.as_str(), title)
 }
 
-/// Busy while it runs, waiting in line, hollow when it waits on
-/// something else.
-fn dot(queue: &MergeQueueView, live: &MergeLiveView) -> StatusDot {
+/// Busy while it runs, failed once it is stuck, waiting in line, hollow
+/// when it waits on something else.
+fn dot(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> StatusDot {
     let parked = queue
         .entries
         .iter()
         .any(|entry| entry.id == live.id && entry.parked);
+    let stuck = live.quiet_at(now).is_some_and(|quiet| quiet.stuck);
     match (live.running, live.place) {
+        (true, _) if stuck => StatusDot::Failed,
         (true, _) => StatusDot::Busy,
         (false, Some(_)) if !parked => StatusDot::Waiting,
         _ => StatusDot::Off,
     }
 }
 
-/// Its time: `4 min · ~6 min left`, `12 min · longer than usual`; for
-/// one waiting, `#2 in line`, or why it waits.
+/// Its time: `4 min · ~6 min left`, `12 min · longer than usual`, or
+/// `14 min · no word for 12 min` once it went silent; for one waiting,
+/// `#2 in line`, or why it waits.
 fn when(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> String {
     if let Some(progress) = live.progress_at(now) {
         let ran = span(progress.elapsed);
+        if let Some(quiet) = live.quiet_at(now) {
+            return format!("{ran} · {}", quiet.label());
+        }
         return match (progress.left, progress.over) {
             (_, true) => format!("{ran} · longer than usual"),
             (Some(left), false) => format!("{ran} · ~{} left", span(left)),
@@ -191,7 +197,7 @@ fn bar(live: &MergeLiveView, now: i64) -> (String, u8, String) {
 }
 
 /// `secs` as people say a length: `under a minute`, `4 min`, `1 h 5 min`.
-pub(super) fn span(secs: i64) -> String {
+pub(in crate::renderer) fn span(secs: i64) -> String {
     let minutes = secs.max(0) / 60;
     match (minutes / 60, minutes % 60) {
         (0, 0) => "under a minute".to_string(),

@@ -104,7 +104,7 @@ impl GitIntegrator {
         // on the target: it is what the checks run on, what the PR's
         // branch moves to, and what the target moves to, unchanged.
         let (landing, how) = self.merge_commit(&tested, target).await?;
-        self.feed.line(how.clone(), crate::live::Tone::Plain);
+        self.feed.say(how.clone(), crate::live::Tone::Plain);
         let checked = self.check(target).await?;
         let landing_on = format!("landing on {name} through PR #{}", pr.pr.number);
         self.feed.stage(crate::live::Stage::Land, landing_on);

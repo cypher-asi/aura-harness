@@ -1,6 +1,6 @@
 //! The channel's system members on MEMBERS: the merge runner and the
 //! supervisor, listed after the agents with how each stands, opening no
-//! chat.
+//! chat; the merge runner's opens its panel over the chat instead.
 
 use super::channels::channels_app;
 use super::*;
@@ -62,10 +62,13 @@ fn system_members_follow_the_agents_saying_how_each_stands() {
 }
 
 #[test]
-fn the_merge_runners_row_opens_the_queue_and_neither_opens_a_chat() {
+fn the_merge_runners_row_opens_its_panel_over_the_chat_and_neither_opens_a_chat() {
     use crate::app::{PaneTab, SidePanelTab};
+    use crate::events::UiEvent;
     use crossterm::event::{MouseButton, MouseEventKind};
     let mut app = system_app();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    app.link.event_tx = Some(tx);
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
     let active = app.active_agent_id().to_string();
     let rows = render_rows(&mut app, 140);
@@ -80,7 +83,25 @@ fn the_merge_runners_row_opens_the_queue_and_neither_opens_a_chat() {
     click(&mut app, "supervisor");
     assert_eq!(app.side_tab(), SidePanelTab::ChannelMembers);
     assert_eq!(app.active_agent_id(), active);
+    assert!(app.runner_panel().is_none());
     click(&mut app, "merge-runner");
-    assert_eq!(app.side_tab(), SidePanelTab::ChannelQueue);
+    assert_eq!(app.side_tab(), SidePanelTab::ChannelMembers);
     assert_eq!(app.active_agent_id(), active);
+    let panel = app.runner_panel().expect("the merge runner's panel");
+    assert_eq!(panel.channel_id, "c1");
+    let watches = |rx: &mut tokio::sync::mpsc::Receiver<UiEvent>| -> Vec<bool> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|event| match event {
+                UiEvent::WatchMergeRunner { channel_id, on } if channel_id == "c1" => Some(on),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(watches(&mut rx), [true]);
+
+    let _ = app.handle_key(crossterm::event::KeyEvent::from(
+        crossterm::event::KeyCode::Esc,
+    ));
+    assert!(app.runner_panel().is_none());
+    assert_eq!(watches(&mut rx), [false]);
 }

@@ -51,6 +51,7 @@ fn live_queue() -> MergeQueueView {
             started: Some(now() - 480),
             stages: steps(480),
             tests: Some((812, 2115)),
+            heard: Some(now()),
             ..MergeLiveView::default()
         },
         MergeLiveView {
@@ -189,4 +190,62 @@ fn test_a_running_merges_detail_streams_its_steps_and_lines() {
         rows[line_with(&rows, "● build")].contains("5 min"),
         "it took"
     );
+}
+
+#[test]
+fn test_a_silent_merge_reads_quiet_then_stuck() {
+    let theme = test_theme();
+    let rows_heard = |ago: i64| -> Vec<String> {
+        let mut queue = live_queue();
+        queue.live[0].heard = Some(now() - ago);
+        crate::renderer::channel_queue::in_flight::section_lines(&queue, 70, &theme, (now(), 20))
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    let quiet = rows_heard(4 * 60);
+    let lexer = line_with(&quiet, "lexer");
+    assert!(
+        quiet[lexer].contains("8 min · quiet 4 min"),
+        "{}",
+        quiet[lexer]
+    );
+    assert!(quiet[lexer].contains('◐'), "still busy");
+    let stuck = rows_heard(12 * 60 + 5);
+    let lexer = line_with(&stuck, "lexer");
+    assert!(
+        stuck[lexer].contains("no word for 12 min"),
+        "{}",
+        stuck[lexer]
+    );
+    assert!(!stuck[lexer].contains('◐'), "no longer drawn busy");
+
+    let mut app = queue_app();
+    let mut queue = live_queue();
+    queue.live[0].heard = Some(now() - 12 * 60 - 5);
+    send_queue(&mut app, queue);
+    open_entry(&mut app, "lexer");
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let warning = line_with(&rows, "No word for 12 min");
+    assert_eq!(warning, line_with(&rows, "LIVE") + 1, "{rows:#?}");
+}
+
+#[test]
+fn test_a_running_merges_detail_says_where_and_when_it_was_last_heard() {
+    let mut app = queue_app();
+    let mut queue = live_queue();
+    let running = queue.entries.iter_mut().find(|e| e.id == "q3").unwrap();
+    running.tested_on = Some("aura-queue-8ca3".to_string());
+    queue.live[0].heard = Some(now() - 40);
+    queue.runner_heard = Some(now() - 4 * 60);
+    send_queue(&mut app, queue);
+    open_entry(&mut app, "lexer");
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    assert!(rows[line_with(&rows, "Where")].contains("aura-queue-8ca3"));
+    assert!(
+        rows[line_with(&rows, "Heard ")].contains("40 s ago"),
+        "{rows:#?}"
+    );
+    let runner = line_with(&rows, "Runner");
+    assert!(rows[runner].contains("seen 4 min ago"), "{}", rows[runner]);
 }

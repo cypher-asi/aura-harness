@@ -181,7 +181,6 @@ impl GitIntegrator {
     #[must_use]
     pub fn new(repo: RepoPaths, config: QueueConfig) -> Self {
         Self {
-            repo,
             config,
             forge: None,
             credit: None,
@@ -192,7 +191,8 @@ impl GitIntegrator {
             check_env: Vec::new(),
             git_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
-            feed: crate::live::Feed::new(),
+            feed: crate::live::Feed::recording(repo.run_logs()),
+            repo,
         }
     }
 
@@ -249,7 +249,7 @@ impl GitIntegrator {
                 pr: None,
             });
         };
-        self.feed.line(how.clone(), crate::live::Tone::Plain);
+        self.feed.say(how.clone(), crate::live::Tone::Plain);
         let checked = self.check(&target).await?;
         let landing_on = format!("landing on {}", self.config.target);
         self.feed.stage(crate::live::Stage::Land, landing_on);

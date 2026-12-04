@@ -14,7 +14,7 @@
 //! - A failed merge goes back to the agent that pushed it as an urgent
 //!   notice, which starts a turn for it to fix and ship again; every
 //!   change goes to the QUEUE tab of each channel on the repo.
-//! - What the queue tells an agent about a branch's entry is on the
+//! - What the queue tells an agent about a branch's  is on the
 //!   branch's topic: a new push of the branch, its landing or its cancel
 //!   drops what still waits in the agent's queue about it.
 
@@ -23,8 +23,10 @@ mod feed;
 mod journal;
 mod open;
 mod reports;
+mod watch;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act};
 pub(crate) use journal::queues_now;
+pub(crate) use watch::watch_runner;
 
 use super::notes::queued_note;
 use super::observe::{self, ObservedPush};
@@ -383,9 +385,15 @@ impl QueueService {
         mut events: broadcast::Receiver<QueueEvent>,
     ) {
         loop {
+            let running = feed::has_running(&repo_queue.queue).await;
             let event = tokio::select! {
                 () = self.quit.cancelled() => return,
                 () = runner_changed(repo_queue.runner.as_deref()) => {
+                    self.publish(&repo_queue).await;
+                    continue;
+                }
+                // A run that went silent sends nothing: look again.
+                () = tokio::time::sleep(feed::REFRESH), if running => {
                     self.publish(&repo_queue).await;
                     continue;
                 }
@@ -429,9 +437,14 @@ impl QueueService {
         let views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
         let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
         let says = repo_queue.runner.as_ref().map(|runner| runner.says());
+        let heard = repo_queue
+            .runner
+            .as_ref()
+            .and_then(|runner| runner.heard_at());
         let mut members_changed = false;
         for (channel_id, mut view) in views {
             view.runner.clone_from(&runner);
+            view.runner_heard = heard;
             let row = system::runner_row(&channel_id, &view, says.as_ref());
             members_changed |= system::set_runner(&channel_id, row);
             let command = UiCommand::Channel(ChannelCommand::SetMergeQueue {
