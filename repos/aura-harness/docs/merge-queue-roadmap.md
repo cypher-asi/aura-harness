@@ -601,26 +601,31 @@ Each is small enough for one member and one queue entry.
    and pings systemd's watchdog while none has. Tests: a stalled
    renewal restarts, a healthy one doesn't
    (`aura-node` `handlers/cloud/queue_watchdog/tests.rs`).
-   **Reboot check on the real runner (RUS317, 2026-12-04): partial.**
-   The user rebuilt the app on main at `0cc721d3` (with `a1e413fe`),
-   quit it and rebooted `aura-queue-8ca31cee`. Seen from outside, after
-   the reboot: the node answered `/health`, and the runner held the lease
-   as `runner:aura-queue-8ca31cee` at the same epoch, 11, renewing it
-   every minute (06:29:42Z). This note was then pushed with the app
-   closed, as a probe of the queue: its landing on main shows that the
-   runner took work with no help from the app. What couldn't be checked
-   from an agent's machine (no boxd key; the runner's SSH and node routes
-   need the hub's credentials): the boot time (and so boot-to-work), the
-   node's build (`/health` reports `git_sha: null`), `systemctl status
-   aura-node`, the node log's "Starting the merge queue runner this node
-   ran before it stopped", stale `index.lock` files, and attempts. No
-   entry was under test at the reboot (the queue's last landing was q951
-   at 05:59Z), so recovery of a running entry wasn't exercised. Wanted
-   next: `/health` reporting the node's build and boot time without a
-   token, so this check needs no access to the machine. A false alarm
-   along the way, q886, was reverted by q889: a node systemd starts lacks
-   boxd's `AURA_GH_*`, but it never fills a claim's GitHub placeholder
-   itself; `aura node claim --stdin` does that in the hub's exec session.
+   **Reboot check on the real runner (RUS317, 2026-12-04): not done;
+   the runner isn't on item 4's build.** The user rebuilt the app on
+   main at `0cc721d3` (with `a1e413fe`), quit it and rebooted
+   `aura-queue-8ca31cee`. Afterwards the node answered `/health` and the
+   runner held the lease as `runner:aura-queue-8ca31cee`, epoch 11 (as
+   since at least 04:45Z), renewing it every minute, and it landed q952
+   15 s after its push with the app closed. But no landing on main
+   carries the `Aura-Queue-Entry` trailer, which every landing has had
+   since item 2 (q883, 04:56Z), and q952's merges are dated by the clock
+   and nested three deep (one per retried landing), which item 3.4's
+   deterministic merge (q888) ended. So the runner runs a build from
+   before q883: before item 4 itself (q885), the watchdog (q894) and
+   `a1e413fe`. It was never recycled onto the hub's build, so this boot
+   tested nothing of item 4; whether the machine rebooted at all can't
+   be told from outside (`/health` reports `git_sha: null` and no boot
+   time; the runner's SSH and node routes need the hub's credentials).
+   To do: put the runner on the current build (the app's supervisor
+   recycles it onto the hub's, at most every 6 hours, or stop and start
+   it), check its landings carry the trailer, then reboot it once while
+   idle. Wanted: `/health` reporting the node's build and boot time
+   without a token, so this check needs no access to the machine. A
+   false alarm along the way, q886, was reverted by q889: a node systemd
+   starts lacks boxd's `AURA_GH_*`, but it never fills a claim's GitHub
+   placeholder itself; `aura node claim --stdin` does that in the hub's
+   exec session.
 5. **Done (RUS312): the lease's lock isn't held across the push, and
    the queue lands main only** (2.5). Tests: a renewal while a push
    waits on the remote returns within a second
