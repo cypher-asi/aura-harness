@@ -162,7 +162,7 @@ async fn a_restarted_hub_lets_its_earlier_runs_lease_go_to_the_runner_at_once() 
 }
 
 /// A queue in `clone` landing only while it holds the lease as `owner`.
-async fn leased_queue(
+pub(crate) async fn leased_queue(
     world: &World,
     clone: &Path,
     owner: &str,

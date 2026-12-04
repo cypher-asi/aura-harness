@@ -8,7 +8,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use crate::lease::{clock, landing, lease_on_origin, second_clone, TIMES};
+use crate::lease::{clock, landing, lease_on_origin, leased_queue, second_clone, TIMES};
 use crate::support;
 
 use aura_exec_merge_queue::lease::{Fenced, Ownership, RemoteLease};
@@ -136,4 +136,50 @@ async fn a_queue_whose_lease_was_taken_during_its_push_moves_nothing() {
     assert_eq!(origin_main(&world), before, "a stale lease moves nothing");
     assert!(!runner.holds().await);
     assert_eq!(lease_on_origin(&world).owner, "hub:h1");
+}
+
+/// A `pre-receive` hook on origin that turns down the first push to
+/// `main` and lets every later push in: GitHub's bare `[remote rejected]
+/// (failed)` on q979's landing (2026-12-04).
+fn refuse_the_first_landing(world: &World) {
+    let refused = world.root.path().join("refused-once");
+    let script = format!(
+        "#!/bin/sh\n\
+         while read old new ref; do\n\
+           if [ \"$ref\" = refs/heads/main ] && [ ! -f '{refused}' ]; then\n\
+             touch '{refused}'\n\
+             exit 1\n\
+           fi\n\
+         done\n\
+         exit 0\n",
+        refused = refused.display(),
+    );
+    let hook = world.origin.join("hooks").join("pre-receive");
+    std::fs::write(&hook, script).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[tokio::test]
+async fn a_landing_the_remote_refused_without_a_reason_lands_on_the_retry() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let offset = Arc::new(AtomicI64::new(0));
+    let (queue, processor, _) = leased_queue(&world, &world.hub, "runner:r1", &offset).await;
+    queue
+        .enqueue(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    refuse_the_first_landing(&world);
+
+    let done = processor.process_next().await.unwrap().unwrap();
+
+    assert_eq!(done.status, MergeStatus::Merged, "{:?}", done.detail);
+    assert_eq!(done.merged.as_deref(), Some(origin_main(&world).as_str()));
+    assert!(
+        world.root.path().join("refused-once").exists(),
+        "the first landing push was refused"
+    );
+    assert_eq!(lease_on_origin(&world).owner, "runner:r1");
 }
