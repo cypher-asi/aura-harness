@@ -35,10 +35,12 @@ fn on_add(h: &Stage, k: u16) -> Point {
     let origin = h.shell.metrics.origin(h.shell.grid_area(), h.shell.cols);
     let top = origin.y + tab_bar::height(&h.shell.metrics) + f32::from(view.rows.y) * cell.height;
     let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
-    let tall = f32::from(band.expect("the list is drawn taller").tall);
+    let band = band.expect("the list is drawn taller");
+    // Under the search row, a single-line row tall.
+    let head = f32::from(band.single);
     Point::new(
         origin.x + (f32::from(view.rows.x + view.rows.width) - 1.5) * cell.width,
-        top + (f32::from(k) + 0.5) * tall,
+        top + head + (f32::from(k) + 0.5) * f32::from(band.tall),
     )
 }
 

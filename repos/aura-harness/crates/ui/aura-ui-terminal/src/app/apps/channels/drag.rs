@@ -6,8 +6,8 @@
 //! click and opens the channel as before. Moved to another row, it is a
 //! drag: the channel takes the place of the one under the pointer, the
 //! list is drawn again at every step, and held past the list's top or
-//! bottom it scrolls the list. "+ New channel" is no handle, nor is a
-//! group's heading. A channel moves only within its section (ungrouped,
+//! bottom it scrolls the list. A group's heading is no handle, and while
+//! the search filters the list no channel moves. A channel moves only within its section (ungrouped,
 //! or its group); "Move to group" in its menu moves it between them.
 //!
 //! A drag changes neither the open channel nor the highlighted one, only
@@ -43,12 +43,14 @@ impl App {
 
     /// The pointer moved to `row` with the button down on a channel.
     /// Returns whether one is pressed, which keeps the drag from
-    /// selecting text.
+    /// selecting text. While the search filters the list nothing moves:
+    /// the rows it hides would leave where a channel lands unclear.
     pub(in crate::app) fn drag_channel(&mut self, row: u16) -> bool {
+        let filtered = self.channels.is_filtered();
         let Some(press) = self.channels.drag.as_mut() else {
             return false;
         };
-        if press.step(row) {
+        if !filtered && press.step(row) {
             let id = press.key.clone();
             let swapped = self.move_channel_under(&id, row);
             if let Some(press) = self.channels.drag.as_mut() {
@@ -181,7 +183,7 @@ impl App {
             .position(|channel| channel.id == id)
     }
 
-    /// The channel the highlight is on, by id; `None` on "+ New channel"
+    /// The channel the highlight is on, by id; `None` on the search row's "+"
     /// or a group's heading.
     fn lit_channel_id(&self) -> Option<String> {
         let state = &self.channels;

@@ -5,7 +5,7 @@
 //!
 //! The agents panel's BENCH tab lists every benchmark, of every tree,
 //! newest first, each unfolding over the agents that work for it, then
-//! "+ New bench" (see `list`). The chat panel shows what is picked there.
+//! the search row's "+" (see `list`). The chat panel shows what is picked there.
 //! A benchmark, or the form that sets a new one up (see `form`), shows
 //! under a header with no tabs, and no agent is on screen: the right
 //! column, the queue and the progress panel stay away, and the input runs
@@ -85,7 +85,7 @@ pub struct BenchState {
     pub(in crate::app) list_scroll: usize,
     /// Where the list's rows were drawn this frame
     rows_area: Option<Rect>,
-    /// Where "+ New bench" was drawn this frame
+    /// Where the search row's "+" was drawn this frame
     new_bench_area: Option<Rect>,
     /// What was shown when the form opened, shown again when the form is
     /// dropped
@@ -382,11 +382,11 @@ impl App {
         if !self.bench.loaded {
             "Loading the benchmarks…"
         } else if self.bench.benches.is_empty() {
-            "No benchmarks yet. + New bench on the left runs the same work (your last \
+            "No benchmarks yet. The + in the search row on the left runs the same work (your last \
              prompt, a new one, example coding tasks or an earlier session) on two arms, \
              Gate or a model each, and compares what they cost and how well they did."
         } else {
-            "Pick a benchmark on the left to see its numbers, or + New bench to run one."
+            "Pick a benchmark on the left to see its numbers, or the + in its search row to run one."
         }
     }
 

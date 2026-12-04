@@ -27,6 +27,7 @@ mod notice;
 mod progress;
 mod relative_time;
 mod row_badge;
+mod search_field;
 mod status;
 mod status_dot;
 pub mod syntax;
@@ -76,6 +77,7 @@ pub use relative_time::{
     short_relative_time_changes,
 };
 pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
+pub use search_field::{add_button, SearchField};
 pub use status::StatusBar;
 pub use status_dot::StatusDot;
 pub use tool_card::{ToolCard, ToolStatus};

@@ -179,7 +179,7 @@ pub(crate) enum MenuTarget {
     ChannelList,
     /// An integration, by id
     Integration(String),
-    /// The vault, from its pinned "+ Add secret…"
+    /// The vault, from the search row's "+"
     Vault,
     /// A vault entry, by name
     VaultEntry(String),

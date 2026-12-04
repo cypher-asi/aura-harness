@@ -109,7 +109,7 @@ These were open questions, settled here. Change them here first.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
-- Headings, items and the pinned `+  New …` row share one leading
+- Headings, items and the search row share one leading
   column: the desktop centres a one-column mark (an agent's dot, the
   spinner, `#`, `@`) across the two-cell icon column, where it draws the
   chevron and the other icons, rather than in the column's first cell.
@@ -266,10 +266,13 @@ and grays.
   renderer draws it and the pointer finds it by the same width.
 - `renderer/agents/mod.rs`: `row_icon` puts an `IconView` Small in the
   icon gray in a row's icon column, `fold_icon` the fold chevron there,
-  `row_mark` a mark that is not an icon, and `new_row` the pinned
-  `+  New …` row. CHANNELS, PROJECTS, AGENTS, WORKFLOWS, BENCH and the
-  vault's `Add secret…` all use `new_row`; their `+` was the item gray
-  in four lists and a literal `+` in the vault.
+  `row_mark` a mark that is not an icon, and `split_search` with
+  `search_row` the search row every tab starts with, the shared
+  `SearchField`: `Icon::Search` in the icon column, the placeholder or
+  query at the name column, and for CHANNELS, PROJECTS, AGENTS,
+  WORKFLOWS, BENCH and the vault the small `+` button at the right end,
+  flush with the border as a project's `+` is, which does what the
+  pinned `+  New …` rows did before.
 - `renderer/agents/integrations.rs`: `› Vault` is `Icon::Submenu`.
   `renderer/agents/integrations/vault.rs`: `‹ Vault` is a mark in the
   icon gray (see below).

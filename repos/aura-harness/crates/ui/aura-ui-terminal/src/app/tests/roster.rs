@@ -2,7 +2,7 @@ use super::*;
 use crate::app::context_menu::MenuItem;
 use crate::app::Pane;
 
-/// Lay out the roster's rows from row 4 and "+ New agent" on row 14.
+/// Lay out the roster's rows from row 4 and the search row's "+" on row 14.
 fn lay_out_roster(app: &mut App) {
     app.areas.swarm = Some(Rect::new(0, 0, 24, 20));
     app.set_definition_rows_area(Rect::new(1, 4, 22, 10));

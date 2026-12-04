@@ -8,11 +8,11 @@
 //! here without the row's inset):
 //!
 //! ```text
+//! ⌕  Search …                   +
 //! 🗁  WEBSITE                    +
 //! ▾  name  detail               5m
 //!    ├── name                   2m
 //!    └── name                   2d
-//! +  New …
 //! ```
 //!
 //! - The row's inset (`ROW_INSET`), the icon column (`ICON_COLUMNS`), a
@@ -28,10 +28,12 @@
 //! - Rows under a row hang from its name on tree lines.
 //! - A header grouping rows is in the secondary gray, in capitals, its
 //!   label at the name column: a day is a `ListHeading`, and a project an
-//!   item whose name is a heading's ([`ListItem::heading`]), so it keeps
+//!   item whose name is a heading's ([`crate::view::ListItem::heading`]), so it keeps
 //!   its folder, fold and drag.
-//! - The row that makes something new is pinned to the bottom
-//!   ([`new_row`]).
+//! - Every tab's first row is its search row ([`split_search`],
+//!   [`search_row`]), the shared `SearchField`: what is typed filters
+//!   the list under it, and its `+`, for a list that makes something
+//!   new, does what the list's "+ New …" row did.
 
 mod archive;
 mod bench;
@@ -47,9 +49,9 @@ pub(super) mod roster;
 use super::chrome::render_body_block;
 use super::header::{self, PanelHeader};
 use super::tabs::{IconTab, Tabs};
-use crate::components::{CellState, IconView, RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
+use crate::app::list_search::SearchList;
+use crate::components::{IconView, RowBadge, RowCloud, SearchField, StatusIcon, PLAN_BADGE};
 use crate::design::{self, IconSize};
-use crate::view::ListItem;
 use crate::{
     app::{AgentsTab, HoverTarget, Pane},
     host::PlacementView,
@@ -150,29 +152,76 @@ fn icon_cells(end: &header::BarEnd) -> [Option<Rect>; AgentsTab::ICON_TABS.len()
     cells
 }
 
-/// `body`, inside the panel bordered by `area`, split into a list's rows
-/// and the row pinned at its bottom, which holds the list's "+ New …".
-/// The rows are cut to those that fit at the list pitch (see
-/// [`App::list_rows`]); the pinned row keeps the bottom.
-fn split_pinned(app: &mut App, area: Rect, body: Rect) -> (Rect, Rect) {
-    split_pinned_items(app, area, body, 1)
+/// Where a tab with a search row draws, in its body.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Searched {
+    /// The search row, the body's first
+    pub(super) search: Rect,
+    /// The list's rows under it
+    pub(super) rows: Rect,
+    /// The body's bottom row, for a list that pins an item there
+    pub(super) pinned: Option<Rect>,
 }
 
-/// [`split_pinned`] for a list whose items take `item_rows` rows each,
-/// as BENCH's do: the rows are cut to the whole items that fit (see
-/// [`App::list_items`]).
-fn split_pinned_items(app: &mut App, area: Rect, body: Rect, item_rows: usize) -> (Rect, Rect) {
-    let rows = Rect {
-        height: body.height.saturating_sub(1),
+/// `body`, inside the panel bordered by `area`, split into the search
+/// row on top, the list's rows under it, and, when `pinned`, the row at
+/// the bottom a list pins an item to (INTEGRATIONS' "› Vault"). The rows
+/// are cut to the whole items of `item_rows` rows that fit at the list
+/// pitch, the search row leading their band, drawn a single-line row
+/// tall as a heading is (see [`App::list_items_led`]).
+fn split_search(
+    app: &mut App,
+    (area, body): (Rect, Rect),
+    item_rows: usize,
+    pinned: bool,
+) -> Searched {
+    let bottom = u16::from(pinned).min(body.height);
+    let room = Rect {
+        height: body.height - bottom,
         ..body
     };
-    let pinned = Rect {
-        y: body.y + rows.height,
-        height: body.height.min(1),
+    let pinned = pinned.then_some(Rect {
+        y: room.bottom(),
+        height: bottom,
         ..body
+    });
+    let search = Rect {
+        height: room.height.min(1),
+        ..room
     };
     let item_rows = u16::try_from(item_rows).unwrap_or(1);
-    (app.list_items(area, rows, item_rows), pinned)
+    let rows = app.list_items_led(area, room, item_rows);
+    Searched {
+        search,
+        rows,
+        pinned,
+    }
+}
+
+/// `list`'s search row on `search`, ending in its `+` (lit when
+/// `add` holds `true`) for a list that makes something new, and where
+/// the `+` went: the area the list's "new" row is hit-tested in, empty
+/// without one. Where the row went is recorded for the pointer.
+fn search_row(
+    app: &mut App,
+    list: SearchList,
+    search: Rect,
+    add: Option<bool>,
+) -> (SearchField, Rect) {
+    let mut field = app.search_field(list).with_icons(app.host_icons());
+    if let Some(hovered) = add {
+        field = field.with_add(hovered);
+    }
+    app.set_search_area(search);
+    let plus = field
+        .button_columns(usize::from(search.width))
+        .and_then(|columns| {
+            let x = search.x.checked_add(u16::try_from(columns.start).ok()?)?;
+            let width = u16::try_from(columns.len()).ok()?;
+            Some(Rect { x, width, ..search })
+        })
+        .unwrap_or_default();
+    (field, plus)
 }
 
 /// What follows an agent's name in every list it is in: `(P)` while it
@@ -291,11 +340,4 @@ pub(in crate::renderer) fn fold_icon(app: &App, open: bool, theme: &Theme) -> St
         Icon::FoldClosed
     };
     row_icon(app, icon, theme)
-}
-
-/// `+  New …`, the row pinned under a list that makes something new: the
-/// add icon in the icon column ([`row_icon`]), then `label` where every
-/// name starts.
-pub(super) fn new_row(app: &App, state: CellState, label: &str, theme: &Theme) -> ListItem {
-    ListItem::new(state, row_icon(app, Icon::Add, theme), label)
 }

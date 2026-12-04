@@ -88,22 +88,25 @@ fn assert_icon_row(buffer: &Buffer, label: &str, glyph: &str) {
 }
 
 #[test]
-fn every_new_row_is_the_add_icon_in_the_icon_gray_then_its_name() {
-    let add = Icon::Add.fallback();
+fn every_search_row_is_the_search_icon_in_the_icon_gray_then_its_placeholder() {
+    let search = Icon::Search.fallback();
     for (tab, label) in [
-        (AgentsTab::Channels, "New channel"),
-        (AgentsTab::Projects, "New project"),
-        (AgentsTab::Roster, "New agent"),
-        (AgentsTab::Workflows, "New workflow"),
-        (AgentsTab::Bench, "New bench"),
+        (AgentsTab::Channels, "Search channels"),
+        (AgentsTab::Projects, "Search projects"),
+        (AgentsTab::Roster, "Search agents"),
+        (AgentsTab::Workflows, "Search workflows"),
+        (AgentsTab::Bench, "Search benchmarks"),
+        (AgentsTab::Archive, "Search archive"),
+        (AgentsTab::Integrations, "Search integrations"),
     ] {
         let mut app = crate::App::new();
-        assert_icon_row(&show(&mut app, tab), label, add);
+        assert_icon_row(&show(&mut app, tab), label, search);
     }
     let mut app = crate::App::new();
     app.select_pane_tab(PaneTab::Agents(AgentsTab::Integrations));
     app.open_vault();
-    assert_icon_row(&show(&mut app, AgentsTab::Integrations), "Add secret", add);
+    let vault = show(&mut app, AgentsTab::Integrations);
+    assert_icon_row(&vault, "Search secrets", search);
 }
 
 #[test]

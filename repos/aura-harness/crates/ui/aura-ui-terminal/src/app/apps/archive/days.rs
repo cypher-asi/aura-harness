@@ -11,6 +11,7 @@
 
 use super::ArchiveRow;
 use crate::app::days::{day_of, day_rows, row_of_item, DayRow};
+use crate::app::list_search::{shown_indices, SearchList};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App, HoverTarget};
 use chrono::NaiveDate;
@@ -20,9 +21,13 @@ impl App {
     /// agent above, then each archived agent drawn, the agents under a
     /// head staying with it. A folded day keeps only its heading.
     #[must_use]
+    ///
+    /// While the search filters it, only the agents whose name holds the
+    /// query are listed, under their days, every day and agent open.
     pub fn archive_rows(&self) -> Vec<ArchiveRow> {
-        let (shown, days) = self.shown_archive_days();
-        let rows = day_rows(&days, |day| self.archive_day_open(day));
+        let needle = self.search_needle(SearchList::Archive);
+        let (shown, days) = self.shown_archive_days(needle.as_deref());
+        let rows = day_rows(&days, |day| needle.is_some() || self.archive_day_open(day));
         rows.into_iter()
             .filter_map(|row| match row {
                 DayRow::Day(day) => Some(ArchiveRow::Day(day)),
@@ -34,7 +39,8 @@ impl App {
     /// The archived agents that have a row while their day is open (all
     /// but those under a folded agent), each with the day of its head:
     /// the day the nearest agent at depth 0 above it, or it, was archived.
-    fn shown_archive_days(&self) -> (Vec<usize>, Vec<Option<NaiveDate>>) {
+    /// With a `needle`, the agents whose name holds it instead.
+    fn shown_archive_days(&self, needle: Option<&str>) -> (Vec<usize>, Vec<Option<NaiveDate>>) {
         let mut head_day = None;
         let days: Vec<Option<NaiveDate>> = (self.archived.items.iter())
             .map(|agent| {
@@ -45,7 +51,10 @@ impl App {
                 head_day.flatten()
             })
             .collect();
-        let shown = self.shown_archived();
+        let shown = match needle {
+            Some(_) => shown_indices(&self.archived.items, needle, |agent| &agent.name),
+            None => self.shown_archived(),
+        };
         let shown_days = shown.iter().map(|&index| days[index]).collect();
         (shown, shown_days)
     }
@@ -69,9 +78,14 @@ impl App {
     /// The row standing for the highlighted agent: its own, else the
     /// heading of the folded day it is in.
     fn selected_archive_row(&self) -> Option<usize> {
-        let (shown, days) = self.shown_archive_days();
+        let needle = self.search_needle(SearchList::Archive);
+        let (shown, days) = self.shown_archive_days(needle.as_deref());
         let at = shown.iter().position(|&i| i == self.archived.selected)?;
-        row_of_item(&days, |day| self.archive_day_open(day), at)
+        row_of_item(
+            &days,
+            |day| needle.is_some() || self.archive_day_open(day),
+            at,
+        )
     }
 
     /// Keep the highlighted agent, or the folded day over it, inside a

@@ -84,7 +84,7 @@ struct LayoutRows {
     terminal_agent: usize,
     researcher_project: usize,
     researcher_agent: usize,
-    new_project: usize,
+    search: usize,
 }
 
 fn layout_rows(rows: &[String]) -> LayoutRows {
@@ -101,13 +101,13 @@ fn layout_rows(rows: &[String]) -> LayoutRows {
     let [researcher_agent] = rows_with(rows, "Researcher")[..] else {
         panic!("expected one agent row for Researcher");
     };
-    let new_project = rows_with(rows, "New project")[0];
+    let search = rows_with(rows, "Search projects")[0];
     LayoutRows {
         terminal_project,
         terminal_agent,
         researcher_project,
         researcher_agent,
-        new_project,
+        search,
     }
 }
 
@@ -178,11 +178,11 @@ fn test_default_layout_lines_up_icons_and_names() {
     // blank row between them.
     assert_eq!(
         char_column(&rows[r.terminal_project], "🗁"),
-        char_column(&rows[r.new_project], "+")
+        char_column(&rows[r.search], "⌕")
     );
     assert_eq!(ring_col, char_column(&rows[r.terminal_project], "🗁"));
     assert_eq!(
-        char_column(&rows[r.new_project], "New project"),
+        char_column(&rows[r.search], "Search projects"),
         char_column(&rows[r.researcher_project], "RESEARCHER")
     );
     // Projects and agents are one line each, and the next project's
@@ -193,17 +193,18 @@ fn test_default_layout_lines_up_icons_and_names() {
 }
 
 #[test]
-fn test_default_layout_puts_new_project_on_the_panels_last_row() {
+fn test_default_layout_leads_the_projects_with_their_search_row() {
     let (_app, rows) = drawn_layout();
-    let new_project = layout_rows(&rows).new_project;
-    // "+ New project" takes the panel's last row, right above its
-    // bottom border.
-    assert!(
-        rows[new_project + 1].contains('└'),
-        "New project should sit on the panel's last row: {:?}",
-        &rows[new_project..=new_project + 1]
+    let r = layout_rows(&rows);
+    assert_eq!(r.terminal_project, r.search + 1, "right under the search");
+    let project_plus = char_column(&rows[r.terminal_project], "+");
+    assert_eq!(
+        rows[r.search].chars().nth(project_plus),
+        Some('+'),
+        "its + under the project's: {:?}",
+        rows[r.search]
     );
-    assert!(new_project > rows_with(&rows, "reviewer #1")[0] + 1);
+    assert!(rows_with(&rows, "New project").is_empty(), "no pinned row");
 }
 
 #[test]
@@ -255,25 +256,22 @@ fn test_default_layout_roster_tab_lists_definitions_and_new_agent() {
     let screen = rows.join("\n");
     assert!(screen.contains("@  reviewer"));
     assert!(!screen.contains("Reviews"));
-    assert!(screen.contains("+  New agent"));
+    assert!(!screen.contains("New agent"), "no pinned row");
     let column_of = |needle: &str| {
         rows.iter()
             .find_map(|r| r.find(needle).map(|i| r[..i].chars().count()))
             .unwrap()
     };
-    assert_eq!(column_of("@"), column_of("+"));
-    assert_eq!(column_of("reviewer"), column_of("New agent"));
+    assert_eq!(column_of("@"), column_of("⌕"));
+    assert_eq!(column_of("reviewer"), column_of("Search agents"));
     assert!(!screen.contains("spawn") && !screen.contains(" del"));
     assert!(!screen.contains("Researcher"));
-    // "+ New agent" takes the panel's last row, like "+ New project",
-    // right above its bottom border.
-    let new_agent = rows.iter().position(|r| r.contains("New agent")).unwrap();
-    assert!(
-        rows[new_agent + 1].contains('└'),
-        "New agent should sit on the panel's last row: {:?}",
-        &rows[new_agent..=new_agent + 1]
-    );
-    assert!(new_agent > rows.iter().position(|r| r.contains("@  reviewer")).unwrap() + 1);
+    let search = rows
+        .iter()
+        .position(|r| r.contains("Search agents"))
+        .unwrap();
+    let first = rows.iter().position(|r| r.contains("@  ")).unwrap();
+    assert_eq!(first, search + 1, "the roster is right under its search");
 }
 
 #[test]
@@ -309,16 +307,14 @@ fn roster_app(definitions: &[(&str, Option<&str>)]) -> crate::App {
     app
 }
 
-/// Every roster row `width` columns wide, then "+ New agent".
+/// Every roster row `width` columns wide.
 fn roster_lines(
     app: &crate::App,
     width: u16,
     theme: &crate::Theme,
 ) -> Vec<ratatui::text::Line<'static>> {
     let list = super::super::agents::roster::roster_list(app, (0, usize::MAX), theme);
-    let mut lines = list.lines(width, theme);
-    lines.extend(list.pinned_line(width, theme));
-    lines
+    list.lines(width, theme)
 }
 
 /// The text of each of `lines`.
@@ -369,12 +365,6 @@ fn roster_rows_end_in_their_abbreviation_lined_up_at_the_far_right() {
     };
     assert_eq!(column("rust-engineer"), column("reviewer"));
     assert_eq!(column("reviewer"), column("explorer"));
-
-    // "+ New agent" has none.
-    let new_agent = &rows[line_with(&rows, "+  New agent")];
-    let after = &new_agent[new_agent.find("New agent").unwrap() + "New agent".len()..];
-    let after = &after[..after.find('│').expect("border")];
-    assert!(after.chars().all(|c| c == ' '), "{new_agent:?}");
 }
 
 #[test]
@@ -423,7 +413,7 @@ fn a_narrow_roster_cuts_the_name_then_drops_the_abbreviation() {
         for (line, text) in lines.iter().zip(&texts) {
             assert_eq!(line.width(), width, "width {width}: {text:?}");
         }
-        let [engineer, reviewer, new_agent] = &texts[..] else {
+        let [engineer, reviewer] = &texts[..] else {
             panic!("{texts:?}");
         };
         if width >= around + 4 {
@@ -437,9 +427,6 @@ fn a_narrow_roster_cuts_the_name_then_drops_the_abbreviation() {
             assert!(!engineer.contains("RE"), "{engineer:?}");
             assert!(!reviewer.contains("REV"), "{reviewer:?}");
         }
-        let lead = " ".repeat(AURA_WIDTH);
-        assert!(new_agent.starts_with(&format!(" +{lead}")), "{new_agent:?}");
-        assert!(!new_agent.contains("RE"), "{new_agent:?}");
     }
 
     // Roster rows without an abbreviation keep the plain layout.
@@ -448,7 +435,7 @@ fn a_narrow_roster_cuts_the_name_then_drops_the_abbreviation() {
     let lead = " ".repeat(AURA_WIDTH);
     let name_width = 24 - 2 - AURA_WIDTH;
     assert_eq!(texts[0], format!(" @{lead}{:<name_width$}", "reviewer"));
-    assert_eq!(texts[1], format!(" +{lead}{:<name_width$}", "New agent"));
+    assert_eq!(texts.len(), 1, "no pinned row: {texts:?}");
 }
 
 #[test]

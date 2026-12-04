@@ -8,16 +8,17 @@ use crate::shell::tests::{stage, Stage};
 use aura_ui::icon::Icon;
 use aura_ui_terminal::{AgentsTab, PaneTab};
 
-/// What each tab's own list paints in the seeded window.
+/// What each tab's own list paints in the seeded window: its search
+/// row's placeholder.
 fn own_content(tab: AgentsTab) -> &'static str {
     match tab {
-        AgentsTab::Channels => "New channel",
-        AgentsTab::Projects => "New project",
-        AgentsTab::Roster => "New agent",
-        AgentsTab::Bench => "New bench",
-        AgentsTab::Archive => "No archived agents.",
-        AgentsTab::Integrations => "Vault",
-        AgentsTab::Workflows => "New workflow",
+        AgentsTab::Channels => "Search channels",
+        AgentsTab::Projects => "Search projects",
+        AgentsTab::Roster => "Search agents",
+        AgentsTab::Bench => "Search benchmarks",
+        AgentsTab::Archive => "Search archive",
+        AgentsTab::Integrations => "Search integrations",
+        AgentsTab::Workflows => "Search workflows",
     }
 }
 

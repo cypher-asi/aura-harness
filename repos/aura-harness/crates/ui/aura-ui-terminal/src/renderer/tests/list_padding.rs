@@ -79,7 +79,7 @@ fn band_over(app: &mut crate::App, text: &str) -> Option<u16> {
 fn every_left_panel_list_has_its_rows_taller() {
     let mut app = padded_app();
     for (tab, text, tall) in [
-        (AgentsTab::Channels, "New channel", None),
+        (AgentsTab::Channels, "Search channels", Some(ONE_LINE)),
         (AgentsTab::Channels, "#  zode", Some(ONE_LINE)),
         (AgentsTab::Projects, "Agent aa", Some(ONE_LINE)),
         (AgentsTab::Archive, "Agent zz", Some(ONE_LINE)),
@@ -141,7 +141,9 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     let band = app
         .list_bands()
         .iter()
-        .find(|band| band.heads == [0])
+        // The last: the side panel draws after the left panel, whose
+        // search row leads its list's band too.
+        .rfind(|band| band.heads == [0])
         .cloned()
         .expect("the target's row leads the entries' band");
     assert_eq!((band.single, band.tall), (ONE_LINE, FOUR_LINES));

@@ -11,7 +11,7 @@ use ratatui::layout::Rect;
 
 impl App {
     /// Highlight projects-list row `row`. Landing on an agent switches to it.
-    /// Only agents and "+ New project" take the highlight: project headers
+    /// Only agents and the search row's "+" take the highlight: project headers
     /// are stepped over in the direction of travel, or the other way at
     /// the end of the list.
     pub(in crate::app) fn select_agent_row(&mut self, row: usize) {
@@ -51,7 +51,7 @@ impl App {
     }
 
     /// Act on the highlighted projects-list row: fold a project, switch to
-    /// an agent, or create one from "+ New project".
+    /// an agent, or create one from the search row's "+".
     pub(in crate::app) fn activate_agent_row(&mut self) {
         self.panels
             .wheel
@@ -91,7 +91,7 @@ impl App {
     }
 
     /// Keep the highlighted projects-list row inside a list `visible_rows`
-    /// tall. "+ New project" is pinned below the list, so it never scrolls.
+    /// tall. The search row's "+" is over the list, so it never scrolls.
     /// After the wheel scrolled the list, it stays put until the highlight
     /// moves again.
     pub fn sync_agents_scroll(&mut self, visible_rows: usize) {
@@ -105,7 +105,8 @@ impl App {
         );
     }
 
-    /// Projects-list rows that scroll: all but the pinned "+ New project".
+    /// Projects-list rows that scroll: all but the search row's "+"
+    /// (`NewProject`, the last).
     pub(in crate::app) fn listed_project_rows(&self) -> usize {
         self.project_rows().len().saturating_sub(1)
     }
@@ -115,7 +116,8 @@ impl App {
         self.areas.agent_rows = Some(area);
     }
 
-    /// Record where "+ New project" was drawn this frame.
+    /// Record where the search row's "+", which makes a new project, was
+    /// drawn this frame.
     pub fn set_new_project_area(&mut self, area: Rect) {
         self.areas.new_project_row = Some(area);
     }

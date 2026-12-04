@@ -1,12 +1,13 @@
-//! The agents panel's WORKFLOWS tab: every workflow on two rows, as
-//! MEMBERS draws its members, and "+ New workflow" pinned to the bottom.
+//! The agents panel's WORKFLOWS tab: the search row, whose `+` makes a
+//! new workflow, then every workflow whose name holds what is typed in
+//! it, on two rows, as MEMBERS draws its members.
 //!
 //! ```text
+//! ⌕  Search workflows                             +
 //! ●  nightly-build  schedule · every 1h   next 14:00
 //!    last run ok · 5 minutes ago · 7 nodes
 //! ○  deploy-hook    webhook                        —
 //!    never run · 3 nodes
-//! +  New workflow
 //! ```
 //!
 //! The dot is the shared [`StatusDot`]: `Busy` while a run is under way,
@@ -14,7 +15,8 @@
 //! `Ok`. Only the visible workflows' rows are built, so a long list costs
 //! no more to draw than a short one.
 
-use super::{new_row, split_pinned_items};
+use super::{search_row, split_search};
+use crate::app::list_search::SearchList;
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, WORKFLOW_ROWS};
 use crate::components::{relative_time, CellState, StatusDot, StatusIcon};
 use crate::events::{WorkflowRunStatus, WorkflowView};
@@ -35,52 +37,48 @@ pub(super) fn render_workflows(
 ) {
     // Two rows an item, as BENCH: the desktop draws them at its taller
     // two-line item pitch.
-    let (rows_area, pinned_row) = split_pinned_items(app, area, body, WORKFLOW_ROWS);
+    let split = split_search(app, (area, body), WORKFLOW_ROWS, false);
+    let rows_area = split.rows;
     let visible = usize::from(rows_area.height) / WORKFLOW_ROWS;
-    app.set_workflow_areas(rows_area, pinned_row);
+    let new_index = app.workflows().len();
+    let add = app.hover() == Some(HoverTarget::WorkflowRow(new_index));
+    let (search, plus) = search_row(app, SearchList::Workflows, split.search, Some(add));
+    app.set_workflow_areas(rows_area, plus);
     app.sync_workflows_scroll(visible);
     let first = app.workflows_scroll();
     let now = Local::now();
-    let rows = if app.workflows().is_empty() {
-        Vec::new()
-    } else {
-        app.workflows()
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take(visible)
-            .map(|(index, row)| {
-                ListRow::Item(workflow_item(row, row_state(app, index), &now, theme))
-            })
-            .collect()
-    };
+    let shown = app.shown_workflows();
+    let rows = shown
+        .iter()
+        .skip(first)
+        .take(visible)
+        .filter_map(|&index| {
+            let row = app.workflows().get(index)?;
+            let item = workflow_item(row, row_state(app, index), &now, theme);
+            Some(ListRow::Item(item))
+        })
+        .collect();
     let text = if app.workflows_loaded() {
         "No workflows yet."
     } else {
         "Loading…"
     };
-    let new_index = app.workflows().len();
     let list = ListView {
         rows,
         first,
-        total: app.workflows().len(),
+        total: shown.len(),
         empty: app.workflows().is_empty().then(|| text.to_owned()),
-        pinned: Some(new_workflow(app, row_state(app, new_index), theme)),
+        search: Some(search),
         ..ListView::default()
     };
     let scroll = ScrollView {
-        total: app.workflows().len(),
+        total: shown.len(),
         visible,
         first,
     };
-    let body = Body::new(area, rows_area).with_pinned(pinned_row);
+    let body = Body::new(area, rows_area).with_search(split.search);
     let tab = PaneTab::Agents(AgentsTab::Workflows);
     body.draw_rows(frame, app, (tab, list), scroll, theme);
-}
-
-/// `+  New workflow`, pinned under the list.
-fn new_workflow(app: &App, state: CellState, theme: &Theme) -> ListItem {
-    new_row(app, state, "New workflow", theme)
 }
 
 /// Whether row `index` is lit: open in the main area; or under the

@@ -14,13 +14,19 @@
 //!  ▸  PERSONAL
 //! ```
 //!
+//! While the search filters the list, only the channels whose slug holds
+//! the query have rows, and a group's heading shows only over a match,
+//! its channels shown whether it is folded or not.
+//!
 //! The list's highlight, scroll and hover are rows of this layout, and
-//! "+ New channel" is the row past the last (`rows.len()`). The rows are
+//! the search row's "+" (a new channel) is the row past the last
+//! (`rows.len()`). The rows are
 //! laid out again ([`ChannelState::arrange`]) whenever the channels, their
 //! order, the groups or a fold change, the highlight staying on what it
 //! was on.
 
 use super::ChannelState;
+use crate::app::list_search::name_matches;
 use crate::app::{contains, App, ChannelGroup};
 use crate::events::ChannelSummary;
 use std::collections::HashMap;
@@ -52,21 +58,43 @@ impl ChannelState {
         // Stable: inside a section the dragged order stays.
         self.list
             .sort_by_key(|channel| section(channel).map_or(0, |at| at + 1));
+        let shown = |index: &usize| {
+            (self.filter.as_deref())
+                .is_none_or(|needle| name_matches(needle, &self.list[*index].slug))
+        };
         let mut rows: Vec<ChannelRow> = (0..self.list.len())
             .filter(|&index| section(&self.list[index]).is_none())
+            .filter(shown)
             .map(ChannelRow::Channel)
             .collect();
         for (at, group) in self.groups.as_slice().iter().enumerate() {
+            let inside: Vec<ChannelRow> = (0..self.list.len())
+                .filter(|&index| section(&self.list[index]) == Some(at))
+                .filter(shown)
+                .map(ChannelRow::Channel)
+                .collect();
+            if self.filter.is_some() && inside.is_empty() {
+                continue;
+            }
             rows.push(ChannelRow::Group(group.id.clone()));
-            if !group.folded {
-                let inside = (0..self.list.len())
-                    .filter(|&index| section(&self.list[index]) == Some(at))
-                    .map(ChannelRow::Channel);
+            if !group.folded || self.filter.is_some() {
                 rows.extend(inside);
             }
         }
         self.rows = rows;
         self.relight(lit);
+    }
+
+    /// Show only the channels whose slug holds `needle`, all of them for
+    /// `None`, and lay the rows out again.
+    pub(in crate::app) fn filter_by(&mut self, needle: Option<String>) {
+        self.filter = needle;
+        self.arrange();
+    }
+
+    /// Whether the search filters the list.
+    pub(in crate::app) const fn is_filtered(&self) -> bool {
+        self.filter.is_some()
     }
 
     /// What the highlight is on.
@@ -137,7 +165,7 @@ fn sections(groups: &[ChannelGroup]) -> HashMap<&str, usize> {
 }
 
 impl App {
-    /// The rows of CHANNELS, in order; "+ New channel" is past the last.
+    /// The rows of CHANNELS, in order; the search row's "+" is past the last.
     #[must_use]
     pub(crate) fn channel_rows(&self) -> &[ChannelRow] {
         &self.channels.rows
@@ -159,7 +187,7 @@ impl App {
             .count()
     }
 
-    /// Whether a screen cell is on CHANNELS' rows or "+ New channel",
+    /// Whether a screen cell is on CHANNELS' rows or the search row's "+",
     /// a channel there or not.
     pub(in crate::app) fn on_channel_list(&self, column: u16, row: u16) -> bool {
         let state = &self.channels;

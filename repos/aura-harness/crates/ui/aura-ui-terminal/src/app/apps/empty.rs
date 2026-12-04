@@ -79,11 +79,12 @@ impl App {
     pub(crate) fn app_empty_message(&self) -> String {
         match self.agents_tab {
             AgentsTab::Channels if self.channels().is_empty() => {
-                "No channels yet. Start one with + New channel on the left.".to_string()
+                "No channels yet. Start one with the + in the search row on the left.".to_string()
             }
             AgentsTab::Channels => "Pick a channel on the left to open its chat.".to_string(),
             AgentsTab::Roster if self.definitions.is_empty() => {
-                "No permanent agents yet. Make one with + New agent on the left.".to_string()
+                "No permanent agents yet. Make one with the + in the search row on the left."
+                    .to_string()
             }
             AgentsTab::Roster => match self.apps.roster.as_deref() {
                 Some(name) if self.latest_instance(name).is_none() => {
@@ -101,7 +102,7 @@ impl App {
                 "Pick an integration on the left to connect, set up or test it.".to_string()
             }
             AgentsTab::Workflows if self.workflows().is_empty() => {
-                "No workflows yet. Make one with + New workflow on the left.".to_string()
+                "No workflows yet. Make one with the + in the search row on the left.".to_string()
             }
             AgentsTab::Workflows => "Pick a workflow on the left to open it: n new, r rename, \
                                      c duplicate, x delete, e on/off, g run now."

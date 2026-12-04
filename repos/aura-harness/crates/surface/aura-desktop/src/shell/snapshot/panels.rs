@@ -84,17 +84,25 @@ pub(super) fn list_of(h: &Stage, tab: PaneTab) -> ListView {
 }
 
 /// The window point in the middle of the `k`th row drawn of the list
-/// `tab` shows, at the list's taller pitch.
+/// `tab` shows, at the list's taller pitch, under its search row (a
+/// single-line row tall) when it has one.
 pub fn on_row(h: &Stage, tab: PaneTab, k: u16) -> Point {
     let view = view_of(h, tab);
     let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
-    let tall = f32::from(band.expect("the list is drawn taller").tall);
+    let band = band.expect("the list is drawn taller");
+    let tall = f32::from(band.tall);
+    let searched = view.list().is_some_and(|list| list.search.is_some());
+    let head = if searched {
+        f32::from(band.single)
+    } else {
+        0.0
+    };
     let (cell, area) = (h.shell.metrics.cell, h.shell.grid_area());
     let origin = h.shell.metrics.origin(area, h.shell.cols);
     let top = origin.y + tab_bar::height(&h.shell.metrics) + f32::from(view.rows.y) * cell.height;
     Point::new(
         origin.x + (f32::from(view.rows.x) + 8.0) * cell.width,
-        top + (f32::from(k) + 0.5) * tall,
+        top + head + (f32::from(k) + 0.5) * tall,
     )
 }
 

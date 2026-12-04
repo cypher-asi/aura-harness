@@ -19,7 +19,7 @@
 //!   agent) with it on screen. A member on screen keeps the channel open
 //!   and shows its own chat (see `channel_member_chat`).
 //!
-//! The list's rows are the channels, then "+ New channel" (index
+//! The list's rows are the channels, then the search row's "+" (index
 //! `channels.len()`), which the panel pins to its bottom row. Enter or a
 //! click opens a channel, or starts a new one; the list stays on screen.
 //!
@@ -91,13 +91,13 @@ pub(crate) struct ChannelState {
     /// id: kept apart from `posts`, as the chat shows none of them and
     /// only HISTORY lists them
     plan_posts: HashMap<String, Vec<ChannelPostView>>,
-    /// Highlighted row of the list; `list.len()` is "+ New channel"
+    /// Highlighted row of the list; `list.len()` is the search row's "+"
     selected: usize,
     /// First visible row of the list
     pub(in crate::app) scroll: usize,
     /// Where the list's rows were drawn this frame
     rows_area: Option<Rect>,
-    /// Where "+ New channel" was drawn this frame
+    /// Where the search row's "+" was drawn this frame
     new_channel_area: Option<Rect>,
     /// Whether the session has yet to put a member of the open channel
     /// on screen. Opening a channel asks it for the coordinator, and
@@ -142,6 +142,9 @@ pub(crate) struct ChannelState {
     /// The list's rows: its channels in their sections, and each group's
     /// gap and heading (see `rows`)
     rows: Vec<ChannelRow>,
+    /// What a channel's slug must hold to have a row, while the list's
+    /// search filters it (see `rows`)
+    filter: Option<String>,
     /// The group whose name is being typed in its heading (see `rename`)
     renaming: Option<rename::GroupRename>,
     /// The side tab shown before the channel opened, shown again when it

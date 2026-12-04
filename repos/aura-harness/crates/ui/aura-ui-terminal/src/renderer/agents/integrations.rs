@@ -4,12 +4,14 @@
 //! (`app/apps/integrations.rs`). The manifest's glyph is not drawn.
 //!
 //! ```text
+//!  ⌕  Search integrations
 //!  ●  GitHub
 //!  ○  boxd
 //!  ●  Runpod
 //! ```
 //!
-//! "› Vault" is pinned under the list, its mark the submenu icon, and opens the VAULT screen in its
+//! The search row on top, with no `+`, keeps the integrations whose name
+//! holds what is typed in it. "› Vault" is pinned under the list, its mark the submenu icon, and opens the VAULT screen in its
 //! place ([`vault`]).
 //!
 //! The dot is the shared [`StatusDot`], as MEMBERS and QUEUE draw it:
@@ -19,7 +21,8 @@
 
 mod vault;
 
-use super::{row_icon, split_pinned};
+use super::{row_icon, search_row, split_search};
+use crate::app::list_search::SearchList;
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{CellState, StatusDot, StatusIcon};
 use crate::events::{IntegrationState, IntegrationView};
@@ -51,28 +54,34 @@ pub(super) fn render_integrations(
         vault::render_vault(frame, area, body, app, theme);
         return;
     }
-    let (rows, pinned) = split_pinned(app, area, body);
+    let split = split_search(app, (area, body), 1, true);
+    let (rows, pinned) = (split.rows, split.pinned.unwrap_or_default());
     let visible = usize::from(rows.height);
+    let (search, _) = search_row(app, SearchList::Integrations, split.search, None);
     app.set_integration_rows_area(rows);
     app.set_vault_entry_area(pinned);
     let first = app.sync_integrations_scroll(visible);
-    let list = integrations_list(app, (first, visible), theme);
+    let list = ListView {
+        search: Some(search),
+        ..integrations_list(app, (first, visible), theme)
+    };
     let tab = PaneTab::Agents(AgentsTab::Integrations);
     Body::new(area, rows)
+        .with_search(split.search)
         .with_pinned(pinned)
         .draw_list(frame, app, (tab, list), theme);
 }
 
-/// The integrations from `first`, `visible` of them; with none, whether
-/// they are still loading.
+/// The integrations from `first`, `visible` of those the search shows;
+/// with none, whether they are still loading.
 fn integrations_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
     let menu_target = app.context_menu().map(|menu| &menu.target);
-    let rows = app
-        .integrations()
+    let shown = app.shown_integrations();
+    let rows = shown
         .iter()
-        .enumerate()
         .skip(first)
         .take(visible)
+        .filter_map(|&index| app.integrations().get(index).map(|view| (index, view)))
         .map(|(index, view)| {
             let hovered = app.hover() == Some(HoverTarget::IntegrationRow(index))
                 || matches!(menu_target, Some(MenuTarget::Integration(id)) if *id == view.id);
@@ -94,7 +103,7 @@ fn integrations_list(app: &App, (first, visible): (usize, usize), theme: &Theme)
     ListView {
         rows,
         first,
-        total: total.max(1),
+        total: shown.len().max(1),
         empty: (total == 0).then(|| empty.to_owned()),
         pinned: Some(vault),
         ..ListView::default()

@@ -8,6 +8,7 @@
 //! making a channel starts, so its menu has no Start.
 
 use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
+use crate::app::list_search::{shown_indices, shown_position, SearchList};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, AgentsTab, App, NotificationType};
 use crate::events::{AgentDefinitionSummary, AgentSummary, UiEvent};
@@ -40,7 +41,7 @@ impl App {
     }
 
     /// Highlighted row in the roster (the last row is
-    /// "+ New agent").
+    /// the search row's "+").
     #[must_use]
     pub const fn selected_definition(&self) -> usize {
         self.definitions.selected
@@ -52,14 +53,25 @@ impl App {
         self.definitions.scroll
     }
 
-    /// Keep the highlighted row inside a list `visible_rows` tall.
-    /// "+ New agent" is pinned below the list, so it never scrolls.
+    /// The permanent agents the roster lists, by index: those whose name
+    /// holds its search, all of them without one.
+    #[must_use]
+    pub(crate) fn shown_definitions(&self) -> Vec<usize> {
+        let needle = self.search_needle(SearchList::Roster);
+        shown_indices(self.definitions(), needle.as_deref(), |d| &d.name)
+    }
+
+    /// Keep the highlighted row inside a list `visible_rows` tall, among
+    /// the agents shown. The search row's "+" is over the list, so it
+    /// never scrolls.
     pub fn sync_definitions_scroll(&mut self, visible_rows: usize) {
+        let shown = self.shown_definitions();
         let list = &self.definitions;
+        let at = shown_position(&shown, list.selected, list.len());
         self.definitions.scroll = self.panels.wheel.place(
             WheelList::Roster,
-            (list.scroll, list.selected),
-            (visible_rows, list.len()),
+            (list.scroll, at),
+            (visible_rows, shown.len()),
         );
     }
 
@@ -68,13 +80,14 @@ impl App {
         self.areas.definition_rows = Some(area);
     }
 
-    /// Record where "+ New agent" was drawn this frame.
+    /// Record where the search row's "+", which makes a new permanent
+    /// agent, was drawn this frame.
     pub fn set_new_agent_area(&mut self, area: Rect) {
         self.areas.new_agent_row = Some(area);
     }
 
-    /// Roster row drawn at a screen cell: a permanent agent, or the pinned
-    /// "+ New agent" (index `definitions.len()`).
+    /// Roster row drawn at a screen cell: a permanent agent, by its index
+    /// among them, or the search row's "+" (index `definitions.len()`).
     pub(in crate::app) fn definition_row_at(&self, column: u16, row: u16) -> Option<usize> {
         if contains(self.areas.new_agent_row, column, row) {
             return Some(self.definitions.len());
@@ -83,8 +96,8 @@ impl App {
             .areas
             .definition_rows
             .filter(|&rows| contains(Some(rows), column, row))?;
-        let index = self.definitions.scroll + usize::from(row - rows.y);
-        (index < self.definitions.len()).then_some(index)
+        let at = self.definitions.scroll + usize::from(row - rows.y);
+        self.shown_definitions().get(at).copied()
     }
 
     /// File the user asked to edit, once. The terminal opens it in the
@@ -239,7 +252,7 @@ impl App {
     }
 
     /// Clicking a row highlights it and shows its latest instance's chat;
-    /// clicking "+ New agent" creates one.
+    /// clicking the search row's "+" creates one.
     pub(in crate::app) fn click_definition_row(&mut self, column: u16, row: u16) {
         let Some(index) = self.definition_row_at(column, row) else {
             return;

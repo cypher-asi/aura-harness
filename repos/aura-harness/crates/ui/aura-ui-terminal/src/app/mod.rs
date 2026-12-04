@@ -43,6 +43,7 @@ mod keys;
 mod last_selection;
 mod line_edit;
 mod list_bands;
+pub(crate) mod list_search;
 mod list_state;
 mod members;
 mod memory;
@@ -352,12 +353,14 @@ pub struct App {
     pub(super) select: SelectionState,
     /// Which list the agents panel shows
     pub(super) agents_tab: AgentsTab,
+    /// What is typed in each list's search row, and which one keys go to
+    pub(super) searches: list_search::Searches,
     /// What each agent app showed, put back when it comes to the front
     apps: apps::AppMemory,
     /// Channels, and the one open in the CHANNELS tab
     pub(super) channels: apps::ChannelState,
     /// Permanent agents, the highlighted row in the roster (one past the
-    /// last agent is "+ New agent") and its first visible row
+    /// last agent is the search row's "+") and its first visible row
     pub(super) definitions: ListState<AgentDefinitionSummary>,
     /// Archived agents, each followed by the agents under it; the
     /// highlighted one, and the first visible row of the Archive

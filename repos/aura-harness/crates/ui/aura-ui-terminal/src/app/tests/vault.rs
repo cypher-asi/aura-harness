@@ -91,7 +91,7 @@ fn test_vault_pinned_under_the_integrations_opens_the_vault() {
     let drawn = drawn_text(&mut app);
     assert!(drawn.contains("VAULT"), "{drawn}");
     assert!(drawn.contains("otoy.login"), "{drawn}");
-    assert!(drawn.contains("Add secret…"), "{drawn}");
+    assert!(drawn.contains("⌕  Search secr"), "{drawn}");
 }
 
 #[test]
@@ -115,7 +115,8 @@ fn test_an_entrys_menu_and_the_vaults_menu() {
     assert_eq!(menu_items(&app), items);
     assert_eq!(app.selected_vault_entry(), 1);
     app.handle_key(key(KeyCode::Esc));
-    let at = cell_with(&mut app, "Add secret…");
+    drawn_text(&mut app);
+    let at = app.list_search_add_cell().expect("the search row's +");
     click_at(&mut app, at);
     let vault = [
         MenuItem::VaultAdd,

@@ -1,9 +1,11 @@
-//! The agents panel's ARCHIVE tab: archived agents under the day they
-//! were archived on, a foldable one-row heading as a channel's archived
+//! The agents panel's ARCHIVE tab: the search row, with no `+`, then
+//! the archived agents whose name holds what is typed in it, under the
+//! day they were archived on, a foldable one-row heading as a channel's archived
 //! members have (see `day_heading`), the agents under one hanging from
 //! its name as the projects list hangs spawns.
 //!
 //! ```text
+//!  ⌕  Search archive
 //!  ▾  YESTERDAY
 //!  ▾  Agent                    2d
 //!     └── reviewer #1          2d
@@ -11,8 +13,9 @@
 //!  ▸  EARLIER
 //! ```
 
-use super::fold_icon;
 use super::projects::spawn_guides;
+use super::{fold_icon, search_row, split_search};
+use crate::app::list_search::SearchList;
 use crate::app::{AgentsTab, ArchiveRow, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{format_ago, CellState, StatusIcon};
 use crate::renderer::chrome::Body;
@@ -31,13 +34,20 @@ pub(super) fn render_archive(
     app: &mut App,
     theme: &Theme,
 ) {
-    let rows = app.list_rows(area, body);
+    let split = split_search(app, (area, body), 1, false);
+    let rows = split.rows;
     let visible = usize::from(rows.height);
+    let (search, _) = search_row(app, SearchList::Archive, split.search, None);
     app.set_archived_rows_area(rows);
     app.sync_archived_scroll(visible);
-    let list = archive_list(app, (app.archived_scroll(), visible), theme);
+    let list = ListView {
+        search: Some(search),
+        ..archive_list(app, (app.archived_scroll(), visible), theme)
+    };
     let tab = PaneTab::Agents(AgentsTab::Archive);
-    Body::new(area, rows).draw_list(frame, app, (tab, list), theme);
+    Body::new(area, rows)
+        .with_search(split.search)
+        .draw_list(frame, app, (tab, list), theme);
 }
 
 /// The archive from `first`, `visible` rows of it: a heading for each day

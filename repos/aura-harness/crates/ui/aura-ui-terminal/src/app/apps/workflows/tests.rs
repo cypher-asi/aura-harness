@@ -80,7 +80,7 @@ fn summaries() -> Vec<WorkflowSummary> {
 /// Where the tests lay the workflows out, two rows each.
 const ROWS: Rect = Rect::new(1, 4, 40, 10);
 
-/// Where the tests lay "+ New workflow" out.
+/// Where the tests lay the search row's "+" out.
 const NEW_ROW: Rect = Rect::new(1, 14, 40, 1);
 
 /// WORKFLOWS in front, its rows laid out, listing the store's
@@ -95,7 +95,7 @@ fn workflows_app() -> (App, mpsc::Receiver<UiEvent>) {
     (app, rx)
 }
 
-/// The screen cell of row `index`; the list's length is "+ New workflow".
+/// The screen cell of row `index`; the list's length is the search row's "+".
 fn cell(app: &App, index: usize) -> (u16, u16) {
     if index == app.workflows().len() {
         return (NEW_ROW.x + 1, NEW_ROW.y);

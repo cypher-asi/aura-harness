@@ -18,7 +18,7 @@ pub(crate) struct ProjectList {
     pub(crate) every: Option<Vec<ProjectSummary>>,
     /// Key of the project whose details are shown
     pub(crate) project_info: Option<String>,
-    /// Highlighted row of the projects list (headers, agents, "+ New project")
+    /// Highlighted row of the projects list (headers, agents, the search row's "+")
     pub(crate) selected: usize,
     /// First visible row of the agents list
     pub(crate) scroll: usize,

@@ -44,8 +44,10 @@ pub struct PanelAreas {
     pub swarm: Option<Rect>,
     /// Rows of the agents list inside the panel
     pub agent_rows: Option<Rect>,
-    /// "+ New project", pinned to the bottom of the agents panel
+    /// The "+" of PROJECTS' search row, which makes a new project
     pub new_project_row: Option<Rect>,
+    /// The search row at the top of the agents panel's list
+    pub list_search: Option<Rect>,
     /// Header bar of the agents panel, up to its first icon
     pub agent_tabs: Option<Rect>,
     /// Where each of [`AgentsTab::ICON_TABS`] (ARCHIVE's box,
@@ -54,7 +56,7 @@ pub struct PanelAreas {
     pub agent_icons: [Option<Rect>; AgentsTab::ICON_TABS.len()],
     /// Rows of the roster inside the agents panel
     pub definition_rows: Option<Rect>,
-    /// "+ New agent", pinned to the bottom of the agents panel
+    /// The "+" of AGENTS' search row, which makes a new permanent agent
     pub new_agent_row: Option<Rect>,
     /// Rows of the Archive inside the agents panel
     pub archived_rows: Option<Rect>,

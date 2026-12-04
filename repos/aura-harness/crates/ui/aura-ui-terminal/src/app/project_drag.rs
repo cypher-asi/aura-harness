@@ -87,12 +87,16 @@ impl App {
 
     /// The pointer moved to `row` with the button down. Returns whether a
     /// project or agent is pressed, which keeps the drag from selecting
-    /// text.
+    /// text. While the search filters the list nothing moves: the rows
+    /// it hides would leave where a row lands unclear.
     pub(super) fn drag_project(&mut self, row: u16) -> bool {
+        let filtered = self
+            .search_needle(super::list_search::SearchList::Projects)
+            .is_some();
         let Some(press) = self.project_list.project_press.as_mut() else {
             return false;
         };
-        if press.step(row) {
+        if !filtered && press.step(row) {
             let swapped = match press.key.clone() {
                 Pressed::Project(key) => self.move_project_under(&key, row),
                 Pressed::Agent(id) => self.move_agent_under(&id, row),

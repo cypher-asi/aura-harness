@@ -73,10 +73,11 @@ fn a_click_low_on_a_taller_list_row_opens_the_agent_drawn_there() {
         f32::from(band.tall) > stage.shell.metrics.cell.height,
         "rows are taller"
     );
-    // The sixth row the list drew, the agent under the third project's
-    // header (projects follow each other with no blank row), near its
-    // bottom: on the plain grid that pixel is on a lower row.
-    let k = 5;
+    // The sixth row the list drew under its search row (the band's row
+    // 0), the agent under the third project's header (projects follow
+    // each other with no blank row), near its bottom: on the plain grid
+    // that pixel is on a lower row.
+    let k = 6;
     let id = agent_on(&stage, &band, band.rows.start + k);
     let at = low_on(&stage, &band, k);
     let shell = &stage.shell;
@@ -116,9 +117,10 @@ fn a_channel_dragged_by_pixels_lands_on_the_taller_row_under_the_pointer() {
         .select_pane_tab(PaneTab::Agents(AgentsTab::Channels));
     stage.draw();
     let band = first_band(&stage);
-    stage.shell.pointer_moved(low_on(&stage, &band, 0));
+    // The band's row 0 is the search row: the channels start under it.
+    stage.shell.pointer_moved(low_on(&stage, &band, 1));
     stage.shell.button(MouseButton::Left, true, stage.now);
-    stage.shell.pointer_moved(low_on(&stage, &band, 2));
+    stage.shell.pointer_moved(low_on(&stage, &band, 3));
     assert!(stage.shell.tabs.front().tui.list_dragging());
     assert_eq!(stage.shell.cursor_icon(), CursorIcon::Grabbing);
     stage.shell.button(MouseButton::Left, false, stage.now);

@@ -147,6 +147,8 @@ pub(super) struct Body {
     rows: Rect,
     /// The row under them a list pins an item to
     pinned: Option<Rect>,
+    /// The row over them its search row is on
+    search: Option<Rect>,
 }
 
 impl Body {
@@ -157,6 +159,7 @@ impl Body {
             panel,
             rows,
             pinned: None,
+            search: None,
         }
     }
 
@@ -166,6 +169,28 @@ impl Body {
         Self {
             pinned: Some(pinned),
             ..self
+        }
+    }
+
+    /// This body with the row `search` over its rows, where its list's
+    /// search row goes ([`ListView::search`]).
+    pub(super) const fn with_search(self, search: Rect) -> Self {
+        Self {
+            search: Some(search),
+            ..self
+        }
+    }
+
+    /// Where the list's lines go: its search row, when it has one, and
+    /// its rows under it.
+    fn lines_area(&self) -> Rect {
+        match self.search {
+            Some(search) => Rect {
+                y: search.y,
+                height: self.rows.bottom().saturating_sub(search.y),
+                ..self.rows
+            },
+            None => self.rows,
         }
     }
 
@@ -251,9 +276,12 @@ impl Body {
         theme: &Theme,
     ) {
         let list = list.with_icons(app.host_icons());
-        self.draw(frame, &list.lines(self.rows.width, theme), scroll, theme);
-        let heads = list.heading_lines(self.visible());
-        app.shape_list_band(self.rows, heads, self.pinned);
+        let area = self.lines_area();
+        let lines = list.lines(self.rows.width, theme);
+        crate::view::draw_lines(frame.buffer_mut(), area, &lines);
+        render_scrollbar(frame, self.panel, self.rows, scroll, theme);
+        let heads = list.heading_lines(usize::from(area.height));
+        app.shape_list_band(area, heads, self.pinned);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
                 frame.render_widget(Paragraph::new(line), row);
@@ -262,7 +290,7 @@ impl Body {
         app.show_pane_view(PaneView {
             tab,
             panel: self.panel,
-            rows: self.rows,
+            rows: area,
             pinned: self.pinned,
             body: BodyView::List(Box::new(list)),
         });

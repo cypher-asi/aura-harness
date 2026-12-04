@@ -548,7 +548,8 @@ name, what starts it as a muted detail (`schedule · every 1h`, `webhook`,
 `event · push to main`), and at the right end when it runs next
 (`next 14:00`, `next Nov 29`, `—`); the second a muted `detail_row` with
 how its last run went, through the shared `relative_time`, and how many
-steps it has. `+ New workflow` is pinned to the bottom. Only the visible
+steps it has. The search row on top ends in the `+` that makes a new
+workflow. Only the visible
 workflows' rows are built.
 
 ```text
@@ -594,7 +595,7 @@ Everything else is in the right-click menus, the standard menu:
 - A channel: `Edit channel…`, `Move to group` with a `›` and a submenu of
   the other groups and `New group`, `Remove from group` while it is in
   one, `Archive channel…`.
-- The list's empty part, a gap or `+ New channel`: `New group`.
+- The list's empty part or a gap: `New group`.
 
 A group is renamed in place, never in a dialog: its heading turns into
 the name as typed, with the cell at the caret lit, and takes the keys
@@ -1549,8 +1550,9 @@ ARCHIVED, each on one row, a blank row, a mail row, as INBOX draws a
 thread or a message,
 lines already laid out, as QUEUE draws an entry and REPO its filter
 strip, or a kernel record in KERNEL's columns. The view also says what
-the list says while it has nothing to list, the item pinned under it
-("+ New channel") and where a dragged item would land. The terminal
+the list says while it has nothing to list, its search row
+(`SearchField`, the left panel's first row), the item pinned under it
+(INTEGRATIONS' "› Vault") and where a dragged item would land. The terminal
 draws the view with the list widgets; the desktop
 (`App::set_host_panels`) gets the same views from `App::pane_views` and
 paints them itself:
@@ -1652,8 +1654,8 @@ the lists of the side and Kernel panels) is 1.5 rows tall, a two-line
 item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of
 its lines 1.25, and a QUEUE entry 4.5, each of its four lines 1.125, so
 the gap between any two items is the same. Text stays
-centred in its row. A heading (`ListRow::Heading`) and the item pinned
-under a list ("+ New channel") are always a single-line row tall, in a
+centred in its row. A heading (`ListRow::Heading`), a list's search row
+(the band's row 0) and the item pinned under a list ("› Vault") are always a single-line row tall, in a
 two-line or four-line list too: the list tells the window which of its
 drawn rows hold a heading's title and that the row under it is pinned
 (`ListBand::heads`, `ListBand::pinned`, through `App::shape_list_band`),

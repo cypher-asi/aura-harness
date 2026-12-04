@@ -152,7 +152,8 @@ mod tests {
         assert!(child.contains("✓") && child.contains("task 4s"), "{child}");
         let grandchild = rows.iter().find(|row| row.contains("cc-worker")).unwrap();
         assert!(grandchild.contains("✗"), "{grandchild}");
-        let indent = |row: &str| row.find('✓').or_else(|| row.find('✗')).unwrap();
+        // In columns, not bytes: the panels beside it hold wide glyphs.
+        let indent = |row: &str| row.chars().position(|c| c == '✓' || c == '✗').unwrap();
         assert!(
             indent(grandchild) > indent(child),
             "nested under its starter"
