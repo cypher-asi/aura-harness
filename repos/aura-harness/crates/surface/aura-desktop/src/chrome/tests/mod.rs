@@ -87,7 +87,7 @@ fn untabbed_panels_show_a_title_box_and_their_info() {
 }
 
 #[test]
-fn the_kernel_bar_has_its_tabs_and_keeps_its_count() {
+fn the_kernel_bar_has_its_tabs_and_the_policy_info() {
     let tabs = vec![
         PaneTab::Records(RecordsTab::Kernel),
         PaneTab::Records(RecordsTab::Members),
@@ -95,8 +95,8 @@ fn the_kernel_bar_has_its_tabs_and_keeps_its_count() {
         PaneTab::Records(RecordsTab::Inbox),
     ];
     let mut records = pane(Pane::Records, Rect::new(100, 0, 50, 20), tabs);
-    records.active = Some(PaneTab::Records(RecordsTab::Members));
-    records.info = Some("3 AGENTS".into());
+    records.active = Some(PaneTab::Records(RecordsTab::Policies));
+    records.info = Some("AGENT/ASK".into());
     let layout = Layout::of(&model(vec![records]));
     let bar = &layout.bars[0];
     let tabs: Vec<PaneTab> = bar.tabs.labels.iter().map(|label| label.tab).collect();
@@ -112,8 +112,8 @@ fn the_kernel_bar_has_its_tabs_and_keeps_its_count() {
     assert_eq!(bar.tabs.labels[1].text, "MEMBERS");
     assert_eq!(bar.tabs.labels[2].text, "POLICIES");
     assert_eq!(bar.tabs.labels[3].text, "INBOX");
-    let info = bar.info.as_ref().expect("room for the count");
-    assert_eq!(info.text, "3 AGENTS");
+    let info = bar.info.as_ref().expect("room for the policy");
+    assert_eq!(info.text, "AGENT/ASK");
     assert!(info.end.x > bar.tabs.labels[3].rect.x + bar.tabs.labels[3].rect.width);
 }
 

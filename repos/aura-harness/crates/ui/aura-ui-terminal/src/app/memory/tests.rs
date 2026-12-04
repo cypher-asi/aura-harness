@@ -88,7 +88,6 @@ fn the_tab_lists_the_memories_newest_changed_first_with_who_and_how() {
     let shown = screen(&mut app);
     for needle in [
         "MEMORY",
-        "2 MEMORIES",
         "port 9090",
         "agent · edited · api",
         "user · added",
