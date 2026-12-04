@@ -296,13 +296,20 @@ impl TextSystem {
     }
 
     /// The glyphs of `label` as quads, written at `at`.
+    pub fn write(&mut self, out: &mut Vec<Quad>, label: &Label<'_>, at: Point) {
+        self.write_each(label, at, |quad, _| out.push(quad));
+    }
+
+    /// The glyphs of `label` written at `at`, each handed to `each` with
+    /// the byte of `label.text` it starts at, so a caller can color the
+    /// glyphs of one shaped run apart without shaping its pieces apart.
     ///
     /// A glyph is placed by cutting its height down to a whole pixel,
     /// which for a height below 0 rounds the other way. So that a row's
     /// text lands on the same pixels wherever the row is, it is placed
     /// far below 0 and moved back.
     #[allow(clippy::cast_possible_truncation)]
-    pub fn write(&mut self, out: &mut Vec<Quad>, label: &Label<'_>, at: Point) {
+    pub fn write_each(&mut self, label: &Label<'_>, at: Point, mut each: impl FnMut(Quad, usize)) {
         /// How far down a row's text is placed, in whole pixels
         const LIFT: u16 = 4096;
         if label.color[3] == 0 || label.text.is_empty() {
@@ -332,7 +339,7 @@ impl TextSystem {
             let Some(slot) = self.glyph(placed.cache_key) else {
                 continue;
             };
-            out.push(Quad {
+            let quad = Quad {
                 x: placed.x + slot.dx,
                 y: placed.y + slot.dy + line,
                 w: slot.w,
@@ -343,7 +350,8 @@ impl TextSystem {
                 v: slot.v,
                 radius: 0,
                 motion: Motion::Still,
-            });
+            };
+            each(quad, glyph.start);
         }
     }
 

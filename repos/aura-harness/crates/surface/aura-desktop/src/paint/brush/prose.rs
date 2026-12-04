@@ -1,5 +1,4 @@
-//! Text runs in the proportional face: content-face runs on the grid
-//! and prose rows laid out in flow.
+//! Prose rows laid out in flow, in the proportional face.
 
 use super::{Brush, Look, Row};
 use crate::geom::Point;
@@ -9,87 +8,8 @@ use crate::theme;
 use ratatui::buffer::Cell;
 use ratatui::style::Modifier;
 use std::ops::Range;
-use unicode_width::UnicodeWidthStr;
 
 impl Brush<'_> {
-    /// A content-face run, left-aligned in the cells it already occupies,
-    /// at the grid's font size: one piece of text per look, each with its
-    /// own color and decorations. Proportional glyphs are mostly narrower
-    /// than the cells, so the line does not reflow and the columns beside
-    /// it stay; text that measures wider, such as capitals, runs on up to
-    /// column `room` and is cut there with `…`.
-    pub(super) fn content_run(
-        &mut self,
-        out: &mut Layers,
-        row: &Row<'_>,
-        columns: Range<usize>,
-        room: usize,
-    ) {
-        let (cells, looks) = (row.cells, row.looks);
-        let size = self.metrics.font_size;
-        let right = self.x_at(room);
-        let mut x = self.x_at(columns.start);
-        let mut col = columns.start;
-        while col < columns.end {
-            if cells[col].skip {
-                col += 1;
-                continue;
-            }
-            let look = looks[col];
-            let mut text = String::new();
-            let mut end = col;
-            while end < columns.end && looks[end] == look && !cells[end].skip {
-                let symbol = cells[end].symbol();
-                text.push_str(symbol);
-                // The cells a wide glyph covers hold blanks of their own.
-                end += symbol.width().max(1);
-            }
-            let look = look.at_sweep(looks, col);
-            let face = look.face(Family::Sans);
-            let mut width = self.text.run_width(&text, face, size);
-            let cut = width > right - x;
-            if cut {
-                (text, width) = self.ellipsized(&text, face, size, right - x);
-                if width > right - x {
-                    return;
-                }
-            }
-            if !look.hidden {
-                let at = Point::new(x, 0.0);
-                self.run(out, &text, at, &look, (face, size, Shaping::Advanced));
-            }
-            self.decorate(out, &look, x, x + width);
-            if cut {
-                return;
-            }
-            x += width;
-            col = end;
-        }
-    }
-
-    /// The longest start of `text` that is no wider than `room` with `…`
-    /// after it, and how wide it measures.
-    fn ellipsized(&mut self, text: &str, face: Face, size: f32, room: f32) -> (String, f32) {
-        let chars: Vec<char> = text.chars().collect();
-        let mut measure = |keep: usize| {
-            let mut cut: String = chars[..keep].iter().collect();
-            cut.truncate(cut.trim_end().len());
-            cut.push('…');
-            let width = self.text.run_width(&cut, face, size);
-            (cut, width)
-        };
-        let (mut fits, mut over) = (0, chars.len());
-        while fits < over {
-            let keep = (fits + over).div_ceil(2);
-            if measure(keep).1 <= room {
-                fits = keep;
-            } else {
-                over = keep - 1;
-            }
-        }
-        measure(fits)
-    }
-
     /// A prose row's `columns` after its indent, laid out in flow: runs
     /// of text in the proportional face, as wide as they measure; inline
     /// `code` a cell per column, in the monospace face, on the text's
