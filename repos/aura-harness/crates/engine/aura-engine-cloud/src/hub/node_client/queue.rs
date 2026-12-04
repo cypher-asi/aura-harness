@@ -8,8 +8,13 @@ use aura_exec_merge_queue::runner::{
 };
 use aura_exec_merge_queue::{LiveEvent, MergeEntry};
 use futures_util::StreamExt;
+use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
+
+/// Longest a restart may take: the old runner gets 30 s to stop before
+/// it is aborted, then the new one opens its queue.
+const RESTART_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 
 fn runner_error(error: &crate::CloudError) -> RunnerError {
     RunnerError(error.to_string())
@@ -78,6 +83,16 @@ impl RunnerApi for NodeClient {
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
         let url = format!("{}/v1/queue/release", self.base);
         self.read("queue release", self.http.post(url))
+            .await
+            .map_err(|e| runner_error(&e))
+    }
+
+    /// A node from before `/v1/queue/restart` answers `404`: an error, and
+    /// the hub starts the runner instead.
+    async fn restart(&self) -> Result<RunnerPage, RunnerError> {
+        let url = format!("{}/v1/queue/restart", self.base);
+        let request = self.http.post(url).timeout(RESTART_TIMEOUT);
+        self.read("queue restart", request)
             .await
             .map_err(|e| runner_error(&e))
     }

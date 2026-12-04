@@ -156,6 +156,7 @@ That's the same path cloud agents push with today.
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
 | `POST /v1/queue/release` | Stop landing and release the lease |
 | `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
+| `POST /v1/queue/restart` | Replace the runner with a fresh one of the same spec, as a new process would start it: the old one is stopped (aborted after 30 s when it won't stop), the new one keeps the lease (same owner, same epoch) and recovers the run the old one left running. `409` when none runs |
 
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
@@ -175,6 +176,15 @@ With the runner on, the hub:
    so the entry it tests shows as testing, with its start time, marked
    `tested_by` the runner's lease owner. The hub never recovers such a
    run as its own; it puts it back to wait only once it lands itself.
+   One exception: a run whose head the target holds, which the runner
+   still reports as running on the next poll, the hub finishes as merged
+   itself (`MergeQueue::settle_landed_runs`), recorded with the commit
+   that brought the head onto the target and announced like any finish.
+   A runner that pushed its landing and then stopped before saving it
+   would otherwise leave the run testing on the hub for good, and every
+   entry behind it waiting (q824 on 2026-12-03). The check costs one
+   `ls-remote` per poll while a run is under test, and a fetch only when
+   the target moved.
    A branch left waiting twice keeps its newest push; the older entry
    fails as superseded by it. The Queue tab, the agent notices and the
    overlap warnings read that copy, so they behave the same whether the
@@ -358,6 +368,8 @@ switch-over, the new owner starts from the union of both (§6).
 | Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
 | Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
 | Runner stopped (HOST tab, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
+| Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left, the app's heal sees merges waiting with none running, restarts the runner after 5 minutes and hands the queue back to the hub 10 minutes after that if it still lands nothing. |
+| Heal restarts a runner | A start of the same spec only answers with the runner the node already runs, stuck or not. So the heal's restart asks the node to replace its runner (`POST /v1/queue/restart`, `RunnerLink::restart`): the stuck processor is stopped, the new runner takes its own lease back and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. A node from before the route answers `404`, and the hub starts the runner as before. |
 
 The one stale case: the runner failed an entry after the hub's last
 mirror, then became unreachable. The hub still has the entry as queued,
@@ -553,6 +565,8 @@ batch = 1                # the default: one at a time; up to 8 tested together
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
+| Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. |
+| Runner answers but its processor is stuck | Its polls show work that never moves. The app's heal restarts it in place on its node (§6); a stop is bounded (30 s, then the processor is aborted), so a release always ends. Still stuck 10 minutes later, the queue is handed back to the hub. |
 | Runner loses the lease mid-check | The renewal fails; it abandons the run. The atomic push would have been rejected anyway. |
 | Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |
 | GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |

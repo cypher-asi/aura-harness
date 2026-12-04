@@ -263,7 +263,9 @@ impl RunnerHook {
                 self.stop_because(Some(HANDED_BACK)).await;
                 continue;
             }
-            let restart = step == heal::Step::Restart && healthy;
+            // A restart replaces the runner on its node; a node that can't
+            // gets started again, as before.
+            let restart = step == heal::Step::Restart && healthy && !self.restart_in_place().await;
             if restart || (!healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER)) {
                 self.try_start(&job, &mut tried, opened).await;
             }

@@ -22,6 +22,7 @@
 //! | `POST /v1/queue/act` | hub | a change by hand: requeue, cancel, prioritize, unpark, hold, resume |
 //! | `WS /v1/queue/live` | hub | the runner's live feed: each run's steps and check output as they happen |
 //! | `POST /v1/queue/release` | hub | stop landing and give the lease up |
+//! | `POST /v1/queue/restart` | hub | replace a stuck runner with a fresh one, keeping its lease |
 //!
 //! Every route sits behind the cloud-node token check
 //! ([`crate::cloud_node::CloudNode::authorize`]) and answers `404` on a
@@ -72,7 +73,7 @@ pub(in crate::gateway) use mesh::{mesh_mail_handler, mesh_ws_handler};
 pub(in crate::gateway) use patch::workspace_patch_handler;
 pub(in crate::gateway) use queue::{
     queue_act_handler, queue_enqueue_handler, queue_files_handler, queue_handoff_handler,
-    queue_page_handler, queue_release_handler, queue_start_handler,
+    queue_page_handler, queue_release_handler, queue_restart_handler, queue_start_handler,
 };
 pub(in crate::gateway) use queue_live::queue_live_handler;
 pub(in crate::gateway) use skills::skills_put_handler;
