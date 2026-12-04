@@ -16,11 +16,9 @@
 //! whose rows change height with it, as a band does when headings come
 //! or go, starts from exactly what was on screen.
 
-use super::{bands, View};
-use crate::geom::{Point, Rectangle};
+use super::columns::{grid_origin, row_top, PanelColumns};
+use super::View;
 use crate::scene::Quad;
-use crate::shapes::{self, Side};
-use crate::tab_bar;
 use std::ops::Range;
 
 /// A list part way between its length before the click and its length now.
@@ -346,12 +344,8 @@ struct Lines {
     /// The top of each moving row, then the bottom of the last, in window
     /// pixels
     tops: Vec<i32>,
-    /// The window's pixel columns the moving columns span
-    left: i32,
-    right: i32,
-    /// The pixel columns of the upright lines down the two border
-    /// columns, light or heavy
-    borders: [Range<i32>; 2],
+    /// Where the moving columns are painted
+    columns: PanelColumns,
     /// The top of the grid's first row, and a grid row's height
     origin: i32,
     cell: i32,
@@ -365,31 +359,19 @@ impl Lines {
         if rows.is_empty() || columns.is_empty() {
             return None;
         }
-        let metrics = view.metrics;
-        let (origin_x, origin) = grid_origin(view);
+        let (_, origin) = grid_origin(view);
         let x = u16::try_from(columns.start).ok()?;
-        let grid = (view.cells, usize::from(view.cols));
         let mut tops: Vec<i32> = Vec::with_capacity(rows.len() + 1);
         for y in rows.start..=rows.end {
-            let top = origin + bands::row_top(view.bands, metrics, grid, x, y);
+            let top = row_top(view, x, y);
             tops.push(tops.last().map_or(top, |&last| top.max(last)));
         }
-        let cell = (metrics.cell.height as i32).max(1);
+        let cell = (view.metrics.cell.height as i32).max(1);
         let tallest = tops.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(cell);
-        let x_at = |column: usize| origin_x + column as f32 * metrics.cell.width;
-        let line = |column: usize| {
-            let at = Point::new(x_at(column), 0.0);
-            let cell = Rectangle::new(at, metrics.cell);
-            let span = |c| shapes::upright_line(c, cell, Side::Left).unwrap_or_default();
-            let ((x0, x1), (heavy0, heavy1)) = (span('│'), span('┃'));
-            x0.min(heavy0) as i32..x1.max(heavy1) as i32
-        };
         Some(Self {
             start: rows.start,
             tops,
-            left: x_at(columns.start).round() as i32,
-            right: x_at(columns.end).round() as i32,
-            borders: [line(columns.start), line(columns.end.saturating_sub(1))],
+            columns: PanelColumns::of(view, columns),
             origin,
             cell,
             max_h: u32::try_from(tallest + cell / 2 + 8).unwrap_or(u32::MAX),
@@ -422,13 +404,7 @@ impl Lines {
         if quad.w == 0 || quad.h == 0 || quad.h > self.max_h {
             return None;
         }
-        let cx = quad.x.saturating_add_unsigned(quad.w / 2);
-        if cx < self.left || cx >= self.right {
-            return None;
-        }
-        let span = quad.x..quad.x.saturating_add_unsigned(quad.w);
-        let on_line = |line: &Range<i32>| line.start <= span.start && span.end <= line.end;
-        if quad.h > quad.w && self.borders.iter().any(on_line) {
+        if !self.columns.holds_middle(quad) || self.columns.is_border_stroke(quad) {
             return None;
         }
         let cy = quad.y.saturating_add_unsigned(quad.h / 2);
@@ -442,15 +418,6 @@ impl Lines {
         let index = index.saturating_sub(1).min(self.len() - 1);
         u16::try_from(index).ok().map(|index| self.start + index)
     }
-}
-
-/// The window's x of the grid's left edge, and the y of its first row.
-fn grid_origin(view: &View<'_>) -> (f32, i32) {
-    let metrics = view.metrics;
-    let bar = tab_bar::height(&metrics);
-    let area = crate::geom::Size::new(view.size.width, (view.size.height - bar).max(0.0));
-    let origin = metrics.origin(area, view.cols);
-    (origin.x, (bar + origin.y) as i32)
 }
 
 #[cfg(test)]
