@@ -547,6 +547,15 @@ Each is the conventional, safe option; the user can change any of them.
   running already may be landing; it moves under systemd at its next
   start (the resize's reboot for a new runner, a wake, or the hub's
   restart of the node).
+- **The node under systemd gets the secret placeholders from a file**
+  (`/etc/aura/secrets.env`), saved from the exec session by the unit's
+  install and by every start the hub makes. Why: boxd gives its secret
+  placeholders only to exec sessions, so without the file a node systemd
+  started had no repository placeholder, and the hub's next claim
+  removed git's and `gh`'s login (found by reading item 4 before its
+  reboot check). Only `AURA_*` variables holding a `bxds_` placeholder
+  are saved, in a file only root reads, and a session with none leaves
+  the file as it was: never a real token, and never an emptied file.
 
 ### Decisions made building items 1 and 2
 
