@@ -73,6 +73,7 @@ mod tests {
             proof: None,
             needs_user: None,
             after: None,
+            paths: Vec::new(),
         }]
     }
 

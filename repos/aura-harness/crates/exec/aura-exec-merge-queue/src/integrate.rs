@@ -33,17 +33,15 @@
 use crate::batch::BatchOutcome;
 use crate::config::{Landing, QueueConfig};
 use crate::credentials::GitCredentials;
-use crate::entry::{short_sha, MergeEntry};
+use crate::entry::MergeEntry;
 use crate::error::QueueError;
 use crate::forge::Forge;
 use crate::git;
 use crate::lease::{Ownership, RemoteLease};
 use crate::report::{Failure, FailureKind, Hold};
-use crate::resolve::{self, conflict_reason, Settled};
 use crate::stale_locks::LockScope;
 use crate::state::RunOutcome;
 use async_trait::async_trait;
-use std::path::Path;
 use std::sync::Arc;
 
 pub use crate::repo::RepoPaths;
@@ -55,6 +53,8 @@ mod batch;
 mod checking;
 mod diagnose;
 mod land;
+mod merging;
+mod pipeline;
 mod pull_request;
 mod remote;
 mod run;
@@ -95,6 +95,19 @@ pub trait Integrator: Send + Sync {
     /// merge; by default it can't, and they run one at a time.
     async fn integrate_batch(&self, _entries: &[MergeEntry]) -> BatchOutcome {
         BatchOutcome::Single
+    }
+
+    /// Most batches checked at once ([`crate::batch`], "Pipelines"); 1
+    /// unless the integrator has check workers.
+    async fn pipeline_limit(&self) -> usize {
+        1
+    }
+
+    /// Try to land `entries` (oldest first) as batches of `segment`
+    /// checked at once; by default only the first batch is tried.
+    async fn integrate_pipeline(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
+        self.integrate_batch(entries.get(..segment).unwrap_or(entries))
+            .await
     }
 
     /// Whether this queue may land now, taking or renewing its landing
@@ -337,105 +350,6 @@ impl GitIntegrator {
         }
         Ok(tip.stdout)
     }
-
-    /// Merge the entry with `target` in the worktree. Returns the commit
-    /// to land and how it got there; `None` when it adds nothing.
-    async fn merge(&self, entry: &MergeEntry, target: &str) -> Step<Option<(String, String)>> {
-        let worktree = self.repo.worktree();
-        let timeout = self.config.git_timeout;
-        let landed = git::run(
-            &worktree,
-            &["merge-base", "--is-ancestor", &entry.head, target],
-            timeout,
-        )
-        .await?;
-        if landed.ok {
-            return Ok(None);
-        }
-        let based = git::run(
-            &worktree,
-            &["merge-base", "--is-ancestor", target, &entry.head],
-            timeout,
-        )
-        .await?;
-        if based.ok {
-            git::ok(
-                &worktree,
-                &["checkout", "--detach", "--force", &entry.head],
-                timeout,
-            )
-            .await?;
-            return Ok(Some((entry.head.clone(), "fast-forward".to_string())));
-        }
-        self.merge_commit(entry, target).await.map(Some)
-    }
-
-    /// Merge the entry into the worktree, which is at `target` (or, in a
-    /// batch, the chain so far on it), as one merge commit, made the same
-    /// way every time ([`stamp`]). Returns it and how it got there.
-    async fn merge_commit(&self, entry: &MergeEntry, target: &str) -> Step<(String, String)> {
-        let worktree = self.repo.worktree();
-        let timeout = self.config.git_timeout;
-        let base = git::ok(&worktree, &["rev-parse", "HEAD"], timeout).await?;
-        let credit = self
-            .credit
-            .as_ref()
-            .and_then(|credit| credit(entry.origin.agent_name.as_deref()));
-        let message = stamp::merge_message(entry, credit.as_ref());
-        let author = credit.as_ref().and_then(|credit| credit.author.as_ref());
-        let merged = git::run_as(
-            &worktree,
-            &["merge", "--no-ff", "--no-edit", "-m", &message, &entry.head],
-            timeout,
-            author,
-        )
-        .await?;
-        let mut how = format!("merged with {}", short_sha(target));
-        if !merged.ok {
-            let resolved = self.settle(&worktree, target, &merged.stderr).await?;
-            how.push_str(&format!("; resolved {} mechanically", resolved.join(", ")));
-        }
-        crate::moved_roots::after_merge(&worktree, timeout, &mut how).await?;
-        let stamp = stamp::Stamp {
-            base: &base,
-            head: &entry.head,
-            message: &message,
-            author,
-        };
-        let landing = stamp::restamp(&worktree, &stamp, timeout).await?;
-        Ok((landing, how))
-    }
-
-    /// Settle the conflicted merge in `worktree` ([`resolve::settle`]):
-    /// the generated files it resolved, or the entry fails with the
-    /// conflicted files after the merge is aborted.
-    async fn settle(&self, worktree: &Path, target: &str, stderr: &str) -> Step<Vec<String>> {
-        let timeout = self.config.git_timeout;
-        let listed = git::run(
-            worktree,
-            &["diff", "--name-only", "--diff-filter=U"],
-            timeout,
-        )
-        .await?;
-        let conflicted: Vec<String> = listed
-            .stdout
-            .lines()
-            .filter(|line| !line.is_empty())
-            .map(str::to_string)
-            .collect();
-        let settled = resolve::settle(worktree, &conflicted, &self.config).await;
-        let (real, generated) = match settled {
-            Ok(Settled::Resolved(files)) => return Ok(files),
-            Ok(Settled::Conflict { real, generated }) => (real, generated),
-            Err(error) => (vec![error.to_string()], Vec::new()),
-        };
-        git::run(worktree, &["merge", "--abort"], timeout).await?;
-        let reason = conflict_reason(&self.config.target, target, &real, &generated, stderr);
-        Err(Stop::Fail(Box::new(Failure {
-            files: real,
-            ..Failure::new(FailureKind::Conflict, reason)
-        })))
-    }
 }
 
 #[async_trait]
@@ -455,11 +369,19 @@ impl Integrator for GitIntegrator {
     }
 
     async fn batch_limit(&self) -> usize {
-        self.configured_batch().await
+        self.configured_batch().await.0
     }
 
     async fn integrate_batch(&self, entries: &[MergeEntry]) -> BatchOutcome {
         self.land_batch(entries).await
+    }
+
+    async fn pipeline_limit(&self) -> usize {
+        self.configured_batch().await.1
+    }
+
+    async fn integrate_pipeline(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
+        self.land_pipeline(entries, segment).await
     }
 
     async fn push_access(&self) -> Option<Hold> {

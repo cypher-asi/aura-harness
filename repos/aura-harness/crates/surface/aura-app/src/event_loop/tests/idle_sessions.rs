@@ -93,6 +93,7 @@ async fn a_session_let_go_of_reopens_with_its_conversation_and_todos() {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     }];
     let texts = |messages: &[aura_model::Message]| -> Vec<String> {
         messages

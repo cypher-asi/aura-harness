@@ -121,6 +121,15 @@ impl Shell {
         true
     }
 
+    /// The link of the chat the window draws under the pointer, by its
+    /// block and its index there, which the chat underlines.
+    pub(in crate::shell) fn chat_link_hover(&self) -> Option<(u64, usize)> {
+        match self.pointer.chat_hover? {
+            ChatHit::Link { block, link } => Some((block, link)),
+            _ => None,
+        }
+    }
+
     /// The cursor over the chat: a hand on what a click does something
     /// with, the text cursor on text.
     pub(super) fn chat_cursor(&self) -> Option<CursorIcon> {

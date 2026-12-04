@@ -78,6 +78,7 @@ mod commit;
 mod commit_push;
 mod executor;
 mod fragments;
+mod preship;
 mod push;
 mod redact;
 mod sandbox;
@@ -206,6 +207,21 @@ pub enum GitToolError {
     )]
     ChangelogEdited { fragment: String },
 
+    /// The pre-ship check the target's queue config names (`preship`)
+    /// failed on the branch as merged with the target. Committed and
+    /// merged, not pushed.
+    #[error(
+        "not pushed: the pre-ship check `{command}` (the `preship` of the repo's \
+         .aura/merge-queue.toml) failed on your branch merged with {target}, so the merge \
+         queue would fail it too. Fix what it reports, commit, and call git_ship again. Its \
+         output ends: {output}"
+    )]
+    PreshipFailed {
+        command: String,
+        target: String,
+        output: String,
+    },
+
     /// The agent changed files that carry the hub's uncommitted work its
     /// cloud machine was seeded with, so they can't be committed without
     /// pushing that work too. Nothing was committed.
@@ -279,6 +295,7 @@ impl From<GitToolError> for ToolError {
             | GitToolError::MergeConflict { .. }
             | GitToolError::WorkLeftBehind(_)
             | GitToolError::ChangelogEdited { .. }
+            | GitToolError::PreshipFailed { .. }
             | GitToolError::SeededHubChanges { .. }) => Self::CommandFailed(err.to_string()),
             GitToolError::RemoteStorageExhausted { op, stderr } => Self::CommandFailed(format!(
                 "git {op} failed: remote storage exhausted ({stderr}). \

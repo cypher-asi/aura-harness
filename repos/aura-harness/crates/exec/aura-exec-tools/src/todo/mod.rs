@@ -22,7 +22,7 @@ pub use reports::{
     queue_landed_line, queue_landings, report_task, reported_pushes, task_report_line,
     task_reports, TaskReport,
 };
-pub use waits::{startable, waits_for};
+pub use waits::{paths_overlap, sharing_paths, startable, waits_for};
 
 /// Tool name used for dispatch and for spotting calls in a transcript.
 pub const TODO_WRITE_TOOL_NAME: &str = "todo_write";
@@ -96,6 +96,12 @@ pub struct TodoItem {
     /// one is open ([`waits_for`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// The paths it changes, files or folders inside the project (a
+    /// trailing `/**` or a glob's folder counts as the folder); it waits
+    /// while another item that changes any of them is in progress
+    /// ([`sharing_paths`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -118,6 +124,18 @@ struct TodoPatch {
     /// `Some("")` clears it
     #[serde(default)]
     after: Option<String>,
+    /// `Some([])` clears them
+    #[serde(default)]
+    paths: Option<Vec<String>>,
+}
+
+/// `paths` trimmed, without the empty ones.
+fn listed(paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .map(String::as_str)
+        .filter_map(filled)
+        .collect()
 }
 
 /// `text` trimmed, or `None` when that leaves nothing.
@@ -176,6 +194,7 @@ pub fn apply_todo_write(
                 .and_then(filled)
                 .filter(|_| status.is_open()),
             after: patch.after.as_deref().and_then(filled),
+            paths: patch.paths.as_deref().map(listed).unwrap_or_default(),
         });
     }
     Ok(next)
@@ -197,6 +216,9 @@ fn update(existing: &mut TodoItem, patch: TodoPatch) {
     }
     if let Some(after) = patch.after {
         existing.after = filled(&after);
+    }
+    if let Some(paths) = patch.paths {
+        existing.paths = listed(&paths);
     }
     if !existing.status.is_open() {
         existing.needs_user = None;
@@ -306,6 +328,10 @@ pub fn render_todos(todos: &[TodoItem]) -> String {
             out.push_str(", after: ");
             out.push_str(&first.id);
         }
+        if let Some(busy) = sharing_paths(todos, item) {
+            out.push_str(", shares paths with: ");
+            out.push_str(&busy.id);
+        }
         out.push_str(")\n");
     }
     out
@@ -330,7 +356,9 @@ impl Tool for TodoWriteTool {
                 user sees this list, and you are expected to keep working until every item \
                 is completed or cancelled. Set needs_user only on an item nothing but the \
                 user can move, and after on one that can only start once another is done; \
-                keep working on the rest."
+                keep working on the rest. Give an item handed to another agent the paths it \
+                changes: it waits while an item in progress changes any of them, so two \
+                agents never work on the same files."
                 .into(),
             input_schema: serde_json::json!({
                 "type": "object",
@@ -353,6 +381,11 @@ impl Tool for TodoWriteTool {
                                 "after": {
                                     "type": "string",
                                     "description": "Id of the item this one can only start after; it waits while that one is open. \"\" clears it."
+                                },
+                                "paths": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": "Files or folders inside the project this item changes, e.g. \"crates/server/**\" or \"src/app.rs\". It waits while an item in progress changes any of them. [] clears them."
                                 }
                             },
                             "required": ["id"]

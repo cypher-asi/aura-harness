@@ -301,6 +301,7 @@ fn a_click_on_a_preview_link_opens_it() {
     let (column, row) = drawn_at(&mut app, "web-aura");
     app.handle_mouse(mouse(MouseEventKind::Moved, column + 2, row));
     assert_eq!(app.hover(), Some(HoverTarget::HostLink(0)));
+    assert!(app.hovers_link(), "a hand over the link");
     app.handle_mouse(mouse(
         MouseEventKind::Down(MouseButton::Left),
         column + 2,

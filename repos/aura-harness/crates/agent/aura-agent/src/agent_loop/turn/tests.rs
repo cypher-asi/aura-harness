@@ -15,6 +15,7 @@ fn state_with_todos(statuses: &[TodoStatus], last_reply: &str) -> LoopState {
                 proof: None,
                 needs_user: None,
                 after: None,
+                paths: Vec::new(),
             })
             .collect(),
         ..AgentLoopConfig::for_agent("claude-test-model")

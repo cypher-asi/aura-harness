@@ -6,7 +6,8 @@
 //! button's mark ([`icon_button_mark`]): its width and the column of its
 //! glyph. Here every marked button is painted the same instead: a square
 //! [`button_side`] pixels across, centred on its cells and on the row,
-//! filled only while the button is lit, and its icon at the boxed size
+//! filled only while the button is lit, its corners rounded to
+//! [`ICON_BUTTON_RADIUS`], and its icon at the boxed size
 //! ([`boxed_size`]) in the middle in the glyph's own color. Its cells
 //! take the fill around the button and show nothing, so no cell's
 //! background or half-placed glyph is left.
@@ -16,8 +17,9 @@
 
 use super::{Brush, Look, Row};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
-use crate::scene::{fill, Layers};
+use crate::scene::{fill_round, Layers};
 use crate::shapes::icon::{boxed_size, button_side, icon_in, line_width};
+use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::components::icon_button_mark;
 use aura_ui_terminal::Icon;
 use std::ops::Range;
@@ -113,8 +115,8 @@ impl Brush<'_> {
             Size::new(side, side),
         );
         if look.bg != button.around {
-            let (x, y) = (square.x, square.y);
-            fill(&mut out.under, x, y, side, side, look.bg);
+            let (x, y, bg) = (square.x, square.y, look.bg);
+            fill_round(&mut out.under, x, y, side, side, bg, ICON_BUTTON_RADIUS);
         }
         if look.hidden {
             return;
