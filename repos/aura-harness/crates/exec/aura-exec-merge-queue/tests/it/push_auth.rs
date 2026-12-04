@@ -212,6 +212,51 @@ async fn without_a_token_git_cant_sign_in_and_the_queue_holds_saying_so() {
 }
 
 #[tokio::test]
+async fn a_prompt_program_in_the_repos_config_is_never_run_and_the_queue_holds() {
+    if !has_git() || pushes_rewritten() {
+        return;
+    }
+    let world = world();
+    let server = refusing_server();
+    // The test's isolation minus its own empty `GIT_ASKPASS`: only the
+    // queue's git can then be what keeps the prompt program from running.
+    let env = apart_from_machine(world.root.path())
+        .into_iter()
+        .filter(|(key, _)| key != "GIT_ASKPASS")
+        .collect();
+    let integrator = integrator_on(&world, &server, None).await.with_git_env(env);
+    git(&world.hub, &["config", "credential.helper", ""]);
+    // A prompt program that answers at once and says it was asked. Git
+    // runs `core.askPass` before the terminal prompt, and one nobody
+    // answers held a push until git's timeout (q853).
+    let asked = world.root.path().join("askpass-asked");
+    let askpass = world.root.path().join("askpass.sh");
+    std::fs::write(
+        &askpass,
+        format!("#!/bin/sh\necho \"$1\" >> '{}'\necho me\n", asked.display()),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&askpass, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let program = askpass.display().to_string();
+    git(&world.hub, &["config", "core.askPass", &program]);
+
+    let hold = integrator
+        .push_access()
+        .await
+        .expect("the login is missing");
+
+    assert!(!asked.exists(), "the prompt program was run");
+    assert!(server.seen.lock().unwrap().is_empty(), "no login was sent");
+    assert_eq!(hold.reason, LOGIN_EXPIRED);
+    let excerpt = hold.excerpt.unwrap_or_default();
+    assert!(excerpt.contains("could not read Username"), "{excerpt}");
+}
+
+#[tokio::test]
 async fn an_entry_that_meets_a_refused_login_keeps_its_place_and_holds() {
     if !has_git() || pushes_rewritten() {
         return;

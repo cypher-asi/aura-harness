@@ -48,10 +48,23 @@ pub(super) fn point_of(h: &Stage, text: &str) -> Point {
     let origin = h.shell.metrics.origin(area, h.shell.cols);
     let top = origin.y + tab_bar::height(&h.shell.metrics);
     #[allow(clippy::cast_precision_loss)]
-    Point::new(
-        origin.x + (x as f32 + 1.5) * cell.width,
-        top + (y as f32 + 0.5) * cell.height,
-    )
+    let left = origin.x + (x as f32 + 1.5) * cell.width;
+    // A list row at a taller pitch is pointed at where its band paints it.
+    let (col, row) = (
+        u16::try_from(x + 1).unwrap_or(u16::MAX),
+        u16::try_from(y).unwrap_or(u16::MAX),
+    );
+    let bands = h.shell.tabs.front().tui.list_bands();
+    let band = (bands.iter()).find(|band| band.rows.contains(&row) && band.columns.contains(&col));
+    if let Some(band) = band {
+        let grid = (h.shell.cells.as_slice(), usize::from(h.shell.cols));
+        let k = row - band.rows.start;
+        let (start, next) = crate::paint::band_row_span(band, h.shell.metrics, grid, k);
+        let band_top = top + f32::from(band.rows.start) * cell.height;
+        return Point::new(left, band_top + (start + next) / 2.0);
+    }
+    #[allow(clippy::cast_precision_loss)]
+    Point::new(left, top + (y as f32 + 0.5) * cell.height)
 }
 
 /// Where `text` is, in a hosted panel's view or, failing that, the cells.
@@ -186,7 +199,7 @@ fn host_paints_from_its_view_scrolled_to_its_buttons_and_under_the_pointer() {
     assert_ne!(document(&h, HOST).first, 0, "the wheel scrolled it");
     same_both_ways("docs-host-scrolled", &mut h);
 
-    h.shell.pointer_moved(point_of(&h, "[ sleep ]"));
+    h.shell.pointer_moved(point_of(&h, " sleep "));
     h.shell.frame(h.now);
     assert!(button_lit(&h, HOST), "the button under the pointer is lit");
     same_both_ways("docs-host-hovered", &mut h);

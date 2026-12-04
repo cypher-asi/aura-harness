@@ -149,11 +149,11 @@ fn test_a_long_plan_request_shows_its_summary_by_its_seq() {
     assert!(text.contains("Plan the magic"), "{text}");
 }
 
-/// Click HISTORY's first item, the newest, under its day's heading's two
-/// rows.
+/// Click HISTORY's first item, the newest, right under its day's
+/// one-row heading.
 fn click_newest(app: &mut App) {
     app.set_channel_history_rows(Some(Rect::new(100, 6, 30, 20)));
-    app.click_channel_history(105, 8);
+    app.click_channel_history(105, 7);
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn test_a_click_on_a_days_heading_folds_its_messages() {
     );
     assert!(rows.len() > 1, "open: {rows:?}");
     app.set_channel_history_rows(Some(Rect::new(100, 6, 30, 20)));
-    app.click_channel_history(105, 7);
+    app.click_channel_history(105, 6);
     let rows = app.channel_history_rows(&items);
     assert_eq!(rows.len(), 1, "folded to its heading: {rows:?}");
     assert_eq!(app.active_agent_id(), "co", "no jump");

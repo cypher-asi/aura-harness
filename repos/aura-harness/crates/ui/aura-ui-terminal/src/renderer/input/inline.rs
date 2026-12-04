@@ -31,7 +31,9 @@ pub(in crate::renderer) fn show_input(
 
 /// Render the input without a box into `area`, rows of the Chat panel's
 /// body spanning the panel's columns, borders included, so the prompt
-/// lines up with the text above it. The panel's borders are drawn.
+/// lines up with the text above it. The panel's borders are drawn. While
+/// the front end hosts the chat the typed text is handed over, as the
+/// box's is; the prompt stays in the grid's cells.
 fn render_inline(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> InputDrawn {
     if area.height == 0 || area.width < MIN_WIDTH {
         return InputDrawn::default();
@@ -41,5 +43,5 @@ fn render_inline(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Inp
         width: area.width - 2,
         ..area
     };
-    render_text(frame, (area, inner), app, theme, false)
+    render_text(frame, (area, inner), app, theme, app.host_chat())
 }

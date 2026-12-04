@@ -3,7 +3,8 @@
 use super::doc::{ButtonSpot, InfoBlock};
 use super::text::{truncate_line, wrap};
 use super::{Info, Value, BAR_WIDTH, BUTTON_GAP, INDENT, MIN_DETAIL};
-use crate::components::StatusDot;
+use crate::components::{Button, ButtonContent, StatusDot};
+use crate::design::{self, ButtonSize};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -64,6 +65,10 @@ impl Info<'_> {
     }
 
     fn lay_out_section(&mut self, title: &str, note: Option<&str>) {
+        if self.list_headings {
+            self.lay_out_heading(title, note);
+            return;
+        }
         if !self.lines.is_empty() {
             self.push_blank();
         }
@@ -79,8 +84,28 @@ impl Info<'_> {
         self.lines.push(Line::from(spans));
     }
 
+    /// A section's heading as a list's: [`INDENT`], the title in
+    /// capitals in the heading gray, then its muted note; no blank row
+    /// above it.
+    fn lay_out_heading(&mut self, title: &str, note: Option<&str>) {
+        let room = self.width.saturating_sub(INDENT.len());
+        let title = truncate_line(&title.to_uppercase(), room);
+        let room = room.saturating_sub(title.width() + 2);
+        let mut spans = vec![
+            Span::raw(INDENT),
+            Span::styled(title, design::heading_text(self.theme)),
+        ];
+        if let Some(note) = note.filter(|_| room > 0) {
+            spans.push(Span::styled(
+                format!("  {}", truncate_line(note, room)),
+                self.muted(),
+            ));
+        }
+        self.lines.push(Line::from(spans));
+    }
+
     fn lay_out_marked_section(&mut self, dot: StatusDot, title: &str, note: Option<&str>) {
-        if !self.lines.is_empty() {
+        if !self.lines.is_empty() && !self.list_headings {
             self.push_blank();
         }
         let lead = dot.glyph().width() + 1;
@@ -262,37 +287,46 @@ impl Info<'_> {
         self.lines.push(Line::from(spans));
     }
 
-    /// The buttons' lines after a blank row, and where each button is.
+    /// The buttons' lines, and where each button is: [`Button`]s, small,
+    /// lit under the pointer, as many to a line as fit. After a blank row,
+    /// from the left edge; with list headings, right under the last
+    /// section with each label in its facts' column.
     pub(super) fn lay_out_buttons(&mut self, buttons: &[(String, bool)]) -> Vec<ButtonSpot> {
         if buttons.is_empty() {
             return Vec::new();
         }
-        if !self.lines.is_empty() {
-            self.push_blank();
-        }
+        let lead = if self.list_headings {
+            INDENT.len().saturating_sub(ButtonSize::Small.padding())
+        } else {
+            if !self.lines.is_empty() {
+                self.push_blank();
+            }
+            0
+        };
         let top = self.lines.len();
         let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
         let mut spots = Vec::new();
         let mut column = 0;
         for (label, hovered) in buttons {
-            let label = format!("[ {label} ]");
-            let label_width = label.chars().count();
+            let button = Button::new(ButtonContent::Label(label.clone()), ButtonSize::Small)
+                .with_hover(*hovered);
+            let width = button.width();
             match lines.last_mut() {
-                Some(spans) if column + BUTTON_GAP.len() + label_width <= self.width => {
+                Some(spans) if column + BUTTON_GAP.len() + width <= self.width => {
                     spans.push(Span::raw(BUTTON_GAP));
                     column += BUTTON_GAP.len();
                 }
                 _ => {
-                    lines.push(Vec::new());
-                    column = 0;
+                    lines.push(vec![Span::raw(" ".repeat(lead))]);
+                    column = lead;
                 }
             }
             let at = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-            spots.push((top + lines.len() - 1, at(column), at(label_width)));
+            spots.push((top + lines.len() - 1, at(column), at(width)));
             if let Some(spans) = lines.last_mut() {
-                spans.push(Span::styled(label, self.button(*hovered)));
+                spans.push(button.span(self.theme, false, Style::default()));
             }
-            column += label_width;
+            column += width;
         }
         self.lines.extend(lines.into_iter().map(Line::from));
         spots
@@ -313,17 +347,5 @@ impl Info<'_> {
     fn flush(&mut self, text: &str, style: Style) {
         let text = truncate_line(text, self.width);
         self.lines.push(Line::from(Span::styled(text, style)));
-    }
-
-    /// A button's label: in `text`, shaded under the pointer.
-    fn button(&self, hovered: bool) -> Style {
-        let colors = &self.theme.colors;
-        if hovered {
-            Style::default()
-                .fg(colors.foreground)
-                .bg(colors.surface_hover)
-        } else {
-            Style::default().fg(colors.text)
-        }
     }
 }

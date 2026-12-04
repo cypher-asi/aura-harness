@@ -1,4 +1,5 @@
 use super::*;
+use crate::design;
 use ratatui::style::Modifier;
 
 fn text(line: &Line<'_>) -> String {
@@ -314,21 +315,46 @@ fn buttons_follow_a_blank_row_as_many_to_a_line_as_fit() {
     let spots = info.buttons(&[("pull changes", false), ("sleep", true), ("restart", false)]);
     let lines = info.into_lines();
     let rows: Vec<String> = lines.iter().map(text).collect();
-    assert_eq!(
-        rows,
-        ["boxd", "", "[ pull changes ]  [ sleep ]", "[ restart ]"]
-    );
-    assert_eq!(spots, [(2, 0, 16), (2, 18, 9), (3, 0, 11)]);
-    let (rest, lit) = (
-        span(&lines[2], "[ pull changes ]"),
-        span(&lines[2], "[ sleep ]"),
-    );
+    assert_eq!(rows, ["boxd", "", " pull changes   sleep ", " restart "]);
+    assert_eq!(spots, [(2, 0, 14), (2, 15, 7), (3, 0, 9)]);
+    let (rest, lit) = (span(&lines[2], "pull changes"), span(&lines[2], "sleep"));
     assert_eq!(
         (rest.style.fg, rest.style.bg),
-        (Some(theme.colors.text), None)
+        (Some(theme.colors.muted), None),
+        "a button at rest"
     );
-    assert_eq!(lit.style.fg, Some(theme.colors.foreground));
+    assert_eq!(lit.style.fg, Some(theme.colors.list_primary));
     assert_eq!(lit.style.bg, Some(theme.colors.surface_hover));
+}
+
+#[test]
+fn list_headings_are_capitals_in_the_heading_gray_in_the_facts_column() {
+    let theme = Theme::cyber();
+    let mut info = Info::new(40, &theme).side_panel().list_headings();
+    info.title("boxd");
+    info.section("Machine", Some("fra"));
+    info.fact("Region", "fra", Value::Plain);
+    info.section("COST", None);
+    info.item("now", None);
+    info.marked_section(StatusDot::Ok, "MERGED", None);
+    let spots = info.buttons(&[("sleep", false)]);
+    let lines = info.into_lines();
+    let rows: Vec<String> = lines.iter().map(text).collect();
+    assert_eq!(rows[1], "  MACHINE  fra");
+    assert!(rows[2].starts_with("  Region"), "{rows:?}");
+    assert_eq!(rows[3], "  COST", "no blank row after a section's facts");
+    assert!(rows[4].starts_with("  now"), "{rows:?}");
+    assert!(rows[5].ends_with(" MERGED"), "no blank row: {rows:?}");
+    assert!(
+        rows.iter().all(|row| !row.is_empty()),
+        "no blank rows: {rows:?}"
+    );
+    let title = span(&lines[1], "MACHINE");
+    assert_eq!(title.style, design::heading_text(&theme));
+    assert_eq!(span(&lines[1], "fra").style.fg, Some(theme.colors.muted));
+    let label_column = INDENT.len();
+    assert_eq!(rows[6].find("sleep"), Some(label_column), "{:?}", rows[6]);
+    assert_eq!(spots, [(6, 1, 7)]);
 }
 
 fn every_block(info: &mut Info<'_>) {
@@ -361,22 +387,31 @@ fn every_block(info: &mut Info<'_>) {
 fn a_document_laid_out_again_makes_the_same_lines() {
     let theme = Theme::cyber();
     let made = |width: usize| {
-        let info = || {
-            Info::new(width, &theme)
+        let info = |headed: bool| {
+            let info = Info::new(width, &theme)
                 .side_panel()
                 .label_width(12)
-                .wrap_values()
+                .wrap_values();
+            if headed {
+                info.list_headings()
+            } else {
+                info
+            }
         };
-        let (mut lines, mut doc) = (info(), info());
-        every_block(&mut lines);
-        every_block(&mut doc);
-        (lines.into_lines(), doc.into_doc())
+        [false, true].map(|headed| {
+            let (mut lines, mut doc) = (info(headed), info(headed));
+            every_block(&mut lines);
+            every_block(&mut doc);
+            (lines.into_lines(), doc.into_doc())
+        })
     };
     for width in [24, 40, 80] {
-        let (lines, doc) = made(width);
-        assert_eq!(doc.lines(width, &theme), lines, "{width} columns");
+        for (lines, doc) in made(width) {
+            assert_eq!(doc.lines(width, &theme), lines, "{width} columns");
+        }
     }
-    let (_, doc) = made(40);
+    let [(_, doc), (_, headed)] = made(40);
+    assert!(headed.list_headings && !doc.list_headings);
     let blanks = doc
         .blocks
         .iter()

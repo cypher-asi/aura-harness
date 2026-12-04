@@ -80,3 +80,9 @@ method; one only the app shows is the app's.
 A full run takes about 20 minutes on 4 cores. It is a real-time
 scenario with fixed waits (`steps.py`, `SETTLE_SECONDS` and
 `TURN_SECONDS`); on a slower machine raise them.
+
+Two variables change a run: `IME_CHECK_SCREEN=1600x860` sets the X11
+screen's size (for instance to leave the input method little room under
+the input), and `IME_CHECK_RUST_LOG='aura_desktop::shell=debug'` makes
+the app log each input method event's kind and length (never its text)
+into `app.log`.

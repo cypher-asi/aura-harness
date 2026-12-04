@@ -25,11 +25,17 @@ impl Shell {
     }
 
     /// The window's text as it reads: the grid's rows, then what the
-    /// chat painted of the conversation on screen, a line per text.
+    /// chat painted of the conversation on screen, a line per text, then
+    /// each row of the input as painted.
     pub fn shown_text(&self) -> String {
         let mut out = self.text();
         if let Some(view) = self.tabs.front().tui.chat_view() {
             out.push_str(&self.painter.chat().shown_text(&view.doc));
+        }
+        let input = self.painter.chat().input();
+        for row in (0..input.rows()).filter_map(|index| input.row_text(index)) {
+            out.push_str(row);
+            out.push('\n');
         }
         out
     }
@@ -113,6 +119,15 @@ impl Stage {
     pub fn pass(&mut self, time: Duration) {
         self.now += time;
         self.shell.advance(self.now);
+    }
+
+    /// Block until the thumbnails asked for are decoded and draw the
+    /// frame that takes them, so a test sees them painted without sleeping.
+    pub fn land_thumbnails(&mut self) {
+        self.shell.painter.chat_mut().wait_for_thumbnails();
+        self.shell.dirty = true;
+        self.shell.frame(self.now);
+        assert!(!self.shell.painter.chat().waiting(), "none asked again");
     }
 }
 
@@ -215,14 +230,14 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         fold: None,
         chat: super::refresh::chat_of(
             shell.tabs.front(),
-            shell.chat_inputs(shell.ime.preedit.as_ref()),
+            shell.chat_inputs(shell.ime.preedit.is_some()),
         ),
     };
     let mut pixels = Vec::new();
     text::with(|text| {
         let mut painter = Painter::default();
         painter.paint_with(&view, text);
-        painter.apply_motion_with(shell.tabs.front().tui.animation_frame(), text);
+        painter.apply_motion_with(shell.animation_shown, text);
         raster::paint(painter.scene(), text.atlas(), &mut pixels);
     });
     pixels
@@ -282,6 +297,47 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     // After a night asleep it does not spin through the night.
     stage.pass(Duration::from_secs(8 * 60 * 60));
     assert_eq!(stage.shell.deadline(stage.now), stage.now + ANIMATION);
+}
+
+#[test]
+fn a_late_frame_still_turns_the_spinner() {
+    use aura_ui_terminal::animation::braille_frame;
+    let mut stage = stage();
+    stage.shell.stats.load = Load::fixed(AnimationPace::Once);
+    stage.seed(true);
+    stage.shell.focused(false, stage.now);
+    stage.shell.frame(stage.now);
+
+    // A whole lap of the spinner's ten glyphs, then a gap long enough
+    // that the ticks made up are clamped.
+    for gap in [TICK * 10, Duration::from_secs(3)] {
+        let shown = stage.shell.animation_shown;
+        let before = stage.shell.tabs.front().tui.animation_frame();
+        stage.pass(gap);
+        let stepped = stage
+            .shell
+            .tabs
+            .front()
+            .tui
+            .animation_frame()
+            .wrapping_sub(before);
+        assert_eq!(
+            stepped % 10,
+            0,
+            "the UI's own frame came round to its glyph"
+        );
+        stage.shell.frame(stage.now);
+        assert_eq!(
+            stage.shell.animation_shown,
+            shown.wrapping_add(MAX_SHOWN_STEPS),
+            "the frame drawn moves on a couple of steps"
+        );
+        assert_ne!(
+            braille_frame(stage.shell.animation_shown),
+            braille_frame(shown),
+            "so the spinner on screen turns after {gap:?}"
+        );
+    }
 }
 
 #[test]

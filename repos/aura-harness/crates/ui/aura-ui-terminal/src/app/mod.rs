@@ -26,7 +26,7 @@ mod frame_notes;
 #[doc(hidden)]
 pub use frame_notes::{FrameNotes, LayoutNotes};
 mod host_chat;
-pub(crate) use host_chat::HandOver;
+pub(crate) use host_chat::{Composing, HandOver};
 mod host_chrome;
 mod host_tab;
 pub(crate) use aura_ui::format;
@@ -191,8 +191,8 @@ pub use modal::{Dialog, ModalKind};
 pub use model_picker::{ModelPicker, ModelTab, PickerLayout, PickerTarget};
 pub use notifications::NoticeLift;
 use notifications::Notifications;
-pub(crate) use now_line::MemberLine;
 pub use now_line::TextSlide;
+pub(crate) use now_line::{offset_of, phase, MemberLine, Phase, Shows, FADE_STEPS};
 pub use panel_areas::PanelAreas;
 use panel_areas::{contains, tab_at};
 pub(crate) use panel_areas::{follow_selection, InputRows, InputView};

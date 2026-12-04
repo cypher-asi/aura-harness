@@ -1,6 +1,7 @@
 //! QUEUE's merges under the day each last changed on (else was queued
-//! on): a foldable heading over each day's, two rows tall beside the four
-//! of a merge, so a click lands on the right row whatever is above it.
+//! on): a foldable heading over each day's, one row beside the four of a
+//! merge, so a click lands on the right row whatever is above it, and no
+//! blank row under a heading or after a day's last merge.
 
 use super::channel_queue::{entry, queue_app, queue_buffer, send_queue, zode_queue};
 use super::*;
@@ -31,9 +32,9 @@ fn test_merges_are_listed_under_the_day_each_was_queued() {
     let escapes = row_of(&buffer, "escapes");
     let older = row_of(&buffer, "▾  TUESDAY, NOVEMBER 26 2024");
     let readme = row_of(&buffer, "readme");
-    assert_eq!(lexer, newer + 2, "a blank row under the first heading");
+    assert_eq!(lexer, newer + 1, "the first merge right under its heading");
     assert_eq!(escapes, lexer + 4);
-    assert_eq!(older, escapes + 5, "a blank row above a later heading");
+    assert_eq!(older, escapes + 4, "no blank row above a later heading");
     assert_eq!(readme, older + 1);
 }
 
@@ -50,7 +51,7 @@ fn test_a_merge_queued_one_day_and_landed_the_next_is_under_the_later_day() {
     let landed = row_of(&buffer, "▾  WEDNESDAY, NOVEMBER 27 2024");
     let lexer = row_of(&buffer, "lexer");
     let queued = row_of(&buffer, "▾  TUESDAY, NOVEMBER 26 2024");
-    assert_eq!(lexer, landed + 2, "under the day it last changed");
+    assert_eq!(lexer, landed + 1, "under the day it last changed");
     assert!(queued > lexer, "the others under the day they were queued");
 }
 

@@ -132,6 +132,9 @@ pub(crate) struct QueueState {
     /// The channel whose QUEUE tab last asked for older merges, and how
     /// many merges it showed then: it asks once per page shown
     older_asked: Option<(String, usize)>,
+    /// Where the pointer last moved to, for an entry whose buttons show
+    /// once the pointer lights it (see `settle_queue_hover`)
+    pointer: Option<(u16, u16)>,
 }
 
 impl QueueState {
@@ -311,6 +314,31 @@ impl App {
         state.links = links;
         state.times = times;
         state.time_due = due;
+        self.settle_queue_hover();
+    }
+
+    /// Note where the pointer moved to.
+    pub(in crate::app) const fn note_queue_pointer(&mut self, column: u16, row: u16) {
+        self.channels.queue.pointer = Some((column, row));
+    }
+
+    /// An entry the pointer lit shows its buttons, and one may now be
+    /// under the pointer that has not moved: the hover goes to that
+    /// button, as the next move would take it. Only the entry's own
+    /// buttons take it, so the wheel still leaves the hover alone.
+    fn settle_queue_hover(&mut self) {
+        let Some(HoverTarget::ChannelQueueRow(entry)) = self.hover else {
+            return;
+        };
+        let Some((column, row)) = self.channels.queue.pointer else {
+            return;
+        };
+        let target = self.hover_target(column, row);
+        if let Some(HoverTarget::ChannelQueueLink(QueueLink::Entry(at, _))) = target {
+            if at == entry {
+                self.hover = target;
+            }
+        }
     }
 
     /// The link QUEUE drew at a screen cell, if any, and what it opens.

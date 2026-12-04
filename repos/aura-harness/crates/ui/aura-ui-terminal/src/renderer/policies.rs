@@ -48,7 +48,7 @@ pub(super) fn render_policies(
 /// Every line of the document for a body `width` columns wide, and the
 /// document they are.
 fn policy_doc(view: &PolicyView, width: usize, theme: &Theme) -> (Vec<Line<'static>>, InfoDoc) {
-    let mut info = Info::new(width, theme).side_panel();
+    let mut info = Info::new(width, theme).side_panel().list_headings();
 
     push_status(&mut info, view);
     push_status_rules(&mut info, view);
@@ -311,7 +311,11 @@ mod tests {
         app.process_command(UiCommand::SetPolicies(view(ApprovalLevel::Yolo)));
         let buffer = render(&mut app, 240, 50);
         let status = style_of(&buffer, "STATUS");
-        assert_eq!(status.fg, Some(theme.colors.list_primary));
+        assert_eq!(
+            status.fg,
+            Some(theme.colors.list_secondary),
+            "a list heading"
+        );
         assert!(!status.add_modifier.contains(Modifier::BOLD));
         assert_eq!(
             style_of(&buffer, "YOLO │").fg,
@@ -350,5 +354,45 @@ mod tests {
             screen.contains("No kernel open for this agent."),
             "{screen}"
         );
+    }
+
+    #[test]
+    fn sections_are_list_headings_with_no_blank_row_before_them() {
+        let theme = Theme::cyber();
+        let (lines, _) = policy_doc(&view(ApprovalLevel::Ask), 80, &theme);
+        let rows: Vec<String> = lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect()
+            })
+            .collect();
+        for title in [
+            "STATUS",
+            "CAPABILITIES",
+            "TOOLS",
+            "ALWAYS ALLOW",
+            "SESSION GRANTS",
+        ] {
+            let at = rows
+                .iter()
+                .position(|row| row.starts_with(&format!("  {title}")))
+                .unwrap_or_else(|| panic!("{title} in the facts' column: {rows:#?}"));
+            let label = lines[at].spans.iter().find(|span| span.content == title);
+            assert_eq!(
+                label.map(|span| span.style),
+                Some(crate::design::heading_text(&theme)),
+                "{title}"
+            );
+            if at > 0 {
+                assert!(
+                    !rows[at - 1].trim().is_empty(),
+                    "no blank row above {title}"
+                );
+            }
+        }
+        assert!(rows.iter().all(|row| !row.trim().is_empty()), "{rows:#?}");
     }
 }

@@ -238,21 +238,21 @@ fn thread_view_folds_older_messages_and_unfolds_the_newest() {
     assert!(screen.contains("2 MESSAGES"), "{screen}");
     assert!(
         rows.iter()
-            .any(|row| row.contains("▸ Lead → Scout · ")
+            .any(|row| row.contains("▸  Lead → Scout · ")
                 && row.contains("Please check the tokenizer")),
         "{screen}"
     );
-    assert!(screen.contains("▾ Scout → Lead · "), "{screen}");
+    assert!(screen.contains("▾  Scout → Lead · "), "{screen}");
     assert!(screen.contains(" · reply"), "{screen}");
-    assert!(screen.contains("  Found two issues:"), "{screen}");
-    assert!(screen.contains("  1. spaces"), "{screen}");
+    assert!(screen.contains("   Found two issues:"), "{screen}");
+    assert!(screen.contains("   1. spaces"), "{screen}");
     assert!(!screen.contains("n/p message"), "no keys: {screen}");
 
     // The drawn headers map clicks: the first header unfolds.
-    click(&mut app, &rows, "▸ Lead");
+    click(&mut app, &rows, "▸  Lead");
     let screen = render_rows(&mut app).join("\n");
-    assert!(screen.contains("▾ Lead → Scout"), "{screen}");
-    assert!(screen.contains("  Please check the tokenizer"), "{screen}");
+    assert!(screen.contains("▾  Lead → Scout"), "{screen}");
+    assert!(screen.contains("   Please check the tokenizer"), "{screen}");
 }
 
 #[test]

@@ -14,9 +14,9 @@ mod tests;
 mod text;
 
 pub use light::light;
+pub use text::line_text;
 #[cfg(test)]
 pub use text::part_text;
-pub use text::{clamp, line_text};
 
 use aura_ui_terminal::view::chat::ChatDoc;
 
