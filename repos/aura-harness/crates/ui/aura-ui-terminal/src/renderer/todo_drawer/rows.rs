@@ -230,13 +230,14 @@ pub(super) fn entry_lines(
 ) -> Vec<Line<'static>> {
     match entry {
         Entry::Open(todo) | Entry::Closed(todo) => {
-            item_lines(todo, app.todo_agent(todo).as_ref(), room, theme)
+            let at = (room, app.host_icons());
+            item_lines(todo, app.todo_agent(todo).as_ref(), at, theme)
         }
         Entry::Merge(entry) => {
             let live = app.open_channel_queue().and_then(|q| q.live_of(&entry.id));
             let now = chrono::Utc::now().timestamp();
-            let spinner = Some(app.spinner_char());
-            merge::merge_lines(entry, live, (room, now), spinner, theme)
+            let marker = (Some(app.spinner_char()), app.host_icons());
+            merge::merge_lines(entry, live, (room, now), marker, theme)
         }
         Entry::History { open, gap } => {
             let mut lines = vec![Line::default(); usize::from(gap)];
