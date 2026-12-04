@@ -1,9 +1,10 @@
-//! QUEUE live: the `IN FLIGHT` section under the list with a bar for
+//! QUEUE live: the `IN FLIGHT` section under the list, below a rule in
+//! the border's color, with a bar for
 //! each merge waiting or running, a running merge's newest line on its
 //! last row, `MergeLive` updates taken in between whole queues, and the
 //! `LIVE` section of a running merge's detail.
 
-use super::channel_queue::{open_entry, queue_app, send_queue, zode_queue, TALL};
+use super::channel_queue::{open_entry, queue_app, queue_buffer, send_queue, zode_queue, TALL};
 use super::*;
 use crate::events::{
     ChannelCommand, FeedLineView, LiveUpdate, MergeLiveView, MergeQueueView, StageView, UiCommand,
@@ -256,4 +257,87 @@ fn test_a_running_merges_detail_says_where_and_when_it_was_last_heard() {
     );
     let runner = line_with(&rows, "Runner");
     assert!(rows[runner].contains("seen 4 min ago"), "{}", rows[runner]);
+}
+
+/// The symbol at (`x`, `y`) of `buffer`.
+fn symbol(buffer: &ratatui::buffer::Buffer, x: u16, y: u16) -> &str {
+    buffer[(x, y)].symbol()
+}
+
+/// The row of the `IN FLIGHT` heading on `buffer` and the columns of the
+/// side borders of its panel, found by the joints of the rule above it.
+fn in_flight_rule(buffer: &ratatui::buffer::Buffer) -> (u16, (u16, u16)) {
+    let heading = row_of(buffer, "IN FLIGHT");
+    let (x, _) = find_cell(buffer, heading, "IN FLIGHT").unwrap();
+    let rule = heading - 1;
+    let left = (0..x).rev().find(|&c| symbol(buffer, c, rule) == "├");
+    let right = (x..buffer.area.width).find(|&c| symbol(buffer, c, rule) == "┤");
+    let columns = left.zip(right).expect("the rule joins both side borders");
+    (heading, columns)
+}
+
+/// The rows of `buffer` that are a rule across the inside of the panel
+/// whose side borders are the `columns`.
+fn ruled_rows(buffer: &ratatui::buffer::Buffer, (left, right): (u16, u16)) -> Vec<u16> {
+    (0..buffer.area.height)
+        .filter(|&y| (left + 1..right).all(|x| symbol(buffer, x, y) == "─"))
+        .collect()
+}
+
+#[test]
+fn test_in_flight_has_a_rule_in_the_border_color_joined_to_the_sides() {
+    let theme = test_theme();
+    let mut app = queue_app();
+    send_queue(&mut app, live_queue());
+    let buffer = queue_buffer(&mut app, &theme);
+    let (heading, (left, right)) = in_flight_rule(&buffer);
+    let rule = heading - 1;
+    for x in left..=right {
+        assert_eq!(
+            buffer[(x, rule)].fg,
+            theme.colors.faint,
+            "({x}, {rule}) in the border's color"
+        );
+    }
+    assert!((left + 1..right).all(|x| symbol(&buffer, x, rule) == "─"));
+    assert_eq!(symbol(&buffer, left, heading), "│", "on the side border");
+    assert_eq!(symbol(&buffer, right, heading), "│", "on the side border");
+}
+
+#[test]
+fn test_in_flight_keeps_its_rule_without_joints_with_the_side_borders_off() {
+    use crate::{BorderPanel, PanelBorders};
+    let mut app = queue_app();
+    send_queue(&mut app, live_queue());
+    let (_, (left, right)) = in_flight_rule(&queue_buffer(&mut app, &test_theme()));
+    let off = Theme::cyber().with_borders(PanelBorders::all(true).with(BorderPanel::Side, false));
+    let buffer = queue_buffer(&mut app, &off);
+    let rule = row_of(&buffer, "IN FLIGHT") - 1;
+    assert!(
+        (left + 1..right).all(|x| symbol(&buffer, x, rule) == "─"),
+        "the rule stays"
+    );
+    assert_eq!(symbol(&buffer, left, rule), " ", "no joint");
+    assert_eq!(symbol(&buffer, right, rule), " ", "no joint");
+}
+
+#[test]
+fn test_no_rule_is_left_when_nothing_is_in_flight() {
+    let theme = test_theme();
+    let mut app = queue_app();
+    send_queue(&mut app, live_queue());
+    let shown = queue_buffer(&mut app, &theme);
+    let (heading, columns) = in_flight_rule(&shown);
+    let mut idle = live_queue();
+    idle.live.clear();
+    send_queue(&mut app, idle);
+    let hidden = queue_buffer(&mut app, &theme);
+    assert!(
+        (0..hidden.area.height).all(|y| find_cell(&hidden, y, "IN FLIGHT").is_none()),
+        "the section is gone"
+    );
+    let mut expected = ruled_rows(&hidden, columns);
+    expected.push(heading - 1);
+    expected.sort_unstable();
+    assert_eq!(ruled_rows(&shown, columns), expected);
 }

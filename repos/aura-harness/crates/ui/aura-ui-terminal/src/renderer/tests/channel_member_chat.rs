@@ -94,7 +94,12 @@ fn test_a_hosted_member_chat_bar_is_closable() {
     let bar = chat_bar(&app);
     assert!(bar.closable);
     assert_eq!(bar.title.as_deref(), Some("WORKER"));
-    assert_eq!(bar.info.as_deref(), Some("WK7 · subagent · #zode"));
+    assert_eq!(
+        bar.info.as_deref(),
+        Some("WK7 · subagent"),
+        "the desktop's bar names no channel"
+    );
+    assert_eq!(bar.title_style, crate::app::TitleStyle::AgentHeader);
     assert!(bar
         .tabs
         .contains(&crate::app::PaneTab::Chat(crate::app::ChatTab::Terminal)));
@@ -198,4 +203,35 @@ fn test_an_expanded_member_chat_keeps_its_close_button_and_stays_expanded() {
         "{}",
         rows.join("\n")
     );
+}
+
+/// The desktop's bar over a member's chat gets a PLAN button once the
+/// member has a plan, and over the channel's chat it ends in that button
+/// rather than the channel's name.
+#[test]
+fn test_hosted_chat_bars_name_no_channel_and_offer_the_plan() {
+    use crate::app::TitleStyle;
+    use crate::events::{PlanView, UiCommand};
+    let (mut app, _rx) = channels_app_with_events();
+    app.set_host_chrome(true);
+    render_rows(&mut app, 140);
+    let bar = chat_bar(&app);
+    assert_eq!(bar.info, None, "no Zode release before the expand box");
+    assert_eq!(bar.title_style, TitleStyle::Boxed);
+    assert!(!bar.plan);
+
+    app.select_pane_tab(crate::app::PaneTab::Side(
+        crate::app::SidePanelTab::ChannelMembers,
+    ));
+    click_worker_row(&mut app);
+    render_rows(&mut app, 140);
+    assert!(!chat_bar(&app).plan, "no plan yet");
+    app.process_command(UiCommand::SetPlan(Some(PlanView {
+        path: ".aura/plans/w.plan.md".to_string(),
+        ..PlanView::default()
+    })));
+    render_rows(&mut app, 140);
+    let bar = chat_bar(&app);
+    assert!(bar.plan, "a plan gets the button while the chat is open");
+    assert_eq!(bar.title_style, TitleStyle::AgentHeader);
 }

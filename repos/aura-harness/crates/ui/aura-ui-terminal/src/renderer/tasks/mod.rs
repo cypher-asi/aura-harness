@@ -1,7 +1,7 @@
 //! TASKS tab: the work agents did or are doing, grouped under the plan it
 //! works on, the groups under the day they last moved on, each day under
-//! the one list heading (capitals in the secondary gray, from the names'
-//! column) as the Archive heads its days. Each plan's header
+//! the shared day heading ([`day_heading`]) that HISTORY, QUEUE and the
+//! Archive head their days with. Each plan's header
 //! shows its todo progress, then its todos. Work of no listed plan goes
 //! last in each day, under `No Plan`. Requests have no row: their todo
 //! items are listed, and a task handed out sits one level under the todo
@@ -9,6 +9,10 @@
 //! longer has are listed under an earlier round's header (see
 //! [`crate::app::tasks`]). Every other row's icon sits under its header's
 //! fold chevron, the shared one ([`fold_chevron`]).
+//!
+//! The list is laid out at the two-row pitch of MEMBERS and HISTORY
+//! ([`ITEM_ROWS`]), so a front end with taller rows draws the heading and
+//! rows in the same place on each of the channel panel's tabs.
 //!
 //! A task, to-do or item is its title in the list's first tier, wrapped
 //! over as many rows as it takes (up to [`MAX_NAME_ROWS`]), then a row in
@@ -34,16 +38,22 @@
 
 use super::agents::aura_icon;
 use super::chrome::{Body, ScrollView};
+use super::day_heading::day_heading;
 use super::side_list::{render_empty, render_hidden, Lit};
-use crate::app::days::day_name;
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, MenuTarget};
-use crate::components::{fold_chevron, format_ago, CellState, ListHeading, StatusIcon};
+use crate::components::{fold_chevron, format_ago, CellState, StatusIcon};
 use crate::events::{PlanView, TaskState, TaskView};
 use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
-use chrono::Local;
 use ratatui::{layout::Rect, Frame};
+
+/// The rows an item counts as at the list pitch: its title, then who does
+/// it and how it stands. TASKS shares the side panel with MEMBERS and
+/// HISTORY, whose items are two rows too, so at a front end's taller pitch
+/// every tab's rows are as tall and switching tabs leaves the day
+/// headings and rows where they were.
+const ITEM_ROWS: usize = 2;
 
 /// Label of the header of the tasks that work on no listed plan.
 const NO_PLAN: &str = "No Plan";
@@ -85,7 +95,7 @@ pub(super) fn render_tasks(
         return;
     }
 
-    let body = Body::list(app, area, inner);
+    let body = Body::items(app, (area, inner), ITEM_ROWS);
     app.set_tasks_width(body.width());
     let scroll = app.sync_tasks_scroll(body.visible());
     app.set_task_rows_area(body.rows(), scroll);
@@ -154,9 +164,7 @@ fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &
     let depth = row.depth();
     match row {
         TaskRow::Day { day, open } => {
-            let label = day_name(day, Local::now().date_naive());
-            let hovered = state == CellState::Hovered;
-            ListRow::Heading(ListHeading::foldable(label, open).with_hover(hovered))
+            ListRow::Heading(day_heading(day, open, state == CellState::Hovered))
         }
         TaskRow::Plan { plan, open, .. } => {
             let fold = fold_icon(open, app, theme);

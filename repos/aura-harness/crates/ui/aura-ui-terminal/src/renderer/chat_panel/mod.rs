@@ -22,7 +22,7 @@ use super::text::Measure;
 use crate::{
     app::{
         scrollbar::{ScrollTarget, ScrollbarArea},
-        ChatTab, HoverTarget, Pane,
+        ChatTab, HoverTarget, Pane, TitleStyle,
     },
     App, Theme,
 };
@@ -118,7 +118,8 @@ fn expand_button(app: &App, cell: Option<Rect>) -> header::ExpandButton {
 /// │ CHAT │ TERMINAL │ REVIEWER    RE36 · agent · #zode │ ⤢  ✕ │
 /// ```
 fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<HeaderInfo>)> {
-    let (name, about) = app.member_chat_title()?;
+    // The front end's bar leaves out the channel's `#slug`.
+    let (name, about) = app.member_chat_heading(!app.host_chrome())?;
     let short = app
         .member_chat()
         .and_then(|member| member.code.clone())
@@ -188,7 +189,17 @@ fn render_member_bar(
         scope: None,
         hosted,
     };
-    header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
+    let agent = header::AgentBar {
+        plan: app.header_plan().is_some(),
+        title: TitleStyle::AgentHeader,
+    };
+    header::show_agent(
+        frame,
+        app,
+        (Pane::Chat, panel, bar),
+        (&header, agent),
+        theme,
+    );
 }
 
 /// Columns the member chat's tabs take. The close button and the expand
@@ -218,11 +229,14 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
         _ => None,
     };
     let app_title = app.app_chat_title();
+    // The front end's bar ends in the PLAN button rather than the
+    // channel's name.
+    let channel_name = hosted && app.channel_app();
     let (title, info) = match &app_title {
         Some((name, about)) => (
             name.as_deref().map(header::Title::Name),
             Some(about)
-                .filter(|about| !about.trim().is_empty())
+                .filter(|about| !about.trim().is_empty() && !channel_name)
                 .map(|about| HeaderInfo {
                     text: about.clone(),
                     short: String::new(),
@@ -240,7 +254,17 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
         scope: None,
         hosted,
     };
-    header::show(frame, app, (Pane::Chat, panel, bar), &header, theme);
+    let agent = header::AgentBar {
+        plan: app.header_plan().is_some(),
+        title: TitleStyle::Boxed,
+    };
+    header::show_agent(
+        frame,
+        app,
+        (Pane::Chat, panel, bar),
+        (&header, agent),
+        theme,
+    );
 }
 
 /// Draw the benchmark, the flow or the run log when one of them takes the

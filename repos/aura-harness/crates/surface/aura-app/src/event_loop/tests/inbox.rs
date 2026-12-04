@@ -238,9 +238,8 @@ fn assert_prompts_fold(commands: &mut mpsc::Receiver<UiCommand>, chats: [(AgentI
 pub(super) const SLOW_FOOTER: &str = "Make the slow footer links work.";
 
 /// The report of a member whose turn on [`SLOW_FOOTER`] the user stopped
-/// with `stop`, then carried on with a message: queued before the stop
-/// when `queued`, else sent after it.
-async fn report_after_user_stop(stop: fn(AgentId) -> UiEvent, queued: bool) -> String {
+/// with `stop`, then carried on with a message.
+async fn report_after_user_stop(stop: fn(AgentId) -> UiEvent) -> String {
     let (fixture, _commands) = fixture();
     let coordinator = channel_with_member(&fixture).await;
     let member = fixture.second;
@@ -252,10 +251,6 @@ async fn report_after_user_stop(stop: fn(AgentId) -> UiEvent, queued: bool) -> S
     assign_footer_asking(&fixture, coordinator, &code(&fixture, member), SLOW_FOOTER).await;
     notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
     assert!(state.hub.is_running(member), "the assignment is under way");
-    let carry_on = || message(member, "Also the header.", false);
-    if queued {
-        handle_ui_event(&mut state, carry_on(), &links).await;
-    }
 
     handle_ui_event(&mut state, stop(member), &links).await;
     let stopped = next_done(&mut done).await;
@@ -269,9 +264,8 @@ async fn report_after_user_stop(stop: fn(AgentId) -> UiEvent, queued: bool) -> S
     );
     assert!(notices.try_recv().is_err(), "nothing is reported yet");
 
-    if !queued {
-        handle_ui_event(&mut state, carry_on(), &links).await;
-    }
+    let carry_on = message(member, "Also the header.", false);
+    handle_ui_event(&mut state, carry_on, &links).await;
     let finished = next_done(&mut done).await;
     handle_work_done(&mut state, finished).await;
     assert_eq!(state.hub.inbox.owed_by(member), 0);
@@ -283,14 +277,13 @@ async fn report_after_user_stop(stop: fn(AgentId) -> UiEvent, queued: bool) -> S
 #[tokio::test]
 async fn a_turn_the_user_stops_leaves_its_report_to_the_next_turn() {
     let finished = format!("\n\nDone.\n{}", task_report_line("3", true, Some(&[])));
-    let send_now = |agent: AgentId| UiEvent::SendQueuedNow(agent.to_hex());
-    let report = report_after_user_stop(send_now, true).await;
-    assert!(report.ends_with(&finished), "sent now: {report}");
+    // Sending a queued message now puts a typed one into the turn instead
+    // of stopping it; interrupting follow-ups cover its stop path.
     let escape = |agent: AgentId| UiEvent::Cancel(agent.to_hex());
-    let report = report_after_user_stop(escape, false).await;
+    let report = report_after_user_stop(escape).await;
     assert!(report.ends_with(&finished), "Esc: {report}");
     let kill = |agent: AgentId| UiEvent::KillProcess(format!("turn:{}", agent.to_hex()));
-    let report = report_after_user_stop(kill, false).await;
+    let report = report_after_user_stop(kill).await;
     assert!(report.ends_with(&finished), "killed row: {report}");
 }
 
