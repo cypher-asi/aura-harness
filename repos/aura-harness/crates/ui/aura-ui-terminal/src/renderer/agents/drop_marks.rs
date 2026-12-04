@@ -11,3 +11,16 @@ use crate::components::DropLine;
 pub(super) fn drop_line_at(edge: usize) -> Option<DropLine> {
     edge.checked_sub(1).map(DropLine::Under)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drop_is_drawn_under_the_row_above_and_takes_no_row_of_its_own() {
+        assert_eq!(drop_line_at(0), None, "nothing above the first row");
+        for edge in 1..4 {
+            assert_eq!(drop_line_at(edge), Some(DropLine::Under(edge - 1)));
+        }
+    }
+}

@@ -231,7 +231,7 @@ fn a_cloud_agents_archive_button_is_where_the_pointer_finds_it_and_the_cloud_sta
     let hovered = render_rows(&mut app, 140);
     let cloud = char_column(&hovered[line], "☁");
     assert_eq!(cloud, char_column(&before[line], "☁"), "it stays on hover");
-    let button = char_column(&hovered[line], "✕");
+    let button = char_column(&hovered[line], crate::Icon::Archive.fallback());
     assert!(button < cloud, "left of the cloud: {}", hovered[line]);
     app.handle_mouse(moved(button, line));
     assert!(
