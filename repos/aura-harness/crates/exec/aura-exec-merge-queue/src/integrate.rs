@@ -49,6 +49,7 @@ pub use crate::repo::RepoPaths;
 pub use access::LOGIN_EXPIRED;
 
 pub(crate) mod access;
+mod agent_head;
 mod batch;
 mod checking;
 mod diagnose;
@@ -56,6 +57,7 @@ mod land;
 mod pull_request;
 mod remote;
 mod run;
+mod stamp;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
@@ -243,8 +245,11 @@ impl GitIntegrator {
             return self.attempt_pr(forge.as_ref(), entry, &target).await;
         }
         let Some((landing, how)) = self.merge(entry, &target).await? else {
+            // Landed already, by a run of its own cut off after its push
+            // perhaps: that run's merge is what landed it.
+            let merged = self.landing_of(&entry.head, &target).await;
             return Ok(RunOutcome::Merged {
-                merged: target,
+                merged: merged.unwrap_or(target),
                 note: "already on the target branch; nothing to merge".to_string(),
                 pr: None,
             });
@@ -349,27 +354,18 @@ impl GitIntegrator {
         self.merge_commit(entry, target).await.map(Some)
     }
 
-    /// Merge the entry into the worktree, which is at `target`, as one
-    /// merge commit. Returns it and how it got there.
+    /// Merge the entry into the worktree, which is at `target` (or, in a
+    /// batch, the chain so far on it), as one merge commit, made the same
+    /// way every time ([`stamp`]). Returns it and how it got there.
     async fn merge_commit(&self, entry: &MergeEntry, target: &str) -> Step<(String, String)> {
         let worktree = self.repo.worktree();
         let timeout = self.config.git_timeout;
-        // The trailer names the entry for good: a runner starting on a
-        // fresh disk counts on from the highest one (`runner/seed.rs`).
-        let message = format!(
-            "Merge {branch} ({id}) through the merge queue\n\n{trailer}: {id} {branch} {head}",
-            branch = entry.branch,
-            id = entry.id,
-            head = entry.head,
-            trailer = crate::state::ENTRY_TRAILER,
-        );
+        let base = git::ok(&worktree, &["rev-parse", "HEAD"], timeout).await?;
         let credit = self
             .credit
             .as_ref()
             .and_then(|credit| credit(entry.origin.agent_name.as_deref()));
-        let message = credit
-            .as_ref()
-            .map_or(message.clone(), |credit| credit.message(&message));
+        let message = stamp::merge_message(entry, credit.as_ref());
         let author = credit.as_ref().and_then(|credit| credit.author.as_ref());
         let merged = git::run_as(
             &worktree,
@@ -384,7 +380,13 @@ impl GitIntegrator {
             how.push_str(&format!("; resolved {} mechanically", resolved.join(", ")));
         }
         crate::moved_roots::after_merge(&worktree, timeout, &mut how).await?;
-        let landing = git::ok(&worktree, &["rev-parse", "HEAD"], timeout).await?;
+        let stamp = stamp::Stamp {
+            base: &base,
+            head: &entry.head,
+            message: &message,
+            author,
+        };
+        let landing = stamp::restamp(&worktree, &stamp, timeout).await?;
         Ok((landing, how))
     }
 
