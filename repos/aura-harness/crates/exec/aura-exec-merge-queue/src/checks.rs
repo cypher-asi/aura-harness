@@ -105,23 +105,36 @@ async fn spawn(
 ) -> std::io::Result<Child> {
     let out = tokio::fs::File::create(log).await?.into_std().await;
     let err = out.try_clone()?;
+    let mut child = check_command(dir, command, env);
+    child
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err))
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    child.process_group(0);
+    spawn_lowered(&mut child)
+}
+
+/// `sh -c <command>` in `dir` with `env` set. The queue's own variables
+/// ([`BASE_ENV`], [`BATCH_ENV`]) come only from `env`, never from the
+/// queue's process: a queue that itself runs as a batch's check would
+/// otherwise tell every check it runs, a lone entry's too, that it tests
+/// a batch, onto that outer batch's base.
+fn check_command(dir: &Path, command: &str, env: &[(String, String)]) -> Command {
     let mut child = Command::new("sh");
     child
         .arg("-c")
         .arg(command)
         .current_dir(dir)
+        .env_remove(BASE_ENV)
+        .env_remove(BATCH_ENV)
         // A stale snapshot fails the check instead of writing a new one
         // (`.snap.new`) and passing.
         .env("INSTA_UPDATE", "no")
-        .env("CI", "true")
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(out))
-        .stderr(Stdio::from(err))
-        .kill_on_drop(true);
+        .env("CI", "true");
     child.envs(env.iter().map(|(key, value)| (key, value)));
-    #[cfg(unix)]
-    child.process_group(0);
-    spawn_lowered(&mut child)
+    child
 }
 
 /// Start `command` at the CPU priority of the commands agents run
@@ -331,6 +344,32 @@ mod tests {
         assert_eq!(passed, Ok(()));
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         assert!(!marker.exists(), "a background child outlived its check");
+    }
+
+    /// What `command` sets `name` to: `Some(None)` when it removes it,
+    /// `None` when it leaves it as the process has it.
+    fn set_to(command: &Command, name: &str) -> Option<Option<String>> {
+        command
+            .as_std()
+            .get_envs()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+    }
+
+    #[test]
+    fn the_queues_variables_come_only_from_the_queue() {
+        let dir = Path::new(".");
+        let unset = check_command(dir, "true", &[]);
+        for name in [BASE_ENV, BATCH_ENV] {
+            assert_eq!(set_to(&unset, name), Some(None), "{name} not cleared");
+        }
+        let env = [
+            (BATCH_ENV.to_string(), "1".to_string()),
+            (BASE_ENV.to_string(), "abc".to_string()),
+        ];
+        let set = check_command(dir, "true", &env);
+        assert_eq!(set_to(&set, BATCH_ENV), Some(Some("1".to_string())));
+        assert_eq!(set_to(&set, BASE_ENV), Some(Some("abc".to_string())));
     }
 
     #[test]
