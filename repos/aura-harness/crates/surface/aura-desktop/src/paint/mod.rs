@@ -1,5 +1,5 @@
 //! The window as quads: the tab bar, the grid's rows, the panels' title
-//! bars and the cursor, laid out into one [`Scene`] a frame.
+//! bars and the cursor ([`cursor`]), laid out into one [`Scene`] a frame.
 //!
 //! A row is one rectangle per run of background color, one shaped run
 //! per stretch of same-styled ASCII, box, block, braille and status
@@ -26,6 +26,7 @@ mod brush;
 mod cells;
 mod chat_edge;
 mod columns;
+mod cursor;
 mod fold;
 mod input_slide;
 mod motion;
@@ -38,6 +39,7 @@ mod text_slide;
 pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
 pub use cells::paint_cells;
+pub use cursor::Cursor;
 pub(crate) use fold::{row_tops, rows_of, Fold};
 pub use input_slide::{InputBand, InputPlace};
 pub use panels::PanelList;
@@ -55,7 +57,7 @@ use aura_ui_terminal::{ContentRun, ListBand, ProseRow, TextSlide};
 use bleed::Borders;
 use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Rect;
 use std::ops::Range;
 use text_slide::{blank_span, text_slide};
 
@@ -79,8 +81,8 @@ pub struct View<'a> {
     /// The side panels' lists drawn from their views, which their bands
     /// paint instead of the grid's cells
     pub lists: &'a [PanelList],
-    /// The cell the cursor is on, while it shows
-    pub cursor: Option<Position>,
+    /// The cursor, while it shows: the cell it is on and its shape
+    pub cursor: Option<Cursor>,
     pub metrics: Metrics,
     pub palette: Palette,
     /// The strip above the grid
@@ -243,14 +245,7 @@ impl Painter {
             crate::context::paint(indicator, brush.text, metrics, grid, palette, &mut self.top);
         }
 
-        let on_grid = |at: &Position| at.x < view.cols && at.y < view.rows;
-        if let Some(at) = view.cursor.filter(on_grid) {
-            let index = usize::from(at.y) * usize::from(view.cols) + usize::from(at.x);
-            self.scratch.clear();
-            brush.cursor(&mut self.scratch, at.x, view.cells.get(index));
-            self.frame
-                .extend_lowered(&self.scratch, top + i32::from(at.y) * height);
-        }
+        self.paint_cursor(&mut brush, view, top);
         self.built = self.rows.finish_frame() + self.tall_rows.finish_frame();
     }
 
