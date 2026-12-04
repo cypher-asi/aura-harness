@@ -39,6 +39,15 @@ impl App {
         self.areas.side_icon_tab = area;
     }
 
+    /// Record where that bar drew each of [`SidePanelTab::LEAD_ICONS`]
+    /// this frame, in its order; `None` for an icon not drawn.
+    pub(crate) fn set_side_lead_icon_areas(
+        &mut self,
+        areas: [Option<Rect>; SidePanelTab::LEAD_ICONS.len()],
+    ) {
+        self.areas.side_lead_icon_tabs = areas;
+    }
+
     /// Record where the process rows were drawn this frame and which row
     /// is at the top.
     pub fn set_process_rows_area(&mut self, area: Rect, scroll: usize) {
@@ -263,7 +272,7 @@ impl App {
             return;
         }
         match self.side.tab {
-            SidePanelTab::Sandbox => {
+            SidePanelTab::Files => {
                 if let Some(index) = self.sandbox_row_at(column, row) {
                     self.sandbox.select(index);
                     self.activate_selected_sandbox_row();
@@ -296,6 +305,13 @@ impl App {
         let channel_open = self.channel_open();
         if contains(self.areas.side_icon_tab, column, row) {
             return SidePanelTab::icon_tab(channel_open);
+        }
+        let lead = SidePanelTab::lead_icon_tabs(channel_open)
+            .iter()
+            .zip(self.areas.side_lead_icon_tabs)
+            .find(|&(_, area)| contains(area, column, row));
+        if let Some((&tab, _)) = lead {
+            return Some(tab);
         }
         tab_at(self.areas.side_tabs, column, row, |width| {
             SidePanelTab::layout(width, channel_open)
@@ -342,7 +358,7 @@ impl App {
             return Some(HoverTarget::SideTab(tab));
         }
         match self.side.tab {
-            SidePanelTab::Sandbox => self
+            SidePanelTab::Files => self
                 .sandbox_row_at(column, row)
                 .map(HoverTarget::SandboxRow),
             SidePanelTab::Repo => self.hovered_repo(column, row),

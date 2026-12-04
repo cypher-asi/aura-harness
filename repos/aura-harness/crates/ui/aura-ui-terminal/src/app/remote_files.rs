@@ -70,7 +70,7 @@ impl App {
     pub(super) fn ask_sandbox_listings(&mut self) {
         let shown = self.panels.sandbox_visible
             && self.panels.side_open
-            && self.side.tab == SidePanelTab::Sandbox;
+            && self.side.tab == SidePanelTab::Files;
         if !self.sandbox.is_remote() || !shown || self.machine_asleep() {
             return;
         }
@@ -187,7 +187,7 @@ mod tests {
         let mut app = App::new();
         app.link.event_tx = Some(tx);
         app.active_agent_id = "aa".into();
-        app.side.tab = SidePanelTab::Sandbox;
+        app.side.tab = SidePanelTab::Files;
         app.process_command(UiCommand::SetSandboxRemote("/workspace".into()));
         (app, rx)
     }

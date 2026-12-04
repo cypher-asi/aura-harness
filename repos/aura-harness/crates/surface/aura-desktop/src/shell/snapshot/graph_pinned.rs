@@ -15,7 +15,7 @@ use crate::scene::{Layers, Quad};
 use crate::shell::keys::Press;
 use crate::shell::refresh::canvas_of;
 use crate::shell::tests::{stage, Stage};
-use aura_ui_terminal::{ChatTab, PaneTab};
+use aura_ui_terminal::{ChatTab, PaneSplits, PaneTab};
 use winit::keyboard::NamedKey;
 
 /// The hash of every state's quads, as the graph drew them on main
@@ -66,6 +66,15 @@ fn add(hash: &mut u64, h: &mut Stage) {
 fn the_graph_canvas_draws_as_it_did_before_the_canvas_was_shared() {
     let mut h = stage();
     seed(&mut h);
+    // The right column as wide as it opened when the hash was taken, 24%
+    // rounded down (a dragged share rounds to the nearest column): the
+    // desktop now opens it wider for the side panel's full labels, which
+    // narrows the chat and so the canvas, not how the graph draws.
+    let splits = PaneSplits {
+        right: Some(0.236),
+        ..PaneSplits::default()
+    };
+    h.shell.tabs.front_mut().tui.set_pane_splits(splits);
     let graph = PaneTab::Chat(ChatTab::Graph);
     let tab = h.shell.chrome.spot(graph).expect("the tab is drawn");
     h.drag(tab, tab);

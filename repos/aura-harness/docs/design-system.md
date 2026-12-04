@@ -144,7 +144,17 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   first.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
-  tabbed panel bar draws its tabs with these.
+  tabbed panel bar draws its tabs with these. A tab is exactly as tall as
+  the icon buttons in its bar: in the desktop every labelled tab box, icon
+  tab and `*`, `⤢` or `✕` box in a bar is one `Row::height`, the
+  `icon_button_side` square, on one top edge
+  (`chrome/tests/side_bar.rs`). The terminal draws in whole cells, so the
+  closest match there is the same match: tabs and icons all sit on the
+  bar's one label row between the same frame lines
+  (`renderer/header/tests/side_bar.rs`). The side panel's bar labels
+  FILES, REPO, TRACE and TASKS in full and draws PROCESSES as an icon tab
+  (`Icon::Activity`) so they fit; see the STYLEGUIDE's side panel bar for
+  why that tab, and for the 42-column right column the desktop opens.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
   every foldable `ListHeading`, every item row with the fold chevron,
@@ -314,7 +324,7 @@ These were open questions, settled here. Change them here first.
   `rows_that_fit`. `HeadingGap` stays for whoever needs it; nothing in
   the side panel does.
 - A row that folds what hangs under it (a member with subagents, a TASKS
-  plan or round, REPO's uncommitted changes, a SANDBOX folder) draws the
+  plan or round, REPO's uncommitted changes, a FILES folder) draws the
   heading's chevron, `fold_chevron` (`list_heading.rs`), in its own icon
   column: `Icon::FoldOpen`/`FoldClosed` in `icon_color`, hosted where the
   front end draws icons. A thread's message headers in INBOX draw it as
@@ -548,7 +558,7 @@ Decisions taken in the left panel:
 
 Done (RUS289): QUEUE and HISTORY's day headings are one row; QUEUE's
 actions, `← QUEUE` and MEMORY's back are `Button`s; MEMBERS, TASKS,
-REPO, SANDBOX and INBOX fold with the shared chevron; POLICIES, HOST,
+REPO, FILES and INBOX fold with the shared chevron; POLICIES, HOST,
 the process detail and QUEUE's documents head their sections as lists
 do; HOST's actions are `Button`s; REPO's strip is the tabs component.
 The choices are under Decisions. `renderer/tests/side_panel_design.rs`
