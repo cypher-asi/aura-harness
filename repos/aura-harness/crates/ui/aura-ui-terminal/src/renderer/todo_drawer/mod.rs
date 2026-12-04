@@ -3,15 +3,15 @@
 //! its own bottom border the line above whatever comes next.
 //!
 //! ```text
-//! ├──────────────────────────────────────────────┤
-//! │ ▾  TO-DO  Working on 2 active · 1 done  ⤢  —  │
-//! │ ◐  Write the lexer                           │
-//! │    FEN6 · working 4m                         │
-//! │ ●  Run the tests                             │
-//! │    REV6 · idle                               │
-//! │ ▸  Finished to-dos  1                        │
-//! ├──────────────────────────────────────────────┤
-//! │ →   Add a follow-up                          │
+//! ├────────────────────────────────────────────────┤
+//! │ ▾  TO-DO  Working on 2 active · 1 done  ⤢   —  │
+//! │ ◐  Write the lexer                             │
+//! │    FEN6 · working 4m                           │
+//! │ ●  Run the tests                               │
+//! │    REV6 · idle                                 │
+//! │ ▸  Finished to-dos  1                          │
+//! ├────────────────────────────────────────────────┤
+//! │ →   Add a follow-up                            │
 //! ```
 //!
 //! The header, the items, and the input share one list column, and the
