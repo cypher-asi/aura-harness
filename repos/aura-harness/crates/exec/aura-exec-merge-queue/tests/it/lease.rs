@@ -17,19 +17,19 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use support::*;
 
-const TIMES: LeaseTimes = LeaseTimes {
+pub(crate) const TIMES: LeaseTimes = LeaseTimes {
     ttl: Duration::minutes(10),
     skew: Duration::minutes(2),
 };
 
 /// A clock `offset` minutes ahead of the system's.
-fn clock(offset: &Arc<AtomicI64>) -> Clock {
+pub(crate) fn clock(offset: &Arc<AtomicI64>) -> Clock {
     let offset = Arc::clone(offset);
     Arc::new(move || Utc::now() + Duration::minutes(offset.load(Ordering::SeqCst)))
 }
 
 /// A second clone of origin: the other queue's.
-fn second_clone(world: &World, name: &str) -> PathBuf {
+pub(crate) fn second_clone(world: &World, name: &str) -> PathBuf {
     let path = world.root.path().join(name);
     git(
         world.root.path(),
@@ -44,7 +44,7 @@ fn second_clone(world: &World, name: &str) -> PathBuf {
 }
 
 /// The agent's commit on `branch`, fetched into `clone` too.
-fn landing(world: &World, clone: &Path, branch: &str, file: &str) -> String {
+pub(crate) fn landing(world: &World, clone: &Path, branch: &str, file: &str) -> String {
     let head = agent_pushes(world, branch, file, "x\n").push.head;
     git(clone, &["fetch", "-q", "origin", branch]);
     head
@@ -257,7 +257,7 @@ async fn a_hub_taking_over_from_an_unreachable_runner_lands_each_entry_once() {
 }
 
 /// The lease record on origin now.
-fn lease_on_origin(world: &World) -> LeaseRecord {
+pub(crate) fn lease_on_origin(world: &World) -> LeaseRecord {
     let message = git(
         &world.origin,
         &["log", "-1", "--format=%B", "refs/aura-queue/lease"],

@@ -7,15 +7,15 @@
 //!
 //! ## Invariants
 //!
-//! - A renewal never stops the run from being polled. The run's landing
-//!   push ([`crate::lease::RemoteLease::push_fenced`]) holds the lease's
-//!   lock until git answers, and a renewal takes the same lock. Awaited
-//!   in place of the run, a renewal due during the push waited for a lock
-//!   only the unpolled run could free, and the processor hung for good
-//!   after main had moved (q824 on 2026-12-03). So the run and the
-//!   renewals are two futures polled side by side
-//!   ([`Processor::step_renewing_every`]); a renewal that waits for the
-//!   push goes through once the push lets go.
+//! - A renewal never stops the run from being polled, and never waits
+//!   for the run's landing push. The push
+//!   ([`crate::lease::RemoteLease::push_fenced`]) lets go of the lease's
+//!   lock while git talks to the remote, and a renewal made meanwhile
+//!   answers from what the queue holds (roadmap item 5). Before that, a
+//!   renewal awaited in place of the run waited for a lock only the
+//!   unpolled run could free, and the processor hung for good after main
+//!   had moved (q824 on 2026-12-03). The run and the renewals are still
+//!   two futures polled side by side ([`Processor::step_renewing_every`]).
 //! - A run renews the lease only while it moves. One that stays in a
 //!   step other than its checks past [`Limits::stall`] (fetching and
 //!   merging, landing: git and GitHub calls that each end within
@@ -27,10 +27,11 @@
 //!   the lease and the queue for good: the processor starts over, and a
 //!   processor that can't, dies with its renewals and loses the lease.
 //! - A run whose lease renewal waits past [`RENEWAL_STALL`] is cut off
-//!   the same way, in any step: it holds the lease's lock for good, as
-//!   q824 and q844 did on builds from before the renewals were polled
-//!   beside the run ([`super::watchdog`]). That comes 20 minutes before
-//!   the step limit, and needs no step reported to the feed.
+//!   the same way, in any step ([`super::watchdog`]). A renewal no longer
+//!   waits for a landing push, so this is a backstop for one stuck on
+//!   anything else (a claim's own git calls end within their timeout).
+//!   It comes 20 minutes before the step limit, and needs no step
+//!   reported to the feed.
 //! - Every lease call, a renewal beside a run or a claim between steps,
 //!   is timed on the queue's one [`Watch`]: one processor makes one call
 //!   at a time. [`super::MergeQueue::renewal_waited`] reads it, so the
@@ -156,7 +157,7 @@ impl Processor {
             let waited = renewals.pending_for(tokio::time::Instant::now());
             if waited >= RENEWAL_STALL {
                 return format!(
-                    "its lease renewal waited {} min for the lease's lock, which the run holds",
+                    "its lease renewal waited {} min for the lease's lock",
                     waited.as_secs() / 60
                 );
             }

@@ -1,88 +1,104 @@
-//! Entry ids shared between the hub's queue and its cloud runner's
-//! (`docs/merge-queue-runner.md` §4): the hub names each entry, and the
-//! runner takes the hub's name for its copy whenever it can.
+//! Entry ids, which only the cloud runner hands out
+//! (`docs/merge-queue-roadmap.md` §2.2): the hub's copy of the queue
+//! takes each name the runner gives ([`QueueState::take_name`]), when it
+//! mirrors the runner's queue and when the runner answers a push.
 //!
 //! ## Invariants
 //!
-//! - Only a waiting entry is renamed: a running one is finished by its
-//!   id, and a finished one is history.
+//! - Only a waiting entry, or a run this queue only mirrors
+//!   ([`MergeEntry::tested_by`]), is renamed: a run of this queue's own is
+//!   finished by its id, and a finished one is history.
 //! - No two entries share an id: a name another entry has is taken only
-//!   from a waiting entry, which gets a new id of this queue first.
+//!   from a waiting entry, which gets a new id of this queue first. A
+//!   running or finished holder keeps it, and nothing changes; that can
+//!   only be an id from before the runner named every entry.
 //! - [`QueueState::next_seq`] stays past every id taken, so this queue
 //!   never gives one twice.
+//!
+//! [`MergeEntry::tested_by`]: crate::MergeEntry::tested_by
 
-use super::{Enqueued, QueueState};
-use crate::entry::{EntryId, MergeRequest, MergeStatus};
-use chrono::{DateTime, Utc};
+use super::QueueState;
+use crate::entry::{EntryId, MergeEntry, MergeStatus};
+
+/// What [`QueueState::take_name`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Naming {
+    /// The entry had the name already
+    Same,
+    /// The entry has it now
+    Taken,
+    /// The entry can't be renamed (it runs here, or finished)
+    Fixed,
+    /// A running or finished entry has the name: the entry keeps its own
+    Clash,
+}
 
 impl QueueState {
-    /// Queue `request` at `now`, as [`QueueState::enqueue`] does, under
-    /// `id` when given: the entry the push is in takes it while it waits,
-    /// unless another entry has it.
-    pub fn enqueue_as(
-        &mut self,
-        request: MergeRequest,
-        id: Option<&EntryId>,
-        now: DateTime<Utc>,
-    ) -> Enqueued {
-        let enqueued = self.enqueue(request, now);
-        let Some(id) = id else {
-            return enqueued;
+    /// Give the entry at `at` the id `name`, the runner's for it. A
+    /// waiting entry that has `name` gets a new id of this queue first.
+    pub fn take_name(&mut self, at: usize, name: &EntryId) -> Naming {
+        let Some(entry) = self.entries.get(at) else {
+            return Naming::Fixed;
         };
-        if self.has_id(id) || !self.rename_waiting(enqueued.id(), id) {
-            return enqueued;
+        if &entry.id == name {
+            return Naming::Same;
         }
-        match enqueued {
-            Enqueued::Added(_) => Enqueued::Added(id.clone()),
-            Enqueued::Updated(_) => Enqueued::Updated(id.clone()),
-            Enqueued::Duplicate(_) => Enqueued::Duplicate(id.clone()),
+        if !renamable(entry) {
+            return Naming::Fixed;
         }
+        if !self.free_name(name) {
+            return Naming::Clash;
+        }
+        if let Some(entry) = self.entries.get_mut(at) {
+            entry.id = name.clone();
+        }
+        self.count_past(name);
+        Naming::Taken
     }
 
-    /// Give the waiting entry `from` the id `to`, which the other queue
-    /// knows it by. A waiting entry that has `to` gets a new id first;
-    /// a running or finished one keeps it, and nothing changes, as when
-    /// `from` doesn't wait. Returns
-    /// whether `from` is `to` now.
-    pub(super) fn adopt_id(&mut self, from: &EntryId, to: &EntryId) -> bool {
-        if from == to {
+    /// Make `name` free for an entry to take: a waiting entry that has it
+    /// gets a new id of this queue. Whether it is free now; a running or
+    /// finished entry keeps it.
+    pub(super) fn free_name(&mut self, name: &EntryId) -> bool {
+        let Some(holder) = self.entries.iter_mut().find(|entry| &entry.id == name) else {
             return true;
-        }
-        let waits = |id: &EntryId| {
-            self.entries
-                .iter()
-                .any(|entry| &entry.id == id && entry.status == MergeStatus::Queued)
         };
-        if !waits(from) {
+        if holder.status != MergeStatus::Queued {
             return false;
         }
-        if let Some(holder) = self.entries.iter().find(|entry| &entry.id == to) {
-            if holder.status != MergeStatus::Queued {
-                return false;
-            }
-            let fresh = EntryId::from_seq(self.next_seq);
-            self.next_seq += 1;
-            self.rename_waiting(to, &fresh);
-        }
-        self.rename_waiting(from, to)
-    }
-
-    /// Rename the waiting entry `from` to `to`, moving the next id past
-    /// it. Returns whether there was one.
-    fn rename_waiting(&mut self, from: &EntryId, to: &EntryId) -> bool {
-        let Some(entry) = self
-            .entries
-            .iter_mut()
-            .find(|entry| &entry.id == from && entry.status == MergeStatus::Queued)
-        else {
-            return false;
-        };
-        entry.id = to.clone();
-        if let Some(seq) = to.seq() {
-            self.next_seq = self.next_seq.max(seq + 1);
-        }
+        holder.id = EntryId::from_seq(self.next_seq);
+        self.next_seq += 1;
         true
     }
+
+    /// Move the next id past `name`, taken by an entry.
+    pub(super) fn count_past(&mut self, name: &EntryId) {
+        if let Some(seq) = name.seq() {
+            self.next_seq = self.next_seq.max(seq + 1);
+        }
+    }
+
+    /// [`Self::take_name`] for the newest entry of `branch` at `head` that
+    /// may be renamed; [`Naming::Fixed`] when there is none.
+    pub fn take_name_of(&mut self, branch: &str, head: &str, name: &EntryId) -> Naming {
+        let at = self
+            .entries
+            .iter()
+            .rposition(|entry| entry.branch == branch && entry.head == head && renamable(entry));
+        at.map_or(Naming::Fixed, |at| self.take_name(at, name))
+    }
+
+    /// Whether an entry here has `id`.
+    pub(super) fn has_id(&self, id: &EntryId) -> bool {
+        self.entries.iter().any(|entry| &entry.id == id)
+    }
+}
+
+/// Whether `entry` may take another name: it waits, or it is a run this
+/// queue only mirrors.
+fn renamable(entry: &MergeEntry) -> bool {
+    entry.status == MergeStatus::Queued
+        || (entry.status == MergeStatus::Running && entry.tested_by.is_some())
 }
 
 #[cfg(test)]
@@ -90,7 +106,8 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::entry::{Origin, QueuedPush};
+    use crate::entry::{MergeRequest, Origin, QueuedPush};
+    use chrono::Utc;
 
     fn push(branch: &str, head: &str) -> MergeRequest {
         MergeRequest {
@@ -103,42 +120,59 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_push_takes_the_hubs_id_while_it_is_free() {
-        let now = Utc::now();
-        let mut runner = QueueState::default();
-        let q808 = EntryId::new("q808");
-        let added = runner.enqueue_as(push("a", "a1"), Some(&q808), now);
-        assert_eq!(added, Enqueued::Added(q808.clone()));
-        assert_eq!(runner.next_seq, 809);
-        let updated = runner.enqueue_as(push("a", "a2"), Some(&EntryId::new("q811")), now);
-        assert_eq!(updated, Enqueued::Updated(EntryId::new("q811")));
-        // Taken by another entry: the push keeps the runner's own id.
-        let other = runner.enqueue_as(push("b", "b1"), Some(&EntryId::new("q811")), now);
-        assert_eq!(other, Enqueued::Added(EntryId::new("q812")));
-        // A running entry keeps its id.
-        runner.claim_next(now);
-        let dup = runner.enqueue_as(push("a", "a2"), Some(&EntryId::new("q900")), now);
-        assert_eq!(dup, Enqueued::Duplicate(EntryId::new("q811")));
-    }
-
-    #[test]
-    fn an_id_a_waiting_entry_has_moves_it_to_a_new_one() {
-        let now = Utc::now();
-        let mut runner = QueueState::default();
-        let a = runner.enqueue(push("a", "a1"), now).id().clone();
-        let b = runner.enqueue(push("b", "b1"), now).id().clone();
-        assert!(runner.adopt_id(&b, &a));
-        let ids: Vec<(&str, &str)> = runner
+    fn ids(state: &QueueState) -> Vec<(&str, &str)> {
+        state
             .entries
             .iter()
             .map(|e| (e.branch.as_str(), e.id.as_str()))
-            .collect();
-        assert_eq!(ids, [("a", "q3"), ("b", "q1")]);
-        runner.claim_next(now);
-        assert!(
-            !runner.adopt_id(&EntryId::new("q3"), &EntryId::new("q1")),
-            "q3 runs"
+            .collect()
+    }
+
+    #[test]
+    fn a_waiting_entry_takes_the_runners_name_and_the_counter_moves_past_it() {
+        let now = Utc::now();
+        let mut hub = QueueState::default();
+        hub.enqueue(push("a", "a1"), now);
+        let q808 = EntryId::new("q808");
+        assert_eq!(hub.take_name_of("a", "a1", &q808), Naming::Taken);
+        assert_eq!(hub.take_name_of("a", "a1", &q808), Naming::Same);
+        assert_eq!(ids(&hub), [("a", "q808")]);
+        assert_eq!(hub.next_seq, 809);
+        assert_eq!(
+            hub.take_name_of("b", "b1", &q808),
+            Naming::Fixed,
+            "no such entry"
         );
+    }
+
+    #[test]
+    fn a_waiting_holder_of_the_name_moves_and_a_finished_one_keeps_it() {
+        let now = Utc::now();
+        let mut hub = QueueState::default();
+        hub.enqueue(push("a", "a1"), now);
+        hub.enqueue(push("b", "b1"), now);
+        // The runner calls `b` q1, the name `a` waits under here.
+        assert_eq!(hub.take_name(1, &EntryId::new("q1")), Naming::Taken);
+        assert_eq!(ids(&hub), [("a", "q3"), ("b", "q1")]);
+        assert_eq!(hub.next_seq, 4);
+
+        // `a` runs here, on the hub: it is finished by its id.
+        let running = hub.claim_next(now).unwrap();
+        assert_eq!(running.branch, "a");
+        assert_eq!(hub.take_name(0, &EntryId::new("q9")), Naming::Fixed);
+        // A name a running entry has is never taken.
+        assert_eq!(hub.take_name(1, &EntryId::new("q3")), Naming::Clash);
+        assert_eq!(ids(&hub), [("a", "q3"), ("b", "q1")]);
+    }
+
+    #[test]
+    fn a_run_the_hub_only_mirrors_takes_the_runners_name() {
+        let now = Utc::now();
+        let mut hub = QueueState::default();
+        hub.enqueue(push("a", "a1"), now);
+        hub.claim_next(now);
+        hub.entries[0].tested_by = Some("runner:r1".to_string());
+        assert_eq!(hub.take_name(0, &EntryId::new("q40")), Naming::Taken);
+        assert_eq!(ids(&hub), [("a", "q40")]);
     }
 }

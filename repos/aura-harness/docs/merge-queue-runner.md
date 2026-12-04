@@ -208,7 +208,11 @@ With the runner on, the hub:
    local `merge-queue.json` as today (status `queued`), and only then to
    the runner. An entry the runner hasn't acknowledged is sent again on
    the next poll. Enqueue is idempotent, so resending never makes a
-   second entry.
+   second entry. The runner doesn't depend on it: every 30 s while it
+   holds the lease it lists the remote's `aura/*` branches and queues
+   each new head itself (`QueueRunner::intake_once`,
+   `merge-queue-roadmap.md` §2.1), so the hub's send only makes a push
+   reach it sooner.
 2. **Mirrors the runner.** It polls `page` and mirrors what it reads
    into its local copy (`QueueState::mirror`): the runner's state wins,
    so the entry it tests shows as testing, with its start time, marked
@@ -229,13 +233,18 @@ With the runner on, the hub:
    runner or the hub lands, and each open entry says what it waits for
    (`waits`): `being built and tested on the cloud runner`, `next, after
    q15 finishes testing`, `waits behind q16 and 2 more`.
-3. **Names the entries.** Every push it sends carries the hub's id, and
-   the runner's copy takes it; an entry queued before (or one whose id
-   the runner had given to another) gets the hub's id on the next poll
-   (`RunnerLink::match_ids`, through `handoff`), unless it is already
-   under test, whose id can't change mid-run: a change by hand on it is
-   answered in the hub's id. So `q808` is `q808` in the tab, in
-   `queue_status` and in the runner's answers.
+3. **Takes the runner's names.** Only the runner hands out entry ids
+   (`merge-queue-roadmap.md` §2.2). It starts past every id main's
+   first-parent history names (merge subjects and `Aura-Queue-Entry:`
+   trailers, `runner/seed.rs`), so a runner on a fresh disk never gives
+   one twice, and every merge commit it makes names its entry in that
+   trailer. A push the hub sends takes the id the runner answers with
+   (`RunnerLink::forward`), so the agent hears the runner's number; one
+   queued while the runner was away waits under a provisional hub id,
+   and every mirror gives each entry the runner's (`QueueState::take_name`;
+   a waiting hub entry holding that id moves to a new one). So `q808` is
+   `q808` in the tab, in `queue_status`, in the runner's answers and on
+   main.
 4. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no
@@ -312,7 +321,7 @@ Design choices, each one the user can revisit:
   ping every 20 s). The hub follows it (`RunnerLink::follow_live`) while
   its queue has entries waiting or running, so an idle runner can still
   hibernate, and opens it again after 2 s, doubling to 60 s, when it
-  drops. Each event goes into the hub's own feed under the hub's id for
+  drops. Each event goes into the hub's own feed under the hub's id (the runner's, once a mirror named it) for
   the entry. A step that begins or a run that ends wakes the hub's poll
   at once (`RunnerLink::poll_now`), so the tab's states follow within a
   moment; the 15 s poll stays as the fallback, and the runner's page
@@ -610,15 +619,14 @@ entry's check stops at its first failure.
 
 On a pass:
 
-1. Each PR branch `i` fast-forwards to `Mi` (`Mi` has the branch's head as
-   its second parent), so each PR's head is its own commit in the chain.
-2. Each PR is read again; it must be open with head `Mi`. GitHub shows a
-   push a few seconds late, so while a PR still shows the head from before
-   the queue's push, it is read again for up to about 30 seconds
-   (`integrate/settle.rs`; a single entry's landing does the same). Any
-   other head, or a closed or merged PR, counts at once. An entry whose
-   PR was closed, merged outside the queue or moved fails or retries on
-   its own, as today, and cuts the batch (below).
+1. Nothing is pushed to the PR branches: each keeps the agent's head,
+   which `Mi` has as its second parent (a queue pushing `Mi` to the
+   branch first made a retry merge its own merge again: q874, roadmap
+   item 5).
+2. Each PR is read once; it must be open with the head it was tested at.
+   Any other head, or a closed or merged PR, ends the batch. An entry
+   whose PR was closed, merged outside the queue or moved fails or
+   retries on its own, as today, and cuts the batch (below).
 3. The target must still be `T`.
 4. **One** atomic, fenced push moves the target from `T` to `Mk`. GitHub
    marks every PR merged, since each head is now on the target. The target
@@ -763,10 +771,11 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | Runner crashes mid-check | On restart it recovers its queue file: running entries go back in their place (charged one attempt, as today). Its lease is still its own (same owner id, kept on disk), so it goes on. |
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
+| The runner's node is started by systemd (`aura-node.service`, roadmap item 4) | boxd puts the machine's secret placeholders, the repository's `AURA_GH_*` among them, only into the environment of its exec sessions, so a node systemd starts had none. The hub's next claim then found no repository placeholder and removed git's and `gh`'s login, and the runner could neither push nor renew its lease. The unit's install and every start by the hub save the placeholders (only `AURA_*` holding `bxds_`) to `/etc/aura/secrets.env`, root's and mode 0600, which the unit reads (`queue_runner::boot::SAVE_SECRET_ENV`); a claim naming a secret the node doesn't hold is logged. |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
-| Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. q844 on 2026-12-04 was the same hang: the fix reached main as q854 at 00:10Z, landed by a runner started from a build before it, and the runner landed q56 and q831 to q844 without a break, so it was never idle and never took the hub's build. |
+| Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. q844 on 2026-12-04 was the same hang: the fix reached main as q854 at 00:10Z, landed by a runner started from a build before it, and the runner landed q56 and q831 to q844 without a break, so it was never idle and never took the hub's build. Since roadmap item 5 (RUS312) the fenced push doesn't hold the lease's lock while git talks to GitHub, and a renewal made during the push answers from the lease the queue holds, so a renewal never waits on a push at all (`lease/fenced.rs`, `tests/it/lease_push.rs`). |
 | A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
-| A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (the lease's ttl; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. |
+| A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (the lease's ttl; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. Since roadmap item 5 a renewal no longer waits for the push, so this is a backstop for anything else that could hold the lock. |
 | A runner start hangs | It fails after 60 s (`QueueError::TimedOut`), so the node's queue routes never hang behind it; the hub starts it again 2 minutes later. A whole start or recycle from the hub fails after 60 minutes (`CloudError::Timeout`), so the app's poll and supervisor go on. |
 | Runner answers but its processor is stuck | Its polls show work that never moves, and it stops renewing its lease. The app's supervisor sees the lease run out on GitHub (or entries wait 5 minutes with nothing running) and recycles the machine (§4 item 5); two recycles that land nothing hand the queue back to the hub. Nothing in this depends on the stuck node answering. |
 | Runner on an older build than the hub's | A woken runner installs the hub's build before its node starts. One found running reports its build when claimed; when it differs, the app recycles it onto the hub's once no run is under way there (at most every 6 hours): an idle one at once, a busy one once drained (`POST /v1/queue/drain`, §3), so it doesn't wait for a break that may not come; right away when it is in trouble. A node from before the drain call keeps its build until it is idle. |

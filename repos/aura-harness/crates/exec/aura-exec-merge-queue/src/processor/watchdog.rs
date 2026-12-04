@@ -1,5 +1,5 @@
 //! Timing the processor's lease renewals: one still pending after
-//! [`RENEWAL_STALL`] means its run holds the lease's lock for good, and
+//! [`RENEWAL_STALL`] means something holds the lease's lock for good, and
 //! the run is cut off (`lease.rs`, [`crate::QueueError::Stalled`]).
 //!
 //! ## Invariants
@@ -7,14 +7,15 @@
 //! - Only a renewal that is still pending counts, never the time since
 //!   the last one: a long run between renewals (a cold build) is healthy
 //!   and is never cut off for it.
-//! - A renewal waits only for the lease's lock, which the run's landing
-//!   push holds until git answers or its own timeout
-//!   ([`crate::config::GIT_TIMEOUT`], 5 minutes) kills it. Waiting past
-//!   [`RENEWAL_STALL`], the lease's ttl, means the run holds the lock for
-//!   good (q824 and q844, on builds from before
-//!   [`super::Processor::step_renewing_every`] polled renewals beside the
-//!   run): the lease has lapsed by then, so cutting it off gives nothing
-//!   up.
+//! - A renewal no longer waits for the run's landing push: the push lets
+//!   go of the lease's lock while git talks to the remote, and a renewal
+//!   made meanwhile answers from what the queue holds
+//!   ([`crate::lease::RemoteLease::claim`], roadmap item 5). Its own git
+//!   calls end within [`crate::config::GIT_TIMEOUT`]. So this is a
+//!   backstop: waiting past [`RENEWAL_STALL`], the lease's ttl, means the
+//!   lock is held for good by something unforeseen (q824 and q844 were
+//!   the push, on builds from before item 5): the lease has lapsed by
+//!   then, so cutting the run off gives nothing up.
 //! - Cutting off drops the run: its git children are killed
 //!   (`kill_on_drop`) and the lease's lock is freed. The processor
 //!   recovers the entry (`supervise.rs`), and a run whose push had landed

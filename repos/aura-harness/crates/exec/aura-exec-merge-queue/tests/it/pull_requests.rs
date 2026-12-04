@@ -18,7 +18,12 @@ fn forge(world: &World) -> Arc<FakeForge> {
 }
 
 fn parents(world: &World, commit: &str) -> Vec<String> {
-    git(&world.origin, &["rev-list", "--parents", "-n", "1", commit])
+    parents_in(&world.origin, commit)
+}
+
+/// `commit`'s parents, read in the repo at `dir`.
+fn parents_in(dir: &Path, commit: &str) -> Vec<String> {
+    git(dir, &["rev-list", "--parents", "-n", "1", commit])
         .split_whitespace()
         .skip(1)
         .map(str::to_string)
@@ -67,7 +72,7 @@ async fn a_ship_opens_a_pr_that_merges_at_the_tested_head_and_its_branch_goes() 
 }
 
 #[tokio::test]
-async fn a_branch_behind_main_gets_the_tested_merge_on_its_pr_first() {
+async fn a_branch_behind_main_lands_as_a_tested_merge_and_its_pr_shows_merged() {
     if !has_git() {
         return;
     }
@@ -79,10 +84,9 @@ async fn a_branch_behind_main_gets_the_tested_merge_on_its_pr_first() {
         .enqueue(agent_pushes(&world, "aura/a-rus1", "a.txt", "a\n"))
         .await
         .unwrap();
-    queue
-        .enqueue(agent_pushes(&world, "aura/b-rus1", "b.txt", "b\n"))
-        .await
-        .unwrap();
+    let behind = agent_pushes(&world, "aura/b-rus1", "b.txt", "b\n");
+    let behind_head = behind.push.head.clone();
+    queue.enqueue(behind).await.unwrap();
     while processor.process_next().await.unwrap().is_some() {}
 
     let entries = queue.entries().await;
@@ -97,10 +101,14 @@ async fn a_branch_behind_main_gets_the_tested_merge_on_its_pr_first() {
     );
     let second = forge.pr_of("aura/b-rus1");
     assert_eq!(second.state, PrState::Merged);
+    assert_eq!(second.head, behind_head, "the PR's head is the agent's own");
+    assert_eq!(forge.status_of(&second.head), Some(CheckState::Success));
+    let main = origin_main(&world);
+    assert_eq!(parents(&world, &main)[1], behind_head);
     assert_eq!(
-        forge.status_of(&second.head),
+        forge.status_of(&main),
         Some(CheckState::Success),
-        "the PR's head is the queue's tested merge"
+        "main is the tested merge"
     );
     assert_eq!(forge.tip("aura/b-rus1"), None);
 }
@@ -213,19 +221,64 @@ async fn a_head_that_moves_after_the_test_is_tested_again_before_it_merges() {
     assert!(files.contains("late.txt"), "the newer head merged: {files}");
     let pr = forge.pr_of("aura/a-rus1");
     let statuses = forge.statuses.lock().unwrap().clone();
+    // Each pass marks the PR's head and its tested merge; the merges are
+    // what was tested. The first never left the queue's clone.
+    let merge = |sha: &str| parents_in(&world.hub, sha).len() == 2;
     let tested: Vec<_> = statuses
         .iter()
-        .filter(|(_, state, _)| *state == CheckState::Success)
+        .filter(|(sha, state, _)| *state == CheckState::Success && merge(sha))
         .map(|(sha, _, _)| sha.clone())
         .collect();
     assert_eq!(tested.len(), 2, "tested twice: {statuses:?}");
-    assert_eq!(parents(&world, &tested[0])[1], first_head);
+    assert_eq!(parents_in(&world.hub, &tested[0])[1], first_head);
     assert_eq!(
         origin_main(&world),
         tested[1],
         "main is the second tested commit"
     );
     assert_eq!(pr.state, PrState::Merged);
+}
+
+#[tokio::test]
+async fn a_landing_tried_again_after_main_moved_merges_the_agents_head_once() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let forge = forge(&world);
+    let (queue, processor) =
+        queue_with_forge(&world, QueueConfig::unchecked("main"), Arc::clone(&forge)).await;
+    let request = agent_pushes(&world, "aura/a-rus1", "a.txt", "a\n");
+    let head = request.push.head.clone();
+    queue.enqueue(request).await.unwrap();
+    let agent = world.agent.clone();
+    forge.before_next_merge(move || {
+        // Main moves between the test and the landing: the run is tried
+        // again from the fetch, as q874's was.
+        git(&agent, &["fetch", "-q", "origin", "main"]);
+        git(&agent, &["checkout", "-q", "-B", "other", "origin/main"]);
+        commit(&agent, "other.txt", "other\n");
+        git(&agent, &["push", "-q", "origin", "HEAD:main"]);
+    });
+
+    let done = processor.process_next().await.unwrap().unwrap();
+
+    assert_eq!(done.status, MergeStatus::Merged, "{:?}", done.detail);
+    let landing = origin_main(&world);
+    assert_eq!(done.merged.as_deref(), Some(landing.as_str()));
+    assert_eq!(
+        parents(&world, &landing)[1],
+        head,
+        "the retry merged the agent's head, not the queue's earlier merge"
+    );
+    let subjects = git(&world.origin, &["log", "--format=%s", "main"]);
+    let merges = subjects
+        .lines()
+        .filter(|subject| subject.contains("aura/a-rus1"))
+        .count();
+    assert_eq!(merges, 1, "one merge of the entry on main: {subjects}");
+    assert_eq!(forge.pr_of("aura/a-rus1").state, PrState::Merged);
+    assert_eq!(forge.tip("aura/a-rus1"), None, "its branch is deleted");
 }
 
 #[tokio::test]
