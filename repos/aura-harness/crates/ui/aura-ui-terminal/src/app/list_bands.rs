@@ -313,6 +313,38 @@ impl App {
         }
     }
 
+    /// The rows of a list led by a one-row head (a search row), in
+    /// `panel`: `rows`' first row is the head's, and the list of items
+    /// `item_rows` rows tall each draws in the rows returned, the whole
+    /// items that fit under the head, which is painted a single-line row
+    /// tall. At a taller pitch head and items are one band, the head its
+    /// row 0, which leads it once shaped ([`ListBand::lead`]).
+    pub(crate) fn list_items_headed(&mut self, panel: Rect, rows: Rect, item_rows: u16) -> Rect {
+        let pitch = self.panels.list_bands.pitch;
+        let item_rows = item_rows.max(1);
+        let under = rows.height.saturating_sub(1);
+        let shown = if pitch.is_tall() && under > 0 {
+            let pixels = (u32::from(rows.height) * u32::from(pitch.cell))
+                .saturating_sub(u32::from(pitch.tall(1)));
+            let item = u32::from(pitch.tall(item_rows)) * u32::from(item_rows);
+            let items = u16::try_from(pixels / item.max(1)).unwrap_or(u16::MAX);
+            items.max(1).saturating_mul(item_rows).min(under)
+        } else {
+            under
+        };
+        if pitch.is_tall() && rows.height > 0 {
+            self.push_band(panel, rows, (shown + 1, pitch.tall(item_rows)));
+            if let Some(band) = self.panels.list_bands.bands.last_mut() {
+                band.single = pitch.tall(1);
+            }
+        }
+        Rect {
+            y: rows.y + rows.height.min(1),
+            height: shown,
+            ..rows
+        }
+    }
+
     /// Tell the band of the list drawn in `rows` which of its drawn rows
     /// hold a heading's title (`heads`, from its top) and whether the
     /// list's pinned item is on the row right under it (`pinned`), so a

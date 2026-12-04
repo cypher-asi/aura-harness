@@ -5,14 +5,14 @@ use crate::host::PlacementView;
 // Channel form
 // ========================================================================
 
-/// `app_with_channel` with "+ New channel" chosen.
+/// `app_with_channel` with the search row's "+" chosen.
 fn app_with_channel_form() -> (App, mpsc::Receiver<UiEvent>) {
     let (mut app, rx) = app_with_channel();
     open_new_channel_form(&mut app);
     (app, rx)
 }
 
-/// Click "+ New channel" on the CHANNELS list.
+/// Click the search row's "+" on the CHANNELS list.
 fn open_new_channel_form(app: &mut App) {
     app.set_new_channel_area(Rect::new(1, 20, 18, 1));
     app.click_channel_row(5, 20);

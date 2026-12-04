@@ -1,11 +1,13 @@
-//! The agents panel's BENCH tab: every benchmark, newest first, and
-//! "+ New bench" pinned to the bottom row. Each item takes two rows, as a
+//! The agents panel's BENCH tab: the search row, whose `+` opens the
+//! form for a new bench, then every benchmark whose name or title holds
+//! what is typed in it, newest first. Each item takes two rows, as a
 //! channel's MEMBERS does: the status dot in the icon column, the name,
 //! a muted fold arrow when it has agents to unfold, and a short id at the
 //! right; then, in gray under the name, what it compares, its result and
 //! when it ran (see [`detail`]).
 //!
 //! ```text
+//! ⌕  Search benchmarks                     +
 //! ●  fix the parser ▾                     #3
 //!    gate vs opus-5-5 · A 3–1 B · 2 h ago
 //!    ├── A · gate                          A
@@ -14,8 +16,6 @@
 //!    │       ✓ check · $0.41 · 3 h ago
 //!    └── B · opus-5-5                      B
 //!        2/2 runs
-//!
-//! +  New bench
 //! ```
 //!
 //! A benchmark's dot is the shared `StatusDot`: queued until a run
@@ -36,7 +36,8 @@ mod label;
 mod tests;
 
 use super::projects::{spawn_guides_below, status_guides};
-use super::{new_row, split_pinned_items, working_icon};
+use super::{search_row, split_search, working_icon};
+use crate::app::list_search::SearchList;
 use crate::app::{AgentsTab, BenchAgent, BenchRow, HoverTarget, BENCH_ROWS};
 use crate::components::{CellState, RowBadge, StatusIcon};
 use crate::renderer::chrome::{Body, ScrollView};
@@ -57,18 +58,22 @@ pub(super) fn render_bench(
     app: &mut App,
     theme: &Theme,
 ) {
-    let (rows_area, bottom_row) = split_pinned_items(app, area, body, BENCH_ROWS);
+    let split = split_search(app, (area, body), BENCH_ROWS, false);
+    let rows_area = split.rows;
     let visible = usize::from(rows_area.height);
+    let lit = app.shown_bench_row();
+    let new_bench = app.bench_rows().len().saturating_sub(1);
+    let add = app.hover() == Some(HoverTarget::BenchRow(new_bench));
+    let (search, plus) = search_row(app, SearchList::Bench, split.search, Some(add));
     app.set_bench_rows_area(rows_area);
-    app.set_new_bench_area(bottom_row);
+    app.set_new_bench_area(plus);
     // A panel too short for an item's two rows still shows its name.
     app.sync_bench_list_scroll((visible / BENCH_ROWS).max(1));
 
-    let lit = app.shown_bench_row();
     let first = app.bench_list_scroll();
     let now = Local::now();
     let rows = app.bench_rows();
-    let new_bench = rows.len() - 1;
+    let new_bench = rows.len().saturating_sub(1);
     let mut used = 0;
     let mut shown = Vec::new();
     let items = rows.iter().enumerate().take(new_bench).skip(first);
@@ -77,21 +82,22 @@ pub(super) fn render_bench(
             break;
         }
         let state = row_state(app, index, lit == Some(index));
-        shown.push(ListRow::Item(bench_item(app, *row, (state, &now), theme)));
-        used += BENCH_ROWS;
+        if let Some(item) = bench_item(app, *row, (state, &now), theme) {
+            shown.push(ListRow::Item(item));
+            used += BENCH_ROWS;
+        }
     }
     let text = if app.bench().loaded() {
         "No benchmarks yet."
     } else {
         "Loading…"
     };
-    let new_state = row_state(app, new_bench, lit == Some(new_bench));
     let list = ListView {
         rows: shown,
         first,
         total: new_bench,
         empty: (new_bench == 0).then(|| text.to_owned()),
-        pinned: Some(new_bench_item(app, new_state, theme)),
+        search: Some(search),
         ..ListView::default()
     };
     let scroll = ScrollView {
@@ -99,7 +105,7 @@ pub(super) fn render_bench(
         visible,
         first: first * BENCH_ROWS,
     };
-    let body = Body::new(area, rows_area).with_pinned(bottom_row);
+    let body = Body::new(area, rows_area).with_search(split.search);
     let tab = PaneTab::Agents(AgentsTab::Bench);
     body.draw_rows(frame, app, (tab, list), scroll, theme);
 }
@@ -111,22 +117,18 @@ fn row_state(app: &App, index: usize, selected: bool) -> CellState {
     CellState::of(selected, hovered)
 }
 
-/// `+  New bench`, the one item on a single row.
-fn new_bench_item(app: &App, state: CellState, theme: &Theme) -> ListItem {
-    new_row(app, state, "New bench", theme)
-}
-
-/// An item of the list.
+/// An item of the list; none for the search row's "+", which is no row
+/// of it.
 fn bench_item(
     app: &App,
     row: BenchRow,
     (state, now): (CellState, &DateTime<Local>),
     theme: &Theme,
-) -> ListItem {
+) -> Option<ListItem> {
     match row {
-        BenchRow::Bench(index) => bench_item_at(app, index, (state, now), theme),
-        BenchRow::Agent(agent) => agent_item(app, agent, (state, now), theme),
-        BenchRow::New => new_bench_item(app, state, theme),
+        BenchRow::Bench(index) => Some(bench_item_at(app, index, (state, now), theme)),
+        BenchRow::Agent(agent) => Some(agent_item(app, agent, (state, now), theme)),
+        BenchRow::New => None,
     }
 }
 

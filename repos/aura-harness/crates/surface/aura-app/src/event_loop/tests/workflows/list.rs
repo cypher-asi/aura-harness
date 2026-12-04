@@ -64,6 +64,31 @@ impl Talk<'_, '_> {
         }
     }
 
+    /// Draw a frame, then press and let go of the left button on the `+`
+    /// at the end of the search row, which makes a new workflow.
+    fn click_add(&mut self) {
+        let mut terminal = Terminal::new(TestBackend::new(160, 40)).unwrap();
+        let theme = Theme::cyber();
+        terminal
+            .draw(|frame| aura_ui_terminal::render(frame, &mut self.canvas, &theme))
+            .unwrap();
+        let (column, row) = self
+            .canvas
+            .list_search_add_cell()
+            .expect("the search row's + is drawn");
+        for kind in [
+            MouseEventKind::Down(MouseButton::Left),
+            MouseEventKind::Up(MouseButton::Left),
+        ] {
+            self.canvas.handle_mouse(MouseEvent {
+                kind,
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            });
+        }
+    }
+
     /// Right-click the row named `name` and click `item` on its menu,
     /// then let the store answer.
     async fn pick(&mut self, name: &str, item: &str) {
@@ -112,9 +137,9 @@ async fn shown(talk: &mut Talk<'_, '_>) {
 }
 
 /// Create, rename, duplicate, turn on and off, and delete, each through
-/// "+ New workflow" or a row's menu.
+/// the search row's "+" or a row's menu.
 async fn every_action(talk: &mut Talk<'_, '_>) {
-    talk.click("New workflow", MouseButton::Left);
+    talk.click_add();
     talk.answer("lint").await;
     assert!(
         talk.names().contains(&"lint".to_string()),

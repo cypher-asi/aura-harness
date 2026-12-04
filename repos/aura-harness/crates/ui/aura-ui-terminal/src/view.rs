@@ -17,7 +17,7 @@
 
 use crate::app::content_runs_in;
 use crate::components::{
-    fold_state, mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading,
+    fold_state, mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading, SearchField,
 };
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
@@ -41,7 +41,8 @@ pub struct PaneView {
     /// The panel's body, its borders included, below its title bar
     pub panel: Rect,
     /// Where the body's rows are: inside the borders, below the blank row
-    /// on top, for a list cut to the rows that fit at the list pitch
+    /// on top, for a list cut to the rows that fit at the list pitch; a
+    /// list's search row ([`ListView::search`]) is the first of them
     pub rows: Rect,
     /// The panel's bottom row, under the rows, when the list pins an item
     /// there ([`ListView::pinned`])
@@ -152,10 +153,13 @@ pub struct ListView {
     /// waits for
     pub note: Option<String>,
     /// The item on the panel's bottom row, under the list however it
-    /// scrolls: what adds to it, such as "New channel"
+    /// scrolls, such as INTEGRATIONS' "› Vault"
     pub pinned: Option<ListItem>,
     /// Where a dragged item would land, by the list's row indexes
     pub drop: Option<DropLine>,
+    /// The search row on the list's first line, over its rows, holding
+    /// the list's `+` when it makes something new
+    pub search: Option<SearchField>,
 }
 
 /// One row of a list. An item carries the row's guides, buttons and
@@ -273,15 +277,43 @@ impl ListView {
         if let Some(pinned) = &mut self.pinned {
             pinned.icons = icons;
         }
+        if let Some(search) = &mut self.search {
+            search.icons = icons;
+        }
         self
+    }
+
+    /// The list's lines `width` columns wide: its search row when it has
+    /// one, then its rows' ([`Self::row_lines`]).
+    #[must_use]
+    pub fn lines(&self, width: u16, theme: &Theme) -> Vec<Line<'static>> {
+        let Some(search) = &self.search else {
+            return self.row_lines(width, theme);
+        };
+        let mut lines = vec![search.line(usize::from(width), theme)];
+        lines.extend(self.row_lines(width, theme));
+        lines
+    }
+
+    /// What the list says on its first row with nothing to list: "No
+    /// matches." while its search filters it, else its own words.
+    fn empty_text(&self) -> Option<&str> {
+        let searching = self
+            .search
+            .as_ref()
+            .is_some_and(|search| !search.query.trim().is_empty());
+        if searching {
+            return Some(NO_MATCHES);
+        }
+        self.empty.as_deref()
     }
 
     /// The list's rows `width` columns wide: a row's lines each, the edge
     /// a dragged item would land on underlined in the accent on its last
     /// line, then the note. With nothing to list, the line saying so.
     #[must_use]
-    pub fn lines(&self, width: u16, theme: &Theme) -> Vec<Line<'static>> {
-        if let (true, Some(empty)) = (self.rows.is_empty(), &self.empty) {
+    pub fn row_lines(&self, width: u16, theme: &Theme) -> Vec<Line<'static>> {
+        if let (true, Some(empty)) = (self.rows.is_empty(), self.empty_text()) {
             return vec![empty_line(empty, width, theme)];
         }
         let columns = usize::from(width);
@@ -303,13 +335,16 @@ impl ListView {
     /// The lines of the first `height` that hold a heading's title, from
     /// the top of the rows on screen: a front end draws them a single-line
     /// row tall whatever the items' lines are ([`crate::ListBand::heads`]).
+    /// The search row, when the list has one, is line 0, drawn as a
+    /// heading is.
     #[must_use]
     pub fn heading_lines(&self, height: usize) -> Vec<u16> {
+        let lead = usize::from(self.search.is_some());
+        let mut heads: Vec<u16> = (lead > 0 && height > 0).then_some(0).into_iter().collect();
         if self.rows.is_empty() {
-            return Vec::new();
+            return heads;
         }
-        let mut heads = Vec::new();
-        let mut line = 0;
+        let mut line = lead;
         for row in &self.rows {
             if line >= height {
                 break;
@@ -367,6 +402,9 @@ impl ListView {
         Some(item.line(usize::from(width), theme))
     }
 }
+
+/// What a list says while its search matches nothing.
+pub const NO_MATCHES: &str = "No matches.";
 
 /// Lines a heading takes: its title, and its blank row when it has one.
 fn heading_rows(heading: &ListHeading) -> usize {

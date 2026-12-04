@@ -59,11 +59,11 @@ fn app() -> (App, mpsc::Receiver<UiEvent>) {
 /// Screen row the list's first item starts on in [`in_bench`].
 const FIRST_ROW: u16 = 2;
 
-/// Screen row of "+ New bench" in [`in_bench`].
+/// Screen row of the search row's "+" in [`in_bench`].
 const NEW_BENCH_ROW: u16 = 22;
 
 /// Lay the list out from [`FIRST_ROW`], two rows an item, with
-/// "+ New bench" on [`NEW_BENCH_ROW`].
+/// the search row's "+" on [`NEW_BENCH_ROW`].
 fn lay_out(app: &mut App) {
     app.set_bench_rows_area(Rect::new(1, FIRST_ROW, 40, NEW_BENCH_ROW - FIRST_ROW));
     app.set_new_bench_area(Rect::new(1, NEW_BENCH_ROW, 40, 1));
@@ -118,7 +118,7 @@ fn key(code: KeyCode) -> KeyEvent {
 }
 
 /// The list's rows by id: a benchmark's, an agent's (an arm's in
-/// brackets), and `+` for "+ New bench".
+/// brackets), and `+` for the search row's "+".
 fn ids(app: &App) -> Vec<String> {
     app.bench_rows()
         .into_iter()

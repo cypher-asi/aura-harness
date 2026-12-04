@@ -113,7 +113,8 @@ pub(super) fn place_cursor(
     let (first, visible) = (shown.top, shown.visible);
     let (row, col) = cursor;
     let cursor_shown = (first..first + visible).contains(&row);
-    if cursor_shown && app.modal().is_none() {
+    // Nor while keys go to a list's search, which draws its own caret.
+    if cursor_shown && app.modal().is_none() && !app.typing_in_search() {
         let y = text.y + u16::try_from(row - first).unwrap_or(0);
         let x = text
             .x

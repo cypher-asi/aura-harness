@@ -195,6 +195,7 @@ fn pointer(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
 fn hover_pane(hover: HoverTarget) -> Option<Pane> {
     match hover {
         HoverTarget::AgentTab(_)
+        | HoverTarget::ListSearch
         | HoverTarget::ProjectRow(_)
         | HoverTarget::AddToProject(_)
         | HoverTarget::ArchiveAgent(_)

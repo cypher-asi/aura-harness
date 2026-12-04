@@ -1,7 +1,9 @@
-//! The agents panel's AGENTS tab: the roster of permanent agents, with
-//! "+ New agent" pinned to the bottom.
+//! The agents panel's AGENTS tab: the search row, whose `+` makes a new
+//! permanent agent, over the roster of permanent agents whose name holds
+//! what is typed in it.
 
-use super::{new_row, split_pinned};
+use super::{search_row, split_search};
+use crate::app::list_search::SearchList;
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{CellState, StatusIcon};
 use crate::renderer::chrome::Body;
@@ -11,7 +13,7 @@ use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
 
 /// Draw the AGENTS tab into `body`, the inside of the panel bordered by
-/// `area`, with "+ New agent" pinned to its bottom row.
+/// `area`, its search row on top.
 pub(super) fn render_roster(
     frame: &mut Frame,
     area: Rect,
@@ -19,22 +21,27 @@ pub(super) fn render_roster(
     app: &mut App,
     theme: &Theme,
 ) {
-    let (rows, pinned) = split_pinned(app, area, body);
+    let split = split_search(app, (area, body), 1, false);
+    let rows = split.rows;
     let visible = usize::from(rows.height);
+    let add = app.hover() == Some(HoverTarget::DefinitionRow(app.definitions().len()));
+    let (search, plus) = search_row(app, SearchList::Roster, split.search, Some(add));
     app.set_definition_rows_area(rows);
-    app.set_new_agent_area(pinned);
+    app.set_new_agent_area(plus);
     app.sync_definitions_scroll(visible);
-    let list = roster_list(app, (app.definitions_scroll(), visible), theme);
+    let list = ListView {
+        search: Some(search),
+        ..roster_list(app, (app.definitions_scroll(), visible), theme)
+    };
     let tab = PaneTab::Agents(AgentsTab::Roster);
     Body::new(area, rows)
-        .with_pinned(pinned)
+        .with_search(split.search)
         .draw_list(frame, app, (tab, list), theme);
 }
 
-/// The roster from `first`, `visible` of them: a gray `@`, the name and,
-/// at the far right, the muted abbreviation for each permanent agent,
-/// then "+  New agent", which the panel pins to its bottom row and which
-/// has no abbreviation. Markers and names share columns with the projects
+/// The roster from `first`, `visible` of the agents its search shows: a
+/// gray `@`, the name and, at the far right, the muted abbreviation for
+/// each permanent agent. Markers and names share columns with the projects
 /// list, and abbreviations are laid out as its codes are
 /// ([`RowEnd::Code`]): left-aligned in a column as wide as the widest
 /// one, one space from the edge, in the time color on the row's fill. A
@@ -55,11 +62,12 @@ pub(in crate::renderer) fn roster_list(
         .map(display_width)
         .max()
         .unwrap_or(0);
-    let rows = definitions
+    let shown = app.shown_definitions();
+    let rows = shown
         .iter()
-        .enumerate()
         .skip(first)
         .take(visible)
+        .filter_map(|&i| definitions.get(i).map(|definition| (i, definition)))
         .map(|(i, definition)| {
             let menu = matches!(menu_target, Some(MenuTarget::Definition(open)) if *open == definition.name);
             let state = CellState::of(false, hovered(i) || menu);
@@ -73,17 +81,10 @@ pub(in crate::renderer) fn roster_list(
             })
         })
         .collect();
-    let new_agent = new_row(
-        app,
-        CellState::of(false, hovered(definitions.len())),
-        "New agent",
-        theme,
-    );
     ListView {
         rows,
         first,
-        total: definitions.len(),
-        pinned: Some(new_agent),
+        total: shown.len(),
         ..ListView::default()
     }
 }

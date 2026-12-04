@@ -195,7 +195,7 @@ fn assert_lined_up(at: &Place, blobs: &[Blob], what: &str) {
 }
 
 #[test]
-fn channels_heading_items_and_new_channel_share_one_column_height_and_size() {
+fn channels_search_heading_and_items_share_one_column_height_and_size() {
     let mut h = stage();
     seed(&mut h);
     h.apply([UiCommand::SetChannels((0..30).map(channel).collect())]);
@@ -218,13 +218,15 @@ fn channels_heading_items_and_new_channel_share_one_column_height_and_size() {
     let ys = at.top..at.bottom;
     let icons = shot.blobs(&at.icons(), ys.clone(), &at.inside);
     assert!(icons.len() > 10, "a mark on every row: {icons:?}");
-    assert_lined_up(&at, &icons, "the chevron, the #s and the +");
+    assert_lined_up(&at, &icons, "the search icon, the chevron and the #s");
 
     // Every row's name sits on its baseline the same way, so equal rows
-    // put equal steps between baselines, the pinned row's included.
+    // put equal steps between baselines. The search row leads the band
+    // a single-line row tall, unscaled (`ListBand::lead`), so the steps
+    // are counted from the first channel.
     let names = shot.blobs(&at.names(), ys, &at.inside);
     assert_eq!(names.len(), icons.len(), "{names:?}");
-    let steps: Vec<usize> = names
+    let steps: Vec<usize> = names[1..]
         .windows(2)
         .map(|pair| pair[1].rows.end - pair[0].rows.end)
         .collect();
@@ -233,8 +235,9 @@ fn channels_heading_items_and_new_channel_share_one_column_height_and_size() {
         high.zip(low).is_some_and(|(high, low)| high - low <= 1),
         "one row height: {steps:?}"
     );
-    // NEW GROUP, a channel and New channel: one size of capitals.
-    let heights: Vec<usize> = [3, 4, names.len() - 1]
+    // NEW GROUP (after the search row and three channels) and the
+    // channels: one size of capitals.
+    let heights: Vec<usize> = [4, 5, names.len() - 1]
         .iter()
         .map(|&k| names[k].height())
         .collect();

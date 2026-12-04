@@ -136,7 +136,7 @@ fn going_between_channels_and_bench_keeps_the_agent_s_tab() {
 }
 
 /// BENCH in front, its two benchmarks laid out on screen rows 2 to 5,
-/// two rows each, and "+ New bench" on row 7.
+/// two rows each, and the search row's "+" on row 7.
 fn lay_out_list(app: &mut App) {
     app.show_agents_tab(AgentsTab::Bench);
     app.set_bench_rows_area(Rect::new(1, 2, 30, 5));

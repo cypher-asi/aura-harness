@@ -1,14 +1,16 @@
-//! The agents panel's CHANNELS tab: the list of channels, one row per
-//! channel, its `#` in the icon column as a project has its folder, then
-//! its slug and nothing else, and "+ New channel" pinned to the bottom
-//! row:
+//! The agents panel's CHANNELS tab: the search row, whose `+` makes a
+//! new channel, then the list of channels, one row per channel, its `#`
+//! in the icon column as a project has its folder, then its slug and
+//! nothing else:
 //!
 //! ```text
+//!  ⌕  Search channels          +
 //!  #  zode
 //!  #  docs
-//!
-//!  +  New channel
 //! ```
+//!
+//! What is typed in the search row keeps the channels whose slug holds
+//! it (see `app::apps::channels::rows`).
 //!
 //! A channel's row is its handle: pressed and moved to another row it is
 //! dragged there (see `app::apps::channels::drag`), lit while it goes,
@@ -30,7 +32,8 @@
 //! chat panel, and its members and details in the right column. The open
 //! channel's row is lit, as PROJECTS lights the agent on screen.
 
-use super::{new_row, split_pinned, working_icon};
+use super::{search_row, split_search, working_icon};
+use crate::app::list_search::SearchList;
 use crate::app::{AgentsTab, ChannelRow, HoverTarget, PaneTab};
 use crate::components::{CellState, DropLine, ListHeading, StatusIcon};
 use crate::events::ChannelSummary;
@@ -51,21 +54,27 @@ pub(super) fn render_channels(
     app: &mut App,
     theme: &Theme,
 ) {
-    let (rows, pinned) = split_pinned(app, area, body);
+    let split = split_search(app, (area, body), 1, false);
+    let rows = split.rows;
     let visible = usize::from(rows.height);
+    let new_row = app.channel_rows().len();
+    let add = app.hover() == Some(HoverTarget::ChannelRow(new_row));
+    let (search, plus) = search_row(app, SearchList::Channels, split.search, Some(add));
     app.set_channel_rows_area(rows);
-    app.set_new_channel_area(pinned);
+    app.set_new_channel_area(plus);
     app.sync_channels_scroll(visible);
-    let list = channels_list(app, (app.channels_scroll(), visible), theme);
+    let list = ListView {
+        search: Some(search),
+        ..channels_list(app, (app.channels_scroll(), visible), theme)
+    };
     let tab = PaneTab::Agents(AgentsTab::Channels);
     Body::new(area, rows)
-        .with_pinned(pinned)
+        .with_search(split.search)
         .draw_list(frame, app, (tab, list), theme);
 }
 
 /// The rows from `first`, `visible` of them: each channel, the open
-/// channel's row lit, and each group's gap and heading, then
-/// "+ New channel". While a channel is dragged its row stays lit and the
+/// channel's row lit, and each group's gap and heading. While a channel is dragged its row stays lit and the
 /// edge it goes to is underlined, as PROJECTS draws its drags.
 fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
     let lit = app.open_channel_row();
@@ -83,13 +92,11 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
         })
         .collect();
     let total = app.channel_rows().len();
-    let state = row_state(app, total, (false, false));
     ListView {
         rows,
         first,
         total,
         empty: app.channels().is_empty().then(|| NO_CHANNELS.to_owned()),
-        pinned: Some(new_row(app, state, "New channel", theme)),
         drop: drag
             .and_then(|drag| drag.edge)
             .and_then(|edge| edge.checked_sub(1))

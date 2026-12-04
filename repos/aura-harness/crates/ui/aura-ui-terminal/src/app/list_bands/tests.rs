@@ -184,7 +184,7 @@ fn an_area_drawn_over_is_covered_where_its_cells_match_the_lists() {
 }
 
 #[test]
-fn channels_band_knows_its_group_heading_and_its_pinned_row() {
+fn channels_band_leads_with_its_search_row_and_knows_its_group_heading() {
     let mut app = many_channels(4);
     app.set_list_pitch(DESKTOP);
     let id = app.add_channel_group().expect("a group");
@@ -196,27 +196,19 @@ fn channels_band_knows_its_group_heading_and_its_pinned_row() {
         .cloned()
         .expect("CHANNELS is a band");
     assert_eq!((band.tall, band.single), (27, 27), "one line for all");
-    assert!(band.pinned, "+ New channel is right under the band");
-    assert_eq!(band.kept_rows(), band.rows.start..band.rows.end + 1);
+    assert!(!band.pinned, "nothing is pinned under it any more");
     let text = |y: u16| -> String {
         band.columns
             .clone()
             .map(|x| buffer[(x, y)].symbol().to_string())
             .collect()
     };
-    assert!(
-        text(band.rows.end).contains("New channel"),
-        "{:?}",
-        text(band.rows.end)
-    );
-    assert_eq!(band.heads.len(), 1, "{:?}", band.heads);
-    let head = band.rows.start + band.heads[0];
+    assert_eq!(band.heads.len(), 2, "{:?}", band.heads);
+    assert_eq!(band.heads[0], 0, "the search row leads the band");
+    let search = text(band.rows.start);
+    assert!(search.contains("Search channels"), "{search:?}");
+    let head = band.rows.start + band.heads[1];
     assert!(text(head).contains("NEW GROUP"), "{:?}", text(head));
-    assert_eq!(
-        band.row(band.rows.end).len(),
-        band.columns.len(),
-        "the pinned row is kept"
-    );
 }
 
 #[test]

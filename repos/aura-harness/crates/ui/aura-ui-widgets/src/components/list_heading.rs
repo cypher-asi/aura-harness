@@ -422,7 +422,7 @@ fn edit_row(
 }
 
 /// `caret` moved back to the nearest char boundary of `text`.
-fn caret_on_boundary(text: &str, caret: usize) -> usize {
+pub(super) fn caret_on_boundary(text: &str, caret: usize) -> usize {
     let mut at = caret.min(text.len());
     while !text.is_char_boundary(at) {
         at -= 1;
@@ -433,7 +433,7 @@ fn caret_on_boundary(text: &str, caret: usize) -> usize {
 /// The text before the caret, the cell under it (a blank past the end)
 /// and the text after it, cut to `room` columns: the start drops first so
 /// the caret stays in view, then the end.
-fn split_at_caret(text: &str, caret: usize, room: usize) -> (String, String, String) {
+pub(super) fn split_at_caret(text: &str, caret: usize, room: usize) -> (String, String, String) {
     let (head, tail) = text.split_at(caret);
     let mut chars = tail.chars();
     let under = chars.next().map_or_else(|| " ".to_owned(), String::from);

@@ -12,17 +12,17 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventK
 /// INTEGRATIONS' plug and BENCH's wrench.
 const ICONS: [&str; 3] = ["📦", "🔌", "🔧"];
 
-/// What each tab's own list shows in a new app: a row only that list
-/// draws.
+/// What each tab's own list shows in a new app: its search row's
+/// placeholder, which only that list draws.
 fn own_content(tab: AgentsTab) -> &'static str {
     match tab {
-        AgentsTab::Channels => "New channel",
-        AgentsTab::Projects => "New project",
-        AgentsTab::Roster => "New agent",
-        AgentsTab::Bench => "New bench",
-        AgentsTab::Archive => "No archived agents.",
-        AgentsTab::Integrations => "Vault",
-        AgentsTab::Workflows => "New workflow",
+        AgentsTab::Channels => "Search channels",
+        AgentsTab::Projects => "Search projects",
+        AgentsTab::Roster => "Search agents",
+        AgentsTab::Bench => "Search benchmarks",
+        AgentsTab::Archive => "Search archive",
+        AgentsTab::Integrations => "Search integrations",
+        AgentsTab::Workflows => "Search workflows",
     }
 }
 
@@ -95,19 +95,27 @@ fn every_tab_shows_its_own_list_and_no_other_tabs_heading() {
 }
 
 #[test]
-fn a_pinned_row_takes_the_panels_last_row() {
-    for tab in AgentsTab::ALL
-        .into_iter()
-        .filter(|&tab| tab != AgentsTab::Archive)
-    {
+fn every_tab_leads_with_its_search_row_and_pins_no_new_row() {
+    for tab in AgentsTab::ALL {
         let (_, panel) = shown(tab);
-        let last = panel.body.last().expect("a body");
+        let first = panel.body.first().expect("a body");
         assert!(
-            last.contains(own_content(tab)),
-            "{tab:?}'s pinned row is the last: {:#?}",
+            first.contains(own_content(tab)) && first.contains('⌕'),
+            "{tab:?}'s search row is the first: {:#?}",
             panel.body
         );
+        assert!(
+            !panel.body.iter().any(|row| row.contains("New ")),
+            "{tab:?} pins no new row: {:#?}",
+            panel.body
+        );
+        let plus = first.trim_end().ends_with('+');
+        let makes = !matches!(tab, AgentsTab::Archive | AgentsTab::Integrations);
+        assert_eq!(plus, makes, "{tab:?}'s search row ends in +: {first:?}");
     }
+    let (_, panel) = shown(AgentsTab::Integrations);
+    let last = panel.body.last().expect("a body");
+    assert!(last.contains("Vault"), "› Vault stays pinned: {last:?}");
 }
 
 /// The bar's labelled tabs (long or short) and icons, with where each

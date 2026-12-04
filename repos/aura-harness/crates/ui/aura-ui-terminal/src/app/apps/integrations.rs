@@ -16,6 +16,7 @@
 use super::super::{contains, App, AppState, NotificationType};
 use super::vault::{VaultAsk, VaultState};
 use crate::app::context_menu::MenuItem;
+use crate::app::list_search::{shown_indices, shown_position, SearchList};
 use crate::app::wheel_views::WheelList;
 use crate::events::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
@@ -140,15 +141,25 @@ impl App {
         self.areas.integration_rows = Some(area);
     }
 
+    /// The integrations the list shows, by index: those whose name holds
+    /// its search, all of them without one.
+    #[must_use]
+    pub(crate) fn shown_integrations(&self) -> Vec<usize> {
+        let needle = self.search_needle(SearchList::Integrations);
+        shown_indices(&self.integrations.rows, needle.as_deref(), |row| &row.name)
+    }
+
     /// The first row to show in a list `visible` rows tall: where the
     /// wheel left it while the highlight stays, else moved as little as
-    /// needed to show the highlight.
+    /// needed to show the highlight, among the integrations shown.
     pub(crate) fn sync_integrations_scroll(&mut self, visible: usize) -> usize {
+        let shown = self.shown_integrations();
         let list = &self.integrations;
+        let at = shown_position(&shown, list.selected, list.rows.len());
         let first = self.panels.wheel.place(
             WheelList::Integrations,
-            (list.scroll, list.selected),
-            (visible, list.rows.len()),
+            (list.scroll, at),
+            (visible, shown.len()),
         );
         self.integrations.scroll = first;
         first
@@ -168,8 +179,8 @@ impl App {
             .areas
             .integration_rows
             .filter(|&rows| contains(Some(rows), column, row))?;
-        let index = self.integrations.scroll + usize::from(row - rows.y);
-        (index < self.integrations.rows.len()).then_some(index)
+        let at = self.integrations.scroll + usize::from(row - rows.y);
+        self.shown_integrations().get(at).copied()
     }
 
     /// The tab came to the front: ask for the list again.

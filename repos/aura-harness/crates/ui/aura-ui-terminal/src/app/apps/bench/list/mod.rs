@@ -1,5 +1,5 @@
-//! BENCH's list: every benchmark, newest first, then "+ New bench",
-//! which the panel pins to its bottom row. A benchmark unfolds over the
+//! BENCH's list: every benchmark, newest first, then the search row's
+//! "+", which opens the form for a new bench. A benchmark unfolds over the
 //! agents that work for it, the ones listed under its own agent (whose id
 //! it shares) in the projects list or, once archived, the Archive: an
 //! agent per arm, which only labels the runs under it, then the runs and
@@ -16,6 +16,7 @@
 
 use super::{BenchMode, BenchRequest};
 use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
+use crate::app::list_search::{name_matches, SearchList};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App};
 use crate::events::{starts_project, AgentSummary, BenchStatus};
@@ -29,13 +30,13 @@ pub enum BenchRow {
     Bench(usize),
     /// An agent of an unfolded benchmark
     Agent(BenchAgent),
-    /// "+ New bench", pinned under the others
+    /// The search row's "+", over the others
     New,
 }
 
 /// Rows each item of the list takes on screen: its name, then its
 /// detail. The wheel, the pointer and the highlight all move by item;
-/// "+ New bench", pinned, is the one item on a single row.
+/// the search row over them is one row.
 pub(crate) const BENCH_ROWS: usize = 2;
 
 /// An agent that works for a benchmark, where the list finds it.
@@ -68,11 +69,20 @@ const fn takes_highlight(row: BenchRow) -> bool {
 }
 
 impl App {
-    /// BENCH's list as drawn, "+ New bench" last.
+    /// BENCH's list as drawn, the search row's "+" (a new bench) last.
+    /// While the search filters it, only the benchmarks whose name or
+    /// title holds the query are listed, each with its unfolded agents.
     #[must_use]
     pub fn bench_rows(&self) -> Vec<BenchRow> {
+        let needle = self.search_needle(SearchList::Bench);
         let mut rows = Vec::with_capacity(self.bench.benches.len() + 1);
         for (bench, view) in self.bench.benches.iter().enumerate() {
+            let matches = |needle: &String| {
+                name_matches(needle, &view.name) || name_matches(needle, &view.title)
+            };
+            if !needle.as_ref().is_none_or(matches) {
+                continue;
+            }
             rows.push(BenchRow::Bench(bench));
             if !self.bench.unfolded.contains(&view.id) {
                 continue;
@@ -224,7 +234,7 @@ impl App {
 
     /// Row of the list for what the chat panel shows: its benchmark's,
     /// its agent's (or the benchmark's while folded over it), or
-    /// "+ New bench" for the form.
+    /// the search row's "+" for the form.
     #[must_use]
     pub(crate) fn shown_bench_row(&self) -> Option<usize> {
         let mode = self.bench.mode.as_ref()?;
@@ -238,8 +248,8 @@ impl App {
     }
 
     /// Keep the list's highlight inside the `visible_rows` items that fit
-    /// (each [`BENCH_ROWS`] rows tall). "+ New bench" is pinned below
-    /// them, so it never scrolls.
+    /// (each [`BENCH_ROWS`] rows tall). The search row's "+" is over them,
+    /// so it never scrolls.
     pub(crate) fn sync_bench_list_scroll(&mut self, visible_rows: usize) {
         let rows = self.bench_rows();
         let selected = self.highlighted_bench_row(&rows);
@@ -255,7 +265,7 @@ impl App {
         self.bench.rows_area = Some(area);
     }
 
-    /// Record where "+ New bench" was drawn this frame.
+    /// Record where the search row's "+" was drawn this frame.
     pub(crate) fn set_new_bench_area(&mut self, area: Rect) {
         self.bench.new_bench_area = Some(area);
     }
