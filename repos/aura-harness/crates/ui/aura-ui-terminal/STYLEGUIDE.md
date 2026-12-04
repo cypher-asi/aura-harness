@@ -780,6 +780,11 @@ What the rows are depends on what the tab shows:
   - **Under test:** a running merge's icon column is the spinner, `muted`,
     as a working member's is, in place of its dot; IN FLIGHT marks it
     the same until it goes silent, and the to-do drawer's merge row too.
+  - **In flight:** IN FLIGHT, pinned under the list while a merge waits
+    or runs, sits under a `─` rule in the panel's border color
+    (`chrome::render_divider`), joined to the side borders as `├`/`┤`
+    while the panel's borders are on and kept without them while off.
+    With nothing in flight the section and its rule are gone.
   - **Detail:** a click on an entry off its links highlights it and opens
     it over the chat, as a member's row opens that member's chat; QUEUE
     keeps its list beside it. The chat's bar reads `MERGE Q830
