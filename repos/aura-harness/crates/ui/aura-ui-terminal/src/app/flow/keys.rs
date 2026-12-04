@@ -128,7 +128,7 @@ impl App {
 impl FlowState {
     /// Keys of the GRAPH tab's canvas that move the selection or the view.
     fn handle_move_key(&mut self, code: KeyCode) -> bool {
-        let page = self.view.map_or(1.0, |view| {
+        let page = self.viewport.view().map_or(1.0, |view| {
             f32::from(view.area.height.saturating_sub(2).max(1)) / self.zoom()
         });
         match code {

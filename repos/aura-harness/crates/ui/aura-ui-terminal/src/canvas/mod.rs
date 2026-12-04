@@ -9,6 +9,9 @@
 //! - [`editor`]: selection, hover, drag, connect, pan and zoom
 //! - [`run`]: a workflow's runs and their steps
 //! - [`term`]: the canvas in a terminal
+//! - [`viewport`]: where any canvas of cells is looked at (pan, zoom, the
+//!   cells it was drawn in and whether a front end draws it); the GRAPH
+//!   and SWARM tabs' canvases hold one
 
 pub mod core;
 pub mod editor;
@@ -18,6 +21,7 @@ pub mod route;
 pub mod run;
 pub mod term;
 pub mod view;
+pub mod viewport;
 
 pub use editor::{Editor, Gesture, Selected};
 pub use graph::{AgentStep, Edge, Edit, EditError, Graph, Node, NodeKind, Placement, Trigger};

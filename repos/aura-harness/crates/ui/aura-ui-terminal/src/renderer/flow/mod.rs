@@ -28,6 +28,7 @@ use super::side_list::render_empty;
 use super::text::display_width;
 use crate::app::flow::layout::{FlowLayout, Wire, CARD_WIDTH};
 use crate::app::flow::{FlowMode, FlowState, FlowView};
+use crate::canvas::viewport::Viewport;
 use crate::components::{truncate_record_info, IconView};
 use crate::{App, Theme};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
@@ -100,15 +101,7 @@ fn render_canvas(frame: &mut Frame, inner: Rect, app: &mut App, theme: &Theme) -
         .set_view(Some(FlowView { area: inner, pan }), hosted);
     let first = (cell_of(pan.0), cell_of(pan.1));
     if hosted {
-        let buffer = frame.buffer_mut();
-        for y in inner.top()..inner.bottom() {
-            for x in inner.left()..inner.right() {
-                if let Some(cell) = buffer.cell_mut((x, y)) {
-                    cell.reset();
-                    cell.set_skip(true);
-                }
-            }
-        }
+        Viewport::mark_hosted(frame.buffer_mut(), inner);
     } else {
         let flow = app.flow();
         Canvas {
