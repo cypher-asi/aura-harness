@@ -65,10 +65,19 @@ pub(crate) enum RowAction {
     NotifyAfter,
 }
 
+impl RowAction {
+    /// Whether the row does something once, as a button does, rather
+    /// than step a value: signing in or out and the account's details.
+    pub(crate) const fn is_command(self) -> bool {
+        matches!(self, Self::SignIn | Self::SignOut | Self::AccountDetails)
+    }
+}
+
 /// What kind of row it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowKind {
-    /// A group's name, in muted capitals
+    /// A group's name, drawn as a `ListHeading` (which writes it in
+    /// capitals)
     Heading,
     /// A fact that can't be changed here
     Info,
@@ -88,7 +97,7 @@ pub(crate) struct PageRow {
 impl PageRow {
     pub(crate) fn heading(label: &str) -> Self {
         Self {
-            label: label.to_uppercase(),
+            label: label.to_string(),
             value: String::new(),
             tone: Value::Quiet,
             kind: RowKind::Heading,

@@ -286,15 +286,18 @@ above it runs the full height of the column.
   ⌂    ☺▓   ⚙     qwen3:4b · auto thinking   ● Ready
 ```
 
-- **Cells**: each is the icon's own two columns on one row. A cell is
-  about twice as tall as it is wide, so that is the grid's square, and
-  every icon's cell is the same size. A front end painting the icon
-  draws it square in the middle of the cell, over its second column,
-  which is left blank. The cells are three blank columns apart. A cell
+- **Cells**: each is the design system's square icon-only button
+  (`Button::square`, `ButtonSize::Square`): the icon's own two columns
+  on one row, with no padding. A cell is about twice as tall as it is
+  wide, so that is the grid's square, and every icon's cell is the same
+  size. A front end painting the icon draws it at the small icon's size
+  (`IconSize::Small.pixels`) in the middle of the cell, over its second
+  column, which is left blank. The cells are three blank columns apart. A cell
   the lane can't fit is left out.
-- **Colors**: the app in front takes the accent (`success`), the others
-  `muted`. The pointer fills its cell with `surface_hover`, the same as
-  a list row.
+- **Colors**: a button's. At rest the icon is `muted` on no fill; under
+  the pointer it takes the button's hover (`list_primary` on
+  `surface_hover`). The app in front stays in the accent (`success`),
+  under the pointer too.
 - **No text on hover**: the pointer on an icon only fills its cell; the
   dock writes no name or tooltip beside it, and a click on a gap
   switches nothing.
@@ -312,8 +315,8 @@ above it runs the full height of the column.
 - Hovering an icon shows no text beside it (RUS281): the icons speak for
   themselves, and the shortcuts and `/help` name the apps.
 - Two columns by one row is the dock's square: square to within a pixel
-  or two at every font size. A pixel-exact square box can replace it
-  when the shared square icon button lands.
+  or two at every font size, and the icon inside it is drawn exactly
+  square at the small icon's size (RUS287).
 
 ### Panel Headers
 
