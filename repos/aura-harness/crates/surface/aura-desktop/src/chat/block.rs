@@ -259,6 +259,7 @@ impl Cursor<'_, '_> {
     /// Rows laid out in cells, through the grid's brush.
     fn mono_rows(&mut self, lines: &[Line<'static>]) {
         self.toggle_spot(lines);
+        self.row_copy_spots();
         self.cells_spots(lines);
         let mut out = std::mem::take(&mut self.out);
         self.y += self.pen.mono(lines, self.y, &mut out);

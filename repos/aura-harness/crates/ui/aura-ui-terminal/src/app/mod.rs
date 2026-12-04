@@ -100,6 +100,8 @@ mod scroll;
 pub(crate) mod scrollbar;
 mod selection;
 mod selection_state;
+mod sent_top;
+pub(crate) use sent_top::ChatFit;
 mod session;
 mod settings;
 pub(crate) mod shell;

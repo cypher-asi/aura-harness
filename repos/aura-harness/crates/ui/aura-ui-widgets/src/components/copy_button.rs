@@ -1,6 +1,7 @@
 //! The standard copy button, in two variants: one labelled `Copy` and
 //! one that is the copy icon alone. A click copies at once and the
-//! button says so straight away, `✓ Copied` or `✓`, until
+//! button says so straight away with Carbon's check mark
+//! ([`Icon::Checkmark`], `✓` in a terminal), `✓ Copied` or `✓`, until
 //! [`crate::design::COPIED_FLASH`] has passed and it reverts. Both states
 //! take the same columns, so nothing beside the button moves.
 //!
@@ -32,8 +33,9 @@ pub enum CopyVariant {
     IconOnly,
 }
 
-/// The check a copy button shows once it copied.
-pub const COPIED_MARK: &str = "✓";
+/// The check a copy button shows once it copied, as a terminal draws it:
+/// [`Icon::Checkmark`]'s fallback.
+pub const COPIED_MARK: &str = Icon::Checkmark.fallback();
 
 /// The words a labelled copy button shows, at rest and once it copied.
 const LABELS: (&str, &str) = ("Copy", "Copied");
@@ -98,11 +100,11 @@ impl CopyButton {
         match self.variant {
             CopyVariant::Labeled => (
                 ButtonContent::IconLabel(Icon::Copy, LABELS.0.to_owned()),
-                ButtonContent::Mark(COPIED_MARK, Some(LABELS.1.to_owned())),
+                ButtonContent::IconLabel(Icon::Checkmark, LABELS.1.to_owned()),
             ),
             CopyVariant::IconOnly => (
                 ButtonContent::Icon(Icon::Copy),
-                ButtonContent::Mark(COPIED_MARK, None),
+                ButtonContent::Icon(Icon::Checkmark),
             ),
         }
     }
@@ -159,6 +161,15 @@ mod tests {
         let icon = CopyButton::new(CopyVariant::IconOnly, ButtonSize::Small);
         assert_eq!(icon.text(false), " ⧉ ");
         assert_eq!(icon.with_copied(true).text(false), " ✓ ");
+    }
+
+    #[test]
+    fn a_front_end_that_draws_icons_gets_carbons_check() {
+        let check = Icon::Checkmark.hosted();
+        let labeled = CopyButton::new(CopyVariant::Labeled, ButtonSize::Small).with_copied(true);
+        assert_eq!(labeled.text(true).trim(), format!("{check} Copied"));
+        let icon = CopyButton::new(CopyVariant::IconOnly, ButtonSize::Small).with_copied(true);
+        assert_eq!(icon.text(true).trim(), check);
     }
 
     #[test]

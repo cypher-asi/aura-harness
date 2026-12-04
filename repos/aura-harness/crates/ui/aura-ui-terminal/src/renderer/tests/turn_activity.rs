@@ -369,6 +369,9 @@ fn test_policy_decisions_fold_into_their_tool_calls() {
         tool: "write_file".to_string(),
         decision: "denied by user.off".to_string(),
     });
+    // The message sent heads the view, the opened steps under it: the
+    // notice at the end is below, where End goes.
+    app.scroll_chat_to_bottom();
     let rows = render_rows(&mut app, 120).join("\n");
     assert!(
         rows.contains("policy: write_file denied by user.off"),

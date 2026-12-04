@@ -323,12 +323,16 @@ impl App {
             return;
         }
         if panel == Pane::Chat
-            && (self.remove_attachment_at(column, row)
-                || self.open_image_at(column, row)
-                || self.copy_code_at(column, row))
+            && (self.remove_attachment_at(column, row) || self.open_image_at(column, row))
         {
             self.clear_selection();
             self.hover = None;
+            return;
+        }
+        // A code block's copy button stays lit while it shows the check.
+        if panel == Pane::Chat && self.copy_code_at(column, row) {
+            self.clear_selection();
+            self.hover = self.hover_target(column, row);
             return;
         }
         self.start_selection(panel, Position::new(column, row));
