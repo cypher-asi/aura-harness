@@ -36,5 +36,6 @@ mod runner_start;
 mod scan;
 mod support;
 mod target_and_worktree;
+mod tree;
 mod union_conflicts;
 mod watchdog;

@@ -56,6 +56,8 @@ pub(crate) struct ChannelChat {
     /// ([`aura_store_db::ChannelStore::seen`]), so a restart doesn't
     /// repeat what the coordinator already read.
     last_seen_ms: Mutex<HashMap<AgentId, u64>>,
+    /// What members surfaced in their channels lately, and posts waiting
+    pub(in crate::event_loop::channels) surfaced: super::surface::Surfaced,
 }
 
 /// A user post a member was asked to answer.
@@ -338,6 +340,31 @@ pub(crate) async fn post_note(
     if let Some(post) = append(hub, channel_id, new).await {
         send_post(commands, hub, author, &post).await;
     }
+}
+
+/// Store `text` as a post of `member` in channel `channel_id`, which
+/// `coordinator` runs, and show it in the coordinator's chat, the
+/// channel's own: what a member surfaced ([`super::surface`]). Returns
+/// whether it was stored; why not is logged.
+pub(crate) async fn post_from_member(
+    hub: &AgentHub,
+    channel_id: &str,
+    (coordinator, member): (AgentId, AgentId),
+    text: String,
+) -> bool {
+    let new = NewPost {
+        author: PostAuthor::Agent(member),
+        text,
+        mentions: Vec::new(),
+        reply_to: None,
+        at_ms: now_ms(),
+        planner: None,
+    };
+    let Some(post) = append(hub, channel_id, new).await else {
+        return false;
+    };
+    send_post(hub.commands(), hub, coordinator, &post).await;
+    true
 }
 
 /// Append `new` to channel `channel_id`; `None` when it fails (logged).

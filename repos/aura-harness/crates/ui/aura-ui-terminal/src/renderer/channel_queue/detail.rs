@@ -203,15 +203,17 @@ fn failure_first(info: &mut Info<'_>, entry: &MergeEntryView, theme: &Theme) {
     }
 }
 
-/// The `Agent` fact: a link to the agent that pushed the entry when the
-/// app can open it, plain text otherwise.
+/// The `Agent` fact: a link to the agent that pushed the entry, by its
+/// code as the list shows it, when the app can open it; the label as the
+/// queue gave it, plain, otherwise.
 fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>) {
-    let Some(id) = marks.look.agents.and_then(|ids| ids.get(agent)) else {
+    let Some(known) = marks.look.agents.and_then(|agents| agents.get(agent)) else {
         info.fact("Agent", agent, Value::Plain);
         return;
     };
     let hovered = marks.next_hovered();
-    let line = info.agent_link_fact("Agent", agent, hovered);
+    let line = info.agent_link_fact("Agent", known.shown(agent), hovered);
+    let id = &known.id;
     marks.links.push((line, format!("{AGENT_LINK_SCHEME}{id}")));
 }
 

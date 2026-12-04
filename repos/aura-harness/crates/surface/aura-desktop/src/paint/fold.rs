@@ -15,12 +15,15 @@
 //! ([`Fold::was_tops`]), not from where this frame would put them: a list
 //! whose rows change height with it, as a band does when headings come
 //! or go, starts from exactly what was on screen.
+//!
+//! The native chat is painted by the window, not in these rows: its
+//! bottom edge rides on the row under its body instead, as far as
+//! [`row_shift`] says that row is drawn from where it is now
+//! (`chat::paint::ride`).
 
-use super::{bands, View};
-use crate::geom::{Point, Rectangle};
+use super::columns::{grid_origin, row_top, PanelColumns};
+use super::View;
 use crate::scene::Quad;
-use crate::shapes::{self, Side};
-use crate::tab_bar;
 use std::ops::Range;
 
 /// A list part way between its length before the click and its length now.
@@ -40,8 +43,13 @@ pub struct Fold<'a> {
     /// then the bottom of the last, in window pixels ([`row_tops`]).
     /// Empty, they are taken as this frame's.
     pub was_tops: &'a [i32],
+    /// The grid row a notice under `rows` starts on: nothing moving is
+    /// painted from its top down, so it stays as it is
+    pub notice: Option<u16>,
     /// How far along it is: 0 as before the click, 1 as now
     pub at: f32,
+    /// The motion it runs on, which tells one fold from the next
+    pub motion: aura_ui::design::FoldMotion,
 }
 
 /// Draw `quads`, just painted for `view`, `fold.at` of the way from the
@@ -53,15 +61,20 @@ pub(super) fn apply(quads: &mut Vec<Quad>, view: &View<'_>, fold: &Fold<'_>) {
     let rows: Vec<Option<u16>> = quads.iter().map(|&quad| lines.row_of(quad)).collect();
     let ink = Ink::new(&lines, &rows, fold);
     let morph = Morph::new(&lines, fold, &ink);
+    let floor = fold.notice.map(|row| {
+        let top = (f32::from(row) * view.metrics.cell.height).round() as i32;
+        lines.origin + top
+    });
+    let place = |place: Option<Place>| place.map(|place| place.above(floor));
     let mut kept = Vec::with_capacity(quads.len() + fold.gone.len());
     for (quad, row) in quads.drain(..).zip(rows) {
         match row {
-            Some(row) => kept.extend(morph.now(row).and_then(|place| place.put(quad))),
+            Some(row) => kept.extend(place(morph.now(row)).and_then(|place| place.put(quad))),
             None => kept.push(quad),
         }
     }
     for &(row, quad) in fold.gone {
-        kept.extend(morph.before(row).and_then(|place| place.put(quad)));
+        kept.extend(place(morph.before(row)).and_then(|place| place.put(quad)));
     }
     *quads = kept;
 }
@@ -113,6 +126,30 @@ impl Ink {
     }
 }
 
+/// How many pixels lower than this frame puts it `fold` draws grid row
+/// `at.y`, as its quads are moved: `None` when the row is outside the
+/// fold's rows or `at.x` outside its columns, or the row is not one both
+/// frames have.
+pub(crate) fn row_shift(
+    view: &View<'_>,
+    fold: &Fold<'_>,
+    at: ratatui::layout::Position,
+) -> Option<i32> {
+    if !fold.columns.contains(&usize::from(at.x)) || !fold.rows.contains(&at.y) {
+        return None;
+    }
+    let lines = Lines::new(view, &fold.columns, fold.rows.clone())?;
+    let old = Before::new(fold.was_tops, &lines);
+    let index = usize::from(at.y - fold.rows.start);
+    let pair = (pairs(fold, &lines, &old).into_iter()).find(|&(_, is)| is == index)?;
+    let shifts = Shifts {
+        lines: &lines,
+        old: &old,
+        ahead: 1.0 - fold.at.clamp(0.0, 1.0),
+    };
+    Some(shifts.of(pair))
+}
+
 /// Where `view` paints `rows` inside `columns`: each one's top, then the
 /// bottom of the last, in window pixels; empty when nothing moves there.
 pub(crate) fn row_tops(view: &View<'_>, columns: &Range<usize>, rows: Range<u16>) -> Vec<i32> {
@@ -149,6 +186,18 @@ struct Place {
 }
 
 impl Place {
+    /// Cut to above pixel row `floor`, when there is one.
+    fn above(self, floor: Option<i32>) -> Self {
+        let Some(floor) = floor else {
+            return self;
+        };
+        let (top, bottom) = self.clip.unwrap_or((i32::MIN, floor));
+        Self {
+            clip: Some((top, bottom.min(floor))),
+            ..self
+        }
+    }
+
     fn put(self, quad: Quad) -> Option<Quad> {
         let moved = if self.dy == 0 {
             quad
@@ -346,12 +395,8 @@ struct Lines {
     /// The top of each moving row, then the bottom of the last, in window
     /// pixels
     tops: Vec<i32>,
-    /// The window's pixel columns the moving columns span
-    left: i32,
-    right: i32,
-    /// The pixel columns of the upright lines down the two border
-    /// columns, light or heavy
-    borders: [Range<i32>; 2],
+    /// Where the moving columns are painted
+    columns: PanelColumns,
     /// The top of the grid's first row, and a grid row's height
     origin: i32,
     cell: i32,
@@ -365,31 +410,19 @@ impl Lines {
         if rows.is_empty() || columns.is_empty() {
             return None;
         }
-        let metrics = view.metrics;
-        let (origin_x, origin) = grid_origin(view);
+        let (_, origin) = grid_origin(view);
         let x = u16::try_from(columns.start).ok()?;
-        let grid = (view.cells, usize::from(view.cols));
         let mut tops: Vec<i32> = Vec::with_capacity(rows.len() + 1);
         for y in rows.start..=rows.end {
-            let top = origin + bands::row_top(view.bands, metrics, grid, x, y);
+            let top = row_top(view, x, y);
             tops.push(tops.last().map_or(top, |&last| top.max(last)));
         }
-        let cell = (metrics.cell.height as i32).max(1);
+        let cell = (view.metrics.cell.height as i32).max(1);
         let tallest = tops.windows(2).map(|w| w[1] - w[0]).max().unwrap_or(cell);
-        let x_at = |column: usize| origin_x + column as f32 * metrics.cell.width;
-        let line = |column: usize| {
-            let at = Point::new(x_at(column), 0.0);
-            let cell = Rectangle::new(at, metrics.cell);
-            let span = |c| shapes::upright_line(c, cell, Side::Left).unwrap_or_default();
-            let ((x0, x1), (heavy0, heavy1)) = (span('│'), span('┃'));
-            x0.min(heavy0) as i32..x1.max(heavy1) as i32
-        };
         Some(Self {
             start: rows.start,
             tops,
-            left: x_at(columns.start).round() as i32,
-            right: x_at(columns.end).round() as i32,
-            borders: [line(columns.start), line(columns.end.saturating_sub(1))],
+            columns: PanelColumns::of(view, columns),
             origin,
             cell,
             max_h: u32::try_from(tallest + cell / 2 + 8).unwrap_or(u32::MAX),
@@ -422,13 +455,7 @@ impl Lines {
         if quad.w == 0 || quad.h == 0 || quad.h > self.max_h {
             return None;
         }
-        let cx = quad.x.saturating_add_unsigned(quad.w / 2);
-        if cx < self.left || cx >= self.right {
-            return None;
-        }
-        let span = quad.x..quad.x.saturating_add_unsigned(quad.w);
-        let on_line = |line: &Range<i32>| line.start <= span.start && span.end <= line.end;
-        if quad.h > quad.w && self.borders.iter().any(on_line) {
+        if !self.columns.holds_middle(quad) || self.columns.is_border_stroke(quad) {
             return None;
         }
         let cy = quad.y.saturating_add_unsigned(quad.h / 2);
@@ -442,15 +469,6 @@ impl Lines {
         let index = index.saturating_sub(1).min(self.len() - 1);
         u16::try_from(index).ok().map(|index| self.start + index)
     }
-}
-
-/// The window's x of the grid's left edge, and the y of its first row.
-fn grid_origin(view: &View<'_>) -> (f32, i32) {
-    let metrics = view.metrics;
-    let bar = tab_bar::height(&metrics);
-    let area = crate::geom::Size::new(view.size.width, (view.size.height - bar).max(0.0));
-    let origin = metrics.origin(area, view.cols);
-    (origin.x, (bar + origin.y) as i32)
 }
 
 #[cfg(test)]

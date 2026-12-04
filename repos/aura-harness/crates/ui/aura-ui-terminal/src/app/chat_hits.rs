@@ -143,6 +143,7 @@ impl App {
                 };
                 message.show_more(section);
             }
+            ToggleTarget::Plan(id) => return self.open_plan_card(id),
         }
         true
     }

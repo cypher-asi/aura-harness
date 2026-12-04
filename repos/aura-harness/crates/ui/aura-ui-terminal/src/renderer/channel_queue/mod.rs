@@ -90,9 +90,9 @@ pub(super) struct QueueLook<'a> {
     pub now: DateTime<Local>,
     pub hovered_link: Option<QueueLink>,
     pub hovered_time: Option<usize>,
-    /// The agent each entry's agent label opens, by id; an entry whose
-    /// label isn't here shows it plain
-    pub agents: Option<&'a HashMap<String, String>>,
+    /// The agent each entry's agent label opens, by label, with the code
+    /// it is shown by; an entry whose label isn't here shows it plain
+    pub agents: Option<&'a HashMap<String, agents::QueueAgent>>,
     /// The spinner's frame a merge under test shows for its dot; `None`
     /// draws the dot
     pub spinner: Option<&'static str>,
@@ -237,7 +237,7 @@ pub(super) fn render_channel_queue(
 
 /// What QUEUE is drawn for now: the pointer's link or time, and the
 /// agents its entries' agent codes open.
-fn look_now<'a>(app: &App, agents: &'a HashMap<String, String>) -> QueueLook<'a> {
+fn look_now<'a>(app: &App, agents: &'a HashMap<String, agents::QueueAgent>) -> QueueLook<'a> {
     QueueLook {
         hovered_link: match app.hover() {
             Some(HoverTarget::ChannelQueueLink(key)) => Some(key),

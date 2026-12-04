@@ -215,6 +215,69 @@ async fn without_integrations_a_call_says_so() {
     assert!(refused.error.unwrap().contains("no integrations"));
 }
 
+/// The app's own tools: one, answering every call with `"app"`.
+struct AppTools;
+
+#[async_trait::async_trait]
+impl HubIntegrations for AppTools {
+    fn tools_for(&self, _agent: &str) -> Vec<HubTool> {
+        vec![tool("post_to_channel")]
+    }
+
+    async fn call(
+        &self,
+        _agent: &str,
+        _tool: &str,
+        _args: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        Ok(serde_json::json!("app"))
+    }
+}
+
+#[test]
+fn the_apps_own_tools_are_listed_beside_the_integrations() {
+    let agent = AgentId::new([5; 32]);
+    let (hub, _rx, _dir) = linked(agent);
+    hub.set_app_tools(Arc::new(AppTools));
+    let names = |hub: &CloudHub| -> Vec<String> {
+        hub.integration_tools(&agent.to_hex(), &[])
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect()
+    };
+    assert_eq!(names(&hub), ["post_to_channel"], "without integrations too");
+    hub.set_integrations(Arc::new(Fake::default()));
+    assert_eq!(
+        names(&hub),
+        ["runpod_list_pods", "runpod_stop_pod", "post_to_channel"]
+    );
+}
+
+#[tokio::test]
+async fn a_call_runs_on_whichever_source_offers_its_tool() {
+    let agent = AgentId::new([5; 32]);
+    let (hub, mut rx, _dir) = linked(agent);
+    let fake = Arc::new(Fake::default());
+    hub.set_integrations(Arc::clone(&fake) as Arc<dyn HubIntegrations>);
+    hub.set_app_tools(Arc::new(AppTools));
+    hub.take_integration_call(
+        &agent.to_hex(),
+        call(agent, 1, "post_to_channel", serde_json::json!({})),
+    );
+    assert_eq!(
+        answer(&mut rx).await.into_result(),
+        Ok(serde_json::json!("app"))
+    );
+    assert_eq!(fake.calls.load(Ordering::SeqCst), 0);
+    let args = serde_json::json!({"limit": 1});
+    hub.take_integration_call(
+        &agent.to_hex(),
+        call(agent, 2, "runpod_list_pods", args.clone()),
+    );
+    assert_eq!(answer(&mut rx).await.into_result(), Ok(args));
+    assert_eq!(fake.calls.load(Ordering::SeqCst), 1);
+}
+
 #[test]
 fn the_turns_request_carries_the_tools() {
     let ask = TurnAsk::default();

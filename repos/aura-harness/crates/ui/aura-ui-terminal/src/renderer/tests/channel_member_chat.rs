@@ -3,7 +3,7 @@ use super::*;
 
 /// [`channels_app`] with a live event channel, so agents come on screen,
 /// `#zode`'s coordinator on it and its worker coded `WK7`.
-fn channels_app_with_events() -> (
+pub(super) fn channels_app_with_events() -> (
     crate::App,
     tokio::sync::mpsc::Receiver<crate::events::UiEvent>,
 ) {
@@ -132,7 +132,7 @@ fn click_worker_row(app: &mut crate::App) {
 /// [`channels_app_with_events`] with the worker's chat opened by a click
 /// on its MEMBERS row, and the receiver that keeps the session's end
 /// open.
-fn worker_chat_app() -> (
+pub(super) fn worker_chat_app() -> (
     crate::App,
     tokio::sync::mpsc::Receiver<crate::events::UiEvent>,
 ) {

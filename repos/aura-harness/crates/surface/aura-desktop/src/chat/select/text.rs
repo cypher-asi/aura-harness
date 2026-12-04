@@ -62,7 +62,7 @@ pub fn parts(block: &ChatBlock) -> Vec<Part> {
                     push(row, text, "\n");
                 }
             }
-            Element::Attachments(_) => {}
+            Element::Attachments(_) | Element::PlanCard(_) => {}
             Element::Notice(spans) => push(0, format!("{NOTICE_MARK}{}", joined(spans)), ""),
             Element::Error(spans) => push(0, format!("{ERROR_MARK}{}", joined(spans)), ""),
             Element::Meta(meta) => push(0, meta.clone(), ""),

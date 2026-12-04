@@ -7,7 +7,7 @@ use crate::tab_bar::Bar;
 use crate::text::TextSystem;
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color as TermColor, Style};
 
 const COLS: u16 = 20;
@@ -91,7 +91,9 @@ fn fold_of<'a>(was: &'a [Option<u16>], gone: &'a [(u16, Quad)], at: f32) -> Fold
         was,
         gone,
         was_tops: &[],
+        notice: None,
         at,
+        motion: aura_ui::design::FoldMotion::starting(std::time::Instant::now()),
     }
 }
 
@@ -166,6 +168,43 @@ fn a_row_closing_under_its_line_shrinks_and_pulls_the_rows_under_it_up() {
     let shut = at(1.0);
     assert!(fills(&shut, BLUE).is_empty());
     assert_eq!(fills(&shut, RED), [(child.0, 18)]);
+}
+
+#[test]
+fn nothing_moving_is_painted_over_a_notice_under_the_rows() {
+    let (open, [_, child, next]) = open_rows();
+    let closed = lines(&[(0, "line", GREEN), (1, "next", RED)]);
+    let gone = going(&open, 1);
+    let was = [Some(0), Some(2), Some(3), None];
+    // The notice starts on row 2, where the next row was before the click.
+    let floor = next.0;
+    let at = |at: f32, notice: Option<u16>| {
+        let fold = Fold {
+            notice,
+            ..fold_of(&was, &gone, at)
+        };
+        paint(&closed, Some(fold))
+    };
+    assert_eq!(fills(&at(0.0, None), RED), [next], "without it, row 2");
+    for step in [0.0, 0.5, 1.0] {
+        let quads = at(step, Some(2));
+        for (y, h) in fills(&quads, RED).into_iter().chain(fills(&quads, BLUE)) {
+            assert!(
+                y + h.cast_signed() <= floor,
+                "{step}: {y}+{h} reaches the notice"
+            );
+        }
+    }
+    assert_eq!(
+        fills(&at(0.0, Some(2)), BLUE),
+        [child],
+        "the row going stays"
+    );
+    assert_eq!(
+        fills(&at(0.5, Some(2)), RED),
+        [(child.0 + 9, 9)],
+        "cut at it"
+    );
 }
 
 #[test]
@@ -250,7 +289,7 @@ fn rows_in_a_stretched_list_move_as_tall_as_they_are_painted() {
             [0, 18, 45, 72, 72],
             "the band's two drawn rows are 27 pixels tall, the row it leaves blank none"
         );
-        let (left, top) = (lines.left as f32, first as f32);
+        let (left, top) = (lines.columns.left as f32, first as f32);
         let quad = |y: f32, h: f32| {
             Quad::solid(left + 2.0, top + y, left + 10.0, top + y + h, [1; 4]).expect("a quad")
         };
@@ -365,5 +404,39 @@ fn tops_of_another_length_are_left_for_this_frames() {
         assert_eq!(tops, lines.tops);
         let old = Before::new(&tops, &lines);
         assert_eq!(old.top(9), lines.top(4), "past the last, its bottom");
+    });
+}
+
+#[test]
+fn a_rows_shift_is_how_far_its_quads_are_moved() {
+    let (open, [_, _, next]) = open_rows();
+    let was = [Some(0), None, Some(1), Some(2)];
+    let red = Position::new(0, 2);
+    for at in [0.0, 1.0 / 3.0, 0.5, 1.0] {
+        let fold = fold_of(&was, &[], at);
+        let shift = with_view(&open, &[], None, |view| row_shift(view, &fold, red));
+        let painted = fills(&paint(&open, Some(fold_of(&was, &[], at))), RED);
+        assert_eq!(
+            shift.map(|dy| next.0 + dy),
+            painted.first().map(|fill| fill.0),
+            "at {at}"
+        );
+    }
+    let fold = fold_of(&was, &[], 0.0);
+    with_view(&open, &[], None, |view| {
+        assert_eq!(
+            row_shift(view, &fold, red),
+            Some(-18),
+            "a row up at the click"
+        );
+        let child = Position::new(0, 1);
+        assert_eq!(row_shift(view, &fold, child), None, "a row coming in");
+        let outside = Position::new(COLS, 2);
+        assert_eq!(row_shift(view, &fold, outside), None, "past the columns");
+        let shorter = Fold {
+            rows: 0..2,
+            ..fold.clone()
+        };
+        assert_eq!(row_shift(view, &shorter, red), None, "past the rows");
     });
 }

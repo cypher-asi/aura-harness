@@ -253,6 +253,7 @@ impl Cursor<'_, '_> {
                 self.prose(0, &[plain(meta, SANS, colors.muted)], 0.0);
             }
             Element::Mono(lines) => self.mono_rows(lines),
+            Element::PlanCard(card) => self.plan_card(card),
         }
     }
 

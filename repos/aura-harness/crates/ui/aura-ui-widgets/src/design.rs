@@ -49,6 +49,25 @@ pub fn button_done(theme: &Theme) -> Style {
     Style::default().fg(theme.colors.success)
 }
 
+/// A card's fill, such as the chat's plan card: a shade lighter than the
+/// chat behind it.
+#[must_use]
+pub const fn card_fill(theme: &Theme) -> Color {
+    theme.colors.surface
+}
+
+/// A card's fill under the pointer: the hover fill buttons take.
+#[must_use]
+pub const fn card_hover(theme: &Theme) -> Color {
+    theme.colors.surface_hover
+}
+
+/// A card's rounded border.
+#[must_use]
+pub const fn card_border(theme: &Theme) -> Color {
+    theme.colors.faint
+}
+
 /// A link: `rest` until the pointer is on it, then underlined, as the
 /// chat's links are.
 #[must_use]
@@ -91,6 +110,14 @@ mod tests {
         let theme = Theme::default();
         assert_eq!(button_hover(&theme).bg, Some(theme.colors.surface_hover));
         assert_eq!(button_text(&theme).bg, None);
+    }
+
+    #[test]
+    fn a_card_is_the_surface_lit_to_the_hover_fill_in_a_faint_border() {
+        let theme = Theme::default();
+        assert_eq!(card_fill(&theme), theme.colors.surface);
+        assert_eq!(card_hover(&theme), theme.colors.surface_hover);
+        assert_eq!(card_border(&theme), theme.colors.faint);
     }
 
     #[test]

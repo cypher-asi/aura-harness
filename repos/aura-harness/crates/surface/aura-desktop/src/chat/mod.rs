@@ -22,6 +22,7 @@ pub mod layout;
 mod look;
 mod paint;
 mod pixels;
+mod plan_card;
 mod rims;
 mod scroll;
 pub mod select;
@@ -30,7 +31,7 @@ mod tests;
 mod thumbs;
 
 pub use look::ChatColors;
-pub use paint::{ChatCanvas, ChatPainter};
+pub use paint::{BodyEdge, ChatCanvas, ChatPainter};
 pub use rims::GridCells;
 
 /// ` · 14:05`, when `at_ms` was sent, in local time.

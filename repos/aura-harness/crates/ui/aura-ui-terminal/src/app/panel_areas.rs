@@ -51,6 +51,9 @@ pub struct PanelAreas {
     pub new_project_row: Option<Rect>,
     /// The search row at the top of the agents panel's list
     pub list_search: Option<Rect>,
+    /// The cell the search row's caret stands in while keys go to it, as
+    /// last drawn
+    pub list_search_caret: Option<ratatui::layout::Position>,
     /// Header bar of the agents panel, up to its first icon
     pub agent_tabs: Option<Rect>,
     /// Where each of [`AgentsTab::ICON_TABS`] (ARCHIVE's box,
@@ -122,6 +125,10 @@ pub struct PanelAreas {
     pub side_tabs: Option<Rect>,
     /// HOST's icon, left of the bar's `*` button
     pub side_icon_tab: Option<Rect>,
+    /// The bar's other icon tabs, left of HOST's, in
+    /// [`crate::SidePanelTab::LEAD_ICONS`]' order: PROCESSES' pulse.
+    /// `None` for an icon not drawn
+    pub side_lead_icon_tabs: [Option<Rect>; crate::SidePanelTab::LEAD_ICONS.len()],
     /// Button at the right end of that bar that shows the whole
     /// project's items in its lists, or the active agent's
     pub side_scope: Option<Rect>,
@@ -155,6 +162,8 @@ pub struct PanelAreas {
     /// Scrollbar on the chat panel's right border, when its list
     /// overflows
     pub(crate) scrollbar: Option<scrollbar::ScrollbarArea>,
+    /// The rows of the Chat column the input box takes
+    pub(crate) input_slot: Option<super::input_slot::InputSlot>,
 }
 
 /// The tab of the header bar drawn at `bar` under a screen cell, laid out

@@ -76,6 +76,7 @@ impl App {
             MenuItem::OpenChat => "Open chat",
             MenuItem::RunLocal => "Run on this machine",
             MenuItem::RunCloud => "Run in the cloud",
+            MenuItem::QueueAction(action) => action.label,
             item => vault_or_text_label(item),
         }
     }

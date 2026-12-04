@@ -1,9 +1,9 @@
 //! The menus of list rows that do more than a click does: a workflow, a
 //! permanent agent and BENCH in the agents panel, a member and an INBOX
-//! thread in the Kernel panel, and a process, a REPO row, a TASKS row
-//! and a TRACE step in the side panel. A right click on a row highlights
-//! it and opens its menu there; each list says what its row's menu
-//! holds (its `*_menu_at`) and runs what is picked.
+//! thread in the Kernel panel, and a process, a REPO row, a TASKS row,
+//! a TRACE step and a QUEUE entry in the side panel. A right click on a
+//! row highlights it and opens its menu there; each list says what its
+//! row's menu holds (its `*_menu_at`) and runs what is picked.
 
 use super::{ContextMenu, MenuItem, MenuTarget};
 use crate::app::{AgentsTab, App, Pane, RecordsTab, SidePanelTab};
@@ -53,6 +53,7 @@ impl App {
             SidePanelTab::Repo => self.repo_menu_at(column, row),
             SidePanelTab::Tasks => self.task_menu_at(column, row),
             SidePanelTab::Trace => self.step_menu_at(column, row),
+            SidePanelTab::ChannelQueue => self.queue_menu_at(column, row),
             _ => None,
         }
     }
@@ -69,6 +70,7 @@ impl App {
             (MenuTarget::Repo(Some(url)), MenuItem::OpenPage) => self.open_link(&url),
             (MenuTarget::Repo(_), MenuItem::Reload) => self.request_repo(true),
             (MenuTarget::Task(row), _) => self.run_task_item(item, row),
+            (MenuTarget::Merge(id), _) => self.run_merge_item(item, &id),
             (MenuTarget::Step { run_id, node_id }, MenuItem::OpenInGraph) => {
                 self.open_step_in_graph(run_id, &node_id);
             }
