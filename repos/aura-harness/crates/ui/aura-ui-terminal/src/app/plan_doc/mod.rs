@@ -9,6 +9,7 @@
 //! own body under a title from its first heading or its file name.
 
 mod facts;
+mod follow;
 mod frontmatter;
 mod origin;
 mod parse;

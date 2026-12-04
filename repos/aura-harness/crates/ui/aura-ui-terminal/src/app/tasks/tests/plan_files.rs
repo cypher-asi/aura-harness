@@ -122,3 +122,35 @@ fn set_plan_marks_the_listed_plan() {
     assert!(list.is_current(&list.plans()[1]));
     assert_eq!(list.plans()[1].todos.len(), 2);
 }
+
+/// The states of the open plan document's todos.
+fn open_plan_states(app: &App) -> Vec<TodoState> {
+    let Some(DetailView::Plan(doc)) = app.detail_view() else {
+        panic!("the plan opens as a document");
+    };
+    doc.todos.iter().map(|todo| todo.state).collect()
+}
+
+/// The bug: a plan opened as a document kept the todos it read when it
+/// opened, unchecked, while the agent completed them.
+#[test]
+fn an_open_plan_follows_its_todos_as_the_agent_completes_them() {
+    let (mut app, dir) =
+        app_with_plan_file("---\nname: a\ntodos:\n- content: a 0\n- content: a 1\n---\n");
+    app.open_plan_doc(&dir.path().join(".aura/plans/a.plan.md"), None);
+    assert_eq!(open_plan_states(&app), [Todo, Todo]);
+
+    app.process_command(UiCommand::SetPlan(Some(plan("a", &[Done, Doing]))));
+    assert_eq!(open_plan_states(&app), [Done, Doing], "the plan row moved");
+
+    app.process_command(UiCommand::UpsertPlan(plan("a", &[Done, Done])));
+    assert_eq!(open_plan_states(&app), [Done, Done], "the TASKS copy moved");
+
+    app.process_command(UiCommand::UpsertPlan(plan("b", &[Todo, Todo])));
+    app.process_command(UiCommand::SetPlans(vec![plan("b", &[Todo, Todo])]));
+    assert_eq!(
+        open_plan_states(&app),
+        [Done, Done],
+        "another plan leaves it alone"
+    );
+}

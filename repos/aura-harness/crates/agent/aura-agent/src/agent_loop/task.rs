@@ -137,6 +137,8 @@ pub(crate) async fn run_task(
     Span::current().record("id", field::display(short_id(&task_id_str)));
 
     let mut state = LoopState::new(&ctx.agent.config, messages);
+    // A report the prompt carries closes its todo before any model call.
+    state.observe_arrived_reports(ctx.event_tx);
     state.build_baseline = ctx.executor.capture_build_baseline().await;
 
     log_task_start(ctx, task_id, &task_id_str);

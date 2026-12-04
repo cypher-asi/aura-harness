@@ -253,3 +253,44 @@ async fn a_cloud_members_plan_row_counts_its_steps_through_build_and_ship() {
     assert_eq!(kept.plan.progress(), (3, 3), "channel_tasks reads 3/3");
     assert_drawn(shown);
 }
+
+/// The plans `sent` shows in a TASKS tab, as `(closed, total)`.
+fn plans_upserted(sent: &[UiCommand]) -> Vec<(usize, usize)> {
+    sent.iter()
+        .filter_map(|command| match command {
+            UiCommand::UpsertPlan(plan) if plan.path == PLAN => Some(plan.progress()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The bug: the channel's TASKS tab kept a cloud member's plan at 0/3 the
+/// whole build, as only the member's own plan row heard of its steps.
+#[tokio::test]
+async fn the_channels_tasks_tab_follows_a_cloud_members_plan_as_it_builds() {
+    let (fixture, mut commands) = fixture();
+    let member = fixture.second;
+    let coordinator = channel_with_member(&fixture).await;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let (build, _) = plan_the_task(&mut state, &mut commands, member).await;
+
+    // The coordinator is on screen, its TASKS tab on the member's folder.
+    let folder = crate::event_loop::subagents::lock(&state.hub.registry)
+        .project_folder(member)
+        .expect("the member's project folder");
+    state.hub.record_panel.set(coordinator);
+    state.hub.factory.tasks.send_all(coordinator, &folder).await;
+    let _ = sent_to(&mut commands, coordinator);
+
+    state.hub.factory_flows.note_prompt(member, &build);
+    stream_the_build(&fixture, &state, member).await;
+    let sent = sent_to(&mut commands, coordinator);
+    assert_eq!(plans_upserted(&sent), [(1, 3), (2, 3), (3, 3)]);
+
+    let list_input = serde_json::json!({ "todos": list(3) });
+    let built = turn_calling(&build, TODO_WRITE_TOOL_NAME, list_input, "ok");
+    assert!(hooks::after_cloud_turn(&mut state, member, WELL, &built).await);
+    let sent = sent_to(&mut commands, coordinator);
+    assert_eq!(plans_upserted(&sent), [(3, 3)], "as it ships");
+}

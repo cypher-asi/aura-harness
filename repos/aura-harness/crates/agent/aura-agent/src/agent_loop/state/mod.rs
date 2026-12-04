@@ -260,6 +260,20 @@ impl LoopState {
         }
     }
 
+    /// Close the todos whose reports arrived with the turn's prompt (an
+    /// inbox reply, a detached task's notice) and tell the client, at
+    /// once: before the first model call, which can take long or fail,
+    /// so the todo list, task board and plan show the work done as soon
+    /// as it is reported. Lines seen here are not applied again.
+    pub(super) fn observe_arrived_reports(
+        &mut self,
+        event_tx: Option<&tokio::sync::mpsc::Sender<crate::events::AgentLoopEvent>>,
+    ) {
+        if self.observe_task_reports() {
+            self.emit_todos(event_tx);
+        }
+    }
+
     /// Close the todos of detached tasks whose reports (see
     /// [`aura_exec_tools::todo::task_report_line`]) came in since the
     /// last look, as a prompt or a message steered into the turn, record
@@ -453,3 +467,5 @@ mod history_tests;
 mod intent_classifier_tests;
 #[cfg(test)]
 mod reply_size_tests;
+#[cfg(test)]
+mod report_tests;
