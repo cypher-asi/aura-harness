@@ -86,6 +86,9 @@ impl App {
                 self.run_vault_item(item, target);
             }
             MenuTarget::Placement(id) => self.run_placement_item(item, &id),
+            MenuTarget::Dropdown(kind) => {
+                self.run_dropdown_item(kind, menu.dropdown.as_ref(), item);
+            }
             target => self.run_list_item(item, target),
         }
     }

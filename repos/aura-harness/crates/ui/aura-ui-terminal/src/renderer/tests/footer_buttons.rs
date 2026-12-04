@@ -90,3 +90,70 @@ fn test_the_ring_lights_and_takes_clicks_a_column_either_side() {
     mouse_at(&mut app, press, (ring.right(), ring.y));
     assert_eq!(app.dialog(), Some(crate::app::Dialog::Context));
 }
+
+/// `app` at approval `level`, drawn 170 wide, and the footer's row.
+fn at_level(app: &mut crate::App, level: crate::ApprovalLevel) -> (ratatui::buffer::Buffer, u16) {
+    app.process_command(UiCommand::SetApproval(level));
+    let buffer = render_buffer(app, 170);
+    let footer = buffer.area.height - 1;
+    (buffer, footer)
+}
+
+/// The text of `columns` of `row`.
+fn text_of(buffer: &ratatui::buffer::Buffer, row: u16, columns: std::ops::Range<u16>) -> String {
+    columns.map(|x| buffer[(x, row)].symbol()).collect()
+}
+
+#[test]
+fn test_the_approval_level_is_a_text_button_a_column_either_side() {
+    let mut app = app_with_ring();
+    app.set_host_icons(true);
+    let (buffer, footer) = at_level(&mut app, crate::ApprovalLevel::Yolo);
+    let button = app.areas.approval_button.expect("the approval button");
+    assert_eq!(button.y, footer);
+    assert_eq!(text_of(&buffer, footer, button.x..button.right()), " YOLO ");
+    let run: Vec<(u16, u16)> = marked(&buffer, footer)
+        .into_iter()
+        .filter(|&(x, _)| x < button.right())
+        .collect();
+    let want: Vec<(u16, u16)> = (button.x..button.right()).map(|x| (x, 6)).collect();
+    assert_eq!(run, want, "one text button over its padded columns");
+
+    let (buffer, footer) = at_level(&mut app, crate::ApprovalLevel::Strict);
+    let button = app.areas.approval_button.expect("the approval button");
+    let label = text_of(&buffer, footer, button.x..button.right());
+    assert_eq!(label, " STRICT ", "the label follows the level");
+}
+
+#[test]
+fn test_the_approval_button_lights_under_the_pointer_and_opens_its_dropdown() {
+    let mut app = app_with_ring();
+    let (_, footer) = at_level(&mut app, crate::ApprovalLevel::Ask);
+    let button = app.areas.approval_button.expect("the approval button");
+    let hover = test_theme().colors.surface_hover;
+    mouse_at(&mut app, MouseEventKind::Moved, (button.x, footer));
+    assert_eq!(app.hover(), Some(HoverTarget::ApprovalButton));
+    let buffer = render_buffer(&mut app, 170);
+    let lit: Vec<bool> = (button.x..=button.right())
+        .map(|x| buffer[(x, footer)].style().bg == Some(hover))
+        .collect();
+    let mut want = vec![true; usize::from(button.width)];
+    want.push(false);
+    assert_eq!(lit, want);
+
+    let press = MouseEventKind::Down(MouseButton::Left);
+    mouse_at(&mut app, press, (button.x + 1, footer));
+    let rows = render_rows(&mut app, 170);
+    let menu = rows[..usize::from(footer)].join("\n");
+    for row in ["YOLO", "ASK  current", "STRICT"] {
+        assert!(menu.contains(&format!("│ {row}")), "{row}:\n{menu}");
+    }
+    let ask = rows
+        .iter()
+        .position(|r| r.contains("ASK  current"))
+        .unwrap();
+    assert!(
+        ask < usize::from(footer),
+        "the dropdown opens above the footer"
+    );
+}

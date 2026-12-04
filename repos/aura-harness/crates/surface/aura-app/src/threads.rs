@@ -13,7 +13,10 @@ use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
 /// How long [`stop_runtime`] waits for blocking work still running.
-pub const RUNTIME_TEARDOWN: Duration = Duration::from_secs(5);
+/// Everything that must be saved was waited for before it is called (the
+/// session's quit), and the commands agents ran were killed; what is left
+/// on a blocking thread then is optional, or stuck.
+pub const RUNTIME_TEARDOWN: Duration = Duration::from_secs(1);
 
 /// Stop `runtime`, waiting at most [`RUNTIME_TEARDOWN`] for its blocking
 /// threads. Dropping it instead waits for them without end, and one stuck

@@ -211,6 +211,22 @@ mod unix {
         }
     }
 
+    /// What the supervisor hears while its child runs: stop signals, and
+    /// the child ending (`SIGCHLD`; `None` when it can't be heard).
+    struct Watch {
+        stops: Stops,
+        exits: Option<tokio::signal::unix::Signal>,
+    }
+
+    impl Watch {
+        fn new() -> Self {
+            Self {
+                stops: Stops::new(),
+                exits: signal(SignalKind::child()).ok(),
+            }
+        }
+    }
+
     struct Supervisor {
         exe: PathBuf,
         home: Option<PathBuf>,
@@ -218,12 +234,12 @@ mod unix {
 
     impl Supervisor {
         async fn run(&self, mut child: Child) -> ExitCode {
-            let mut stops = Stops::new();
+            let mut watch = Watch::new();
             let mut crashes = Crashes::default();
             let mut restarts = 0;
             loop {
                 let started = Instant::now();
-                let Ok((status, asked)) = wait(&mut child, &mut stops).await else {
+                let Ok((status, asked)) = wait(&mut child, &mut watch, POLL).await else {
                     return ExitCode::FAILURE;
                 };
                 let (code, signal) = (
@@ -249,7 +265,7 @@ mod unix {
                             );
                             tokio::select! {
                                 () = tokio::time::sleep(pause) => {}
-                                _ = stops.next() => return exit,
+                                _ = watch.stops.next() => return exit,
                             }
                             restarts += 1;
                             match spawn(&self.exe, Some((restarts, &how_it_ended(code, signal)))) {
@@ -287,20 +303,60 @@ mod unix {
     }
 
     /// Wait for `child` to end, passing on each stop signal that comes
-    /// meanwhile; with whether one came.
-    async fn wait(child: &mut Child, stops: &mut Stops) -> std::io::Result<(ExitStatus, bool)> {
+    /// meanwhile; with whether one came. A child that ends is seen at
+    /// once through `watch.exits` (`SIGCHLD`), else at the next `poll`.
+    async fn wait(
+        child: &mut Child,
+        watch: &mut Watch,
+        poll: Duration,
+    ) -> std::io::Result<(ExitStatus, bool)> {
         let mut asked = false;
         loop {
             if let Some(status) = child.try_wait()? {
                 return Ok((status, asked));
             }
             tokio::select! {
-                () = tokio::time::sleep(POLL) => {}
-                sig = stops.next() => {
+                () = tokio::time::sleep(poll) => {}
+                () = a_child_ended(&mut watch.exits) => {}
+                sig = watch.stops.next() => {
                     asked = true;
                     let _ = kill_process(Pid::from_child(child), sig);
                 }
             }
+        }
+    }
+
+    /// A child of this process ended (or `exits` can't say: never).
+    async fn a_child_ended(exits: &mut Option<tokio::signal::unix::Signal>) {
+        let ended = match exits {
+            Some(exits) => exits.recv().await.is_some(),
+            None => false,
+        };
+        if !ended {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[tokio::test]
+        async fn a_child_that_ends_is_seen_at_once_not_at_the_next_poll() {
+            let mut watch = Watch {
+                stops: Stops(Vec::new()),
+                exits: signal(SignalKind::child()).ok(),
+            };
+            let mut child = Command::new("sleep").arg("0.2").spawn().unwrap();
+            let started = Instant::now();
+
+            let (status, asked) = wait(&mut child, &mut watch, Duration::from_secs(3600))
+                .await
+                .unwrap();
+
+            assert!(status.success());
+            assert!(!asked);
+            assert!(started.elapsed() < Duration::from_secs(30));
         }
     }
 }

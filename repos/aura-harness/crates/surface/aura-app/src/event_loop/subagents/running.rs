@@ -370,6 +370,11 @@ impl AgentHub {
     }
 
     /// Stop the work of every agent.
+    /// Every agent with work in flight, spawns included.
+    pub(in crate::event_loop) fn running_ids(&self) -> Vec<AgentId> {
+        lock(&self.running).keys().copied().collect()
+    }
+
     pub(in crate::event_loop) fn cancel_all(&self) {
         for running in lock(&self.running).values() {
             running.cancel.cancel();
