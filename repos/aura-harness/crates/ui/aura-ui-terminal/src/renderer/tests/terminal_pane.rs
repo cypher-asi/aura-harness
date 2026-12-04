@@ -116,7 +116,9 @@ fn test_outer_text_is_inset_to_panel_borders() {
     let inner_right = usize::from(width) - 3;
 
     assert!(rows[0].starts_with("  AURA"), "{:?}", rows[0]);
-    assert_eq!(last_col(&rows[0]), inner_right, "{:?}", rows[0]);
+    // The header ends in the side toggle, a small button whose padding
+    // is the last blank.
+    assert_eq!(last_col(&rows[0]) + 1, inner_right, "{:?}", rows[0]);
     let (_, _, chat_right) = chat_panel(&rows);
     let status: Vec<char> = rows[rows.len() - 1].chars().collect();
     // The placement switch (`💻 local`) ends the footer.

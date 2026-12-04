@@ -89,7 +89,7 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
     let heading = heading_area(padded);
     let (mut top, button) = header_lines(copy, view, heading, (spinner, hosted), theme);
     top.push(column_heads(width, theme));
-    let (mut lines, owners, selected_line) = document(state, width, spinner, theme);
+    let (mut lines, owners, selected_line) = document(state, width, (spinner, hosted), theme);
     if let Some(progress) = fade {
         fade_in(&mut top, progress, theme);
         fade_in(&mut lines, progress, theme);

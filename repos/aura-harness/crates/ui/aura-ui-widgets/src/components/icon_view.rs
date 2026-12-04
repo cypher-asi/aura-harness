@@ -37,6 +37,19 @@ impl IconView {
         Self { icon, size, color }
     }
 
+    /// The fold chevron in a row's icon column: [`Icon::FoldOpen`] (`▾`)
+    /// while `open`, else [`Icon::FoldClosed`] (`▸`), at
+    /// [`IconSize::Small`].
+    #[must_use]
+    pub const fn chevron(open: bool, color: Color) -> Self {
+        let icon = if open {
+            Icon::FoldOpen
+        } else {
+            Icon::FoldClosed
+        };
+        Self::new(icon, IconSize::Small, color)
+    }
+
     /// Columns it takes, the same whether the front end draws icons.
     #[must_use]
     pub const fn width(&self) -> usize {
@@ -101,5 +114,15 @@ mod tests {
         let span = IconView::new(Icon::Close, IconSize::Small, Color::Red).span(false, fill);
         assert_eq!(span.style.fg, Some(Color::Red));
         assert_eq!(span.style.bg, Some(Color::Black));
+    }
+
+    #[test]
+    fn a_chevron_fills_the_icon_column_open_or_folded() {
+        let open = IconView::chevron(true, Color::Gray);
+        let folded = IconView::chevron(false, Color::Gray);
+        assert_eq!(open.text(false), "▾ ");
+        assert_eq!(folded.text(false), "▸ ");
+        assert!(open.text(true).starts_with(Icon::FoldOpen.hosted()));
+        assert_eq!(open.width(), crate::design::ICON_COLUMNS);
     }
 }

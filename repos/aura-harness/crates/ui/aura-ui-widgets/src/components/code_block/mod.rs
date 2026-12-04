@@ -7,9 +7,10 @@
 //! and what it was highlighted as is kept for the next layout (see
 //! [`super::syntax::highlight_later`]).
 
+use super::copy_button::{CopyButton, CopyVariant};
 use super::syntax::{self, highlight_line, plain_spans, role_spans, syntax_for_token};
+use crate::design::{self, ButtonSize};
 use crate::themes::Theme;
-use aura_ui::icon::Icon;
 use ratatui::{
     style::Style,
     text::{Line, Span},
@@ -208,12 +209,17 @@ impl CodeBox {
     }
 }
 
-/// The button a copyable code block draws in its top border: the copy
-/// icon, [`Icon::hosted`] when the front end draws icons itself, and
-/// `Copy`. It takes the same columns either way.
+/// The copy button a copyable code block, or a boot console's header,
+/// carries: the design system's labelled [`CopyButton`], small.
+pub const CODE_COPY: CopyButton = CopyButton::new(CopyVariant::Labeled, ButtonSize::Small);
+
+/// What [`CODE_COPY`] writes at rest: the copy icon, [`aura_ui::icon::Icon::hosted`]
+/// when the front end draws icons itself, and `Copy`, centred in the
+/// room `✓ Copied` takes. It takes the same columns either way, and in
+/// either state.
 #[must_use]
 pub fn copy_button(hosted: bool) -> String {
-    format!(" {} Copy ", Icon::Copy.glyph(hosted))
+    CODE_COPY.text(hosted)
 }
 
 /// A `box_width` wide top border: `╭─ Label ───╮`, with the
@@ -240,7 +246,7 @@ fn top_border(
             Span::styled("╭─", border),
             Span::styled(label_str, muted),
             Span::styled("─".repeat(fill), border),
-            Span::styled(button, muted),
+            Span::styled(button, design::button_text(theme)),
             Span::styled("─╮", border),
         ]);
         return (line, Some(start..start + button_width));
