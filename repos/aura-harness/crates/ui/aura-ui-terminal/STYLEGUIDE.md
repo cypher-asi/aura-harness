@@ -1112,7 +1112,8 @@ under a fold arrow, then the timeline, newest first.
   the input share one look (`renderer::list_drawer`): a header row with a
   `faint` mark and a `list_primary` count at the left, `muted` counts after
   ` · `, and at the right a `muted` `+N more` (`foreground` under the
-  pointer) while items are left out, then the panel's buttons; under it
+  pointer) while items are left out, then the panel's buttons, one
+  blank column (`BUTTON_GAP`) between each two of them; under it
   each item in the two tiers: its text in `list_primary` (or its state's
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.

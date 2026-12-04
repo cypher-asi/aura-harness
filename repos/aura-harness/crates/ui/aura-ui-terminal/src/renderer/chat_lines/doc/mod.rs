@@ -22,9 +22,10 @@ mod tests;
 
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
+use crate::app::CodeCopyHit;
 use crate::components::{Message, MessageRole};
 use crate::renderer::markdown::{Breaks, DocText};
-use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element};
+use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy};
 use crate::Theme;
 use content::{Settled, TextStyle};
 use ratatui::style::Style;
@@ -47,6 +48,8 @@ pub(crate) struct BlockSource<'a> {
     pub(crate) meta: Option<String>,
     /// The block as the terminal laid it out
     pub(crate) rows: &'a [Line<'static>],
+    /// The copy buttons drawn in `rows`
+    pub(crate) copies: &'a [CodeCopyHit],
 }
 
 /// A block as built, and what a reply being written settled.
@@ -185,7 +188,24 @@ fn build_block(
         role,
         elements,
         links,
+        copies: row_copies(role, source.copies),
     }
+}
+
+/// The copy buttons a block of `role` hands over: those drawn in its
+/// rows, when it keeps the terminal's rows.
+fn row_copies(role: BlockRole, copies: &[CodeCopyHit]) -> Vec<RowCopy> {
+    if role != BlockRole::Rows {
+        return Vec::new();
+    }
+    copies
+        .iter()
+        .map(|hit| RowCopy {
+            row: hit.line,
+            column: hit.x,
+            width: hit.width,
+        })
+        .collect()
 }
 
 /// What `members`, of `role`, say, as elements: a run of notices each in

@@ -120,6 +120,7 @@ impl App {
             tail: tail.to_vec(),
             flash: self.chat_flash(),
             copied: self.copied_native_code(),
+            copied_row: self.copied_native_row(theme),
         });
     }
 
@@ -166,6 +167,7 @@ impl App {
         let done = match action {
             ChatAction::OpenLink { block, link } => self.open_chat_link(block, link),
             ChatAction::CopyCode { block, element } => self.copy_chat_code(block, element),
+            ChatAction::CopyRow { block, index } => self.copy_chat_row(block, index),
             ChatAction::ToggleGroup { block } => self.toggle_chat_block(block),
             ChatAction::OpenAttachment { block, index } => self.open_attachment(block, index),
             ChatAction::Scroll(request) => {
@@ -227,6 +229,23 @@ impl App {
         self.select.copy_pending_text = Some(code);
         self.select.copy_label = Some("the code".to_string());
         self.stamp_copied(CopyKey::NativeCode(block, element));
+        true
+    }
+
+    /// Copy what copy button `index` in block `block`'s rows copies, as
+    /// the grid's button there does, and show at once that it did. The
+    /// row it is on never folds for it.
+    fn copy_chat_row(&mut self, block: u64, index: usize) -> bool {
+        let handed = self
+            .hosted_block(block)
+            .is_some_and(|b| index < b.copies.len());
+        let hit = (self.chat.chat_lines.copies_of(block).get(index)).filter(|_| handed);
+        let Some((text, what)) = hit.and_then(|hit| self.copy_text_of(&hit.text)) else {
+            return false;
+        };
+        self.select.copy_pending_text = Some(text);
+        self.select.copy_label = Some(what.to_string());
+        self.stamp_copied(CopyKey::NativeRow(block, index));
         true
     }
 
@@ -323,6 +342,8 @@ mod input;
 pub(crate) use input::Composing;
 #[cfg(test)]
 mod composing_tests;
+#[cfg(test)]
+mod copy_tests;
 #[cfg(test)]
 mod input_tests;
 #[cfg(test)]

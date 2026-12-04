@@ -52,8 +52,6 @@ const BAR_WIDTH: usize = 10;
 const INDENT: &str = "  ";
 /// The fewest columns an item's detail is drawn in; fewer drop it.
 const MIN_DETAIL: usize = 4;
-/// Between two buttons on a line, past the padding each has.
-const BUTTON_GAP: &str = " ";
 
 /// How a fact's value is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
