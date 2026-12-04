@@ -283,7 +283,7 @@ renewals beside a run and claims between steps), read by
 node systemd started (`NOTIFY_SOCKET` set), `handlers/cloud/
 queue_watchdog` looks every 20 s. While no lease call has waited 6 min
 (`RESTART_AFTER`) it sends `WATCHDOG=1`; at 6 min it logs the stall,
-stops the runner (`QueueRunner::stop`, at most 45 s: the spec is kept
+stops the runner (`QueueRunner::stop_for_trouble`, at most 45 s: the spec is kept
 and the lease isn't given up) and exits with 75, a failure, so
 `Restart=on-failure` starts the node 5 s later and the boot resume
 starts the runner, which renews the lease as the same owner. Only a
