@@ -1,7 +1,8 @@
 //! The chat's scroll bounds: scrolled to the top, its first row is the
 //! body's first; scrolled to the end, its last row is the body's last,
 //! right on the input. No blank band shows at either end, after a long
-//! history, a short one, a message sent or while a reply streams.
+//! history, a short one, or a message sent and a reply streaming once
+//! scrolled to the end.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -22,7 +23,8 @@ fn notes() -> crate::App {
 }
 
 /// [`notes`] scrolled up from its end, then [`SENT`] typed and sent with
-/// Enter.
+/// Enter, then scrolled back to the end with End: the sent message heads
+/// the view until then (`sent_to_top.rs`).
 fn sent_from_scrolled_up() -> crate::App {
     let mut app = notes();
     render_rows_sized(&mut app, 100, 40);
@@ -30,6 +32,8 @@ fn sent_from_scrolled_up() -> crate::App {
     let screen = render_rows_sized(&mut app, 100, 40).join("\n");
     assert!(screen.contains("lines below"), "scrolled up:\n{screen}");
     submit_message(&mut app, SENT);
+    render_rows_sized(&mut app, 100, 40);
+    app.scroll_chat_to_bottom();
     app
 }
 
@@ -99,11 +103,11 @@ fn a_short_chat_sits_at_the_top() {
 }
 
 #[test]
-fn a_sent_message_follows_the_end_flush_to_the_bottom() {
+fn a_sent_message_scrolled_to_the_end_sits_flush_on_the_bottom() {
     let mut app = sent_from_scrolled_up();
     let rows = render_rows_sized(&mut app, 100, 40);
     let screen = rows.join("\n");
-    assert_eq!(app.scroll_offset(), 0, "sending follows the end");
+    assert_eq!(app.scroll_offset(), 0, "at the end");
     let ((_, bottom), inked) = inked_rows(&app, &rows);
     assert_eq!(inked.map(|(_, last)| last), Some(bottom), "{screen}");
     // The working line under it ends the chat, right on the input.

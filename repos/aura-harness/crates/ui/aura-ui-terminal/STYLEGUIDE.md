@@ -976,12 +976,23 @@ under a fold arrow, then the timeline, newest first.
   the first message's first row is the body's first; scrolled to the
   end, the last line (or the working line under it) is the body's last,
   right on the input. No blank rows are added after the end, so there
-  is nothing past it to scroll into. A conversation shorter than the
-  body starts at its top, the blank below its end. The terminal pane's
-  output runs down to its prompt.
-- **Sending**: sending a message scrolls the chat to its end, even when
-  it was scrolled up; the message sits on the input and the reply
-  streams in under it, the chat following the end as it grows.
+  is nothing past it to scroll into, except under a message just sent
+  (below). A conversation shorter than the body starts at its top, the
+  blank below its end. The terminal pane's output runs down to its
+  prompt.
+- **Sending**: sending a message brings it to the top of the chat, even
+  when it was scrolled up: its frame on the body's first row after the
+  gap above it, as a HISTORY jump puts a message. The reply streams in
+  below it with the view still, and runs on past the bottom without the
+  chat following it (`↓ N lines below` counts what is under the view).
+  A chat too short for the message to reach the top keeps the blank
+  rows that takes under its end, no more. A message waiting for a busy
+  agent, or routed to channel members, comes to the top once it shows.
+  A scroll, End, a jump or another chat lets it go; from then on the
+  blank rows only shrink, those below the view at once and those on
+  screen as text fills them, so the view never jumps and no blank band
+  is left (`app/sent_top.rs`). Opening or switching chats and messages
+  that come in without a send follow the end as before.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the

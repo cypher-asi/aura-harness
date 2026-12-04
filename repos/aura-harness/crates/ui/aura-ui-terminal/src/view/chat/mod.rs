@@ -243,6 +243,11 @@ pub struct HostedChat {
     pub anchor: Option<ChatAnchor>,
     /// Whether the chat is at its end, following what comes in
     pub following: bool,
+    /// Whether the view stays where the grid put it, the anchor at its
+    /// top, even when the blocks end above the bottom: a message just
+    /// sent is held at the top with its reply below, or blank rows kept
+    /// for one are still on screen
+    pub held: bool,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
     /// The block a jump from HISTORY just landed on, lit while it flashes

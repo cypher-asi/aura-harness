@@ -110,13 +110,15 @@ impl App {
         blank(buffer, place.body);
         self.reprint_chat_scroll(buffer);
         self.set_prose_rows(Vec::new());
+        let held = self.chat_held();
         self.host.chat.view = Some(HostedChat {
             doc,
             body: place.body,
             text: place.text,
             input: None,
             anchor,
-            following: self.scroll_offset == 0,
+            following: self.scroll_offset == 0 && !held,
+            held,
             tail: tail.to_vec(),
             flash: self.chat_flash(),
             copied: self.copied_native_code(),
