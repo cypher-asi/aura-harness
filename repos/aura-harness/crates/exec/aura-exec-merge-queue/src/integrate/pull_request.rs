@@ -2,12 +2,15 @@
 //!
 //! 1. The branch's tip is the head that gets tested: a push since the
 //!    entry was queued is tested too, a force-push that dropped the
-//!    queued commit fails the entry. A tip already on the target landed
-//!    already: its open PR is closed (only looked up, never opened) and
-//!    the entry is merged with nothing to merge.
+//!    queued commit fails the entry. A tip that is a merge the queue made
+//!    is unwrapped to the agent's own head under it ([`super::agent_head`]).
+//!    A head already on the target landed already: its open PR is closed
+//!    (only looked up, never opened) and the entry is merged with nothing
+//!    to merge, recording the merge that took it in.
 //! 2. The queue finds or opens the PR and sets its status to pending.
 //! 3. It merges the latest target in its own worktree (resolving
-//!    generated files as for a push) and runs the checks there.
+//!    generated files as for a push), the same commit every time
+//!    ([`super::stamp`]), and runs the checks there.
 //! 4. With the target unchanged, it sets the status to success on the
 //!    PR's head and on the tested merge, reads the PR once (open, at the
 //!    tested head), and moves the target to the tested merge in one
@@ -31,7 +34,8 @@
 //! - A branch is deleted only with a lease on the commit that merged (or
 //!   was abandoned), so newer work on it is never lost.
 
-use super::{GitIntegrator, Step, Stop, ENTRY_REF};
+use super::agent_head::BranchHeads;
+use super::{GitIntegrator, Step, Stop};
 use crate::entry::{short_sha, MergeEntry};
 use crate::forge::{CheckState, Forge, ForgeError, PrRequest, PrState, PullRequest};
 use crate::git;
@@ -46,6 +50,18 @@ const COMMENT_EXCERPT_CHARS: usize = 6_000;
 /// Most commit subjects a PR the queue opens lists.
 const BODY_COMMITS: usize = 20;
 
+/// A tested merge about to land through its PR.
+struct Merging<'a> {
+    /// The branch's heads it was tested at
+    heads: &'a BranchHeads,
+    /// The tested merge of the target's tip and the agent's head
+    landing: &'a str,
+    /// The target's tip it was made on
+    target: &'a str,
+    /// How it was made and checked
+    note: &'a str,
+}
+
 impl GitIntegrator {
     /// Land `entry` through its PR on `forge`, the worktree being at
     /// `target`.
@@ -55,14 +71,14 @@ impl GitIntegrator {
         entry: &MergeEntry,
         target: &str,
     ) -> Step<RunOutcome> {
-        let head = self.branch_tip(entry).await?;
+        let heads = self.branch_heads(entry).await?;
         // Before any PR call: a branch with no commits beyond the target
         // can't have a PR opened (GitHub refuses with "No commits
         // between"), and has nothing left to land.
-        if self.on_target(&head, target).await? {
-            return Ok(self.already_landed(forge, entry, &head, target).await);
+        if self.on_target(&heads.agent, target).await? {
+            return Ok(self.already_landed(forge, entry, &heads, target).await);
         }
-        let (title, body) = self.pr_text(entry, target, &head).await?;
+        let (title, body) = self.pr_text(entry, target, &heads.agent).await?;
         let request = PrRequest {
             branch: &entry.branch,
             target: &self.config.target,
@@ -70,7 +86,7 @@ impl GitIntegrator {
             body: &body,
         };
         let pr = forge.open_or_find(&request).await.map_err(forge_stop)?;
-        match self.test_and_merge(forge, entry, &pr, &head, target).await {
+        match self.test_and_merge(forge, entry, &pr, &heads, target).await {
             Err(Stop::Fail(failure)) => {
                 let failure = Box::new(Failure {
                     pr: Some(pr.pr.clone()),
@@ -88,24 +104,24 @@ impl GitIntegrator {
         forge: &dyn Forge,
         entry: &MergeEntry,
         pr: &PullRequest,
-        head: &str,
+        heads: &BranchHeads,
         target: &str,
     ) -> Step<RunOutcome> {
         let name = &self.config.target;
         status(
             forge,
-            head,
+            &heads.tip,
             CheckState::Pending,
             &format!("testing the merge with {name}"),
         )
         .await;
         let tested = MergeEntry {
-            head: head.to_string(),
+            head: heads.agent.clone(),
             ..entry.clone()
         };
         // Always a merge commit, the target first, even for a branch based
-        // on the target: it is what the checks run on, what the PR's
-        // branch moves to, and what the target moves to, unchanged.
+        // on the target: it is what the checks run on and what the target
+        // moves to, unchanged.
         let (landing, how) = self.merge_commit(&tested, target).await?;
         self.feed.say(how.clone(), crate::live::Tone::Plain);
         let checked = self.check(target).await?;
@@ -114,7 +130,7 @@ impl GitIntegrator {
         self.target_unchanged(entry, target).await?;
         // The PR shows its own head as passed; the target's commit is the
         // tested merge.
-        status(forge, head, CheckState::Success, &checked).await;
+        status(forge, &heads.tip, CheckState::Success, &checked).await;
         status(forge, &landing, CheckState::Success, &checked).await;
         if checked.contains("flaky") {
             let said = format!("The merge queue merged this with flaky tests: {checked}.");
@@ -123,8 +139,13 @@ impl GitIntegrator {
             }
         }
         let note = format!("{how}; {checked}");
-        self.merge_pr(forge, &tested, pr, &landing, target, &note)
-            .await
+        let merging = Merging {
+            heads,
+            landing: &landing,
+            target,
+            note: &note,
+        };
+        self.merge_pr(forge, &tested, pr, &merging).await
     }
 
     /// Whether `head` is on the target's tip `target` already.
@@ -138,31 +159,31 @@ impl GitIntegrator {
         Ok(landed.ok)
     }
 
-    /// Land `pr` at the tested `landing` (a merge commit of the target's
-    /// tip `target` and the PR's head): a fenced, non-forced push of
-    /// exactly that commit to the target, so the target is only ever a
-    /// commit the checks ran on, and GitHub marks the PR merged as its
-    /// head is now on the target. `note` says how it was made and checked.
+    /// Land `pr` at the tested merge ([`Merging`]): a fenced, non-forced
+    /// push of exactly that commit to the target, so the target is only
+    /// ever a commit the checks ran on, and GitHub marks the PR merged as
+    /// its head is now on the target.
     ///
     /// Nothing is pushed to the PR's branch: a run tried again (the
     /// target moved, the run was cut off) merges the agent's head again,
-    /// never a merge the queue made (q874 nested three).
+    /// never a merge the queue made (q874 nested three). A branch whose
+    /// tip is such a merge ([`BranchHeads::wrapped`]) never reaches the
+    /// target, so its PR is closed with a comment once the head landed.
     ///
     /// The PR is read first: a closed one fails the entry and keeps its
-    /// branch; a head other than the tested one (`entry`'s) means someone
+    /// branch; a head other than the branch's tip as tested means someone
     /// pushed, and it is tested again. A push someone makes after that
-    /// read can't reach the target: what lands is `landing`, and the
-    /// branch is deleted only while it is at the tested head.
+    /// read can't reach the target: what lands is the tested merge, and
+    /// the branch is deleted only while it is at the tested tip.
     async fn merge_pr(
         &self,
         forge: &dyn Forge,
         entry: &MergeEntry,
         pr: &PullRequest,
-        landing: &str,
-        target: &str,
-        note: &str,
+        merging: &Merging<'_>,
     ) -> Step<RunOutcome> {
         let number = pr.pr.number;
+        let tip = &merging.heads.tip;
         let now = forge.pr(number).await.map_err(forge_stop)?;
         match now.state {
             PrState::Closed => {
@@ -177,37 +198,44 @@ impl GitIntegrator {
                     format!("PR #{number} was merged outside the queue"),
                 ))
             }
-            PrState::Open if now.head != entry.head => {
+            PrState::Open if now.head != *tip => {
                 tracing::info!(entry = %entry.id, now = %short_sha(&now.head), "The PR's head moved; testing it again");
                 return Err(Stop::Moved);
             }
             PrState::Open => {}
         }
-        self.land(entry, landing, target).await?;
-        self.delete_branch(entry, &entry.head).await;
+        let landing = merging.landing;
+        self.land(entry, landing, merging.target).await?;
+        if merging.heads.wrapped() {
+            self.close_wrapped(forge, number, merging.heads, landing)
+                .await;
+        }
+        self.delete_branch(entry, tip).await;
         Ok(RunOutcome::Merged {
             merged: landing.to_string(),
             note: format!(
-                "PR #{number} merged as the tested {}; {note}",
-                short_sha(landing)
+                "PR #{number} merged as the tested {}; {}",
+                short_sha(landing),
+                merging.note
             ),
             pr: Some(pr.pr.clone()),
         })
     }
 
-    /// The entry's head `head` is already on the target's tip `target`:
-    /// landed, with nothing to merge. Its open PR, if it has one, is
-    /// closed (looked up only: no PR is ever opened for it) and its
-    /// branch deleted. A forge that can't be asked is logged; the entry
-    /// landed either way.
+    /// The agent's head is already on the target's tip `target`: landed,
+    /// with nothing to merge. Its open PR, if it has one, is closed
+    /// (looked up only: no PR is ever opened for it) and its branch
+    /// deleted while at its tip. A forge that can't be asked is logged;
+    /// the entry landed either way.
     async fn already_landed(
         &self,
         forge: &dyn Forge,
         entry: &MergeEntry,
-        head: &str,
+        heads: &BranchHeads,
         target: &str,
     ) -> RunOutcome {
         let name = &self.config.target;
+        let (head, tip) = (heads.agent.as_str(), heads.tip.as_str());
         let pr = match forge.find_open(&entry.branch, name).await {
             Ok(pr) => pr,
             Err(error) => {
@@ -225,12 +253,17 @@ impl GitIntegrator {
                 tracing::warn!(%error, pr = number, "Could not close a PR that landed already");
             }
         }
-        self.delete_branch(entry, head).await;
-        let merged = pr
-            .as_ref()
-            .filter(|pr| pr.state == PrState::Merged)
-            .and_then(|pr| pr.merge_commit.clone())
-            .unwrap_or_else(|| target.to_string());
+        self.delete_branch(entry, tip).await;
+        // The queue's own merge, when a run of it landed the head and
+        // was cut off before it could say so; else GitHub's.
+        let merged = match self.landing_of(head, target).await {
+            Some(landing) => landing,
+            None => pr
+                .as_ref()
+                .filter(|pr| pr.state == PrState::Merged)
+                .and_then(|pr| pr.merge_commit.clone())
+                .unwrap_or_else(|| target.to_string()),
+        };
         let via = if pr.is_some() { "" } else { ", no PR opened" };
         RunOutcome::Merged {
             merged,
@@ -241,42 +274,6 @@ impl GitIntegrator {
             ),
             pr: pr.map(|pr| pr.pr),
         }
-    }
-
-    /// The branch's tip as fetched: the head to test. It must still hold
-    /// the queued commit.
-    async fn branch_tip(&self, entry: &MergeEntry) -> Step<String> {
-        let top = &self.repo.top;
-        let timeout = self.config.git_timeout;
-        let tip = git::run(
-            top,
-            &["rev-parse", "--verify", "--quiet", ENTRY_REF],
-            timeout,
-        )
-        .await?;
-        if !tip.ok {
-            return Err(Stop::fail(
-                FailureKind::Other,
-                format!("branch {} is gone from the remote", entry.branch),
-            ));
-        }
-        let holds = git::run(
-            top,
-            &["merge-base", "--is-ancestor", &entry.head, &tip.stdout],
-            timeout,
-        )
-        .await?;
-        if !holds.ok {
-            return Err(Stop::fail(
-                FailureKind::Other,
-                format!(
-                    "{} no longer holds the queued commit {} (was it force-pushed?); ship again",
-                    entry.branch,
-                    entry.short_head()
-                ),
-            ));
-        }
-        Ok(tip.stdout)
     }
 
     /// The remote's target is still `target`; else try again.
