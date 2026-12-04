@@ -1,13 +1,16 @@
 //! QUEUE's actions, RUS207's: an entry's (requeue a failed merge;
 //! prioritize or cancel a waiting one, and unpark a parked one too; none
 //! for a running or merged one) as muted links on its first row while the
-//! pointer is on it; and the queue's hold above the list. Each sends
+//! pointer is on it; and the queue's hold, an icon button on the target's
+//! row. Each sends
 //! exactly one `QueueAction`, the queue's own with no id, and opens no
 //! page. Letters are the input's.
 
 use super::channel_queue::{press, queue_app, queue_app_with_events, send_queue, zode_queue};
+use super::channel_queue_head::on_target;
 use super::*;
 use crate::events::{MergeQueueView, MergeStateView, UiEvent};
+use crate::Icon;
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use tokio::sync::mpsc::Receiver;
 
@@ -49,9 +52,19 @@ fn click(
     rows: &[String],
     text: &str,
 ) -> (String, Option<String>) {
+    click_at(app, rx, at(rows, text), text)
+}
+
+/// Click at `point`: it must send exactly one `QueueAction`.
+fn click_at(
+    app: &mut crate::App,
+    rx: &mut Receiver<UiEvent>,
+    point: (u16, u16),
+    what: &str,
+) -> (String, Option<String>) {
     drain(rx);
-    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at(rows, text));
-    one_action(&drain(rx), text)
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), point);
+    one_action(&drain(rx), what)
 }
 
 fn action(name: &str, id: Option<&str>) -> (String, Option<String>) {
@@ -75,7 +88,8 @@ fn test_a_failed_entry_offers_requeue_and_the_queue_hold() {
     send_queue(&mut rest, zode_queue());
     let screen = render_rows_sized(&mut rest, 140, 60).join("\n");
     assert!(!screen.contains("requeue"), "nothing at rest: {screen}");
-    assert!(screen.contains("Hold the queue"), "{screen}");
+    let pause = Icon::Pause.fallback();
+    assert!(screen.contains(pause), "{screen}");
 
     let (mut app, mut rx) = app_with(zode_queue());
     let rows = render_rows_sized(&mut app, 140, 60);
@@ -89,7 +103,7 @@ fn test_a_failed_entry_offers_requeue_and_the_queue_hold() {
     assert!(!rows[title].contains("cancel"), "{}", rows[title]);
     let requeued = click(&mut app, &mut rx, &rows, "requeue");
     assert_eq!(requeued, action("requeue", Some("q2")));
-    let held = click(&mut app, &mut rx, &rows, "Hold the queue");
+    let held = click_at(&mut app, &mut rx, on_target(&rows, pause), "hold");
     assert_eq!(held, action("hold", None));
     assert!(app.opened_links().is_empty(), "actions open no page");
 }
@@ -98,9 +112,13 @@ fn test_a_failed_entry_offers_requeue_and_the_queue_hold() {
 fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
     let (mut app, mut rx) = app_with(waiting_queue());
     let rows = render_rows_sized(&mut app, 140, 60);
-    let held = line_with(&rows, "Held by COO2");
-    assert!(rows[held].contains("COO2: main is"), "{}", rows[held]);
-    assert!(line_with(&rows, "Resume the queue") < line_with(&rows, "lexer"));
+    let held = line_with(&rows, "Merges into main");
+    let play = Icon::Play.fallback();
+    assert!(rows[held].contains(play), "{}", rows[held]);
+    let queue = app.open_channel_queue().cloned();
+    let lines = super::super::channel_queue::queue_lines(queue.as_ref(), 200, &test_theme());
+    let said = lines.first().map(ToString::to_string).unwrap_or_default();
+    assert!(said.contains("held by COO2: main is"), "{said}");
     // The parked entry under the pointer: the side panel is narrow, so it
     // keeps its first action, unpark, and its code.
     let (x, y) = at(&rows, "feat/lexer");
@@ -122,7 +140,7 @@ fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
     );
     let cancelled = click(&mut app, &mut rx, &rows, "cancel");
     assert_eq!(cancelled, action("cancel", Some("q1")));
-    let resumed = click(&mut app, &mut rx, &rows, "Resume the queue");
+    let resumed = click_at(&mut app, &mut rx, on_target(&rows, play), "resume");
     assert_eq!(resumed, action("resume", None));
     assert!(app.opened_links().is_empty(), "actions open no page");
 }

@@ -1,10 +1,12 @@
-//! QUEUE's `Clear the history`: offered while there are finished merges,
-//! it asks to confirm and sends one `clear_history` only on `y`; the last
-//! clear shows above the list.
+//! QUEUE's clear button, an icon on the target's row: offered while there
+//! are finished merges, it asks to confirm and sends one `clear_history`
+//! only on `y`; the last clear shows while the queue lists no merge.
 
 use super::channel_queue::{press, queue_app_with_events, send_queue, zode_queue};
+use super::channel_queue_head::on_target;
 use super::*;
 use crate::events::{HistoryClearedView, MergeQueueView, MergeStateView, UiEvent};
+use crate::Icon;
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use tokio::sync::mpsc::Receiver;
 
@@ -20,11 +22,9 @@ fn drain(rx: &mut Receiver<UiEvent>) -> Vec<UiEvent> {
 
 fn click_clear(app: &mut crate::App, rx: &mut Receiver<UiEvent>) {
     let rows = render_rows_sized(app, 140, 60);
-    let row = line_with(&rows, "Clear the history");
-    let x = u16::try_from(char_column(&rows[row], "Clear the history")).unwrap_or_default();
+    let at = on_target(&rows, Icon::TrashCan.fallback());
     drain(rx);
-    let y = u16::try_from(row).unwrap_or_default();
-    mouse_at(app, MouseEventKind::Down(MouseButton::Left), (x, y));
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
 }
 
 #[test]
@@ -58,11 +58,14 @@ fn test_only_a_queue_with_finished_merges_offers_a_clear() {
     }
     let (mut app, _rx) = app_with(waiting.clone());
     let screen = render_rows_sized(&mut app, 140, 60).join("\n");
-    assert!(!screen.contains("Clear the history"), "{screen}");
+    assert!(!screen.contains(Icon::TrashCan.fallback()), "{screen}");
     waiting.older = 4;
     let (mut app, _rx) = app_with(waiting);
     let screen = render_rows_sized(&mut app, 140, 60).join("\n");
-    assert!(screen.contains("Clear the history"), "older merges count");
+    assert!(
+        screen.contains(Icon::TrashCan.fallback()),
+        "older merges count"
+    );
 }
 
 #[test]
@@ -75,15 +78,20 @@ fn test_the_last_clear_shows_who_made_it() {
         merges: 12,
     });
     let (mut app, _rx) = app_with(queue.clone());
-    let rows = render_rows_sized(&mut app, 140, 60);
-    let cleared = line_with(&rows, "History cleared by the");
-    assert!(cleared < line_with(&rows, "lexer"), "above the list");
+    let screen = render_rows_sized(&mut app, 140, 60).join("\n");
     assert!(
-        !rows.join("\n").contains("Clear the history"),
+        !screen.contains("History cleared"),
+        "not over a list: {screen}"
+    );
+    assert!(
+        !screen.contains(Icon::TrashCan.fallback()),
         "nothing to clear"
     );
     queue.entries.clear();
     let (mut app, _rx) = app_with(queue);
-    let screen = render_rows_sized(&mut app, 140, 60).join("\n");
-    assert!(screen.contains("No merges since"), "{screen}");
+    let rows = render_rows_sized(&mut app, 140, 60);
+    let target = line_with(&rows, "Merges into main");
+    let cleared = line_with(&rows, "History cleared by");
+    assert_eq!(cleared, target + 1, "right under the target's row");
+    assert!(line_with(&rows, "No merges since") > cleared);
 }

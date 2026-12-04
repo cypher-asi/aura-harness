@@ -54,6 +54,9 @@ const ICONS = [
   ["CHEVRON_RIGHT", "chevron--right"],
   ["CHEVRON_DOWN", "chevron--down"],
   ["LAPTOP", "laptop"],
+  ["PAUSE", "pause"],
+  ["PLAY", "play"],
+  ["TRASH_CAN", "trash-can"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));

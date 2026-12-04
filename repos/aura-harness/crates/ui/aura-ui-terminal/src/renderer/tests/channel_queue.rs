@@ -138,7 +138,10 @@ fn test_queue_lists_every_merge_newest_first_four_rows_each() {
     send_queue(&mut app, zode_queue());
     let rows = render_rows_sized(&mut app, 140, TALL);
     let header = line_with(&rows, "Merges into main");
-    assert_eq!(line_with(&rows, "Hold the queue"), header + 1);
+    assert!(
+        rows[header + 1].contains("NOVEMBER"),
+        "the first day under it"
+    );
     let running = line_with(&rows, "lexer");
     let failed = line_with(&rows, "escapes");
     let merged = line_with(&rows, "readme");

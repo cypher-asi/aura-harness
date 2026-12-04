@@ -4,8 +4,9 @@
 //! of a four-line QUEUE entry at 1.125, so every item has the same half row
 //! more. A channel's MEMBERS, TASKS and HISTORY share the two-line pitch,
 //! so switching between them leaves the day heading where it was. QUEUE's
-//! document, the empty tab and the lines above the list, stays at the
-//! grid's own row height, and a terminal keeps every list as it was.
+//! target row leads its entries' band at a single-line row's height; its
+//! note with no target known stays at the grid's own row height, and a
+//! terminal keeps every list as it was.
 
 use super::channels::channels_app;
 use super::*;
@@ -134,14 +135,16 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     assert_eq!(band_over(&mut app, "docs/readme"), Some(FOUR_LINES));
     assert_eq!(
         band_over(&mut app, "Merges into main"),
-        Some(ONE_LINE),
-        "the target's row is a single-line list row"
+        Some(FOUR_LINES),
+        "the target's row leads the entries' band"
     );
-    assert_eq!(
-        band_over(&mut app, "Hold the queue"),
-        Some(DESKTOP.cell),
-        "the lines under it are a document at the grid's row height"
-    );
+    let band = app
+        .list_bands()
+        .iter()
+        .find(|band| band.heads == [0])
+        .cloned()
+        .expect("the target's row leads the entries' band");
+    assert_eq!((band.single, band.tall), (ONE_LINE, FOUR_LINES));
 }
 
 fn reply_record(seq: u64) -> crate::events::RecordSummary {

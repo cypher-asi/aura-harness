@@ -16,9 +16,9 @@
 //! with its action string; the tab keeps no state of its own about it,
 //! and what came of it arrives as chat lines and a new `MergeQueueView`.
 //!
-//! Above the list, `Clear the history` clears the finished merges from
-//! view once the next key is `y` ([`CLEAR_HISTORY`]); waiting and testing
-//! ones stay, and the queue keeps every merge on disk.
+//! On the target's row above the list, the clear button clears the
+//! finished merges from view once the next key is `y` ([`CLEAR_HISTORY`]);
+//! waiting and testing ones stay, and the queue keeps every merge on disk.
 
 use super::folds::DayList;
 use crate::app::days::DayRow;

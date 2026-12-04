@@ -222,3 +222,20 @@ fn every_carbon_name_is_in_the_notice() {
         assert!(notice.contains(&name), "{name} missing from NOTICE.md");
     }
 }
+
+#[test]
+fn the_queue_icons_are_appended_after_the_laptop_one_column_wide() {
+    for (icon, at, fallback, carbon) in [
+        (Icon::Pause, 0x10_F020, "\u{23f8}", "pause"),
+        (Icon::Play, 0x10_F021, "\u{25b6}", "play"),
+        (Icon::TrashCan, 0x10_F022, "\u{232b}", "trash-can"),
+    ] {
+        assert_eq!(u32::from(icon.codepoint()), at, "{icon:?}");
+        assert_eq!(icon.fallback(), fallback, "{icon:?}");
+        assert_eq!(icon.fallback().chars().count(), 1, "{icon:?}");
+        assert_eq!(icon.hosted().chars().count(), 1, "{icon:?}");
+        assert_eq!(icon.carbon_name(), carbon, "{icon:?}");
+        assert!(!icon.segments().is_empty(), "{icon:?}");
+    }
+    assert_ne!(Icon::Pause.segments(), Icon::Stop.segments());
+}
