@@ -378,6 +378,16 @@ impl QueueRunner {
         self.queue.renewal_waited()
     }
 
+    /// [`Self::stop`] because the runner is in trouble (the machine
+    /// watchdog restarting a node whose lease renewal stalled): the same
+    /// stop, grace for git work under way included, but the running entry
+    /// is charged one attempt, saying `why`, and fails after three as
+    /// after a crash ([`MergeQueue::charge_next_stop`]).
+    pub async fn stop_for_trouble(&self, why: &str) {
+        self.queue.charge_next_stop(why);
+        self.stop().await;
+    }
+
     /// Stop landing: a planned stop, so the running entry, if any, goes
     /// back in its place uncharged once git work under way finished
     /// (`processor/stop.rs`). A processor that doesn't end within

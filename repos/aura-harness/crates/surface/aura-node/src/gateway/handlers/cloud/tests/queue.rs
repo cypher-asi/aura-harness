@@ -138,7 +138,7 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
 }
 
 /// Whether the runner's first entry shows `status` within 30 s.
-async fn shows(state: &RouterState, status: &str) -> bool {
+pub(super) async fn shows(state: &RouterState, status: &str) -> bool {
     for _ in 0..600 {
         let (_, page) = node(state, "GET", "/v1/queue/page?finished=10", None).await;
         if page["entries"][0]["status"] == status {
@@ -151,7 +151,7 @@ async fn shows(state: &RouterState, status: &str) -> bool {
 
 /// Give main of `repo`'s origin a check that waits for a file that never
 /// comes, and fetch it into the machine's `clone`.
-fn never_ending_check(root: &Path, clone: &Path) {
+pub(super) fn never_ending_check(root: &Path, clone: &Path) {
     let seed = root.join("seed");
     git(&seed, &["checkout", "-q", "main"]);
     std::fs::create_dir_all(seed.join(".aura")).expect("mkdir");

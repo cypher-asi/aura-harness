@@ -20,8 +20,15 @@
 //!   (`checks.rs`), and the run starts over from its merge next time. A
 //!   run cut off after its landing reached the target is found there by
 //!   its next run ("already on the target"), so nothing lands twice.
+//! - A stop marked for trouble ([`MergeQueue::charge_next_stop`], the
+//!   machine watchdog's) takes the same path, grace included, but its run
+//!   keeps the attempt its claim charged
+//!   ([`QueueState::put_back_charged`]) and fails after
+//!   [`super::Limits::max_attempts`], as after a crash: a run that keeps
+//!   stalling the lease can't loop.
 //!
 //! [`QueueState::put_back_stopped`]: crate::QueueState::put_back_stopped
+//! [`QueueState::put_back_charged`]: crate::QueueState::put_back_charged
 
 use super::{MergeQueue, Processor, QueueEvent};
 use crate::live::Stage;
@@ -83,23 +90,47 @@ impl MergeQueue {
 }
 
 impl Processor {
-    /// Put this queue's runs back in their places, uncharged: the
-    /// processor stops on purpose. A save that fails leaves them running,
-    /// and the next processor charges them as after a crash (logged).
+    /// Put this queue's runs back in their places: uncharged after a
+    /// planned stop, charged one attempt after a stop for trouble
+    /// ([`MergeQueue::charge_next_stop`]). A save that fails leaves them
+    /// running, and the next processor charges them as after a crash
+    /// (logged).
     pub(super) async fn put_back_stopped(&self) {
         let queue = &self.queue;
+        let charge = lock(&queue.inner.charge).take();
+        let max = queue.inner.limits.max_attempts;
         let put_back = queue
-            .change(|state| state.put_back_stopped(Utc::now()))
+            .change(move |state| {
+                let now = Utc::now();
+                let ids = state.own_running();
+                let failed = match &charge {
+                    Some(why) => state.put_back_charged(now, max, why),
+                    None => {
+                        state.put_back_stopped(now);
+                        Vec::new()
+                    }
+                };
+                (ids, failed, charge)
+            })
             .await;
         match put_back {
-            Ok(ids) if ids.is_empty() => {}
-            Ok(ids) => {
+            Ok((ids, _, _)) if ids.is_empty() => {}
+            Ok((ids, failed, charge)) => {
                 queue.inner.feed.end(false);
                 for id in &ids {
                     queue.inner.feed.take_marks(id);
                 }
                 let ids: Vec<&str> = ids.iter().map(|id| id.as_str()).collect();
-                tracing::info!(entries = %ids.join(", "), "The merge queue stopped; its run waits again, uncharged");
+                let entries = ids.join(", ");
+                match charge {
+                    Some(why) => {
+                        tracing::warn!(%entries, %why, "The merge queue was stopped for trouble; its run is charged one attempt");
+                    }
+                    None => {
+                        tracing::info!(%entries, "The merge queue stopped; its run waits again, uncharged");
+                    }
+                }
+                queue.announce_finished(failed);
                 queue.announce(QueueEvent::Changed);
             }
             Err(error) => {
@@ -107,6 +138,22 @@ impl Processor {
             }
         }
     }
+}
+
+impl MergeQueue {
+    /// Charge the run the next stop cuts off one attempt, saying `why`:
+    /// that stop is for trouble (the machine watchdog restarting a node
+    /// whose lease renewal stalled), not a planned one. The mark lasts
+    /// until a stop uses it.
+    pub fn charge_next_stop(&self, why: impl Into<String>) {
+        *lock(&self.inner.charge) = Some(why.into());
+    }
+}
+
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(test)]
