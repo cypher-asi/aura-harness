@@ -1,4 +1,4 @@
-//! Buttons drawn as the design system's one box.
+//! Icon-only buttons drawn as the design system's one square.
 //!
 //! The terminal UI writes an icon button as cells: its glyph padded by
 //! its size, so it takes two, three or four columns by the icon and the
@@ -12,66 +12,105 @@
 //! take the fill around the button and show nothing, so no cell's
 //! background or half-placed glyph is left.
 //!
-//! A boxed text button ([`text_button_width`]), such as the footer's
-//! placement switch, is lit in the same box ([`button_box`]): as tall as
-//! the square, with the same corners, across its columns. Its cells take
-//! the fill around it and keep their glyphs, so its words stay where the
-//! terminal UI put them.
+//! A button with words carries a mark of its own ([`text_button_mark`]):
+//! its width and the column of its first glyph. Its cells keep their
+//! glyphs but take the fill around the button, and while it is lit its
+//! hover fill is painted under them as the icon square's height and
+//! corners, across its cells and past each side as far as a small icon
+//! button's square reaches past its three cells. So a row of mixed
+//! buttons, as a drawer's `+N more` beside its icons, lights the same.
 //!
 //! A row painted taller than a cell, in a list band, keeps the same
-//! box: it is worked out from the font, not the row.
+//! square: it is worked out from the font, not the row.
 
 use super::{Brush, Look, Row};
-use crate::geom::{rgba, Color, Rectangle};
-use crate::scene::Layers;
-use crate::shapes::icon::{boxed_size, button_box, button_side, fill_button, icon_in, line_width};
-use aura_ui_terminal::components::{icon_button_mark, text_button_width};
+use crate::geom::{rgba, Color, Point, Rectangle, Size};
+use crate::scene::{fill_round, Layers};
+use crate::shapes::icon::{
+    boxed_size, button_side, fill_button, icon_in, line_width, text_button_box,
+};
+use aura_ui::design::ICON_BUTTON_RADIUS;
+use aura_ui_terminal::components::{icon_button_mark, text_button_mark};
 use aura_ui_terminal::Icon;
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
-/// What a marked button on a row shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    /// A glyph alone, in the column given, drawn in the square
-    Icon(usize),
-    /// Words, left on its cells
-    Text,
-}
-
-/// A marked button on a row.
+/// An icon-only button on a row.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct IconButton {
     /// Its columns
     pub(super) columns: Range<usize>,
-    /// What it shows
-    kind: Kind,
+    /// The column of its glyph
+    glyph: usize,
     /// The background around it, which its cells take
     around: Color,
 }
 
-impl IconButton {
-    /// Whether it shows words rather than a glyph alone.
-    pub(super) const fn is_text(&self) -> bool {
-        matches!(self.kind, Kind::Text)
+/// A button with words on a row.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct TextButton {
+    /// Its columns
+    pub(super) columns: Range<usize>,
+    /// Its hover fill, while it is lit
+    lit: Option<Color>,
+    /// The background around it, which its cells take
+    around: Color,
+}
+
+/// The buttons of a piece of a row, outside its prose.
+pub(super) struct Found {
+    pub(super) icons: Vec<IconButton>,
+    pub(super) texts: Vec<TextButton>,
+}
+
+impl Found {
+    /// The buttons wholly inside `columns` of `row` and outside `flow`;
+    /// `bg` is the fill around a button with no plain cell beside it.
+    pub(super) fn of(
+        row: &Row<'_>,
+        columns: &Range<usize>,
+        flow: &Range<usize>,
+        bg: Color,
+    ) -> Self {
+        let outside = |c: &Range<usize>| c.end <= flow.start || flow.end <= c.start;
+        let mut icons = find(row, columns, bg);
+        icons.retain(|button| outside(&button.columns));
+        let mut texts = find_text(row, columns, bg);
+        texts.retain(|button| outside(&button.columns));
+        Self { icons, texts }
+    }
+
+    /// `looks` with every button's cells in the fill around it, an icon
+    /// button's showing nothing; `None` when there is no button.
+    pub(super) fn hidden(&self, looks: &[Look]) -> Option<Vec<Look>> {
+        if self.icons.is_empty() && self.texts.is_empty() {
+            return None;
+        }
+        let mut looks = hidden(looks, &self.icons);
+        for button in &self.texts {
+            for look in &mut looks[button.columns.clone()] {
+                look.bg = button.around;
+            }
+        }
+        Some(looks)
     }
 }
 
-/// The marked buttons wholly inside `columns` of `row`, left to right; a
-/// button only part of which is in them is left to its cells. `bg` is
-/// the fill around a button with no unmarked cell beside it.
-pub(super) fn find(row: &Row<'_>, columns: &Range<usize>, bg: Color) -> Vec<IconButton> {
+/// Whether the cell at `at` of `row` is part of no button.
+fn is_plain(row: &Row<'_>, at: usize) -> bool {
+    let cell = &row.cells[at];
+    icon_button_mark(cell).is_none() && text_button_mark(cell).is_none()
+}
+
+/// The buttons with words wholly inside `columns` of `row`, left to
+/// right, each found by its first glyph.
+fn find_text(row: &Row<'_>, columns: &Range<usize>, bg: Color) -> Vec<TextButton> {
     let mut found = Vec::new();
     let mut col = columns.start;
     while col < columns.end {
-        let at = button_at(row, columns, col).or_else(|| text_button_at(row, columns, col));
-        if let Some((cells, kind)) = at {
-            col = cells.end;
-            found.push(IconButton {
-                around: around(row, columns, cells.clone()).unwrap_or(bg),
-                columns: cells,
-                kind,
-            });
+        if let Some(button) = text_button_at(row, columns, col, bg) {
+            col = button.columns.end;
+            found.push(button);
         } else {
             col += 1;
         }
@@ -79,9 +118,54 @@ pub(super) fn find(row: &Row<'_>, columns: &Range<usize>, bg: Color) -> Vec<Icon
     found
 }
 
-/// The icon button whose glyph is in column `col`, when it is one: its
-/// first marked cell that is not blank.
-fn button_at(row: &Row<'_>, columns: &Range<usize>, col: usize) -> Option<(Range<usize>, Kind)> {
+/// The button with words whose first glyph is in column `col`, when it
+/// is one and every one of its cells carries its mark.
+fn text_button_at(
+    row: &Row<'_>,
+    columns: &Range<usize>,
+    col: usize,
+    bg: Color,
+) -> Option<TextButton> {
+    let cell = row.cells.get(col)?;
+    let mark = text_button_mark(cell)?;
+    if cell.skip || cell.symbol().trim().is_empty() {
+        return None;
+    }
+    let start = col.checked_sub(usize::from(mark.1))?;
+    let end = start + usize::from(mark.0);
+    if start < columns.start || end > columns.end {
+        return None;
+    }
+    let whole = (start..end).all(|at| text_button_mark(&row.cells[at]) == Some(mark));
+    let around = around(row, columns, start..end).unwrap_or(bg);
+    let fill = row.looks[col].bg;
+    whole.then(|| TextButton {
+        columns: start..end,
+        lit: (fill != around).then_some(fill),
+        around,
+    })
+}
+
+/// The icon buttons wholly inside `columns` of `row`, left to right; a
+/// button only part of which is in them is left to its cells. `bg` is
+/// the fill around a button with no unmarked cell beside it.
+pub(super) fn find(row: &Row<'_>, columns: &Range<usize>, bg: Color) -> Vec<IconButton> {
+    let mut found = Vec::new();
+    let mut col = columns.start;
+    while col < columns.end {
+        if let Some(button) = button_at(row, columns, col, bg) {
+            col = button.columns.end;
+            found.push(button);
+        } else {
+            col += 1;
+        }
+    }
+    found
+}
+
+/// The button whose glyph is in column `col`, when it is one: its first
+/// marked cell that is not blank.
+fn button_at(row: &Row<'_>, columns: &Range<usize>, col: usize, bg: Color) -> Option<IconButton> {
     let cell = row.cells.get(col)?;
     let mark = icon_button_mark(cell)?;
     if cell.skip || cell.symbol().trim().is_empty() {
@@ -93,96 +177,77 @@ fn button_at(row: &Row<'_>, columns: &Range<usize>, col: usize) -> Option<(Range
         return None;
     }
     let whole = (start..end).all(|at| icon_button_mark(&row.cells[at]) == Some(mark));
-    whole.then_some((start..end, Kind::Icon(col)))
-}
-
-/// The boxed text button that starts at column `col`, when one does:
-/// as many cells as its mark says from there, all carrying the mark.
-fn text_button_at(
-    row: &Row<'_>,
-    columns: &Range<usize>,
-    col: usize,
-) -> Option<(Range<usize>, Kind)> {
-    let width = text_button_width(row.cells.get(col)?)?;
-    let end = col + usize::from(width);
-    if end > columns.end {
-        return None;
-    }
-    let whole = (col..end).all(|at| text_button_width(&row.cells[at]) == Some(width));
-    whole.then_some((col..end, Kind::Text))
-}
-
-/// Whether `col` of `row` is part of a marked button.
-fn is_marked(row: &Row<'_>, col: usize) -> bool {
-    let cell = &row.cells[col];
-    icon_button_mark(cell).is_some() || text_button_width(cell).is_some()
+    whole.then(|| IconButton {
+        columns: start..end,
+        glyph: col,
+        around: around(row, columns, start..end).unwrap_or(bg),
+    })
 }
 
 /// The background of the nearest cell beside `button` in `columns` that
-/// is not part of a marked button, the left side first.
+/// is not part of a button, the left side first.
 fn around(row: &Row<'_>, columns: &Range<usize>, button: Range<usize>) -> Option<Color> {
-    let plain = |at: &usize| !is_marked(row, *at);
+    let plain = |at: &usize| is_plain(row, *at);
     let left = (columns.start..button.start).rev().find(plain);
     let beside = left.or_else(|| (button.end..columns.end).find(plain))?;
     Some(row.looks[beside].bg)
 }
 
-/// `looks` with the cells of `buttons` in the fill around them, an icon
-/// button's showing nothing, for the backgrounds and glyphs of the rest.
-pub(super) fn hidden(looks: &[Look], buttons: &[IconButton]) -> Vec<Look> {
+/// `looks` with the cells of `buttons` in the fill around them and
+/// showing nothing, for the backgrounds and glyphs of the rest.
+fn hidden(looks: &[Look], buttons: &[IconButton]) -> Vec<Look> {
     let mut looks = looks.to_vec();
     for button in buttons {
         for look in &mut looks[button.columns.clone()] {
             look.bg = button.around;
-            look.hidden |= !button.is_text();
+            look.hidden = true;
         }
     }
     looks
 }
 
 impl Brush<'_> {
-    /// The box `button` of `row` is lit in.
-    fn box_of(&self, button: &IconButton) -> Rectangle {
+    /// `button`'s hover fill while it is lit: as tall as the icon square
+    /// and centred on the row as it is, its corners rounded the same,
+    /// across its cells and past each side as far as a small icon
+    /// button's square reaches past its three cells.
+    pub(super) fn text_button(&self, out: &mut Layers, button: &TextButton) {
+        let Some(bg) = button.lit else {
+            return;
+        };
+        let cells = (
+            self.x_at(button.columns.start),
+            self.x_at(button.columns.end),
+        );
+        let lit = text_button_box(&self.metrics, cells, 0.0);
+        fill_button(&mut out.under, lit, bg);
+    }
+
+    /// `button` of `row` as its square: the hover fill while it is lit,
+    /// then its icon, or its glyph when that is not one of the icons.
+    pub(super) fn icon_button(&mut self, out: &mut Layers, row: &Row<'_>, button: &IconButton) {
+        let look = row.looks[button.glyph];
+        let side = button_side(&self.metrics);
         let (left, right) = (
             self.x_at(button.columns.start),
             self.x_at(button.columns.end),
         );
-        if button.is_text() {
-            return button_box(&self.metrics, (left, right), 0.0);
-        }
-        let half = button_side(&self.metrics) / 2.0;
         let middle = (left + right) / 2.0;
-        button_box(&self.metrics, (middle - half, middle + half), 0.0)
-    }
-
-    /// The hover fill of `button` of `row` while it is lit: its box in
-    /// the lit cells' color. Nothing at rest, when its cells have the
-    /// fill around it.
-    pub(super) fn button_fill(&self, out: &mut Layers, row: &Row<'_>, button: &IconButton) {
-        let first = match button.kind {
-            Kind::Icon(glyph) => glyph,
-            Kind::Text => button.columns.start,
-        };
-        let bg = row.looks[first].bg;
-        if bg != button.around {
-            fill_button(&mut out.under, self.box_of(button), bg);
+        let square = Rectangle::new(
+            Point::new(
+                (middle - side / 2.0).round(),
+                ((self.metrics.cell.height - side) / 2.0).round(),
+            ),
+            Size::new(side, side),
+        );
+        if look.bg != button.around {
+            let (x, y, bg) = (square.x, square.y, look.bg);
+            fill_round(&mut out.under, x, y, side, side, bg, ICON_BUTTON_RADIUS);
         }
-    }
-
-    /// `button` of `row` as its square: the hover fill while it is lit,
-    /// then its icon, or its glyph when that is not one of the icons. A
-    /// text button's glyphs are its cells', so only its fill is drawn.
-    pub(super) fn icon_button(&mut self, out: &mut Layers, row: &Row<'_>, button: &IconButton) {
-        let Kind::Icon(glyph) = button.kind else {
-            return;
-        };
-        self.button_fill(out, row, button);
-        let look = row.looks[glyph];
         if look.hidden {
             return;
         }
-        let square = self.box_of(button);
-        let symbol = row.cells[glyph].symbol();
+        let symbol = row.cells[button.glyph].symbol();
         let mut chars = symbol.chars();
         if let (Some(icon), None) = (chars.next().and_then(Icon::from_char), chars.next()) {
             let size = boxed_size(square, line_width(&self.metrics));
@@ -197,8 +262,6 @@ impl Brush<'_> {
             strike: false,
             ..look
         };
-        let columns = &button.columns;
-        let middle = (self.x_at(columns.start) + self.x_at(columns.end)) / 2.0;
         self.symbol(out, symbol, middle - width / 2.0, &glyph);
     }
 }

@@ -36,7 +36,8 @@ pub(crate) fn paint(
         // Lit as the placement switch beside it and the icon buttons: a
         // column either side, their box's height and corners.
         let right = at.x + f32::from(area.width) * cell.width;
-        let lit = shapes::icon::button_box(&metrics, (at.x - cell.width, right + cell.width), at.y);
+        let padded = (at.x - cell.width, right + cell.width);
+        let lit = shapes::icon::text_button_box(&metrics, padded, at.y);
         shapes::icon::fill_button(&mut out.under, lit, palette.hover);
         card(indicator, text, metrics, grid, palette, out);
     }
@@ -293,13 +294,21 @@ mod tests {
         assert_eq!(lit.h as f32, side, "the icon buttons' height: {lit:?}");
         assert_eq!(lit.radius, aura_ui::design::ICON_BUTTON_RADIUS);
         assert_eq!(lit.color, rgba(palette.hover), "the hover fill");
-        let cell = Metrics::new(14.0).cell;
-        let (left, right) = ((9.0 * cell.width).round(), (16.0 * cell.width).round());
+        let metrics = Metrics::new(14.0);
+        let cell = metrics.cell;
+        // As a grid text button over the ring's five cells on row 4 and a
+        // column either side.
+        let want = crate::shapes::icon::text_button_box(
+            &metrics,
+            (9.0 * cell.width, 16.0 * cell.width),
+            4.0 * cell.height,
+        );
         assert_eq!(
-            (lit.x as f32, lit.w as f32),
-            (left, right - left),
+            (lit.x as f32, lit.y as f32, lit.w as f32),
+            (want.x, want.y, want.width),
             "a column either side"
         );
+        assert!(lit.w as f32 > 7.0 * cell.width, "{lit:?}");
         assert!(
             hovered
                 .under

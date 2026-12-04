@@ -1,0 +1,190 @@
+//! The native chat's top and bottom edges, on the real painter: the
+//! conversation runs from the line under the chat's bar down to the
+//! line on the input or the to-do drawer, stopping on each stroke, and
+//! across the blank border rows of a theme without borders. No band of
+//! the body's border rows stays empty above the first line or under the
+//! last one.
+
+use super::native_chat::native;
+use super::support::{cell_of, cell_point};
+use super::*;
+use aura_ui::events::{MessageData, MessageRole, TodoState, TodoView};
+use aura_ui_terminal::view::chat::HostedChat;
+use ratatui::layout::Rect;
+
+/// Within this many pixels counts as on the edge: tops are rounded to
+/// whole pixels when painted.
+const ON: f32 = 0.5;
+
+fn view(stage: &Stage) -> &HostedChat {
+    let tui = &stage.shell.tabs.front().tui;
+    tui.chat_view().expect("handed over")
+}
+
+fn body(stage: &Stage) -> Rect {
+    view(stage).body
+}
+
+/// [`native`]'s chat with 40 notes under it, at its end; with three
+/// to-dos in the drawer under the chat when `todos`.
+fn with_notes(todos: bool) -> Stage {
+    let mut stage = native();
+    let notes = (0..40).map(|i| {
+        UiCommand::ShowMessage(MessageData::new(
+            MessageRole::Assistant,
+            format!("note {i:02}"),
+        ))
+    });
+    stage.shell.commands(notes);
+    if todos {
+        let todos = (0..3).map(|i| TodoView {
+            content: format!("Item {i} "),
+            state: TodoState::Pending,
+            assignee: None,
+            task: None,
+            proof: None,
+        });
+        stage.shell.commands([UiCommand::SetTodos(todos.collect())]);
+    }
+    stage.draw();
+    stage.draw();
+    stage
+}
+
+/// The middle of grid row `row` under the body's second column, in the
+/// window.
+fn middle(stage: &Stage, row: u16) -> Point {
+    cell_point(stage, body(stage).x + 1, row)
+}
+
+/// A light stroke's width, the panels' borders'.
+fn stroke(stage: &Stage) -> f32 {
+    crate::shapes::light_stroke(stage.shell.metrics.cell.width)
+}
+
+/// The chat's top and bottom as painted.
+fn edges(stage: &Stage) -> (f32, f32) {
+    stage.shell.painter.chat().body()
+}
+
+/// The symbol of the grid's cell at `(col, row)`.
+fn symbol(stage: &Stage, col: u16, row: u16) -> String {
+    stage.shell.shown_row(row)[usize::from(col)]
+        .symbol()
+        .to_string()
+}
+
+/// Whether the window's pixel at `at` is drawn on, not the background.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn inked(stage: &mut Stage, at: Point) -> bool {
+    let pixels = stage.pixels();
+    let scene = stage.shell.frame(stage.now);
+    let width = scene.width as usize;
+    let background = scene.background;
+    let index = (at.y as usize * width + at.x as usize) * 4;
+    pixels
+        .get(index..index + 3)
+        .is_some_and(|pixel| pixel != &background[..3])
+}
+
+/// The chat's edges stop on the strokes of the border rows above and
+/// below the body: within a stroke under the top line's middle, and
+/// within a stroke over the bottom line's middle, with the stroke itself
+/// drawn on the pixel past each edge.
+fn assert_on_the_lines(stage: &mut Stage) {
+    let body = body(stage);
+    let (top, bottom) = edges(stage);
+    let (above, below) = (middle(stage, body.y - 1), middle(stage, body.bottom()));
+    let width = stroke(stage) + ON;
+    assert!(
+        top > above.y - ON && top < above.y + width,
+        "the top at {top}, the line through {}",
+        above.y
+    );
+    assert!(
+        bottom < below.y + ON && bottom > below.y - width,
+        "the bottom at {bottom}, the line through {}",
+        below.y
+    );
+    assert!(inked(stage, Point::new(above.x, top - 1.0)), "the top line");
+    assert!(inked(stage, Point::new(below.x, bottom)), "the bottom line");
+}
+
+#[test]
+fn the_chat_runs_from_the_line_under_its_bar_to_the_line_on_the_input() {
+    let mut stage = with_notes(false);
+    let body = body(&stage);
+    for row in [body.y - 1, body.bottom()] {
+        let line = symbol(&stage, body.x, row);
+        assert!(["─", "├", "┤"].contains(&line.as_str()), "{line:?}");
+    }
+    assert_on_the_lines(&mut stage);
+}
+
+#[test]
+fn the_chat_runs_down_to_the_to_do_drawers_rule() {
+    let mut stage = with_notes(true);
+    assert!(cell_of(&stage, "Item 0").is_some(), "the drawer shows");
+    let drawer = cell_of(&stage, "Item 0").expect("drawer").y;
+    assert!(drawer > body(&stage).bottom(), "the drawer under the chat");
+    assert_on_the_lines(&mut stage);
+}
+
+#[test]
+fn the_first_and_last_blocks_sit_on_the_edges() {
+    let mut stage = with_notes(true);
+    assert!(view(&stage).following, "at the end");
+    assert!(view(&stage).tail.is_empty(), "no working line");
+    let (top, bottom) = edges(&stage);
+    let last = view(&stage).doc.blocks.last().expect("a block").id;
+    let end = stage.shell.painter.chat().bottom_of(last).expect("shown");
+    assert!((end - bottom).abs() < ON, "the end at {end}, not {bottom}");
+
+    stage.shell.tabs.front_mut().tui.scroll_up(10_000);
+    stage.draw();
+    stage.draw();
+    let first = view(&stage).doc.blocks[0].id;
+    let start = stage.shell.painter.chat().top_of(first).expect("shown");
+    assert!((start - top).abs() < ON, "the start at {start}, not {top}");
+}
+
+#[test]
+fn scrolled_up_the_chat_reaches_the_bottom_line_but_not_its_label() {
+    let mut stage = with_notes(false);
+    stage.shell.tabs.front_mut().tui.scroll_up(12);
+    stage.draw();
+    stage.draw();
+    let body = body(&stage);
+    let label = cell_of(&stage, "lines below").expect("the label shows");
+    assert_eq!(label.y, body.bottom(), "on the bottom line");
+    let cell = stage.shell.metrics.cell.height;
+    // A pixel under the body's last cell, above the stroke.
+    let under = middle(&stage, body.bottom()).y - cell / 2.0 + 1.0;
+    let chat = stage.shell.painter.chat();
+    let ruled = Point::new(middle(&stage, body.bottom()).x, under);
+    assert!(chat.covers(ruled), "the chat runs on over the rule's row");
+    let on_label = Point::new(cell_point(&stage, label.x, label.y).x, under);
+    assert!(!chat.covers(on_label), "the label stays clear");
+}
+
+#[test]
+fn without_borders_the_chat_takes_the_blank_border_rows() {
+    let mut stage = with_notes(false);
+    stage.shell.tabs.front_mut().tui.set_panel_borders(false);
+    stage.shell.follow_appearance();
+    stage.draw();
+    stage.draw();
+    let body = body(&stage);
+    for row in [body.y - 1, body.bottom()] {
+        assert_eq!(symbol(&stage, body.x, row).trim(), "", "row {row} blank");
+    }
+    let half = stage.shell.metrics.cell.height / 2.0;
+    let (top, bottom) = edges(&stage);
+    let above = middle(&stage, body.y - 1).y - half;
+    let below = middle(&stage, body.bottom()).y + half;
+    assert!((top - above).abs() < ON, "the top at {top}, not {above}");
+    assert!(
+        (bottom - below).abs() < ON,
+        "the bottom at {bottom}, not {below}"
+    );
+}

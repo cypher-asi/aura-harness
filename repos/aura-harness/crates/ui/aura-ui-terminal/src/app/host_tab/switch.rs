@@ -83,8 +83,8 @@ pub fn switch_rect(row: Rect, label: &str) -> Option<Rect> {
 
 /// The button around a footer button's text drawn at `rect`, the
 /// switch's or the context ring's: its cells and a column either side.
-/// It lights as one boxed text button
-/// ([`crate::components::mark_text_button`]).
+/// It is marked and lit as a small [`crate::components::Button`] with
+/// words.
 #[must_use]
 pub(crate) fn padded_button(rect: Rect) -> Rect {
     let x = rect.x.saturating_sub(BUTTON_PAD);

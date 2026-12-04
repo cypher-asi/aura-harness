@@ -162,6 +162,28 @@ pub(super) fn cut(
     cuts.dedup();
 }
 
+/// The `content` runs inside `columns` and outside `flow`, each on one
+/// background, so its glyphs line up with it.
+fn grid_content(
+    row: &Row<'_>,
+    content: &[Range<usize>],
+    columns: &Range<usize>,
+    flow: &Range<usize>,
+) -> Vec<Range<usize>> {
+    content
+        .iter()
+        .filter_map(|run| {
+            let start = run.start.max(columns.start);
+            let end = run.end.min(columns.end);
+            (start < end && (flow.end <= start || end <= flow.start)).then_some(start..end)
+        })
+        .filter(|run| {
+            let bg = row.looks[run.start].bg;
+            row.looks[run.clone()].iter().all(|look| look.bg == bg)
+        })
+        .collect()
+}
+
 /// One printable ASCII character, which every monospace font has at the
 /// cell's advance.
 pub(super) fn is_plain(symbol: &str) -> bool {
@@ -207,32 +229,23 @@ impl Brush<'_> {
         let flow = prose.map_or(columns.end..columns.end, |p| {
             prose_columns(p, row.cells.len())
         });
-        let mut found = buttons::find(row, &columns, self.palette.bg);
-        found.retain(|button| button.columns.end <= flow.start || flow.end <= button.columns.start);
-        let hidden = (!found.is_empty()).then(|| buttons::hidden(row.looks, &found));
+        let found = buttons::Found::of(row, &columns, &flow, self.palette.bg);
+        let hidden = found.hidden(row.looks);
         let marked = row;
-        // A text button's fill goes under its glyphs, drawn shapes too.
-        for button in found.iter().filter(|button| button.is_text()) {
-            self.button_fill(out, marked, button);
-        }
         let row = &Row {
             cells: row.cells,
             looks: hidden.as_deref().unwrap_or(row.looks),
         };
-        let content: Vec<Range<usize>> = content
-            .iter()
-            .filter_map(|run| {
-                let start = run.start.max(columns.start);
-                let end = run.end.min(columns.end);
-                (start < end && (flow.end <= start || end <= flow.start)).then_some(start..end)
-            })
-            .filter(|run| {
-                let bg = row.looks[run.start].bg;
-                row.looks[run.clone()].iter().all(|look| look.bg == bg)
-            })
-            .collect();
-        for grid in [columns.start..flow.start, flow.end..columns.end] {
+        let content = grid_content(row, content, &columns, &flow);
+        let grids = [columns.start..flow.start, flow.end..columns.end];
+        for grid in &grids {
             self.backgrounds(out, row, grid.clone());
+        }
+        // A text button's fill goes under its glyphs, icons included.
+        for button in &found.texts {
+            self.text_button(out, button);
+        }
+        for grid in grids {
             self.cells(out, row, grid, &content);
         }
         for run in content {
@@ -247,7 +260,7 @@ impl Brush<'_> {
         if let Some(prose) = prose {
             self.prose(out, row, flow, &prose.code);
         }
-        for button in &found {
+        for button in &found.icons {
             self.icon_button(out, marked, button);
         }
     }

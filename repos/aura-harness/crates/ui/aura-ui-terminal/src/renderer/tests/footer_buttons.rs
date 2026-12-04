@@ -1,10 +1,10 @@
 //! The footer's text buttons, the placement switch and the context ring:
 //! lit and clicked a column either side of their text, and the switch
-//! marked as a boxed text button for a front end that draws pixels.
+//! marked as a text button for a front end that draws pixels.
 
 use super::*;
 use crate::app::HoverTarget;
-use crate::components::text_button_width;
+use crate::components::text_button_mark;
 use crate::events::{CallStats, UiCommand};
 use crossterm::event::{MouseButton, MouseEventKind};
 
@@ -22,15 +22,19 @@ fn app_with_ring() -> crate::App {
 }
 
 /// The columns of `row` whose cells carry a text-button mark, with the
-/// width each says.
+/// width each says; each must say its label starts after one column.
 fn marked(buffer: &ratatui::buffer::Buffer, row: u16) -> Vec<(u16, u16)> {
     (0..buffer.area.width)
-        .filter_map(|x| text_button_width(&buffer[(x, row)]).map(|width| (x, width)))
+        .filter_map(|x| {
+            let (width, offset) = text_button_mark(&buffer[(x, row)])?;
+            assert_eq!(offset, 1, "the label after the padding");
+            Some((x, width))
+        })
         .collect()
 }
 
 #[test]
-fn test_the_switch_is_one_boxed_text_button_for_a_front_end_that_draws_icons() {
+fn test_the_switch_is_one_text_button_for_a_front_end_that_draws_icons() {
     let mut app = app_with_ring();
     app.set_host_icons(true);
     let buffer = render_buffer(&mut app, 170);

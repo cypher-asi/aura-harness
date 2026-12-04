@@ -31,7 +31,8 @@ use crate::animation::shimmer_spans;
 use crate::app::{
     padded_button, switch_label, switch_rect, HoverTarget, Pane, SideScope, SWITCH_GAP,
 };
-use crate::components::{mark_text_button, Info, Value};
+use crate::components::{Button, ButtonContent, Info, Value};
+use crate::design::ButtonSize;
 use crate::host::{HostAction, HostView, PlacementState, PlacementView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{
@@ -49,7 +50,7 @@ const MOVING_GLYPHS: [&str; 4] = ["◐", "◓", "◑", "◒"];
 const FRAMES_PER_QUARTER: usize = 3;
 
 /// Take the switch's cells off the right of the footer `row` and draw it
-/// there, lit as a button under the pointer: a boxed text button, so a
+/// there, lit as a button under the pointer: a text button, so a
 /// front end that draws pixels lights it as the icon buttons. Returns
 /// the row left for the status and stats.
 pub(super) fn split_footer(frame: &mut Frame, row: Rect, app: &App, theme: &Theme) -> Rect {
@@ -64,8 +65,13 @@ pub(super) fn split_footer(frame: &mut Frame, row: Rect, app: &App, theme: &Them
         let fill = Style::default().bg(theme.colors.surface_hover);
         frame.buffer_mut().set_style(button, fill);
     }
-    // Before the label, so a sweep's own mark on it wins while it runs.
-    mark_text_button(frame.buffer_mut(), button);
+    // Marked as the small button with words its padded cells are, so a
+    // front end that draws pixels lights it as every text button. Before
+    // the label, so a sweep's own mark on it wins while it runs.
+    let mark = Button::new(ButtonContent::Label(label.clone()), ButtonSize::Small);
+    frame
+        .buffer_mut()
+        .set_style(button, mark.marked(Style::default()));
     let spans = switch_spans(&state, label, (app, lit), theme);
     frame.render_widget(Paragraph::new(Line::from(spans)), rect);
     Rect {

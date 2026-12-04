@@ -14,6 +14,8 @@
   and API values are unchanged.
 - On the desktop, the footer's `local` switch and context ring light as
   the icon buttons do: the same hover fill, as tall as their box and with
-  the same rounded corners, a column either side of their text. The ring
-  now also takes the pointer and clicks on that column either side. Any
-  text button can take the style with `Button::boxed()`.
+  the same rounded corners, a column either side of their text. They use
+  the text-button hover that `+N more` already has; the ring, which the
+  window draws itself, shares its box (`shapes::icon::text_button_box`).
+  The ring now also takes the pointer and clicks on that column either
+  side.

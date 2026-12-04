@@ -715,8 +715,8 @@ What the rows are depends on what the tab shows:
   in the icon column, its name in capitals where the items' names start,
   a blank row between sections. Its top is `CHANNEL` with the `#slug`,
   the title and the description on lines under the heading's name, as
-  COORDINATOR, MEMBERS (`N agents`, then each member), PROJECT and
-  AGENTS RUN have theirs. An agent is a one-row item with the agent dot
+  COORDINATOR (its one agent), PROJECT and AGENTS RUN have theirs. It
+  lists no members: the MEMBERS tab does. An agent is a one-row item with the agent dot
   and its code at the right. A click on a heading folds its section or
   opens it; each channel remembers which are folded, and all start
   open. Nothing on it is bold.
@@ -1110,7 +1110,8 @@ under a fold arrow, then the timeline, newest first.
   the input share one look (`renderer::list_drawer`): a header row with a
   `faint` mark and a `list_primary` count at the left, `muted` counts after
   ` · `, and at the right a `muted` `+N more` (`foreground` under the
-  pointer) while items are left out, then the panel's buttons; under it
+  pointer) while items are left out, then the panel's buttons, one
+  blank column (`BUTTON_GAP`) between each two of them; under it
   each item in the two tiers: its text in `list_primary` (or its state's
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
@@ -1401,8 +1402,8 @@ column with its panel; the agents panel stays.
   The count sits one column in from the right border in `muted`, on the
   heading's fill, as a row's time does; a label too long is cut, never
   the count, and a heading being renamed shows none. Day headings and
-  INFO's sections have no count: a day is a date, and INFO's MEMBERS
-  says `N agents` already. The desktop draws the same count in the same
+  INFO's sections have no count: a day is a date, and an INFO section
+  holds a fact or two, not a list. The desktop draws the same count in the same
   columns. The chevron is
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list

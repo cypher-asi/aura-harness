@@ -26,23 +26,19 @@
 //! ([`icon_button_mark`]) and draws every such button as the same square
 //! (`aura_ui::design::icon_button_side`), its hover fill's corners
 //! rounded (`aura_ui::design::ICON_BUTTON_RADIUS`), its icon in the middle,
-//! whatever its columns; a terminal has the marks cleared
-//! ([`clear_icon_button_marks`]) and shows the cells as they are.
-//!
-//! A button with words can be boxed ([`Button::boxed`]): it then marks
-//! its cells with its width alone ([`text_button_mark`]), and a front
-//! end that draws pixels lights it as the icon buttons' box, as tall as
-//! their square and with the same rounded corners, across its columns,
-//! its words left where they are. Something drawn as text rather than a
-//! `Button`, such as the footer's placement switch, takes the same mark
-//! with [`mark_text_button`].
+//! whatever its columns. A button with words marks its cells too, in
+//! another green ([`text_button_mark`]): its width and its first glyph's
+//! column. Such a front end gives its hover fill the icon square's height
+//! and corners, across its cells and past each side as far as a small
+//! icon button's square reaches past its cells, so a row of mixed
+//! buttons lines up and lights the same. A terminal has the marks
+//! cleared ([`clear_button_marks`]) and shows the cells as they are.
 
 use super::icon_view::IconView;
 use crate::design::{self, ButtonSize, IconSize, ICON_COLUMNS};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
 use ratatui::buffer::{Buffer, Cell};
-use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use unicode_width::UnicodeWidthStr;
@@ -74,9 +70,6 @@ pub struct Button {
     pub done: bool,
     /// Columns its content is centred in, when wider than the content
     pub content_width: usize,
-    /// With words, lit as the icon buttons' box in a front end that
-    /// draws pixels ([`Self::boxed`])
-    pub boxed: bool,
 }
 
 impl Button {
@@ -89,7 +82,6 @@ impl Button {
             hovered: false,
             done: false,
             content_width: 0,
-            boxed: false,
         }
     }
 
@@ -118,16 +110,6 @@ impl Button {
     #[must_use]
     pub const fn with_content_width(mut self, columns: usize) -> Self {
         self.content_width = columns;
-        self
-    }
-
-    /// The same button, lit in a front end that draws pixels as the icon
-    /// buttons are: their box's height and rounded corners, across its
-    /// columns. Only a button with words, small or large, takes it; an
-    /// icon-only button is drawn as the square already.
-    #[must_use]
-    pub const fn boxed(mut self) -> Self {
-        self.boxed = true;
         self
     }
 
@@ -191,17 +173,17 @@ impl Button {
         (room - drawn) / 2 + self.size.padding()
     }
 
-    /// The mark its cells carry as their underline color. An icon-only
-    /// button's says its width and its glyph's column, a nibble each; a
-    /// boxed button with words says its width ([`text_button_mark`]).
-    /// `None` for any other button, or one too wide to say.
+    /// The mark its cells carry as their underline color, so a front end
+    /// that draws pixels finds the button: for an icon-only button its
+    /// width and its glyph's column, a nibble each ([`icon_button_mark`]);
+    /// for one with words the same two, a byte each, in another green
+    /// ([`text_button_mark`]). `None` for a button too wide to say.
     #[must_use]
     pub fn mark(&self) -> Option<Color> {
         if !self.is_icon_only() {
-            let boxable = matches!(self.size, ButtonSize::Small | ButtonSize::Large);
-            return (self.boxed && boxable)
-                .then(|| text_button_mark(self.width()))
-                .flatten();
+            let width = u8::try_from(self.width()).ok().filter(|&w| w > 0)?;
+            let offset = u8::try_from(self.glyph_offset()).ok()?;
+            return Some(Color::Rgb(offset, TEXT_MARK_GREEN, width));
         }
         let nibble = |n: usize| u8::try_from(n).ok().filter(|&n| n <= NIBBLE);
         let width = nibble(self.width()).filter(|&width| width > 0)?;
@@ -231,8 +213,7 @@ impl Button {
         }
     }
 
-    /// Its style: at rest, lit or done, with its [`Self::mark`] when it
-    /// shows an icon alone.
+    /// Its style: at rest, lit or done, with its [`Self::mark`].
     #[must_use]
     pub fn style(&self, theme: &Theme) -> Style {
         let base = if self.hovered {
@@ -269,7 +250,7 @@ impl Button {
 /// is 1.
 const MARK_GREEN: u8 = 2;
 
-/// The green of a boxed text button's mark ([`text_button_mark`]).
+/// The green of a text button's mark; no other mark uses it.
 const TEXT_MARK_GREEN: u8 = 3;
 
 /// The most a nibble of the mark holds.
@@ -288,42 +269,25 @@ pub fn icon_button_mark(cell: &Cell) -> Option<(u16, u16)> {
     }
 }
 
-/// The mark every cell of a boxed text button `width` columns wide
-/// carries as its underline color. `None` for no columns, or more than
-/// the mark can say (255).
+/// Where a button with words that covers `cell` lies, from its mark
+/// ([`Button::mark`]): the columns it takes and the column of its first
+/// glyph among them. `None` for a cell no such button covers.
 #[must_use]
-pub fn text_button_mark(width: usize) -> Option<Color> {
-    let width = u8::try_from(width).ok().filter(|&width| width > 0)?;
-    Some(Color::Rgb(0, TEXT_MARK_GREEN, width))
-}
-
-/// The columns of the boxed text button that covers `cell`, from its
-/// mark ([`text_button_mark`]). `None` for a cell no such button covers.
-#[must_use]
-pub fn text_button_width(cell: &Cell) -> Option<u16> {
+pub fn text_button_mark(cell: &Cell) -> Option<(u16, u16)> {
     match cell.underline_color {
-        Color::Rgb(0, TEXT_MARK_GREEN, width) if width > 0 => Some(u16::from(width)),
+        Color::Rgb(offset, TEXT_MARK_GREEN, width) if width > 0 => {
+            Some((u16::from(width), u16::from(offset)))
+        }
         _ => None,
     }
 }
 
-/// Mark the cells of `rect`'s first row as one boxed text button, for
-/// something that lights as one but is not drawn as a [`Button`]. A
-/// rect wider than the mark can say is left unmarked.
-pub fn mark_text_button(buffer: &mut Buffer, rect: Rect) {
-    let Some(mark) = text_button_mark(usize::from(rect.width)) else {
-        return;
-    };
-    let row = Rect { height: 1, ..rect };
-    buffer.set_style(row, Style::default().underline_color(mark));
-}
-
-/// Clear every button's mark in `buffer`, icon and boxed text buttons
-/// alike, back to an ordinary underline color, so a terminal shows the
-/// cells as written.
-pub fn clear_icon_button_marks(buffer: &mut Buffer) {
+/// Clear every button's mark in `buffer`, icon-only or with words, back
+/// to an ordinary underline color, so a terminal shows the cells as
+/// written.
+pub fn clear_button_marks(buffer: &mut Buffer) {
     for cell in &mut buffer.content {
-        if icon_button_mark(cell).is_some() || text_button_width(cell).is_some() {
+        if icon_button_mark(cell).is_some() || text_button_mark(cell).is_some() {
             cell.underline_color = Color::Reset;
         }
     }

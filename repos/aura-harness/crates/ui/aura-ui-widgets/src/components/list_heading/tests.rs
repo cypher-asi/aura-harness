@@ -398,7 +398,7 @@ fn a_drawer_heading_reads_label_detail_then_its_actions_at_the_right() {
     let label = shown.find("TO-DO").expect("label");
     assert_eq!(UnicodeWidthStr::width(&shown[..label]), NAME_COLUMN);
     assert!(shown.contains("TO-DO  2 active · 5 done"), "{shown:?}");
-    assert!(shown.ends_with(" +4 more  —  "), "{shown:?}");
+    assert!(shown.ends_with(" +4 more   —  "), "{shown:?}");
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn action_columns_are_where_each_action_is_drawn() {
     let theme = Theme::cyber();
     let heading = drawer_heading();
     let columns = heading.action_columns(50);
-    assert_eq!(columns, vec![37..46, 46..49]);
+    assert_eq!(columns, vec![36..45, 46..49], "BUTTON_GAP apart");
     let cells: Vec<String> = {
         let shown = text(&heading.title(50, &theme));
         let chars: Vec<char> = shown.chars().collect();
@@ -417,6 +417,23 @@ fn action_columns_are_where_each_action_is_drawn() {
     };
     assert_eq!(cells, vec![" +4 more ".to_owned(), " — ".to_owned()]);
     assert_eq!(columns.last().map(|r| r.end), Some(50 - ROW_INSET));
+}
+
+#[test]
+fn actions_keep_the_gap_before_a_copy_button() {
+    let theme = Theme::cyber();
+    let copy = CopyButton::new(CopyVariant::IconOnly, ButtonSize::Small);
+    let heading = drawer_heading().with_button(copy);
+    let button = heading.button_columns(50).expect("the copy button fits");
+    let actions = heading.action_columns(50);
+    assert_eq!(
+        actions.last().map(|r| r.end + BUTTON_GAP),
+        Some(button.start)
+    );
+    assert_eq!(heading.actions_width(), 9 + BUTTON_GAP + 3);
+    let shown = text(&heading.title(50, &theme));
+    assert_eq!(UnicodeWidthStr::width(shown.as_str()), 50);
+    assert!(shown.ends_with(" +4 more   —   ⧉  "), "{shown:?}");
 }
 
 #[test]
