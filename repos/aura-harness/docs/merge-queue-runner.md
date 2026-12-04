@@ -339,6 +339,28 @@ opening anything; and the run's whole output when that isn't enough.
   screen as output comes; scrolling up stops it (`N more below, End
   follows`), End starts it again. Esc or the close button closes it. It
   has no input: the runner has no chat, and keys scroll the panel.
+- **QUEUE rows name their entry.** Each row's state line starts with
+  the entry's id (`q858 · queued 1 minute ago`), which `waits behind
+  q830` refers to. A landed row ends `landed as 5c896bb4`, the commit
+  it became on the target; another finished row without a PR ends
+  `pushed c192cbfc`, the branch head it was pushed at. The detail says
+  `Pushed` and `Landed`.
+- **What the coordinator reads.** `queue_status` gives each entry's
+  `tested_on`, and under `testing.live` one object per run under test:
+  `step` and `step_said`, `status`, `percent`, `elapsed_minutes` and
+  `minutes_left` against the usual step times (`over_usual` once a step
+  ran past its usual time), `tests` (`done`, `total`), the newest 5
+  feed lines (`last_lines`, each cut to 200 characters, a failed one
+  marked `failed`), `heard_at`, `quiet_minutes` once it has been quiet
+  3 minutes, `stuck` past 10, and for a cloud run `runner_heard_at`.
+- **A line when a run starts.** As each attempt starts testing, the
+  channel's coordinator gets a line in its chat at once, which starts no
+  turn: `Merge queue: q830 started testing: #424 RUS271
+  aura/live-queue-tab-rus271 on aura-queue-8ca3 (waited 15 h 25 min)`,
+  or `(attempt 2)` for a later attempt. Each `(entry, attempt)` is told
+  once, and the first look at a repo's queue tells nothing, so a
+  restart doesn't replay old starts. Landed, failed and parked lines
+  still gather for 120 s into one notice.
 
 ## 5. The lease
 

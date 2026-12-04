@@ -1,5 +1,8 @@
 //! `queue_status`: a coordinator's read-only view of its channel's merge
-//! queue, the data its QUEUE tab shows ([`super::super::factory`]).
+//! queue, the data its QUEUE tab shows ([`super::super::factory`]), with
+//! how each run under test is doing ([`live`]).
+
+pub(crate) mod live;
 
 use aura_exec_merge_queue::{HoldKind, MergeEntry, MergeStatus, QueuePage};
 use chrono::{DateTime, Utc};
@@ -91,6 +94,7 @@ pub(crate) fn entry_json(entry: &MergeEntry, now: DateTime<Utc>) -> Value {
         "finished_at": entry.finished_at.map(|at| at.to_rfc3339()),
         "testing_since": testing.map(|(since, _)| since.to_rfc3339()),
         "testing_minutes": testing.map(|(_, minutes)| minutes),
+        "tested_on": crate::event_loop::factory::view::tested_on(entry),
         "merged": entry.merged.as_deref().map(short),
         "detail": entry.detail,
         "failure": failure,

@@ -41,7 +41,7 @@ pub(crate) fn queue_view(
 
 /// Where `entry` is or was tested: the machine of the runner that tested
 /// it, else this computer once it ran here.
-fn tested_on(entry: &MergeEntry) -> Option<String> {
+pub(crate) fn tested_on(entry: &MergeEntry) -> Option<String> {
     match entry.tested_by.as_deref() {
         Some(by) => Some(by.strip_prefix("runner:").unwrap_or(by).to_string()),
         None => entry.started_at.map(|_| THIS_COMPUTER.to_string()),

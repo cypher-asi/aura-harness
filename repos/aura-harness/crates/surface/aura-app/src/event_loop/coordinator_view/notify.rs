@@ -1,11 +1,14 @@
 //! What a channel's coordinator is told as its queue moves: one line per
 //! entry that lands, fails or parks, each once, gathered into a notice at
-//! most every [`GATHER`] so a busy queue doesn't start a turn per merge.
+//! most every [`GATHER`] so a busy queue doesn't start a turn per merge;
+//! and a line in its chat as each run starts testing ([`started_line`]),
+//! sent at once and starting no turn.
 //!
 //! ## Invariants
 //!
 //! - Each `(entry, outcome)` makes one line, however often its event is
-//!   seen again (a stale entry run again, a mirrored queue polled).
+//!   seen again (a stale entry run again, a mirrored queue polled); each
+//!   `(entry, attempt)` started makes one too.
 //! - The first look at a repo's queue only learns what is there: its
 //!   past is not news.
 //! - Lines wait per coordinator; a coordinator with none gets nothing.
@@ -13,8 +16,9 @@
 //!   the coordinator's todos reported with its branch count as done.
 
 use super::queue::state_of;
+use crate::event_loop::factory::view::{tested_on, THIS_COMPUTER};
 use aura_core_types::AgentId;
-use aura_exec_merge_queue::MergeEntry;
+use aura_exec_merge_queue::{MergeEntry, MergeStatus};
 use aura_exec_tools::todo::queue_landed_line;
 use aura_ui::notice::QUEUE_CHANGES;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -80,6 +84,46 @@ pub(crate) fn outcome_line(entry: &MergeEntry) -> Option<(&'static str, String)>
     Some((outcome, line))
 }
 
+/// A line for `entry`'s run starting, with its key: `started 1` for its
+/// first attempt. `q830 started testing: #424 RUS271 aura/x on
+/// aura-queue-8ca3 (waited 15 h 25 min)`; a later attempt says which it
+/// is instead of the wait. `None` unless it is under test.
+#[must_use]
+pub(crate) fn started_line(entry: &MergeEntry) -> Option<(String, String)> {
+    if entry.status != MergeStatus::Running {
+        return None;
+    }
+    let started = entry.started_at?;
+    let owner = entry.origin.agent_name.as_deref().unwrap_or("an agent");
+    let pr = entry
+        .pr
+        .as_ref()
+        .map_or(String::new(), |pr| format!("#{} ", pr.number));
+    let on = tested_on(entry).unwrap_or_else(|| THIS_COMPUTER.to_string());
+    let after = if entry.attempts > 1 {
+        format!("attempt {}", entry.attempts)
+    } else {
+        format!("waited {}", span(started - entry.enqueued_at))
+    };
+    let (id, branch) = (&entry.id, &entry.branch);
+    Some((
+        format!("started {}", entry.attempts),
+        format!("{id} started testing: {pr}{owner} {branch} on {on} ({after})"),
+    ))
+}
+
+/// `took` as a wait is said: `under a minute`, `25 min`, `15 h 25 min`,
+/// `2 d 3 h`.
+fn span(took: chrono::Duration) -> String {
+    let minutes = took.num_minutes().max(0);
+    match (minutes / 1_440, minutes % 1_440 / 60, minutes % 60) {
+        (0, 0, 0) => "under a minute".to_string(),
+        (0, 0, m) => format!("{m} min"),
+        (0, h, m) => format!("{h} h {m} min"),
+        (d, h, _) => format!("{d} d {h} h"),
+    }
+}
+
 /// The lines waiting for each coordinator, and what was told already.
 #[derive(Debug, Default)]
 pub(crate) struct Notes {
@@ -90,11 +134,30 @@ pub(crate) struct Notes {
 struct Inner {
     /// Repos looked at already
     seen_repos: HashSet<PathBuf>,
-    /// `(entry, outcome)` told, oldest first
-    told: VecDeque<(String, &'static str)>,
-    told_set: HashSet<(String, &'static str)>,
+    /// `(entry, what)` told, oldest first: an outcome, or `started N`
+    told: VecDeque<(String, String)>,
+    told_set: HashSet<(String, String)>,
     /// Lines waiting, per coordinator
     waiting: HashMap<AgentId, Vec<String>>,
+    /// Runs started, a line for each coordinator, to send at once
+    starting: Vec<(AgentId, String)>,
+}
+
+impl Inner {
+    /// Whether `(id, what)` is told for the first time; remembers it.
+    fn first_time(&mut self, id: String, what: String) -> bool {
+        let key = (id, what);
+        if !self.told_set.insert(key.clone()) {
+            return false;
+        }
+        self.told.push_back(key);
+        if self.told.len() > REMEMBERED {
+            if let Some(old) = self.told.pop_front() {
+                self.told_set.remove(&old);
+            }
+        }
+        true
+    }
 }
 
 impl Notes {
@@ -105,9 +168,10 @@ impl Notes {
     }
 
     /// The queue of the repo `common` now holds `entries`: a line for
-    /// each of `coordinators` per outcome not told yet. Returns whether
-    /// lines started waiting where none did, so a notice should be
-    /// scheduled.
+    /// each of `coordinators` per outcome not told yet, and one per run
+    /// started not told yet ([`Notes::take_starts`]). Returns whether
+    /// outcome lines started waiting where none did, so a notice should
+    /// be scheduled.
     pub(crate) fn look(
         &self,
         common: &Path,
@@ -118,31 +182,28 @@ impl Notes {
         let first = inner.seen_repos.insert(common.to_path_buf());
         let was_empty = inner.waiting.values().all(Vec::is_empty);
         for entry in entries {
-            let Some((outcome, line)) = outcome_line(entry) else {
-                continue;
-            };
-            let key = (entry.id.to_string(), outcome);
-            if !inner.told_set.insert(key.clone()) {
-                continue;
-            }
-            inner.told.push_back(key);
-            if inner.told.len() > REMEMBERED {
-                if let Some(old) = inner.told.pop_front() {
-                    inner.told_set.remove(&old);
+            if let Some((outcome, line)) = outcome_line(entry) {
+                if inner.first_time(entry.id.to_string(), outcome.to_string()) && !first {
+                    for coordinator in coordinators {
+                        let waiting = inner.waiting.entry(*coordinator).or_default();
+                        waiting.push(line.clone());
+                    }
                 }
             }
-            if first {
-                continue;
-            }
-            for coordinator in coordinators {
-                inner
-                    .waiting
-                    .entry(*coordinator)
-                    .or_default()
-                    .push(line.clone());
+            if let Some((started, line)) = started_line(entry) {
+                if inner.first_time(entry.id.to_string(), started) && !first {
+                    let lines = coordinators.iter().map(|to| (*to, line.clone()));
+                    inner.starting.extend(lines);
+                }
             }
         }
         was_empty && inner.waiting.values().any(|lines| !lines.is_empty())
+    }
+
+    /// The runs started since last asked, a line for each coordinator,
+    /// taken: they go out at once, as chat lines that start no turn.
+    pub(crate) fn take_starts(&self) -> Vec<(AgentId, String)> {
+        std::mem::take(&mut self.inner().starting)
     }
 
     /// Every coordinator's waiting lines, taken.
@@ -181,3 +242,6 @@ pub(crate) fn notice_text(lines: &[String]) -> (String, String) {
     );
     (shown, prompt)
 }
+
+#[cfg(test)]
+mod tests;
