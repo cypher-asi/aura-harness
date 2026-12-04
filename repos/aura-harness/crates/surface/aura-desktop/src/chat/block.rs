@@ -47,7 +47,10 @@ pub struct Painted {
 }
 
 /// Where an element begins in its block's [`Painted`]: the quads and
-/// spots painted before it, and its top.
+/// spots painted before it, and its top. An element adds its quads and
+/// spots after its start, never before it: an element's revision kept
+/// ([`Pen::block`]) and the elements drawn on screen
+/// ([`Painted::lowered_into`]) are cut at these indices.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ElementStart {
     pub(super) under: usize,

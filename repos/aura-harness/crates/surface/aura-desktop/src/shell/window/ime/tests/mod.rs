@@ -10,8 +10,10 @@ use aura_ui::events::{MessageData, MessageRole, UiCommand, UiEvent};
 use winit::event::Ime;
 use winit::keyboard::{ModifiersState, NamedKey};
 
+mod cancel;
 mod caret;
 mod compose;
+mod wrap;
 
 /// A chat with an agent, its input box drawn natively.
 fn native() -> Stage {

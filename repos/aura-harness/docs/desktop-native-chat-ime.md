@@ -16,6 +16,14 @@ went through the same steps. RUS267's unit tests and manual checklist
 cover the same code. Its "Every platform" steps 1, 2, 4, 5, 7 and 9 are
 what this script runs. Section 5 gives each bug's status.
 
+**Update, later on 2026-12-03: B1 and B3 are fixed, and B2 stays
+fixed** (RUS284, on top of RUS267's fixes). Section 8 has what changed
+and the run after the fixes: every check passes on X11 (ibus, fcitx5
+both styles) and on sway, but one, B4. ibus over XIM still puts a
+candidate list too tall for the room under the caret over the text row,
+which no spot given through XIM can avoid (section 8.3). Sections 1 to
+7 are runs 1 and 2, as they were.
+
 The script lives in [`scripts/ime_check/`](../scripts/ime_check/README.md).
 To run it again:
 
@@ -160,9 +168,12 @@ Screenshots (the bottom of the window; full frames are in each run's
 
 ## 5. Bugs found, and where each stands after RUS267's fixes
 
-**B1. ibus on X11: after Escape cancels a composition, the old preedit
+After RUS284: B1, B2 and B3 are fixed and B4 remains a known limit;
+section 8 says how.
+
+**B1 (fixed, section 8.1). ibus on X11: after Escape cancels a composition, the old preedit
 stays on screen and the next Enter types a line break instead of
-sending. Still open on current main (run 2).**
+sending. Still open in run 2; fixed by RUS284.**
 Repro: X11, ibus with Mozc, type `kana`, then Escape, then Enter.
 Expected: the input shows what it had before `kana`, and Enter sends it.
 Seen: かな stays drawn, shaded, after the Escape
@@ -195,7 +206,8 @@ including with fcitx5's default style. The cause was that winit sends
 only the top-left of `set_ime_cursor_area` as the XIM spot
 (`x11/window.rs`, `ImeRequest::Position`).
 
-**B4 (new in run 2, a side effect of the B2 fix). ibus with Mozc on
+**B4 (new in run 2, a side effect of the B2 fix; narrowed by RUS284,
+still a known limit, section 8.3). ibus with Mozc on
 X11: a candidate list that opens above the caret now covers the text
 row.**
 Repro: X11, ibus with Mozc, the window near the bottom of the screen
@@ -217,9 +229,9 @@ point, so no single spot suits both directions. Two options:
 Windows (CFS_EXCLUDE with the whole area) and Wayland (a rectangle)
 don't have this problem.
 
-**B3. A long composition at the end of the line isn't wrapped: it is
-cut off at the input box's right edge. The caret part is fixed by
-RUS267; the rest is documented as a known limit** (checklist step 9).
+**B3 (fixed: the caret by RUS267, the wrap by RUS284, section 8.2). A
+long composition at the end of the line isn't wrapped: it is cut off at
+the input box's right edge.**
 Repro: any display, type wide text until the line is nearly full, then
 compose `nihongo` x6 without committing.
 Seen: the composition is drawn on the caret's row up to the box's edge
@@ -310,6 +322,129 @@ that are never used on Windows, such as `parse_cmdline` in
 them; they aren't IME-related. This shows that the IME code compiles
 for Windows. It doesn't show that the IME code runs there.
 
+## 8. After the fixes (RUS284, run 3)
+
+The same scenario, run again on the fixed native panel (grid cells left
+out: the grid is being removed). Two changes to the check came with
+it. The judge finds the input box on the composing frame itself, with
+the pixels under the input method's windows left out (`find_box`'s
+`windows`), instead of run 2's frame before the composition: a long
+composition now grows the box, so the box before it is the wrong one.
+And `IME_CHECK_SCREEN=WxH` and `IME_CHECK_RUST_LOG` let a run use
+another screen size and log level. Run 2's n/a for fcitx5's own-window
+style is kept as it was. The app now logs each input method
+event's kind and length (never its text) at debug.
+
+| Check | x11 ibus | x11 fcitx5 | x11 fcitx5-popup | sway fcitx5 |
+|---|---|---|---|---|
+| Japanese commit (日本) | pass | pass | pass | pass |
+| Chinese commit (中文) | pass | pass | pass | pass |
+| Cancel sends nothing of the composition | **pass** (B1) | pass | pass | pass |
+| Cancel clears the drawn preedit | **pass** (B1) | pass | pass | pass |
+| Backspace inside a composition | pass | pass | pass | pass |
+| Enter inside a composition commits, doesn't send | pass | pass | pass | pass |
+| Preedit drawn inline | **pass, 6/6** | **pass, 6/6** | n/a, fcitx5 draws it | pass, 6/6 |
+| Candidate window beside the caret | 5/6 (B4, see 8.3) | **pass, 6/6** (B2) | **pass, 6/6** (B2) | n/a |
+| Cursor rectangle on the text row | - | - | - | pass |
+| Wide text wraps inside the box | pass | pass | pass | pass |
+| Long composition stays inside the box | **pass** (B3) | **pass** (B3) | n/a | **pass** (B3) |
+| All three messages exactly right | **pass** | pass | pass | pass |
+
+| | |
+|---|---|
+| ![ibus, after Escape](desktop-native-chat-ime/fixed-x11-ibus-native-cancel-after.png) ibus: Escape cancelled かな, the input is as before | ![ibus Pinyin, window under the row](desktop-native-chat-ime/fixed-x11-ibus-native-zh-preedit.png) ibus Pinyin: its window opens under the text row |
+| ![fcitx5, window under the row](desktop-native-chat-ime/fixed-x11-fcitx5-native-jp-preedit.png) fcitx5: composing inline, its window under the row | ![ibus, long composition wrapped](desktop-native-chat-ime/fixed-x11-ibus-native-long-preedit.png) ibus: the long composition wraps onto a row of its own |
+| ![sway, long composition wrapped](desktop-native-chat-ime/fixed-sway-native-long-preedit.png) sway: the same, shaded across both rows | ![ibus, Mozc's list over the row](desktop-native-chat-ime/fixed-x11-ibus-native-candidates.png) ibus: Mozc's list, too tall to fit under the caret, put over the row (8.3) |
+
+### 8.1 B1: ibus's silent cancel
+
+The app's log of input method events (by kind and length) showed more
+than B1. ibus over XIM says when a composition starts but never that it
+ended, and winit, which ends one on a commit, drops what ibus draws of
+the next: after the first commit with no engine switch between, every
+composition was drawn only in ibus's own window (the first run's
+"under the IM's window" for `bs_preedit` and `long_preedit`). Fixed in
+`shell/ime.rs` and `shell/window/ime/`:
+
+- **A commit's control characters act as their keys.** `\r` and `\n`
+  are Enter (Shift+Enter still makes a line), `\t` Tab, `\u{8}`
+  Backspace, `\u{7f}` Delete, `\u{1b}` Escape; other control characters
+  are dropped. A winit stuck composing sends Enter as `Commit("\r")`,
+  and that now sends.
+- **An Escape nobody answers ends the composition shown.** On X11 the
+  window hears keys raw too (`device_event`), so it sees the Escape
+  ibus took. If no preedit or commit follows within `CANCEL_GRACE`
+  (150 ms), the composition shown is dropped. Mozc stepping back from a
+  conversion, or fcitx5's empty preedit, answers in time and nothing
+  else happens.
+- **The input method is started afresh** after such a cancel, and with
+  ibus (`XMODIFIERS` picks it) after every commit: the window stops
+  allowing it and allows it again, which on X11 is a new input context.
+  ibus then composes on the spot again and winit stops taking keys as
+  commits. winit applies that only on the display's next event, and a
+  key typed first would go to the old context, so the window sets its
+  title again to make one at once.
+
+### 8.2 B3: a long composition wraps
+
+The App wraps the input, so it now wraps the composition too:
+`App::set_input_composing` (the shell passes its preedit before each
+render) sets it into the text at the cursor while the chat is hosted
+and the prompt isn't masked. Rows, the box's height, scrolling and the
+caret all include it; each `InputRow` says which of its bytes are
+composed (`composing`), and the native input shades those instead of
+setting the preedit into the caret's row itself. A row's `start` still
+counts typed characters only, so a click lands where it should. The
+grid chat never shows a composition (it allows no input method).
+
+### 8.3 B2 and B4: X11's spot, and what XIM can't do
+
+RUS267 already gave X11 the caret's bottom as the spot, and with it
+fcitx5 (both styles) passes every time, and ibus's windows that open
+under the spot do too. ibus puts a window that doesn't fit under the
+spot on the screen with its bottom at the spot, though: XIM gives it a
+point, no height, so it can't step over the caret. With the spot at the
+row's bottom such a window covers the row; with the spot at the row's
+top, windows that fit under it do. No point keeps both off the row.
+
+On the 1000-pixel screen Mozc's 226-pixel list doesn't fit under the
+caret, so it covers the row (the 5/6 above). The window measures the
+room on the screen under the caret and gives the caret's top only when
+not even ibus's smallest window (about two and a half caret heights)
+would fit under it (`CRAMPED_ROWS`, two caret heights). A run on an
+860-pixel screen (52 pixels under the caret) first tried the top below
+four caret heights: four of five windows then covered the row, against
+two with the bottom, so the bar is two.
+
+Fixing it for good needs a caret rectangle, not a spot: GTK's ibus
+module and Wayland's text-input-v3 send one. winit 0.30 speaks only XIM
+on X11.
+
+### 8.4 Windows
+
+Nothing more could be run on Windows than in section 7. What this
+change means there:
+
+- **B3's fix runs on Windows** as on Linux: the wrap is the App's and
+  the shading the native panel's, neither platform code. The unit tests
+  (`shell/window/ime/tests/wrap.rs`, `app/host_chat/composing_tests.rs`)
+  cover it.
+- **The control-character commits run on Windows** too, should an IME
+  commit `\r`. None was seen to.
+- **The raw Escape, the grace and the restart are X11's only**
+  (`ImeState::raw_key` and the ibus check need X11's spot-only window).
+  winit doesn't send raw keys on Windows the same way, and Windows ends
+  a cancelled composition itself (section 7).
+- The new calls (`DeviceEvent`, `Window::set_title`, `inner_position`,
+  `current_monitor`) are winit's cross-platform API.
+  `cargo check -p aura-desktop --target x86_64-pc-windows-gnu` passes
+  with this change (mingw-w64 with posix threads and NASM, as in section
+  7): no warnings in aura-desktop or aura-ui-terminal, and the same six
+  Linux-only ones in aura-app and aura-engine-cloud as before. That
+  shows the change compiles for Windows, not that it runs there; a
+  person with Windows still needs the checklist's steps, now step 9
+  (a long composition wraps) included.
+
 ## Decisions
 
 - **IME doesn't block removing the grid fallback.** The grid has no IME
@@ -320,3 +455,14 @@ for Windows. It doesn't show that the IME code runs there.
   and real time waits. Run it by hand when the input or winit changes.
 - **The transcript switch stays.** It writes only when
   `AURA_DESKTOP_DEMO_TRANSCRIPT` is set, and only in the demo session.
+- **ibus is started afresh after every commit** (section 8.1). A new
+  input context costs a round trip or two; without it every
+  composition after the first commit is drawn only in ibus's window.
+  fcitx5 isn't restarted: it says when a composition ends, and its
+  input state can be per context.
+- **The cancel waits 150 ms** for the input method's answer before it
+  drops the composition shown: long enough for a local input method,
+  short enough not to be seen.
+- **ibus's tall list over the row (B4) stays a known limit** (section 8.3)
+  rather than a guess at its height: no spot avoids it, and the room
+  rule only switches when nothing fits under the caret.

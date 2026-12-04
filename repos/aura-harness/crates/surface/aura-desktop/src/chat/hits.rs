@@ -87,6 +87,15 @@ impl ChatHit {
             Self::Text { .. } => None,
         }
     }
+
+    /// Whether it may be drawn differently while the pointer is on it:
+    /// a link or a button can light up. Text looks the same wherever the
+    /// pointer is on it; only the cursor changes, which the window sets
+    /// without a frame.
+    #[must_use]
+    pub const fn lights(self) -> bool {
+        !matches!(self, Self::Text { .. })
+    }
 }
 
 /// What of `spots`, painted in block `block` with its top at `top`, is

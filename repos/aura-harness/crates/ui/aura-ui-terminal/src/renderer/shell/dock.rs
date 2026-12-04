@@ -7,21 +7,27 @@
 //!   ⌂▓   ☺    ⚙     qwen3:4b · auto thinking        ● Ready
 //! ```
 //!
-//! The icons are the shared Carbon set's ([`aura_ui::icon::Icon`]). Each
-//! cell is the icon's own two columns on one row: a cell is about twice
-//! as tall as it is wide, so two columns by one row is the grid's
-//! square, and a front end that paints icons itself draws the icon
-//! square in the middle of it, over the second cell left blank. Every
-//! cell is the same size. The pointer fills the cell under it and
-//! writes nothing.
+//! Each cell is the design system's square icon-only button
+//! ([`Button::square`]): the app's small icon from the shared Carbon set
+//! ([`aura_ui::icon::Icon`]) in its own two columns on one row, with no
+//! padding. A cell is about twice as tall as it is wide, so two columns
+//! by one row is the grid's square, and a front end that paints icons
+//! itself draws the icon at the small icon's size
+//! (`IconSize::Small.pixels`) in the middle of it, over the second cell
+//! left blank. Every cell is the same size. At rest the icon is muted
+//! on no fill; under the pointer the cell takes the button's hover fill
+//! and nothing is written beside it.
 
 use crate::app::shell::ShellHover;
+use crate::components::{Button, ButtonContent};
+use crate::design::{ButtonSize, ICON_COLUMNS};
 use crate::renderer::EDGE_INSET;
 use crate::{App, ShellApp, Theme};
 use ratatui::{layout::Rect, style::Style, Frame};
 
-/// Columns of a dock cell: the icon's two.
-const CELL_WIDTH: u16 = 2;
+/// Columns of a dock cell: a square button's, the small icon's two.
+#[allow(clippy::cast_possible_truncation)] // ICON_COLUMNS is 2
+const CELL_WIDTH: u16 = ICON_COLUMNS as u16;
 
 /// Blank columns between two cells.
 const CELL_GAP: u16 = 3;
@@ -71,14 +77,27 @@ fn cells(lane: Rect) -> [Option<Rect>; 3] {
     out
 }
 
-/// What a cell shows for `app`: its icon alone, the hosted character
-/// when the front end paints icons itself, else the plain glyph; an app
-/// with no icon shows its initial.
-fn cell_text(app: ShellApp, hosted: bool) -> String {
+/// The square button a cell is for `app`: its icon alone; an app with
+/// no icon shows its initial in the icon's columns.
+fn cell_button(app: ShellApp) -> Button {
     app.icon().map_or_else(
-        || app.label().chars().take(1).collect(),
-        |icon| icon.glyph(hosted).to_string(),
+        || {
+            let initial = app.label().chars().take(1).collect();
+            Button::new(ButtonContent::Label(initial), ButtonSize::Square)
+        },
+        Button::square,
     )
+}
+
+/// The style a cell is drawn in: the button's, at rest or lit, with the
+/// app in front in the accent either way.
+fn cell_style(button: &Button, front: bool, theme: &Theme) -> Style {
+    let style = button.style(theme);
+    if front {
+        style.fg(theme.colors.success)
+    } else {
+        style
+    }
 }
 
 /// The app whose cell the pointer is over.
@@ -91,7 +110,6 @@ fn hovered(app: &App) -> Option<ShellApp> {
 
 /// Draw the dock in `lane` and record its cells for the pointer.
 pub(in crate::renderer) fn render(frame: &mut Frame, lane: Rect, app: &mut App, theme: &Theme) {
-    let colors = &theme.colors;
     let cells = cells(lane);
     let hosted = app.host_icons();
     let front = app.shell_app();
@@ -99,18 +117,11 @@ pub(in crate::renderer) fn render(frame: &mut Frame, lane: Rect, app: &mut App, 
     let buffer = frame.buffer_mut();
     for (&target, cell) in ShellApp::ALL.iter().zip(cells) {
         let Some(cell) = cell else { continue };
-        let fg = if target == front {
-            colors.success
-        } else {
-            colors.muted
-        };
-        let mut style = Style::default().fg(fg);
-        if hovered == Some(target) {
-            style = style.bg(colors.surface_hover);
-        }
+        let button = cell_button(target).with_hover(hovered == Some(target));
+        let style = cell_style(&button, target == front, theme);
         buffer.set_style(cell, style);
         let room = usize::from(cell.width);
-        buffer.set_stringn(cell.x, cell.y, cell_text(target, hosted), room, style);
+        buffer.set_stringn(cell.x, cell.y, button.text(hosted), room, style);
     }
     app.set_dock_areas(cells);
 }
@@ -155,17 +166,36 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_is_exactly_a_square_buttons_width() {
+        for app in ShellApp::ALL {
+            assert_eq!(cell_button(app).width(), usize::from(CELL_WIDTH), "{app:?}");
+            assert_eq!(cell_button(app).size, ButtonSize::Square);
+        }
+    }
+
+    #[test]
     fn cells_show_the_icon_alone_never_the_label() {
         for app in ShellApp::ALL {
             for hosted in [false, true] {
-                let text = cell_text(app, hosted);
+                let text = cell_button(app).text(hosted);
                 assert!(!text.contains(app.label()), "{app:?}: {text}");
             }
         }
-        assert_eq!(cell_text(ShellApp::Home, false), "⌂");
-        assert_eq!(cell_text(ShellApp::Profile, false), "☺");
-        assert_eq!(cell_text(ShellApp::Settings, false), "⚙");
+        assert_eq!(cell_button(ShellApp::Home).text(false), "⌂ ");
+        assert_eq!(cell_button(ShellApp::Profile).text(false), "☺ ");
+        assert_eq!(cell_button(ShellApp::Settings).text(false), "⚙ ");
         let home = aura_ui::icon::Icon::Home.hosted();
-        assert_eq!(cell_text(ShellApp::Home, true), home);
+        assert_eq!(cell_button(ShellApp::Home).text(true), format!("{home} "));
+    }
+
+    #[test]
+    fn the_app_in_front_stays_in_the_accent_under_the_pointer() {
+        let theme = Theme::default();
+        let lit = cell_button(ShellApp::Home).with_hover(true);
+        let style = cell_style(&lit, true, &theme);
+        assert_eq!(style.fg, Some(theme.colors.success));
+        assert_eq!(style.bg, Some(theme.colors.surface_hover));
+        let rest = cell_style(&cell_button(ShellApp::Profile), false, &theme);
+        assert_eq!(rest, crate::design::button_text(&theme));
     }
 }

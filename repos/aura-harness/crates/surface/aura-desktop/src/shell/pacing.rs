@@ -9,6 +9,7 @@ impl Shell {
     /// Catch the terminal UIs up with the clock: the ticks due by `now`,
     /// the loading animation's steps between them, and the cursor's blink.
     pub fn advance(&mut self, now: Instant) {
+        self.ime_cancel_if_due(now);
         let owed = now.saturating_duration_since(self.ticked).as_millis() / TICK.as_millis();
         let due = if self.busy() {
             1
@@ -116,8 +117,9 @@ impl Shell {
     /// When to wake the shell ([`Self::advance`]) if nothing happens
     /// before: the next tick while an agent works, or the next animation
     /// step when the tab in front shows one moving, else a second after
-    /// the last tick, or sooner when the cursor is about to blink or the
-    /// notice on screen is due to go.
+    /// the last tick, or sooner when the cursor is about to blink, the
+    /// notice on screen is due to go or an unanswered Escape ends a
+    /// composition.
     pub fn deadline(&self, now: Instant) -> Instant {
         let ticks = if self.busy() { 1 } else { IDLE_REDRAW_TICKS };
         let mut tick = self.ticked + TICK * ticks;
@@ -125,6 +127,9 @@ impl Shell {
             tick = tick.min(self.animated + ANIMATION);
         }
         if let Some(due) = self.tabs.front().tui.notice_due().filter(|&due| due > now) {
+            tick = tick.min(due);
+        }
+        if let Some(due) = self.ime_cancel_due() {
             tick = tick.min(due);
         }
         if !self.blinking() {

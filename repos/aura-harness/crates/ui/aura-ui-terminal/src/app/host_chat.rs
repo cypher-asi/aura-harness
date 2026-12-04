@@ -12,7 +12,7 @@
 //! attached file is shown in its folder, never run.
 
 use super::flow::take_marks;
-use super::{App, NotificationType, ToggleTarget};
+use super::{App, CopyKey, NotificationType, ToggleTarget};
 use crate::renderer::DocBuilder;
 use crate::view::chat::{ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat};
 use crate::Theme;
@@ -38,6 +38,9 @@ pub(crate) struct HostChat {
     /// The cells of the input's text and the strip's thumbnails nothing
     /// was drawn over
     input_clip: Vec<Rect>,
+    /// Text an input method is composing at the cursor, wrapped with the
+    /// input's text while it is handed over
+    composing: Option<Composing>,
 }
 
 /// Where the grid laid the conversation out this frame, for
@@ -114,6 +117,7 @@ impl App {
             following: self.scroll_offset == 0,
             tail: tail.to_vec(),
             flash: self.chat_flash(),
+            copied: self.copied_native_code(),
         });
     }
 
@@ -218,6 +222,7 @@ impl App {
         };
         self.select.copy_pending_text = Some(code);
         self.select.copy_label = Some("the code".to_string());
+        self.stamp_copied(CopyKey::NativeCode(block, element));
         true
     }
 
@@ -311,6 +316,9 @@ fn blank(buffer: &mut Buffer, area: Rect) {
 }
 
 mod input;
+pub(crate) use input::Composing;
+#[cfg(test)]
+mod composing_tests;
 #[cfg(test)]
 mod input_tests;
 #[cfg(test)]

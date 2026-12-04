@@ -8,7 +8,46 @@ use super::super::App;
 use crate::view::chat::{HostedInput, PendingThumb};
 use ratatui::layout::Rect;
 
+/// Text an input method is composing at the input's cursor, not yet
+/// typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Composing {
+    pub(crate) text: String,
+    /// Its own caret, in bytes of `text`, on a character's boundary
+    pub(crate) cursor: usize,
+}
+
 impl App {
+    /// Set the text an input method is composing at the cursor, its own
+    /// caret `cursor` bytes in (its end when `None`), or that it composes
+    /// nothing. While the chat is hosted the input's rows wrap it with
+    /// the typed text, the box grows and scrolls to hold it, and the
+    /// caret goes to its caret; each row says which of its bytes it is
+    /// ([`crate::view::chat::InputRow::composing`]). Nothing is typed.
+    /// A masked prompt (a password, a code) never shows it.
+    pub fn set_input_composing(&mut self, composing: Option<(&str, Option<usize>)>) {
+        let composing = composing
+            .filter(|(text, _)| !text.is_empty())
+            .map(|(text, cursor)| Composing {
+                text: text.to_string(),
+                cursor: boundary_at_or_before(text, cursor.unwrap_or(text.len())),
+            });
+        if self.host.chat.composing != composing {
+            self.host.chat.composing = composing;
+            // The box follows the caret, wherever the wheel left it.
+            self.input.input_view = None;
+            self.ticks.redraw = true;
+        }
+    }
+
+    /// What an input method is composing, while the chat is hosted.
+    pub(crate) fn input_composing(&self) -> Option<&Composing> {
+        self.host
+            .chat
+            .composing
+            .as_ref()
+            .filter(|_| self.host_chat())
+    }
     /// The input's text as last drawn, while the front end hosts the
     /// chat and the input box showed.
     #[must_use]
@@ -52,4 +91,15 @@ impl App {
             self.ticks.redraw = true;
         }
     }
+}
+
+/// `at`, or the nearest character boundary of `text` before it, at most
+/// its end: some input methods put their caret past or inside a
+/// character.
+fn boundary_at_or_before(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
 }

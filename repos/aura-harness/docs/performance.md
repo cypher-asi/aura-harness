@@ -613,3 +613,99 @@ The session also opens on the chat the UI was last in, a channel or an
 agent (`SessionOptions::open_on`, read from `ui_selection.json`).
 Before, it opened on the registry's active agent and the UI then
 switched, loading a second chat.
+
+## Channel members' status lines
+
+The second line under each member of a channel's MEMBERS tab says what
+the member is doing, and, while it works on a task, reminds the user
+which task. It is the only agent list with a live line: archived
+members show their title, and PROJECTS, ARCHIVE and AGENTS show none.
+
+### How the line is fed and drawn
+
+- Each member's stream reaches the UI as `UiCommand::ForAgent`. One for
+  a member off screen is applied to its held chat
+  (`app/agent_views/offscreen.rs`) and asks for no frame of its own. A
+  cloud member sends text about every 20 ms and a tool step every 25
+  texts.
+- While any member works its spinner turns, so every 50 ms tick renders
+  the whole UI again. The line is computed then, for the members on
+  screen only (`renderer/channel_side.rs`, `app/now_line.rs`).
+- On the desktop the native panels are drawn from the list views the UI
+  hands over, and only the grid rows whose contents changed are painted
+  anew. A status swipe (a new step sliding in) makes the steps between
+  ticks full renders instead of quad retouches; with 20 or more members
+  some member is always mid-swipe.
+
+### What changed
+
+- **A line is read from its chat only when it may have changed**
+  (`app/now_line/memo.rs`). Reading it walks the chat back to its
+  latest running step, all of it while the member thinks or writes. A
+  kept line goes when a command for that member arrives (streamed reply
+  and thinking text excepted), when the chat's message count or
+  streaming state differs, when a running tool's line may be shortened,
+  or when a frame doesn't draw the member.
+- **MEMBERS no longer copies the channel each frame.** It borrows it,
+  builds the rows and notes the status lines after, and finds the member
+  lit as the agent in the chat once per frame instead of on every row.
+- **Lists are drawn line by line** (`view::draw_lines`), not laid out by
+  a `Paragraph` first, both into the grid and from the views the desktop
+  draws. A list's lines never wrap, so the layout did nothing but cost:
+  140 µs of MEMBERS' frame with 24 members, 77 µs now.
+- **A command for a chat off screen allocates less**: its view's key is
+  put back rather than copied, and the agent's name is looked up only
+  for a notice.
+
+### Numbers
+
+`members_timings` in `aura-ui-terminal` (`renderer/members_bench.rs`)
+opens a channel with N members at work, three in four on a task, each
+chat holding 600 messages, the coordinator on screen, on a 200×60
+screen. Each 50 ms tick every member thinks, streams text three times a
+tick, or runs a tool, out of step with the others. `members_timings` in
+`aura-desktop` (`shell/bench/members.rs`) runs 24 such members for ten
+seconds of the window's clock. Both are run as in
+[Comparing runs](#comparing-runs): five interleaved rounds, the
+`cloud-dev` profile, 4 vCPU, the medians below with each range.
+
+| | Before | After |
+|---|---|---|
+| Lines read from chats per frame, 24 / 48 members | 24 / 25 | 7.5 / 7.8 |
+| MEMBERS drawn alone, p50 ms, 24 members | 0.259 (0.242–0.288) | 0.231 (0.214–0.237) |
+| MEMBERS drawn alone, p50 ms, 48 members | 0.309 (0.283–0.466) | 0.230 (0.227–0.241) |
+| MEMBERS drawn alone, p99 ms, 48 members | 0.506 (0.466–0.588) | 0.388 (0.356–0.405) |
+| Whole screen, p50 ms, 24 / 48 members | 0.677 / 0.671 | 0.642 / 0.616 |
+| Applying a tick's commands, p50 ms, 24 / 48 | 0.043 / 0.078 | 0.044 / 0.072 |
+| Desktop frame, mean ms, 24 members | 1.218 (1.004–1.703) | 1.088 (0.970–1.275) |
+| Ticks with a status swipe, of 200 | 200 | 200 |
+| Frames an idle channel asks for, of 100 ticks | 1 | 1 |
+
+At 600 messages reading a line is cheap: with every line read every
+frame the after build's MEMBERS takes about as long. Most of the gain is
+the drawing. The desktop paints 36 grid rows anew over the ten seconds
+instead of 6: the members turning to their titles and fading in.
+
+### Title and info rotation
+
+A working member with a task (its title, else the subtask it was
+spawned for) takes turns between what it is doing and that task
+(`app/now_line/rotation.rs`):
+
+- Its turn starts on the info, shown for 6 s; then the title shows for
+  3 s, the info for 6 s, and so on. The info shows first and longest
+  because it changes; the title is the reminder.
+- Each member is offset by one of 8 slots 250 ms apart, picked by a hash
+  of its id, so a channel's rows turn in a loose wave over 2 s and a
+  member keeps its slot from one run to the next. The clock starts when
+  its row first shows it at work, on the frame clock.
+- Each turn fades the new line in from the background over 400 ms, in 4
+  steps of 100 ms; the first info of a turn shows at once. A lit row,
+  and a theme without animations, show it at once.
+- A member with no task shows its info alone, an idle member its title
+  (or `Idle`), and a failed, starting, waiting, reconnecting, warning or
+  node-update line stays put.
+- A turn never slides: a fade only changes the row's color, so it never
+  sets `status_sliding` and costs no frame of its own. It shows on the
+  ticks the member's spinner already draws, and an idle channel asks for
+  no frames.

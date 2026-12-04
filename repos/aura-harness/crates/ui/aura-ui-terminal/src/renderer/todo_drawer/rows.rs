@@ -33,7 +33,7 @@
 mod item;
 
 use crate::components::{
-    as_content, cell_style, content_text, list_row_with_detail, CellState, StatusIcon,
+    as_content, cell_style, content_text, list_row_with_detail, CellState, IconView, StatusIcon,
 };
 use crate::events::{TodoState, TodoView};
 use crate::{App, Theme};
@@ -391,7 +391,8 @@ fn history_line(app: &App, open: bool, room: usize, theme: &Theme) -> Line<'stat
         .iter()
         .filter(|t| t.state.is_closed())
         .count();
-    let icon = StatusIcon::new(if open { "▾" } else { "▸" }, theme.colors.muted);
+    let chevron = IconView::chevron(open, theme.colors.muted).text(app.host_icons());
+    let icon = StatusIcon::new(&chevron, theme.colors.muted);
     let count = (!open).then(|| closed.to_string());
     let cell = cell_style(theme, CellState::Normal, content_text(theme));
     list_row_with_detail(room, 0, icon, (HISTORY, count.as_deref()), cell, None)

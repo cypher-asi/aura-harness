@@ -1,8 +1,8 @@
 //! Where the pointer is in the projects list, and what a click there does.
 
 use crate::app::{
-    agent_button_at, contains, AgentButton, AgentRowEnd, App, HoverTarget, ProjectListRow,
-    PROJECT_ADD_WIDTH,
+    agent_button_at, contains, project_add_button, AgentButton, AgentRowEnd, App, HoverTarget,
+    ProjectListRow,
 };
 use crate::components::ROW_INSET;
 use crate::events::UiEvent;
@@ -55,12 +55,14 @@ impl App {
         }
     }
 
-    /// Key of the project whose "+" is at `column` on projects-list row
-    /// `index`.
+    /// Key of the project whose "+" button is at `column` on
+    /// projects-list row `index`: the button's whole box, padding and
+    /// all, at the row's right end.
     pub(in crate::app) fn project_add_at(&self, index: usize, column: u16) -> Option<String> {
         let list = self.areas.agent_rows?;
         let key = self.header_key(*self.project_rows().get(index)?)?;
-        (column + PROJECT_ADD_WIDTH >= list.x + list.width).then_some(key)
+        let width = u16::try_from(project_add_button().width()).unwrap_or(u16::MAX);
+        (column.saturating_add(width) >= list.x + list.width).then_some(key)
     }
 
     /// The button at `column` on projects-list row `index`, if the row is

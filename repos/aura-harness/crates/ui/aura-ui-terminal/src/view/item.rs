@@ -6,11 +6,12 @@
 
 use super::Theme;
 use crate::components::{
-    cell_style, content_text, detail_row, list_row_ending, tree_row, wrapped_list_row, AgentButton,
-    AgentRowEnd, CellState, RowBadge, RowCloud, StatusIcon,
+    cell_style, content_text, detail_row, fill_style, list_row_ending, tree_row, wrapped_list_row,
+    AgentButton, AgentRowEnd, Button, CellState, CellStyle, RowBadge, RowCloud, StatusIcon,
 };
+use crate::design;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 
 /// One item of a list: its icon, its name and what is said about it.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +30,10 @@ pub struct ListItem {
     pub icon: StatusIcon,
     /// What the item is: the list's first tier
     pub name: String,
+    /// The item heads the items under it, as a project heads its agents:
+    /// its name is a heading's, in the secondary gray
+    /// ([`design::heading_text`]), while the row stays an item's
+    pub heading: bool,
     /// The name wrapped over these rows, when it takes more than one, as
     /// a task's title does. Empty for a name that stays on its row.
     pub titles: Vec<String>,
@@ -44,9 +49,6 @@ pub struct ListItem {
     pub badge: Option<ItemBadge>,
     /// At the row's right end
     pub end: Option<RowEnd>,
-    /// The end's color when it is not the row's muted time, as a
-    /// project's "+" under the pointer
-    pub end_color: Option<Color>,
     /// Buttons drawn left of the end while the pointer is on the row,
     /// as PROJECTS' archive button
     pub buttons: Vec<ItemButton>,
@@ -61,6 +63,10 @@ pub struct ListItem {
     /// The row under the name is drawn in the color it was given, as
     /// TASKS' detail is, rather than in the list's second tier
     pub plain_second: bool,
+    /// How far the row under the name has faded in from the background,
+    /// as `(part, whole)`, while a channel member's turns from its step
+    /// to its task; `None` for its own color. A lit row doesn't fade.
+    pub second_fade: Option<(usize, usize)>,
 }
 
 /// A marker drawn right after an item's name, in its own color.
@@ -75,10 +81,11 @@ pub struct ItemBadge {
 }
 
 /// A button drawn on an item's row while the pointer is on it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ItemButton {
     pub kind: AgentButton,
-    pub color: Color,
+    /// The pointer is on this button, which lights it
+    pub hovered: bool,
 }
 
 /// A cloud agent's cloud, drawn in its row's cloud column.
@@ -108,6 +115,9 @@ pub enum RowEnd {
     /// as the roster's rows end in their abbreviations; left out of a row
     /// too narrow to keep the name readable beside it
     Code { code: Option<String>, column: usize },
+    /// A button flush with the right border, its padding the row's inset,
+    /// as a project's `+` that adds an agent to it; lit as the button says
+    Button(Button),
 }
 
 impl ItemBadge {
@@ -155,18 +165,19 @@ impl ListItem {
             guides_color: None,
             icon,
             name: name.into(),
+            heading: false,
             titles: Vec::new(),
             struck: false,
             name_color: None,
             detail: None,
             badge: None,
             end: None,
-            end_color: None,
             buttons: Vec::new(),
             icons: false,
             cloud: None,
             second: None,
             plain_second: false,
+            second_fade: None,
         }
     }
 
@@ -189,6 +200,16 @@ impl ListItem {
     #[must_use]
     pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
         self.name_line(width, theme)
+    }
+
+    /// The row's cell: its fill for its state, and its name in the
+    /// list's first tier, or a heading's gray when it heads others.
+    fn cell(&self, theme: &Theme) -> CellStyle {
+        if self.heading {
+            fill_style(theme, self.state, design::heading_text(theme))
+        } else {
+            cell_style(theme, self.state, self.name_style(theme))
+        }
     }
 
     /// The name's style: the list's first tier, a failure's or the
@@ -215,7 +236,7 @@ impl ListItem {
             self.depth,
             self.icon.clone(),
             &self.titles,
-            cell_style(theme, self.state, self.name_style(theme)),
+            self.cell(theme),
             end,
         )
     }
@@ -234,17 +255,59 @@ impl ListItem {
             let status = cell_style(theme, self.state, Style::default().fg(second.color));
             (status.bg, status.text)
         };
-        detail_row(width, &second.guides, &second.text, (bg, text), theme)
+        let mut line = detail_row(width, &second.guides, &second.text, (bg, text), theme);
+        let fade = self
+            .second_fade
+            .filter(|_| self.state != CellState::Selected);
+        // `detail_row` lays the row out as its guides, its text, then
+        // the padding: only the text fades.
+        if let (Some(progress), Some(text)) = (fade, line.spans.get_mut(1)) {
+            let faded = |fg| crate::animation::fade_color(fg, progress, theme);
+            text.style.fg = text.style.fg.map(faded);
+        }
+        line
     }
 
-    /// The name row.
+    /// The name row. A row ending in a button is laid out as wide as
+    /// leaves the button's columns, and the button drawn in them.
     fn name_line(&self, width: usize, theme: &Theme) -> Line<'static> {
-        let mut cell = cell_style(theme, self.state, self.name_style(theme));
-        if let Some(color) = self.end_color {
-            cell.time = color;
+        let cell = self.cell(theme);
+        let Some(RowEnd::Button(button)) = &self.end else {
+            return self.laid_out(width, cell, theme);
+        };
+        let mut line = self.laid_out(width.saturating_sub(button.width()), cell, theme);
+        line.spans.push(self.button_span(button, cell, theme));
+        line
+    }
+
+    /// `button` at the row's end, on the row's fill, in the selection's
+    /// color on a selected row.
+    fn button_span(&self, button: &Button, cell: CellStyle, theme: &Theme) -> Span<'static> {
+        let fill = cell
+            .bg
+            .map_or_else(Style::default, |bg| Style::default().bg(bg));
+        if self.state == CellState::Selected {
+            Span::styled(button.text(self.icons), fill.fg(theme.colors.on_selection))
+        } else {
+            button.span(theme, self.icons, fill)
         }
+    }
+
+    /// The style of `button` on this row: the design system's button,
+    /// lit under the pointer, or the selection's color on a selected row.
+    fn item_button_style(&self, button: ItemButton, theme: &Theme) -> Style {
+        if self.state == CellState::Selected {
+            Style::default().fg(theme.colors.on_selection)
+        } else {
+            button.kind.button().with_hover(button.hovered).style(theme)
+        }
+    }
+
+    /// The name row `width` columns wide, in `cell`, ending in its time
+    /// or code.
+    fn laid_out(&self, width: usize, cell: CellStyle, theme: &Theme) -> Line<'static> {
         let mut end = match &self.end {
-            None => AgentRowEnd::time(None),
+            None | Some(RowEnd::Button(_)) => AgentRowEnd::time(None),
             Some(RowEnd::Text(text)) => AgentRowEnd::time(Some(text)),
             Some(RowEnd::Code { code, column }) => {
                 AgentRowEnd::definition(width, (code.as_deref(), *column))
@@ -255,7 +318,7 @@ impl ListItem {
         let buttons: Vec<_> = self
             .buttons
             .iter()
-            .map(|button| (button.kind, button.color))
+            .map(|&button| (button.kind, self.item_button_style(button, theme)))
             .collect();
         match &self.guides {
             Some(guides) => {

@@ -53,14 +53,15 @@ class Box:
         return (self.x0 + 3, self.y0 + 2, self.x1 - 3, self.y1 - 1)
 
 
-def find_box(img: Image.Image, window) -> Box | None:
+def find_box(img: Image.Image, window, windows=()) -> Box | None:
     """The input box: the lowest pair of long, even horizontal lines in
-    the window's lower half."""
+    the window's lower half. The input method's `windows` break lines,
+    so their own borders aren't taken for the box's."""
     px = img.load()
     wx, wy, ww, wh = window
     bottom = None
     for y in range(wy + wh - 1, wy + wh // 2, -1):
-        run = longest_run(px, y, wx, wx + ww)
+        run = longest_run(px, y, wx, wx + ww, windows)
         if run and run[1] - run[0] >= 300:
             if bottom is None:
                 bottom = (y, run)
@@ -69,16 +70,16 @@ def find_box(img: Image.Image, window) -> Box | None:
     return None
 
 
-def longest_run(px, y, x0, x1):
+def longest_run(px, y, x0, x1, windows=()):
     """The longest run of one non-background color on row `y`, as
-    (start, end, color)."""
+    (start, end, color), pixels under `windows` breaking runs."""
     best = None
     start = x0
-    prev = px[x0, y]
+    prev = None if covered(x0, y, windows) else px[x0, y]
     for x in range(x0 + 1, x1 + 1):
-        c = px[x, y] if x < x1 else None
+        c = px[x, y] if x < x1 and not covered(x, y, windows) else None
         if c != prev:
-            if best is None or x - start > best[1] - best[0]:
+            if prev is not None and (best is None or x - start > best[1] - best[0]):
                 best = (start, x - 1, prev)
             start, prev = x, c
     if best and luma(best[2]) < 40:
@@ -300,9 +301,7 @@ def preedit_checks(rec, frames, box, window) -> dict:
         m = rec.moment(label)
         if m is None or ref not in frames:
             continue
-        # The box is found on the frame before the composition: an input
-        # method window drawn just under the input looks like a box too.
-        b = find_box(frames[ref], window) or box
+        b = find_box(frames[label], window, m.im_windows) or box
         found = chip(frames[label], frames[ref], b, m.im_windows)
         chips[label] = found
         seen += found is not None
@@ -334,7 +333,8 @@ def preedit_checks(rec, frames, box, window) -> dict:
         )
     long = chips.get("long_preedit")
     if long:
-        b = find_box(frames[COMPOSING["long_preedit"]], window) or box
+        windows = rec.moment("long_preedit").im_windows
+        b = find_box(frames["long_preedit"], window, windows) or box
         # The shade is clipped to the box, so one that reaches its edge
         # is a composition cut off there.
         inside = long[2] < b.x1 - 8 and long[0] >= b.x0

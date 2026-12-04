@@ -20,7 +20,7 @@ use super::graph::status_glyph;
 use super::text::display_width;
 use crate::app::flow::timeline::{MarkKind, TimelineRow, TimelineView, TurnSpan};
 use crate::app::format::format_cost;
-use crate::components::truncate_record_info;
+use crate::components::{truncate_record_info, IconView};
 use crate::events::TraceNodeStatus;
 use crate::{App, Theme};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
@@ -54,6 +54,7 @@ pub(super) fn render_timeline(
         buffer: frame.buffer_mut(),
         theme,
         view,
+        hosted: app.host_icons(),
     };
     draw.axis(inner, label, state.timeline().start_ms, facts > 0);
     draw.rows(app, inner, label, facts);
@@ -184,6 +185,8 @@ struct Draw<'a> {
     buffer: &'a mut Buffer,
     theme: &'a Theme,
     view: TimelineView,
+    /// Whether the front end draws icons, so chevrons are its own
+    hosted: bool,
 }
 
 impl Draw<'_> {
@@ -332,13 +335,15 @@ impl Draw<'_> {
         let mut at = x + 1 + indent;
         let end = x + width;
         if row.folds {
-            let marker = if row.folded { "▸" } else { "▾" };
+            let color = self.theme.colors.secondary;
+            let marker = IconView::chevron(!row.folded, color).text(self.hosted);
             let style = if selected {
                 fill
             } else {
-                Style::default().fg(self.theme.colors.secondary)
+                Style::default().fg(color)
             };
-            at = self.text(at, y, marker, end.saturating_sub(at), style) + 1;
+            // The chevron's two columns end in the blank before the status.
+            at = self.text(at, y, &marker, end.saturating_sub(at), style);
         } else {
             at += 2;
         }

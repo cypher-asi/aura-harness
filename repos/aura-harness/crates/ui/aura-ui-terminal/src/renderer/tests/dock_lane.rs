@@ -157,3 +157,37 @@ fn hovering_an_icon_fills_its_square_cell_and_writes_no_name() {
         }
     }
 }
+
+#[test]
+fn a_dock_icon_is_a_square_button_lit_with_the_buttons_hover() {
+    let theme = test_theme();
+    let lit = crate::design::button_hover(&theme);
+    for hosted in [false, true] {
+        let mut app = app(hosted);
+        render_buffer(&mut app, WIDTH);
+        let front = app.shell_app();
+        for target in ShellApp::ALL {
+            let cell = app.dock_chrome()[target.index()].area;
+            let icon = target.icon().expect("every app has an icon");
+            // The icon's glyph starts the cell, with no padding before it,
+            // and its second column is the blank it is drawn across.
+            let buffer = render_buffer(&mut app, WIDTH);
+            assert_eq!(symbol(&buffer, cell.x, cell.y), icon.glyph(hosted));
+            assert_eq!(symbol(&buffer, cell.x + 1, cell.y), " ");
+            assert_eq!(symbol(&buffer, cell.x - 1, cell.y), " ");
+
+            mouse_at(&mut app, MouseEventKind::Moved, (cell.x, cell.y));
+            let buffer = render_buffer(&mut app, WIDTH);
+            let fg = if target == front {
+                theme.colors.success
+            } else {
+                lit.fg.expect("the hover's text color")
+            };
+            for column in cell.left()..cell.right() {
+                let shown = &buffer[(column, cell.y)];
+                assert_eq!(Some(shown.bg), lit.bg, "{target:?} {hosted}");
+                assert_eq!(shown.fg, fg, "{target:?} {hosted}");
+            }
+        }
+    }
+}

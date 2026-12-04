@@ -39,17 +39,17 @@ impl Shell {
     }
 
     /// The pointer moved to `in_grid` with no button down: over the chat
-    /// it lights what is under it. Returns whether the chat took it.
+    /// it lights what is under it. Returns whether the chat took it. Only
+    /// a change in what is lit asks for a frame: moving over plain text
+    /// changes at most the cursor, which the window sets on its own.
     pub(super) fn point_chat(&mut self, in_grid: Point) -> bool {
         if !self.over_chat(in_grid) {
-            self.dirty |= self.pointer.chat_hover.take().is_some();
+            self.dirty |= lit(self.pointer.chat_hover.take()).is_some();
             return false;
         }
         let hit = self.chat_hit(in_grid);
-        if hit != self.pointer.chat_hover {
-            self.pointer.chat_hover = hit;
-            self.dirty = true;
-        }
+        let was = std::mem::replace(&mut self.pointer.chat_hover, hit);
+        self.dirty |= lit(was) != lit(hit);
         self.dirty |= self.tabs.front_mut().tui.clear_hover();
         self.pointer.cell = Some(self.cell_at(in_grid));
         true
@@ -106,4 +106,9 @@ impl Shell {
             _ => Some(CursorIcon::Pointer),
         }
     }
+}
+
+/// What of `hit` is drawn lit: a link or a button, never text.
+fn lit(hit: Option<ChatHit>) -> Option<ChatHit> {
+    hit.filter(|hit| hit.lights())
 }

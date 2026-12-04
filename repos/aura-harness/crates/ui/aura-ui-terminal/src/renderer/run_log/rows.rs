@@ -6,6 +6,8 @@ use super::super::text::display_width;
 use super::body::body_lines;
 use super::{Document, ALL_COLUMNS, COLUMN_WIDTHS, GUTTER, KIND_WIDTH};
 use crate::app::run_log::{LogPanel, LogRow, LogState};
+use crate::components::IconView;
+use crate::design::ICON_COLUMNS;
 use crate::events::LogStatus;
 use crate::Theme;
 use ratatui::{
@@ -80,11 +82,12 @@ fn fit_pair(label: &str, summary: &str, room: usize) -> (String, String) {
 
 /// Every line of the panels on screen; the panel whose header each line
 /// is; and the line of the selected panel's header. An open panel's body
-/// is followed by a blank line, so blocks stand apart.
+/// is followed by a blank line, so blocks stand apart. Running rows turn
+/// `spinner`; chevrons are the front end's own icons when `hosted`.
 pub(super) fn document(
     state: &LogState,
     width: usize,
-    spinner: &'static str,
+    marks: (&'static str, bool),
     theme: &Theme,
 ) -> Document {
     let mut lines = Vec::new();
@@ -95,7 +98,7 @@ pub(super) fn document(
         if picked {
             selected = Some(lines.len());
         }
-        lines.push(header_line(state, &row, width, picked, spinner, theme));
+        lines.push(header_line(state, &row, width, picked, marks, theme));
         owners.push(Some(row.panel.clone()));
         if state.is_expanded(&row.panel) {
             let indent = GUTTER + row.depth * 2 + 2;
@@ -133,7 +136,7 @@ fn header_line(
     row: &LogRow,
     width: usize,
     picked: bool,
-    spinner: &'static str,
+    (spinner, hosted): (&'static str, bool),
     theme: &Theme,
 ) -> Line<'static> {
     let Some(status) = row_status(state, &row.panel) else {
@@ -143,7 +146,7 @@ fn header_line(
     let mut spans = vec![
         status_mark(status, spinner, theme),
         Span::raw("  ".repeat(row.depth)),
-        Span::styled(row_marker(state, &row.panel), faint),
+        Span::styled(row_marker(state, &row.panel, hosted, theme), faint),
     ];
     let Some(row_text) = row_text(state, &row.panel, width, &mut spans, theme) else {
         return Line::default();
@@ -161,15 +164,17 @@ fn row_status(state: &LogState, panel: &LogPanel) -> Option<LogStatus> {
     }
 }
 
-/// Whether the panel is open, shut or does not open.
-fn row_marker(state: &LogState, panel: &LogPanel) -> &'static str {
+/// Whether the panel is open, shut or does not open: its fold chevron,
+/// the front end's own icon when `hosted`, or a blank as wide.
+fn row_marker(state: &LogState, panel: &LogPanel, hosted: bool, theme: &Theme) -> String {
     let open = state.is_expanded(panel);
+    let chevron = |open| IconView::chevron(open, theme.colors.faint).text(hosted);
     // Every step opens, so only an open one is marked.
     match panel {
-        _ if open => "▾ ",
-        LogPanel::Step(..) => "  ",
-        panel if state.opens(panel) => "▸ ",
-        _ => "  ",
+        _ if open => chevron(true),
+        LogPanel::Step(..) => " ".repeat(ICON_COLUMNS),
+        panel if state.opens(panel) => chevron(false),
+        _ => " ".repeat(ICON_COLUMNS),
     }
 }
 

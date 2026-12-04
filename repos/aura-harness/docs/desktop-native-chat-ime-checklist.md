@@ -58,10 +58,12 @@ to it.
 8. **Resize and scale.** Make the window narrower and wider, and set the
    display to 150% (or 200%) scaling if you can. Compose again: the
    candidate window still opens at the caret.
-9. **Known limit.** Composing a very long text without confirming it
-   cuts it off at the box's right edge until you confirm. The caret and
-   the candidate window stay inside the box. Report this only if the
-   caret or the candidate window leaves the box.
+9. **A long composition.** Fill most of a row with confirmed text, then
+   compose `nihongo` six times without confirming. The composition
+   wraps onto rows of its own inside the box, shaded, the box grows to
+   hold it, and the caret and the candidate window follow it to its
+   last row. Escape gives the rows back. Report any text past the box's
+   right edge.
 
 ## Windows
 

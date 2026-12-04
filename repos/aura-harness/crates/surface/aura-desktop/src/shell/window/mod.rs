@@ -39,11 +39,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::SmolStr;
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorIcon, UserAttentionType, Window, WindowId};
+
+/// The window's title.
+const TITLE: &str = "AURA";
 
 /// The tallest the glyph atlas is let grow.
 const ATLAS_LIMIT: u32 = 4096;
@@ -159,7 +162,7 @@ fn pace(millihertz: u32) -> Duration {
 impl Handler {
     fn open(&mut self, event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
         let attributes = Window::default_attributes()
-            .with_title("AURA")
+            .with_title(TITLE)
             .with_decorations(false)
             .with_inner_size(LogicalSize::new(WINDOW.width, WINDOW.height))
             .with_maximized(true);
@@ -398,6 +401,22 @@ impl ApplicationHandler<Wake> for Handler {
         }
     }
 
+    // Keys heard raw: on X11 the Escape an input method takes, which
+    // may end its composition without it saying so.
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device: DeviceId,
+        event: DeviceEvent,
+    ) {
+        if let DeviceEvent::Key(key) = event {
+            if key.state.is_pressed() {
+                self.ime
+                    .raw_key(&mut self.shell, key.physical_key, Instant::now());
+            }
+        }
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = self.pacer.catch_up(&mut self.shell);
         self.act(event_loop);
@@ -414,7 +433,7 @@ impl ApplicationHandler<Wake> for Handler {
             if frame {
                 window.request_redraw();
             }
-            self.ime.follow(window, &self.shell);
+            self.ime.follow(window, &mut self.shell);
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(wake_at));
     }
