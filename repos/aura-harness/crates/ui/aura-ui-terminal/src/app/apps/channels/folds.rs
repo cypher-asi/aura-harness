@@ -8,7 +8,7 @@ use std::collections::HashSet;
 /// A list of the channel side panel that groups its rows by day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum DayList {
-    /// QUEUE's merges, by the day they were queued
+    /// QUEUE's merges, by the day they last changed
     Queue,
     /// HISTORY's messages, by the day they were sent
     History,
