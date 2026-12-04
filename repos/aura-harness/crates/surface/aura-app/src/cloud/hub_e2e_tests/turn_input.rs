@@ -2,7 +2,7 @@
 //! and what the hub copies here at the turn's end holds it.
 
 use super::*;
-use aura_engine_cloud::hub::TurnAsk;
+use aura_engine_cloud::hub::{TurnAsk, WORKING};
 use tokio::sync::mpsc::Receiver;
 
 /// Long enough that the turn still waits on its model when text is sent.
@@ -19,7 +19,7 @@ async fn working(p: &Placed) -> Receiver<RemoteEvent> {
     let mut events = p.hub.run_turn(p.agent, ask, CancellationToken::new());
     loop {
         match events.recv().await.expect("the turn runs") {
-            RemoteEvent::Status(status) if status == "Working in the cloud" => return events,
+            RemoteEvent::Status(status) if status == WORKING => return events,
             RemoteEvent::Failed(err) => panic!("the turn failed: {err}"),
             _ => {}
         }

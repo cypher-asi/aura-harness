@@ -1257,9 +1257,14 @@ under a fold arrow, then the timeline, newest first.
   app, nor HOST's `screen`. Both marks take two columns. Under the pointer it lights
   like a button: a `surface_hover` fill one column past each side of the
   label, which reads in `foreground`. It doesn't light while it shows a
-  move or on another user's agent. A click shows the move at once: a
+  move or on another user's agent. A click opens the standard menu
+  above it, "Run on this machine" and "Run in the cloud", with
+  `current` in the second gray beside where the agent runs now and the
+  other one highlighted. Picking one shows the move at once: a
   `success` `◐` turning a quarter at a time, then `moving to cloud` or
-  `bringing back` with the chat's working shimmer. When the move lands,
+  `bringing back` with the chat's working shimmer. A click while it
+  shows a move or on another user's agent opens no menu and says why.
+  When the move lands,
   one `success` band crosses the new label. With spinners off, a move
   reads all in `success` and nothing sweeps.
 

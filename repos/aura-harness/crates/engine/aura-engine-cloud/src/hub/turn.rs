@@ -325,8 +325,10 @@ impl CloudHub {
 pub const UNUSABLE_SESSION: &str =
     "its machine had no conversation this computer could use (none, another version, or ahead of the copied record)";
 
-/// What a turn's stream says once its machine took the turn.
-pub const WORKING: &str = "Working in the cloud";
+/// What a turn's stream says once its machine took the turn: the
+/// footer's status, which the placement switch beside it already says
+/// is the cloud.
+pub const WORKING: &str = "Working";
 
 /// `https://x` → `wss://x`.
 pub(super) fn ws_url(base: &str, path: &str) -> String {
