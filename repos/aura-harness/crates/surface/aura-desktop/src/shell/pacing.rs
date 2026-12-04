@@ -168,6 +168,7 @@ impl Shell {
             || front.log_animating()
             || front.chat_animating()
             || front.status_sliding()
+            || front.swarm_animating()
     }
 
     /// Whether the loading animation steps between ticks: the shell ticks
