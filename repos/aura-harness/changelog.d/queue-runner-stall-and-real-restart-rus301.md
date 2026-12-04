@@ -18,5 +18,7 @@
   runner's stop and release no longer wait forever on a stuck processor.
 - The queue's git runs no askpass program (`GIT_ASKPASS` is empty), so
   a push without a login fails at once instead of waiting 5 minutes on
-  a prompt nobody answers. Its push login test clears the machine's
-  own credential helpers, so it no longer hangs on one.
+  a prompt nobody answers. Its push login tests run git apart from the
+  machine's own setup (home, global and system config, config passed in
+  the environment, `.netrc`, askpass), so a credential source there can
+  neither answer the login nor hang it (q850, q851, q853).

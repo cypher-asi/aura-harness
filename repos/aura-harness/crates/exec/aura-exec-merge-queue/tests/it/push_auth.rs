@@ -3,6 +3,11 @@
 //! GitHub does, git sends that token, the user's own helper is never
 //! asked, the token shows nowhere, and a refused login holds the queue
 //! with "run `gh auth login`" instead of failing the entry.
+//!
+//! Git runs apart from the machine's own setup ([`apart_from_machine`]):
+//! a credential helper, `.netrc` or askpass there answered the login
+//! ("Authentication failed", q851) or never answered it (a 5-minute
+//! hang, q853).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -79,6 +84,35 @@ impl GitCredentials for Credentials {
     }
 }
 
+/// What git runs with so that only the test's repo config and the
+/// queue's own login can answer a login: a home of its own (no global
+/// config, `.netrc` or XDG config), no system config, none of the config
+/// the environment passes (`GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`),
+/// no askpass, and no proxy for the local server.
+fn apart_from_machine(root: &Path) -> Vec<(String, String)> {
+    let home = root.join("git-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let global = home.join("gitconfig");
+    std::fs::write(&global, "").unwrap();
+    let path = |path: &Path| path.display().to_string();
+    [
+        ("HOME", path(&home)),
+        ("XDG_CONFIG_HOME", path(&home.join(".config"))),
+        ("NETRC", path(&home.join("netrc"))),
+        ("GIT_CONFIG_GLOBAL", path(&global)),
+        ("GIT_CONFIG_NOSYSTEM", "1".to_string()),
+        ("GIT_CONFIG_COUNT", "0".to_string()),
+        ("GIT_CONFIG_PARAMETERS", String::new()),
+        ("GIT_ASKPASS", String::new()),
+        ("SSH_ASKPASS", String::new()),
+        ("NO_PROXY", "*".to_string()),
+        ("no_proxy", "*".to_string()),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_string(), value))
+    .collect()
+}
+
 /// `x-access-token:<token>` as HTTP Basic sends it.
 fn basic(text: &str) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -122,6 +156,7 @@ async fn integrator_on(
     });
     GitIntegrator::new(repo(world).await, QueueConfig::unchecked("main"))
         .with_git_credentials(credentials)
+        .with_git_env(apart_from_machine(world.root.path()))
 }
 
 #[tokio::test]
@@ -160,11 +195,8 @@ async fn without_a_token_git_cant_sign_in_and_the_queue_holds_saying_so() {
     let server = refusing_server();
     let integrator = integrator_on(&world, &server, None).await;
     // No token: git is left to its own config; with no helper it can't
-    // ask anyone, exactly as in the failed landings. An empty helper
-    // clears every helper git collected before it, the machine's global
-    // and system ones too: one there that never answers (a keyring, a
-    // GUI prompt) held git until its 5-minute timeout (q853).
-    git(&world.hub, &["config", "credential.helper", ""]);
+    // ask anyone, exactly as in the failed landings.
+    git(&world.hub, &["config", "--unset", "credential.helper"]);
 
     let hold = integrator
         .push_access()

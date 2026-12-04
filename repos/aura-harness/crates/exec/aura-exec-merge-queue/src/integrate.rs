@@ -154,13 +154,14 @@ pub struct GitIntegrator {
     /// The broken target this integrator found last: an entry failing
     /// the same tests on the same tip parks without running them again
     known_broken: std::sync::Mutex<Option<Hold>>,
-    /// The landing lease every push to the remote target is fenced on,
-    /// when several queues share the repo
+    /// The lease every push to the remote target is fenced on, when shared
     lease: Option<Arc<RemoteLease>>,
     /// The GitHub login its fetches and pushes use ([`remote`])
     credentials: Option<Arc<dyn GitCredentials>>,
     /// Variables every check runs with (a runner's `CARGO_TARGET_DIR`)
     check_env: Vec<(String, String)>,
+    /// Variables every git call to the remote runs with ([`remote`])
+    git_env: Vec<(String, String)>,
     /// Whether the checks running now test a batch: they get
     /// [`crate::BATCH_ENV`]. One processor runs one check at a time.
     testing_batch: std::sync::atomic::AtomicBool,
@@ -180,6 +181,7 @@ impl GitIntegrator {
             lease: None,
             credentials: None,
             check_env: Vec::new(),
+            git_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
         }
     }

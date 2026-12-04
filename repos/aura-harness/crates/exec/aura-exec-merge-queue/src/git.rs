@@ -103,7 +103,7 @@ pub async fn run_as(
 ) -> Result<GitOutput, QueueError> {
     let options = Options {
         author,
-        login: None,
+        ..Options::default()
     };
     run_with(dir, args, timeout, options).await
 }
@@ -116,6 +116,9 @@ pub(crate) struct Options<'a> {
     /// The GitHub login it authenticates with, instead of git's own
     /// credential helpers ([`crate::credentials`])
     pub login: Option<&'a Login>,
+    /// Variables set last, over the queue's own
+    /// ([`crate::GitIntegrator::with_git_env`])
+    pub env: &'a [(String, String)],
 }
 
 /// [`run`] as `options` say. With a login, git asks the queue's helper
@@ -194,6 +197,7 @@ fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
             "GIT_AUTHOR_EMAIL",
             author.map_or(COMMITTER_EMAIL, |author| author.email.as_str()),
         )
+        .envs(options.env.iter().map(|(key, value)| (key, value)))
         .stdin(Stdio::null())
         .kill_on_drop(true);
     command
