@@ -298,11 +298,12 @@ is polled. Tests: `a_stalled_renewal_stops_the_runner_and_restarts_the_node`,
 `processor/lease/tests/waited.rs` (a stuck renewal or claim shows its
 wait, a healthy queue none).
 
-The watchdog's stop is a planned stop: it goes through
-`QueueRunner::stop`, the hook 3.3 (work item 3, RUS313) uses so it
-doesn't charge the entry an attempt. The unit stops the node with
-`SIGTERM`, then `SIGKILL` after 30 s (`TimeoutStopSec=30`); `SIGTERM`
-is the shutdown signal 3.3 should treat as a clean stop.
+The watchdog's restart uses up one of the running entry's attempts: it
+stops the runner through `QueueRunner::stop_for_trouble` (RUS313), not
+the uncharged `QueueRunner::stop` of 3.3, because it is a recycle for
+trouble (see 3.3). The unit stops the node with `SIGTERM`, then
+`SIGKILL` after 30 s (`TimeoutStopSec=30`); a `SIGTERM` from a stop of
+the unit is a planned stop and costs no attempt (3.3).
 
 ### 3.2 The queue is its own process (likely, medium cost)
 
@@ -356,6 +357,17 @@ Tests: three clean stops in a row leave the entry queued with attempts
 app's own); after them, three crashes still fail it; an abort still
 counts; a landing under way at a stop is recorded merged; a merge under
 way runs on to its checks, then waits uncharged.
+
+A watchdog restart (a lease call stuck 6 min, 3.1) is a trouble recycle
+and is charged one attempt, so an entry that keeps hanging the lease
+still fails after three; it stops through `stop_for_trouble()`, not the
+uncharged `stop()` (`QueueRunner::stop_for_trouble`,
+`MergeQueue::charge_next_stop`, `QueueState::put_back_charged`). Its
+grace for git work under way is the same. Tests: a stop for trouble
+costs one attempt and three fail the entry (`state/stop.rs`,
+`processor/stop/tests.rs`, `tests/it/runner.rs`), and the node's
+watchdog stop leaves the entry queued with attempts 1
+(`tests/queue_watchdog.rs`).
 
 **Locks a crash left (done, RUS319).** A crash, a `SIGKILL`, an abort or
 a stall cut-off still kills git half way, and git's `*.lock` files stay:
@@ -666,8 +678,9 @@ Each is the conventional, safe option; the user can change any of them.
   crash, which is the safe side.
 - **Recycles for trouble still count** (3.3). The supervisor hibernates
   a runner that went silent, let its lease lapse, or whose run hasn't
-  moved for 3 h; the run it cuts off may be the cause, and charging it
-  keeps a bad entry from looping. The upgrade recycle waits for a drain,
+  moved for 3 h, and the machine watchdog restarts a node whose lease
+  call waited 6 min; the run either cuts off may be the cause, and
+  charging it keeps a bad entry from looping. The upgrade recycle waits for a drain,
   so it cuts nothing off.
 - **Git work under way at a stop gets 20 s** (3.3): a merge or a
   landing, not the checks. It fits the runner's 30 s stop wait and the

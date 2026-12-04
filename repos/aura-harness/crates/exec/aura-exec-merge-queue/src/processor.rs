@@ -131,6 +131,8 @@ struct Inner {
     drain: std::sync::Mutex<drain::Drain>,
     /// The lease call under way, timed ([`watchdog`])
     renewals: watchdog::Watch,
+    /// Why the next stop charges its run, when it is for trouble ([`stop`])
+    charge: std::sync::Mutex<Option<String>>,
 }
 
 impl MergeQueue {
@@ -162,6 +164,7 @@ impl MergeQueue {
             landed: std::sync::Mutex::default(),
             drain: std::sync::Mutex::default(),
             renewals: watchdog::Watch::default(),
+            charge: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),

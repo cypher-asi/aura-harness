@@ -180,3 +180,55 @@ fn only_git_work_outside_the_checks_runs_on_after_a_stop() {
         assert_eq!(in_git_work(phase), runs_on, "{phase:?}");
     }
 }
+
+/// Run `queue`'s processor until its entry runs, then stop it for
+/// trouble, as the machine watchdog does.
+async fn run_then_stop_for_trouble(queue: &MergeQueue) {
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn({
+        let (queue, cancel) = (queue.clone(), cancel.clone());
+        async move { queue.run(cancel).await }
+    });
+    until(queue, running).await;
+    queue.charge_next_stop("restarted by the machine watchdog");
+    cancel.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_stop_for_trouble_costs_one_attempt_and_three_fail_the_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    for attempts in 1..=3 {
+        let queue = open(dir.path(), Arc::new(Hangs)).await;
+        if queue.entries().await.is_empty() {
+            queue.enqueue(request("a")).await.unwrap();
+        }
+        run_then_stop_for_trouble(&queue).await;
+        let entry = &queue.entries().await[0];
+        if attempts < 3 {
+            assert_eq!(
+                (entry.status, entry.attempts),
+                (MergeStatus::Queued, attempts)
+            );
+            let detail = entry.detail.clone().unwrap_or_default();
+            assert!(
+                detail.starts_with("restarted by the machine watchdog"),
+                "{detail}"
+            );
+        } else {
+            assert_eq!(entry.status, MergeStatus::Failed, "{entry:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_planned_stop_after_a_stop_for_trouble_is_uncharged_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let queue = open(dir.path(), Arc::new(Hangs)).await;
+    queue.enqueue(request("a")).await.unwrap();
+    run_then_stop_for_trouble(&queue).await;
+    run_then_stop(&queue, running).await;
+
+    let entry = &queue.entries().await[0];
+    assert_eq!((entry.status, entry.attempts), (MergeStatus::Queued, 1));
+}
