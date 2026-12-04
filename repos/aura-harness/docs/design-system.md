@@ -170,10 +170,45 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pins a hash of the graph's quads so the graph draws exactly as
   before. The workflow editor's canvas (`canvas::View`) is a separate
   editor with node dragging and keeps its own view.
+- **Swarm view** (`aura-ui-terminal` `app/swarm/`,
+  `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
+  SWARM tab, an open channel's swarm on the shared canvas. `model.rs`
+  builds it from what the app already keeps live (the channel's
+  members and archived members, its merge queue, the project's tasks):
+  four levels, from the bottom up ARCHIVED, ACTIVE, RUNNER and MAIN.
+  `layout.rs` stacks them top-down on the canvas, each level centred
+  across the widest, `GAP_Y` rows between levels for the edges. An
+  object is `OBJECT_W` cells wide: a frame colored by how it stands
+  (`muted` at rest, `primary` working, `error` failing, `faint`
+  archived), a status dot and its title on the first row and what it
+  does in `muted` on the second. Edges are right-angled, from the
+  middle of an object's top up to its parent's bottom, squared off
+  halfway between the levels, in `faint` (`muted` while the object
+  works, `error` while it fails). Level names are in `secondary` at the
+  left, kept on screen while panning.
 
 ## Decisions
 
 These were open questions, settled here. Change them here first.
+
+- The SWARM tab (`ChatTab::Swarm`) is a channel's only: an open
+  channel's bar reads CHAT, TERMINAL, SWARM, so the earlier tabs keep
+  their places. A project never shows it, and a channel member's own
+  chat keeps CHAT and TERMINAL; leaving the channel puts CHAT back.
+- In a terminal SWARM shows a static text fallback rather than being
+  left out, so the channel's tab row, its order and Tab cycling are
+  the same in both front ends. It lists MAIN, RUNNER and each ACTIVE
+  agent with what it does, and counts the ARCHIVED, top-down, with no
+  canvas and no clicks.
+- Every swarm edge joins adjacent levels. An active agent goes to the
+  runner, the runner to main. An archived agent goes to the channel's
+  coordinator, which handed out and gathered its work. System members
+  and subagents are not objects: the runner has a level of its own,
+  and a subagent's work is its parent's.
+- One runner object per channel queue; the layout takes a list of
+  objects per level, so more runners need no change to it.
+- At most 12 archived agents are objects, the newest, after one
+  `+N archived` object counting the rest.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
