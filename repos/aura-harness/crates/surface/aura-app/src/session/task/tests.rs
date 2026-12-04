@@ -1,6 +1,7 @@
 use super::*;
 use aura_core_types::AgentId;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -28,10 +29,23 @@ where
     F: FnOnce(CancellationToken) -> Fut,
     Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
 {
+    session_task_with(Arc::new(NoBackground), event_loop)
+}
+
+/// [`session_task`] whose agents started the commands of `background`.
+fn session_task_with<F, Fut>(
+    background: Arc<dyn BackgroundProcessHook>,
+    event_loop: F,
+) -> SessionTask
+where
+    F: FnOnce(CancellationToken) -> Fut,
+    Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+{
     let quit = CancellationToken::new();
     SessionTask {
         handle: tokio::spawn(event_loop(quit.clone())),
-        background: Arc::new(NoBackground),
+        stopping_background: stop_background_on_quit(Arc::clone(&background), quit.clone()),
+        background,
         quit,
     }
 }
@@ -88,8 +102,9 @@ async fn finish_reports_an_event_loop_that_failed() {
     );
 }
 
-/// One background command, running until it is stopped.
-struct OneRunning(Arc<AtomicBool>);
+/// One background command, running until it is stopped; stopping it
+/// takes `.1`.
+struct OneRunning(Arc<AtomicBool>, Duration);
 
 impl BackgroundProcessHook for OneRunning {
     fn log_dir(&self) -> PathBuf {
@@ -119,6 +134,7 @@ impl BackgroundProcessHook for OneRunning {
     }
 
     fn kill(&self, _id: &str) -> Result<(), String> {
+        std::thread::sleep(self.1);
         self.0.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -131,7 +147,8 @@ impl BackgroundProcessHook for OneRunning {
 async fn cancelling_the_quit_token_stops_background_commands() {
     let stopped = Arc::new(AtomicBool::new(false));
     let quit = CancellationToken::new();
-    stop_background_on_quit(Arc::new(OneRunning(Arc::clone(&stopped))), quit.clone());
+    let hook = OneRunning(Arc::clone(&stopped), Duration::ZERO);
+    let _watcher = stop_background_on_quit(Arc::new(hook), quit.clone());
     tokio::task::yield_now().await;
     assert!(!stopped.load(Ordering::SeqCst), "not before the quit");
 
@@ -144,4 +161,26 @@ async fn cancelling_the_quit_token_stops_background_commands() {
     })
     .await;
     assert!(waited.is_ok(), "the background command was stopped");
+}
+
+/// The loop's shutdown and the background commands' kill run at the same
+/// time: quitting takes as long as the slower of them, not the sum.
+#[tokio::test]
+async fn finish_stops_the_loop_and_the_background_commands_together() {
+    let pause = Duration::from_millis(500);
+    let stopped = Arc::new(AtomicBool::new(false));
+    let hook = Arc::new(OneRunning(Arc::clone(&stopped), pause));
+    let task = session_task_with(hook, move |quit| async move {
+        quit.cancelled().await;
+        tokio::time::sleep(pause).await;
+        Ok(())
+    });
+    let started = std::time::Instant::now();
+
+    task.finish().await.unwrap();
+
+    let took = started.elapsed();
+    assert!(stopped.load(Ordering::SeqCst), "the command was killed");
+    assert!(took >= pause, "{took:?}");
+    assert!(took < pause * 2, "one after the other: {took:?}");
 }
