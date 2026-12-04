@@ -3,8 +3,10 @@
 //! staying put whatever the name.
 
 use super::*;
-use crate::chrome::quads::{header_ink, title_box_quads};
-use crate::geom::{rgba, Size};
+use crate::chrome::quads::{accent_palette, title_box_quads};
+use crate::geom::{rgba, Color, Size};
+use crate::scene::{Fill, Layers, Quad};
+use crate::text::TextSystem;
 use aura_ui_terminal::TitleStyle;
 
 /// [`four_panes`] with the chat's bar over a channel member named
@@ -82,19 +84,173 @@ fn a_name_without_room_is_left_out_and_the_tabs_stay() {
 }
 
 #[test]
-fn a_members_header_is_the_accent_with_dark_text_and_no_edge() {
+fn a_members_header_title_has_no_box_of_its_own_and_is_in_the_ink() {
     let model = member_bar("WORKER", true);
     let palette = model.palette;
     let rect = Rectangle::new(Point::new(10.0, 10.0), Size::new(80.0, 18.0));
     let mut out = Vec::new();
     let ink = title_box_quads(&mut out, rect, TitleStyle::AgentHeader, (&palette, 1.0));
-    assert_eq!(ink, header_ink());
-    assert_eq!(out.len(), 1, "one fill: {out:?}");
-    assert_eq!(out[0].color, rgba(palette.accent));
-    assert!(out.iter().all(|quad| quad.color != rgba(palette.faint)));
+    assert_eq!(ink, palette.on_accent);
+    assert_eq!(out, Vec::new(), "the bar's fill is its box");
 
     let mut boxed = Vec::new();
     let ink = title_box_quads(&mut boxed, rect, TitleStyle::Boxed, (&palette, 1.0));
     assert_eq!(ink, palette.text);
     assert!(boxed.iter().all(|quad| quad.color == rgba(palette.faint)));
+}
+
+/// `model`'s bars drawn, the pointer at `pointer`, and the chat's bar.
+fn drawn(model: Model, pointer: Option<Point>) -> (Layers, Chrome) {
+    let mut chrome = Chrome::default();
+    chrome.update(model, pointer);
+    let (mut text, mut out) = (TextSystem::new(), Layers::default());
+    chrome.quads(&mut text, &mut out, 0.0);
+    (out, chrome)
+}
+
+/// Whether quad `q` starts inside `rect`.
+fn starts_in(q: &Quad, rect: Rectangle) -> bool {
+    rect.contains(Point::new(q.x as f32, q.y as f32))
+}
+
+#[test]
+fn a_members_whole_bar_is_one_accent_fill_over_its_frame() {
+    let model = member_bar("WORKER", true);
+    let (accent, cell) = (rgba(model.palette.accent), model.metrics.cell);
+    let (out, chrome) = drawn(model, None);
+    let rect = chrome.layout.bars[1].rect;
+    let fill = out
+        .under
+        .iter()
+        .find(|q| q.fill == Fill::Solid && q.color == accent && q.w as f32 >= rect.width)
+        .expect("the bar's accent fill");
+    let (x, y, w, h) = (fill.x as f32, fill.y as f32, fill.w as f32, fill.h as f32);
+    assert!(
+        x <= rect.x && y <= rect.y,
+        "over the frame's strokes: {fill:?}"
+    );
+    assert!(x + w > rect.x + rect.width, "and its right one: {fill:?}");
+    let bottom = rect.y + rect.height;
+    assert!(
+        y + h <= bottom && y + h > bottom - 2.0,
+        "up to the rule: {fill:?}"
+    );
+
+    // The grid's border stroke on the bar's left edge starts where the
+    // fill does: the bar's first column is the chat panel's, 30.
+    let column = Rectangle::new(Point::new((6.0 + 30.0 * cell.width).round(), 0.0), cell);
+    let mut text = TextSystem::new();
+    let mut stroke = Vec::new();
+    assert!(crate::shapes::draw(
+        &mut stroke,
+        text.atlas_mut(),
+        '│',
+        column,
+        [255; 4]
+    ));
+    assert_eq!(stroke.iter().map(|q| q.x).min(), Some(fill.x), "{stroke:?}");
+
+    let (plain, chrome) = drawn(four_panes(), None);
+    let rect = chrome.layout.bars[1].rect;
+    let wide = |q: &&Quad| q.color == accent && q.w as f32 >= rect.width / 2.0;
+    assert_eq!(plain.under.iter().find(wide), None, "a plain bar has none");
+}
+
+#[test]
+fn everything_on_a_members_bar_is_in_the_ink() {
+    let model = member_bar("WORKER", true);
+    let base = model.palette;
+    let on = accent_palette(&base);
+    let (ink, rest) = (rgba(base.on_accent), rgba(on.muted));
+    let (out, chrome) = drawn(model, None);
+    let bar = chrome.layout.bars[1].rect;
+    let glyphs: Vec<&Quad> = (out.over.iter())
+        .chain(out.under.iter().filter(|q| q.fill != Fill::Solid))
+        .filter(|q| starts_in(q, bar))
+        .collect();
+    assert!(
+        glyphs.len() > 20,
+        "name, info, tabs and icons: {}",
+        glyphs.len()
+    );
+    assert!(
+        glyphs.iter().any(|q| q.color == ink),
+        "the name and the shown tab"
+    );
+    for q in glyphs {
+        assert!(q.color == ink || q.color == rest, "{q:?}");
+    }
+    let lines = [rgba(base.accent), ink, rest, rgba(on.faint)];
+    for q in out.under.iter().filter(|q| q.fill == Fill::Solid) {
+        if starts_in(q, bar) {
+            assert!(lines.contains(&q.color), "{q:?}");
+        }
+    }
+}
+
+#[test]
+fn a_box_under_the_pointer_on_the_header_is_shaded_and_its_icon_stays_dark() {
+    let model = member_bar("WORKER", true);
+    let base = model.palette;
+    let on = accent_palette(&base);
+    let close = Layout::of(&model).bars[1].close.expect("the close box");
+    let middle = Point::new(close.center_x(), close.center_y());
+    let (out, chrome) = drawn(model, Some(middle));
+    assert_eq!(chrome.hover(), Some(Hit::Close(Pane::Chat)));
+    let inside: Vec<&Quad> = (out.under.iter())
+        .chain(&out.over)
+        .filter(|q| starts_in(q, close))
+        .collect();
+    let shade = inside
+        .iter()
+        .find(|q| q.fill == Fill::Solid && q.color == rgba(on.hover))
+        .expect("the hover fill");
+    assert_eq!(
+        (shade.w as f32, shade.h as f32),
+        (close.width, close.height)
+    );
+    assert_ne!(on.hover, base.hover);
+    assert_ne!(on.hover, base.accent);
+    let cross: Vec<_> = inside
+        .iter()
+        .filter(|q| q.color != rgba(on.hover))
+        .collect();
+    assert!(!cross.is_empty(), "the cross is drawn");
+    assert!(
+        cross.iter().all(|q| q.color == rgba(base.on_accent)),
+        "{cross:?}"
+    );
+}
+
+/// The WCAG contrast ratio of two opaque colors.
+fn contrast(a: Color, b: Color) -> f32 {
+    let linear = |c: f32| {
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = |c: Color| 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+#[test]
+fn the_ink_reads_on_the_accent_and_its_hover_in_every_theme() {
+    for name in ["cyber", "day", "matrix", "synthwave", "minimal"] {
+        let theme = aura_ui_terminal::Theme::by_name(name);
+        let base = Palette::from_theme(&theme);
+        let want = if theme.fills_background() {
+            base.fg
+        } else {
+            base.bg
+        };
+        assert_eq!(base.on_accent, want, "{name}: a theme token");
+        let on = accent_palette(&base);
+        let resting = contrast(base.on_accent, base.accent);
+        let hovered = contrast(base.on_accent, on.hover);
+        assert!(resting >= 4.0, "{name}: {resting} on the accent");
+        assert!(hovered >= 4.5, "{name}: {hovered} under the pointer");
+    }
 }

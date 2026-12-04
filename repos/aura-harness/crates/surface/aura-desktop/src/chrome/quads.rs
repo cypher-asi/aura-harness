@@ -1,17 +1,31 @@
 //! The title bars as quads.
 
 use super::{BarLayout, Boxed, Chrome, Hit, Info, PLAN};
-use crate::geom::{rgba, Color, Point, Rectangle};
+use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::Palette;
-use crate::scene::{fill, Layers, Quad};
+use crate::scene::{fill, fill_round, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in};
+use crate::shapes::light_stroke;
 use crate::tab_bar::{
     label_size,
     quads::{cross, outline},
     unit,
 };
 use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
+use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::{Icon, SideScope, TitleStyle};
+
+/// How far toward the ink a label at rest on the accent goes: dark, a
+/// step back from the shown tab's.
+const MUTED_ON_ACCENT: f32 = 0.75;
+
+/// How far toward the ink an outline at rest on the accent goes.
+const FAINT_ON_ACCENT: f32 = 0.4;
+
+/// How far toward the page a box under the pointer on the accent goes:
+/// darker on a dark theme, lighter on a light one, the ink still clear on
+/// it.
+const HOVER_ON_ACCENT: f32 = 0.25;
 
 /// What every section of the bars is drawn with.
 pub(super) struct Pen {
@@ -22,7 +36,39 @@ pub(super) struct Pen {
     pub unit: f32,
     /// How far down the window the grid starts
     pub top: f32,
+    /// A grid cell's size, where the panels' borders are drawn
+    pub cell: Size,
+    /// The panels' border strokes' width
+    pub border: f32,
     pub plain: Label<'static>,
+}
+
+impl Pen {
+    /// This pen for drawing on an accent fill: everything in the
+    /// palette's `on_accent` ([`accent_palette`]).
+    fn on_accent(&self) -> Self {
+        Self {
+            palette: accent_palette(&self.palette),
+            ..*self
+        }
+    }
+}
+
+/// `palette` for drawing on its accent: the text, the shown tab's edge
+/// and anything lit in its `on_accent`; labels and outlines at rest that
+/// ink a step lighter; and a box under the pointer the accent moved
+/// toward the page.
+pub(super) fn accent_palette(palette: &Palette) -> Palette {
+    let (accent, ink) = (palette.accent, palette.on_accent);
+    Palette {
+        fg: ink,
+        text: ink,
+        accent: ink,
+        muted: accent.mix(ink, MUTED_ON_ACCENT),
+        faint: accent.mix(ink, FAINT_ON_ACCENT),
+        hover: accent.mix(palette.bg, HOVER_ON_ACCENT),
+        ..*palette
+    }
 }
 
 impl Chrome {
@@ -32,6 +78,8 @@ impl Chrome {
         let model = self.model.as_ref()?;
         let size = label_size(&model.metrics);
         Some(Pen {
+            cell: model.metrics.cell,
+            border: light_stroke(model.metrics.cell.width),
             palette: model.palette,
             line: (model.metrics.font_size / 14.0).round().max(1.0),
             unit: unit(&model.metrics),
@@ -53,32 +101,44 @@ impl Chrome {
     /// The bars' quads, the grid starting `top` pixels down the
     /// window.
     pub fn quads(&self, text: &mut TextSystem, out: &mut Layers, top: f32) {
-        let Some(pen) = self.pen(top) else {
+        let Some(base) = self.pen(top) else {
             return;
         };
+        let on_accent = base.on_accent();
         for bar in &self.layout.bars {
+            let pen = if bar.header {
+                header_fill(&base, bar.rect, &mut out.under);
+                &on_accent
+            } else {
+                &base
+            };
             if let Some(title) = &bar.title {
-                title_quads(&pen, title, text, out);
+                title_quads(pen, title, text, out);
             }
             let hover = match self.hover {
                 Some(Hit::Tab(tab)) => Some(tab),
                 _ => None,
             };
-            bar.tabs.quads(&pen, hover, text, out);
+            bar.tabs.quads(pen, hover, text, out);
             if let Some(info) = &bar.info {
-                info_quads(&pen, info, text, out);
+                let color = if bar.header {
+                    pen.palette.on_accent
+                } else {
+                    info.color
+                };
+                info_quads(pen, (info, color), text, out);
             }
             if let Some(rect) = bar.close {
-                self.close_quads(&pen, bar, rect, text, out);
+                self.close_quads(pen, bar, rect, text, out);
             }
             if let Some(scope) = bar.scope {
-                self.scope_quads(&pen, bar, scope, text, out);
+                self.scope_quads(pen, bar, scope, text, out);
             }
             if let Some(expand) = bar.expand {
-                self.expand_quads(&pen, bar, expand, (text, out));
+                self.expand_quads(pen, bar, expand, (text, out));
             }
             if let Some(plan) = bar.plan {
-                self.plan_quads(&pen, bar, plan, (text, out));
+                self.plan_quads(pen, bar, plan, (text, out));
             }
         }
     }
@@ -178,10 +238,33 @@ impl Chrome {
     }
 }
 
-/// The ink of an agent's header, on the accent: near black, whatever the
-/// theme, as the accents are all bright.
-pub(super) fn header_ink() -> Color {
-    Color::from_rgb8(0x1a, 0x1a, 0x1a)
+/// An agent's header bar, `rect` inside its frame, filled with the
+/// accent out to the outer edges of the frame's top and side strokes and
+/// down to the body's top rule, which stays as the line under it. The
+/// edges are worked out as the grid places a border's stroke
+/// (`shapes::center`), so the fill meets them to the pixel.
+fn header_fill(pen: &Pen, rect: Rectangle, out: &mut Vec<Quad>) {
+    let (cell, t) = (pen.cell, pen.border);
+    let left = stroke_edge(rect.x, cell.width, t);
+    let right = stroke_edge(rect.x + rect.width, cell.width, t) + t;
+    let top = stroke_edge(rect.y + pen.top, cell.height, t);
+    let bottom = stroke_edge(rect.y + rect.height + pen.top, cell.height, t);
+    fill(
+        out,
+        left,
+        top,
+        right - left,
+        bottom - top,
+        pen.palette.accent,
+    );
+}
+
+/// The first pixel of a stroke `t` wide drawn across the middle of the
+/// cell `size` long whose middle is at `middle`: the cell starts on a
+/// whole pixel, the stroke on the whole pixel nearest its middle.
+fn stroke_edge(middle: f32, size: f32, t: f32) -> f32 {
+    let start = (middle - size / 2.0).round();
+    (start + size / 2.0 - t / 2.0).round()
 }
 
 /// A title, in its faint box or as an agent's header.
@@ -199,8 +282,9 @@ fn title_quads(pen: &Pen, title: &Boxed, text: &mut TextSystem, out: &mut Layers
 }
 
 /// A title's box at `rect`: outlined faintly, the title in the content
-/// gray; or, for an agent's header, filled with the accent and no edge,
-/// the name in [`header_ink`]. Gives the ink of the title.
+/// gray; or, for an agent's header, no box at all, as the whole bar is
+/// on the accent ([`header_fill`]), the name in the palette's
+/// `on_accent`. Gives the ink of the title.
 pub(super) fn title_box_quads(
     out: &mut Vec<Quad>,
     rect: Rectangle,
@@ -212,27 +296,25 @@ pub(super) fn title_box_quads(
             outline(out, rect, palette.faint, line);
             palette.text
         }
-        TitleStyle::AgentHeader => {
-            fill(out, rect.x, rect.y, rect.width, rect.height, palette.accent);
-            header_ink()
-        }
+        TitleStyle::AgentHeader => palette.on_accent,
     }
 }
 
-/// The panel's info, right-aligned at the bar's end.
-fn info_quads(pen: &Pen, info: &Info, text: &mut TextSystem, out: &mut Layers) {
+/// The panel's info in `color`, right-aligned at the bar's end.
+fn info_quads(pen: &Pen, (info, color): (&Info, Color), text: &mut TextSystem, out: &mut Layers) {
     let end = Point::new(info.end.x, info.end.y + pen.top);
     let label = Label {
         text: &info.text,
         align: Align::Right,
-        color: rgba(info.color),
+        color: rgba(color),
         ..pen.plain
     };
     text.write(&mut out.over, &label, end);
 }
 
 /// An icon button's box in a bar, the design system's square with no
-/// border, as the window's title bar draws its boxes: the close, expand
+/// border and corners rounded to [`ICON_BUTTON_RADIUS`], as the window's
+/// title bar draws its boxes: the close, expand
 /// and `*` boxes and the icon tabs. Filled while the pointer is over it
 /// unless it is `on` (the tab shown, the `*` box switched on). Gives the
 /// ink of what is drawn in it: the accent while on, the content gray
@@ -248,7 +330,8 @@ pub(super) fn icon_box(
         return palette.accent;
     }
     if over {
-        fill(out, rect.x, rect.y, rect.width, rect.height, palette.hover);
+        let (x, y, w, h) = (rect.x, rect.y, rect.width, rect.height);
+        fill_round(out, x, y, w, h, palette.hover, ICON_BUTTON_RADIUS);
         return palette.fg;
     }
     palette.muted

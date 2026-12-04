@@ -30,7 +30,8 @@ which re-exports the rest.
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
 | `ButtonSize::Large` | padding 2 columns each side, one row | Buttons in a bar, dialog or page header. |
 | `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid | Icon-only buttons such as the dock's. The desktop draws it as every icon button, the `icon_button_side` square. |
-| `icon_button_side(cell_h)` | `round(cell_h * 1.25)`: 23 px at the default font | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle and no border. From the font's cell, so a taller list row keeps it. |
+| `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. From the font's cell, so a taller list row keeps it. |
+| `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every icon button's hover fill in a front end that draws pixels: the grid's icon buttons, the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
 | `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
@@ -80,7 +81,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   underline color no theme uses): its width and the column of its
   glyph. The desktop reads the mark (`icon_button_mark`) and draws the
   button as the `icon_button_side` square centred on its cells, filled
-  only while lit, its icon in the middle in the cells' color; the
+  only while lit with corners rounded to `ICON_BUTTON_RADIUS`, its icon in the middle in the cells' color; the
   renderer clears the marks for a terminal
   (`clear_icon_button_marks`), which shows the cells. A caller that
   colors a button itself keeps the mark with `Button::marked`.
@@ -137,6 +138,12 @@ These were open questions, settled here. Change them here first.
   panel exactly; the pinned row reaches the bottom border's stroke, or
   the panel's foot with the borders off. Headings keep their capitals:
   their label is already the items' size.
+- A side panel's info document (POLICIES, HOST, an empty QUEUE's note)
+  and a channel's INFO are single-line list rows on the desktop: each
+  section header and line is as tall as a CHANNELS row, never the grid's
+  own row height. Wrapped prose gets a row a line, so one panel never
+  mixes two pitches. Only REPO's filter strip, chips rather than headers
+  or items, stays a grid row tall.
 - Plain and foldable headings start their label at `NAME_COLUMN`. Plain
   headings leave the icon column blank.
 - A label with nothing after it may run to the border, as a name does.

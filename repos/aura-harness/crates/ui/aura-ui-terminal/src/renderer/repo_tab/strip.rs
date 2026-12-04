@@ -132,7 +132,7 @@ pub(super) fn render_strip(
 /// grid's own row height.
 fn show_strip(frame: &mut Frame, area: Rect, strip: Rect, app: &mut App) {
     let line = row_of(frame.buffer_mut(), strip);
-    app.document_band(area, strip);
+    app.flat_band(area, strip);
     app.show_pane_view(PaneView {
         tab: PaneTab::Side(SidePanelTab::Repo),
         panel: area,

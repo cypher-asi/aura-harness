@@ -15,6 +15,7 @@ mod block;
 mod code;
 mod fold;
 pub mod hits;
+mod hover;
 pub mod input;
 mod kept;
 pub mod layout;

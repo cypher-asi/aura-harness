@@ -238,6 +238,10 @@ pub struct Palette {
     pub selection: Color,
     /// The fill of a box under the pointer.
     pub hover: Color,
+    /// Ink on an accent fill: the theme's background on a dark theme,
+    /// its foreground on a light one. Dark either way, as the accents
+    /// are bright on a dark page and mid-tone on a light one.
+    pub on_accent: Color,
     /// How the panels' tabs are drawn, as the user chose
     pub tab_style: aura_ui_terminal::TabStyle,
 }
@@ -259,15 +263,17 @@ impl Palette {
         let fg = color(theme.colors.foreground, ink);
         let muted = color(theme.colors.muted, Color::from_rgb8(0x88, 0x88, 0x88));
         let faint = color(theme.colors.faint, muted);
+        let bg = color(theme.colors.background, paper);
         Self {
             fg,
-            bg: color(theme.colors.background, paper),
+            bg,
             accent: color(theme.colors.success, fg),
             text: color(theme.colors.text, fg),
             muted,
             faint,
             selection: color(theme.colors.selection, muted),
             hover: color(theme.colors.surface_hover, faint),
+            on_accent: if theme.fills_background() { fg } else { bg },
             tab_style: theme.tab_style,
         }
     }
@@ -376,7 +382,7 @@ mod tests {
         assert!((m.cell.height - 18.0).abs() < f32::EPSILON);
         let window = Size::new(1012.0, 732.0);
         let (cols, rows) = m.grid(window);
-        assert_eq!((cols, rows), (119, 40));
+        assert_eq!((cols, rows), (119, 39));
         let origin = m.origin(window, cols);
         assert!(origin.x >= PAD);
         let inside = Point::new(origin.x + 8.4 * 3.5, origin.y + 18.0 * 2.5);
