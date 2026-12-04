@@ -143,3 +143,46 @@ fn no_text_is_one_empty_line() {
     assert_eq!(laid.caret(0), (0, 0.0));
     assert_eq!(laid.byte_at(3.0, 3.0), 0);
 }
+
+#[test]
+fn a_link_on_one_line_is_one_run_over_its_glyphs() {
+    let mut red = span("RUS207", sans(false, false), Some(0));
+    red.color = [200, 0, 0, 255];
+    let spans = [span("Ask ", sans(false, false), None), red];
+    let laid = Measurer::new().rich(&spans, metrics(f32::INFINITY));
+    let runs = laid.link_runs(0);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let run = runs[0];
+    assert_eq!((run.line, run.color), (0, [200, 0, 0, 255]));
+    let (_, start) = laid.caret(4);
+    assert!((run.left - start).abs() < 0.5, "{run:?} from {start}");
+    assert!(
+        (run.right - laid.width).abs() < 0.5,
+        "{run:?} to {}",
+        laid.width
+    );
+    assert!(laid.link_runs(1).is_empty(), "no such link");
+}
+
+#[test]
+fn a_wrapped_link_is_a_run_a_line() {
+    let link = "alpha beta gamma delta epsilon zeta";
+    let spans = [
+        span("see ", sans(false, false), None),
+        span(link, sans(false, false), Some(2)),
+    ];
+    let wide = Measurer::new().rich(&spans, metrics(f32::INFINITY));
+    let narrow = Measurer::new().rich(&spans, metrics(wide.width / 3.0));
+    let runs = narrow.link_runs(2);
+    assert!(runs.len() >= 3, "{runs:?}");
+    for (at, run) in runs.iter().enumerate() {
+        assert_eq!(run.line, runs[0].line + at, "one run a line, in order");
+        let line = &narrow.lines[run.line];
+        assert!(run.left < run.right, "{run:?}");
+        assert!(run.right <= line.width + 0.5, "{run:?} past its line");
+    }
+    assert_eq!(
+        runs.last().map(|run| run.line),
+        Some(narrow.lines.len() - 1)
+    );
+}

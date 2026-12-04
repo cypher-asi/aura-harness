@@ -124,13 +124,20 @@ impl App {
             .map(|hit| HoverTarget::Link(hit.link))
     }
 
-    /// Whether the pointer is on a link in the chat or the merge over it,
-    /// which a front end with a pointer of its own shows as a hand.
+    /// Whether the pointer is on a link: in the chat, the merge over it,
+    /// a channel's QUEUE (its agents, branches, PRs and actions) or the
+    /// HOST tab. A front end with a pointer of its own shows it as a
+    /// hand, so every link drawn through these targets gets one.
     #[must_use]
     pub fn hovers_link(&self) -> bool {
         matches!(
             self.hover,
-            Some(HoverTarget::Link(_) | HoverTarget::MergeEntryLink(_))
+            Some(
+                HoverTarget::Link(_)
+                    | HoverTarget::MergeEntryLink(_)
+                    | HoverTarget::ChannelQueueLink(_)
+                    | HoverTarget::HostLink(_)
+            )
         )
     }
 

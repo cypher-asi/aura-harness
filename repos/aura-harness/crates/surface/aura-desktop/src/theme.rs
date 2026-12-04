@@ -116,3 +116,10 @@ pub fn prose_size(font_size: f32) -> f32 {
 pub fn code_reach(font_size: f32) -> (f32, f32) {
     (font_size * CODE_ABOVE_EM, font_size * CODE_BELOW_EM)
 }
+
+/// How thick an underline is when the grid is at `font_size`, in whole
+/// pixels: one at the default size, so the grid's underlines and the
+/// chat's match.
+pub fn underline_thickness(font_size: f32) -> f32 {
+    (font_size / DEFAULT_FONT_SIZE).round().max(1.0)
+}

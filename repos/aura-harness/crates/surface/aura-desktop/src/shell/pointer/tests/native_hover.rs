@@ -80,3 +80,35 @@ fn a_link_or_copy_button_under_the_pointer_asks_for_a_frame() {
     assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
     assert!(stage.shell.dirty(), "the copy button lights");
 }
+
+/// Thin solid quads just under `at`: an underline of what is there.
+fn underlines_under(stage: &mut Stage, at: Point) -> usize {
+    stage.shell.dirty = true;
+    let scene = stage.shell.frame(stage.now).clone();
+    #[allow(clippy::cast_possible_truncation)]
+    let (x, y) = (at.x as i32, at.y as i32);
+    (scene.quads.iter())
+        .filter(|quad| quad.fill == crate::scene::Fill::Solid && quad.h <= 3)
+        .filter(|quad| (quad.x..quad.right()).contains(&x) && (y + 1..y + 30).contains(&quad.y))
+        .count()
+}
+
+#[test]
+fn the_link_under_the_pointer_is_underlined_until_it_leaves() {
+    let mut stage = native();
+    let (text, _) = two_places_in_text(&stage);
+    let link = spot(&stage, |hit| matches!(hit, ChatHit::Link { .. }));
+    stage.shell.pointer_moved(text);
+    settle(&mut stage);
+    assert_eq!(underlines_under(&mut stage, link), 0, "plain at rest");
+
+    stage.shell.pointer_moved(link);
+    assert_eq!(underlines_under(&mut stage, link), 1, "underlined");
+
+    stage.shell.pointer_moved(text);
+    assert_eq!(
+        underlines_under(&mut stage, link),
+        0,
+        "gone with the pointer"
+    );
+}
