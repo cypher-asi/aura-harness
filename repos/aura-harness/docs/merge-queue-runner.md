@@ -160,12 +160,12 @@ That's the same path cloud agents push with today.
 
 | Route | What it does |
 |---|---|
-| `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent |
+| `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent. The node keeps the spec (`merge-queue-runner.json` in its data folder) and starts the runner from it on its own when it starts again |
 | `POST /v1/queue/entries` | Queue a `MergeRequest`, under the hub's entry id when it sends one (`EnqueueRequest`); idempotent on branch and head |
 | `POST /v1/queue/files` | Record an entry's changed files (overlap warnings) |
 | `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
-| `POST /v1/queue/release` | Stop landing and release the lease |
+| `POST /v1/queue/release` | Stop landing, release the lease and drop the kept spec, so the runner doesn't start again at the next boot |
 | `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
 | `POST /v1/queue/restart` | Replace the runner with a fresh one of the same spec, as a new process would start it: the old one is stopped (aborted after 30 s when it won't stop), the new one keeps the lease (same owner, same epoch) and recovers the run the old one left running. `409` when none runs |
 | `POST /v1/queue/drain` | `{"hold_secs": N}`: finish the run under way and start no other for `N` seconds (at most 30 minutes), renewed by each ask; `0` ends the drain. Answers whether it is drained now; the page says `drained: true` while it is. The lease is still renewed while drained. `409` when none runs |
@@ -178,6 +178,15 @@ or a git that stopped answering would hang them all. The hub waits up to
 start or recycle of the runner (`hub::queue_runner::START_TIMEOUT`: a
 base snapshot build and a cold clone), since the app awaits it in the
 loop that polls and supervises the runner.
+
+On a runner machine the node is the systemd unit `aura-node.service`
+(`queue_runner/boot.rs`), installed and enabled by the hub before the
+machine's resize. Every boot (a reboot, a wake from hibernation) and
+every crash of the node starts it again, and it starts the runner from
+the spec it kept, with no hub: the queue resumes on its own. The unit
+restarts the node only after a failure, not after a clean stop; the
+hub's node stop and start go through `systemctl` when the unit is
+there, and through the background start on a machine without systemd.
 
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as

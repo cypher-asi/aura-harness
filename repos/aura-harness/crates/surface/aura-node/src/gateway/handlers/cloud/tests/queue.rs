@@ -1,6 +1,7 @@
 //! The merge queue runner a cloud node hosts: nothing runs until the hub
 //! starts it, then pushes queued over `/v1/queue/*` land, its page shows
 //! them and each run's log reads back, and a release hands the lease back.
+//! A node started again with the spec it kept runs the runner on its own.
 
 use super::support::{call, claim, cloud_state, NODE_TOKEN};
 use crate::gateway::RouterState;
@@ -288,4 +289,53 @@ async fn a_drained_runner_starts_nothing_until_the_hub_ends_the_drain() {
     assert!(landed(&state).await, "it lands once the drain ends");
     let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_node_restarted_with_a_saved_spec_serves_the_queue_routes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let saved = dir.path().join("merge-queue-runner.json");
+    let (clone, head) = repo(dir.path());
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    {
+        let state = cloud_state(dir.path());
+        claim(&state);
+        let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(saved.exists(), "the node kept the runner's spec");
+        // The process ends without a release, as on a reboot or a crash.
+        let running = state.queue.lock().await.take().expect("a runner");
+        running.stop().await;
+    }
+
+    let state = cloud_state(dir.path());
+    let resumed = super::super::resume_saved_runner(&state).expect("the start at boot");
+    claim(&state);
+    resumed.await.expect("the start at boot ended");
+    let (status, page) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["owner"], "runner:test");
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "the hub's start finds it: {body}");
+
+    let push = json!({
+        "push": {"branch": "aura/a", "head": head, "remote": "origin"},
+        "origin": {},
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(landed(&state).await, "the runner started at boot lands");
+
+    let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!saved.exists(), "a released runner doesn't start at boot");
+    let again = super::super::resume_saved_runner(&state).expect("the start at boot");
+    again.await.expect("ended");
+    let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "nothing runs");
 }

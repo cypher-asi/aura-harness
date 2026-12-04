@@ -1,6 +1,9 @@
 //! The merge queue runner a cloud node hosts for its hub
 //! (`docs/merge-queue-runner.md` §3): the hub starts it once with the
 //! repo's clone on this machine, then queues pushes in it and reads it.
+//! The node keeps the spec it was started with and starts the runner
+//! again from it when the node itself starts ([`super::queue_boot`]),
+//! until a release drops it.
 //!
 //! The runner lands only while it holds the repo's landing lease, so the
 //! hub taking over (§6) needs nothing from this node.
@@ -11,9 +14,12 @@ use aura_exec_merge_queue::lease::LeaseTimes;
 use aura_exec_merge_queue::runner::{
     DrainRequest, EnqueueRequest, FilesRecord, Handoff, QueueRunner, RunnerPage, RunnerSpec,
 };
+use aura_exec_merge_queue::QueueError;
 
 /// Most finished entries one page shows.
 const MAX_FINISHED: usize = 500;
+/// The file in the node's data folder its runner's spec is kept in.
+const SAVED_SPEC: &str = "merge-queue-runner.json";
 /// Longest one drain ask holds the runner: a hub that asked and went
 /// away can't stop it for longer.
 const MAX_DRAIN_SECS: u64 = 30 * 60;
@@ -43,6 +49,8 @@ pub(in crate::gateway) async fn queue_start_handler(
     let mut slot = state.queue.lock().await;
     if let Some(running) = slot.as_ref() {
         if running.spec() == &spec {
+            // Kept again, in case the first keep failed.
+            keep_spec(&state, &spec).await;
             return Ok(Json(running.page(0).await));
         }
         return Err((
@@ -50,20 +58,45 @@ pub(in crate::gateway) async fn queue_start_handler(
             format!("a runner for {} runs here", running.spec().repo.display()),
         ));
     }
+    let started = start_runner(spec.clone())
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let page = host(&mut slot, started).await;
+    keep_spec(&state, &spec).await;
+    Ok(Json(page))
+}
+
+/// Where a cloud node keeps the spec of the runner it hosts, so it starts
+/// that runner again on its own when it starts ([`super::queue_boot`]):
+/// in its data folder, on the machine's persistent disk.
+pub(super) fn saved_spec_path(state: &RouterState) -> std::path::PathBuf {
+    state.config.data_dir.join(SAVED_SPEC)
+}
+
+/// Keep `spec` for the node's next start. A start that worked stays
+/// worked when this fails: the runner then needs its hub after a reboot,
+/// as before, and the log says why.
+async fn keep_spec(state: &RouterState, spec: &RunnerSpec) {
+    let path = saved_spec_path(state);
+    if let Err(error) = spec.save(&path).await {
+        tracing::warn!(%error, "Could not keep the merge queue runner's spec; after a reboot it waits for its hub");
+    }
+}
+
+/// Start the runner `spec` says, landing through PRs on GitHub when its
+/// clone's `origin` is there.
+pub(super) async fn start_runner(spec: RunnerSpec) -> Result<QueueRunner, QueueError> {
     let forge: Option<Arc<dyn Forge>> = match origin_slug(&spec.repo).await {
         Some(slug) => Some(Arc::new(GhForge::new(slug))),
         None => None,
     };
-    let started = QueueRunner::start(spec, forge, LeaseTimes::default())
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(host(&mut slot, started).await))
+    QueueRunner::start(spec, forge, LeaseTimes::default()).await
 }
 
 /// Put `started` in the node's `slot`, its intake of the remote's `aura/*`
 /// branches and its scan of GitHub's open PRs going (both run only while
 /// it holds the lease); its page.
-async fn host(slot: &mut Option<Arc<QueueRunner>>, started: QueueRunner) -> RunnerPage {
+pub(super) async fn host(slot: &mut Option<Arc<QueueRunner>>, started: QueueRunner) -> RunnerPage {
     let started = Arc::new(started);
     started.watch_pushes();
     if let Some(forge) = started.forge() {
@@ -234,12 +267,18 @@ impl RouterState {
 }
 
 /// `POST /v1/queue/release`: stop landing and give the lease up; the
-/// runner is gone until started again.
+/// runner is gone until started again, and its kept spec with it: a
+/// runner that handed its queue over must not take it back at the next
+/// boot.
 pub(in crate::gateway) async fn queue_release_handler(
     State(state): State<RouterState>,
 ) -> ApiResult<impl IntoResponse> {
     let runner = runner(&state).await?;
     state.queue.lock().await.take();
+    let path = saved_spec_path(&state);
+    if let Err(error) = RunnerSpec::forget(&path).await {
+        tracing::warn!(%error, "Could not drop the released merge queue runner's spec; it starts again at the next boot");
+    }
     let page = runner.page(MAX_FINISHED).await;
     runner
         .release()

@@ -88,16 +88,25 @@ pub const READY_WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// Stops a running node and waits for it to exit: a machine restored
 /// from a snapshot comes back with the snapshot's node running, and a
-/// new node can't open the store until the old one lets go of it.
-/// `-x` matches by process name; `-f` would match this shell too.
-pub const STOP_NODE: &str = "pkill -x aura || true; \
+/// new node can't open the store until the old one lets go of it. A
+/// runner machine's node, a systemd service
+/// ([`crate::queue_runner::boot`]), is stopped through systemd first, or
+/// the kill below would count as a crash and systemd would start it
+/// again. `-x` matches by process name; `-f` would match this shell too.
+pub const STOP_NODE: &str = "if [ -f /etc/systemd/system/aura-node.service ]; then \
+sudo systemctl stop aura-node.service || true; fi; \
+pkill -x aura || true; \
 for i in $(seq 1 30); do pgrep -x aura >/dev/null || break; sleep 1; done; \
 pkill -9 -x aura || true; while pgrep -x aura >/dev/null; do sleep 1; done";
 
-/// Starts the node unclaimed, in the background, with the machine env.
+/// Starts the node unclaimed, in the background, with the machine env:
+/// through systemd on a runner machine that has the node's unit
+/// ([`crate::queue_runner::boot`]), else as a background process.
 pub const START_NODE: &str = "set -e; sudo mkdir -p /var/log/aura; sudo chown \"$(id -u)\" /var/log/aura; \
 set -a; . /etc/aura/machine.env; set +a; \
-nohup aura run --ui none > /var/log/aura/node.log 2>&1 < /dev/null & \
+if [ -f /etc/systemd/system/aura-node.service ] && [ -d /run/systemd/system ]; then \
+sudo systemctl start aura-node.service; \
+else nohup aura run --ui none > /var/log/aura/node.log 2>&1 < /dev/null & fi; \
 for i in $(seq 1 60); do curl -fsS \"http://127.0.0.1:${AURA_LISTEN_ADDR##*:}/health\" >/dev/null 2>&1 && exit 0; sleep 1; done; \
 echo 'aura node did not come up' >&2; tail -n 40 /var/log/aura/node.log >&2; exit 1";
 
