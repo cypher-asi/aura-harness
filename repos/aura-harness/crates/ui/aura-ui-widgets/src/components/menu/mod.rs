@@ -39,8 +39,11 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 
+mod dropdown;
 #[cfg(test)]
 mod tests;
+
+pub use dropdown::Dropdown;
 
 /// Blank space on each side of a label.
 const GUTTER: &str = " ";

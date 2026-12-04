@@ -3,7 +3,8 @@
 //! every menu alike. Here the open menu's items and its submenu's entries
 //! become the component's rows: an item's label, the submenu mark
 //! (`Icon::Submenu`, `›` in a terminal) on an item with a submenu, what
-//! an item says beside its label (the placement menu's `current`), and a
+//! an item says beside its label (the placement menu's `current`), a
+//! dropdown's choices (`components::Dropdown`, the current one marked), and a
 //! submenu entry's label with what it says beside it (a
 //! workspace's title, a setting's value).
 //!
@@ -12,7 +13,7 @@
 //! own.
 
 use super::hud::truncate;
-use crate::app::{MenuTarget, SubmenuEntry, WorkspaceTarget};
+use crate::app::{ContextMenu, MenuTarget, SubmenuEntry, WorkspaceTarget};
 use crate::components::menu::{place_menu, place_submenu, render_menu, row_y};
 use crate::components::MenuRow;
 use crate::{App, Theme};
@@ -30,8 +31,25 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
     let Some(menu) = app.context_menu() else {
         return;
     };
-    let rows: Vec<MenuRow> = menu
-        .items
+    let rows = menu_rows(app, menu);
+    let (anchor, selected) = (menu.anchor, menu.selected);
+    // A submenu is only open beside the highlighted item.
+    let parent = menu.submenu.is_some().then_some(menu.selected);
+    let area = place_menu(anchor, frame.area(), &rows);
+    render_menu(frame, area, &rows, (selected, app.host_icons()), theme);
+    app.set_context_menu_area(area);
+    if let Some(parent) = parent {
+        render_submenu(frame, app, theme, area, row_y(area, parent));
+    }
+}
+
+/// The rows of `menu`: a dropdown's choices, the current one marked, or
+/// each item's label, its submenu mark or what it says beside it.
+fn menu_rows(app: &App, menu: &ContextMenu) -> Vec<MenuRow> {
+    if let Some(dropdown) = &menu.dropdown {
+        return dropdown.rows();
+    }
+    menu.items
         .iter()
         .map(|&item| {
             let label = app.menu_label(menu, item);
@@ -42,16 +60,7 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
             };
             row.disabled(menu.is_disabled(item))
         })
-        .collect();
-    let (anchor, selected) = (menu.anchor, menu.selected);
-    // A submenu is only open beside the highlighted item.
-    let parent = menu.submenu.is_some().then_some(menu.selected);
-    let area = place_menu(anchor, frame.area(), &rows);
-    render_menu(frame, area, &rows, (selected, app.host_icons()), theme);
-    app.set_context_menu_area(area);
-    if let Some(parent) = parent {
-        render_submenu(frame, app, theme, area, row_y(area, parent));
-    }
+        .collect()
 }
 
 /// Draw the open submenu beside `menu`, its first entry on `row`, and
