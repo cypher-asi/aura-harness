@@ -28,6 +28,7 @@
 //! - A branch is deleted only with a lease on the commit that merged (or
 //!   was abandoned), so newer work on it is never lost.
 
+use super::settle::{read_after_push, SETTLE_WAITS};
 use super::{GitIntegrator, Step, Stop, ENTRY_REF};
 use crate::entry::{short_sha, MergeEntry};
 use crate::forge::{CheckState, Forge, ForgeError, PrRequest, PrState, PullRequest};
@@ -118,7 +119,7 @@ impl GitIntegrator {
             }
         }
         let note = format!("{how}; {checked}");
-        self.merge_pr(forge, entry, pr, &landing, target, &note)
+        self.merge_pr(forge, &tested, pr, &landing, target, &note)
             .await
     }
 
@@ -140,8 +141,11 @@ impl GitIntegrator {
     /// head is now on the target. `note` says how it was made and checked.
     ///
     /// The PR is read first: a closed one fails the entry and keeps its
-    /// branch; a head that moved is tested again. A push someone makes
-    /// after that read can't reach the target: what lands is `landing`.
+    /// branch; a head that moved is tested again. `entry` is at the head
+    /// that was tested, from before the queue's push of `landing`:
+    /// GitHub showing that push late is waited out ([`read_after_push`]),
+    /// not taken for a move. A push someone makes after that read can't
+    /// reach the target: what lands is `landing`.
     async fn merge_pr(
         &self,
         forge: &dyn Forge,
@@ -152,7 +156,9 @@ impl GitIntegrator {
         note: &str,
     ) -> Step<RunOutcome> {
         let number = pr.pr.number;
-        let now = forge.pr(number).await.map_err(forge_stop)?;
+        let now = read_after_push(forge, number, landing, &entry.head, &SETTLE_WAITS)
+            .await
+            .map_err(forge_stop)?;
         match now.state {
             PrState::Closed => {
                 return Err(Stop::fail(

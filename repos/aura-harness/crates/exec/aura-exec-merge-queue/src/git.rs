@@ -235,6 +235,22 @@ pub(crate) async fn ok_with(
     })
 }
 
+/// Whether `sha` is a commit the queue made: its committer is the queue
+/// ([`COMMITTER_EMAIL`]), as for every merge commit it makes. False for
+/// anything that isn't a full or short hex id, a commit `dir`'s
+/// repository doesn't have, or a git error.
+pub(crate) async fn made_by_queue(dir: &Path, sha: &str, timeout: Duration) -> bool {
+    let is_id = (4..=64).contains(&sha.len()) && sha.chars().all(|c| c.is_ascii_hexdigit());
+    if !is_id {
+        return false;
+    }
+    let commit = format!("{sha}^{{commit}}");
+    match run(dir, &["log", "-1", "--format=%ce", &commit, "--"], timeout).await {
+        Ok(out) => out.ok && out.stdout == COMMITTER_EMAIL,
+        Err(_) => false,
+    }
+}
+
 /// The commit of `tip`'s first-parent history that brought `head` onto
 /// it: the merge that took it in, or `head` itself when it came by a
 /// fast-forward. The caller knows `tip` holds `head`

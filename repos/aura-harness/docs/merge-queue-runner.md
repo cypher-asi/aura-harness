@@ -453,7 +453,11 @@ On a pass:
 
 1. Each PR branch `i` fast-forwards to `Mi` (`Mi` has the branch's head as
    its second parent), so each PR's head is its own commit in the chain.
-2. Each PR is read again; it must be open with head `Mi`. An entry whose
+2. Each PR is read again; it must be open with head `Mi`. GitHub shows a
+   push a few seconds late, so while a PR still shows the head from before
+   the queue's push, it is read again for up to about 30 seconds
+   (`integrate/settle.rs`; a single entry's landing does the same). Any
+   other head, or a closed or merged PR, counts at once. An entry whose
    PR was closed, merged outside the queue or moved fails or retries on
    its own, as today, and cuts the batch (below).
 3. The target must still be `T`.
