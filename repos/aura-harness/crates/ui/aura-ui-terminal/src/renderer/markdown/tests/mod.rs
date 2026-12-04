@@ -13,6 +13,7 @@ use support::*;
 
 mod blocks;
 mod fields;
+mod identifiers;
 mod inline;
 mod links;
 mod tables;

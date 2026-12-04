@@ -1,8 +1,8 @@
 //! Text utility functions: display width and word wrapping.
 
 use crate::app::ProseMeasure;
-use crate::Theme;
-use ratatui::style::{Color, Style};
+use crate::design::is_terminal_text;
+use ratatui::style::Style;
 
 /// Calculate the display width of a string (accounting for Unicode characters).
 pub fn display_width(s: &str) -> usize {
@@ -11,12 +11,13 @@ pub fn display_width(s: &str) -> usize {
 }
 
 /// How many cells text takes: one per column on the grid, or what the
-/// front end's proportional face makes of prose. Inline code, set apart
-/// by its background, stays on the grid.
+/// front end's proportional face makes of prose. Terminal-face text
+/// (inline code and identifiers, `design::terminal_text`) stays on the
+/// grid.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Measure {
-    /// The face's measure, and the background of inline code
-    prose: Option<(ProseMeasure, Color)>,
+    /// The face's measure
+    prose: Option<ProseMeasure>,
     /// Whether the front end draws icons itself, so lines carry
     /// [`crate::Icon::hosted`] rather than the plain glyphs
     icons: bool,
@@ -29,9 +30,9 @@ impl Measure {
     };
 
     /// Prose in `measure`'s face, or on the grid without one.
-    pub(crate) fn prose(measure: Option<ProseMeasure>, theme: &Theme) -> Self {
+    pub(crate) const fn prose(measure: Option<ProseMeasure>) -> Self {
         Self {
-            prose: measure.map(|measure| (measure, theme.colors.surface)),
+            prose: measure,
             icons: false,
         }
     }
@@ -53,7 +54,7 @@ impl Measure {
     #[allow(clippy::cast_precision_loss)]
     pub(crate) fn width(self, text: &str, style: Style) -> f32 {
         match self.prose {
-            Some((measure, code)) if style.bg != Some(code) => measure(text, style.add_modifier),
+            Some(measure) if !is_terminal_text(style) => measure(text, style.add_modifier),
             _ => display_width(text) as f32,
         }
     }

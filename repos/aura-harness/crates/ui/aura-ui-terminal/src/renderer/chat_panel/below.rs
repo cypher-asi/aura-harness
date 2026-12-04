@@ -88,9 +88,9 @@ fn row_below(
     Paragraph::new(line).render(row, &mut buffer);
     let prose = prose_line.map(|(indent, line)| {
         let (width, code) = if measure.is_grid() {
-            prose_columns(&line, row, theme)
+            prose_columns(&line, row)
         } else {
-            pack_prose(&mut buffer, &line, (row, indent), measure, theme)
+            pack_prose(&mut buffer, &line, (row, indent), measure)
         };
         ProseRow::new(&buffer, (row.x, row.y), (width, indent), code)
     });

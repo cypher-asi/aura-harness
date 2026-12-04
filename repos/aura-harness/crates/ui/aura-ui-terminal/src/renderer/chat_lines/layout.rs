@@ -169,7 +169,8 @@ impl Layout<'_> {
             && !folded
             && members[0].harness_notice().is_none();
         if !self.terminal {
-            super::codes::link_agent_codes(&mut laid, self.codes, self.theme);
+            let grid = self.measure.is_grid();
+            super::codes::link_agent_codes(&mut laid, self.codes, (self.theme, grid));
         }
         let Laid {
             lines,

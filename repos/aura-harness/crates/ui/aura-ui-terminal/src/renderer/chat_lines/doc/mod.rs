@@ -297,7 +297,7 @@ fn notice(text: &mut DocText, content: &str, theme: &Theme) {
     if let Some(why) = content.strip_prefix(crate::events::ERROR_PREFIX) {
         let link = Style::default().fg(theme.colors.muted);
         let red = Style::default().fg(crate::renderer::failure_color(theme));
-        let spans = text.plain_linked(why, (red, link), theme);
+        let spans = text.plain_linked(why, (red, link));
         text.elements.push(Element::Error(spans));
         return;
     }
@@ -308,7 +308,7 @@ fn notice(text: &mut DocText, content: &str, theme: &Theme) {
 fn notice_lines<'a>(text: &mut DocText, lines: impl Iterator<Item = &'a str>, theme: &Theme) {
     let link = Style::default().fg(theme.colors.muted);
     for line in lines.filter(|line| !line.trim().is_empty()) {
-        let spans = text.plain_linked(line, (link, link), theme);
+        let spans = text.plain_linked(line, (link, link));
         text.elements.push(Element::Notice(spans));
     }
 }

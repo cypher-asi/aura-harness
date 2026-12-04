@@ -1,11 +1,16 @@
-//! Agent codes in the chat's text as links: which codes there are, where
-//! they fall in a line of text, and opening the agent of one clicked.
+//! Agent codes and names in the chat's text as links: which there are,
+//! where they fall in a line of text, and opening the agent of one
+//! clicked.
 //!
 //! A code is only a link when it names an agent the user can open: one
 //! the registry lists (subagents too), one in the archive, or a member or
 //! coordinator of a listed channel. A code two agents share is no link,
 //! so a click never opens the wrong one. Everything else that looks like
 //! a code (`HTTP2`, `ABC123`) stays plain.
+//!
+//! An agent's name is a link too when it could not be an ordinary word:
+//! it has a digit in it (`rust-engineer #401`; see [`names`]). A name two
+//! agents share is no link either.
 //!
 //! A code's link goes to `aura-agent:<id>`, which never reaches the
 //! system's opener: [`App::open_link_at`] sends it to the agent instead.
@@ -27,41 +32,44 @@ pub(crate) fn agent_link_id(url: &str) -> Option<&str> {
         .filter(|id| !id.is_empty())
 }
 
-/// The codes the chat makes links of, each with the agent it opens.
+/// The codes and names the chat makes links of, each with the agent it
+/// opens.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AgentCodes {
     /// Agent id by code, codes in upper case
     ids: HashMap<String, String>,
-    /// A hash of `ids`, which changes only when they do
+    /// Agent id by distinctive name, longest names first
+    names: Vec<(String, String)>,
+    /// A hash of `ids` and `names`, which changes only when they do
     fingerprint: u64,
 }
 
 impl AgentCodes {
-    /// The codes of `agents`, less any two of them share.
+    /// The codes and distinctive names of `agents`, less any two of them
+    /// share.
     pub(crate) fn of<'a>(agents: impl IntoIterator<Item = &'a AgentSummary>) -> Self {
-        let mut found: BTreeMap<String, Option<String>> = BTreeMap::new();
+        let mut codes: BTreeMap<String, Option<String>> = BTreeMap::new();
+        let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
         for agent in agents {
-            let Some(code) = agent.code.as_deref().filter(|code| is_code(code)) else {
-                continue;
-            };
-            found
-                .entry(code.to_string())
-                .and_modify(|id| {
-                    if id.as_deref() != Some(agent.id.as_str()) {
-                        *id = None;
-                    }
-                })
-                .or_insert_with(|| Some(agent.id.clone()));
+            if let Some(code) = agent.code.as_deref().filter(|code| is_code(code)) {
+                claim(&mut codes, code, &agent.id);
+            }
+            if names::is_distinctive(&agent.name) && !is_code(&agent.name) {
+                claim(&mut names, &agent.name, &agent.id);
+            }
         }
         let mut hasher = DefaultHasher::new();
-        let ids: HashMap<String, String> = found
-            .into_iter()
-            .filter_map(|(code, id)| Some((code, id?)))
+        let ids: HashMap<String, String> = unshared(codes)
             .inspect(|pair| pair.hash(&mut hasher))
             .collect();
+        let mut names: Vec<(String, String)> = unshared(names)
+            .inspect(|pair| pair.hash(&mut hasher))
+            .collect();
+        names.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
         Self {
             fingerprint: hasher.finish(),
             ids,
+            names,
         }
     }
 
@@ -70,9 +78,9 @@ impl AgentCodes {
         self.fingerprint
     }
 
-    /// Whether there are no codes.
+    /// Whether there are no codes and no names.
     pub(crate) fn is_empty(&self) -> bool {
-        self.ids.is_empty()
+        self.ids.is_empty() && self.names.is_empty()
     }
 
     /// The id of the agent `code` opens.
@@ -80,10 +88,20 @@ impl AgentCodes {
         self.ids.get(code).map(String::as_str)
     }
 
-    /// The known codes in `text`, `@` included where it is written, each
-    /// with its agent's id, in order.
+    /// The known codes and names in `text`, a code's `@` included where it
+    /// is written, each with its agent's id, in order. Where two overlap
+    /// the longer is kept.
     pub(crate) fn find_in<'a>(&'a self, text: &str) -> Vec<(Range<usize>, &'a str)> {
-        if self.is_empty() || !has_letter_then_digit(text) {
+        let mut found = self.codes_in(text);
+        if !found.is_empty() || text.bytes().any(|b| b.is_ascii_digit()) {
+            found.extend(names::names_in(&self.names, text));
+        }
+        names::longest_first(found)
+    }
+
+    /// The known codes in `text`, in order.
+    fn codes_in<'a>(&'a self, text: &str) -> Vec<(Range<usize>, &'a str)> {
+        if self.ids.is_empty() || !has_letter_then_digit(text) {
             return Vec::new();
         }
         let bytes = text.as_bytes();
@@ -106,6 +124,24 @@ impl AgentCodes {
         }
         found
     }
+}
+
+/// Record that `key` (a code or a name) is `id`'s, or no one's when
+/// another agent has it too.
+fn claim(found: &mut BTreeMap<String, Option<String>>, key: &str, id: &str) {
+    found
+        .entry(key.to_string())
+        .and_modify(|held| {
+            if held.as_deref() != Some(id) {
+                *held = None;
+            }
+        })
+        .or_insert_with(|| Some(id.to_string()));
+}
+
+/// The keys of `found` exactly one agent has, with that agent.
+fn unshared(found: BTreeMap<String, Option<String>>) -> impl Iterator<Item = (String, String)> {
+    found.into_iter().filter_map(|(key, id)| Some((key, id?)))
 }
 
 /// Whether `code` reads as an agent code: capitals, then digits.
@@ -236,6 +272,8 @@ impl App {
         named.all(|id| id == first).then(|| first.to_string())
     }
 }
+
+mod names;
 
 #[cfg(test)]
 mod tests;

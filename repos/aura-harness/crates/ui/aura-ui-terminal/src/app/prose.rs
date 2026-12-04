@@ -2,7 +2,7 @@
 //! bound to a cell grid can set it in a proportional font.
 
 use super::App;
-use crate::components::{CONTENT_MARK, ICON_MARK};
+use crate::components::{CONTENT_MARK, ICON_MARK, TERMINAL_MARK};
 use crate::renderer::ChatLineCache;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::style::{Color, Modifier};
@@ -111,6 +111,19 @@ fn clear_icon_marks(buffer: &mut Buffer) {
     }
 }
 
+/// Clear every cell's [`TERMINAL_MARK`] back to an ordinary underline
+/// color. Nothing reads the mark from the buffer (the terminal-face
+/// columns of prose reach a front end through [`ProseRow::code`]), so a
+/// terminal never receives it and a hovered link's underline takes the
+/// cell's own color.
+pub(crate) fn clear_terminal_marks(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if cell.underline_color == TERMINAL_MARK {
+            cell.underline_color = Color::Reset;
+        }
+    }
+}
+
 fn symbols(buffer: &Buffer, x: u16, y: u16, width: u16) -> String {
     (x..x.saturating_add(width))
         .filter_map(|x| buffer.cell((x, y)))
@@ -141,10 +154,11 @@ impl App {
         &self.chat.content_runs
     }
 
-    /// Record the content-face runs in `buffer` and clear their mark, so
-    /// a terminal presents ordinary cells.
+    /// Record the content-face runs in `buffer` and clear their mark and
+    /// the terminal-face one, so a terminal presents ordinary cells.
     pub(crate) fn collect_content_runs(&mut self, buffer: &mut Buffer) {
         self.chat.content_runs = content_runs_in(buffer);
+        clear_terminal_marks(buffer);
         if !self.front_end_draws_icons() {
             clear_icon_marks(buffer);
         }
@@ -163,5 +177,26 @@ impl App {
     /// Forget the prose rows an overlay or menu was drawn over.
     pub(crate) fn drop_covered_prose(&mut self, buffer: &Buffer) {
         self.chat.prose_rows.retain(|row| row.uncovered(buffer));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::terminal_text;
+    use crate::Theme;
+    use ratatui::layout::Rect;
+    use ratatui::style::Style;
+
+    #[test]
+    fn terminal_marks_are_cleared_and_other_marks_kept() {
+        let theme = Theme::default();
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 3, 1));
+        buffer[(0, 0)].set_style(terminal_text(&theme, Style::default()));
+        buffer[(1, 0)].set_style(Style::default().underline_color(ICON_MARK));
+        clear_terminal_marks(&mut buffer);
+        assert_eq!(buffer[(0, 0)].underline_color, Color::Reset);
+        assert_eq!(buffer[(0, 0)].fg, theme.colors.secondary, "keeps its gray");
+        assert_eq!(buffer[(1, 0)].underline_color, ICON_MARK);
     }
 }

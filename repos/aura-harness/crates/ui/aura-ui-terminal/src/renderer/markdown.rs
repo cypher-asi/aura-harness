@@ -12,6 +12,7 @@
 
 mod doc;
 mod fields;
+mod identifiers;
 mod inline;
 mod rendered;
 mod table;
@@ -168,11 +169,6 @@ impl Block {
             _ => false,
         }
     }
-}
-
-/// Whether a span is inline code, which stays monospace in flowing text.
-pub(crate) fn is_inline_code(style: Style, theme: &Theme) -> bool {
-    style.bg == Some(theme.colors.surface)
 }
 
 /// Render one line of markdown, returning how many columns of the lines

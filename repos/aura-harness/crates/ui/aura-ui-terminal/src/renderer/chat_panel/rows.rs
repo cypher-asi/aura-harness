@@ -42,7 +42,7 @@ pub(super) fn render_chat_lines(
 ) -> ChatRows {
     let spinner = app.spinner_char();
     let hovered_activity = hovered_activity(app);
-    let measure = Measure::prose(app.prose_measure(), theme).with_icons(app.host_icons());
+    let measure = Measure::prose(app.prose_measure()).with_icons(app.host_icons());
     let layout = layout_rows(app, padded, (measure, spinner), theme, tail);
     let height = padded.height as usize;
     let smooth = app.smooth_scroll();
@@ -133,7 +133,7 @@ fn draw_visible(
         avatar_rows,
         ..
     } = visible;
-    let (prose, packed) = draw_rows(frame, padded, (lines, prose), measure, theme);
+    let (prose, packed) = draw_rows(frame, padded, (lines, prose), measure);
     app.set_prose_rows(prose);
     paint_avatars(frame.buffer_mut(), (padded, gutter), &avatar_rows, theme);
     // A chat that waited for its history fades in from the background.
@@ -372,7 +372,6 @@ fn draw_rows(
     padded: Rect,
     (lines, prose): (Vec<Line<'static>>, Vec<(usize, u16)>),
     measure: Measure,
-    theme: &Theme,
 ) -> (Vec<ProseRow>, PackedRows) {
     let mut packed = Vec::new();
     let prose_lines: Vec<(usize, u16, Line<'static>)> = prose
@@ -391,10 +390,9 @@ fn draw_rows(
                 ..padded
             };
             let (width, code) = if measure.is_grid() {
-                prose_columns(&line, row, theme)
+                prose_columns(&line, row)
             } else {
-                let (columns, map) =
-                    pack_prose_mapped(buffer, &line, (row, indent), measure, theme);
+                let (columns, map) = pack_prose_mapped(buffer, &line, (row, indent), measure);
                 packed.push((index, map));
                 columns
             };

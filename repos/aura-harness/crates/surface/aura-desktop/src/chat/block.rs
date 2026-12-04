@@ -12,7 +12,7 @@ use super::look::{plain, rich_spans, ChatColors, Spacing, SANS};
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, Quad};
-use crate::text::{Family, RichLayout, RichMetrics, RichSpan, TextSystem};
+use crate::text::{RichLayout, RichMetrics, RichSpan, TextSystem};
 use aura_ui_terminal::view::chat::{BlockRole, ChatBlock, Element, Span};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -305,7 +305,6 @@ impl Cursor<'_, '_> {
     /// is `None` (a code block's language).
     pub(super) fn write(&mut self, layout: &Arc<RichLayout>, x: f32, part: Option<usize>) -> f32 {
         let at = Point::new(self.pen.left + x, self.y);
-        self.code_shades(layout, at);
         self.pen.text.write_rich(&mut self.out.over, layout, at);
         if let Some(part) = part {
             // As wide as the line it may wrap to, so a press right of
@@ -321,30 +320,6 @@ impl Cursor<'_, '_> {
             });
         }
         layout.height.max(self.pen.space.line)
-    }
-
-    /// The shade behind each stretch of inline code.
-    fn code_shades(&mut self, layout: &RichLayout, at: Point) {
-        for line in &layout.lines {
-            let mut run: Option<(f32, f32)> = None;
-            let code = |glyph: &cosmic_text::LayoutGlyph| {
-                layout
-                    .spans
-                    .get(glyph.metadata)
-                    .is_some_and(|span| span.face.family == Family::Mono)
-            };
-            for glyph in layout.line_glyphs(line).iter().filter(|glyph| code(glyph)) {
-                let (left, right) = run.get_or_insert((glyph.x, glyph.x + glyph.w));
-                *left = left.min(glyph.x);
-                *right = right.max(glyph.x + glyph.w);
-            }
-            if let Some((left, right)) = run {
-                let (x0, x1) = (at.x + left - 2.0, at.x + right + 2.0);
-                let (y0, y1) = (at.y + line.top + 1.0, at.y + line.top + line.height - 1.0);
-                let shade = Quad::solid(x0, y0, x1, y1, self.pen.colors.surface);
-                self.out.under.extend(shade.map(|quad| quad.rounded(3)));
-            }
-        }
     }
 
     fn prose(&mut self, part: usize, spans: &[RichSpan<'_>], indent: f32) {

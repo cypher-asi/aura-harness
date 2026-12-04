@@ -13,7 +13,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub use cells::{
     as_content, cell_style, chat_content, content_text, fill_style, list_primary, list_secondary,
-    CellState, CellStyle, CONTENT_MARK, ICON_MARK,
+    CellState, CellStyle, CONTENT_MARK, ICON_MARK, TERMINAL_MARK,
 };
 
 fn display_width(text: &str) -> usize {

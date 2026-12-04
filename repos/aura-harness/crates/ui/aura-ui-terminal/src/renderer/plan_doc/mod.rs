@@ -292,7 +292,7 @@ pub(super) fn draw_plan(
     app: &mut App,
     theme: &Theme,
 ) -> Option<DrawnPlan> {
-    let measure = Measure::prose(app.prose_measure(), theme).with_icons(app.host_icons());
+    let measure = Measure::prose(app.prose_measure()).with_icons(app.host_icons());
     let rows = text_column(area, rows, hosted, theme);
     let facts = app.plan_view().map(|doc| {
         let now = doc
@@ -325,7 +325,7 @@ pub(super) fn draw_plan(
         (&doc.layout.lines, &doc.layout.prose),
         (first, end),
         rows,
-        (measure, theme),
+        measure,
     );
     // The plan covers the chat, whose prose rows no longer show.
     app.set_prose_rows(prose_rows);
@@ -359,7 +359,7 @@ fn draw_rows(
     (lines, prose): (&[Line<'static>], &[Option<u16>]),
     (first, end): (usize, usize),
     rows: Rect,
-    (measure, theme): (Measure, &Theme),
+    measure: Measure,
 ) -> Vec<ProseRow> {
     let mut prose_rows = Vec::new();
     for (offset, index) in (first..end).enumerate() {
@@ -377,9 +377,9 @@ fn draw_rows(
         };
         let indent = indent.min(row.width);
         let (width, code) = if measure.is_grid() {
-            prose_columns(line, row, theme)
+            prose_columns(line, row)
         } else {
-            pack_prose(buffer, line, (row, indent), measure, theme)
+            pack_prose(buffer, line, (row, indent), measure)
         };
         prose_rows.push(ProseRow::new(buffer, (row.x, row.y), (width, indent), code));
     }

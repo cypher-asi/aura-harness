@@ -74,6 +74,11 @@ fn accent() -> [u8; 4] {
     ChatColors::term(Some(theme.colors.success), [0; 4])
 }
 
+fn secondary() -> [u8; 4] {
+    let theme = Theme::by_name("cyber");
+    ChatColors::term(Some(theme.colors.secondary), [0; 4])
+}
+
 #[test]
 fn nothing_is_underlined_at_rest() {
     let app = chat();
@@ -99,12 +104,13 @@ fn the_web_link_under_the_pointer_is_underlined_thinly_in_its_color() {
 }
 
 #[test]
-fn an_agent_code_under_the_pointer_is_underlined_in_the_accent() {
+fn an_agent_code_under_the_pointer_is_underlined_in_its_secondary_gray() {
     let app = chat();
     let code = link_to(&app, "aura-agent:bb02");
     let (added, painter) = underline(&app, code);
     assert_eq!(added.len(), 1, "one line: {added:?}");
-    assert_eq!(added[0].color, accent());
+    assert_eq!(added[0].color, secondary());
+    assert_ne!(added[0].color, accent());
     assert!(under_link(&painter, &added, code), "{added:?}");
     let docs = link_to(&app, URL);
     assert!(
