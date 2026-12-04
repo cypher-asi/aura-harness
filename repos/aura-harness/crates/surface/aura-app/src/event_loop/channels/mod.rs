@@ -74,6 +74,7 @@ mod open_todos;
 mod plan;
 mod prompt;
 pub(crate) mod summaries;
+pub(crate) mod surface;
 pub(crate) mod system;
 mod update;
 

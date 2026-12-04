@@ -178,11 +178,17 @@ impl Shell {
         }
     }
 
-    /// The grid's cursor while it shows; the native input draws its own
-    /// caret.
-    pub(super) fn grid_cursor(&self) -> Option<ratatui::layout::Position> {
-        (self.cursor.filter(|_| self.cursor_shown))
-            .filter(|_| self.tabs.front().tui.hosted_input().is_none())
+    /// The grid's cursor while it shows: a list's search row being typed
+    /// into puts it at its caret, painted as the native input's caret is;
+    /// else a block, unless the native input draws its own caret.
+    pub(super) fn grid_cursor(&self) -> Option<crate::paint::Cursor> {
+        use crate::paint::Cursor;
+        let at = self.cursor.filter(|_| self.cursor_shown)?;
+        let tui = &self.tabs.front().tui;
+        if tui.typing_in_search() {
+            return Some(Cursor::Caret(at));
+        }
+        tui.hosted_input().is_none().then_some(Cursor::Block(at))
     }
 
     /// Open the editors the tabs asked for.
@@ -358,5 +364,7 @@ pub(super) fn chat_of<'a>(
         hovered_plan: with.hovered_plan,
         input,
         now: with.now,
+        // The painter sets it from the fold it paints with.
+        edge: None,
     })
 }

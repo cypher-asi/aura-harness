@@ -35,6 +35,8 @@ impl QueueService {
             .as_ref()
             .is_some_and(|failure| failure.kind == FailureKind::Cancelled);
         let failed = entry.status == MergeStatus::Failed && !cancelled;
+        // The channel hears how a member's work ended, under its name.
+        crate::event_loop::channels::surface::merge_post(&self.hub, agent, entry, target);
         let notice = Notice {
             to: agent,
             shown: outcome_line(entry),
