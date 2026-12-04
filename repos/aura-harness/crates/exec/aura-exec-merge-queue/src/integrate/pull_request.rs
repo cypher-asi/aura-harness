@@ -8,18 +8,21 @@
 //! 2. The queue finds or opens the PR and sets its status to pending.
 //! 3. It merges the latest target in its own worktree (resolving
 //!    generated files as for a push) and runs the checks there.
-//! 4. A merge commit it made goes onto the PR's branch as a fast-forward,
-//!    so the PR's head is exactly the tested commit.
-//! 5. With the target unchanged, it sets the status to success and has
-//!    the forge merge the PR with a merge commit, only at that head.
-//! 6. After a confirmed merge it deletes the branch on the remote, unless
+//! 4. With the target unchanged, it sets the status to success on the
+//!    PR's head and on the tested merge, reads the PR once (open, at the
+//!    tested head), and moves the target to the tested merge in one
+//!    fenced push. GitHub marks the PR merged, as its head is now on the
+//!    target. Nothing is pushed to the PR's branch.
+//! 5. After the landing it deletes the branch on the remote, unless
 //!    something was pushed to it since.
 //!
 //! ## Invariants
 //!
-//! - Nothing merges that the checks didn't pass on: the forge merges the
-//!   tested head or nothing ([`crate::forge::Forge::merge`]), and the
-//!   target must not have moved since the test.
+//! - Nothing merges that the checks didn't pass on: the target moves only
+//!   to the tested merge, and must not have moved since the test.
+//! - Every attempt merges the agent's own head: the queue never writes
+//!   to the branch, so a run tried again can't merge its own earlier
+//!   merge (q874 built three nested merges that way).
 //! - A problem never merges: the PR stays open with a comment saying why
 //!   and a failure status, and the entry fails with the files or output.
 //! - A moved branch or target is retried from the fetch
@@ -28,7 +31,6 @@
 //! - A branch is deleted only with a lease on the commit that merged (or
 //!   was abandoned), so newer work on it is never lost.
 
-use super::settle::{read_after_push, SETTLE_WAITS};
 use super::{GitIntegrator, Step, Stop, ENTRY_REF};
 use crate::entry::{short_sha, MergeEntry};
 use crate::forge::{CheckState, Forge, ForgeError, PrRequest, PrState, PullRequest};
@@ -109,8 +111,10 @@ impl GitIntegrator {
         let checked = self.check(target).await?;
         let landing_on = format!("landing on {name} through PR #{}", pr.pr.number);
         self.feed.stage(crate::live::Stage::Land, landing_on);
-        self.push_to_branch(entry, &landing).await?;
         self.target_unchanged(entry, target).await?;
+        // The PR shows its own head as passed; the target's commit is the
+        // tested merge.
+        status(forge, head, CheckState::Success, &checked).await;
         status(forge, &landing, CheckState::Success, &checked).await;
         if checked.contains("flaky") {
             let said = format!("The merge queue merged this with flaky tests: {checked}.");
@@ -134,18 +138,21 @@ impl GitIntegrator {
         Ok(landed.ok)
     }
 
-    /// Land `pr` at the tested `landing` (a merge commit onto the
-    /// target's tip `target`, now also the PR's head): a non-forced push
-    /// of exactly that commit to the target, so the target is only ever
-    /// a commit the checks ran on, and GitHub marks the PR merged as its
+    /// Land `pr` at the tested `landing` (a merge commit of the target's
+    /// tip `target` and the PR's head): a fenced, non-forced push of
+    /// exactly that commit to the target, so the target is only ever a
+    /// commit the checks ran on, and GitHub marks the PR merged as its
     /// head is now on the target. `note` says how it was made and checked.
     ///
+    /// Nothing is pushed to the PR's branch: a run tried again (the
+    /// target moved, the run was cut off) merges the agent's head again,
+    /// never a merge the queue made (q874 nested three).
+    ///
     /// The PR is read first: a closed one fails the entry and keeps its
-    /// branch; a head that moved is tested again. `entry` is at the head
-    /// that was tested, from before the queue's push of `landing`:
-    /// GitHub showing that push late is waited out ([`read_after_push`]),
-    /// not taken for a move. A push someone makes after that read can't
-    /// reach the target: what lands is `landing`.
+    /// branch; a head other than the tested one (`entry`'s) means someone
+    /// pushed, and it is tested again. A push someone makes after that
+    /// read can't reach the target: what lands is `landing`, and the
+    /// branch is deleted only while it is at the tested head.
     async fn merge_pr(
         &self,
         forge: &dyn Forge,
@@ -156,9 +163,7 @@ impl GitIntegrator {
         note: &str,
     ) -> Step<RunOutcome> {
         let number = pr.pr.number;
-        let now = read_after_push(forge, number, landing, &entry.head, &SETTLE_WAITS)
-            .await
-            .map_err(forge_stop)?;
+        let now = forge.pr(number).await.map_err(forge_stop)?;
         match now.state {
             PrState::Closed => {
                 return Err(Stop::fail(
@@ -172,14 +177,14 @@ impl GitIntegrator {
                     format!("PR #{number} was merged outside the queue"),
                 ))
             }
-            PrState::Open if now.head != landing => {
+            PrState::Open if now.head != entry.head => {
                 tracing::info!(entry = %entry.id, now = %short_sha(&now.head), "The PR's head moved; testing it again");
                 return Err(Stop::Moved);
             }
             PrState::Open => {}
         }
         self.land(entry, landing, target).await?;
-        self.delete_branch(entry, landing).await;
+        self.delete_branch(entry, &entry.head).await;
         Ok(RunOutcome::Merged {
             merged: landing.to_string(),
             note: format!(
@@ -272,32 +277,6 @@ impl GitIntegrator {
             ));
         }
         Ok(tip.stdout)
-    }
-
-    /// Put the queue's merge commit `landing` on the entry's branch, as a
-    /// fast-forward: rejected (the branch moved) means try again.
-    pub(super) async fn push_to_branch(&self, entry: &MergeEntry, landing: &str) -> Step<()> {
-        let Some(remote) = entry.remote.as_deref() else {
-            return Ok(());
-        };
-        let spec = format!("{landing}:refs/heads/{}", entry.branch);
-        let pushed = self
-            .remote_git(&["push", "--porcelain", remote, &spec])
-            .await?;
-        if pushed.ok {
-            return Ok(());
-        }
-        let said = format!("{}\n{}", pushed.stdout, pushed.stderr);
-        if said.contains("[rejected]")
-            || said.contains("non-fast-forward")
-            || said.contains("fetch first")
-        {
-            return Err(Stop::Moved);
-        }
-        Err(super::access::push_failed(
-            &format!("pushing the tested merge to {}", entry.branch),
-            &pushed.stderr,
-        ))
     }
 
     /// The remote's target is still `target`; else try again.

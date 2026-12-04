@@ -1,6 +1,6 @@
 //! The scan of GitHub's open PRs: a PR the queue never heard of is
 //! queued once as its agent's and lands; a moved head is queued again;
-//! a refused sign-in fails clearly; a head the queue itself left on a
+//! a refused sign-in fails clearly; a head an older queue left on a
 //! branch is not queued.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -27,6 +27,26 @@ fn hand_pushed(world: &World, forge: &FakeForge, branch: &str, file: &str) -> St
     let head = agent_pushes(world, branch, file, "x\n").push.head;
     forge.open_by_hand(branch, "main");
     head
+}
+
+/// A merge of main and `head` committed as the queue commits, pushed
+/// onto `branch` from the queue's clone: what queues from before landing
+/// main only left on a branch whose run didn't land. Its sha.
+fn queue_merge_on_branch(world: &World, branch: &str, head: &str) -> String {
+    let tree = format!("{head}^{{tree}}");
+    let output = std::process::Command::new("git")
+        .current_dir(&world.hub)
+        .env("GIT_COMMITTER_NAME", "aura merge queue")
+        .env("GIT_COMMITTER_EMAIL", "merge-queue@aura.local")
+        .args(["commit-tree", &tree, "-p", "origin/main", "-p", head])
+        .args(["-m", &format!("Merge {branch} through the merge queue")])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let merge = String::from_utf8(output.stdout).unwrap().trim().to_string();
+    let spec = format!("{merge}:refs/heads/{branch}");
+    git(&world.hub, &["push", "-q", "origin", &spec]);
+    merge
 }
 
 #[tokio::test]
@@ -172,7 +192,7 @@ async fn an_archived_failed_head_with_its_pr_still_open_is_not_queued_again() {
 }
 
 #[tokio::test]
-async fn a_head_the_queue_left_on_a_branch_after_a_batch_ended_is_not_queued() {
+async fn a_head_an_older_queue_left_on_a_branch_is_not_queued() {
     if !has_git() {
         return;
     }
@@ -193,15 +213,21 @@ async fn a_head_the_queue_left_on_a_branch_after_a_batch_ended_is_not_queued() {
         .await
         .unwrap();
     // The second PR is closed while the batch is tested: the batch ends,
-    // the first branch left at the queue's merge commit.
+    // and the first branch is left as the agent pushed it.
     let closing = Arc::clone(&forge);
     forge.before_next_merge(move || closing.close(2));
     processor.process_step().await.unwrap();
-    let left = forge.tip("aura/first-rus1").unwrap();
-    assert_ne!(left, first_head, "the queue's link is on the branch");
+    assert_eq!(
+        forge.tip("aura/first-rus1").as_deref(),
+        Some(first_head.as_str()),
+        "the queue pushes nothing to a PR's branch"
+    );
+    // Queues from before landing main only left their merge on the branch.
+    let left = queue_merge_on_branch(&world, "aura/first-rus1", &first_head);
 
     let report = scan(&queue, forge.as_ref(), "main", &owner).await.unwrap();
 
+    assert_eq!(forge.tip("aura/first-rus1"), Some(left));
     assert!(report.queued.is_empty(), "{:?}", report.queued);
     assert!(
         report

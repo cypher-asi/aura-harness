@@ -16,13 +16,13 @@
 //!   too, up to [`SCAN_HISTORY`] finished entries), is left alone: a failed head
 //!   isn't retried until it moves, and nothing is queued twice. A moved
 //!   head is queued again, as a re-push is.
-//! - A PR whose branch has an entry running is left alone: while it
-//!   lands, the queue pushes its own merge commit to the branch, and the
-//!   running entry is the branch's. A push by hand meanwhile is found by
-//!   the next scan.
+//! - A PR whose branch has an entry running is left alone: the running
+//!   entry is the branch's. A push by hand meanwhile is found by the
+//!   next scan.
 //! - A PR whose head is a commit the queue made ([`crate::git::made_by_queue`])
-//!   is left alone: a run or batch that didn't land left it on the branch,
-//!   and the branch's own entry runs it again.
+//!   is left alone: a queue from before it landed main only pushed its
+//!   merge to the branch, and left it there when the run didn't land; the
+//!   branch's own entry runs again.
 //! - An owner is never guessed: a branch whose code names no agent is
 //!   skipped, and [`Scanned::skipped`] says why.
 //! - Entries go in through [`MergeQueue::enqueue`], so the queue's own
@@ -128,9 +128,9 @@ fn decide(
 }
 
 /// Why the queue has `pull` in hand already, if it does: its head is an
-/// entry's; its branch has an entry running, which moves the branch to
-/// the queue's own merge commit while it lands; or its head is such a
-/// commit, left on the branch by a run or batch that didn't land.
+/// entry's; its branch has an entry running; or its head is a commit the
+/// queue made, left on the branch by a queue from before it landed main
+/// only (it pushed its merge to the PR's branch first).
 fn handled_by_queue(
     pull: &OpenPull,
     entries: &[MergeEntry],

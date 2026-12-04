@@ -9,10 +9,10 @@
 //!    entry that can't join (it conflicts, its commit is gone, it is on
 //!    the target already) ends the chain; it runs on its own later.
 //! 3. Run the checks once, on the chain's tip.
-//! 4. Passed: move each PR's branch to its own link, read every PR again
-//!    (waiting up to about 30 seconds for GitHub to show those pushes,
-//!    [`super::settle`]), check the target didn't move, and push the tip
-//!    to the target, once.
+//! 4. Passed: read every PR once (it must be open at the head it was
+//!    tested at), check the target didn't move, and push the tip to the
+//!    target, once. Nothing is pushed to the PRs' branches: GitHub marks
+//!    each PR merged as its head is now on the target.
 //!
 //! ## Invariants
 //!
@@ -26,7 +26,6 @@
 //!   ([`super::LAND_ATTEMPTS`]).
 
 use super::pull_request::{forge_stop, status};
-use super::settle::{read_after_push, SETTLE_WAITS};
 use super::{GitIntegrator, Step, Stop, LAND_ATTEMPTS, TARGET_REF};
 use crate::batch::BatchOutcome;
 use crate::entry::{short_sha, MergeEntry};
@@ -272,8 +271,8 @@ impl GitIntegrator {
         Ok(pr)
     }
 
-    /// Land the tested `chain`, built on `target`: every PR's branch to
-    /// its link, then the target to the chain's tip in one move.
+    /// Land the tested `chain`, built on `target`: the target to the
+    /// chain's tip in one move. Nothing is pushed to the PRs' branches.
     async fn land_chain(
         &self,
         forge: Option<&dyn Forge>,
@@ -290,15 +289,13 @@ impl GitIntegrator {
             format!("landing the batch on {}", self.config.target),
         );
         if let Some(forge) = forge {
-            for link in chain {
-                self.push_to_branch(&link.entry, &link.merged).await?;
-            }
             if !prs_ready(forge, chain).await? {
                 return Ok(BatchOutcome::Single);
             }
             self.target_unchanged(&last.entry, target).await?;
             let said = format!("{checked}; tested in a batch as {}", short_sha(tip));
             for link in chain {
+                status(forge, &link.entry.head, CheckState::Success, &said).await;
                 status(forge, &link.merged, CheckState::Success, &said).await;
             }
         }
@@ -309,7 +306,7 @@ impl GitIntegrator {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tip.to_string());
         if let Some(forge) = forge {
             for link in chain {
-                self.delete_branch(&link.entry, &link.merged).await;
+                self.delete_branch(&link.entry, &link.entry.head).await;
             }
             name_flaky(forge, chain, checked).await;
         }
@@ -317,26 +314,23 @@ impl GitIntegrator {
     }
 }
 
-/// Whether every PR of `chain` is still open at its link. One that was
-/// closed, merged or pushed to since ends the batch, unlanded. GitHub
-/// showing the queue's own push late is waited out
-/// ([`read_after_push`]), so a stale read doesn't end a passed batch.
+/// Whether every PR of `chain` is still open at the head it was tested
+/// at, read once each. One that was closed, merged or pushed to since
+/// ends the batch, unlanded.
 async fn prs_ready(forge: &dyn Forge, chain: &[Link]) -> Step<bool> {
     for link in chain {
         let Some(pr) = &link.pr else {
             continue;
         };
         let number = pr.pr.number;
-        let now = read_after_push(forge, number, &link.merged, &link.entry.head, &SETTLE_WAITS)
-            .await
-            .map_err(forge_stop)?;
-        if now.state != PrState::Open || now.head != link.merged {
+        let now = forge.pr(number).await.map_err(forge_stop)?;
+        if now.state != PrState::Open || now.head != link.entry.head {
             tracing::info!(
                 entry = %link.entry.id,
                 pr = number,
                 state = ?now.state,
                 head = %short_sha(&now.head),
-                link = %short_sha(&link.merged),
+                tested = %short_sha(&link.entry.head),
                 "A PR changed while its batch was tested; landing nothing"
             );
             return Ok(false);
