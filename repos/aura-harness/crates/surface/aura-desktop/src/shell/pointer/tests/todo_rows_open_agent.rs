@@ -1,8 +1,8 @@
 //! A row of a channel's to-do drawer on the desktop puts the member doing
-//! it on screen, as its MEMBERS row does; the drawer's `Show less` opens
-//! no agent.
+//! it on screen, as its MEMBERS row does; the header's `less` opens no
+//! agent.
 
-use super::support::{cell_of, click_on, more_label};
+use super::support::{cell_of, click_at, click_on, header_less, more_label};
 use super::*;
 
 /// `#zode` open, coordinated by the seeded `a1`, with the member `RE37`
@@ -55,15 +55,16 @@ fn on_screen(stage: &Stage) -> &str {
 }
 
 #[test]
-fn a_todo_row_puts_its_member_on_screen_and_show_less_does_not() {
+fn a_todo_row_puts_its_member_on_screen_and_less_does_not() {
     let mut stage = channel_with_todos();
     assert_eq!(on_screen(&stage), "a1");
 
     let more = more_label(&stage).expect("+N more in the header");
     click_on(&mut stage, &more);
-    assert!(cell_of(&stage, "Show less").is_some());
-    click_on(&mut stage, "Show less");
-    assert!(cell_of(&stage, "Show less").is_none());
+    let less = header_less(&stage).expect("less in the header");
+    click_at(&mut stage, less);
+    assert!(header_less(&stage).is_none());
+    assert!(cell_of(&stage, &more).is_some(), "+N more is back");
     assert_eq!(on_screen(&stage), "a1", "no agent");
 
     click_on(&mut stage, "Chore 0 ");

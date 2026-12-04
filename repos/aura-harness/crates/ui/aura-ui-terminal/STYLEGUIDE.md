@@ -1090,10 +1090,14 @@ under a fold arrow, then the timeline, newest first.
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
   A click on `+N more` expands a drawer, at most 20 rows tall
-  (`MAX_LOADED_ROWS`), and a `muted` `Show less` row under its last item,
-  where the items' text starts (`foreground` under the pointer,
-  `list_drawer::show_less_line`), takes it back to its first view with
-  `+N more` again.
+  (`MAX_LOADED_ROWS`). The to-do drawer then shows `less` in the same
+  header cell, a small button centred in the columns `+N more` took
+  (`list_drawer::Toggle::Less`), so it is as wide, styled and lit the
+  same and nothing beside it moves; a click on it takes the drawer back
+  to its first view with `+N more` again, as often as it is clicked.
+  The queued-messages panel instead has a `muted` `Show less` row under
+  its last item, where the items' text starts (`foreground` under the
+  pointer, `list_drawer::show_less_line`), that does the same.
 - **Plan row**: while the agent on screen works to a plan with a name,
   a bar sits straight under the Chat body, in the same column of
   borders, above the to-do drawer, the benchmark panel and the queued
@@ -1173,12 +1177,14 @@ under a fold arrow, then the timeline, newest first.
   `+N more` in the header, right-aligned before its buttons, counts the
   items left out. A click on it, or `Alt+M`, loads the next 20 items
   still open (`TODO_PAGE`): the drawer then lists them in order from
-  where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and `+N more`
-  counts the rest until nothing is left. Under the last item loaded, a
-  `muted` `Show less` row where the items' text starts (`foreground`
-  under the pointer) goes back to the first view, the same rows with
-  `+N more` again; `Alt+L` does the same. A maximized drawer, which
-  loads its items itself, has no `Show less`. The item under the pointer
+  where it was, at most 20 rows tall (`MAX_LOADED_ROWS`), and loads the
+  next 20 each time the last one loaded scrolls into view. Meanwhile the
+  header's `+N more` cell reads `less`, centred in the same columns and
+  in the same style (`foreground` under the pointer); a click on it, or
+  `Alt+L`, goes back to the first view, the same rows with `+N more`
+  again, and it keeps working as items are added or finish. A maximized
+  drawer, which loads its items itself, keeps `+N more` and has no
+  `less`. The item under the pointer
   fills all its rows with `surface_hover`, as on MEMBERS. The wheel over its rows,
   and `Alt+PgUp`/`Alt+PgDn`, scroll them; only the rows on screen are
   drawn. While its rows scroll the drawer keeps its full height, so
