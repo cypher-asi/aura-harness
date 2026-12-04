@@ -204,11 +204,10 @@ fn archived_on_cloud_machines_moves_smoothly() {
 
 #[test]
 fn info_sections_move_smoothly() {
+    // COORDINATOR has sections under it to move; the last, AGENTS RUN,
+    // has none.
     let mut stage = channel_stage(SidePanelTab::ChannelInfo, channel(2));
-    side_folds(
-        &mut stage,
-        &["COORDINATOR", "COORDINATOR", "MEMBERS", "MEMBERS"],
-    );
+    side_folds(&mut stage, &["COORDINATOR", "COORDINATOR"]);
 }
 
 /// A chat with eight open to-dos, the first in progress.

@@ -10,9 +10,9 @@ use winit::event::MouseButton;
 impl Shell {
     /// A button went down on the tab bar: left picks a tab and starts
     /// dragging it along the bar, opens a tab, hides or shows the right
-    /// column, works a window box or opens the power menu, middle closes the tab under the
-    /// pointer, and left on empty space moves the window, or maximizes it
-    /// when pressed twice.
+    /// column, minimizes or maximizes the window or opens the power menu,
+    /// middle closes the tab under the pointer, and left on empty space
+    /// moves the window, or maximizes it when pressed twice.
     pub(super) fn bar_press(&mut self, button: MouseButton, now: Instant) {
         match (self.bar.hover(), button) {
             (Some(Hit::Tab(index)), MouseButton::Left) => {
@@ -29,7 +29,6 @@ impl Shell {
             }
             (Some(Hit::Minimize), MouseButton::Left) => self.effects.push(Effect::Minimize),
             (Some(Hit::Maximize), MouseButton::Left) => self.effects.push(Effect::ToggleMaximize),
-            (Some(Hit::Close), MouseButton::Left) => self.effects.push(Effect::Exit),
             (Some(Hit::Power), MouseButton::Left) => self.tabs.front_mut().tui.open_power_menu(),
             (None, MouseButton::Left) => {
                 let double = self

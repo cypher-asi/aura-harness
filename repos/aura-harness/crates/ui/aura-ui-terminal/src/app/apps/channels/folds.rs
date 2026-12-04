@@ -21,18 +21,17 @@ pub(crate) enum DayList {
 pub(crate) enum InfoSection {
     Channel,
     Coordinator,
-    Members,
     Project,
     /// Where the members the channel starts run (AGENTS RUN)
     Placement,
 }
 
 impl InfoSection {
-    /// Every section, top to bottom.
-    pub(crate) const ALL: [Self; 5] = [
+    /// Every section, top to bottom. The members are not one: the
+    /// MEMBERS tab lists them.
+    pub(crate) const ALL: [Self; 4] = [
         Self::Channel,
         Self::Coordinator,
-        Self::Members,
         Self::Project,
         Self::Placement,
     ];
@@ -42,7 +41,6 @@ impl InfoSection {
         match self {
             Self::Channel => "CHANNEL",
             Self::Coordinator => "COORDINATOR",
-            Self::Members => "MEMBERS",
             Self::Project => "PROJECT",
             Self::Placement => "AGENTS RUN",
         }
@@ -100,10 +98,10 @@ mod tests {
         folds.toggle_day("c1", DayList::Queue, day);
         assert!(folds.day_open("c1", DayList::Queue, day));
 
-        assert!(folds.info_open("c1", InfoSection::Members));
-        folds.toggle_info("c1", InfoSection::Members);
-        assert!(!folds.info_open("c1", InfoSection::Members));
-        assert!(folds.info_open("c2", InfoSection::Members));
+        assert!(folds.info_open("c1", InfoSection::Coordinator));
+        folds.toggle_info("c1", InfoSection::Coordinator);
+        assert!(!folds.info_open("c1", InfoSection::Coordinator));
+        assert!(folds.info_open("c2", InfoSection::Coordinator));
         assert!(folds.info_open("c1", InfoSection::Project));
     }
 }
