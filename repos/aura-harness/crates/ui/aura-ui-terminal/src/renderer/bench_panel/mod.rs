@@ -21,8 +21,10 @@
 use super::benchmarks::{fit, money, setup_counts, short_model, task_prefix, under_way};
 use super::chrome::{pad_sides, stacked_block, PAD_SIDE};
 use super::input::join_divider;
+use super::list_drawer;
 use super::text::display_width;
 use crate::app::bench_progress::{BenchPanelAreas, BenchTabArea};
+use crate::components::Button;
 use crate::events::{BenchCost, BenchLiveRun, BenchPhase, BenchView};
 use crate::{App, Icon, Theme};
 use ratatui::{
@@ -149,9 +151,11 @@ fn header_line(
     theme: &Theme,
 ) -> (Line<'static>, Vec<BenchTabArea>, Rect) {
     let muted = Style::default().fg(theme.colors.muted);
-    let toggle_width = 2 + PAD_SIDE;
+    let button = list_drawer::fold_button(!collapsed, false);
+    let toggle_width = u16::try_from(button.width()).unwrap_or(u16::MAX);
+    // The button ends a row inset in from the right edge.
     let toggle = Rect {
-        x: row.right().saturating_sub(toggle_width),
+        x: row.right().saturating_sub(toggle_width + 1),
         width: toggle_width.min(row.width),
         ..row
     };
@@ -193,7 +197,7 @@ fn header_line(
         x += width;
     }
     let toggle_at = toggle.x.saturating_sub(row.x);
-    push_toggle(&mut spans, toggle_at, (collapsed, hosted), muted);
+    push_toggle(&mut spans, toggle_at, (&button, hosted), theme);
     (Line::from(spans), areas, toggle)
 }
 
@@ -221,26 +225,19 @@ fn push_tab(
     }
 }
 
-/// Blank up to `before` columns, then the toggle, `+` to unfold or `—` to
-/// fold, between a space and the side padding.
+/// Blank up to `before` columns, then the fold toggle, a small button,
+/// `+` to unfold or `—` to fold, and the row's inset.
 fn push_toggle(
     spans: &mut Vec<Span<'static>>,
     before: u16,
-    (collapsed, hosted): (bool, bool),
-    muted: Style,
+    (button, hosted): (&Button, bool),
+    theme: &Theme,
 ) {
-    let toggle = if collapsed { Icon::Add } else { Icon::Subtract };
     let used: usize = spans.iter().map(|s| display_width(&s.content)).sum();
     let fill = usize::from(before).saturating_sub(used);
     spans.push(Span::raw(" ".repeat(fill)));
-    spans.push(Span::styled(
-        format!(
-            " {}{}",
-            toggle.glyph(hosted),
-            " ".repeat(usize::from(PAD_SIDE))
-        ),
-        muted,
-    ));
+    spans.push(button.span(theme, hosted, Style::default()));
+    spans.push(Span::raw(" "));
 }
 
 /// What a benchmark runs, as `(label, value)` rows: its work, its arms,

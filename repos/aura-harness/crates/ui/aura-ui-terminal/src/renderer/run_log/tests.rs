@@ -345,3 +345,26 @@ fn the_log_of_another_agent_is_never_drawn() {
     assert!(!text.contains("⧉ Copy"), "{text}");
     assert!(app.run_log().copy_button_area().is_none());
 }
+
+#[test]
+fn a_hosted_rows_chevrons_take_the_cells_of_the_drawn_ones() {
+    let shown = |hosted: bool| {
+        let mut app = App::new();
+        app.set_host_icons(hosted);
+        app.process_command(UiCommand::LogView(Box::new(view())));
+        app.run_log_mut().toggle(&LogPanel::Step("1a-x".into(), 2));
+        screen(&mut app)
+    };
+    let (plain, hosted) = (shown(false), shown(true));
+    // The first cell holding `c`, as (row, column).
+    let cell = |text: &str, c: char| {
+        text.lines()
+            .enumerate()
+            .find_map(|(y, line)| line.chars().position(|x| x == c).map(|x| (y, x)))
+    };
+    for (glyph, icon) in [('▾', crate::Icon::FoldOpen), ('▸', crate::Icon::FoldClosed)] {
+        let drawn = cell(&plain, glyph).unwrap_or_else(|| panic!("no {glyph}:\n{plain}"));
+        assert_eq!(cell(&hosted, icon.codepoint()), Some(drawn), "{hosted}");
+        assert_eq!(cell(&hosted, glyph), None, "{hosted}");
+    }
+}

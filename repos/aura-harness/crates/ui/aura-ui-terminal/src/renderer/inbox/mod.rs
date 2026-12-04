@@ -242,7 +242,9 @@ fn message_header(
     // start in their column however the content's runs are set.
     let mut spans = vec![
         chevron.span(icons, fill),
-        Span::styled(" ".repeat(ICON_GAP), fill),
+        // As wide as `ICON_GAP`, not a one-column literal, so the names
+        // follow the token if it changes.
+        Span::styled(format!("{:ICON_GAP$}", ""), fill),
         Span::styled(header, style),
     ];
     if !unfolded && room > 0 {

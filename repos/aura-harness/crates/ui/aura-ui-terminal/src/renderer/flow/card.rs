@@ -2,7 +2,7 @@
 
 use super::{Canvas, Standing};
 use crate::app::flow::layout::CellRect;
-use crate::components::truncate_record_info;
+use crate::components::{truncate_record_info, IconView};
 use crate::events::{FlowKind, TraceNodeStatus};
 use crate::renderer::graph::status_glyph;
 use crate::renderer::text::display_width;
@@ -129,10 +129,14 @@ impl Canvas<'_> {
         let placed = &self.layout.cards[card];
         let node = &self.flow.nodes()[placed.head];
         let (glyph, glyph_color) = status_glyph(node.status, self.theme);
+        let chevron = placed.folds().then(|| {
+            IconView::chevron(!placed.folded, self.theme.colors.secondary).text(self.hosted)
+        });
         let mut parts: Vec<(&str, Style)> = Vec::new();
-        if placed.folds() {
-            let marker = if placed.folded { "▸" } else { "▾" };
-            parts.push((marker, Style::default().fg(self.theme.colors.secondary)));
+        if let Some(chevron) = &chevron {
+            // Its padding is the blank every part is followed by.
+            let color = self.theme.colors.secondary;
+            parts.push((chevron.trim_end(), Style::default().fg(color)));
         }
         parts.push((glyph, Style::default().fg(glyph_color)));
         parts.push((

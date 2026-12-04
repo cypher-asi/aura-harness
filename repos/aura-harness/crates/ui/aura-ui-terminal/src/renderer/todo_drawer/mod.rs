@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! ├──────────────────────────────────────────────┤
-//! │ ▾  Working on 2 active · 1 done           —  │
+//! │ ▾  TO-DO  Working on 2 active · 1 done  ⤢  —  │
 //! │ ◐  Write the lexer                           │
 //! │    FEN6 · working 4m                         │
 //! │ ●  Run the tests                             │
@@ -17,8 +17,10 @@
 //! The header, the items, and the input share one list column, and the
 //! drawer has no blank row on top: it is as tall as its rows.
 //!
-//! The header counts the items still open and those done, then a toggle,
-//! `—` to fold the drawer to the header, `+` to open it. Folded, the item
+//! The header is the drawer's foldable heading, TO-DO
+//! ([`list_drawer::Header`]): it counts the items still open and those
+//! done, then has the maximize button and the fold toggle, `—` to fold the
+//! drawer to the header, `+` to open it. Folded, the item
 //! in progress follows the count, so the current step stays in sight.
 //! Open, each item still open is its text, wrapped over as many rows as
 //! it takes, then in the second tier the agent it was given to and how
@@ -41,11 +43,12 @@
 
 mod rows;
 
-use super::chrome::{stacked_block, PAD_SIDE};
+use super::chrome::stacked_block;
 use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, HeaderCells};
 use crate::app::AppState;
+use crate::components::Button;
 use crate::events::TodoState;
 use crate::{App, Icon, Theme};
 use ratatui::{
@@ -56,20 +59,17 @@ use ratatui::{
     Frame,
 };
 
-/// The maximize button's glyph, `⤡` while maximized, and its color:
-/// `foreground` under the pointer, else `muted`.
-fn maximize_button(app: &App, theme: &Theme) -> (&'static str, ratatui::style::Color) {
-    let glyph = app.icon(if app.todo_drawer_maximized() {
+/// What the drawer's heading reads, drawn TO-DO.
+const LABEL: &str = "To-do";
+
+/// The maximize button, `⤡` while maximized, lit under the pointer.
+fn maximize_button(app: &App) -> Button {
+    let icon = if app.todo_drawer_maximized() {
         Icon::Restore
     } else {
         Icon::Maximize
-    });
-    let color = if app.todo_maximize_hovered() {
-        theme.colors.foreground
-    } else {
-        theme.colors.muted
     };
-    (glyph, color)
+    list_drawer::icon_button(icon, app.todo_maximize_hovered())
 }
 
 /// Rows the border adds: only the bottom one, since the Chat body's
@@ -140,7 +140,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let maximize = cells
         .buttons
         .first()
-        .map(|&x| list_drawer::cell_at(header, (x, 1)));
+        .map(|&cell| list_drawer::cell_at(header, cell));
     app.set_todo_maximize_cell(maximize);
 
     if app.todo_drawer_folded() || room == 0 {
@@ -311,10 +311,10 @@ impl Drawn {
     }
 }
 
-/// ` ▾  Working on 2 active · 5 done` at the left, with the item in
-/// progress when folded; at the right `+N more` while items are left out,
-/// then the maximize button (`⤢`, `⤡` while maximized) and the fold
-/// toggle ([`list_drawer::Header`]). Also returns where those went.
+/// `▾  TO-DO  2 active · 5 done` at the left, with the item in progress
+/// when folded; at the right `+N more` while items are left out, then the
+/// maximize button (`⤢`, `⤡` while maximized) and the fold toggle
+/// ([`list_drawer::Header`]). Also returns where those went.
 fn header_line(
     app: &App,
     width: u16,
@@ -324,25 +324,20 @@ fn header_line(
     let working = app.state() == AppState::Processing;
     let shimmer = (working && theme.animate_spinners).then(|| app.animation_frame());
     let folded = app.todo_drawer_folded();
-    let icon =
-        crate::components::StatusIcon::new(if folded { "▸" } else { "▾" }, theme.colors.muted);
-    let mut lead = crate::components::icon_lead(icon, Style::default());
-    lead.extend(rows::count_spans(app, theme, working, shimmer));
-    let toggle = app.icon(if folded { Icon::Add } else { Icon::Subtract });
-    let toggle_color = if app.todo_drawer_hovered() {
-        theme.colors.foreground
-    } else {
-        theme.colors.muted
-    };
-    let (maximize, maximize_color) = maximize_button(app, theme);
-    let buttons = [(maximize, maximize_color), (toggle, toggle_color)];
     let more = (!folded && hidden > 0)
         .then_some(hidden)
         .map(|hidden| (hidden, app.todo_more_hovered()));
-    // The buttons, a space each, the pad, and `+N more` with its gap.
-    let tail = buttons.len() * 2
-        + usize::from(PAD_SIDE)
-        + more.map_or(0, |(hidden, _)| list_drawer::more_label(hidden).len() + 2);
+    let mut header = list_drawer::Header {
+        label: LABEL,
+        open: !folded,
+        detail: rows::count_spans(app, theme, working, shimmer),
+        more,
+        buttons: vec![
+            maximize_button(app),
+            list_drawer::fold_button(!folded, app.todo_drawer_hovered()),
+        ],
+        hosted: app.host_icons(),
+    };
     let current = app
         .hud()
         .todos
@@ -350,20 +345,15 @@ fn header_line(
         .find(|todo| todo.state == TodoState::InProgress)
         .filter(|_| folded);
     if let Some(todo) = current {
-        let room = usize::from(width).saturating_sub(list_drawer::used(&lead) + 2 + tail);
+        let room = header.room_after_detail(width).saturating_sub(2);
         if room >= MIN_FOLDED_TEXT {
-            lead.push(Span::raw("  "));
-            lead.push(Span::styled(
+            header.detail.push(Span::raw("  "));
+            header.detail.push(Span::styled(
                 truncate(&todo.content.replace('\n', " "), room),
                 crate::components::as_content(theme, Style::default().fg(theme.colors.muted)),
             ));
         }
     }
-    let header = list_drawer::Header {
-        lead,
-        more,
-        buttons: &buttons,
-    };
     header.line(width, theme)
 }
 

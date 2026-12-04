@@ -33,7 +33,7 @@ fn numbers_in_a_group_share_one_marker_column_under_the_summary() {
         GroupView::Full,
         false,
         "",
-        "⠋",
+        drawn("⠋"),
         80,
         &theme,
     ));
