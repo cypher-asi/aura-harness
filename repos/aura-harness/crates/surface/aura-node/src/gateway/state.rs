@@ -199,6 +199,14 @@ impl RouterState {
     pub(crate) fn start_keepalive(&self) {
         tokio::spawn(super::handlers::cloud::keep_awake(self.clone()));
     }
+
+    /// Start, in the background, the merge queue runner this cloud node
+    /// hosted before it last stopped, when it kept its spec. Called
+    /// before the router serves, so a hub start waits for it.
+    pub(crate) fn resume_queue_runner(&self) {
+        // The task ends on its own; its outcome is in the log.
+        let _ = super::handlers::cloud::resume_saved_runner(self);
+    }
 }
 
 impl Clone for RouterState {
