@@ -4,6 +4,7 @@
 //! shares.
 
 use super::*;
+use crate::app::approval_label;
 use crate::app::format::short_model_label;
 use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
@@ -152,25 +153,29 @@ pub(super) fn thinking_indicator_spans<'a>(app: &App, theme: &Theme) -> Vec<Span
     vec![Span::styled(level.to_owned(), Style::default().fg(color))]
 }
 
-/// `ASK · Opus 5.5`: the approval level, then the model, or `GATE` when
-/// Gate picks it. Each is left out until the kernel reports it. A Claude
-/// model's label drops its `Claude ` ([`short_model_label`]).
+/// `ASK`: the approval level, the footer's button that opens the
+/// approval dropdown. Empty until the kernel reports it.
+pub(super) fn approval_indicator_spans<'a>(app: &App, theme: &Theme) -> Vec<Span<'a>> {
+    let Some(level) = app.approval() else {
+        return Vec::new();
+    };
+    let color = match level {
+        ApprovalLevel::Ask => theme.colors.muted,
+        ApprovalLevel::Yolo | ApprovalLevel::Strict => theme.colors.foreground,
+    };
+    vec![Span::styled(
+        approval_label(level),
+        Style::default().fg(color),
+    )]
+}
+
+/// `Opus 5.5`: the model, or `GATE` when Gate picks it. Empty until the
+/// kernel reports it. A Claude model's label drops its `Claude `
+/// ([`short_model_label`]).
 pub(super) fn model_indicator_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
     let mut spans = Vec::new();
-    let separator = || Span::styled(" · ", Style::default().fg(theme.colors.faint));
-    if let Some(level) = app.approval() {
-        let (label, color) = match level {
-            ApprovalLevel::Yolo => ("YOLO", theme.colors.foreground),
-            ApprovalLevel::Ask => ("ASK", theme.colors.muted),
-            ApprovalLevel::Strict => ("STRICT", theme.colors.foreground),
-        };
-        spans.push(Span::styled(label, Style::default().fg(color)));
-    }
     if app.current_model().is_empty() {
         return spans;
-    }
-    if !spans.is_empty() {
-        spans.push(separator());
     }
     if app.current_model() == "gate" {
         spans.push(Span::styled(
