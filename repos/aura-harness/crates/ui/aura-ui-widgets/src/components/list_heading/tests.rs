@@ -459,8 +459,9 @@ fn a_heading_without_detail_or_actions_draws_as_before() {
 }
 
 #[test]
-fn an_edited_headings_selection_is_drawn_in_the_selection_colors() {
+fn an_edited_headings_selection_is_drawn_in_the_text_selection_colors() {
     let theme = Theme::cyber();
+    let (fill, ink) = theme.colors.text_selection();
     let mut heading = ListHeading::foldable("old", true);
     heading.edit = Some(HeadingEdit {
         text: "Personal".into(),
@@ -471,7 +472,7 @@ fn an_edited_headings_selection_is_drawn_in_the_selection_colors() {
     let lit: String = line
         .spans
         .iter()
-        .filter(|span| span.style.bg == Some(theme.colors.selection))
+        .filter(|span| span.style.bg == Some(fill) && span.style.fg == Some(ink))
         .map(|span| span.content.as_ref())
         .collect();
     assert_eq!(lit, "Personal");

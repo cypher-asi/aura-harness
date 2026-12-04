@@ -13,7 +13,7 @@ mod light;
 mod tests;
 mod text;
 
-pub use light::light;
+pub use light::{ink_selected, light};
 pub use text::line_text;
 #[cfg(test)]
 pub use text::part_text;

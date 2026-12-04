@@ -242,6 +242,9 @@ pub struct Palette {
     /// its foreground on a light one. Dark either way, as the accents
     /// are bright on a dark page and mid-tone on a light one.
     pub on_accent: Color,
+    /// Ink on selected text, over the accent fill
+    /// (`ThemeColors::text_selection`)
+    pub on_text_selection: Color,
     /// How the panels' tabs are drawn, as the user chose
     pub tab_style: aura_ui_terminal::TabStyle,
 }
@@ -274,6 +277,7 @@ impl Palette {
             selection: color(theme.colors.selection, muted),
             hover: color(theme.colors.surface_hover, faint),
             on_accent: if theme.fills_background() { fg } else { bg },
+            on_text_selection: color(theme.colors.on_text_selection, Color::from_rgb8(0, 0, 0)),
             tab_style: theme.tab_style,
         }
     }

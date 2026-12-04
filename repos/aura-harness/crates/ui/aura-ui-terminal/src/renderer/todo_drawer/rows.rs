@@ -31,6 +31,7 @@
 //!
 //! [`MAX_NAME_ROWS`]: crate::components::MAX_NAME_ROWS
 
+mod fit;
 mod item;
 mod merge;
 
@@ -40,6 +41,9 @@ use crate::components::{
 };
 use crate::events::{MergeEntryView, MergeStateView, TodoProof, TodoState, TodoView};
 use crate::{App, Theme};
+#[cfg(test)]
+use fit::fit;
+pub(super) use fit::{fit_drawer, Fitted, Measure};
 use item::item_lines;
 use item::item_text;
 use ratatui::style::Style;
@@ -154,201 +158,6 @@ fn shipped_with(proof: &TodoProof, merge: &MergeEntryView) -> bool {
     matches!((proof, landed), (TodoProof::Landed { merge: full }, Some(sha)) if full.starts_with(sha))
 }
 
-/// Which entries the drawer shows in at most `room` rows, and how.
-pub(super) struct Fitted {
-    /// The entries on screen, by index
-    pub(super) shown: Vec<usize>,
-    /// Open items left out, which the header's `+N more` counts
-    pub(super) hidden: usize,
-    /// Whether they are a window the wheel and `Alt+PgUp`/`PgDn` scroll
-    pub(super) scrolls: bool,
-    /// Rows the drawer takes for them: all of `room` while they scroll,
-    /// so scrolling never changes its height, however many rows the
-    /// entries in view take
-    pub(super) rows: usize,
-}
-
-/// What the drawer shows of `entries` in at most `room` rows, with
-/// `columns` for their text. With more to-dos loaded
-/// ([`App::todo_loaded`]) it is a window of at most [`MAX_LOADED_ROWS`]
-/// from where it was scrolled; else the default view ([`fit`]) in
-/// [`MAX_TODO_ROWS`]. Either way the items left out are counted for the
-/// header's `+N more`, not given a row.
-///
-/// [`MAX_TODO_ROWS`]: super::super::hud::MAX_TODO_ROWS
-pub(super) fn fit_drawer(
-    app: &App,
-    entries: &[Entry<'_>],
-    (room, columns): (usize, usize),
-) -> Fitted {
-    if let Some(loaded) = app.todo_loaded() {
-        return fit_loaded(app, entries, (room, columns), loaded);
-    }
-    let start = history_start(app, entries);
-    let room = room.min(super::super::hud::MAX_TODO_ROWS);
-    let (shown, more) = fit(entries, room, start, columns);
-    let scrolls = start.is_some() && more;
-    let rows = if scrolls {
-        room
-    } else {
-        rows_of(entries, &shown, columns)
-    };
-    // An opened history scrolls; else the open items left out are counted.
-    let hidden = if scrolls {
-        0
-    } else {
-        (0..entries.len())
-            .filter(|at| matches!(entries[*at], Entry::Open(_)) && !shown.contains(at))
-            .count()
-    };
-    Fitted {
-        shown,
-        hidden,
-        scrolls,
-        rows,
-    }
-}
-
-/// [`fit_drawer`] once `loaded` open items were loaded: all of them in
-/// `room` (at most [`MAX_LOADED_ROWS`] unless maximized), else a window
-/// from where the wheel left it.
-fn fit_loaded(
-    app: &App,
-    entries: &[Entry<'_>],
-    (room, columns): (usize, usize),
-    loaded: usize,
-) -> Fitted {
-    let open = app
-        .hud()
-        .todos
-        .iter()
-        .filter(|t| !t.state.is_closed())
-        .count();
-    let hidden = open.saturating_sub(loaded);
-    // Maximized, the drawer takes the rows the chat panel leaves it.
-    let room = if app.todo_drawer_maximized() {
-        room
-    } else {
-        room.min(MAX_LOADED_ROWS)
-    };
-    let all: Vec<usize> = (0..entries.len()).collect();
-    let total = rows_of(entries, &all, columns);
-    if total <= room {
-        return Fitted {
-            shown: all,
-            hidden,
-            scrolls: false,
-            rows: total,
-        };
-    }
-    Fitted {
-        shown: scrolled(entries, app.todo_history_scroll(), (room, columns)),
-        hidden,
-        scrolls: true,
-        rows: room,
-    }
-}
-
-/// Rows the entries `shown` of `entries` take with `columns` for text.
-pub(super) fn rows_of(entries: &[Entry<'_>], shown: &[usize], columns: usize) -> usize {
-    shown.iter().map(|&at| entries[at].rows(columns)).sum()
-}
-
-/// Which of `entries` fit in `room` rows, and whether some are left out
-/// (the header counts them). With the history open the entries start at
-/// `start`, where the wheel left them, moved up so the last page is full.
-/// Otherwise they start at the item in progress, so it stays in view,
-/// and keep the history row; the item in progress shows even in fewer
-/// rows than it takes, cut short.
-pub(super) fn fit(
-    entries: &[Entry<'_>],
-    room: usize,
-    start: Option<usize>,
-    columns: usize,
-) -> (Vec<usize>, bool) {
-    let all: Vec<usize> = (0..entries.len()).collect();
-    if rows_of(entries, &all, columns) <= room {
-        return (all, false);
-    }
-    if let Some(start) = start {
-        return (scrolled(entries, start, (room, columns)), true);
-    }
-    let current = entries
-        .iter()
-        .position(|e| matches!(e, Entry::Open(t) if t.state == TodoState::InProgress))
-        .unwrap_or(0);
-    let (first, end) = window(entries, current, (room, columns));
-    if first == end {
-        return (vec![current], true);
-    }
-    let mut shown: Vec<usize> = (first..end).collect();
-    let history = entries
-        .iter()
-        .position(|e| matches!(e, Entry::History { .. }));
-    if let Some(history) = history.filter(|&at| at >= end) {
-        // The last items give their rows to the history row.
-        let needs = entries[history].rows(columns);
-        while shown.len() > 1 && rows_of(entries, &shown, columns) + needs > room {
-            shown.pop();
-        }
-        if rows_of(entries, &shown, columns) + needs <= room {
-            shown.push(history);
-        }
-    }
-    (shown, true)
-}
-
-/// The entries that fill `room` rows from `start` on, `start` moved up so
-/// the window reaches the last entry when it can; at least one entry.
-fn scrolled(entries: &[Entry<'_>], start: usize, (room, columns): (usize, usize)) -> Vec<usize> {
-    let rows = |at: usize| entries[at].rows(columns);
-    let (mut last_page, mut used) = (entries.len(), 0);
-    while last_page > 0 && used + rows(last_page - 1) <= room {
-        last_page -= 1;
-        used += rows(last_page);
-    }
-    let start = start.min(last_page).min(entries.len().saturating_sub(1));
-    let (mut end, mut used) = (start, 0);
-    while end < entries.len() && used + rows(end) <= room {
-        used += rows(end);
-        end += 1;
-    }
-    if end == start {
-        return vec![start];
-    }
-    (start..end).collect()
-}
-
-/// Where the drawer starts its entries while the history is open: the
-/// entry the wheel left first. `None` while the history is folded.
-pub(super) fn history_start(app: &App, entries: &[Entry<'_>]) -> Option<usize> {
-    entries
-        .iter()
-        .any(|e| matches!(e, Entry::History { open: true, .. }))
-        .then(|| app.todo_history_scroll())
-}
-
-/// The entries that fill `room` rows from `current` on, then before it
-/// once the list ends, as the range `first..end`; empty when `current`
-/// alone takes more.
-fn window(
-    entries: &[Entry<'_>],
-    current: usize,
-    (room, columns): (usize, usize),
-) -> (usize, usize) {
-    let rows = |at: usize| entries[at].rows(columns);
-    let (mut first, mut end, mut used) = (current, current, 0);
-    while end < entries.len() && used + rows(end) <= room {
-        used += rows(end);
-        end += 1;
-    }
-    while end > current && first > 0 && used + rows(first - 1) <= room {
-        first -= 1;
-        used += rows(first);
-    }
-    (first, end)
-}
-
 /// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it
 /// during a turn: `active` counts the items and merges still open, `done`
 /// the items proved done and the merges landed, `dropped` the items
@@ -452,7 +261,8 @@ fn history_line(app: &App, open: bool, room: usize, theme: &Theme) -> Line<'stat
     let chevron = IconView::chevron(open, theme.colors.muted).text(app.host_icons());
     let icon = StatusIcon::new(&chevron, theme.colors.muted);
     let count = (!open).then(|| closed.to_string());
-    let cell = cell_style(theme, CellState::Normal, content_text(theme));
+    let hovered = CellState::of(false, app.todo_history_hovered());
+    let cell = cell_style(theme, hovered, content_text(theme));
     list_row_with_detail(room, 0, icon, (HISTORY, count.as_deref()), cell, None)
 }
 

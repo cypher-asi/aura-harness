@@ -315,7 +315,7 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
     detail::render_detail_view(frame, chat, app, theme);
     app.track_selection(frame.buffer_mut());
     if let Some(selection) = app.selection() {
-        selection.highlight(frame.buffer_mut());
+        selection.highlight(frame.buffer_mut(), theme);
     }
 }
 

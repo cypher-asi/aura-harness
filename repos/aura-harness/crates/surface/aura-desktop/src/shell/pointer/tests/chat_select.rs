@@ -259,17 +259,22 @@ fn a_press_in_the_grid_drops_the_chats_selection() {
 }
 
 #[test]
-fn the_selected_text_is_shaded_in_the_accent() {
+fn the_selected_text_is_black_on_the_accent() {
     let mut stage = native();
     let accent = crate::geom::rgba(stage.shell.palette.accent);
-    let shaded = |stage: &mut Stage| {
+    let ink = crate::geom::rgba(stage.shell.palette.on_text_selection);
+    let painted = |stage: &mut Stage| {
         stage.shell.dirty = true;
         let scene = stage.shell.frame(stage.now).clone();
-        (scene.quads.iter())
-            .filter(|quad| quad.color[..3] == accent[..3] && quad.color[3] < 255)
-            .count()
+        let fills = (scene.quads.iter())
+            .filter(|quad| quad.fill == crate::scene::Fill::Solid && quad.color == accent)
+            .count();
+        let inked = (scene.quads.iter())
+            .filter(|quad| quad.fill == crate::scene::Fill::Mask && quad.color[..3] == ink[..3])
+            .count();
+        (fills, inked)
     };
-    let before = shaded(&mut stage);
+    let before = painted(&mut stage);
     let (start, text) = paragraph(&stage, 1, 0);
     drag(
         &mut stage,
@@ -279,7 +284,9 @@ fn the_selected_text_is_shaded_in_the_accent() {
             ..start
         },
     );
-    assert!(shaded(&mut stage) > before, "a shade under the words");
+    let after = painted(&mut stage);
+    assert!(after.0 > before.0, "the accent under the words");
+    assert!(after.1 > before.1, "the words in black on it");
 }
 
 #[test]
