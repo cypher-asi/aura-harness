@@ -374,6 +374,22 @@ pub fn fold_chevron(open: bool, icons: bool, theme: &Theme) -> StatusIcon {
     StatusIcon::new(icon.glyph(icons), design::icon_color(theme))
 }
 
+/// Whether `icon` is the chevron [`fold_chevron`] draws, either face, and
+/// then whether it points down: the row it leads is open. `None` for any
+/// other icon.
+#[must_use]
+pub fn fold_state(icon: &StatusIcon) -> Option<bool> {
+    let glyph = icon.glyph();
+    let is = |fold: Icon| glyph == fold.glyph(true) || glyph == fold.glyph(false);
+    if is(Icon::FoldOpen) {
+        Some(true)
+    } else if is(Icon::FoldClosed) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// The heading's row while its name is edited: `lead` (the chevron when
 /// it folds, else the blank icon column), then the typed text with the
 /// caret's cell lit, the text scrolled so the caret stays in view.

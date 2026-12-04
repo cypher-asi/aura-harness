@@ -16,6 +16,7 @@ mod chat;
 mod chat_folds;
 mod chat_select;
 mod dock;
+mod fold_motion;
 mod list_folds;
 mod lists;
 mod menus;

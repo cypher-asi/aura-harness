@@ -364,6 +364,19 @@ fn an_item_rows_fold_chevron_is_the_headings_in_the_icon_gray() {
     }
 }
 
+#[test]
+fn the_fold_chevron_says_whether_its_row_is_open() {
+    let theme = Theme::cyber();
+    for open in [true, false] {
+        for icons in [false, true] {
+            let chevron = fold_chevron(open, icons, &theme);
+            assert_eq!(fold_state(&chevron), Some(open), "{open} {icons}");
+        }
+    }
+    let dot = StatusIcon::new("●", Color::Reset);
+    assert_eq!(fold_state(&dot), None, "any other icon folds nothing");
+}
+
 fn drawer_heading() -> ListHeading {
     let toggle = Button::new(ButtonContent::Icon(Icon::Subtract), ButtonSize::Small);
     let more = Button::new(ButtonContent::Label("+4 more".into()), ButtonSize::Small);

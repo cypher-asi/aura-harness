@@ -97,12 +97,26 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these.
-- **Fold motion**: `surface/aura-desktop/src/shell/pointer/turn.rs` and
-  `fold.rs` turn a chevron and move its list over `FOLD`, eased by
-  `fold_progress`, for every heading whose chevron flips on a click.
-  `shell/pointer/tests/side_folds.rs` checks ACTIVE, ARCHIVED, an
-  archived day and INFO's sections all fold with it. A fold done from
-  the keyboard switches at once.
+- **Fold motion**: one component owns it. The collapsibles say what
+  they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
+  every foldable `ListHeading` and every item row with `fold_chevron`
+  that a side-panel list draws through `Body::draw_rows`, and every
+  drawer header drawn with `list_drawer::Header::draw` (the to-do
+  drawer and the queued-messages panel, with its `Show less` row), are
+  recorded as a `FoldControl` with how far they are open (`FoldExtent`:
+  folded, open, expanded, maximized). The desktop
+  (`surface/aura-desktop/src/shell/pointer/turn.rs` and `fold/`) starts
+  the one motion, `FOLD` eased by `fold_progress`, whenever a click
+  changes a control's extent, whatever its chevron did, and the rows
+  move from where the frame before the click painted them
+  (`paint/fold.rs`), so a list whose rows change height with it moves
+  too. A new collapsible drawn with these components animates with no
+  work of its own. A chevron that flips on a row no component records
+  still starts it. `shell/pointer/tests/fold_motion.rs` checks the
+  painted pixels for MEMBERS' ACTIVE, ARCHIVED and its days, INFO's
+  sections, an agent row with subagents, and every button of the
+  to-do drawer and the queue panel. A fold done from the keyboard
+  switches at once.
 
 ## Decisions
 

@@ -57,7 +57,7 @@ use crate::components::{
     detail_row, icon_lead, list_primary, Button, ButtonContent, StatusDot, StatusIcon, ROW_INSET,
 };
 use crate::design::ButtonSize;
-use crate::{App, Icon, Theme};
+use crate::{App, FoldExtent, Icon, Theme};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -173,8 +173,8 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     } else {
         len - shown
     };
-    let (line, cells) = header_line(app, inner.width, hidden, theme);
-    frame.render_widget(Paragraph::new(line), header);
+    let heading = heading(app, hidden, theme);
+    let cells = heading.draw(frame, app, (header, extent(app)), theme);
     let entries_bottom = inner
         .bottom()
         .saturating_sub(less_rows)
@@ -191,10 +191,12 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 }
 
 /// Draw `Show less` straight under the last entry drawn in `rows`, above
-/// `bottom`, while the panel is expanded, and return where it went.
+/// `bottom`, while the panel is expanded, and return where it went. A
+/// click on it takes the panel back to its first view, so it is part of
+/// the panel's collapsible.
 fn render_less(
     frame: &mut Frame,
-    app: &App,
+    app: &mut App,
     (header, rows, bottom): (Rect, &[QueueRowArea], u16),
     theme: &Theme,
 ) -> Option<Rect> {
@@ -215,7 +217,20 @@ fn render_less(
     let hovered = app.queue_hover() == Some(QueueSpot::Less);
     let line = list_drawer::show_less_line(hovered, theme);
     frame.render_widget(Paragraph::new(line), row);
+    list_drawer::note_drawer_hit(app, LABEL, (header, row), extent(app));
     Some(row)
+}
+
+/// How far the panel is open: folded to its header, expanded by `+N
+/// more`, or at its first view.
+fn extent(app: &App) -> FoldExtent {
+    if app.queue_collapsed() {
+        FoldExtent::Folded
+    } else if expanded(app) {
+        FoldExtent::Expanded
+    } else {
+        FoldExtent::Open
+    }
 }
 
 /// Draw the `shown` entries on screen under `header`, down to `bottom`,
@@ -251,14 +266,8 @@ fn render_entries(
 }
 
 /// `▾  QUEUE  3 queued · 2 from agents` at the left; at the right
-/// `+N more` while `hidden` entries are off screen, then the toggle. Also
-/// returns where `+N more` went.
-fn header_line(
-    app: &App,
-    width: u16,
-    hidden: usize,
-    theme: &Theme,
-) -> (Line<'static>, list_drawer::HeaderCells) {
+/// `+N more` while `hidden` entries are off screen, then the toggle.
+fn heading(app: &App, hidden: usize, theme: &Theme) -> list_drawer::Header {
     let colors = &theme.colors;
     let open = !app.queue_collapsed();
     let mut detail = vec![Span::styled(
@@ -273,15 +282,14 @@ fn header_line(
     }
     let toggle_hovered = app.queue_hover() == Some(QueueSpot::Header);
     let more_hovered = app.queue_hover() == Some(QueueSpot::More);
-    let header = list_drawer::Header {
+    list_drawer::Header {
         label: LABEL,
         open,
         detail,
         more: (hidden > 0).then_some((list_drawer::Toggle::More(hidden), more_hovered)),
         buttons: vec![list_drawer::fold_button(open, toggle_hovered)],
         hosted: app.host_icons(),
-    };
-    header.line(width, theme)
+    }
 }
 
 fn row_look(app: &App, index: usize, id: u64) -> RowLook {

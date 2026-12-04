@@ -1,17 +1,21 @@
 //! A fold chevron turning on a click, and the list under it opening or
-//! closing with the turn. When a click on a grid row flips the arrow on
-//! it between `▸` and `▾`, or between Carbon's fold icons where a heading
-//! writes them, the window draws the chevron turning from the one to the
-//! other over [`TURN`], easing out ([`eased`]), and the list opens or
-//! closes in step, instead of switching at once. A busy agent's spinner
-//! stands in for its fold marker, so a click that folds it has no arrow
-//! to turn; the rows under it open or close the same way. Rows folded
-//! with keys switch at once.
+//! closing with the turn. A click that changes how far a collapsible is
+//! open, as the component drawing it records ([`FoldControl`]), moves
+//! the rows around it over [`TURN`], easing out ([`eased`]), whether a
+//! chevron flipped or a drawer's `+N more`, `less`, maximize or `Show
+//! less` did it. When a click on a grid row flips the arrow on it between
+//! `▸` and `▾`, or between Carbon's fold icons where a heading writes
+//! them, the window also draws the chevron turning from the one to the
+//! other, and a row no component records still opens or closes on the
+//! flip. A busy agent's spinner stands in for its fold marker, so a click
+//! that folds it has no arrow to turn; the rows under it open or close
+//! the same way. Rows folded with keys switch at once.
 
 use super::fold::{likeness, spinner, ListFold, Prior};
 use crate::paint::{eased, Fold, TURN};
 use crate::shapes;
 use crate::shell::Shell;
+use aura_ui_terminal::FoldControl;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
 use std::cmp::Reverse;
@@ -30,6 +34,8 @@ struct Press {
     /// The press landed on a fold marker: an arrow, or the spinner that
     /// stands in for one on a busy agent
     on_marker: bool,
+    /// The collapsible the press landed on, as it was drawn then
+    control: Option<FoldControl>,
     at: Instant,
 }
 
@@ -111,10 +117,12 @@ impl Shell {
                 let symbol = shown.symbol();
                 arrow(symbol).is_some() || spinner(symbol)
             });
+        let control = self.tabs.front().tui.fold_control_at(cell);
         self.pointer.turning.press = Some(Press {
             cell,
             arrows,
             on_marker,
+            control,
             at: now,
         });
     }
@@ -125,29 +133,7 @@ impl Shell {
     /// part way round in its cell until it is done.
     pub(in crate::shell) fn turn_chevrons(&mut self, now: Instant, prior: Option<&Prior>) {
         if let Some(press) = self.pointer.turning.press.take() {
-            let flipped = self.flipped(&press, prior);
-            if let Some((cell, opens)) = flipped {
-                let under_way = self.pointer.turning.turn.filter(|turn| turn.cell == cell);
-                let from =
-                    under_way.map_or(if opens { 0.0 } else { 90.0 }, |turn| turn.degrees(now));
-                self.pointer.turning.turn = Some(Turn {
-                    cell,
-                    from,
-                    to: if opens { 90.0 } else { 0.0 },
-                    started: now,
-                });
-            }
-            let marker = flipped
-                .map(|(cell, _)| cell)
-                .or_else(|| press.on_marker.then_some(press.cell));
-            let fold = marker
-                .zip(prior)
-                .and_then(|(at, prior)| ListFold::build(self, prior, at, press.cell.y));
-            if flipped.is_some() || fold.is_some() {
-                self.pointer.turning.fold = fold.map(|fold| (fold, now));
-            } else if now.saturating_duration_since(press.at) < WATCH {
-                self.pointer.turning.press = Some(press);
-            }
+            self.follow_press(press, now, prior);
         }
         let turning = &mut self.pointer.turning;
         let running = |started: Instant| now.saturating_duration_since(started) < TURN;
@@ -156,6 +142,52 @@ impl Shell {
         if let Some(turn) = turning.turn {
             self.draw_turn(turn, now);
         }
+    }
+
+    /// What the watched `press` did by the draw at `now`: the collapsible
+    /// it landed on opened, closed, expanded or shrank, or an arrow on its
+    /// row flipped. Either moves the rows around it from where `prior` had
+    /// them; a flipped arrow turns. A press that did neither yet is
+    /// watched a while longer.
+    fn follow_press(&mut self, press: Press, now: Instant, prior: Option<&Prior>) {
+        let flipped = self.flipped(&press, prior);
+        if let Some((cell, opens)) = flipped {
+            let under_way = self.pointer.turning.turn.filter(|turn| turn.cell == cell);
+            let from = under_way.map_or(if opens { 0.0 } else { 90.0 }, |turn| turn.degrees(now));
+            self.pointer.turning.turn = Some(Turn {
+                cell,
+                from,
+                to: if opens { 90.0 } else { 0.0 },
+                started: now,
+            });
+        }
+        let changed = self.changed_control(&press);
+        let (marker, from) = match changed {
+            Some((at, from)) => (Some(at), from),
+            None => {
+                let marker = flipped
+                    .map(|(cell, _)| cell)
+                    .or_else(|| press.on_marker.then_some(press.cell));
+                (marker, press.cell.y)
+            }
+        };
+        let fold = marker
+            .zip(prior)
+            .and_then(|(at, prior)| ListFold::build(self, prior, at, from));
+        if flipped.is_some() || changed.is_some() || fold.is_some() {
+            self.pointer.turning.fold = fold.map(|fold| (fold, now));
+        } else if now.saturating_duration_since(press.at) < WATCH {
+            self.pointer.turning.press = Some(press);
+        }
+    }
+
+    /// Where the collapsible `press` landed on is now, and the row it was
+    /// on, when the press changed how far it is open: the component that
+    /// draws it says so ([`FoldControl`]), whatever its chevron did.
+    fn changed_control(&self, press: &Press) -> Option<(Position, u16)> {
+        let was = press.control?;
+        let now = self.tabs.front().tui.fold_control(was.key)?;
+        (now.extent != was.extent).then_some((now.anchor, was.anchor.y))
     }
 
     /// Draw `turn`'s chevron part way round at `now`, in the face of the

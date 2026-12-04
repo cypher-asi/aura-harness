@@ -25,14 +25,16 @@
 //! ([`show_less_line`]) under the items (the queued-messages panel).
 //!
 //! Each drawer says what its items are and does what a click asks; the
-//! drawing and the hit areas are this module's.
+//! drawing and the hit areas are this module's. [`Header::draw`] also
+//! records the drawer as a collapsible ([`crate::FoldControl`]) with how
+//! far it is open, so a front end animates whatever its buttons do.
 
 use super::text::display_width;
 use crate::components::{icon_lead, Button, ButtonContent, ListHeading, StatusIcon};
 use crate::design::{ButtonSize, NAME_COLUMN, ROW_INSET};
-use crate::{Icon, Theme};
+use crate::{App, FoldControl, FoldExtent, FoldKey, Icon, Theme};
 use ratatui::{
-    layout::Rect,
+    layout::{Position, Rect},
     style::{Color, Style},
     text::{Line, Span},
     widgets::Paragraph,
@@ -182,7 +184,46 @@ impl Header {
         cells.buttons = columns.collect();
         (heading.title(usize::from(width), theme), cells)
     }
+
+    /// Draw the header on `row`, the drawer being `extent` open, and
+    /// record it as a collapsible ([`crate::FoldControl`]) clicked anywhere
+    /// on its row, so a front end animates whatever its fold toggle,
+    /// `+N more`, `less` or other buttons do to the drawer. Returns where
+    /// its parts went, as [`Self::line`].
+    pub(crate) fn draw(
+        self,
+        frame: &mut Frame,
+        app: &mut App,
+        (row, extent): (Rect, FoldExtent),
+        theme: &Theme,
+    ) -> HeaderCells {
+        let label = self.label;
+        let (line, cells) = self.line(row.width, theme);
+        frame.render_widget(Paragraph::new(line), row);
+        note_drawer_hit(app, label, (row, row), extent);
+        cells
+    }
 }
+
+/// Record `hit` as more of the drawer reading `label`, whose header is on
+/// `header`, `extent` open: a click there, as on `Show less`, may change
+/// how far the drawer is open.
+pub(crate) fn note_drawer_hit(
+    app: &mut App,
+    label: &str,
+    (header, hit): (Rect, Rect),
+    extent: FoldExtent,
+) {
+    app.note_fold_control(FoldControl {
+        key: FoldKey::new(DRAWERS, label, 0),
+        hit,
+        anchor: Position::new(header.x, header.y),
+        extent,
+    });
+}
+
+/// The scope of the drawers' fold keys: none is in a panel's tab.
+const DRAWERS: &str = "drawer";
 
 /// The header's columns `(x, width)` on `header`'s row, as a cell.
 pub(crate) fn cell_at(header: Rect, (x, width): (u16, u16)) -> Rect {
