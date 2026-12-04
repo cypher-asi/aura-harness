@@ -66,11 +66,22 @@ fn find(rows: &[String], needle: &str) -> usize {
 }
 
 #[test]
+fn the_panel_is_headed_with_its_runner_instances_code() {
+    use crate::events::{ProgrammedAgent, ProgrammedInstance, UiCommand};
+    let mut app = panel_app();
+    let mut instance = ProgrammedInstance::new(ProgrammedAgent::MergeRunner, "MRU3", "/r", "zode");
+    instance.channels = vec!["c1".to_string()];
+    app.process_command(UiCommand::SetProgrammedInstances(vec![instance]));
+    let rows = render_rows_sized(&mut app, 140, 60);
+    find(&rows, "MRU3 · PROGRAMMED · #ZODE");
+}
+
+#[test]
 fn test_the_panel_says_what_runs_where_what_waits_and_what_happened() {
     let mut app = panel_app();
     let rows = render_rows_sized(&mut app, 140, 60);
     find(&rows, "MERGE RUNNER");
-    find(&rows, "MQ · SYSTEM · #ZODE");
+    find(&rows, "MRU · PROGRAMMED · #ZODE");
     find(&rows, "Merges are tested and land on the cloud runner");
     let now = find(&rows, "Now");
     assert!(rows[now].contains("q3 lexer"), "{}", rows[now]);

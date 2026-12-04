@@ -63,7 +63,7 @@ pub struct Tabs {
     /// Every process of the session, as last listed.
     processes: Vec<ProcessSummary>,
     /// The latest of each list all tabs show whole, for tabs opened later.
-    lists: [Option<UiCommand>; 6],
+    lists: [Option<UiCommand>; 7],
     /// The session's active agent, as it last reported.
     session_active: String,
     /// Agent the session was asked to make active and hasn't confirmed.
@@ -97,7 +97,7 @@ impl Tabs {
             agents: Vec::new(),
             projects: Vec::new(),
             processes: Vec::new(),
-            lists: [None, None, None, None, None, None],
+            lists: [None, None, None, None, None, None, None],
             session_active: String::new(),
             focus_sent: None,
             opening: false,

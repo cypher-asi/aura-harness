@@ -212,13 +212,11 @@ pub enum UiEvent {
     /// The editor opened by [`UiCommand::OpenEditor`] exited
     DefinitionEdited(PathBuf),
 
-    /// User submitted login credentials from the TUI
-    LoginCredentials {
-        /// Email address
-        email: String,
-        /// Password
-        password: String,
-    },
+    /// User asked something of a programmed agent's instance in AGENTS
+    Programmed(crate::events::ProgrammedAction),
+
+    /// User submitted login credentials (email, password) from the TUI
+    LoginCredentials { email: String, password: String },
 
     /// User requested zOS logout
     Logout,

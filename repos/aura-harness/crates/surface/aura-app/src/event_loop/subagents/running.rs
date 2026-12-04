@@ -156,6 +156,12 @@ impl AgentHub {
             .commands
             .send(UiCommand::SetAgentDefinitions(summaries))
             .await;
+        // Their codes follow the letters the definitions reserved.
+        let instances = crate::event_loop::programmed::all();
+        let _ = self
+            .commands
+            .send(UiCommand::SetProgrammedInstances(instances))
+            .await;
     }
 
     /// Sessions of spawns that finished since the last call.

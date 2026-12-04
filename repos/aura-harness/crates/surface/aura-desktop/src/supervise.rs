@@ -120,7 +120,7 @@ impl Crashes {
 #[cfg(unix)]
 mod unix {
     use super::{end_of, how_it_ended, passed, Crashes, End, SUPERVISED};
-    use aura_app::app_log::watchdog::{LAST_END, RESTARTED_AT, RESTARTS};
+    use aura_app::app_log::watchdog::{LAST_END, RESTARTED_AT, RESTARTS, STARTED_AT};
     use rustix::process::{kill_process, Pid, Signal};
     use serde_json::json;
     use std::path::{Path, PathBuf};
@@ -143,9 +143,11 @@ mod unix {
             .enable_all()
             .build()
             .ok()?;
-        let child = spawn(&exe, None).ok()?;
+        let started = now_ms();
+        let child = spawn(&exe, started, None).ok()?;
         let home = aura_config::AuraHome::resolve().ok().map(|home| home.path);
-        Some(runtime.block_on(Supervisor { exe, home }.run(child)))
+        let supervisor = Supervisor { exe, home, started };
+        Some(runtime.block_on(supervisor.run(child)))
     }
 
     /// This binary: Linux names one replaced since it started
@@ -159,21 +161,27 @@ mod unix {
         Some(replaced.unwrap_or(exe))
     }
 
-    /// Start the app; `again` is how many times it was started again and
-    /// how its last run ended, which its supervisor member shows.
-    fn spawn(exe: &Path, again: Option<(u32, &str)>) -> std::io::Result<Child> {
+    /// Now, in Unix milliseconds.
+    fn now_ms() -> u128 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis())
+    }
+
+    /// Start the app for a supervisor that started at `started` (Unix
+    /// ms); `again` is how many times it was started again and how its
+    /// last run ended, which its supervisor instance shows.
+    fn spawn(exe: &Path, started: u128, again: Option<(u32, &str)>) -> std::io::Result<Child> {
         let mut command = Command::new(exe);
         command
             .args(std::env::args_os().skip(1))
-            .env(SUPERVISED, "1");
+            .env(SUPERVISED, "1")
+            .env(STARTED_AT, started.to_string());
         if let Some((restarts, how)) = again {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |since| since.as_millis());
             command
                 .env(RESTARTS, restarts.to_string())
                 .env(LAST_END, how)
-                .env(RESTARTED_AT, now.to_string());
+                .env(RESTARTED_AT, now_ms().to_string());
         }
         command.spawn()
     }
@@ -230,6 +238,8 @@ mod unix {
     struct Supervisor {
         exe: PathBuf,
         home: Option<PathBuf>,
+        /// When it started, in Unix milliseconds
+        started: u128,
     }
 
     impl Supervisor {
@@ -268,7 +278,7 @@ mod unix {
                                 _ = watch.stops.next() => return exit,
                             }
                             restarts += 1;
-                            match spawn(&self.exe, Some((restarts, &how_it_ended(code, signal)))) {
+                            match self.again(restarts, &how_it_ended(code, signal)) {
                                 Ok(next) => {
                                     child = next;
                                     continue;
@@ -282,6 +292,11 @@ mod unix {
                 self.journal("app_gave_up", status, ran, json!({"why": why}));
                 return exit;
             }
+        }
+
+        /// Start the app again, the `restarts`th time, after it `how` ended.
+        fn again(&self, restarts: u32, how: &str) -> std::io::Result<Child> {
+            spawn(&self.exe, self.started, Some((restarts, how)))
         }
 
         fn journal(&self, event: &str, status: ExitStatus, ran: Duration, more: serde_json::Value) {

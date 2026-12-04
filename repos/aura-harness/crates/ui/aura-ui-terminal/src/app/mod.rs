@@ -378,6 +378,8 @@ pub struct App {
     /// Permanent agents, the highlighted row in the roster (one past the
     /// last agent is the search row's "+") and its first visible row
     pub(super) definitions: ListState<AgentDefinitionSummary>,
+    /// The programmed agents' running instances (`apps::programmed`)
+    pub(super) programmed: Vec<crate::events::ProgrammedInstance>,
     /// Archived agents, each followed by the agents under it; the
     /// highlighted one, and the first visible row of the Archive
     pub(super) archived: ListState<AgentSummary>,

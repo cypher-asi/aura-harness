@@ -34,7 +34,7 @@ use super::header::HeaderInfo;
 use crate::app::RunnerPanel;
 use crate::components::{Info, Value};
 use crate::events::{
-    pr_number, MergeEntryView, MergeQueueView, MergeStateView, RunOutputView, SystemMember,
+    pr_number, MergeEntryView, MergeQueueView, MergeStateView, ProgrammedAgent, RunOutputView,
 };
 use crate::{App, Theme};
 use ratatui::style::Style;
@@ -59,9 +59,14 @@ pub(super) fn runner_header(
         .filter(|channel| channel.id == panel.channel_id)
         .map(|channel| format!(" · #{}", channel.slug))
         .unwrap_or_default();
-    let code = SystemMember::MergeRunner.code();
+    let runner = ProgrammedAgent::MergeRunner;
+    let code = app
+        .programmed_instance_in(runner, &panel.channel_id)
+        .map_or(runner.preferred_abbreviation(), |instance| {
+            instance.code.as_str()
+        });
     let info = HeaderInfo {
-        text: format!("{code} · system{slug}").to_uppercase(),
+        text: format!("{code} · programmed{slug}").to_uppercase(),
         short: code.to_string(),
         color: theme.colors.muted,
     };

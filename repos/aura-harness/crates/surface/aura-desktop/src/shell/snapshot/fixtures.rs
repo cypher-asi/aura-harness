@@ -194,6 +194,7 @@ pub fn seed(h: &mut Stage) {
             name: "reviewer".into(),
             description: "Reviews a diff for bugs and missing tests.".into(),
             abbreviation: None,
+            programmed: None,
         }]),
         UiCommand::SetApiStatus {
             url: Some("http://127.0.0.1:8787".into()),
