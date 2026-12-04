@@ -287,7 +287,8 @@ impl ListItem {
             .bg
             .map_or_else(Style::default, |bg| Style::default().bg(bg));
         if self.state == CellState::Selected {
-            Span::styled(button.text(self.icons), fill.fg(theme.colors.on_selection))
+            let style = button.marked(fill.fg(theme.colors.on_selection));
+            Span::styled(button.text(self.icons), style)
         } else {
             button.span(theme, self.icons, fill)
         }
@@ -296,10 +297,11 @@ impl ListItem {
     /// The style of `button` on this row: the design system's button,
     /// lit under the pointer, or the selection's color on a selected row.
     fn item_button_style(&self, button: ItemButton, theme: &Theme) -> Style {
+        let drawn = button.kind.button().with_hover(button.hovered);
         if self.state == CellState::Selected {
-            Style::default().fg(theme.colors.on_selection)
+            drawn.marked(Style::default().fg(theme.colors.on_selection))
         } else {
-            button.kind.button().with_hover(button.hovered).style(theme)
+            drawn.style(theme)
         }
     }
 

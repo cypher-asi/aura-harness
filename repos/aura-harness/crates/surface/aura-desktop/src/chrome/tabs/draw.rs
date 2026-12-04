@@ -1,8 +1,9 @@
-//! The tabs as quads: their boxes and labels or icons, and the accent
-//! border swiping between them.
+//! The tabs as quads: the labelled tabs' boxes and labels and the accent
+//! border swiping between them, and the icon tabs as borderless icon
+//! buttons.
 
 use super::TabStrip;
-use crate::chrome::quads::Pen;
+use crate::chrome::quads::{icon_box, Pen};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::scene::{fill, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in};
@@ -35,7 +36,10 @@ impl TabStrip {
         }
         for (rect, tab) in self.icons() {
             let rect = lowered(rect, pen);
-            let ink = self.tab_box(&mut out.under, rect, (tab, hover), pen);
+            // An icon tab is an icon button: no border, the accent swipe
+            // only lights the labelled tabs' borders.
+            let lit = (self.active == Some(tab), hover == Some(tab));
+            let ink = icon_box(&mut out.under, rect, lit, &pen.palette);
             // The agents panel's ARCHIVE box, INTEGRATIONS plug and BENCH
             // tools, or HOST's computer, the side panel's.
             let icon = match tab {

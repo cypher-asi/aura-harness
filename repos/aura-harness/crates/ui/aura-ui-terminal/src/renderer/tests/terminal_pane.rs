@@ -42,7 +42,7 @@ fn test_pane_shows_the_running_command_and_the_prompt_under_it() {
     let typed: String = rows[command + 1].chars().skip(chat_left + 3).collect();
     assert!(typed.starts_with("[u@h d]$ "), "{:?}", rows[command + 1]);
     assert!(
-        typed.contains("■ Stop"),
+        typed.contains(" ■  │"),
         "the running command stops here: {typed:?}"
     );
 }

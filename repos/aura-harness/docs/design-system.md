@@ -29,7 +29,8 @@ which re-exports the rest.
 | `IconSize::Large` | 4 columns, a blank on each side; 16 px with 1 px lines, smaller in a tight box | Bars and large buttons. `IconSize::pixels` is `shapes::icon::boxed_size`. |
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
 | `ButtonSize::Large` | padding 2 columns each side, one row | Buttons in a bar, dialog or page header. |
-| `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid; the desktop draws the icon at `IconSize::Small.pixels` | Icon-only buttons such as the dock's. |
+| `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid | Icon-only buttons such as the dock's. The desktop draws it as every icon button, the `icon_button_side` square. |
+| `icon_button_side(cell_h)` | `round(cell_h * 1.25)`: 23 px at the default font | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle and no border. From the font's cell, so a taller list row keeps it. |
 | `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
@@ -68,6 +69,15 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`ButtonSize::Square`): its text is the icon's `IconView` Small, the
   glyph and the blank cell the desktop draws it across, with no padding,
   and it lights with the same hover fill. The dock's icons are these.
+  An icon-only button (`ButtonContent::Icon`, or a lone `Mark`), at any
+  size, marks its cells through `Button::style` (`Button::mark`, an
+  underline color no theme uses): its width and the column of its
+  glyph. The desktop reads the mark (`icon_button_mark`) and draws the
+  button as the `icon_button_side` square centred on its cells, filled
+  only while lit, its icon in the middle in the cells' color; the
+  renderer clears the marks for a terminal
+  (`clear_icon_button_marks`), which shows the cells. A caller that
+  colors a button itself keeps the mark with `Button::marked`.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
   `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
   reads `⧉`, then `✓`. Both states take the same columns. The app side
@@ -197,8 +207,20 @@ These were open questions, settled here. Change them here first.
 - The app header's side toggle, the attach `+` and Stop keep their
   glyphs in the columns they had; the button's padding takes the blank
   that used to sit beside them, so each hit area grew by its padding
-  (the attach button is three columns, Stop eight). A front end that
+  (the attach button and Stop are three columns each). A front end that
   draws icons still draws the `+` across its cell and the next.
+- Every icon button in the desktop is one square, the window title
+  bar's: `icon_button_side`, 23 px at the default font, with a 16 px
+  icon in the middle, whatever the button's columns or size in the grid
+  (dock, queue, drawers, input, rows, headings). Grid footprints in
+  columns do not change, so terminal layouts and hit areas stay as
+  they were. The panel bars' expand (maximize/restore) box was already
+  the square; it, the close and `*` boxes and the icon tabs lose their
+  border and light with the title bar's hover fill, a shown icon tab
+  and an on `*` box in the accent. The labelled tabs and the title box
+  keep their outlines.
+- Stop is an icon alone, `■`, a small icon button of three columns like
+  the attach `+`, in the failure red.
 - The chat panel's view header titles (`renderer/detail/`: a process's
   kind, a status in capitals) are a bar's title and status in the
   status's color, not list headings, so they keep their colors.

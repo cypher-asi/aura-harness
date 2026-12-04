@@ -160,7 +160,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
     both in red. Other harness notes keep `* ` in `muted`.
 
   The red is `failure_color(theme)` (`renderer/mod.rs`), the one the
-  input's `■ Stop` is drawn in, never a red of its own. Any new way an
+  input's `■` stop button is drawn in, never a red of its own. Any new way an
   agent fails uses it and the same red dot.
 - **Waiting for sign-in**: an agent the model refused for its sign-in
   (a 401, or a 403 that isn't Cloudflare's) is paused, not failed: its
@@ -957,7 +957,7 @@ under a fold arrow, then the timeline, newest first.
   next command is typed, highlighted as a command, on the row after the
   last line, lined up with the output. Once the output fills the body it
   scrolls up and the prompt keeps the body's last rows. While a command
-  runs, `■ Stop` sits at the prompt row's right end. A view over the chat
+  runs, the stop button, `■` alone, sits at the prompt row's right end. A view over the chat
   brings the input box back for as long as it covers the terminal.
 
 ```text

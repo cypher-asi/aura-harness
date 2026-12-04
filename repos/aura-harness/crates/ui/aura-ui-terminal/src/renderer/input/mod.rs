@@ -15,7 +15,7 @@
 //! the right end of the first row, and the text wraps before it:
 //!
 //! ```text
-//! │  →  Add a follow-up            ■ Stop  │
+//! │  →  Add a follow-up                 ■  │
 //! ```
 //!
 //! In the terminal the prompt has no box: it follows the output in the
@@ -76,12 +76,12 @@ const FOLLOW_UP_PLACEHOLDER: &str = "Add a follow-up";
 /// No gap: the placeholder starts where typed text does, the same column
 /// as a plan name and a to-do title.
 const PLACEHOLDER_GAP: u16 = 0;
-/// The button that stops the running turn: the stop icon, the front
-/// end's own when it draws icons itself, and `Stop`, a small [`Button`]
-/// lit while `hovered`. It takes the same columns either way.
+/// The button that stops the running turn: the stop icon alone, the
+/// front end's own when it draws icons itself, a small icon [`Button`]
+/// like the attach button, lit while `hovered`. It takes the same
+/// columns either way.
 fn stop_button(hovered: bool) -> Button {
-    let content = ButtonContent::IconLabel(Icon::Stop, "Stop".to_owned());
-    Button::new(content, ButtonSize::Small).with_hover(hovered)
+    Button::new(ButtonContent::Icon(Icon::Stop), ButtonSize::Small).with_hover(hovered)
 }
 
 /// The attach button, the `+` that asks for files: a small [`Button`]

@@ -9,11 +9,16 @@
 //! bar over a view that closes, such as a file shown over the chat, ends
 //! in a close box; a panel that expands to fill the window has an expand
 //! box left of it. A panel whose lists can show the whole project's items
-//! rather than the active agent's ends in a `*` box, outlined like a shown
-//! tab while it is on, left of its expand box. A tab shown as its icon,
-//! HOST's computer or the agents panel's ARCHIVE box, INTEGRATIONS plug
-//! and BENCH tools, has a square box left of that, lit as the other tabs
-//! are: Carbon's outline centred in it.
+//! rather than the active agent's ends in a `*` box, in the accent while
+//! it is on, left of its expand box. A tab shown as its icon, HOST's
+//! computer or the agents panel's ARCHIVE box, INTEGRATIONS plug and
+//! BENCH tools, has a square box left of that: Carbon's outline centred
+//! in it, in the accent while shown.
+//!
+//! The close, expand and `*` boxes and the icon tabs are icon buttons
+//! (`quads::icon_box`): the design system's square
+//! (`aura_ui::design::icon_button_side`), the window title bar's size,
+//! with no border, filled under the pointer as the title bar's boxes are.
 //!
 //! The dividers between panels live here too: bands over the gap between
 //! two panels and the border right of it, which drag to move the border.
