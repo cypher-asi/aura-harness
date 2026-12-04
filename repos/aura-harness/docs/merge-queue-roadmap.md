@@ -119,9 +119,10 @@ only by the 5-minute git timeout) went with item 5.
 | 401s | Two queues of one repo, each rewriting the token | One queue per repo (RUS292) |
 | "interrupted N times while merging" | Planned stops count as crashes | Planned stops put the run back uncharged (3.3, RUS313) |
 | q874 merged three times on one main | A retry after the unfenced push of the tested merge onto the PR branch merged that merge again (confirmed, 3.4) | Fixed by item 5 (RUS312): main only is pushed |
+| q883 merged twice on one main | The same nesting, by a runner still on a build from before q881 (3.4) | Upgrade the runner; a queue-made branch tip is now unwrapped, and every merge is rebuilt the same (3.4, RUS318) |
 | Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain |
 
-Five of the nine are the two queues disagreeing.
+Five of the ten are the two queues disagreeing.
 
 ## 2. Simplify: the cloud runner is the only owner
 
@@ -328,7 +329,7 @@ app's own); after them, three crashes still fail it; an abort still
 counts; a landing under way at a stop is recorded merged; a merge under
 way runs on to its checks, then waits uncharged.
 
-### 3.4 Every landing step can be resumed (likely, medium cost)
+### 3.4 Every landing step can be resumed (done, RUS318)
 
 **Failure.** The landing wasn't idempotent. After the tested merge was
 pushed onto the PR branch, a retry merged main into the queue's own
@@ -353,12 +354,39 @@ every trigger harmless: a retry merges the agent's head again, so it
 can't nest. Test: `pull_requests::a_landing_tried_again_after_main_moved_merges_the_agents_head_once`
 fails on the old code exactly as q874 did.
 
-**Fix, the rest.** Make each step a pure function of `(target, heads)`
-that can be redone: build the merge deterministically (fixed author and
-committer dates from the inputs, so the same inputs give the same sha),
-find an existing tested merge of the same inputs before building one. A
-run cut off anywhere then either finds its head on main (recorded
-merged, as today) or starts over at the same commit.
+**Done (RUS318): the merge is built deterministically.** The queue's
+merge commit is now a function of `(target tip, agent head, entry)`
+alone (`integrate/stamp.rs`): `git merge`, the mechanical resolution of
+generated files and the moved-roots fix only decide its tree; the
+commit is then written with `commit-tree`, parents the target's tip (or
+the batch chain so far) then the agent's head, the queue as committer,
+the credited agent (or the queue) as author, both dates the later
+parent's committer time, never signed, and the fixed message with its
+`Aura-Queue-Entry` trailer. A run cut off anywhere now either finds its
+head on main and records the merge that took it in (`landing_of`, not
+main's tip, which may have moved on), or rebuilds the identical commit.
+A branch tip the queue made is never merged again: it is unwrapped to
+the agent's own head under it (`integrate/agent_head.rs`) and its PR
+closed with a comment once that head landed. Tests:
+`reproducible_landing::two_runs_of_one_landing_build_the_same_merge_commit`,
+`::a_retry_after_a_cut_off_run_records_its_own_merge_on_main`,
+`::a_push_whose_reply_was_lost_is_recorded_without_a_second_merge` and
+`::a_queue_merge_on_the_branch_lands_the_agents_own_head_once`; the
+first, second and fourth fail on the old code.
+
+**Finding (RUS318): q883's two merges were an old runner build, not a
+gap in item 5.** Main has `128974a` (04:56:18), the merge of main
+`b68cd03` (q881) with the agent's head `797e48d`, then `5028ea3`
+(04:59:32), the merge of the same `b68cd03` with `128974a`, with the
+same tree: q874's nesting. PR #467's timeline shows the queue
+committing both onto the branch, and GitHub took `5028ea3` as the PR's
+head and merge commit. Only the branch push item 5 removed did that;
+q881 had landed at 04:51:57, minutes before, while the runner upgrades
+every 6 h (`UPGRADE_EVERY`), and neither merge carries the
+`Aura-Queue-Entry` trailer q883 itself added. So the runner still ran a
+build from before q881: a runner must run a build at or after q881
+(`b68cd03`), and now this one, to be rid of it. The unwrap above makes
+even such a tip harmless.
 
 ### 3.5 Only the lease holder has side effects (unlikely, medium cost)
 
@@ -574,15 +602,6 @@ Each is the conventional, safe option; the user can change any of them.
   running already may be landing; it moves under systemd at its next
   start (the resize's reboot for a new runner, a wake, or the hub's
   restart of the node).
-- **The node under systemd gets the secret placeholders from a file**
-  (`/etc/aura/secrets.env`), saved from the exec session by the unit's
-  install and by every start the hub makes. Why: boxd gives its secret
-  placeholders only to exec sessions, so without the file a node systemd
-  started had no repository placeholder, and the hub's next claim
-  removed git's and `gh`'s login (found by reading item 4 before its
-  reboot check). Only `AURA_*` variables holding a `bxds_` placeholder
-  are saved, in a file only root reads, and a session with none leaves
-  the file as it was: never a real token, and never an emptied file.
 - **The clean stop marker is the saved put-back itself** (3.3), not a
   file of its own. Why: a stop that couldn't save it is treated as a
   crash, which is the safe side.
@@ -634,3 +653,26 @@ Each is the conventional, safe option; the user can change any of them.
   local queue without a forge lands that way; the runner's PR landings
   are always merge commits. While the hub lands (fallback), it lands
   under its own ids, as before; 2.4 removes that path.
+
+### Decisions made building 3.4
+
+- **The merge's dates are the later parent's committer time, not the
+  clock.** It is the newest moment the inputs name, so it never goes
+  back before either side, and it is the same on every run. A merge
+  therefore shows when its inputs were made, not when it landed; the
+  landing time is in the queue's history and on GitHub.
+- **No search for an existing tested merge.** Rebuilding gives the same
+  commit id, so a cut-off run simply starts over and lands that commit;
+  a merge already on main is found by the head being on main
+  (`landing_of`), as before.
+- **The message is always the canonical one.** A merge that conflicted
+  in generated files used to keep git's conflict message and the queue
+  as author; it now has the same subject, trailer and credited author
+  as any other merge.
+- **A branch tip the queue made is unwrapped, not restored.** The queue
+  follows such a tip's second parents (at most 8) to the first commit it
+  didn't make, lands that, and closes the PR with a comment; it never
+  pushes to the branch to put the agent's head back (item 5's rule). In
+  a batch such an entry leaves the chain and runs on its own.
+- **A fast-forward landing stays a fast-forward** (local queue without a
+  forge): it makes no commit, so there is nothing to rebuild.

@@ -43,8 +43,9 @@ impl GitIntegrator {
         // there is nothing to fetch, test or blame it for. A branch that
         // still exists takes the usual path, which also closes its PR.
         if let Some(tip) = self.landed_and_gone(entry).await {
+            let merged = self.landing_of(&entry.head, &tip).await;
             return RunOutcome::Merged {
-                merged: tip,
+                merged: merged.unwrap_or(tip),
                 note: format!(
                     "{} is on {} already; nothing to merge",
                     entry.short_head(),
