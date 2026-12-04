@@ -72,6 +72,62 @@ paths` instead of `nobody on it`, so the coordinator doesn't start two members o
 files and leave the merge queue a conflict. The coordinator's and leads' rules ask for
 `paths` on every todo.
 
+## What members post in the channel
+
+A channel's main chat is its coordinator's chat. Members post there too, under their own
+name and code, through the same post rows as the user's messages, so the user sees what
+happened without the coordinator relaying it. The rule keeps that chat short
+(`crates/surface/aura-app/src/event_loop/channels/surface/`):
+
+- **Posted:** a task's result when it is done (one or two plain sentences), a blocker, a
+  decision, something only the user can do, a finding that changes the plan or was
+  unexpected, and the member's work landing in or failing the merge queue.
+- **Not posted:** progress steps, tool output, logs, routine "starting" or "still working"
+  status, and the back-and-forth between a member and its coordinator.
+- **Style:** short and plain, like a teammate in Slack; at most one post per event, and never
+  the same news twice.
+
+Who posts what:
+
+- **A task's result** is posted by the harness. When a member's turn answers an assignment,
+  the opening one or two sentences of its report (headings, list markers and emphasis
+  dropped, at most 300 characters) go to the channel under its name. The rest of the report
+  goes only to its coordinator, whose reply opens with the exact text posted
+  (`Posted in the channel under RUS385: "..." Don't repeat it there.`).
+- **A merge outcome** is posted by the harness: `Landed in main: aura/x-rus385 (#12).`, or
+  `Didn't land in main: aura/x-rus385 (#12): <first line of why>.`
+- **A blocker, decision, needs-user item or finding** is posted by the member itself with
+  `post_to_channel {kind, text}`, mid-task. `kind` is one of `blocker`, `decision`,
+  `needs_user` or `finding`, so progress isn't an option. A cloud member calls it through its
+  hub, as it calls the app's integrations.
+
+The coordinator's rules tell it never to repeat what a member posted. It adds only what no
+member said (choices it made across members, overall status, what only the user can do).
+
+### Decisions
+
+These are the choices made for this rule. Each can be changed.
+
+- **Where it is enforced:** in both places. Members and the coordinator are told the rule in
+  their `<channel>` blocks, and every member post goes through a filter in the harness
+  (`surface::screen`). The filter refuses empty text, more than 300 characters, more than
+  two sentences, code fences or more than two lines, an opener that reads as progress or
+  status ("starting", "still working", "let me", "checking", "status:", ...), and a repeat of
+  one of the member's last 32 posts. Each refusal tells the member why.
+- **Which replies count as results:** only a finished reply to an **assignment**. Replies to
+  plain requests between agents are never posted, and neither is a report whose opening
+  breaks the rule (it reaches the coordinator as before).
+- **Stopped or failed work** is not posted as a result: the held-member notes already tell
+  the channel.
+- **Merge outcomes:** landings and real failures only. Cancelled entries (a person did it)
+  and entries a later push superseded are not posted. The line names the branch and the PR.
+- **Leads are excluded:** a lead's words go to its boss. The members under a lead post like
+  any other member.
+- **`post_to_channel` changes no file**, so it is allowed in plan mode (its mode class is
+  Invoke): a member planning its task can post a finding.
+- **The coordinator's reply opens with the posted text**, so it knows exactly what the
+  channel already has. Its channel activity digest lists member posts too.
+
 ## Built-in skills
 
 The skills the built-in agents use live in `crates/engine/aura-engine-registry/skills/`,

@@ -471,6 +471,11 @@ fn memory_tools_are_classed_so_planning_keeps_them() {
     for name in ["remember", "edit_memory", "forget"] {
         assert_eq!(tool_mode_class(name), Some(ToolModeClass::Invoke), "{name}");
     }
+    // A member's channel post changes no file either: planning may post.
+    assert_eq!(
+        tool_mode_class("post_to_channel"),
+        Some(ToolModeClass::Invoke)
+    );
 }
 
 #[test]

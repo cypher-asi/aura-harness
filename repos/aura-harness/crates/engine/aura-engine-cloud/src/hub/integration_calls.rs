@@ -8,6 +8,10 @@
 //! here, with the credential, limits and ledger the hub keeps, and
 //! answers on the same link.
 //!
+//! The app's own tools for cloud agents (a member's channel post) go the
+//! same way ([`CloudHub::set_app_tools`]): listed beside the
+//! integrations, and a call runs on whichever offers its tool.
+//!
 //! ## Invariants
 //!
 //! - A call runs only for the link's own agent, placed by the user
@@ -55,10 +59,14 @@ pub trait HubIntegrations: Send + Sync {
     ) -> Result<serde_json::Value, String>;
 }
 
-/// The hub's integrations and the calls each agent has running.
+/// The hub's integrations, the app's own hub tools, and the calls each
+/// agent has running.
 #[derive(Default)]
 pub(super) struct IntegrationCalls {
     integrations: Mutex<Option<Arc<dyn HubIntegrations>>>,
+    /// The app's own tools for cloud agents (a member's channel post):
+    /// run as integrations are, but credential-free
+    app_tools: Mutex<Option<Arc<dyn HubIntegrations>>>,
     in_flight: Mutex<HashMap<String, usize>>,
 }
 
@@ -91,17 +99,38 @@ impl CloudHub {
         self.integration_calls.integrations.lock().clone()
     }
 
-    /// The integration tools `hex`'s turn offers, but for `tools_off`:
-    /// none for an agent another user placed.
+    /// Run the app's own tools for cloud agents through `tools` from now
+    /// on, beside its integrations: listed in each turn and called the
+    /// same way.
+    pub fn set_app_tools(&self, tools: Arc<dyn HubIntegrations>) {
+        *self.integration_calls.app_tools.lock() = Some(tools);
+    }
+
+    fn app_tools(&self) -> Option<Arc<dyn HubIntegrations>> {
+        self.integration_calls.app_tools.lock().clone()
+    }
+
+    /// Where a call of `tool` for `hex` runs: the app's own tools when
+    /// they offer it, else the integrations.
+    fn source_of(&self, hex: &str, tool: &str) -> Option<Arc<dyn HubIntegrations>> {
+        let app = self
+            .app_tools()
+            .filter(|app| app.tools_for(hex).iter().any(|t| t.name == tool));
+        app.or_else(|| self.integrations())
+    }
+
+    /// The integration tools `hex`'s turn offers, but for `tools_off`,
+    /// with the app's own: none for an agent another user placed.
     #[must_use]
     pub fn integration_tools(&self, hex: &str, tools_off: &[String]) -> Vec<HubTool> {
-        let Some(integrations) = self.integrations() else {
-            return Vec::new();
-        };
         if !self.placed_by_current_user(hex) {
             return Vec::new();
         }
-        let mut tools = integrations.tools_for(hex);
+        let mut tools: Vec<HubTool> = [self.integrations(), self.app_tools()]
+            .into_iter()
+            .flatten()
+            .flat_map(|source| source.tools_for(hex))
+            .collect();
         tools.retain(|tool| !tools_off.contains(&tool.name));
         tools
     }
@@ -176,7 +205,7 @@ impl CloudHub {
             ));
         }
         let integrations = self
-            .integrations()
+            .source_of(hex, &call.tool)
             .ok_or_else(|| "the app has no integrations for cloud agents".to_string())?;
         let mut counts = self.integration_calls.in_flight.lock();
         let count = counts.entry(hex.to_string()).or_default();

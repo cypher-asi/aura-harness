@@ -83,20 +83,15 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "agent_lifecycle" | "run_task" | "start_dev_loop" | "pause_dev_loop"
         | "stop_dev_loop" => C::Spawn,
 
-        "list_specs"
-        | "get_spec"
-        | "list_tasks"
-        | "list_projects"
-        | "get_project"
-        | "check_budget"
-        | "get_task_context"
-        | "task_done"
-        | "submit_plan"
-        // The agent's own memories, kernel records: they change no file,
-        // so planning keeps them.
-        | "remember"
+        "list_specs" | "get_spec" | "list_tasks" | "list_projects" | "get_project"
+        | "check_budget" | "get_task_context" | "task_done" | "submit_plan" => C::Invoke,
+
+        // The agent's own memories (kernel records) and channel posts:
+        // they change no file, so planning keeps them.
+        "remember"
         | "edit_memory"
         | "forget"
+        | "post_to_channel"
         // Read-only lookups on the public web: Plan and Ask may research,
         // Debug stays offline.
         | "web_search"

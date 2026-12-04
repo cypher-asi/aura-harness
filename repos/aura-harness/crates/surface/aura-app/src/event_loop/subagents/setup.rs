@@ -338,7 +338,8 @@ impl AgentHub {
         workspace: &Path,
     ) -> (AgentLoopConfig, Vec<ToolDefinition>) {
         let top_level = lock(&self.registry).is_top_level_agent(agent_id);
-        let (mut config, tools) = self.ranked_turn(definition, workspace, top_level);
+        let (mut config, mut tools) = self.ranked_turn(definition, workspace, top_level);
+        crate::event_loop::channels::surface::offer_tool(self, agent_id, &mut tools);
         config.plan_limit_fallback = Some(self.status.plan_fallbacks.of(agent_id));
         if self.mode_of(agent_id) == PermissionMode::Plan {
             config.system_prompt.push_str("\n\n");
