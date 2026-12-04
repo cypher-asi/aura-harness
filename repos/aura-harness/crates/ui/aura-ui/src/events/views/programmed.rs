@@ -16,8 +16,14 @@ pub const SYSTEM_ID_PREFIX: &str = "system:";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProgrammedAgent {
-    /// Tests and lands a repo's merges, on its cloud runner or on this
-    /// computer, and gets a stuck runner going again
+    /// Does a repo's final merges onto its target, on its cloud machine
+    /// or on this computer: takes in the pushes, hands them to its merge
+    /// runners' lanes (or tests them itself without lanes) and alone
+    /// lands on the target
+    MergeLeader,
+    /// Owns one merge lane of a repo: tests the merges its leader assigns
+    /// it and lands those that pass on its lane branch, never on the
+    /// target
     MergeRunner,
     /// Starts the desktop app again after a crash or a freeze
     Supervisor,
@@ -25,12 +31,13 @@ pub enum ProgrammedAgent {
 
 impl ProgrammedAgent {
     /// Every programmed agent, in the order AGENTS and MEMBERS list them.
-    pub const ALL: [Self; 2] = [Self::MergeRunner, Self::Supervisor];
+    pub const ALL: [Self; 3] = [Self::MergeLeader, Self::MergeRunner, Self::Supervisor];
 
     /// Its definition's name, which no user definition may take.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::MergeLeader => "merge-leader",
             Self::MergeRunner => "merge-runner",
             Self::Supervisor => "supervisor",
         }
@@ -48,6 +55,7 @@ impl ProgrammedAgent {
     #[must_use]
     pub const fn preferred_abbreviation(self) -> &'static str {
         match self {
+            Self::MergeLeader => "MLE",
             Self::MergeRunner => "MRU",
             Self::Supervisor => "SUP",
         }
@@ -57,9 +65,14 @@ impl ProgrammedAgent {
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
+            Self::MergeLeader => {
+                "Lands the channel's merges on its target, on its cloud machine or this \
+                 computer: takes in pushes, gives them to its merge runners' lanes, and alone \
+                 does the final merge."
+            }
             Self::MergeRunner => {
-                "Tests and lands the channel's merges, on its cloud runner or this computer, \
-                 and restarts or hands back a runner that lands nothing."
+                "Owns one merge lane: tests the merges its leader gives it and lands those \
+                 that pass on the lane, for the leader to merge onto the target."
             }
             Self::Supervisor => {
                 "Starts the desktop app again after a crash, or after a freeze of 5 minutes."
@@ -71,9 +84,13 @@ impl ProgrammedAgent {
     #[must_use]
     pub const fn no_instance(self) -> &'static str {
         match self {
-            Self::MergeRunner => {
-                "No merge runner runs. One starts with a channel's merge queue, once its \
+            Self::MergeLeader => {
+                "No merge leader runs. One starts with a channel's merge queue, once its \
                  project has a repo."
+            }
+            Self::MergeRunner => {
+                "No merge runner runs. The app starts one per lane its repo's \
+                 .aura/merge-lanes.toml names; without lanes the leader tests every merge."
             }
             Self::Supervisor => {
                 "No supervisor runs. The desktop app starts one unless AURA_SUPERVISE=0; the \
@@ -216,7 +233,7 @@ impl ProgrammedInstance {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum ProgrammedAction {
-    /// Stop the instance with `code` (a merge runner: its repo's queue
+    /// Stop the instance with `code` (a merge leader: its repo's queue
     /// goes back to this computer)
     Stop {
         /// The instance's code
@@ -230,14 +247,20 @@ mod tests {
 
     #[test]
     fn each_programmed_agent_has_its_own_name_abbreviation_and_row_per_channel() {
-        let [runner, supervisor] = ProgrammedAgent::ALL;
-        assert_ne!(runner.name(), supervisor.name());
-        assert_ne!(
-            runner.preferred_abbreviation(),
-            supervisor.preferred_abbreviation()
-        );
+        let [leader, runner, supervisor] = ProgrammedAgent::ALL;
+        let names = [leader.name(), runner.name(), supervisor.name()];
+        let letters = ProgrammedAgent::ALL.map(ProgrammedAgent::preferred_abbreviation);
+        for (at, name) in names.iter().enumerate() {
+            assert!(!names[at + 1..].contains(name), "{name} twice");
+            assert!(
+                !letters[at + 1..].contains(&letters[at]),
+                "{} twice",
+                letters[at]
+            );
+        }
+        assert_eq!(leader.row_id("c1"), "system:merge-leader:c1");
         assert_eq!(runner.row_id("c1"), "system:merge-runner:c1");
-        assert_ne!(runner.row_id("c1"), runner.row_id("c2"));
+        assert_ne!(leader.row_id("c1"), leader.row_id("c2"));
         for agent in ProgrammedAgent::ALL {
             assert_eq!(ProgrammedAgent::named(agent.name()), Some(agent));
             assert!(!agent.no_instance().is_empty());
@@ -248,8 +271,8 @@ mod tests {
     #[test]
     fn an_instance_round_trips_through_json() {
         let mut instance = ProgrammedInstance::new(
-            ProgrammedAgent::MergeRunner,
-            "MRU1",
+            ProgrammedAgent::MergeLeader,
+            "MLE1",
             "/repo/.git",
             "aura-harness",
         );
@@ -268,10 +291,10 @@ mod tests {
         let back: ProgrammedInstance = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back, instance);
         let stop = ProgrammedAction::Stop {
-            code: "MRU1".to_string(),
+            code: "MLE1".to_string(),
         };
         let json = serde_json::to_string(&stop).expect("serialize");
-        assert_eq!(json, r#"{"kind":"stop","code":"MRU1"}"#);
+        assert_eq!(json, r#"{"kind":"stop","code":"MLE1"}"#);
     }
 
     #[test]

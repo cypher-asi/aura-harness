@@ -64,7 +64,7 @@ fn the_window_draws_the_swarm_and_pans_it_by_the_pixel() {
         Some(&[area][..])
     );
     assert!(
-        !stage.screen().contains("merge-runner"),
+        !stage.screen().contains("merge-leader"),
         "the cells are left blank for the canvas"
     );
     snapshot("swarm", &mut stage);

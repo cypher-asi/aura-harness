@@ -61,6 +61,7 @@ mod land;
 mod merging;
 mod pipeline;
 mod pull_request;
+mod refs;
 mod remote;
 mod run;
 mod stamp;
@@ -70,8 +71,6 @@ mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
 pub const LAND_ATTEMPTS: u32 = 3;
-const TARGET_REF: &str = "refs/aura-queue/target";
-const ENTRY_REF: &str = "refs/aura-queue/entry";
 
 /// Lands entries. The queue's processor runs one at a time.
 #[async_trait]
@@ -233,6 +232,8 @@ pub struct GitIntegrator {
     lock_scope: LockScope,
     /// What the run under way saw, for its record ([`Integrator::take_facts`])
     facts: std::sync::Mutex<crate::runs::RunFacts>,
+    /// The private refs it fetches into ([`refs`])
+    refs: refs::QueueRefs,
 }
 
 impl GitIntegrator {
@@ -253,6 +254,7 @@ impl GitIntegrator {
             feed: crate::live::Feed::recording(repo.run_logs()),
             lock_scope: LockScope::QueueOwned,
             facts: std::sync::Mutex::default(),
+            refs: refs::QueueRefs::default(),
             repo,
         }
     }
@@ -341,8 +343,15 @@ impl GitIntegrator {
     }
 
     /// The forge `entry` lands through, as the target's config says
-    /// ([`Landing`]); `None` to push it to the target.
+    /// ([`Landing`]); `None` to push it to the target. Nothing lands on a
+    /// lane, or from one, through a PR: an agent's PR is into the
+    /// repo's target, and a lane has none ([`crate::lanes`]).
     async fn forge_for(&self, entry: &MergeEntry, target: &str) -> Step<Option<Arc<dyn Forge>>> {
+        if crate::lanes::is_lane_branch(&self.config.target)
+            || crate::lanes::is_lane_branch(&entry.branch)
+        {
+            return Ok(None);
+        }
         let land = self.checks_at(target, &self.repo.worktree()).await?.land;
         let forge = entry.remote.as_ref().and(self.forge.clone());
         match (land, forge) {
@@ -361,13 +370,13 @@ impl GitIntegrator {
         let timeout = self.config.git_timeout;
         let target = &self.config.target;
         let target_ref = if let Some(remote) = entry.remote.as_deref() {
-            let target_spec = format!("+refs/heads/{target}:{TARGET_REF}");
-            let entry_spec = format!("+refs/heads/{}:{ENTRY_REF}", entry.branch);
+            let target_spec = format!("+refs/heads/{target}:{}", self.refs.target);
+            let entry_spec = format!("+refs/heads/{}:{}", entry.branch, self.refs.entry);
             let args = [&git::FETCH_ARGS[..], &[remote, &target_spec, &entry_spec]].concat();
             if let Err(error) = self.remote_ok(&args).await {
                 return Err(self.fetch_failed(entry, remote, error).await);
             }
-            TARGET_REF.to_string()
+            self.refs.target.clone()
         } else {
             format!("refs/heads/{target}")
         };

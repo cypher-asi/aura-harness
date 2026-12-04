@@ -19,12 +19,14 @@ pub const RUNNER_SCAN_EVERY: Duration = Duration::from_secs(5 * 60);
 
 impl QueueRunner {
     /// One scan of `forge`'s open PRs into this runner's queue; `None`
-    /// when the runner doesn't hold the landing lease, so it doesn't scan.
+    /// when the runner doesn't hold the landing lease, so it doesn't scan,
+    /// or leads lanes: its queue takes no push then, and the branch
+    /// intake ([`super::intake`]) routes every agent's push to a lane.
     ///
     /// # Errors
     /// GitHub couldn't be read, or the queue couldn't take an entry.
     pub async fn scan_once(&self, forge: &dyn Forge) -> Result<Option<ScanReport>, ScanError> {
-        if !self.lease.holds().await {
+        if self.lanes.is_some() || !self.lease.holds().await {
             return Ok(None);
         }
         let target = crate::target::resolve_target(&self.queue.repo().top).await;

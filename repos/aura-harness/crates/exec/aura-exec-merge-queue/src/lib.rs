@@ -38,6 +38,8 @@
 //! - `stale_locks`: clearing the git locks a crashed run left behind.
 //! - [`lease`]: which of several queues of a repo may land.
 //! - [`runner`]: a repo's queue on a machine of its own, the cloud runner.
+//! - [`lanes`]: lasting lane branches whose queues land pushes, each lane's
+//!   tip landing on its parent's, the target's queue landing only tips.
 //! - [`batch`]: several entries tested as one merge, when a repo's config
 //!   asks for it, and narrowing down a failed one.
 //! - [`tree`]: groups checked side by side on leaves, then merged and
@@ -75,6 +77,7 @@ pub const MERGE_ACROSS_MOVES: [(&str, &str); 2] = [
 ];
 mod history;
 mod integrate;
+pub mod lanes;
 pub mod lease;
 pub mod live;
 mod lock;
@@ -108,7 +111,9 @@ pub use live::{Feed, LiveEvent, LiveKind, LogChunk, LogQuery, RunLogs, Stage, St
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
-pub use runs::{RunCause, RunEntry, RunFacts, RunKind, RunRecord, RunResult, RUNS_FILE};
+pub use runs::{
+    RoundTally, RunCause, RunEntry, RunFacts, RunKind, RunRecord, RunResult, RUNS_FILE,
+};
 pub use state::{
     highest_landed_id, Acted, Cleared, Enqueued, HistoryMark, Naming, Paused, QueueAction,
     QueueState, Refused, RunOutcome, RETRY_BASE, RETRY_CAP,

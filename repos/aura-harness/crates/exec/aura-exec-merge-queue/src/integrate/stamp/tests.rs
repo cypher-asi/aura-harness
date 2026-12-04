@@ -57,6 +57,7 @@ fn entry(head: &str) -> MergeEntry {
         superseded_by: None,
         tested_by: None,
         stages: Vec::new(),
+        lane: None,
     }
 }
 

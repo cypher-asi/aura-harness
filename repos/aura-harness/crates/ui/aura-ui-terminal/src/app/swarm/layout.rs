@@ -7,7 +7,7 @@
 //! ```text
 //!  MAIN                 ┌ main ──────┐
 //!                       └─────┬──────┘
-//!  RUNNER               ┌ merge-runner ┐
+//!  RUNNER               ┌ merge-leader ┐
 //!                       └──────┬───────┘
 //!                    ┌─────────┴────────┐
 //!  ACTIVE      ┌ RUS1 ┐           ┌ RUS2 ┐

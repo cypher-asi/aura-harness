@@ -32,6 +32,9 @@ pub struct RepoPaths {
     pub common: PathBuf,
     /// The queue's work folder: its worktree and check log
     work: PathBuf,
+    /// The lane whose queue this is ([`crate::lanes`]); `None` for the
+    /// repo's own
+    lane: Option<String>,
 }
 
 impl RepoPaths {
@@ -52,7 +55,12 @@ impl RepoPaths {
     #[must_use]
     pub fn new(top: PathBuf, common: PathBuf, work_root: &Path) -> Self {
         let work = work_root.join(work_name(&top, &common));
-        Self { top, common, work }
+        Self {
+            top,
+            common,
+            work,
+            lane: None,
+        }
     }
 
     /// This repo with its work folder under `work_root` instead.
@@ -61,10 +69,25 @@ impl RepoPaths {
         Self::new(self.top, self.common, work_root)
     }
 
+    /// The paths of lane `name`'s queue in this repo: its file and locks
+    /// in `aura/lanes/<name>` of the common git dir, and its work folder
+    /// in `lanes/<name>` of this one's, so it shares nothing with the
+    /// repo's own queue but the clone.
+    #[must_use]
+    pub fn for_lane(mut self, name: &str) -> Self {
+        self.work = self.work.join("lanes").join(name);
+        self.lane = Some(name.to_string());
+        self
+    }
+
     /// Where the queue keeps its file and locks.
     #[must_use]
     pub fn queue_dir(&self) -> PathBuf {
-        self.common.join("aura")
+        let dir = self.common.join("aura");
+        match &self.lane {
+            Some(lane) => dir.join("lanes").join(lane),
+            None => dir,
+        }
     }
 
     /// The queue's work folder.
@@ -193,6 +216,20 @@ mod tests {
             a.legacy_worktree(),
             PathBuf::from("/src/zode/.git/aura/merge-worktree")
         );
+    }
+
+    #[test]
+    fn a_lanes_queue_shares_only_the_clone() {
+        let root = Path::new("/cache");
+        let repo = RepoPaths::new("/src/zode".into(), "/src/zode/.git".into(), root);
+        let lane = repo.clone().for_lane("ui-1");
+        assert_eq!(lane.top, repo.top);
+        assert_eq!(
+            lane.queue_dir(),
+            PathBuf::from("/src/zode/.git/aura/lanes/ui-1")
+        );
+        assert_eq!(lane.work(), repo.work().join("lanes/ui-1"));
+        assert!(!repo.worktree().starts_with(lane.work()));
     }
 
     #[test]

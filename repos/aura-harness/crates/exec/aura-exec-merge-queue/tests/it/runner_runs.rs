@@ -80,6 +80,7 @@ fn run(seq: u64, outcome: RunResult, cause: RunCause) -> RunRecord {
         tests: Vec::new(),
         files: Vec::new(),
         reason: String::new(),
+        tally: None,
     }
 }
 

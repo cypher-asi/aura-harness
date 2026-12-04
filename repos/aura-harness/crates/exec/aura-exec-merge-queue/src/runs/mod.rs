@@ -258,6 +258,38 @@ pub struct RunRecord {
     /// Why, in a line
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// For a round of a tree: how each level did
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tally: Option<RoundTally>,
+}
+
+/// How a round of a tree did, level by level. Groups the root fails or
+/// can't merge passed their leaves' checks, so they are what areas break
+/// in each other; a leaf's failure is its own entries'. Telling the two
+/// apart is what sizes a tree (`scripts/merge_tree_sim.py`'s `q`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundTally {
+    /// The root's groups that landed
+    #[serde(default)]
+    pub root_landed: u32,
+    /// The root's groups its check failed at
+    #[serde(default)]
+    pub root_failed: u32,
+    /// The root's groups that would not merge with the groups before them
+    #[serde(default)]
+    pub root_conflicted: u32,
+    /// The root's groups that weren't judged and wait again
+    #[serde(default)]
+    pub root_waiting: u32,
+    /// The leaves' chains that passed
+    #[serde(default)]
+    pub leaves_passed: u32,
+    /// The leaves' chains that failed
+    #[serde(default)]
+    pub leaves_failed: u32,
+    /// The leaves' chains that weren't judged
+    #[serde(default)]
+    pub leaves_untested: u32,
 }
 
 /// What the integrator saw during a run that the processor can't: the
@@ -300,6 +332,7 @@ impl RunRecord {
             tests: Vec::new(),
             files: Vec::new(),
             reason: String::new(),
+            tally: None,
         }
     }
 
@@ -326,6 +359,7 @@ impl RunRecord {
         self.tests = verdict.tests.into_iter().take(MOST_NAMED).collect();
         self.files = verdict.files.into_iter().take(MOST_NAMED).collect();
         self.reason = first_line(&verdict.reason);
+        self.tally = verdict.tally;
         self
     }
 

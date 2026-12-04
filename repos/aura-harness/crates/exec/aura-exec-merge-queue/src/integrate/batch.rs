@@ -26,16 +26,13 @@
 //!   ([`super::LAND_ATTEMPTS`]).
 
 use super::pull_request::{forge_stop, status};
-use super::{GitIntegrator, Step, Stop, LAND_ATTEMPTS, TARGET_REF};
+use super::{GitIntegrator, Step, Stop, LAND_ATTEMPTS};
 use crate::batch::BatchOutcome;
 use crate::entry::{short_sha, MergeEntry};
 use crate::forge::{CheckState, Forge, PrRequest, PrState, PullRequest};
 use crate::git;
 use crate::live::{Stage, Tone};
 use crate::state::RunOutcome;
-
-/// Where each entry's branch is fetched to: `<BATCH_REF>/<index>`.
-const BATCH_REF: &str = "refs/aura-queue/batch";
 
 /// One entry joined to the chain.
 pub(super) struct Link {
@@ -54,8 +51,8 @@ impl GitIntegrator {
     /// file sets, read at the target as last fetched; all 1 when it can't
     /// be read.
     pub(super) async fn configured_batch(&self) -> (usize, usize, usize) {
-        let at = match self.resolve(TARGET_REF).await {
-            Ok(Some(_)) => TARGET_REF.to_string(),
+        let at = match self.resolve(&self.refs.target).await {
+            Ok(Some(_)) => self.refs.target.clone(),
             _ => format!("refs/heads/{}", self.config.target),
         };
         match self.checks_at(&at, &self.repo.worktree()).await {
@@ -165,13 +162,14 @@ impl GitIntegrator {
     pub(super) async fn fetch_batch(&self, entries: &[MergeEntry]) -> Step<String> {
         let target = &self.config.target;
         let (reference, remote) = match entries.first().and_then(|e| e.remote.as_deref()) {
-            Some(remote) => (TARGET_REF.to_string(), remote),
+            Some(remote) => (self.refs.target.clone(), remote),
             None => (format!("refs/heads/{target}"), ""),
         };
         if !remote.is_empty() {
-            let mut specs = vec![format!("+refs/heads/{target}:{TARGET_REF}")];
+            let mut specs = vec![format!("+refs/heads/{target}:{}", self.refs.target)];
             for (index, entry) in entries.iter().enumerate() {
-                specs.push(format!("+refs/heads/{}:{BATCH_REF}/{index}", entry.branch));
+                let batch = &self.refs.batch;
+                specs.push(format!("+refs/heads/{}:{batch}/{index}", entry.branch));
             }
             let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
             args.push(remote);
@@ -271,7 +269,10 @@ impl GitIntegrator {
         if !through_pr {
             return self.resolve(&queued).await;
         }
-        let Some(tip) = self.resolve(&format!("{BATCH_REF}/{index}")).await? else {
+        let Some(tip) = self
+            .resolve(&format!("{}/{index}", self.refs.batch))
+            .await?
+        else {
             return Ok(None);
         };
         if self.made_by_queue(&tip).await {

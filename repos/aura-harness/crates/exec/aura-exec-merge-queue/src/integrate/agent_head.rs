@@ -17,7 +17,7 @@
 //! - Nothing is pushed to the branch: the queue's merge left on it goes
 //!   with the branch, deleted only while it is still at that tip.
 
-use super::{GitIntegrator, Step, Stop, ENTRY_REF};
+use super::{GitIntegrator, Step, Stop};
 use crate::entry::{short_sha, MergeEntry};
 use crate::forge::Forge;
 use crate::git;
@@ -52,7 +52,7 @@ impl GitIntegrator {
         let timeout = self.config.git_timeout;
         let tip = git::run(
             top,
-            &["rev-parse", "--verify", "--quiet", ENTRY_REF],
+            &["rev-parse", "--verify", "--quiet", &self.refs.entry],
             timeout,
         )
         .await?;

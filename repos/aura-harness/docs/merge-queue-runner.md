@@ -880,6 +880,92 @@ leaves and the root against a pipeline of 8, `batch = 4`:
 
 The leaves are the runner's own check workers for now; a tree of `L`
 leaves builds `L + 1` checks at once, so it wants a machine to match (§8).
+Each tree round's record (`merge-runs.jsonl`) counts what each level did
+(`tally`: groups landed, failed, conflicted and waiting at the root;
+leaf checks passed, failed and untested), and `queue_status` sums them
+in `run_stats.tree`, with `root_break_rate`: the share of groups the root
+took that broke there. A high rate means leaves pass what the root then
+fails, and lanes (below) won't help until the areas split better.
+
+### Lanes
+
+A tree round lives only in the runner's memory. **Lanes** make the levels
+lasting branches, as the Linux kernel's subsystem trees are: an agent's
+push lands on a lane branch, tested there by the lane's own queue, and
+the lane's tip lands on `main` later as one entry (`crate::lanes`). Two
+programmed agents split the work (`docs/programmed-agents.md`):
+
+- The **merge leader** (`MLE1`) is the runner as it was: it holds the
+  repo's lease and is the only one that moves `main`. With lanes, it
+  also takes every push in, names it (one id sequence for every queue)
+  and gives it to a lane; its own queue then holds only lanes' tips.
+- A **merge runner** (`MRU1`, ...) owns one lane, `aura-lane/<name>`,
+  with a lease of its own (`refs/aura-queue/leases/<name>`), and tests
+  and lands that lane's pushes with the same batches, pipelines and
+  bisection as any queue.
+
+Lanes are named in `.aura/merge-lanes.toml` on the target:
+
+```toml
+[[lane]]
+name = "ui"
+paths = ["repos/aura-harness/crates/ui/"]
+
+[[lane]]
+name = "exec"
+paths = ["repos/aura-harness/crates/exec/"]
+
+[[lane]]
+name = "rest"        # no paths: what no other lane takes
+backlog = 8          # entries waiting before pushes go elsewhere; default 16
+
+[[lane]]
+name = "ui-web"
+parent = "ui"        # lands on lane ui, not on main
+paths = ["repos/aura-harness/crates/ui/aura-ui-web/"]
+```
+
+A file with no lanes, or none at all, is no lanes: the leader tests
+every push as before. A file that breaks a rule (names of `a-z`, `0-9`
+and `-`, unique, parents that are lanes, at most 4 deep, at most 32
+lanes) is refused whole, logged, and the leader runs without lanes.
+
+1. **Routing.** A branch with an entry on a lane stays on it. Any other
+   push goes to the leaf lane whose `paths` most of its files are under,
+   among those with room (fewer than `backlog` waiting); else to a lane
+   with no paths; else to the least loaded (`lanes::assign`). Only
+   leaves take pushes: a lane with children takes their tips.
+2. **Feeding.** Every 15 seconds the leader reads every lane's tip. A
+   lane with commits its parent lacks has its tip queued on the parent's
+   queue (a newer tip takes the waiting entry's place). A lane whose tip
+   is on its parent, with nothing running, is fast-forwarded to the
+   parent's tip, so its next entries are tested on what they land on.
+3. **A tip that fails on its parent.** Each lane's entries passed on the
+   lane, so the failure is between lanes: the lane is drained, its
+   entries not on the parent go back to its queue, and the lane is forced
+   to the parent's tip, fenced on its lease from the tip that failed. Its
+   queue then tests them again on the parent's tip, and its batches'
+   bisection finds the entry at fault, whose agent hears why as from any
+   landing.
+
+Nothing lands on a lane, or from one, through a PR: an agent's PR is into
+`main`, and GitHub marks it merged once its head reaches `main` inside a
+lane's tip. While a leader leads lanes it doesn't scan GitHub's open PRs
+(that scan queues on its own queue); its branch intake sees every agent's
+push. Each lane's queue has its own file (`<git dir>/aura/lanes/<name>`),
+work folder (`lanes/<name>` of the leader's), build cache and private
+refs (`refs/aura-queue/lanes/<name>/*`). The leader's page carries every
+lane's entries, each naming its lane, and their runs.
+
+For now the leader hosts every lane's queue on its own machine; a merge
+runner on a machine of its own, made by the app, comes next
+(`.aura/plans/merge-lanes-as-a-tree_ef2476f7.plan.md` at the monorepo's
+top, stage 4). Lanes
+pay off once areas rarely break each other (`root_break_rate` low) and
+the machine can build as many checks at once as there are lanes. The
+app's hand-back, landing on this computer while the runner can't be
+reached, lands what it finds without lanes: lanes' tips and pushes alike
+go straight onto `main`, each tested there.
 
 ### Pre-ship check
 

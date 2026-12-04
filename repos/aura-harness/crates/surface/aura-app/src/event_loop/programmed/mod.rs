@@ -1,13 +1,15 @@
 //! Programmed agents (`docs/programmed-agents.md`): permanent agents
-//! whose behavior is code, here the merge runner and the desktop's
-//! supervisor. This module keeps their running instances, one table for
-//! AGENTS and for the rows each channel's MEMBERS lists after its agents.
+//! whose behavior is code, here the merge leader, the merge runners and
+//! the desktop's supervisor. This module keeps their running instances,
+//! one table for AGENTS and for the rows each channel's MEMBERS lists
+//! after its agents.
 //!
 //! # Invariants
 //!
-//! - An instance exists only while something runs: a merge runner once
-//!   its repo's queue was first published in this run, the supervisor
-//!   when one started this run of the app.
+//! - An instance exists only while something runs: a merge leader once
+//!   its repo's queue was first published in this run, a merge runner
+//!   once its leader reported its lane, the supervisor when one started
+//!   this run of the app.
 //! - Instances are read-only views: they are built from the hub's copy
 //!   of a queue and its runner hook's status, never stored, and change
 //!   nothing in the queue. Stop goes through the hook, which keeps the
@@ -17,6 +19,7 @@
 //!   and a number is not given twice in a run; the supervisor is 1.
 
 mod definitions;
+mod lanes;
 pub(crate) mod runner;
 pub(crate) mod supervisor;
 
@@ -36,14 +39,17 @@ use supervisor::Supervisor;
 static TABLE: Mutex<Table> = Mutex::new(Table {
     prefixes: Vec::new(),
     runners: Vec::new(),
+    lanes: Vec::new(),
     supervisor_recent: Vec::new(),
 });
 
 struct Table {
     /// Each programmed agent's abbreviation, as the registry reserved it
     prefixes: Vec<(ProgrammedAgent, String)>,
-    /// The merge runners, in the order their queues were first published
+    /// The merge leaders, in the order their queues were first published
     runners: Vec<RunnerSlot>,
+    /// Their lanes' merge runners, in the order each was first reported
+    lanes: Vec<LaneSlot>,
     /// What the supervisor did lately, from the journal
     supervisor_recent: Vec<InstanceEvent>,
 }
@@ -53,6 +59,11 @@ struct RunnerSlot {
     instance: ProgrammedInstance,
     /// Its MEMBERS row in each channel on its repo
     rows: BTreeMap<String, AgentSummary>,
+}
+
+struct LaneSlot {
+    number: usize,
+    instance: ProgrammedInstance,
 }
 
 impl Table {
@@ -67,7 +78,38 @@ impl Table {
     }
 
     fn runner_code(&self, number: usize) -> String {
+        format!("{}{number}", self.prefix(ProgrammedAgent::MergeLeader))
+    }
+
+    fn lane_code(&self, number: usize) -> String {
         format!("{}{number}", self.prefix(ProgrammedAgent::MergeRunner))
+    }
+
+    /// Keep the lanes `leader`'s queue `view` names, a new one numbered
+    /// next and started at `now_ms`; whether any changed.
+    fn set_lanes(
+        &mut self,
+        leader: &ProgrammedInstance,
+        view: &MergeQueueView,
+        now_ms: u64,
+    ) -> bool {
+        let mut changed = false;
+        for mut lane in lanes::lane_instances(leader, view) {
+            if let Some(slot) = self.lanes.iter_mut().find(|s| s.instance.key == lane.key) {
+                lane.started_ms = slot.instance.started_ms;
+                changed |= slot.instance != lane;
+                slot.instance = lane;
+                continue;
+            }
+            let number = self.lanes.iter().map(|slot| slot.number).max().unwrap_or(0) + 1;
+            lane.started_ms = Some(now_ms);
+            self.lanes.push(LaneSlot {
+                number,
+                instance: lane,
+            });
+            changed = true;
+        }
+        changed
     }
 
     fn supervisor(&self, seen: &Supervisor) -> Option<ProgrammedInstance> {
@@ -89,7 +131,8 @@ pub(crate) fn set_prefixes(prefixes: &[String]) {
         .collect();
 }
 
-/// Every running instance: the merge runners, then the supervisor.
+/// Every running instance: the merge leaders, their lanes' merge
+/// runners, then the supervisor.
 pub(crate) fn all() -> Vec<ProgrammedInstance> {
     all_with(supervisor::seen())
 }
@@ -100,7 +143,11 @@ fn all_with(seen: &Supervisor) -> Vec<ProgrammedInstance> {
         code: table.runner_code(slot.number),
         ..slot.instance.clone()
     });
-    runners.chain(table.supervisor(seen)).collect()
+    let lanes = table.lanes.iter().map(|slot| ProgrammedInstance {
+        code: table.lane_code(slot.number),
+        ..slot.instance.clone()
+    });
+    runners.chain(lanes).chain(table.supervisor(seen)).collect()
 }
 
 /// The rows channel `channel_id`'s MEMBERS lists after its agents: its
@@ -178,11 +225,18 @@ pub(crate) fn set_runner(
         );
         members |= slot.rows.insert(channel_id.clone(), row.clone()) != Some(row);
     }
-    let changed = Changed {
+    let mut changed = Changed {
         members,
         instance: instance != slot.instance,
     };
-    slot.instance = instance;
+    slot.instance = instance.clone();
+    if let Some((_, view)) = views.first() {
+        let leader = ProgrammedInstance {
+            code: table.runner_code(table.runners[at].number),
+            ..instance
+        };
+        changed.instance |= table.set_lanes(&leader, view, now_ms);
+    }
     changed
 }
 
@@ -198,7 +252,7 @@ fn slot_of(table: &mut Table, update: &RunnerUpdate, now_ms: u64) -> usize {
     }
     let number = known.map(|slot| slot.number).max().unwrap_or(0) + 1;
     let mut instance =
-        ProgrammedInstance::new(ProgrammedAgent::MergeRunner, "", &update.key, &update.label);
+        ProgrammedInstance::new(ProgrammedAgent::MergeLeader, "", &update.key, &update.label);
     instance.started_ms = Some(now_ms);
     table.runners.push(RunnerSlot {
         number,

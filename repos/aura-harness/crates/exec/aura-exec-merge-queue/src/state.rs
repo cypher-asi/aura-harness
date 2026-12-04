@@ -449,6 +449,7 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
         superseded_by: None,
         tested_by: None,
         stages: Vec::new(),
+        lane: None,
     }
 }
 
@@ -470,6 +471,7 @@ mod clear;
 mod import;
 mod mirror;
 mod naming;
+mod reopen;
 mod seed;
 mod stop;
 mod throttle;

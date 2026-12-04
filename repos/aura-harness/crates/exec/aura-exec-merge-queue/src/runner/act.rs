@@ -11,8 +11,9 @@ use crate::entry::{EntryId, MergeEntry};
 impl QueueRunner {
     /// Make `request` on the entry it names, answering in the hub's ids.
     pub(super) async fn act_for_hub(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
-        let act = |action| async move {
-            self.queue
+        let act = |action: crate::QueueAction| async move {
+            let queue = self.queue_for(action.id()).await;
+            queue
                 .act(action, &request.by)
                 .await
                 .map_err(|e| RunnerError(e.to_string()))
@@ -21,7 +22,10 @@ impl QueueRunner {
             return act(request.action.clone()).await;
         };
         let hub_id = request.action.id().cloned();
-        let entries = self.queue.entries().await;
+        let mut entries = self.queue.entries().await;
+        if let Some(lanes) = &self.lanes {
+            entries.extend(lanes.lane_entries(0).await.0);
+        }
         let Some(ours) = find(&entries, hub_id.as_ref(), branch, head) else {
             return Ok(Err(crate::Refused(format!(
                 "the runner has no entry for {branch} at {}",

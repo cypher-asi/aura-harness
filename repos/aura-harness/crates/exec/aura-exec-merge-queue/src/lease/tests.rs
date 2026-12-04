@@ -1,6 +1,39 @@
-use super::fenced::fenced_outcome;
 use super::*;
 use git::GitOutput;
+
+/// How a fenced push on the target's lease went.
+fn fenced_outcome(pushed: &GitOutput) -> Option<Fenced> {
+    super::fenced::fenced_outcome(pushed, LEASE_REF)
+}
+
+#[test]
+fn a_lanes_push_is_fenced_on_its_own_lease_alone() {
+    let lane = lane_lease_ref("ui-1");
+    assert_eq!(lane, "refs/aura-queue/leases/ui-1");
+    let said = format!(
+        "To origin\n!\tabc:refs/heads/aura-lane/ui-1\t[rejected] (atomic push failed)\n\
+         !\tdef:{lane}\t[rejected] (stale info)\nDone"
+    );
+    let pushed = output(false, &said);
+    assert_eq!(
+        super::fenced::fenced_outcome(&pushed, &lane),
+        Some(Fenced::NotOwner)
+    );
+    // The target's lease going stale says nothing of a lane's.
+    let main = "To origin\n!\tdef:refs/aura-queue/lease\t[rejected] (stale info)\nDone";
+    assert_ne!(
+        super::fenced::fenced_outcome(&output(false, main), &lane),
+        Some(Fenced::NotOwner)
+    );
+    let lease = RemoteLease::new(
+        PathBuf::from("/r"),
+        "origin",
+        "lane:a",
+        LeaseTimes::default(),
+    )
+    .on_ref(&lane);
+    assert_eq!(lease.lease_ref(), lane);
+}
 
 fn output(ok: bool, stdout: &str) -> git::GitOutput {
     git::GitOutput {

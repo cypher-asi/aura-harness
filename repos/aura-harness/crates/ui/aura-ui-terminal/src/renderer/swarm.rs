@@ -7,7 +7,7 @@
 //! ```text
 //!  MAIN      ● main · 3 landed
 //!              ✓ 9f8e7d6 aura/fix-parser
-//!  RUNNER    ◐ merge-runner · 1 running · 2 queued
+//!  RUNNER    ◐ merge-leader · 1 running · 2 queued
 //!              ◐ q12 aura/lexer
 //!  ACTIVE    ◐ coordinator · COO2 · 2 tasks
 //!            ● rust-engineer #372 · RUS372 · idle

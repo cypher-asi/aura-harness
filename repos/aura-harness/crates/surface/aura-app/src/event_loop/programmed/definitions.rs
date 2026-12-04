@@ -6,7 +6,7 @@ use aura_ui::events::{AgentDefinitionSummary, ProgrammedAgent};
 
 /// The names to reserve abbreviations for after the LLM definitions', in
 /// roster order.
-pub(crate) fn names() -> [&'static str; 2] {
+pub(crate) fn names() -> [&'static str; ProgrammedAgent::ALL.len()] {
     ProgrammedAgent::ALL.map(ProgrammedAgent::name)
 }
 

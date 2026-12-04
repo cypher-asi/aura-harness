@@ -210,6 +210,47 @@ fn a_tree_round_reads_from_its_leaves_its_hold_and_its_time() {
 }
 
 #[test]
+fn a_tree_round_counts_each_level_apart() {
+    let outcome = round_of(
+        vec![
+            GroupFate::Landed(vec![merged("m1")]),
+            GroupFate::Failed(failure(FailureKind::Check)),
+            GroupFate::Conflicted,
+            GroupFate::Waits,
+            GroupFate::Waits,
+        ],
+        vec![
+            leaf(LeafCheck::Passed),
+            leaf(LeafCheck::Passed),
+            leaf(LeafCheck::Failed(failure(FailureKind::Check))),
+            leaf(LeafCheck::Untested),
+        ],
+    );
+    let tally = round(&outcome, false).tally.expect("a round has a tally");
+    assert_eq!(
+        tally,
+        crate::runs::RoundTally {
+            root_landed: 1,
+            root_failed: 1,
+            root_conflicted: 1,
+            root_waiting: 2,
+            leaves_passed: 2,
+            leaves_failed: 1,
+            leaves_untested: 1,
+        }
+    );
+    let held = RoundOutcome {
+        held: Some(hold(HoldKind::Runner)),
+        ..outcome
+    };
+    assert!(
+        round(&held, false).tally.is_some(),
+        "a held round counts too"
+    );
+    assert!(batch(&BatchOutcome::Single, false).tally.is_none());
+}
+
+#[test]
 fn a_run_cut_off_is_interrupted_for_its_cause() {
     for cause in [
         RunCause::Restart,

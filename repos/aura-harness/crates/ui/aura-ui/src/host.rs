@@ -159,7 +159,7 @@ pub struct HostRow {
 /// The merge queue's cloud runner, as the HOST tab lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerRow {
-    /// Its programmed agent instance's code (`MRU1`), which names it in
+    /// Its programmed agent instance's code (`MLE1`), which names it in
     /// AGENTS; empty before it has one.
     #[serde(default)]
     pub code: String,

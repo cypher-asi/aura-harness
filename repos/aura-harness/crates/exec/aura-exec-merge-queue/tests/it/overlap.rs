@@ -60,6 +60,7 @@ fn entry(branch: &str, head: &str, remote: Option<&str>) -> MergeEntry {
         superseded_by: None,
         tested_by: None,
         stages: Vec::new(),
+        lane: None,
     }
 }
 

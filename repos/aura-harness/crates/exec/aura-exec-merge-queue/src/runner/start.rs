@@ -77,6 +77,7 @@ impl QueueRunner {
         let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default()).await?;
         super::seed::seed_ids(&queue, &queue.repo().top, &spec.remote, &target).await;
         let cancel = CancellationToken::new();
+        let lanes = super::lanes::open_lanes(&spec, &queue, &target, times, &cancel).await;
         let (running, token) = (queue.clone(), cancel.clone());
         let task = tokio::spawn(async move { running.run(token).await });
         tracing::info!(repo = %spec.repo.display(), owner = %spec.owner, %target, "Merge queue runner started");
@@ -87,6 +88,7 @@ impl QueueRunner {
             lease,
             forge,
             times,
+            lanes,
             cancel,
             task: Mutex::new(Some(task)),
         })

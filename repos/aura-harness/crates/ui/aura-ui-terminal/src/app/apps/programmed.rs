@@ -102,7 +102,7 @@ impl App {
         let channel = instance.channels.first().cloned();
         let code = instance.code.clone();
         match (instance.agent, channel) {
-            (ProgrammedAgent::MergeRunner, Some(channel_id)) => {
+            (ProgrammedAgent::MergeLeader, Some(channel_id)) => {
                 self.open_runner_panel_of(channel_id);
             }
             _ => self.open_detail(DetailView::Instance(code)),

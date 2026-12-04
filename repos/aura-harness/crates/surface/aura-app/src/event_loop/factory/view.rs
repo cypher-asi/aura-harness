@@ -95,6 +95,7 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         waiting: None,
         tested_on: tested_on(entry),
         channel: entry.origin.channel.clone(),
+        lane: entry.lane.clone(),
     }
 }
 

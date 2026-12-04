@@ -472,6 +472,15 @@ the queue's identity to push would close it. See Decisions.
 
 ## 4. Several runners at once, as a tree
 
+Built first, in another shape: **merge lanes**
+([merge-queue-runner.md](merge-queue-runner.md) §7, Lanes). The
+coordinator below is the merge leader, but its helpers are not stateless
+testers: each merge runner owns a lasting lane branch, with its own queue
+and lease, and the leader lands lanes' tips. For now every lane's queue
+runs on the leader's machine; a machine per lane is the next step. The
+roles and fencing below still hold for testers, which a lane could use
+in turn.
+
 ### 4.1 Two roles
 
 - **One coordinator** holds the lease, owns the queue state, plans the

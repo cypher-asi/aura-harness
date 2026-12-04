@@ -101,7 +101,8 @@ impl QueueRunner {
             return Ok(Some(IntakeReport::default()));
         }
         let target = crate::target::resolve_target(&top).await;
-        let entries = self.queue.page(SCAN_HISTORY).await.entries;
+        let (page, on_lanes) = self.every_entry(SCAN_HISTORY).await;
+        let entries = [page.entries, on_lanes].concat();
         let made = made_heads(&top, fresh.iter().map(|b| b.head.as_str())).await;
         let screened = screen(
             &fresh,
@@ -158,7 +159,7 @@ impl QueueRunner {
         for request in judged.queue {
             let branch = request.push.branch.clone();
             let head = request.push.head.clone();
-            let enqueued = self.queue.enqueue(request).await?;
+            let enqueued = self.admit(request).await?;
             intake.settle(&branch, &head);
             report.queued.push((branch, enqueued));
         }

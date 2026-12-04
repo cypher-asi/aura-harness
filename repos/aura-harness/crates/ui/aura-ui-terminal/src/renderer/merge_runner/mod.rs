@@ -63,7 +63,7 @@ pub(super) fn runner_header(
         .filter(|channel| channel.id == panel.channel_id)
         .map(|channel| format!(" · #{}", channel.slug))
         .unwrap_or_default();
-    let runner = ProgrammedAgent::MergeRunner;
+    let runner = ProgrammedAgent::MergeLeader;
     let code = app
         .programmed_instance_in(runner, &panel.channel_id)
         .map_or(runner.preferred_abbreviation(), |instance| {
@@ -74,7 +74,7 @@ pub(super) fn runner_header(
         short: code.to_string(),
         color: theme.colors.muted,
     };
-    ("MERGE RUNNER".to_string(), Some(info))
+    ("MERGE LEADER".to_string(), Some(info))
 }
 
 /// The panel's lines, `width` columns wide, and the line its focused
@@ -88,7 +88,7 @@ pub(super) fn runner_lines(
     let now = chrono::Utc::now().timestamp();
     let mut info = Info::new(usize::from(width), theme);
     let Some(queue) = app.channel_queue(&panel.channel_id) else {
-        info.section("MERGE RUNNER", None);
+        info.section("MERGE LEADER", None);
         info.text(
             "This channel's project has no merge queue yet.",
             Value::Quiet,
@@ -112,7 +112,7 @@ pub(super) fn runner_lines(
 /// Where the runner works, what it does now, what waits, and when it
 /// was last heard from.
 fn now_section(info: &mut Info<'_>, queue: &MergeQueueView, now: i64) {
-    info.section("MERGE RUNNER", None);
+    info.section("MERGE LEADER", None);
     let place = queue
         .runner
         .as_deref()

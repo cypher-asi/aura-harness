@@ -4,7 +4,7 @@
 //!
 //! ## Invariants
 //!
-//! - The remote's compare-and-swap on [`LEASE_REF`] is the fence, not
+//! - The remote's compare-and-swap on the lease's ref is the fence, not
 //!   the lock: a push made from a lease another queue has taken since
 //!   moves nothing, whether the lease moved before the push started
 //!   (`stale info`) or while it was under way (the remote can't lock the
@@ -21,7 +21,7 @@
 //!   cache as it was; the remote has the lease the push left, which the
 //!   next claim reads.
 
-use super::{rejected, Fenced, Held, LeaseRecord, Ownership, RemoteLease, LEASE_REF};
+use super::{rejected, Fenced, Held, LeaseRecord, Ownership, RemoteLease};
 use crate::error::QueueError;
 use crate::git;
 
@@ -34,24 +34,50 @@ impl RemoteLease {
     /// Git failed for another reason than a rejection (the push may have
     /// landed all the same when it timed out).
     pub async fn push_fenced(&self, landing: &str, branch: &str) -> Result<Fenced, QueueError> {
+        self.push_fenced_from(landing, branch, None).await
+    }
+
+    /// [`Self::push_fenced`], forced over `from`, the branch's tip as
+    /// read: a lane rebuilt on its parent ([`crate::lanes`]) drops the
+    /// merges it had. A branch that moved from `from` meanwhile is
+    /// [`Fenced::Moved`], and nothing moves.
+    ///
+    /// # Errors
+    /// As [`Self::push_fenced`].
+    pub async fn push_fenced_over(
+        &self,
+        landing: &str,
+        branch: &str,
+        from: &str,
+    ) -> Result<Fenced, QueueError> {
+        self.push_fenced_from(landing, branch, Some(from)).await
+    }
+
+    async fn push_fenced_from(
+        &self,
+        landing: &str,
+        branch: &str,
+        over: Option<&str>,
+    ) -> Result<Fenced, QueueError> {
         let _pushing = self.pushing.lock().await;
         let Some((from, renewed)) = self.prepare_push().await? else {
             return Ok(Fenced::NotOwner);
         };
-        let lease = format!("--force-with-lease={LEASE_REF}:{from}");
-        let target_spec = format!("{landing}:{branch}");
-        let lease_spec = format!("{}:{LEASE_REF}", renewed.sha);
-        let args = [
-            "push",
-            "--atomic",
-            "--porcelain",
-            &lease,
-            &self.remote,
-            &target_spec,
-            &lease_spec,
-        ];
+        let lease_ref = &self.lease_ref;
+        let lease = format!("--force-with-lease={lease_ref}:{from}");
+        let (forced, target_spec) = match over {
+            Some(tip) => (
+                Some(format!("--force-with-lease={branch}:{tip}")),
+                format!("+{landing}:{branch}"),
+            ),
+            None => (None, format!("{landing}:{branch}")),
+        };
+        let lease_spec = format!("{}:{lease_ref}", renewed.sha);
+        let mut args = vec!["push", "--atomic", "--porcelain", &lease];
+        args.extend(forced.as_deref());
+        args.extend([self.remote.as_str(), &target_spec, &lease_spec]);
         let pushed = self.remote_git(&args).await?;
-        let fenced = fenced_outcome(&pushed);
+        let fenced = fenced_outcome(&pushed, lease_ref);
         self.record_push(&from, fenced.as_ref(), renewed).await;
         fenced.ok_or_else(|| QueueError::Git {
             command: "push".to_string(),
@@ -101,18 +127,18 @@ impl RemoteLease {
     }
 }
 
-/// How an atomic fenced push went, from its porcelain output; `None`
-/// when it failed for another reason.
-pub(super) fn fenced_outcome(pushed: &git::GitOutput) -> Option<Fenced> {
+/// How an atomic fenced push on the lease at `lease_ref` went, from its
+/// porcelain output; `None` when it failed for another reason.
+pub(super) fn fenced_outcome(pushed: &git::GitOutput, lease_ref: &str) -> Option<Fenced> {
     if pushed.ok {
         return Some(Fenced::Pushed);
     }
     let said = format!("{}\n{}", pushed.stdout, pushed.stderr);
     let lease_line = said
         .lines()
-        .find(|line| line.contains(LEASE_REF) && line.starts_with('!'));
+        .find(|line| line.contains(lease_ref) && line.starts_with('!'));
     let stale = lease_line.is_some_and(|line| line.contains("stale info"));
-    if stale || said.contains(&format!("cannot lock ref '{LEASE_REF}': is at")) {
+    if stale || said.contains(&format!("cannot lock ref '{lease_ref}': is at")) {
         return Some(Fenced::NotOwner);
     }
     if said.contains("non-fast-forward")

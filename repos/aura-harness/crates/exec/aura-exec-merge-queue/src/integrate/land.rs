@@ -2,7 +2,7 @@
 //! push to the remote's target, or a compare-and-swap of a local one.
 
 use super::access::push_failed;
-use super::{GitIntegrator, Step, Stop, TARGET_REF};
+use super::{GitIntegrator, Step, Stop};
 use crate::entry::MergeEntry;
 use crate::git;
 use crate::lease::{Fenced, RemoteLease};
@@ -128,10 +128,10 @@ impl GitIntegrator {
 
     /// The tip of the remote's target when it holds `commit`.
     pub(super) async fn remote_holds(&self, remote: &str, commit: &str) -> Option<String> {
-        let spec = format!("+refs/heads/{}:{TARGET_REF}", self.config.target);
+        let spec = format!("+refs/heads/{}:{}", self.config.target, self.refs.target);
         let args = [&git::FETCH_ARGS[..], &[remote, &spec]].concat();
         self.remote_ok(&args).await.ok()?;
-        self.holds(TARGET_REF, commit).await
+        self.holds(&self.refs.target, commit).await
     }
 
     /// The commit of the target's tip `tip` that brought `head` onto it

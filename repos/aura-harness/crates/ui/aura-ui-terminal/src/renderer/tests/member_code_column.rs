@@ -1,5 +1,5 @@
 //! MEMBERS' codes are right-aligned: the coordinator's `COO2`, a cloud
-//! member's `RUS376`, a short `RE1` and the programmed agents' `MRU1` and `SUP1`
+//! member's `RUS376`, a short `RE1` and the programmed agents' `MLE1` and `SUP1`
 //! all end in one column, and a cloud stays just left of its own code.
 
 use super::channels::channels_app;
@@ -33,7 +33,7 @@ fn coded_app() -> crate::App {
         member("co", "coordinator", "COO2"),
         member("r1", "rust-engineer", "RUS376"),
         member("r2", "reviewer", "RE1"),
-        system(ProgrammedAgent::MergeRunner),
+        system(ProgrammedAgent::MergeLeader),
         system(ProgrammedAgent::Supervisor),
     ];
     app.process_command(UiCommand::SetChannels(channels));
@@ -79,7 +79,7 @@ fn every_members_code_ends_in_one_column_whatever_its_length() {
     let mut app = coded_app();
     let buffer = render_buffer(&mut app, 140);
     let side = app.areas.sandbox.expect("the side panel").x;
-    let codes = ["COO2", "RUS376", "RE1", "MRU1", "SUP1"];
+    let codes = ["COO2", "RUS376", "RE1", "MLE1", "SUP1"];
     let ends: Vec<u16> = codes
         .iter()
         .map(|code| {

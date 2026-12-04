@@ -197,6 +197,12 @@ what keeps that inside a leaf.
 
 ## Phases
 
+Lasting lanes replace the leaf runners of phase 2 (a, b, d) and the middle
+level of phase 4: a merge leader routes pushes to lane branches, each
+tested and landed by a merge runner's queue, and lands lanes' tips on
+main (`merge-lanes-as-a-tree_ef2476f7.plan.md`, stages 1 to 3 built).
+Phases 2c, 2e and 3 still apply to the leader's check of lanes' tips.
+
 ### Phase 2: two levels (next)
 
 - **Leaf runner role** (a)

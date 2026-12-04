@@ -179,14 +179,14 @@ fn buttons(actions: &[HostAction], hovered: Option<usize>) -> Vec<(&'static str,
     buttons.collect()
 }
 
-/// The merge queue runners' rows, under their own heading, in the list
-/// rows the PROJECT hosts use: its merge-runner instance's code and the
+/// The merge leaders' machines, under their own heading, in the list
+/// rows the PROJECT hosts use: its merge-leader instance's code and the
 /// repository, then its machine, size, state, build and costs.
 fn runner_lines(info: &mut Info, runners: &[crate::host::RunnerRow]) {
     if runners.is_empty() {
         return;
     }
-    info.section("MERGE QUEUE RUNNER", None);
+    info.section("MERGE LEADER", None);
     for row in runners {
         let machine = if row.machine.is_empty() {
             String::new()

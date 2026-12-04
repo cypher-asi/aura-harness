@@ -78,7 +78,7 @@ impl App {
         self.select_channel_member(index);
         if let Some(system) = system {
             match (system, code) {
-                (ProgrammedAgent::MergeRunner, _) => self.open_merge_runner(),
+                (ProgrammedAgent::MergeLeader, _) => self.open_merge_runner(),
                 (_, Some(code)) => self.open_instance_code(&code),
                 (_, None) => {}
             }

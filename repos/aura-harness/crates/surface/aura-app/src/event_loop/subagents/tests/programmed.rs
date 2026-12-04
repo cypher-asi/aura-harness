@@ -12,7 +12,7 @@ fn programmed_agents_follow_the_llm_agents_with_registry_abbreviations() {
         .filter(|summary| summary.programmed.is_some())
         .collect();
     let names: Vec<&str> = programmed.iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, ["merge-runner", "supervisor"]);
+    assert_eq!(names, ["merge-leader", "merge-runner", "supervisor"]);
     let first = summaries
         .iter()
         .position(|summary| summary.programmed.is_some())
@@ -21,13 +21,14 @@ fn programmed_agents_follow_the_llm_agents_with_registry_abbreviations() {
         summaries[first..].iter().all(|s| s.programmed.is_some()),
         "programmed agents come last"
     );
-    assert_eq!(programmed[0].abbreviation.as_deref(), Some("MRU"));
-    assert_eq!(programmed[1].abbreviation.as_deref(), Some("SUP"));
+    assert_eq!(programmed[0].abbreviation.as_deref(), Some("MLE"));
+    assert_eq!(programmed[1].abbreviation.as_deref(), Some("MRU"));
+    assert_eq!(programmed[2].abbreviation.as_deref(), Some("SUP"));
     // Reserved: asked again, the registry gives the same letters.
     let again = lock(&fixture.hub.registry)
-        .reserve_prefixes(&["merge-runner", "supervisor"])
+        .reserve_prefixes(&["merge-leader", "merge-runner", "supervisor"])
         .unwrap();
-    assert_eq!(again, ["MRU", "SUP"]);
+    assert_eq!(again, ["MLE", "MRU", "SUP"]);
     let mut abbreviations: Vec<&str> = summaries
         .iter()
         .filter_map(|s| s.abbreviation.as_deref())

@@ -201,5 +201,5 @@ fn test_clicking_a_merge_opens_the_runner_panel_at_its_run() {
     let panel = app.runner_panel().map(|panel| panel.focus.clone());
     assert_eq!(panel, Some(Some("q3".to_string())));
     let rows = render_rows_sized(&mut app, 160, 40);
-    find(&rows, "MERGE RUNNER");
+    find(&rows, "MERGE LEADER");
 }

@@ -93,7 +93,7 @@ pub enum Standing {
 pub struct SwarmObject {
     pub key: ObjectKey,
     pub level: Level,
-    /// First line: the agent's name, `merge-runner`, the branch's name
+    /// First line: the agent's name, `merge-leader`, the branch's name
     pub title: String,
     /// Second line: what it is doing, in a few words
     pub subtitle: String,
@@ -268,7 +268,7 @@ fn runner_object(queue: Option<&MergeQueueView>) -> SwarmObject {
     SwarmObject {
         key: ObjectKey::Runner,
         level: Level::Runner,
-        title: "merge-runner".into(),
+        title: "merge-leader".into(),
         subtitle,
         standing,
         parent: Some(ObjectKey::Main),

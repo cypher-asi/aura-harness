@@ -3,7 +3,7 @@
 //! can tell what fails and why (the entry, a broken main, a flaky test,
 //! the runner) and what each cause costs, without reading GitHub.
 
-use aura_exec_merge_queue::{RunCause, RunRecord, RunResult};
+use aura_exec_merge_queue::{RoundTally, RunCause, RunRecord, RunResult};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -58,6 +58,7 @@ fn run_json(run: &RunRecord) -> Value {
         "tests": run.tests.iter().take(RUN_TESTS).collect::<Vec<_>>(),
         "files": run.files.iter().take(RUN_FILES).collect::<Vec<_>>(),
         "reason": run.reason,
+        "tally": run.tally,
     })
 }
 
@@ -98,6 +99,36 @@ pub(crate) fn run_stats(runs: &[RunRecord]) -> Value {
         "by_outcome": outcomes,
         "by_cause": causes,
         "minutes_by_cause": minutes,
+        "tree": tree_stats(runs),
+    })
+}
+
+/// The tree rounds' tallies over `runs`, summed, and the share of the
+/// root's judged groups that failed or wouldn't merge: how often groups
+/// that passed their leaves break each other. `null` without a round.
+fn tree_stats(runs: &[RunRecord]) -> Value {
+    let mut sum = RoundTally::default();
+    let mut rounds = 0_u32;
+    for tally in runs.iter().filter_map(|run| run.tally) {
+        rounds += 1;
+        sum.root_landed += tally.root_landed;
+        sum.root_failed += tally.root_failed;
+        sum.root_conflicted += tally.root_conflicted;
+        sum.root_waiting += tally.root_waiting;
+        sum.leaves_passed += tally.leaves_passed;
+        sum.leaves_failed += tally.leaves_failed;
+        sum.leaves_untested += tally.leaves_untested;
+    }
+    if rounds == 0 {
+        return Value::Null;
+    }
+    let broke = sum.root_failed + sum.root_conflicted;
+    let judged = sum.root_landed + broke;
+    let rate = (judged > 0).then(|| f64::from(broke) / f64::from(judged));
+    json!({
+        "rounds": rounds,
+        "levels": sum,
+        "root_break_rate": rate.map(|rate| (rate * 1000.0).round() / 1000.0),
     })
 }
 
@@ -150,6 +181,7 @@ mod tests {
             tests: (0..5).map(|n| format!("t{n}")).collect(),
             files: Vec::new(),
             reason: "it failed".to_string(),
+            tally: None,
         }
     }
 
@@ -193,6 +225,36 @@ mod tests {
         assert_eq!(stats["minutes_by_cause"]["batch"], 12);
         assert_eq!(stats["minutes_by_cause"]["entry"], 7);
         assert_eq!(recent_runs(&runs, 2).len(), 2, "cut to what was asked");
+    }
+
+    #[test]
+    fn tree_rounds_sum_their_levels_and_give_the_roots_break_rate() {
+        let round = |root_landed, root_failed, root_conflicted| RunRecord {
+            kind: RunKind::Tree,
+            tally: Some(RoundTally {
+                root_landed,
+                root_failed,
+                root_conflicted,
+                leaves_passed: 3,
+                ..RoundTally::default()
+            }),
+            ..run(1, RunResult::Partly, RunCause::Batch, 5)
+        };
+        let runs = [
+            round(3, 1, 0),
+            round(2, 0, 1),
+            run(1, RunResult::Landed, RunCause::Clean, 5),
+        ];
+        let tree = &run_stats(&runs)["tree"];
+        assert_eq!(tree["rounds"], 2);
+        assert_eq!(tree["levels"]["root_landed"], 5);
+        assert_eq!(tree["levels"]["leaves_passed"], 6);
+        assert_eq!(tree["root_break_rate"], 0.286, "2 of 7 judged groups");
+        assert_eq!(
+            run_stats(&runs[2..])["tree"],
+            Value::Null,
+            "no round, no tree"
+        );
     }
 
     #[test]

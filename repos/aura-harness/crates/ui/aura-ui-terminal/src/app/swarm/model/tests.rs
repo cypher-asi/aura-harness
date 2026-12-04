@@ -104,8 +104,8 @@ fn the_levels_go_archived_active_runner_main_and_parents_are_one_up() {
 fn system_members_and_subagents_are_not_agents_of_the_swarm() {
     let mut channel = channel(1, 0);
     channel.members.push(AgentSummary {
-        system: Some(crate::events::ProgrammedAgent::MergeRunner),
-        ..agent("mq", "merge-runner")
+        system: Some(crate::events::ProgrammedAgent::MergeLeader),
+        ..agent("mq", "merge-leader")
     });
     channel.members.push(AgentSummary {
         depth: 1,

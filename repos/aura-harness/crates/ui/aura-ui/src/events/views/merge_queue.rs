@@ -106,6 +106,11 @@ pub struct MergeEntryView {
     /// view goes to every channel on its repo, each showing its own
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// The merge lane it lands on first, when the repo has lanes: its
+    /// merge runner tests it there, and the lane's tip then lands on the
+    /// target
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<String>,
 }
 
 /// A repo's merge queue.

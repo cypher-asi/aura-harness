@@ -13,6 +13,7 @@ mod fetch_refs;
 mod git_integration;
 mod github_lag;
 mod landed_entries;
+mod lanes;
 mod lease;
 #[cfg(unix)]
 mod lease_push;

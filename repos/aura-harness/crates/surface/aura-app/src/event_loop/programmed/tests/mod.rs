@@ -66,14 +66,14 @@ fn runners_are_numbered_as_their_queues_are_first_published() {
     set_runner(&one, &views, 2_000);
     let first = code_of("/numbered/one").unwrap();
     let second = code_of("/numbered/two").unwrap();
-    let number = |code: &str| code.trim_start_matches("MRU").parse::<usize>().unwrap();
-    assert!(first.starts_with("MRU") && second.starts_with("MRU"));
+    let number = |code: &str| code.trim_start_matches("MLE").parse::<usize>().unwrap();
+    assert!(first.starts_with("MLE") && second.starts_with("MLE"));
     assert_eq!(number(&second), number(&first) + 1);
     let instance = all()
         .into_iter()
         .find(|instance| instance.code == first)
         .unwrap();
-    assert_eq!(instance.agent, ProgrammedAgent::MergeRunner);
+    assert_eq!(instance.agent, ProgrammedAgent::MergeLeader);
     assert_eq!(instance.label, "aura-harness");
     assert_eq!(instance.started_ms, Some(1_000), "first published");
     assert_eq!(instance.channels, ["num-c1"]);
@@ -90,9 +90,9 @@ fn a_runner_row_changes_only_when_what_it_shows_does() {
     assert!(!again.members && !again.instance);
     let rows = member_rows_with("set-c9", &Supervisor::default());
     assert_eq!(rows.len(), 1, "no supervisor started this run");
-    assert_eq!(rows[0].id, "system:merge-runner:set-c9");
+    assert_eq!(rows[0].id, "system:merge-leader:set-c9");
     assert_eq!(rows[0].code, code_of("/rows/c9"));
-    assert_eq!(rows[0].system, Some(ProgrammedAgent::MergeRunner));
+    assert_eq!(rows[0].system, Some(ProgrammedAgent::MergeLeader));
     assert_eq!(member_rows_with("set-c9", &watching()).len(), 2);
     assert_eq!(member_rows_with("set-none", &watching()).len(), 1);
     assert!(member_rows_with("set-none", &Supervisor::default()).is_empty());
@@ -144,10 +144,11 @@ fn the_supervisor_is_an_instance_only_when_one_started_this_run() {
 
 #[test]
 fn programmed_definitions_fall_back_to_their_preferred_letters() {
-    let rows = summaries(&["MRX".to_string()]);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].abbreviation.as_deref(), Some("MRX"));
-    assert_eq!(rows[1].abbreviation.as_deref(), Some("SUP"));
+    let rows = summaries(&["MLX".to_string()]);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].abbreviation.as_deref(), Some("MLX"));
+    assert_eq!(rows[1].abbreviation.as_deref(), Some("MRU"));
+    assert_eq!(rows[2].abbreviation.as_deref(), Some("SUP"));
     assert!(rows
         .iter()
         .all(|row| row.programmed.is_some() && !row.description.is_empty()));

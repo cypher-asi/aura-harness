@@ -32,6 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 mod act;
 mod intake;
+mod lanes;
 mod link;
 mod saved;
 mod scan;
@@ -39,6 +40,7 @@ mod seed;
 mod start;
 
 pub use intake::{BranchIntake, IntakeReport, BRANCH_INTAKE_EVERY};
+pub use lanes::LANE_FEED_EVERY;
 pub use link::{LinkState, Poll, RunnerLink, StopError, FALLBACK_MISSES};
 pub use scan::RUNNER_SCAN_EVERY;
 
@@ -321,6 +323,8 @@ pub struct QueueRunner {
     /// restart starts with again
     forge: Option<Arc<dyn Forge>>,
     times: LeaseTimes,
+    /// The lanes it leads, when the target names some ([`crate::lanes`])
+    lanes: Option<Arc<crate::lanes::LaneHost>>,
     cancel: CancellationToken,
     task: Mutex<Option<JoinHandle<()>>>,
 }
@@ -358,27 +362,32 @@ impl QueueRunner {
         self.cache.clone()
     }
 
-    /// Queue `request`, under an id of this runner's.
+    /// Queue `request`, under an id of this runner's: on a lane when it
+    /// leads lanes.
     ///
     /// # Errors
     /// The queue can't be saved.
     pub async fn enqueue(&self, request: MergeRequest) -> Result<EnqueueAnswer, QueueError> {
-        let enqueued = self.queue.enqueue(request).await?;
+        let enqueued = self.admit(request).await?;
         Ok(EnqueueAnswer::from(&enqueued))
     }
 
-    /// The queue with its newest `finished` finished entries.
+    /// The queue with its newest `finished` finished entries, and its
+    /// lanes' beside them.
     pub async fn page(&self, finished: usize) -> RunnerPage {
-        let page = self.queue.page(finished).await;
+        let (page, on_lanes) = self.every_entry(finished).await;
         let owner = self.lease.owner().to_string();
+        let mut entries = page.entries;
+        entries.extend(on_lanes);
+        entries.sort_by_key(|entry| entry.enqueued_at);
         RunnerPage {
-            entries: page.entries,
+            entries,
             older: page.older,
             held: page.held,
             hold: page.hold,
             paused: page.paused,
             drained: self.queue.drained(),
-            recent_runs: self.queue.runs_by(PAGE_RUNS, &owner).await,
+            recent_runs: self.every_run(&owner).await,
             owner,
         }
     }
@@ -408,6 +417,7 @@ impl QueueRunner {
     /// a crash.
     pub async fn stop(&self) {
         self.cancel.cancel();
+        self.lanes_stopped(STOP_WAIT).await;
         let Some(mut task) = self.task.lock().await.take() else {
             return;
         };
@@ -474,6 +484,9 @@ impl QueueRunner {
     /// own then).
     pub async fn release(&self) -> Result<(), QueueError> {
         self.stop().await;
+        if let Some(lanes) = &self.lanes {
+            lanes.release().await;
+        }
         self.lease.release().await
     }
 }

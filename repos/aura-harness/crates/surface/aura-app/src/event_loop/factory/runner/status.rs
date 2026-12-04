@@ -253,7 +253,7 @@ impl Shown {
     pub(super) fn line(&self) -> String {
         let machine = self.machine.as_deref().unwrap_or_default();
         let here =
-            "Stop its merge-runner in AGENTS (/cloud stop-runner) to land them on this computer.";
+            "Stop its merge-leader in AGENTS (/cloud stop-runner) to land them on this computer.";
         if let (Some(trouble), false) = (&self.trouble, self.is_stopped()) {
             return trouble.clone();
         }

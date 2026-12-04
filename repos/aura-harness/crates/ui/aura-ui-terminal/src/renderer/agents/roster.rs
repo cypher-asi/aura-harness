@@ -135,7 +135,7 @@ fn instance_item(
     let menu = matches!(menu_target, Some(MenuTarget::Instance(open)) if *open == instance.code);
     let open = app.instance_panel() == Some(instance.code.as_str())
         || app.runner_panel().is_some_and(|panel| {
-            instance.agent == ProgrammedAgent::MergeRunner
+            instance.agent == ProgrammedAgent::MergeLeader
                 && instance.channels.contains(&panel.channel_id)
         });
     let hovered = app.hover() == Some(HoverTarget::InstanceRow(j));

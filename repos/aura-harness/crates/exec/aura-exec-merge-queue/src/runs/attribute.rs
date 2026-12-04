@@ -14,7 +14,7 @@
 //!   [`FailureKind::Other`] left is an error the queue doesn't recognize,
 //!   and stays [`RunCause::Other`].
 
-use super::{RunCause, RunFacts, RunResult};
+use super::{RoundTally, RunCause, RunFacts, RunResult};
 use crate::batch::BatchOutcome;
 use crate::report::{Failure, FailureKind, Hold, HoldKind};
 use crate::state::RunOutcome;
@@ -33,6 +33,8 @@ pub(crate) struct Verdict {
     /// The target's commit after the run, when it landed
     pub(crate) landed: Option<String>,
     pub(crate) landed_entries: u32,
+    /// For a round of a tree: how each level did
+    pub(crate) tally: Option<RoundTally>,
 }
 
 impl Verdict {
@@ -160,8 +162,39 @@ pub(crate) fn batch(outcome: &BatchOutcome, timed_out: bool) -> Verdict {
 }
 
 /// A round of a tree that ended as `outcome`; `timed_out` when it was
-/// cut off at its time limit.
+/// cut off at its time limit. It carries how each level did, whatever
+/// the round's end.
 pub(crate) fn round(outcome: &RoundOutcome, timed_out: bool) -> Verdict {
+    Verdict {
+        tally: Some(tally(outcome)),
+        ..round_verdict(outcome, timed_out)
+    }
+}
+
+/// How each of `outcome`'s levels did.
+fn tally(outcome: &RoundOutcome) -> RoundTally {
+    let mut tally = RoundTally::default();
+    for fate in &outcome.root {
+        let count = match fate {
+            GroupFate::Landed(_) => &mut tally.root_landed,
+            GroupFate::Failed(_) => &mut tally.root_failed,
+            GroupFate::Conflicted => &mut tally.root_conflicted,
+            GroupFate::Waits => &mut tally.root_waiting,
+        };
+        *count += 1;
+    }
+    for leaf in &outcome.leaves {
+        let count = match leaf.check {
+            LeafCheck::Passed => &mut tally.leaves_passed,
+            LeafCheck::Failed(_) => &mut tally.leaves_failed,
+            LeafCheck::Untested => &mut tally.leaves_untested,
+        };
+        *count += 1;
+    }
+    tally
+}
+
+fn round_verdict(outcome: &RoundOutcome, timed_out: bool) -> Verdict {
     if let Some(hold) = &outcome.held {
         return held(hold);
     }

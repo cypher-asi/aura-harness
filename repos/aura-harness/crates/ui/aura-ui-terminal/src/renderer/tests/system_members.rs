@@ -24,7 +24,7 @@ fn system_app() -> crate::App {
     };
     channels[0].members.extend([
         row(
-            ProgrammedAgent::MergeRunner,
+            ProgrammedAgent::MergeLeader,
             "Merges wait · 3 queued",
             Some("aura-queue-1 can't be reached; merges wait"),
         ),
@@ -46,11 +46,11 @@ fn row_of(rows: &[String], needle: &str) -> usize {
 fn system_members_follow_the_agents_saying_how_each_stands() {
     let mut app = system_app();
     let rows = render_rows(&mut app, 140);
-    let runner = row_of(&rows, "merge-runner");
+    let runner = row_of(&rows, "merge-leader");
     let supervisor = row_of(&rows, "supervisor");
     assert!(runner > row_of(&rows, "Coordinator"));
     assert_eq!(supervisor, runner + 2);
-    assert!(rows[runner].contains("MRU1"), "{}", rows[runner]);
+    assert!(rows[runner].contains("MLE1"), "{}", rows[runner]);
     // Why merges wait, as it is: not as a failed agent's work.
     assert!(
         rows[runner + 1].contains("aura-queue-1 can't be"),
@@ -89,7 +89,7 @@ fn each_rows_panel_opens_over_the_chat_and_neither_opens_a_chat() {
     assert_eq!(app.active_agent_id(), active);
     assert!(app.runner_panel().is_none());
     assert_eq!(app.instance_panel(), Some("SUP1"), "its instance's panel");
-    click(&mut app, "merge-runner");
+    click(&mut app, "merge-leader");
     assert_eq!(app.side_tab(), SidePanelTab::ChannelMembers);
     assert_eq!(app.active_agent_id(), active);
     let panel = app.runner_panel().expect("the merge runner's panel");

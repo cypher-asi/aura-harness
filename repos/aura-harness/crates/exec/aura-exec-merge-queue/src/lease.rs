@@ -43,8 +43,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-/// The lease's ref on the remote.
+/// The lease's ref on the remote: the target's, held by the merge leader.
 pub const LEASE_REF: &str = "refs/aura-queue/lease";
+/// Where each lane's lease lives on the remote, one ref per lane. Not
+/// under [`LEASE_REF`]: a ref can't be both a ref and a folder of refs.
+pub const LANE_LEASES: &str = "refs/aura-queue/leases";
+
+/// The ref of lane `lane`'s lease, held by the merge runner that owns it.
+#[must_use]
+pub fn lane_lease_ref(lane: &str) -> String {
+    format!("{LANE_LEASES}/{lane}")
+}
 
 /// What a lease commit's message says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +129,8 @@ struct Held {
 pub struct RemoteLease {
     top: PathBuf,
     remote: String,
+    /// The ref it is on: [`LEASE_REF`], or a lane's ([`lane_lease_ref`])
+    lease_ref: String,
     owner: String,
     times: LeaseTimes,
     git_timeout: std::time::Duration,
@@ -155,6 +166,7 @@ impl RemoteLease {
         Self {
             top,
             remote: remote.to_string(),
+            lease_ref: LEASE_REF.to_string(),
             owner: owner.to_string(),
             times,
             git_timeout: crate::config::GIT_TIMEOUT,
@@ -164,6 +176,20 @@ impl RemoteLease {
             takeover: None,
             credentials: None,
         }
+    }
+
+    /// This lease on `lease_ref` instead of the target's: a lane's
+    /// ([`lane_lease_ref`]), which fences the pushes to that lane alone.
+    #[must_use]
+    pub fn on_ref(mut self, lease_ref: &str) -> Self {
+        self.lease_ref = lease_ref.to_string();
+        self
+    }
+
+    /// The ref the lease is on.
+    #[must_use]
+    pub fn lease_ref(&self) -> &str {
+        &self.lease_ref
     }
 
     /// This lease, read and moved with `credentials` (the token the
@@ -352,16 +378,17 @@ impl RemoteLease {
 
     /// The lease on the remote now, if any.
     async fn read(&self) -> Result<Option<Held>, QueueError> {
+        let lease_ref = self.lease_ref.as_str();
         let listed = self
-            .remote_ok(&["ls-remote", &self.remote, LEASE_REF])
+            .remote_ok(&["ls-remote", &self.remote, lease_ref])
             .await?;
         let Some(sha) = listed.lines().find_map(|line| {
             let (sha, name) = line.split_once('\t')?;
-            (name == LEASE_REF).then(|| sha.to_string())
+            (name == lease_ref).then(|| sha.to_string())
         }) else {
             return Ok(None);
         };
-        let spec = format!("+{LEASE_REF}:refs/aura-queue/lease-seen");
+        let spec = format!("+{lease_ref}:{lease_ref}-seen");
         let args = [&git::FETCH_ARGS[..], &[&self.remote, &spec]].concat();
         self.remote_ok(&args).await?;
         let said = git::ok(
@@ -390,8 +417,9 @@ impl RemoteLease {
     /// Move the remote's lease from `expected` (`""`: none yet) to `sha`;
     /// `false` when it was no longer `expected`.
     async fn swap(&self, expected: &str, sha: &str) -> Result<bool, QueueError> {
-        let lease = format!("--force-with-lease={LEASE_REF}:{expected}");
-        let spec = format!("{sha}:{LEASE_REF}");
+        let lease_ref = &self.lease_ref;
+        let lease = format!("--force-with-lease={lease_ref}:{expected}");
+        let spec = format!("{sha}:{lease_ref}");
         let args = ["push", "--porcelain", &lease, &self.remote, &spec];
         let pushed = self.remote_git(&args).await?;
         if pushed.ok {

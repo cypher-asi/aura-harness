@@ -31,7 +31,7 @@ fn definition(
 
 fn instances() -> Vec<ProgrammedInstance> {
     let mut runner =
-        ProgrammedInstance::new(ProgrammedAgent::MergeRunner, "MRU1", "/r", "aura-harness");
+        ProgrammedInstance::new(ProgrammedAgent::MergeLeader, "MLE1", "/r", "aura-harness");
     runner.state = InstanceState::Running;
     runner.place = InstancePlace::Cloud {
         machine: "aura-queue-8ca3".into(),
@@ -60,7 +60,7 @@ fn agents_paints_programmed_instances_from_its_view() {
     h.apply([
         UiCommand::SetAgentDefinitions(vec![
             definition("reviewer", "REV", None),
-            definition("merge-runner", "MRU", Some(ProgrammedAgent::MergeRunner)),
+            definition("merge-leader", "MLE", Some(ProgrammedAgent::MergeLeader)),
             definition("supervisor", "SUP", Some(ProgrammedAgent::Supervisor)),
         ]),
         UiCommand::SetProgrammedInstances(instances()),
@@ -77,7 +77,7 @@ fn agents_paints_programmed_instances_from_its_view() {
         names,
         [
             "reviewer",
-            "merge-runner",
+            "merge-leader",
             "aura-harness",
             "supervisor",
             "desktop app"

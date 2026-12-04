@@ -419,6 +419,7 @@ mod batch;
 mod drain;
 mod import;
 mod landed;
+mod lanes;
 mod lease;
 mod page;
 #[cfg(test)]

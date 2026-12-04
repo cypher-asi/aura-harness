@@ -27,7 +27,7 @@ fn definition(
 /// A stuck cloud runner serving `#zode` (c1), and a supervisor.
 fn instances() -> Vec<ProgrammedInstance> {
     let mut runner =
-        ProgrammedInstance::new(ProgrammedAgent::MergeRunner, "MRU1", "/r", "aura-harness");
+        ProgrammedInstance::new(ProgrammedAgent::MergeLeader, "MLE1", "/r", "aura-harness");
     runner.state = InstanceState::Stuck;
     runner.place = InstancePlace::Cloud {
         machine: "aura-queue-8ca3".to_string(),
@@ -57,7 +57,7 @@ fn programmed_app() -> (crate::App, tokio::sync::mpsc::Receiver<UiEvent>) {
     app.link.event_tx = Some(tx);
     app.process_command(UiCommand::SetAgentDefinitions(vec![
         definition("reviewer", "REV", None),
-        definition("merge-runner", "MRU", Some(ProgrammedAgent::MergeRunner)),
+        definition("merge-leader", "MLE", Some(ProgrammedAgent::MergeLeader)),
         definition("supervisor", "SUP", Some(ProgrammedAgent::Supervisor)),
     ]));
     app.process_command(UiCommand::SetProgrammedInstances(instances()));
@@ -85,7 +85,7 @@ fn click(app: &mut crate::App, rows: &[String], needle: &str) {
 fn programmed_agents_list_their_instances_under_them_with_codes_and_state() {
     let (mut app, _rx) = programmed_app();
     let rows = render_rows(&mut app, 140);
-    let runner = row_of(&rows, "merge-runner");
+    let runner = row_of(&rows, "merge-leader");
     let instance = row_of(&rows, "aura-harness");
     let supervisor = row_of(&rows, "supervisor");
     let watching = row_of(&rows, "desktop app");
@@ -93,8 +93,8 @@ fn programmed_agents_list_their_instances_under_them_with_codes_and_state() {
     assert_eq!(instance, runner + 1, "{}", rows.join("\n"));
     assert_eq!(supervisor, instance + 1);
     assert_eq!(watching, supervisor + 1);
-    assert!(rows[runner].contains("MRU"), "{}", rows[runner]);
-    assert!(rows[instance].contains("MRU1"), "{}", rows[instance]);
+    assert!(rows[runner].contains("MLE"), "{}", rows[runner]);
+    assert!(rows[instance].contains("MLE1"), "{}", rows[instance]);
     assert!(rows[watching].contains("SUP1"), "{}", rows[watching]);
     // Wide enough, a row says what its instance does, a stuck one why,
     // and a cloud runner shows its cloud.
@@ -181,8 +181,8 @@ fn clicking_a_runner_opens_its_runner_panel_and_the_supervisor_its_own() {
 
     // The definition's row opens its first instance.
     let rows = render_rows(&mut app, 140);
-    let y = row_of(&rows, "merge-runner");
-    let x = char_column(&rows[y], "merge-runner");
+    let y = row_of(&rows, "merge-leader");
+    let x = char_column(&rows[y], "merge-leader");
     let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     assert!(app.runner_panel().is_some());
