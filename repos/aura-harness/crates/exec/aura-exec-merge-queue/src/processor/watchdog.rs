@@ -21,6 +21,11 @@
 //!   recovers the entry (`supervise.rs`), and a run whose push had landed
 //!   is found on the target by its next run and recorded merged without
 //!   a second push.
+//! - The queue keeps one [`Watch`] for all its lease calls, read from
+//!   outside by [`super::MergeQueue::renewal_waited`]: the runner
+//!   machine's node restarts itself on a renewal pending 6 minutes
+//!   (`aura-node` `queue_watchdog`), before this cut-off and before the
+//!   lease runs out. This cut-off stays for nodes without systemd.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -57,6 +62,17 @@ impl Watch {
         self.pending_since
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl super::MergeQueue {
+    /// How long the lease call under way (a renewal beside a run, or a
+    /// claim between steps) has waited; zero with none. Read by the
+    /// machine's watchdog (the node's `queue_watchdog`), which restarts a
+    /// node whose renewal stalls before the lease runs out.
+    #[must_use]
+    pub fn renewal_waited(&self) -> Duration {
+        self.inner.renewals.pending_for(Instant::now())
     }
 }
 

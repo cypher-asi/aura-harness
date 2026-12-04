@@ -86,6 +86,8 @@ Every timer, in one place:
 | Lease ttl / skew | 10 min / 2 min | `lease.rs` `LeaseTimes` | An expired lease may be taken 12 min after its last renewal |
 | Renewal | every 60 s | `processor/lease.rs` `RENEW` | Polled beside the run since q824; never waits on a landing push since item 5 |
 | `RENEWAL_STALL` | 10 min | `processor/watchdog.rs` | A renewal stuck that long cuts the run off (RUS308, q871); a backstop since item 5 |
+| Machine watchdog `RESTART_AFTER` / `PING_EVERY` | 6 min / 20 s | `aura-node` `handlers/cloud/queue_watchdog` | A lease call pending that long stops the runner and exits the node (75) for systemd to restart (3.1) |
+| systemd `WATCHDOG_USEC` | 2 min | same, sent by the node | No ping that long: systemd kills and restarts the node |
 | `Limits::stall` | 30 min | `processor.rs` | A non-check step that long is cut off |
 | `Limits::entry_timeout` | 3 h | `processor.rs` | Checks |
 | `Limits::max_attempts` | 3 | `processor.rs`, `state.rs` `recover` | "interrupted 3 times while merging" |
@@ -114,13 +116,13 @@ only by the 5-minute git timeout) went with item 5.
 | q808 vs q15, q851 as q56 | Two id counters | `state/naming.rs`, `match_ids`, `EnqueueRequest.id` |
 | Every entry "queued" while one was under test | The app showed its copy, not the run | `tested_by` in the mirror |
 | q824 landed, never reported | The app waits for the runner's word | `processor/landed.rs` `settle_landed_runs` |
-| q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308); fixed by item 5 (RUS312): the lock isn't held across the push |
+| q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308); fixed by item 5 (RUS312): the lock isn't held across the push; a renewal that stalls on anything else restarts the node at 6 min (3.1) |
 | 12-minute stall after an app restart | The app held its own old lease | `lease/stale.rs` |
 | 401s | Two queues of one repo, each rewriting the token | One queue per repo (RUS292) |
 | "interrupted N times while merging" | Planned stops count as crashes | none yet |
 | q874 merged three times on one main | A retry after the unfenced push of the tested merge onto the PR branch merged that merge again (confirmed, 3.4) | Fixed by item 5 (RUS312): main only is pushed |
 | q883 merged twice on one main | The same nesting, by a runner still on a build from before q881 (3.4) | Upgrade the runner; a queue-made branch tip is now unwrapped, and every merge is rebuilt the same (3.4, RUS318) |
-| Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain |
+| Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain; the node restarts itself under systemd (3.1) |
 
 Five of the ten are the two queues disagreeing.
 
@@ -271,10 +273,36 @@ systemd unit `aura-node.service` (`aura-engine-cloud`
 crash of the node starts it again, and the runner with it, with no app.
 A machine without systemd gets no unit and keeps the background start.
 
-Still open, the second half: `WatchdogSec=` pinged after each lease
-renewal. The unit stops the node with `SIGTERM`, then `SIGKILL` after
-30 s (`TimeoutStopSec=30`); `SIGTERM` is the shutdown signal 3.3 should
-treat as a clean stop.
+**Second half, done: the machine's watchdog.** Since item 5 a renewal
+no longer waits for a landing push, so a stall now means something else
+holds the lease call (a git call stuck past its own timeout, a wedged
+runtime); whatever it is, the machine recovers. The queue times every
+lease call on one `Watch` (`processor/watchdog.rs`, now queue-wide:
+renewals beside a run and claims between steps), read by
+`MergeQueue::renewal_waited` and `QueueRunner::renewal_waited`. On a
+node systemd started (`NOTIFY_SOCKET` set), `handlers/cloud/
+queue_watchdog` looks every 20 s. While no lease call has waited 6 min
+(`RESTART_AFTER`) it sends `WATCHDOG=1`; at 6 min it logs the stall,
+stops the runner (`QueueRunner::stop`, at most 45 s: the spec is kept
+and the lease isn't given up) and exits with 75, a failure, so
+`Restart=on-failure` starts the node 5 s later and the boot resume
+starts the runner, which renews the lease as the same owner. Only a
+call still pending counts, as in RUS308's rule. 6 min is past git's
+own 5 min timeout and leaves 3 to 4 min of the lease's 10 min ttl for
+the restart. The node turns systemd's watchdog on itself
+(`WATCHDOG_USEC`, 2 min) once it pings, so a node wedged as a whole is
+killed and restarted too, and an older node under the new unit, which
+never pings, isn't. The unit only gains `NotifyAccess=main`. No GitHub
+is polled. Tests: `a_stalled_renewal_stops_the_runner_and_restarts_the_node`,
+`a_healthy_renewal_is_pinged_and_never_restarted` (aura-node), and
+`processor/lease/tests/waited.rs` (a stuck renewal or claim shows its
+wait, a healthy queue none).
+
+The watchdog's stop is a planned stop: it goes through
+`QueueRunner::stop`, the hook 3.3 (work item 3, RUS313) uses so it
+doesn't charge the entry an attempt. The unit stops the node with
+`SIGTERM`, then `SIGKILL` after 30 s (`TimeoutStopSec=30`); `SIGTERM`
+is the shutdown signal 3.3 should treat as a clean stop.
 
 ### 3.2 The queue is its own process (likely, medium cost)
 
@@ -518,6 +546,11 @@ Each is small enough for one member and one queue entry.
    runner machine the node is a systemd unit, so it starts at every
    boot. Test: a node restarted with a saved spec serves the queue
    routes and lands (`a_node_restarted_with_a_saved_spec_serves_the_queue_routes`).
+   **Also done: the machine's watchdog** (3.1, second half). The node
+   exits for systemd to restart it once a lease call has waited 6 min,
+   and pings systemd's watchdog while none has. Tests: a stalled
+   renewal restarts, a healthy one doesn't
+   (`aura-node` `handlers/cloud/queue_watchdog/tests.rs`).
 5. **Done (RUS312): the lease's lock isn't held across the push, and
    the queue lands main only** (2.5). Tests: a renewal while a push
    waits on the remote returns within a second
@@ -575,6 +608,21 @@ Each is the conventional, safe option; the user can change any of them.
   running already may be landing; it moves under systemd at its next
   start (the resize's reboot for a new runner, a wake, or the hub's
   restart of the node).
+- **The node, not the unit, turns systemd's watchdog on** (3.1, second
+  half): the unit has `NotifyAccess=main` and no `WatchdogSec=`; the
+  node sends `WATCHDOG_USEC` when its watchdog starts. Why: the hub
+  installs the unit on every runner start, while the node is upgraded
+  separately, and a `WatchdogSec=` would kill an older node that never
+  pings.
+- **The stall restarts the node, not the runner in place.** Why: a
+  renewal stuck that long may mean a wedged runtime or a leaked lock the
+  in-place restart (`/v1/queue/restart`) would keep; a fresh process
+  starts clean, and the kept spec brings the runner back within about
+  a minute.
+- **6 minutes, not the lease's 10.** Why: past git's own 5 min timeout,
+  so a slow renewal git would end isn't cut short, and early enough that
+  the restarted runner renews the lease before it expires; RUS308's
+  10 min cut-off stays for nodes without systemd.
 
 ### Decisions made building items 1 and 2
 
