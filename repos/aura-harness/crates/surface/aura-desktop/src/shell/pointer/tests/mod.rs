@@ -11,6 +11,7 @@ use winit::keyboard::{ModifiersState, NamedKey};
 use winit::window::CursorIcon;
 
 mod attach_button;
+mod bench_rows;
 mod canvas;
 mod chat;
 mod chat_folds;
