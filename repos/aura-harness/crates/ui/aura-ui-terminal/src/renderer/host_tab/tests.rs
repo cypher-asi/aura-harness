@@ -76,6 +76,7 @@ fn the_runner_row_shows_each_state_and_its_costs() {
     ] {
         let mut view = view();
         view.runners = vec![RunnerRow {
+            code: "MRU1".into(),
             repo: "cypher-asi/aura-harness".into(),
             machine: "aura-queue-1a2b3c4d".into(),
             size: "16x64".into(),
@@ -87,7 +88,8 @@ fn the_runner_row_shows_each_state_and_its_costs() {
         view.actions.push(HostAction::StopRunner);
         let shown = text(&host_lines(&view, false, 140, &theme)).join("\n");
         assert!(shown.contains("MERGE QUEUE RUNNER"), "{shown}");
-        assert!(shown.contains("cypher-asi/aura-harness"), "{shown}");
+        // Named as its merge-runner instance is in AGENTS.
+        assert!(shown.contains("MRU1 cypher-asi/aura-harness"), "{shown}");
         let detail = format!("aura-queue-1a2b3c4d · 16x64 · {state} · €0.94/h · €2.10 today");
         assert!(shown.contains(&detail), "{state}: {shown}");
         let (buttons, _) = button_lines(&view.actions, None, 140, &theme);
@@ -110,6 +112,7 @@ fn the_runner_row_shows_its_build_after_its_state() {
     ] {
         let mut view = view();
         view.runners = vec![RunnerRow {
+            code: String::new(),
             repo: "cypher-asi/aura-harness".into(),
             machine: "aura-queue-8ca31cee".into(),
             size: "16x64".into(),

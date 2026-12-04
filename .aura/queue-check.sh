@@ -60,6 +60,14 @@
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`.
 #
+# The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
+# failing tests again on the plain target, over the crates the entry's
+# merge picked: it checks out the target and sets `AURA_QUEUE_TIP` to the
+# merge commit, so the changed files are `AURA_QUEUE_BASE..AURA_QUEUE_TIP`
+# instead of `..HEAD`, and `AURA_QUEUE_TESTS` to the failing tests' names
+# (space-separated), so the harness's test check runs only those, exactly
+# (no doctests).
+#
 # The gateway's check is skipped while `repos/aura-gateway/Cargo.toml` doesn't exist.
 #
 # `aura-db/`, the Postgres data layer, is a project of its own too (its own
@@ -122,16 +130,17 @@ esac
 # The files the checked change brings, one per line; exits 1 when it
 # can't tell (no base to compare with, or nothing changed).
 changed_files() {
-    local base files
+    local base files tip=${AURA_QUEUE_TIP:-HEAD}
+    git rev-parse --verify --quiet "${tip}^{commit}" >/dev/null || return 1
     if [[ -n "${AURA_QUEUE_BASE:-}" ]]; then
         base=$AURA_QUEUE_BASE
         git rev-parse --verify --quiet "${base}^{commit}" >/dev/null || return 1
-    elif git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
-        base='HEAD^1'
+    elif git rev-parse --verify --quiet "${tip}^2" >/dev/null; then
+        base="${tip}^1"
     else
         return 1
     fi
-    files=$(git diff --name-only "$base" HEAD)
+    files=$(git diff --name-only "$base" "$tip")
     [[ -n "$files" ]] || return 1
     printf '%s\n' "$files"
 }
@@ -328,14 +337,35 @@ cargo_build() {
     return "$status"
 }
 
+# The nextest filter for exactly the tests `AURA_QUEUE_TESTS` names, as
+# two lines (`-E` and the expression); nothing when it names none.
+nextest_only() {
+    local name names=() expr=''
+    read -ra names <<<"${AURA_QUEUE_TESTS:-}"
+    for name in "${names[@]}"; do
+        expr+="${expr:+ or }test(=$name)"
+    done
+    [[ -n "$expr" ]] && printf -- '-E\n%s\n' "$expr"
+    return 0
+}
+
 # Run `$check` in the harness over the crates `$@` picks.
 check_harness() {
-    local all=()
+    local all=() only=()
     mapfile -t all < <(fail_fast)
     if [[ "$check" == build ]]; then
         local targets
         mapfile -t targets < <(build_targets "$@")
         run cargo_build cargo build "${targets[@]}" "$@"
+    elif [[ -n "${AURA_QUEUE_TESTS:-}" ]]; then
+        # Only the named tests, as the queue's diagnosis asks.
+        if uses_nextest; then
+            mapfile -t only < <(nextest_only)
+            run cargo nextest run --no-tests=pass "$@" "${only[@]}"
+        else
+            read -ra only <<<"$AURA_QUEUE_TESTS"
+            run cargo test "$@" -- --exact "${only[@]}"
+        fi
     elif uses_nextest; then
         run cargo nextest run --no-tests=pass "${all[@]}" "$@"
         local docs

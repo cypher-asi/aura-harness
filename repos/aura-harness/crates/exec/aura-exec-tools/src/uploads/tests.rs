@@ -188,3 +188,49 @@ mod symlinks {
         assert_eq!(store.read(&reference()).await.unwrap(), b"new");
     }
 }
+
+#[tokio::test]
+async fn a_thumbnail_is_kept_beside_the_original_under_a_hidden_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(dir.path().join("uploads"));
+    let reference = store
+        .stage_all(1, &[new("shot.png", AttachmentKind::Image, b"original")])
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(store.local_thumbnail(&reference), None, "none made yet");
+    let written = store.put_thumbnail(&reference, b"small").await.unwrap();
+    let original = store.local_path(&reference).unwrap();
+    assert_eq!(written.parent(), original.parent(), "beside the original");
+    assert_eq!(
+        written.file_name().unwrap().to_str().unwrap(),
+        ".shot.png.thumb.png"
+    );
+    assert_eq!(store.local_thumbnail(&reference), Some(written.clone()));
+    assert_eq!(std::fs::read(written).unwrap(), b"small");
+    assert_eq!(
+        store.read(&reference).await.unwrap(),
+        b"original",
+        "the original is untouched"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_thumbnail_is_refused_in_a_symlinked_upload_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("1-abcdef")).unwrap();
+    let store = UploadStore::new(root.path());
+    let reference = AttachmentRef {
+        upload_id: UploadId::parse("1-abcdef").unwrap(),
+        name: "a.png".to_string(),
+        media_type: "image/png".to_string(),
+        kind: AttachmentKind::Image,
+        bytes: 1,
+        label: 1,
+    };
+    let err = store.put_thumbnail(&reference, b"x").await.unwrap_err();
+    assert!(matches!(err, UploadError::Escape { .. }), "{err}");
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+}

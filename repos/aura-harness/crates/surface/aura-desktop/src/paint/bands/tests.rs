@@ -342,12 +342,15 @@ fn a_band_between_horizontal_borders_runs_to_the_strokes() {
     band.cover(&buffer);
     let (quads, top) = paint(&buffer, &[band.clone()]);
     let red = solids(&quads, (200, 0, 0));
-    assert_eq!(red.len(), 2, "{red:?}");
+    // Each row's fill, run on to the left border's line too.
+    let mut rows: Vec<(i32, u32)> = red.iter().map(|quad| (quad.y, quad.h)).collect();
+    rows.sort_unstable();
+    rows.dedup();
+    assert_eq!(rows.len(), 2, "{red:?}");
     // Row 1 starts 18 px down; the stroke is half a cell above it.
     let start = top + 9;
-    assert_eq!(red[0].y, start, "up to the top stroke");
-    assert_eq!(red[0].h, 27);
-    let end = red[1].y + i32::try_from(red[1].h).unwrap_or(i32::MAX);
+    assert_eq!(rows[0], (start, 27), "up to the top stroke");
+    let end = rows[1].0 + i32::try_from(rows[1].1).unwrap_or(i32::MAX);
     assert_eq!(end, start + 54, "down to the bottom stroke");
 
     let cells = buffer.content.clone();

@@ -26,8 +26,8 @@ async fn read_channels(store: &ChannelStore) -> anyhow::Result<Vec<ChannelRead>>
 /// The channels list: every channel that is not archived, in the order
 /// they were made, each with its project and its members. Member
 /// rows are the Agents panel's rows of those agents, nested under the
-/// coordinator by who brought them in, then the channel's system members
-/// ([`super::system`]). Empty without a channel store.
+/// coordinator by who brought them in, then the programmed agents' instances
+/// that serve it ([`crate::event_loop::programmed`]). Empty without a channel store.
 ///
 /// # Errors
 /// Returns an error if the channel store cannot be read.
@@ -70,7 +70,7 @@ fn summarize(
     let (members, archived_members) = split_archived(store, channel.coordinator, members, rows);
     let coordinator_id = channel.coordinator.to_hex();
     let mut members = nest_members(&coordinator_id, members);
-    members.extend(super::system::rows(&channel.id));
+    members.extend(crate::event_loop::programmed::member_rows(&channel.id));
     ChannelSummary {
         members,
         archived_members,

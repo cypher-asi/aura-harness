@@ -45,6 +45,7 @@
 mod addressing;
 mod archive;
 mod drag;
+mod entry_modal;
 mod entry_panel;
 mod fold;
 pub(crate) mod folds;
@@ -53,6 +54,7 @@ mod history;
 mod info;
 mod layout;
 mod list;
+pub(crate) mod output_rows;
 mod queue;
 mod queue_menu;
 pub(crate) mod queue_rows;
@@ -62,10 +64,12 @@ mod runner_panel;
 mod side;
 mod welcome;
 
+pub(crate) use entry_modal::LIVE_RUN_SCHEME;
 pub(crate) use entry_panel::EntryPanel;
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
+pub(crate) use output_rows::{OutputRows, RowsKey};
 pub(crate) use queue::{entry_actions, EntryAction, QueueLink, CLEAR_HISTORY, QUEUE_ROWS};
 pub(crate) use rows::ChannelRow;
 pub(crate) use runner_panel::RunnerPanel;
@@ -127,10 +131,14 @@ pub(crate) struct ChannelState {
     merge_queues: HashMap<String, MergeQueueView>,
     /// Each run's output for the merge runner panel, by channel id
     runner_logs: HashMap<String, crate::events::MergeRunnerLogs>,
+    /// The wrapped rows of the run shown by the merge over the chat
+    output_rows: output_rows::OutputRows,
     /// The QUEUE side tab: where it is, and what it drew
     queue: queue::QueueState,
     /// What the merge over the chat drew, for the pointer and the clock
     entry_marks: entry_panel::EntryMarks,
+    /// The entry the details modal shows, while it is open
+    entry_modal: Option<entry_modal::EntryModal>,
     /// The HISTORY side tab: where it is, and its summaries
     history: history::HistoryState,
     /// A channel row pressed or dragged in the list, by channel id

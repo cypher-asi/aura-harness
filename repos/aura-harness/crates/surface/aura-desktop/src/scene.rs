@@ -18,6 +18,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 use std::collections::hash_map::Entry;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use std::sync::Arc;
 
 /// A glyph the desktop moves by rewriting the quad, instead of painting
 /// the row again. Positions of a [`Motion::Glyph`] cell are in 256ths of
@@ -106,6 +107,43 @@ pub enum Fill {
     Mask,
     /// The atlas's own colors, faded by the color's alpha: color glyphs
     Image,
+    /// The scene's [`Picture`]'s own colors, faded by the color's alpha:
+    /// the image viewer's image, which is too large for the atlas. `u`
+    /// and `v` are a corner in the picture.
+    Picture,
+}
+
+/// An image as large as the screen, drawn texel for pixel from a texture
+/// of its own rather than the atlas: one a frame at most
+/// ([`Scene::picture`]).
+#[derive(Clone)]
+pub struct Picture {
+    /// Changes whenever the pixels do, so the GPU sends them only then
+    pub id: u64,
+    pub width: u32,
+    pub height: u32,
+    /// RGBA, not premultiplied, `width` × `height`
+    pub rgba: Arc<[u8]>,
+}
+
+impl PartialEq for Picture {
+    // The id stands for the pixels, which are megabytes to compare.
+    fn eq(&self, other: &Self) -> bool {
+        (self.id, self.width, self.height) == (other.id, other.width, other.height)
+    }
+}
+
+impl Eq for Picture {}
+
+impl std::fmt::Debug for Picture {
+    // The pixels are megabytes; logging them would bury everything else.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Picture")
+            .field("id", &self.id)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A rectangle of pixels. `color` is RGBA, not premultiplied.
@@ -230,6 +268,8 @@ pub struct Scene {
     pub height: u32,
     pub background: [u8; 4],
     pub quads: Vec<Quad>,
+    /// What [`Fill::Picture`] quads draw from
+    pub picture: Option<Arc<Picture>>,
 }
 
 impl Scene {
@@ -240,6 +280,7 @@ impl Scene {
         self.height = height;
         self.background = background;
         self.quads.clear();
+        self.picture = None;
     }
 }
 

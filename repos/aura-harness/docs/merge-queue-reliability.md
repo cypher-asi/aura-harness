@@ -34,6 +34,7 @@ would confirm it.
   `.aura/merge-queue.toml` has no `preship` line, so nothing runs. 19
   failures (13 the agent could have run, 6 stale bases) would have failed
   on the agent's machine instead. Today's batch (q1023) is one of them.
+  *Now on* (section 8).
 - **Verdict on reporting:** each *single* failure is reported well
   (reason, failing tests, output excerpt, conflicting files). But the
   report says *what* failed, not *why*: it can't tell the entry's bug
@@ -152,6 +153,15 @@ test`, so since the script came in (11-29), no failing test has been
 rerun, on the merge or on main. All 21 were charged to the next entry
 in line, and each agent spent about 23 minutes (median) on a failure
 that wasn't theirs.
+
+**Fixed by `aura/diagnose-script-checks-rus391`:** a script check is
+diagnosed like a plain `cargo test`. It runs again whole on the merge
+(flaky). Then it runs on plain main with `AURA_QUEUE_TIP` set to the
+merge, so `queue-check.sh` covers the crates the merge did, and with
+`AURA_QUEUE_TESTS` naming the failing tests, so only those run. If main
+fails them too, the queue holds as a broken target with main's suspects,
+and the entry goes back uncharged. Every one of the 21 failures above
+would have been held that way, not charged to the entry.
 
 Since the runner took over (12-03), direct pushes are rarer, and only
 #512 came from a broken main on 12-04. The diagnosis gap is still open:
@@ -317,7 +327,65 @@ Fix 1 comes before fix 2 although it prevents fewer failures overall:
 it is a config line, and it prevents more of the failures still
 happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
 
-## 8. Decisions
+## 8. Status (2026-12-04, evening)
+
+| # | Fix | State |
+|---|---|---|
+| 1 | Pre-ship check | **On** (`aura/turn-on-preship-check-rus400`): `.aura/merge-queue.toml` has `preship = "bash .aura/queue-check.sh test"`. Before that, `aura/preship-check-on-rus391` made a pre-ship that times out or can't start stop blocking, and made the queue config tolerate keys it doesn't know. Timed on a warm cache: 162 s for a change to `aura-exec-merge-queue`, which checks 19 crates. Both builds that read the file include q978; see "Pre-ship builds checked" below. |
+| 2 | Diagnosis for script checks | **Landed** (`aura/diagnose-script-checks-rus391`) |
+| 3 | Reporting bugs: stale feed, listed twice, requeue | **Landed** (`aura/queue-reporting-fixes-rus391`) |
+| 4 | Run record (`merge-runs.jsonl`, `recent_runs`) | **Needs its own member.** It spans the runner's processor, the runner API page, the node route, the hub's mirror and `queue_status`, with a protocol change both builds must share. |
+| 5, 6 | Only the queue pushes main; App "Commit statuses: write" | **The user's settings** |
+| 7 | Hot files to one member at a time | **Coordinators** |
+| 8 | Runner failures as holds | Not started; next after 4 |
+
+### Pre-ship builds checked (RUS400, 2026-12-04 20:35 UTC)
+
+A build from before q978 (`bbf34721a8`, 15:20:53 UTC) reads the config
+with `deny_unknown_fields` and doesn't know `preship`. It would refuse
+the file and stop the queue. Each reader of the file was checked first.
+
+- **Cloud runner `aura-queue-8ca31cee`.** It never updates itself. The
+  app's runner supervisor (`aura-app` `factory/runner/supervisor.rs`,
+  `Action::Upgrade`) recycles it onto the hub's cloud build whenever
+  their builds differ and no run is under way. Its `/health` reports:
+  - `git_sha` `37271e947176`, which is q1001 (16:51:56 UTC);
+  - `build` `7e3d8e3a1e8b80b5`;
+  - `started_at` 19:01:44Z.
+
+  `git merge-base --is-ancestor bbf34721a8 37271e947176` holds. At that
+  commit, `ConfigFile` lists every key the file uses (`target`, `build`,
+  `test`, `batch`, `preship`). Only the runner tests entries, so only it
+  parses the checks strictly (`with_checks`).
+- **Hub/app.** The hub hands machines a cloud build. It rebuilds that
+  build with `scripts/build-cloud-binary.sh` from its own source tree
+  whenever the build is older than the hub's executable
+  (`aura-engine-cloud` `snapshots/cloud_build.rs`). The script stamps the
+  tree's HEAD as `git_sha`. Three things point to an app built at q1001:
+  - The hub's build (`7e3d8e3a1e8b80b5`, from the commit-tools note in a
+    cloud agent's turn) is the runner's digest.
+  - A node the hub installed at 20:29 UTC reports `git_sha`
+    `37271e947176` too.
+  - At 15:49 UTC the hub's build was still q977 (`ffb803bc8c8b`,
+    `merge-queue-roadmap.md`), so the app was rebuilt from a tree at
+    q1001 after that.
+
+  The desktop app's own `app.git` boot record can't be read from a cloud
+  machine. That gap is safe: with the runner on, the app reads the file
+  only through `target_in`/`resolve_target`, which fall back to `main`,
+  this repo's target, if they can't parse it.
+
+**Still to do (the user):** both builds are on q1001, which is older than
+q1050 (`aura/preship-check-on-rus391`). On them, a pre-ship that runs past
+30 minutes or can't start still blocks the ship instead of warning, and a
+key newer than q1001 would still be refused. Rebuilding the desktop app at
+q1050 or later fixes both. The hub then rebuilds its cloud build, the
+supervisor moves the runner onto it, and nodes update before their next
+turn. Until then, `AURA_PRESHIP=0` skips the check on a machine that
+can't build. If the runner ever refuses the file, revert the `preship`
+line through the queue: a file without it parses on every build.
+
+## 9. Decisions
 
 - **Rate denominator**: failures over failures plus landed PRs, each
   failed run counted. Distinct PRs (61 failed, 363 landed) are given
@@ -335,6 +403,16 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
   warning. The queue still gates every landing, and a machine that can't
   build shouldn't stop an agent from shipping. Only a check that ran and
   failed blocks.
+- **The `preship` line waits for the builds**: the pre-ship code reached
+  main only with q978 (2026-12-04 15:20 UTC), and a hub or runner built
+  before it refuses the whole config file for the unknown key. Since
+  the file is read from main, the revert couldn't land through the
+  queue either. So the first ship makes the config reader tolerate keys
+  it doesn't know (refusing only near-typos) and makes a pre-ship that
+  times out non-blocking; the one-line `preship` change follows once
+  someone who can see the runner's and the app's builds confirms both
+  include q978. **Done:** both were on q1001, and the line is on
+  (section 8, "Pre-ship builds checked").
 - **Broken main and direct pushes**: the queue's side is diagnosis
   (fix 2); stopping direct pushes is the user's call (fix 5).
 - **Conflicts** are not runner code: the queue already names the files.

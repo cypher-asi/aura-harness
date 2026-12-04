@@ -59,8 +59,9 @@ pub use views::merge_live::{
     QUIET_AFTER, STUCK_AFTER,
 };
 pub use views::merge_queue::{
-    parse_queue_action, pr_number, queue_action_url, HistoryClearedView, MergeEntryView,
-    MergeQueueView, MergeStateView, QUEUE_ACTION_SCHEME,
+    entry_details_url, parse_entry_details, parse_queue_action, pr_number, queue_action_url,
+    HistoryClearedView, MergeEntryView, MergeQueueView, MergeStateView, ENTRY_DETAILS_SCHEME,
+    QUEUE_ACTION_SCHEME,
 };
 pub use views::merge_runner::{MergeRunnerLogs, RunOutput, RunOutputView, RUN_LINES};
 pub use views::messages::{
@@ -69,8 +70,11 @@ pub use views::messages::{
 pub use views::plans::{PlanView, TaskState, TaskView};
 pub use views::policies::{PolicyView, ToolPolicyState, ToolPolicyView};
 pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
+pub use views::programmed::{
+    InstanceEvent, InstancePlace, InstanceState, ProgrammedAction, ProgrammedAgent,
+    ProgrammedInstance, SYSTEM_ID_PREFIX,
+};
 pub use views::records::{MemoryLog, PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
-pub use views::system_members::{SystemMember, SYSTEM_ID_PREFIX};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};
 pub use views::vault::{

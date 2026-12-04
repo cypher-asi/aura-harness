@@ -20,6 +20,7 @@ impl Renderer {
         // As many quads as an instance count can say; a frame has
         // thousands.
         let count = u32::try_from(scene.quads.len()).unwrap_or(u32::MAX);
+        self.sync_picture(scene.picture.as_deref());
         let used = self.upload_instances(scene, count);
         self.upload_frame_size(size);
         let mut encoder = self
@@ -92,9 +93,9 @@ impl Renderer {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        if let Some(kept) = self.atlas.as_ref().filter(|_| count > 0) {
+        if let Some(bind) = self.bind.as_ref().filter(|_| count > 0) {
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &kept.bind, &[]);
+            pass.set_bind_group(0, bind, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..used));
             pass.draw(0..4, 0..count);
         }
@@ -117,6 +118,7 @@ impl Renderer {
             .is_none_or(|kept| kept.size != (width, height));
         if fresh {
             self.atlas = Some(self.atlas_texture(width, height));
+            self.rebind();
         }
         let Some(kept) = &self.atlas else {
             return false;
@@ -125,7 +127,7 @@ impl Renderer {
         true
     }
 
-    /// A texture for an atlas of `width` × `height`, bound for the shader.
+    /// A texture for an atlas of `width` × `height`.
     fn atlas_texture(&self, width: u32, height: u32) -> Texture {
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("aura atlas"),
@@ -142,7 +144,21 @@ impl Renderer {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        Texture {
+            texture,
+            size: (width, height),
+            view,
+        }
+    }
+
+    /// Bind the shader to the frame's size, the atlas and the picture as
+    /// they are now; none until there is an atlas.
+    pub(super) fn rebind(&mut self) {
+        let Some(atlas) = &self.atlas else {
+            self.bind = None;
+            return;
+        };
+        self.bind = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("aura quads"),
             layout: &self.layout,
             entries: &[
@@ -152,15 +168,14 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
+                    resource: wgpu::BindingResource::TextureView(&atlas.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(self.picture.view()),
                 },
             ],
-        });
-        Texture {
-            texture,
-            size: (width, height),
-            bind,
-        }
+        }));
     }
 }
 
@@ -209,6 +224,7 @@ pub(super) fn encode(out: &mut Vec<u8>, quad: &Quad) {
         Fill::Solid => 0,
         Fill::Mask => 1,
         Fill::Image => 2,
+        Fill::Picture => 3,
     };
     let fill = kind | (u32::from(quad.radius) << 8);
     out.extend_from_slice(&fill.to_ne_bytes());

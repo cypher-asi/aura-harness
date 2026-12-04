@@ -21,6 +21,13 @@ pub const BASE_ENV: &str = "AURA_QUEUE_BASE";
 /// should then run every test rather than stop at the first failure, so
 /// the batch's bisection sees which entries break what.
 pub const BATCH_ENV: &str = "AURA_QUEUE_BATCH";
+/// The variable naming the commit whose changes pick what a check covers,
+/// when it isn't `HEAD`: the diagnosis runs failing tests on the plain
+/// target over what the entry's merge picked ([`crate::integrate`]).
+pub const TIP_ENV: &str = "AURA_QUEUE_TIP";
+/// The variable naming the only tests a test check runs, space-separated:
+/// the failing tests the diagnosis runs again on the plain target.
+pub const TESTS_ENV: &str = "AURA_QUEUE_TESTS";
 /// Lines of a failed check's output kept for its reason.
 const TAIL_LINES: usize = 30;
 /// Characters of a failed check's output kept for its reason.
@@ -37,6 +44,9 @@ pub struct CheckFailure {
     pub reason: String,
     /// It ran past its time limit and was killed
     pub timed_out: bool,
+    /// It ran to its end and exited with a failure: the check's own
+    /// verdict, not a check that couldn't start, be waited for or finish
+    pub exited: bool,
 }
 
 /// Run `command` through `sh -c` in `dir`, within `timeout`, writing its
@@ -59,6 +69,7 @@ pub async fn run_check_on(
         command: command.to_string(),
         reason,
         timed_out: false,
+        exited: false,
     };
     let mut child = spawn(dir, command, log, env)
         .await
@@ -91,10 +102,13 @@ pub async fn run_check_on(
     let code = status
         .code()
         .map_or_else(|| "a signal".to_string(), |code| format!("exit {code}"));
-    Err(failure(format!(
-        "ended with {code}:\n{}",
-        tail(&read_tail(log).await)
-    )))
+    Err(CheckFailure {
+        exited: true,
+        ..failure(format!(
+            "ended with {code}:\n{}",
+            tail(&read_tail(log).await)
+        ))
+    })
 }
 
 async fn spawn(
@@ -117,7 +131,8 @@ async fn spawn(
 }
 
 /// `sh -c <command>` in `dir` with `env` set. The queue's own variables
-/// ([`BASE_ENV`], [`BATCH_ENV`]) come only from `env`, never from the
+/// ([`BASE_ENV`], [`BATCH_ENV`], [`TIP_ENV`], [`TESTS_ENV`]) come only
+/// from `env`, never from the
 /// queue's process: a queue that itself runs as a batch's check would
 /// otherwise tell every check it runs, a lone entry's too, that it tests
 /// a batch, onto that outer batch's base.
@@ -129,6 +144,8 @@ fn check_command(dir: &Path, command: &str, env: &[(String, String)]) -> Command
         .current_dir(dir)
         .env_remove(BASE_ENV)
         .env_remove(BATCH_ENV)
+        .env_remove(TIP_ENV)
+        .env_remove(TESTS_ENV)
         // A stale snapshot fails the check instead of writing a new one
         // (`.snap.new`) and passing.
         .env("INSTA_UPDATE", "no")
@@ -256,6 +273,7 @@ mod tests {
             .0
             .unwrap_err();
         assert!(failure.timed_out);
+        assert!(!failure.exited, "no verdict of its own");
         assert!(
             failure.reason.starts_with("check timed out after 100 ms"),
             "{}",
@@ -271,6 +289,7 @@ mod tests {
             .0
             .unwrap_err();
         assert!(!failure.timed_out);
+        assert!(failure.exited, "its own verdict");
     }
 
     #[test]

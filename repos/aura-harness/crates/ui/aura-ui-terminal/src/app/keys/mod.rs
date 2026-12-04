@@ -89,11 +89,14 @@ impl App {
         match modal {
             ModalKind::Power => self.power_key(key),
             ModalKind::Approval => self.handle_approval_key(key),
-            ModalKind::Dialog(Dialog::Help | Dialog::Plan) => self.help_key(key),
+            ModalKind::Dialog(Dialog::Help | Dialog::Plan | Dialog::MergeEntry) => {
+                self.help_key(key);
+            }
             ModalKind::Dialog(Dialog::ProjectInfo | Dialog::Context) => self.close_dialog(),
             ModalKind::Dialog(Dialog::ModelSelector) => self.handle_model_selector_key(key),
             ModalKind::Dialog(Dialog::FolderPicker) => self.handle_folder_picker_key(key),
             ModalKind::Dialog(Dialog::ChannelForm) => self.handle_channel_form_key(key),
+            ModalKind::Dialog(Dialog::Image) => self.image_viewer_key(key),
         }
         self.sync_mentions();
     }
@@ -130,14 +133,6 @@ impl App {
         if self.detail.view == Some(super::DetailView::Graph) {
             if self.handle_graph_key(key) {
                 self.close_detail();
-            }
-            return;
-        }
-        if matches!(self.detail.view, Some(super::DetailView::Image(_))) {
-            match key.code {
-                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.close_detail(),
-                KeyCode::Char('o') => self.open_image_externally(),
-                _ => {}
             }
             return;
         }

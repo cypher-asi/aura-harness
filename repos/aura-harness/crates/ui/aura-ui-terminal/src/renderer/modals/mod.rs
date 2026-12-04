@@ -11,6 +11,8 @@ mod channel_form;
 mod context;
 mod folder_picker;
 mod help;
+mod image;
+mod merge_entry;
 mod model_selector;
 mod plan;
 mod power;
@@ -28,6 +30,12 @@ use ratatui::Frame;
 /// Draw the modal on top, if any, and record where it went for the
 /// pointer.
 pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme) {
+    // The viewer's image is handed over, and placed for Kitty, only in a
+    // frame it is drawn on top in.
+    if let Some(gallery) = app.gallery_mut() {
+        gallery.hosted = None;
+        gallery.drawn = None;
+    }
     let area = match app.modal() {
         None => None,
         Some(ModalKind::Power) => power::render(frame, app, theme),
@@ -40,7 +48,9 @@ pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme
         Some(ModalKind::Dialog(Dialog::ProjectInfo)) => project_info::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::ChannelForm)) => channel_form::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::Context)) => Some(context::render(frame, app, theme)),
+        Some(ModalKind::Dialog(Dialog::MergeEntry)) => Some(merge_entry::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::Plan)) => Some(plan::render(frame, app, theme)),
+        Some(ModalKind::Dialog(Dialog::Image)) => image::render(frame, app, theme),
     };
     app.set_modal_area(area);
 }

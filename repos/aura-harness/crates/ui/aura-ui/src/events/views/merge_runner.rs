@@ -8,12 +8,24 @@
 //! - A run keeps its newest [`RUN_LINES`] lines; what is dropped, or
 //!   was never sent, is counted, so the panel can say how much the full
 //!   log has before them.
-//! - Output for a new attempt of an entry replaces the old attempt's.
+//! - Output is taken in once, in time linear in its size: each whole
+//!   line is split off and cleaned (what a terminal shows of a `\r`
+//!   progress line, no escape sequences, tabs as spaces) as it arrives,
+//!   so a view never cleans or splits it again.
+//! - Output for a new attempt of an entry, or a part marked
+//!   [`RunOutput::restart`], replaces what was held; each such start
+//!   gets a new [`RunOutputView::generation`], which layout caches key
+//!   on.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 
-/// Lines of output the panel keeps per run.
-pub const RUN_LINES: usize = 5000;
+/// Lines of output the panel keeps per run: a whole first read of the
+/// log (1 MB) of typical test output.
+pub const RUN_LINES: usize = 20_000;
+
+/// What a tab is drawn as.
+const TAB: &str = "    ";
 
 /// Part of a run's output, as the hub sends it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,6 +38,9 @@ pub struct RunOutput {
     pub skipped: u64,
     /// Where the whole log is, on the machine that ran it
     pub path: Option<String>,
+    /// It starts the run's output over: the first part a new watch
+    /// sends, read from the log's start again
+    pub restart: bool,
 }
 
 /// A run's output as the panel holds it.
@@ -33,9 +48,12 @@ pub struct RunOutput {
 pub struct RunOutputView {
     /// The attempt it is of
     pub attempt: u32,
-    /// Its newest whole lines
+    /// Which start of the run's output this is; a new attempt or a
+    /// restart gets another
+    pub generation: u64,
+    /// Its newest whole lines, cleaned
     pub lines: VecDeque<String>,
-    /// The line it is in the middle of
+    /// The line it is in the middle of, as sent
     pub partial: String,
     /// Lines dropped from the front
     pub dropped: usize,
@@ -49,21 +67,43 @@ impl RunOutputView {
     /// Add `text` to the end.
     pub fn push(&mut self, text: &str) {
         self.partial.push_str(text);
-        while let Some(end) = self.partial.find('\n') {
-            let line: String = self.partial.drain(..=end).collect();
-            self.lines
-                .push_back(line.trim_end_matches(['\n', '\r']).to_string());
+        let Some(end) = self.partial.rfind('\n') else {
+            return;
+        };
+        let tail = self.partial.split_off(end + 1);
+        let whole = std::mem::replace(&mut self.partial, tail);
+        // Lines that would be dropped at once are never cleaned.
+        let count = whole.bytes().filter(|b| *b == b'\n').count();
+        let skip = count.saturating_sub(RUN_LINES);
+        self.dropped += skip;
+        for line in whole.split_terminator('\n').skip(skip) {
+            self.lines.push_back(clean_line(line).into_owned());
         }
-        while self.lines.len() > RUN_LINES {
-            self.lines.pop_front();
-            self.dropped += 1;
+        let extra = self.lines.len().saturating_sub(RUN_LINES);
+        self.lines.drain(..extra);
+        self.dropped += extra;
+    }
+
+    /// The unfinished line, cleaned, when there is one.
+    #[must_use]
+    pub fn partial_line(&self) -> Option<Cow<'_, str>> {
+        (!self.partial.is_empty()).then(|| clean_line(&self.partial))
+    }
+
+    /// Line `index` of [`Self::shown`].
+    #[must_use]
+    pub fn line(&self, index: usize) -> Option<Cow<'_, str>> {
+        match self.lines.get(index) {
+            Some(line) => Some(Cow::Borrowed(line)),
+            None if index == self.lines.len() => self.partial_line(),
+            None => None,
         }
     }
 
-    /// Every line it shows, the unfinished one last.
-    pub fn shown(&self) -> impl Iterator<Item = &str> {
-        let partial = (!self.partial.is_empty()).then_some(self.partial.as_str());
-        self.lines.iter().map(String::as_str).chain(partial)
+    /// Every line it shows, cleaned, the unfinished one last.
+    pub fn shown(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        let lines = self.lines.iter().map(|line| Cow::Borrowed(line.as_str()));
+        lines.chain(self.partial_line())
     }
 
     /// How many lines [`Self::shown`] gives.
@@ -85,24 +125,47 @@ impl RunOutputView {
     }
 }
 
+/// `line` as a terminal leaves it on screen: what follows its last
+/// carriage return (a progress line redrawn in place), without escape
+/// sequences or other control characters, tabs as spaces.
+fn clean_line(line: &str) -> Cow<'_, str> {
+    let line = line.trim_end_matches('\r');
+    let line = line.rsplit_once('\r').map_or(line, |(_, last)| last);
+    if !line.chars().any(char::is_control) {
+        return Cow::Borrowed(line);
+    }
+    Cow::Owned(crate::ansi::strip_ansi(line).replace('\t', TAB))
+}
+
 /// The output of each run a channel's merge runner panel follows, by
 /// entry id.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MergeRunnerLogs {
     /// Each entry's run
     pub runs: HashMap<String, RunOutputView>,
+    /// Starts of runs' output handed out, for the next generation
+    generations: u64,
 }
 
 impl MergeRunnerLogs {
     /// Take in `output` for entry `entry_id`.
     pub fn apply(&mut self, entry_id: &str, output: RunOutput) {
-        let run = self.runs.entry(entry_id.to_string()).or_default();
-        if run.attempt != output.attempt {
-            *run = RunOutputView {
+        let fresh = self
+            .runs
+            .get(entry_id)
+            .is_none_or(|run| run.attempt != output.attempt || output.restart);
+        if fresh {
+            self.generations += 1;
+            let run = RunOutputView {
                 attempt: output.attempt,
+                generation: self.generations,
                 ..RunOutputView::default()
             };
+            self.runs.insert(entry_id.to_string(), run);
         }
+        let Some(run) = self.runs.get_mut(entry_id) else {
+            return;
+        };
         if output.skipped > 0 && run.is_empty() {
             run.cut = true;
         }
@@ -120,51 +183,4 @@ impl MergeRunnerLogs {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn output(attempt: u32, text: &str) -> RunOutput {
-        RunOutput {
-            attempt,
-            text: text.to_string(),
-            ..RunOutput::default()
-        }
-    }
-
-    #[test]
-    fn output_splits_into_lines_across_parts_and_keeps_the_newest() {
-        let mut logs = MergeRunnerLogs::default();
-        logs.apply("q3", output(1, "── q3\ntest a ... o"));
-        logs.apply("q3", output(1, "k\ntest b"));
-        let run = logs.run("q3").unwrap_or_else(|| panic!("no run"));
-        let shown: Vec<&str> = run.shown().collect();
-        assert_eq!(shown, ["── q3", "test a ... ok", "test b"]);
-        assert!(!run.has_earlier());
-
-        let many: String = (0..RUN_LINES + 3).map(|n| format!("line {n}\n")).collect();
-        logs.apply("q3", output(1, &many));
-        let run = logs.run("q3").unwrap_or_else(|| panic!("no run"));
-        assert_eq!(run.len(), RUN_LINES);
-        assert!(run.has_earlier());
-        assert_eq!(
-            run.shown().last(),
-            Some(&*format!("line {}", RUN_LINES + 2))
-        );
-    }
-
-    #[test]
-    fn a_new_attempt_starts_over_and_a_cut_log_says_so() {
-        let mut logs = MergeRunnerLogs::default();
-        logs.apply("q3", output(1, "first try\n"));
-        let cut = RunOutput {
-            skipped: 4096,
-            path: Some("/work/logs/q3-2.log".to_string()),
-            ..output(2, "second try\n")
-        };
-        logs.apply("q3", cut);
-        let run = logs.run("q3").unwrap_or_else(|| panic!("no run"));
-        assert_eq!(run.shown().collect::<Vec<_>>(), ["second try"]);
-        assert!(run.cut);
-        assert_eq!(run.path.as_deref(), Some("/work/logs/q3-2.log"));
-    }
-}
+mod tests;

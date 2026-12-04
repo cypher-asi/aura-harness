@@ -191,8 +191,15 @@ pub fn preship_in(text: &str) -> Option<String> {
 }
 
 /// The optional fields of `.aura/merge-queue.toml`.
+///
+/// A key this build doesn't know is logged and left out, not refused:
+/// the file is read from the target, so a refusal would stop every
+/// queue whose build is older than the change that added the key, and
+/// the change that takes the key out again could never land through it.
+/// Only a key that reads as a typo of a known one ([`KNOWN_KEYS`], at
+/// most two edits away) is refused, so `targte` can't quietly land on
+/// the default target.
 #[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct ConfigFile {
     target: Option<String>,
     build: Option<String>,
@@ -208,14 +215,69 @@ struct ConfigFile {
     /// Read by [`preship_in`] in the agent's `git_ship`, not kept in
     /// [`QueueConfig`]
     preship: Option<String>,
+    /// Keys this build doesn't know, from a newer one or a typo
+    #[serde(flatten)]
+    unknown: std::collections::BTreeMap<String, toml::Value>,
+}
+
+/// Every key [`ConfigFile`] reads.
+const KNOWN_KEYS: &[&str] = &[
+    "target",
+    "build",
+    "test",
+    "check_timeout_secs",
+    "land",
+    "batch",
+    "pipeline",
+    "leaves",
+    "union",
+    "preship",
+];
+
+/// `key` and the known key it reads as a typo of: at most two edits
+/// away from one.
+fn typo_of(key: &str) -> Option<(&str, &'static str)> {
+    KNOWN_KEYS
+        .iter()
+        .find(|known| edits(key, known) <= 2)
+        .map(|known| (key, *known))
+}
+
+/// The Levenshtein distance between `a` and `b`.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1)
+                .min(row[j] + 1)
+                .min(diagonal + usize::from(ca != *cb));
+            diagonal = above;
+        }
+    }
+    row[b.len()]
 }
 
 impl ConfigFile {
     fn parse(text: &str, path: &str) -> Result<Self, QueueError> {
-        toml::from_str(text).map_err(|e| QueueError::Config {
+        let file: Self = toml::from_str(text).map_err(|e| QueueError::Config {
             path: path.to_string(),
             reason: e.to_string(),
-        })
+        })?;
+        if let Some((typo, meant)) = file.unknown.keys().find_map(|key| typo_of(key)) {
+            return Err(QueueError::Config {
+                path: path.to_string(),
+                reason: format!("unknown key `{typo}`; did you mean `{meant}`?"),
+            });
+        }
+        if !file.unknown.is_empty() {
+            let keys: Vec<&str> = file.unknown.keys().map(String::as_str).collect();
+            tracing::warn!(%path, keys = %keys.join(", "), "Merge queue config keys this build doesn't know are left out");
+        }
+        Ok(file)
     }
 
     fn over(self, top: &Path) -> QueueConfig {
@@ -280,6 +342,19 @@ mod tests {
             Some("cargo build --workspace --all-targets")
         );
         assert_eq!(config.test.as_deref(), Some("cargo test --workspace"));
+    }
+
+    #[test]
+    fn a_key_this_build_does_not_know_is_left_out_not_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".aura")).unwrap();
+        std::fs::write(
+            dir.path().join(CONFIG_PATH),
+            "batch = 4\nfrom_a_newer_build = 2\n[later]\nx = 1\n",
+        )
+        .unwrap();
+        let config = QueueConfig::load(dir.path()).unwrap();
+        assert_eq!(config.batch, 4, "the keys it knows still count");
     }
 
     #[test]

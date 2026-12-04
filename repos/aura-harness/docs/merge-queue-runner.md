@@ -59,11 +59,13 @@ Status:
   runner at once; a build the runner still isn't on after its upgrade is
   tried again every 6 hours. A node from before the drain call keeps its
   build until it is idle.
-- The HOST tab's MERGE QUEUE RUNNER row (state, size, the build its node
-  runs and whether that is this app's, cost per hour and today's
-  estimated spend; §3, "Reading a runner from outside") and **stop
-  queue runner** (`x`,
-  `/cloud stop-runner`): `RunnerLink::stop` has the runner release the
+- The runner is a programmed agent's instance (`docs/programmed-agents.md`):
+  `merge-runner` in AGENTS, an instance per repo (`MRU1`) with its state,
+  machine, start and log. The HOST tab's MERGE QUEUE RUNNER row, named by
+  that code (state, size, the build its node runs and whether that is
+  this app's, cost per hour and today's estimated spend; §3, "Reading a
+  runner from outside"), and **Stop** on the instance (or
+  `/cloud stop-runner` for every repo): `RunnerLink::stop` has the runner release the
   lease and hands its queue to the hub, whose gate opens, and the
   machine hibernates (`queue_runner::status::stop`). The QUEUE tab says
   under the repo where merges land, or why they wait.
@@ -446,7 +448,7 @@ opening anything; and the run's whole output when that isn't enough.
   branch and head.
 - **The merge runner's panel.** Clicking the MERGE RUNNER row opens a
   panel over the chat, as a member's row opens its chat
-  (`DetailView::MergeRunner`), headed `MERGE RUNNER  MQ · SYSTEM ·
+  (`DetailView::MergeRunner`), headed `MERGE RUNNER  MRU1 · PROGRAMMED ·
   #zode`. It shows where merges land, what runs now, what waits and when
   the runner was last heard; `RECENT`, the newest 12 queueings, starts
   and ends, read off the entries; then each run (the newest 3 finished,
@@ -461,6 +463,22 @@ opening anything; and the run's whole output when that isn't enough.
   screen as output comes; scrolling up stops it (`N more below, End
   follows`), End starts it again. Esc or the close button closes it. It
   has no input: the runner has no chat, and keys scroll the panel.
+- **A merge in full, live.** A click on a QUEUE row opens the merge
+  over the chat (`DetailView::MergeEntry`) with its run's output under
+  `OUTPUT`, fed by the same watch. The first part each watch sends is
+  marked `restart` (`RunOutput::restart`): it is the log from its start
+  (or its last 1 MB) again, so the UI replaces what it held rather than
+  adding the log a second time on every reopen. The UI holds a run's
+  newest 20,000 lines (`RUN_LINES`), split and cleaned (the last `\r`
+  segment, no escape sequences, tabs as spaces) once, as they arrive.
+  The panel counts each line's wrapped rows once, keeps the counts
+  between frames (`app/apps/channels/output_rows.rs`, keyed by run,
+  generation and width) and lays out only the rows on screen
+  (`renderer/detail/source/run.rs`), so a frame costs the same on a run
+  of fifty lines or fifty thousand (`docs/performance.md`, "Merge queue
+  live run view"). It opens at its top and follows the output once
+  scrolled to its bottom. The merge runner's panel still shows a
+  running run's newest 5,000 lines and a finished one's last 40.
 - **QUEUE rows name their entry.** Each row's state line starts with
   the entry's id (`q858 · queued 1 minute ago`), which `waits behind
   q830` refers to. A landed row ends `landed as 5c896bb4`, the commit
@@ -601,7 +619,7 @@ switch-over, the new owner starts from the union of both (§6).
 | Runner unreachable, lease still live | The hub keeps journalling pushes and retrying. It doesn't land, because the runner may still be landing behind a network partition. |
 | Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
 | Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
-| Runner stopped (HOST tab, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
+| Runner stopped (its instance's Stop in AGENTS, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
 | Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left and its lease run out, the app's supervisor recycles the runner (§4 item 5). |
 | The app recycles a runner | A start of the same spec only answers with the runner the node already runs, stuck or not, and a stuck node may not answer a restart (`POST /v1/queue/restart` is still served, but nothing relies on it). So a recycle works on the machine: hibernate, wait until asleep, wake with the hub's build installed, claim, start. The new runner takes its own lease back (same owner, kept on disk) and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. Two recycles that land nothing hand the queue back to the hub, which takes the lease once it expired. |
 
@@ -722,6 +740,11 @@ A broken target, a flaky test and an unreachable forge are decided first,
 exactly as for one entry: a failed batch goes through the existing
 diagnosis (rerun the failing tests on `T`; rerun them on `Mk` once to spot
 flakiness). Only a batch whose failure is its own goes to bisection.
+A check that is a script (`.aura/queue-check.sh`) is diagnosed too: it
+runs again whole on the merge, then on `T` with `AURA_QUEUE_TIP` naming
+the merge (so it covers the crates the merge did) and `AURA_QUEUE_TESTS`
+the failing tests (so it runs only those). Until 2026-12-04 a script check
+was never diagnosed (`merge-queue-reliability.md` §4.2).
 
 Only an entry that fails **alone** is failed and reported to its agent.
 A failed batch reports nothing to PRs beyond a pending status. So agents
@@ -867,16 +890,23 @@ before anything is pushed, at the top of the agent's checkout, with
 selects what the branch changes, as the queue does), for at most 30
 minutes. A command that fails means nothing is pushed: the agent is told
 what failed and fixes it on its own branch, where the queue would have
-failed the entry later and sent it back. The command is read from the
+failed the entry later and sent it back. A command that runs past its
+30 minutes, or can't be started, doesn't block: the ship goes on and
+says so, since the queue still checks the entry. The command is read from the
 fetched target, never from the branch, so a branch can't change what it
 is checked with. `AURA_PRESHIP=0` in the agent's environment skips it.
 Each run is logged with its outcome and time, and its output kept in
 `aura-preship.log` in the checkout's git directory.
 
-Hubs and runners older than this change read `.aura/merge-queue.toml`
-strictly and refuse a file with keys they don't know, which stops their
-queue. **Set `pipeline`, `leaves` or `preship` in a repo only once every
-hub and runner working on it has the change that added the key.**
+Hubs and runners from before 2026-12-04 evening read
+`.aura/merge-queue.toml` strictly and refuse a file with keys they don't
+know, which stops their queue; and since the file is read from the
+target, the change that takes the key out can't land through it. **Set
+`pipeline`, `leaves` or `preship` in a repo only once every hub and
+runner working on it has the change that added the key.** Builds since
+`aura/preship-check-on-rus391` log a key they don't know and leave it
+out, refusing only one that reads as a typo of a known key (at most two
+edits away, as `targte`), so later keys are safe to add.
 
 ## 8. Cost
 

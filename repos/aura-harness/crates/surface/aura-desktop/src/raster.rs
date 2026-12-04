@@ -74,7 +74,7 @@ fn paint_quad(quad: &Quad, scene: &Scene, atlas: &Atlas, out: &mut [u8], rows: R
         } else if quad.fill == Fill::Solid {
             paint_round(row, quad, y, clip.left);
         } else {
-            clip.paint_texels(row, quad, atlas, y);
+            clip.paint_texels(row, quad, texels_of(quad, scene, atlas), y);
         }
     }
 }
@@ -127,19 +127,22 @@ impl Clip {
         &mut out[start..start + span]
     }
 
-    /// Row `y` of a quad drawn from the atlas, cut to this clip.
+    /// Row `y` of a quad drawn from `source`'s pixels, `(width, height)`
+    /// in size, cut to this clip.
     #[inline]
-    fn paint_texels(&self, row: &mut [u8], quad: &Quad, atlas: &Atlas, y: i32) {
-        let (atlas_width, atlas_height) = atlas.size();
+    fn paint_texels(&self, row: &mut [u8], quad: &Quad, source: Texels<'_>, y: i32) {
+        let (pixels, (source_width, source_height)) = source;
         let [red, green, blue, alpha] = quad.color;
         // Skipped columns and rows of the quad are skipped in the atlas.
         let v = quad.v + (y - quad.y) as u32;
         let u = quad.u + (self.left - quad.x) as u32;
-        if v >= atlas_height || u + (self.right - self.left) as u32 > atlas_width {
+        if v >= source_height || u + (self.right - self.left) as u32 > source_width {
             return;
         }
-        let from = ((v * atlas_width + u) * 4) as usize;
-        let texels = &atlas.pixels()[from..from + row.len()];
+        let from = ((v * source_width + u) * 4) as usize;
+        let Some(texels) = pixels.get(from..from + row.len()) else {
+            return;
+        };
         for (pixel, texel) in row
             .as_chunks_mut::<4>()
             .0
@@ -156,6 +159,19 @@ impl Clip {
                 blend(pixel, [texel[0], texel[1], texel[2]], coverage);
             }
         }
+    }
+}
+
+/// RGBA pixels and their width and height, which a quad is drawn from.
+type Texels<'a> = (&'a [u8], (u32, u32));
+
+/// What `quad` is drawn from: the scene's picture for
+/// [`Fill::Picture`] (nothing when it has none), else the atlas.
+fn texels_of<'a>(quad: &Quad, scene: &'a Scene, atlas: &'a Atlas) -> Texels<'a> {
+    match (quad.fill, scene.picture.as_deref()) {
+        (Fill::Picture, Some(picture)) => (&picture.rgba, (picture.width, picture.height)),
+        (Fill::Picture, None) => (&[], (0, 0)),
+        _ => (atlas.pixels(), atlas.size()),
     }
 }
 

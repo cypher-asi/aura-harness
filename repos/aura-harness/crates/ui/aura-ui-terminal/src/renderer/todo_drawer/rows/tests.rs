@@ -53,25 +53,35 @@ fn glyph_span<'a>(line: &'a Line<'a>) -> &'a ratatui::text::Span<'a> {
 fn a_short_item_takes_two_rows_its_text_then_its_agent_and_status() {
     let theme = Theme::default();
     let busy = agent(Some(true), Some(250));
-    let lines = item_lines(&todo(TodoState::InProgress), Some(&busy), 60, &theme);
+    let lines = item_lines(
+        &todo(TodoState::InProgress),
+        Some(&busy),
+        (60, false),
+        &theme,
+    );
     assert_eq!(
         texts(&lines),
         [" ◐  Fix the redirect", "    FEN6 · working 4m"]
     );
     let idle = agent(Some(false), None);
-    let lines = item_lines(&todo(TodoState::Pending), Some(&idle), 60, &theme);
+    let lines = item_lines(&todo(TodoState::Pending), Some(&idle), (60, false), &theme);
     assert_eq!(texts(&lines), [" ●  Fix the redirect", "    FEN6 · idle"]);
     let unlisted = agent(None, None);
-    let lines = item_lines(&todo(TodoState::Pending), Some(&unlisted), 60, &theme);
+    let lines = item_lines(
+        &todo(TodoState::Pending),
+        Some(&unlisted),
+        (60, false),
+        &theme,
+    );
     assert_eq!(texts(&lines)[1], "    FEN6");
 }
 
 #[test]
 fn an_item_given_to_no_agent_says_its_state() {
     let theme = Theme::default();
-    let doing = item_lines(&todo(TodoState::InProgress), None, 60, &theme);
+    let doing = item_lines(&todo(TodoState::InProgress), None, (60, false), &theme);
     assert_eq!(texts(&doing)[1], "    In progress");
-    let waiting = item_lines(&todo(TodoState::Pending), None, 60, &theme);
+    let waiting = item_lines(&todo(TodoState::Pending), None, (60, false), &theme);
     assert_eq!(texts(&waiting)[1], "    Pending");
 }
 
@@ -81,7 +91,7 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
     let colors = &theme.colors;
     let busy = agent(Some(true), Some(5));
     for state in [TodoState::Pending, TodoState::InProgress] {
-        let lines = item_lines(&todo(state), Some(&busy), 60, &theme);
+        let lines = item_lines(&todo(state), Some(&busy), (60, false), &theme);
         let [text, detail] = &lines[..] else {
             panic!("{:?}", texts(&lines));
         };
@@ -101,7 +111,7 @@ fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
             .expect("the detail");
         assert_eq!(detail_text.style.fg, Some(colors.list_secondary));
     }
-    let dropped = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
+    let dropped = item_lines(&todo(TodoState::Cancelled), None, (60, false), &theme);
     let name = dropped[0]
         .spans
         .iter()
@@ -133,7 +143,7 @@ fn a_narrow_drawer_wraps_the_text_under_itself_and_cuts_the_detail() {
     let theme = Theme::default();
     let busy = agent(Some(true), Some(250));
     let current = todo(TodoState::InProgress);
-    let lines = item_lines(&current, Some(&busy), 12, &theme);
+    let lines = item_lines(&current, Some(&busy), (12, false), &theme);
     assert_eq!(texts(&lines)[0], " ◐  Fix the");
     assert!(
         texts(&lines)[1].trim().starts_with("redire"),
@@ -163,7 +173,7 @@ fn a_long_item_stops_wrapping_at_the_most_rows_with_an_ellipsis() {
         content: "Wire the login handler into the session middleware ".repeat(4),
         ..todo(TodoState::Pending)
     };
-    let lines = item_lines(&long, None, 24, &theme);
+    let lines = item_lines(&long, None, (24, false), &theme);
     assert_eq!(lines.len(), MAX_NAME_ROWS + 1, "{:?}", texts(&lines));
     assert!(texts(&lines)[MAX_NAME_ROWS - 1].ends_with('…'));
     assert!(texts(&lines).iter().all(|row| display_width(row) <= 24));
@@ -173,12 +183,12 @@ fn a_long_item_stops_wrapping_at_the_most_rows_with_an_ellipsis() {
 fn a_closed_item_says_how_it_ended() {
     let theme = Theme::default();
     let by = agent(Some(false), None);
-    let done = item_lines(&todo(TodoState::Completed), Some(&by), 60, &theme);
+    let done = item_lines(&todo(TodoState::Completed), Some(&by), (60, false), &theme);
     assert_eq!(texts(&done), [" ●  Fix the redirect", "    FEN6 · done"]);
     assert_eq!(glyph_span(&done[0]).style.fg, Some(theme.colors.success));
-    let dropped = item_lines(&todo(TodoState::Cancelled), None, 60, &theme);
+    let dropped = item_lines(&todo(TodoState::Cancelled), None, (60, false), &theme);
     assert_eq!(texts(&dropped), [" ○  Fix the redirect", "    Cancelled"]);
-    let closed = item_lines(&todo(TodoState::Closed), Some(&by), 60, &theme);
+    let closed = item_lines(&todo(TodoState::Closed), Some(&by), (60, false), &theme);
     assert_eq!(
         texts(&closed),
         [" ○  Fix the redirect", "    FEN6 · closed"]
@@ -194,16 +204,16 @@ fn an_item_marked_completed_without_evidence_is_closed_not_done() {
         proof: None,
         ..todo(TodoState::Completed)
     };
-    let lines = item_lines(&marked, Some(&by), 60, &theme);
+    let lines = item_lines(&marked, Some(&by), (60, false), &theme);
     assert_eq!(texts(&lines), [" ○  Fix the redirect", "    FEN6 · closed"]);
     assert_eq!(glyph_span(&lines[0]).style.fg, Some(theme.colors.muted));
-    let alone = item_lines(&marked, None, 60, &theme);
+    let alone = item_lines(&marked, None, (60, false), &theme);
     assert_eq!(texts(&alone), [" ○  Fix the redirect", "    Closed"]);
     let unread = TodoView {
         proof: Some(crate::events::TodoProof::Reported { pushed: None }),
         ..todo(TodoState::Completed)
     };
-    let unread = item_lines(&unread, Some(&by), 60, &theme);
+    let unread = item_lines(&unread, Some(&by), (60, false), &theme);
     assert_eq!(
         texts(&unread),
         [" ○  Fix the redirect", "    FEN6 · closed"]
@@ -214,7 +224,7 @@ fn an_item_marked_completed_without_evidence_is_closed_not_done() {
         }),
         ..todo(TodoState::Completed)
     };
-    let shipped = item_lines(&shipped, Some(&by), 60, &theme);
+    let shipped = item_lines(&shipped, Some(&by), (60, false), &theme);
     assert_eq!(
         texts(&shipped),
         [" ●  Fix the redirect", "    FEN6 · done"],

@@ -9,6 +9,7 @@
 mod frame;
 #[cfg(test)]
 mod offscreen;
+mod picture;
 mod setup;
 #[cfg(test)]
 mod tests;
@@ -24,11 +25,11 @@ const INSTANCE: usize = 32;
 /// Quads the instance buffer starts with room for.
 const ROOM: u64 = 4096;
 
-/// The atlas as a texture, and what the shader is bound to with it.
+/// The atlas or the picture as a texture, and the view the shader reads.
 struct Texture {
     texture: wgpu::Texture,
     size: (u32, u32),
-    bind: wgpu::BindGroup,
+    view: wgpu::TextureView,
 }
 
 /// Draws [`crate::scene::Scene`]s into textures of one format.
@@ -49,6 +50,12 @@ struct Renderer {
     /// The byte ranges of `bytes` that differ from `uploaded`
     runs: Vec<std::ops::Range<usize>>,
     atlas: Option<Texture>,
+    /// The scene's picture as a texture, or a blank pixel when it has
+    /// none, so the shader always has one bound
+    picture: picture::PictureTexture,
+    /// The frame's size, the atlas and the picture as the shader is
+    /// bound to them; made again when either texture is
+    bind: Option<wgpu::BindGroup>,
 }
 
 impl Renderer {

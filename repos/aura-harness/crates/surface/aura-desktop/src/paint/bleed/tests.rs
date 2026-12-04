@@ -177,3 +177,28 @@ fn a_list_rows_fill_runs_on_to_the_border_lines_at_the_lists_pitch() {
         "a list row filling its half of the band"
     );
 }
+
+#[test]
+fn a_docked_bands_fill_runs_on_to_its_border_lines_without_a_pane() {
+    // A drawer under the chat is no pane: only its band says where its
+    // borders are.
+    let (mut buffer, pane) = panel();
+    shade(&mut buffer, 1);
+    let pitch = Metrics::new(14.0).list_pitch();
+    let mut band = ListBand::new(
+        pane.x..pane.right(),
+        0..ROWS,
+        (pitch.fit(ROWS, 1), pitch.tall(1)),
+    );
+    band.capture(&buffer);
+    band.cover(&buffer);
+    let (quads, top) = paint(&buffer, &[], &[band]);
+    let y = top + 36;
+    let lines = spans(&quads, BLUE, y);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(
+        joined(&spans(&quads, RED, y)),
+        Some((lines[0].1, lines[1].0)),
+        "edge to edge: {lines:?}"
+    );
+}

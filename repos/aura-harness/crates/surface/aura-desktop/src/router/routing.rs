@@ -58,6 +58,7 @@ impl Tabs {
             | UiCommand::BenchEstimate { .. }
             | UiCommand::EndLink
             | UiCommand::SetAgentDefinitions(_)
+            | UiCommand::SetProgrammedInstances(_)
             | UiCommand::SetArchivedAgents(_)
             | UiCommand::SetChannels(_)
             | UiCommand::SetModels { .. }
@@ -128,6 +129,7 @@ impl Tabs {
             UiCommand::SetArchivedAgents(_) => Some(3),
             UiCommand::SetChannels(_) => Some(4),
             UiCommand::SetDbSync(_) => Some(5),
+            UiCommand::SetProgrammedInstances(_) => Some(6),
             _ => None,
         };
         if let Some(slot) = slot {

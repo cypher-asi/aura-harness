@@ -170,13 +170,13 @@ pub(crate) use apps::HistoryKind;
 pub(crate) use apps::{
     entry_actions, queue_line_of, queue_row_lines, ChannelRow, ChannelWelcome, DayList,
     EntryAction, HistoryItem, InfoSection, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS,
-    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_ROWS,
+    CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
     AUTO_CLASSIFIER, BY_DIFFICULTY, DEFAULT_AGAINST, DIFFICULTIES,
 };
-pub(crate) use apps::{EntryPanel, RunnerPanel};
+pub(crate) use apps::{EntryPanel, OutputRows, RowsKey, RunnerPanel};
 pub(crate) use chat_links::is_openable_url;
 pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
@@ -290,10 +290,14 @@ pub enum AppState {
     ShowingProjectInfo,
     /// Showing what fills the context window
     ShowingContext,
+    /// The image viewer is open over the screen
+    ShowingImage,
     /// The channel form is open, making or editing a channel
     ChannelForm,
     /// A plan the chat's plan card opened is shown over the screen
     ShowingPlan,
+    /// A QUEUE entry's details are shown over the screen
+    ShowingMergeEntry,
 }
 
 /// Main application struct managing UI state.
@@ -378,6 +382,8 @@ pub struct App {
     /// Permanent agents, the highlighted row in the roster (one past the
     /// last agent is the search row's "+") and its first visible row
     pub(super) definitions: ListState<AgentDefinitionSummary>,
+    /// The programmed agents' running instances (`apps::programmed`)
+    pub(super) programmed: Vec<crate::events::ProgrammedInstance>,
     /// Archived agents, each followed by the agents under it; the
     /// highlighted one, and the first visible row of the Archive
     pub(super) archived: ListState<AgentSummary>,

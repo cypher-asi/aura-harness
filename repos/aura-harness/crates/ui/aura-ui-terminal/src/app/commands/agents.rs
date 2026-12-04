@@ -29,6 +29,7 @@ impl App {
             }
             UiCommand::SwitchFailed(agent_id) => self.cmd_switch_failed(&agent_id),
             UiCommand::SetAgentDefinitions(definitions) => self.set_definitions(definitions),
+            UiCommand::SetProgrammedInstances(instances) => self.programmed = instances,
             UiCommand::SetProcesses(processes) => self.set_processes(processes),
             UiCommand::SetNowLine(now) => self.set_now_line(&now.agent_id, &now.step, &now.line),
             other => return Some(other),

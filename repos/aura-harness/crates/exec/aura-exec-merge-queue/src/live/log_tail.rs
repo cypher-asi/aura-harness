@@ -246,16 +246,30 @@ impl Reading {
         self.offset += read as u64;
         feed.output(&bytes);
         self.partial.push_str(&String::from_utf8_lossy(&bytes));
-        let now = Instant::now();
-        while let Some(end) = self.partial.find('\n') {
-            let line: String = self.partial.drain(..=end).collect();
-            send(
-                feed,
-                self.parser.read(line.trim_end_matches(['\n', '\r']), now),
-            );
+        // Lossy decoding keeps every ASCII byte, so no `\n` read means no
+        // line ended: a long unfinished line is not scanned again.
+        if bytes.contains(&b'\n') {
+            let now = Instant::now();
+            let parser = &mut self.parser;
+            take_lines(&mut self.partial, |line| send(feed, parser.read(line, now)));
         }
         read as u64 == CHUNK
     }
+}
+
+/// Hands each whole line of `text` to `each`, without its `\n` and any
+/// `\r` before it, in one pass; the unfinished end stays in `text`.
+fn take_lines(text: &mut String, mut each: impl FnMut(&str)) {
+    let mut taken = 0;
+    for line in text.split_inclusive('\n') {
+        let Some(whole) = line.strip_suffix('\n') else {
+            break;
+        };
+        each(whole.trim_end_matches('\r'));
+        taken += line.len();
+    }
+    // `taken` ends just after a `\n`, so on a character boundary.
+    text.drain(..taken);
 }
 
 fn send(feed: &Feed, said: Vec<Said>) {
@@ -268,5 +282,9 @@ fn send(feed: &Feed, said: Vec<Said>) {
     }
 }
 
+#[cfg(test)]
+mod perf;
+#[cfg(test)]
+mod split_tests;
 #[cfg(test)]
 mod tests;

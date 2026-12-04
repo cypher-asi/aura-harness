@@ -288,10 +288,14 @@ impl App {
         let Some(item) = item else {
             return false;
         };
-        if let Some(bytes) = item.preview.as_ref().filter(|_| item.has_thumbnail()) {
-            let preview = super::image_preview::ImagePreview::new(bytes.to_vec(), &item.media_type);
-            self.open_image(preview, item.label);
-            return true;
+        if item.kind == crate::events::AttachmentKind::Image {
+            let origin = super::images::GalleryOrigin::Sent {
+                message: block,
+                attachment: index,
+            };
+            if self.open_gallery_at(origin) {
+                return true;
+            }
         }
         let Some(folder) = item.local_path.as_deref().and_then(std::path::Path::parent) else {
             self.notifications.show(Some((
@@ -306,11 +310,11 @@ impl App {
 
     /// Show `folder` in the system's file manager.
     fn reveal_folder(&mut self, folder: &std::path::Path) {
-        #[cfg(test)]
-        self.chat
-            .opened_links
-            .push(format!("folder:{}", folder.display()));
-        #[cfg(not(test))]
+        if self.chat.hold_links {
+            let shown = format!("folder:{}", folder.display());
+            self.chat.opened_links.push(shown);
+            return;
+        }
         if let Err(error) = super::image_preview::open_with_system(folder) {
             self.notifications.show(Some((
                 format!("Could not open {}: {error}", folder.display()),

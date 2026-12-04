@@ -8,8 +8,10 @@
 //! - A run under test still needs what its open step has left (never
 //!   less than nothing) and the usual time of each step after it.
 //! - A waiting entry starts once everything ahead of it ran: the runs
-//!   under test finish, then each free entry ahead takes a usual run.
-//!   No start is guessed while the queue holds, nor for a parked entry.
+//!   under test finish, then each entry ahead in the line
+//!   ([`crate::run_order`]) takes a usual run. No start is guessed while
+//!   the queue holds, nor for an entry out of the line: parked, or of a
+//!   branch waiting out its failures.
 //! - Without a landed entry that recorded a step there is no estimate,
 //!   and the tab shows the time elapsed alone.
 
@@ -89,8 +91,8 @@ fn after(open: &StageMark, expected: &HashMap<Stage, Duration>) -> Duration {
         .sum()
 }
 
-/// When each free waiting entry of `page` should start, at `now`: none
-/// while the queue holds, or without an estimate.
+/// When each entry in `page`'s line ([`crate::run_order`]) should start,
+/// at `now`: none while the queue holds, or without an estimate.
 #[must_use]
 pub fn starts_at(
     page: &QueuePage,
@@ -114,11 +116,7 @@ pub fn starts_at(
         .unwrap_or_else(Duration::zero);
     let mut at = now + running;
     let mut starts = HashMap::new();
-    let waiting = page
-        .entries
-        .iter()
-        .filter(|entry| entry.status == MergeStatus::Queued && entry.parked_at.is_none());
-    for entry in waiting {
+    for entry in crate::waiting::run_order(page, now) {
         starts.insert(entry.id.clone(), at);
         at += usual;
     }

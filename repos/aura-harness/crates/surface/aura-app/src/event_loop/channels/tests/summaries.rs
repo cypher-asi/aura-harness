@@ -45,18 +45,12 @@ async fn summaries_list_the_coordinator_first_with_its_agents_beside_it() {
         .iter()
         .map(|m| (m.id.clone(), m.depth))
         .collect();
-    // The system members come last: no merge queue is open, so only the
-    // supervisor.
-    let supervisor = aura_ui::events::SystemMember::Supervisor;
+    // No merge queue is open and no supervisor started the tests: no
+    // programmed agent's instance follows the agents.
     assert_eq!(
         members,
-        [
-            (channel.coordinator.to_hex(), 0),
-            (agent.to_hex(), 0),
-            (supervisor.row_id(&channel.id), 0),
-        ]
+        [(channel.coordinator.to_hex(), 0), (agent.to_hex(), 0)]
     );
-    assert_eq!(summary.members[2].system, Some(supervisor));
     // Member rows are the Agents panel's rows: named and coded the same.
     let registry = lock(&fixture.hub.registry);
     let child = registry.find(agent).unwrap();

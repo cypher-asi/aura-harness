@@ -77,7 +77,11 @@ fn each_open_entry_is_followed_with_its_steps_place_and_start() {
     feed.status("compiling serde");
     let views = live_views(&page, &feed, at(102));
     let ids: Vec<&str> = views.iter().map(|view| view.id.as_str()).collect();
-    assert_eq!(ids, ["q2", "q3", "q4", "q5"], "open entries, oldest first");
+    assert_eq!(
+        ids,
+        ["q2", "q3", "q5", "q4"],
+        "running, then the line, then the parked"
+    );
 
     let run = &views[0];
     assert!(run.running);
@@ -103,11 +107,49 @@ fn each_open_entry_is_followed_with_its_steps_place_and_start() {
     assert_eq!(views[1].heard, None, "a waiting merge isn't heard from");
 
     // The run has 3 build, 3 test and 1 land minutes left at minute 102.
-    let (a, p, b) = (&views[1], &views[2], &views[3]);
+    let (a, b, p) = (&views[1], &views[2], &views[3]);
     assert_eq!((a.place, a.starts), (Some(1), Some(at(109).timestamp())));
     assert_eq!((p.place, p.starts), (None, None), "parked");
     assert_eq!((b.place, b.starts), (Some(2), Some(at(119).timestamp())));
     assert!(a.stages.iter().all(|stage| stage.started.is_none()));
+}
+
+#[test]
+fn in_flight_s_order_and_places_agree_with_what_each_entry_waits_behind() {
+    let now = at(10);
+    let mut state = QueueState::default();
+    for head in ["h1", "h2"] {
+        let mut request = push("aura/x");
+        request.push.head = head.to_string();
+        state.enqueue(request, now);
+        let id = state.claim_next(now).unwrap().id;
+        state.finish(&id, RunOutcome::Failed("tests failed".into()), now);
+    }
+    for branch in ["aura/x", "aura/a", "aura/b", "aura/c"] {
+        let mut request = push(branch);
+        request.push.head = format!("{branch}-3");
+        state.enqueue(request, now);
+    }
+    // aura/x failed twice in a row, so its new entry (q3) waits a minute:
+    // q4 runs instead, and q5 and q6 make the line.
+    assert_eq!(state.claim_next(now).unwrap().id.as_str(), "q4");
+    let page = QueuePage {
+        entries: state.entries.clone(),
+        ..QueuePage::default()
+    };
+    let views = live_views(&page, &Feed::new(), now);
+    let listed: Vec<(&str, Option<usize>)> = (views.iter())
+        .map(|view| (view.id.as_str(), view.place))
+        .collect();
+    assert_eq!(
+        listed,
+        [("q4", None), ("q5", Some(1)), ("q6", Some(2)), ("q3", None)]
+    );
+    let waits = aura_exec_merge_queue::waits(&page, "main", now);
+    let said = |id: &str| waits.get(&EntryId::new(id)).cloned().unwrap_or_default();
+    assert_eq!(said("q5"), "next, after q4 finishes testing");
+    assert_eq!(said("q6"), "waits behind q5");
+    assert!(said("q3").starts_with("waits until "), "{}", said("q3"));
 }
 
 #[test]
