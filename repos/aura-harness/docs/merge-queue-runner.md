@@ -160,12 +160,12 @@ That's the same path cloud agents push with today.
 
 | Route | What it does |
 |---|---|
-| `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent |
+| `POST /v1/queue/start` | Host the runner a `RunnerSpec` names (the machine's clone, work folder, remote, lease owner); idempotent. The node keeps the spec (`merge-queue-runner.json` in its data folder) and starts the runner from it on its own when it starts again |
 | `POST /v1/queue/entries` | Queue a `MergeRequest`, under the hub's entry id when it sends one (`EnqueueRequest`); idempotent on branch and head |
 | `POST /v1/queue/files` | Record an entry's changed files (overlap warnings) |
 | `GET /v1/queue/page?finished=N` | The `RunnerPage`: the entries, why it holds, the lease owner |
 | `POST /v1/queue/handoff` | Take in the entries the hub ran while it held the lease |
-| `POST /v1/queue/release` | Stop landing and release the lease |
+| `POST /v1/queue/release` | Stop landing, release the lease and drop the kept spec, so the runner doesn't start again at the next boot |
 | `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
 | `POST /v1/queue/restart` | Replace the runner with a fresh one of the same spec, as a new process would start it: the old one is stopped (aborted after 30 s when it won't stop), the new one keeps the lease (same owner, same epoch) and recovers the run the old one left running. `409` when none runs |
 | `POST /v1/queue/drain` | `{"hold_secs": N}`: finish the run under way and start no other for `N` seconds (at most 30 minutes), renewed by each ask; `0` ends the drain. Answers whether it is drained now; the page says `drained: true` while it is. The lease is still renewed while drained. `409` when none runs |
@@ -178,6 +178,15 @@ or a git that stopped answering would hang them all. The hub waits up to
 start or recycle of the runner (`hub::queue_runner::START_TIMEOUT`: a
 base snapshot build and a cold clone), since the app awaits it in the
 loop that polls and supervises the runner.
+
+On a runner machine the node is the systemd unit `aura-node.service`
+(`queue_runner/boot.rs`), installed and enabled by the hub before the
+machine's resize. Every boot (a reboot, a wake from hibernation) and
+every crash of the node starts it again, and it starts the runner from
+the spec it kept, with no hub: the queue resumes on its own. The unit
+restarts the node only after a failure, not after a clean stop; the
+hub's node stop and start go through `systemctl` when the unit is
+there, and through the background start on a machine without systemd.
 
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
@@ -764,6 +773,7 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | Runner crashes mid-check | On restart it recovers its queue file: running entries go back in their place (charged one attempt, as today). Its lease is still its own (same owner id, kept on disk), so it goes on. |
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
+| The runner's node is started by systemd (`aura-node.service`, roadmap item 4) | boxd puts the machine's secret placeholders, the repository's `AURA_GH_*` among them, only into the environment of its exec sessions, so a node systemd starts had none. The hub's next claim then found no repository placeholder and removed git's and `gh`'s login, and the runner could neither push nor renew its lease. The unit's install and every start by the hub save the placeholders (only `AURA_*` holding `bxds_`) to `/etc/aura/secrets.env`, root's and mode 0600, which the unit reads (`queue_runner::boot::SAVE_SECRET_ENV`); a claim naming a secret the node doesn't hold is logged. |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
 | Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. q844 on 2026-12-04 was the same hang: the fix reached main as q854 at 00:10Z, landed by a runner started from a build before it, and the runner landed q56 and q831 to q844 without a break, so it was never idle and never took the hub's build. Since roadmap item 5 (RUS312) the fenced push doesn't hold the lease's lock while git talks to GitHub, and a renewal made during the push answers from the lease the queue holds, so a renewal never waits on a push at all (`lease/fenced.rs`, `tests/it/lease_push.rs`). |
 | A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
