@@ -299,6 +299,10 @@ fn render_other_tab(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme)
         super::run_log::render_run_log(frame, area, app, theme);
         return true;
     }
+    if app.chat_tab() == ChatTab::Swarm {
+        super::swarm::render_swarm(frame, area, app, theme);
+        return true;
+    }
     false
 }
 

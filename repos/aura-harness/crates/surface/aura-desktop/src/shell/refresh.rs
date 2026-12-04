@@ -2,8 +2,9 @@
 //! bars and the tab bar up to date with it, and painting the frame.
 
 use super::{editor, Effect, Shell};
+use crate::canvas::swarm::SwarmCanvas;
 use crate::canvas::workflow::WorkflowCanvas;
-use crate::canvas::{self, Canvas};
+use crate::canvas::{self, Canvas, TabCanvas};
 use crate::chrome;
 use crate::geom::{Point, Size};
 use crate::grid::{self, Palette};
@@ -285,18 +286,30 @@ pub(super) fn workflow_of<'a>(
     })
 }
 
-/// The GRAPH tab's canvas, when `tab` shows it.
+/// The GRAPH or SWARM tab's canvas, when `tab` shows one.
 pub(super) fn canvas_of<'a>(
     tab: &'a Tab,
     theme: &aura_ui_terminal::Theme,
     palette: Palette,
-) -> Option<Canvas<'a>> {
+) -> Option<TabCanvas<'a>> {
     let tui = &tab.tui;
-    tui.flow_canvas().map(|area| Canvas {
-        flow: tui.flow(),
-        area,
-        clip: tui.flow_canvas_clip(),
-        colors: canvas::Colors::new(theme, palette),
+    let colors = canvas::Colors::new(theme, palette);
+    if let Some(area) = tui.flow_canvas() {
+        return Some(TabCanvas::Flow(Canvas {
+            flow: tui.flow(),
+            area,
+            clip: tui.flow_canvas_clip(),
+            colors,
+        }));
+    }
+    let swarm = tui.swarm();
+    tui.swarm_canvas().map(|area| {
+        TabCanvas::Swarm(SwarmCanvas {
+            swarm,
+            area,
+            clip: swarm.viewport().clip(),
+            colors,
+        })
     })
 }
 

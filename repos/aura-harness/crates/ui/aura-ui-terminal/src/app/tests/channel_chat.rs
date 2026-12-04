@@ -52,7 +52,7 @@ fn test_at_outside_a_coordinator_chat_lists_only_files() {
 }
 
 #[test]
-fn test_the_chat_bar_shows_chat_and_terminal_without_a_channel_tag() {
+fn test_the_chat_bar_shows_chat_terminal_and_swarm_without_a_channel_tag() {
     let (_dir, app) = app_in_channel("co");
     assert_eq!(app.app_chat_title(), Some((None, String::new())));
     let tabs: Vec<_> = app
@@ -61,7 +61,7 @@ fn test_the_chat_bar_shows_chat_and_terminal_without_a_channel_tag() {
         .iter()
         .map(|cell| cell.tab)
         .collect();
-    assert_eq!(tabs, [ChatTab::Chat, ChatTab::Terminal]);
+    assert_eq!(tabs, [ChatTab::Chat, ChatTab::Terminal, ChatTab::Swarm]);
 }
 
 #[test]
