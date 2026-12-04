@@ -64,7 +64,7 @@ pub(super) fn spot(stage: &Stage, want: impl Fn(&ChatHit) -> bool) -> Point {
         .expect("painted somewhere")
 }
 
-fn click(stage: &mut Stage, at: Point) {
+pub(super) fn click(stage: &mut Stage, at: Point) {
     stage.shell.pointer_moved(at);
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);

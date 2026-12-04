@@ -23,6 +23,7 @@ fn block(id: u64, elements: Vec<Element>) -> Arc<ChatBlock> {
         role: BlockRole::Agent,
         elements,
         links: Vec::new(),
+        copies: Vec::new(),
     })
 }
 
