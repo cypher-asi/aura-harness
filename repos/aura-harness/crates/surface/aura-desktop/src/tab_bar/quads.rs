@@ -11,8 +11,8 @@ use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::Icon;
 use unicode_width::UnicodeWidthStr;
 
-/// The close box's cross among the shapes in the atlas: past the last
-/// character.
+/// The panels' close box cross among the shapes in the atlas: past the
+/// last character.
 const CROSS: u32 = 0x0011_0000;
 
 /// What every section of the bar is drawn with.
@@ -163,7 +163,7 @@ impl Bar {
         boxed_icon(Icon::Menu, rect, pen, rgba(ink), (text, out));
     }
 
-    /// The window's minimize, maximize, close and power boxes.
+    /// The window's minimize, maximize and power boxes.
     fn controls_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let (line, arm) = (pen.line, pen.arm);
         for (rect, control) in self.layout.controls.iter().zip(CONTROLS) {
@@ -189,7 +189,8 @@ impl Bar {
                     outline(&mut out.under, square, ink, line);
                 }
                 Hit::Power => boxed_icon(Icon::Power, *rect, pen, rgba(ink), (text, out)),
-                _ => cross(text, out, middle(rect), (arm, line), ink),
+                // Not window boxes: `CONTROLS` holds none of these.
+                Hit::Tab(_) | Hit::New | Hit::SideToggle => {}
             }
         }
     }

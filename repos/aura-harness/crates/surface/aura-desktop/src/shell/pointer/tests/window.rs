@@ -67,17 +67,38 @@ fn the_tab_bar_moves_and_maximizes_the_window() {
     assert_eq!(stage.shell.take_effects(), [Effect::Minimize]);
     stage.click(Hit::Maximize, MouseButton::Left);
     assert_eq!(stage.shell.take_effects(), [Effect::ToggleMaximize]);
-    stage.click(Hit::Close, MouseButton::Left);
-    assert_eq!(stage.shell.take_effects(), [Effect::Exit]);
+}
+
+#[test]
+fn the_power_box_ends_the_bar_where_the_close_box_was() {
+    let mut stage = stage();
+    stage.draw();
+    let spot = |hit| stage.shell.bar.spot(hit).expect("the window boxes");
+    let (minimize, maximize, power) = (spot(Hit::Minimize), spot(Hit::Maximize), spot(Hit::Power));
+    let step = maximize.x - minimize.x;
+    assert!(
+        (power.x - maximize.x - step).abs() <= 1.0,
+        "evenly spaced, no gap: {minimize:?} {maximize:?} {power:?}"
+    );
+    let mut x = power.x;
+    while x < WINDOW.width {
+        stage.shell.pointer_moved(Point::new(x, power.y));
+        let hover = stage.shell.bar.hover();
+        assert!(
+            matches!(hover, None | Some(Hit::Power)),
+            "only power right of maximize, at {x}: {hover:?}"
+        );
+        x += 1.0;
+    }
 }
 
 #[test]
 fn hovering_a_box_lights_it_and_asks_for_a_frame() {
     let mut stage = stage();
     let plain = stage.pixels();
-    let at = stage.shell.bar.spot(Hit::Close).expect("the box");
+    let at = stage.shell.bar.spot(Hit::Maximize).expect("the box");
     stage.shell.pointer_moved(at);
-    assert_eq!(stage.shell.bar.hover(), Some(Hit::Close));
+    assert_eq!(stage.shell.bar.hover(), Some(Hit::Maximize));
     assert!(stage.shell.dirty());
     let lit = stage.pixels();
     assert!(plain != lit);

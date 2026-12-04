@@ -164,6 +164,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         chat: super::refresh::chat_of(
             shell.tabs.front(),
             shell.chat_inputs(shell.ime.preedit.is_some()),
+            shell.grid_cells(),
         ),
     };
     let mut pixels = Vec::new();
