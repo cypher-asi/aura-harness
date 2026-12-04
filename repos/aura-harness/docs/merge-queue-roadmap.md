@@ -117,7 +117,7 @@ only by the 5-minute git timeout).
 | q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308) |
 | 12-minute stall after an app restart | The app held its own old lease | `lease/stale.rs` |
 | 401s | Two queues of one repo, each rewriting the token | One queue per repo (RUS292) |
-| "interrupted N times while merging" | Planned stops count as crashes | none yet |
+| "interrupted N times while merging" | Planned stops count as crashes | Planned stops put the run back uncharged (3.3, RUS313) |
 | q874 merged three times on one main | Retry after the unfenced branch push (likely) | none yet |
 | Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain |
 
@@ -244,18 +244,44 @@ routes, its own port). A restart is a process restart;
 coordinating it. Removes the recycle-by-hibernation path and the 60-min
 inline start in the app.
 
-### 3.3 Planned stops don't use up attempts (likely, low cost)
+### 3.3 Planned stops don't use up attempts (done)
 
 **Failure.** `claim` adds one to `attempts` (`state.rs`) and `recover`
 fails the entry at 3. A recycle, an upgrade, a hibernation or an app
 restart is charged the same as a crash, so entries fail as "interrupted
 3 times while merging" with nothing wrong with them.
 
-**Fix.** A stop the queue chose (drain, shutdown signal) puts its run
-back uncharged, as a hold already does (`attempts.saturating_sub(1)`),
-before it exits. Only a run found still running at start without a
-clean stop marker counts. Add a test that three clean restarts in a row
-leave the entry queued.
+**Fix (done, RUS313).** A cancel of `MergeQueue::run` is a planned stop.
+The loop puts its own runs back uncharged
+(`QueueState::put_back_stopped`, `state/stop.rs`) and saves that before
+it lets go of the processor lock (`processor/stop.rs`,
+`processor/supervise.rs`). That saved put-back is the clean stop marker:
+a run still marked running at the next start had no clean stop (crash,
+kill, abort after the runner's 30 s `STOP_WAIT`, panic, stall cut-off)
+and `recover` charges it as before. A run in git or GitHub work when the
+stop comes (fetching and merging, landing) goes on for up to
+`STOP_GRACE` (20 s), until it ends or its checks start: a landing push
+under way is recorded merged instead of redone, and no git call is
+killed half way with a ref still locked (which, in testing, left the
+next runner unable to take the lease or fetch). Checks are dropped at
+once. A run cut off anyway is found on the target by its next run. Who
+stops cleanly now:
+
+- The runner's `stop`, `restart` (`/v1/queue/restart`) and `release`
+  (`/v1/queue/release`, the app's hand-back) already cancel and wait.
+- A node told to shut down (SIGTERM, as systemd sends when
+  `aura-node.service` stops, or Ctrl-C) stops its hosted runner beside
+  its server's drain (`RouterState::stop_queue_runner`, at most 27 s, so
+  it ends before systemd's kill at 30 s).
+- The app stops its own processors at quit, within the turns' shutdown
+  grace (`factory/service/stop.rs`, `lifecycle.rs`).
+
+Tests: three clean stops in a row leave the entry queued with attempts
+0 and it then lands with attempts 1 (`state/stop.rs`,
+`processor/stop/tests.rs`, `tests/it/runner.rs`, the node's and the
+app's own); after them, three crashes still fail it; an abort still
+counts; a landing under way at a stop is recorded merged; a merge under
+way runs on to its checks, then waits uncharged.
 
 ### 3.4 Every landing step can be resumed (likely, medium cost)
 
@@ -420,8 +446,9 @@ Each is small enough for one member and one queue entry.
    `next_seq` from the highest `(qN)` on main's first-parent history;
    add `Aura-Queue-Entry:` to each merge commit the queue makes. Test: a
    runner on an empty disk never reuses an id main already has.
-3. **Planned stops don't use up attempts** (3.3). Test: three clean
-   restarts in a row leave the entry queued with attempts 0.
+3. **Planned stops don't use up attempts** (3.3). **Done** (RUS313).
+   Test: three clean restarts in a row leave the entry queued with
+   attempts 0.
 4. **The runner saves its spec and starts at boot** (3.1, first half).
    `RunnerSpec` written next to the queue file; the node starts the
    runner from it when it boots, without `POST /v1/queue/start`. Test: a
@@ -456,3 +483,20 @@ Each is the conventional, safe option; the user can change any of them.
 - **Direct pushes to main:** recommended, a GitHub ruleset allowing only
   the queue's identity to push main. Left to the user, since it also
   blocks pushes by hand.
+- **The clean stop marker is the saved put-back itself** (3.3), not a
+  file of its own. Why: a stop that couldn't save it is treated as a
+  crash, which is the safe side.
+- **Recycles for trouble still count** (3.3). The supervisor hibernates
+  a runner that went silent, let its lease lapse, or whose run hasn't
+  moved for 3 h; the run it cuts off may be the cause, and charging it
+  keeps a bad entry from looping. The upgrade recycle waits for a drain,
+  so it cuts nothing off.
+- **Git work under way at a stop gets 20 s** (3.3): a merge or a
+  landing, not the checks. It fits the runner's 30 s stop wait and the
+  30 s systemd gives `aura-node.service` between SIGTERM and its kill.
+  The app gives its own runs only its 5 s quit grace; one still in git
+  work then is charged as before (local landing only).
+- **Resuming partway through a step stays with 3.4.** A planned stop
+  restarts the run from the merge, except git work under way, which
+  finishes; the "already on the target" check covers a landing cut off
+  anyway.

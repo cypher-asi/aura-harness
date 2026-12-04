@@ -23,9 +23,11 @@ mod feed;
 mod journal;
 mod open;
 mod reports;
+mod stop;
 mod watch;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act};
 pub(crate) use journal::queues_now;
+pub(crate) use stop::stop_processors;
 pub(crate) use watch::{watch_runner, Watch};
 
 use super::notes::queued_note;
@@ -105,6 +107,8 @@ pub(crate) struct QueueService {
     reported: std::sync::Mutex<std::collections::HashSet<String>>,
     /// What the coordinators are told as entries end
     notes: crate::event_loop::coordinator_view::notify::Notes,
+    /// The queues' processors, stopped cleanly at quit
+    processors: stop::Processors,
 }
 
 /// Start the merge queues: hear every push from now on, and resume the
@@ -163,6 +167,7 @@ impl QueueService {
         Arc::new(Self {
             hub,
             commands,
+            processors: stop::Processors::new(&quit),
             quit,
             queues: Mutex::default(),
             windows: Windows::default(),
@@ -371,8 +376,7 @@ impl QueueService {
     fn spawn_processor(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {
         let queue = repo_queue.queue.clone();
         let events = queue.subscribe();
-        let cancel = self.quit.child_token();
-        tokio::spawn(async move { queue.run(cancel).await });
+        self.processors.spawn(queue);
         tokio::spawn(Arc::clone(self).watch(Arc::clone(repo_queue), events));
         self.spawn_feed(repo_queue);
     }

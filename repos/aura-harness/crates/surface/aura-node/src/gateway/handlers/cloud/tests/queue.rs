@@ -148,6 +148,60 @@ async fn shows(state: &RouterState, status: &str) -> bool {
     false
 }
 
+/// Give main of `repo`'s origin a check that waits for a file that never
+/// comes, and fetch it into the machine's `clone`.
+fn never_ending_check(root: &Path, clone: &Path) {
+    let seed = root.join("seed");
+    git(&seed, &["checkout", "-q", "main"]);
+    std::fs::create_dir_all(seed.join(".aura")).expect("mkdir");
+    let never = root.join("never");
+    let config = format!(
+        "test = 'while [ ! -f \"{}\" ]; do sleep 0.05; done'\n",
+        never.display()
+    );
+    std::fs::write(seed.join(".aura/merge-queue.toml"), config).expect("write");
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "slow check"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    git(clone, &["fetch", "-q", "origin"]);
+}
+
+#[tokio::test]
+async fn a_node_shutting_down_puts_its_run_back_uncharged() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    state.stop_queue_runner().await;
+
+    let (clone, head) = repo(dir.path());
+    never_ending_check(dir.path(), &clone);
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let push = json!({
+        "push": {"branch": "aura/a", "head": head, "remote": "origin"},
+        "origin": {},
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(shows(&state, "running").await, "the run started");
+
+    state.stop_queue_runner().await;
+
+    let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "stopped: nothing runs");
+    let store = aura_exec_merge_queue::QueueStore::new(clone.join(".git").join("aura"));
+    let (saved, _) = store.load().expect("the queue file reads");
+    let entry = &saved.entries[0];
+    assert_eq!(entry.status, aura_exec_merge_queue::MergeStatus::Queued);
+    assert_eq!(entry.attempts, 0, "a shutdown costs no attempt");
+}
+
 #[tokio::test]
 async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -159,18 +213,7 @@ async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
     let (clone, head) = repo(dir.path());
     // Main's check waits for a file that never comes: the run never ends.
     let seed = dir.path().join("seed");
-    git(&seed, &["checkout", "-q", "main"]);
-    std::fs::create_dir_all(seed.join(".aura")).expect("mkdir");
-    let never = dir.path().join("never");
-    let config = format!(
-        "test = 'while [ ! -f \"{}\" ]; do sleep 0.05; done'\n",
-        never.display()
-    );
-    std::fs::write(seed.join(".aura/merge-queue.toml"), config).expect("write");
-    git(&seed, &["add", "-A"]);
-    git(&seed, &["commit", "-qm", "slow check"]);
-    git(&seed, &["push", "-q", "origin", "main"]);
-    git(&clone, &["fetch", "-q", "origin"]);
+    never_ending_check(dir.path(), &clone);
     let spec = json!({
         "repo": clone,
         "work": dir.path().join("queue-work"),

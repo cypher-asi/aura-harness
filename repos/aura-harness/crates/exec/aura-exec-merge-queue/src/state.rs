@@ -281,7 +281,9 @@ impl QueueState {
 
     /// After a crash: put an entry that was running back at its place to
     /// run again, or fail it once it was interrupted `max_attempts` times.
-    /// Returns the entries that failed.
+    /// A planned stop put its runs back already, uncharged
+    /// ([`Self::put_back_stopped`]), so only a stop that wasn't clean
+    /// counts here. Returns the entries that failed.
     pub fn recover(&mut self, now: DateTime<Utc>, max_attempts: u32) -> Vec<MergeEntry> {
         let mut failed = Vec::new();
         for entry in &mut self.entries {
@@ -454,6 +456,7 @@ mod clear;
 mod import;
 mod mirror;
 mod naming;
+mod stop;
 mod throttle;
 pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use clear::Cleared;

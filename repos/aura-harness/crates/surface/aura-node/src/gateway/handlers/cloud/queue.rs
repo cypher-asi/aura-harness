@@ -202,6 +202,36 @@ pub(in crate::gateway) async fn queue_drain_handler(
     Ok(Json(runner.queue().drain_for(hold)))
 }
 
+/// Longest a node's shutdown waits for its runner to stop: under the
+/// 30 s systemd gives `aura-node.service` between its SIGTERM and the
+/// kill, so the node ends on its own first. The runner's git work under
+/// way gets 20 s of it (`processor/stop.rs`).
+const SHUTDOWN_STOP: std::time::Duration = std::time::Duration::from_secs(27);
+
+impl RouterState {
+    /// Stop the runner this node hosts, if one runs: the node shuts down
+    /// (SIGTERM from systemd stopping `aura-node.service`, a restart or a
+    /// new build). A planned stop puts the
+    /// run under way back uncharged, so the next start runs it again
+    /// without counting the stop against its attempts. Gives up after
+    /// [`SHUTDOWN_STOP`], and the next start then counts it as a crash.
+    pub(crate) async fn stop_queue_runner(&self) {
+        let stopping = async {
+            let Some(runner) = self.queue.lock().await.take() else {
+                return;
+            };
+            tracing::info!("The node shuts down; stopping its merge queue runner");
+            runner.stop().await;
+        };
+        if tokio::time::timeout(SHUTDOWN_STOP, stopping).await.is_err() {
+            tracing::warn!(
+                wait_s = SHUTDOWN_STOP.as_secs(),
+                "The merge queue runner didn't stop in time; the node shuts down anyway"
+            );
+        }
+    }
+}
+
 /// `POST /v1/queue/release`: stop landing and give the lease up; the
 /// runner is gone until started again.
 pub(in crate::gateway) async fn queue_release_handler(

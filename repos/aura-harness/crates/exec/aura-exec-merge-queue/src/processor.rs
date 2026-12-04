@@ -12,8 +12,9 @@
 //!   entry runs at a time ([`QueueState::claim_next`]).
 //! - Recovery happens once the lock is held, before the landing lease is
 //!   waited for: an entry left running then was cut off by its
-//!   processor's end, so it goes back in its place, or fails once it was
-//!   interrupted [`Limits::max_attempts`] times. Every claim recovers
+//!   processor's crash, so it goes back in its place, or fails once it
+//!   was interrupted [`Limits::max_attempts`] times. A planned stop put
+//!   its run back uncharged already (`stop.rs`). Every claim recovers
 //!   too, in the same change: the processor runs one step at a time, so
 //!   an entry still running at a claim is one whose end was never saved.
 //! - A processor that panics starts again ([`MergeQueue::run`]).
@@ -56,7 +57,8 @@ const LANDED_CHECK: Duration = Duration::from_secs(120);
 /// The queue's limits.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
-    /// Times an entry may be interrupted by a crash before it fails
+    /// Times an entry may be interrupted by a crash before it fails; a
+    /// planned stop doesn't count (`stop.rs`)
     pub max_attempts: u32,
     /// Longest one entry may run
     pub entry_timeout: Duration,
@@ -484,6 +486,7 @@ mod lease;
 mod page;
 #[cfg(test)]
 mod recovery_tests;
+mod stop;
 mod supervise;
 #[cfg(test)]
 mod tests;

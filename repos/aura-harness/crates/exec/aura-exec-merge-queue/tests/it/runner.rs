@@ -1,6 +1,7 @@
 //! The queue runner on a bare origin, as the cloud machine runs it: it
 //! lands an entry at exactly the commit it tested, keeps its build cache
-//! warm across entries and restarts, and recovers an entry a crash cut off.
+//! warm across entries and restarts, and puts back uncharged an entry a
+//! planned stop cut off.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -141,7 +142,7 @@ async fn the_build_cache_stays_warm_across_entries_and_restarts() {
 }
 
 #[tokio::test]
-async fn a_runner_cut_off_mid_check_recovers_the_entry_and_lands_it_once() {
+async fn planned_stops_mid_check_cost_no_attempt_and_the_entry_lands_once() {
     if !has_git() {
         return;
     }
@@ -156,23 +157,25 @@ async fn a_runner_cut_off_mid_check_recovers_the_entry_and_lands_it_once() {
         &format!("while [ ! -f \"{}\" ]; do sleep 0.05; done", go.display()),
     );
     let before = origin_main(&world);
-    let runner = start(&world).await;
+    let mut runner = start(&world).await;
     runner
         .enqueue(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
         .await
         .unwrap();
-    wait_for(&runner, "aura/a", MergeStatus::Running).await;
-    // The machine goes down mid-check.
-    runner.stop().await;
-    drop(runner);
-    assert_eq!(origin_main(&world), before);
-
-    let runner = start(&world).await;
+    // Three restarts mid-check, as recycles and app restarts make them.
+    for _ in 0..3 {
+        wait_for(&runner, "aura/a", MergeStatus::Running).await;
+        runner.stop().await;
+        let attempts = wait_for(&runner, "aura/a", MergeStatus::Queued).await;
+        assert_eq!(attempts, 0, "a planned stop costs no attempt");
+        assert_eq!(origin_main(&world), before);
+        runner = start(&world).await;
+    }
     std::fs::write(&go, "").unwrap();
     let attempts = wait_for(&runner, "aura/a", MergeStatus::Merged).await;
     runner.stop().await;
 
-    assert_eq!(attempts, 2, "the cut-off run counts as one attempt");
+    assert_eq!(attempts, 1, "only the run that landed counts");
     let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
     assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 1);
 }
