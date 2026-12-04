@@ -231,10 +231,13 @@ git fetch -q origin main && git rev-parse --short=12 origin/main
   `git log --oneline <git_sha>..origin/main` what it lacks. A `null`
   `git_sha` is a build from before this field: older than 2026-12-04.
 - **Restarted or rebooted?** A `started_at` within a minute or so of
-  `machine_booted_at` is a boot (a reboot, a wake from hibernation); a
-  `started_at` well after it is the node restarted on a machine that
-  stayed up (the watchdog, a crash, a hub's restart). Both times
-  later than a check began mean the check's reboot happened.
+  `machine_booted_at` is a boot (a reboot, or a start of a stopped
+  machine); a `started_at` well after it is the node restarted on a
+  machine that kept running (the watchdog, a crash, a hub's restart)
+  or that woke from hibernation: a wake restores the machine's memory
+  and keeps its boot time, so a recycle reads as a node restart
+  (RUS362, `merge-queue-roadmap.md` §5 item 4). Both times later than
+  a check began mean the check's reboot happened.
 
 None of these is secret: a public commit, a digest and two times. The
 app reads the same `/health` each time it links the hub's queue to a
