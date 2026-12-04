@@ -17,6 +17,10 @@
 //!   `.aura/merge-queue.toml` names another) from GitHub into the agent's
 //!   branch, so it starts on the code the merge queue landed, not only on
 //!   what the hub had.
+//! - **Placed again** ([`resume_or`]): when `origin` already has the
+//!   agent's branch (a replaced machine, a retried start), the branch is
+//!   checked out where `origin` has it and the target merged on top; it is
+//!   never started again from the target, which hid its pushed commits.
 //! - **Pull** ([`mark_pulled`]) moves [`BASE_REF`] to the tree the hub
 //!   took, and [`bundle_branch`] packs the branch's commits the hub
 //!   doesn't have.
@@ -35,7 +39,10 @@ use crate::error::{CloudError, CloudResult};
 use crate::names;
 
 mod pull;
-pub use pull::{parse_pulled, pull_latest, start_from_latest, PULLED, PULL_BRANCH};
+pub use pull::{
+    parse_pulled, parse_resumed, pull_latest, resume_or, start_from_latest, PULLED, PULL_BRANCH,
+    RESUMED,
+};
 
 /// Where a snapshot build's bundle is uploaded.
 pub const SNAPSHOT_BUNDLE: &str = "/tmp/aura-project.bundle";
@@ -228,7 +235,9 @@ pub struct BranchStart<'a> {
 /// check the agent's branch out at the hub's HEAD, unpack the hub's
 /// uncommitted changes (left uncommitted), pull the latest
 /// [`BranchStart::target`] from GitHub on top ([`pull_latest`]) and mark it all
-/// as [`BASE_REF`].
+/// as [`BASE_REF`]. A branch `origin` already has (the agent was placed
+/// before) is resumed from there instead ([`resume_or`]), without the
+/// hub's uncommitted changes.
 ///
 /// # Errors
 ///
@@ -261,8 +270,8 @@ pub fn start_branch(start: &BranchStart<'_>) -> CloudResult<String> {
         String::new()
     };
     let pull = match (start.remote_url.is_some(), start.clean) {
-        (true, true) => start_from_latest(start.target, name)?,
-        (true, false) => pull_latest(start.target)?,
+        (true, true) => resume_or(name, start.target, &start_from_latest(start.target, name)?)?,
+        (true, false) => resume_or(name, start.target, &pull_latest(start.target)?)?,
         (false, _) => String::new(),
     };
     Ok(format!(
@@ -274,7 +283,8 @@ pub fn start_branch(start: &BranchStart<'_>) -> CloudResult<String> {
 
 /// Shell run in a fork: the parent's disk, on the child's own branch,
 /// with the latest `target` (the merge queue's) pulled from GitHub on top
-/// ([`pull_latest`]).
+/// ([`pull_latest`]). A child placed again resumes its branch where
+/// `origin` has it ([`resume_or`]).
 ///
 /// # Errors
 ///
@@ -283,7 +293,7 @@ pub fn fork_branch(name: &str, target: &str) -> CloudResult<String> {
     let name = branch(name)?;
     Ok(format!(
         "set -e; cd \"$AURA_WORKSPACE\"; git checkout -q -B '{name}'; {}",
-        pull_latest(target)?
+        resume_or(name, target, &pull_latest(target)?)?
     ))
 }
 

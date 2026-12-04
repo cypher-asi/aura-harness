@@ -319,8 +319,12 @@ fn report_uncommitted(changed: usize, boot: &BootReporter) {
     boot.fact("changes", said);
 }
 
-/// Show what the machine's pull from GitHub did, when it ran.
+/// Show what the machine's pull from GitHub did, when it ran, and the
+/// branch it resumed from `origin`, when it did.
 fn report_pull(stdout: &str, boot: &BootReporter) {
+    if let Some(resumed) = workspace::parse_resumed(stdout) {
+        boot.fact("resumed", resumed.to_string());
+    }
     if let Some(pulled) = workspace::parse_pulled(stdout) {
         boot.fact("github", pulled.to_string());
     }
