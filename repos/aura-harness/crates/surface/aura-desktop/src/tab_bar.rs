@@ -15,6 +15,11 @@
 //!
 //! One [`Layout`] places the boxes for both the painter ([`quads`]) and
 //! the pointer, so a click lands on what is drawn.
+//!
+//! Between the last numbered tab and `+` is the overview box, a grid of
+//! four squares, which zooms out to a row of every desktop
+//! (`shell::overview`, `docs/desktop-overview.md`); it is filled as the
+//! front tab is while the overview is open.
 
 // Label lengths become pixel widths.
 #![allow(clippy::cast_precision_loss)]
@@ -37,6 +42,8 @@ const BRAND: &str = "AURA";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     Tab(usize),
+    /// The box that opens and closes the overview of every desktop.
+    Overview,
     /// The `+` box.
     New,
     /// The hamburger box, which hides or shows the right column.
@@ -74,6 +81,8 @@ pub struct Model {
     pub width: f32,
     pub metrics: Metrics,
     pub palette: Palette,
+    /// Whether the overview of every desktop is open.
+    pub overview: bool,
 }
 
 /// Height of the bar at this font size, in whole pixels.
@@ -102,6 +111,7 @@ pub struct Layout {
     /// Where AURA starts, on the middle of the boxes
     brand: Point,
     tabs: Vec<Rectangle>,
+    overview: Rectangle,
     plus: Rectangle,
     /// The name of what the tab in front shows, when there is room for it.
     title: Option<Title>,
@@ -181,6 +191,8 @@ impl Layout {
             tabs.push(row.boxed(x, width.max(height)));
             x = tabs.last().map_or(x, |tab| tab.x + tab.width) + gap;
         }
+        let overview = row.boxed(x, height);
+        x = overview.x + overview.width + gap;
         let plus = row.boxed(x, height);
         x = plus.x + plus.width + gap;
 
@@ -200,6 +212,7 @@ impl Layout {
         Self {
             brand,
             tabs,
+            overview,
             plus,
             title: title(model, &row, (x, right)),
             status,
@@ -216,6 +229,7 @@ impl Layout {
             .map(|index| CONTROLS[index])
             .or_else(|| self.side_toggle.contains(at).then_some(Hit::SideToggle))
             .or_else(|| tab().map(Hit::Tab))
+            .or_else(|| self.overview.contains(at).then_some(Hit::Overview))
             .or_else(|| self.plus.contains(at).then_some(Hit::New))
     }
 
@@ -234,6 +248,7 @@ impl Layout {
     fn rect(&self, hit: Hit) -> Option<Rectangle> {
         match hit {
             Hit::Tab(index) => self.tabs.get(index).copied(),
+            Hit::Overview => Some(self.overview),
             Hit::New => Some(self.plus),
             Hit::SideToggle => Some(self.side_toggle),
             Hit::Minimize => Some(self.controls[0]),
@@ -295,7 +310,7 @@ fn prefix(label: &str, cells: usize) -> String {
 }
 
 /// `label` cut to `cells` columns, ending in `..` when cut.
-fn fit(label: &str, cells: usize) -> String {
+pub(crate) fn fit(label: &str, cells: usize) -> String {
     if label.width() <= cells {
         return label.to_string();
     }
@@ -386,3 +401,6 @@ mod tests;
 
 #[cfg(test)]
 mod border_tests;
+
+#[cfg(test)]
+mod overview_tests;

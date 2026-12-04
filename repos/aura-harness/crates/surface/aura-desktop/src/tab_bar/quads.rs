@@ -91,6 +91,7 @@ impl Bar {
         };
         text.write(&mut out.over, &brand, self.layout.brand);
         self.tabs_quads(&pen, text, out);
+        self.overview_quads(&pen, out);
         self.plus_quads(&pen, text, out);
         if let Some(title) = &self.layout.title {
             title_quads(&pen, title, text, out);
@@ -159,6 +160,27 @@ impl Bar {
         pen.palette.fg
     }
 
+    /// The overview box: four outlined squares in a grid, filled as the
+    /// front tab is while the overview is open.
+    fn overview_quads(&self, pen: &Pen, out: &mut Layers) {
+        let rect = self.layout.overview;
+        let open = self.model.as_ref().is_some_and(|model| model.overview);
+        let ink = if open {
+            let (x, y, w, h) = (rect.x, rect.y, rect.width, rect.height);
+            let fill = pen.palette.selection;
+            fill_round(&mut out.under, x, y, w, h, fill, ICON_BUTTON_RADIUS);
+            pen.palette.fg
+        } else {
+            self.hover_fill(pen, (Hit::Overview, ICON_BUTTON_RADIUS), rect, out)
+        };
+        grid_glyph(
+            &mut out.under,
+            rect,
+            boxed_size(rect, pen.line),
+            (ink, pen.line),
+        );
+    }
+
     /// The `+` box that opens a tab, with Carbon's plus.
     fn plus_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let rect = self.layout.plus;
@@ -200,7 +222,7 @@ impl Bar {
                 }
                 Hit::Power => boxed_icon(Icon::Power, *rect, pen, rgba(ink), (text, out)),
                 // Not window boxes: `CONTROLS` holds none of these.
-                Hit::Tab(_) | Hit::New | Hit::SideToggle => {}
+                Hit::Tab(_) | Hit::Overview | Hit::New | Hit::SideToggle => {}
             }
         }
     }
@@ -274,6 +296,25 @@ pub fn cross(text: &mut TextSystem, out: &mut Layers, middle: Point, size: (f32,
             }
         },
     );
+}
+
+/// Two by two outlined squares, about three quarters of `size` across
+/// in all, in the middle of `rect`: the overview box's glyph.
+fn grid_glyph(out: &mut Vec<Quad>, rect: Rectangle, size: f32, (ink, line): (Color, f32)) {
+    let gap = (2.0 * line).max(2.0);
+    let side = ((size * 0.75 - gap) / 2.0).round().max(2.0 * line + 1.0);
+    let whole = 2.0 * side + gap;
+    let left = (rect.center_x() - whole / 2.0).round();
+    let top = (rect.center_y() - whole / 2.0).round();
+    for (col, row) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        let square = Rectangle {
+            x: left + col * (side + gap),
+            y: top + row * (side + gap),
+            width: side,
+            height: side,
+        };
+        outline(out, square, ink, line);
+    }
 }
 
 /// A box outline `line` pixels thick, on whole pixels inside `rect`.
