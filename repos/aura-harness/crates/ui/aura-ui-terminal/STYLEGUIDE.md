@@ -739,9 +739,11 @@ What the rows are depends on what the tab shows:
   it.
 - **A channel's QUEUE** lists every merge, the one that changed last
   (queued, started or finished) first, as `queue_status` does, under
-  one `Merges into main` row with the first day's heading right under it
-  (see **Channel panel day headings**); nothing sits between them.
-  Decided: the row is the queue's head and carries its state and actions.
+  day headings (see **Channel panel day headings**), the first day's on
+  the body's first row. One `Merges into main` row is docked on the
+  panel's last row, under IN FLIGHT when merges are in flight.
+  Decided: the row is the queue's own section and carries its state and
+  actions.
   - **The row** is a shared `ListItem`, a list row's face, inset and icon
     column, its name in the entries' title column. Its muted detail says
     `held by <who>` while the queue is held, then why the target is
@@ -757,15 +759,14 @@ What the rows are depends on what the tab shows:
     held one, and `Icon::TrashCan` (`⌫`), shown only while there are
     finished merges, clears the history (it asks `y` to confirm). Each
     is a QUEUE link on its own columns, lit under the pointer.
-  - **Height:** the row is the head of the entries' band
-    (`App::list_items_led`, `ListBand::heads` `[0]`): on the desktop it
-    is a single-line list row (27 px at the default font, scaled with
-    the band's other rows as every list's are) and the first day's
-    heading starts at its bottom. A terminal draws it on its own row, the day on
-    the next.
-  - **Empty:** with no merge it leads one plain list, the last clear
-    (`History cleared by …`, shown only here) and where merges come from,
-    muted in the names' column. Without a known target, the note alone.
+  - **Docked:** the row sits on the body's last row under a `─` rule
+    in the panel's border color (`chrome::render_divider`), as IN FLIGHT
+    does, and is a one-row list of its own (`target::dock`): the desktop
+    paints it as a list row between the rule and the bottom border.
+  - **Empty:** with no merge the last clear (`History cleared by …`,
+    shown only here) and where merges come from are one plain list on
+    top, muted in the names' column, over the docked row. Without a
+    known target, the note alone.
   The merges are under day headings. Each merge is one list item of four
   rows (`QUEUE_ROWS`), drawn like MEMBERS:
   - **Row 1** is a `list_row`: the shared `StatusDot` in the icon
@@ -798,11 +799,16 @@ What the rows are depends on what the tab shows:
     opens no page; the row shows what the next `MergeQueueView` says.
   - **The wheel** scrolls an entry a notch. No key works the list: its
     actions are the links on the lit entry.
+  - **Full bleed:** the list runs from the first row under the top
+    border to the rule over the docked sections, with no row kept blank
+    at either end, as the chat does. Scrolled to the end its last line
+    (`N older merges` when there are some) sits on the row above the
+    rule, and the first merge on screen may show only its lower rows.
   - **Under test:** a running merge's icon column is the spinner, `muted`,
     as a working member's is, in place of its dot; IN FLIGHT marks it
     the same until it goes silent, and the to-do drawer's merge row too.
-  - **In flight:** IN FLIGHT, pinned under the list while a merge waits
-    or runs, sits under a `─` rule in the panel's border color
+  - **In flight:** IN FLIGHT, docked under the list and over the
+    target's row while a merge waits or runs, sits under a `─` rule in the panel's border color
     (`chrome::render_divider`), joined to the side borders as `├`/`┤`
     while the panel's borders are on and kept without them while off.
     With nothing in flight the section and its rule are gone.
@@ -817,8 +823,8 @@ What the rows are depends on what the tab shows:
     last its run's `OUTPUT`, streamed while it runs. The links work as
     on QUEUE; the pointer on a time shows it in full (`2024-11-27
     20:31:05 +01:00`). A merge that left the queue says so.
-  - Under the list `N older merges` counts what the session has not
-    sent; the last entry coming on screen asks for the next page. The
+  - The list's last lines, a blank and `N older merges`, count what the
+    session has not sent; the last entry coming on screen asks for the next page. The
     tab is drawn again when a time next reads differently, never every
     frame for them. Only the dots have a color, and the agent link under
     the pointer: no text on QUEUE is bold, a failure's reason included.
@@ -1676,7 +1682,12 @@ drawn rows hold a heading's title and that the row under it is pinned
 and the window scales the items' lines, the headings and the pinned row
 by one factor so together they fill the panel, the pinned row down to
 the bottom border's stroke or to the panel's foot when its borders are
-off. The terminal UI lays every list out through
+off. A list whose first drawn row is a heading leads with it
+(`ListBand::lead`): that heading is painted exactly a single-line row
+tall, unscaled, and the rest share what is left, so the first heading
+of every side-panel tab (MEMBERS' ACTIVE, INFO's CHANNEL, the first
+day of QUEUE, TASKS and HISTORY) lands on the same pixels and does not
+move when switching tabs. The terminal UI lays every list out through
 `App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
 or `App::list_items` (several, via `Body::items` or
 `split_pinned_items`): the desktop sets a `ListPitch` of its cell height
@@ -1684,9 +1695,8 @@ and that gap, the list draws in the whole items that fit at it, and the
 window paints those rows stretched, the panel's borders with them,
 mapping the pointer back through them. What is drawn over a list later,
 a menu or a notice, is painted where the grid has it, unstretched.
-The lines above QUEUE's list (its target, BROKEN and the hold), the
-to-do drawer and the documents keep the grid's rows: they are sections
-a blank row apart, or sit under the chat.
+QUEUE's IN FLIGHT section and the to-do drawer keep the grid's rows:
+they are sections docked under a list, or sit under the chat.
 
 A terminal's rows are whole cells, so lists there keep one cell per row
 and no spacer: a blank row under each two-line item would show a third

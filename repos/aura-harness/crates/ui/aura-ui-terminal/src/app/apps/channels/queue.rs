@@ -113,6 +113,9 @@ pub(crate) struct QueueState {
     pub(super) scroll: usize,
     /// Where the list's rows were drawn this frame
     pub(super) rows_area: Option<Rect>,
+    /// The line of the list's content on the top of its rows this frame:
+    /// the first row's top, or above the end so the end meets the bottom
+    pub(super) top_line: usize,
     /// How far the note of an empty queue is scrolled
     doc_scroll: InfoScroll,
     /// Where QUEUE drew each link this frame, with what it opens
@@ -137,6 +140,7 @@ impl QueueState {
         self.selected = 0;
         self.scroll = 0;
         self.rows_area = None;
+        self.top_line = 0;
         self.doc_scroll = InfoScroll::default();
     }
 
@@ -201,6 +205,11 @@ impl App {
     /// Record where QUEUE's entries were drawn this frame, if they were.
     pub(crate) fn set_channel_queue_rows(&mut self, area: Option<Rect>) {
         self.channels.queue.rows_area = area;
+    }
+
+    /// Record the line of QUEUE's list on the top of its rows this frame.
+    pub(crate) fn set_channel_queue_top_line(&mut self, line: usize) {
+        self.channels.queue.top_line = line;
     }
 
     /// QUEUE's entries as drawn last frame and the row of the list on

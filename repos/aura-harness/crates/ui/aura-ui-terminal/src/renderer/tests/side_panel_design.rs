@@ -218,5 +218,10 @@ fn queue_heads_each_day_in_the_names_column_with_no_blank_row() {
         "a day's last merge, then the next day"
     );
     let target = row_of(&buffer, "Merges into main");
-    assert_eq!(newer, target + 1, "the first day right under the target");
+    assert!(newer < target, "the days over the docked target");
+    assert_eq!(
+        buffer[(label_x, newer - 1)].symbol(),
+        "─",
+        "the first day on the body's first row, under the top border"
+    );
 }

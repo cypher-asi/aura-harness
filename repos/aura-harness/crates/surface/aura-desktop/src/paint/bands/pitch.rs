@@ -20,7 +20,10 @@ use ratatui::buffer::Cell;
 /// pinned row under the band are a single-line row,
 /// [`ListBand::single`], whatever the items' lines are. All of them are
 /// scaled by one factor so the drawn rows, and the pinned row, fill the
-/// band's span exactly.
+/// band's span exactly, but for a band led by a heading
+/// ([`ListBand::lead`]): that first row keeps the lead's height, so the
+/// first heading of every panel is painted alike, and the rest share
+/// what is left.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RowPitch<'b> {
     /// A grid row's height
@@ -36,6 +39,9 @@ pub(super) struct RowPitch<'b> {
     pub drop: f32,
     /// A heading's or the pinned row's height
     single: f32,
+    /// The first drawn row's height, unscaled, when it is a heading that
+    /// leads the band ([`ListBand::lead`])
+    lead: Option<f32>,
     /// The drawn rows that are headings, in order
     heads: &'b [u16],
     /// The band's next grid row is its pinned row
@@ -61,11 +67,18 @@ impl<'b> RowPitch<'b> {
             rise,
             drop,
             single: f32::from(band.single),
+            lead: None,
             heads,
             pinned,
         };
         let nominal = pitch.nominal(shown) + if pinned { pitch.single } else { 0.0 };
-        if shown > 0 && nominal > 0.0 && (span - nominal).abs() >= 0.5 {
+        if let Some(lead) = pitch.fitting_lead(band, (span, nominal)) {
+            // The lead keeps its height; the rows under it share the rest.
+            let scale = (span - lead) / (nominal - pitch.single);
+            pitch.line *= scale;
+            pitch.single *= scale;
+            pitch.lead = Some(lead);
+        } else if shown > 0 && nominal > 0.0 && (span - nominal).abs() >= 0.5 {
             let scale = span / nominal;
             pitch.line *= scale;
             pitch.single *= scale;
@@ -73,11 +86,27 @@ impl<'b> RowPitch<'b> {
         pitch
     }
 
-    /// The heights of the drawn rows before row `k`, added up.
+    /// `band`'s lead, when its first drawn row is a heading and rows
+    /// under it share what the band's `span` leaves them: the rows'
+    /// `nominal` heights, the lead's row included as a heading's, less
+    /// that row, and the span less the lead, both more than nothing.
+    fn fitting_lead(self, band: &ListBand, (span, nominal): (f32, f32)) -> Option<f32> {
+        let lead = f32::from(band.lead?);
+        let rest = nominal - self.single;
+        let leads = self.heads.first() == Some(&0) && self.shown > 0;
+        (leads && rest > 0.0 && span - lead > 0.0).then_some(lead)
+    }
+
+    /// The heights of the drawn rows before row `k`, added up: the lead,
+    /// when there is one, in place of the first row's.
     fn nominal(self, k: u16) -> f32 {
         let heads = self.heads.partition_point(|&head| head < k);
         let heads = u16::try_from(heads).unwrap_or(k).min(k);
-        f32::from(k - heads) * self.line + f32::from(heads) * self.single
+        let rows = f32::from(k - heads) * self.line + f32::from(heads) * self.single;
+        match self.lead {
+            Some(lead) if k > 0 => rows - self.single + lead,
+            _ => rows,
+        }
     }
 
     /// The top of the band's row `k`, below the band's first grid row.

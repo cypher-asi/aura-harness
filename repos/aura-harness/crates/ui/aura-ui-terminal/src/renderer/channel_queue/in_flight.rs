@@ -1,4 +1,5 @@
-//! QUEUE's `IN FLIGHT` section, pinned under the list: every waiting
+//! QUEUE's `IN FLIGHT` section, docked under the list and over the
+//! target's row (see `target`): every waiting
 //! and running merge with a bar of how far along it is, drawn as the
 //! app's info documents draw bars (`Info::bar`), under a rule in the
 //! panel's border color that parts it from the list:
