@@ -119,6 +119,10 @@ pub struct PanelAreas {
     pub side_tabs: Option<Rect>,
     /// HOST's icon, left of the bar's `*` button
     pub side_icon_tab: Option<Rect>,
+    /// The bar's other icon tabs, left of HOST's, in
+    /// [`crate::SidePanelTab::LEAD_ICONS`]' order: PROCESSES' pulse.
+    /// `None` for an icon not drawn
+    pub side_lead_icon_tabs: [Option<Rect>; crate::SidePanelTab::LEAD_ICONS.len()],
     /// Button at the right end of that bar that shows the whole
     /// project's items in its lists, or the active agent's
     pub side_scope: Option<Rect>,

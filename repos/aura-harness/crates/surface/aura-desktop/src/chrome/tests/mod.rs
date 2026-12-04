@@ -415,3 +415,4 @@ fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
 mod agents_bar;
 mod chat_header;
 mod icon_buttons;
+mod side_bar;
