@@ -1,23 +1,31 @@
-//! QUEUE's actions, RUS207's: an entry's (requeue a failed merge;
-//! prioritize or cancel a waiting one, and unpark a parked one too; none
-//! for a running or merged one) as muted links on its first row while the
-//! pointer is on it; and the queue's hold, an icon button on the target's
-//! row. Each sends
-//! exactly one `QueueAction`, the queue's own with no id, and opens no
-//! page. Letters are the input's.
+//! QUEUE's actions: an entry's (requeue a failed merge; prioritize or
+//! cancel a waiting one, and unpark a parked one too; none for a running
+//! or merged one) are in its right-click menu, the app's one context
+//! menu, never on its row: the pointer only lights the entry, and its
+//! code stays where it is. The queue's hold is an icon button on the
+//! target's row. Each sends exactly one `QueueAction`, the queue's own
+//! with no id, and opens no page. Letters are the input's.
 
 use super::channel_queue::{press, queue_app, queue_app_with_events, send_queue, zode_queue};
 use super::channel_queue_head::on_target;
 use super::*;
+use crate::app::MenuTarget;
 use crate::events::{MergeQueueView, MergeStateView, UiEvent};
 use crate::Icon;
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use tokio::sync::mpsc::Receiver;
 
+/// The words the entry's row once showed for its actions.
+const ROW_ACTIONS: [&str; 4] = ["requeue", "let run", "run next", "cancel"];
+
 fn app_with(queue: MergeQueueView) -> (crate::App, Receiver<UiEvent>) {
     let (mut app, rx) = queue_app_with_events();
     send_queue(&mut app, queue);
     (app, rx)
+}
+
+fn screen(app: &mut crate::App) -> Vec<String> {
+    render_rows_sized(app, 140, 60)
 }
 
 /// Where `text` starts on the first row showing it.
@@ -43,16 +51,6 @@ fn one_action(events: &[UiEvent], what: &str) -> (String, Option<String>) {
         }] if channel_id == "c1" => (action.clone(), id.clone()),
         _ => panic!("{what}: exactly one QueueAction, not {events:?}"),
     }
-}
-
-/// Click `text` on `rows`: it must send exactly one `QueueAction`.
-fn click(
-    app: &mut crate::App,
-    rx: &mut Receiver<UiEvent>,
-    rows: &[String],
-    text: &str,
-) -> (String, Option<String>) {
-    click_at(app, rx, at(rows, text), text)
 }
 
 /// Click at `point`: it must send exactly one `QueueAction`.
@@ -82,65 +80,157 @@ fn waiting_queue() -> MergeQueueView {
     queue
 }
 
-#[test]
-fn test_a_failed_entry_offers_requeue_and_the_queue_hold() {
-    let mut rest = queue_app();
-    send_queue(&mut rest, zode_queue());
-    let screen = render_rows_sized(&mut rest, 140, 60).join("\n");
-    assert!(!screen.contains("requeue"), "nothing at rest: {screen}");
-    let pause = Icon::Pause.fallback();
-    assert!(screen.contains(pause), "{screen}");
+/// Right-click the entry on branch `branch`, on its third row (its state
+/// and timing), so the menu opens under its title; returns the menu's
+/// labels in order, empty when none opened. A menu open before closes
+/// first, so it covers no entry.
+fn right_click(app: &mut crate::App, branch: &str) -> Vec<&'static str> {
+    if app.context_menu().is_some() {
+        press(app, KeyCode::Esc);
+    }
+    let rows = screen(app);
+    let (x, y) = at(&rows, branch);
+    mouse_at(app, MouseEventKind::Down(MouseButton::Right), (x, y + 1));
+    menu_labels(app)
+}
 
-    let (mut app, mut rx) = app_with(zode_queue());
-    let rows = render_rows_sized(&mut app, 140, 60);
-    let title = line_with(&rows, "lexer");
-    assert!(!rows[title].contains("·"), "a running merge has none");
-    let (x, y) = at(&rows, "fix/escapes");
-    mouse_at(&mut app, MouseEventKind::Moved, (x, y + 1));
-    let rows = render_rows_sized(&mut app, 140, 60);
-    let title = line_with(&rows, "escapes");
-    assert!(rows[title].contains("requeue") && rows[title].contains("RE36"));
-    assert!(!rows[title].contains("cancel"), "{}", rows[title]);
-    let requeued = click(&mut app, &mut rx, &rows, "requeue");
+/// The open menu's labels in order, empty when none is open.
+fn menu_labels(app: &crate::App) -> Vec<&'static str> {
+    app.context_menu().map_or_else(Vec::new, |menu| {
+        let items = menu.items.iter();
+        items.map(|&item| app.menu_label(menu, item)).collect()
+    })
+}
+
+#[test]
+fn test_a_lit_entry_keeps_its_code_and_shows_no_actions() {
+    let (mut app, _rx) = app_with(waiting_queue());
+    for (branch, title) in [
+        ("feat/lexer", "lexer"),
+        ("fix/escapes", "escapes"),
+        ("docs/readme", "readme"),
+    ] {
+        let (x, y) = at(&screen(&mut app), branch);
+        mouse_at(&mut app, MouseEventKind::Moved, (x, y + 1));
+        let rows = screen(&mut app);
+        let row = &rows[line_with(&rows, title)];
+        assert!(row.contains("RE36"), "{title} keeps its code: {row}");
+        for word in ROW_ACTIONS {
+            assert!(!row.contains(word), "{title} shows no {word}: {row}");
+        }
+    }
+}
+
+#[test]
+fn test_each_entry_menu_offers_what_its_state_allows() {
+    let (mut app, _rx) = app_with(waiting_queue());
+    assert_eq!(
+        right_click(&mut app, "feat/lexer"),
+        ["Let it run", "Run next", "Cancel"],
+        "parked"
+    );
+    assert_eq!(right_click(&mut app, "fix/escapes"), ["Queue again"]);
+    assert_eq!(
+        right_click(&mut app, "docs/readme"),
+        ["Run next", "Cancel"],
+        "waiting"
+    );
+    assert!(matches!(
+        app.context_menu().map(|menu| &menu.target),
+        Some(MenuTarget::Merge(id)) if id == "q1"
+    ));
+
+    // A merged entry with no PR and an agent the app can't open has
+    // nothing to offer, so no menu opens.
+    let (mut app, _rx) = app_with(zode_queue());
+    assert!(right_click(&mut app, "docs/readme").is_empty());
+    assert!(app.context_menu().is_none());
+}
+
+#[test]
+fn test_an_entry_with_a_pr_offers_its_page() {
+    let mut queue = zode_queue();
+    queue.entries[2].pr = Some("https://github.com/o/r/pull/7".to_string());
+    let (mut app, mut rx) = app_with(queue);
+    assert_eq!(right_click(&mut app, "docs/readme"), ["Open PR page"]);
+    let rows = screen(&mut app);
+    mouse_at(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        at(&rows, "Open PR page"),
+    );
+    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/7"]);
+    assert!(drain(&mut rx).is_empty(), "no QueueAction");
+}
+
+#[test]
+fn test_a_menu_item_clicked_or_entered_sends_one_action() {
+    let (mut app, mut rx) = app_with(waiting_queue());
+    right_click(&mut app, "fix/escapes");
+    let rows = screen(&mut app);
+    let requeued = click_at(&mut app, &mut rx, at(&rows, "Queue again"), "requeue");
     assert_eq!(requeued, action("requeue", Some("q2")));
-    let held = click_at(&mut app, &mut rx, on_target(&rows, pause), "hold");
-    assert_eq!(held, action("hold", None));
+    assert!(app.context_menu().is_none(), "the pick closes it");
+
+    right_click(&mut app, "docs/readme");
+    drain(&mut rx);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Enter);
+    let cancelled = one_action(&drain(&mut rx), "cancel");
+    assert_eq!(cancelled, action("cancel", Some("q1")));
+
+    right_click(&mut app, "feat/lexer");
+    let rows = screen(&mut app);
+    let unparked = click_at(&mut app, &mut rx, at(&rows, "Let it run"), "unpark");
+    assert_eq!(unparked, action("unpark", Some("q3")));
     assert!(app.opened_links().is_empty(), "actions open no page");
 }
 
 #[test]
-fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
+fn test_the_entry_stays_lit_under_its_menu() {
+    let (mut app, _rx) = app_with(waiting_queue());
+    let theme = test_theme();
+    let lit = |buffer: &ratatui::buffer::Buffer, title: &str| {
+        let y = row_of(buffer, title);
+        let x = super::channel_queue::dot_x(buffer, y, title);
+        buffer[(x + 3, y)].bg
+    };
+    let rest = super::channel_queue::queue_buffer(&mut app, &theme);
+    let resting = lit(&rest, "escapes");
+    right_click(&mut app, "fix/escapes");
+    let open = super::channel_queue::queue_buffer(&mut app, &theme);
+    assert!(app.context_menu().is_some());
+    assert_ne!(lit(&open, "escapes"), resting, "lit by its menu");
+    assert_eq!(lit(&open, "lexer"), resting, "the others are not");
+
+    press(&mut app, KeyCode::Esc);
+    let closed = super::channel_queue::queue_buffer(&mut app, &theme);
+    assert_eq!(lit(&closed, "escapes"), resting, "dark once it closes");
+}
+
+#[test]
+fn test_the_queue_hold_and_resume_are_icon_buttons() {
+    let mut rest = queue_app();
+    send_queue(&mut rest, zode_queue());
+    let shown = screen(&mut rest).join("\n");
+    let pause = Icon::Pause.fallback();
+    assert!(shown.contains(pause), "{shown}");
+
+    let (mut app, mut rx) = app_with(zode_queue());
+    let rows_now = screen(&mut app);
+    let held = click_at(&mut app, &mut rx, on_target(&rows_now, pause), "hold");
+    assert_eq!(held, action("hold", None));
+
     let (mut app, mut rx) = app_with(waiting_queue());
-    let rows = render_rows_sized(&mut app, 140, 60);
-    let held = line_with(&rows, "Merges into main");
+    let rows_now = screen(&mut app);
+    let row = line_with(&rows_now, "Merges into main");
     let play = Icon::Play.fallback();
-    assert!(rows[held].contains(play), "{}", rows[held]);
+    assert!(rows_now[row].contains(play), "{}", rows_now[row]);
     let queue = app.open_channel_queue().cloned();
     let lines = super::super::channel_queue::queue_lines(queue.as_ref(), 200, &test_theme());
     let said = lines.first().map(ToString::to_string).unwrap_or_default();
     assert!(said.contains("held by COO2: main is"), "{said}");
-    // The parked entry under the pointer: the side panel is narrow, so it
-    // keeps its first action, unpark, and its code.
-    let (x, y) = at(&rows, "feat/lexer");
-    mouse_at(&mut app, MouseEventKind::Moved, (x, y));
-    let rows = render_rows_sized(&mut app, 140, 60);
-    let parked = line_with(&rows, "lexer");
-    assert!(rows[parked].contains("let run") && rows[parked].contains("RE36"));
-    let unparked = click(&mut app, &mut rx, &rows, "let run");
-    assert_eq!(unparked, action("unpark", Some("q3")));
-    // A waiting one gives up its code for both of its.
-    let (x, y) = at(&rows, "docs/readme");
-    mouse_at(&mut app, MouseEventKind::Moved, (x, y));
-    let rows = render_rows_sized(&mut app, 140, 60);
-    let waiting = line_with(&rows, "readme");
-    assert!(
-        rows[waiting].contains(" run next  cancel "),
-        "{}",
-        rows[waiting]
-    );
-    let cancelled = click(&mut app, &mut rx, &rows, "cancel");
-    assert_eq!(cancelled, action("cancel", Some("q1")));
-    let resumed = click_at(&mut app, &mut rx, on_target(&rows, play), "resume");
+    let resumed = click_at(&mut app, &mut rx, on_target(&rows_now, play), "resume");
     assert_eq!(resumed, action("resume", None));
     assert!(app.opened_links().is_empty(), "actions open no page");
 }
@@ -148,7 +238,7 @@ fn test_a_parked_entry_offers_unpark_and_a_held_queue_resumes() {
 #[test]
 fn test_letters_type_into_the_input_and_run_no_action() {
     let (mut app, mut rx) = app_with(waiting_queue());
-    render_rows_sized(&mut app, 140, 60);
+    screen(&mut app);
     drain(&mut rx);
     for letter in ['r', 'p', 'x', 'u'] {
         press(&mut app, KeyCode::Char(letter));

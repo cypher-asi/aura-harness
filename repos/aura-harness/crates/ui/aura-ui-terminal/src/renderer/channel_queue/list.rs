@@ -15,7 +15,7 @@ use super::{older_merges, QueueLook, ScreenLinks};
 use crate::app::days::{self, DayRow};
 use crate::app::{queue_line_of, queue_row_lines, DayList, HoverTarget, QueueLink, QUEUE_ROWS};
 use crate::components::CellState;
-use crate::events::{MergeQueueView, MergeStateView};
+use crate::events::{MergeEntryView, MergeQueueView, MergeStateView};
 use crate::renderer::chrome::{Body, ScrollView, PAD_SIDE};
 use crate::renderer::day_heading::day_heading;
 use crate::view::{BodyView, ListRow, ListView, PaneView};
@@ -43,15 +43,17 @@ pub(super) fn render_list(
     app.set_channel_queue_marks(links, Vec::new(), due.map(|due| Instant::now() + due));
 }
 
-/// How entry `index` is lit: hovered while the pointer is on it or one of
-/// its links.
-fn entry_state(app: &App, index: usize) -> CellState {
+/// How entry `index`, `entry`, is lit: hovered while the pointer is on it
+/// or one of its links, or while its right-click menu is open, as a
+/// member's row stays lit under its menu.
+fn entry_state(app: &App, (index, entry): (usize, &MergeEntryView)) -> CellState {
     let hovered = match app.hover() {
         Some(HoverTarget::ChannelQueueRow(at)) => at == index,
         Some(HoverTarget::ChannelQueueLink(QueueLink::Entry(at, _))) => at == index,
         _ => false,
     };
-    CellState::of(false, hovered)
+    let menu = app.queue_menu_entry() == Some(entry.id.trim());
+    CellState::of(false, hovered || menu)
 }
 
 /// The lines under the last merge while the session has older ones: a
@@ -201,7 +203,7 @@ fn add_row(drawn: &mut Drawn, app: &App, ctx: &RowCtx<'_>, (at, row, top): (usiz
         }
         DayRow::Item(index) => match ctx.queue.entries.get(index) {
             Some(entry) => {
-                let state = entry_state(app, index);
+                let state = entry_state(app, (index, entry));
                 drawn.add(top, rows::entry_rows(ctx, (index, entry), state));
             }
             None => drawn.add_lines(vec![Line::default(); QUEUE_ROWS]),
