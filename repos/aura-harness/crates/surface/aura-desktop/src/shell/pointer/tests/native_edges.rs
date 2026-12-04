@@ -16,18 +16,18 @@ use ratatui::layout::Rect;
 /// whole pixels when painted.
 const ON: f32 = 0.5;
 
-fn view(stage: &Stage) -> &HostedChat {
+pub(super) fn view(stage: &Stage) -> &HostedChat {
     let tui = &stage.shell.tabs.front().tui;
     tui.chat_view().expect("handed over")
 }
 
-fn body(stage: &Stage) -> Rect {
+pub(super) fn body(stage: &Stage) -> Rect {
     view(stage).body
 }
 
 /// [`native`]'s chat with 40 notes under it, at its end; with three
 /// to-dos in the drawer under the chat when `todos`.
-fn with_notes(todos: bool) -> Stage {
+pub(super) fn with_notes(todos: bool) -> Stage {
     let mut stage = native();
     let notes = (0..40).map(|i| {
         UiCommand::ShowMessage(MessageData::new(

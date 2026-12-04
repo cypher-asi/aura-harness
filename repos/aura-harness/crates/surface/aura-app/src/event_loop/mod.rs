@@ -75,6 +75,7 @@ mod workflows;
 pub(crate) use agent_events::forward_agent_events;
 pub use agents::{AgentSession, KernelBuilder, KernelFactory};
 pub use approvals::TerminalApprovals;
+pub use channels::surface::tool::PostToChannelTool;
 pub(crate) use cloud::cloud_home;
 #[cfg(test)]
 pub(crate) use cloud::forward_followed;

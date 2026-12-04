@@ -11,6 +11,10 @@
 //! The body runs on past its cells into the border rows above and below
 //! them, to each line's stroke or across a blank row ([`Rims`]), so no
 //! half row stays empty between the chat and its bar or the input.
+//!
+//! While a drawer under the chat opens or closes, the chat's bottom edge
+//! rides on the drawer's top border and the conversation moves with it
+//! ([`ride`]).
 
 use super::block::Pen;
 use super::fold::Folds;
@@ -21,8 +25,7 @@ use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
 use super::pixels::{clip_into, pixels_of};
 use super::rims::{GridCells, Rims};
-use super::scroll::{place, Scroll};
-use super::select::{ink_selected, light, Mark};
+use super::select::Mark;
 use super::thumbs::Thumbs;
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
@@ -37,6 +40,9 @@ use std::time::Instant;
 mod marks;
 #[cfg(test)]
 mod probe;
+mod ride;
+
+pub use ride::BodyEdge;
 
 /// The chat to paint this frame.
 #[derive(Clone, Copy)]
@@ -64,6 +70,9 @@ pub struct ChatCanvas<'a> {
     pub input: Option<InputCanvas<'a>>,
     /// When the frame is drawn, for a group of steps opening or closing
     pub now: Instant,
+    /// The row under the body, a drawer's top border, as a fold moves
+    /// it: the chat rides on it ([`ride`])
+    pub edge: Option<BodyEdge>,
 }
 
 /// Paints the chat, keeping each block's quads and layouts.
@@ -88,6 +97,12 @@ pub struct ChatPainter {
     folds: Folds,
     /// When the last frame was drawn, for the pointer over a fold
     drawn_at: Option<Instant>,
+    /// The fold of the drawer under the chat, and how far the chat
+    /// travels with it
+    travel: ride::Travel,
+    /// The conversation as painted this frame while it rides on a fold,
+    /// drawn over the rows the fold moves rather than moved with them
+    riding: Layers,
 }
 
 impl ChatPainter {
@@ -138,6 +153,7 @@ impl ChatPainter {
         out: &mut Layers,
     ) {
         self.laid = Laid::default();
+        self.riding.clear();
         self.rebase((metrics, canvas.colors, text.atlas().generation()));
         // Before a thumbnail's clear below: the fold takes the block as
         // painted before the click from the blocks kept.
@@ -170,6 +186,8 @@ impl ChatPainter {
     /// No conversation on screen: nothing of it is under the pointer.
     /// Its blocks are kept, for when it comes back.
     fn forget_view(&mut self) {
+        self.riding.clear();
+        self.travel = None;
         self.shown.clear();
         self.open.clear();
         self.body = (0.0, 0.0);
@@ -205,16 +223,17 @@ impl ChatPainter {
         let tail = pen.mono(&view.tail, 0.0, &mut Layers::default());
         // The working line comes a gap under the last block.
         let under = if tail > 0.0 { tail + space.gap } else { 0.0 };
-        let scroll = Scroll {
-            top,
-            bottom: bottom - under,
-            slide: canvas.slide,
-        };
+        let (scroll, edge) = ride::window((top, bottom - under), canvas);
         let (blocks, laid, folds, now) =
             (&mut self.blocks, &mut self.laid, &self.folds, canvas.now);
-        let placed = place(view, space, scroll, &mut |block| {
-            folds.height(block.id, painted(blocks, laid, &mut pen, block), now)
-        });
+        let (placed, by) = ride::place_riding(
+            (view, space, scroll),
+            edge,
+            (&mut self.travel, &self.shown),
+            &mut |block| folds.height(block.id, painted(blocks, laid, &mut pen, block), now),
+        );
+        #[allow(clippy::cast_precision_loss)]
+        let bottom = bottom + by as f32;
         let copied = (view.copied, view.copied_row.as_ref());
         let end = draw_placed(
             (&self.blocks, &self.folds, copied),
@@ -224,14 +243,37 @@ impl ChatPainter {
         );
         let tail_top = end.map_or(top, |end| end + space.gap).min(bottom - tail);
         pen.mono(&view.tail, tail_top, &mut drawn);
-        self.flash((view, canvas.colors), &placed, &mut drawn);
-        self.light((view, canvas), &placed, &mut drawn);
-        self.underline(canvas, (&placed, metrics.font_size), &mut drawn);
-        self.light_plan(canvas, &placed, &mut drawn);
+        self.mark((view, canvas), (&placed, metrics.font_size), &mut drawn);
         self.body = (top, bottom);
-        self.cut((canvas.clip, rims.strips), (origin, &metrics), &drawn, out);
+        let into = if edge.is_some() { None } else { Some(out) };
+        self.cut(
+            (view.body, canvas.clip, &rims, by),
+            (origin, &metrics),
+            &drawn,
+            into,
+        );
         self.shown = placed;
         self.forget_gone(&view.doc.blocks);
+    }
+
+    /// Light the block a jump landed on, the text selected and the link
+    /// under the pointer, of the blocks `placed`.
+    fn mark(
+        &self,
+        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
+        (placed, font_size): (&[(u64, f32)], f32),
+        drawn: &mut Layers,
+    ) {
+        self.flash((view, canvas.colors), placed, drawn);
+        self.light((view, canvas), placed, drawn);
+        self.underline(canvas, (placed, font_size), drawn);
+        self.light_plan(canvas, placed, drawn);
+    }
+
+    /// The conversation as painted this frame while it rides on a drawer
+    /// folding under it, to draw over the rows the fold moves.
+    pub const fn riding(&self) -> &Layers {
+        &self.riding
     }
 
     /// What is under the pointer at `at`, in the window, as last painted.
@@ -328,64 +370,22 @@ impl ChatPainter {
         self.basis = Some(basis);
     }
 
-    /// Cut `drawn` to the cells of `clip` no menu covers and the pixels
-    /// of the border rows open to it, `rims`, into `out`, keeping them
-    /// for the pointer.
+    /// Cut `drawn` to the cells of `body` in `clip` no menu covers and the
+    /// pixels of the border rows open to it, `rims`, its bottom edge `by`
+    /// pixels lower ([`ride::open_area`]), into `out`, or into the riding
+    /// layers without one, keeping them for the pointer.
     fn cut(
         &mut self,
-        (clip, rims): (&[Rect], Vec<[i32; 4]>),
+        (body, clip, rims, by): (Rect, &[Rect], &Rims, i32),
         at: (Point, &Metrics),
         drawn: &Layers,
-        out: &mut Layers,
+        out: Option<&mut Layers>,
     ) {
         #[allow(clippy::cast_possible_truncation)]
-        let cells = (clip.iter()).map(|rect| pixels_of(*rect, at).map(|edge| edge as i32));
-        self.open = cells.chain(rims).collect();
-        clip_into(drawn, &self.open, out);
-    }
-
-    /// Fill the selected text of the blocks on screen with the accent,
-    /// under the text, and ink its glyphs to read on it.
-    fn light(
-        &self,
-        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
-        placed: &[(u64, f32)],
-        drawn: &mut Layers,
-    ) {
-        let Some((first, last)) = canvas.selection.filter(|(first, last)| first != last) else {
-            return;
-        };
-        let blocks = &view.doc.blocks;
-        let place = |id: u64| blocks.iter().position(|block| block.id == id);
-        let (Some(from), Some(to)) = (place(first.block), place(last.block)) else {
-            return;
-        };
-        let color = canvas.colors.accent;
-        let shaded = drawn.under.len();
-        let mut at = 0;
-        for (id, top) in placed {
-            // The blocks on screen come in the doc's order.
-            let Some(index) = (blocks.iter().skip(at).position(|block| block.id == *id))
-                .map(|index| index + at)
-                .or_else(|| place(*id))
-            else {
-                continue;
-            };
-            at = index;
-            if let Some(kept) = self.blocks.get(id) {
-                let order = (index.cmp(&from), index.cmp(&to));
-                let spots = &kept.painted.spots;
-                light(
-                    spots,
-                    (*id, top.round()),
-                    (first, last),
-                    order,
-                    (color, &mut drawn.under),
-                );
-            }
-        }
-        let shades = drawn.under.get(shaded..).unwrap_or_default();
-        ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
+        let pixels = |rect: Rect| pixels_of(rect, at).map(|edge| edge as i32);
+        let cells = clip.iter().map(|rect| pixels(*rect));
+        self.open = ride::open_area(cells, rims, pixels(body), by);
+        clip_into(drawn, &self.open, out.unwrap_or(&mut self.riding));
     }
 
     /// Start the fold a click asked for, when the block it is on was
