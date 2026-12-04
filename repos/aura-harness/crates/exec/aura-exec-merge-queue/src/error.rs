@@ -40,6 +40,14 @@ pub enum QueueError {
     /// entries go back in their place.
     #[error("the merge queue's run was cut off: {0}")]
     Stalled(String),
+    /// Something the queue waits for took longer than its limit.
+    #[error("{what} took longer than {}s", after.as_secs())]
+    TimedOut {
+        /// What timed out
+        what: String,
+        /// The limit it hit
+        after: std::time::Duration,
+    },
 }
 
 impl QueueError {

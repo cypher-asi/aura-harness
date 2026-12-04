@@ -43,8 +43,16 @@ Status:
   GitHub or a boxd key, the hub runs the queue exactly as before.
 - A runner made, or woken from sleep, whose node runs another aura build
   than the hub's cloud build gets the hub's before it starts, so it lands
-  with the merge queue the user runs. One found running keeps its build
-  until it next sleeps, since it may be landing.
+  with the merge queue the user runs. One found running may be landing,
+  so it keeps its build until no run is under way there: the app's
+  supervisor recycles it onto the hub's build at once when it is idle,
+  and drains a busy one first (`POST /v1/queue/drain`, the app's
+  `runner/update.rs`): it finishes the entry under test and starts no
+  other, and once it says it is drained the next poll recycles it. Each
+  ask holds it for 2 minutes (10 while its machine goes to sleep), so a
+  hub that goes away leaves a runner that goes on by itself. An upgrade
+  is tried at most every 6 hours; a node from before the drain call
+  keeps its build until it is idle.
 - The HOST tab's MERGE QUEUE RUNNER row (state, size, cost per hour and
   today's estimated spend) and **stop queue runner** (`x`,
   `/cloud stop-runner`): `RunnerLink::stop` has the runner release the
@@ -157,6 +165,16 @@ That's the same path cloud agents push with today.
 | `POST /v1/queue/release` | Stop landing and release the lease |
 | `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
 | `POST /v1/queue/restart` | Replace the runner with a fresh one of the same spec, as a new process would start it: the old one is stopped (aborted after 30 s when it won't stop), the new one keeps the lease (same owner, same epoch) and recovers the run the old one left running. `409` when none runs |
+| `POST /v1/queue/drain` | `{"hold_secs": N}`: finish the run under way and start no other for `N` seconds (at most 30 minutes), renewed by each ask; `0` ends the drain. Answers whether it is drained now; the page says `drained: true` while it is. The lease is still renewed while drained. `409` when none runs |
+
+A runner's start (and the start half of a restart) ends within 60 s
+(`runner::START_LIMIT`, `QueueError::TimedOut`): the node holds the lock
+every queue route takes while it starts one, so a start stuck on a disk
+or a git that stopped answering would hang them all. The hub waits up to
+90 s for `start`, 2 minutes for `restart`, and 60 minutes for a whole
+start or recycle of the runner (`hub::queue_runner::START_TIMEOUT`: a
+base snapshot build and a cold clone), since the app awaits it in the
+loop that polls and supervises the runner.
 
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
@@ -726,10 +744,12 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
-| Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. |
+| Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. q844 on 2026-12-04 was the same hang: the fix reached main as q854 at 00:10Z, landed by a runner started from a build before it, and the runner landed q56 and q831 to q844 without a break, so it was never idle and never took the hub's build. |
 | A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
+| A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (the lease's ttl; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. |
+| A runner start hangs | It fails after 60 s (`QueueError::TimedOut`), so the node's queue routes never hang behind it; the hub starts it again 2 minutes later. A whole start or recycle from the hub fails after 60 minutes (`CloudError::Timeout`), so the app's poll and supervisor go on. |
 | Runner answers but its processor is stuck | Its polls show work that never moves, and it stops renewing its lease. The app's supervisor sees the lease run out on GitHub (or entries wait 5 minutes with nothing running) and recycles the machine (§4 item 5); two recycles that land nothing hand the queue back to the hub. Nothing in this depends on the stuck node answering. |
-| Runner on an older build than the hub's | A woken runner installs the hub's build before its node starts. One found running reports its build when claimed; when it differs, the app recycles it onto the hub's once it is idle (at most every 6 hours), or right away when it is in trouble. |
+| Runner on an older build than the hub's | A woken runner installs the hub's build before its node starts. One found running reports its build when claimed; when it differs, the app recycles it onto the hub's once no run is under way there (at most every 6 hours): an idle one at once, a busy one once drained (`POST /v1/queue/drain`, §3), so it doesn't wait for a break that may not come; right away when it is in trouble. A node from before the drain call keeps its build until it is idle. |
 | App quits or restarts while recovering | The supervisor's ladder is saved with the queue, in wall-clock times: the restarted app goes on where it left off (the next recycle, or the hand-back and when the runner is tried again). |
 | Runner loses the lease mid-check | The renewal fails; it abandons the run. The atomic push would have been rejected anyway. |
 | Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |

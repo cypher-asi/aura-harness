@@ -14,14 +14,14 @@
 //! - Its queue file, work folder and cache live under `work`, on the
 //!   machine's persistent disk: a restart recovers the queue as the hub's
 //!   does, and the next build starts warm.
+//! - A start ends within [`START_LIMIT`], so the node's queue routes,
+//!   which wait for it, never hang on it.
 
-use crate::config::QueueConfig;
 use crate::entry::{EntryId, MergeEntry, MergeRequest};
 use crate::error::QueueError;
 use crate::forge::Forge;
-use crate::integrate::{GitIntegrator, RepoPaths};
 use crate::lease::{LeaseTimes, RemoteLease};
-use crate::processor::{Limits, MergeQueue};
+use crate::processor::MergeQueue;
 use crate::state::Enqueued;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -33,6 +33,7 @@ use tokio_util::sync::CancellationToken;
 mod act;
 mod link;
 mod scan;
+mod start;
 
 pub use link::{LinkState, Poll, RunnerLink, StopError, FALLBACK_MISSES};
 pub use scan::RUNNER_SCAN_EVERY;
@@ -41,6 +42,10 @@ pub use scan::RUNNER_SCAN_EVERY;
 const RELEASE_PAGE: usize = 500;
 /// Longest a stop waits for the processor to end before it aborts it.
 const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// Longest a runner's start may take ([`QueueRunner::start_within`]): a
+/// restart is then at most [`STOP_WAIT`] plus this, inside the hub's two
+/// minutes for it.
+pub const START_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// What a runner runs: the hub's `POST /v1/queue/start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +79,18 @@ pub struct RunnerPage {
     /// its own ([`RunnerLink::poll`]); an older runner sends none
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<crate::state::Paused>,
+    /// A drain holds and no step runs ([`RunnerApi::drain`]): it may be
+    /// replaced now without cutting off a run
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drained: bool,
+}
+
+/// A drain the hub asks of its runner: `POST /v1/queue/drain`. A zero
+/// hold ends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DrainRequest {
+    /// How long no step starts from now, unless asked again
+    pub hold_secs: u64,
 }
 
 /// A push the hub sends its runner: `POST /v1/queue/entries`. On the
@@ -181,6 +198,14 @@ pub trait RunnerApi: Send + Sync {
         Err(RunnerError("this runner keeps no run logs".to_string()))
     }
 
+    /// Finish the run under way and start no other for `hold`, renewed
+    /// by each ask; a zero hold ends it ([`MergeQueue::drain_for`]).
+    /// Whether it is drained now. A runner that doesn't know the call
+    /// refuses it.
+    async fn drain(&self, hold: std::time::Duration) -> Result<bool, RunnerError> {
+        let _ = hold;
+        Err(RunnerError("this runner can't be drained".to_string()))
+    }
     /// Make a change by hand ([`crate::QueueAction`]). A runner that
     /// doesn't know the call refuses it.
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
@@ -232,6 +257,10 @@ impl RunnerApi for QueueRunner {
 
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
         self.act_for_hub(request).await
+    }
+
+    async fn drain(&self, hold: std::time::Duration) -> Result<bool, RunnerError> {
+        Ok(self.queue.drain_for(hold))
     }
 
     async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
@@ -294,53 +323,6 @@ impl std::fmt::Debug for QueueRunner {
 }
 
 impl QueueRunner {
-    /// Open `spec`'s queue and start landing, through PRs on `forge` when
-    /// there is one, with the lease timed by `times`.
-    ///
-    /// # Errors
-    /// The repo, the work folder or the queue file can't be opened.
-    pub async fn start(
-        spec: RunnerSpec,
-        forge: Option<Arc<dyn Forge>>,
-        times: LeaseTimes,
-    ) -> Result<Self, QueueError> {
-        let repo = RepoPaths::of(&spec.repo).await?.with_work_root(&spec.work);
-        let cache = repo.check_cache();
-        tokio::fs::create_dir_all(&cache)
-            .await
-            .map_err(|e| QueueError::io(&cache, e))?;
-        let target = crate::target::resolve_target(&repo.top).await;
-        let lease = Arc::new(RemoteLease::new(
-            repo.top.clone(),
-            &spec.remote,
-            &spec.owner,
-            times,
-        ));
-        let cache_env = ("CARGO_TARGET_DIR".to_string(), cache.display().to_string());
-        let cache_env = vec![cache_env];
-        let mut integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(&target))
-            .with_lease(Arc::clone(&lease))
-            .with_check_env(cache_env);
-        if let Some(forge) = &forge {
-            integrator = integrator.with_forge(Arc::clone(forge));
-        }
-        let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default()).await?;
-        let cancel = CancellationToken::new();
-        let (running, token) = (queue.clone(), cancel.clone());
-        let task = tokio::spawn(async move { running.run(token).await });
-        tracing::info!(repo = %spec.repo.display(), owner = %spec.owner, %target, "Merge queue runner started");
-        Ok(Self {
-            spec,
-            cache,
-            queue,
-            lease,
-            forge,
-            times,
-            cancel,
-            task: Mutex::new(Some(task)),
-        })
-    }
-
     /// What it runs.
     #[must_use]
     pub fn spec(&self) -> &RunnerSpec {
@@ -393,6 +375,7 @@ impl QueueRunner {
             owner: self.lease.owner().to_string(),
             hold: page.hold,
             paused: page.paused,
+            drained: self.queue.drained(),
         }
     }
 
@@ -430,8 +413,8 @@ impl QueueRunner {
     /// recorded merged without landing twice.
     ///
     /// # Errors
-    /// The new runner couldn't open the repo, work folder or queue file;
-    /// this one is stopped all the same.
+    /// The new runner couldn't open the repo, work folder or queue file
+    /// within [`START_LIMIT`]; this one is stopped all the same.
     pub async fn restart(&self) -> Result<Self, QueueError> {
         self.stop().await;
         tracing::info!(repo = %self.spec.repo.display(), "Restarting the merge queue runner");

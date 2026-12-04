@@ -29,9 +29,12 @@
 //!   the ladder, and the ladder is saved with the queue (`ladder.rs`): a
 //!   restart of the app goes on up the ladder where it was, rather than
 //!   starting a new count it may never finish.
-//! - An idle runner on another build than the hub's is recycled onto it
-//!   ([`Action::Upgrade`]), at most every [`UPGRADE_EVERY`]; a busy one
-//!   keeps landing on its own.
+//! - A runner on another build than the hub's is recycled onto it
+//!   ([`Action::Upgrade`]), at most every [`UPGRADE_EVERY`], only while
+//!   no run is under way there: an idle one at once, a busy one once it
+//!   says it is drained ([`Action::Drain`]: it finished its run and
+//!   starts no other). One that can't be drained keeps landing on its
+//!   own build.
 
 use aura_exec_merge_queue::lease::LeaseSeen;
 use aura_exec_merge_queue::{MergeEntry, MergeStatus};
@@ -81,6 +84,10 @@ pub(super) struct Facts {
     pub(super) lease: Option<LeaseSeen>,
     /// The runner's node runs another build than the hub's
     pub(super) outdated: bool,
+    /// The runner said it is drained: no run is under way there
+    pub(super) drained: bool,
+    /// The runner refused a drain: a build from before the call
+    pub(super) drain_refused: bool,
 }
 
 impl Facts {
@@ -104,6 +111,8 @@ impl Facts {
             reach: Reach::Silent,
             lease: None,
             outdated: false,
+            drained: false,
+            drain_refused: false,
         }
     }
 }
@@ -161,8 +170,11 @@ pub(super) enum Action {
     HandBack {
         why: String,
     },
-    /// Recycle an idle runner onto the hub's build
+    /// Recycle an idle or drained runner onto the hub's build
     Upgrade,
+    /// Ask a busy runner on another build to drain, so it can be
+    /// upgraded between entries
+    Drain,
 }
 
 /// The step `facts` call for, `ladder` climbed by it.
@@ -237,18 +249,26 @@ pub(super) fn trouble(facts: &Facts, ladder: &Ladder) -> Option<String> {
     None
 }
 
-/// [`Action::Upgrade`] when the runner answers, idle, on another build,
-/// and wasn't upgraded within [`UPGRADE_EVERY`]; else [`Action::Wait`].
+/// For a runner that answers on another build and wasn't upgraded
+/// within [`UPGRADE_EVERY`]: [`Action::Upgrade`] when it is idle or
+/// drained, [`Action::Drain`] while it is busy and may be drained; else
+/// [`Action::Wait`].
 fn upgrade(facts: &Facts, ladder: &mut Ladder) -> Action {
     let idle = !facts.queued && !facts.running;
     let due = ladder
         .upgraded_at
         .is_none_or(|at| facts.now - at >= UPGRADE_EVERY);
-    if facts.outdated && idle && facts.reach == Reach::Answers && due {
+    if !(facts.outdated && facts.reach == Reach::Answers && due) {
+        return Action::Wait;
+    }
+    if idle || facts.drained {
         ladder.upgraded_at = Some(facts.now);
         return Action::Upgrade;
     }
-    Action::Wait
+    if facts.drain_refused {
+        return Action::Wait;
+    }
+    Action::Drain
 }
 
 #[cfg(test)]

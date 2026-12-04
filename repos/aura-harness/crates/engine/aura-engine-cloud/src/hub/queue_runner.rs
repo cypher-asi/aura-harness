@@ -22,6 +22,9 @@
 //! to answer. Hibernation ends every process on the machine and keeps
 //! its disk (the clone, the cache, the queue file), and the wake installs
 //! the hub's build. The runner's processor then recovers its queue.
+//!
+//! A start (and so a recycle) ends within [`START_TIMEOUT`]: the app
+//! awaits it in the loop that polls and supervises the runner.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -45,6 +48,9 @@ const CLONE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const SLEEP_WAIT: Duration = Duration::from_secs(3 * 60);
 /// How often its state is read while it does.
 const SLEEP_POLL: Duration = Duration::from_secs(2);
+/// Longest a whole start of the runner may take: a base snapshot build,
+/// a cold clone and the runner's own start, with room to spare.
+pub const START_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// A runner the hub started.
 #[derive(Debug, Clone)]
@@ -70,8 +76,20 @@ impl CloudHub {
     /// # Errors
     ///
     /// The runner is off, or a step fails: boxd, the claim, the clone or
-    /// the runner's start. The hub then keeps the queue.
+    /// the runner's start, or the whole took longer than
+    /// [`START_TIMEOUT`]. The hub then keeps the queue.
     pub async fn start_queue_runner(
+        &self,
+        repo: &RepoRef,
+        target: &str,
+        config: &QueueRunnerConfig,
+        boot: &BootReporter,
+    ) -> CloudResult<StartedRunner> {
+        let start = self.start_runner(repo, target, config, boot);
+        within(START_TIMEOUT, "queue runner start", start).await
+    }
+
+    async fn start_runner(
         &self,
         repo: &RepoRef,
         target: &str,
@@ -322,6 +340,17 @@ impl CloudHub {
     }
 }
 
+/// `work`, failing as a timeout of `op` after `limit`.
+async fn within<T>(
+    limit: Duration,
+    op: &'static str,
+    work: impl std::future::Future<Output = CloudResult<T>>,
+) -> CloudResult<T> {
+    tokio::time::timeout(limit, work)
+        .await
+        .unwrap_or(Err(CloudError::Timeout { op, after: limit }))
+}
+
 /// Puts Docker on a machine that has neither it nor podman, and starts
 /// its daemon; once per machine, as its disk keeps it.
 pub const ENGINE_SCRIPT: &str = "set -e; \
@@ -346,6 +375,18 @@ pub fn clone_script(url: &str, dir: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_start_that_never_ends_fails_as_a_timeout() {
+        let hung = std::future::pending::<CloudResult<()>>();
+        let ended = within(START_TIMEOUT, "queue runner start", hung).await;
+        assert!(
+            matches!(ended, Err(CloudError::Timeout { op: "queue runner start", after }) if after == START_TIMEOUT),
+            "{ended:?}"
+        );
+        let quick = within(START_TIMEOUT, "queue runner start", async { Ok(7) }).await;
+        assert_eq!(quick.ok(), Some(7));
+    }
 
     #[test]
     fn a_machine_with_an_engine_installs_none() {

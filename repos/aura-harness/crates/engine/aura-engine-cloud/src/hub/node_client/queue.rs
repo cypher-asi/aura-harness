@@ -3,8 +3,8 @@
 
 use super::NodeClient;
 use aura_exec_merge_queue::runner::{
-    ActAnswer, ActRequest, EnqueueAnswer, EnqueueRequest, Handoff, RunnerApi, RunnerError,
-    RunnerPage, RunnerSpec,
+    ActAnswer, ActRequest, DrainRequest, EnqueueAnswer, EnqueueRequest, Handoff, RunnerApi,
+    RunnerError, RunnerPage, RunnerSpec,
 };
 use aura_exec_merge_queue::{LiveEvent, LogChunk, LogQuery, MergeEntry};
 use futures_util::StreamExt;
@@ -15,6 +15,10 @@ use tokio_tungstenite::tungstenite::Message;
 /// Longest a restart may take: the old runner gets 30 s to stop before
 /// it is aborted, then the new one opens its queue.
 const RESTART_TIMEOUT: Duration = Duration::from_secs(2 * 60);
+/// Longest a start may take: the runner's own limit
+/// ([`aura_exec_merge_queue::runner::START_LIMIT`]) and a margin, so the
+/// hub doesn't give up on a slow start the node still lets finish.
+const START_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// What a node answers a read of a log it doesn't have.
 pub const NO_RUN_LOG: &str = "no such run log";
@@ -27,7 +31,8 @@ fn runner_error(error: &crate::CloudError) -> RunnerError {
 impl RunnerApi for NodeClient {
     async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError> {
         let url = format!("{}/v1/queue/start", self.base);
-        self.read("queue start", self.http.post(url).json(spec))
+        let request = self.http.post(url).json(spec).timeout(START_TIMEOUT);
+        self.read("queue start", request)
             .await
             .map_err(|e| runner_error(&e))
     }
@@ -100,6 +105,18 @@ impl RunnerApi for NodeClient {
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
         let url = format!("{}/v1/queue/release", self.base);
         self.read("queue release", self.http.post(url))
+            .await
+            .map_err(|e| runner_error(&e))
+    }
+
+    /// A node from before `/v1/queue/drain` answers `404`: an error, and
+    /// the hub leaves the runner's build until it next sleeps.
+    async fn drain(&self, hold: Duration) -> Result<bool, RunnerError> {
+        let url = format!("{}/v1/queue/drain", self.base);
+        let body = DrainRequest {
+            hold_secs: hold.as_secs(),
+        };
+        self.read("queue drain", self.http.post(url).json(&body))
             .await
             .map_err(|e| runner_error(&e))
     }
