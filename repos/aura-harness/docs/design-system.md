@@ -225,6 +225,16 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   halfway between the levels, in `faint` (`muted` while the object
   works, `error` while it fails). Level names are in `secondary` at the
   left, kept on screen while panning.
+  Each object holds its work as slots (`slots.rs`), one row each under
+  its subtitle, at most `SLOTS_SHOWN` and a `+N more` row: an agent's
+  failed merges and open tasks, the runner's running then waiting
+  merges, main's landed commits newest first. A slot is a chip in
+  `muted` mixed toward the background, with its state's glyph (`◐`
+  running, `●` waiting, `✓` landed, `✗` failed) and its label.
+  `motion.rs` moves a slot whose work changed objects with
+  `FoldMotion` (`FOLD`, cubic ease-out), from where it was drawn to
+  where it is laid out; the desktop keeps frames coming while one
+  moves (`App::swarm_animating`).
 
 ## Decisions
 - A plan the agent writes shows as a plan card, not as a `create_plan`
@@ -265,6 +275,12 @@ These were open questions, settled here. Change them here first.
   objects per level, so more runners need no change to it.
 - At most 12 archived agents are objects, the newest, after one
   `+N archived` object counting the rest.
+- Only slots that change objects move; objects reflow at once. A merge
+  seen for the first time starts from the task its agent finished in
+  the last two minutes (`HANDOFF`), else from its agent; a new task
+  appears in place, and nothing moves on the first layout after SWARM
+  opens. A failed merge goes back to its agent; a superseded one is
+  shown nowhere.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.

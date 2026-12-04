@@ -46,7 +46,7 @@ fn hash_quads(hash: &mut u64, quads: &[Quad]) {
 fn canvas_quads(h: &mut Stage) -> Layers {
     h.shell.frame(h.now);
     let shell = &h.shell;
-    let canvas = canvas_of(shell.tabs.front(), &shell.tui_theme, shell.palette)
+    let canvas = canvas_of(shell.tabs.front(), (&shell.tui_theme, shell.palette), h.now)
         .expect("the canvas is on screen");
     let mut out = Layers::default();
     crate::text::with(|text| {

@@ -15,12 +15,17 @@
 
 pub mod layout;
 pub mod model;
+pub mod motion;
+pub mod slots;
 
 use super::App;
 use crate::canvas::viewport::{CanvasView, Viewport};
-use layout::{SwarmLayout, HEAD_ROWS};
-use model::{SwarmModel, SwarmObject, SwarmSources};
+use layout::{object_rows, SwarmLayout};
+use model::{SwarmModel, SwarmSources};
+use motion::SlotMotion;
 use ratatui::layout::Rect;
+use slots::SlotKey;
+use std::time::Instant;
 
 /// The SWARM tab: whether it is open, its view, and the swarm as last
 /// drawn.
@@ -33,6 +38,8 @@ pub struct SwarmState {
     layout: SwarmLayout,
     /// Whether the view was put on the swarm since the tab opened
     placed: bool,
+    /// The slots on their way from one object to another
+    motion: SlotMotion,
 }
 
 impl SwarmState {
@@ -46,6 +53,7 @@ impl SwarmState {
     pub(crate) fn set_open(&mut self, open: bool) {
         if open && !self.open {
             self.placed = false;
+            self.motion.reset();
         }
         self.open = open;
         if !open {
@@ -71,10 +79,25 @@ impl SwarmState {
         &self.viewport
     }
 
-    /// Replace the swarm with `model`, placed afresh.
-    pub(crate) fn rebuild(&mut self, model: SwarmModel) {
+    /// Replace the swarm with `model`, placed afresh at `now`: a slot
+    /// whose work moved to another object starts on its way there.
+    pub(crate) fn rebuild(&mut self, model: SwarmModel, now: Instant) {
         self.layout = SwarmLayout::build(&model, &object_rows);
+        self.motion.update(&model, &self.layout, now);
         self.model = model;
+    }
+
+    /// Where slot `key` is drawn at `now`, in canvas cells: where it is
+    /// laid out, or on its way there.
+    #[must_use]
+    pub fn slot_place(&self, key: &SlotKey, now: Instant) -> Option<(f32, f32)> {
+        self.motion.slot_place(key, &self.layout, now)
+    }
+
+    /// Whether a slot is on its way at `now`.
+    #[must_use]
+    pub fn animating(&self, now: Instant) -> bool {
+        self.motion.animating(now)
     }
 
     /// Remember where the canvas is drawn this frame, `area` on screen,
@@ -121,11 +144,6 @@ impl SwarmState {
     }
 }
 
-/// Rows `object` takes on the canvas.
-fn object_rows(_object: &SwarmObject) -> u16 {
-    HEAD_ROWS
-}
-
 impl App {
     /// The SWARM tab.
     #[must_use]
@@ -152,7 +170,15 @@ impl App {
             }
             None => SwarmModel::default(),
         };
-        self.swarm.rebuild(model);
+        let now = self.frame_now();
+        self.swarm.rebuild(model, now);
+    }
+
+    /// Whether the SWARM tab is on screen with a slot on its way, so the
+    /// front end keeps drawing frames.
+    #[must_use]
+    pub fn swarm_animating(&self) -> bool {
+        self.swarm.is_open() && self.swarm.animating(self.frame_now())
     }
 
     /// The screen cells of the SWARM tab's canvas in the last frame, when
