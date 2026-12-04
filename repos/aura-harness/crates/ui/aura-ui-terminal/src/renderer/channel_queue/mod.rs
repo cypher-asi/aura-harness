@@ -17,7 +17,7 @@
 //!     q15 · failed 5 minutes ago · attempt 2
 //!     parser::escapes
 //! 150 older merges
-//!
+//! ───────────────────────────────────────────────
 //! IN FLIGHT  1 testing · 1 waiting
 //!   ◐ queue-agent-links-rus206   2 min · ~9 min left
 //!     build    ████░░░░░░░░░░░░░░░░ compiling aura-app
@@ -38,7 +38,8 @@
 //! sent yet; the last row coming on screen asks for the next page. A
 //! click on a day's heading folds or opens the day.
 //!
-//! Under it all, `IN FLIGHT` (see `in_flight`) has a bar for each merge
+//! Under it all, below a rule in the panel's border color, `IN FLIGHT`
+//! (see `in_flight`) has a bar for each merge
 //! waiting or running, and a running merge's last row says what it does
 //! now, as its live feed said last; `MergeLive` commands bring the feed
 //! between whole queues.
