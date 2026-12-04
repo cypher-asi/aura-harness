@@ -286,3 +286,19 @@ fn a_click_on_a_row_opens_that_integrations_menu() {
     );
     assert_eq!(app.selected_integration(), 1, "and its row is highlighted");
 }
+
+#[test]
+fn a_row_still_being_checked_shows_a_quiet_dot_and_the_list_is_not_loading() {
+    let mut app = integrations_app();
+    let mut rows = views();
+    rows[1].state = IntegrationState::Checking;
+    rows[1].status = "checking…".to_string();
+    app.process_command(UiCommand::SetIntegrations(rows));
+    let buffer = render_buffer(&mut app, 140);
+    let boxd = row_of(&buffer, "boxd");
+    let (column, _) = find_cell(&buffer, boxd, "●").expect("a filled dot");
+    assert_eq!(buffer[(column, boxd)].fg, test_theme().colors.muted);
+    let screen = render_rows(&mut app, 140).join("\n");
+    assert!(!screen.contains("Loading"), "{screen}");
+    assert!(!screen.contains("checking"), "the status is not drawn");
+}
