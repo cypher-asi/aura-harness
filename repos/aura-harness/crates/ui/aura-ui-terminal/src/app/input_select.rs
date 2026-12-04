@@ -8,16 +8,19 @@
 //! its text to Copy or Cut: it may be selected and typed over, but what
 //! it holds stays out of the clipboard.
 
+use super::line_edit::atoms::cover;
 use super::line_select::{replace, selected, LineSelection};
 use super::{App, AppState};
 use std::ops::Range;
 
 impl App {
-    /// The selected bytes of the input's text, if any.
+    /// The selected bytes of the input's text, if any, grown to take in
+    /// every attachment token they cut.
     #[must_use]
     pub(crate) fn input_selection(&self) -> Option<Range<usize>> {
         let input = &self.input;
-        selected(&input.text, input.cursor_pos, input.selection.as_ref())
+        let range = selected(&input.text, input.cursor_pos, input.selection.as_ref())?;
+        Some(cover(range, &self.input_token_atoms()))
     }
 
     /// Whether all of the input's text is selected.
@@ -42,8 +45,8 @@ impl App {
         }
     }
 
-    /// Delete the selected text, the cursor where it was. Returns whether
-    /// there was any.
+    /// Delete the selected text, the cursor where it was, and the
+    /// attachments of the tokens it held. Returns whether there was any.
     pub(crate) fn delete_input_selection(&mut self) -> bool {
         let Some(range) = self.input_selection() else {
             self.input.selection = None;
@@ -53,6 +56,7 @@ impl App {
         input.selection = None;
         replace(&mut input.text, &mut input.cursor_pos, range, "");
         input.reset_slash_menu();
+        self.prune_deleted_tokens();
         true
     }
 
