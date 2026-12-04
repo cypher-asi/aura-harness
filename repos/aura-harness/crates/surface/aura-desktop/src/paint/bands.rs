@@ -20,10 +20,11 @@
 //! ([`super::panels`]) gives the band its rows and their content-face
 //! columns instead of the grid.
 //!
-//! A flat band, a document's, has rows a grid row tall: nothing in it is
-//! stretched, so it is painted as the grid's rows are, from its view's
-//! cells where nothing was drawn over them, and from the grid's where
-//! something was.
+//! A flat band, REPO's filter strip, has rows a grid row tall: nothing in
+//! it is stretched, so it is painted as the grid's rows are, from its
+//! view's cells where nothing was drawn over them, and from the grid's
+//! where something was. A side panel's info document is a band of
+//! single-line list rows, painted as a list's are.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
@@ -183,9 +184,9 @@ impl TallRows {
     }
 }
 
-/// Whether `band`'s rows are painted a grid row tall, as a document's
-/// are, so nothing in it is stretched. A document pulled out to a border
-/// stroke is not: its rows share that taller span.
+/// Whether `band`'s rows are painted a grid row tall, as REPO's filter
+/// strip's are, so nothing in it is stretched. A strip pulled out to a
+/// border stroke is not: its rows share that taller span.
 fn is_flat(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize) -> bool {
     let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
     !pitch.has_pinned()

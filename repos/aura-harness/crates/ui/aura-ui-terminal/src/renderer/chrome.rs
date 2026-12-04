@@ -176,6 +176,14 @@ impl Body {
         Self::new(panel, app.list_rows(panel, rows))
     }
 
+    /// The body of an info document in the panel bordered by `panel`: its
+    /// lines are single-line list rows, so at a taller pitch its section
+    /// headers and lines are as tall as every list's rows (see
+    /// [`Self::list`]); a terminal keeps them all.
+    pub(super) fn document(app: &mut App, panel: Rect, rows: Rect) -> Self {
+        Self::list(app, panel, rows)
+    }
+
     /// The body of a list whose items take `item_rows` rows each, such as
     /// a channel's MEMBERS, HISTORY and TASKS, its `rows` cut to the whole
     /// items that fit at the list pitch (see [`App::list_items`]): a
@@ -271,8 +279,8 @@ impl Body {
     /// Draw `lines`, the info document `doc` that `tab` shows laid out
     /// [`Body::text_width`] columns wide, from line `first` (which the tab
     /// keeps inside it), inside the side padding, then the scrollbar, and
-    /// hand the document to a front end that draws the panels (see
-    /// [`App::document_band`]).
+    /// hand the document to a front end that draws the panels. A body made
+    /// by [`Body::document`] has its band at the list pitch already.
     pub(super) fn draw_doc(
         &self,
         frame: &mut Frame,
@@ -282,7 +290,6 @@ impl Body {
         theme: &Theme,
     ) {
         self.draw_document(frame, lines, first, theme);
-        app.document_band(self.panel, self.rows);
         app.show_pane_view(PaneView {
             tab,
             panel: self.panel,
