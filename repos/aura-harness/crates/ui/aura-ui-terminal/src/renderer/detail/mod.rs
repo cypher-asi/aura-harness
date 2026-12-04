@@ -1,4 +1,5 @@
-//! A record or sandbox file shown in place of the chat panel.
+//! A record, sandbox file, merge or other view shown in place of the
+//! chat panel.
 //!
 //! The view covers exactly the chat panel's rectangle, scrolls by source
 //! line, and hard-wraps long lines so code keeps its indentation. A file
@@ -6,6 +7,7 @@
 
 mod file;
 mod highlight;
+mod merge_entry;
 mod source;
 mod wrap;
 
@@ -80,6 +82,7 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
         DetailView::MergeRunner(panel) => {
             Some(super::merge_runner::runner_header(app, panel, theme))
         }
+        DetailView::MergeEntry(panel) => Some(merge_entry::entry_header(app, panel, theme)),
     }
 }
 
@@ -188,6 +191,8 @@ fn draw_text_view(
                 focus: None,
             }
         })
+    } else if matches!(app.detail_view(), Some(DetailView::MergeEntry(_))) {
+        merge_entry::draw_entry(frame, (area, rows, hosted), app, theme)
     } else {
         match app.file_view_mut() {
             Some((file, scroll)) => {
@@ -259,10 +264,13 @@ fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<Record
             let (lines, focus) = super::merge_runner::runner_lines(app, panel, rows.width, theme);
             Some((lines, Vec::new(), focus))
         }
-        // Drawn by `plan_doc::draw_plan`.
-        DetailView::Plan(_) | DetailView::File(_) | DetailView::Graph | DetailView::Image(_) => {
-            None
-        }
+        // Drawn by `plan_doc::draw_plan`, `draw_file`, `merge_entry` and
+        // their own.
+        DetailView::Plan(_)
+        | DetailView::File(_)
+        | DetailView::Graph
+        | DetailView::Image(_)
+        | DetailView::MergeEntry(_) => None,
     }
 }
 

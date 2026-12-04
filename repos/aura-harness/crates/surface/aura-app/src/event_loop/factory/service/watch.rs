@@ -1,6 +1,7 @@
 //! The merge runner's panel, followed: while a channel's panel is open,
 //! each run of its repo's queue that it shows (those running and the
-//! newest finished ones) gets its whole log sent as it grows
+//! newest finished ones, and a merge shown in full) gets its whole log
+//! sent as it grows
 //! ([`ChannelCommand::MergeRunnerOutput`]). A run on this computer is
 //! read from the queue's own run logs; one on the cloud runner from the
 //! runner (`POST /v1/queue/log`).
@@ -35,8 +36,17 @@ const FINISHED_SHOWN: usize = 3;
 /// Each open panel's watch, by channel.
 static WATCHES: LazyLock<Mutex<HashMap<String, CancellationToken>>> = LazyLock::new(Mutex::default);
 
-/// Channel `channel_id`'s merge runner panel opened (`on`) or closed.
-pub(crate) fn watch_runner(commands: &mpsc::Sender<UiCommand>, channel_id: String, on: bool) {
+/// What the UI asked of a channel's runs.
+pub(crate) struct Watch {
+    /// Whether a view shows them
+    pub on: bool,
+    /// The merge shown in full, whose run is sent too
+    pub entry: Option<String>,
+}
+
+/// Channel `channel_id`'s merge runner panel, or a merge of its queue
+/// shown in full, opened or closed (`watch`).
+pub(crate) fn watch_runner(commands: &mpsc::Sender<UiCommand>, channel_id: String, watch: Watch) {
     let mut watches = lock(&WATCHES);
     if let Some(old) = watches.remove(&channel_id) {
         old.cancel();
@@ -44,25 +54,30 @@ pub(crate) fn watch_runner(commands: &mpsc::Sender<UiCommand>, channel_id: Strin
     let Some(service) = SERVICE.get() else {
         return;
     };
-    if !on {
+    if !watch.on {
         return;
     }
     let stop = service.quit.child_token();
     watches.insert(channel_id.clone(), stop.clone());
-    tokio::spawn(follow(commands.clone(), channel_id, stop));
+    tokio::spawn(follow(commands.clone(), (channel_id, watch.entry), stop));
 }
 
 /// A run, by entry and attempt.
 type RunKey = (String, u32);
 
-/// Send `channel_id`'s runs' output to the UI until `stop`.
-async fn follow(commands: mpsc::Sender<UiCommand>, channel_id: String, stop: CancellationToken) {
+/// Send `channel_id`'s runs' output to the UI until `stop`, `entry`'s
+/// among them.
+async fn follow(
+    commands: mpsc::Sender<UiCommand>,
+    (channel_id, entry): (String, Option<String>),
+    stop: CancellationToken,
+) {
     let mut next: HashMap<RunKey, u64> = HashMap::new();
     let mut done: HashSet<RunKey> = HashSet::new();
     loop {
         if let Some((_, repo_queue)) = repo_queue_of(&channel_id).await {
             let entries = repo_queue.queue.entries().await;
-            for entry in shown_runs(&entries) {
+            for entry in shown_runs(&entries, entry.as_deref()) {
                 let key = (entry.id.to_string(), entry.attempts.max(1));
                 if done.contains(&key) {
                     continue;
@@ -99,9 +114,9 @@ async fn follow(commands: mpsc::Sender<UiCommand>, channel_id: String, stop: Can
     }
 }
 
-/// The runs the panel shows output for: every running one, and the
-/// newest finished ones that ran.
-fn shown_runs(entries: &[MergeEntry]) -> Vec<&MergeEntry> {
+/// The runs the panel shows output for: every running one, the newest
+/// finished ones that ran, and `shown` (an entry's id) when it ran.
+fn shown_runs<'a>(entries: &'a [MergeEntry], shown: Option<&str>) -> Vec<&'a MergeEntry> {
     let mut finished: Vec<&MergeEntry> = entries
         .iter()
         .filter(|entry| entry.status.is_finished() && entry.started_at.is_some())
@@ -111,7 +126,14 @@ fn shown_runs(entries: &[MergeEntry]) -> Vec<&MergeEntry> {
     let running = entries
         .iter()
         .filter(|entry| entry.status == MergeStatus::Running);
-    finished.into_iter().chain(running).collect()
+    let mut runs: Vec<&MergeEntry> = finished.into_iter().chain(running).collect();
+    let full = entries
+        .iter()
+        .find(|entry| Some(entry.id.as_str()) == shown && entry.started_at.is_some());
+    if let Some(full) = full.filter(|full| !runs.iter().any(|run| run.id == full.id)) {
+        runs.push(full);
+    }
+    runs
 }
 
 /// What of `entry`'s attempt `attempt` follows byte `from` (from its

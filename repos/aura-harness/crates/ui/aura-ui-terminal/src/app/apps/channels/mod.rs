@@ -45,6 +45,7 @@
 mod addressing;
 mod archive;
 mod drag;
+mod entry_panel;
 mod fold;
 pub(crate) mod folds;
 mod groups;
@@ -60,10 +61,11 @@ mod runner_panel;
 mod side;
 mod welcome;
 
+pub(crate) use entry_panel::EntryPanel;
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
-pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_BACK_LINK, QUEUE_ROWS};
+pub(crate) use queue::{entry_actions, QueueLink, CLEAR_HISTORY, QUEUE_ROWS};
 pub(crate) use rows::ChannelRow;
 pub(crate) use runner_panel::RunnerPanel;
 pub(crate) use side::CHANNEL_MEMBER_ROWS;
@@ -126,6 +128,8 @@ pub(crate) struct ChannelState {
     runner_logs: HashMap<String, crate::events::MergeRunnerLogs>,
     /// The QUEUE side tab: where it is, and what it drew
     queue: queue::QueueState,
+    /// What the merge over the chat drew, for the pointer and the clock
+    entry_marks: entry_panel::EntryMarks,
     /// The HISTORY side tab: where it is, and its summaries
     history: history::HistoryState,
     /// A channel row pressed or dragged in the list, by channel id

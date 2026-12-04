@@ -2,12 +2,13 @@
 //! beside the agents' items, owned by its runner (`MQ`).
 //!
 //! ```text
-//! ◐  Land #424 live-queue-tab-rus271 (q830)
+//! ⠋  Land #424 live-queue-tab-rus271 (q830)
 //!    MQ · test 812/2115 · 4m
 //! ●  Land fix-parser-rus201 (q831)
 //!    MQ · #2 in line · ~14 min
 //! ```
 //!
+//! A merge under test is marked by the spinner, as a working member is.
 //! The second row says how it stands: `test 812/2115 · 4m` under test (its
 //! step, its tests while it counts them, how long it has run), `#2 in
 //! line · ~14 min` waiting, `parked: <why>`, `landed d9f9a91d`, and in
@@ -29,11 +30,13 @@ use std::time::Duration;
 const OWNER: &str = "MQ";
 
 /// A merge's rows, each `room` columns wide, at `now` (Unix seconds),
-/// with `live` how its run does when the queue follows it.
+/// with `live` how its run does when the queue follows it; one under
+/// test is marked by `spinner` when it turns.
 pub(super) fn merge_lines(
     entry: &MergeEntryView,
     live: Option<&MergeLiveView>,
     (room, now): (usize, i64),
+    spinner: Option<&'static str>,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     let stuck = live
@@ -47,7 +50,8 @@ pub(super) fn merge_lines(
         MergeStateView::Failed => StatusDot::Failed,
         MergeStateView::Superseded => StatusDot::Off,
     };
-    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
+    let (glyph, color) = crate::renderer::channel_queue::merge_marker(dot, spinner, theme);
+    let icon = StatusIcon::new(glyph, color);
     let cell = cell_style(theme, CellState::Normal, content_text(theme));
     let mut lines = wrapped_list_row(room, 0, icon, &merge_text(entry, room), cell, None);
     let (said, bad) = match stuck {

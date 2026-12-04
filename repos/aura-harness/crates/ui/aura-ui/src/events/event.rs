@@ -433,9 +433,13 @@ pub enum UiEvent {
         channel_id: String,
     },
 
-    /// The merge runner's panel of channel `channel_id` opened (`on`) or
-    /// closed: send it each run's output while it is open
-    WatchMergeRunner { channel_id: String, on: bool },
+    /// Channel `channel_id`'s runner panel, or its merge `entry` in full,
+    /// opened (`on`) or closed: send the shown runs' output while open
+    WatchMergeRunner {
+        channel_id: String,
+        on: bool,
+        entry: Option<String>,
+    },
 
     /// User changed the channel's merge queue from its QUEUE tab:
     /// `requeue`, `cancel`, `prioritize`, `unpark` (each with an entry

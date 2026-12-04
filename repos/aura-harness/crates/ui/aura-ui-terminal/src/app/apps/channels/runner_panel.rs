@@ -5,9 +5,10 @@
 //!
 //! ## Invariants
 //!
-//! - While the panel is open the session sends each shown run's output
-//!   (`WatchMergeRunner` on); any change of the view over the chat that
-//!   closes it, or opens another channel's, tells the session so.
+//! - While the panel, or a merge shown in full (`entry_panel`), is open
+//!   the session sends each shown run's output (`WatchMergeRunner` on);
+//!   any change of the view over the chat that closes it, or opens
+//!   another channel's or another merge, tells the session so.
 //! - The panel follows the newest output while it is scrolled to its
 //!   bottom; scrolling up stops that, and scrolling back down to the
 //!   bottom starts it again. Opened at a run (a merge's row in the to-do
@@ -16,6 +17,10 @@
 
 use crate::app::{App, DetailView};
 use crate::events::{MergeRunnerLogs, RunOutput, UiEvent};
+
+/// A channel whose runs' output is shown, with the merge shown in full
+/// when one is.
+pub(in crate::app) type WatchedRuns = (String, Option<String>);
 
 /// The merge runner's panel over the chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,38 +70,45 @@ impl App {
         }
     }
 
-    /// The channel whose merge runner panel is open.
-    pub(in crate::app) fn runner_panel_channel(&self) -> Option<String> {
-        self.runner_panel().map(|panel| panel.channel_id.clone())
+    /// Whose runs' output the view over the chat shows: the channel of
+    /// the runner panel, or of a merge shown in full with that merge.
+    pub(in crate::app) fn watched_runs(&self) -> Option<WatchedRuns> {
+        if let Some(panel) = self.runner_panel() {
+            return Some((panel.channel_id.clone(), None));
+        }
+        let panel = self.merge_entry_panel()?;
+        Some((panel.channel_id.clone(), Some(panel.entry_id.clone())))
     }
 
-    /// The view over the chat changed from one showing `was`'s runner
-    /// panel (or none): tell the session which panel to send output to.
-    pub(in crate::app) fn runner_panel_changed(&mut self, was: Option<String>) {
-        let now = self.runner_panel_channel();
+    /// The view over the chat changed from one showing `was`'s runs (or
+    /// none): tell the session which runs to send output of.
+    pub(in crate::app) fn runner_panel_changed(&mut self, was: Option<WatchedRuns>) {
+        let now = self.watched_runs();
         if was == now {
             return;
         }
-        if let Some(channel_id) = was {
+        if let Some((channel_id, _)) = was {
             self.try_send_event(UiEvent::WatchMergeRunner {
                 channel_id,
                 on: false,
+                entry: None,
             });
         }
-        if let Some(channel_id) = now {
+        if let Some((channel_id, entry)) = now {
             self.try_send_event(UiEvent::WatchMergeRunner {
                 channel_id,
                 on: true,
+                entry,
             });
         }
     }
 
-    /// Close the runner panel unless it is `channel`'s: the channel it
-    /// shows closed, or another opened.
+    /// Close the runner panel, or a merge shown in full, unless it is
+    /// `channel`'s: the channel it shows closed, or another opened.
     pub(in crate::app) fn close_runner_panel_unless(&mut self, channel: Option<&str>) {
         if self
-            .runner_panel_channel()
-            .is_some_and(|open| Some(open.as_str()) != channel)
+            .watched_runs()
+            .is_some_and(|(open, _)| Some(open.as_str()) != channel)
         {
             self.close_detail();
         }

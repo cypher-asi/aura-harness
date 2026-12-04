@@ -218,9 +218,11 @@ fn test_each_state_has_its_dot_its_title_in_list_primary_and_muted_rows() {
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
     let c = &theme.colors;
+    // A merge under test spins, as a working member does.
+    let spinner = app.spinner_char();
     for (title, glyph, color, said) in [
         ("queued-one", "●", c.muted, "queued Nov 27 2024"),
-        ("testing-one", "◐", c.success, "testing · "),
+        ("testing-one", spinner, c.muted, "testing · "),
         ("landed-one", "●", c.success, "landed Nov 27 2024"),
         ("failed-one", "●", c.error, "failed Nov 27 2024"),
         ("parked-one", "○", c.muted, "parked · queued"),

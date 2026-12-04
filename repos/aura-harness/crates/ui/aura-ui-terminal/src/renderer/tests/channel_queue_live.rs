@@ -73,6 +73,7 @@ fn test_in_flight_lists_each_merge_with_its_bar_time_and_place() {
         70,
         &theme,
         (now(), 20),
+        None,
     );
     let rows: Vec<String> = lines.iter().map(ToString::to_string).collect();
     assert!(
@@ -109,6 +110,7 @@ fn test_in_flight_lists_each_merge_with_its_bar_time_and_place() {
         70,
         &theme,
         (now(), 4),
+        None,
     );
     let cut: Vec<String> = cut.iter().map(ToString::to_string).collect();
     assert_eq!(cut.len(), 4, "{cut:#?}");
@@ -181,7 +183,7 @@ fn test_a_running_merges_detail_streams_its_steps_and_lines() {
     let test = line_with(&rows, "◐ test");
     let line = line_with(&rows, "harness: testing with");
     let now_line = line_with(&rows, "812/2115 tests ·");
-    let land = rows.iter().rposition(|row| row.contains("land")).unwrap();
+    let land = line_with(&rows, "○ land");
     assert!(
         live < test && test < line && line < land && land < now_line,
         "{rows:#?}"
@@ -198,10 +200,16 @@ fn test_a_silent_merge_reads_quiet_then_stuck() {
     let rows_heard = |ago: i64| -> Vec<String> {
         let mut queue = live_queue();
         queue.live[0].heard = Some(now() - ago);
-        crate::renderer::channel_queue::in_flight::section_lines(&queue, 70, &theme, (now(), 20))
-            .iter()
-            .map(ToString::to_string)
-            .collect()
+        crate::renderer::channel_queue::in_flight::section_lines(
+            &queue,
+            70,
+            &theme,
+            (now(), 20),
+            None,
+        )
+        .iter()
+        .map(ToString::to_string)
+        .collect()
     };
     let quiet = rows_heard(4 * 60);
     let lexer = line_with(&quiet, "lexer");

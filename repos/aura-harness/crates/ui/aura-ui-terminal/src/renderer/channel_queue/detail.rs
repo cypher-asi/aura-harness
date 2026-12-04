@@ -1,10 +1,8 @@
-//! An entry of QUEUE in full, in place of the list: the document QUEUE
-//! showed for each entry before its entries were rows, for that entry
-//! alone, so nothing about it is lost.
+//! An entry of QUEUE in full, for the panel over the chat a click on its
+//! row opens (`renderer::detail::merge_entry`): every fact the rows leave
+//! out, so nothing about it is lost.
 //!
 //! ```text
-//! ← QUEUE
-//!
 //! ● FAILED  a1b2c3d
 //!   feat/parser
 //!   Failing   parser::escapes
@@ -17,66 +15,57 @@
 //!   Overlaps  q4 feat/lexer (RE37): src/parser.rs
 //!   cargo test failed: parser::escapes
 //!   Queue again
+//!
+//! OUTPUT  full log /work/logs/q4-2.log
+//!   running 2115 tests
 //! ```
 //!
-//! `← QUEUE` goes back to the list, as Esc does. A broken target's
-//! `BROKEN` comes first, then the entry: its state and sha, its branch
-//! (a link to it on GitHub when the repo is there), the tests that failed
-//! it and their output right under its branch, then its facts and what
-//! can be done to it, each action a link. The pointer on a time shows it
-//! in full; on the agent it is the chat's agent link.
+//! A broken target's `BROKEN` comes first, then the entry: its state and
+//! sha, its branch (a link to it on GitHub when the repo is there), the
+//! tests that failed it and their output right under its branch, its run
+//! as it happens, then its facts and what can be done to it, each action
+//! a link, and last its run's output when the session sent it. The
+//! pointer on a time shows it in full; on the agent it is the chat's
+//! agent link.
 
 use super::{broken_section, Marks, QueueDoc, QueueLook};
 use crate::app::agent_links::AGENT_LINK_SCHEME;
-use crate::app::{entry_actions, QUEUE_BACK_LINK};
+use crate::app::entry_actions;
 use crate::components::{
     exact_time, parse_time, relative_time, relative_time_changes, truncate_line, Info, StatusDot,
     Value,
 };
-use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
+use crate::events::{
+    queue_action_url, MergeEntryView, MergeQueueView, MergeStateView, RunOutputView,
+};
 use crate::Theme;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::Line;
-
-/// The row the detail opens with, which goes back to the list.
-pub(super) const BACK: &str = "← QUEUE";
 
 /// Most lines of a failure's output the detail shows.
 const EXCERPT_LINES: usize = 24;
 
-/// `entry` of `queue` in full, `width` columns wide: `← QUEUE` (its
-/// first link), a blank line, BROKEN, then the entry.
+/// `entry` of `queue` in full, `width` columns wide: BROKEN, the entry,
+/// then `output`, its run's.
 pub(super) fn detail_doc(
-    queue: Option<&MergeQueueView>,
-    entry: &MergeEntryView,
+    (queue, entry): (Option<&MergeQueueView>, &MergeEntryView),
+    output: Option<&RunOutputView>,
     width: usize,
     theme: &Theme,
     look: QueueLook<'_>,
 ) -> QueueDoc {
     let mut marks = Marks::new(look);
-    let back_hovered = marks.next_hovered();
-    marks.links.push((0, QUEUE_BACK_LINK.to_string()));
-    let mut info = Info::new(width, theme).side_panel().wrap_values();
-    let style = Style::default().fg(theme.colors.list_primary);
-    let back = Line::styled(BACK, underlined(style, back_hovered));
-    // `← QUEUE` leads. The section under it keeps a blank line before
-    // itself, which is the blank the row used to be followed by, and
-    // every line the rest of the document numbers already includes both.
-    info.verbatim([back]);
+    let mut info = Info::new(width, theme).wrap_values();
     if let Some(queue) = queue {
         broken_section(&mut info, queue);
     }
     entry_lines(&mut info, queue, entry, theme, &mut marks);
-    marks.into_doc(info.into_parts())
-}
-
-/// `style`, underlined while `hovered`.
-fn underlined(style: Style, hovered: bool) -> Style {
-    if hovered {
-        style.add_modifier(Modifier::UNDERLINED)
-    } else {
-        style
+    if output.is_some() || entry.started_at.is_some() {
+        info.blank();
+        let running = entry.state == MergeStateView::Running;
+        crate::renderer::merge_runner::output_lines(&mut info, output, running, theme);
     }
+    marks.into_doc(info.into_parts())
 }
 
 /// An entry as its own section: its header, its branch on a line of its

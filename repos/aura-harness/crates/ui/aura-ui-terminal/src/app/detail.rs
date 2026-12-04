@@ -24,6 +24,8 @@ pub enum DetailView {
     /// The merge runner of a channel's repo: what it did lately and each
     /// run's whole output as it comes, from its MEMBERS row.
     MergeRunner(Box<RunnerPanel>),
+    /// A merge of a channel's queue in full, from its QUEUE row.
+    MergeEntry(Box<EntryPanel>),
 }
 
 impl App {
@@ -35,7 +37,7 @@ impl App {
 
     /// Show `view` over the chat panel, starting at its top.
     pub(crate) fn open_detail(&mut self, view: DetailView) {
-        let was = self.runner_panel_channel();
+        let was = self.watched_runs();
         self.detail.view = Some(view);
         self.detail.scroll = 0;
         self.graph.behind = false;
@@ -45,7 +47,7 @@ impl App {
 
     /// Close the view over the chat panel.
     pub(crate) fn close_detail(&mut self) {
-        let was = self.runner_panel_channel();
+        let was = self.watched_runs();
         self.detail.view = None;
         self.detail.scroll = 0;
         self.graph.behind = false;

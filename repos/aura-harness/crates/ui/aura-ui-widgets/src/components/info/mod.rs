@@ -321,7 +321,7 @@ impl<'t> Info<'t> {
     }
 
     /// `lines` already laid out, kept as they are: a row the document's
-    /// blocks do not draw, such as QUEUE's `← QUEUE`.
+    /// blocks do not draw, such as a row back to a list.
     pub fn verbatim(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
         self.add(InfoBlock::Lines(lines.into_iter().collect()));
     }

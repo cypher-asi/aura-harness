@@ -1,7 +1,7 @@
 //! QUEUE's entries as one item each: the pointer fills an entry's four
 //! rows and nothing else, nothing is lit at rest, the wheel scrolls
-//! without moving the highlight, and a click shows the entry's full
-//! detail until `← QUEUE` goes back.
+//! without moving the highlight, and a click opens the entry in full
+//! over the chat, the list staying beside it, until its close button.
 
 use super::channel_queue::{open_entry, queue_app, queue_buffer, send_queue, zode_queue, TALL};
 use super::*;
@@ -115,13 +115,17 @@ fn test_the_detail_shows_the_failing_tests_and_their_output_first() {
     assert!(rows[line_with(&rows, "escapes") + 3].contains("cli_golden_top_level_help"));
     open_entry(&mut app, "escapes");
     let rows = render_rows_sized(&mut app, 140, TALL);
-    let back = line_with(&rows, "← QUEUE");
+    let header = line_with(&rows, "MERGE Q2 ESCAPES");
+    assert!(rows[header].contains("FAILED"), "{}", rows[header]);
     let broken = line_with(&rows, "main is broken");
-    let failed = line_with(&rows, "FAILED");
+    let failed = line_with(&rows, "FAILED  q2abc1");
     let failing = line_with(&rows, "Failing");
     let diff = line_with(&rows, "+  changelog");
     let agent = line_with(&rows, "Agent");
-    assert!(back < broken && broken < failed, "the broken target first");
+    assert!(
+        header < broken && broken < failed,
+        "the broken target first"
+    );
     assert!(
         failed < failing && failing < diff && diff < agent,
         "the failure first"
@@ -133,29 +137,37 @@ fn test_the_detail_shows_the_failing_tests_and_their_output_first() {
         rows.iter().any(|row| row.contains("Queue again")),
         "its action"
     );
-    assert!(
-        !rows.iter().any(|row| row.contains("lexer")),
-        "that entry alone"
-    );
 }
 
 #[test]
-fn test_a_click_on_an_entry_opens_its_detail_and_one_on_back_closes_it() {
+fn test_a_click_on_an_entry_opens_it_over_the_chat_until_its_close_button() {
     let mut app = failed_detail_app();
     let rows = render_rows_sized(&mut app, 140, TALL);
     let top = line_with(&rows, "readme");
     let x = u16::try_from(char_column(&rows[top + 2], "landed")).unwrap();
     let click = MouseEventKind::Down(MouseButton::Left);
     mouse_at(&mut app, click, (x, u16::try_from(top + 2).unwrap()));
-    let rows = render_rows_sized(&mut app, 140, TALL);
-    assert!(rows.iter().any(|row| row.contains("MERGED")), "its detail");
-    assert!(app.opened_links().is_empty());
-    let back = line_with(&rows, "← QUEUE");
-    let x = u16::try_from(char_column(&rows[back], "← QUEUE")).unwrap();
-    mouse_at(&mut app, click, (x + 2, u16::try_from(back).unwrap()));
-    let rows = render_rows_sized(&mut app, 140, TALL);
-    assert!(!rows.iter().any(|row| row.contains("← QUEUE")));
+    let opened = app.merge_entry_panel().map(|panel| panel.entry_id.clone());
+    assert_eq!(opened.as_deref(), Some("q1"));
     assert_eq!(app.selected_channel_queue_entry(), 2);
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let header = line_with(&rows, "MERGE Q1 README");
+    assert!(
+        rows.iter().any(|row| row.contains("MERGED  q1abc1")),
+        "its detail"
+    );
+    assert!(rows[line_with(&rows, "docs/readme")].contains("readme"));
+    assert!(app.opened_links().is_empty());
+    let list = line_with(&rows, "fix/escapes");
+    assert!(
+        char_column(&rows[list], "fix/escapes") > char_column(&rows[header], "MERGE"),
+        "the list stays beside it"
+    );
+    let x = u16::try_from(char_column(&rows[header], "✕")).unwrap();
+    mouse_at(&mut app, click, (x, u16::try_from(header).unwrap()));
+    assert!(app.merge_entry_panel().is_none());
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    assert!(!rows.iter().any(|row| row.contains("MERGE Q1")));
 }
 
 #[test]

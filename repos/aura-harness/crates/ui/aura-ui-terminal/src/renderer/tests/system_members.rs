@@ -92,7 +92,7 @@ fn the_merge_runners_row_opens_its_panel_over_the_chat_and_neither_opens_a_chat(
     let watches = |rx: &mut tokio::sync::mpsc::Receiver<UiEvent>| -> Vec<bool> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|event| match event {
-                UiEvent::WatchMergeRunner { channel_id, on } if channel_id == "c1" => Some(on),
+                UiEvent::WatchMergeRunner { channel_id, on, .. } if channel_id == "c1" => Some(on),
                 _ => None,
             })
             .collect()

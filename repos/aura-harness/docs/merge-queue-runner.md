@@ -361,6 +361,16 @@ opening anything; and the run's whole output when that isn't enough.
   once, and the first look at a repo's queue tells nothing, so a
   restart doesn't replay old starts. Landed, failed and parked lines
   still gather for 120 s into one notice.
+- **A merge in full.** Clicking an entry on QUEUE opens it over the
+  chat, as a member's row opens that member's chat
+  (`DetailView::MergeEntry`), headed `MERGE Q830 LEXER` with its state
+  and a close button; QUEUE keeps its list beside it. It shows every
+  fact, the run as it happens and, last, the run's `OUTPUT` with where
+  the full log is: the hub sends that run's log while the panel is open
+  (`WatchMergeRunner` with its `entry`), as it does for the runner
+  panel's runs. Its links (branch, PR, agent, the actions) work as on
+  QUEUE. A merge under test is marked by the spinner on QUEUE, in IN
+  FLIGHT and in the to-do drawer, in place of its dot.
 - **Merges in the to-do drawer.** In a channel the drawer lists its
   merges as rows of their own, owned by MQ, never in an agent's
   `todo_write` list: `Land #424 lexer (q830)` over `MQ · test 812/2115 ·

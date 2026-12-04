@@ -215,7 +215,12 @@ fn run_block(
 
 /// A run's output under its `OUTPUT` heading, with how much is left out
 /// and where the full log is.
-fn output_lines(info: &mut Info<'_>, output: Option<&RunOutputView>, running: bool, theme: &Theme) {
+pub(super) fn output_lines(
+    info: &mut Info<'_>,
+    output: Option<&RunOutputView>,
+    running: bool,
+    theme: &Theme,
+) {
     let Some(run) = output.filter(|run| !run.is_empty()) else {
         let said = if running {
             "No output yet."

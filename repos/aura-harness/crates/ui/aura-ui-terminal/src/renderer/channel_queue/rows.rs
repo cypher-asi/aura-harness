@@ -1,7 +1,8 @@
 //! QUEUE's entries as list items of [`QUEUE_ROWS`] rows, laid out as a
 //! channel's MEMBERS lays out its members:
 //!
-//! 1. a `list_row`: the entry's status dot in the icon column, its title
+//! 1. a `list_row`: the entry's status dot in the icon column (a spinner
+//!    while it is under test), its title
 //!    in `list_primary` (the branch's last segment: the view has no PR
 //!    title), and at the right end the code of the agent that pushed it,
 //!    the chat's agent link when the app can open that agent. While the
@@ -319,8 +320,8 @@ fn title_row(
     let cell = cell_style(theme, state, list_primary(theme));
     let lit = state != CellState::Normal;
     let end = fitting_end(ctx, (index, entry), (cell.bg, cell.time), lit);
-    let dot = row_dot(entry);
-    let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
+    let (glyph, color) = super::merge_marker(row_dot(entry), ctx.look.spinner, theme);
+    let icon = StatusIcon::new(glyph, color);
     let room = ctx.width - end.width;
     let mut line = list_row(room, 0, icon, title(entry), cell, None);
     line.spans.extend(end.spans);

@@ -69,6 +69,7 @@ mod list_rows;
 mod low_disk;
 mod member_live_state;
 mod member_rotation;
+mod merge_entry_panel;
 mod merge_runner;
 mod modals;
 mod model_selector;

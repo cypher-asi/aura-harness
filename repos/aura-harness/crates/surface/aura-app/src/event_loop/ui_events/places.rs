@@ -26,8 +26,13 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::WorkflowRequest(request) => {
             crate::event_loop::workflows::handle(state, request).await;
         }
-        UiEvent::WatchMergeRunner { channel_id, on } => {
-            crate::event_loop::factory::service::watch_runner(state.commands, channel_id, on);
+        UiEvent::WatchMergeRunner {
+            channel_id,
+            on,
+            entry,
+        } => {
+            let watch = crate::event_loop::factory::service::Watch { on, entry };
+            crate::event_loop::factory::service::watch_runner(state.commands, channel_id, watch);
         }
         channel_event => channel(state, channel_event).await,
     }

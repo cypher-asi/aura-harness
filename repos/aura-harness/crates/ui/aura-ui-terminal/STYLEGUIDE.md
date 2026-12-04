@@ -773,13 +773,20 @@ What the rows are depends on what the tab shows:
     opens no page; the row shows what the next `MergeQueueView` says.
   - **The wheel** scrolls an entry a notch. No key works the list: its
     actions are the links on the lit entry.
-  - **Detail:** a click on an entry off its links shows that entry as a
-    document in place of the list, under a `← QUEUE` row that goes
-    back: BROKEN, its state and sha, its branch, its
-    failing tests and their output first, then Agent, Found, Queued,
-    Started, Finished, Attempts, Merged, PR, Overlaps, what happened and
-    its actions, one link a line. The pointer on a time there shows it
-    in full (`2024-11-27 20:31:05 +01:00`).
+  - **Under test:** a running merge's icon column is the spinner, `muted`,
+    as a working member's is, in place of its dot; IN FLIGHT marks it
+    the same until it goes silent, and the to-do drawer's merge row too.
+  - **Detail:** a click on an entry off its links highlights it and opens
+    it over the chat, as a member's row opens that member's chat; QUEUE
+    keeps its list beside it. The chat's bar reads `MERGE Q830
+    LEXER` with the state by its dot and the close button (`✕`, or
+    Esc). The document: BROKEN, its state and sha, its branch, its
+    failing tests and their output first, its run as it happens, then
+    Agent, Found, Pushed, Queued, Started, Finished, Attempts, Landed,
+    PR, Overlaps, what happened and its actions, one link a line, and
+    last its run's `OUTPUT`, streamed while it runs. The links work as
+    on QUEUE; the pointer on a time shows it in full (`2024-11-27
+    20:31:05 +01:00`). A merge that left the queue says so.
   - Under the list `N older merges` counts what the session has not
     sent; the last entry coming on screen asks for the next page. The
     tab is drawn again when a time next reads differently, never every

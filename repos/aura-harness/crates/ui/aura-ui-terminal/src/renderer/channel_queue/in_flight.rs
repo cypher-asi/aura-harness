@@ -13,7 +13,8 @@
 //! A running merge's bar counts its steps by their usual times
 //! ([`MergeLiveView::progress_at`]); it reads its time so far, and the
 //! time left when an estimate can be made, or `longer than usual` once a
-//! step ran past its usual time. A waiting one has an empty bar, its
+//! step ran past its usual time; its marker is the spinner until it goes
+//! silent (`StatusDot::Failed` then). A waiting one has an empty bar, its
 //! place in line and when it should start, or why it waits. The section
 //! takes at most a third of the panel; past that, `and N more`. While a
 //! merge runs the tab redraws every second, so its time and bar move.
@@ -53,6 +54,7 @@ pub(super) fn draw(
         width,
         theme,
         (look.now.timestamp(), usize::from(most)),
+        look.spinner,
     );
     let height = u16::try_from(lines.len()).unwrap_or(u16::MAX).min(most);
     let area = Rect {
@@ -70,12 +72,14 @@ pub(super) fn draw(
 }
 
 /// The section's lines, `width` columns wide, at `now` (Unix seconds),
-/// in at most `most` rows.
+/// in at most `most` rows, a merge under test marked by `spinner` when
+/// it turns.
 pub(in crate::renderer) fn section_lines(
     queue: &MergeQueueView,
     width: usize,
     theme: &Theme,
     (now, most): (i64, usize),
+    spinner: Option<&'static str>,
 ) -> Vec<Line<'static>> {
     let live = &queue.live;
     let fits = most.saturating_sub(1) / 2;
@@ -93,8 +97,7 @@ pub(in crate::renderer) fn section_lines(
         .max()
         .unwrap_or(0);
     for merge in live.iter().take(shown) {
-        let dot = dot(queue, merge, now);
-        let glyph = (dot.glyph(), dot.color(theme));
+        let glyph = super::merge_marker(dot(queue, merge, now), spinner, theme);
         info.marked(
             glyph,
             (name(queue, merge), name_width),

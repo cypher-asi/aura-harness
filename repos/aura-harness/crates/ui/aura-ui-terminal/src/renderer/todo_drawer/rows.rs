@@ -435,7 +435,8 @@ pub(super) fn entry_lines(
         Entry::Merge(entry) => {
             let live = app.open_channel_queue().and_then(|q| q.live_of(&entry.id));
             let now = chrono::Utc::now().timestamp();
-            merge::merge_lines(entry, live, (room, now), theme)
+            let spinner = Some(app.spinner_char());
+            merge::merge_lines(entry, live, (room, now), spinner, theme)
         }
         Entry::History { open, gap } => {
             let mut lines = vec![Line::default(); usize::from(gap)];

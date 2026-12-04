@@ -26,7 +26,7 @@ mod reports;
 mod watch;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act};
 pub(crate) use journal::queues_now;
-pub(crate) use watch::watch_runner;
+pub(crate) use watch::{watch_runner, Watch};
 
 use super::notes::queued_note;
 use super::observe::{self, ObservedPush};
