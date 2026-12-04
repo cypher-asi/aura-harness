@@ -453,7 +453,7 @@ impl App {
         if contains(self.areas.input_stop, column, row) {
             return Some(HoverTarget::StopTurn);
         }
-        if contains(self.areas.context_ring, column, row) {
+        if contains(self.context_ring_button(), column, row) {
             return Some(HoverTarget::ContextRing);
         }
         if self.on_placement_switch(column, row) {

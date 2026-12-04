@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! └──────────────┘ └──────────────────────────────────────┘
-//!   ⌂▓   ☺    ⚙     qwen3:4b · auto thinking        ● Ready
+//!   ⌂▓   ☺    ⚙     qwen3:4b · auto        ● Ready
 //! ```
 //!
 //! Each cell is the design system's square icon-only button

@@ -66,6 +66,35 @@ fn the_status_marks_a_partly_priced_total_and_drops_an_unpriced_one() {
 }
 
 #[test]
+fn the_call_count_takes_thousands_separators() {
+    use crate::app::hud::SessionStats;
+    let theme = Theme::default();
+    let calls_part = |calls| {
+        let hud = Hud {
+            stats: SessionStats {
+                calls,
+                ..SessionStats::default()
+            },
+            ..Hud::default()
+        };
+        status_parts(&hud, FooterModel::Model, &theme)
+            .into_iter()
+            .map(|(text, _)| text)
+            .find(|text| text.contains("call"))
+    };
+    let cases = [
+        (0, None),
+        (1, Some("1 call")),
+        (999, Some("999 calls")),
+        (1_000, Some("1,000 calls")),
+        (1_234_567, Some("1,234,567 calls")),
+    ];
+    for (calls, want) in cases {
+        assert_eq!(calls_part(calls).as_deref(), want, "{calls}");
+    }
+}
+
+#[test]
 fn columns_slice_by_width_and_pad_cut_wide_characters() {
     assert_eq!(columns("hello world", 6, 5), "world");
     assert_eq!(columns("hello world", 0, 5), "hello");

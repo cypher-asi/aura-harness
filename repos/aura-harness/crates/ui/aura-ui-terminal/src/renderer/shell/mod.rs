@@ -11,7 +11,7 @@
 //! │▓  Notificati▓│ │ ●  Terminal bell  on                 │
 //! │   Keyboard   │ │▓   Alert after  10 s                ▓│
 //! └──────────────┘ └──────────────────────────────────────┘
-//!   ⌂    ☺    ⚙▓    qwen3:4b · auto thinking        ● Ready
+//!   ⌂    ☺    ⚙▓    qwen3:4b · auto        ● Ready
 //! ```
 //!
 //! The dock's icons sit in the footer lane under the left panel

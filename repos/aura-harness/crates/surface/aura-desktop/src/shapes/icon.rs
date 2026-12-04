@@ -15,10 +15,10 @@
 
 use super::outline::Outline;
 use super::pen::stamp;
-use crate::geom::{Point, Rectangle};
-use crate::scene::Quad;
+use crate::geom::{Color, Point, Rectangle, Size};
+use crate::scene::{fill_round, Quad};
 use crate::text::{Atlas, ShapeKey};
-use aura_ui::design::IconSize;
+use aura_ui::design::{IconSize, ICON_BUTTON_RADIUS};
 use aura_ui::icon::{Icon, Segment, GRID};
 use tiny_skia::{FillRule, Paint, Pixmap, Transform};
 
@@ -89,6 +89,43 @@ pub fn boxed_size(rect: Rectangle, line: f32) -> f32 {
 pub fn button_side(metrics: &crate::grid::Metrics) -> f32 {
     let cell = crate::theme::cell_size(metrics.font_size);
     aura_ui::design::icon_button_side(cell.height)
+}
+
+/// Columns of a small icon-only button: its glyph padded on each side.
+const SMALL_ICON_COLUMNS: f32 = 3.0;
+
+/// The box a button with words is lit in at `metrics`' font, for its
+/// cells from `left` to `right` on a row whose top is at `top`: as tall
+/// as the icon square ([`button_side`]) and centred on the row as it is,
+/// across the cells and past each side as far as a small icon button's
+/// square reaches past its three cells, its edges on whole pixels. The
+/// grid's text buttons and the footer's context ring, which the window
+/// draws itself, are lit in it, so they light as the icon buttons do.
+pub fn text_button_box(
+    metrics: &crate::grid::Metrics,
+    (left, right): (f32, f32),
+    top: f32,
+) -> Rectangle {
+    let side = button_side(metrics);
+    let reach = ((side - SMALL_ICON_COLUMNS * metrics.cell.width) / 2.0).max(0.0);
+    let (left, right) = ((left - reach).round(), (right + reach).round());
+    let y = (top + (metrics.cell.height - side) / 2.0).round();
+    Rectangle::new(
+        Point::new(left, y),
+        Size::new((right - left).max(0.0), side),
+    )
+}
+
+/// A button's hover fill: `rect` in `color`, its corners rounded to
+/// [`ICON_BUTTON_RADIUS`].
+pub fn fill_button(out: &mut Vec<Quad>, rect: Rectangle, color: Color) {
+    let Rectangle {
+        x,
+        y,
+        width,
+        height,
+    } = rect;
+    fill_round(out, x, y, width, height, color, ICON_BUTTON_RADIUS);
 }
 
 /// The stroke thickness of the window's lines and icons at `metrics`'

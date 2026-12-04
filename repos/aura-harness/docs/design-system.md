@@ -90,7 +90,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   while it is lit, paints its hover fill under them as the icon square's
   height (`icon_button_side`) and corners (`ICON_BUTTON_RADIUS`), across
   its cells and past each side as far as a small icon button's square
-  reaches past its three cells (`paint/brush/buttons.rs`), so `+N more`
+  reaches past its three cells (`shapes::icon::text_button_box`, filled
+  by `fill_button`, from `paint/brush/buttons.rs`), so `+N more`
   beside icon buttons lights the same. A caller that colors a button
   itself keeps the mark with `Button::marked`.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
@@ -216,8 +217,12 @@ These were open questions, settled here. Change them here first.
 - TASKS' marks (`☐`, `⊘`, `✓`) and the PROCESSES status glyphs stay
   glyphs, the gray ones in `icon_color`.
 - The footer's placement switch (`host_tab::split_footer`) is chrome with
-  its own sweep, so it stays as it is; the header and chrome rollout owns
-  it.
+  its own sweep, but it lights as a text button: its label and a column
+  either side (`padded_button`) carry the mark of a small `Button` with
+  that label (`Button::marked`). The context ring past it lights and
+  takes clicks over the same padded columns, and the desktop, which
+  draws the ring itself, lights it in `text_button_box` with
+  `fill_button` (`context.rs`), so both match the icon buttons.
 - Code-block and boot-log copy buttons are `components::CODE_COPY`, a
   labelled small `CopyButton` (`  ⧉ Copy  `, ten columns, the room
   `✓ Copied` takes). The chat's cached lines hold it at rest; its hover

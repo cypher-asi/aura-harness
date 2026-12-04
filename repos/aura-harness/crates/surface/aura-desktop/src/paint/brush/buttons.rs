@@ -26,15 +26,14 @@
 use super::{Brush, Look, Row};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::scene::{fill_round, Layers};
-use crate::shapes::icon::{boxed_size, button_side, icon_in, line_width};
+use crate::shapes::icon::{
+    boxed_size, button_side, fill_button, icon_in, line_width, text_button_box,
+};
 use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::components::{icon_button_mark, text_button_mark};
 use aura_ui_terminal::Icon;
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
-
-/// Columns of a small icon-only button: its glyph padded on each side.
-const SMALL_ICON_COLUMNS: f32 = 3.0;
 
 /// An icon-only button on a row.
 #[derive(Debug, Clone, PartialEq)]
@@ -216,20 +215,12 @@ impl Brush<'_> {
         let Some(bg) = button.lit else {
             return;
         };
-        let side = button_side(&self.metrics);
-        let reach = ((side - SMALL_ICON_COLUMNS * self.metrics.cell.width) / 2.0).max(0.0);
-        let left = (self.x_at(button.columns.start) - reach).round();
-        let right = (self.x_at(button.columns.end) + reach).round();
-        let top = ((self.metrics.cell.height - side) / 2.0).round();
-        fill_round(
-            &mut out.under,
-            left,
-            top,
-            right - left,
-            side,
-            bg,
-            ICON_BUTTON_RADIUS,
+        let cells = (
+            self.x_at(button.columns.start),
+            self.x_at(button.columns.end),
         );
+        let lit = text_button_box(&self.metrics, cells, 0.0);
+        fill_button(&mut out.under, lit, bg);
     }
 
     /// `button` of `row` as its square: the hover fill while it is lit,
