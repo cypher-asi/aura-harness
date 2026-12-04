@@ -112,4 +112,4 @@ pub use state::{
 pub use store::{QueueStore, QUEUE_FILE};
 pub use target::resolve_target;
 pub use union_files::UnionFiles;
-pub use waiting::waits;
+pub use waiting::{run_order, waits};

@@ -19,6 +19,11 @@ fn long_queue(older: u64) -> MergeQueueView {
     queue
         .entries
         .push(entry("q9", "aura/last-merge", MergeStateView::Merged));
+    // All queued at once, so the ids say the order: the first the newest.
+    let count = queue.entries.len();
+    for (at, entry) in queue.entries.iter_mut().enumerate() {
+        entry.id = format!("q{}", count - at);
+    }
     queue.older = older;
     queue
 }

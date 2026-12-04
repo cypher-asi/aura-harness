@@ -121,3 +121,35 @@ fn waiting_entries_start_one_usual_run_apart_after_the_run_under_test() {
     });
     assert!(starts_at(&page, &expected, at(110)).is_empty(), "held");
 }
+
+#[test]
+fn a_branch_waiting_out_its_failures_gets_no_start_and_the_line_behind_moves_up() {
+    let expected = expected(&[landed("q1", 0, 10, 20)]);
+    let failed = |id: &str| {
+        let mut entry = entry(id, "aura/x");
+        entry.status = MergeStatus::Failed;
+        entry.finished_at = Some(at(109));
+        entry
+    };
+    let page = QueuePage {
+        entries: vec![
+            failed("q2"),
+            failed("q3"),
+            entry("q4", "aura/x"),
+            entry("q5", "aura/q5"),
+            entry("q6", "aura/q6"),
+        ],
+        ..QueuePage::default()
+    };
+    let starts = starts_at(&page, &expected, at(109));
+    assert!(
+        !starts.contains_key(&EntryId::new("q4")),
+        "it waits out its failures"
+    );
+    assert_eq!(starts[&EntryId::new("q5")], at(109), "first in the line");
+    assert_eq!(starts[&EntryId::new("q6")], at(109 + 32));
+    let line: Vec<&str> = (crate::run_order(&page, at(109)).iter())
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(line, ["q5", "q6"], "the same order as the starts");
+}

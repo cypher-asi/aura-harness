@@ -403,6 +403,13 @@ These were open questions, settled here. Change them here first.
   `modal_mouse` lights and follows them, and a drag over its body
   selects its text. A testing entry's `Live run` links to the merge
   runner panel instead of drawing the live run again.
+- QUEUE's order (RUS387): newest queued first, the higher id on a
+  tie, in the hub's view and again in the app (`newest_queued_first`),
+  days by queue day, so the list never reshuffles. IN FLIGHT, `waits
+  behind` and `starts in` read one run order (`aura_exec_merge_queue::
+  run_order`). The coordinator's `queue_status` stays by last change.
+  QUEUE's row dots are hosted (`StatusIcon::hosted`), centred under the
+  day headings' chevrons on the desktop.
 - `Icon::Launch` (Carbon's `launch`, `↗` in a terminal) is the
   external-link arrow: a square Small button that opens a page outside
   the app, as QUEUE's arrow opens an entry's PR or branch on GitHub.
