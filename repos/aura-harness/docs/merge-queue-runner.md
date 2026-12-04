@@ -56,8 +56,10 @@ Status:
   hub that goes away leaves a runner that goes on by itself. An upgrade
   is tried at most every 6 hours; a node from before the drain call
   keeps its build until it is idle.
-- The HOST tab's MERGE QUEUE RUNNER row (state, size, cost per hour and
-  today's estimated spend) and **stop queue runner** (`x`,
+- The HOST tab's MERGE QUEUE RUNNER row (state, size, the build its node
+  runs and whether that is this app's, cost per hour and today's
+  estimated spend; §3, "Reading a runner from outside") and **stop
+  queue runner** (`x`,
   `/cloud stop-runner`): `RunnerLink::stop` has the runner release the
   lease and hands its queue to the hub, whose gate opens, and the
   machine hibernates (`queue_runner::status::stop`). The QUEUE tab says
@@ -200,6 +202,45 @@ kills it after 2 minutes.
 There is no separate event stream: the hub's mirror (§4) sees every
 entry finish in the page and its notices come from its own queue, as
 today.
+
+### Reading a runner from outside
+
+The node's `GET /health` needs no token and says which build it runs
+and when it started, so whether a runner is on main's build, and
+whether it restarted or rebooted, can be told without the hub's
+credentials:
+
+```sh
+curl -s https://aura-queue-8ca31cee.boxd.sh/health \
+  | jq '{git_sha, build, started_at, uptime_secs, machine_booted_at}'
+git fetch -q origin main && git rev-parse --short=12 origin/main
+```
+
+| Field | What it says |
+|---|---|
+| `git_sha` | The commit the node's binary was built from (12 hex digits): stamped by `aura-app`'s `build.rs` and handed to the node when `aura run --ui none` starts it (`scripts/build-cloud-binary.sh` passes it into its container build). The container images' `AURA_HARNESS_GIT_SHA` otherwise; `null` when neither says |
+| `build` | The blake3 digest of the node's executable, the one the hub compares with its cloud build to call a runner outdated; `null` until the node read it (cloud nodes read it at start) |
+| `started_at`, `uptime_secs` | When this node process started (RFC 3339, UTC) and the seconds since |
+| `machine_booted_at` | When the machine booted (Linux `btime`, RFC 3339, UTC); `null` when it can't be read |
+
+- **Behind main?** The runner is on main's build when `git_sha` is
+  `origin/main`'s commit; otherwise `git merge-base --is-ancestor
+  <git_sha> origin/main` says it is an older build of main, and
+  `git log --oneline <git_sha>..origin/main` what it lacks. A `null`
+  `git_sha` is a build from before this field: older than 2026-12-04.
+- **Restarted or rebooted?** A `started_at` within a minute or so of
+  `machine_booted_at` is a boot (a reboot, a wake from hibernation); a
+  `started_at` well after it is the node restarted on a machine that
+  stayed up (the watchdog, a crash, a hub's restart). Both times
+  later than a check began mean the check's reboot happened.
+
+None of these is secret: a public commit, a digest and two times. The
+app reads the same `/health` each time it links the hub's queue to a
+runner (a start or a recycle), logs it, and the HOST tab's MERGE QUEUE
+RUNNER row shows the build: `build 0cc721d3a1e4`, or `build
+0cc721d3a1e4, not this app's 2e0123be9d98` while the runner is on
+another build than the hub's (the supervisor upgrades it, as Status at
+the top says); `build unknown` from a node that doesn't say.
 
 ## 4. The hub as a client
 
