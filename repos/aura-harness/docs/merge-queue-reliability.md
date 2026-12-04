@@ -385,6 +385,14 @@ turn. Until then, `AURA_PRESHIP=0` skips the check on a machine that
 can't build. If the runner ever refuses the file, revert the `preship`
 line through the queue: a file without it parses on every build.
 
+**Checked after it landed.** The line landed as q1062. The runner then
+tested and landed q1063 on top of it (q1063's first parent is q1062's
+merge), so it reads the new file. Its `/health` still answered on the same
+build. The next ship from a cloud agent (`aura/preship-check-verified-rus400`,
+a docs-only change) ran the pre-ship step before pushing: `git_ship`
+answered with the check's result in its `preship` field, and the output
+went to `aura-preship.log` in the checkout's git directory.
+
 ## 9. Decisions
 
 - **Rate denominator**: failures over failures plus landed PRs, each
