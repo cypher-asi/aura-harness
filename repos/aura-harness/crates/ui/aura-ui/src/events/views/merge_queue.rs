@@ -58,6 +58,11 @@ pub struct MergeEntryView {
     /// When it was merged or failed, RFC 3339
     #[serde(default)]
     pub finished_at: Option<String>,
+    /// When it last changed, RFC 3339: what QUEUE orders and groups by
+    /// day, newest first, as `queue_status` does. `None` in views from
+    /// before it was sent, which fall back to `queued_at`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<String>,
     /// How many times it started running
     #[serde(default)]
     pub attempts: u32,
@@ -145,6 +150,15 @@ pub struct HistoryClearedView {
     pub merges: u64,
 }
 
+impl MergeEntryView {
+    /// When it last changed, RFC 3339: [`Self::changed_at`], else, in a
+    /// view from before that was sent, when it was queued.
+    #[must_use]
+    pub fn changed(&self) -> &str {
+        self.changed_at.as_deref().unwrap_or(&self.queued_at)
+    }
+}
+
 impl MergeQueueView {
     /// Whether the queue has finished merges to clear: shown or older.
     #[must_use]
@@ -222,6 +236,20 @@ mod tests {
             web: web.map(str::to_string),
             ..MergeQueueView::default()
         }
+    }
+
+    #[test]
+    fn an_entry_changed_when_it_says_else_when_it_was_queued() {
+        let old = r#"{"id":"q1","branch":"aura/x","head":"abc","state":"merged",
+            "queued_at":"2026-12-03T23:00:00Z"}"#;
+        let mut entry: MergeEntryView = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            entry.changed(),
+            "2026-12-03T23:00:00Z",
+            "a view from before"
+        );
+        entry.changed_at = Some("2026-12-04T00:39:11Z".to_string());
+        assert_eq!(entry.changed(), "2026-12-04T00:39:11Z");
     }
 
     #[test]

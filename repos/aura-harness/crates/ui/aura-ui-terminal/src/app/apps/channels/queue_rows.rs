@@ -1,5 +1,6 @@
-//! QUEUE's list as rows: the merges of the open channel's queue, newest
-//! first, under a heading for each day they were queued on (see
+//! QUEUE's list as rows: the merges of the open channel's queue, the one
+//! that changed last first, under a heading for each day they last
+//! changed on, as `queue_status` orders them (see
 //! `renderer::day_heading`). A heading takes [`DAY_HEADING_ROWS`] rows and
 //! a merge [`QUEUE_ROWS`], so the list scrolls by rows and finds what is
 //! under the pointer by walking them, as TASKS does. A folded day keeps
@@ -53,11 +54,12 @@ fn rows_that_fit(rows: &[DayRow], from: usize, lines: usize) -> usize {
 }
 
 impl App {
-    /// The day each of QUEUE's merges was queued on, newest first.
+    /// The day each of QUEUE's merges last changed on (queued, started
+    /// or finished), newest first.
     fn channel_queue_days(&self) -> Vec<Option<NaiveDate>> {
         self.open_channel_queue().map_or_else(Vec::new, |queue| {
             (queue.entries.iter())
-                .map(|entry| rfc3339_day(&entry.queued_at))
+                .map(|entry| rfc3339_day(entry.changed()))
                 .collect()
         })
     }
