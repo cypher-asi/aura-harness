@@ -26,8 +26,8 @@ use policy::enforce_command_policy;
 use run::execute_run_command;
 pub use spawn::cmd_spawn;
 pub use stop::{
-    command_was_stopped, commands_past_deadline, register_past_deadline, stop_commands,
-    OverdueCommand, PastDeadline,
+    command_was_stopped, commands_past_deadline, kill_commands, register_past_deadline,
+    stop_commands, OverdueCommand, PastDeadline,
 };
 pub use tags::{ProcessTags, AGENT_ID_VAR, HARNESS_PID_VAR, TOOL_USE_ID_VAR};
 pub use wait::cmd_run_with_threshold;
