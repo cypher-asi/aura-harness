@@ -215,7 +215,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         fold: None,
         chat: super::refresh::chat_of(
             shell.tabs.front(),
-            shell.chat_inputs(shell.ime.preedit.as_ref()),
+            shell.chat_inputs(shell.ime.preedit.is_some()),
         ),
     };
     let mut pixels = Vec::new();

@@ -601,7 +601,8 @@ the reason is given.
     clears the echo. A preedit caret past its text, or inside a
     character, is clamped to it, and the caret (with the candidate
     window) is kept inside its row however long the preedit grows.
-    The text past the row's end is cut until it is committed. X11
+    The text past the row's end was cut until it was committed (fixed
+    since, below). X11
     takes only a spot for the candidate window and puts the window's
     top there, so it is given the caret's bottom; Windows and Wayland
     get the caret's rectangle (`ImeState::requests`, now worked out
@@ -610,6 +611,15 @@ the reason is given.
     A commit forwards the App's events and restarts the caret's blink,
     as a key does. What's left for real machines is in
     [`desktop-native-chat-ime-checklist.md`](desktop-native-chat-ime-checklist.md).
+    The real input method run then found three bugs, since fixed
+    ([`desktop-native-chat-ime.md`](desktop-native-chat-ime.md),
+    section 8): ibus's silent cancel (an unanswered Escape ends the
+    composition, a committed `\r` is Enter, and ibus is started afresh
+    after a cancel and each commit), X11's spot (the caret's bottom, its
+    top only where nothing fits under it), and the cut-off long
+    composition, which the App now wraps with the typed text
+    (`App::set_input_composing`, `InputRow::composing`) instead of the
+    caret's row holding it all.
 25. **The grid's chat removed.** The desktop no longer has a way back
     to the grid's chat: `AURA_DESKTOP_NATIVE_CHAT`, `chat::enabled`,
     `shell::Options::native_chat` and `tab::Settings::native_chat` are

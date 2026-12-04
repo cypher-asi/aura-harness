@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sessions import Session
+from sessions import SCREEN, Session
 
 # How long the demo session's scripted turn takes to finish after a
 # message is sent (thinking, three tools and a streamed reply), with room.
@@ -118,7 +118,7 @@ class Driver:
                 rect = [int(vals[k]) for k in ("X", "Y", "WIDTH", "HEIGHT")]
             except (KeyError, ValueError):
                 continue
-            if rect[2] * rect[3] < 400 or (rect[2], rect[3]) == (1600, 1000):
+            if rect[2] * rect[3] < 400 or (rect[2], rect[3]) == SCREEN:
                 continue
             found.append(rect)
         return found

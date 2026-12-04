@@ -233,7 +233,7 @@ impl Shell {
     }
 
     /// One key, with the terminal's Ctrl+C and Ctrl+D rules. `true` quits.
-    fn key_press(&mut self, key: KeyEvent) -> bool {
+    pub(super) fn key_press(&mut self, key: KeyEvent) -> bool {
         let copy = key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
         if copy && self.copy_chat_selection() {
             return false;

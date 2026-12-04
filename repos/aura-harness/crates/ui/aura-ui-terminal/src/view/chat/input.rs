@@ -37,7 +37,12 @@ pub struct InputRow {
     /// Bytes of the row's text that are an `[image N]` or `[file N]`
     /// chip, or an `@path` mention
     pub chips: Vec<Range<usize>>,
-    /// The character of the input the row starts at
+    /// Bytes of the row's text an input method is composing, not yet
+    /// typed ([`crate::App::set_input_composing`]): wrapped with the
+    /// typed text, so a long composition takes rows of its own
+    pub composing: Option<Range<usize>>,
+    /// The character of what is typed the row starts at, not counting
+    /// characters being composed
     pub start: usize,
 }
 
