@@ -291,6 +291,7 @@ impl MergeQueue {
             queue: self.clone(),
             _lock: lock,
             plan: std::sync::Mutex::default(),
+            forest: std::sync::Mutex::default(),
         }))
     }
 
@@ -328,6 +329,8 @@ pub struct Processor {
     _lock: ProcessorLock,
     /// How many entries the next run tries
     plan: std::sync::Mutex<Planner>,
+    /// What each leaf of a tree holds ([`crate::tree`])
+    forest: std::sync::Mutex<crate::tree::forest::Forest>,
 }
 
 impl Processor {
@@ -487,6 +490,7 @@ mod stop;
 mod supervise;
 #[cfg(test)]
 mod tests;
+mod tree;
 mod watchdog;
 
 use page::page_of;

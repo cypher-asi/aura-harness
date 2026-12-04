@@ -59,6 +59,7 @@ fn outline(block: &ChatBlock) -> Vec<String> {
             Element::Error(spans) => format!("error {}", text(spans)),
             Element::Meta(meta) => format!("meta {meta}"),
             Element::Mono(lines) => format!("mono {}", lines.len()),
+            Element::PlanCard(card) => format!("plan {} {}", card.label(), card.title),
         })
         .collect()
 }

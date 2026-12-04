@@ -10,10 +10,11 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 /// Messages grouped into blocks: consecutive agent steps share one, and so
-/// do consecutive notices.
+/// do consecutive notices. A plan card is a block of its own.
 pub(super) fn block_runs(messages: &[&Message]) -> Vec<Range<usize>> {
     let mut runs: Vec<Range<usize>> = Vec::new();
-    let is_activity = |i: usize| messages[i].activity_step().is_some();
+    let is_activity =
+        |i: usize| messages[i].activity_step().is_some() && super::plan_card(messages[i]).is_none();
     let is_notice = |i: usize| is_notice(messages[i]);
     for i in 0..messages.len() {
         match runs.last_mut() {

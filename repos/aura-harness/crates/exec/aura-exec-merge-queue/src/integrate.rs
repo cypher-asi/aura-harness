@@ -41,6 +41,7 @@ use crate::lease::{Ownership, RemoteLease};
 use crate::report::{Failure, FailureKind, Hold};
 use crate::stale_locks::LockScope;
 use crate::state::RunOutcome;
+use crate::tree::{Round, RoundOutcome};
 use async_trait::async_trait;
 use std::sync::Arc;
 
@@ -59,6 +60,7 @@ mod pull_request;
 mod remote;
 mod run;
 mod stamp;
+mod tree;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
@@ -108,6 +110,17 @@ pub trait Integrator: Send + Sync {
     async fn integrate_pipeline(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
         self.integrate_batch(entries.get(..segment).unwrap_or(entries))
             .await
+    }
+
+    /// Most leaves of a tree ([`crate::tree`]); 1, no tree, unless the
+    /// integrator has check workers.
+    async fn tree_limit(&self) -> usize {
+        1
+    }
+
+    /// Run one round of a tree; by default it judges nothing.
+    async fn integrate_round(&self, round: &Round) -> RoundOutcome {
+        RoundOutcome::untested(round)
     }
 
     /// Whether this queue may land now, taking or renewing its landing
@@ -382,6 +395,14 @@ impl Integrator for GitIntegrator {
 
     async fn integrate_pipeline(&self, entries: &[MergeEntry], segment: usize) -> BatchOutcome {
         self.land_pipeline(entries, segment).await
+    }
+
+    async fn tree_limit(&self) -> usize {
+        self.configured_batch().await.2
+    }
+
+    async fn integrate_round(&self, round: &Round) -> RoundOutcome {
+        self.land_round(round).await
     }
 
     async fn push_access(&self) -> Option<Hold> {

@@ -87,6 +87,7 @@ mod panel_borders;
 mod panel_buttons;
 mod placement_switch;
 mod plan_badge;
+mod plan_card;
 mod plan_fallback;
 mod record_info;
 mod reply_footer;

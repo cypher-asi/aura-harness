@@ -66,6 +66,7 @@ mod panes;
 pub(crate) mod paste;
 mod pending;
 mod plan_bar;
+mod plan_card;
 mod plan_doc;
 pub mod plans;
 mod policies;
@@ -290,6 +291,8 @@ pub enum AppState {
     ShowingContext,
     /// The channel form is open, making or editing a channel
     ChannelForm,
+    /// A plan the chat's plan card opened is shown over the screen
+    ShowingPlan,
 }
 
 /// Main application struct managing UI state.

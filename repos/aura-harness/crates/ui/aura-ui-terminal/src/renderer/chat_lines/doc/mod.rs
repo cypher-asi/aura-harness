@@ -21,6 +21,7 @@ mod source;
 #[cfg(test)]
 mod tests;
 
+use super::plan_card;
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
 use crate::app::CodeCopyHit;
@@ -130,6 +131,8 @@ impl DocBuilder {
 /// text or a run of notices, whose web addresses stay links.
 fn role_of(members: &[&Message]) -> BlockRole {
     match members {
+        // A plan card is the agent's, drawn as a card rather than rows.
+        [message] if plan_card(message).is_some() => BlockRole::Agent,
         // A notice the harness gave the agent reads as the harness's.
         [message] if message.harness_notice().is_some() => BlockRole::System,
         [message] if !is_rows(message) => match message.role() {
@@ -175,9 +178,18 @@ fn build_block(
             user: heading.user,
         })
         .collect();
+    let card = match source.members {
+        [message] => plan_card(message),
+        _ => None,
+    };
     let links = match (role, source.members) {
         (BlockRole::Rows, _) | (_, []) => {
             elements.push(Element::Mono(source.rows.to_vec()));
+            Vec::new()
+        }
+        _ if card.is_some() => {
+            elements.extend(card.map(Element::PlanCard));
+            elements.extend(source.meta.clone().map(Element::Meta));
             Vec::new()
         }
         (_, [message, ..]) => {
