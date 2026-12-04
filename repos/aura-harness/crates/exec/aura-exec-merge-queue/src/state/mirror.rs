@@ -10,7 +10,9 @@
 //!   runner named every entry, keeps it ([`Imported::kept_ids`]); a newer
 //!   push the runner is yet to get keeps the hub's provisional id.
 //! - The runner's run shows as running, marked [`MergeEntry::tested_by`],
-//!   with when it started; the hub's processor never recovers it, and
+//!   with when it started, and keeps the mark once it finished there, so
+//!   a landing of the runner's never reads as this computer's; the hub's
+//!   processor never recovers it, and
 //!   puts it back to wait only when it lands itself
 //!   ([`QueueState::take_back_mirrored_runs`]). The hub finishes it only
 //!   once the target holds its head and the runner still reports it
@@ -139,7 +141,7 @@ impl QueueState {
             imported.kept_ids.push((fresh.clone(), theirs.id.clone()));
             theirs.id = fresh;
         }
-        theirs.tested_by = (theirs.status == MergeStatus::Running).then(|| owner.to_string());
+        theirs.tested_by = ran_there(&theirs).then(|| owner.to_string());
         let id = theirs.id.clone();
         imported.added.push(id.clone());
         self.entries.push(theirs);
@@ -187,13 +189,16 @@ impl QueueState {
         note: String,
         now: DateTime<Utc>,
     ) -> Option<MergeEntry> {
-        let entry = self.entries.iter_mut().find(|entry| {
+        let mirrored = self.entries.iter().any(|entry| {
             &entry.id == id
                 && entry.head == head
                 && entry.status == MergeStatus::Running
                 && entry.tested_by.is_some()
-        })?;
-        entry.tested_by = None;
+        });
+        if !mirrored {
+            return None;
+        }
+        // It ran on the runner: it keeps naming it once it is finished.
         let outcome = RunOutcome::Merged {
             merged: merged.to_string(),
             note,
@@ -265,7 +270,7 @@ fn is_newer_push(ours: &MergeEntry, theirs: &MergeEntry) -> bool {
 
 /// `theirs` as this queue keeps it in place of `ours`: under our id, with
 /// our recorded files and origin when it has none, marked as tested by
-/// `owner` while it runs.
+/// `owner` while it runs and once it finished after running there.
 fn as_mirrored(theirs: MergeEntry, ours: &MergeEntry, owner: &str) -> MergeEntry {
     let mut mirrored = MergeEntry {
         id: ours.id.clone(),
@@ -277,8 +282,19 @@ fn as_mirrored(theirs: MergeEntry, ours: &MergeEntry, owner: &str) -> MergeEntry
     if mirrored.origin.agent.is_none() && ours.origin.agent.is_some() {
         mirrored.origin.clone_from(&ours.origin);
     }
-    mirrored.tested_by = (mirrored.status == MergeStatus::Running).then(|| owner.to_string());
+    mirrored.tested_by = ran_there(&mirrored).then(|| owner.to_string());
     mirrored
+}
+
+/// Whether the runner's record `theirs` is a run there: one under way,
+/// or one that finished after it started. A waiting entry, or one
+/// finished without running (cancelled, superseded), ran nowhere.
+fn ran_there(theirs: &MergeEntry) -> bool {
+    match theirs.status {
+        MergeStatus::Running => true,
+        MergeStatus::Merged | MergeStatus::Failed => theirs.started_at.is_some(),
+        MergeStatus::Queued => false,
+    }
 }
 
 /// Put a mirrored run back to wait at `now`, uncharged.

@@ -160,6 +160,7 @@ impl QueueState {
         entry.parked_at = None;
         entry.failure = None;
         entry.attempts = 0;
+        entry.tested_by = None;
         entry.updated_at = Some(now);
         entry.detail = Some(format!("queued again by {by}"));
         self.entries.push(entry.clone());

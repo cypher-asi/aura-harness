@@ -446,13 +446,15 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
     }
 }
 
-/// Start `entry` at `now`: running, one attempt more.
+/// Start `entry` at `now`: running, one attempt more, in this queue's own
+/// processor (no longer an entry another queue tested).
 fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
     entry.status = MergeStatus::Running;
     entry.started_at = Some(now);
     entry.updated_at = Some(now);
     entry.attempts += 1;
     entry.detail = None;
+    entry.tested_by = None;
 }
 
 mod actions;

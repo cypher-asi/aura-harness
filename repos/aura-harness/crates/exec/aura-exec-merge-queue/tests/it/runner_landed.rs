@@ -134,7 +134,7 @@ async fn a_run_the_runner_landed_but_never_reported_is_merged_on_the_hub() {
         Some(merge.as_str()),
         "the merge, not the tip"
     );
-    assert_eq!(landed.tested_by, None);
+    assert_eq!(landed.tested_by.as_deref(), Some(OWNER), "it ran there");
     let detail = landed.detail.clone().unwrap_or_default();
     assert!(detail.contains("never reported"), "{detail}");
     let finished = std::iter::from_fn(|| events.try_recv().ok())
