@@ -468,7 +468,7 @@ build = "cargo build --workspace"  # "" turns the build check off
 test = "cargo test --workspace"    # "" turns the test check off
 check_timeout_secs = 3600
 land = "auto"                      # through the PR (default); "pull_request" requires it; "push" merges straight into the target
-batch = 1                          # entries tested together: 1 (the default) = one at a time; at most 8
+batch = 1                          # entries tested together: 1 (the default) = one at a time; at most 8 (this repo: 4)
 ```
 
 By default each entry is built and tested on its own, merged with the
@@ -476,7 +476,14 @@ latest target, and lands only once its own checks pass; then the next
 one starts. With `batch` above 1, the queue tests up to that many waiting entries as
 one combined merge, lands them together at exactly the tested commit, and
 narrows a failing batch down until its culprit fails on its own, so only
-that entry is failed and reported. Checks get the target commit the merge
+that entry is failed and reported. A failing batch lands nothing and
+charges no entry an attempt; once its culprit is out, the entries around
+it are tested together again and land, so a passing entry is never stuck
+behind a failing one. Conflicts, moved branches and closed PRs cut a
+batch before it is tested; a broken target or a flaky test is diagnosed
+before bisection, as for one entry. This repo runs `batch = 4`
+(2026-12-03): the size is read from the target at each step, so a change
+takes effect once it lands, with no restart. Checks get the target commit the merge
 is onto as `AURA_QUEUE_BASE`. See
 [merge-queue-runner.md §7](../repos/aura-harness/docs/merge-queue-runner.md#7-batching). Hubs from
 before batching reject a `batch` key, so set it only once every hub that
@@ -1389,7 +1396,7 @@ an urgent message or notice adds `· urgent`, and the header counts
 | Is each entry gated on build and tests? | Yes. Configured or inferred build and test must pass on the exact commit that lands. A repo with nothing to check merges unchecked, and says so. |
 | How many processors? | One per repo, enforced in the process and across processes, and on the repo's remote by the landing lease. |
 | Where does the queue run? | On a cloud runner, one boxd machine per repo, for a repo on GitHub once a boxd key is set; merges wait for it rather than land on the user's machine, until the user stops it. `AURA_QUEUE_RUNNER=0`, or a repo off GitHub, keeps it on the user's machine. |
-| Tested together or one at a time? | One at a time: each entry lands only once its own checks pass. `batch` in `.aura/merge-queue.toml` tests several together. |
+| Tested together or one at a time? | One at a time by default: each entry lands only once its own checks pass. `batch` in `.aura/merge-queue.toml` tests several together; this repo sets `batch = 4`, so up to four waiting entries are tested as one merge and land together, and a failing batch lands nothing and is halved until its culprit fails alone. |
 | What happens on failure? | The entry is marked failed with its reason, and the reason goes to the owning agent, which is prompted to fix and re-ship. It also shows in the channel's QUEUE tab. |
 | Which branches are protected? | `main` and `master`. Agents can never push them. |
 | What does a new cloud machine start on? | The hub's HEAD, never its uncommitted changes, with GitHub's latest merge queue target (`main` by default) merged on top. If the merge isn't clean, it starts on the hub's commits alone and says why. |
