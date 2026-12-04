@@ -340,5 +340,7 @@ pub(super) fn chat_of<'a>(
         hovered_link: with.hovered_link,
         input,
         now: with.now,
+        // The painter sets it from the fold it paints with.
+        edge: None,
     })
 }

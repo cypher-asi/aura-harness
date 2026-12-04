@@ -29,6 +29,15 @@ found:
 - **Native chat block**: the desktop's own chat folds a block of steps
   (`ChatAction::ToggleGroup`) with the same motion, in `chat/fold.rs`.
 
+The desktop paints the chat's conversation itself, not in the grid's
+rows, so a fold of a drawer under the chat (the to-do drawer, QUEUE)
+does not move it with the rows. Instead the chat rides on the drawer:
+its bottom edge is the drawer's top border as the fold draws it each
+frame (`paint::fold::row_shift`), and the conversation moves from where
+it was painted before the click to where it now rests, on the same
+motion (`chat/paint/ride.rs`). A chat at its end keeps its newest
+message right on the drawer the whole way.
+
 The terminal UI draws in whole cells, so it switches at once. It shares
 the code that draws and records every collapsible below; only the motion
 is the desktop's. Folds done from the keyboard (`Ctrl+O`, Space, Enter,
@@ -93,3 +102,6 @@ motion or none:
   `chat_folds.rs` and `chat/fold/tests.rs`: MEMBERS, INFO, the drawers,
   an agent with subagents, the chat's lists and the native chat's
   groups.
+- `aura-desktop` `shell/pointer/tests/drawer_push.rs`: the native chat
+  riding on the to-do drawer as it closes and opens, at its end and
+  scrolled up.

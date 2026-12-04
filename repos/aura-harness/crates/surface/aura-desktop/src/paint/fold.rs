@@ -15,6 +15,11 @@
 //! ([`Fold::was_tops`]), not from where this frame would put them: a list
 //! whose rows change height with it, as a band does when headings come
 //! or go, starts from exactly what was on screen.
+//!
+//! The native chat is painted by the window, not in these rows: its
+//! bottom edge rides on the row under its body instead, as far as
+//! [`row_shift`] says that row is drawn from where it is now
+//! (`chat::paint::ride`).
 
 use super::{bands, View};
 use crate::geom::{Point, Rectangle};
@@ -42,6 +47,8 @@ pub struct Fold<'a> {
     pub was_tops: &'a [i32],
     /// How far along it is: 0 as before the click, 1 as now
     pub at: f32,
+    /// The motion it runs on, which tells one fold from the next
+    pub motion: aura_ui::design::FoldMotion,
 }
 
 /// Draw `quads`, just painted for `view`, `fold.at` of the way from the
@@ -111,6 +118,30 @@ impl Ink {
             .clone()
             .any(|index| inked.get(index).copied().unwrap_or(false))
     }
+}
+
+/// How many pixels lower than this frame puts it `fold` draws grid row
+/// `at.y`, as its quads are moved: `None` when the row is outside the
+/// fold's rows or `at.x` outside its columns, or the row is not one both
+/// frames have.
+pub(crate) fn row_shift(
+    view: &View<'_>,
+    fold: &Fold<'_>,
+    at: ratatui::layout::Position,
+) -> Option<i32> {
+    if !fold.columns.contains(&usize::from(at.x)) || !fold.rows.contains(&at.y) {
+        return None;
+    }
+    let lines = Lines::new(view, &fold.columns, fold.rows.clone())?;
+    let old = Before::new(fold.was_tops, &lines);
+    let index = usize::from(at.y - fold.rows.start);
+    let pair = (pairs(fold, &lines, &old).into_iter()).find(|&(_, is)| is == index)?;
+    let shifts = Shifts {
+        lines: &lines,
+        old: &old,
+        ahead: 1.0 - fold.at.clamp(0.0, 1.0),
+    };
+    Some(shifts.of(pair))
 }
 
 /// Where `view` paints `rows` inside `columns`: each one's top, then the

@@ -73,6 +73,7 @@ pub(super) fn paint_hovering(
         hovered_link: hovered,
         input: None,
         now: std::time::Instant::now(),
+        edge: None,
     };
     let mut out = Layers::default();
     let origin = Point::new(0.0, 0.0);
@@ -236,6 +237,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         hovered_link: None,
         input: None,
         now: std::time::Instant::now(),
+        edge: None,
     };
     let mut out = Layers::default();
     let mut text = TextSystem::new();

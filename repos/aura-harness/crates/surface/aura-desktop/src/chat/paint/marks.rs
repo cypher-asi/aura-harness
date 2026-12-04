@@ -1,0 +1,113 @@
+//! What the native chat lights over its blocks: the block a jump landed
+//! on, the text selected and the link under the pointer.
+
+use super::super::hover::underline_link;
+use super::super::look::ChatColors;
+use super::super::select::{ink_selected, light};
+use super::{ChatCanvas, ChatPainter};
+use crate::scene::{Layers, Quad};
+use aura_ui_terminal::view::chat::HostedChat;
+
+/// Pixels the light of a block a jump landed on reaches past it, and how
+/// opaque it is.
+const FLASH_MARGIN: f32 = 6.0;
+const FLASH_ALPHA: u8 = 48;
+
+impl ChatPainter {
+    /// Light the block a jump just landed on, under its text.
+    pub(super) fn flash(
+        &self,
+        (view, colors): (&HostedChat, ChatColors),
+        placed: &[(u64, f32)],
+        drawn: &mut Layers,
+    ) {
+        let Some(id) = view.flash else {
+            return;
+        };
+        let Some((kept, top)) = (placed.iter())
+            .find(|(placed, _)| *placed == id)
+            .and_then(|(id, top)| Some((self.blocks.get(id)?, *top)))
+        else {
+            return;
+        };
+        let [r, g, b, _] = colors.accent;
+        let (left, width) = (f32::from_bits(kept.frame.0), f32::from_bits(kept.frame.1));
+        let (x0, x1) = (left - FLASH_MARGIN, left + width + FLASH_MARGIN);
+        let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
+        let band = Quad::solid(x0, y0, x1, y1, [r, g, b, FLASH_ALPHA]);
+        drawn.under.extend(band.map(|quad| quad.rounded(6)));
+    }
+
+    /// Fill the selected text of the blocks on screen with the accent,
+    /// under the text, and ink its glyphs to read on it.
+    pub(super) fn light(
+        &self,
+        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
+        placed: &[(u64, f32)],
+        drawn: &mut Layers,
+    ) {
+        let Some((first, last)) = canvas.selection.filter(|(first, last)| first != last) else {
+            return;
+        };
+        let blocks = &view.doc.blocks;
+        let place = |id: u64| blocks.iter().position(|block| block.id == id);
+        let (Some(from), Some(to)) = (place(first.block), place(last.block)) else {
+            return;
+        };
+        let color = canvas.colors.accent;
+        let shaded = drawn.under.len();
+        let mut at = 0;
+        for (id, top) in placed {
+            // The blocks on screen come in the doc's order.
+            let Some(index) = (blocks.iter().skip(at).position(|block| block.id == *id))
+                .map(|index| index + at)
+                .or_else(|| place(*id))
+            else {
+                continue;
+            };
+            at = index;
+            if let Some(kept) = self.blocks.get(id) {
+                let order = (index.cmp(&from), index.cmp(&to));
+                let spots = &kept.painted.spots;
+                light(
+                    spots,
+                    (*id, top.round()),
+                    (first, last),
+                    order,
+                    (color, &mut drawn.under),
+                );
+            }
+        }
+        let shades = drawn.under.get(shaded..).unwrap_or_default();
+        ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
+    }
+
+    /// Underline the link under the pointer, when its block is on screen
+    /// and no group of steps is folding (the blocks move under it then).
+    pub(super) fn underline(
+        &self,
+        canvas: &ChatCanvas<'_>,
+        (placed, font_size): (&[(u64, f32)], f32),
+        drawn: &mut Layers,
+    ) {
+        let Some((id, link)) = canvas.hovered_link else {
+            return;
+        };
+        if self.folds.active(canvas.now) {
+            return;
+        }
+        let Some((kept, top)) = (placed.iter())
+            .find(|(placed, _)| *placed == id)
+            .and_then(|(id, top)| Some((self.blocks.get(id)?, top.round())))
+        else {
+            return;
+        };
+        let thickness = crate::theme::underline_thickness(font_size);
+        underline_link(
+            &kept.painted.spots,
+            (top, link),
+            thickness,
+            &mut drawn.under,
+        );
+    }
+}

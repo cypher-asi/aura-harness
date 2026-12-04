@@ -16,6 +16,7 @@ mod chat;
 mod chat_folds;
 mod chat_select;
 mod dock;
+mod drawer_push;
 mod fold_motion;
 mod fold_samples;
 mod list_folds;

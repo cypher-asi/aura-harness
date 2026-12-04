@@ -24,10 +24,12 @@ mod bands;
 mod bleed;
 mod brush;
 mod cells;
+mod chat_edge;
 mod fold;
 mod motion;
 mod notice;
 pub mod panels;
+mod text_slide;
 
 #[cfg(test)]
 pub(crate) use bands::band_row_span;
@@ -50,6 +52,7 @@ use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
 use std::ops::Range;
+use text_slide::{blank_span, text_slide};
 
 /// What one frame shows.
 pub struct View<'a> {
@@ -180,6 +183,7 @@ impl Painter {
         if let Some(fold) = view.fold.as_ref() {
             fold::apply(&mut self.scene.quads, view, fold);
         }
+        self.add_riding();
         &self.scene
     }
 
@@ -234,7 +238,8 @@ impl Painter {
             canvas.quads(brush.text, metrics, grid, &mut self.frame);
         }
         if let Some(chat) = &view.chat {
-            (self.chat).paint(chat, (brush.text, metrics, palette), grid, &mut self.frame);
+            let chat = chat_edge::riding(view, chat);
+            (self.chat).paint(&chat, (brush.text, metrics, palette), grid, &mut self.frame);
         } else {
             self.chat.forget_frame();
         }
@@ -443,31 +448,6 @@ impl Painter {
         self.frame
             .extend_clipped(&self.scratch, top, top..top + height);
     }
-}
-
-/// The status line sliding through `columns` of screen row `y`.
-fn text_slide<'a>(
-    slides: &'a [TextSlide],
-    y: u16,
-    columns: &Range<usize>,
-) -> Option<&'a TextSlide> {
-    slides.iter().find(|slide| {
-        slide.y == y
-            && columns.start < usize::from(slide.x.saturating_add(slide.width))
-            && usize::from(slide.x) < columns.end
-    })
-}
-
-/// `cells` with the sliding line's columns blank, so its resting glyphs
-/// are not drawn under the swipe.
-fn blank_span(cells: &[Cell], slide: &TextSlide) -> Vec<Cell> {
-    let mut blank = cells.to_vec();
-    let start = usize::from(slide.x).min(blank.len());
-    let end = (start + usize::from(slide.width)).min(blank.len());
-    for cell in &mut blank[start..end] {
-        cell.set_symbol(" ");
-    }
-    blank
 }
 
 /// A sliding body: its cells, how many pixels up it is drawn, and the

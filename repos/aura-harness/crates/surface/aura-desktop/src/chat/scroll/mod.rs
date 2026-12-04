@@ -31,6 +31,12 @@
 //! It stays on its anchor however its blocks end, so the message neither
 //! drops to the bottom while the reply is short nor follows the end as it
 //! grows (`aura-ui-terminal/src/app/sent_top.rs`).
+//!
+//! While a drawer under the chat opens or closes, the chat is drawn
+//! higher or lower than it is placed (`chat::paint::ride`), so more of it
+//! shows above its top or below its bottom: [`Scroll::above`] and
+//! [`Scroll::below`] take in the blocks there too, without moving any
+//! block placed without them.
 
 use super::look::Spacing;
 use aura_ui_terminal::view::chat::{ChatAnchor, ChatBlock, HostedChat};
@@ -48,6 +54,10 @@ pub struct Scroll {
     /// Pixels of a grid row the chat is drawn higher than its rows say,
     /// the glide's slide
     pub slide: f32,
+    /// Pixels over the top and under the bottom whose blocks are placed
+    /// too, as they show while the chat is drawn lower or higher
+    pub above: f32,
+    pub below: f32,
 }
 
 /// Blocks on screen with the top of each, in order.
@@ -69,7 +79,11 @@ pub fn place(
     let Some((first, anchor)) = anchor else {
         return follow(blocks, space, scroll, height_of).0;
     };
-    let (placed, end) = from_anchor(blocks, space, scroll, (first, anchor), height_of);
+    let (mut placed, end) = from_anchor(blocks, space, scroll, (first, anchor), height_of);
+    let over = over_anchor(blocks, space, scroll, (first, placed.first()), height_of);
+    if !over.is_empty() {
+        placed.splice(0..0, over);
+    }
     if end >= scroll.bottom || view.held {
         return placed;
     }
@@ -106,11 +120,38 @@ fn from_anchor(
         let height = height_of(block);
         placed.push((block.id, y));
         y += height;
-        if y >= scroll.bottom {
+        if y >= scroll.bottom + scroll.below {
             break;
         }
     }
     (placed, y)
+}
+
+/// The blocks over the anchor block `first`, placed at its top, that
+/// show as far up as [`Scroll::above`] reaches over the top; none without
+/// that reach.
+fn over_anchor(
+    blocks: &[Arc<ChatBlock>],
+    space: Spacing,
+    scroll: Scroll,
+    (first, placed): (usize, Option<&(u64, f32)>),
+    height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
+) -> Placed {
+    let Some(&(_, mut y)) = placed.filter(|_| scroll.above > 0.0) else {
+        return Vec::new();
+    };
+    let reach = scroll.top - scroll.above;
+    let mut over = Vec::new();
+    // Each block but the doc's first has its gap above it.
+    for block in blocks.get(..first).unwrap_or_default().iter().rev() {
+        if y <= reach {
+            break;
+        }
+        y -= space.gap + height_of(block);
+        over.push((block.id, y));
+    }
+    over.reverse();
+    over
 }
 
 /// The blocks as the chat follows its end, and where the end is: the
@@ -122,7 +163,8 @@ fn follow(
     scroll: Scroll,
     height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> (Placed, f32) {
-    let mut placed = from_end(blocks, space, scroll.top, scroll.bottom, height_of);
+    let reach = scroll.top - scroll.above.max(0.0);
+    let mut placed = from_end(blocks, space, reach, scroll.bottom, height_of);
     let short = placed.len() == blocks.len();
     let lift = match placed.first() {
         Some((_, first)) if short => (first - scroll.top).max(0.0),
