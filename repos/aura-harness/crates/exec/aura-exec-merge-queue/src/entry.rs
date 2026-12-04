@@ -290,6 +290,18 @@ impl MergeEntry {
             .unwrap_or(self.enqueued_at)
     }
 
+    /// When it last changed: its last update, else when it finished,
+    /// else when it started, else when it was queued. Both the QUEUE tab
+    /// and `queue_status` list entries by it, newest first, so an old
+    /// entry the cloud runner just started or landed comes first.
+    #[must_use]
+    pub fn changed_at(&self) -> DateTime<Utc> {
+        self.updated_at
+            .or(self.finished_at)
+            .or(self.started_at)
+            .unwrap_or(self.enqueued_at)
+    }
+
     /// Short form of `head`, for messages.
     #[must_use]
     pub fn short_head(&self) -> &str {

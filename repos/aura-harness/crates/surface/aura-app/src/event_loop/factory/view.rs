@@ -5,8 +5,10 @@ use aura_ui::events::{MergeEntryView, MergeQueueView, MergeStateView};
 
 /// The view of `entries` (oldest first) of the queue of the repo at
 /// `repo`, merging into `target`, with `older` finished merges not in
-/// them and the repo's page on GitHub, `web`: newest first, each open
-/// entry with the work it overlaps ([`super::overlap::entry_overlaps`]).
+/// them and the repo's page on GitHub, `web`: the entry that changed
+/// last first, as `queue_status` lists them ([`MergeEntry::changed_at`]),
+/// each open entry with the work it overlaps
+/// ([`super::overlap::entry_overlaps`]).
 pub(crate) fn queue_view(
     target: &str,
     repo: &str,
@@ -15,9 +17,12 @@ pub(crate) fn queue_view(
     web: Option<String>,
 ) -> MergeQueueView {
     let mut overlaps = super::overlap::entry_overlaps(entries, repo);
-    let entries = entries
-        .iter()
-        .rev()
+    let mut newest: Vec<&MergeEntry> = entries.iter().rev().collect();
+    // Stable: entries that changed at the same time keep the newest
+    // place in the queue first.
+    newest.sort_by_key(|entry| std::cmp::Reverse(entry.changed_at()));
+    let entries = newest
+        .into_iter()
         .map(|entry| {
             let mut view = entry_view(entry);
             view.overlaps = overlaps.remove(&entry.id).unwrap_or_default();
@@ -61,6 +66,7 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         queued_at: entry.enqueued_at.to_rfc3339(),
         started_at: entry.started_at.map(|at| at.to_rfc3339()),
         finished_at: entry.finished_at.map(|at| at.to_rfc3339()),
+        changed_at: Some(entry.changed_at().to_rfc3339()),
         attempts: entry.attempts,
         detail: entry.detail.clone(),
         merged: entry
@@ -264,5 +270,47 @@ mod tests {
         let view = queue_view("main", "/repo", &state.entries, 0, None);
         assert_eq!(view.entries[0].state, MergeStateView::Merged);
         assert_eq!(view.entries[1].state, MergeStateView::Superseded);
+    }
+
+    #[test]
+    fn an_older_entry_the_runner_tests_or_lands_is_listed_first() {
+        let at = |s: i64| chrono::DateTime::from_timestamp(1_700_000_000 + s, 0).unwrap();
+        let mut state = QueueState::default();
+        for (branch, queued) in [("aura/old", at(0)), ("aura/new", at(10))] {
+            let push = QueuedPush {
+                branch: branch.to_string(),
+                head: format!("{branch}-head"),
+                remote: Some("origin".to_string()),
+            };
+            let origin = Origin::default();
+            state.enqueue(MergeRequest { push, origin }, queued);
+        }
+        let first = state.claim_next(at(20)).unwrap().id;
+        let order = |state: &QueueState| -> Vec<(String, MergeStateView)> {
+            let view = queue_view("main", "/repo", &state.entries, 0, None);
+            (view.entries.iter())
+                .map(|entry| (entry.branch.clone(), entry.state))
+                .collect()
+        };
+        assert_eq!(
+            order(&state),
+            [
+                ("aura/old".to_string(), MergeStateView::Running),
+                ("aura/new".to_string(), MergeStateView::Queued),
+            ],
+            "the entry under test first, as queue_status lists it"
+        );
+        let landed = aura_exec_merge_queue::RunOutcome::Merged {
+            merged: "m".to_string(),
+            note: String::new(),
+            pr: None,
+        };
+        state.finish(&first, landed, at(30));
+        let view = queue_view("main", "/repo", &state.entries, 0, None);
+        assert_eq!(view.entries[0].branch, "aura/old", "its landing first");
+        assert_eq!(
+            view.entries[0].changed_at.as_deref(),
+            Some(at(30).to_rfc3339().as_str())
+        );
     }
 }

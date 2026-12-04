@@ -2,10 +2,12 @@
 //! newest first, each a list item of [`QUEUE_ROWS`] rows, as MEMBERS
 //! lists its members (see `renderer::channel_queue`).
 //!
-//! The merges are listed under the day each was queued on, a heading
-//! that folds the day (see `queue_rows`). The wheel scrolls the list. A
-//! click on an entry off its links highlights it and opens it in full in
-//! a panel over the chat (see `entry_panel`), the list staying beside it.
+//! The merges are listed by when each last changed, newest first, as the
+//! coordinator's `queue_status` lists them, under the day of that change,
+//! a heading that folds the day (see `queue_rows`). The wheel scrolls the
+//! list. A click on an entry off its links highlights it and opens it in
+//! full in a panel over the chat (see `entry_panel`), the list staying
+//! beside it.
 //!
 //! What can be done to an entry by hand ([`entry_actions`]) is a link on
 //! its first row while the pointer is on it, and in its detail: requeue

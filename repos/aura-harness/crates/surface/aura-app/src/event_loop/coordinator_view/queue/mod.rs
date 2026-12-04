@@ -45,15 +45,6 @@ pub(crate) fn state_of(entry: &MergeEntry) -> &'static str {
     }
 }
 
-/// When `entry` last changed.
-fn changed_at(entry: &MergeEntry) -> DateTime<Utc> {
-    entry
-        .updated_at
-        .or(entry.finished_at)
-        .or(entry.started_at)
-        .unwrap_or(entry.enqueued_at)
-}
-
 /// The first 8 characters of `sha`.
 fn short(sha: &str) -> String {
     sha.chars().take(8).collect()
@@ -115,11 +106,11 @@ pub(crate) fn queue_status(
     now: DateTime<Utc>,
 ) -> Value {
     let mut newest: Vec<&MergeEntry> = page.entries.iter().collect();
-    newest.sort_by_key(|entry| std::cmp::Reverse(changed_at(entry)));
+    newest.sort_by_key(|entry| std::cmp::Reverse(entry.changed_at()));
     let matching: Vec<&MergeEntry> = newest
         .iter()
         .copied()
-        .filter(|entry| query.since.is_none_or(|since| changed_at(entry) >= since))
+        .filter(|entry| query.since.is_none_or(|since| entry.changed_at() >= since))
         .filter(|entry| {
             query
                 .state
