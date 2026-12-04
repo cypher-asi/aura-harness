@@ -93,6 +93,7 @@ mod placement_switch;
 mod plan_badge;
 mod plan_card;
 mod plan_fallback;
+mod programmed_agents;
 mod record_info;
 mod reply_footer;
 mod roster;

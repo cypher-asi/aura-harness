@@ -50,6 +50,7 @@ mod plan_doc;
 mod plans;
 mod policies;
 mod processes;
+mod programmed;
 mod queue_panel;
 mod record_panel;
 mod repo_tab;

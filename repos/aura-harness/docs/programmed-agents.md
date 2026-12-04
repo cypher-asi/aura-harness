@@ -81,14 +81,18 @@ back; a queue without a cloud runner runs on this computer.
 
 ## Where they show
 
-- **AGENTS** (its instance rows land in a second change): each
-  programmed definition among the others, under it its instances, one row each with its state, label, title, place and code.
-  A click opens the instance: a merge runner with a channel opens its
-  runner panel (its runs' output, the log a member's chat would be),
+- **AGENTS**: each programmed definition among the others, marked with
+  the settings icon, and under it its instances, one row each with its
+  state's dot, label, title (a cloud one's after the cloud mark) and
+  code. A click opens the instance: a merge runner with a channel opens
+  its runner panel (its runs' output, the log a member's chat would be),
   anything else a panel with its state, place, start, title, error,
-  RECENT and log path.
+  RECENT and log path. A click on the definition opens its first
+  instance, or says how one starts. Right-click an instance for Open,
+  and Stop while it may be stopped.
 - **MEMBERS**: each channel lists, after its agents, its repo's merge
   runner and the supervisor, coded as their instances (`MRU1`, `SUP1`).
+  The runner's row opens its runner panel, the supervisor's its panel.
 - **HOST**: the MERGE QUEUE RUNNER rows stay, for the machine and its
   costs, each named by its instance's code (`MRU1 aura-harness`).
 

@@ -1,10 +1,11 @@
-//! The channel's system members on MEMBERS: the merge runner and the
+//! The programmed agents' instances on MEMBERS: the merge runner and the
 //! supervisor, listed after the agents with how each stands, opening no
-//! chat; the merge runner's opens its panel over the chat instead.
+//! chat; the merge runner's opens its runner panel over the chat instead,
+//! the supervisor's its instance's panel.
 
 use super::channels::channels_app;
 use super::*;
-use crate::events::{AgentSummary, ProgrammedAgent, UiCommand};
+use crate::events::{AgentSummary, ProgrammedAgent, ProgrammedInstance, UiCommand};
 
 /// `#zode` with a merge runner whose cloud runner can't be reached, and a
 /// supervisor that watches, after its agents.
@@ -62,7 +63,7 @@ fn system_members_follow_the_agents_saying_how_each_stands() {
 }
 
 #[test]
-fn the_merge_runners_row_opens_its_panel_over_the_chat_and_neither_opens_a_chat() {
+fn each_rows_panel_opens_over_the_chat_and_neither_opens_a_chat() {
     use crate::app::{PaneTab, SidePanelTab};
     use crate::events::UiEvent;
     use crossterm::event::{MouseButton, MouseEventKind};
@@ -80,10 +81,14 @@ fn the_merge_runners_row_opens_its_panel_over_the_chat_and_neither_opens_a_chat(
         let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
         mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
     };
+    let supervisor =
+        ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP1", "app", "desktop app");
+    app.process_command(UiCommand::SetProgrammedInstances(vec![supervisor]));
     click(&mut app, "supervisor");
     assert_eq!(app.side_tab(), SidePanelTab::ChannelMembers);
     assert_eq!(app.active_agent_id(), active);
     assert!(app.runner_panel().is_none());
+    assert_eq!(app.instance_panel(), Some("SUP1"), "its instance's panel");
     click(&mut app, "merge-runner");
     assert_eq!(app.side_tab(), SidePanelTab::ChannelMembers);
     assert_eq!(app.active_agent_id(), active);

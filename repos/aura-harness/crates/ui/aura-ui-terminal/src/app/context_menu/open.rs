@@ -66,6 +66,7 @@ impl App {
             MenuItem::Edit => "Edit…",
             MenuItem::Reload => "Reload",
             MenuItem::StopBench => "Stop benchmark",
+            MenuItem::Stop => "Stop",
             MenuItem::OpenAgent => "Open agent",
             MenuItem::ShowLog => "Show log",
             MenuItem::Kill => "Kill…",
