@@ -62,6 +62,7 @@ fn list_one_agent_per_app(app: &mut App) {
             name: "reviewer".to_string(),
             description: "Reviews changes".to_string(),
             abbreviation: None,
+            programmed: None,
         },
     ]));
     app.process_command(UiCommand::SetChannels(vec![ChannelSummary {

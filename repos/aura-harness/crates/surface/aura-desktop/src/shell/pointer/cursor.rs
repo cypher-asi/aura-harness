@@ -9,6 +9,9 @@ impl Shell {
     /// drags, a hand over a panel's tab, a link in the chat or an image's
     /// token in the input.
     pub fn cursor_icon(&self) -> CursorIcon {
+        if let Some(icon) = self.overview_cursor() {
+            return icon;
+        }
         let hover = self.chrome.hover();
         let divider = self.pointer.dragging.or(match hover {
             Some(chrome::Hit::Divider(divider)) => Some(divider),

@@ -48,6 +48,7 @@ pub(crate) mod plan_mode;
 pub(crate) mod policies;
 mod power_stop;
 pub(crate) mod processes;
+pub(crate) mod programmed;
 mod queue;
 pub(crate) mod record_ui;
 pub(crate) mod recover;

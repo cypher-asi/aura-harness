@@ -178,12 +178,14 @@ impl GitIntegrator {
             args.extend(specs.iter().map(String::as_str));
             self.remote_ok(&args).await?;
         }
-        self.resolve(&reference).await?.ok_or_else(|| {
+        let tip = self.resolve(&reference).await?.ok_or_else(|| {
             Stop::fail(
                 crate::report::FailureKind::Other,
                 format!("the target branch {target} does not exist"),
             )
-        })
+        })?;
+        self.facts().base = Some(tip.clone());
+        Ok(tip)
     }
 
     /// The commit `spec` names, if it names one.

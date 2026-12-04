@@ -199,6 +199,7 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::AddToProject(_)
         | HoverTarget::ArchiveAgent(_)
         | HoverTarget::DefinitionRow(_)
+        | HoverTarget::InstanceRow(_)
         | HoverTarget::ChannelRow(_)
         | HoverTarget::BenchRow(_)
         | HoverTarget::ArchivedRow(_)
@@ -240,6 +241,7 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
     match hover {
         HoverTarget::ProjectRow(index)
         | HoverTarget::DefinitionRow(index)
+        | HoverTarget::InstanceRow(index)
         | HoverTarget::ChannelRow(index)
         | HoverTarget::BenchRow(index)
         | HoverTarget::ArchivedRow(index)

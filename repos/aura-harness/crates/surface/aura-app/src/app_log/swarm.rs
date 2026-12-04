@@ -66,7 +66,7 @@ pub(crate) struct LoopWindow {
 /// Write swarm records to the journal in `home`, the resolved
 /// `AURA_HOME`, from now on, starting with an `app_start` record.
 pub(crate) fn open(home: &Path) {
-    if let Ok(journal) = Journal::open_keeping(path(home), KEEP) {
+    if let Ok(journal) = Journal::open_keeping(journal_path(home), KEEP) {
         if SWARM.set(journal).is_ok() {
             record(
                 "app_start",
@@ -80,14 +80,15 @@ pub(crate) fn open(home: &Path) {
     }
 }
 
-fn path(home: &Path) -> std::path::PathBuf {
+/// The swarm journal's path in `home`, the resolved `AURA_HOME`.
+pub(crate) fn journal_path(home: &Path) -> std::path::PathBuf {
     aura_config::app_log_path(home).with_file_name("swarm.jsonl")
 }
 
 /// Append one record to the journal in `home` from a process that runs
 /// no app: the desktop's supervisor, between the apps it starts.
 pub fn record_in(home: &Path, event: &str, fields: Value) {
-    if let Ok(journal) = Journal::open_keeping(path(home), KEEP) {
+    if let Ok(journal) = Journal::open_keeping(journal_path(home), KEEP) {
         journal.append(&line(event, fields));
     }
 }

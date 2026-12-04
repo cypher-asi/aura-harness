@@ -207,6 +207,8 @@ pub(crate) enum MenuTarget {
     Workflow(String),
     /// A permanent agent of AGENTS, by name
     Definition(String),
+    /// A programmed agent's instance in AGENTS, by its code
+    Instance(String),
     /// BENCH's list
     Bench,
     /// A member of the Kernel panel's MEMBERS tab, by agent id
@@ -278,6 +280,8 @@ pub(crate) enum MenuItem {
     Reload,
     /// Cancels the running benchmark
     StopBench,
+    /// Stops a programmed agent's instance
+    Stop,
     /// Shows the agent that started the process
     OpenAgent,
     ShowLog,

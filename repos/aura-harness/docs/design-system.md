@@ -171,6 +171,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   FILES, REPO, TRACE and TASKS in full and draws PROCESSES as an icon tab
   (`Icon::Activity`) so they fit; see the STYLEGUIDE's side panel bar for
   why that tab, and for the 42-column right column the desktop opens.
+- **Desktop overview** (`surface/aura-desktop/src/shell/overview/`): the
+  title bar's box left of `+` (an `icon_button_side` square, a grid of
+  four outlined squares, `selection` fill while open) zooms the window
+  out to a row of every desktop's thumbnail, the front one outlined in
+  `accent`, on a backdrop of `bg` toward `selection`. It opens, closes
+  and glides on `FoldMotion`. See `docs/desktop-overview.md`.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
   every foldable `ListHeading`, every item row with the fold chevron,
@@ -700,6 +706,15 @@ Decisions taken in the left panel:
   benchmark's state dot.
 - AGENTS' `@` and CHANNELS' `#` stay text marks in the icon column, in
   `muted`: they are not icons and the inventory did not list them.
+- A programmed agent's row in AGENTS (`merge-runner`, `supervisor`;
+  `docs/programmed-agents.md`) has `Icon::Settings` in the icon column
+  (`row_icon`) where an LLM agent has its `@`: the gear says its behavior
+  is code. Its instances hang one level in under it, single-line items
+  like the rest of AGENTS, with the status dots (`StatusDot`): running
+  `Ok`, idle `Waiting`, stuck `Failed` with the name in the failure
+  color, stopped `Off`. A one-line row has no cloud column, so a cloud
+  instance's detail starts with the cloud mark; its code ends the row in
+  the abbreviations' column.
 - The archive button shows the archive icon in a terminal too (`📦`, as
   the ARCHIVE tab does), where it showed `✕`. As a small button it is
   four columns, so it sits one column further from the name, and its

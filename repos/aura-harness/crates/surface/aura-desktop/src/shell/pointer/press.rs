@@ -9,7 +9,8 @@ use winit::event::MouseButton;
 
 impl Shell {
     /// A button went down on the tab bar: left picks a tab and starts
-    /// dragging it along the bar, opens a tab, hides or shows the right
+    /// dragging it along the bar, opens or closes the overview, opens a
+    /// tab, hides or shows the right
     /// column, minimizes or maximizes the window or opens the power menu,
     /// middle closes the tab under the pointer, and left on empty space
     /// moves the window, or maximizes it when pressed twice.
@@ -23,7 +24,13 @@ impl Shell {
             (Some(Hit::Tab(index)), MouseButton::Middle) => {
                 self.tabs.close(index);
             }
-            (Some(Hit::New), MouseButton::Left) => self.tabs.new_tab(),
+            (Some(Hit::Overview), MouseButton::Left) => self.toggle_overview(now),
+            (Some(Hit::New), MouseButton::Left) => {
+                // The folder is asked for in the desktop, not behind the
+                // overview.
+                self.close_overview(now);
+                self.tabs.new_tab();
+            }
             (Some(Hit::SideToggle), MouseButton::Left) => {
                 self.tabs.front_mut().tui.toggle_side_column();
             }

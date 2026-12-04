@@ -148,7 +148,7 @@ impl Shell {
         let started = Instant::now();
         // The cursor shows while typing.
         self.blink_from = now;
-        if !self.shortcut(press) {
+        if !self.overview_key(press, now) && !self.shortcut(press) {
             let text = typed(press.text.as_deref());
             for event in key_events(&press.plain, text, self.modifiers) {
                 if self.key_press(event) {
@@ -162,7 +162,7 @@ impl Shell {
 
     /// Window shortcuts a terminal emulator would handle itself: tabs,
     /// zoom, copy and paste. Whether `press` was one.
-    fn shortcut(&mut self, press: &Press) -> bool {
+    pub(super) fn shortcut(&mut self, press: &Press) -> bool {
         let m = self.modifiers;
         if m.control_key() && press.key == Key::Named(NamedKey::Tab) {
             if m.shift_key() {

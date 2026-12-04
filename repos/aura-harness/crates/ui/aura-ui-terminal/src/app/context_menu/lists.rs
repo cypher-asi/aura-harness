@@ -63,6 +63,7 @@ impl App {
         match (target, item) {
             (MenuTarget::Workflow(id), _) => self.run_workflow_item(item, &id),
             (MenuTarget::Definition(name), _) => self.run_definition_item(item, &name),
+            (MenuTarget::Instance(code), _) => self.run_instance_item(item, &code),
             (MenuTarget::Bench, _) => self.run_bench_item(item),
             (MenuTarget::Member(id), MenuItem::OpenChat) => self.open_member_chat(&id),
             (MenuTarget::Thread(id), MenuItem::Fold) => self.toggle_thread(&id),

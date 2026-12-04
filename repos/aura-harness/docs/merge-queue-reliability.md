@@ -34,11 +34,13 @@ would confirm it.
   `.aura/merge-queue.toml` has no `preship` line, so nothing runs. 19
   failures (13 the agent could have run, 6 stale bases) would have failed
   on the agent's machine instead. Today's batch (q1023) is one of them.
+  *Now on* (section 8).
 - **Verdict on reporting:** each *single* failure is reported well
   (reason, failing tests, output excerpt, conflicting files). But the
   report says *what* failed, not *why*: it can't tell the entry's bug
   from a broken main, a flake or the runner. Batch failures, bisection
-  rounds and app restarts leave no lasting record we can read. The
+  rounds and app restarts leave no lasting record we can read (fix 4
+  now records them, section 9). The
   queue's status on PRs has been missing since the runner took over.
 
 ## 2. Where the numbers come from
@@ -282,6 +284,17 @@ Three reporting bugs make the live picture worse; section 7 fixes them:
   there, waits, runs and lands, and the landing is announced. A failure
   or landing of the hub's own stays final.
 
+**Fixed by `aura/merge-queue-run-record-rus399`** (fix 4): the *batch
+interaction*, *app restart* and *cost* rows above. Every run is now one
+line of `merge-runs.jsonl` in the queue's folder: a single entry, a
+batch, a pipeline or a tree round, each bisection round numbered, and
+each run cut off by a planned stop, a crash, a restart or a stall. A
+line has the run's entries, base, tested merge and landed commit, its
+start, end and seconds per step, how it ended and whose fault that was.
+The runner sends its newest runs on the page the hub polls, the hub
+keeps a copy, and `queue_status` shows them as `recent_runs` with
+`run_stats`. Section 9 says how to read them.
+
 One more gap, found here: **the queue's commit status on PRs has been
 missing since 2026-12-04 03:25 UTC.** Before that, the app's queue set
 `aura/merge-queue` pending, success or failure on each head. The runner
@@ -298,9 +311,10 @@ setting for the user**, not code.
 - **Broken main**: rerunning the named tests on main at the failure's
   tip. Once diagnosis works (fix 2), the queue does this on every test
   failure.
-- **Batch failures and costs**: the runner's `merge-history.jsonl` and
-  tracing log. Fix 4 records each run so the next review can read it
-  from `queue_status`.
+- **Batch failures and costs**: done by fix 4. Each run, batch and
+  bisection round is in `merge-runs.jsonl` on the runner and its copy on
+  the hub, and in `queue_status` as `recent_runs` and `run_stats`
+  (section 9). Before fix 4 they were only in the runner's tracing log.
 - **Missing commit statuses**: the runner's warnings, or the App's
   permission page.
 
@@ -316,7 +330,7 @@ batch).
 | 1 | **Turn on the pre-ship check**: `preship = "bash .aura/queue-check.sh test"`. A pre-ship that times out or can't run lets the ship go on with a warning; only a real failure blocks. | Could-have-run and stale base: 19 (19%), each a batch plus its split now | One config line and a small change | RUS391 (this task) |
 | 2 | **Make diagnosis work with script checks**: rerun the whole check on the merge (flaky), then the failing tests on plain main, with the same crate selection (broken main: hold, name suspects). | Broken main and flaky: 26 (26%), and every future broken main | Medium: `diagnose.rs` plus a test filter in `queue-check.sh` | RUS391 (this task) |
 | 3 | **Fix the three reporting bugs** (5 above) | Wrong "stuck" readings, wrong states and doubled rows | Small to medium | RUS391 (this task) |
-| 4 | **A record of every run**: one JSON line per run (single, batch or bisection round) with entries, base, outcome, failing tests and step times, shown as `recent_runs` in `queue_status`. | Nothing directly; it makes batch failures, costs and flakes visible | Medium | RUS391 if it fits, else its own member |
+| 4 | **A record of every run**: one JSON line per run (single, batch or bisection round) with entries, base, outcome, failing tests and step times, shown as `recent_runs` in `queue_status`. **Done** (`aura/merge-queue-run-record-rus399`, section 9). | Nothing directly; it makes batch failures, costs and flakes visible | Medium | RUS399 |
 | 5 | **Only the queue pushes to main** (roadmap 3.8: a ruleset that allows only the queue's app) | The root cause of nearly every broken main | A GitHub setting | The user |
 | 6 | **Give the GitHub App "Commit statuses: write"** | Missing PR statuses since 12-04 | A GitHub setting | The user |
 | 7 | **Assign hot files to one member at a time** (the Postgres files, the roadmap doc) | Repeat conflicts (half of all failures) | Coordination | Coordinators |
@@ -330,13 +344,67 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
 
 | # | Fix | State |
 |---|---|---|
-| 1 | Pre-ship check | **Half landed** (`aura/preship-check-on-rus391`): a pre-ship that times out or can't start no longer blocks, and the queue config now tolerates keys it doesn't know. The `preship` line itself waits for confirmation that the runner's and the app's builds include q978 (Decisions). Timed on a warm cache here: 162 s for a change to `aura-exec-merge-queue`, which checks 19 crates. |
+| 1 | Pre-ship check | **On** (`aura/turn-on-preship-check-rus400`): `.aura/merge-queue.toml` has `preship = "bash .aura/queue-check.sh test"`. Before that, `aura/preship-check-on-rus391` made a pre-ship that times out or can't start stop blocking, and made the queue config tolerate keys it doesn't know. Timed on a warm cache: 162 s for a change to `aura-exec-merge-queue`, which checks 19 crates. Both builds that read the file include q978; see "Pre-ship builds checked" below. |
 | 2 | Diagnosis for script checks | **Landed** (`aura/diagnose-script-checks-rus391`) |
 | 3 | Reporting bugs: stale feed, listed twice, requeue | **Landed** (`aura/queue-reporting-fixes-rus391`) |
 | 4 | Run record (`merge-runs.jsonl`, `recent_runs`) | **Needs its own member.** It spans the runner's processor, the runner API page, the node route, the hub's mirror and `queue_status`, with a protocol change both builds must share. |
 | 5, 6 | Only the queue pushes main; App "Commit statuses: write" | **The user's settings** |
 | 7 | Hot files to one member at a time | **Coordinators** |
 | 8 | Runner failures as holds | Not started; next after 4 |
+
+### Pre-ship builds checked (RUS400, 2026-12-04 20:35 UTC)
+
+A build from before q978 (`bbf34721a8`, 15:20:53 UTC) reads the config
+with `deny_unknown_fields` and doesn't know `preship`. It would refuse
+the file and stop the queue. Each reader of the file was checked first.
+
+- **Cloud runner `aura-queue-8ca31cee`.** It never updates itself. The
+  app's runner supervisor (`aura-app` `factory/runner/supervisor.rs`,
+  `Action::Upgrade`) recycles it onto the hub's cloud build whenever
+  their builds differ and no run is under way. Its `/health` reports:
+  - `git_sha` `37271e947176`, which is q1001 (16:51:56 UTC);
+  - `build` `7e3d8e3a1e8b80b5`;
+  - `started_at` 19:01:44Z.
+
+  `git merge-base --is-ancestor bbf34721a8 37271e947176` holds. At that
+  commit, `ConfigFile` lists every key the file uses (`target`, `build`,
+  `test`, `batch`, `preship`). Only the runner tests entries, so only it
+  parses the checks strictly (`with_checks`).
+- **Hub/app.** The hub hands machines a cloud build. It rebuilds that
+  build with `scripts/build-cloud-binary.sh` from its own source tree
+  whenever the build is older than the hub's executable
+  (`aura-engine-cloud` `snapshots/cloud_build.rs`). The script stamps the
+  tree's HEAD as `git_sha`. Three things point to an app built at q1001:
+  - The hub's build (`7e3d8e3a1e8b80b5`, from the commit-tools note in a
+    cloud agent's turn) is the runner's digest.
+  - A node the hub installed at 20:29 UTC reports `git_sha`
+    `37271e947176` too.
+  - At 15:49 UTC the hub's build was still q977 (`ffb803bc8c8b`,
+    `merge-queue-roadmap.md`), so the app was rebuilt from a tree at
+    q1001 after that.
+
+  The desktop app's own `app.git` boot record can't be read from a cloud
+  machine. That gap is safe: with the runner on, the app reads the file
+  only through `target_in`/`resolve_target`, which fall back to `main`,
+  this repo's target, if they can't parse it.
+
+**Still to do (the user):** both builds are on q1001, which is older than
+q1050 (`aura/preship-check-on-rus391`). On them, a pre-ship that runs past
+30 minutes or can't start still blocks the ship instead of warning, and a
+key newer than q1001 would still be refused. Rebuilding the desktop app at
+q1050 or later fixes both. The hub then rebuilds its cloud build, the
+supervisor moves the runner onto it, and nodes update before their next
+turn. Until then, `AURA_PRESHIP=0` skips the check on a machine that
+can't build. If the runner ever refuses the file, revert the `preship`
+line through the queue: a file without it parses on every build.
+
+**Checked after it landed.** The line landed as q1062. The runner then
+tested and landed q1063 on top of it (q1063's first parent is q1062's
+merge), so it reads the new file. Its `/health` still answered on the same
+build. The next ship from a cloud agent (`aura/preship-check-verified-rus400`,
+a docs-only change) ran the pre-ship step before pushing: `git_ship`
+answered with the check's result in its `preship` field, and the output
+went to `aura-preship.log` in the checkout's git directory.
 
 ## 9. Decisions
 
@@ -364,13 +432,19 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
   it doesn't know (refusing only near-typos) and makes a pre-ship that
   times out non-blocking; the one-line `preship` change follows once
   someone who can see the runner's and the app's builds confirms both
-  include q978.
+  include q978. **Done:** both were on q1001, and the line is on
+  (section 8, "Pre-ship builds checked").
 - **Broken main and direct pushes**: the queue's side is diagnosis
   (fix 2); stopping direct pushes is the user's call (fix 5).
 - **Conflicts** are not runner code: the queue already names the files.
   The fix is in how work is assigned (fix 7).
-- **Run record size**: built here only if it fits a day; otherwise
-  reported as needing its own member.
+- **Run record size**: built by its own member (RUS399) as fix 4. It
+  rides on the runner's existing page rather than a new endpoint, so the
+  node needs no change and an older hub or runner just sees no runs.
+- **A failed batch's cause is `batch`**, not its culprit's: the rounds
+  that narrow it down carry the culprit's own cause. `FailureKind::Other`
+  stays `other`, not `runner`, until fix 8 tells the runner's failures
+  apart.
 - **No `feed_heard_at` in `queue_status`**: with runs counted from their
   own start and dead sockets dropped within a minute, a silent feed
   already reads as a quiet run beside a fresh `runner_heard_at`. An idle
@@ -382,6 +456,70 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
 - **UI code**: the QUEUE tab's live view and list belong to RUS388 and
   RUS387. The fixes here are on the data side: the feed, the mirror and
   `queue_status`.
+
+## 9. Reading the run record
+
+**Where it is.** `merge-runs.jsonl` sits in the queue's folder, next to
+`merge-queue.json` and `merge-history.jsonl`
+(`<git-common-dir>/aura/`). On the runner it holds the runner's own
+runs; on the hub it holds a copy of the runner's (each naming the runner
+in `by`) and any run the hub made itself while it held the lease. Past
+8 MiB it is cut to its newest 4 MiB, a few thousand runs.
+`queue_status` reads the newest 50: `recent_runs` lists the newest 10
+(`runs` asks for up to 50), and `run_stats` counts all 50.
+
+**One line per run** (`aura-exec-merge-queue` `runs/`):
+
+| Field | Meaning |
+|---|---|
+| `seq`, `by` | Its number in the file that recorded it; the runner that ran it on a mirrored copy (`runner:<machine>`). `queue_status` shows `r<seq>`. |
+| `kind` | `single`, `batch`, `pipeline` or `tree`. |
+| `round` | 1, 2, ... while a failed batch is narrowed down; absent otherwise. |
+| `entries` | Each entry's id, branch, head, PR and attempt. |
+| `base`, `merge`, `landed` | The target's tip it merged onto, the commit its checks ran on, the target after it landed. |
+| `started_at`, `ended_at`, `took_ms`, `steps` | Its times, and each step's (merge, build, test, land) start, end and pass. A run whose target moved mid-check keeps its last attempt's steps. |
+| `outcome` | `landed`, `partly` (a pipeline's front landed, a later batch failed), `failed` (an entry run alone), `split` (a batch failed and is narrowed down), `requeued` (back untested), `held`, `interrupted` (cut off). |
+| `cause` | See below. |
+| `tests`, `files`, `reason` | The failing (or flaky) tests and conflicted files, at most 10 each; the reason's first line. |
+
+**Causes**, and what to do about each:
+
+| Cause | Means | Look at |
+|---|---|---|
+| `clean` | Nothing went wrong. | |
+| `flaky` | Landed after its failing tests passed when run again; `tests` names them. | The tests, if they recur. |
+| `entry` | The entry broke tests that pass on main (the diagnosis ruled out a flake and a broken main). | The agent; the pre-ship check (fix 1). |
+| `conflict` | The entry conflicts with main. | Assignment of hot files (fix 7). |
+| `batch` | A batch's combination failed. Its rounds follow it. | The rounds. |
+| `target_broken` | Main fails the tests on its own; the queue holds. | Direct pushes (fix 5). |
+| `forge`, `lease` | GitHub refused or couldn't be reached; another queue held the lease. | GitHub, the runner's login. |
+| `timeout`, `stall` | The run passed its time limit; a step stalled past its limit. | The runner's machine. |
+| `restart`, `runner` | Cut off by a stop, restart or crash of the queue's process; by a stop for trouble (the machine watchdog). | Deploys, the watchdog. |
+| `cancelled` | A person cancelled it. | |
+| `other` | Anything else (a git error, a missing branch). | The reason; fix 8. |
+
+**A batch failure reads in order.** Oldest first, a 4-entry batch whose
+third entry is bad reads: `batch` `split`/`batch` (4 entries), then
+`single` round 1 `landed`/`clean` (or a smaller `batch` round), round 2
+`landed`, round 3 `failed`/`entry` naming the culprit, then the next
+run without a round. The cost of the failure is the `split` run plus
+every run with a `round`, in `took_ms`.
+
+**Measuring it.** `run_stats` gives `runs`, `since`, `failed` (failed,
+split or partly), `not_clean`, and `by_outcome`, `by_cause` and
+`minutes_by_cause` over the last 50 runs. For the whole file, on the
+runner or the hub:
+
+```sh
+f="$(git rev-parse --git-common-dir)/aura/merge-runs.jsonl"
+# Runs and minutes per cause
+jq -s 'group_by(.cause) | map({cause: .[0].cause, runs: length,
+  minutes: (map(.took_ms) | add / 60000 | floor)})' "$f"
+# Failure rate: runs that failed (alone or as a batch) over all runs
+jq -s '(map(select(.outcome == "failed" or .outcome == "split" or .outcome == "partly")) | length) / length' "$f"
+# Every bisection round with its batch, newest last
+jq -c 'select(.round != null or .outcome == "split") | {seq, kind, round, outcome, cause, entries: [.entries[].id]}' "$f"
+```
 
 ## Appendix: each check failure
 

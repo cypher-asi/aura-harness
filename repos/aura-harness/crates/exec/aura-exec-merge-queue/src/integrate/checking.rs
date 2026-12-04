@@ -55,6 +55,7 @@ impl GitIntegrator {
     pub(super) async fn check(&self, target: &str) -> Step<String> {
         let worktree = self.repo.worktree();
         let config = self.checks_at(target, &worktree).await?;
+        self.note_merge(&worktree).await;
         let log = self.repo.check_log();
         let mut passed = Vec::new();
         let mut flaky = None;
@@ -91,6 +92,16 @@ impl GitIntegrator {
             said.push_str(&format!("; {note}"));
         }
         Ok(said)
+    }
+
+    /// Note the commit checked out in `worktree` as the one the run's
+    /// checks test, for its record; one that can't be read stays unknown.
+    async fn note_merge(&self, worktree: &Path) {
+        match git::run(worktree, &["rev-parse", "HEAD"], self.config.git_timeout).await {
+            Ok(out) if out.ok => self.facts().merge = Some(out.stdout.trim().to_string()),
+            Ok(_) => tracing::debug!("The checked commit has no HEAD to read"),
+            Err(error) => tracing::debug!(%error, "Could not read the checked commit"),
+        }
     }
 
     /// Run check `name`, `command` of `config`, in `worktree` with its

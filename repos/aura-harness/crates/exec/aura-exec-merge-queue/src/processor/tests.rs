@@ -1,5 +1,6 @@
 use super::*;
 use crate::entry::{MergeStatus, Origin, QueuedPush};
+use crate::state::RunOutcome;
 use async_trait::async_trait;
 use std::path::Path;
 use std::sync::Mutex as StdMutex;

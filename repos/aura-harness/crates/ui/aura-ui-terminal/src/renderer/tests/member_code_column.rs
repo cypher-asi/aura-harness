@@ -1,11 +1,11 @@
 //! MEMBERS' codes are right-aligned: the coordinator's `COO2`, a cloud
-//! member's `RUS376`, a short `RE1` and the system members' `MQ` and `SV`
+//! member's `RUS376`, a short `RE1` and the programmed agents' `MRU1` and `SUP1`
 //! all end in one column, and a cloud stays just left of its own code.
 
 use super::channels::channels_app;
 use super::*;
 use crate::app::{PaneTab, SidePanelTab};
-use crate::events::{AgentSummary, SystemMember, UiCommand};
+use crate::events::{AgentSummary, ProgrammedAgent, UiCommand};
 use crate::host::{PlacementState, PlacementView};
 use ratatui::buffer::Buffer;
 
@@ -21,11 +21,11 @@ fn coded_app() -> crate::App {
         code: Some(code.to_string()),
         ..AgentSummary::default()
     };
-    let system = |member: SystemMember| AgentSummary {
+    let system = |member: ProgrammedAgent| AgentSummary {
         id: member.row_id("c1"),
         name: member.name().to_string(),
         definition: Some(member.name().to_string()),
-        code: Some(member.code().to_string()),
+        code: Some(format!("{}1", member.preferred_abbreviation())),
         system: Some(member),
         ..AgentSummary::default()
     };
@@ -33,8 +33,8 @@ fn coded_app() -> crate::App {
         member("co", "coordinator", "COO2"),
         member("r1", "rust-engineer", "RUS376"),
         member("r2", "reviewer", "RE1"),
-        system(SystemMember::MergeRunner),
-        system(SystemMember::Supervisor),
+        system(ProgrammedAgent::MergeRunner),
+        system(ProgrammedAgent::Supervisor),
     ];
     app.process_command(UiCommand::SetChannels(channels));
     app.unfold_channel_members();
@@ -79,7 +79,7 @@ fn every_members_code_ends_in_one_column_whatever_its_length() {
     let mut app = coded_app();
     let buffer = render_buffer(&mut app, 140);
     let side = app.areas.sandbox.expect("the side panel").x;
-    let codes = ["COO2", "RUS376", "RE1", "MQ", "SV"];
+    let codes = ["COO2", "RUS376", "RE1", "MRU1", "SUP1"];
     let ends: Vec<u16> = codes
         .iter()
         .map(|code| {

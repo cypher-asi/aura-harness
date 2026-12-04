@@ -126,6 +126,28 @@ fn rows_are_copied_out_as_a_texture_of_the_atlas_lacks_them() {
 }
 
 #[test]
+fn an_image_is_rewritten_in_place_and_its_rows_reported() {
+    let mut atlas = Atlas::new();
+    atlas.shape(key(1), || Some(mask(10, 14, 200)));
+    let _ = atlas.take_dirty();
+    let slot = atlas.image(3, 2, &[7; 3 * 2 * 4]).expect("room");
+    assert!(slot.image);
+    assert_eq!(atlas.take_dirty(), Some(slot.v..slot.v + 2));
+    assert!(atlas.image(3, 2, &[0; 5]).is_none(), "not 3 × 2 pixels");
+
+    let generation = atlas.generation();
+    assert!(atlas.rewrite(&slot, &[9; 3 * 2 * 4]));
+    assert_eq!(atlas.generation(), generation, "nothing moved");
+    assert_eq!(atlas.take_dirty(), Some(slot.v..slot.v + 2));
+    let at = |x: u32, y: u32| ((y * Atlas::WIDTH + x) * 4) as usize;
+    let corner = at(slot.u + 2, slot.v + 1);
+    assert_eq!(atlas.pixels()[corner..corner + 4], [9; 4]);
+    let beside = at(slot.u + 3, slot.v + 1);
+    assert_eq!(atlas.pixels()[beside..beside + 4], [0; 4], "only the slot");
+    assert!(!atlas.rewrite(&slot, &[9; 4]), "another size");
+}
+
+#[test]
 fn runs_are_shaped_once_and_glyphs_rasterized_once() {
     let mut text = TextSystem::new();
     let face = Face::mono(false);

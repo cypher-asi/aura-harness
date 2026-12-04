@@ -8,7 +8,7 @@ use crate::event_loop::factory::live::live_views;
 use crate::event_loop::notices::Notice;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::runner::ActAnswer;
-use aura_exec_merge_queue::{Acted, QueueAction, QueueError, QueuePage};
+use aura_exec_merge_queue::{Acted, QueueAction, QueueError, QueuePage, RunRecord};
 use aura_ui::events::MergeLiveView;
 use std::sync::Arc;
 use tracing::warn;
@@ -25,12 +25,18 @@ pub(crate) struct ChannelQueue {
     pub live: Vec<MergeLiveView>,
     /// When its cloud runner last answered, Unix seconds
     pub runner_heard: Option<i64>,
+    /// Its newest runs, newest first: its own and its runner's
+    pub runs: Vec<RunRecord>,
 }
 
 /// The queue channel `channel_id`'s repo has, with the newest `finished`
-/// finished entries. `None` when the service isn't running or the repo
-/// has no queue.
-pub(crate) async fn channel_queue(channel_id: &str, finished: usize) -> Option<ChannelQueue> {
+/// finished entries and newest `runs` runs. `None` when the service isn't
+/// running or the repo has no queue.
+pub(crate) async fn channel_queue(
+    channel_id: &str,
+    finished: usize,
+    runs: usize,
+) -> Option<ChannelQueue> {
     let (_, repo_queue) = repo_queue_of(channel_id).await?;
     let repo = repo_queue
         .queue
@@ -50,6 +56,7 @@ pub(crate) async fn channel_queue(channel_id: &str, finished: usize) -> Option<C
             .runner
             .as_ref()
             .and_then(|runner| runner.heard_at()),
+        runs: repo_queue.queue.recent_runs(runs).await,
     })
 }
 

@@ -17,6 +17,7 @@
 use super::{Processor, QueueEvent};
 use crate::entry::{EntryId, MergeEntry};
 use crate::error::QueueError;
+use crate::runs::{attribute, RunKind};
 use crate::tree::forest::{Applied, Forest};
 use crate::tree::{Round, RoundOutcome};
 use chrono::Utc;
@@ -77,20 +78,27 @@ impl Processor {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Run `round`, cut off at [`super::Limits::entry_timeout`].
+    /// Run `round`, cut off at [`super::Limits::entry_timeout`], and
+    /// record it.
     async fn run_round(&self, round: &Round) -> RoundOutcome {
         self.queue.announce(QueueEvent::Changed);
         let ids: Vec<&str> = round.entries().map(|entry| entry.id.as_str()).collect();
         tracing::info!(entries = %ids.join(", "), groups = round.root.len(), leaves = round.leaves.len(), "Running a round of the tree");
+        let entries: Vec<MergeEntry> = round.entries().cloned().collect();
+        let run = self.begin_run(RunKind::Tree, &entries);
         let limit = self.queue.inner.limits.entry_timeout;
         let integrating = self.queue.inner.integrator.integrate_round(round);
-        match tokio::time::timeout(limit, integrating).await {
-            Ok(outcome) => outcome,
+        let (outcome, timed_out) = match tokio::time::timeout(limit, integrating).await {
+            Ok(outcome) => (outcome, false),
             Err(_) => {
                 tracing::warn!(minutes = limit.as_secs() / 60, "A round ran past its limit");
-                RoundOutcome::untested(round)
+                (RoundOutcome::untested(round), true)
             }
-        }
+        };
+        let verdict = attribute::round(&outcome, timed_out);
+        let steps = self.steps_of(entries.iter().map(|entry| &entry.id));
+        self.end_run(run, verdict, self.facts(), steps).await;
+        outcome
     }
 
     /// The forest planned nothing for `claimed`: run the oldest on its

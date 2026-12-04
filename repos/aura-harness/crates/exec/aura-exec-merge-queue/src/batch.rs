@@ -110,6 +110,8 @@ pub struct Planner {
     size: usize,
     /// The next run is of one entry
     single: bool,
+    /// Runs so far narrowing down the failure `failing` names
+    round: u32,
 }
 
 impl Default for Planner {
@@ -118,6 +120,7 @@ impl Default for Planner {
             failing: None,
             size: MAX_BATCH,
             single: false,
+            round: 0,
         }
     }
 }
@@ -148,6 +151,9 @@ impl Planner {
 
     /// The combination of the first `tried` entries failed.
     pub fn failed(&mut self, tried: usize) {
+        if self.failing.is_none() {
+            self.round = 0;
+        }
         self.single = false;
         self.failing = Some(tried.max(1));
         self.size = (self.size / 2).max(1);
@@ -164,6 +170,14 @@ impl Planner {
     /// No batch could be built: run the next entry on its own.
     pub fn run_single(&mut self) {
         self.single = true;
+    }
+
+    /// A run starts: its round of narrowing down a failed batch, from 1,
+    /// while one is; `None` outside one.
+    pub fn start_run(&mut self) -> Option<u32> {
+        self.failing?;
+        self.round += 1;
+        Some(self.round)
     }
 
     /// Whether the next run may check several batches at once: not while
@@ -268,5 +282,25 @@ mod tests {
         assert!(!planner.pipelines());
         planner.single_failed();
         assert!(planner.pipelines());
+    }
+
+    #[test]
+    fn rounds_count_up_through_a_narrowing_and_start_again_with_the_next() {
+        let mut planner = Planner::default();
+        assert_eq!(planner.start_run(), None, "a batch outside a narrowing");
+        planner.failed(4);
+        assert_eq!(planner.start_run(), Some(1));
+        planner.failed(2);
+        assert_eq!(
+            planner.start_run(),
+            Some(2),
+            "a failure inside it counts on"
+        );
+        planner.landed(1);
+        assert_eq!(planner.start_run(), Some(3));
+        planner.single_failed();
+        assert_eq!(planner.start_run(), None, "the culprit is out");
+        planner.failed(3);
+        assert_eq!(planner.start_run(), Some(1), "a new narrowing starts at 1");
     }
 }

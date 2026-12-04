@@ -15,6 +15,10 @@ pub struct AgentDefinitionSummary {
     /// instances are `REN1`, `REN2`, …), when known
     #[serde(default)]
     pub abbreviation: Option<String>,
+    /// Set on a programmed agent, whose behavior is code: it has no model,
+    /// prompt or file to edit, and only the app starts its instances
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub programmed: Option<crate::events::ProgrammedAgent>,
 }
 
 /// What started an agent, as its row shows it.
@@ -135,13 +139,13 @@ pub struct AgentSummary {
     /// member's machine is gone, and its row still shows the cloud.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cloud_machine: bool,
-    /// Set on a channel's system member, a part of the app listed with
-    /// its agents (`id` is [`SystemMember::row_id`]): it has no chat, and
-    /// `title` and `error` say how it stands
+    /// Set on a programmed agent's instance, listed in a channel's MEMBERS
+    /// after its agents (`id` is [`ProgrammedAgent::row_id`]): it has no
+    /// chat, and `title` and `error` say how it stands
     ///
-    /// [`SystemMember::row_id`]: crate::events::SystemMember::row_id
+    /// [`ProgrammedAgent::row_id`]: crate::events::ProgrammedAgent::row_id
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub system: Option<crate::events::SystemMember>,
+    pub system: Option<crate::events::ProgrammedAgent>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

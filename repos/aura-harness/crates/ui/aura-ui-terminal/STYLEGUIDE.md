@@ -527,6 +527,11 @@ it. Alt+1 to Alt+7 keep their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3,
 BENCH 4, ARCHIVE 5, INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns
 into an icon keeps its key.
 
+AGENTS lists the programmed agents (`docs/programmed-agents.md`) among
+the others, each marked with the settings icon instead of `@`, with its
+running instances one level in under it: a status dot, what it serves,
+what it does now and its code (`MRU1`, `SUP1`).
+
 ```text
 │ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
 ```

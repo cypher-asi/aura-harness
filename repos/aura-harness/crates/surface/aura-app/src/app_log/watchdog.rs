@@ -50,6 +50,9 @@ pub const RESTARTS: &str = "AURA_SUPERVISOR_RESTARTS";
 pub const LAST_END: &str = "AURA_SUPERVISOR_LAST_END";
 /// When the supervisor last started the app again, in Unix milliseconds.
 pub const RESTARTED_AT: &str = "AURA_SUPERVISOR_RESTARTED_AT";
+/// When the supervisor itself started, in Unix milliseconds: the same for
+/// every app it starts.
+pub const STARTED_AT: &str = "AURA_SUPERVISOR_STARTED_AT";
 
 /// When the runtime's heartbeat task last ran.
 static BEAT: Mutex<Option<Instant>> = Mutex::new(None);

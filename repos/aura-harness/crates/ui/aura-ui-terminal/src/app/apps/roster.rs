@@ -10,7 +10,7 @@
 use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
 use crate::app::list_search::{shown_indices, shown_position, SearchList};
 use crate::app::wheel_views::WheelList;
-use crate::app::{contains, AgentsTab, App, NotificationType};
+use crate::app::{contains, AgentsTab, App, NotificationType, RosterRow};
 use crate::events::{AgentDefinitionSummary, AgentSummary, UiEvent};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
@@ -26,7 +26,9 @@ const NO_COORDINATOR: &str = "No coordinator has run yet. Make a channel to star
 /// What the chat says in AGENTS when the permanent agent `name` has no
 /// instance.
 pub(super) fn no_instance_message(name: &str) -> String {
-    if name == COORDINATOR_DEFINITION {
+    if let Some(agent) = crate::events::ProgrammedAgent::named(name) {
+        agent.no_instance().to_string()
+    } else if name == COORDINATOR_DEFINITION {
         NO_COORDINATOR.to_string()
     } else {
         format!("No {name} agent has run yet. Start in its menu (a right click) starts one.")
@@ -65,7 +67,15 @@ impl App {
     /// the agents shown. The search row's "+" is over the list, so it
     /// never scrolls.
     pub fn sync_definitions_scroll(&mut self, visible_rows: usize) {
-        let shown = self.shown_definitions();
+        let len = self.definitions.len();
+        let shown: Vec<usize> = self
+            .shown_roster_rows()
+            .into_iter()
+            .map(|row| match row {
+                RosterRow::Definition(index) => index,
+                RosterRow::Instance(index) => len + 1 + index,
+            })
+            .collect();
         let list = &self.definitions;
         let at = shown_position(&shown, list.selected, list.len());
         self.definitions.scroll = self.panels.wheel.place(
@@ -87,17 +97,18 @@ impl App {
     }
 
     /// Roster row drawn at a screen cell: a permanent agent, by its index
-    /// among them, or the search row's "+" (index `definitions.len()`).
-    pub(in crate::app) fn definition_row_at(&self, column: u16, row: u16) -> Option<usize> {
+    /// among them, the search row's "+" (index `definitions.len()`), or a
+    /// programmed agent's instance.
+    pub(in crate::app) fn roster_row_at(&self, column: u16, row: u16) -> Option<RosterRow> {
         if contains(self.areas.new_agent_row, column, row) {
-            return Some(self.definitions.len());
+            return Some(RosterRow::Definition(self.definitions.len()));
         }
         let rows = self
             .areas
             .definition_rows
             .filter(|&rows| contains(Some(rows), column, row))?;
         let at = self.definitions.scroll + usize::from(row - rows.y);
-        self.shown_definitions().get(at).copied()
+        self.shown_roster_rows().get(at).copied()
     }
 
     /// File the user asked to edit, once. The terminal opens it in the
@@ -136,11 +147,21 @@ impl App {
 
     /// The menu of the permanent agent at a screen cell, highlighting it:
     /// start an instance, edit it and delete it. `coordinator` has no
-    /// Start: the session starts one only for a new channel.
+    /// Start: the session starts one only for a new channel. A programmed
+    /// agent has no menu: its behavior is code, and the app starts it. An
+    /// instance's row has its own ([`Self::instance_menu`]).
     pub(in crate::app) fn definition_menu_at(&mut self, column: u16, row: u16) -> Option<RowMenu> {
-        let index = self.definition_row_at(column, row)?;
-        let name = self.definitions().get(index)?.name.clone();
+        let index = match self.roster_row_at(column, row)? {
+            RosterRow::Definition(index) => index,
+            RosterRow::Instance(index) => return self.instance_menu(index),
+        };
+        let definition = self.definitions().get(index)?;
+        let name = definition.name.clone();
+        let programmed = definition.programmed.is_some();
         self.select_definition_row(index);
+        if programmed {
+            return None;
+        }
         let start = (name != COORDINATOR_DEFINITION).then_some(MenuItem::Start);
         let items = start.into_iter().chain([MenuItem::Edit, MenuItem::Delete]);
         Some((MenuTarget::Definition(name), items.collect()))
@@ -191,6 +212,10 @@ impl App {
     /// puts its coordinator there, though the projects list leaves it out.
     pub(in crate::app) fn open_definition(&mut self, name: &str) {
         self.apps.roster = Some(name.to_string());
+        if let Some(agent) = self.programmed_definition(name) {
+            self.open_programmed(agent);
+            return;
+        }
         if let Some(id) = self.latest_instance(name).map(str::to_string) {
             self.switch_on_screen(&id);
         }
@@ -208,7 +233,18 @@ impl App {
     }
 
     /// Start an instance of the permanent agent `name` and switch to it.
+    /// A programmed agent is only started by the app: the chat says so.
     pub(in crate::app) fn instantiate_definition(&mut self, name: &str) {
+        if let Some(agent) = self.programmed_definition(name) {
+            self.notifications.show(Some((
+                format!(
+                    "{name} is a programmed agent: the app starts it. {}",
+                    agent.no_instance()
+                ),
+                NotificationType::Warning,
+            )));
+            return;
+        }
         self.send(UiEvent::InstantiateDefinition(name.to_string()));
         // The new instance becomes the active agent, listed under Projects.
         self.switch_app(AgentsTab::Projects);
@@ -218,6 +254,9 @@ impl App {
     /// project and switch to it. Agents run in parallel, so this works
     /// mid-turn too.
     pub(in crate::app) fn add_definition_to_project(&mut self, name: &str) {
+        if self.programmed_definition(name).is_some() {
+            return self.instantiate_definition(name);
+        }
         self.send(UiEvent::AddDefinitionToProject(name.to_string()));
         self.switch_app(AgentsTab::Projects);
     }
@@ -254,8 +293,10 @@ impl App {
     /// Clicking a row highlights it and shows its latest instance's chat;
     /// clicking the search row's "+" creates one.
     pub(in crate::app) fn click_definition_row(&mut self, column: u16, row: u16) {
-        let Some(index) = self.definition_row_at(column, row) else {
-            return;
+        let index = match self.roster_row_at(column, row) {
+            Some(RosterRow::Definition(index)) => index,
+            Some(RosterRow::Instance(index)) => return self.open_instance(index),
+            None => return,
         };
         self.definitions.selected = index;
         match self.selected_definition_name() {

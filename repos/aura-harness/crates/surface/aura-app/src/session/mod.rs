@@ -430,7 +430,12 @@ async fn show_opening(
             command: Box::new(UiCommand::LoadConversation(chat)),
         });
     }
+    // The definitions first: they reserve the programmed agents' letters,
+    // which their instances' codes start with.
     let _ = commands.try_send(UiCommand::SetAgentDefinitions(hub.definition_summaries()));
+    event_loop::programmed::load_supervisor_recent().await;
+    let instances = event_loop::programmed::all();
+    let _ = commands.try_send(UiCommand::SetProgrammedInstances(instances));
 }
 
 pub(crate) mod opening;

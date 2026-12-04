@@ -261,6 +261,7 @@ fn test_agents_app_without_an_instance_says_so_and_hides_the_right_column() {
             name: "explorer".to_string(),
             description: "Reads code".to_string(),
             abbreviation: None,
+            programmed: None,
         },
     ]));
     app.select_pane_tab(PaneTab::Agents(AgentsTab::Roster));

@@ -44,6 +44,8 @@ pub use scan::RUNNER_SCAN_EVERY;
 
 /// Finished entries a released runner hands back.
 const RELEASE_PAGE: usize = 500;
+/// Newest runs each page carries ([`RunnerPage::recent_runs`]).
+const PAGE_RUNS: usize = 20;
 /// Longest a stop waits for the processor to end before it aborts it.
 const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Longest a runner's start may take ([`QueueRunner::start_within`]): a
@@ -87,6 +89,14 @@ pub struct RunnerPage {
     /// replaced now without cutting off a run
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub drained: bool,
+    /// Its newest runs, newest first ([`crate::runs`]): an older runner
+    /// sends none, and a record this side can't read is dropped alone
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::runs::lenient"
+    )]
+    pub recent_runs: Vec<crate::runs::RunRecord>,
 }
 
 /// A drain the hub asks of its runner: `POST /v1/queue/drain`. A zero
@@ -360,14 +370,16 @@ impl QueueRunner {
     /// The queue with its newest `finished` finished entries.
     pub async fn page(&self, finished: usize) -> RunnerPage {
         let page = self.queue.page(finished).await;
+        let owner = self.lease.owner().to_string();
         RunnerPage {
             entries: page.entries,
             older: page.older,
             held: page.held,
-            owner: self.lease.owner().to_string(),
             hold: page.hold,
             paused: page.paused,
             drained: self.queue.drained(),
+            recent_runs: self.queue.runs_by(PAGE_RUNS, &owner).await,
+            owner,
         }
     }
 

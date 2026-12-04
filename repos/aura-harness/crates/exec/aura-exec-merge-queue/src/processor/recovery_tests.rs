@@ -6,6 +6,7 @@ use super::tests::{open, processor, request, Recorder};
 use super::*;
 use crate::entry::MergeStatus;
 use crate::lease::Ownership;
+use crate::state::RunOutcome;
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tokio_util::sync::CancellationToken;
