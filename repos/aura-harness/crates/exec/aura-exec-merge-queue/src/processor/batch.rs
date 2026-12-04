@@ -22,8 +22,12 @@ use super::{Processor, QueueEvent};
 use crate::batch::{BatchOutcome, Planner};
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
 use crate::error::QueueError;
+use crate::runs::{attribute, RunCause, RunKind};
 use crate::state::RunOutcome;
 use chrono::Utc;
+
+/// Why a claim found a run still marked running: its end was never saved.
+const UNSAVED: &str = "a run's end was never saved; the next claim put its entries back";
 
 impl Processor {
     /// Run what the queue should run next: a batch of the oldest waiting
@@ -67,24 +71,26 @@ impl Processor {
     /// The queue can't be saved.
     pub(super) async fn claim(&self, size: usize) -> Result<Vec<MergeEntry>, QueueError> {
         let max = self.queue.inner.limits.max_attempts;
-        let (failed, claimed) = self
+        let (failed, claimed, cut) = self
             .queue
             .change(move |state| {
                 let now = Utc::now();
+                let cut = super::runs::cut_off(state);
                 let failed = state.recover(now, max);
                 let claimed = if size <= 1 {
                     state.claim_next(now).into_iter().collect()
                 } else {
                     state.claim_batch(size, now)
                 };
-                (failed, claimed)
+                (failed, claimed, cut)
             })
             .await?;
+        self.record_cut_off(&cut, RunCause::Other, UNSAVED).await;
         self.queue.announce_finished(failed);
         Ok(claimed)
     }
 
-    fn planner(&self) -> std::sync::MutexGuard<'_, Planner> {
+    pub(super) fn planner(&self) -> std::sync::MutexGuard<'_, Planner> {
         self.plan
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -111,27 +117,20 @@ impl Processor {
         entries: Vec<MergeEntry>,
         segment: usize,
     ) -> Result<Vec<MergeEntry>, QueueError> {
-        let queue = &self.queue;
-        queue.announce(QueueEvent::Changed);
+        self.queue.announce(QueueEvent::Changed);
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
         tracing::info!(entries = %ids.join(", "), segment, "Merging a batch");
-        let limit = queue.inner.limits.entry_timeout;
-        let integrator = &queue.inner.integrator;
-        let integrating = async {
-            if entries.len() > segment {
-                integrator.integrate_pipeline(&entries, segment).await
-            } else {
-                integrator.integrate_batch(&entries).await
-            }
+        let kind = if entries.len() > segment {
+            RunKind::Pipeline
+        } else {
+            RunKind::Batch
         };
-        let outcome = match tokio::time::timeout(limit, integrating).await {
-            Ok(outcome) => outcome,
-            Err(_) => {
-                tracing::warn!(minutes = limit.as_secs() / 60, "A batch ran past its limit");
-                BatchOutcome::Single
-            }
-        };
+        let run = self.begin_run(kind, &entries);
+        let (outcome, timed_out) = self.integrate_batch(&entries, segment).await;
         let ids: Vec<EntryId> = entries.iter().map(|entry| entry.id.clone()).collect();
+        let verdict = attribute::batch(&outcome, timed_out);
+        let steps = self.steps_of(ids.iter());
+        self.end_run(run, verdict, self.facts(), steps).await;
         match outcome {
             BatchOutcome::Landed(outcomes) => self.batch_landed(ids, outcomes).await,
             BatchOutcome::Partly {
@@ -155,6 +154,33 @@ impl Processor {
                 self.planner().run_single();
                 self.put_back(ids, "queued again; the next runs on its own".to_string())
                     .await
+            }
+        }
+    }
+
+    /// Land `entries` as one batch, or as a pipeline of batches of
+    /// `segment` when there are more, cut off at
+    /// [`super::Limits::entry_timeout`]; how it ended, and whether it was
+    /// cut off.
+    async fn integrate_batch(
+        &self,
+        entries: &[MergeEntry],
+        segment: usize,
+    ) -> (BatchOutcome, bool) {
+        let limit = self.queue.inner.limits.entry_timeout;
+        let integrator = &self.queue.inner.integrator;
+        let integrating = async {
+            if entries.len() > segment {
+                integrator.integrate_pipeline(entries, segment).await
+            } else {
+                integrator.integrate_batch(entries).await
+            }
+        };
+        match tokio::time::timeout(limit, integrating).await {
+            Ok(outcome) => (outcome, false),
+            Err(_) => {
+                tracing::warn!(minutes = limit.as_secs() / 60, "A batch ran past its limit");
+                (BatchOutcome::Single, true)
             }
         }
     }

@@ -67,13 +67,20 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
              merge commit and why it failed; what is under test and for how many minutes, and under \
              testing.live how each such run does: its step, percent done and minutes left, test count, \
              last feed lines, when it last said anything, quiet_minutes and stuck (silent 10 minutes or \
-             more); whether main is broken; recent landings. Read-only.",
+             more); whether main is broken; recent landings; and recent_runs, the queue's own \
+             record of each run (single, batch, each bisection round, runs cut off by a restart) \
+             with its entries, base/merge/landed commits, seconds per step, outcome (landed, partly, \
+             failed, split, requeued, held, interrupted) and cause (clean, flaky, entry, conflict, \
+             batch, target_broken, forge, lease, timeout, stall, restart, runner, cancelled, other), \
+             with run_stats counting outcomes and causes and summing minutes per cause over the \
+             last 50 runs. Read-only.",
             serde_json::json!({
                 "type": "object",
                 "properties": {
                     "since": {"type": "string", "description": "RFC 3339 time: only entries that changed at or after it."},
                     "state": {"type": "string", "enum": ["queued", "testing", "landed", "failed", "parked"]},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": queue::MAX_LIMIT, "description": "Most entries listed (default 30)."}
+                    "limit": {"type": "integer", "minimum": 1, "maximum": queue::MAX_LIMIT, "description": "Most entries listed (default 30)."},
+                    "runs": {"type": "integer", "minimum": 0, "maximum": queue::runs::MAX_RUNS, "description": "Most runs listed under recent_runs, newest first (default 10); run_stats always covers the last 50."}
                 }
             }),
         ),
@@ -148,6 +155,8 @@ struct QueueArgs {
     state: Option<String>,
     #[serde(default)]
     limit: Option<usize>,
+    #[serde(default)]
+    runs: Option<usize>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -207,8 +216,14 @@ impl Tool for QueueStatusTool {
             state: args.state,
             limit: args.limit.unwrap_or(queue::DEFAULT_LIMIT),
         };
-        let Some(read) = super::factory::service::channel_queue(&channel, queue::MAX_LIMIT).await
-        else {
+        let runs = args.runs.unwrap_or(queue::runs::DEFAULT_RUNS);
+        let read = super::factory::service::channel_queue(
+            &channel,
+            queue::MAX_LIMIT,
+            queue::runs::MAX_RUNS,
+        )
+        .await;
+        let Some(read) = read else {
             return Ok(ToolResult::success(
                 QUEUE_STATUS_TOOL_NAME,
                 serde_json::json!({"queue": null, "why": "this channel's project has no merge queue yet"}).to_string(),
@@ -218,6 +233,8 @@ impl Tool for QueueStatusTool {
         let mut status = queue::queue_status(&read.target, &read.repo, &read.page, &query, now);
         status["testing"]["live"] =
             queue::live::testing_live(&read.page, &read.live, read.runner_heard, now).into();
+        status["recent_runs"] = queue::runs::recent_runs(&read.runs, runs).into();
+        status["run_stats"] = queue::runs::run_stats(&read.runs);
         Ok(ToolResult::success(
             QUEUE_STATUS_TOOL_NAME,
             status.to_string(),

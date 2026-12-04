@@ -259,7 +259,7 @@ fn count(file: &mut File, len: u64) -> std::io::Result<HistoryMark> {
 
 /// The lines of a file between `start` and `end`, last first, read a
 /// block at a time.
-struct BackwardLines {
+pub(crate) struct BackwardLines {
     /// Where reading stops
     start: u64,
     /// Where the bytes not yet read end
@@ -269,7 +269,7 @@ struct BackwardLines {
 }
 
 impl BackwardLines {
-    fn new(start: u64, end: u64) -> Self {
+    pub(crate) fn new(start: u64, end: u64) -> Self {
         Self {
             start,
             pos: end,
@@ -279,7 +279,7 @@ impl BackwardLines {
 
     /// The line before the last one returned, without its newline;
     /// empty lines are passed over.
-    fn next(&mut self, file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
+    pub(crate) fn next(&mut self, file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
         loop {
             if let Some(at) = self.buffer.iter().rposition(|&b| b == b'\n') {
                 let line = self.buffer.split_off(at + 1);

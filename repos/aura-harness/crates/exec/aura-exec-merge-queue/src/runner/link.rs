@@ -281,6 +281,9 @@ impl RunnerLink {
                 Vec::new()
             }
         };
+        if let Err(error) = self.local.mirror_runs(&page.recent_runs, &page.owner).await {
+            tracing::warn!(%error, "Could not mirror the merge queue runner's runs");
+        }
         self.match_pause(&page).await;
         self.resend(&page).await;
         self.settle_landed().await;

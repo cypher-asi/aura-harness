@@ -1,8 +1,10 @@
 //! `queue_status`: a coordinator's read-only view of its channel's merge
 //! queue, the data its QUEUE tab shows ([`super::super::factory`]), with
-//! how each run under test is doing ([`live`]).
+//! how each run under test is doing ([`live`]) and the queue's record of
+//! its recent runs ([`runs`]).
 
 pub(crate) mod live;
+pub(crate) mod runs;
 
 use aura_exec_merge_queue::{HoldKind, MergeEntry, MergeStatus, QueuePage};
 use chrono::{DateTime, Utc};

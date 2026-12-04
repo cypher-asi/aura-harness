@@ -32,6 +32,7 @@
 
 use super::{MergeQueue, Processor, QueueEvent};
 use crate::live::Stage;
+use crate::runs::RunCause;
 use chrono::Utc;
 use std::future::Future;
 use std::pin::Pin;
@@ -42,6 +43,9 @@ use std::time::Duration;
 /// `STOP_WAIT`, 30 s) and the 30 s a service manager gives a node
 /// between its stop signal and the kill.
 pub(super) const STOP_GRACE: Duration = Duration::from_secs(20);
+/// Why a planned stop's run was put back, as its record says.
+const STOPPED: &str =
+    "the queue stopped (a planned restart or release); the run went back uncharged";
 /// How often a step let go on after a stop is looked at.
 const LOOK: Duration = Duration::from_millis(20);
 
@@ -102,7 +106,7 @@ impl Processor {
         let put_back = queue
             .change(move |state| {
                 let now = Utc::now();
-                let ids = state.own_running();
+                let cut = super::runs::cut_off(state);
                 let failed = match &charge {
                     Some(why) => state.put_back_charged(now, max, why),
                     None => {
@@ -110,13 +114,15 @@ impl Processor {
                         Vec::new()
                     }
                 };
-                (ids, failed, charge)
+                (cut, failed, charge)
             })
             .await;
         match put_back {
-            Ok((ids, _, _)) if ids.is_empty() => {}
-            Ok((ids, failed, charge)) => {
+            Ok((cut, _, _)) if cut.is_empty() => {}
+            Ok((cut, failed, charge)) => {
                 queue.inner.feed.end(false);
+                self.record_stopped(&cut, charge.as_deref()).await;
+                let ids: Vec<_> = cut.into_iter().map(|entry| entry.id).collect();
                 for id in &ids {
                     queue.inner.feed.take_marks(id);
                 }
@@ -136,6 +142,18 @@ impl Processor {
             Err(error) => {
                 tracing::warn!(%error, "Could not put the stopped run back; the next start charges it");
             }
+        }
+    }
+}
+
+impl Processor {
+    /// Record the run of `cut` a stop put back: a planned one
+    /// ([`RunCause::Restart`]), or one for trouble saying `charge`
+    /// ([`RunCause::Runner`]).
+    async fn record_stopped(&self, cut: &[crate::entry::MergeEntry], charge: Option<&str>) {
+        match charge {
+            Some(why) => self.record_cut_off(cut, RunCause::Runner, why).await,
+            None => self.record_cut_off(cut, RunCause::Restart, STOPPED).await,
         }
     }
 }
