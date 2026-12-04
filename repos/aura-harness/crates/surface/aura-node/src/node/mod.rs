@@ -98,6 +98,7 @@ impl Node {
         if self.config.cloud_node {
             start_claim_socket(&state, &self.config.data_dir, addr.port());
             state.start_keepalive();
+            state.resume_queue_runner();
         }
         let app = create_router(state);
 

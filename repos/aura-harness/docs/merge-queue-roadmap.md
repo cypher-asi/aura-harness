@@ -67,7 +67,7 @@ that opens only when the runner is stopped or handed back.
 | Manual hold, history clear | app is the record | pushed each poll (`link/pause.rs`) | none | Lost on a lease swap without the push-back |
 | Lease | `RemoteLease` with a gate | `RemoteLease` | `refs/aura-queue/lease` | An earlier app run's live lease blocks for 12 min: `lease/stale.rs` |
 | GitHub credentials | app's login | boxd secret | | Two queues of one repo replaced each other's token: the 401s |
-| Runner spec and build | `RunnerHook`, ladder in `merge-queue.runner.json` | node memory only | | A rebooted node has no queue until the app calls `POST /v1/queue/start` |
+| Runner spec and build | `RunnerHook`, ladder in `merge-queue.runner.json` | `merge-queue-runner.json` in the node's data folder (item 4) | | A rebooted node starts its runner from the kept spec; before item 4 it had none until the app called `POST /v1/queue/start` |
 | Live feed, run logs | relayed | `live/`, run logs | | Display only |
 | Postgres copy | `aura-store-shadow` `merge_queue` | none | | A third copy, of the app's file only |
 
@@ -229,6 +229,28 @@ lease renewal, so a renewal that stalls restarts the process. The saved
 `RunnerSpec` starts it at boot. If boxd machines don't run systemd (to
 confirm), a restart loop in the machine's start script with a heartbeat
 file does the same.
+
+**Confirmed: boxd machines run systemd.** A machine of the base image
+(checked on 2026-12-04) runs Ubuntu 24.04 with systemd 255 as PID 1,
+`systemctl is-system-running` says `running`, boxd's own agent daemon
+is `boxd-agentd.service`, and the machine's user has passwordless
+`sudo`. So the start-script loop isn't built.
+
+**First half, done (work item 4).** The node keeps the spec it was
+started with (`runner/saved.rs`, `merge-queue-runner.json` in its data
+folder, `/var/lib/aura`) and starts the runner from it when it starts
+(`handlers/cloud/queue_boot.rs`), taking the runner's slot before it
+serves so a start from the app waits and gets the same runner. A
+release drops the spec. The hub makes a runner machine's node the
+systemd unit `aura-node.service` (`aura-engine-cloud`
+`queue_runner/boot.rs`) before its resize, so a reboot, a wake or a
+crash of the node starts it again, and the runner with it, with no app.
+A machine without systemd gets no unit and keeps the background start.
+
+Still open, the second half: `WatchdogSec=` pinged after each lease
+renewal. The unit stops the node with `SIGTERM`, then `SIGKILL` after
+30 s (`TimeoutStopSec=30`); `SIGTERM` is the shutdown signal 3.3 should
+treat as a clean stop.
 
 ### 3.2 The queue is its own process (likely, medium cost)
 
@@ -422,10 +444,12 @@ Each is small enough for one member and one queue entry.
    runner on an empty disk never reuses an id main already has.
 3. **Planned stops don't use up attempts** (3.3). Test: three clean
    restarts in a row leave the entry queued with attempts 0.
-4. **The runner saves its spec and starts at boot** (3.1, first half).
-   `RunnerSpec` written next to the queue file; the node starts the
-   runner from it when it boots, without `POST /v1/queue/start`. Test: a
-   node restarted with a saved spec serves the queue routes.
+4. **Done: the runner saves its spec and starts at boot** (3.1, first
+   half). The node keeps `RunnerSpec` in its data folder and starts the
+   runner from it when it starts, without `POST /v1/queue/start`; on a
+   runner machine the node is a systemd unit, so it starts at every
+   boot. Test: a node restarted with a saved spec serves the queue
+   routes and lands (`a_node_restarted_with_a_saved_spec_serves_the_queue_routes`).
 5. **The lease's lock isn't held across the push** (2.5). Test: a
    renewal while a slow push runs returns within a second.
 
@@ -456,3 +480,23 @@ Each is the conventional, safe option; the user can change any of them.
 - **Direct pushes to main:** recommended, a GitHub ruleset allowing only
   the queue's identity to push main. Left to the user, since it also
   blocks pushes by hand.
+- **The runner's node is a systemd service** (item 4), not a restart
+  loop in a start script. Why: boxd machines run systemd, and it already
+  restarts boxd's own daemon. A machine without it keeps the background
+  start, which the hub starts again when it doesn't answer.
+- **`Restart=on-failure`, not `always`.** A crash, an abort or a
+  `SIGKILL` restarts the node; a clean `SIGTERM` doesn't. Why: an older
+  hub stops the node with `pkill` and then starts it itself, and a
+  restart by systemd in between would race that start. The hub's own
+  stop and start go through `systemctl` when the unit is there.
+- **The spec is kept in the node's data folder** (`merge-queue-runner.json`),
+  not next to the queue file. Why: the queue file's folder is in the
+  spec, so the node couldn't find it without the spec; the data folder
+  is on the same persistent disk.
+- **A release drops the kept spec.** Why: a runner that handed its queue
+  over gave the lease up on purpose and must not take it back at its
+  next boot.
+- **The unit is enabled, not started, when installed.** Why: a node
+  running already may be landing; it moves under systemd at its next
+  start (the resize's reboot for a new runner, a wake, or the hub's
+  restart of the node).
