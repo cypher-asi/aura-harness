@@ -1,14 +1,15 @@
-//! The panel below the Record panel: a SANDBOX | REPO | PROCESSES | TRACE |
-//! TASKS header bar over the file tree of the active agent's workspace,
-//! its repo's timeline, the Processes list, the trace feed, or its tasks
-//! grouped under their plans. While a channel is open the bar lists only
-//! the channel's MEMBERS, INFO and QUEUE (see `channel_side` and
+//! The panel below the Record panel: a FILES | REPO | TRACE | TASKS header
+//! bar over the file tree of the active agent's workspace, its repo's
+//! timeline, the trace feed, or its tasks grouped under their plans, or
+//! the Processes list. While a channel is open the bar lists only the
+//! channel's MEMBERS, INFO and QUEUE (see `channel_side` and
 //! `channel_queue`), then TASKS with the whole project's plans and tasks,
 //! and the panel fills the right column. Outside a channel the bar ends
-//! in HOST's 🖥 tab, a `*` button that lists the whole project's
-//! processes, steps, plans and tasks instead of the active agent's, then
-//! a ⤢ button that maximizes the panel over the Record panel, or restores
-//! it.
+//! in PROCESSES' `∿` tab and HOST's 🖥 tab, a `*` button that lists the
+//! whole project's processes, steps, plans and tasks instead of the
+//! active agent's, then a ⤢ button that maximizes the panel over the
+//! Record panel, or restores it. PROCESSES is an icon so the labelled
+//! tabs fit in full.
 
 use super::chrome::{render_body_block, Body};
 use super::header::{self, PanelHeader};
@@ -24,9 +25,20 @@ use ratatui::{layout::Rect, Frame};
 
 /// Render the panel: its header bar, then the open tab.
 pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
-    let hosted = app.host_chrome();
     let panel = area;
-    let (bar, area) = header::split(area, hosted);
+    let (bar, area) = header::split(area, app.host_chrome());
+    let header = side_header(app, bar);
+    header::show(frame, app, (Pane::Side, panel, bar), &header, theme);
+
+    if let Some(body) = render_body_block(frame, area, header.hosted, theme) {
+        render_tab(frame, area, body, app, theme);
+    }
+}
+
+/// The panel's header in `bar`: the labelled tabs, then the icon tabs and
+/// buttons at its end. Where they fell is recorded for the pointer.
+fn side_header(app: &mut App, bar: Rect) -> PanelHeader<'static, SidePanelTab> {
+    let hosted = app.host_chrome();
     // An open channel's panel fills the column until it closes, and its
     // TASKS lists the whole project's, so the expand and scope buttons
     // are left out.
@@ -34,7 +46,10 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
     let layout = |width| SidePanelTab::layout(width, channel_open);
     let icon_tab = SidePanelTab::icon_tab(channel_open);
     let icon = icon_tab.and_then(SidePanelTab::icon_glyph);
-    let end = header::bar_end(bar, (icon, !channel_open, !channel_open), layout);
+    let leads = lead_glyphs(app, channel_open);
+    let lead_icons: Vec<&str> = leads.iter().map(|&(_, glyph)| glyph).collect();
+    let buttons = (icon, !channel_open, !channel_open);
+    let end = header::bar_end(bar, &lead_icons, buttons, layout);
     if !hosted {
         set_bar_areas(app, bar, &end);
     }
@@ -42,13 +57,14 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
         Some(HoverTarget::SideTab(tab)) => Some(tab),
         _ => None,
     };
-    let header = PanelHeader {
+    PanelHeader {
         tabs: Tabs {
             icon_tab: icon_tab.zip(icon).map(|(tab, icon)| IconTab {
                 tab,
                 icon,
                 cell: end.icon,
             }),
+            lead_icons: lead_icon_tabs(&leads, &end),
             ..Tabs::new(layout(end.tabs), Some(app.side_tab()), hovered)
         },
         title: None,
@@ -65,12 +81,33 @@ pub(super) fn render_sandbox_panel(frame: &mut Frame, area: Rect, app: &mut App,
             cell: end.scope,
         }),
         hosted,
-    };
-    header::show(frame, app, (Pane::Side, panel, bar), &header, theme);
-
-    if let Some(body) = render_body_block(frame, area, hosted, theme) {
-        render_tab(frame, area, body, app, theme);
     }
+}
+
+/// The tabs drawn as icons left of HOST's, with the glyph each writes
+/// through [`App::icon`]: PROCESSES' pulse outside a channel.
+fn lead_glyphs(app: &App, channel_open: bool) -> Vec<(SidePanelTab, &'static str)> {
+    SidePanelTab::lead_icon_tabs(channel_open)
+        .iter()
+        .filter_map(|&tab| tab.icon().map(|icon| (tab, app.icon(icon))))
+        .collect()
+}
+
+/// The lead icon tabs in the cells `end` placed them in; `None` for one a
+/// bar too narrow for icons left out.
+fn lead_icon_tabs(
+    leads: &[(SidePanelTab, &'static str)],
+    end: &header::BarEnd,
+) -> Vec<IconTab<SidePanelTab>> {
+    leads
+        .iter()
+        .enumerate()
+        .map(|(i, &(tab, icon))| IconTab {
+            tab,
+            icon,
+            cell: end.leads.get(i).copied(),
+        })
+        .collect()
 }
 
 /// Record where `bar`'s tabs and the buttons at its `end` fell, for the
@@ -81,6 +118,11 @@ fn set_bar_areas(app: &mut App, bar: Rect, end: &header::BarEnd) {
         ..bar
     });
     app.set_side_icon_tab_area(end.icon);
+    let mut leads = [None; SidePanelTab::LEAD_ICONS.len()];
+    for (slot, &cell) in leads.iter_mut().zip(&end.leads) {
+        *slot = Some(cell);
+    }
+    app.set_side_lead_icon_areas(leads);
     app.set_side_scope_area(end.scope);
     app.set_side_expand_area(end.expand);
 }
@@ -89,7 +131,7 @@ fn set_bar_areas(app: &mut App, bar: Rect, end: &header::BarEnd) {
 /// bordered by `area`.
 fn render_tab(frame: &mut Frame, area: Rect, body: Rect, app: &mut App, theme: &Theme) {
     match app.side_tab() {
-        SidePanelTab::Sandbox => render_tree(frame, area, body, app, theme),
+        SidePanelTab::Files => render_tree(frame, area, body, app, theme),
         SidePanelTab::Repo => super::repo_tab::render_repo(frame, area, body, app, theme),
         SidePanelTab::Processes => {
             super::processes::render_processes(frame, area, body, app, theme);
@@ -153,7 +195,7 @@ fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme:
         ..ListView::default()
     };
     app.set_sandbox_rows_area(body.rows(), scroll);
-    let tab = PaneTab::Side(SidePanelTab::Sandbox);
+    let tab = PaneTab::Side(SidePanelTab::Files);
     body.draw_list(frame, app, (tab, list), theme);
 }
 
@@ -168,13 +210,13 @@ fn empty_message(app: &App) -> String {
         return match tree.unlisted() {
             Some(None) => "Reading the machine's files…".to_string(),
             Some(Some(reason)) => format!("Could not read the machine's files: {reason}"),
-            None => "Sandbox is empty.".to_string(),
+            None => "The workspace is empty.".to_string(),
         };
     }
     if tree.root().is_some() {
-        "Sandbox is empty.".to_string()
+        "The workspace is empty.".to_string()
     } else {
-        "No sandbox yet.".to_string()
+        "No workspace yet.".to_string()
     }
 }
 

@@ -97,6 +97,14 @@ impl App {
         self.areas.notice = area;
     }
 
+    /// Where the notice under the lowest right panel and the border
+    /// raised over it were drawn in the last frame, `None` while no band
+    /// is open. A front end that moves a panel's rows keeps them above it.
+    #[must_use]
+    pub const fn notice_area(&self) -> Option<Rect> {
+        self.areas.notice
+    }
+
     /// Record where the side panel's expand button was drawn this frame.
     pub fn set_side_expand_area(&mut self, area: Option<Rect>) {
         self.areas.side_expand = area;

@@ -11,7 +11,7 @@ mod draw;
 
 use super::tabs::Tabs;
 use crate::animation::AccentSpan;
-use crate::app::tab_bar::TabLayout;
+use crate::app::tab_bar::{TabFit, TabLayout};
 #[cfg(doc)]
 use crate::app::SideScope;
 use crate::app::{
@@ -138,40 +138,33 @@ pub(super) struct BarEnd {
     pub tabs: u16,
     pub icon: Option<Rect>,
     /// The cells of more icon tabs, left of `icon`, from left to right
-    /// (see [`bar_end_led`]); as many as asked for, or none on a bar too
+    /// (see [`bar_end`]); as many as asked for, or none on a bar too
     /// narrow for icons
     pub leads: Vec<Rect>,
     pub scope: Option<Rect>,
     pub expand: Option<Rect>,
 }
 
-/// The buttons at the right end of a tabbed bar that asks for an icon
-/// tab, a scope button, an expand button or any of them, each a cell
-/// after a divider of its own: the expand button against the border, the
-/// scope button left of it and the icon left of that.
+/// The buttons at the right end of a tabbed bar that asks for icon tabs,
+/// a scope button, an expand button or any of them, each a cell after a
+/// divider of its own: the expand button against the border, the scope
+/// button left of it, the icon left of that, and the `leads`, more icon
+/// tabs from left to right, left of the icon: the side panel's PROCESSES
+/// pulse before HOST's computer, or the agents panel's Archive box and
+/// Integrations plug before BENCH's wrench.
 ///
 /// ```text
-/// │ SBX │REPO │ PRC │TRACE│TASKS│ 🖥  │ * │ ⤢ │
-/// │SBX │REPO│PRC │TRC │TSK │🖥 │*│⤢│
+/// │FILES│REPO │TRACE│TASKS│ ∿ │ 🖥  │ * │ ⤢ │
+/// │FLS │REPO│TRC │TSK │∿│🖥 │*│⤢│
 /// ```
 ///
 /// The cells are padded unless the tabs, laid out by `layout` for the
-/// width left to them, would not fit beside them; then they shrink to
-/// their labels, and on a bar too narrow even for that the expand button
-/// goes. A bar too narrow for the others alone keeps them padded and clips
-/// its tabs; under [`SCOPE_MIN_WIDTH`] it has no buttons.
+/// width left to them, would then need their three-letter labels or not
+/// fit at all; then they shrink to their glyphs, and on a bar too narrow
+/// even for that the expand button goes. A bar too narrow for the others
+/// alone keeps them padded and clips its tabs; under [`SCOPE_MIN_WIDTH`]
+/// it has no buttons.
 pub(super) fn bar_end<T: Copy + PartialEq>(
-    bar: Rect,
-    end: (Option<&str>, bool, bool),
-    layout: impl Fn(u16) -> TabLayout<T>,
-) -> BarEnd {
-    bar_end_led(bar, &[], end, layout)
-}
-
-/// [`bar_end`] with more icon tabs, `leads` from left to right, each in a
-/// cell of its own left of the icon's: the agents panel's Archive box and
-/// Integrations plug before BENCH's wrench.
-pub(super) fn bar_end_led<T: Copy + PartialEq>(
     bar: Rect,
     leads: &[&str],
     (icon, scope, expand): (Option<&str>, bool, bool),
@@ -188,13 +181,27 @@ pub(super) fn bar_end_led<T: Copy + PartialEq>(
     let icon = (icon, leads.as_slice());
     let scope = scope && room;
     let expand = expand && bar.width >= EXPAND_MIN_WIDTH && bar.height > 0;
-    // Padded buttons without the expand button leave the tabs about the
-    // room of tight ones with it, so the expand button goes only once
-    // those fail too.
-    [(expand, BUTTON_PADDING), (expand, 0), (false, 0)]
+    let end = |(expand, padding)| lay_out_end(bar, (icon, scope, expand), padding);
+    let fits = |end: &BarEnd, full: bool| {
+        let tabs = layout(end.tabs);
+        tabs.fits(end.tabs) && !(full && tabs.fit == TabFit::Short)
+    };
+    // Full labels come before padded buttons: tight buttons that leave
+    // the tabs room for their whole labels win over padded ones beside
+    // three-letter labels. Failing that, padded buttons without the
+    // expand button leave the tabs about the room of tight ones with it,
+    // so the expand button goes only once those fail too.
+    let keeping_expand = [(expand, BUTTON_PADDING), (expand, 0)];
+    keeping_expand
         .into_iter()
-        .map(|(expand, padding)| lay_out_end(bar, (icon, scope, expand), padding))
-        .find(|end| layout(end.tabs).fits(end.tabs))
+        .map(end)
+        .find(|end| fits(end, true))
+        .or_else(|| {
+            [(expand, BUTTON_PADDING), (expand, 0), (false, 0)]
+                .into_iter()
+                .map(end)
+                .find(|end| fits(end, false))
+        })
         .unwrap_or_else(|| lay_out_end(bar, (icon, scope, false), BUTTON_PADDING))
 }
 

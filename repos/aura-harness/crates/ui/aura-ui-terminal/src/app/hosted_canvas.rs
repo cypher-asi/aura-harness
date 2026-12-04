@@ -27,6 +27,7 @@ pub struct HostedCanvas<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Front {
     Flow,
+    Swarm,
 }
 
 impl App {
@@ -46,6 +47,7 @@ impl App {
     pub fn pan_canvas(&mut self, dx: f32, dy: f32) {
         match self.front() {
             Some(Front::Flow) => self.pan_flow(dx, dy),
+            Some(Front::Swarm) => self.swarm.pan_by(dx, dy),
             None => {}
         }
     }
@@ -55,6 +57,7 @@ impl App {
     pub fn zoom_canvas(&mut self, factor: f32, anchor: Option<(f32, f32)>) {
         match self.front() {
             Some(Front::Flow) => self.zoom_flow(factor, anchor),
+            Some(Front::Swarm) => self.swarm.zoom_at(factor, anchor),
             None => {}
         }
     }
@@ -64,6 +67,7 @@ impl App {
     pub fn click_canvas_at(&mut self, x: f32, y: f32) -> bool {
         match self.front() {
             Some(Front::Flow) => self.click_flow_at(x, y),
+            Some(Front::Swarm) => self.swarm.layout().object_at(x, y).is_some(),
             None => false,
         }
     }
@@ -74,8 +78,8 @@ impl App {
     pub fn hover_canvas_at(&mut self, at: Option<(f32, f32)>) -> bool {
         match (self.front(), at) {
             (Some(Front::Flow), at) => self.hover_flow_at(at),
-            // Off every canvas: whatever was lit goes out.
-            (None, _) => self.hover_flow_at(None),
+            // Off the graph: whatever it lit goes out.
+            (Some(Front::Swarm) | None, _) => self.hover_flow_at(None),
         }
     }
 
@@ -86,6 +90,11 @@ impl App {
     /// The hosted canvas on screen and its viewport.
     fn front_viewport(&self) -> Option<(Front, &Viewport)> {
         let flow = self.flow.viewport();
-        flow.hosted_area().map(|_| (Front::Flow, flow))
+        let swarm = self.swarm.viewport();
+        if flow.hosted_area().is_some() {
+            Some((Front::Flow, flow))
+        } else {
+            swarm.hosted_area().map(|_| (Front::Swarm, swarm))
+        }
     }
 }
