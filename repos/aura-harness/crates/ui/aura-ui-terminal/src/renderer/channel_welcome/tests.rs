@@ -236,7 +236,7 @@ fn the_welcome_wraps_as_its_face_sets_prose() {
     }
 
     let theme = Theme::cyber();
-    let measure = Measure::prose(Some(half), &theme);
+    let measure = Measure::prose(Some(half));
     let lines = welcome_lines(&welcome(), 12, measure, &theme);
     assert_eq!(lines[0].to_string(), "Welcome to #aura.", "{lines:?}");
 }

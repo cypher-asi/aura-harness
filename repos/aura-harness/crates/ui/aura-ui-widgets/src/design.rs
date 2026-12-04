@@ -5,7 +5,7 @@
 
 pub use aura_ui::design::*;
 
-use crate::components::as_content;
+use crate::components::{as_content, TERMINAL_MARK};
 use crate::themes::Theme;
 use ratatui::style::{Color, Modifier, Style};
 
@@ -76,6 +76,23 @@ pub const fn card_border(theme: &Theme) -> Color {
     theme.colors.faint
 }
 
+/// Identifiers and inline code in prose (an agent code, a path, a commit
+/// hash, a queue id): the terminal face in the secondary gray, as the
+/// chat's system lines read, over `rest`'s other attributes. The face is
+/// carried by [`TERMINAL_MARK`], which [`is_terminal_text`] reads.
+#[must_use]
+pub fn terminal_text(theme: &Theme, rest: Style) -> Style {
+    rest.fg(theme.colors.secondary)
+        .underline_color(TERMINAL_MARK)
+}
+
+/// Whether `style` is [`terminal_text`]: set in the terminal face inside
+/// prose.
+#[must_use]
+pub fn is_terminal_text(style: Style) -> bool {
+    style.underline_color == Some(TERMINAL_MARK)
+}
+
 /// A link: `rest` until the pointer is on it, then underlined, as the
 /// chat's links are.
 #[must_use]
@@ -133,6 +150,26 @@ mod tests {
         assert_eq!(card_fill(&theme), theme.colors.surface);
         assert_eq!(card_hover(&theme), theme.colors.surface_hover);
         assert_eq!(card_border(&theme), theme.colors.faint);
+    }
+
+    #[test]
+    fn terminal_text_is_the_secondary_gray_marked_for_the_terminal_face() {
+        let theme = Theme::default();
+        let rest = Style::default()
+            .fg(theme.colors.text)
+            .add_modifier(Modifier::ITALIC);
+        let style = terminal_text(&theme, rest);
+        assert_eq!(style.fg, Some(theme.colors.secondary));
+        assert_eq!(style.bg, None, "no shade");
+        assert!(
+            style.add_modifier.contains(Modifier::ITALIC),
+            "keeps the rest"
+        );
+        assert!(is_terminal_text(style));
+        assert!(!is_terminal_text(rest));
+        assert!(!is_terminal_text(
+            Style::default().fg(theme.colors.secondary)
+        ));
     }
 
     #[test]

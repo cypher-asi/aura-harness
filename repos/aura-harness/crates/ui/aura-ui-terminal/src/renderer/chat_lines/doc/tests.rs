@@ -1,6 +1,6 @@
 use super::*;
 use crate::components::{Activity, Message, MessageRole};
-use crate::events::{AgentSummary, AttachmentKind, AttachmentView};
+use crate::events::{AttachmentKind, AttachmentView};
 use crate::renderer::chat_lines::{ChatLineCache, GroupState};
 use crate::renderer::text::Measure;
 use crate::view::chat::{BlockRole, ChatBlock, ColumnAlign, Element, Span};
@@ -123,32 +123,6 @@ fn links_and_inline_code_keep_what_they_are() {
     let code = spans.iter().find(|span| span.text == "cargo test").unwrap();
     assert!(code.style.code);
     assert!(code.link.is_none());
-}
-
-#[test]
-fn agent_codes_in_prose_link_to_their_agent_but_not_in_code() {
-    let agent = AgentSummary {
-        id: "a1".to_string(),
-        code: Some("RUS207".to_string()),
-        ..AgentSummary::default()
-    };
-    let codes = AgentCodes::of(&[agent]);
-    let message = Message::new(MessageRole::Assistant, "ask RUS207 now\n\n`RUS207`");
-    let members = [&message];
-    let mut builder = DocBuilder::default();
-    let theme = Theme::default();
-    let doc = builder.build([source(&members, 1)], &theme, &codes);
-    let block = &doc.blocks[0];
-    let Element::Paragraph(spans) = &block.elements[0] else {
-        panic!("a paragraph");
-    };
-    let code = spans.iter().find(|span| span.text == "RUS207").unwrap();
-    assert_eq!(code.style.fg, Some(theme.colors.success));
-    assert_eq!(block.links[code.link.unwrap()].as_ref(), "aura-agent:a1");
-    let Element::Paragraph(spans) = &block.elements[2] else {
-        panic!("a paragraph");
-    };
-    assert!(spans.iter().all(|span| span.link.is_none()), "inline code");
 }
 
 fn view(kind: AttachmentKind, name: &str, label: usize, upload: Option<&str>) -> AttachmentView {

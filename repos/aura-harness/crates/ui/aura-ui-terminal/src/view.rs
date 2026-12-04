@@ -15,7 +15,7 @@
 //! The terminal UI still lays a hosted panel out in the grid, so clicks,
 //! the wheel and text selection keep working on its cells.
 
-use crate::app::content_runs_in;
+use crate::app::{clear_terminal_marks, content_runs_in};
 use crate::components::{
     mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading, SearchField,
 };
@@ -90,6 +90,7 @@ impl PaneView {
             }
         }
         let runs = content_runs_in(&mut buffer);
+        clear_terminal_marks(&mut buffer);
         (buffer, runs)
     }
 

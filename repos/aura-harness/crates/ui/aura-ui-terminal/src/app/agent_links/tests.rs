@@ -110,3 +110,73 @@ fn text_around_a_code_may_be_any_unicode() {
     );
     assert!(found(&codes, "éRUS207").is_empty(), "a letter before it");
 }
+
+fn named(id: &str, name: &str, code: &str) -> AgentSummary {
+    AgentSummary {
+        name: name.to_string(),
+        ..agent(id, code)
+    }
+}
+
+#[test]
+fn distinctive_names_are_found_beside_codes() {
+    let codes = AgentCodes::of(&[
+        named("a1", "rust-engineer #401", "RUS401"),
+        named("b2", "Agent 2", "AGE2"),
+    ]);
+    assert_eq!(
+        found(&codes, "RUS401 rust-engineer #401 asked Agent 2."),
+        [
+            ("RUS401".to_string(), "a1".to_string()),
+            ("rust-engineer #401".to_string(), "a1".to_string()),
+            ("Agent 2".to_string(), "b2".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn plain_shared_and_joined_names_stay_plain() {
+    let codes = AgentCodes::of(&[
+        named("a1", "Reviewer", "REV1"),
+        named("b2", "twin 7", "TWI1"),
+        named("c3", "twin 7", "TWI2"),
+        named("d4", "rust-engineer #4", "RUS4"),
+        named("e5", "v2", "VEE1"),
+    ]);
+    for text in [
+        "the Reviewer said so",
+        "ask twin 7",
+        "rust-engineer #401",
+        "xrust-engineer #4",
+        "version v2 is out",
+    ] {
+        assert!(
+            found(&codes, text).is_empty(),
+            "{text:?}: {:?}",
+            found(&codes, text)
+        );
+    }
+    assert_eq!(
+        found(&codes, "(rust-engineer #4)"),
+        [("rust-engineer #4".to_string(), "d4".to_string())]
+    );
+}
+
+#[test]
+fn the_longer_of_two_overlapping_names_is_kept() {
+    let codes = AgentCodes::of(&[
+        named("a1", "Agent 2", "AGE2"),
+        named("b2", "Agent 2 helper", "AGE3"),
+    ]);
+    assert_eq!(
+        found(&codes, "ask Agent 2 helper now"),
+        [("Agent 2 helper".to_string(), "b2".to_string())]
+    );
+}
+
+#[test]
+fn the_fingerprint_changes_with_the_names() {
+    let one = AgentCodes::of(&[named("a1", "Agent 2", "AGE2")]);
+    let renamed = AgentCodes::of(&[named("a1", "Agent 3", "AGE2")]);
+    assert_ne!(one.fingerprint(), renamed.fingerprint());
+}

@@ -2,7 +2,7 @@
 //!
 //! As in the terminal's chat, the pointer over a link underlines every
 //! line of it, so a link that wraps reads as one: in the link's own
-//! color (the accent for an agent code, muted for a web page), as thick
+//! color (the secondary gray for an agent code, muted for a web page), as thick
 //! and as low in its line as the grid's underlines. Any block holding a
 //! link gets it; nothing is drawn at rest.
 

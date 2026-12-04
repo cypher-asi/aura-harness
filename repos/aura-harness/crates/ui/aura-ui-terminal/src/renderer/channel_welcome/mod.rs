@@ -167,12 +167,7 @@ pub(super) fn render_channel_welcome(
     lines.push(Line::default());
     let words_start = lines.len();
     lines.extend(words);
-    draw_lines(
-        frame.buffer_mut(),
-        area,
-        (&lines, words_start),
-        (measure, theme),
-    )
+    draw_lines(frame.buffer_mut(), area, (&lines, words_start), measure)
 }
 
 /// Draw `lines` down from the top of `area`, as many as fit, and return
@@ -182,7 +177,7 @@ fn draw_lines(
     buffer: &mut Buffer,
     area: Rect,
     (lines, words_start): (&[Line<'static>], usize),
-    (measure, theme): (Measure, &Theme),
+    measure: Measure,
 ) -> Vec<ProseRow> {
     let mut prose = Vec::new();
     for (index, (y, line)) in (area.y..area.bottom()).zip(lines).enumerate() {
@@ -197,9 +192,9 @@ fn draw_lines(
         }
         let (width, code) = if measure.is_grid() {
             buffer.set_line(row.x, y, line, row.width);
-            prose_columns(line, row, theme)
+            prose_columns(line, row)
         } else {
-            pack_prose(buffer, line, (row, 0), measure, theme)
+            pack_prose(buffer, line, (row, 0), measure)
         };
         prose.push(ProseRow::new(buffer, (row.x, y), (width, 0), code));
     }

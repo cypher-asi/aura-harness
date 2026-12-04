@@ -191,12 +191,13 @@ pub struct Span {
 pub struct SpanStyle {
     /// Its color; `None` is the chat's text color
     pub fg: Option<Color>,
-    /// A shade behind it, such as inline code's
+    /// A shade behind it
     pub bg: Option<Color>,
     pub bold: bool,
     pub italic: bool,
     pub strike: bool,
-    /// Inline code, set in the monospace face
+    /// Terminal text (inline code and identifiers such as paths, commit
+    /// hashes and agent codes), set in the monospace face
     pub code: bool,
 }
 

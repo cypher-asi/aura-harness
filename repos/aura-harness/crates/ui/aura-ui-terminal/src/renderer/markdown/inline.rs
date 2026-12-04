@@ -7,9 +7,16 @@
 //! [`is_openable_url`]) are kept with their URL, so the chat can find
 //! them under the pointer. A web address written out in prose is a link
 //! too, without the sentence's punctuation after it (see [`bare_url`]).
+//!
+//! Identifiers in the literal text (paths, branch names, commit hashes,
+//! queue ids, PR numbers; see [`identifier_ranges`]) are terminal text,
+//! as inline code is, outside links and table cells. They are styled
+//! here, before the text wraps, as their face changes their width.
 
+use super::identifiers::identifier_ranges;
 use super::urls::bare_url;
 use crate::app::is_openable_url;
+use crate::design::{is_terminal_text, terminal_text};
 use crate::Theme;
 use ratatui::{
     style::{Modifier, Style},
@@ -48,16 +55,29 @@ impl Linked {
 }
 
 /// Parse inline markdown in `text` into styled spans layered on `base`.
+#[cfg(test)]
 pub(crate) fn parse_inline(text: &str, base: Style, theme: &Theme) -> Vec<Span<'static>> {
     parse_linked(text, base, theme).spans
 }
 
 /// [`parse_inline`], keeping which spans are links a click may open.
 pub(crate) fn parse_linked(text: &str, base: Style, theme: &Theme) -> Linked {
+    parse_with(text, base, (theme, true))
+}
+
+/// A table cell's inline markdown: as [`parse_inline`], but identifiers
+/// in it stay as written, as the cells are on the grid already.
+pub(crate) fn parse_cell(text: &str, base: Style, theme: &Theme) -> Vec<Span<'static>> {
+    parse_with(text, base, (theme, false)).spans
+}
+
+/// Parse `text`, with identifiers made terminal text when `identifiers`.
+fn parse_with(text: &str, base: Style, (theme, identifiers): (&Theme, bool)) -> Linked {
     let mut parser = Inline {
         pieces: Vec::new(),
         urls: Vec::new(),
         link: None,
+        identifiers,
         theme,
     };
     parser.parse(text, base);
@@ -73,11 +93,10 @@ pub(crate) fn parse_linked(text: &str, base: Style, theme: &Theme) -> Linked {
     }
 }
 
-/// Inline code keeps the gray of the text around it, on its shaded cell:
-/// it reads apart from the prose by its face and its shade, and is as
-/// legible as the words beside it.
+/// Inline code is terminal text, as identifiers are: the terminal face
+/// in the secondary gray, with no shade.
 fn code_style(base: Style, theme: &Theme) -> Style {
-    base.bg(theme.colors.surface)
+    crate::design::terminal_text(theme, base)
 }
 
 /// Emphasis is italic only. Bold is not used, so a strong span keeps the
@@ -99,6 +118,8 @@ struct Inline<'t> {
     urls: Vec<Arc<str>>,
     /// The link what is pushed now is part of
     link: Option<usize>,
+    /// Whether identifiers in literal text are made terminal text
+    identifiers: bool,
     theme: &'t Theme,
 }
 
@@ -114,6 +135,22 @@ impl Inline<'_> {
             }
             _ => self.pieces.push((text.to_string(), style, link)),
         }
+    }
+
+    /// Push literal text: each identifier in it as terminal text, unless
+    /// it is part of a link or already terminal text.
+    fn push_literal(&mut self, text: &str, style: Style) {
+        if !self.identifiers || self.link.is_some() || is_terminal_text(style) {
+            self.push(text, style);
+            return;
+        }
+        let mut at = 0;
+        for range in identifier_ranges(text) {
+            self.push(&text[at..range.start], style);
+            self.push(&text[range.clone()], terminal_text(self.theme, style));
+            at = range.end;
+        }
+        self.push(&text[at..], style);
     }
 
     /// A new link to `url`, when a click may open it and it is not inside
@@ -152,7 +189,7 @@ impl Inline<'_> {
                 None => i += text[i..].chars().next().map_or(1, char::len_utf8),
             }
         }
-        self.push(&text[literal_start..], style);
+        self.push_literal(&text[literal_start..], style);
     }
 
     /// Push the inline element starting at `i`, after the literal text
@@ -176,7 +213,7 @@ impl Inline<'_> {
             }
             _ => return None,
         };
-        self.push(&text[literal_start..i], style);
+        self.push_literal(&text[literal_start..i], style);
         match element {
             Element::Literal(c) => self.push(c, style),
             Element::Code(code) => self.push(code, code_style(style, self.theme)),

@@ -1,6 +1,6 @@
 //! GitHub-style pipe tables drawn with box-drawing borders.
 
-use super::inline::parse_inline;
+use super::inline::parse_cell;
 use super::wrap::wrap_spans;
 use crate::renderer::text::Measure;
 use crate::Theme;
@@ -51,7 +51,7 @@ pub(super) fn render(
     let parse_row = |row: &str, style: Style| -> Vec<Vec<Span<'static>>> {
         let mut cells: Vec<Vec<Span<'static>>> = split_cells(row)
             .into_iter()
-            .map(|cell| parse_inline(cell, style, theme))
+            .map(|cell| parse_cell(cell, style, theme))
             .collect();
         cells.resize_with(columns, Vec::new);
         cells
@@ -102,7 +102,7 @@ pub(super) fn parts(rows: &[&str], base: Style, theme: &Theme) -> Parts {
     let parse_row = |row: &str| -> Vec<Vec<Span<'static>>> {
         let mut cells: Vec<_> = split_cells(row)
             .into_iter()
-            .map(|cell| parse_inline(cell, base, theme))
+            .map(|cell| parse_cell(cell, base, theme))
             .collect();
         cells.resize_with(columns, Vec::new);
         cells
