@@ -12,6 +12,7 @@ fn box_in_the_middle() -> ModalArea {
     ModalArea {
         frame: Rect::new(30, 4, 40, 8),
         body: Rect::new(33, 6, 34, 4),
+        close: None,
     }
 }
 

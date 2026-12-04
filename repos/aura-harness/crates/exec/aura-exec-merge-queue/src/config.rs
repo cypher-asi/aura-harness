@@ -10,6 +10,7 @@
 //! land = "pull_request"              # or "push"; see [`Landing`]
 //! batch = 1                          # entries tested together; 1 (the default) = one at a time
 //! pipeline = 1                       # batches checked at once, each on its own worker; 1 (the default) = one
+//! leaves = 1                         # groups checked side by side, then merged and checked at the root; 1 (the default) = no tree
 //! union = ["docs/stores.md"]         # files the queue merges by union
 //! preship = "bash .aura/queue-check.sh test"  # git_ship runs it before pushing; none by default
 //! ```
@@ -37,6 +38,7 @@
 
 use crate::batch::{batch_size, pipeline_depth, DEFAULT_BATCH, DEFAULT_PIPELINE};
 use crate::error::QueueError;
+use crate::tree::{leaf_count, DEFAULT_LEAVES};
 use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
@@ -71,6 +73,9 @@ pub struct QueueConfig {
     /// Most batches checked at once, each on a check worker of its own
     /// ([`crate::batch`], "Pipelines"); 1 checks one at a time
     pub pipeline: usize,
+    /// Leaves of a tree ([`crate::tree`]), each checking a group on a
+    /// check worker of its own; 1 is no tree
+    pub leaves: usize,
 }
 
 /// How the queue lands an entry it checked.
@@ -100,6 +105,7 @@ impl QueueConfig {
             land: Landing::Auto,
             batch: DEFAULT_BATCH,
             pipeline: DEFAULT_PIPELINE,
+            leaves: DEFAULT_LEAVES,
         }
     }
 
@@ -195,6 +201,7 @@ struct ConfigFile {
     land: Option<Landing>,
     batch: Option<usize>,
     pipeline: Option<usize>,
+    leaves: Option<usize>,
     /// Read by [`union_in`] from the target's commit when a merge
     /// conflicts, not kept in [`QueueConfig`]
     union: Option<Vec<String>>,
@@ -232,6 +239,7 @@ impl ConfigFile {
             land: self.land.unwrap_or_default(),
             batch: batch_size(self.batch),
             pipeline: pipeline_depth(self.pipeline),
+            leaves: leaf_count(self.leaves),
         }
     }
 }
@@ -372,5 +380,16 @@ mod tests {
         assert_eq!(depth(Some("batch = 4")), 1);
         assert_eq!(depth(Some("pipeline = 3")), 3);
         assert_eq!(depth(Some("pipeline = 99")), crate::batch::MAX_PIPELINE);
+    }
+
+    #[test]
+    fn the_target_sets_the_leaf_count_within_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = QueueConfig::unchecked("main");
+        let leaves = |text: Option<&str>| base.with_checks(text, dir.path()).unwrap().leaves;
+        assert_eq!(leaves(None), 1, "no tree unless set");
+        assert_eq!(leaves(Some("leaves = 4")), 4);
+        assert_eq!(leaves(Some("leaves = 0")), 1);
+        assert_eq!(leaves(Some("leaves = 99")), crate::tree::MAX_LEAVES);
     }
 }

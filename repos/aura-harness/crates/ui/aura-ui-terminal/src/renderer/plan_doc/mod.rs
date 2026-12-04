@@ -80,6 +80,13 @@ fn ensure_layout(
     doc.layout.key = Some(key);
 }
 
+/// `doc`'s rows as the plan dialog reads them, `width` columns wide on
+/// the cell grid: its title, overview, to-dos and body, with no facts,
+/// as the dialog is opened from the card the chat shows them by.
+pub(crate) fn plan_lines(doc: &PlanDoc, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    layout(doc, (width, &PlanFacts::default()), Measure::GRID, theme).lines
+}
+
 /// A plan's rows, built top to bottom.
 #[derive(Default)]
 struct Laid {

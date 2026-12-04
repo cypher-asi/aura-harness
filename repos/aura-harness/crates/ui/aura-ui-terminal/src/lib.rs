@@ -66,12 +66,15 @@ pub use app::flow::{
 /// stands for, for a front end that draws rings itself
 /// ([`App::set_host_rings`]).
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
+/// The SWARM tab's model, layout and state, for a front end that draws
+/// its canvas.
+pub use app::swarm;
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ContentRun,
     ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
-    HostedCanvas, HostedWorkflow, InboxRow, LastSelection, ListBand, ListPitch, MemberRow,
-    NoticeLift, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink, PowerExit,
-    ProjectPick, ProseMeasure, ProseRow, RecordsTab, Selection, SettingsArea, ShellApp,
+    HostedCanvas, HostedWorkflow, InboxRow, InputSlot, LastSelection, ListBand, ListPitch,
+    MemberRow, NoticeLift, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink,
+    PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, Selection, SettingsArea, ShellApp,
     SidePanelTab, SideScope, TextSlide, TitleStyle, WebhookSecret, WorkflowGraph, WorkflowPanel,
     WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };

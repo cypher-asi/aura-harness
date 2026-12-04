@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn test_sandbox_panel_sits_below_record() {
+fn test_files_panel_sits_below_record() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
@@ -13,7 +13,7 @@ fn test_sandbox_panel_sits_below_record() {
     let rows = render_rows(&mut app, 150);
 
     let (record, _) = header_bar(&rows, "KRN");
-    let (sandbox, _) = header_bar(&rows, "SBX");
+    let (sandbox, _) = header_bar(&rows, "FILES");
     assert!(sandbox > record + 10, "record={record} sandbox={sandbox}");
     let column = |row: &str, title: &str| row[..row.find(title).unwrap()].chars().count();
     // The Kernel panel's left frame: the last border before its first tab.
@@ -29,11 +29,7 @@ fn test_sandbox_panel_sits_below_record() {
         "{}",
         rows[sandbox]
     );
-    assert!(
-        rows[sandbox].contains("TSK") || rows[sandbox].contains("TASKS"),
-        "{}",
-        rows[sandbox]
-    );
+    assert!(rows[sandbox].contains("TASKS"), "{}", rows[sandbox]);
     // The tabs, their bottom border and the body's top border come first.
     assert!(
         rows[sandbox + 3].contains("▸  src"),
@@ -52,20 +48,27 @@ fn test_sandbox_panel_sits_below_record() {
 fn test_side_panel_header_matches_the_agents_header() {
     let mut app = crate::App::new();
     let rows = render_rows(&mut app, 150);
-    let (tabs, widths) = header_bar(&rows, "SBX");
+    let (tabs, widths) = header_bar(&rows, "FILES");
+    for label in ["REPO", "TRACE", "TASKS"] {
+        assert!(
+            rows[tabs].contains(label),
+            "{label} in full: {}",
+            rows[tabs]
+        );
+    }
     assert!(
-        rows[tabs].contains("PRC") && rows[tabs].contains("│ 🖥  │ * │ ⤢ │"),
-        "the tabs, then HOST's icon and the * and ⤢ buttons: {}",
+        rows[tabs].contains("│∿│🖥 │*│⤢│"),
+        "the tabs, then PROCESSES' and HOST's icons and the * and ⤢ buttons: {}",
         rows[tabs]
     );
     assert_eq!(
         widths.len(),
         8,
-        "the tabs, the icon and the two buttons fill the bar: {widths:?}"
+        "the tabs, the icons and the two buttons fill the bar: {widths:?}"
     );
-    assert_eq!(widths[5..], [4, 3, 3]);
+    assert_eq!(widths[4..], [1, 2, 1, 1]);
     assert!(
-        widths[..5].iter().all(|w| w.abs_diff(widths[0]) <= 1),
+        widths[..4].iter().all(|w| w.abs_diff(widths[0]) <= 1),
         "{widths:?}"
     );
     // The agents bar, found by BENCH's wrench at its end: its labels
@@ -77,11 +80,28 @@ fn test_side_panel_header_matches_the_agents_header() {
     );
 
     let rows = render_rows(&mut app, 300);
-    let (tabs, widths) = header_bar(&rows, "SANDBOX");
+    let (tabs, widths) = header_bar(&rows, "FILES");
     assert!(rows[tabs].contains("REPO"), "{}", rows[tabs]);
-    assert!(rows[tabs].contains("PROCESSES"), "{}", rows[tabs]);
-    assert!(!rows[tabs].contains("HOST"), "an icon: {}", rows[tabs]);
+    assert!(rows[tabs].contains("│ ∿ │ 🖥  │ * │ ⤢ │"), "{}", rows[tabs]);
+    for icon in ["PROCESSES", "HOST"] {
+        assert!(!rows[tabs].contains(icon), "an icon: {}", rows[tabs]);
+    }
     assert_eq!(widths.len(), 8, "{widths:?}");
+}
+
+#[test]
+fn test_side_panel_shows_its_full_labels_at_common_widths() {
+    let mut app = crate::App::new();
+    for width in [150, 175, 240, 300] {
+        let rows = render_rows(&mut app, width);
+        let (tabs, _) = header_bar(&rows, "FILES");
+        for label in ["REPO", "TRACE", "TASKS"] {
+            assert!(rows[tabs].contains(label), "{width}: {}", rows[tabs]);
+        }
+        for short in ["FLS", "TRC", "TSK", "SANDBOX", "SBX"] {
+            assert!(!rows[tabs].contains(short), "{width}: {}", rows[tabs]);
+        }
+    }
 }
 
 #[test]
@@ -91,16 +111,16 @@ fn test_side_panel_star_button_lists_the_whole_project() {
 
     let mut app = two_agents_with_a_process_each();
     let buffer = render_buffer(&mut app, 150);
-    let row = row_of(&buffer, "│ * │");
-    let (prc, _) = find_cell(&buffer, row, "PRC").unwrap();
-    click(&mut app, prc, row);
+    let row = row_of(&buffer, "│*│⤢│");
+    let (pulse, _) = find_cell(&buffer, row, "∿").unwrap();
+    click(&mut app, pulse, row);
     let screen = render_rows(&mut app, 150).join("\n");
     assert!(screen.contains("job-a1"), "{screen}");
     assert!(!screen.contains("job-b1"), "{screen}");
 
     let buffer = render_buffer(&mut app, 150);
-    let (cell, _) = find_cell(&buffer, row, "│ * │").unwrap();
-    let all = cell + 2;
+    let (cell, _) = find_cell(&buffer, row, "│*│⤢│").unwrap();
+    let all = cell + 1;
     let idle = buffer[(all, row)].style();
     assert_eq!(idle.fg, Some(test_theme().colors.muted));
     click(&mut app, all, row);
@@ -217,15 +237,17 @@ fn test_side_panel_tabs_fill_the_bar_without_counts() {
 
     let theme = test_theme();
     let buffer = render_buffer(&mut app, 300);
-    let row = row_of(&buffer, "PROCESSES");
-    let (label, label_style) = find_cell(&buffer, row, "SANDBOX").unwrap();
+    let row = row_of(&buffer, "FILES");
+    let (label, label_style) = find_cell(&buffer, row, "FILES").unwrap();
     assert!(!label_style.add_modifier.contains(Modifier::BOLD));
     assert_eq!(label_style.bg, Some(Color::Reset), "active");
     assert_eq!(label_style.fg, Some(theme.colors.text));
     let screen = render_rows(&mut app, 300).join("\n");
-    assert!(!screen.contains("FILES"), "{screen}");
+    assert!(!screen.contains("SANDBOX"), "{screen}");
+    assert!(!screen.contains("FILES ("), "no counts: {screen}");
 
-    let (processes, process_style) = find_cell(&buffer, row, "PROCESSES").unwrap();
+    // PROCESSES is its pulse, an icon tab after the labels.
+    let (processes, process_style) = find_cell(&buffer, row, "∿").unwrap();
     assert!(processes > label);
     assert_eq!(process_style.bg, Some(Color::Reset));
     for kind in [
@@ -235,7 +257,7 @@ fn test_side_panel_tabs_fill_the_bar_without_counts() {
         app.handle_mouse(MouseEvent {
             kind,
             column: processes,
-            row: row - 1,
+            row,
             modifiers: KeyModifiers::empty(),
         });
     }

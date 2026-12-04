@@ -1,0 +1,137 @@
+use super::*;
+use crate::components::Activity;
+use ratatui::style::Color;
+
+fn step(args: &str, status: ToolStatus) -> ToolStep {
+    let Activity::Tool(mut step) = Activity::tool("t1", PLAN_TOOL, args) else {
+        unreachable!("a tool call")
+    };
+    step.status = status;
+    step
+}
+
+fn text(line: &Line<'_>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
+}
+
+const ARGS: &str = r#"{"name":"Scale aura to thousands of agents","overview":"o"}"#;
+
+#[test]
+fn a_running_call_is_creating_and_a_saved_one_created() {
+    let creating = PlanCard::of(&step(ARGS, ToolStatus::Running)).unwrap();
+    assert_eq!(creating.state, PlanCardState::Creating);
+    assert_eq!(creating.label(), "Creating plan...");
+    assert_eq!(creating.title, "Scale aura to thousands of agents");
+    let created = PlanCard::of(&step(ARGS, ToolStatus::Success)).unwrap();
+    assert_eq!(created.state, PlanCardState::Created);
+    assert_eq!(created.label(), "Created Plan");
+}
+
+#[test]
+fn a_failed_or_denied_call_or_another_tool_is_no_card() {
+    assert_eq!(PlanCard::of(&step(ARGS, ToolStatus::Error)), None);
+    assert_eq!(PlanCard::of(&step(ARGS, ToolStatus::Denied)), None);
+    let mut other = step(ARGS, ToolStatus::Success);
+    other.name = "read_file".to_string();
+    assert_eq!(PlanCard::of(&other), None);
+}
+
+#[test]
+fn the_title_shows_once_its_argument_has_arrived() {
+    let early = PlanCard::of(&step(r#"{"name":"Scale au"#, ToolStatus::Running)).unwrap();
+    assert_eq!(early.title, "");
+    let arrived = "{\"name\":\"Scale aura\",\"plan\":\"## Why";
+    let card = PlanCard::of(&step(arrived, ToolStatus::Running)).unwrap();
+    assert_eq!(card.title, "Scale aura");
+}
+
+#[test]
+fn a_card_is_a_rounded_box_of_its_label_over_its_title_and_a_chevron() {
+    let theme = Theme::default();
+    let card = PlanCard::of(&step(ARGS, ToolStatus::Success)).unwrap();
+    let lines = card.lines(50, &theme, (None, false));
+    assert_eq!(lines.len(), PLAN_CARD_ROWS);
+    let rows: Vec<String> = lines.iter().map(text).collect();
+    for row in &rows {
+        assert_eq!(row.width(), 50, "{row:?}");
+    }
+    assert!(rows[0].starts_with('╭') && rows[0].ends_with('╮'));
+    assert!(rows[3].starts_with('╰') && rows[3].ends_with('╯'));
+    assert!(rows[1].starts_with("│ Created Plan "), "{:?}", rows[1]);
+    assert!(rows[2].starts_with("│ Scale aura to thousands of agents"));
+    assert!(rows[2].ends_with("› │"), "{:?}", rows[2]);
+    let inside = &lines[1].spans[1..lines[1].spans.len() - 1];
+    assert!(inside
+        .iter()
+        .all(|span| span.style.bg == Some(card_fill(&theme))));
+    assert_eq!(lines[0].spans[0].style.fg, Some(card_border(&theme)));
+    assert_eq!(lines[1].spans[2].style.fg, Some(theme.colors.muted));
+}
+
+#[test]
+fn a_long_title_is_cut_and_the_chevron_keeps_its_place() {
+    let theme = Theme::default();
+    let card = PlanCard {
+        title: "word ".repeat(40),
+        state: PlanCardState::Created,
+    };
+    let row = text(&card.lines(30, &theme, (None, false))[2]);
+    assert_eq!(row.width(), 30);
+    assert!(row.contains('…'), "{row:?}");
+    assert!(row.ends_with("› │"), "{row:?}");
+}
+
+#[test]
+fn only_a_plan_being_written_shimmers() {
+    let theme = Theme::default();
+    let creating = PlanCard::of(&step(ARGS, ToolStatus::Running)).unwrap();
+    let still = creating.lines(40, &theme, (None, false));
+    let swept = creating.lines(40, &theme, (Some(3), false));
+    assert_eq!(text(&still[1]), text(&swept[1]), "the same words");
+    assert!(
+        swept[1].spans.len() > still[1].spans.len(),
+        "the band splits it"
+    );
+    let created = PlanCard {
+        state: PlanCardState::Created,
+        ..creating
+    };
+    assert_eq!(
+        created.lines(40, &theme, (Some(3), false))[1],
+        created.lines(40, &theme, (None, false))[1]
+    );
+}
+
+#[test]
+fn a_lit_card_takes_the_hover_fill_and_its_chevron_the_item_gray() {
+    let theme = Theme::default();
+    let card = PlanCard::of(&step(ARGS, ToolStatus::Success)).unwrap();
+    let mut row = card.lines(40, &theme, (None, false))[2].clone();
+    PlanCard::light(&mut row, &theme);
+    assert!(row
+        .spans
+        .iter()
+        .all(|span| span.style.bg != Some(card_fill(&theme))));
+    assert!(row
+        .spans
+        .iter()
+        .any(|span| span.style.bg == Some(card_hover(&theme))));
+    let chevron = row
+        .spans
+        .iter()
+        .find(|span| span.content.starts_with('›'))
+        .unwrap();
+    assert_eq!(chevron.style.fg, Some(theme.colors.list_primary));
+    assert_ne!(chevron.style.fg, Some(Color::Reset));
+}
+
+#[test]
+fn a_hosted_chevron_is_the_front_ends_icon_in_the_same_columns() {
+    let theme = Theme::default();
+    let card = PlanCard::of(&step(ARGS, ToolStatus::Success)).unwrap();
+    let row = text(&card.lines(40, &theme, (None, true))[2]);
+    assert!(row.contains(Icon::Submenu.glyph(true)), "{row:?}");
+}

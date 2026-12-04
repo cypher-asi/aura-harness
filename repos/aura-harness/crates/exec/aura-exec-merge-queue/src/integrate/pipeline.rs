@@ -38,7 +38,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 /// How one batch's checks went.
-enum Checked {
+pub(super) enum Checked {
     /// Every check passed; what they said
     Passed(String),
     /// A check failed
@@ -48,7 +48,7 @@ enum Checked {
 }
 
 /// A worker's checks, run in a task of their own; stopped when dropped.
-struct Job(tokio::task::JoinHandle<Checked>);
+pub(super) struct Job(tokio::task::JoinHandle<Checked>);
 
 impl Drop for Job {
     fn drop(&mut self) {
@@ -98,7 +98,12 @@ impl GitIntegrator {
 
     /// Make a worker for each of `tips`, one after the other, and start
     /// its checks. A worker that can't be made ends the pipeline there.
-    async fn start_workers(&self, tips: &[&str], target: &str, config: &QueueConfig) -> Vec<Job> {
+    pub(super) async fn start_workers(
+        &self,
+        tips: &[&str],
+        target: &str,
+        config: &QueueConfig,
+    ) -> Vec<Job> {
         let mut jobs = Vec::with_capacity(tips.len());
         for (index, at) in tips.iter().enumerate() {
             let k = index + 1;
@@ -202,7 +207,7 @@ impl WorkerChecks {
 
 /// Wait for `jobs` in order, up to the first that didn't pass; the ones
 /// after it are stopped, unread.
-async fn finish(jobs: Vec<Job>) -> Vec<Checked> {
+pub(super) async fn finish(jobs: Vec<Job>) -> Vec<Checked> {
     let mut results = Vec::with_capacity(jobs.len());
     for mut job in jobs {
         let checked = (&mut job.0).await.unwrap_or(Checked::Untested);
@@ -211,6 +216,15 @@ async fn finish(jobs: Vec<Job>) -> Vec<Checked> {
         if !passed {
             break;
         }
+    }
+    results
+}
+
+/// Wait for every one of `jobs`, in order.
+pub(super) async fn wait_all(jobs: Vec<Job>) -> Vec<Checked> {
+    let mut results = Vec::with_capacity(jobs.len());
+    for mut job in jobs {
+        results.push((&mut job.0).await.unwrap_or(Checked::Untested));
     }
     results
 }

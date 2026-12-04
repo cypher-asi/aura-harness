@@ -30,6 +30,7 @@ mod bench;
 mod editor;
 mod glide;
 mod ime;
+mod input_slide;
 mod keys;
 mod pacing;
 mod pointer;
@@ -184,6 +185,8 @@ pub struct Shell {
     pointer: Pointer,
     ime: ime::Ime,
     glide: glide::Glide,
+    /// The input box sliding out and back as the chat switches tabs
+    input_slides: input_slide::InputSlides,
     focused: bool,
     blink_from: Instant,
     /// Whether the last frame painted showed the cursor
@@ -266,6 +269,7 @@ impl Shell {
             pointer: Pointer::default(),
             ime: ime::Ime::default(),
             glide: glide::Glide::default(),
+            input_slides: input_slide::InputSlides::default(),
             focused: true,
             blink_from: now,
             cursor_shown: true,
@@ -380,6 +384,8 @@ impl Shell {
         } else {
             self.paint_frame(now, animation, (started, rendered));
         }
+        // The input box on the move is drawn every frame too.
+        self.dirty |= self.input_slides.sliding(now);
         self.painter.scene()
     }
 

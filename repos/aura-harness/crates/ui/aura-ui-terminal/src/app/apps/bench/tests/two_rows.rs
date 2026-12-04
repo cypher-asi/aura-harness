@@ -3,6 +3,7 @@
 //! without moving the highlight.
 
 use super::*;
+use crate::app::list_search::SearchList;
 use crate::app::HoverTarget;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
@@ -80,4 +81,36 @@ fn the_wheel_never_moves_the_highlight_and_a_moved_one_comes_into_view() {
     let (first, lit) = (app.bench_list_scroll(), app.selected_bench());
     assert_eq!(lit, 20, "the newest first");
     assert!(first <= lit && lit < first + fit, "{first} {lit} {fit}");
+}
+
+/// A click on the first row of the list's first item, right under the
+/// search row, picks the item and leaves the search alone, at a
+/// terminal's pitch and at a desktop's taller one; the search row
+/// still takes its own clicks.
+#[test]
+fn the_first_items_first_row_is_the_item_not_the_search() {
+    let tall = crate::ListPitch { cell: 18, gap: 9 };
+    for pitch in [crate::ListPitch::default(), tall] {
+        let mut app = many(3);
+        app.set_list_pitch(pitch);
+        draw(&mut app);
+        app.show_bench(detail("1"));
+        draw(&mut app);
+        let search = app.areas.list_search.expect("a search row");
+        let [first, _] = rows_of(&app, 0);
+        assert_eq!(
+            first.1,
+            search.y + 1,
+            "{pitch:?}: right under the search row"
+        );
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), first);
+        assert_eq!(app.bench.mode, Some(detail("2")), "{pitch:?}");
+        assert!(!app.search_focused(SearchList::Bench), "{pitch:?}");
+
+        mouse(&mut app, MouseEventKind::Up(MouseButton::Left), first);
+        let on_search = (search.x + 6, search.y);
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), on_search);
+        assert!(app.search_focused(SearchList::Bench), "{pitch:?}");
+        assert_eq!(app.bench.mode, Some(detail("2")), "{pitch:?}");
+    }
 }

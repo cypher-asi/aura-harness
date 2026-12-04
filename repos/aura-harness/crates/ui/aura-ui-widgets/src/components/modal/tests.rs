@@ -243,3 +243,55 @@ fn a_menu_frame_has_the_dialog_title_and_its_keys_below() {
     assert_eq!(buf[(2, 0)].fg, theme.colors.text);
     assert_eq!(buf[(30, 3)].fg, theme.colors.muted);
 }
+
+#[test]
+fn a_closable_dialog_has_a_close_button_at_the_right_of_its_top_border() {
+    let theme = theme();
+    let mut buf = screen(80, 20);
+    let area = draw(
+        Modal::new("PLAN", &theme).closable(false, false),
+        &mut buf,
+        body(3),
+    );
+    let close = area.close.expect("a close button");
+    assert_eq!(close.y, area.frame.y, "on the top border");
+    assert_eq!(
+        close.right() + 2,
+        area.frame.right(),
+        "a column in from the corner"
+    );
+    let drawn = cells(&buf, close.y, close.x, close.right());
+    assert_eq!(drawn.trim(), "✕");
+    assert_eq!(
+        buf[(close.x + 1, close.y)].fg,
+        theme.colors.muted,
+        "at rest"
+    );
+    assert!(
+        row(&buf, area.frame.y).trim_end().ends_with("─ ✕ ─┐"),
+        "{}",
+        row(&buf, area.frame.y)
+    );
+
+    let mut buf = screen(80, 20);
+    let lit = draw(
+        Modal::new("PLAN", &theme).closable(true, false),
+        &mut buf,
+        body(3),
+    );
+    let at = lit.close.unwrap();
+    assert_eq!(buf[(at.x, at.y)].bg, theme.colors.surface_hover, "lit");
+}
+
+#[test]
+fn a_dialog_with_no_close_button_or_no_room_for_one_says_so() {
+    let theme = theme();
+    let mut buf = screen(80, 20);
+    assert_eq!(
+        draw(Modal::new("HELP", &theme), &mut buf, body(3)).close,
+        None
+    );
+    let mut narrow = screen(12, 10);
+    let modal = Modal::new("PLAN", &theme).closable(false, false);
+    assert_eq!(draw(modal, &mut narrow, body(1)).close, None);
+}
