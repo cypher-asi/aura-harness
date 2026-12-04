@@ -142,13 +142,26 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
     }
 
     let runtime = agent_runtime()?;
+    let result = run_on(&runtime, args, mode, launched);
+    aura_app::threads::stop_runtime(runtime);
+    result
+}
+
+/// [`run_window`] on `runtime`, which it stops once this returns, however
+/// this ends.
+fn run_on(
+    runtime: &tokio::runtime::Runtime,
+    args: DesktopOptions,
+    mode: Option<AgentMode>,
+    launched: Instant,
+) -> anyhow::Result<Option<PowerExit>> {
     let _guard = runtime.enter();
 
     let tabs_file = (!args.demo).then(|| router::arrangement_file(args.dir.as_deref()));
     let mut selection_file = None;
     let mut appearance_file = None;
     let (handles, task) = if args.demo {
-        (demo::start(&runtime), None)
+        (demo::start(runtime), None)
     } else {
         let mut options = SessionOptions {
             dir: args.dir,
