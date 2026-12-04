@@ -25,11 +25,17 @@ impl Shell {
     }
 
     /// The window's text as it reads: the grid's rows, then what the
-    /// chat painted of the conversation on screen, a line per text.
+    /// chat painted of the conversation on screen, a line per text, then
+    /// each row of the input as painted.
     pub fn shown_text(&self) -> String {
         let mut out = self.text();
         if let Some(view) = self.tabs.front().tui.chat_view() {
             out.push_str(&self.painter.chat().shown_text(&view.doc));
+        }
+        let input = self.painter.chat().input();
+        for row in (0..input.rows()).filter_map(|index| input.row_text(index)) {
+            out.push_str(row);
+            out.push('\n');
         }
         out
     }

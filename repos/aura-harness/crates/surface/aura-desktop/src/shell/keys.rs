@@ -359,7 +359,7 @@ mod tests {
         stage.type_text("hello there");
         assert!(stage.shell.dirty());
         stage.shell.frame(stage.now);
-        assert!(stage.shell.text().contains("hello there"));
+        assert!(stage.shell.shown_text().contains("hello there"));
 
         stage.key(NONE, Press::of(NamedKey::Enter));
         stage.shell.frame(stage.now);

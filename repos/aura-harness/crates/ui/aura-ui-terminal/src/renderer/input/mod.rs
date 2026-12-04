@@ -350,9 +350,10 @@ pub(super) fn render_input(frame: &mut Frame, area: Rect, app: &App, theme: &The
         return InputDrawn::default();
     }
     let inner = render_box(frame, area, app, theme);
-    // Handed over only beside a conversation the front end draws.
-    let host = app.host_chat() && app.chat_view().is_some();
-    render_text(frame, (area, inner), app, theme, host)
+    // Handed over whenever the front end hosts the chat, a conversation
+    // on screen or not: an empty, loading or welcome chat's first
+    // message is typed (and composed by an input method) as later ones.
+    render_text(frame, (area, inner), app, theme, app.host_chat())
 }
 
 /// The prompt, the typed text, the placeholder, the stop button and the
