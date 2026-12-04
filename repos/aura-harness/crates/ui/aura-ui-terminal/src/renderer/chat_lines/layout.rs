@@ -7,7 +7,7 @@ use super::stream::{self, Laid, Settled};
 use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace, USER_FRAME_ROWS};
 use crate::app::{ImageHit, ToggleRow};
 use crate::components::{syntax, Message, MessageRole};
-use crate::renderer::activity::GroupView;
+use crate::renderer::activity::{GroupView, Marks};
 use crate::renderer::command::shell_lines;
 use crate::renderer::images::message_image_lines;
 use crate::renderer::segments::{reply_footer, reply_meta};
@@ -89,6 +89,15 @@ impl<'a> Stale<'a> {
 }
 
 impl Layout<'_> {
+    /// What step and group markers are drawn with: the spinner, and the
+    /// front end's own chevrons when it draws icons.
+    const fn marks(&self) -> Marks<'_> {
+        Marks {
+            spinner: self.spinner,
+            hosted: self.measure.icons(),
+        }
+    }
+
     /// Whether `block` is a reply laid out from how it was the last time,
     /// `before`: one still being written, or one just written that was
     /// laid out as it was.
@@ -229,7 +238,7 @@ impl Layout<'_> {
             block.members,
             (view, block.live),
             &block.place,
-            (self.width, self.theme, self.spinner),
+            (self.width, self.theme, self.marks()),
             kept,
         );
         Body {

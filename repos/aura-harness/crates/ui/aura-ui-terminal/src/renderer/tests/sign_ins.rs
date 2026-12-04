@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn test_header_shows_logged_in_user() {
     let rows = render_with_user(Some("alice"), 120);
-    assert!(rows[0].trim_end().ends_with("● alice (zOS)  ☰"));
+    assert!(rows[0].trim_end().ends_with("● alice (zOS) ☰"));
     assert!(!rows[0].contains("local"));
 }
 
@@ -11,7 +11,7 @@ fn test_header_shows_logged_in_user() {
 fn test_header_shows_linked_plans_without_zos() {
     let rows = render_rows(&mut app_with_auth(None, &["Claude Max 20x"]), 120);
     assert!(
-        rows[0].trim_end().ends_with("● CLAUDE MAX 20X  ☰"),
+        rows[0].trim_end().ends_with("● CLAUDE MAX 20X ☰"),
         "{:?}",
         rows[0]
     );
@@ -25,7 +25,7 @@ fn test_header_shows_only_one_sign_in() {
         120,
     );
     assert!(
-        rows[0].trim_end().ends_with("● alice (zOS)  ☰"),
+        rows[0].trim_end().ends_with("● alice (zOS) ☰"),
         "{:?}",
         rows[0]
     );
@@ -63,19 +63,19 @@ fn test_header_shows_the_sign_in_serving_the_model() {
 
     select_model(&mut app, "openrouter/qwen", Some("openrouter"), None);
     let shown = header(&mut app);
-    assert!(shown.ends_with("● OPENROUTER  ☰"), "{shown:?}");
+    assert!(shown.ends_with("● OPENROUTER ☰"), "{shown:?}");
     assert!(!shown.contains("CLAUDE MAX 20X"), "{shown:?}");
     assert!(!shown.contains("alice"), "{shown:?}");
 
     select_model(&mut app, "claude/claude-sonnet-4-6", Some("claude"), None);
     let shown = header(&mut app);
-    assert!(shown.ends_with("● CLAUDE MAX 20X  ☰"), "{shown:?}");
+    assert!(shown.ends_with("● CLAUDE MAX 20X ☰"), "{shown:?}");
     assert!(!shown.contains("OPENROUTER"), "{shown:?}");
     assert!(!shown.contains("alice"), "{shown:?}");
 
     select_model(&mut app, "aura-claude-haiku-4-5", Some("zos"), None);
     let shown = header(&mut app);
-    assert!(shown.ends_with("● alice (zOS)  ☰"), "{shown:?}");
+    assert!(shown.ends_with("● alice (zOS) ☰"), "{shown:?}");
     assert!(!shown.contains("CLAUDE MAX 20X"), "{shown:?}");
     assert!(!shown.contains("OPENROUTER"), "{shown:?}");
 }
@@ -90,7 +90,7 @@ fn test_header_follows_gates_pick() {
         Some("claude-sonnet-4-6 (claude plan)"),
     );
     let header = render_rows(&mut app, 120)[0].trim_end().to_string();
-    assert!(header.ends_with("● CLAUDE MAX 20X  ☰"), "{header:?}");
+    assert!(header.ends_with("● CLAUDE MAX 20X ☰"), "{header:?}");
     assert!(!header.contains("OPENROUTER"), "{header:?}");
     assert!(!header.contains("alice"), "{header:?}");
 }
@@ -99,7 +99,7 @@ fn test_header_follows_gates_pick() {
 fn test_header_shows_the_first_sign_in_for_a_local_model() {
     let rows = render_rows(&mut app_with_auth(Some("alice"), &["Claude Max 20x"]), 120);
     let header = rows[0].trim_end();
-    assert!(header.ends_with("● alice (zOS)  ☰"), "{header:?}");
+    assert!(header.ends_with("● alice (zOS) ☰"), "{header:?}");
     assert!(!header.contains("CLAUDE MAX 20X"), "{header:?}");
 }
 
@@ -112,7 +112,7 @@ fn test_header_shows_the_database_offline_before_the_sign_in() {
     app.process_command(UiCommand::SetDbSync(Some(line.to_string())));
     let header = render_rows(&mut app, 120)[0].trim_end().to_string();
     assert!(
-        header.ends_with(&format!("{line} · ● alice (zOS)  ☰")),
+        header.ends_with(&format!("{line} · ● alice (zOS) ☰")),
         "{header:?}"
     );
     app.process_command(UiCommand::SetDbSync(None));

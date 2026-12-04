@@ -37,14 +37,17 @@ fn notes() -> (std::path::PathBuf, std::path::PathBuf) {
 fn the_plus_is_carbons_add_drawn_across_both_its_cells() {
     let mut stage = native();
     let plus = button(&stage);
-    assert_eq!(plus.width, 2);
+    // A small button: its padding, the `+` and the cell it spills into.
+    assert_eq!(plus.width, 3);
     let row = stage.shell.shown_row(plus.y).into_owned();
     let cells = &row[usize::from(plus.x)..usize::from(plus.right())];
-    assert_eq!(cells[0].symbol(), Icon::Add.hosted());
-    assert_eq!(cells[1].symbol(), " ", "the cell its icon spills into");
+    assert_eq!(cells[0].symbol(), " ", "the button's padding");
+    assert_eq!(cells[1].symbol(), Icon::Add.hosted());
+    assert_eq!(cells[2].symbol(), " ", "the cell its icon spills into");
 
     let scene = stage.shell.frame(stage.now).clone();
-    let (cell, origin) = (stage.shell.metrics.cell, cell_point(&stage, plus.x, plus.y));
+    let icon = plus.x + 1;
+    let (cell, origin) = (stage.shell.metrics.cell, cell_point(&stage, icon, plus.y));
     let left = origin.x - cell.width / 2.0;
     let (top, bottom) = (origin.y - cell.height / 2.0, origin.y + cell.height / 2.0);
     let right = left + 2.0 * cell.width;
@@ -65,7 +68,7 @@ fn a_click_on_either_half_of_the_plus_opens_the_file_picker() {
     let tab = stage.shell.tabs.front().id;
     stage.shell.take_effects();
     let plus = button(&stage);
-    for col in [plus.x, plus.x + 1] {
+    for col in [plus.x + 1, plus.x + 2] {
         click_cell(&mut stage, col, plus.y);
         stage.draw();
         assert_eq!(
@@ -89,7 +92,7 @@ fn the_plus_lights_under_the_pointer_across_both_cells() {
     let lit: Vec<bool> = (plus.x..plus.right())
         .map(|x| row[usize::from(x)].bg == hover)
         .collect();
-    assert_eq!(lit, [true, true]);
+    assert_eq!(lit, [true, true, true]);
 }
 
 #[test]

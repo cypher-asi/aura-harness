@@ -28,6 +28,12 @@ pub(crate) enum CopyKey {
     ChannelInfo(InfoSection),
     /// The LOG tab's, which copies the whole run log
     RunLog,
+    /// A code block's or a boot console's in the chat, by the chat line
+    /// it is drawn on
+    ChatCode(usize),
+    /// A code block's in the desktop's native chat: its block and the
+    /// element in it
+    NativeCode(u64, usize),
 }
 
 /// A copy button drawn this frame.
@@ -121,6 +127,21 @@ impl App {
     #[must_use]
     pub(crate) fn copied_recently(&self, key: CopyKey) -> bool {
         self.select.copy_buttons.copied_at(key, Instant::now())
+    }
+
+    /// The native chat's code block whose copy button shows it copied:
+    /// its block and element.
+    #[must_use]
+    pub(crate) fn copied_native_code(&self) -> Option<(u64, usize)> {
+        let buttons = &self.select.copy_buttons;
+        match buttons.copied {
+            Some((key @ CopyKey::NativeCode(block, element), _))
+                if buttons.copied_at(key, Instant::now()) =>
+            {
+                Some((block, element))
+            }
+            _ => None,
+        }
     }
 
     /// Whether a copy button shows it copied, so ticks keep coming until

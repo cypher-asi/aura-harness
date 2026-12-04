@@ -12,7 +12,7 @@
 //! attached file is shown in its folder, never run.
 
 use super::flow::take_marks;
-use super::{App, NotificationType, ToggleTarget};
+use super::{App, CopyKey, NotificationType, ToggleTarget};
 use crate::renderer::DocBuilder;
 use crate::view::chat::{ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat};
 use crate::Theme;
@@ -114,6 +114,7 @@ impl App {
             following: self.scroll_offset == 0,
             tail: tail.to_vec(),
             flash: self.chat_flash(),
+            copied: self.copied_native_code(),
         });
     }
 
@@ -218,6 +219,7 @@ impl App {
         };
         self.select.copy_pending_text = Some(code);
         self.select.copy_label = Some("the code".to_string());
+        self.stamp_copied(CopyKey::NativeCode(block, element));
         true
     }
 
