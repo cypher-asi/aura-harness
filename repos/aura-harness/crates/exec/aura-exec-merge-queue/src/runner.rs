@@ -371,6 +371,13 @@ impl QueueRunner {
         }
     }
 
+    /// How long its lease call under way has waited; zero with none
+    /// ([`MergeQueue::renewal_waited`]).
+    #[must_use]
+    pub fn renewal_waited(&self) -> std::time::Duration {
+        self.queue.renewal_waited()
+    }
+
     /// Stop landing: a planned stop, so the running entry, if any, goes
     /// back in its place uncharged once git work under way finished
     /// (`processor/stop.rs`). A processor that doesn't end within

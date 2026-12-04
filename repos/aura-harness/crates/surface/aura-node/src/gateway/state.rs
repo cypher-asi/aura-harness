@@ -207,6 +207,13 @@ impl RouterState {
         // The task ends on its own; its outcome is in the log.
         let _ = super::handlers::cloud::resume_saved_runner(self);
     }
+
+    /// Watch the merge queue runner this cloud node hosts, and restart
+    /// the node when its lease renewal stalls: the machine's watchdog,
+    /// on only under systemd (`handlers/cloud/queue_watchdog`).
+    pub(crate) fn start_queue_watchdog(&self) {
+        tokio::spawn(super::handlers::cloud::watch_queue(self.clone()));
+    }
 }
 
 impl Clone for RouterState {

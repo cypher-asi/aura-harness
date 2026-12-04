@@ -64,6 +64,7 @@ mod patch;
 mod queue;
 mod queue_boot;
 mod queue_live;
+mod queue_watchdog;
 mod skills;
 mod sync;
 #[cfg(test)]
@@ -80,6 +81,7 @@ pub(in crate::gateway) use queue::{
 };
 pub(in crate::gateway) use queue_boot::resume_saved_runner;
 pub(in crate::gateway) use queue_live::queue_live_handler;
+pub(in crate::gateway) use queue_watchdog::watch_queue;
 pub(in crate::gateway) use skills::skills_put_handler;
 pub use skills::HUB_SKILLS_DIR;
 pub(in crate::gateway) use sync::{

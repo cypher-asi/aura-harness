@@ -4,6 +4,7 @@
 //! is cut off and its entry goes back, so the queue never hangs on it.
 
 mod stall;
+mod waited;
 
 use super::super::tests::{open, processor, request};
 use super::*;
