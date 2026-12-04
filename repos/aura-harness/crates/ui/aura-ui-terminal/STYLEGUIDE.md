@@ -956,9 +956,11 @@ under a fold arrow, then the timeline, newest first.
   prompt and the command, its output under it, then the prompt where the
   next command is typed, highlighted as a command, on the row after the
   last line, lined up with the output. Once the output fills the body it
-  scrolls up and the prompt keeps the body's last rows. While a command
-  runs, `■ Stop` sits at the prompt row's right end. A view over the chat
-  brings the input box back for as long as it covers the terminal.
+  scrolls up and the prompt keeps the body's last rows. No stop button
+  shows in the terminal, even while a command runs: the prompt takes the
+  whole row, Ctrl+T stops the command and Ctrl+C cancels. The stop
+  button is the CHAT tab's only. A view over the chat brings the input
+  box back for as long as it covers the terminal.
 
 ```text
 │  [u@h aura]$ echo hi                         │
