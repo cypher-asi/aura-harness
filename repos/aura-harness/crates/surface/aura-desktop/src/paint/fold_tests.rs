@@ -251,7 +251,7 @@ fn rows_in_a_stretched_list_move_as_tall_as_they_are_painted() {
             [0, 18, 45, 72, 72],
             "the band's two drawn rows are 27 pixels tall, the row it leaves blank none"
         );
-        let (left, top) = (lines.left as f32, first as f32);
+        let (left, top) = (lines.columns.left as f32, first as f32);
         let quad = |y: f32, h: f32| {
             Quad::solid(left + 2.0, top + y, left + 10.0, top + y + h, [1; 4]).expect("a quad")
         };

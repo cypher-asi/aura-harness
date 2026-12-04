@@ -25,10 +25,13 @@ mod bleed;
 mod brush;
 mod cells;
 mod chat_edge;
+mod columns;
 mod fold;
+mod input_slide;
 mod motion;
 mod notice;
 pub mod panels;
+mod slide;
 mod text_slide;
 
 #[cfg(test)]
@@ -36,7 +39,9 @@ pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
 pub use cells::paint_cells;
 pub(crate) use fold::{row_tops, rows_of, Fold};
+pub use input_slide::{InputBand, InputPlace};
 pub use panels::PanelList;
+pub use slide::Slide;
 
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::Canvas;
@@ -98,19 +103,6 @@ pub struct View<'a> {
     pub fold: Option<Fold<'a>>,
     /// The chat's conversation, over the blank cells left for it
     pub chat: Option<crate::chat::ChatCanvas<'a>>,
-}
-
-/// The chat's body, part of a row up from where its cells are.
-#[derive(Clone, Copy)]
-pub struct Slide<'a> {
-    /// The body, in cells
-    pub body: Rect,
-    /// Pixels higher, less than a row
-    pub by: i32,
-    /// The row below the body's last, which comes into view: its cells,
-    /// as wide as the grid, and its prose
-    pub next: &'a [Cell],
-    pub next_prose: Option<&'a ProseRow>,
 }
 
 /// What the kept rows were painted for, besides their cells.

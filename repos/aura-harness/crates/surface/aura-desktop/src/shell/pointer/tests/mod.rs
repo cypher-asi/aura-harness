@@ -19,6 +19,7 @@ mod dock;
 mod drawer_push;
 mod fold_motion;
 mod fold_samples;
+mod input_slide;
 mod list_folds;
 mod lists;
 mod menus;
