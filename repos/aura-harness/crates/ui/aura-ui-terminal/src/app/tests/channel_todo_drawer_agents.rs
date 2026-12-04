@@ -155,16 +155,12 @@ fn test_the_drawers_controls_open_no_agent() {
 
     let more = cell_below(&mut app, " more", 0);
     click_at(&mut app, more);
-    assert!(
-        drawn_text(&mut app).contains("Show less"),
-        "+N more expands"
-    );
-    let less = cell_below(&mut app, "Show less", 0);
-    click_at(&mut app, less);
-    assert!(
-        !drawn_text(&mut app).contains("Show less"),
-        "Show less collapses"
-    );
+    assert!(drawn_text(&mut app).contains("Chore 7 "), "+N more expands");
+    // `less` takes the columns `+N more` had, on the header's new row.
+    let less = cell_below(&mut app, "  less   ", 0);
+    assert_eq!(less.0 + 3, more.0, "the slot starts where ` +3` did");
+    click_at(&mut app, (less.0 + 2, less.1));
+    assert!(!drawn_text(&mut app).contains("Chore 7 "), "less collapses");
 
     let header = cell_below(&mut app, "8 active", 0);
     click_at(&mut app, header);
