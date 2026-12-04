@@ -23,6 +23,7 @@ which re-exports the rest.
 | `ROW_INSET` | 1 column | The blank a row or heading starts with inside its border, and leaves before the right border after a count, time or button. `components::ROW_INSET` is this token. |
 | `ICON_COLUMNS` | 2 columns | A row's icon column: the aura ring, a two-cell icon, a fold chevron. `animation::AURA_WIDTH` is asserted equal to it. |
 | `ICON_GAP` | 1 column | Between the icon column and the name. |
+| `BUTTON_GAP` | 1 column | Between two buttons side by side, past the padding each has: a heading's actions and the copy button after them (`ListHeading::action_columns`), a document's buttons (`Info::buttons`). On the desktop it keeps neighbouring hover fills apart. |
 | `NAME_COLUMN` | 4 | Where every heading label and item name starts. |
 | `HEADING_ROWS` | 1 | A heading is one row, with no blank row after its section's content. |
 | `IconSize::Small` | 2 columns; 16 px at the default font | Rows, headings, small buttons. `IconSize::pixels` is the desktop's `shapes::icon::cell_size`. |
@@ -30,8 +31,8 @@ which re-exports the rest.
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
 | `ButtonSize::Large` | padding 2 columns each side, one row | Buttons in a bar, dialog or page header. |
 | `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid | Icon-only buttons such as the dock's. The desktop draws it as every icon button, the `icon_button_side` square. |
-| `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. From the font's cell, so a taller list row keeps it. |
-| `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every icon button's hover fill in a front end that draws pixels: the grid's icon buttons, the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
+| `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. From the font's cell, so a taller list row keeps it. A button with words lights as tall as this square, centred on the row the same way. |
+| `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every grid button's hover fill in a front end that draws pixels, icon-only or with words, and of the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
 | `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
@@ -83,8 +84,15 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   button as the `icon_button_side` square centred on its cells, filled
   only while lit with corners rounded to `ICON_BUTTON_RADIUS`, its icon in the middle in the cells' color; the
   renderer clears the marks for a terminal
-  (`clear_icon_button_marks`), which shows the cells. A caller that
-  colors a button itself keeps the mark with `Button::marked`.
+  (`clear_button_marks`), which shows the cells. A button with words
+  marks its cells too, in another green (`text_button_mark`): its width
+  and the column of its first glyph. The desktop keeps its glyphs and,
+  while it is lit, paints its hover fill under them as the icon square's
+  height (`icon_button_side`) and corners (`ICON_BUTTON_RADIUS`), across
+  its cells and past each side as far as a small icon button's square
+  reaches past its three cells (`paint/brush/buttons.rs`), so `+N more`
+  beside icon buttons lights the same. A caller that colors a button
+  itself keeps the mark with `Button::marked`.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
   `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
   reads `⧉`, then `✓`. Both states take the same columns. The app side
@@ -255,11 +263,24 @@ These were open questions, settled here. Change them here first.
   icon in the middle, whatever the button's columns or size in the grid
   (dock, queue, drawers, input, rows, headings). Grid footprints in
   columns do not change, so terminal layouts and hit areas stay as
-  they were. The panel bars' expand (maximize/restore) box was already
+  they were, except in headings, which leave `BUTTON_GAP` between their
+  buttons (below). The panel bars' expand (maximize/restore) box was already
   the square; it, the close and `*` boxes and the icon tabs lose their
   border and light with the title bar's hover fill, a shown icon tab
   and an on `*` box in the accent. The labelled tabs and the title box
   keep their outlines.
+- Buttons side by side in a heading leave `BUTTON_GAP` (one column)
+  between them, the gap `Info::buttons` already left: a drawer's
+  `+N more`, maximize and fold toggle, and the copy button after a
+  heading's actions. Each small icon button's 28 px square is wider than
+  its three columns, so without it neighbouring squares overlapped. A
+  terminal reads `+4 more   ⤢   —`; the hit areas move with the buttons.
+- A button with words lights on the desktop as the icon buttons beside
+  it do: the `icon_button_side` height, centred on the row, corners
+  rounded to `ICON_BUTTON_RADIUS`, reaching past its cells as far as a
+  small icon button's square does, so every fill in a mixed row has the
+  same gap. Every text button on the grid takes it (drawer `+N more` and
+  `less`, QUEUE and HOST actions, labelled copy buttons, `→ Send Now`).
 - Stop is an icon alone, `■`, a small icon button of three columns like
   the attach `+`, in the failure red.
 - The chat panel's view header titles (`renderer/detail/`: a process's

@@ -134,17 +134,50 @@ fn a_small_icon_buttons_glyph_is_after_its_padding_and_a_squares_first() {
 }
 
 #[test]
-fn buttons_with_words_carry_no_mark_and_a_lone_mark_does() {
+fn buttons_with_words_carry_no_icon_mark_and_a_lone_mark_does() {
     assert_eq!(mark_of(&copy(ButtonSize::Small)), None);
     let label = Button::new(ButtonContent::Label("Sign out".into()), ButtonSize::Small);
     assert_eq!(mark_of(&label), None);
     let check = Button::new(ButtonContent::Mark("✓", None), ButtonSize::Small);
     assert_eq!(mark_of(&check), Some((3, 1)));
+    assert_eq!(text_mark_of(&check), None, "an icon-only button");
     let worded = Button::new(
         ButtonContent::Mark("✓", Some("Copied".into())),
         ButtonSize::Small,
     );
     assert_eq!(mark_of(&worded), None);
+}
+
+/// The text mark `button`'s style puts on a cell, decoded.
+fn text_mark_of(button: &Button) -> Option<(u16, u16)> {
+    let mut cell = Cell::default();
+    cell.set_style(button.style(&Theme::default()));
+    text_button_mark(&cell)
+}
+
+#[test]
+fn every_text_button_marks_its_width_and_its_first_glyphs_column() {
+    let label = |words: &str| ButtonContent::Label(words.into());
+    let cases = [
+        (label("+3 more"), ButtonSize::Small, 0, (9, 1)),
+        (label("less"), ButtonSize::Small, 7, (9, 2)),
+        (label("Sign out"), ButtonSize::Large, 0, (12, 2)),
+        (
+            ButtonContent::IconLabel(Icon::Copy, "Copy".into()),
+            ButtonSize::Small,
+            0,
+            (8, 1),
+        ),
+    ];
+    for (content, size, room, want) in cases {
+        let button = Button::new(content, size).with_content_width(room);
+        assert_eq!(text_mark_of(&button), Some(want), "{button:?}");
+        assert_eq!(usize::from(want.0), button.width(), "{button:?}");
+        let text = button.text(false);
+        let first = text.chars().position(|c| c != ' ');
+        assert_eq!(first, Some(usize::from(want.1)), "{text:?}");
+        assert_eq!(mark_of(&button), None, "never an icon mark");
+    }
 }
 
 #[test]
@@ -158,7 +191,8 @@ fn the_mark_leaves_the_buttons_colors_alone() {
             .with_hover(hovered)
             .style(&theme);
         assert_eq!((icon.fg, icon.bg), (label.fg, label.bg));
-        assert!(icon.underline_color.is_some() && label.underline_color.is_none());
+        assert_ne!(icon.underline_color, label.underline_color);
+        assert!(icon.underline_color.is_some() && label.underline_color.is_some());
     }
 }
 
@@ -172,15 +206,18 @@ fn a_button_too_wide_to_say_carries_no_mark() {
 #[test]
 fn clearing_the_marks_leaves_plain_cells() {
     let theme = Theme::default();
-    let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 6, 1));
+    let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 16, 1));
     let button = Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small);
     buffer.set_string(0, 0, button.text(false), button.style(&theme));
+    let more = Button::new(ButtonContent::Label("+3 more".into()), ButtonSize::Small);
+    buffer.set_string(4, 0, more.text(false), more.style(&theme));
     assert!(icon_button_mark(&buffer[(1, 0)]).is_some());
-    clear_icon_button_marks(&mut buffer);
+    assert!(text_button_mark(&buffer[(5, 0)]).is_some());
+    clear_button_marks(&mut buffer);
     assert!(buffer
         .content
         .iter()
-        .all(|cell| icon_button_mark(cell).is_none()));
+        .all(|cell| icon_button_mark(cell).is_none() && text_button_mark(cell).is_none()));
     assert_eq!(buffer[(1, 0)].symbol(), Icon::Close.glyph(false));
     assert_eq!(buffer[(1, 0)].fg, theme.colors.muted);
 }
