@@ -200,7 +200,7 @@ fn format_ms(ms: u64) -> String {
 
 /// `n` cells, as a position on the canvas.
 #[allow(clippy::cast_precision_loss)]
-const fn cells(n: usize) -> f32 {
+pub(crate) const fn cells(n: usize) -> f32 {
     n as f32
 }
 

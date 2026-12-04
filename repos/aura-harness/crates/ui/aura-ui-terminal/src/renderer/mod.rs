@@ -34,6 +34,7 @@ mod hud;
 mod images;
 mod inbox;
 mod input;
+mod input_slot;
 mod list_drawer;
 mod markdown;
 mod member_tooltip;
@@ -58,6 +59,7 @@ mod segments;
 mod shell;
 mod side_list;
 mod slash_menu;
+mod swarm;
 mod tabs;
 mod tasks;
 mod text;
@@ -173,6 +175,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.clear_shell_areas();
         let panels = (layout.swarm, layout.chat_column[0], layout.right);
         let chat = render_content_panels(frame, panels, app, &themes);
+        app.set_input_slot(input_slot::input_slot(app, &layout.chat_column, chat));
         if let Some(dock) = layout.dock {
             shell::dock::render(frame, dock, app, theme);
         }
@@ -379,6 +382,7 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.trim_covered_scrollbar(frame.buffer_mut());
     hud::drop_covered_lift(frame.buffer_mut(), app);
     app.flow_mut().take_canvas_marks(frame.buffer_mut());
+    app.swarm_mut().take_marks(frame.buffer_mut());
     app.take_chat_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
@@ -402,6 +406,7 @@ fn render_content_panels(
     app.clear_pane_chrome();
     app.clear_pane_views();
     app.flow_mut().set_view(None, false);
+    app.swarm_mut().set_view(None, false);
     app.clear_hosted_chat();
     if !app.shell_app().is_home() {
         return shell::render_shell_screen(frame, (swarm, chat), app, themes);

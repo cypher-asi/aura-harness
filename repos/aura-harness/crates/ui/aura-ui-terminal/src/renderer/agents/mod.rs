@@ -101,7 +101,7 @@ fn agents_header(app: &mut App, bar: Rect) -> PanelHeader<'static, AgentsTab> {
     let [leads @ .., last] = AgentsTab::ICON_TABS;
     let lead_glyphs: Vec<&str> = leads.iter().filter_map(|&tab| glyph(tab)).collect();
     let last_glyph = glyph(last);
-    let end = header::bar_end_led(
+    let end = header::bar_end(
         bar,
         &lead_glyphs,
         (last_glyph, false, false),

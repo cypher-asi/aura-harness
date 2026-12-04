@@ -46,6 +46,9 @@ which re-exports the rest.
 | `button_text` | `muted`, no fill | A button at rest. |
 | `button_hover` | `list_primary` on `surface_hover` | A button under the pointer. |
 | `button_done` | `success` | A button that just worked, such as a copy button's check. |
+| `card_fill` | `surface` | A card's inside, a shade lighter than the chat: the plan card. |
+| `card_hover` | `surface_hover` | A card's inside under the pointer, the fill a button lights with. |
+| `card_border` | `faint` | A card's rounded border. |
 
 ## Components
 
@@ -106,6 +109,26 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   button shows the check at once, and the tick reverts it after
   `COPIED_FLASH`. A button something is drawn over is dropped, so a menu
   takes the click.
+- **`PlanCard`** (`plan_card/`): a plan the agent wrote or is writing,
+  shown in the chat in place of its `create_plan` step, as a block of
+  its own. A small muted label, `Creating plan...` while the call runs
+  (swept by the working line's shimmer) then `Created Plan`, over the
+  plan's title in larger regular text, and `Icon::Submenu`'s chevron on
+  the right, in a rounded card across the chat's column: `card_border`
+  round `card_fill`, `card_hover` under the pointer with the chevron in
+  `list_primary`, and a hand cursor on the desktop. `PlanCard::of` reads
+  a step (a failed or denied call is no card, and stays a step);
+  `lines` gives the terminal's four rows, `light` lights them. The
+  desktop paints it from `Element::PlanCard`
+  (`surface/aura-desktop/src/chat/plan_card/`), its label's glyphs
+  tagged `Motion::Shimmer` while it is written, the chevron centred
+  between label and title. A click on any of it opens the plan dialog
+  (`Dialog::Plan`, `ChatAction::OpenPlan`).
+- **`Modal::closable`** (`modal/`): a close button on a dialog's top
+  border, a small icon `Button` of `Icon::Close` one column in from the
+  corner, `button_hover` while the pointer is on it. `ModalArea::close`
+  says where it went; a press on it closes the dialog as Esc does. The
+  plan dialog has one.
 - **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
   the menu a button opens to pick one of a few choices. It is the
   standard menu, one row a choice, the current one with `  current`
@@ -121,7 +144,17 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   first.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
-  tabbed panel bar draws its tabs with these.
+  tabbed panel bar draws its tabs with these. A tab is exactly as tall as
+  the icon buttons in its bar: in the desktop every labelled tab box, icon
+  tab and `*`, `⤢` or `✕` box in a bar is one `Row::height`, the
+  `icon_button_side` square, on one top edge
+  (`chrome/tests/side_bar.rs`). The terminal draws in whole cells, so the
+  closest match there is the same match: tabs and icons all sit on the
+  bar's one label row between the same frame lines
+  (`renderer/header/tests/side_bar.rs`). The side panel's bar labels
+  FILES, REPO, TRACE and TASKS in full and draws PROCESSES as an icon tab
+  (`Icon::Activity`) so they fit; see the STYLEGUIDE's side panel bar for
+  why that tab, and for the 42-column right column the desktop opens.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
   every foldable `ListHeading`, every item row with the fold chevron,
@@ -149,6 +182,22 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   message and a Time row, both ways. A fold done from the keyboard or a
   menu switches at once. Every collapsible, how it moves and whether it
   animated before is listed in `ui/aura-ui-terminal/COLLAPSIBLES.md`.
+- **Input slide**: the chat panel switching between CHAT and TERMINAL,
+  in an agent's chat, a channel's or a member's. The terminal UI
+  records where the input box sits in the Chat column
+  (`aura-ui-terminal` `app/input_slot.rs`, `InputSlot`: the column, the
+  body's first row, the rule `├──┤` on the box's top, `None` on
+  TERMINAL, and the bottom row `└──┘`) and switches at once. The
+  desktop (`surface/aura-desktop/src/shell/input_slide.rs` and
+  `paint/input_slide.rs`) runs `FoldMotion` (`FOLD`, eased by
+  `fold_progress`, the same both ways) over the quads it painted: the
+  rule and the box's rows slide down behind the bottom border, the
+  rule landing on its line, and the body and the sections above move
+  with the rule so nothing between them is left blank; going back they
+  rise into place. The bottom row, the footer, the title bar and the
+  side borders stay put. `shell/pointer/tests/input_slide.rs` checks
+  the rule's pixel row at the switch, a third of the way and at rest,
+  both ways, in an agent's chat and a channel's.
 - **Canvas**: every pannable, zoomable canvas of cells in the chat
   panel is one component in two halves. The app half is
   `aura-ui-terminal` `canvas/viewport.rs` (`Viewport`): the pan, the
@@ -170,10 +219,78 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pins a hash of the graph's quads so the graph draws exactly as
   before. The workflow editor's canvas (`canvas::View`) is a separate
   editor with node dragging and keeps its own view.
+- **Swarm view** (`aura-ui-terminal` `app/swarm/`,
+  `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
+  SWARM tab, an open channel's swarm on the shared canvas. `model.rs`
+  builds it from what the app already keeps live (the channel's
+  members and archived members, its merge queue, the project's tasks):
+  four levels, from the bottom up ARCHIVED, ACTIVE, RUNNER and MAIN.
+  `layout.rs` stacks them top-down on the canvas, each level centred
+  across the widest, `GAP_Y` rows between levels for the edges. An
+  object is `OBJECT_W` cells wide: a frame colored by how it stands
+  (`muted` at rest, `primary` working, `error` failing, `faint`
+  archived), a status dot and its title on the first row and what it
+  does in `muted` on the second. Edges are right-angled, from the
+  middle of an object's top up to its parent's bottom, squared off
+  halfway between the levels, in `faint` (`muted` while the object
+  works, `error` while it fails). Level names are in `secondary` at the
+  left, kept on screen while panning.
+  Each object holds its work as slots (`slots.rs`), one row each under
+  its subtitle, at most `SLOTS_SHOWN` and a `+N more` row: an agent's
+  failed merges and open tasks, the runner's running then waiting
+  merges, main's landed commits newest first. A slot is a chip in
+  `muted` mixed toward the background, with its state's glyph (`◐`
+  running, `●` waiting, `✓` landed, `✗` failed) and its label.
+  `motion.rs` moves a slot whose work changed objects with
+  `FoldMotion` (`FOLD`, cubic ease-out), from where it was drawn to
+  where it is laid out; the desktop keeps frames coming while one
+  moves (`App::swarm_animating`).
 
 ## Decisions
+- A plan the agent writes shows as a plan card, not as a `create_plan`
+  step in its group of steps, and nothing else says planning started:
+  the software factory's "Planning first" note is gone. The label keeps
+  the user's wording, `Creating plan...` with three dots, though the
+  working line ends in `…`.
+- What a terminal cannot do the card does the nearest way: a box of
+  rounded line characters for the rounded card, the chevron at the end
+  of the title's row rather than centred between two rows, the shimmer
+  cell by cell, and the plan dialog drawn on the grid as every dialog
+  is (on the desktop too, over the native chat).
+- The plan dialog reads the saved plan file when this computer has it
+  inside the sandbox, so its to-dos stand as they do now; otherwise (a
+  cloud agent's plan, or one still being written) it reads the
+  `create_plan` call's arguments (`PlanDoc::from_call`), and reads again
+  when the call changes while it is open. It scrolls as help does, and
+  closes on Esc or any other key, a press off its box, or its close
+  button.
 
 These were open questions, settled here. Change them here first.
+
+- The SWARM tab (`ChatTab::Swarm`) is a channel's only: an open
+  channel's bar reads CHAT, TERMINAL, SWARM, so the earlier tabs keep
+  their places. A project never shows it, and a channel member's own
+  chat keeps CHAT and TERMINAL; leaving the channel puts CHAT back.
+- In a terminal SWARM shows a static text fallback rather than being
+  left out, so the channel's tab row, its order and Tab cycling are
+  the same in both front ends. It lists MAIN, RUNNER and each ACTIVE
+  agent with what it does, and counts the ARCHIVED, top-down, with no
+  canvas and no clicks.
+- Every swarm edge joins adjacent levels. An active agent goes to the
+  runner, the runner to main. An archived agent goes to the channel's
+  coordinator, which handed out and gathered its work. System members
+  and subagents are not objects: the runner has a level of its own,
+  and a subagent's work is its parent's.
+- One runner object per channel queue; the layout takes a list of
+  objects per level, so more runners need no change to it.
+- At most 12 archived agents are objects, the newest, after one
+  `+N archived` object counting the rest.
+- Only slots that change objects move; objects reflow at once. A merge
+  seen for the first time starts from the task its agent finished in
+  the last two minutes (`HANDOFF`), else from its agent; a new task
+  appears in place, and nothing moves on the first layout after SWARM
+  opens. A failed merge goes back to its agent; a superseded one is
+  shown nowhere.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
@@ -223,7 +340,7 @@ These were open questions, settled here. Change them here first.
   `rows_that_fit`. `HeadingGap` stays for whoever needs it; nothing in
   the side panel does.
 - A row that folds what hangs under it (a member with subagents, a TASKS
-  plan or round, REPO's uncommitted changes, a SANDBOX folder) draws the
+  plan or round, REPO's uncommitted changes, a FILES folder) draws the
   heading's chevron, `fold_chevron` (`list_heading.rs`), in its own icon
   column: `Icon::FoldOpen`/`FoldClosed` in `icon_color`, hosted where the
   front end draws icons. A thread's message headers in INBOX draw it as
@@ -357,6 +474,20 @@ These were open questions, settled here. Change them here first.
   kind, a status in capitals) are a bar's title and status in the
   status's color, not list headings, so they keep their colors.
   `renderer/plan_doc/` draws no hand-made headings or chevrons.
+- Switching between CHAT and TERMINAL moves the input box, not the
+  panel's title bar: the border that changes is the rule on the box's
+  top, which on TERMINAL becomes the column's bottom corners. It slides
+  with the box rather than fading in place; the tab accent above it
+  already swipes (`TabSwipe`). The new tab's content shows at once;
+  only the box and the stack above it move, with no cross-fade between
+  the two tabs' bodies.
+- Only a switch slides the box: the same window tab, agent or channel
+  and column, the chat tab flipping between CHAT and TERMINAL (a click
+  on the tab, `$`, Esc). Another agent, a resize or a view opened over
+  the chat shows the new layout at once. A switch while the box moves
+  starts a full `FOLD` from where it is drawn, so nothing jumps; a
+  slide past its `FOLD` is dropped before the frame is painted, so none
+  is left part way. A terminal switches at once and keeps its layout.
 
 ## Rollout inventory
 
@@ -427,7 +558,7 @@ Decisions taken in the left panel:
 
 Done (RUS289): QUEUE and HISTORY's day headings are one row; QUEUE's
 actions, `← QUEUE` and MEMORY's back are `Button`s; MEMBERS, TASKS,
-REPO, SANDBOX and INBOX fold with the shared chevron; POLICIES, HOST,
+REPO, FILES and INBOX fold with the shared chevron; POLICIES, HOST,
 the process detail and QUEUE's documents head their sections as lists
 do; HOST's actions are `Button`s; REPO's strip is the tabs component.
 The choices are under Decisions. `renderer/tests/side_panel_design.rs`

@@ -445,7 +445,8 @@ them all, and Esc closes the view.
 
 Narrow bars drop the tab padding, then switch to three-letter labels
 (`short_label`), and give the info cell's room to the tabs when it would be
-under three columns.
+under three columns. A bar ending in buttons tightens the buttons before
+it shortens a label: whole labels come before padded buttons.
 
 #### Tabs
 
@@ -484,16 +485,36 @@ the frame's line. The desktop moves each box's top and bottom strokes to
 the pixel and lights a side while the border still reaches it; the gap
 between two boxes never lights.
 
-The side panel's bar ends in buttons, each a cell after a divider of its
-own: `⤢` against the border, `*` (`ALL`) left of it, and left of that
-HOST, drawn as its icon `🖥` rather than a label. The icon is a tab like
-the others, lit, hovered and clicked the same way, and centered in its
-cell. The cells are padded while the tabs fit beside them, then shrink to
-their glyphs, and on a bar narrower still `⤢` goes.
+The side panel's bar labels FILES, REPO, TRACE and TASKS, then ends in
+icon tabs and buttons, each a cell after a divider of its own: `⤢`
+against the border, `*` (`ALL`) left of it, left of that HOST, drawn as
+its icon `🖥`, and left of HOST PROCESSES, drawn as its icon `∿`
+(`Icon::Activity`, Carbon's `activity` pulse in the desktop). The icons
+are tabs like the others, lit, hovered and clicked the same way, and
+centered in their cells; like every icon tab they show no name or
+tooltip. The cells are padded while the tabs fit beside them in full,
+then shrink to their glyphs, and on a bar narrower still `⤢` goes.
 
 ```text
-│ SBX │REPO │ PRC │TRACE│TASKS│ 🖥  │ * │ ⤢ │
+│FILES│REPO │TRACE│TASKS│ ∿ │ 🖥  │ * │ ⤢ │
+│FILES│REPO │TRACE│TASKS│∿│🖥 │*│⤢│
 ```
+
+Every label in that bar shows in full at the widths the app opens at.
+PROCESSES is the one tab drawn as an icon for it: it has the longest
+label, and a terminal bar's cells are all as wide as its widest label,
+so without it the cells are five columns, not nine. Its job, live turns,
+agents and commands, reads clearly as a pulse. FILES would read as a
+folder just as well, but leaves PROCESSES setting the cells' width. The
+terminal shows the four labels in full from a 34-column bar (36 at the
+default 24% of a 150-column screen). The desktop's boxes are wider (a
+letter of padding each side, and square icon buttons), so where the
+front end draws the bars the right column opens at least 42 columns wide
+(`renderer/columns.rs`) while the Chat panel has the room; a divider
+the user dragged keeps its place. Narrower bars fall back to the short
+labels (`FLS`, `RPO`, `TRC`, `TSK`). The tab boxes are exactly as tall
+as the icon buttons beside them: one label row in the terminal, the
+design system's icon button square (`icon_button_side`) in the desktop.
 
 The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and WORKFLOWS,
 then ends the same way in three icon tabs, each in a cell of its own:

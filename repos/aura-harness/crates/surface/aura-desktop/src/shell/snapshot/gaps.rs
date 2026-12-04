@@ -10,7 +10,7 @@ use aura_ui_terminal::Pane;
 
 /// Windows the panels are measured in: their size in a display's pixels
 /// and the display's scale.
-const WINDOWS: [(f32, f32, f32); 5] = [
+pub(super) const WINDOWS: [(f32, f32, f32); 5] = [
     (1320.0, 860.0, 1.0),
     (1280.0, 800.0, 1.0),
     (1440.0, 900.0, 1.0),
