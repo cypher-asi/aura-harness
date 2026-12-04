@@ -118,13 +118,33 @@ pub(super) fn more_label(stage: &Stage) -> Option<String> {
     })
 }
 
-/// A left click on the cell where `needle` starts, then a frame.
-pub(super) fn click_on(stage: &mut Stage, needle: &str) {
-    let at = cell_of(stage, needle).unwrap_or_else(|| panic!("{needle} is drawn"));
+/// The cell where `less` starts on the TO-DO header's row, once `+N
+/// more` expanded the drawer.
+pub(super) fn header_less(stage: &Stage) -> Option<Position> {
+    let header = cell_of(stage, "TO-DO")?;
+    let mut text = String::new();
+    let mut starts = Vec::new();
+    for cell in stage.shell.shown_row(header.y).iter() {
+        starts.push(text.len());
+        text.push_str(cell.symbol());
+    }
+    let at = text.find(" less ")? + 1;
+    let col = starts.partition_point(|&start| start < at);
+    Some(Position::new(u16::try_from(col).unwrap(), header.y))
+}
+
+/// A left click on the cell at `at`, then a frame.
+pub(super) fn click_at(stage: &mut Stage, at: Position) {
     stage.shell.pointer_moved(cell_point(stage, at.x, at.y));
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();
+}
+
+/// A left click on the cell where `needle` starts, then a frame.
+pub(super) fn click_on(stage: &mut Stage, needle: &str) {
+    let at = cell_of(stage, needle).unwrap_or_else(|| panic!("{needle} is drawn"));
+    click_at(stage, at);
 }
 
 /// A record shown over the chat, as a click on its row shows it.

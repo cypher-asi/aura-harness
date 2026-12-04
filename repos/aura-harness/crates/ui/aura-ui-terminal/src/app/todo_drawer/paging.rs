@@ -1,11 +1,13 @@
 //! Loading the drawer's open to-dos a page at a time past its first view,
-//! and scrolling what was loaded.
+//! scrolling what was loaded, and the header's `+N more` slot, which
+//! reads `less` once they are loaded.
 
 use super::super::App;
+#[cfg(test)]
 use ratatui::layout::Rect;
 
-/// Open to-dos each click on `+N more` (or `Alt+M`) loads; `Show less`
-/// (or `Alt+L`) goes back to the view before the first.
+/// Open to-dos each click on `+N more` (or `Alt+M`) loads; `less` in its
+/// place (or `Alt+L`) goes back to the view before the first.
 pub(crate) const TODO_PAGE: usize = 20;
 
 /// How far the user loaded one agent's open to-dos past the drawer's
@@ -30,8 +32,6 @@ pub(super) struct Drawn {
     pub(super) open: usize,
     /// Entries shown
     pub(super) page: usize,
-    /// Where the `Show less` row went, if it was drawn
-    pub(super) less: Option<Rect>,
 }
 
 impl App {
@@ -130,55 +130,59 @@ impl App {
     }
 
     /// Record what the drawer showed this frame: its first entry, the
-    /// open to-dos among them, how many entries, and where its `Show less`
-    /// row went.
-    pub(crate) fn note_todo_window(
-        &mut self,
-        (first, open, page): (usize, usize, usize),
-        less: Option<Rect>,
-    ) {
-        self.todo_drawer.drawn = Drawn {
-            first,
-            open,
-            page,
-            less,
-        };
-        if less.is_none() {
-            self.todo_drawer.less_hovered = false;
+    /// open to-dos among them and how many entries.
+    pub(crate) fn note_todo_window(&mut self, (first, open, page): (usize, usize, usize)) {
+        self.todo_drawer.drawn = Drawn { first, open, page };
+    }
+
+    /// Whether the header's `+N more` slot reads `less`: pages are loaded
+    /// for the list on screen and the drawer is not maximized, which
+    /// loads them itself.
+    #[must_use]
+    pub(crate) fn todo_shows_less(&self) -> bool {
+        self.todo_loaded().is_some() && !self.todo_drawer_maximized()
+    }
+
+    /// While the slot reads `less`, the count whose `+N more` it takes
+    /// the width of: the open to-dos the first view would leave out, as
+    /// the list stands now, at least one.
+    #[must_use]
+    pub(crate) fn todo_less_width_of(&self) -> Option<usize> {
+        if !self.todo_shows_less() {
+            return None;
         }
+        let paging = self.todo_drawer.paging.as_ref()?;
+        let open = self
+            .hud
+            .todos
+            .iter()
+            .filter(|t| !t.state.is_closed())
+            .count();
+        Some(open.saturating_sub(paging.default_open).max(1))
     }
 
     /// Back to the view the drawer had before `+N more` loaded more
-    /// (`Show less`, `Alt+L`), with `+N more` again. Returns whether more
+    /// (`less`, `Alt+L`), with `+N more` again. Returns whether more
     /// were loaded; a maximized drawer, which loads them itself, keeps them.
     pub(crate) fn show_less_todos(&mut self) -> bool {
-        if self.todo_loaded().is_none() || self.todo_drawer_maximized() {
+        if !self.todo_shows_less() {
             return false;
         }
         self.reset_todo_paging();
-        self.todo_drawer.less_hovered = false;
         true
     }
 
-    /// A left press on `Show less`. Returns whether it was one.
-    pub(super) fn click_todo_less(&mut self, column: u16, row: u16) -> bool {
-        if !super::super::contains(self.todo_drawer.drawn.less, column, row) {
-            return false;
+    /// A press on the header's slot: `less` goes back to the first view,
+    /// `+N more` loads the next page.
+    pub(super) fn toggle_todo_more(&mut self) {
+        if !self.show_less_todos() {
+            self.load_more_todos();
         }
-        self.clear_selection();
-        self.show_less_todos();
-        true
     }
 
-    /// Note whether the pointer at `column`, `row` is on `Show less`.
-    pub(super) fn hover_todo_less(&mut self, column: u16, row: u16) {
-        self.todo_drawer.less_hovered =
-            super::super::contains(self.todo_drawer.drawn.less, column, row);
-    }
-
-    /// Whether the pointer is on `Show less`.
-    #[must_use]
-    pub(crate) const fn todo_less_hovered(&self) -> bool {
-        self.todo_drawer.less_hovered
+    /// Where the header's `+N more` slot was drawn in the last frame.
+    #[cfg(test)]
+    pub(crate) const fn todo_more_cell(&self) -> Option<Rect> {
+        self.todo_drawer.more_row
     }
 }

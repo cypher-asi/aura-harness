@@ -22,10 +22,11 @@
 //!
 //! Past its first view, a left press on `+N more` (or `Alt+M`) loads the
 //! next [`paging::TODO_PAGE`] items still open, for the agent on screen; the
-//! drawer then scrolls them with the wheel and `Alt+PgUp`/`PgDn`. A
-//! `Show less` row after the last one loaded (or `Alt+L`) goes back to
-//! the first view, as do folding the drawer, another agent's list or a
-//! list that fits the first view again.
+//! drawer then scrolls them with the wheel and `Alt+PgUp`/`PgDn`, loading
+//! the next page as the last one loaded comes into view. The header's
+//! slot then reads `less`, in the same cell: a press on it (or `Alt+L`)
+//! goes back to the first view, as do folding the drawer, another
+//! agent's list or a list that fits the first view again.
 //!
 //! In a channel the drawer also lists the channel's merges, or the
 //! member's in a member's chat ([`merges`]), each after the item shipped
@@ -93,8 +94,6 @@ pub(crate) struct TodoDrawer {
     more_row: Option<Rect>,
     /// Whether the pointer is on `+N more`
     more_hovered: bool,
-    /// Whether the pointer is on `Show less`
-    less_hovered: bool,
     /// The item under the pointer, by its place among those drawn
     hovered_item: Option<usize>,
     /// Whether the drawer fills the chat panel while open
@@ -189,7 +188,7 @@ impl App {
     /// leaves it as it was skips a redraw.
     pub(super) const fn todo_drawer_pointer_state(&self) -> (bool, bool, bool) {
         let drawer = &self.todo_drawer;
-        (drawer.hovered, drawer.maximize_hovered, drawer.less_hovered)
+        (drawer.hovered, drawer.maximize_hovered, drawer.more_hovered)
     }
 
     /// Forget the pointer over the drawer, as when the mouse went
@@ -197,7 +196,6 @@ impl App {
     pub(super) fn drop_todo_drawer_hover(&mut self) {
         self.todo_drawer.hovered = false;
         self.todo_drawer.more_hovered = false;
-        self.todo_drawer.less_hovered = false;
         self.todo_drawer.hovered_item = None;
         self.todo_drawer.maximize_hovered = false;
     }
@@ -259,7 +257,7 @@ impl App {
     }
 
     /// Note what of the drawer the pointer at `column`, `row` is on: its
-    /// header, its `+N more`, an item, `Show less`, its maximize button.
+    /// header, its `+N more` (or `less`), an item, its maximize button.
     /// Only an item whose agent can be opened is noted, so only those
     /// light up as clickable.
     fn hover_todo_drawer(&mut self, on_header: bool, column: u16, row: u16) {
@@ -281,10 +279,10 @@ impl App {
             })
             .map(|(at, _)| at);
         self.hover_todo_maximize(column, row);
-        self.hover_todo_less(column, row);
     }
 
-    /// Record where the header's `+N more` went this frame.
+    /// Record where the header's `+N more` slot went this frame, whether
+    /// it read `+N more` or `less`.
     pub(crate) fn note_todo_more(&mut self, more: Option<Rect>) {
         self.todo_drawer.more_row = more;
         if more.is_none() {
@@ -292,7 +290,7 @@ impl App {
         }
     }
 
-    /// Whether the pointer is on the header's `+N more`.
+    /// Whether the pointer is on the header's `+N more` slot (`less` too).
     #[must_use]
     pub(crate) const fn todo_more_hovered(&self) -> bool {
         self.todo_drawer.more_hovered
@@ -347,8 +345,8 @@ impl App {
     }
 
     /// Take a mouse event aimed at the drawer. Returns whether the drawer
-    /// used it: a left press on its header, its history row, `Show less`
-    /// or an item, or the wheel over rows it scrolls.
+    /// used it: a left press on its header, its `+N more` or `less`, its
+    /// history row or an item, or the wheel over rows it scrolls.
     pub(super) fn todo_drawer_mouse(
         &mut self,
         kind: MouseEventKind,
@@ -357,7 +355,7 @@ impl App {
     ) -> bool {
         let on_header = super::contains(self.todo_drawer.header, column, row);
         if matches!(kind, MouseEventKind::Down(MouseButton::Left))
-            && (self.click_todo_maximize(column, row) || self.click_todo_less(column, row))
+            && self.click_todo_maximize(column, row)
         {
             return true;
         }
@@ -366,7 +364,7 @@ impl App {
                 if super::contains(self.todo_drawer.more_row, column, row) =>
             {
                 self.clear_selection();
-                self.load_more_todos();
+                self.toggle_todo_more();
                 true
             }
             MouseEventKind::Down(MouseButton::Left)

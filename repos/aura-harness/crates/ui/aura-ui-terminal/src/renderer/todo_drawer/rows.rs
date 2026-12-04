@@ -45,9 +45,8 @@ use item::item_text;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-/// The drawer's `Show less` row and its cap once more were loaded are
-/// those of every list drawer (`SHOW_LESS` too).
-pub(super) use super::super::list_drawer::{show_less_line, MAX_LOADED_ROWS};
+/// The drawer's cap once more were loaded is that of every list drawer.
+pub(super) use super::super::list_drawer::MAX_LOADED_ROWS;
 /// What the history row is called.
 pub(super) const HISTORY: &str = "Finished to-dos";
 
@@ -65,9 +64,6 @@ pub(super) enum Entry<'a> {
     /// A merge of the channel's queue, the merge runner's own work: with
     /// the items while it waits or runs, under the history once it ended
     Merge(&'a MergeEntryView),
-    /// `Show less`, after the open items loaded past the first view: a
-    /// click on it goes back to that view
-    ShowLess,
 }
 
 impl Entry<'_> {
@@ -78,15 +74,13 @@ impl Entry<'_> {
             Self::Open(todo) | Self::Closed(todo) => item_text(todo, columns).len() + 1,
             Self::Merge(entry) => merge::merge_text(entry, columns).len() + 1,
             Self::History { gap, .. } => 1 + usize::from(gap),
-            Self::ShowLess => 1,
         }
     }
 }
 
 /// Every entry the drawer has for `app`'s list, before it is fitted to
-/// the screen: the items still open with the merges still open, `Show
-/// less` after them once more were loaded (not while maximized, which
-/// loads them itself), then the history row when an item is closed or a
+/// the screen: the items still open with the merges still open, then the
+/// history row when an item is closed or a
 /// merge ended, a blank row under anything above it, then the closed
 /// items and ended merges when the history is open (always, for a list
 /// with nothing left open). A merge follows the item shipped with its
@@ -107,9 +101,6 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
         .into_iter()
         .partition(|entry| merge_is_open(entry));
     place_merges(&mut rows, open_merges);
-    if app.todo_loaded().is_some() && !app.todo_drawer_maximized() {
-        rows.push(Entry::ShowLess);
-    }
     let mut closed: Vec<Entry<'_>> = todos
         .iter()
         .filter(|t| t.state.is_closed())
@@ -443,7 +434,6 @@ pub(super) fn entry_lines(
             lines.push(history_line(app, open, room, theme));
             lines
         }
-        Entry::ShowLess => vec![show_less_line(app.todo_less_hovered(), theme)],
     }
 }
 

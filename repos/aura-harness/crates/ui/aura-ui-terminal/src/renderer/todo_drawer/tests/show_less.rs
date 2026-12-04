@@ -1,59 +1,82 @@
-//! `Show less`, after the open to-dos `+N more` loaded, takes the drawer
-//! back to its first view, `+N more` and all; `+N more` then loads again.
+//! Once `+N more` loaded more open to-dos, the header's slot reads
+//! `less` in the same cell, as wide and in the same style: a click on it
+//! takes the drawer back to its first view, `+N more` and all, as often
+//! as it is clicked and however the list changed meanwhile.
 
 use super::paging::{alt, open_list, scroll_to_end, tall};
 use super::*;
-use crate::renderer::list_drawer::SHOW_LESS;
+use crate::renderer::list_drawer::LESS;
 
-/// A move of the pointer onto the cell where `needle` starts. Returns
-/// whether it asked for a redraw.
-fn move_onto(app: &mut App, rows: &[String], needle: &str) -> bool {
-    let (at, row) = row_with(rows, needle).unwrap_or_else(|| panic!("no {needle:?}"));
-    let column = row.find(needle).map_or(0, |x| row[..x].chars().count());
+/// The drawer's header as drawn, from its chevron to its border.
+fn header_text(rows: &[String]) -> String {
+    let (_, row) = header(rows).unwrap_or_else(|| panic!("{}", rows.join("\n")));
+    let chars: Vec<char> = row.chars().collect();
+    let start = chars.iter().position(|&c| c == '▾').expect("the chevron");
+    chars[start..].iter().take_while(|&&c| c != '│').collect()
+}
+
+/// Where `label` starts on the header row, as `(column, row)`.
+fn on_header(rows: &[String], label: &str) -> (u16, u16) {
+    let (at, row) = header(rows).unwrap_or_else(|| panic!("{}", rows.join("\n")));
+    let x = row
+        .find(label)
+        .unwrap_or_else(|| panic!("no {label:?} in {row:?}"));
+    let column = row[..x].chars().count();
+    (u16::try_from(column).unwrap(), u16::try_from(at).unwrap())
+}
+
+fn mouse(app: &mut App, kind: MouseEventKind, (column, row): (u16, u16)) -> bool {
     app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Moved,
-        column: u16::try_from(column).unwrap(),
-        row: u16::try_from(at).unwrap(),
+        kind,
+        column,
+        row,
         modifiers: KeyModifiers::empty(),
     })
 }
 
-/// The loaded view of eight open to-dos: every item, `Show less` under
-/// the last, no `+N more`.
-fn assert_loaded(rows: &[String]) {
-    let screen = rows.join("\n");
-    let (last, _) = row_with(rows, "Item 7 ").unwrap_or_else(|| panic!("{screen}"));
-    let (less, _) = row_with(rows, SHOW_LESS).unwrap_or_else(|| panic!("{screen}"));
-    assert!(less > last, "Show less ends the list:\n{screen}");
-    assert!(row_with(rows, " more").is_none(), "{screen}");
+/// A left click on `label` in the header row.
+fn click_header(app: &mut App, rows: &[String], label: &str) {
+    let at = on_header(rows, label);
+    mouse(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse(app, MouseEventKind::Up(MouseButton::Left), at);
+}
+
+/// The slot's columns, `(x, width)`, as last drawn.
+fn slot(app: &App) -> (u16, u16) {
+    let cell = app.todo_more_cell().expect("the slot is drawn");
+    (cell.x, cell.width)
+}
+
+/// Whether the header's slot reads `less`.
+fn shows_less(rows: &[String]) -> bool {
+    header_text(rows).contains(&format!(" {LESS} "))
 }
 
 #[test]
-fn a_click_expands_show_less_collapses_and_a_click_expands_again() {
+fn more_and_less_take_turns_in_the_same_cell() {
     let mut app = App::new();
     app.process_command(open_list(8));
     let first = tall(&mut app);
-    assert!(
-        row_with(&first, "+3 more").is_some(),
-        "{}",
-        first.join("\n")
-    );
-    assert!(
-        row_with(&first, SHOW_LESS).is_none(),
-        "nothing to show less of"
-    );
+    let condensed = header_text(&first);
+    assert!(condensed.contains(" +3 more "), "{condensed:?}");
+    let cell = slot(&app);
+    for round in 0..3 {
+        let shown = tall(&mut app);
+        click_header(&mut app, &shown, "+3 more");
+        let loaded = tall(&mut app);
+        assert!(row_with(&loaded, "Item 7 ").is_some(), "round {round}");
+        assert_eq!(
+            header_text(&loaded),
+            condensed.replace(" +3 more ", "  less   "),
+            "only the label changes, round {round}"
+        );
+        assert_eq!(slot(&app), cell, "the same cell, round {round}");
 
-    click_on(&mut app, &first, "+3 more");
-    let loaded = tall(&mut app);
-    assert_loaded(&loaded);
-
-    click_on(&mut app, &loaded, SHOW_LESS);
-    assert_eq!(app.todo_loaded(), None);
-    let collapsed = tall(&mut app);
-    assert_eq!(collapsed, first, "the same rows as before, +3 more again");
-
-    click_on(&mut app, &collapsed, "+3 more");
-    assert_eq!(tall(&mut app), loaded, "and it expands as it did");
+        click_header(&mut app, &loaded, LESS);
+        assert_eq!(app.todo_loaded(), None);
+        assert_eq!(tall(&mut app), first, "the first view, round {round}");
+        assert_eq!(slot(&app), cell);
+    }
 }
 
 #[test]
@@ -63,7 +86,7 @@ fn alt_m_expands_and_alt_l_collapses() {
     let first = tall(&mut app);
     alt(&mut app, KeyCode::Char('m'));
     let loaded = tall(&mut app);
-    assert_loaded(&loaded);
+    assert!(shows_less(&loaded), "{}", loaded.join("\n"));
 
     alt(&mut app, KeyCode::Char('l'));
     assert_eq!(tall(&mut app), first);
@@ -74,49 +97,102 @@ fn alt_m_expands_and_alt_l_collapses() {
 }
 
 #[test]
-fn show_less_ends_a_long_scrolled_list_and_brings_back_its_count() {
+fn the_toggle_follows_items_added_and_finished_while_expanded() {
+    let mut app = App::new();
+    app.process_command(open_list(8));
+    let shown = tall(&mut app);
+    click_header(&mut app, &shown, "+3 more");
+    assert!(shows_less(&tall(&mut app)));
+
+    // Added: still `less`, which brings back the larger count.
+    app.process_command(open_list(12));
+    let grown = tall(&mut app);
+    assert!(shows_less(&grown), "{}", header_text(&grown));
+    click_header(&mut app, &grown, LESS);
+    let first = tall(&mut app);
+    assert!(
+        header_text(&first).contains("+7 more"),
+        "{}",
+        header_text(&first)
+    );
+
+    // Finished while more are open than the first view showed: still
+    // `less`, and the toggle still works both ways.
+    click_header(&mut app, &first, "+7 more");
+    app.process_command(open_list(7));
+    let shrunk = tall(&mut app);
+    assert!(shows_less(&shrunk), "{}", header_text(&shrunk));
+    click_header(&mut app, &shrunk, LESS);
+    let collapsed = tall(&mut app);
+    assert!(header_text(&collapsed).contains("+2 more"));
+    click_header(&mut app, &collapsed, "+2 more");
+    assert!(shows_less(&tall(&mut app)));
+
+    // Finished down to a list the first view fits: collapsed, no slot.
+    app.process_command(open_list(4));
+    let fits = tall(&mut app);
+    assert_eq!(app.todo_loaded(), None);
+    assert!(!header_text(&fits).contains(" more") && !shows_less(&fits));
+
+    // Grown again: `+N more` is back, and it expands to `less`.
+    app.process_command(open_list(9));
+    let again = tall(&mut app);
+    click_header(&mut app, &again, "+4 more");
+    assert!(shows_less(&tall(&mut app)));
+}
+
+#[test]
+fn a_long_list_loads_as_it_scrolls_and_less_brings_back_its_count() {
     let mut app = App::new();
     app.process_command(open_list(60));
     let first = tall(&mut app);
-    click_on(&mut app, &first, "+55 more");
+    click_header(&mut app, &first, "+55 more");
     let end = scroll_to_end(&mut app);
-    let (last, _) = row_with(&end, "Item 24 ").expect("the last item loaded");
-    let (less, _) = row_with(&end, SHOW_LESS).unwrap_or_else(|| panic!("{}", end.join("\n")));
-    assert!(less > last, "{}", end.join("\n"));
+    assert!(row_with(&end, "Item 59 ").is_some(), "{}", end.join("\n"));
+    assert_eq!(app.todo_loaded(), Some(60), "loaded page by page");
+    assert!(shows_less(&end), "{}", header_text(&end));
 
-    click_on(&mut app, &end, SHOW_LESS);
+    click_header(&mut app, &end, LESS);
     // Mid-gesture the drawer keeps its height; the wheel stopped here.
     app.end_wheel_gesture();
     assert_eq!(tall(&mut app), first, "+55 more and the first rows again");
 }
 
 #[test]
-fn a_maximized_drawer_has_no_show_less() {
+fn a_maximized_drawer_keeps_more_and_has_no_less() {
     let mut app = App::new();
     app.process_command(open_list(60));
     tall(&mut app);
     app.toggle_todo_maximized();
-    let rows = scroll_to_end(&mut app);
+    let rows = tall(&mut app);
     assert!(app.todo_loaded().is_some(), "maximized, it loads itself");
-    assert!(row_with(&rows, SHOW_LESS).is_none(), "{}", rows.join("\n"));
+    assert!(!shows_less(&rows), "{}", header_text(&rows));
     assert!(!app.show_less_todos());
     assert!(app.todo_loaded().is_some());
 }
 
 #[test]
-fn the_pointer_on_show_less_lights_it() {
+fn the_pointer_on_the_slot_lights_it_either_way() {
     let mut app = App::new();
     app.process_command(open_list(8));
     let first = tall(&mut app);
-    click_on(&mut app, &first, "+3 more");
-    let loaded = tall(&mut app);
-    assert!(move_onto(&mut app, &loaded, SHOW_LESS), "lit, it redraws");
-    assert!(app.todo_less_hovered());
-    move_onto(&mut app, &loaded, "Item 7 ");
-    assert!(!app.todo_less_hovered(), "off it, unlit");
+    let at = on_header(&first, "+3 more");
+    assert!(
+        mouse(&mut app, MouseEventKind::Moved, at),
+        "lit, it redraws"
+    );
+    assert!(app.todo_more_hovered());
 
-    move_onto(&mut app, &loaded, SHOW_LESS);
-    alt(&mut app, KeyCode::Char('l'));
-    tall(&mut app);
-    assert!(!app.todo_less_hovered(), "gone with its row");
+    click_header(&mut app, &first, "+3 more");
+    let loaded = tall(&mut app);
+    assert!(app.todo_more_hovered(), "the pointer stays on the cell");
+    let off = on_header(&loaded, "active");
+    assert!(
+        mouse(&mut app, MouseEventKind::Moved, off),
+        "unlit, it redraws"
+    );
+    assert!(!app.todo_more_hovered());
+    let on = on_header(&loaded, LESS);
+    assert!(mouse(&mut app, MouseEventKind::Moved, on));
+    assert!(app.todo_more_hovered(), "less lights too");
 }
