@@ -139,8 +139,9 @@ fn the_attach_buttons_second_cell_lights_and_clicks_too() {
     app.set_host_chat(true);
     draw(&mut app);
     let plus = app.areas.input_attach.expect("the + is drawn");
-    assert_eq!(plus.width, 2);
-    let right = (plus.x + 1, plus.y);
+    // A small button: its padding, the `+`, and the cell after it.
+    assert_eq!(plus.width, 3);
+    let right = (plus.x + 2, plus.y);
     mouse(&mut app, MouseEventKind::Moved, right);
     assert_eq!(app.hover(), Some(HoverTarget::AttachButton));
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), right);

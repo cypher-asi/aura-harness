@@ -168,7 +168,7 @@ fn test_agent_space_shows_permanent_agents_to_add() {
 #[test]
 fn test_header_shows_local_and_model_moves_to_the_footer() {
     let rows = render_with_user(None, 120);
-    assert!(rows[0].trim_end().ends_with("● local  ☰"));
+    assert!(rows[0].trim_end().ends_with("● local ☰"));
     assert!(!rows[0].contains("qwen3:4b"));
 
     let n = rows.len();

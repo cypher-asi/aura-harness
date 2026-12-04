@@ -8,7 +8,16 @@ pub(super) fn activity_lines(
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    super::super::activity_lines(activity, expanded.into(), number, spinner, width, theme).0
+    let marks = drawn(spinner);
+    super::super::activity_lines(activity, expanded.into(), number, marks, width, theme).0
+}
+
+/// Markers drawn with `spinner` and the plain chevrons.
+pub(super) const fn drawn(spinner: &str) -> Marks<'_> {
+    Marks {
+        spinner,
+        hosted: false,
+    }
 }
 
 pub(super) fn texts(lines: &[Line<'_>]) -> Vec<String> {

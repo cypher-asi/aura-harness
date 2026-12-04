@@ -459,9 +459,9 @@ fn the_expand_button_sits_left_of_a_close_button() {
         hosted: false,
     };
     let buffer = draw(30, 10, &header);
-    assert_eq!(row(&buffer, 1), "│ RECORD #60   128 LINES ⤢ ✕ │");
+    assert_eq!(row(&buffer, 1), "│ RECORD #60  128 LINES ⤢  ✕ │");
     assert_eq!(
         expand_cell(Rect::new(0, 0, 30, 3), true),
-        Some(Rect::new(24, 1, 2, 1))
+        Some(Rect::new(23, 1, 3, 1))
     );
 }
