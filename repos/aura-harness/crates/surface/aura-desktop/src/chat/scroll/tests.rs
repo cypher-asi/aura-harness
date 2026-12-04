@@ -22,6 +22,7 @@ fn chat_of(roles: &[BlockRole], anchor: Option<ChatAnchor>) -> HostedChat {
         text: ratatui::layout::Rect::new(10, 0, 60, 20),
         input: None,
         following: anchor.is_none(),
+        held: false,
         anchor,
         tail: Vec::new(),
         flash: None,
@@ -213,4 +214,43 @@ fn a_growing_reply_stays_flush_from_the_top_until_it_ends_on_the_bottom() {
         }
     }
     assert!(short && long, "both sides of the crossover were seen");
+}
+
+#[test]
+fn a_held_view_keeps_its_anchor_on_top_with_blank_below() {
+    // A message sent (block 3) held at the top, its short reply under it:
+    // the blocks end far above the bottom.
+    let anchor = ChatAnchor {
+        block: 3,
+        rows: 0,
+        of: 4,
+    };
+    let space = space();
+    let mut view = exchange(2, Some(anchor));
+    view.held = true;
+    let held = place(&view, space, scroll(0.0), &mut |_| 40.0);
+    assert_eq!(held[0], (3, space.gap), "the sent message heads the body");
+    assert_eq!(held[1], (4, 40.0 + 2.0 * space.gap), "its reply below");
+    assert!(end_of(&held, 40.0) < 400.0, "blank under the end");
+
+    view.held = false;
+    let let_go = place(&view, space, scroll(0.0), &mut |_| 40.0);
+    assert_eq!(let_go[0], (1, 0.0), "not held, a short chat sits on top");
+}
+
+#[test]
+fn a_held_view_stays_on_its_anchor_as_the_reply_grows_past_the_bottom() {
+    let anchor = ChatAnchor {
+        block: 41,
+        rows: 0,
+        of: 4,
+    };
+    let mut view = exchange(40, Some(anchor));
+    view.held = true;
+    let space = space();
+    for reply in [20.0, 200.0, 900.0] {
+        let heights = &mut |block: &Arc<ChatBlock>| if block.id == 42 { reply } else { 40.0 };
+        let placed = place(&view, space, scroll(0.0), heights);
+        assert_eq!(placed[0], (41, space.gap), "a reply {reply} px tall");
+    }
 }

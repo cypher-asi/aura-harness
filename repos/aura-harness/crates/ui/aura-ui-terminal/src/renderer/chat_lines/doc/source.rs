@@ -72,6 +72,14 @@ impl ChatLineCache {
         }
         None
     }
+
+    /// The key of the last block that is a message the user sent, as of
+    /// the last update.
+    pub(crate) fn last_user_block(&self) -> Option<u64> {
+        (self.order.iter().rev())
+            .find(|key| self.entries.get(*key).is_some_and(|block| block.user))
+            .copied()
+    }
 }
 
 /// The footer of `reply`, the turn's latest: `model · 1.6M tok · $0.998`.

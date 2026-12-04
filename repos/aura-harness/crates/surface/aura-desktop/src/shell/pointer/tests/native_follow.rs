@@ -2,20 +2,22 @@
 //! top, the first block sits on the body's top; following the end, the
 //! last block ends on the body's bottom (the working line under it, when
 //! there is one), right on the input. No blank band shows at either end.
+//! A message just sent heads the view instead (`native_sent.rs`), until
+//! the chat is scrolled to its end.
 
 use super::native_chat::native;
 use super::*;
 use crate::chat::hits::ChatHit;
 use aura_ui::events::{MessageData, MessageRole};
-use aura_ui_terminal::view::chat::{BlockRole, HostedChat};
+use aura_ui_terminal::view::chat::{BlockRole, ChatAction, ChatScrollRequest, HostedChat};
 
 const NONE: ModifiersState = ModifiersState::empty();
 
 /// Within this many pixels counts as on the edge: tops are rounded to
 /// whole pixels when painted.
-const ON: f32 = 0.5;
+pub(super) const ON: f32 = 0.5;
 
-fn view(stage: &Stage) -> &HostedChat {
+pub(super) fn view(stage: &Stage) -> &HostedChat {
     stage
         .shell
         .tabs
@@ -26,7 +28,7 @@ fn view(stage: &Stage) -> &HostedChat {
 }
 
 /// The id of the last block of `role`.
-fn last_of(stage: &Stage, role: BlockRole) -> u64 {
+pub(super) fn last_of(stage: &Stage, role: BlockRole) -> u64 {
     (view(stage).doc.blocks.iter().rev())
         .find(|block| block.role == role)
         .map(|block| block.id)
@@ -34,7 +36,7 @@ fn last_of(stage: &Stage, role: BlockRole) -> u64 {
 }
 
 /// [`native`]'s chat with 40 notes under it, at its end.
-fn with_notes() -> Stage {
+pub(super) fn with_notes() -> Stage {
     let mut stage = native();
     let notes = (0..40).map(|i| {
         UiCommand::ShowMessage(MessageData::new(
@@ -50,13 +52,23 @@ fn with_notes() -> Stage {
 
 /// [`with_notes`] scrolled up from its end, then a message typed and
 /// sent with Enter.
-fn sent_from_scrolled_up() -> Stage {
+pub(super) fn sent_from_scrolled_up() -> Stage {
     let mut stage = with_notes();
     stage.shell.tabs.front_mut().tui.scroll_up(12);
     stage.draw();
     assert!(!view(&stage).following, "scrolled up");
     stage.type_text("fix the login bug");
     stage.key(NONE, Press::of(NamedKey::Enter));
+    stage.draw();
+    stage.draw();
+    stage
+}
+
+/// [`sent_from_scrolled_up`], then scrolled to the end as End does.
+fn sent_then_at_the_end() -> Stage {
+    let mut stage = sent_from_scrolled_up();
+    let bottom = ChatAction::Scroll(ChatScrollRequest::Bottom);
+    stage.shell.tabs.front_mut().tui.chat_action(bottom);
     stage.draw();
     stage.draw();
     stage
@@ -137,9 +149,9 @@ fn a_short_chat_sits_on_the_body_top() {
 }
 
 #[test]
-fn a_sent_message_and_its_streaming_reply_keep_to_the_bottom() {
-    let mut stage = sent_from_scrolled_up();
-    assert!(view(&stage).following, "sending follows the end");
+fn scrolled_to_the_end_a_streaming_reply_keeps_to_the_bottom() {
+    let mut stage = sent_then_at_the_end();
+    assert!(view(&stage).following, "at the end");
     let (end, line) = end_and_line(&stage);
     assert!(
         (end - line).abs() < ON,
@@ -161,7 +173,7 @@ fn a_sent_message_and_its_streaming_reply_keep_to_the_bottom() {
 
 #[test]
 fn the_end_holds_after_resizing_and_clicks_hit_what_is_drawn() {
-    let mut stage = sent_from_scrolled_up();
+    let mut stage = sent_then_at_the_end();
     let long: Vec<String> = (0..80).map(|i| format!("line {i:02}")).collect();
     let reply = MessageData::new(MessageRole::Assistant, long.join("\n\n"));
     stage.shell.commands([UiCommand::ShowMessage(reply)]);

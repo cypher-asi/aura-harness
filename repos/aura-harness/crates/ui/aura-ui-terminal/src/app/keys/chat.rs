@@ -207,6 +207,9 @@ impl App {
     /// `agent_id`, with any attached images it names.
     fn send_user_message(&mut self, text: String, busy: bool, agent_id: String) -> KeyResult {
         let (images, previews) = self.take_images(&text);
+        // The message comes to the top of the chat once it shows, with
+        // the reply below it.
+        self.pin_sent_message();
 
         // A message to channel members, not the coordinator: the app posts
         // it to the channel, which shows it here, and the members answer.

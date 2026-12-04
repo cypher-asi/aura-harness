@@ -22,7 +22,7 @@ type PackedRows = Vec<(usize, ColumnMap)>;
 /// How the chat's rows fell in the last frame.
 pub(super) struct ChatRows {
     /// Rows in the whole conversation; the last is its end, with no
-    /// blank rows after it
+    /// blank rows after it but those kept for a message just sent
     pub(super) total: usize,
     /// First row on screen
     pub(super) first: usize,
@@ -208,7 +208,8 @@ struct RowLayout {
     tail_gap: usize,
     /// Blank rows between two blocks
     gap: usize,
-    /// Rows in the whole conversation, up to its end
+    /// Rows in the whole conversation, up to its end and any blank rows
+    /// kept after it for a message just sent
     total: usize,
     /// First row on screen
     start: usize,
@@ -250,13 +251,19 @@ fn layout_rows(
     let tail_start = message_rows + tail_gap;
     let tail_toggle = push_tail_toggles(&mut toggle_rows, app, tail, tail_start);
     // The conversation ends on its last row: scrolled to the bottom, that
-    // row is the body's last, with no blank band under it.
-    let total = tail_start + tail.lines.len();
+    // row is the body's last, with no blank band under it, unless a
+    // message just sent is held at the top (`app/sent_top.rs`).
+    let content = tail_start + tail.lines.len();
     let height = padded.height as usize;
     if let Some((key, row)) = jump {
-        app.land_chat_jump(key, row, (total, height));
+        app.land_chat_jump(key, row, (content, height));
     }
-    let start = app.sync_chat_scroll(total, height, reflowed);
+    let (total, start) = app.fit_chat_scroll(crate::app::ChatFit {
+        content,
+        height,
+        reflowed,
+        gap,
+    });
     app.note_chat_times(&(start..start + height));
     app.set_chat_layout(toggle_rows, start);
     app.set_chat_rows(Some((padded, start)));
