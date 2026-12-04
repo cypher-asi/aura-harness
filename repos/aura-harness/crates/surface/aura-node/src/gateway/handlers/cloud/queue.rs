@@ -60,10 +60,12 @@ pub(in crate::gateway) async fn queue_start_handler(
     Ok(Json(host(&mut slot, started).await))
 }
 
-/// Put `started` in the node's `slot`, its scan of GitHub's open PRs
-/// going (it scans only while it holds the lease); its page.
+/// Put `started` in the node's `slot`, its intake of the remote's `aura/*`
+/// branches and its scan of GitHub's open PRs going (both run only while
+/// it holds the lease); its page.
 async fn host(slot: &mut Option<Arc<QueueRunner>>, started: QueueRunner) -> RunnerPage {
     let started = Arc::new(started);
+    started.watch_pushes();
     if let Some(forge) = started.forge() {
         started.scan_github(forge);
     }
