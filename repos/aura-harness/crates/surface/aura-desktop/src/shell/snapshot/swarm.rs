@@ -96,3 +96,38 @@ fn the_window_draws_the_swarm_and_pans_it_by_the_pixel() {
     stage.shell.frame(stage.now);
     assert!(pan(&stage).1 > before.1);
 }
+
+#[test]
+fn a_click_through_the_window_opens_main_at_any_zoom_and_pan() {
+    use aura_ui_terminal::swarm::model::ObjectKey;
+    use aura_ui_terminal::swarm::open::SwarmItem;
+    let mut stage = swarm_stage();
+    let tui = &mut stage.shell.tabs.front_mut().tui;
+    tui.zoom_canvas(2.0, Some((0.0, 0.0)));
+    tui.pan_canvas(1.25, 0.5);
+    stage.shell.frame(stage.now);
+    let tui = &stage.shell.tabs.front().tui;
+    let canvas = tui.hosted_canvas().expect("drawn");
+    let main = tui.swarm().layout().rect_of(&ObjectKey::Main).unwrap();
+    let (cx, cy) = (f32::from(main.x) + 3.5, f32::from(main.y) + 1.5);
+    let origin = stage
+        .shell
+        .metrics
+        .origin(stage.shell.grid_area(), stage.shell.cols);
+    let cell = stage.shell.metrics.cell;
+    let bar = tab_bar::height(&stage.shell.metrics);
+    let at = Point::new(
+        origin.x + (f32::from(canvas.area.x) + (cx - canvas.pan.0) * canvas.zoom) * cell.width,
+        origin.y
+            + (f32::from(canvas.area.y) + (cy - canvas.pan.1) * canvas.zoom) * cell.height
+            + bar,
+    );
+    stage.shell.pointer_moved(at);
+    stage.shell.button(MouseButton::Left, true, stage.now);
+    stage.shell.button(MouseButton::Left, false, stage.now);
+    let tui = &stage.shell.tabs.front().tui;
+    assert_eq!(
+        tui.swarm_detail().map(|detail| &detail.item),
+        Some(&SwarmItem::Main)
+    );
+}
