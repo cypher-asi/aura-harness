@@ -147,12 +147,15 @@ aura-router (D3).
   runs the harness's roughly 7,400 tests.
 - Within the harness, only the crates the change can break are checked:
   the members whose folders it touches, and every member that depends on
-  them (`cargo tree --invert`, normal, build and dev edges). A change to
-  what every crate builds with (root `Cargo.toml`, `Cargo.lock`, the
-  toolchain, lint or cargo config, `scripts/`, `workspace-hack/`, the
-  queue config, or a file outside every crate) checks the whole
-  workspace, and so does a `cargo tree` that fails. Docs, changelog
-  fragments and plans alone check nothing in the harness.
+  them (`cargo tree --invert`, normal, build and dev edges). A script in
+  the harness's `scripts/` is checked with the crates whose Rust files
+  name it (a file under `scripts/<folder>/` by its folder), and checks
+  nothing when none does. A change to what every crate builds with
+  (root `Cargo.toml`, `Cargo.lock`, the toolchain, lint or cargo config,
+  `workspace-hack/`, the queue config, or a file outside every crate)
+  checks the whole workspace, and so does a `cargo tree` or `git grep`
+  that fails. Docs, changelog fragments and plans alone check nothing in
+  the harness.
   `AURA_QUEUE_SELECT=0` turns this off.
 - Tests run with cargo-nextest when it is installed, then `cargo test
   --doc` for the picked crates that keep doctests; else `cargo test`.

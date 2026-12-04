@@ -16,7 +16,7 @@ mod switch;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use switch::switch_button;
+pub(crate) use switch::padded_button;
 pub use switch::{switch_label, switch_rect, SWITCH_GAP};
 
 use std::collections::HashMap;

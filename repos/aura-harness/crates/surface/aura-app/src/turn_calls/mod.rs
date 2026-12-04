@@ -31,6 +31,7 @@ use aura_core_types::{Route, RouteReason, Transaction, TransactionType};
 use aura_model::model_catalog::{backend_for, upstream_model_name};
 use aura_model::{ModelCallPurpose, ThinkingEffort};
 use aura_ui::events::{CallUsage, SourceUsage};
+use aura_ui::format::format_count;
 use serde_json::Value;
 
 /// A turn's footer: its models, what all its calls used, and that split
@@ -273,7 +274,7 @@ impl Tally {
             for (model, _, calls) in self.models.iter().filter(|(_, p, _)| *p == purpose) {
                 parts.push(match calls {
                     1 => format!("{label}{model}"),
-                    n => format!("{label}{model} ×{n}"),
+                    n => format!("{label}{model} ×{}", format_count(u64::from(*n))),
                 });
             }
             // The level the turn thought at goes right after its own

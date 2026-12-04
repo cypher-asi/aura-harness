@@ -27,6 +27,11 @@ fn latest_bundle_matches_the_agent_by_id_or_terminal_task() {
     assert!(latest_bundle_of(home.path(), "cc").is_none());
 }
 
+/// A deadline nothing in these tests reaches.
+fn in_time() -> tokio::time::Instant {
+    tokio::time::Instant::now() + std::time::Duration::from_secs(30)
+}
+
 #[tokio::test]
 async fn hosted_turns_are_recorded_and_shown_after_a_restart() {
     let home = tempfile::tempdir().unwrap();
@@ -62,7 +67,7 @@ async fn hosted_turns_are_recorded_and_shown_after_a_restart() {
         &SubagentExit::Completed,
     );
     assert!(traces.recorder(child).is_none());
-    traces.close_all();
+    traces.close_all_within(in_time()).await;
     while rx.try_recv().is_ok() {}
 
     let stored = db::load(&store, &child_run).unwrap().unwrap();
@@ -148,7 +153,6 @@ fn a_spawned_run_is_linked_to_the_call_in_the_parents_live_graph() {
         _ => false,
     });
     assert!(sent, "the parent's graph view hears about the link");
-    traces.close_all();
 }
 
 #[tokio::test]

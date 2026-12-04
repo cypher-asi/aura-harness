@@ -74,6 +74,10 @@ pub struct RunRecorder {
     /// End time noted by [`Self::finish_later`] for the next write; 0
     /// when none is due.
     due_ms: AtomicU64,
+    /// Bumped each time the bundle gains something; see [`Self::close`].
+    changes: AtomicU64,
+    /// The count of `changes` the last scorecard and log covered.
+    written: AtomicU64,
 }
 
 impl std::fmt::Debug for RunRecorder {
@@ -134,6 +138,8 @@ impl RunRecorder {
             dropped: AtomicU64::new(0),
             writing: Mutex::new(()),
             due_ms: AtomicU64::new(0),
+            changes: AtomicU64::new(0),
+            written: AtomicU64::new(0),
         })))
     }
 
@@ -257,6 +263,13 @@ impl RunRecorder {
 
     /// Update metadata (title, mode, task id) after start.
     pub fn update_meta(&self, f: impl FnOnce(&mut RunMeta)) {
+        self.changed();
+        self.write_meta_with(f);
+    }
+
+    /// What [`Self::update_meta`] does, without counting as a change:
+    /// for the end time a write-up stamps.
+    fn write_meta_with(&self, f: impl FnOnce(&mut RunMeta)) {
         {
             let mut meta = lock(&self.meta);
             f(&mut meta);
@@ -276,7 +289,7 @@ impl RunRecorder {
             return;
         };
         match tx.try_send(WriteOp::Step(Box::new(step))) {
-            Ok(()) => {}
+            Ok(()) => self.changed(),
             Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
                 self.dropped.fetch_add(1, Ordering::Relaxed);
             }
@@ -296,6 +309,7 @@ impl RunRecorder {
                 if let Err(e) = self.bundle.write_meta(&meta) {
                     tracing::debug!(error = %e, "trace meta write failed");
                 }
+                self.changed();
             }
             untitled
         };
@@ -360,6 +374,7 @@ impl RunRecorder {
             if let Err(e) = self.bundle.append_records(std::slice::from_ref(row)) {
                 tracing::debug!(error = %e, "trace record write failed");
             }
+            self.changed();
             let run_id = self.run_id();
             for sink in sinks.iter() {
                 sink.records(&run_id, std::slice::from_ref(row));
@@ -380,10 +395,16 @@ impl RunRecorder {
         if let Err(e) = self.bundle.append_rewards(rewards) {
             tracing::debug!(error = %e, "trace reward write failed");
         }
+        self.changed();
         let run_id = self.run_id();
         for sink in sinks.iter() {
             sink.rewards(&run_id, rewards);
         }
+    }
+
+    /// Note that the bundle gained something since the last write-up.
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Block until queued steps are on disk.

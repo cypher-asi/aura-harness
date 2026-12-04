@@ -1,7 +1,7 @@
 //! A fold chevron turning on a click, and the list under it opening or
 //! closing with the turn. A click that changes how far a collapsible is
 //! open, as the component drawing it records ([`FoldControl`]), moves
-//! the rows around it over [`TURN`], easing out ([`eased`]), whether a
+//! the rows around it with the one fold motion ([`FoldMotion`]), whether a
 //! chevron flipped or a drawer's `+N more`, `less`, maximize or `Show
 //! less` did it. When a click on a grid row flips the arrow on it between
 //! `▸` and `▾`, or between Carbon's fold icons where a heading writes
@@ -12,9 +12,10 @@
 //! the same way. Rows folded with keys switch at once.
 
 use super::fold::{likeness, spinner, ListFold, Prior};
-use crate::paint::{eased, Fold, TURN};
+use crate::paint::Fold;
 use crate::shapes;
 use crate::shell::Shell;
+use aura_ui::design::FoldMotion;
 use aura_ui_terminal::FoldControl;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
@@ -45,14 +46,13 @@ struct Turn {
     cell: Position,
     from: f32,
     to: f32,
-    started: Instant,
+    motion: FoldMotion,
 }
 
 impl Turn {
     /// How far round it is at `now`.
     fn degrees(&self, now: Instant) -> f32 {
-        let along = eased(now.saturating_duration_since(self.started));
-        self.from + (self.to - self.from) * along
+        self.motion.between(self.from, self.to, now)
     }
 
     /// Whether it ends pointing down.
@@ -67,7 +67,7 @@ impl Turn {
 pub(in crate::shell) struct Turning {
     press: Option<Press>,
     turn: Option<Turn>,
-    fold: Option<(ListFold, Instant)>,
+    fold: Option<(ListFold, FoldMotion)>,
 }
 
 impl Turning {
@@ -84,8 +84,14 @@ impl Turning {
 
     /// The list moving around its fold, drawn as far along as it is now.
     pub(in crate::shell) fn list(&self, now: Instant) -> Option<Fold<'_>> {
-        let (fold, started) = self.fold.as_ref()?;
-        Some(fold.view(eased(now.saturating_duration_since(*started))))
+        let (fold, motion) = self.fold.as_ref()?;
+        Some(fold.view(motion.progress(now)))
+    }
+
+    /// The fold motion the rows move with, while they move.
+    #[cfg(test)]
+    pub(in crate::shell) fn motion(&self) -> Option<FoldMotion> {
+        self.fold.as_ref().map(|(_, motion)| *motion)
     }
 }
 
@@ -136,9 +142,11 @@ impl Shell {
             self.follow_press(press, now, prior);
         }
         let turning = &mut self.pointer.turning;
-        let running = |started: Instant| now.saturating_duration_since(started) < TURN;
-        turning.turn = turning.turn.filter(|turn| running(turn.started));
-        turning.fold = turning.fold.take().filter(|(_, started)| running(*started));
+        turning.turn = turning.turn.filter(|turn| turn.motion.running(now));
+        turning.fold = turning
+            .fold
+            .take()
+            .filter(|(_, motion)| motion.running(now));
         if let Some(turn) = turning.turn {
             self.draw_turn(turn, now);
         }
@@ -158,7 +166,7 @@ impl Shell {
                 cell,
                 from,
                 to: if opens { 90.0 } else { 0.0 },
-                started: now,
+                motion: FoldMotion::starting(now),
             });
         }
         let changed = self.changed_control(&press);
@@ -175,7 +183,7 @@ impl Shell {
             .zip(prior)
             .and_then(|(at, prior)| ListFold::build(self, prior, at, from));
         if flipped.is_some() || changed.is_some() || fold.is_some() {
-            self.pointer.turning.fold = fold.map(|fold| (fold, now));
+            self.pointer.turning.fold = fold.map(|fold| (fold, FoldMotion::starting(now)));
         } else if now.saturating_duration_since(press.at) < WATCH {
             self.pointer.turning.press = Some(press);
         }
@@ -297,7 +305,7 @@ mod tests {
             cell: Position::new(0, 0),
             from: 0.0,
             to: 90.0,
-            started,
+            motion: FoldMotion::starting(started),
         };
         let at = |ms: u64| turn.degrees(started + Duration::from_millis(ms));
         assert!(at(0).abs() < f32::EPSILON);
@@ -315,6 +323,6 @@ mod tests {
             ..turn
         };
         assert!((back.degrees(started) - 60.0).abs() < f32::EPSILON);
-        assert!(back.degrees(started + TURN).abs() < f32::EPSILON);
+        assert!(back.degrees(started + aura_ui::design::FOLD).abs() < f32::EPSILON);
     }
 }

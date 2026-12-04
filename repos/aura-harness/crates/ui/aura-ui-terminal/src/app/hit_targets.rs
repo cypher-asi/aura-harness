@@ -23,6 +23,9 @@ pub(crate) enum HoverTarget {
     /// The placement switch at the right end of the footer, before the
     /// context ring.
     PlacementSwitch,
+    /// The approval level's button at the left of the footer, which
+    /// opens its dropdown.
+    ApprovalButton,
     /// A row in the projects list, including the search row's "+".
     ProjectRow(usize),
     /// The "+" at the right end of a project's row in the projects list.

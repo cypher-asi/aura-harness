@@ -1,4 +1,5 @@
 use super::*;
+use crate::scene::{Fill, Quad};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 

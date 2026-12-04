@@ -33,7 +33,7 @@ fn test_thinking_level_sits_after_the_model() {
             .find(|row| row.contains("qwen3:4b"))
             .unwrap()
     };
-    assert!(footer(&mut app).contains("qwen3:4b · auto thinking"));
+    assert!(footer(&mut app).contains("qwen3:4b · auto"));
 
     app.process_command(UiCommand::SetModels {
         options: app.models().to_vec(),
@@ -44,7 +44,7 @@ fn test_thinking_level_sits_after_the_model() {
         plans: Vec::new(),
         thinking: Some("high".to_string()),
     });
-    assert!(footer(&mut app).contains("qwen3:4b · high thinking"));
+    assert!(footer(&mut app).contains("qwen3:4b · high"));
 }
 
 #[test]
@@ -68,15 +68,13 @@ fn test_thinking_level_outlasts_the_stats_after_a_turn() {
             .expect("the footer shows the model")
     };
     let narrow = footer(&mut app, 120);
-    assert!(
-        narrow.contains("ASK · qwen3:4b · auto thinking"),
-        "{narrow:?}"
-    );
+    assert!(narrow.contains("ASK · qwen3:4b · auto"), "{narrow:?}");
     assert!(!narrow.contains("cached"), "the stats give way: {narrow:?}");
 
-    let wider = footer(&mut app, 160);
+    // Wide enough for the cache hits, not for the calls after them.
+    let wider = footer(&mut app, 152);
     assert!(
-        wider.contains("ASK · qwen3:4b · auto thinking · 96% cached"),
+        wider.contains("ASK · qwen3:4b · auto · 96% cached"),
         "{wider:?}"
     );
     assert!(
@@ -96,7 +94,7 @@ fn test_thinking_level_gives_way_before_the_model() {
         .into_iter()
         .find(|row| row.contains("qwen3:4b"))
         .expect("the model stays when the footer is too narrow for both");
-    assert!(!footer.contains("thinking"), "{footer:?}");
+    assert!(!footer.contains("· auto"), "{footer:?}");
 }
 
 #[test]

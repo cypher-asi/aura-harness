@@ -127,6 +127,7 @@ pub fn run(
     let below = aura_app::priority::helper_thread_start();
     aura_ui_terminal::components::syntax::on_thread_start(below);
     aura_ui_terminal::components::syntax::highlight_later(true);
+    let closing = Arc::clone(&inbox);
     let mut handler = Handler {
         shell: Shell::new(handles.events, options, launched),
         pacer: Pacer::new(Intake::new(inbox), pace(REFRESH)),
@@ -138,9 +139,9 @@ pub fn run(
         ime: ime::ImeState::default(),
         failure: None,
     };
-    event_loop
-        .run_app(&mut handler)
-        .context("running the event loop")?;
+    let ran = event_loop.run_app(&mut handler);
+    closing.close();
+    ran.context("running the event loop")?;
     let exit = handler.shell.power_exit();
     handler.failure.map_or(Ok(exit), Err)
 }

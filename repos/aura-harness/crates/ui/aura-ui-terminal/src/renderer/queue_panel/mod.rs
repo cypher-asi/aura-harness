@@ -40,24 +40,29 @@
 //! │    Show less                                     │
 //! ```
 //!
+//! At a front end's taller list pitch the panel keeps the footprint its
+//! rows give it on the grid, its header and `Show less` single-line rows
+//! and each entry's lines at the two-line pitch, so it shows fewer
+//! entries, and records itself as a band (`list_drawer::DockPitch`). The
+//! header and `Show less` fill under the pointer.
+//!
 //! The panel records where it drew its header, entries and actions on
 //! the [`App`] for the mouse.
 
+mod actions;
 mod rows;
 
 use super::agents::projects::DROP_RAIL;
 use super::chrome::stacked_block;
 use super::hud::truncate;
 use super::input::join_divider;
-use super::list_drawer::{self, ITEM_ROWS};
+use super::list_drawer::{self, DockPitch, ITEM_ROWS};
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
-use crate::components::{
-    detail_row, icon_lead, list_primary, Button, ButtonContent, StatusDot, StatusIcon, ROW_INSET,
-};
-use crate::design::ButtonSize;
-use crate::{App, FoldExtent, Icon, Theme};
+use crate::components::{detail_row, icon_lead, list_primary, StatusDot, StatusIcon, ROW_INSET};
+use crate::{App, FoldExtent, Theme};
+use actions::{action_rects, action_spans, ACTIONS_WIDTH};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -71,27 +76,6 @@ use ratatui::{
 const BORDER_ROWS: u16 = 1;
 /// What the panel's heading reads, drawn QUEUE.
 const LABEL: &str = "Queue";
-/// The send-now action's button.
-fn send_now() -> Button {
-    Button::new(
-        ButtonContent::IconLabel(Icon::Send, "Send Now".to_owned()),
-        ButtonSize::Small,
-    )
-}
-
-/// The edit and remove actions' button.
-fn icon_action(icon: Icon) -> Button {
-    Button::new(ButtonContent::Icon(icon), ButtonSize::Small)
-}
-
-/// Columns the send-now button takes: `→ Send Now` and its padding.
-const SEND_WIDTH: u16 = 12;
-/// Columns the edit and remove buttons each take: the icon and its
-/// padding, hosted or not.
-const ICON_ACTION_WIDTH: u16 = 3;
-/// Columns from the send-now button's start to the row's end: it, the
-/// edit and remove buttons, and the row's inset.
-const ACTIONS_WIDTH: u16 = SEND_WIDTH + 2 * ICON_ACTION_WIDTH + 1;
 /// Narrowest text the row keeps beside its actions; narrower rows leave
 /// the actions to the keyboard.
 const MIN_TEXT_WIDTH: u16 = 8;
@@ -109,29 +93,43 @@ pub(super) fn height(app: &App) -> u16 {
     if app.queue_collapsed() {
         return BORDER_ROWS + 1;
     }
-    let shown = len.min(max_shown(app));
-    u16::try_from(shown * ITEM_ROWS + usize::from(expanded(app)))
-        .unwrap_or(u16::MAX)
-        .saturating_add(BORDER_ROWS + 1)
+    let pitch = DockPitch::of(app.list_pitch());
+    let shown = len.min(max_shown(app, pitch));
+    pitch
+        .rows_for(units(pitch, shown, expanded(app)))
+        .saturating_add(BORDER_ROWS)
 }
 
-/// Entries an expanded panel shows at most: as many as fit in the rows
-/// any list drawer takes expanded, `Show less` under them.
-const EXPANDED_ENTRIES: usize = (list_drawer::MAX_LOADED_ROWS - 1) / ITEM_ROWS;
+/// Units `entries` entries take under the header, and `Show less` under
+/// them when `less`.
+fn units(pitch: DockPitch, entries: usize, less: bool) -> usize {
+    entries * entry_units(pitch) + usize::from(less) * pitch.single()
+}
+
+/// Units an entry takes: its two lines.
+fn entry_units(pitch: DockPitch) -> usize {
+    ITEM_ROWS * pitch.line()
+}
 
 /// Whether the panel is open and expanded, with a `Show less` row.
 fn expanded(app: &App) -> bool {
     app.queue_expanded() && !app.queue_collapsed()
 }
 
-/// Entries the panel shows at most: [`MAX_VISIBLE_ROWS`] in its first
-/// view, [`EXPANDED_ENTRIES`] once `+N more` expanded it.
-fn max_shown(app: &App) -> usize {
-    if expanded(app) {
-        EXPANDED_ENTRIES
+/// Entries the panel shows at most, as many as fit at `pitch` in the
+/// rows the grid gives them: [`MAX_VISIBLE_ROWS`] entries' rows in its
+/// first view, and once `+N more` expanded it the rows any list drawer
+/// takes expanded, `Show less` under them. A taller pitch keeps the
+/// panel's footprint and shows fewer.
+fn max_shown(app: &App, pitch: DockPitch) -> usize {
+    let room = if expanded(app) {
+        pitch
+            .cap(list_drawer::MAX_LOADED_ROWS)
+            .saturating_sub(pitch.single())
     } else {
-        MAX_VISIBLE_ROWS
-    }
+        pitch.cap(MAX_VISIBLE_ROWS * ITEM_ROWS)
+    };
+    (room / entry_units(pitch).max(1)).max(1)
 }
 
 /// How the entry at one row is drawn.
@@ -160,13 +158,17 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     join_divider(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };
-    // While expanded, a row under the entries is kept for `Show less`.
-    let less_rows = u16::from(expanded(app));
-    let room = usize::from(inner.height.saturating_sub(1 + less_rows)) / ITEM_ROWS;
+    let pitch = DockPitch::of(app.list_pitch());
+    // While expanded, room under the entries is kept for `Show less`.
+    let less = expanded(app);
+    let room = pitch
+        .room(inner.height)
+        .saturating_sub(units(pitch, 0, less));
+    let room = room / entry_units(pitch).max(1);
     let shown = if app.queue_collapsed() {
         0
     } else {
-        len.min(max_shown(app)).min(room.max(1))
+        len.min(max_shown(app, pitch)).min(room.max(1))
     };
     let hidden = if app.queue_collapsed() {
         0
@@ -175,12 +177,15 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     };
     let heading = heading(app, hidden, theme);
     let cells = heading.draw(frame, app, (header, extent(app)), theme);
+    let entry_rows = u16::try_from(shown * ITEM_ROWS).unwrap_or(u16::MAX);
     let entries_bottom = inner
         .bottom()
-        .saturating_sub(less_rows)
+        .saturating_sub(u16::from(less))
+        .min(header.bottom().saturating_add(entry_rows))
         .max(header.bottom());
     let rows = render_entries(frame, app, (header, entries_bottom, shown), theme);
     let less = render_less(frame, app, (header, &rows, inner.bottom()), theme);
+    dock(frame, app, (area, inner), (&rows, less));
     let areas = QueueAreas {
         header: Some(header),
         more: cells.more.map(|cell| list_drawer::cell_at(header, cell)),
@@ -188,6 +193,30 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         rows,
     };
     app.set_queue_areas(areas);
+}
+
+/// Record the panel in `area`, its rows `inner`, as a band of its
+/// header, the entries drawn in `rows` and `Show less` at `less`, the
+/// header and `Show less` its headings. Its rows stop under the last one
+/// drawn where the panel has rows to spare, so the lines keep their
+/// pitch.
+fn dock(
+    frame: &mut Frame,
+    app: &mut App,
+    (area, inner): (Rect, Rect),
+    (rows, less): (&[QueueRowArea], Option<Rect>),
+) {
+    let pitch = DockPitch::of(app.list_pitch());
+    let lines: u16 = rows.iter().map(|area| area.row.height).sum();
+    let units = usize::from(lines) * pitch.line() + usize::from(less.is_some()) * pitch.single();
+    let band = Rect {
+        height: inner.height.min(pitch.rows_open(units)),
+        ..inner
+    };
+    let mut heads = vec![0];
+    heads.extend(less.map(|row| row.y - inner.y));
+    let shown = 1 + lines + u16::from(less.is_some());
+    app.dock_band(frame.buffer_mut(), (area, band), (shown, heads));
 }
 
 /// Draw `Show less` straight under the last entry drawn in `rows`, above
@@ -216,7 +245,13 @@ fn render_less(
     };
     let hovered = app.queue_hover() == Some(QueueSpot::Less);
     let line = list_drawer::show_less_line(hovered, theme);
-    frame.render_widget(Paragraph::new(line), row);
+    let paragraph = Paragraph::new(line);
+    let paragraph = if hovered {
+        paragraph.style(Style::default().bg(theme.colors.surface_hover))
+    } else {
+        paragraph
+    };
+    frame.render_widget(paragraph, row);
     list_drawer::note_drawer_hit(app, LABEL, (header, row), extent(app));
     Some(row)
 }
@@ -233,7 +268,7 @@ fn extent(app: &App) -> FoldExtent {
     }
 }
 
-/// Draw the `shown` entries on screen under `header`, down to `bottom`,
+/// Draw the `shown` entries on screen under `header`, above `bottom`,
 /// two rows each, and return where each went.
 fn render_entries(
     frame: &mut Frame,
@@ -289,6 +324,7 @@ fn heading(app: &App, hidden: usize, theme: &Theme) -> list_drawer::Header {
         more: (hidden > 0).then_some((list_drawer::Toggle::More(hidden), more_hovered)),
         buttons: vec![list_drawer::fold_button(open, toggle_hovered)],
         hosted: app.host_icons(),
+        hovered: toggle_hovered || more_hovered,
     }
 }
 
@@ -412,59 +448,6 @@ fn row_colors(look: RowLook, _editable: bool, theme: &Theme) -> (Option<Color>, 
     } else {
         (None, colors.list_primary)
     }
-}
-
-/// Where the send-now, edit and remove buttons of `row` go, when drawn.
-fn action_rects(
-    row: Rect,
-    show_actions: bool,
-    editable: bool,
-) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
-    let right = row.x + row.width;
-    let remove = right - 1 - ICON_ACTION_WIDTH;
-    let edit = remove - ICON_ACTION_WIDTH;
-    (
-        show_actions.then(|| Rect {
-            x: right - ACTIONS_WIDTH,
-            width: SEND_WIDTH,
-            ..row
-        }),
-        (show_actions && editable).then_some(Rect {
-            x: edit,
-            width: ICON_ACTION_WIDTH,
-            ..row
-        }),
-        show_actions.then_some(Rect {
-            x: remove,
-            width: ICON_ACTION_WIDTH,
-            ..row
-        }),
-    )
-}
-
-/// The send-now, edit and remove buttons after the row's text, a blank
-/// before them; a row that can't be edited leaves the edit button's
-/// columns blank.
-fn action_spans(look: RowLook, base: Style, editable: bool, theme: &Theme) -> [Span<'static>; 4] {
-    let action = |button: Button, part: QueuePart| {
-        let hovered = look.hovered_part == Some(part);
-        let mut span = button.with_hover(hovered).span(theme, look.icons, base);
-        if look.selected && !hovered {
-            span.style = span.style.fg(theme.colors.on_selection);
-        }
-        span
-    };
-    let edit = if editable {
-        action(icon_action(Icon::Edit), QueuePart::Edit)
-    } else {
-        Span::styled(" ".repeat(usize::from(ICON_ACTION_WIDTH)), base)
-    };
-    [
-        Span::styled(" ", base),
-        action(send_now(), QueuePart::SendNow),
-        edit,
-        action(icon_action(Icon::Close), QueuePart::Remove),
-    ]
 }
 
 /// The input box's title while it holds a queued message being edited.

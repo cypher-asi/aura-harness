@@ -123,7 +123,9 @@ impl App {
         if free && (self.click_stop_button(mouse) || self.click_attach_button(mouse)) {
             return true;
         }
-        if self.context_menu.is_none() && self.click_placement_switch(mouse) {
+        if self.context_menu.is_none()
+            && (self.click_placement_switch(mouse) || self.click_approval_button(mouse))
+        {
             return true;
         }
         if self.state() != AppState::Idle && self.state() != AppState::Processing {
@@ -442,7 +444,8 @@ impl App {
     }
 
     /// The chat's expand button, the input's stop button, the context
-    /// ring, the placement switch or the side panel toggle at a cell.
+    /// ring, the placement switch, the approval button or the side panel
+    /// toggle at a cell.
     fn hovered_button(&self, column: u16, row: u16) -> Option<HoverTarget> {
         if contains(self.areas.chat_expand, column, row) {
             return Some(HoverTarget::ExpandChat);
@@ -453,11 +456,14 @@ impl App {
         if contains(self.areas.input_stop, column, row) {
             return Some(HoverTarget::StopTurn);
         }
-        if contains(self.areas.context_ring, column, row) {
+        if contains(self.context_ring_button(), column, row) {
             return Some(HoverTarget::ContextRing);
         }
         if self.on_placement_switch(column, row) {
             return Some(HoverTarget::PlacementSwitch);
+        }
+        if self.on_approval_button(column, row) {
+            return Some(HoverTarget::ApprovalButton);
         }
         contains(self.areas.side_toggle, column, row).then_some(HoverTarget::SideToggle)
     }

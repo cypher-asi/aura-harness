@@ -19,7 +19,7 @@ use super::chrome::{pad_sides, render_scrollbar, ScrollView};
 use super::graph::status_glyph;
 use super::text::display_width;
 use crate::app::flow::timeline::{MarkKind, TimelineRow, TimelineView, TurnSpan};
-use crate::app::format::format_cost;
+use crate::app::format::{format_cost, format_count};
 use crate::components::{truncate_record_info, IconView};
 use crate::events::TraceNodeStatus;
 use crate::{App, Theme};
@@ -125,8 +125,10 @@ fn row_line(row: &TimelineRow) -> String {
     if !row.note.is_empty() {
         parts.push(row.note.clone());
     }
-    let plural =
-        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let plural = |n: usize, one: &str, many: &str| {
+        let count = format_count(u64::try_from(n).unwrap_or(u64::MAX));
+        format!("{count} {}", if n == 1 { one } else { many })
+    };
     parts.push(plural(row.facts.turns, "turn", "turns"));
     parts.push(plural(row.facts.calls, "call", "calls"));
     if let Some(cost) = row.facts.cost_usd {

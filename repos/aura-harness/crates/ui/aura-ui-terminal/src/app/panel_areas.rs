@@ -40,6 +40,9 @@ pub struct PanelAreas {
     /// The context ring and its share at the right end of the footer, as
     /// last drawn
     pub context_ring: Option<Rect>,
+    /// The approval level's button at the left of the footer, its label
+    /// and a column either side, as last drawn
+    pub approval_button: Option<Rect>,
     /// Agents panel (including border)
     pub swarm: Option<Rect>,
     /// Rows of the agents list inside the panel

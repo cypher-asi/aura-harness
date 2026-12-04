@@ -375,6 +375,32 @@ pub fn format_tokens(tokens: u64) -> String {
     }
 }
 
+/// `n` with thousands separators: `999`, `1,000`, `1,234,567`. Every
+/// count the app shows a person goes through this.
+pub fn format_count(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A model's display label without the `Claude ` it starts with, in any
+/// case: `Claude Opus 5.5` reads `Opus 5.5`. Other labels, and one that
+/// is only `Claude`, are left as they are. For labels only: model ids and
+/// API values keep the prefix.
+pub fn short_model_label(label: &str) -> &str {
+    const PREFIX: &str = "claude ";
+    match label.split_at_checked(PREFIX.len()) {
+        Some((head, rest)) if head.eq_ignore_ascii_case(PREFIX) && !rest.trim().is_empty() => rest,
+        _ => label,
+    }
+}
+
 /// `<$0.01`, `$0.042`, `$3.50`.
 pub fn format_cost(usd: f64) -> String {
     if usd < 0.01 {

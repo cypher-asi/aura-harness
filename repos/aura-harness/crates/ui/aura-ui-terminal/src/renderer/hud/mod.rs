@@ -4,15 +4,23 @@
 //! row, past the placement switch (`context_indicator`).
 //!
 //! ```text
-//! qwen3:4b · auto thinking · 96% cached · 2 calls              ● Ready
+//! YOLO · Opus 5.5 · auto · 96% cached · 2 calls       ● Ready
 //! ```
+//!
+//! The approval level (`YOLO`) is a button: a click opens the approval
+//! dropdown (`app/dropdown.rs`), the three levels with the current one
+//! marked.
 
 mod notice;
 
 pub(super) use notice::{drop_covered_lift, notice_band, notice_icon, render_notice};
 
 use super::text::display_width;
+use crate::app::format::format_count;
 use crate::app::hud::{Hud, SessionStats};
+use crate::app::padded_button;
+use crate::components::{Button, ButtonContent};
+use crate::design::ButtonSize;
 use crate::mode_command::PermissionMode;
 use crate::{App, Theme};
 use notice::MIN_NOTICE_WIDTH;
@@ -99,7 +107,8 @@ fn push_usage_parts(
     }
     if stats.calls > 0 {
         let plural = if stats.calls == 1 { "" } else { "s" };
-        parts.push((format!("{} call{plural}", stats.calls), theme.colors.muted));
+        let calls = format_count(u64::from(stats.calls));
+        parts.push((format!("{calls} call{plural}"), theme.colors.muted));
     }
 }
 
@@ -144,16 +153,27 @@ fn status_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
 }
 
 /// `parts` joined by separators, dropping the trailing ones that don't fit
-/// in `room` columns.
-fn fitting<'a>(parts: Vec<Vec<Span<'a>>>, room: usize, theme: &Theme) -> Vec<Span<'a>> {
+/// in `room` columns; with the columns each part was given, its first and
+/// its width, or `None` for one left out.
+fn fitting<'a>(
+    parts: Vec<Vec<Span<'a>>>,
+    room: usize,
+    theme: &Theme,
+) -> (Vec<Span<'a>>, Vec<Option<(usize, usize)>>) {
     let mut used = 0;
     let mut spans = Vec::new();
-    for part in parts {
+    let mut placed = vec![None; parts.len()];
+    for (index, part) in parts.into_iter().enumerate() {
         let width: usize = part.iter().map(|s| display_width(&s.content)).sum();
         if width == 0 {
             continue;
         }
-        let sep = if spans.is_empty() { 0 } else { SEPARATOR.len() };
+        // In columns: the separator's dot takes two bytes but one column.
+        let sep = if spans.is_empty() {
+            0
+        } else {
+            display_width(SEPARATOR)
+        };
         if used + sep + width > room {
             break;
         }
@@ -164,9 +184,10 @@ fn fitting<'a>(parts: Vec<Vec<Span<'a>>>, room: usize, theme: &Theme) -> Vec<Spa
             ));
         }
         spans.extend(part);
+        placed[index] = Some((used + sep, width));
         used += sep + width;
     }
-    spans
+    (spans, placed)
 }
 
 fn spans_width(spans: &[Span<'_>]) -> usize {
@@ -181,6 +202,7 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 /// of the status when that gap is too narrow to read.
 pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
     if area.height == 0 || area.width == 0 {
+        app.set_approval_button_area(None);
         return Rect { height: 0, ..area };
     }
     let row = super::host_tab::split_footer(frame, Rect { height: 1, ..area }, app, theme);
@@ -188,23 +210,16 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
     let status_width: usize = status.iter().map(|s| display_width(&s.content)).sum();
     let room = usize::from(row.width).saturating_sub(status_width + STATUS_GAP);
 
-    let mut stats = status_parts(app.hud(), FooterModel::of(app), theme).into_iter();
-    let mut parts = Vec::new();
-    if app.mode() != PermissionMode::Agent {
-        if let Some((text, color)) = stats.next() {
-            parts.push(vec![Span::styled(text, Style::default().fg(color))]);
-        }
-    }
-    parts.push(super::app_header::model_indicator_spans(app, theme));
-    parts.push(super::app_header::thinking_indicator_spans(app, theme));
-    parts.extend(stats.map(|(text, color)| vec![Span::styled(text, Style::default().fg(color))]));
-    let stats = fitting(parts, room, theme);
+    let (parts, approval) = footer_parts(app, theme);
+    let (stats, placed) = fitting(parts, room, theme);
     let stats_width = spans_width(&stats);
     frame.render_widget(Paragraph::new(Line::from(stats)), row);
     frame.render_widget(
         Paragraph::new(Line::from(status)).alignment(Alignment::Right),
         row,
     );
+    let approval = placed.get(approval).copied().flatten();
+    approval_button(frame, row, approval, app, theme);
 
     let left_of_status = Rect {
         width: u16::try_from(room).unwrap_or(u16::MAX),
@@ -221,6 +236,61 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
     } else {
         left_of_status
     }
+}
+
+/// The footer's parts, most important first: the permission mode unless
+/// it is the agent's, the approval level, the model, its thinking level
+/// and the stats; with the index of the approval level's.
+fn footer_parts<'a>(app: &'a App, theme: &Theme) -> (Vec<Vec<Span<'a>>>, usize) {
+    let mut stats = status_parts(app.hud(), FooterModel::of(app), theme).into_iter();
+    let mut parts = Vec::new();
+    if app.mode() != PermissionMode::Agent {
+        if let Some((text, color)) = stats.next() {
+            parts.push(vec![Span::styled(text, Style::default().fg(color))]);
+        }
+    }
+    let approval = parts.len();
+    parts.push(super::app_header::approval_indicator_spans(app, theme));
+    parts.push(super::app_header::model_indicator_spans(app, theme));
+    parts.push(super::app_header::thinking_indicator_spans(app, theme));
+    parts.extend(stats.map(|(text, color)| vec![Span::styled(text, Style::default().fg(color))]));
+    (parts, approval)
+}
+
+/// Make the approval level drawn at `placed` columns of the footer `row`
+/// a button: its label and a column either side, lit while hovered or
+/// while its dropdown is open, and marked as a small text button so a
+/// front end that draws pixels lights it as the placement switch and the
+/// icon buttons. Records where it went, or that it went nowhere.
+fn approval_button(
+    frame: &mut Frame,
+    row: Rect,
+    placed: Option<(usize, usize)>,
+    app: &mut App,
+    theme: &Theme,
+) {
+    let label = app.approval().map(crate::app::approval_label);
+    let (Some((start, width)), Some(label)) = (placed, label) else {
+        app.set_approval_button_area(None);
+        return;
+    };
+    let at = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
+    let rect = Rect {
+        x: row.x.saturating_add(at(start)),
+        width: at(width),
+        height: 1,
+        ..row
+    };
+    let button = padded_button(rect).intersection(frame.area());
+    if app.approval_button_lit() {
+        let fill = Style::default().bg(theme.colors.surface_hover);
+        frame.buffer_mut().set_style(button, fill);
+    }
+    let mark = Button::new(ButtonContent::Label(label.to_owned()), ButtonSize::Small);
+    frame
+        .buffer_mut()
+        .set_style(button, mark.marked(Style::default()));
+    app.set_approval_button_area(Some(button));
 }
 
 /// `text` cut to `width` columns, ending in `…` when cut.

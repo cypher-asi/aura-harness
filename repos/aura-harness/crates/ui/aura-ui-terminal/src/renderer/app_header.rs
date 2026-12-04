@@ -4,6 +4,8 @@
 //! shares.
 
 use super::*;
+use crate::app::approval_label;
+use crate::app::format::short_model_label;
 use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
 
@@ -136,9 +138,9 @@ fn current_provider(app: &App) -> Option<&str> {
     app.current_model_option()?.provider.as_deref()
 }
 
-/// `high thinking`: the thinking level pinned for every turn, brighter
-/// than `auto thinking`, when each model picks its own. Empty until the
-/// kernel reports the model.
+/// `high`: the thinking level pinned for every turn, brighter than
+/// `auto`, when each model picks its own. Empty until the kernel reports
+/// the model.
 pub(super) fn thinking_indicator_spans<'a>(app: &App, theme: &Theme) -> Vec<Span<'a>> {
     if app.current_model().is_empty() {
         return Vec::new();
@@ -148,30 +150,32 @@ pub(super) fn thinking_indicator_spans<'a>(app: &App, theme: &Theme) -> Vec<Span
         .map_or(("auto", theme.colors.muted), |level| {
             (level, theme.colors.foreground)
         });
+    vec![Span::styled(level.to_owned(), Style::default().fg(color))]
+}
+
+/// `ASK`: the approval level, the footer's button that opens the
+/// approval dropdown. Empty until the kernel reports it.
+pub(super) fn approval_indicator_spans<'a>(app: &App, theme: &Theme) -> Vec<Span<'a>> {
+    let Some(level) = app.approval() else {
+        return Vec::new();
+    };
+    let color = match level {
+        ApprovalLevel::Ask => theme.colors.muted,
+        ApprovalLevel::Yolo | ApprovalLevel::Strict => theme.colors.foreground,
+    };
     vec![Span::styled(
-        format!("{level} thinking"),
+        approval_label(level),
         Style::default().fg(color),
     )]
 }
 
-/// `ASK · qwen3:4b`: the approval level, then the model, or `GATE` when
-/// Gate picks it. Each is left out until the kernel reports it.
+/// `Opus 5.5`: the model, or `GATE` when Gate picks it. Empty until the
+/// kernel reports it. A Claude model's label drops its `Claude `
+/// ([`short_model_label`]).
 pub(super) fn model_indicator_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
     let mut spans = Vec::new();
-    let separator = || Span::styled(" · ", Style::default().fg(theme.colors.faint));
-    if let Some(level) = app.approval() {
-        let (label, color) = match level {
-            ApprovalLevel::Yolo => ("YOLO", theme.colors.foreground),
-            ApprovalLevel::Ask => ("ASK", theme.colors.muted),
-            ApprovalLevel::Strict => ("STRICT", theme.colors.foreground),
-        };
-        spans.push(Span::styled(label, Style::default().fg(color)));
-    }
     if app.current_model().is_empty() {
         return spans;
-    }
-    if !spans.is_empty() {
-        spans.push(separator());
     }
     if app.current_model() == "gate" {
         spans.push(Span::styled(
@@ -182,7 +186,7 @@ pub(super) fn model_indicator_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span
     }
     let label = app
         .current_model_option()
-        .map_or_else(|| app.current_model(), |m| m.label.as_str());
+        .map_or_else(|| app.current_model(), |m| short_model_label(&m.label));
     spans.push(Span::styled(label, Style::default().fg(theme.colors.muted)));
     spans
 }

@@ -33,8 +33,9 @@ which re-exports the rest.
 | `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid | Icon-only buttons such as the dock's. The desktop draws it as every icon button, the `icon_button_side` square. |
 | `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. From the font's cell, so a taller list row keeps it. A button with words lights as tall as this square, centred on the row the same way. |
 | `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every grid button's hover fill in a front end that draws pixels, icon-only or with words, and of the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
-| `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
-| `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
+| `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing, the same both ways. The desktop reads it through `FoldMotion`. |
+| `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. |
+| `FoldMotion` | `FOLD` eased by `fold_progress`, from the instant it starts | The one fold motion every collapsible runs on: `starting(now)`, `progress`, `running`, `between(from, to, now)`. The desktop's chevron turn, list fold (`shell/pointer/turn.rs`) and native chat fold (`chat/fold.rs`) each hold one. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
 
 | Color role | Theme field | Used for |
@@ -93,7 +94,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   while it is lit, paints its hover fill under them as the icon square's
   height (`icon_button_side`) and corners (`ICON_BUTTON_RADIUS`), across
   its cells and past each side as far as a small icon button's square
-  reaches past its three cells (`paint/brush/buttons.rs`), so `+N more`
+  reaches past its three cells (`shapes::icon::text_button_box`, filled
+  by `fill_button`, from `paint/brush/buttons.rs`), so `+N more`
   beside icon buttons lights the same. A caller that colors a button
   itself keeps the mark with `Button::marked`.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
@@ -127,19 +129,36 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
   says where it went; a press on it closes the dialog as Esc does. The
   plan dialog has one.
+- **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
+  the menu a button opens to pick one of a few choices. It is the
+  standard menu, one row a choice, the current one with `  current`
+  beside its label and highlighted; it opens from the button's first
+  cell (`Dropdown::anchor`), below it or above when there is no room,
+  as in the footer. `Dropdown::pick` gives the choice to switch to, and
+  nothing for the current one, which only closes the menu. The app side
+  is `ui/aura-ui-terminal/src/app/dropdown.rs`: `App::open_dropdown`
+  opens one through the app's one context menu, so it closes on a pick,
+  Escape, any other key or a press outside as every menu does, and a
+  pick runs `App::run_dropdown` for its `DropdownKind`. A new dropdown
+  adds a kind and its arm there. The footer's approval level is the
+  first.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
-  every foldable `ListHeading` and every item row with `fold_chevron`
-  that a side-panel list draws through `Body::draw_rows`, and every
+  every foldable `ListHeading`, every item row with the fold chevron,
+  every heading item (a PROJECTS project, open under the open folder)
+  and every item with a `▸`/`▾` badge (a benchmark) that a side-panel
+  list draws through `Body::draw_rows`, each clicked anywhere on its
+  lines, and every
   drawer header drawn with `list_drawer::Header::draw` (the to-do
   drawer and the queued-messages panel, with its `Show less` row), are
   recorded as a `FoldControl` with how far they are open (`FoldExtent`:
   folded, open, expanded, maximized). The desktop
   (`surface/aura-desktop/src/shell/pointer/turn.rs` and `fold/`) starts
-  the one motion, `FOLD` eased by `fold_progress`, whenever a click
+  the one motion, `FoldMotion` (`FOLD` eased by `fold_progress`, the
+  same opening and closing), whenever a click
   changes a control's extent, whatever its chevron did, and the rows
   move from where the frame before the click painted them
   (`paint/fold.rs`), so a list whose rows change height with it moves
@@ -148,8 +167,32 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   still starts it. `shell/pointer/tests/fold_motion.rs` checks the
   painted pixels for MEMBERS' ACTIVE, ARCHIVED and its days, INFO's
   sections, an agent row with subagents, and every button of the
-  to-do drawer and the queue panel. A fold done from the keyboard
-  switches at once.
+  to-do drawer and the queue panel; `fold_samples.rs` a project, a
+  CHANNELS group, a HISTORY day, a benchmark, a LOG panel, an INBOX
+  message and a Time row, both ways. A fold done from the keyboard or a
+  menu switches at once. Every collapsible, how it moves and whether it
+  animated before is listed in `ui/aura-ui-terminal/COLLAPSIBLES.md`.
+- **Canvas**: every pannable, zoomable canvas of cells in the chat
+  panel is one component in two halves. The app half is
+  `aura-ui-terminal` `canvas/viewport.rs` (`Viewport`): the pan, the
+  zoom between `MIN_ZOOM` and `MAX_ZOOM`, the cells it was drawn in
+  (`CanvasView`, `canvas_at`), whether the front end hosts it, the
+  clip of cells no overlay covers (`mark_hosted`, then `take_marks`)
+  and the drag that pans it. A tab's state holds one; the GRAPH tab's
+  `FlowState` does, and adds following the selection and the minimap.
+  The front end reaches whichever canvas is in front through
+  `App::hosted_canvas`, `pan_canvas`, `zoom_canvas`, `click_canvas_at`
+  and `hover_canvas_at` (`app/hosted_canvas.rs`), never through the
+  tab. The desktop half is `surface/aura-desktop/src/canvas/pen.rs`
+  (`CanvasPen`): canvas cells to pixels at the pan and zoom, which
+  cells are `shown`, the line width, text at half-pixel sizes and as
+  bars below `GREEK_BELOW`, the fold marker, the framed box (`frame`),
+  wire stretches (`run`, `rise`), `fit`, and `clip_into` to cut what
+  was drawn to the clip. The graph's own pen wraps it and draws only
+  the flow's names, wires and cards; `shell/snapshot/graph_pinned.rs`
+  pins a hash of the graph's quads so the graph draws exactly as
+  before. The workflow editor's canvas (`canvas::View`) is a separate
+  editor with node dragging and keeps its own view.
 
 ## Decisions
 - A plan the agent writes shows as a plan card, not as a `create_plan`
@@ -256,8 +299,12 @@ These were open questions, settled here. Change them here first.
 - TASKS' marks (`☐`, `⊘`, `✓`) and the PROCESSES status glyphs stay
   glyphs, the gray ones in `icon_color`.
 - The footer's placement switch (`host_tab::split_footer`) is chrome with
-  its own sweep, so it stays as it is; the header and chrome rollout owns
-  it.
+  its own sweep, but it lights as a text button: its label and a column
+  either side (`padded_button`) carry the mark of a small `Button` with
+  that label (`Button::marked`). The context ring past it lights and
+  takes clicks over the same padded columns, and the desktop, which
+  draws the ring itself, lights it in `text_button_box` with
+  `fill_button` (`context.rs`), so both match the icon buttons.
 - Code-block and boot-log copy buttons are `components::CODE_COPY`, a
   labelled small `CopyButton` (`  ⧉ Copy  `, ten columns, the room
   `✓ Copied` takes). The chat's cached lines hold it at rest; its hover
@@ -333,6 +380,17 @@ These were open questions, settled here. Change them here first.
   small icon button's square does, so every fill in a mixed row has the
   same gap. Every text button on the grid takes it (drawer `+N more` and
   `less`, QUEUE and HOST actions, labelled copy buttons, `→ Send Now`).
+- The footer's approval level (`YOLO`, `ASK`, `STRICT`) is a text button
+  lit as the placement switch and the context ring: its label and a
+  column either side. A click opens its dropdown, which lists the three
+  approval levels only. The permission mode (agent, plan, read-only,
+  debug) is a footer part of its own and is not in it.
+- The approval dropdown's rows read as the button does, `YOLO`, `ASK`
+  and `STRICT`, with `current` beside the level in force, as the
+  placement menu marks where an agent runs. The levels' descriptions
+  stay in `/approval`, so the menu stays narrow. The button's label
+  changes once the switch is recorded (`UiCommand::SetApproval`), as
+  after `/approval` and Shift+Tab.
 - Stop is an icon alone, `■`, a small icon button of three columns like
   the attach `+`, in the failure red.
 - The chat panel's view header titles (`renderer/detail/`: a process's
@@ -447,6 +505,8 @@ panels are under the other sections.
   `project_info.rs`), `ui/aura-ui-widgets/src/components/modal/`
   (`choice_line`): choice buttons go to `Button` Large, and headings in
   capitals to `heading_text`.
+- Done: a button that picks one of a few choices opens a `Dropdown`
+  (the footer's approval level).
 - `renderer/context_menu.rs`, `renderer/slash_menu.rs`,
   `renderer/mention_menu.rs`, `ui/aura-ui-widgets/src/components/menu/`:
   check the row columns against `NAME_COLUMN`.
@@ -457,5 +517,4 @@ panels are under the other sections.
   button shows `✓` at once and reverts after `COPIED_FLASH`.
 - `surface/aura-desktop/src/chrome/tabs/`, `tab_bar.rs`: the tab swipe
   should use the design motion.
-- `surface/aura-desktop/src/chat/fold.rs`: already on `FOLD` and
-  `fold_progress` through `paint::TURN` and `eased`.
+- `surface/aura-desktop/src/chat/fold.rs`: done, on `FoldMotion`.

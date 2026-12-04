@@ -27,8 +27,10 @@ pub(super) struct Inbox {
     queue: Mutex<Vec<UiCommand>>,
     /// Whether the loop was woken for the queue and has not taken it
     waking: AtomicBool,
-    /// Told when the queue is taken
+    /// Told when the queue is taken, or the inbox closed
     room: Notify,
+    /// The window is gone: nothing takes the queue any more
+    closed: AtomicBool,
 }
 
 impl Inbox {
@@ -43,11 +45,21 @@ impl Inbox {
         self.room.notify_one();
         batch
     }
+
+    /// The window closed. The pump stops, dropping its end of the
+    /// session's channel, so the session's sends fail at once instead of
+    /// waiting on a window that will never take them, which would hold
+    /// its shutdown up until its graces ran out.
+    pub(super) fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.room.notify_one();
+    }
 }
 
 /// Move the session's commands into `inbox` as they come, waking the
 /// loop with `wake` when it isn't already awake for them. Ends when the
-/// session does, or when `wake` says the loop is gone.
+/// session does, when `wake` says the loop is gone, or when the inbox is
+/// closed ([`Inbox::close`]).
 pub(super) async fn pump(
     mut commands: mpsc::Receiver<UiCommand>,
     inbox: Arc<Inbox>,
@@ -60,6 +72,9 @@ pub(super) async fn pump(
             return;
         }
         loop {
+            if inbox.closed.load(Ordering::Acquire) {
+                return;
+            }
             {
                 let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
                 if queue.len() < INBOX_ROOM {

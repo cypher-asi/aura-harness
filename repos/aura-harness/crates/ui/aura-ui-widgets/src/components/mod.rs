@@ -64,7 +64,7 @@ pub use list_row::{
     StatusIcon, CONTENT_MARK, ICON_MARK, MAX_NAME_ROWS, ROW_INSET, TIME_COLUMNS,
 };
 pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
-pub use menu::{MenuRow, MenuStep};
+pub use menu::{Dropdown, MenuRow, MenuStep};
 pub use message::{DiffBlock, Message, MoreSection, ShellRun, MORE_PAGE_LINES};
 pub use modal::{
     backdrop, caret_line, choice_line, list_item, popup_block, ListScroll, Modal, ModalArea, Tone,

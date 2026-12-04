@@ -1,5 +1,6 @@
-//! The GRAPH tab's canvas under the pointer: zooming around it, panning
-//! with the wheel and clicking its cards.
+//! The hosted canvas under the pointer, whichever tab's it is (the GRAPH
+//! tab's flow, the SWARM tab's swarm): zooming around it, panning with
+//! the wheel and clicking what it shows (`App::hosted_canvas`).
 
 use super::super::Shell;
 use super::{MOST_LINES, WHEEL_COLUMNS, WHEEL_ROWS, WHEEL_ZOOM, ZOOM_PIXELS};
@@ -9,8 +10,8 @@ use std::time::Instant;
 use winit::event::MouseScrollDelta;
 
 impl Shell {
-    /// Two fingers pinched on a touchpad, by `delta`: the GRAPH tab's
-    /// canvas zooms around the pointer.
+    /// Two fingers pinched on a touchpad, by `delta`: the canvas zooms
+    /// around the pointer.
     pub fn pinch(&mut self, delta: f32) {
         let Some(at) = self.pointer.on_grid else {
             return;
@@ -45,27 +46,27 @@ impl Shell {
             self.tabs
                 .front_mut()
                 .tui
-                .zoom_flow(factor.clamp(0.5, 2.0), Some(anchor));
+                .zoom_canvas(factor.clamp(0.5, 2.0), Some(anchor));
             self.dirty = true;
         }
         true
     }
 
-    /// The GRAPH tab's canvas point, in canvas cells, at `at` on the
-    /// grid's part of the window, when the window draws the canvas there.
+    /// The canvas point, in canvas cells, at `at` on the grid's part of
+    /// the window, when the window draws a canvas there.
     pub(super) fn canvas_point(&self, at: Point) -> Option<(f32, f32)> {
         let (x, y) = self.canvas_offset(at)?;
-        let flow = self.tabs.front().tui.flow();
-        let (pan, zoom) = (flow.pan(), flow.zoom());
+        let canvas = self.tabs.front().tui.hosted_canvas()?;
+        let (pan, zoom) = (canvas.pan, canvas.zoom);
         Some((pan.0 + x / zoom, pan.1 + y / zoom))
     }
 
     /// How far `at` on the grid's part of the window is from the top left
-    /// of the GRAPH tab's canvas, in grid cells, when the window draws the
+    /// of the hosted canvas, in grid cells, when the window draws a
     /// canvas there.
     fn canvas_offset(&self, at: Point) -> Option<(f32, f32)> {
-        let tui = &self.tabs.front().tui;
-        let area = tui.flow_canvas()?;
+        let canvas = self.tabs.front().tui.hosted_canvas()?;
+        let area = canvas.area;
         let origin = self.metrics.origin(self.grid_area(), self.cols);
         let cell = self.metrics.cell;
         let (x, y) = (
@@ -80,24 +81,20 @@ impl Shell {
             })
         };
         let cell_at = Position::new(on(x)?, on(y)?);
-        if !tui
-            .flow_canvas_clip()
-            .iter()
-            .any(|rect| rect.contains(cell_at))
-        {
+        if !canvas.clip.iter().any(|rect| rect.contains(cell_at)) {
             return None;
         }
         Some((x - f32::from(area.x), y - f32::from(area.y)))
     }
 
-    /// A press and release on the canvas that did not drag: it works the
-    /// card there, or clears the text selection on empty canvas.
+    /// A press and release on the canvas that did not drag: it works what
+    /// is there, or clears the text selection on empty canvas.
     pub(super) fn click_canvas(&mut self, at: Point) {
         let Some((x, y)) = self.canvas_point(at) else {
             return;
         };
         let tui = &mut self.tabs.front_mut().tui;
-        if !tui.click_flow_at(x, y) {
+        if !tui.click_canvas_at(x, y) {
             tui.clear_selection();
         }
     }
@@ -112,7 +109,9 @@ impl Shell {
             return false;
         }
         let cell = self.metrics.cell;
-        let zoom = self.tabs.front().tui.flow().zoom();
+        let Some(zoom) = self.tabs.front().tui.hosted_canvas().map(|c| c.zoom) else {
+            return false;
+        };
         #[allow(clippy::cast_possible_truncation)]
         let (dx, dy) = match delta {
             MouseScrollDelta::LineDelta(x, y) => (x * WHEEL_COLUMNS / zoom, y * WHEEL_ROWS / zoom),
@@ -131,7 +130,7 @@ impl Shell {
             self.tabs
                 .front_mut()
                 .tui
-                .pan_flow(-dx.clamp(-most, most), -dy.clamp(-most, most));
+                .pan_canvas(-dx.clamp(-most, most), -dy.clamp(-most, most));
         }
         true
     }

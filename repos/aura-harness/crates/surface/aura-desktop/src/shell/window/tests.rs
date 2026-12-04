@@ -26,6 +26,37 @@ fn frames_are_paced_a_little_under_the_refresh() {
     assert_eq!(pace(0), pace(REFRESH), "a display that says nothing");
 }
 
+/// The window closed while woken for commands it never took: the pump
+/// waits for room that never comes, and the session's sends would wait
+/// on it in turn. Closing the inbox ends the pump, so they fail at once.
+#[tokio::test]
+async fn closing_the_inbox_ends_a_pump_the_window_stopped_taking_from() {
+    let (tx, rx) = mpsc::channel(8);
+    let inbox = Arc::new(Inbox::default());
+    let pump = tokio::spawn(pump(rx, Arc::clone(&inbox), |_| true));
+    let mut sent = 0;
+    loop {
+        let send = tx.send(status(sent));
+        if tokio::time::timeout(Duration::from_secs(1), send)
+            .await
+            .is_err()
+        {
+            break;
+        }
+        sent += 1;
+        assert!(sent <= INBOX_ROOM + 2 * MAX_BATCH, "the inbox has no end");
+    }
+    assert!(sent >= INBOX_ROOM, "the session was held up only once full");
+
+    inbox.close();
+
+    tokio::time::timeout(Duration::from_secs(10), pump)
+        .await
+        .expect("the pump ended")
+        .unwrap();
+    assert!(tx.send(status(0)).await.is_err(), "sends fail at once");
+}
+
 #[tokio::test]
 async fn commands_wake_the_loop_once_until_they_are_taken() {
     let (tx, rx) = mpsc::channel(8);
