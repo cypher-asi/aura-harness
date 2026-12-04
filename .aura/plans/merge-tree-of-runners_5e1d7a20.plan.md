@@ -22,7 +22,7 @@ todos:
   status: pending
 - id: every-crate-scripts
   content: "Phase 2e: queue-check.sh maps each harness script to what reads it instead of checking the whole workspace for any file in scripts/ (6 of 95 code merges since Dec 1 checked everything for the icon generator alone)"
-  status: pending
+  status: completed
 - id: reuse
   content: "Phase 3: finer-grained reuse, per test binary keyed by what it links, and splitting the crates most selections reach (aura-ui-terminal, aura-app), measured with merge_tree_measure.py's re-check table"
   status: pending
