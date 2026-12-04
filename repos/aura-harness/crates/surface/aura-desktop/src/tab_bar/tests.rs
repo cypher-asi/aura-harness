@@ -50,12 +50,16 @@ fn boxes_follow_each_other_and_the_title_takes_the_rest() {
     for pair in layout.controls.windows(2) {
         assert!(pair[1].x > end(pair[0]));
     }
-    let power = layout.controls[3];
+    assert_eq!(CONTROLS, [Hit::Minimize, Hit::Maximize, Hit::Power]);
+    let power = layout.controls[2];
     assert!(
-        power.x > end(layout.controls[2]),
-        "the power box is right of close"
+        power.x > end(layout.controls[1]),
+        "the power box is right of maximize"
     );
-    assert!((end(power) - (model.x + model.width)).abs() <= 1.0);
+    assert!(
+        (end(power) - (model.x + model.width)).abs() <= 1.0,
+        "the power box ends the bar: no gap where the close box was"
+    );
     assert_eq!(title.text, "AURA-HARNESS");
     let bottom = layout.plus.y + layout.plus.height;
     assert!((bottom - height(&model.metrics)).abs() < f32::EPSILON);
@@ -101,8 +105,7 @@ fn the_pointer_hits_what_is_drawn() {
     assert_eq!(layout.hit(toggle), Some(Hit::SideToggle));
     assert_eq!(layout.hit(middle(layout.controls[0])), Some(Hit::Minimize));
     assert_eq!(layout.hit(middle(layout.controls[1])), Some(Hit::Maximize));
-    assert_eq!(layout.hit(middle(layout.controls[2])), Some(Hit::Close));
-    assert_eq!(layout.hit(middle(layout.controls[3])), Some(Hit::Power));
+    assert_eq!(layout.hit(middle(layout.controls[2])), Some(Hit::Power));
 }
 
 #[test]
@@ -123,8 +126,8 @@ fn the_window_boxes_stay_reachable_when_tabs_crowd_the_bar() {
     let layout = Layout::of(&model(20, "AURA-HARNESS", 300.0));
     assert_eq!(layout.title, None);
     assert_eq!(layout.status, None);
-    assert_eq!(layout.hit(middle(layout.controls[2])), Some(Hit::Close));
-    assert_eq!(layout.hit(middle(layout.controls[3])), Some(Hit::Power));
+    assert_eq!(layout.hit(middle(layout.controls[1])), Some(Hit::Maximize));
+    assert_eq!(layout.hit(middle(layout.controls[2])), Some(Hit::Power));
     let toggle = middle(layout.side_toggle);
     assert_eq!(layout.hit(toggle), Some(Hit::SideToggle));
 }
@@ -256,7 +259,7 @@ fn a_lit_icon_box_has_rounded_corners_and_a_lit_tab_square_ones() {
         Hit::New,
         Hit::SideToggle,
         Hit::Power,
-        Hit::Close,
+        Hit::Maximize,
         Hit::Tab(1),
     ];
     for hit in hits {
