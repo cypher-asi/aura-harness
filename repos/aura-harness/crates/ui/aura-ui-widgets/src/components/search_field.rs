@@ -5,14 +5,15 @@
 //!
 //! ```text
 //!  ⌕  Search channels              +
-//!  ⌕  zo█                          +
+//!  ⌕  zo|                          +
 //! ```
 //!
 //! - Empty and not being typed into, it shows its placeholder, muted.
 //! - Being typed into ([`SearchField::focused`]), the query is drawn in the
-//!   item gray with the cell at the caret lit, as a heading being renamed
-//!   draws its name ([`super::HeadingEdit`]), scrolled so the caret stays
-//!   in view.
+//!   item gray, scrolled so the caret stays in view. The caret is not a
+//!   cell of the row: [`SearchField::caret_column`] says where it falls,
+//!   and the front end puts its own cursor there, as the chat input's is,
+//!   so it blinks as that one does.
 //! - The `+` is the small [`Button`] of [`Icon::Add`] a project row ends
 //!   in, lit under the pointer. [`SearchField::button_columns`] says where
 //!   it falls, so a click is hit-tested on the cells drawn.
@@ -113,9 +114,7 @@ impl SearchField {
         let icon = IconView::new(Icon::Search, IconSize::Small, design::icon_color(theme));
         let mut spans = icon_lead(StatusIcon::new(&icon.text(self.icons), icon.color), fill);
         let button = self.button_columns(width).and(self.add.as_ref());
-        let end_room = button.map_or(0, |button| 1 + button.width());
-        let room = width.saturating_sub(NAME_COLUMN + end_room).max(1);
-        spans.extend(self.text_spans(room, theme));
+        spans.extend(self.text_spans(self.text_room(width), theme));
         if let Some(button) = button {
             let used: usize = spans.iter().map(Span::width).sum();
             let gap = width.saturating_sub(used + button.width());
@@ -127,24 +126,46 @@ impl SearchField {
         Line::from(spans)
     }
 
+    /// The column of a row `width` wide the caret stands before while the
+    /// field is typed into: past what is shown before it. `None` while it
+    /// is not typed into, or when the row is too narrow to hold it.
+    #[must_use]
+    pub fn caret_column(&self, width: usize) -> Option<usize> {
+        if !self.focused {
+            return None;
+        }
+        let caret = caret_on_boundary(&self.query, self.caret);
+        let (before, _, _) = split_at_caret(&self.query, caret, self.text_room(width));
+        let column = NAME_COLUMN + UnicodeWidthStr::width(before.as_str());
+        (column < width).then_some(column)
+    }
+
+    /// The columns of a row `width` wide what is typed may take: from the
+    /// name column to the `+` and the blank before it, at least one.
+    fn text_room(&self, width: usize) -> usize {
+        let button = self.button_columns(width).and(self.add.as_ref());
+        let end_room = button.map_or(0, |button| 1 + button.width());
+        width.saturating_sub(NAME_COLUMN + end_room).max(1)
+    }
+
     /// What is typed, in `room` columns: the placeholder while empty and
-    /// not typed into, the query with the caret's cell lit while typed
+    /// not typed into, the part of the query around the caret while typed
     /// into, else the query.
     fn text_spans(&self, room: usize, theme: &Theme) -> Vec<Span<'static>> {
         let text = design::item_text(theme);
         if self.focused {
             let caret = caret_on_boundary(&self.query, self.caret);
+            // The cell under the caret is room kept for it at the end, and
+            // otherwise the query's next character, drawn as the rest is.
             let (before, under, after) = split_at_caret(&self.query, caret, room);
-            let lit = Style::default()
-                .fg(theme.colors.background)
-                .bg(theme.colors.foreground);
-            let selection = self.selection.as_ref();
+            // Where what is shown starts in the query, for the selection.
             let at = caret - before.len();
-            let after_at = caret + under.len().min(self.query.len() - caret);
-            let mut spans = selected_spans(&before, at, selection, text, theme);
-            spans.push(Span::styled(under, lit));
-            spans.extend(selected_spans(&after, after_at, selection, text, theme));
-            return spans;
+            let shown = if caret < self.query.len() {
+                format!("{before}{under}{after}")
+            } else {
+                before
+            };
+            return selected_spans(&shown, at, self.selection.as_ref(), text, theme);
         }
         if self.query.is_empty() {
             let muted = as_content(theme, Style::default().fg(theme.colors.muted));

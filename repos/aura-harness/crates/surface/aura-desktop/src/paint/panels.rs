@@ -61,6 +61,12 @@ impl PanelList {
             && columns.end <= self.columns.end
     }
 
+    /// Whether the cell at column `x` of screen row `y` is one of this
+    /// list's.
+    pub(super) fn holds_cell(&self, x: u16, y: u16) -> bool {
+        self.rows.contains(&y) && self.columns.contains(&usize::from(x))
+    }
+
     /// Screen row `y` with this list's columns drawn from its view, when
     /// it is one of the list's rows and the grid is `width` wide.
     pub(crate) fn row(&self, y: u16, width: usize) -> Option<&[Cell]> {
@@ -91,7 +97,7 @@ impl PanelList {
 
     /// The cell at column `x` of screen row `y`, when the list has it.
     pub fn cell_mut(&mut self, x: u16, y: u16) -> Option<&mut Cell> {
-        if !self.rows.contains(&y) || !self.columns.contains(&usize::from(x)) {
+        if !self.holds_cell(x, y) {
             return None;
         }
         let k = usize::from(y - self.rows.start);
