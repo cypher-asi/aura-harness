@@ -58,7 +58,7 @@ pub use manifest::{
     AuthKind, CloudDelivery, CloudTools, ConfigField, FieldKind, KeyAuth, LoginAuth, Manifest,
     NodeTransfer, ToolEffect, ToolSpec,
 };
-pub use registry::{IntegrationView, Registry, DEFAULT_TIMEOUT};
+pub use registry::{Check, IntegrationView, Registry, DEFAULT_TIMEOUT};
 pub use secret::{
     MemorySecrets, Reader, Refusal, SealedSecrets, Secret, SecretStore, MIGRATED_FILE, SECRETS_FILE,
 };

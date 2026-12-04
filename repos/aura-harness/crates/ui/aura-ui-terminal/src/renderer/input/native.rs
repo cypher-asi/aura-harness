@@ -27,6 +27,10 @@ pub(super) fn hosted(
             let first = plan.starts.get(shown.top + i).copied();
             let end = plan.starts.get(shown.top + i + 1).copied();
             let mut row = row(spans, first);
+            if let (Some(selected), Some(first)) = (&plan.selected, first) {
+                let chars = first..end.unwrap_or(usize::MAX);
+                row.selected = composing::row_bytes(&row.text(), chars, selected);
+            }
             if let (Some(composing), Some(first)) = (&plan.composing, first) {
                 let chars = first..end.unwrap_or(usize::MAX);
                 row.composing = composing::row_bytes(&row.text(), chars, composing);
@@ -93,6 +97,7 @@ fn row(spans: &[ratatui::text::Span<'static>], start: Option<usize>) -> InputRow
         chips,
         composing: None,
         start: start.unwrap_or(0),
+        selected: None,
     }
 }
 

@@ -10,7 +10,10 @@
 //! following each todo list the machine streams and each turn's
 //! `todo_write` calls. That copy is the cloud row's truth; it is laid
 //! over what is read from the machine ([`with_progress`]), so a stale
-//! file never puts the row back to 0/N.
+//! file never puts the row back to 0/N. Each time it moves it is shown in
+//! the TASKS tab of the agent on screen in the member's project folder
+//! too, as a local member's plan is, so the channel's tasks panel follows
+//! its steps.
 //!
 //! The row is sent again each time the flow's stage moves
 //! ([`stage_moved`]). While the member is in the flow the row stays, at
@@ -21,7 +24,7 @@ use super::flow::{Flows, Stage};
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::handlers::system_message;
 use crate::event_loop::plan_mode::{plan_view, send_plan_of, view_of};
-use crate::event_loop::subagents::AgentHub;
+use crate::event_loop::subagents::{lock, AgentHub};
 use crate::event_loop::tasks::PlanTasks;
 use crate::event_loop::LoopState;
 use aura_core_types::AgentId;
@@ -123,7 +126,18 @@ pub(crate) async fn todos_updated(
         return;
     }
     if let Some(view) = tracked_view(&hub.factory_flows, agent) {
+        show_on_board(hub, agent, &view).await;
         ui.send(UiCommand::SetPlan(Some(view))).await;
+    }
+}
+
+/// Show `view`, the plan cloud member `agent` builds, in the TASKS tab of
+/// the agent on screen in its project folder, as a local member's plan
+/// shows as it moves: the channel's tasks panel follows its steps too.
+async fn show_on_board(hub: &AgentHub, agent: AgentId, view: &PlanView) {
+    let folder = lock(&hub.registry).project_folder(agent);
+    if let Some(folder) = folder {
+        hub.factory.tasks.show_plan(&folder, view.clone()).await;
     }
 }
 
@@ -166,17 +180,16 @@ pub(crate) async fn stage_moved(
         return;
     };
     let (closed, total) = built.plan.progress();
+    let name = built.plan.meta.name.clone();
+    let view = row_of(built, after);
+    show_on_board(&state.hub, agent, &view).await;
     if after.is_none() && total > 0 && closed == total {
-        ui.send(system_message(format!(
-            "Plan complete: {}",
-            built.plan.meta.name
-        )))
-        .await;
+        ui.send(system_message(format!("Plan complete: {name}")))
+            .await;
         ui.send(UiCommand::SetPlan(None)).await;
         return;
     }
-    ui.send(UiCommand::SetPlan(Some(row_of(built, after))))
-        .await;
+    ui.send(UiCommand::SetPlan(Some(view))).await;
 }
 
 /// A local member's row while the flow builds its plan, read from the

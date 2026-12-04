@@ -17,6 +17,8 @@ pub(crate) struct InputState {
     pub(crate) history: InputHistory,
     /// Cursor position in input
     pub(crate) cursor_pos: usize,
+    /// What of the text is selected (Ctrl+A or the right-click menu)
+    pub(crate) selection: Option<super::line_select::LineSelection>,
     /// Commands run at the terminal prompt, recalled there instead of chat
     /// history
     pub(crate) command_history: InputHistory,

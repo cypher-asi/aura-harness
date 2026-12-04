@@ -15,7 +15,9 @@
 //!
 //! Up and Down move the highlight, wrapping at the ends, Home and End
 //! jump to the first and last row ([`step`]); the pointer finds its row
-//! with [`row_at`].
+//! with [`row_at`]. A disabled row ([`MenuRow::disabled`]) reads in
+//! `faint`, is never lit and is passed over by the keys ([`step_over`]):
+//! a menu shows every action it has, and which of them apply.
 //!
 //! ```text
 //!  ┌──────────────────────┐
@@ -55,6 +57,9 @@ pub struct MenuRow {
     pub detail: String,
     /// Whether it opens a submenu, and so ends in [`Icon::Submenu`]
     pub opens_submenu: bool,
+    /// Whether it does nothing here: drawn in the theme's `faint`, never
+    /// lit, and passed over by the keys ([`step_over`])
+    pub disabled: bool,
 }
 
 impl MenuRow {
@@ -83,8 +88,15 @@ impl MenuRow {
         Self {
             label: label.into(),
             detail: detail.into(),
-            opens_submenu: false,
+            ..Self::default()
         }
+    }
+
+    /// The row, disabled when `disabled`.
+    #[must_use]
+    pub const fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
     }
 
     /// Columns its words take, the submenu mark and its gap included.
@@ -115,6 +127,30 @@ pub fn step(selected: usize, len: usize, step: MenuStep) -> usize {
         MenuStep::First => 0,
         MenuStep::Last => last,
     }
+}
+
+/// The highlight after `step` in a menu of `len` rows, passing over the
+/// rows `skip` says are disabled; where every row is, where `step` lands.
+#[must_use]
+pub fn step_over(
+    selected: usize,
+    len: usize,
+    how: MenuStep,
+    skip: impl Fn(usize) -> bool,
+) -> usize {
+    let on = match how {
+        MenuStep::Up | MenuStep::Last => MenuStep::Up,
+        MenuStep::Down | MenuStep::First => MenuStep::Down,
+    };
+    let first = step(selected, len, how);
+    let mut at = first;
+    for _ in 0..len {
+        if !skip(at) {
+            return at;
+        }
+        at = step(at, len, on);
+    }
+    first
 }
 
 /// The row of a menu drawn in `area` at a screen cell, inside the
@@ -219,16 +255,23 @@ pub fn menu_lines(
                 let used = row.label.width() + row.detail.width() + GUTTER.len();
                 format!("{}{}", row.detail, " ".repeat(inner.saturating_sub(used)))
             };
-            row_line(theme, (label, rest), index == selected)
+            let state = (index == selected && !row.disabled, row.disabled);
+            row_line(theme, (label, rest), state)
         })
         .collect()
 }
 
 /// A row of a menu, lit across when it is the highlighted one: its label
-/// in the list's first tier, then `rest` in the second.
-fn row_line(theme: &Theme, (label, rest): (String, String), selected: bool) -> Line<'static> {
+/// in the list's first tier, then `rest` in the second; both in `faint`
+/// when it is disabled.
+fn row_line(
+    theme: &Theme,
+    (label, rest): (String, String),
+    (selected, disabled): (bool, bool),
+) -> Line<'static> {
     let state = CellState::of(false, selected);
     let style = |fg| {
+        let fg = if disabled { theme.colors.faint } else { fg };
         let cell = fill_style(theme, state, Style::default().fg(fg));
         cell.bg.map_or(cell.text, |bg| cell.text.bg(bg))
     };

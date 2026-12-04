@@ -290,6 +290,11 @@ impl Body {
         render_scrollbar(frame, self.panel, self.rows, scroll, theme);
         let heads = list.heading_lines(usize::from(area.height));
         app.shape_list_band(area, heads, self.pinned);
+        // Every collapsible of every list, so a front end animates it: its
+        // lines count from the rows, under the search row.
+        let folds = list.fold_rows(self.visible());
+        let scope = (std::mem::discriminant(&tab), tab.label());
+        app.note_list_folds(scope, self.rows, &folds);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
                 frame.render_widget(Paragraph::new(line), row);

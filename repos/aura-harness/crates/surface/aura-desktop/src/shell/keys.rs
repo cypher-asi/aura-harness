@@ -209,7 +209,7 @@ impl Shell {
                 return true;
             }
             Key::Character("c" | "C") if shifted => {
-                if !self.copy_chat_selection() {
+                if !self.copy_selection() {
                     self.tabs.front_mut().tui.request_copy();
                 }
                 return true;
@@ -235,7 +235,7 @@ impl Shell {
     /// One key, with the terminal's Ctrl+C and Ctrl+D rules. `true` quits.
     pub(super) fn key_press(&mut self, key: KeyEvent) -> bool {
         let copy = key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
-        if copy && self.copy_chat_selection() {
+        if copy && self.copy_selection() {
             return false;
         }
         let tui = &mut self.tabs.front_mut().tui;

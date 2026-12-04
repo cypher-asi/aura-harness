@@ -160,6 +160,7 @@ impl App {
         let view = FileView::read(path, self.sandbox.root(), text);
         if let (Some(focus), FileBody::Text(text)) = (&pending.plan, &view.body) {
             let mut doc = PlanDoc::parse(text, path, &view.title);
+            self.follow_listed_plan(&mut doc);
             if let Some(focus) = focus {
                 doc.focus_on(focus.focus());
             }
@@ -310,6 +311,42 @@ mod tests {
         };
         assert_eq!(doc.title, "Remote plan");
         assert_eq!(doc.focus, Some(1));
+    }
+
+    /// The machine's plan file lags: nothing on it moves the todos as
+    /// the agent completes them. The plan document takes the states of
+    /// the listed copy, which the hub follows.
+    #[test]
+    fn a_plan_of_the_machine_opens_with_the_listed_todo_states() {
+        use crate::events::{PlanView, TodoState, TodoView};
+        let (mut app, _rx) = app();
+        let step = |content: &str, state| TodoView {
+            content: content.into(),
+            state,
+            assignee: None,
+            task: None,
+            proof: None,
+        };
+        app.process_command(UiCommand::SetPlans(vec![PlanView {
+            path: ".aura/plans/remote_00000001.plan.md".into(),
+            name: "Remote plan".into(),
+            todos: vec![
+                step("First", TodoState::Completed),
+                step("Second", TodoState::Completed),
+            ],
+            ..PlanView::default()
+        }]));
+        let plan = Path::new("/workspace/.aura/plans/remote_00000001.plan.md");
+        app.open_plan_doc(plan, None);
+        app.process_command(UiCommand::SandboxFile {
+            path: plan.into(),
+            text: Ok(PLAN.into()),
+        });
+        let Some(DetailView::Plan(doc)) = app.detail_view() else {
+            panic!("a plan document");
+        };
+        let states: Vec<TodoState> = doc.todos.iter().map(|todo| todo.state).collect();
+        assert_eq!(states, [TodoState::Completed, TodoState::Completed]);
     }
 
     #[test]

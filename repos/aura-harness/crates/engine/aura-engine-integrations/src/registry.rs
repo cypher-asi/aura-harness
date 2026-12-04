@@ -13,6 +13,9 @@
 
 mod calls;
 mod connect;
+mod views;
+
+pub use views::Check;
 
 use crate::context::{IntegrationContext, SecretSource};
 use crate::error::IntegrationError;
@@ -299,40 +302,6 @@ impl Registry {
             return Ok(());
         };
         blocking(move || changed.save(&path)).await
-    }
-
-    /// Every integration as the panel shows it, in order.
-    pub async fn views(&self) -> Vec<IntegrationView> {
-        let mut views = Vec::with_capacity(self.integrations.len());
-        for integration in &self.integrations {
-            views.push(self.view(integration.manifest()).await);
-        }
-        views
-    }
-
-    async fn view(&self, manifest: &Manifest) -> IntegrationView {
-        let id = manifest.id.as_str();
-        let status = self
-            .status(id)
-            .await
-            .unwrap_or_else(|error| Status::Misconfigured {
-                why: error.to_string(),
-            });
-        let config = self.config_of(manifest);
-        IntegrationView {
-            config: manifest
-                .config
-                .iter()
-                .map(|field| (field.clone(), config.get(&field.key).cloned()))
-                .collect(),
-            access: self.access(&manifest.id),
-            stored: {
-                let (secrets, id) = (Arc::clone(&self.secrets), manifest.id.clone());
-                blocking(move || secrets.has(&id)).await.unwrap_or(false)
-            },
-            status,
-            manifest: manifest.clone(),
-        }
     }
 }
 

@@ -4,10 +4,11 @@
 //! of a four-line QUEUE entry at 1.125, so every item has the same half row
 //! more. A channel's MEMBERS, TASKS and HISTORY share the two-line pitch,
 //! so switching between them leaves the day heading where it was. QUEUE's
-//! target row leads its entries' band at a single-line row's height; a
-//! channel's INFO and an empty QUEUE's note are single-line rows too, so
-//! their headings and lines are as tall as every list's. A terminal keeps
-//! every list as it was.
+//! target row is a one-row list docked at the bottom; a channel's INFO
+//! and an empty QUEUE's note are single-line rows too, so their headings
+//! and lines are as tall as every list's. Every channel tab's band starts
+//! on the body's first row led by its first heading, painted a
+//! single-line row tall, and a terminal keeps every list as it was.
 
 use super::channels::channels_app;
 use super::*;
@@ -136,18 +137,16 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     assert_eq!(band_over(&mut app, "docs/readme"), Some(FOUR_LINES));
     assert_eq!(
         band_over(&mut app, "Merges into main"),
-        Some(FOUR_LINES),
-        "the target's row leads the entries' band"
+        Some(ONE_LINE),
+        "the target's row is a one-row list of its own"
     );
     let band = app
         .list_bands()
         .iter()
-        // The last: the side panel draws after the left panel, whose
-        // search row leads its list's band too.
-        .rfind(|band| band.heads == [0])
+        .find(|band| band.heads.first() == Some(&0) && band.tall == FOUR_LINES)
         .cloned()
-        .expect("the target's row leads the entries' band");
-    assert_eq!((band.single, band.tall), (ONE_LINE, FOUR_LINES));
+        .expect("the first day leads the entries' band");
+    assert_eq!((band.single, band.lead), (ONE_LINE, Some(ONE_LINE)));
 }
 
 fn reply_record(seq: u64) -> crate::events::RecordSummary {
@@ -281,4 +280,59 @@ fn a_channels_tasks_members_and_history_share_one_pitch_so_the_day_heading_stays
 
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
     assert_eq!(band_over(&mut app, "subagent"), Some(TWO_LINES), "MEMBERS");
+}
+
+/// The band over the top of the side panel after drawing `app` on `tab`:
+/// where it starts, its first drawn heading and its lead.
+fn first_band_on(app: &mut crate::App, tab: SidePanelTab) -> (u16, Option<u16>, Option<u16>) {
+    app.select_pane_tab(PaneTab::Side(tab));
+    let rows = render_rows_sized(app, 160, 40);
+    let side = app.areas.sandbox.expect("the channel's panel");
+    let band = (app.list_bands().iter())
+        .filter(|band| band.columns.contains(&(side.x + 1)) && band.rows.start > side.y)
+        .min_by_key(|band| band.rows.start)
+        .unwrap_or_else(|| panic!("{tab:?}: no band:\n{}", rows.join("\n")));
+    (band.rows.start, band.heads.first().copied(), band.lead)
+}
+
+#[test]
+fn every_channel_tab_starts_with_its_first_heading_on_the_same_row_and_height() {
+    let now = aura_core_types::time::now_ms();
+    let mut app = super::channel_tasks::channel_tasks_app();
+    app.process_command(UiCommand::SetPlans(vec![crate::events::PlanView {
+        path: ".aura/plans/auth.plan.md".to_string(),
+        name: "Auth rework".to_string(),
+        todos: Vec::new(),
+        changed_ms: Some(now),
+        stage: None,
+    }]));
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
+        channel_id: "c1".to_string(),
+        posts: vec![crate::events::ChannelPostView {
+            seq: 1,
+            author: crate::events::ChannelPostAuthor::User,
+            text: "Kick off the footer work".to_string(),
+            at_ms: now,
+            ..crate::events::ChannelPostView::default()
+        }],
+    }));
+    app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
+        channel_id: "c1".to_string(),
+        queue: super::channel_queue::zode_queue(),
+    }));
+    app.set_list_pitch(DESKTOP);
+    let first = first_band_on(&mut app, SidePanelTab::ChannelMembers);
+    assert_eq!((first.1, first.2), (Some(0), Some(ONE_LINE)), "MEMBERS");
+    for tab in [
+        SidePanelTab::ChannelInfo,
+        SidePanelTab::ChannelQueue,
+        SidePanelTab::Tasks,
+        SidePanelTab::ChannelHistory,
+    ] {
+        assert_eq!(
+            first_band_on(&mut app, tab),
+            first,
+            "{tab:?} against MEMBERS"
+        );
+    }
 }

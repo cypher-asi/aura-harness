@@ -133,3 +133,22 @@ fn a_waiting_images_thumbnail_is_painted_in_the_strip() {
         .count();
     assert!(blue >= 2, "the sent image and the waiting one: {blue}");
 }
+
+#[test]
+fn the_selected_input_is_shaded_in_the_accent() {
+    let mut stage = native();
+    let accent = crate::geom::rgba(stage.shell.palette.accent);
+    stage.type_text("select me");
+    let shaded = |stage: &mut Stage| {
+        stage.shell.dirty = true;
+        let scene = stage.shell.frame(stage.now).clone();
+        (scene.quads.iter())
+            .filter(|quad| quad.color[..3] == accent[..3] && quad.color[3] < 255)
+            .count()
+    };
+    let before = shaded(&mut stage);
+    stage.key(ModifiersState::CONTROL, Press::chord("a", "a", "\u{1}"));
+    let input = stage.shell.tabs.front().tui.input().to_string();
+    assert_eq!(input, "select me", "no `a` typed");
+    assert!(shaded(&mut stage) > before, "the selection is shaded");
+}

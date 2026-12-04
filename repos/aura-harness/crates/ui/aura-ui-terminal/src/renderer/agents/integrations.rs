@@ -16,7 +16,8 @@
 //!
 //! The dot is the shared [`StatusDot`], as MEMBERS and QUEUE draw it:
 //! connected `Ok` (success), not connected `Off` (a hollow `○`, muted), failed
-//! `Failed` (error), a Connect or Test running `Busy` (warning). The row
+//! `Failed` (error), a Connect or Test running `Busy` (warning), and a row
+//! whose status is still being checked `Waiting` (a quiet muted `●`). The row
 //! under the pointer, and the row whose menu is open, are lit.
 
 mod vault;
@@ -38,6 +39,7 @@ pub(crate) const fn state_dot(state: IntegrationState) -> StatusDot {
         IntegrationState::NotConnected => StatusDot::Off,
         IntegrationState::Failed => StatusDot::Failed,
         IntegrationState::Busy => StatusDot::Busy,
+        IntegrationState::Checking => StatusDot::Waiting,
     }
 }
 

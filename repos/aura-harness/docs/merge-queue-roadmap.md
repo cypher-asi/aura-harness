@@ -283,7 +283,7 @@ renewals beside a run and claims between steps), read by
 node systemd started (`NOTIFY_SOCKET` set), `handlers/cloud/
 queue_watchdog` looks every 20 s. While no lease call has waited 6 min
 (`RESTART_AFTER`) it sends `WATCHDOG=1`; at 6 min it logs the stall,
-stops the runner (`QueueRunner::stop`, at most 45 s: the spec is kept
+stops the runner (`QueueRunner::stop_for_trouble`, at most 45 s: the spec is kept
 and the lease isn't given up) and exits with 75, a failure, so
 `Restart=on-failure` starts the node 5 s later and the boot resume
 starts the runner, which renews the lease as the same owner. Only a
@@ -679,6 +679,40 @@ Each is small enough for one member and one queue entry.
    `a_landing_the_remote_refused_without_a_reason_lands_on_the_retry`,
    `a_target_github_did_not_list_after_the_checks_still_lands`,
    `a_ref_the_remote_refused_without_a_reason_is_tried_again`.
+   **Reboot check, third try (RUS362, 2026-12-04): the runner is now on
+   a build with item 4 and q964 and lands on its own, but the boot
+   start is still not proven, because its machine hasn't booted since
+   2026-12-03.** The app's supervisor moved the runner onto the hub's
+   build. From 15:49:37Z its `/health` reports `git_sha` `ffb803bc8c8b`
+   (q977, which includes q885's boot start, q894's watchdog and q964)
+   and `build` `dc51732a658a9028`. Sampled from 15:41Z to 16:17Z, the
+   lease stayed
+   `runner:aura-queue-8ca31cee` at epoch 11, through the switch and
+   after it, renewed about once a minute, so no other queue held it. On
+   the new build the runner landed q986, then q988
+   (`aura/runner-landings-keep-tested-by-rus349`, PR #507), q989
+   (`aura/verify-the-queue-runner-came-back-after-rus349`, PR #499; on
+   the old build at 15:27Z it had failed on a bare `fenced push`
+   refusal) and q990, from about 16:00Z to 16:16Z. Each merge carries
+   the `Aura-Queue-Entry` trailer. The runner's build (q977) predates
+   q988, so it doesn't have the bare-refusal retry yet; the next
+   upgrade brings it. But `machine_booted_at` is
+   `2026-12-03T02:17:22Z`, which is before RUS317's reboot (on
+   2026-12-04), RUS349's (15:17Z) and this upgrade. None of the three
+   booted the kernel. A recycle hibernates and wakes the machine
+   (`CloudHub::recycle_queue_runner`). The wake restores its memory and
+   keeps `btime`, then the hub starts the node. So a wake reads as a
+   node restart, not a boot, and the earlier "reboots" were most likely
+   wakes too. The app has no reboot of its own: `MachineProvider`
+   offers hibernate, wake and standby, but no reboot.
+   To do, which only the user can do: with the queue idle (no entry
+   under test in the QUEUE tab), quit the app, note the time and boot
+   the machine `aura-queue-8ca31cee` from boxd, either a reboot or a
+   stop and then a start, not a hibernate. Then three things show the
+   boot start: `machine_booted_at` and `started_at` both after that
+   time and about a minute apart, the lease still
+   `runner:aura-queue-8ca31cee` at epoch 11, and the next push landing
+   with the trailer while the app is still closed.
 5. **Done (RUS312): the lease's lock isn't held across the push, and
    the queue lands main only** (2.5). Tests: a renewal while a push
    waits on the remote returns within a second

@@ -428,6 +428,7 @@ fn the_wheel_over_a_folded_history_is_the_chats() {
     assert_eq!(rows(&mut app), before, "the drawer did not move");
 }
 
+mod folds;
 mod gesture;
 mod maximize;
 mod paging;

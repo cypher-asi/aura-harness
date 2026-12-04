@@ -1,9 +1,9 @@
-//! QUEUE's first row, `Merges into main`: a list item lined up with the
-//! merges' titles and the first day right under it, with the queue's
+//! QUEUE's `Merges into main`: a list item lined up with the merges'
+//! titles, docked on the panel's last row under a rule, with the queue's
 //! buttons at its right end and its hold and a broken target as its
-//! status; nothing said under it about the repo's folder or its runner.
+//! status; nothing said about the repo's folder or its runner.
 
-use super::channel_queue::{queue_app, queue_buffer, row_text, send_queue, zode_queue};
+use super::channel_queue::{queue_app, queue_buffer, send_queue, zode_queue};
 use super::*;
 use crate::app::ListPitch;
 use crate::events::MergeQueueView;
@@ -27,7 +27,7 @@ fn target_line(app: &crate::App, width: usize) -> ratatui::text::Line<'static> {
 }
 
 #[test]
-fn test_the_target_row_names_in_the_titles_column_with_the_first_day_under_it() {
+fn test_the_target_row_names_in_the_titles_column_docked_on_the_last_row() {
     let theme = test_theme();
     let mut app = queue_app();
     send_queue(&mut app, zode_queue());
@@ -42,10 +42,12 @@ fn test_the_target_row_names_in_the_titles_column_with_the_first_day_under_it() 
         Some(theme.colors.list_primary),
         "a list's first tier"
     );
-    assert!(
-        row_text(&buffer, target + 1).contains("NOVEMBER"),
-        "the first day right under it: {}",
-        row_text(&buffer, target + 1)
+    let symbol = |y: u16| buffer[(name_x, y)].symbol().to_string();
+    assert_eq!(symbol(target - 1), "─", "a rule over it");
+    assert_eq!(
+        symbol(target + 1),
+        "─",
+        "the panel's bottom border under it"
     );
 }
 
@@ -118,10 +120,6 @@ fn test_a_broken_target_shows_a_failed_dot_and_broken_with_its_reason() {
         .find(|span| span.content.trim() == "broken");
     let broken = broken.unwrap_or_else(|| panic!("no broken: {text}"));
     assert_eq!(broken.style.fg, Some(theme.colors.error), "{text}");
-    assert!(
-        row_text(&buffer, target + 1).contains("NOVEMBER"),
-        "nothing between it and the first day"
-    );
 }
 
 #[test]
@@ -146,7 +144,7 @@ fn test_nothing_is_said_under_the_target_about_the_repo_or_its_runner() {
 }
 
 #[test]
-fn test_at_a_taller_pitch_the_target_row_leads_the_entries_band() {
+fn test_at_a_taller_pitch_the_target_row_is_a_band_of_its_own() {
     let mut app = queue_app();
     send_queue(&mut app, zode_queue());
     app.set_list_pitch(ListPitch { cell: 18, gap: 9 });
@@ -154,17 +152,18 @@ fn test_at_a_taller_pitch_the_target_row_leads_the_entries_band() {
     let target = line_with(&rows, "Merges into main");
     let target_y = u16::try_from(target).unwrap();
     let target_x = u16::try_from(char_column(&rows[target], "Merges into")).unwrap();
-    let band = app
-        .list_bands()
-        .iter()
-        .find(|band| band.rows.start == target_y && band.columns.contains(&target_x))
-        .cloned()
-        .expect("the target's row starts a band");
-    assert_eq!(band.heads, [0], "the target's row is the band's head");
-    assert_eq!(band.single, 27, "a single-line list row's height");
-    assert_eq!(band.tall, 20, "the entries' lines, four to an item");
-    assert!(
-        rows[target + 1].contains("NOVEMBER"),
-        "the first day on the next grid row"
-    );
+    let band_at = |y: u16| {
+        app.list_bands()
+            .iter()
+            .find(|band| band.rows.start == y && band.columns.contains(&target_x))
+            .cloned()
+    };
+    let band = band_at(target_y).expect("the target's row is a band");
+    assert_eq!(band.rows, target_y..target_y + 1, "one row");
+    assert_eq!((band.tall, band.lead), (27, None), "a list row, no heading");
+    let day = u16::try_from(line_with(&rows, "NOVEMBER")).unwrap();
+    let entries = band_at(day).expect("the first day starts the entries' band");
+    assert_eq!(entries.heads.first(), Some(&0), "the first day leads it");
+    assert_eq!((entries.tall, entries.lead), (20, Some(27)));
+    assert!(entries.rows.end < target_y, "over the target's rule");
 }

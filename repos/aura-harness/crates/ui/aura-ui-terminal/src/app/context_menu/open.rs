@@ -12,6 +12,15 @@ impl App {
         self.context_menu.as_ref()
     }
 
+    /// Close the open context menu, as a press elsewhere does, for a
+    /// front end that takes the press itself. Returns whether one was
+    /// open.
+    pub fn close_context_menu(&mut self) -> bool {
+        let open = self.context_menu.take().is_some();
+        self.ticks.redraw |= open;
+        open
+    }
+
     /// Record where the context menu was drawn this frame.
     pub(crate) fn set_context_menu_area(&mut self, area: Rect) {
         if let Some(menu) = self.context_menu.as_mut() {
@@ -65,16 +74,9 @@ impl App {
             MenuItem::GoToTask => "Go to task",
             MenuItem::OpenInGraph => "Open in graph",
             MenuItem::OpenChat => "Open chat",
-            MenuItem::VaultAdd => "Add",
-            MenuItem::VaultRotate => "Rotate…",
-            MenuItem::VaultAccess => "Access",
-            MenuItem::VaultCloud => "Cloud delivery",
-            MenuItem::VaultAudit => "Audit",
-            MenuItem::VaultCopy => "Copy value…",
-            MenuItem::VaultRekey => "Rekey vault…",
-            MenuItem::VaultBack => "Back to integrations",
             MenuItem::RunLocal => "Run on this machine",
             MenuItem::RunCloud => "Run in the cloud",
+            item => vault_or_text_label(item),
         }
     }
 
@@ -202,7 +204,13 @@ impl App {
         let Some(view) = self.integrations().get(index) else {
             return false;
         };
-        let connected = view.stored || view.state != IntegrationState::NotConnected;
+        // A row still being checked is not known to be connected; its
+        // stored key, once checked, offers Disconnect.
+        let connected = view.stored
+            || !matches!(
+                view.state,
+                IntegrationState::NotConnected | IntegrationState::Checking
+            );
         let offered = [
             (
                 MenuItem::Connect,
@@ -239,5 +247,20 @@ impl App {
                 area: None,
             });
         }
+    }
+}
+
+/// What an item of the vault's menus, or of the text menu, reads.
+const fn vault_or_text_label(item: MenuItem) -> &'static str {
+    match item {
+        MenuItem::VaultAdd => "Add",
+        MenuItem::VaultRotate => "Rotate…",
+        MenuItem::VaultAccess => "Access",
+        MenuItem::VaultCloud => "Cloud delivery",
+        MenuItem::VaultAudit => "Audit",
+        MenuItem::VaultCopy => "Copy value…",
+        MenuItem::VaultRekey => "Rekey vault…",
+        MenuItem::VaultBack => "Back to integrations",
+        _ => super::text::label(item),
     }
 }

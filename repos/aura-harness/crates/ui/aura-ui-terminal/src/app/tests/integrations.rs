@@ -117,6 +117,16 @@ fn test_a_rows_menu_offers_what_applies_to_it() {
 }
 
 #[test]
+fn test_a_row_still_being_checked_offers_no_disconnect() {
+    let (mut app, _rx) = integrations_app();
+    let mut rows = views();
+    rows[1].state = IntegrationState::Checking;
+    app.process_command(UiCommand::SetIntegrations(rows));
+    open_menu_on(&mut app, 1);
+    assert_eq!(menu_items(&app), [MenuItem::Connect, MenuItem::Test]);
+}
+
+#[test]
 fn test_a_click_or_a_right_click_on_a_row_opens_its_menu_there() {
     let (mut app, _rx) = integrations_app();
     let at = cell_with(&mut app, "boxd");
@@ -150,7 +160,7 @@ fn test_letters_type_into_the_input_instead_of_acting() {
 }
 
 #[test]
-fn test_the_key_pastes_with_ctrl_v_or_a_right_click_in_the_input_box() {
+fn test_the_key_pastes_with_ctrl_v_or_the_input_boxs_right_click_menu() {
     let (mut app, mut rx) = integrations_app();
     open_menu_on(&mut app, 1);
     app.handle_key(key(KeyCode::Enter));
@@ -166,14 +176,22 @@ fn test_the_key_pastes_with_ctrl_v_or_a_right_click_in_the_input_box() {
     let input = app.areas.input.expect("the input box is drawn");
     let right = MouseEventKind::Down(MouseButton::Right);
     app.handle_mouse(mouse(right, 0, 0));
-    assert!(!app.take_paste_request(), "outside the input box");
+    assert!(app.context_menu().is_none(), "outside the input box");
+    app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
     app.handle_mouse(mouse(right, input.x + 2, input.y + 1));
+    let menu = app
+        .context_menu()
+        .expect("a right click in the box opens the menu");
     assert!(
-        app.take_paste_request(),
-        "a right click in the box reads it"
+        menu.is_disabled(MenuItem::Copy) && menu.is_disabled(MenuItem::Cut),
+        "a secret is never copied, selected or not"
     );
-    app.paste_clipboard(Ok(Clipboard::Text(" secret\n".to_string())));
-    assert_eq!(app.input(), "bxd_secret");
+    let rows = drawn_text(&mut app);
+    assert!(rows.contains("Paste"), "drawn over the prompt:\n{rows}");
+    app.handle_key(key(KeyCode::Enter));
+    assert!(app.take_paste_request(), "Paste reads the clipboard");
+    app.paste_clipboard(Ok(Clipboard::Text(" bxd_secret\n".to_string())));
+    assert_eq!(app.input(), "bxd_secret", "over the selected text");
 
     app.handle_key(key(KeyCode::Enter));
     let Some((id, IntegrationAction::Connect { secret })) = sent(&mut rx) else {

@@ -127,8 +127,9 @@ impl App {
             return true;
         }
         if self.state() != AppState::Idle && self.state() != AppState::Processing {
-            self.paste_on_prompt_right_click(mouse);
-            self.release_pointer();
+            if !self.prompt_mouse(mouse) {
+                self.release_pointer();
+            }
             return true;
         }
         if self.context_menu_mouse(mouse.kind, mouse.column, mouse.row) {
@@ -172,23 +173,6 @@ impl App {
             return true;
         }
         false
-    }
-
-    /// A right click copies a link or opens a menu (see `right_click_takes`),
-    /// or pastes in the input box. Returns whether it did any of them.
-    fn right_click(&mut self, column: u16, row: u16) -> bool {
-        let menu = self.right_click_takes(column, row);
-        // Right-click in the input box pastes, as in a terminal.
-        let paste = !menu && contains(self.areas.input, column, row);
-        if !menu && !paste {
-            return false;
-        }
-        self.clear_selection();
-        self.hover = None;
-        if paste {
-            self.request_paste();
-        }
-        true
     }
 
     /// Dragging with the left button moves a project or the flow view, or
@@ -262,6 +246,7 @@ impl App {
             return false;
         }
         self.clear_selection();
+        self.input.selection = None;
         true
     }
 

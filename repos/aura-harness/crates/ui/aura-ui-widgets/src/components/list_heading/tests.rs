@@ -54,6 +54,7 @@ fn a_hosted_chevron_takes_the_glyphs_cell_and_nothing_else_moves() {
     edited.edit = Some(HeadingEdit {
         text: "new".into(),
         caret: 1,
+        ..HeadingEdit::default()
     });
     for (heading, icon) in [
         (ListHeading::foldable("companies", true), Icon::FoldOpen),
@@ -118,6 +119,7 @@ fn an_edited_heading_shows_the_typed_text_with_the_caret_lit() {
     heading.edit = Some(HeadingEdit {
         text: "Personal".into(),
         caret: 3,
+        ..HeadingEdit::default()
     });
     let line = heading.title(30, &theme);
     let shown = text(&line);
@@ -140,6 +142,7 @@ fn the_caret_past_the_end_is_a_lit_blank_and_stays_in_view() {
     heading.edit = Some(HeadingEdit {
         text: "abcdefghijklmnopqrstuvwxyz".into(),
         caret: 26,
+        ..HeadingEdit::default()
     });
     let line = heading.title(12, &theme);
     let shown = text(&line);
@@ -225,6 +228,7 @@ fn an_edited_heading_shows_no_count() {
     heading.edit = Some(HeadingEdit {
         text: "Personal".into(),
         caret: 8,
+        ..HeadingEdit::default()
     });
     let shown = text(&heading.title(30, &theme));
     assert!(!shown.contains('7'), "{shown:?}");
@@ -364,6 +368,19 @@ fn an_item_rows_fold_chevron_is_the_headings_in_the_icon_gray() {
     }
 }
 
+#[test]
+fn the_fold_chevron_says_whether_its_row_is_open() {
+    let theme = Theme::cyber();
+    for open in [true, false] {
+        for icons in [false, true] {
+            let chevron = fold_chevron(open, icons, &theme);
+            assert_eq!(fold_state(&chevron), Some(open), "{open} {icons}");
+        }
+    }
+    let dot = StatusIcon::new("●", Color::Reset);
+    assert_eq!(fold_state(&dot), None, "any other icon folds nothing");
+}
+
 fn drawer_heading() -> ListHeading {
     let toggle = Button::new(ButtonContent::Icon(Icon::Subtract), ButtonSize::Small);
     let more = Button::new(ButtonContent::Label("+4 more".into()), ButtonSize::Small);
@@ -422,4 +439,24 @@ fn a_heading_without_detail_or_actions_draws_as_before() {
         .with_detail(Vec::new())
         .with_actions(Vec::new());
     assert_eq!(plain.title(30, &theme), with_none.title(30, &theme));
+}
+
+#[test]
+fn an_edited_headings_selection_is_drawn_in_the_selection_colors() {
+    let theme = Theme::cyber();
+    let mut heading = ListHeading::foldable("old", true);
+    heading.edit = Some(HeadingEdit {
+        text: "Personal".into(),
+        caret: 8,
+        selection: Some(0..8),
+    });
+    let line = heading.title(30, &theme);
+    let lit: String = line
+        .spans
+        .iter()
+        .filter(|span| span.style.bg == Some(theme.colors.selection))
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(lit, "Personal");
+    assert_eq!(line.width(), 30);
 }

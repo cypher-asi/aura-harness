@@ -11,7 +11,7 @@
 //!   app's shortcuts still work.
 //! - A paste goes in on one line.
 
-use super::SearchList;
+use super::{ListSearch, SearchList};
 use crate::app::line_edit::{edit_line, LineEdit};
 use crate::app::{contains, App, HoverTarget};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -47,7 +47,12 @@ impl App {
             _ => {}
         }
         let search = &mut self.searches.queries[list.slot()];
-        match edit_line(&mut search.text, &mut search.caret, key) {
+        let ListSearch {
+            text,
+            caret,
+            selection,
+        } = search;
+        match edit_line(text, caret, selection, key) {
             Some(LineEdit::Changed) => self.list_search_changed(list),
             Some(LineEdit::Moved) => {}
             None if key

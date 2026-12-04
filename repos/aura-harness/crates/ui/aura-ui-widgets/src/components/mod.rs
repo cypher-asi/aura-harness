@@ -31,6 +31,7 @@ mod search_field;
 mod status;
 mod status_dot;
 pub mod syntax;
+mod text_selection;
 mod tool_card;
 
 pub use activity::elapsed_ms;
@@ -54,7 +55,7 @@ pub use header::HeaderBar;
 pub use icon_view::IconView;
 pub use info::{truncate_line, ButtonSpot, Info, InfoBlock, InfoDoc, Value};
 pub use input::InputField;
-pub use list_heading::{fold_chevron, HeadingEdit, HeadingGap, ListHeading};
+pub use list_heading::{fold_chevron, fold_state, HeadingEdit, HeadingGap, ListHeading};
 pub use list_row::{
     as_content, cell_style, chat_content, content_text, fill_style, format_ago, icon_lead,
     list_primary, list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,
@@ -80,4 +81,5 @@ pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
 pub use search_field::{add_button, SearchField};
 pub use status::StatusBar;
 pub use status_dot::StatusDot;
+pub use text_selection::{selected_spans, selected_style, selection_line};
 pub use tool_card::{ToolCard, ToolStatus};

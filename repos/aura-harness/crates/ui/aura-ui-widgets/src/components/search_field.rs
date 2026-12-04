@@ -21,6 +21,7 @@ use super::button::{Button, ButtonContent};
 use super::icon_view::IconView;
 use super::list_heading::{caret_on_boundary, split_at_caret};
 use super::list_row::{as_content, icon_lead, StatusIcon};
+use super::text_selection::selected_spans;
 use crate::design::{self, ButtonSize, IconSize, NAME_COLUMN};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
@@ -43,6 +44,8 @@ pub struct SearchField {
     pub caret: usize,
     /// Keys go to it: the caret is drawn
     pub focused: bool,
+    /// The selected bytes of `query` (Ctrl+A), in the selection's colors
+    pub selection: Option<Range<usize>>,
     /// The `+` at its right end, for a list that makes something new
     pub add: Option<Button>,
     /// Icons are the private-use characters a front end that draws icons
@@ -67,6 +70,13 @@ impl SearchField {
         self.query = query.into();
         self.caret = caret;
         self.focused = focused;
+        self
+    }
+
+    /// The same field with the bytes `selection` of its query selected.
+    #[must_use]
+    pub fn with_selection(mut self, selection: Option<Range<usize>>) -> Self {
+        self.selection = selection;
         self
     }
 
@@ -128,11 +138,13 @@ impl SearchField {
             let lit = Style::default()
                 .fg(theme.colors.background)
                 .bg(theme.colors.foreground);
-            return vec![
-                Span::styled(before, text),
-                Span::styled(under, lit),
-                Span::styled(after, text),
-            ];
+            let selection = self.selection.as_ref();
+            let at = caret - before.len();
+            let after_at = caret + under.len().min(self.query.len() - caret);
+            let mut spans = selected_spans(&before, at, selection, text, theme);
+            spans.push(Span::styled(under, lit));
+            spans.extend(selected_spans(&after, after_at, selection, text, theme));
+            return spans;
         }
         if self.query.is_empty() {
             let muted = as_content(theme, Style::default().fg(theme.colors.muted));

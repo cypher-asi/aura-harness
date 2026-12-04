@@ -336,3 +336,15 @@ fn an_empty_title_in_an_edit_keeps_the_old_one() {
             if channel_id == "c1" && title == "Zode release"
     ));
 }
+
+#[test]
+fn ctrl_a_selects_the_focused_field_and_a_paste_replaces_it() {
+    use crossterm::event::KeyModifiers;
+    let mut form = ChannelForm::default();
+    form.insert("zode");
+    assert!(form.edit_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL)));
+    assert_eq!(form.selection(ChannelField::Slug), Some(0..4));
+    form.insert("release");
+    assert_eq!(form.text(ChannelField::Slug), "release");
+    assert_eq!(form.selection(ChannelField::Slug), None);
+}

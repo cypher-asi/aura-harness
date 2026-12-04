@@ -71,6 +71,8 @@ pub(crate) struct ListSearch {
     pub(crate) text: String,
     /// The caret, a byte offset into `text` on a char boundary
     pub(crate) caret: usize,
+    /// What of it is selected (Ctrl+A)
+    pub(crate) selection: Option<crate::app::line_select::LineSelection>,
 }
 
 impl ListSearch {
@@ -171,11 +173,14 @@ impl App {
     #[must_use]
     pub(crate) fn search_field(&self, list: SearchList) -> crate::components::SearchField {
         let search = self.list_search(list);
-        crate::components::SearchField::new(list.placeholder()).with_query(
-            search.text.clone(),
+        let selection = crate::app::line_select::selected(
+            &search.text,
             search.caret,
-            self.search_focused(list),
-        )
+            search.selection.as_ref(),
+        );
+        crate::components::SearchField::new(list.placeholder())
+            .with_query(search.text.clone(), search.caret, self.search_focused(list))
+            .with_selection(selection)
     }
 
     /// The screen cell of the `+` at the end of the search row drawn last
@@ -218,6 +223,7 @@ impl App {
         let search = &mut self.searches.queries[list.slot()];
         search.text = text.to_owned();
         search.caret = search.text.len();
+        search.selection = None;
         self.list_search_changed(list);
     }
 

@@ -195,7 +195,7 @@ fn assert_lined_up(at: &Place, blobs: &[Blob], what: &str) {
 }
 
 #[test]
-fn channels_heading_items_and_new_channel_share_one_column_height_and_size() {
+fn channels_search_heading_and_items_share_one_column_height_and_size() {
     let mut h = stage();
     seed(&mut h);
     h.apply([UiCommand::SetChannels((0..30).map(channel).collect())]);
@@ -218,13 +218,15 @@ fn channels_heading_items_and_new_channel_share_one_column_height_and_size() {
     let ys = at.top..at.bottom;
     let icons = shot.blobs(&at.icons(), ys.clone(), &at.inside);
     assert!(icons.len() > 10, "a mark on every row: {icons:?}");
-    assert_lined_up(&at, &icons, "the chevron, the #s and the +");
+    assert_lined_up(&at, &icons, "the search icon, the chevron and the #s");
 
     // Every row's name sits on its baseline the same way, so equal rows
-    // put equal steps between baselines, the pinned row's included.
+    // put equal steps between baselines. The search row leads the band
+    // a single-line row tall, unscaled (`ListBand::lead`), so the steps
+    // are counted from the first channel.
     let names = shot.blobs(&at.names(), ys, &at.inside);
     assert_eq!(names.len(), icons.len(), "{names:?}");
-    let steps: Vec<usize> = names
+    let steps: Vec<usize> = names[1..]
         .windows(2)
         .map(|pair| pair[1].rows.end - pair[0].rows.end)
         .collect();
@@ -233,8 +235,9 @@ fn channels_heading_items_and_new_channel_share_one_column_height_and_size() {
         high.zip(low).is_some_and(|(high, low)| high - low <= 1),
         "one row height: {steps:?}"
     );
-    // NEW GROUP, a channel and New channel: one size of capitals.
-    let heights: Vec<usize> = [3, 4, names.len() - 1]
+    // NEW GROUP (after the search row and three channels) and the
+    // channels: one size of capitals.
+    let heights: Vec<usize> = [4, 5, names.len() - 1]
         .iter()
         .map(|&k| names[k].height())
         .collect();
@@ -284,21 +287,16 @@ fn members_active_lines_up_with_its_members_and_is_a_single_line_tall() {
     assert!(icons.len() >= 2, "ACTIVE's chevron and a member: {icons:?}");
     assert_lined_up(&at, &icons[..2], "ACTIVE's chevron and the member's dot");
 
-    // A list stretches its rows by one factor to fill its panel, so the
-    // heading is to a member's line as a single-line row is to a
-    // two-line item's line, 27 to 23 px at the 14 px grid.
+    // ACTIVE leads its band: a single-line row tall, unscaled, as every
+    // panel's first heading is, and the members' lines share the rest,
+    // each at least a two-line item's 23 px at the 14 px grid.
     let right = at.inside.end - 4;
     let point = on_row(&h, MEMBERS, 0);
     let heading = lit_height(&mut h, point, right);
     let point = on_row(&h, MEMBERS, 1);
     let member = lit_height(&mut h, point, right);
-    #[allow(clippy::cast_precision_loss)]
-    let ratio = heading as f32 * 2.0 / member as f32;
-    assert!(
-        (ratio - 27.0 / 23.0).abs() < 0.06,
-        "ACTIVE is {heading} px, a member's two lines {member}"
-    );
-    assert!(heading >= 27, "at least a single-line row: {heading}");
+    assert_eq!(heading, 27, "ACTIVE is a single-line row");
+    assert!(member >= 46, "a member's two lines are {member} px");
 }
 
 /// Where row `k` of the band the list `tab` shows is painted: its height

@@ -168,6 +168,7 @@ fn a_needle_is_the_trimmed_query_in_lower_case_and_matches_ignoring_case() {
     let search = |text: &str| ListSearch {
         text: text.to_string(),
         caret: 0,
+        selection: None,
     };
     assert_eq!(search("  ZoDe ").needle().as_deref(), Some("zode"));
     assert_eq!(search("   ").needle(), None, "blanks are no query");
@@ -280,6 +281,23 @@ fn typing_in_the_search_row_filters_the_list_and_esc_empties_it() {
     assert!(!app.typing_in_search());
     assert_eq!(app.list_search(SearchList::Channels).text, "");
     assert_eq!(channel_slugs(&app).len(), 3);
+}
+
+#[test]
+fn ctrl_a_selects_the_query_and_typing_replaces_it() {
+    let (mut app, _rx) = stocked();
+    app.show_agents_tab(AgentsTab::Channels);
+    let at = search_cell(&mut app);
+    press(&mut app, at);
+    type_text(&mut app, "do");
+    let ctrl_a = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL);
+    app.handle_key(ctrl_a);
+    assert!(app.typing_in_search(), "Ctrl+A stays in the search row");
+    let field = app.search_field(SearchList::Channels);
+    assert_eq!(field.selection, Some(0..2), "the whole query");
+    type_text(&mut app, "z");
+    assert_eq!(app.list_search(SearchList::Channels).text, "z");
+    assert_eq!(channel_slugs(&app), ["zode", "Zebra"]);
 }
 
 #[test]

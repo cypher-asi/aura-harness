@@ -200,3 +200,15 @@ fn test_leaving_channels_keeps_the_typed_name() {
     assert!(app.group_rename().is_none());
     assert_eq!(group_names(&app), ["work!"]);
 }
+
+#[test]
+fn test_ctrl_a_selects_the_name_so_typing_replaces_it() {
+    let (mut app, id) = app_with_group("work");
+    app.start_group_rename(&id);
+    app.handle_key(ctrl('a'));
+    let edit = app.group_rename().map(|rename| rename.heading_edit());
+    assert_eq!(edit.and_then(|edit| edit.selection), Some(0..4));
+    type_keys(&mut app, "home");
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(group_names(&app), ["home"]);
+}

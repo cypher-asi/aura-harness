@@ -42,6 +42,7 @@ pub(super) use inline::show_input;
 pub(in crate::renderer) use ring::{alarm_color, render_ring, Indicator};
 use rows::shown_rows;
 pub(in crate::renderer) use rows::split_rows;
+use spans::select_spans;
 pub(super) use spans::{chat_spans, prompt_spans, prose_spans};
 
 use super::text::display_width;
@@ -121,6 +122,8 @@ struct Plan<'a> {
     cursor: (usize, usize),
     /// Chars of the text as drawn an input method is composing
     composing: Option<std::ops::Range<usize>>,
+    /// Chars of the text as drawn that are selected
+    selected: Option<std::ops::Range<usize>>,
     /// Shown in place of the text while nothing is typed.
     placeholder: Option<String>,
     /// Column of the stop button, shown on the first row while a turn
@@ -129,8 +132,9 @@ struct Plan<'a> {
 }
 
 /// Lay out the input in a box spanning `area`'s columns, `visible` rows
-/// of text tall.
-fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, visible: usize) -> Plan<'a> {
+/// of text tall; the selection is styled in unless the front end `host`s
+/// the text, which shades it itself.
+fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, (visible, host): (usize, bool)) -> Plan<'a> {
     let shape = shape(area, app);
     let shown = shown_rows(app, shape.cursor, shape.rows(), visible);
     // Styling borrows the text, a span per token; only the rows on screen
@@ -141,6 +145,10 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, visible: usize) -> Plan<'a>
         chat_spans(&shape.display, theme)
     } else {
         prose_spans(&shape.display, theme)
+    };
+    let spans = match shape.selected.clone().filter(|_| !host) {
+        Some(selected) => select_spans(spans, &selected, theme),
+        None => spans,
     };
     let window = shown.top..(shown.top + shown.visible).min(shape.rows());
     let rows = split_rows(&spans, &shape.starts, window);
@@ -155,6 +163,7 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, visible: usize) -> Plan<'a>
         starts: shape.starts,
         cursor: shape.cursor,
         composing: shape.composing,
+        selected: shape.selected,
         placeholder: shape.placeholder,
         stop_x: shape.stop_x,
     }
@@ -178,6 +187,8 @@ struct Shape<'a> {
     cursor: (usize, usize),
     /// Chars of `display` an input method is composing
     composing: Option<std::ops::Range<usize>>,
+    /// Chars of `display` that are selected, while nothing is composed
+    selected: Option<std::ops::Range<usize>>,
     placeholder: Option<String>,
     stop_x: Option<u16>,
 }
@@ -195,9 +206,10 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
     let input = app.input();
     let command = app.input_is_command();
     let (prompt, display_input, display_before) = prompt_and_display(app, command);
-    let spliced = composing::splice(app, command, display_input, display_before);
+    let spliced = composing::splice(app, display_input, display_before);
     let prompt_width = u16::try_from(display_width(prompt)).unwrap_or(u16::MAX);
     let placeholder = placeholder(app, input, prompt).filter(|_| spliced.composing.is_none());
+    let selected = selected_chars(app).filter(|_| spliced.composing.is_none());
 
     let prompt_x = if prompt == CHAT_PROMPT {
         area.x + 1 + u16::try_from(crate::components::ROW_INSET).unwrap_or(1)
@@ -225,6 +237,7 @@ fn shape(area: Rect, app: &App) -> Shape<'_> {
         starts,
         cursor,
         composing: spliced.composing,
+        selected,
         placeholder,
         stop_x,
     }
@@ -277,6 +290,14 @@ fn prompt_and_display(app: &App, command: bool) -> (&str, String, usize) {
             before_cursor.chars().count(),
         ),
     }
+}
+
+/// The chars of the input's text that are selected: a masked input
+/// shows a dot per char, so the same chars of what is drawn.
+fn selected_chars(app: &App) -> Option<std::ops::Range<usize>> {
+    let range = app.input_selection()?;
+    let chars = |end: usize| app.input().get(..end).map(|s| s.chars().count());
+    Some(chars(range.start)?..chars(range.end)?)
 }
 
 /// What the empty chat input says in place of the text.
@@ -371,7 +392,7 @@ pub(super) fn render_text(
     theme: &Theme,
     host: bool,
 ) -> InputDrawn {
-    let plan = plan(area, app, theme, usize::from(inner.height));
+    let plan = plan(area, app, theme, (usize::from(inner.height), host));
     let wrap_width = plan.width;
     let right = inner.x + inner.width;
     render_prompt(frame, &plan, inner, right, theme);

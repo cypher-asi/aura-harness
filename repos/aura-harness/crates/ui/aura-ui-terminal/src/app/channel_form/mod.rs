@@ -52,6 +52,7 @@
 //! channel starts from then on; the ones it has stay where they are.
 
 use super::line_edit::edit_line;
+use super::line_select::{replace, selected, LineSelection};
 use crate::events::{ChannelProjectView, ChannelSummary, ProjectSummary, UiEvent};
 use crate::host::PlacementView;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -104,6 +105,7 @@ pub(crate) enum FormMode {
 struct FieldText {
     text: String,
     cursor: usize,
+    selection: Option<LineSelection>,
 }
 
 impl FieldText {
@@ -112,6 +114,7 @@ impl FieldText {
         Self {
             text: text.to_string(),
             cursor: text.len(),
+            selection: None,
         }
     }
 }
@@ -202,6 +205,12 @@ impl ChannelForm {
     /// Text typed into `field`; empty for the choosers, which are no text.
     pub(crate) fn text(&self, field: ChannelField) -> &str {
         self.field(field).map_or("", |field| field.text.as_str())
+    }
+
+    /// What of `field`'s text is selected, as bytes of [`Self::text`].
+    pub(crate) fn selection(&self, field: ChannelField) -> Option<std::ops::Range<usize>> {
+        let field = self.field(field)?;
+        selected(&field.text, field.cursor, field.selection.as_ref())
     }
 
     /// Cursor of `field`, a byte offset into [`Self::text`].
@@ -315,7 +324,13 @@ impl ChannelForm {
         let Some(field) = self.field_mut(self.focus) else {
             return false;
         };
-        edit_line(&mut field.text, &mut field.cursor, key).is_some()
+        edit_line(
+            &mut field.text,
+            &mut field.cursor,
+            &mut field.selection,
+            key,
+        )
+        .is_some()
     }
 
     /// Type `text` into the focused field at its cursor, as a paste does.
@@ -326,6 +341,9 @@ impl ChannelForm {
         let Some(field) = self.field_mut(self.focus) else {
             return;
         };
+        if let Some(range) = selected(&field.text, field.cursor, field.selection.take().as_ref()) {
+            replace(&mut field.text, &mut field.cursor, range, "");
+        }
         for c in text.chars().filter(|c| !matches!(c, '\r' | '\n')) {
             let c = if slug { c.to_ascii_lowercase() } else { c };
             let pos = field.cursor.min(field.text.len());

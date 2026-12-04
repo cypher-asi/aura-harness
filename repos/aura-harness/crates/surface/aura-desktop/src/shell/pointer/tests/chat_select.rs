@@ -65,13 +65,20 @@ fn point(stage: &Stage, mark: Mark) -> Point {
     stage.shell.painter.chat().point_of(mark).expect("painted")
 }
 
-fn drag(stage: &mut Stage, from: Mark, to: Mark) {
+/// Drag from `from` to `to`; what letting go copied.
+fn drag_copied(stage: &mut Stage, from: Mark, to: Mark) -> Vec<Effect> {
     let (from, to) = (point(stage, from), point(stage, to));
     stage.shell.pointer_moved(from);
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.pointer_moved(to);
     stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();
+    stage.shell.take_effects()
+}
+
+/// Drag from `from` to `to`, leaving out the copy letting go made.
+fn drag(stage: &mut Stage, from: Mark, to: Mark) {
+    drag_copied(stage, from, to);
 }
 
 /// What Ctrl+Shift+C, or Ctrl+C with `plain`, put on the clipboard.
@@ -94,8 +101,16 @@ fn dragging_over_a_reply_copies_its_words() {
         byte: text.len(),
         ..start
     };
-    drag(&mut stage, start, end);
-    assert_eq!(copy(&mut stage, false), [Effect::Copy(text)]);
+    assert_eq!(
+        drag_copied(&mut stage, start, end),
+        [Effect::Copy(text.clone())],
+        "letting go copies, with no key"
+    );
+    assert_eq!(
+        copy(&mut stage, false),
+        [Effect::Copy(text)],
+        "as Ctrl+Shift+C does"
+    );
 }
 
 #[test]
@@ -129,7 +144,9 @@ fn two_clicks_take_a_word_and_three_the_paragraph() {
         stage.shell.button(MouseButton::Left, false, stage.now);
     }
     stage.draw();
-    assert_eq!(copy(&mut stage, false), [Effect::Copy("first".to_string())]);
+    let word = [Effect::Copy("first".to_string())];
+    assert_eq!(stage.shell.take_effects(), word, "letting go copies it");
+    assert_eq!(copy(&mut stage, false), word);
     // Later than a double click's wait: a new run of clicks.
     stage.now += Duration::from_secs(1);
     for _ in 0..3 {
@@ -137,6 +154,7 @@ fn two_clicks_take_a_word_and_three_the_paragraph() {
         stage.shell.button(MouseButton::Left, false, stage.now);
     }
     stage.draw();
+    assert_eq!(stage.shell.take_effects(), [Effect::Copy(text.clone())]);
     assert_eq!(copy(&mut stage, false), [Effect::Copy(text)]);
 }
 
@@ -290,4 +308,56 @@ fn the_columns_beside_the_scrollbar_drag_it_rather_than_select() {
         "it scrolled"
     );
     assert_eq!(stage.shell.chat_selection(), None, "nothing selected");
+}
+
+#[test]
+fn a_right_click_on_the_chat_opens_its_menu_whose_copy_copies_the_selection() {
+    let mut stage = native();
+    let (start, text) = paragraph(&stage, 1, 0);
+    let end = Mark {
+        byte: text.len(),
+        ..start
+    };
+    drag(&mut stage, start, end);
+    assert!(super::support::cell_of(&stage, " Copy ").is_none());
+    stage.shell.pointer_moved(point(&stage, start));
+    stage.shell.button(MouseButton::Right, true, stage.now);
+    stage.shell.button(MouseButton::Right, false, stage.now);
+    stage.draw();
+    assert!(
+        stage.shell.chat_selection().is_some(),
+        "the selection stays"
+    );
+    let item = super::support::cell_of(&stage, " Copy ").expect("the menu is drawn");
+    assert!(stage.shell.take_effects().is_empty(), "nothing copied yet");
+    super::support::click_at(&mut stage, Position::new(item.x + 1, item.y));
+    assert_eq!(stage.shell.take_effects(), [Effect::Copy(text)]);
+    assert!(
+        super::support::cell_of(&stage, " Copy ").is_none(),
+        "closed"
+    );
+}
+
+#[test]
+fn ctrl_c_copies_the_input_selected_after_the_chat() {
+    let mut stage = native();
+    let (start, text) = paragraph(&stage, 1, 0);
+    let end = Mark {
+        byte: text.len(),
+        ..start
+    };
+    drag(&mut stage, start, end);
+    stage.type_text("draft");
+    stage.key(CTRL, Press::chord("a", "a", "\u{1}"));
+    assert_eq!(
+        copy(&mut stage, true),
+        [Effect::Copy("draft".to_string())],
+        "the input was selected last"
+    );
+    drag(&mut stage, start, end);
+    assert_eq!(
+        copy(&mut stage, true),
+        [Effect::Copy(text)],
+        "then the chat was"
+    );
 }

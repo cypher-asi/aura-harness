@@ -90,6 +90,7 @@ fn fold_of<'a>(was: &'a [Option<u16>], gone: &'a [(u16, Quad)], at: f32) -> Fold
         rows: 0..ROWS,
         was,
         gone,
+        was_tops: &[],
         at,
     }
 }
@@ -275,9 +276,94 @@ fn a_blank_row_a_stretched_list_leaves_is_not_one_it_drew() {
         let lines = Lines::new(view, &(0..usize::from(COLS)), 0..ROWS).expect("rows move");
         let was = [Some(0), None, Some(1), Some(2)];
         assert_eq!(
-            pairs(&fold_of(&was, &[], 0.0), &lines),
+            pairs(&fold_of(&was, &[], 0.0), &lines, &Before::new(&[], &lines)),
             [(0, 0), (1, 2)],
             "the last row was drawn, and is now left blank with no height"
         );
+    });
+}
+
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn rows_that_change_height_with_the_fold_start_where_they_were_painted() {
+    let (open, [line, child, next]) = open_rows();
+    // Before the click the rows were painted 4 pixels lower and 20 pixels
+    // tall, as a band holding fewer rows stretches them.
+    let was_tops: Vec<i32> = (0..=4).map(|k| line.0 + 4 + 20 * k).collect();
+    let was = [Some(0), None, Some(1), Some(2)];
+    let at = |at: f32| {
+        let fold = Fold {
+            was_tops: &was_tops,
+            ..fold_of(&was, &[], at)
+        };
+        paint(&open, Some(fold))
+    };
+    // A row moves by its middle, from where it was to where it is.
+    let middle = |top: i32, h: u32| top as f32 + h as f32 / 2.0;
+    let old_middle = |k: usize| (was_tops[k] + was_tops[k + 1]) as f32 / 2.0;
+    let placed = |(top, h): (i32, u32), k: usize, ahead: f32| {
+        let shift = ((old_middle(k) - middle(top, h)) * ahead).round() as i32;
+        (top + shift, h)
+    };
+
+    let landed = at(0.0);
+    assert_eq!(fills(&landed, GREEN), [placed(line, 0, 1.0)]);
+    let green = fills(&landed, GREEN)[0];
+    assert!(
+        (middle(green.0, green.1) - old_middle(0)).abs() <= 0.5,
+        "the line is centred where it was painted"
+    );
+    assert_eq!(
+        fills(&landed, RED),
+        [placed(next, 1, 1.0)],
+        "the next row where it was painted, not where this frame's rows would put it"
+    );
+    assert!(fills(&landed, BLUE).is_empty(), "the new row is still shut");
+
+    let half = at(0.5);
+    assert_eq!(fills(&half, GREEN), [placed(line, 0, 0.5)]);
+    assert_eq!(fills(&half, RED), [placed(next, 1, 0.5)]);
+
+    let done = at(1.0);
+    assert_eq!(fills(&done, GREEN), [line]);
+    assert_eq!(fills(&done, BLUE), [child]);
+    assert_eq!(fills(&done, RED), [next]);
+}
+
+#[test]
+fn a_row_going_is_cut_from_where_it_was_painted() {
+    let (open, [line, child, _]) = open_rows();
+    let closed = lines(&[(0, "line", GREEN), (1, "next", RED)]);
+    let gone = going(&open, 1);
+    let was = [Some(0), Some(2), Some(3), None];
+    // The frame before the click painted the rows as this one does,
+    // tops one grid row apart.
+    let step = child.0 - line.0;
+    let was_tops: Vec<i32> = (0..=4).map(|row| line.0 + row * step).collect();
+    let still = paint(
+        &closed,
+        Some(Fold {
+            was_tops: &was_tops,
+            ..fold_of(&was, &gone, 0.0)
+        }),
+    );
+    assert_eq!(
+        fills(&still, BLUE),
+        [child],
+        "the row going fills its place"
+    );
+}
+
+#[test]
+fn tops_of_another_length_are_left_for_this_frames() {
+    let buffer = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
+    with_view(&buffer, &[], None, |view| {
+        let lines = Lines::new(view, &(0..usize::from(COLS)), 0..ROWS).expect("rows move");
+        let old = Before::new(&[1, 2], &lines);
+        assert_eq!(old.top(1), lines.top(1), "two tops are not these rows'");
+        let tops = row_tops(view, &(0..usize::from(COLS)), 0..ROWS);
+        assert_eq!(tops, lines.tops);
+        let old = Before::new(&tops, &lines);
+        assert_eq!(old.top(9), lines.top(4), "past the last, its bottom");
     });
 }

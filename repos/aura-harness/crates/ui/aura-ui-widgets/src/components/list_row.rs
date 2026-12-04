@@ -73,6 +73,12 @@ impl StatusIcon {
         self.centred
     }
 
+    /// What the icon column shows.
+    #[must_use]
+    pub fn glyph(&self) -> &str {
+        &self.glyph
+    }
+
     /// The glyph's span in `style`, carrying [`ICON_MARK`] when centred.
     fn span(self, style: Style) -> Span<'static> {
         let style = if self.centred {

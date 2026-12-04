@@ -317,6 +317,7 @@ impl App {
     }
 
     fn insert_text(&mut self, text: &str) {
+        self.delete_input_selection();
         let pos = self.input.cursor_pos.min(self.input.text.len());
         self.input.text.insert_str(pos, text);
         self.input.cursor_pos = pos + text.len();

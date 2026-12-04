@@ -17,11 +17,11 @@
 
 use crate::app::content_runs_in;
 use crate::components::{
-    mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading, SearchField,
+    fold_state, mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading, SearchField,
 };
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
-use crate::{ContentRun, PaneTab, Theme};
+use crate::{ContentRun, FoldRow, PaneTab, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
@@ -360,6 +360,39 @@ impl ListView {
             line += row.height();
         }
         heads
+    }
+
+    /// The collapsible rows among the first `height` lines, from the top
+    /// of the rows on screen: each foldable heading at its title's line,
+    /// and each item whose icon is the fold chevron, with what it reads
+    /// and whether it is open. A front end animates these opening and
+    /// closing ([`crate::FoldControl`]).
+    #[must_use]
+    pub fn fold_rows(&self, height: usize) -> Vec<FoldRow> {
+        let mut folds = Vec::new();
+        let mut line = 0;
+        for row in &self.rows {
+            if line >= height {
+                break;
+            }
+            let fold = match row {
+                ListRow::Heading(heading) => heading.fold.map(|open| {
+                    let title = line + usize::from(heading.gap == HeadingGap::Above);
+                    (title, heading.label.clone(), open)
+                }),
+                ListRow::Item(item) => {
+                    fold_state(&item.icon).map(|open| (line, item.name.clone(), open))
+                }
+                ListRow::Record(_) | ListRow::Blank | ListRow::Mail(_) | ListRow::Lines(_) => None,
+            };
+            if let Some((at, label, open)) = fold.filter(|(at, ..)| *at < height) {
+                if let Ok(line) = u16::try_from(at) {
+                    folds.push(FoldRow { line, label, open });
+                }
+            }
+            line += row.height();
+        }
+        folds
     }
 
     /// The pinned item as a row `width` columns wide.

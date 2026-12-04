@@ -290,12 +290,14 @@ impl Shell {
                 return None;
             }
         }
-        if let Some(at) = self.pointer.on_grid.filter(|_| button == MouseButton::Left) {
-            if self.press_chat(at, now) {
+        if let Some(at) = self.pointer.on_grid {
+            if self.press_chat(at, button, now) {
                 self.settle(started);
                 return None;
             }
-            self.press_input_text(at);
+            if button == MouseButton::Left {
+                self.press_input_text(at);
+            }
         }
         let button = mouse_button(button)?;
         // The chat may have slid under a pointer that kept still.

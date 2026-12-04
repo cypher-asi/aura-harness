@@ -168,7 +168,7 @@ pub(super) struct Searched {
 /// the bottom a list pins an item to (INTEGRATIONS' "› Vault"). The rows
 /// are cut to the whole items of `item_rows` rows that fit at the list
 /// pitch, the search row leading their band, drawn a single-line row
-/// tall as a heading is (see [`App::list_items_led`]).
+/// tall as a heading is (see [`App::list_items_headed`]).
 fn split_search(
     app: &mut App,
     (area, body): (Rect, Rect),
@@ -190,7 +190,7 @@ fn split_search(
         ..room
     };
     let item_rows = u16::try_from(item_rows).unwrap_or(1);
-    let rows = app.list_items_led(area, room, item_rows);
+    let rows = app.list_items_headed(area, room, item_rows);
     Searched {
         search,
         rows,

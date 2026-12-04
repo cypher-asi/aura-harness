@@ -15,10 +15,18 @@ impl App {
             UiCommand::SandboxFile { path, text } => self.show_sandbox_file(&path, text),
             UiCommand::OpenEditor(path) => self.pending.editor_request = Some(path),
             UiCommand::SetPlan(plan) => self.cmd_set_plan(plan),
-            UiCommand::SetPlans(plans) => self.task_list.set_plans(plans),
+            UiCommand::SetPlans(plans) => {
+                for plan in &plans {
+                    self.follow_open_plan(plan);
+                }
+                self.task_list.set_plans(plans);
+            }
             UiCommand::SetTasks(tasks) => self.task_list.set_tasks(tasks),
             UiCommand::UpsertTask(task) => self.task_list.upsert(task),
-            UiCommand::UpsertPlan(plan) => self.task_list.upsert_plan(plan),
+            UiCommand::UpsertPlan(plan) => {
+                self.follow_open_plan(&plan);
+                self.task_list.upsert_plan(plan);
+            }
             other => return Some(other),
         }
         None
@@ -44,8 +52,11 @@ impl App {
     }
 
     /// Show `plan` as the one being worked on. The side panel stays on
-    /// the tab the user has open.
+    /// the tab the user has open; an open document of it follows its todos.
     fn cmd_set_plan(&mut self, plan: Option<PlanView>) {
+        if let Some(plan) = &plan {
+            self.follow_open_plan(plan);
+        }
         self.task_list.set_current_plan(plan.as_ref());
         self.account.active_plan = plan;
     }

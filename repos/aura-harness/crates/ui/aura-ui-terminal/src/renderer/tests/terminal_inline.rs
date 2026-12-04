@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::events::{UiCommand, UiEvent};
-use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 
 /// The column of the chat panel's left border.
 fn chat_left(rows: &[String]) -> usize {
@@ -108,11 +108,14 @@ fn the_pointer_finds_the_input_on_the_inline_prompt() {
     assert_eq!(input.y, row, "the input's area is the prompt's row");
     assert!(input.height < 3, "{input:?}");
 
-    // A right click pastes there, as it does in the input box.
+    // A right click opens the text menu there, as it does in the input
+    // box; with nothing selected, Paste is the first item that applies.
     mouse_at(
         &mut app,
         MouseEventKind::Down(MouseButton::Right),
         (column + 3, row),
     );
+    assert!(app.context_menu().is_some(), "the text menu opened");
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert!(app.take_paste_request());
 }

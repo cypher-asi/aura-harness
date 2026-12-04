@@ -40,6 +40,7 @@ mod channel_queue_actions;
 mod channel_queue_agents;
 mod channel_queue_clear;
 mod channel_queue_days;
+mod channel_queue_dock;
 mod channel_queue_head;
 mod channel_queue_links;
 mod channel_queue_live;

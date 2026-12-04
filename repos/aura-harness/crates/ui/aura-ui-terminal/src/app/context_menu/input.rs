@@ -1,7 +1,7 @@
 //! Pointer and keys while the menu is open.
 
 use super::{step, ContextMenu, MenuHit};
-use crate::app::{App, AppState};
+use crate::app::App;
 use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
@@ -89,7 +89,7 @@ impl App {
     /// Keys while the menu is open. Returns whether the key was used; any
     /// other key closes the menu and goes on to where it would have.
     pub(in crate::app) fn handle_context_menu_key(&mut self, key: KeyEvent) -> bool {
-        if !matches!(self.state(), AppState::Idle | AppState::Processing) {
+        if !self.context_menu_allowed() {
             self.context_menu = None;
             return false;
         }
@@ -97,7 +97,8 @@ impl App {
             return false;
         };
         if let Some(submenu) = menu.submenu.as_mut() {
-            if let Some(selected) = step(submenu.selected, submenu.entries.len(), key.code) {
+            let len = submenu.entries.len();
+            if let Some(selected) = step(submenu.selected, len, key.code, |_| false) {
                 submenu.selected = selected;
                 return true;
             }
@@ -112,7 +113,10 @@ impl App {
             }
             return true;
         }
-        if let Some(selected) = step(menu.selected, menu.items.len(), key.code) {
+        let next = step(menu.selected, menu.items.len(), key.code, |index| {
+            menu.item_disabled(index)
+        });
+        if let Some(selected) = next {
             menu.selected = selected;
             return true;
         }

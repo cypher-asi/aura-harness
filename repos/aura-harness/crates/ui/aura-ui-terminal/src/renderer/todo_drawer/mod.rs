@@ -48,11 +48,11 @@ mod rows;
 use super::chrome::stacked_block;
 use super::hud::truncate;
 use super::input::join_divider;
-use super::list_drawer::{self, HeaderCells, Toggle};
+use super::list_drawer::{self, Toggle};
 use crate::app::{AppState, TodoHit};
 use crate::components::Button;
 use crate::events::{MergeStateView, TodoState};
-use crate::{App, Icon, Theme};
+use crate::{App, FoldExtent, Icon, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -135,8 +135,8 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     load_while_expanded(app, false);
     let columns = text_columns(area.width);
     let hidden = rows::fit_drawer(app, &rows::entries(app), (room, columns)).hidden;
-    let (line, cells) = header_line(app, inner.width, hidden, theme);
-    frame.render_widget(Paragraph::new(line), header);
+    let heading = heading(app, inner.width, hidden, theme);
+    let cells = heading.draw(frame, app, (header, extent(app)), theme);
     app.set_todo_drawer_header(Some(header));
     let more = cells.more.map(|cell| list_drawer::cell_at(header, cell));
     let maximize = cells
@@ -324,17 +324,26 @@ impl Drawn {
     }
 }
 
+/// How far the drawer is open: folded to its header, maximized, past its
+/// first view once `+N more` loaded more (while `less` shows), or open.
+fn extent(app: &App) -> FoldExtent {
+    if app.todo_drawer_folded() {
+        FoldExtent::Folded
+    } else if app.todo_drawer_maximized() {
+        FoldExtent::Maximized
+    } else if app.todo_less_width_of().is_some() {
+        FoldExtent::Expanded
+    } else {
+        FoldExtent::Open
+    }
+}
+
 /// `▾  TO-DO  2 active · 5 done` at the left, with the item in progress
 /// when folded; at the right `+N more` while items are left out (`less`
 /// in its cell once it loaded more), then the
 /// maximize button (`⤢`, `⤡` while maximized) and the fold toggle
-/// ([`list_drawer::Header`]). Also returns where those went.
-fn header_line(
-    app: &App,
-    width: u16,
-    hidden: usize,
-    theme: &Theme,
-) -> (Line<'static>, HeaderCells) {
+/// ([`list_drawer::Header`]).
+fn heading(app: &App, width: u16, hidden: usize, theme: &Theme) -> list_drawer::Header {
     let working = app.state() == AppState::Processing;
     let shimmer = (working && theme.animate_spinners).then(|| app.animation_frame());
     let folded = app.todo_drawer_folded();
@@ -372,7 +381,7 @@ fn header_line(
             ));
         }
     }
-    header.line(width, theme)
+    header
 }
 
 #[cfg(test)]

@@ -92,9 +92,13 @@ impl App {
         self.select.copy_requested || self.select.copy_pending_text.is_some()
     }
 
-    /// Ask for the current selection to be copied after the next frame.
-    /// Returns `false` when nothing is selected.
+    /// Ask for the current selection to be copied after the next frame:
+    /// the input's, else the screen's. Returns `false` when nothing is
+    /// selected.
     pub fn request_copy(&mut self) -> bool {
+        if self.copy_input_selection() {
+            return true;
+        }
         self.select.copy_requested = self
             .select
             .selection
