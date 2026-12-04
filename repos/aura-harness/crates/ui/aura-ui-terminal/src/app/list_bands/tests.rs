@@ -75,23 +75,41 @@ fn a_taller_pitch_fits_fewer_rows_from_the_top() {
 }
 
 #[test]
-fn a_short_list_takes_the_whole_grid_rows_that_hold_its_items() {
-    for (pitch, (items, item_rows), rows) in [
-        (ListPitch::default(), (1, 1), 1),
-        (ListPitch::default(), (3, 2), 6),
-        (DESKTOP, (1, 1), 2),
-        (DESKTOP, (2, 1), 3),
-        (DESKTOP, (1, 4), 5),
+fn a_led_list_fits_its_items_under_a_single_line_row() {
+    for (pitch, (rows, item_rows), fit) in [
+        (ListPitch::default(), (20, 4), 19),
+        (ListPitch::default(), (1, 1), 0),
+        (DESKTOP, (20, 1), 12),
+        (DESKTOP, (20, 4), 16),
+        (DESKTOP, (10, 4), 4),
+        (DESKTOP, (2, 4), 1),
+        (DESKTOP, (1, 1), 0),
         (DESKTOP, (0, 1), 0),
     ] {
-        let span = pitch.rows_for(items, item_rows);
-        assert_eq!(span, rows, "{pitch:?} {items}×{item_rows}");
         assert_eq!(
-            pitch.fit(span, item_rows),
-            items * item_rows,
-            "{pitch:?}: the span holds the whole items, no more"
+            pitch.fit_led(rows, item_rows),
+            fit,
+            "{pitch:?} {rows} rows of {item_rows}"
         );
     }
+}
+
+#[test]
+fn a_led_list_is_one_band_its_first_row_a_single_line_rows_height() {
+    let panel = Rect::new(1, 3, 32, 22);
+    let rows = Rect::new(2, 4, 30, 20);
+    let mut app = App::new();
+    assert_eq!(app.list_items_led(panel, rows, 4), Rect::new(2, 5, 30, 19));
+    assert!(app.list_bands().is_empty(), "a terminal records no band");
+    app.set_list_pitch(DESKTOP);
+    assert_eq!(app.list_items_led(panel, rows, 4), Rect::new(2, 5, 30, 16));
+    let band = &app.list_bands()[0];
+    assert_eq!((band.columns.clone(), band.rows.clone()), (1..33, 4..24));
+    assert_eq!((band.shown, band.tall, band.single), (17, 20, 27));
+    assert_eq!(band.heads, [0], "its first row a heading's height");
+    let plain = app.list_items(panel, rows, 4);
+    assert_eq!(plain.height, 16);
+    assert!(app.list_bands()[1].heads.is_empty(), "an unled band");
 }
 
 #[test]

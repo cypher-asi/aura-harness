@@ -217,13 +217,6 @@ fn queue_heads_each_day_in_the_names_column_with_no_blank_row() {
         !above.trim().is_empty(),
         "a day's last merge, then the next day"
     );
-    let hold = row_of(&buffer, "Hold the queue");
     let target = row_of(&buffer, "Merges into main");
-    assert_eq!(hold, target + 1, "the hold right under the target's row");
-    let clear = row_of(&buffer, "Clear the history");
-    assert_eq!(
-        (clear, newer),
-        (hold + 1, clear + 1),
-        "no blank row above the first day"
-    );
+    assert_eq!(newer, target + 1, "the first day right under the target");
 }

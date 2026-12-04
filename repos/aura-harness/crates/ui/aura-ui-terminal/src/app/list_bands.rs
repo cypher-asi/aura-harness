@@ -85,19 +85,22 @@ impl ListPitch {
         }
     }
 
-    /// The fewest grid rows that hold `items` items of `item_rows` rows
-    /// each at this pitch, for a short list laid out above other rows: a
-    /// band's rows are whole grid rows, so its items never run into the
-    /// row under it. The grid's own pitch needs exactly their rows.
+    /// Rows of `rows` cells taken, under a one-row head drawn a
+    /// single-line row tall ([`Self::tall`] of one row), by the whole
+    /// items of `item_rows` rows that fit at this pitch: at least one
+    /// item, cut to the rows under the head, and never the head's row.
     #[must_use]
-    pub fn rows_for(self, items: u16, item_rows: u16) -> u16 {
-        let rows = u32::from(items) * u32::from(item_rows.max(1));
-        if !self.is_tall() {
-            return u16::try_from(rows).unwrap_or(u16::MAX);
+    pub fn fit_led(self, rows: u16, item_rows: u16) -> u16 {
+        let item_rows = item_rows.max(1);
+        let under = rows.saturating_sub(1);
+        if !self.is_tall() || under == 0 {
+            return under;
         }
-        let pixels = rows * u32::from(self.tall(item_rows));
-        let cell = u32::from(self.cell);
-        u16::try_from(pixels.div_ceil(cell)).unwrap_or(u16::MAX)
+        let pixels =
+            (u32::from(rows) * u32::from(self.cell)).saturating_sub(u32::from(self.tall(1)));
+        let item = u32::from(self.tall(item_rows)) * u32::from(item_rows);
+        let items = u16::try_from(pixels / item.max(1)).unwrap_or(u16::MAX);
+        items.max(1).saturating_mul(item_rows).min(under)
     }
 }
 
@@ -293,12 +296,6 @@ impl App {
         &self.panels.list_bands.bands
     }
 
-    /// The grid rows `items` items of `item_rows` rows each take at the
-    /// list pitch ([`ListPitch::rows_for`]): their own rows in a terminal.
-    pub(crate) fn list_span(&self, items: u16, item_rows: u16) -> u16 {
-        self.panels.list_bands.pitch.rows_for(items, item_rows)
-    }
-
     /// The rows a single-line list in `panel` draws in, of the `rows` it
     /// was given: as many as fit at the list pitch, from the top. At a
     /// taller pitch the area is recorded as a band.
@@ -321,6 +318,30 @@ impl App {
             band.single = pitch.tall(1);
         }
         Rect {
+            height: shown,
+            ..rows
+        }
+    }
+
+    /// The rows of a list led by a one-row head, in `panel`: `rows`' first
+    /// row is the head's, and the list of items `item_rows` rows tall each
+    /// draws in the rows returned, the whole items that fit under it at
+    /// the list pitch. At a taller pitch head and items are one band whose
+    /// first row is a heading's ([`ListBand::heads`]), drawn a single-line
+    /// row tall, and the first item right under it, whatever the grid's
+    /// rows.
+    pub(crate) fn list_items_led(&mut self, panel: Rect, rows: Rect, item_rows: u16) -> Rect {
+        let pitch = self.panels.list_bands.pitch;
+        let shown = pitch.fit_led(rows.height, item_rows);
+        if pitch.is_tall() && rows.height > 0 {
+            self.push_band(panel, rows, (shown + 1, pitch.tall(item_rows)));
+            if let Some(band) = self.panels.list_bands.bands.last_mut() {
+                band.single = pitch.tall(1);
+                band.heads = vec![0];
+            }
+        }
+        Rect {
+            y: rows.y + rows.height.min(1),
             height: shown,
             ..rows
         }
