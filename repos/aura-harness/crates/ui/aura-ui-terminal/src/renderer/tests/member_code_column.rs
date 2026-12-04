@@ -1,0 +1,110 @@
+//! MEMBERS' codes are right-aligned: the coordinator's `COO2`, a cloud
+//! member's `RUS376`, a short `RE1` and the system members' `MQ` and `SV`
+//! all end in one column, and a cloud stays just left of its own code.
+
+use super::channels::channels_app;
+use super::*;
+use crate::app::{PaneTab, SidePanelTab};
+use crate::events::{AgentSummary, SystemMember, UiCommand};
+use crate::host::{PlacementState, PlacementView};
+use ratatui::buffer::Buffer;
+
+/// `#zode` with members coded `COO2`, `RUS376` and `RE1`, the last two in
+/// the cloud, then its merge runner and supervisor.
+fn coded_app() -> crate::App {
+    let mut app = channels_app();
+    let mut channels = app.channels().to_vec();
+    let member = |id: &str, definition: &str, code: &str| AgentSummary {
+        id: id.to_string(),
+        name: code.to_string(),
+        definition: Some(definition.to_string()),
+        code: Some(code.to_string()),
+        ..AgentSummary::default()
+    };
+    let system = |member: SystemMember| AgentSummary {
+        id: member.row_id("c1"),
+        name: member.name().to_string(),
+        definition: Some(member.name().to_string()),
+        code: Some(member.code().to_string()),
+        system: Some(member),
+        ..AgentSummary::default()
+    };
+    channels[0].members = vec![
+        member("co", "coordinator", "COO2"),
+        member("r1", "rust-engineer", "RUS376"),
+        member("r2", "reviewer", "RE1"),
+        system(SystemMember::MergeRunner),
+        system(SystemMember::Supervisor),
+    ];
+    app.process_command(UiCommand::SetChannels(channels));
+    app.unfold_channel_members();
+    app.open_channel_by_id("c1");
+    for id in ["r1", "r2"] {
+        app.process_command(UiCommand::SetPlacement {
+            agent_id: id.to_string(),
+            state: PlacementState {
+                placement: PlacementView::Cloud,
+                ..PlacementState::default()
+            },
+        });
+    }
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
+    app
+}
+
+/// The text of row `y` from column `from` on, one entry a cell.
+fn cells(buffer: &Buffer, y: u16, from: u16) -> Vec<&str> {
+    (from..buffer.area.width)
+        .map(|x| buffer[(x, y)].symbol())
+        .collect()
+}
+
+/// The row and the column `code` starts at, the rightmost on screen
+/// right of column `from`: the side panel's.
+fn code_at(buffer: &Buffer, from: u16, code: &str) -> (u16, u16) {
+    let needle: Vec<String> = code.chars().map(String::from).collect();
+    (0..buffer.area.height)
+        .find_map(|y| {
+            let row = cells(buffer, y, from);
+            let at = (0..row.len().saturating_sub(needle.len() - 1))
+                .rev()
+                .find(|&x| (0..needle.len()).all(|k| row[x + k] == needle[k]))?;
+            Some((y, from + u16::try_from(at).ok()?))
+        })
+        .unwrap_or_else(|| panic!("no {code:?} in the side panel"))
+}
+
+#[test]
+fn every_members_code_ends_in_one_column_whatever_its_length() {
+    let mut app = coded_app();
+    let buffer = render_buffer(&mut app, 140);
+    let side = app.areas.sandbox.expect("the side panel").x;
+    let codes = ["COO2", "RUS376", "RE1", "MQ", "SV"];
+    let ends: Vec<u16> = codes
+        .iter()
+        .map(|code| {
+            let (_, x) = code_at(&buffer, side, code);
+            x + u16::try_from(code.len()).unwrap()
+        })
+        .collect();
+    assert!(
+        ends.iter().all(|&end| end == ends[0]),
+        "codes end in one column: {codes:?} end at {ends:?}"
+    );
+}
+
+#[test]
+fn a_cloud_stays_just_left_of_its_own_code() {
+    let mut app = coded_app();
+    let buffer = render_buffer(&mut app, 140);
+    let side = app.areas.sandbox.expect("the side panel").x;
+    let gap = |code: &str| {
+        let (y, x) = code_at(&buffer, side, code);
+        let cloud = (side..x)
+            .rev()
+            .find(|&at| buffer[(at, y)].symbol() == "☁")
+            .unwrap_or_else(|| panic!("no cloud before {code}"));
+        x - cloud
+    };
+    assert_eq!(gap("RE1"), gap("RUS376"), "the cloud as close to RE1");
+}

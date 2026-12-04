@@ -159,6 +159,8 @@ pub struct PanelAreas {
     /// Scrollbar on the chat panel's right border, when its list
     /// overflows
     pub(crate) scrollbar: Option<scrollbar::ScrollbarArea>,
+    /// The rows of the Chat column the input box takes
+    pub(crate) input_slot: Option<super::input_slot::InputSlot>,
 }
 
 /// The tab of the header bar drawn at `bar` under a screen cell, laid out

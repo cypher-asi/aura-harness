@@ -166,7 +166,7 @@ impl FlowState {
 
     /// What the screen cell `(column, row)` shows of the canvas.
     pub(super) fn spot_at_cell(&self, column: u16, row: u16) -> Option<Spot> {
-        let (x, y) = self.view?.canvas_at(column, row)?;
+        let (x, y) = self.viewport.canvas_at(column, row)?;
         self.layout.spot_at(x, y)
     }
 

@@ -70,13 +70,13 @@ impl FlowState {
     /// Canvas cell at the top left of the view.
     #[must_use]
     pub const fn pan(&self) -> (f32, f32) {
-        self.pan
+        self.viewport.pan()
     }
 
     /// How large the canvas is drawn: screen cells to a canvas cell.
     #[must_use]
     pub const fn zoom(&self) -> f32 {
-        self.zoom.0
+        self.viewport.zoom()
     }
 
     /// The kind card `card`'s title names: `turn` for a turn's main card

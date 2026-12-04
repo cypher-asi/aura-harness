@@ -198,10 +198,13 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
 - **Cloud**: an agent that runs in the cloud has `☁` on every row it is
   on (PROJECTS, a channel's MEMBERS, its subagents), whatever it is
   doing, in a column of its own just left of the time or code
-  (`components::CLOUD_COLUMNS`). The column is the same on every row of
-  a list: a time beside a cloud keeps all five of its columns
-  (`TIME_COLUMNS`) however it reads, a long name is cut with `…` before
-  the column, and the archive `✕` of a hovered row shows left of it (on
+  (`components::CLOUD_COLUMNS`). Beside a time (PROJECTS) the column is
+  the same on every row of a list: a time beside a cloud keeps all five
+  of its columns (`TIME_COLUMNS`) however it reads. Beside a code (a
+  channel's MEMBERS) the code is right-aligned in the list's code
+  column, every code ending in one column, and the cloud stays just
+  left of its own code. A long name is cut with `…` before the column,
+  and the archive `✕` of a hovered row shows left of it (on
   the desktop, Carbon's outline `archive` icon in the same cell, spilling
   into the blank after it; `AgentButton::drawn`). It
   is in the accent (`success`) while the agent is active (working, in a

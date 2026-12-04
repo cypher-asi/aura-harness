@@ -149,7 +149,7 @@ impl Shell {
         self.bar.point(Some(at));
         self.chrome.point(None);
         self.dirty |= hovers != (self.bar.hover(), self.chrome.hover());
-        self.dirty |= self.tabs.front_mut().tui.hover_flow_at(None);
+        self.dirty |= self.tabs.front_mut().tui.hover_canvas_at(None);
     }
 
     /// The pointer moved to `in_grid` while dragging `divider`.
@@ -174,8 +174,8 @@ impl Shell {
             let (dx, dy) = (in_grid.x - press.last.x, in_grid.y - press.last.y);
             press.last = in_grid;
             let tui = &mut self.tabs.front_mut().tui;
-            let zoom = tui.flow().zoom();
-            tui.pan_flow(-dx / (cell.width * zoom), -dy / (cell.height * zoom));
+            let zoom = tui.hosted_canvas().map_or(1.0, |canvas| canvas.zoom);
+            tui.pan_canvas(-dx / (cell.width * zoom), -dy / (cell.height * zoom));
             self.dirty = true;
         }
     }
@@ -193,7 +193,7 @@ impl Shell {
         }
         self.dirty |= hovers != (self.bar.hover(), self.chrome.hover());
         let over = self.canvas_point(in_grid);
-        self.dirty |= self.tabs.front_mut().tui.hover_flow_at(over);
+        self.dirty |= self.tabs.front_mut().tui.hover_canvas_at(over);
         if self.pointer.chat_press {
             return self.drag_chat_selection(in_grid);
         }

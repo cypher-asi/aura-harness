@@ -159,6 +159,43 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   message and a Time row, both ways. A fold done from the keyboard or a
   menu switches at once. Every collapsible, how it moves and whether it
   animated before is listed in `ui/aura-ui-terminal/COLLAPSIBLES.md`.
+- **Input slide**: the chat panel switching between CHAT and TERMINAL,
+  in an agent's chat, a channel's or a member's. The terminal UI
+  records where the input box sits in the Chat column
+  (`aura-ui-terminal` `app/input_slot.rs`, `InputSlot`: the column, the
+  body's first row, the rule `├──┤` on the box's top, `None` on
+  TERMINAL, and the bottom row `└──┘`) and switches at once. The
+  desktop (`surface/aura-desktop/src/shell/input_slide.rs` and
+  `paint/input_slide.rs`) runs `FoldMotion` (`FOLD`, eased by
+  `fold_progress`, the same both ways) over the quads it painted: the
+  rule and the box's rows slide down behind the bottom border, the
+  rule landing on its line, and the body and the sections above move
+  with the rule so nothing between them is left blank; going back they
+  rise into place. The bottom row, the footer, the title bar and the
+  side borders stay put. `shell/pointer/tests/input_slide.rs` checks
+  the rule's pixel row at the switch, a third of the way and at rest,
+  both ways, in an agent's chat and a channel's.
+- **Canvas**: every pannable, zoomable canvas of cells in the chat
+  panel is one component in two halves. The app half is
+  `aura-ui-terminal` `canvas/viewport.rs` (`Viewport`): the pan, the
+  zoom between `MIN_ZOOM` and `MAX_ZOOM`, the cells it was drawn in
+  (`CanvasView`, `canvas_at`), whether the front end hosts it, the
+  clip of cells no overlay covers (`mark_hosted`, then `take_marks`)
+  and the drag that pans it. A tab's state holds one; the GRAPH tab's
+  `FlowState` does, and adds following the selection and the minimap.
+  The front end reaches whichever canvas is in front through
+  `App::hosted_canvas`, `pan_canvas`, `zoom_canvas`, `click_canvas_at`
+  and `hover_canvas_at` (`app/hosted_canvas.rs`), never through the
+  tab. The desktop half is `surface/aura-desktop/src/canvas/pen.rs`
+  (`CanvasPen`): canvas cells to pixels at the pan and zoom, which
+  cells are `shown`, the line width, text at half-pixel sizes and as
+  bars below `GREEK_BELOW`, the fold marker, the framed box (`frame`),
+  wire stretches (`run`, `rise`), `fit`, and `clip_into` to cut what
+  was drawn to the clip. The graph's own pen wraps it and draws only
+  the flow's names, wires and cards; `shell/snapshot/graph_pinned.rs`
+  pins a hash of the graph's quads so the graph draws exactly as
+  before. The workflow editor's canvas (`canvas::View`) is a separate
+  editor with node dragging and keeps its own view.
 
 ## Decisions
 
@@ -346,6 +383,20 @@ These were open questions, settled here. Change them here first.
   kind, a status in capitals) are a bar's title and status in the
   status's color, not list headings, so they keep their colors.
   `renderer/plan_doc/` draws no hand-made headings or chevrons.
+- Switching between CHAT and TERMINAL moves the input box, not the
+  panel's title bar: the border that changes is the rule on the box's
+  top, which on TERMINAL becomes the column's bottom corners. It slides
+  with the box rather than fading in place; the tab accent above it
+  already swipes (`TabSwipe`). The new tab's content shows at once;
+  only the box and the stack above it move, with no cross-fade between
+  the two tabs' bodies.
+- Only a switch slides the box: the same window tab, agent or channel
+  and column, the chat tab flipping between CHAT and TERMINAL (a click
+  on the tab, `$`, Esc). Another agent, a resize or a view opened over
+  the chat shows the new layout at once. A switch while the box moves
+  starts a full `FOLD` from where it is drawn, so nothing jumps; a
+  slide past its `FOLD` is dropped before the frame is painted, so none
+  is left part way. A terminal switches at once and keeps its layout.
 
 ## Rollout inventory
 
