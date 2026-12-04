@@ -101,10 +101,15 @@ pkill -9 -x aura || true; while pgrep -x aura >/dev/null; do sleep 1; done";
 
 /// Starts the node unclaimed, in the background, with the machine env:
 /// through systemd on a runner machine that has the node's unit
-/// ([`crate::queue_runner::boot`]), else as a background process.
+/// ([`crate::queue_runner::boot`]), else as a background process. Before
+/// a start through systemd it saves this session's secret placeholders
+/// for the unit (a copy of [`crate::queue_runner::boot::SAVE_SECRET_ENV`]).
 pub const START_NODE: &str = "set -e; sudo mkdir -p /var/log/aura; sudo chown \"$(id -u)\" /var/log/aura; \
 set -a; . /etc/aura/machine.env; set +a; \
 if [ -f /etc/systemd/system/aura-node.service ] && [ -d /run/systemd/system ]; then \
+s=\"$(mktemp)\"; \
+env | grep -E '^AURA_[A-Za-z0-9_]+=bxds_[A-Za-z0-9_.-]+$' > \"$s\" || true; \
+if [ -s \"$s\" ]; then sudo install -m 0600 \"$s\" /etc/aura/secrets.env; fi; rm -f \"$s\"; \
 sudo systemctl start aura-node.service; \
 else nohup aura run --ui none > /var/log/aura/node.log 2>&1 < /dev/null & fi; \
 for i in $(seq 1 60); do curl -fsS \"http://127.0.0.1:${AURA_LISTEN_ADDR##*:}/health\" >/dev/null 2>&1 && exit 0; sleep 1; done; \
