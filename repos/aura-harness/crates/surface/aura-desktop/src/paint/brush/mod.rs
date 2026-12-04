@@ -1,5 +1,6 @@
 //! Painting rows of cells: their looks, backgrounds, glyphs and prose.
 
+mod content;
 mod glyphs;
 mod prose;
 
