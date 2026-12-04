@@ -13,7 +13,10 @@
 //! The blocks run flush to the body's edges: scrolled to the top, the
 //! first block's top is the body's top; following the end, the last
 //! block ends on the body's bottom (above the working line, when there
-//! is one), right on the input. No blank band is kept at either end. A
+//! is one), right on the input. The body's edges are the border lines
+//! around it, not its cells' edges (`chat::rims`): the chat runs on into
+//! the border rows to each stroke, or across a row a borderless theme
+//! leaves blank. No blank band is kept at either end. A
 //! conversation shorter than the body sits at its top, the blank below
 //! its end.
 //!
@@ -21,6 +24,13 @@
 //! than following would put the end when they are shorter in pixels than
 //! in rows; the chat then sits as if following, rather than show less
 //! than the end.
+//!
+//! A held view (`HostedChat::held`) is the exception: a message just sent
+//! heads the body, a gap under its top as a jump puts a block, and its
+//! reply streams in below it with the blank under the end left blank.
+//! It stays on its anchor however its blocks end, so the message neither
+//! drops to the bottom while the reply is short nor follows the end as it
+//! grows (`aura-ui-terminal/src/app/sent_top.rs`).
 
 use super::look::Spacing;
 use aura_ui_terminal::view::chat::{ChatAnchor, ChatBlock, HostedChat};
@@ -60,7 +70,7 @@ pub fn place(
         return follow(blocks, space, scroll, height_of).0;
     };
     let (placed, end) = from_anchor(blocks, space, scroll, (first, anchor), height_of);
-    if end >= scroll.bottom {
+    if end >= scroll.bottom || view.held {
         return placed;
     }
     // The blocks ran out on screen: the end blocks are measured already.

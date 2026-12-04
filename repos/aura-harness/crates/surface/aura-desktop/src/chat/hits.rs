@@ -41,6 +41,9 @@ pub enum SpotKind {
     },
     /// The copy button of the code block that is element `element`
     Copy { element: usize },
+    /// Copy button `index` of the block's rows (`ChatBlock::copies`),
+    /// such as a boot console's on its header
+    RowCopy { index: usize },
     /// A row that opens or closes the block's steps
     Toggle,
     /// Attachment `index` of the block
@@ -57,6 +60,10 @@ pub enum ChatHit {
     Copy {
         block: u64,
         element: usize,
+    },
+    RowCopy {
+        block: u64,
+        index: usize,
     },
     Toggle {
         block: u64,
@@ -82,6 +89,7 @@ impl ChatHit {
         match self {
             Self::Link { block, link } => Some(ChatAction::OpenLink { block, link }),
             Self::Copy { block, element } => Some(ChatAction::CopyCode { block, element }),
+            Self::RowCopy { block, index } => Some(ChatAction::CopyRow { block, index }),
             Self::Toggle { block } => Some(ChatAction::ToggleGroup { block }),
             Self::Attachment { block, index } => Some(ChatAction::OpenAttachment { block, index }),
             Self::Text { .. } => None,
@@ -99,16 +107,23 @@ impl ChatHit {
 }
 
 /// What of `spots`, painted in block `block` with its top at `top`, is
-/// at `at`. Buttons are matched before the text under them.
+/// at `at`. Buttons are matched before the text under them, and a
+/// button drawn on a row that folds (a copy button on a boot console's
+/// header) before the row, so its click never folds it.
 pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit> {
     let inside = |spot: &&Spot| {
         let [x0, y0, x1, y1] = spot.rect;
         (x0..x1).contains(&at.x) && (top + y0..top + y1).contains(&at.y)
     };
     let buttons = spots.iter().filter(|spot| !spot.kind.is_text());
-    if let Some(spot) = buttons.clone().find(inside) {
+    let toggles = buttons
+        .clone()
+        .filter(|spot| matches!(spot.kind, SpotKind::Toggle));
+    let others = buttons.filter(|spot| !matches!(spot.kind, SpotKind::Toggle));
+    if let Some(spot) = others.chain(toggles).find(inside) {
         return match spot.kind {
             SpotKind::Copy { element } => Some(ChatHit::Copy { block, element }),
+            SpotKind::RowCopy { index } => Some(ChatHit::RowCopy { block, index }),
             SpotKind::Toggle => Some(ChatHit::Toggle { block }),
             SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
             SpotKind::Text { .. } | SpotKind::Cells { .. } => None,

@@ -1,12 +1,13 @@
 //! A channel's INFO: what the channel is. Its slug, title and description,
-//! who coordinates it, its members, the project its agents work in and
-//! where the members it starts run. Every part, the channel itself
+//! who coordinates it, the project its agents work in and where the
+//! members it starts run. Its members are not listed: the MEMBERS tab
+//! lists them. Every part, the channel itself
 //! included, is a section under the one list heading MEMBERS' ACTIVE and
 //! ARCHIVED have ([`ListHeading`]): a click on it folds or opens the
 //! section, and each channel remembers which are folded. Its details sit
-//! on lines under the heading's label; an agent is a row with the dot of
-//! how it stands (see `channel_side::member_dot`) and its code at the
-//! right. The CHANNEL heading ends in a copy button that copies the
+//! on lines under the heading's label; the coordinator is a row with the
+//! dot of how it stands (see `channel_side::member_dot`) and its code at
+//! the right. The CHANNEL heading ends in a copy button that copies the
 //! `#slug`, and PROJECT, when the project has a folder, one that copies
 //! the folder; a click on either copies without folding the section. No
 //! blank row sits between one section's content and the next heading.
@@ -21,10 +22,6 @@
 //!     Ship the zode crate and its docs.
 //!  ▾  COORDINATOR
 //!  ●  Coordinator                       CO
-//!  ▾  MEMBERS
-//!     2 agents
-//!  ●  Coordinator                       CO
-//!  ●  rust-engineer                   REN4
 //!  ▸  PROJECT                           ⧉
 //!  ▾  AGENTS RUN
 //!     In the cloud
@@ -37,13 +34,12 @@
 //!     No project — agents work in the channel's folder
 //! ```
 
-use super::agents::projects::spawn_guides;
 use super::channel_archive::code_width;
 use super::channel_side::{member_code, member_dot, member_name};
 use super::chrome::Body;
 use super::modals::placement_name;
 use crate::app::{CopyKey, CopySpot, HoverTarget, InfoSection, Pane};
-use crate::components::{CellState, CopyButton, CopyVariant, Info, ListHeading, StatusIcon, Value};
+use crate::components::{CellState, CopyButton, CopyVariant, Info, ListHeading, Value};
 use crate::design::ButtonSize;
 use crate::events::{AgentSummary, ChannelSummary};
 use crate::host::PlacementView;
@@ -213,24 +209,15 @@ fn section_rows(
     theme: &Theme,
 ) -> Vec<ListRow> {
     let mut info = Info::new(text, theme).side_panel();
-    let mut agents = Vec::new();
+    let mut coordinator = None;
     match section {
         InfoSection::Channel => channel_lines(&mut info, channel),
         InfoSection::Coordinator => {
-            let coordinator =
-                (channel.members.iter()).position(|member| member.id == channel.coordinator_id);
-            match coordinator {
-                Some(index) => agents.push(index),
-                None => info.text("Not listed", Value::Quiet),
+            coordinator =
+                (channel.members.iter()).find(|member| member.id == channel.coordinator_id);
+            if coordinator.is_none() {
+                info.text("Not listed", Value::Quiet);
             }
-        }
-        InfoSection::Members => {
-            let count = (channel.members.iter())
-                .filter(|member| member.system.is_none())
-                .count();
-            let unit = if count == 1 { "agent" } else { "agents" };
-            info.text(&format!("{count} {unit}"), Value::Quiet);
-            agents.extend(0..channel.members.len());
         }
         InfoSection::Project => project_lines(&mut info, channel),
         InfoSection::Placement => placement_lines(&mut info, channel),
@@ -238,16 +225,10 @@ fn section_rows(
     let mut rows: Vec<ListRow> = (info.into_lines().into_iter())
         .map(|line| ListRow::Lines(vec![detail_line(line)]))
         .collect();
-    let codes = code_width(app, channel);
-    rows.extend(agents.into_iter().map(|index| {
-        let tree = section == InfoSection::Members;
-        ListRow::Item(agent_item(
-            app,
-            (&channel.members, index),
-            (tree, codes),
-            theme,
-        ))
-    }));
+    if let Some(member) = coordinator {
+        let codes = code_width(app, channel);
+        rows.push(ListRow::Item(agent_item(app, member, codes, theme)));
+    }
     rows
 }
 
@@ -259,29 +240,19 @@ fn detail_line(line: Line<'static>) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Member `index` of `members` as an agent row: its dot, its name, its
-/// code at the right in a column `codes` wide; under the member that
-/// spawned it, on the tree's lines, when `tree`.
-fn agent_item(
-    app: &App,
-    (members, index): (&[AgentSummary], usize),
-    (tree, codes): (bool, usize),
-    theme: &Theme,
-) -> ListItem {
-    let member = &members[index];
-    let nested = tree && member.depth > 0;
-    let icon = if nested {
-        StatusIcon::new("", theme.colors.muted)
-    } else {
-        member_dot(app, member, theme)
-    };
+/// `member` as an agent row: its dot, its name and its code at the right
+/// in a column `codes` wide.
+fn agent_item(app: &App, member: &AgentSummary, codes: usize, theme: &Theme) -> ListItem {
     ListItem {
-        guides: tree.then(|| spawn_guides(members, index)),
         end: Some(RowEnd::Code {
             code: member_code(app, member).map(str::to_owned),
             column: codes,
         }),
-        ..ListItem::new(CellState::of(false, false), icon, member_name(member))
+        ..ListItem::new(
+            CellState::of(false, false),
+            member_dot(app, member, theme),
+            member_name(member),
+        )
     }
 }
 

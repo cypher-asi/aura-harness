@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! └──────────────┘ └──────────────────────────────────────┘
-//!   ⌂▓   ☺    ⚙     qwen3:4b · auto thinking        ● Ready
+//!   ⌂▓   ☺    ⚙     qwen3:4b · auto        ● Ready
 //! ```
 //!
 //! Each cell is a square icon-only button (`Button::square`). A front

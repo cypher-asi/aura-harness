@@ -141,6 +141,7 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 52),
                 selection: Color::White,
                 on_selection: Color::Rgb(26, 26, 26),
+                on_text_selection: super::JET,
                 list_primary: Color::Rgb(168, 168, 168),
                 list_secondary: Color::Rgb(136, 136, 136),
                 syntax_keyword: super::PURPLE,
@@ -169,6 +170,7 @@ impl Theme {
                 surface_hover: Color::Rgb(0, 36, 0),
                 selection: Color::Rgb(0, 255, 0),
                 on_selection: Color::Black,
+                on_text_selection: super::JET,
                 list_primary: Color::Rgb(0, 170, 0),
                 list_secondary: Color::Rgb(0, 128, 0),
                 syntax_keyword: super::PURPLE,
@@ -197,6 +199,7 @@ impl Theme {
                 surface_hover: Color::Rgb(52, 52, 84),
                 selection: Color::Rgb(255, 46, 151),
                 on_selection: Color::Rgb(26, 26, 46),
+                on_text_selection: super::JET,
                 list_primary: Color::Rgb(176, 176, 196),
                 list_secondary: Color::Rgb(136, 136, 136),
                 syntax_keyword: super::PURPLE,
@@ -321,6 +324,10 @@ pub struct ThemeColors {
     pub selection: Color,
     /// Text on the selected list row (#ffffff white)
     pub on_selection: Color,
+    /// Text on selected (highlighted) text, over the accent fill: what a
+    /// drag or Ctrl+A picks out to copy (#000000 jet). See
+    /// [`Self::text_selection`].
+    pub on_text_selection: Color,
     /// A list item's first tier, what it is: its name or title, and the
     /// text of a side panel; a step under `text` (#b3b3b3 silver)
     pub list_primary: Color,
@@ -330,6 +337,16 @@ pub struct ThemeColors {
     /// Keywords and tags in highlighted code, the one hue beside the
     /// accent there (#cb01f4 purple)
     pub syntax_keyword: Color,
+}
+
+impl ThemeColors {
+    /// The colors of selected (highlighted) text, fill then ink: the
+    /// accent behind, [`Self::on_text_selection`] on it. Every view that
+    /// shows a text selection draws it in these.
+    #[must_use]
+    pub const fn text_selection(&self) -> (Color, Color) {
+        (self.success, self.on_text_selection)
+    }
 }
 
 /// Border style for UI elements.

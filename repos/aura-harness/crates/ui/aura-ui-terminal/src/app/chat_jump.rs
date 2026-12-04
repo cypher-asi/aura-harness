@@ -125,6 +125,7 @@ impl App {
         self.chat.line_count = total;
         self.chat.jump.pending = None;
         self.chat.jump.flash = Some((key, Instant::now()));
+        self.drop_sent_hold();
     }
 
     /// The block lit after a jump, while it is.

@@ -3,15 +3,15 @@
 //! its own bottom border the line above whatever comes next.
 //!
 //! ```text
-//! ├──────────────────────────────────────────────┤
-//! │ ▾  TO-DO  Working on 2 active · 1 done  ⤢  —  │
-//! │ ◐  Write the lexer                           │
-//! │    FEN6 · working 4m                         │
-//! │ ●  Run the tests                             │
-//! │    REV6 · idle                               │
-//! │ ▸  Finished to-dos  1                        │
-//! ├──────────────────────────────────────────────┤
-//! │ →   Add a follow-up                          │
+//! ├────────────────────────────────────────────────┤
+//! │ ▾  TO-DO  Working on 2 active · 1 done  ⤢   —  │
+//! │ ◐  Write the lexer                             │
+//! │    FEN6 · working 4m                           │
+//! │ ●  Run the tests                               │
+//! │    REV6 · idle                                 │
+//! │ ▸  Finished to-dos  1                          │
+//! ├────────────────────────────────────────────────┤
+//! │ →   Add a follow-up                            │
 //! ```
 //!
 //! The header, the items, and the input share one list column, and the
@@ -40,6 +40,13 @@
 //! own row instead, and the wheel scrolls them from there. Only the
 //! entries on screen are laid out.
 //!
+//! The drawer is measured in the units of the list pitch
+//! ([`DockPitch`]): rows in a terminal; at a front end's taller pitch the
+//! header and the history row are single-line rows and each line of an
+//! item is at the two-line pitch, in the footprint [`MAX_TODO_ROWS`] rows
+//! give it, and the drawer is recorded as a band of those rows. The
+//! header and the history row fill under the pointer.
+//!
 //! The drawer records where it drew its header, its history row, each
 //! item and the rows the wheel scrolls on the [`App`] for the mouse.
 
@@ -48,7 +55,7 @@ mod rows;
 use super::chrome::stacked_block;
 use super::hud::truncate;
 use super::input::join_divider;
-use super::list_drawer::{self, Toggle};
+use super::list_drawer::{self, DockPitch, Toggle};
 use crate::app::{AppState, TodoHit};
 use crate::components::Button;
 use crate::events::{MergeStateView, TodoState};
@@ -108,10 +115,18 @@ pub(super) fn height(app: &App, width: u16) -> u16 {
         return held;
     }
     let entries = rows::entries(app);
-    let fitted = rows::fit_drawer(app, &entries, (usize::MAX, text_columns(width)));
-    u16::try_from(fitted.rows)
-        .unwrap_or(u16::MAX)
-        .saturating_add(BORDER_ROWS + 1)
+    let fitted = rows::fit_drawer(app, &entries, (usize::MAX, measure(app, width)));
+    let pitch = DockPitch::of(app.list_pitch());
+    pitch.rows_for(fitted.units).saturating_add(BORDER_ROWS)
+}
+
+/// How the drawer, `width` columns wide, measures its entries: their
+/// text's columns and the pitch their lines are drawn at.
+fn measure(app: &App, width: u16) -> rows::Measure {
+    rows::Measure {
+        columns: text_columns(width),
+        pitch: DockPitch::of(app.list_pitch()),
+    }
 }
 
 /// Render the drawer into `area`, which [`height`] sized, and record
@@ -131,10 +146,10 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     join_divider(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };
-    let room = usize::from(inner.height.saturating_sub(1));
+    let measure = measure(app, area.width);
+    let room = measure.pitch.room(inner.height);
     load_while_expanded(app, false);
-    let columns = text_columns(area.width);
-    let hidden = rows::fit_drawer(app, &rows::entries(app), (room, columns)).hidden;
+    let hidden = rows::fit_drawer(app, &rows::entries(app), (room, measure)).hidden;
     let heading = heading(app, inner.width, hidden, theme);
     let cells = heading.draw(frame, app, (header, extent(app)), theme);
     app.set_todo_drawer_header(Some(header));
@@ -145,13 +160,42 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         .map(|&cell| list_drawer::cell_at(header, cell));
     app.set_todo_maximize_cell(maximize);
 
-    if app.todo_drawer_folded() || room == 0 {
+    if app.todo_drawer_folded() || measure.pitch.lines_in(room) == 0 {
         forget_rows(app);
         app.note_todo_more(None);
+        dock(frame, app, (area, inner), Lines::default());
         return;
     }
-    draw_rows(frame, app, (header, inner.bottom(), room), theme);
+    let lines = draw_rows(frame, app, (header, inner.bottom(), room), theme);
     app.note_todo_more(more);
+    dock(frame, app, (area, inner), lines);
+}
+
+/// The lines drawn under the header: how many, and which of them, from
+/// the first under it, is the "Finished to-dos" row.
+#[derive(Debug, Default, Clone, Copy)]
+struct Lines {
+    count: u16,
+    history: Option<u16>,
+}
+
+/// Record the drawer in `area`, its rows `inner`, as a band of the
+/// header and the `lines` under it, the header and the history row its
+/// headings. Its rows stop under the last line drawn where the drawer
+/// has rows to spare (maximized, or held through a wheel gesture), so
+/// the lines keep their pitch.
+fn dock(frame: &mut Frame, app: &mut App, (area, inner): (Rect, Rect), lines: Lines) {
+    let pitch = DockPitch::of(app.list_pitch());
+    let heads_under = u16::from(lines.history.is_some());
+    let units = usize::from(lines.count - heads_under) * pitch.line()
+        + usize::from(heads_under) * pitch.single();
+    let rows = Rect {
+        height: inner.height.min(pitch.rows_open(units)),
+        ..inner
+    };
+    let mut heads = vec![0];
+    heads.extend(lines.history.map(|at| at + 1));
+    app.dock_band(frame.buffer_mut(), (area, rows), (1 + lines.count, heads));
 }
 
 /// Nothing under the header was drawn: no history row, items or rows to
@@ -165,32 +209,43 @@ fn forget_rows(app: &mut App) {
     app.note_todo_window((first, 0, 0));
 }
 
-/// Draw the rows under `header`, down to `bottom`, at most `room` of
-/// them, and record where the history row, each item and the rows the
+/// Draw the rows under `header`, above `bottom`, in at most `room`
+/// units, and record where the history row, each item and the rows the
 /// wheel scrolls went. Only the entries on screen are laid out, however
-/// many the list has. The item under the pointer fills all its rows.
+/// many the list has. The item under the pointer fills all its rows, the
+/// history row its own. Returns the lines drawn.
 fn draw_rows(
     frame: &mut Frame,
     app: &mut App,
     (header, bottom, room): (Rect, u16, usize),
     theme: &Theme,
-) {
+) -> Lines {
     let entries = rows::entries(app);
     // A column clear of each border.
     let text_room = usize::from(header.width);
-    let rows::Fitted { shown, scrolls, .. } = rows::fit_drawer(app, &entries, (room, text_room));
+    let measure = rows::Measure {
+        columns: text_room,
+        pitch: DockPitch::of(app.list_pitch()),
+    };
+    let rows::Fitted { shown, scrolls, .. } = rows::fit_drawer(app, &entries, (room, measure));
+    // An entry cut short is cut where its lines stop fitting at the pitch.
+    let fits = u16::try_from(measure.pitch.lines_in(room)).unwrap_or(u16::MAX);
+    let lines_bottom = bottom.min(header.y.saturating_add(1).saturating_add(fits));
     let hovered = app.todo_hovered_item();
     let mut drawn = Drawn::new(header);
     for &index in &shown {
         let entry = entries[index];
+        // The first of the entry's lines lit under the pointer.
         let lit = match entry {
             rows::Entry::Open(_) | rows::Entry::Closed(_) | rows::Entry::Merge(_) => {
-                hovered == Some(drawn.hits.len())
+                (hovered == Some(drawn.hits.len())).then_some(0)
             }
-            rows::Entry::History { .. } => false,
+            rows::Entry::History { gap, .. } => {
+                app.todo_history_hovered().then_some(usize::from(gap))
+            }
         };
         let lines = rows::entry_lines(app, entry, text_room, theme);
-        let area = drawn.entry(frame, lines, bottom, lit.then_some(theme));
+        let area = drawn.entry(frame, lines, lines_bottom, lit.map(|from| (theme, from)));
         drawn.note(entry, area);
     }
     // Every row under the header, so the wheel over a blank last row still
@@ -220,6 +275,10 @@ fn draw_rows(
     app.note_todo_merge_running(drawn.running);
     app.set_todo_history_row(drawn.history);
     load_while_expanded(app, at_end);
+    Lines {
+        count: drawn.y - (header.y + 1),
+        history: drawn.history.map(|row| row.y - (header.y + 1)),
+    }
 }
 
 /// Maximized, the whole list is reached by scrolling: a first page loads
@@ -290,23 +349,25 @@ impl Drawn {
     /// `bottom` (past it are the border and the input): an entry the
     /// screen cuts short keeps its first rows. Returns where it went,
     /// `None` when nothing of it fit. With `lit`'s theme the pointer is on
-    /// it: every row of it takes the hover color, as on MEMBERS.
+    /// it: every row of it from the one given takes the hover color, as
+    /// on MEMBERS (the history row's own row, past its blank row).
     fn entry(
         &mut self,
         frame: &mut Frame,
         lines: Vec<Line<'static>>,
         bottom: u16,
-        lit: Option<&Theme>,
+        lit: Option<(&Theme, usize)>,
     ) -> Option<Rect> {
         let top = self.y;
-        let bg = lit.map(|theme| Style::default().bg(theme.colors.surface_hover));
-        for line in lines {
+        for (at, line) in lines.into_iter().enumerate() {
             if self.y >= bottom {
                 break;
             }
             let paragraph = Paragraph::new(line);
-            let paragraph = match bg {
-                Some(bg) => paragraph.style(bg),
+            let paragraph = match lit.filter(|&(_, from)| at >= from) {
+                Some((theme, _)) => {
+                    paragraph.style(Style::default().bg(theme.colors.surface_hover))
+                }
                 None => paragraph,
             };
             let row = Rect {
@@ -364,6 +425,7 @@ fn heading(app: &App, width: u16, hidden: usize, theme: &Theme) -> list_drawer::
             list_drawer::fold_button(!folded, app.todo_drawer_hovered()),
         ],
         hosted: app.host_icons(),
+        hovered: app.todo_header_hovered(),
     };
     let current = app
         .hud()

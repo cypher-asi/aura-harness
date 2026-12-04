@@ -16,7 +16,8 @@
 //! that is neither, REPO's filters, is recorded as a flat band, its rows a
 //! cell tall ([`App::flat_band`]): nothing in it is stretched, but a front
 //! end that paints it from its view knows what was drawn over it, as it
-//! does over a list.
+//! does over a list. The drawers under the chat record their own bands
+//! once drawn ([`dock`]).
 //!
 //! Invariants:
 //! - With the default pitch (no gap), `list_rows` and `list_items` return
@@ -29,6 +30,8 @@
 //!   drawn over them later (a menu, a notice, a dialog) is recorded as
 //!   covered, and a front end paints covered cells where the grid has
 //!   them, unstretched, on top.
+
+mod dock;
 
 use super::App;
 use ratatui::buffer::{Buffer, Cell};

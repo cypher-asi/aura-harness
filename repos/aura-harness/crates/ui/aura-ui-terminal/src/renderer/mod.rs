@@ -315,7 +315,7 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
     detail::render_detail_view(frame, chat, app, theme);
     app.track_selection(frame.buffer_mut());
     if let Some(selection) = app.selection() {
-        selection.highlight(frame.buffer_mut());
+        selection.highlight(frame.buffer_mut(), theme);
     }
 }
 
@@ -381,10 +381,11 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.take_chat_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
-    // Only a front end that draws icon buttons as its own squares reads
-    // their marks; a terminal, icon font or not, shows the plain cells.
+    // Only a front end that draws buttons' hover fills as its own shapes
+    // reads their marks; a terminal, icon font or not, shows the plain
+    // cells.
     if !app.front_end_draws_icons() {
-        crate::components::clear_icon_button_marks(frame.buffer_mut());
+        crate::components::clear_button_marks(frame.buffer_mut());
     }
 }
 

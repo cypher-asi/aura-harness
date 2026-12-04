@@ -16,6 +16,7 @@
 //! | Dark gray   | #242424  | (36, 36, 36)   | List cell, the user's messages, code    |
 //! | Charcoal    | #2e2e2e  | (46, 46, 46)   | List cell under the pointer             |
 //! | Slate       | #383838  | (56, 56, 56)   | Selected row, active tab                |
+//! | Jet         | #000000  | (0, 0, 0)      | Selected text, on the accent fill       |
 
 use super::{BorderStyle, Theme, ThemeColors};
 use ratatui::style::Color;
@@ -60,6 +61,10 @@ pub const GRAPHITE: Color = Color::Rgb(46, 46, 46);
 
 /// Slate - Selected row and active tab (#383838)
 pub const SLATE: Color = Color::Rgb(56, 56, 56);
+
+/// Jet - Text on selected text, over the accent (#000000). Exact RGB, not
+/// `Color::Black`, which terminals remap.
+pub const JET: Color = Color::Rgb(0, 0, 0);
 
 // ============================================================================
 // THEME
@@ -109,6 +114,7 @@ pub fn cyber_theme() -> Theme {
             surface_hover: GRAPHITE, // #2e2e2e - charcoal
             selection: SLATE,        // #383838 - slate
             on_selection: WHITE,     // #ffffff - white
+            on_text_selection: JET,  // #000000 - on the accent
 
             // Lists: what an item is, then what is said about it
             list_primary: SILVER, // #b3b3b3 - silver

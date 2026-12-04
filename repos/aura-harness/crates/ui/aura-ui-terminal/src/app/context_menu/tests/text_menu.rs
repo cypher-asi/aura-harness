@@ -153,7 +153,7 @@ fn a_sign_in_prompt_has_the_text_menu_too() {
 }
 
 #[test]
-fn the_selected_input_is_drawn_in_the_selection_colors() {
+fn the_selected_input_is_drawn_in_the_text_selection_colors() {
     let mut app = App::new();
     for c in "pick me".chars() {
         app.handle_key(key(KeyCode::Char(c)));
@@ -162,15 +162,11 @@ fn the_selected_input_is_drawn_in_the_selection_colors() {
     let buffer = draw(&mut app, 30);
     let rows = screen(&mut app, 30);
     let (column, row) = cell_of(&rows, "pick me");
-    let colors = crate::Theme::cyber().colors;
+    let (fill, ink) = crate::Theme::cyber().colors.text_selection();
     for x in column..column + 7 {
         let cell = &buffer[(x, row)];
-        assert_eq!(
-            (cell.bg, cell.fg),
-            (colors.selection, colors.on_selection),
-            "{x}"
-        );
+        assert_eq!((cell.bg, cell.fg), (fill, ink), "{x}");
     }
     let after = &buffer[(column + 7, row)];
-    assert_ne!(after.bg, colors.selection, "only the text");
+    assert_ne!(after.bg, fill, "only the text");
 }

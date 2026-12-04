@@ -432,6 +432,7 @@ mod folds;
 mod gesture;
 mod maximize;
 mod paging;
+mod pitch;
 mod show_less;
 
 #[test]

@@ -166,3 +166,59 @@ fn a_members_chat_leaves_the_channel_where_it_was() {
     draw(&mut app, &mut screen);
     assert_eq!(app.scroll_offset(), 6, "the channel is where it was left");
 }
+
+/// Where the block keyed `key` starts in the chat on screen, its gap
+/// above it counted.
+fn gap_row_of(app: &App, key: u64) -> Option<usize> {
+    let (row, _) = app.chat.chat_lines.row_of(key, 1)?;
+    Some(row - 1)
+}
+
+#[test]
+fn a_message_routed_to_a_member_comes_to_the_top_once_its_post_shows() {
+    use crate::events::{ChannelPostAuthor, ChannelPostView};
+    let (_dir, mut app, _rx) = app_in_channel_with_events("co");
+    load_replies(&mut app, "co", 40);
+    let mut screen = screen();
+    draw(&mut app, &mut screen);
+    type_keys(&mut app, "@RE36 look");
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    draw(&mut app, &mut screen);
+    assert_eq!(app.scroll_offset(), 0, "at the end until the post shows");
+
+    let at_ms = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap() + 60_000;
+    let sent = ChannelPostView {
+        seq: 1,
+        author: ChannelPostAuthor::User,
+        text: "@RE36 look".to_string(),
+        at_ms,
+        ..ChannelPostView::default()
+    };
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
+        channel_id: "c1".to_string(),
+        posts: vec![sent.clone()],
+    }));
+    draw(&mut app, &mut screen);
+    let key = crate::renderer::post_block_key(1);
+    assert_eq!(Some(app.chat.first_line), gap_row_of(&app, key), "on top");
+
+    // RE36's answer, posted in the channel, comes in below it.
+    let answer = ChannelPostView {
+        seq: 2,
+        author: ChannelPostAuthor::Agent {
+            code: Some("RE36".to_string()),
+            name: "Reviewer".to_string(),
+            id: "re".to_string(),
+        },
+        text: "looking".to_string(),
+        at_ms: at_ms + 1,
+        ..ChannelPostView::default()
+    };
+    let first = app.chat.first_line;
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
+        channel_id: "c1".to_string(),
+        posts: vec![sent, answer],
+    }));
+    draw(&mut app, &mut screen);
+    assert_eq!(app.chat.first_line, first, "the message stays on top");
+}

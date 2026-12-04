@@ -427,7 +427,6 @@ fn what_every_crate_builds_with_or_a_file_of_none_tests_everything() {
     for file in [
         "Cargo.lock",
         "Cargo.toml",
-        "scripts/x.sh",
         "rust-toolchain.toml",
         "evals/x.json",
     ] {
@@ -464,3 +463,4 @@ fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
 mod build;
 mod fragments;
 mod projects;
+mod scripts;

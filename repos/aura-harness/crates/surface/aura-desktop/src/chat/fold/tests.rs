@@ -1,5 +1,6 @@
 use super::*;
 use crate::chat::hits::SpotKind;
+use aura_ui::design::FOLD as TURN;
 use aura_ui_terminal::view::chat::BlockRole;
 use std::time::Duration;
 
@@ -30,6 +31,7 @@ fn steps(id: u64, row: &str) -> ChatBlock {
         role: BlockRole::Rows,
         elements: vec![Element::Mono(vec![Line::from(row.to_string())])],
         links: Vec::new(),
+        copies: Vec::new(),
     }
 }
 
@@ -260,4 +262,25 @@ fn a_click_on_a_block_not_folding_reaches_its_own_rows() {
     folds.start(&steps(8, "  ▸ Explored a.rs"), spotted(4, 100), t0);
     let other = spotted(3, 0);
     assert_eq!(row_hit(&folds, &other, 25.0, t0 + TURN / 2), Some(2));
+}
+
+#[test]
+fn a_group_opens_and_closes_with_the_one_fold_motion() {
+    let t0 = Instant::now();
+    let just_before = t0 + aura_ui::design::FOLD - Duration::from_millis(1);
+    let done = t0 + aura_ui::design::FOLD;
+    for (row, from, to) in [
+        ("  ▾ Explored a.rs", 10.0, 40.0),
+        ("  ▸ Explored a.rs", 40.0, 10.0),
+    ] {
+        let mut folds = Folds::default();
+        folds.start(&steps(7, row), painted(from), t0);
+        let motion = aura_ui::design::FoldMotion::starting(t0);
+        let third = t0 + aura_ui::design::FOLD / 3;
+        let fold = folds.current(7, third).expect("under way");
+        assert!((fold.height(to, third) - motion.between(from, to, third)).abs() < 1e-4);
+        assert!(folds.active(just_before), "{row}: still moving");
+        assert!(!folds.active(done), "{row}: done at FOLD");
+        assert!((folds.height(7, to, done) - to).abs() < f32::EPSILON);
+    }
 }

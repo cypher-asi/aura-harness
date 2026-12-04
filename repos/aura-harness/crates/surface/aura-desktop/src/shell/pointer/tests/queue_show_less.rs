@@ -28,20 +28,21 @@ fn eight_queued() -> Stage {
 fn show_less_collapses_what_more_expanded_in_the_queue_panel() {
     let mut stage = eight_queued();
     let more = more_label(&stage).expect("+N more in the header");
-    assert!(cell_of(&stage, "m5 ").is_some());
-    assert!(cell_of(&stage, "m6 ").is_none());
+    // At the list pitch the first view's rows hold four entries.
+    assert!(cell_of(&stage, "m4 ").is_some());
+    assert!(cell_of(&stage, "m5 ").is_none());
     assert!(cell_of(&stage, "Show less").is_none());
 
     click_on(&mut stage, &more);
-    assert!(cell_of(&stage, "m6 ").is_some(), "expands");
+    assert!(cell_of(&stage, "m5 ").is_some(), "expands");
     assert!(cell_of(&stage, "Show less").is_some());
 
     click_on(&mut stage, "Show less");
-    assert!(cell_of(&stage, "m6 ").is_none(), "collapses");
+    assert!(cell_of(&stage, "m5 ").is_none(), "collapses");
     assert!(cell_of(&stage, "Show less").is_none());
     assert_eq!(more_label(&stage), Some(more.clone()));
 
     click_on(&mut stage, &more);
-    assert!(cell_of(&stage, "m6 ").is_some(), "again");
+    assert!(cell_of(&stage, "m5 ").is_some(), "again");
     assert!(cell_of(&stage, "Show less").is_some());
 }

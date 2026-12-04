@@ -17,7 +17,7 @@
 //! `-------- ROW_INSET
 //! ```
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The blank a row or a heading starts with inside its panel's border,
 /// and leaves before the right border.
@@ -32,6 +32,11 @@ pub const ICON_GAP: usize = 1;
 
 /// The column every heading label and item name starts at.
 pub const NAME_COLUMN: usize = ROW_INSET + ICON_COLUMNS + ICON_GAP;
+
+/// The blank between two buttons side by side, past the padding each
+/// has: a heading's actions, a section's buttons. In a front end that
+/// draws pixels it keeps the hover fills of neighbouring buttons apart.
+pub const BUTTON_GAP: usize = 1;
 
 /// Rows a heading takes: one, with no blank row after its content.
 pub const HEADING_ROWS: usize = 1;
@@ -49,6 +54,42 @@ pub const COPIED_FLASH: Duration = Duration::from_secs(2);
 pub fn fold_progress(since: Duration) -> f32 {
     let t = since.as_secs_f32() / FOLD.as_secs_f32();
     1.0 - (1.0 - t.min(1.0)).powi(3)
+}
+
+/// One collapsible opening or closing: the shared fold motion every
+/// front end that animates a fold runs on. Opening and closing are the
+/// same motion, [`FOLD`] long and eased by [`fold_progress`]; only which
+/// end is `from` differs. It reads no clock: each call is told the time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FoldMotion {
+    started: Instant,
+}
+
+impl FoldMotion {
+    /// A fold starting at `now`.
+    #[must_use]
+    pub const fn starting(now: Instant) -> Self {
+        Self { started: now }
+    }
+
+    /// How far along it is at `now`, 0 to 1, eased.
+    #[must_use]
+    pub fn progress(self, now: Instant) -> f32 {
+        fold_progress(now.saturating_duration_since(self.started))
+    }
+
+    /// Whether it is still moving at `now`.
+    #[must_use]
+    pub fn running(self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started) < FOLD
+    }
+
+    /// The value going from `from` to `to` at `now`: a height, an
+    /// angle, a row's top.
+    #[must_use]
+    pub fn between(self, from: f32, to: f32, now: Instant) -> f32 {
+        from + (to - from) * self.progress(now)
+    }
 }
 
 /// The side, in whole pixels, of every icon button's square in a front
@@ -164,6 +205,31 @@ mod tests {
     }
 
     #[test]
+    fn opening_and_closing_mirror_each_other_on_one_curve() {
+        let t0 = Instant::now();
+        let motion = FoldMotion::starting(t0);
+        for ms in (0..=180).step_by(10) {
+            let now = t0 + Duration::from_millis(ms);
+            let opening = motion.between(0.0, 1.0, now);
+            let closing = motion.between(1.0, 0.0, now);
+            assert!((opening + closing - 1.0).abs() < 1e-6, "{ms} ms");
+            assert!((opening - fold_progress(Duration::from_millis(ms))).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_fold_runs_for_exactly_fold_either_way() {
+        let t0 = Instant::now();
+        let motion = FoldMotion::starting(t0);
+        assert!(motion.running(t0));
+        assert!(motion.running(t0 + FOLD - Duration::from_millis(1)));
+        assert!(!motion.running(t0 + FOLD));
+        assert!((motion.between(90.0, 0.0, t0 + FOLD)).abs() < f32::EPSILON);
+        assert!((motion.between(0.0, 90.0, t0 + FOLD) - 90.0).abs() < f32::EPSILON);
+        assert!(motion.between(0.0, 90.0, t0).abs() < f32::EPSILON);
+    }
+
+    #[test]
     fn icon_sizes_are_even_and_large_is_boxed() {
         assert!((IconSize::Small.pixels((8.4, 18.0), (0.0, 0.0, 1.0)) - 16.0).abs() < 0.01);
         assert!((IconSize::Large.pixels((8.4, 18.0), (40.0, 40.0, 1.0)) - 16.0).abs() < 0.01);
@@ -191,5 +257,10 @@ mod tests {
     #[test]
     fn a_square_button_has_no_padding() {
         assert_eq!(ButtonSize::Square.padding(), 0);
+    }
+
+    #[test]
+    fn buttons_side_by_side_leave_one_column_between_them() {
+        assert_eq!(BUTTON_GAP, 1);
     }
 }

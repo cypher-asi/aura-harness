@@ -64,7 +64,7 @@ pub(super) fn spot(stage: &Stage, want: impl Fn(&ChatHit) -> bool) -> Point {
         .expect("painted somewhere")
 }
 
-fn click(stage: &mut Stage, at: Point) {
+pub(super) fn click(stage: &mut Stage, at: Point) {
     stage.shell.pointer_moved(at);
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
@@ -221,10 +221,10 @@ fn fold_tops(stage: &mut Stage, id: u64) -> [f32; 3] {
     // `dirty` holds while the click's request waits; this, only once the
     // frame took it and started the fold.
     assert!(stage.shell.painter.chat().folding(stage.now), "under way");
-    stage.now += crate::paint::TURN / 3;
+    stage.now += aura_ui::design::FOLD / 3;
     stage.draw();
     let middle = top(stage);
-    stage.now += crate::paint::TURN;
+    stage.now += aura_ui::design::FOLD;
     stage.draw();
     assert!(!stage.shell.painter.chat().folding(stage.now), "done");
     [start, middle, top(stage)]

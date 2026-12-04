@@ -370,6 +370,22 @@ fn an_upright_lines_edges_are_where_its_stroke_is_inked() {
 }
 
 #[test]
+fn a_horizontal_lines_edges_are_where_its_stroke_is_inked() {
+    let at = cell(16.8, 36.0);
+    // Each line's arm away from the middle, where only it is inked.
+    for (c, x) in [('─', 18), ('├', 24), ('┤', 18), ('┴', 18), ('━', 24)] {
+        let (y0, y1) = horizontal_line(c, at).unwrap_or_else(|| panic!("{c}"));
+        let (quads, text) = drawn(c, at);
+        let inked = |y: f32| coverage(&quads, text.atlas(), x, y as i32) > 0;
+        assert!(inked(y0) && inked(y1 - 1.0), "{c}: {y0}..{y1}");
+        assert!(!inked(y0 - 1.0) && !inked(y1), "{c}: {y0}..{y1}");
+    }
+    assert_eq!(horizontal_line('│', at), None, "nothing sideways");
+    assert_eq!(horizontal_line('a', at), None);
+    assert_eq!(horizontal_line(' ', at), None);
+}
+
+#[test]
 fn arcs_turn_corners_on_the_circle_touching_both_legs() {
     let mut outline = Outline::new();
     outline.move_to(Point::new(0.0, 10.0));

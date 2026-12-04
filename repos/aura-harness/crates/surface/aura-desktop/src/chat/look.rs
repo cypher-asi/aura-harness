@@ -25,6 +25,8 @@ pub struct ChatColors {
     /// File cards and image placeholders
     pub card: [u8; 4],
     pub accent: [u8; 4],
+    /// Ink on selected text, over the accent
+    pub selected_text: [u8; 4],
     pub error: [u8; 4],
 }
 
@@ -39,6 +41,7 @@ impl ChatColors {
             surface: term(theme.colors.surface, palette.hover),
             card: rgba(palette.hover),
             accent: rgba(palette.accent),
+            selected_text: rgba(palette.on_text_selection),
             error: term(theme.colors.error, palette.accent),
         }
     }

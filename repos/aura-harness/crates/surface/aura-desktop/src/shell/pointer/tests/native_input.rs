@@ -135,20 +135,27 @@ fn a_waiting_images_thumbnail_is_painted_in_the_strip() {
 }
 
 #[test]
-fn the_selected_input_is_shaded_in_the_accent() {
+fn the_selected_input_is_black_on_the_accent() {
     let mut stage = native();
     let accent = crate::geom::rgba(stage.shell.palette.accent);
+    let ink = crate::geom::rgba(stage.shell.palette.on_text_selection);
     stage.type_text("select me");
-    let shaded = |stage: &mut Stage| {
+    let painted = |stage: &mut Stage| {
         stage.shell.dirty = true;
         let scene = stage.shell.frame(stage.now).clone();
-        (scene.quads.iter())
-            .filter(|quad| quad.color[..3] == accent[..3] && quad.color[3] < 255)
-            .count()
+        let fills = (scene.quads.iter())
+            .filter(|quad| quad.fill == crate::scene::Fill::Solid && quad.color == accent)
+            .count();
+        let inked = (scene.quads.iter())
+            .filter(|quad| quad.fill == crate::scene::Fill::Mask && quad.color[..3] == ink[..3])
+            .count();
+        (fills, inked)
     };
-    let before = shaded(&mut stage);
+    let before = painted(&mut stage);
     stage.key(ModifiersState::CONTROL, Press::chord("a", "a", "\u{1}"));
     let input = stage.shell.tabs.front().tui.input().to_string();
     assert_eq!(input, "select me", "no `a` typed");
-    assert!(shaded(&mut stage) > before, "the selection is shaded");
+    let after = painted(&mut stage);
+    assert!(after.0 > before.0, "the accent under the text");
+    assert!(after.1 >= before.1 + 8, "its letters in black: {after:?}");
 }

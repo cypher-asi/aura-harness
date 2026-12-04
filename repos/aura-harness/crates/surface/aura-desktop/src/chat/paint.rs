@@ -7,6 +7,10 @@
 //! the body is full; scrolled up, the block the grid scrolled to sits at
 //! the top, as far into it as the grid's rows say, and blocks are taken
 //! downward.
+//!
+//! The body runs on past its cells into the border rows above and below
+//! them, to each line's stroke or across a blank row ([`Rims`]), so no
+//! half row stays empty between the chat and its bar or the input.
 
 use super::block::Pen;
 use super::fold::Folds;
@@ -17,8 +21,9 @@ use super::kept::{painted, Kept, Laid};
 use super::layout::ChatLayouts;
 use super::look::{ChatColors, Spacing};
 use super::pixels::{clip_into, pixels_of};
+use super::rims::{GridCells, Rims};
 use super::scroll::{place, Scroll};
-use super::select::{light, Mark};
+use super::select::{ink_selected, light, Mark};
 use super::thumbs::Thumbs;
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
@@ -42,6 +47,8 @@ pub struct ChatCanvas<'a> {
     pub view: Option<&'a HostedChat>,
     /// The cells of the body to paint in
     pub clip: &'a [Rect],
+    /// The grid as drawn, whose border rows the chat runs on into
+    pub grid: GridCells<'a>,
     pub colors: ChatColors,
     /// Pixels the glide draws the chat higher than its rows, under a row
     pub slide: f32,
@@ -60,8 +67,6 @@ pub struct ChatCanvas<'a> {
 /// opaque it is.
 const FLASH_MARGIN: f32 = 6.0;
 const FLASH_ALPHA: u8 = 48;
-/// How opaque the shade under selected text is.
-pub(super) const SELECTION_ALPHA: u8 = 80;
 
 /// Paints the chat, keeping each block's quads and layouts.
 #[derive(Default)]
@@ -181,7 +186,9 @@ impl ChatPainter {
         out: &mut Layers,
     ) {
         let space = Spacing::of(&metrics);
-        let [_, top, _, bottom] = pixels_of(view.body, (origin, &metrics));
+        // The blocks run on past the body's cells to the border lines.
+        let rims = Rims::of(view.body, canvas.clip, canvas.grid, (origin, &metrics));
+        let (top, bottom) = (rims.top, rims.bottom);
         // The text keeps to the grid's column: the chat's side padding,
         // width limit and centering.
         let [left, _, right, _] = pixels_of(view.text, (origin, &metrics));
@@ -210,8 +217,9 @@ impl ChatPainter {
         let placed = place(view, space, scroll, &mut |block| {
             folds.height(block.id, painted(blocks, laid, &mut pen, block), now)
         });
+        let copied = (view.copied, view.copied_row.as_ref());
         let end = draw_placed(
-            (&self.blocks, &self.folds, view.copied),
+            (&self.blocks, &self.folds, copied),
             (&placed, (top, bottom)),
             (&mut pen, now),
             &mut drawn,
@@ -222,7 +230,7 @@ impl ChatPainter {
         self.light((view, canvas), &placed, &mut drawn);
         self.underline(canvas, (&placed, metrics.font_size), &mut drawn);
         self.body = (top, bottom);
-        self.cut(canvas.clip, (origin, &metrics), &drawn, out);
+        self.cut((canvas.clip, rims.strips), (origin, &metrics), &drawn, out);
         self.shown = placed;
         self.forget_gone(&view.doc.blocks);
     }
@@ -345,18 +353,24 @@ impl ChatPainter {
         drawn.under.extend(band.map(|quad| quad.rounded(6)));
     }
 
-    /// Cut `drawn` to the cells of `clip` no menu covers, into `out`,
-    /// keeping their pixels for the pointer.
-    fn cut(&mut self, clip: &[Rect], at: (Point, &Metrics), drawn: &Layers, out: &mut Layers) {
+    /// Cut `drawn` to the cells of `clip` no menu covers and the pixels
+    /// of the border rows open to it, `rims`, into `out`, keeping them
+    /// for the pointer.
+    fn cut(
+        &mut self,
+        (clip, rims): (&[Rect], Vec<[i32; 4]>),
+        at: (Point, &Metrics),
+        drawn: &Layers,
+        out: &mut Layers,
+    ) {
         #[allow(clippy::cast_possible_truncation)]
-        let open = (clip.iter())
-            .map(|rect| pixels_of(*rect, at).map(|edge| edge as i32))
-            .collect();
-        self.open = open;
+        let cells = (clip.iter()).map(|rect| pixels_of(*rect, at).map(|edge| edge as i32));
+        self.open = cells.chain(rims).collect();
         clip_into(drawn, &self.open, out);
     }
 
-    /// Shade the selected text of the blocks on screen, under the text.
+    /// Fill the selected text of the blocks on screen with the accent,
+    /// under the text, and ink its glyphs to read on it.
     fn light(
         &self,
         (view, canvas): (&HostedChat, &ChatCanvas<'_>),
@@ -371,8 +385,8 @@ impl ChatPainter {
         let (Some(from), Some(to)) = (place(first.block), place(last.block)) else {
             return;
         };
-        let [r, g, b, _] = canvas.colors.accent;
-        let color = [r, g, b, SELECTION_ALPHA];
+        let color = canvas.colors.accent;
+        let shaded = drawn.under.len();
         let mut at = 0;
         for (id, top) in placed {
             // The blocks on screen come in the doc's order.
@@ -395,6 +409,8 @@ impl ChatPainter {
                 );
             }
         }
+        let shades = drawn.under.get(shaded..).unwrap_or_default();
+        ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
     }
 
     /// Underline the link under the pointer, when its block is on screen
@@ -461,7 +477,7 @@ impl ChatPainter {
 /// and bottom into `drawn`, as `kept` holds them, one folding part way.
 /// Returns where the last of them ends.
 fn draw_placed(
-    (kept, folds, copied): (&FxHashMap<u64, Kept>, &Folds, Option<(u64, usize)>),
+    (kept, folds, copied): (&FxHashMap<u64, Kept>, &Folds, super::code::Copied<'_>),
     (placed, body): (&[(u64, f32)], (f32, f32)),
     (pen, now): (&mut Pen<'_>, Instant),
     drawn: &mut Layers,
