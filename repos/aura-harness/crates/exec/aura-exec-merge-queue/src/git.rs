@@ -23,7 +23,9 @@ use tokio::process::Command;
 /// `log` a PR's commit subjects.
 /// `checkout-index`, `merge-file`, `add` and `commit` only settle a merge
 /// of the queue's own that conflicted in generated files
-/// ([`crate::resolve`]). `mktree` and `commit-tree` make the landing
+/// ([`crate::resolve`]); `commit-tree` then writes every merge the queue
+/// lands from its tree, the same way on every run (`integrate/stamp.rs`).
+/// `mktree` and `commit-tree` make the landing
 /// lease's commits, which `push` moves `refs/aura-queue/lease` to with a
 /// compare-and-swap ([`crate::lease`]). `merge-tree` dry-runs an entry's
 /// merge to warn of a conflict early ([`crate::conflict_probe`]).
