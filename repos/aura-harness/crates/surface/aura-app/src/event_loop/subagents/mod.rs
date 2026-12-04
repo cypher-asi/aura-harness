@@ -134,6 +134,8 @@ struct Running {
     /// Which [`AgentHub::start_running`] call made this entry, so a
     /// [`RunningGuard`] only ever removes the entry it started.
     generation: RunGeneration,
+    /// Workspace-relative plan its turn works on, shown when it is opened
+    plan: Option<String>,
 }
 
 /// Identifies one [`AgentHub::start_running`] call. Unique per hub, so an
