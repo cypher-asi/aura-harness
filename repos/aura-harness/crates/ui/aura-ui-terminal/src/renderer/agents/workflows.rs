@@ -14,15 +14,15 @@
 //! `Ok`. Only the visible workflows' rows are built, so a long list costs
 //! no more to draw than a short one.
 
-use super::split_pinned_items;
+use super::{new_row, split_pinned_items};
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, WORKFLOW_ROWS};
-use crate::components::{cell_style, relative_time, CellState, StatusDot, StatusIcon};
+use crate::components::{relative_time, CellState, StatusDot, StatusIcon};
 use crate::events::{WorkflowRunStatus, WorkflowView};
 use crate::renderer::chrome::{Body, ScrollView};
 use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
-use crate::{App, Icon, PaneTab, Theme};
+use crate::{App, PaneTab, Theme};
 use chrono::{DateTime, Local};
-use ratatui::{layout::Rect, style::Style, Frame};
+use ratatui::{layout::Rect, Frame};
 
 /// Draw the WORKFLOWS tab into `body`, the inside of the panel bordered
 /// by `area`.
@@ -65,7 +65,7 @@ pub(super) fn render_workflows(
         first,
         total: app.workflows().len(),
         empty: app.workflows().is_empty().then(|| text.to_owned()),
-        pinned: Some(new_row(app, row_state(app, new_index), theme)),
+        pinned: Some(new_workflow(app, row_state(app, new_index), theme)),
         ..ListView::default()
     };
     let scroll = ScrollView {
@@ -79,13 +79,8 @@ pub(super) fn render_workflows(
 }
 
 /// `+  New workflow`, pinned under the list.
-fn new_row(app: &App, state: CellState, theme: &Theme) -> ListItem {
-    let cell = cell_style(theme, state, Style::default().fg(theme.colors.muted));
-    let icon = StatusIcon::new(
-        app.icon(Icon::Add),
-        cell.text.fg.unwrap_or(theme.colors.muted),
-    );
-    ListItem::new(state, icon, "New workflow")
+fn new_workflow(app: &App, state: CellState, theme: &Theme) -> ListItem {
+    new_row(app, state, "New workflow", theme)
 }
 
 /// Whether row `index` is lit: open in the main area; or under the

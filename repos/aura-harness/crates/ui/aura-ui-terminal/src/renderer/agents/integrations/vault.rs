@@ -17,7 +17,7 @@
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{format_ago, CellState, ListHeading, StatusDot, StatusIcon};
 use crate::events::{VaultAuditRow, VaultEntryState, VaultEntryView};
-use crate::renderer::agents::split_pinned;
+use crate::renderer::agents::{new_row, row_mark, split_pinned};
 use crate::renderer::chrome::Body;
 use crate::view::{ListItem, ListRow, ListView};
 use crate::{App, Theme};
@@ -77,10 +77,11 @@ fn entries_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> L
                 ListRow::Item(entry_item(entry, state, now, theme))
             }),
     );
-    let add = ListItem::new(
+    let add = new_row(
+        app,
         CellState::of(false, hovered(app, entries.len())),
-        StatusIcon::new("+", theme.colors.muted),
         "Add secret…",
+        theme,
     );
     let empty = if loaded {
         "No secrets yet."
@@ -158,9 +159,11 @@ fn audit_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> Lis
             .take(visible)
             .map(|row| ListRow::Item(audit_item(row, now, theme))),
     );
+    // The icons have no back arrow, and a new one would need new icon
+    // data, so the mark stays a glyph, in the icon column and gray.
     let back = ListItem::new(
         CellState::of(false, hovered(app, audit_rows.len())),
-        StatusIcon::new("‹", theme.colors.muted),
+        row_mark("‹", theme),
         "Vault",
     );
     ListView {

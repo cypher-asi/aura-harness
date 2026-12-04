@@ -9,7 +9,7 @@
 //!  ●  Runpod
 //! ```
 //!
-//! "Vault ›" is pinned under the list and opens the VAULT screen in its
+//! "› Vault" is pinned under the list, its mark the submenu icon, and opens the VAULT screen in its
 //! place ([`vault`]).
 //!
 //! The dot is the shared [`StatusDot`], as MEMBERS and QUEUE draw it:
@@ -19,13 +19,13 @@
 
 mod vault;
 
-use super::split_pinned;
+use super::{row_icon, split_pinned};
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
 use crate::components::{CellState, StatusDot, StatusIcon};
 use crate::events::{IntegrationState, IntegrationView};
 use crate::renderer::chrome::Body;
 use crate::view::{ListItem, ListRow, ListView};
-use crate::{App, Theme};
+use crate::{App, Icon, Theme};
 use ratatui::{layout::Rect, Frame};
 
 /// The shared dot for `state`, as MEMBERS and QUEUE draw theirs.
@@ -88,7 +88,7 @@ fn integrations_list(app: &App, (first, visible): (usize, usize), theme: &Theme)
     let vault_hovered = app.hover() == Some(HoverTarget::IntegrationRow(total));
     let vault = ListItem::new(
         CellState::of(false, vault_hovered),
-        StatusIcon::new("›", theme.colors.muted),
+        row_icon(app, Icon::Submenu, theme),
         "Vault",
     );
     ListView {

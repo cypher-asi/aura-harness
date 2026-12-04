@@ -140,44 +140,46 @@ fn test_clicking_a_projects_plus_adds_an_agent_to_it() {
 
 #[test]
 fn test_agent_buttons_sit_left_of_the_time() {
-    // ` ✕ 5m `: the glyph after a space, then the time with a space each
-    // side.
+    // ` 📦  5m `: the small button, its icon after its padding, then the
+    // time with a space each side.
     let at = |ago, button| agent_button_offset(18, &AgentRowEnd::time(ago), button);
-    assert_eq!(at(Some("5m"), AgentButton::Archive), 13);
-    assert_eq!(at(Some("now"), AgentButton::Archive), 12);
-    // No time: the archive glyph one column in from the right edge.
-    assert_eq!(at(None, AgentButton::Archive), 16);
+    assert_eq!(at(Some("5m"), AgentButton::Archive), 11);
+    assert_eq!(at(Some("now"), AgentButton::Archive), 10);
+    // No time: the button, then the row's inset before the right edge.
+    assert_eq!(at(None, AgentButton::Archive), 14);
     assert_eq!(
         agent_button_offset(1, &AgentRowEnd::time(Some("5m")), AgentButton::Archive),
-        0
+        1,
+        "a row too narrow saturates"
     );
 }
 
 #[test]
-fn test_agent_archive_button_zone_spans_its_space_glyph_and_gap() {
-    // Archive takes its space, glyph and the space before the edge
-    // (15..=17); the name left of it is not a button.
+fn test_agent_archive_button_zone_is_the_buttons_box() {
+    // Archive takes its whole box, padding and icon (13..=16); the name
+    // left of it and the row's inset after it are not the button.
     let expected = [
-        (13, None),
-        (14, None),
+        (12, None),
+        (13, Some(AgentButton::Archive)),
+        (14, Some(AgentButton::Archive)),
         (15, Some(AgentButton::Archive)),
         (16, Some(AgentButton::Archive)),
-        (17, Some(AgentButton::Archive)),
+        (17, None),
     ];
     let no_time = AgentRowEnd::time(None);
     for (offset, button) in expected {
         assert_eq!(agent_button_at(18, &no_time, offset), button, "{offset}");
     }
     let five_minutes = AgentRowEnd::time(Some("5m"));
-    assert_eq!(agent_button_at(18, &five_minutes, 11), None, "the name");
-    for offset in 12..=14 {
+    assert_eq!(agent_button_at(18, &five_minutes, 9), None, "the name");
+    for offset in 10..=13 {
         assert_eq!(
             agent_button_at(18, &five_minutes, offset),
             Some(AgentButton::Archive),
             "{offset}"
         );
     }
-    assert_eq!(agent_button_at(18, &five_minutes, 15), None, "the time");
+    assert_eq!(agent_button_at(18, &five_minutes, 14), None, "the time");
 }
 
 #[test]
@@ -207,7 +209,7 @@ fn test_a_cloud_rows_end_keeps_its_cloud_column_and_time_column_whatever_the_tim
     for ago in [Some("5m"), Some("now"), None] {
         assert_eq!(
             agent_button_offset(30, &cloud(ago), AgentButton::Archive),
-            20,
+            18,
             "the button left of the cloud, {ago:?}"
         );
     }
@@ -230,13 +232,13 @@ fn test_an_agents_buttons_leave_room_for_its_time() {
     }]));
     let mut app = with_agent_areas(app);
 
-    // Rows span columns 1..19 and end in ` ✕ ` (no time, and no code even
-    // though the agent has one): the archive glyph at column 1 + 16.
+    // Rows span columns 1..19 and end in ` 📦  ` (no time, and no code
+    // even though the agent has one): the archive icon at column 1 + 14.
     let end = AgentRowEnd::agent(None);
-    assert_eq!(agent_button_offset(18, &end, AgentButton::Archive), 16);
-    app.handle_mouse(mouse(MouseEventKind::Moved, 15, 5));
+    assert_eq!(agent_button_offset(18, &end, AgentButton::Archive), 14);
+    app.handle_mouse(mouse(MouseEventKind::Moved, 13, 5));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(1)));
-    app.handle_mouse(mouse(MouseEventKind::Moved, 17, 5));
+    app.handle_mouse(mouse(MouseEventKind::Moved, 15, 5));
     assert_eq!(app.hover(), Some(HoverTarget::ArchiveAgent(1)));
 }
 
@@ -246,13 +248,13 @@ fn test_hovering_an_agents_buttons_targets_them() {
     let (mut app, _rx) = app_with_agent_areas();
 
     // Rows span columns 1..19. Agent `aa` (row 1, line 5) has no time, so
-    // its archive glyph is at column 17 and that button takes columns
-    // 16..=18; left of it is the row.
-    for column in 13..=15 {
+    // its archive icon is at column 15 and that button takes columns
+    // 14..=17; left of it is the row.
+    for column in 11..=13 {
         app.handle_mouse(mouse(MouseEventKind::Moved, column, 5));
         assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(1)), "{column}");
     }
-    for column in 16..=18 {
+    for column in 14..=17 {
         app.handle_mouse(mouse(MouseEventKind::Moved, column, 5));
         assert_eq!(app.hover(), Some(HoverTarget::ArchiveAgent(1)), "{column}");
     }
@@ -278,11 +280,11 @@ fn test_an_agents_buttons_follow_its_time() {
     }]));
     let mut app = with_agent_areas(app);
 
-    // ` ✕ 3m `: the archive glyph at column 1 + 13, the time in columns
-    // 15..19.
-    app.handle_mouse(mouse(MouseEventKind::Moved, 12, 5));
+    // ` 📦  3m `: the button in columns 11..=14, its icon at 1 + 11, the
+    // time in columns 15..19.
+    app.handle_mouse(mouse(MouseEventKind::Moved, 10, 5));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(1)));
-    app.handle_mouse(mouse(MouseEventKind::Moved, 14, 5));
+    app.handle_mouse(mouse(MouseEventKind::Moved, 12, 5));
     assert_eq!(app.hover(), Some(HoverTarget::ArchiveAgent(1)));
     app.handle_mouse(mouse(MouseEventKind::Moved, 17, 5));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(1)));

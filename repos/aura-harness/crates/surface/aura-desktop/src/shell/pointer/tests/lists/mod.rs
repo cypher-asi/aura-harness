@@ -1,5 +1,11 @@
 use super::support::{cell_point, click_glyph, row_of};
 use super::*;
+use aura_ui::icon::Icon;
+
+/// An agent row's fold chevron, open and folded: the design system's fold
+/// icons, which the desktop draws as Carbon's chevron.
+const OPEN: &str = Icon::FoldOpen.hosted();
+const FOLDED: &str = Icon::FoldClosed.hosted();
 
 #[test]
 fn the_wheel_over_the_agents_list_scrolls_it_and_switches_no_agent() {
@@ -71,7 +77,7 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
     let row = row.expect("a0 is listed");
     let row = u16::try_from(row).unwrap();
     let on_row = stage.shell.shown_row(row);
-    let col = on_row.iter().position(|cell| cell.symbol() == "▾");
+    let col = on_row.iter().position(|cell| cell.symbol() == OPEN);
     let col = u16::try_from(col.expect("a0 is open over the agent it spawned")).unwrap();
     let shown = |stage: &Stage| {
         let row = stage.shell.shown_row(row);
@@ -83,7 +89,7 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
     stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();
     let turned = |degrees: f32| {
-        crate::shapes::chevron_in(crate::shapes::ChevronFace::Sketched, degrees).to_string()
+        crate::shapes::chevron_in(crate::shapes::ChevronFace::Carbon, degrees).to_string()
     };
     assert_eq!(shown(&stage), turned(90.0), "it starts from pointing down");
     stage.now += Duration::from_millis(50);
@@ -96,7 +102,7 @@ fn a_click_that_folds_an_agent_turns_its_chevron_over_the_next_frames() {
     );
     stage.now += Duration::from_millis(150);
     stage.draw();
-    assert_eq!(shown(&stage), "▸", "folded");
+    assert_eq!(shown(&stage), FOLDED, "folded");
     assert!(!stage.shell.dirty(), "and the frames stop");
 }
 
@@ -107,7 +113,7 @@ fn a_click_that_folds_an_agent_closes_its_list_as_the_chevron_turns() {
     let open = marks(&stage, child);
     assert!(!open.is_empty(), "the child is on screen");
 
-    click_glyph(&mut stage, parent, "▾");
+    click_glyph(&mut stage, parent, OPEN);
     stage.draw();
     assert_eq!(
         marks(&stage, child),
@@ -127,7 +133,7 @@ fn a_click_that_folds_an_agent_closes_its_list_as_the_chevron_turns() {
     );
     assert!(!stage.shell.dirty(), "and the frames stop");
 
-    click_glyph(&mut stage, parent, "▸");
+    click_glyph(&mut stage, parent, FOLDED);
     stage.draw();
     let child = row_of(&stage, "Agent a1");
     let opening = marks(&stage, child);
@@ -147,10 +153,10 @@ fn an_agent_over_a_busy_spawn_folds_under_its_spinner_as_under_a_chevron() {
         .shell
         .shown_row(parent)
         .iter()
-        .position(|cell| cell.symbol() == "▾");
+        .position(|cell| cell.symbol() == OPEN);
     let col = u16::try_from(col.expect("a0 is open over a1")).unwrap();
 
-    click_glyph(&mut stage, parent, "▾");
+    click_glyph(&mut stage, parent, OPEN);
     stage.draw();
     let marker = stage.shell.shown_row(parent)[usize::from(col)]
         .symbol()

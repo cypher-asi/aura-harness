@@ -30,7 +30,9 @@ fn long_projects() -> (Stage, Position) {
     stage.draw();
     let row = row_of(&stage, "Agent a0");
     let cells = stage.shell.shown_row(row);
-    let col = cells.iter().position(|cell| cell.symbol() == "▾");
+    let col = cells
+        .iter()
+        .position(|cell| cell.symbol() == aura_ui::icon::Icon::FoldOpen.hosted());
     let chevron = Position::new(u16::try_from(col.expect("a0 is open")).unwrap(), row);
     stage
         .shell

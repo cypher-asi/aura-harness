@@ -1,7 +1,7 @@
 //! PROJECTS paints from its view exactly as from the grid: the tree, the
-//! projects stacked with no blank row between them, the "+" under the
-//! pointer and the archive button that shows while the pointer is on an
-//! agent.
+//! projects stacked with no blank row between them, the small "+" button
+//! lit under the pointer and the archive button that shows while the
+//! pointer is on an agent.
 
 use super::fixtures::{agent, seed};
 use super::panels::{band_of, list_of, on_row, same_both_ways, view_of};
@@ -9,7 +9,7 @@ use crate::geom::Point;
 use crate::shell::tests::{stage, Stage};
 use crate::tab_bar;
 use aura_ui::events::{AgentSummary, UiCommand};
-use aura_ui_terminal::view::ListRow;
+use aura_ui_terminal::view::{ListRow, RowEnd};
 use aura_ui_terminal::{AgentsTab, PaneTab};
 
 const PROJECTS: PaneTab = PaneTab::Agents(AgentsTab::Projects);
@@ -106,7 +106,10 @@ fn projects_paint_from_their_view_with_the_button_under_the_pointer() {
         .first()
         .and_then(ListRow::item)
         .expect("the project");
-    assert!(project.end_color.is_some(), "the + is lit");
+    assert!(
+        matches!(&project.end, Some(RowEnd::Button(button)) if button.hovered),
+        "the + button is lit"
+    );
     same_both_ways("projects-add", &mut h);
 }
 
