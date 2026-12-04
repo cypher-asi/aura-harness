@@ -140,7 +140,7 @@ pub async fn ensure_runner(
     Ok(provisioned)
 }
 
-fn is_asleep(status: &MachineStatus) -> bool {
+pub(crate) fn is_asleep(status: &MachineStatus) -> bool {
     matches!(
         status,
         MachineStatus::Standby | MachineStatus::Hibernated | MachineStatus::Stopped

@@ -23,6 +23,9 @@
 //!   ([`MergeEntry::stages`]).
 //! - Sending never blocks or fails: no listener is fine, and a slow one
 //!   skips ahead.
+//! - The feed knows the step its own run is in and since when
+//!   ([`Feed::phase`]), so the processor can cut off a run stuck in one
+//!   (`processor/lease.rs`). Events another queue sends in don't count.
 
 use crate::entry::{EntryId, MergeEntry};
 use chrono::{DateTime, Utc};
@@ -218,6 +221,9 @@ struct FeedState {
     running: Vec<(EntryId, String, String)>,
     /// The same entries with their attempts: the run logs written to
     logged: Vec<(EntryId, u32)>,
+    /// The step the run under way here is in (`None`: not in one yet),
+    /// and since when
+    phase: Option<(Option<Stage>, tokio::time::Instant)>,
 }
 
 impl Default for Feed {
@@ -336,14 +342,27 @@ impl Feed {
                 .map(|entry| (entry.id.clone(), entry.branch.clone(), entry.head.clone()))
                 .collect();
             state.logged.clone_from(&logged);
+            state.phase = Some((None, tokio::time::Instant::now()));
         }
         if let Some(logs) = &self.inner.logs {
             logs.begin(&logged, &run_header(entries));
         }
     }
 
+    /// The step the run under way here is in (`None` before its first)
+    /// and how long it has been in it; `None` while no run is.
+    #[must_use]
+    pub fn phase(&self) -> Option<(Option<Stage>, std::time::Duration)> {
+        self.state()
+            .phase
+            .map(|(stage, since)| (stage, since.elapsed()))
+    }
+
     /// The run under way enters `stage`, doing what `said` says.
     pub fn stage(&self, stage: Stage, said: impl Into<String>) {
+        if let Some(phase) = &mut self.state().phase {
+            *phase = (Some(stage), tokio::time::Instant::now());
+        }
         let said = said.into();
         let at = Utc::now().format("%H:%M:%S");
         self.output(format!("\n▸ {} · {said} · {at}\n", stage.label()).as_bytes());
@@ -390,6 +409,7 @@ impl Feed {
         let mut state = self.state();
         state.running.clear();
         state.logged.clear();
+        state.phase = None;
     }
 
     /// Send `kind` for each entry of the run under way.

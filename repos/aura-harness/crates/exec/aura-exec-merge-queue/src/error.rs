@@ -36,6 +36,10 @@ pub enum QueueError {
     /// The folder is not in a git repository.
     #[error("{0} is not in a git repository")]
     NotARepo(String),
+    /// A run stayed in one step past its limit and was cut off; its
+    /// entries go back in their place.
+    #[error("the merge queue's run was cut off: {0}")]
+    Stalled(String),
 }
 
 impl QueueError {
