@@ -1,0 +1,150 @@
+//! The chat's scroll bounds: scrolled to the top, its first row is the
+//! body's first; scrolled to the end, its last row is the body's last,
+//! right on the input. No blank band shows at either end, after a long
+//! history, a short one, a message sent or while a reply streams.
+
+use super::*;
+use crate::components::{Message, MessageRole};
+use crate::events::UiCommand;
+
+const SENT: &str = "fix the login bug";
+
+/// A chat of 40 notes.
+fn notes() -> crate::App {
+    let mut app = crate::App::new();
+    for i in 0..40 {
+        app.add_message(Message::new(
+            MessageRole::Assistant,
+            &format!("note {i:02}"),
+        ));
+    }
+    app
+}
+
+/// [`notes`] scrolled up from its end, then [`SENT`] typed and sent with
+/// Enter.
+fn sent_from_scrolled_up() -> crate::App {
+    let mut app = notes();
+    render_rows_sized(&mut app, 100, 40);
+    app.scroll_up(12);
+    let screen = render_rows_sized(&mut app, 100, 40).join("\n");
+    assert!(screen.contains("lines below"), "scrolled up:\n{screen}");
+    submit_message(&mut app, SENT);
+    app
+}
+
+/// The body's rows the chat's text may take, top and bottom, as screen
+/// rows; and the first and last of them anything is drawn on, within the
+/// text column and the frame two cells out from it.
+fn inked_rows(app: &crate::App, rows: &[String]) -> ((usize, usize), Option<(usize, usize)>) {
+    let text = app.areas.chat_text.expect("the chat is drawn");
+    let (top, bottom) = (usize::from(text.y), usize::from(text.bottom()) - 1);
+    let columns = usize::from(text.x.saturating_sub(2))..usize::from(text.right()) + 2;
+    let inked = |y: &usize| {
+        let row: Vec<char> = rows[*y].chars().collect();
+        row.get(columns.clone())
+            .is_some_and(|cells| cells.iter().any(|c| *c != ' '))
+    };
+    let first = (top..=bottom).find(inked);
+    let last = (top..=bottom).rev().find(inked);
+    ((top, bottom), first.zip(last))
+}
+
+#[test]
+fn scrolled_to_the_top_the_first_message_is_on_the_body_first_row() {
+    let mut app = notes();
+    render_rows_sized(&mut app, 100, 40);
+    app.scroll_chat_to_top();
+    let rows = render_rows_sized(&mut app, 100, 40);
+    let screen = rows.join("\n");
+    let ((top, _), inked) = inked_rows(&app, &rows);
+    let (first, _) = inked.expect("the chat shows");
+    assert_eq!(first, top, "no blank band above the first note:\n{screen}");
+    assert_eq!(line_with(&rows, "note 00"), top, "{screen}");
+}
+
+#[test]
+fn scrolled_to_the_end_the_last_message_is_on_the_body_last_row() {
+    let mut app = notes();
+    let rows = render_rows_sized(&mut app, 100, 40);
+    let screen = rows.join("\n");
+    let ((_, bottom), inked) = inked_rows(&app, &rows);
+    let (_, last) = inked.expect("the chat shows");
+    assert_eq!(last, bottom, "no blank band above the input:\n{screen}");
+    assert_eq!(line_with(&rows, "note 39"), bottom, "{screen}");
+    assert!(!screen.contains("lines below"), "{screen}");
+
+    // There is nothing further down to scroll into.
+    app.scroll_chat_rows(-5);
+    let again = render_rows_sized(&mut app, 100, 40);
+    assert_eq!(again, rows, "scrolling down at the end moves nothing");
+}
+
+#[test]
+fn a_short_chat_sits_at_the_top() {
+    let mut app = crate::App::new();
+    app.add_message(Message::new(MessageRole::User, SENT));
+    app.add_message(Message::new(MessageRole::Assistant, "short reply"));
+    let rows = render_rows_sized(&mut app, 100, 40);
+    let screen = rows.join("\n");
+    let ((top, bottom), inked) = inked_rows(&app, &rows);
+    let (first, last) = inked.expect("the chat shows");
+    assert_eq!(
+        first, top,
+        "the sent message's frame on the first row:\n{screen}"
+    );
+    assert!(rows[first].contains('╭'), "{screen}");
+    assert!(last < bottom, "the rest is blank below the end:\n{screen}");
+    assert!(!screen.contains("lines below"), "{screen}");
+}
+
+#[test]
+fn a_sent_message_follows_the_end_flush_to_the_bottom() {
+    let mut app = sent_from_scrolled_up();
+    let rows = render_rows_sized(&mut app, 100, 40);
+    let screen = rows.join("\n");
+    assert_eq!(app.scroll_offset(), 0, "sending follows the end");
+    let ((_, bottom), inked) = inked_rows(&app, &rows);
+    assert_eq!(inked.map(|(_, last)| last), Some(bottom), "{screen}");
+    // The working line under it ends the chat, right on the input.
+    assert!(rows[bottom].contains("Thinking"), "{screen}");
+    assert!(line_with(&rows, SENT) < bottom, "{screen}");
+    assert!(
+        screen.contains("note 39"),
+        "the history above it:\n{screen}"
+    );
+    assert!(!screen.contains("lines below"), "{screen}");
+}
+
+#[test]
+fn a_streaming_reply_runs_flush_against_the_bottom() {
+    let mut app = sent_from_scrolled_up();
+    app.process_command(UiCommand::StartStreaming);
+    for i in 0..40 {
+        let text = if i == 0 {
+            "line 00".to_string()
+        } else {
+            format!("\n\nline {i:02}")
+        };
+        app.process_command(UiCommand::AppendText(text));
+        let rows = render_rows_sized(&mut app, 100, 40);
+        let screen = rows.join("\n");
+        let ((_, bottom), inked) = inked_rows(&app, &rows);
+        assert_eq!(inked.map(|(_, last)| last), Some(bottom), "{screen}");
+        let line = line_with(&rows, &format!("line {i:02}"));
+        assert!(line <= bottom, "line {i:02} on screen:\n{screen}");
+        assert!(!screen.contains("lines below"), "{screen}");
+    }
+}
+
+#[test]
+fn the_hosted_chat_gets_the_text_column() {
+    let mut app = crate::App::new();
+    app.add_message(Message::new(MessageRole::User, SENT));
+    app.set_host_chat(true);
+    render_rows_sized(&mut app, 120, 40);
+    let text = app.areas.chat_text.expect("the chat is drawn");
+    let view = app.chat_view().expect("the chat is handed over");
+    assert_eq!(view.text, text, "the grid's column, padding and all");
+    assert!(view.text.x > view.body.x && view.text.right() < view.body.right());
+}

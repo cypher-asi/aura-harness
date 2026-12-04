@@ -56,8 +56,6 @@ pub(crate) struct HandOver {
     pub(crate) body: Rect,
     /// The text column inside it
     pub(crate) text: Rect,
-    /// Rows kept blank under the end while following
-    pub(crate) room: u16,
     /// The chat row at the top of the body
     pub(crate) first: usize,
 }
@@ -116,7 +114,6 @@ impl App {
             doc,
             body: place.body,
             text: place.text,
-            room: place.room,
             input: None,
             anchor,
             following: self.scroll_offset == 0,

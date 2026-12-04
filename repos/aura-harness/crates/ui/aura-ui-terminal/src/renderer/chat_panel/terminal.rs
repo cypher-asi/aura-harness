@@ -54,11 +54,7 @@ pub(super) fn render_terminal(
             &LiveTail::default(),
         );
         render_chat_scroll(frame, app, (area, output), &rows, theme);
-        shown_rows(
-            rows.total.saturating_sub(rows.padding),
-            rows.first,
-            output.height,
-        )
+        shown_rows(rows.total, rows.first, output.height)
     };
     let prompt = Rect {
         x: area.x,

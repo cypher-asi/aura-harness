@@ -199,7 +199,6 @@ impl ChatPainter {
         let scroll = Scroll {
             top,
             bottom: bottom - under,
-            room: f32::from(view.room) * space.cell_h,
             slide: canvas.slide,
         };
         let (blocks, laid, folds, now) =
