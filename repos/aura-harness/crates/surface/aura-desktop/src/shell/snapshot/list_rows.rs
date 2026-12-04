@@ -345,3 +345,50 @@ fn a_channels_info_has_the_lists_row_height_and_icon_column() {
     assert!(icons.len() >= 4, "chevrons and a dot: {icons:?}");
     assert_lined_up(&at, &icons, "INFO's chevrons and the agent's dot");
 }
+
+/// MEMBERS of a channel whose members are coded `COO2`, `RUS376` and `MQ`.
+fn open_coded_channel(h: &mut Stage) {
+    let coded = |id: &str, code: &str| aura_ui::events::AgentSummary {
+        code: Some(code.into()),
+        ..agent(id, code, 0, None)
+    };
+    let channel = ChannelSummary {
+        id: "c1".into(),
+        slug: "zode".into(),
+        coordinator_id: "a1".into(),
+        members: vec![
+            coded("a1", "COO2"),
+            coded("a2", "RUS376"),
+            coded("a3", "MQ"),
+        ],
+        ..ChannelSummary::default()
+    };
+    h.apply([UiCommand::SetChannels(vec![channel])]);
+    h.shell.tabs.front_mut().tui.select_pane_tab(CHANNELS);
+    h.shell.frame(h.now);
+    h.shell.pointer_moved(on_row(h, CHANNELS, 0));
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    h.shell.tabs.front_mut().tui.select_pane_tab(MEMBERS);
+    h.shell.frame(h.now);
+}
+
+#[test]
+fn members_codes_of_any_length_end_at_one_x() {
+    let mut h = stage();
+    seed(&mut h);
+    open_coded_channel(&mut h);
+    let at = place(&h, MEMBERS);
+    let width = usize::from(view_of(&h, MEMBERS).rows.width);
+    let shot = Shot::of(&mut h);
+    // The code column, `RUS376` wide, and the blank after it.
+    let codes = shot.blobs(&at.xs(width - 8..width), at.top..at.bottom, &at.inside);
+    assert!(codes.len() >= 3, "a code on every member: {codes:?}");
+    let members = &codes[codes.len() - 3..];
+    let (low, high) = members.iter().fold((usize::MAX, 0), |(low, high), code| {
+        (low.min(code.right), high.max(code.right))
+    });
+    // A glyph's ink is not flush with its cell's edge; left-aligned codes
+    // ended whole cells apart.
+    assert!(high - low <= 3, "codes end at one x: {members:?}");
+}

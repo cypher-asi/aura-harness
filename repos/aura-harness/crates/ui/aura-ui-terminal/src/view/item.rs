@@ -111,9 +111,9 @@ pub struct SecondRow {
 pub enum RowEnd {
     /// A time, a step number
     Text(String),
-    /// A code in a column `column` wide, the width of the list's widest,
-    /// as the roster's rows end in their abbreviations; left out of a row
-    /// too narrow to keep the name readable beside it
+    /// A code right-aligned in a column `column` wide, the width of the
+    /// list's widest, as the roster's rows end in their abbreviations; left
+    /// out of a row too narrow to keep the name readable beside it
     Code { code: Option<String>, column: usize },
     /// A button flush with the right border, its padding the row's inset,
     /// as a project's `+` that adds an agent to it; lit as the button says
