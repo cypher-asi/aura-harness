@@ -82,6 +82,7 @@ fn list(done: usize) -> Vec<TodoItem> {
             proof: None,
             needs_user: None,
             after: None,
+            paths: Vec::new(),
         })
         .collect()
 }

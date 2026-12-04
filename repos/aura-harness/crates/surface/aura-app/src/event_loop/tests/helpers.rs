@@ -16,6 +16,7 @@ pub(super) fn todo(content: &str) -> aura_exec_tools::todo::TodoItem {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     }
 }
 

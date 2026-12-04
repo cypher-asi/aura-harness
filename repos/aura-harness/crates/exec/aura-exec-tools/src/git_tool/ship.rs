@@ -67,6 +67,9 @@ pub struct Shipped {
     pub head: String,
     /// The push; `None` when the workspace has no `origin`.
     pub pushed: Option<Pushed>,
+    /// What the pre-ship check said when it passed
+    /// ([`super::preship`]); `None` when the target names none.
+    pub preship: Option<String>,
 }
 
 impl Shipped {
@@ -93,6 +96,7 @@ impl Shipped {
             "branch": self.branch,
             "remote": self.pushed.as_ref().map(|pushed| pushed.remote.as_str()),
             "head": self.head,
+            "preship": self.preship,
             MERGE_QUEUE_KEY: self.marker().to_json(),
             "queued": true,
         })
@@ -106,7 +110,9 @@ impl Shipped {
 /// detached; fails with [`GitToolError::MergeConflict`] (after aborting
 /// the merge) when the target conflicts with the branch, and with
 /// [`GitToolError::ChangelogEdited`] before pushing when the branch edits
-/// the changelog of a repo that keeps fragments ([`super::fragments`]).
+/// the changelog of a repo that keeps fragments ([`super::fragments`]),
+/// and with [`GitToolError::PreshipFailed`] before pushing when the
+/// target's pre-ship check fails on the merged branch ([`super::preship`]).
 #[instrument(skip_all, fields(op = "ship", target = %request.target))]
 pub async fn git_ship_impl(
     workspace: &Path,
@@ -141,14 +147,13 @@ pub async fn git_ship_impl(
             branch,
             head,
             pushed: None,
+            preship: None,
         });
     }
 
     let own = pull_branch(workspace, &branch, &request).await?;
     let pulled = pull_branch(workspace, request.target, &request).await?;
-    if !pulled.starts_with(SKIPPED) {
-        super::fragments::check_changelog(workspace, &branch, request.timeout).await?;
-    }
+    let preship = check_before_push(workspace, &branch, &pulled, &request).await?;
     let pulled = if own.starts_with("merged") {
         format!("{own}; {pulled}")
     } else {
@@ -162,7 +167,25 @@ pub async fn git_ship_impl(
         branch: pushed.branch.clone(),
         head: pushed.head.clone(),
         pushed: Some(pushed),
+        preship,
     })
+}
+
+/// What must hold before `branch`, merged with the target as `pulled`
+/// says, is pushed: its changelog kept in fragments, and the target's
+/// pre-ship check passing; returns how the check went. Nothing is checked
+/// when the target wasn't pulled.
+async fn check_before_push(
+    workspace: &Path,
+    branch: &str,
+    pulled: &str,
+    request: &ShipRequest<'_>,
+) -> Result<Option<String>, GitToolError> {
+    if pulled.starts_with(SKIPPED) {
+        return Ok(None);
+    }
+    super::fragments::check_changelog(workspace, branch, request.timeout).await?;
+    super::preship::check_preship(workspace, request.target, request.timeout).await
 }
 
 /// The new branch a ship of follow-up work on a merged `branch` moves

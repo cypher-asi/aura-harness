@@ -39,6 +39,9 @@ use crate::sandbox::strip_unc_prefix;
 /// ([`super::seed`]); it never moves a branch or touches the worktree.
 /// `update-ref` only ever runs as `update-ref -d refs/aura/base`, to
 /// retire that seed once the workspace moved off it.
+///
+/// `show` only ever runs as `show FETCH_HEAD:.aura/merge-queue.toml`, to
+/// read the fetched target's pre-ship check ([`super::preship`]).
 pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "add",
     "commit",
@@ -55,6 +58,7 @@ pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "ls-remote",
     "merge-base",
     "update-ref",
+    "show",
 ];
 
 fn ensure_allowed(subcmd: &str) -> Result<(), GitToolError> {
