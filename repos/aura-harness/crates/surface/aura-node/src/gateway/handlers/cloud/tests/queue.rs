@@ -205,3 +205,44 @@ async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
     let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_drained_runner_starts_nothing_until_the_hub_ends_the_drain() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    let hold = json!({"hold_secs": 600});
+    let (status, _) = node(&state, "POST", "/v1/queue/drain", Some(hold.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no runner to drain");
+
+    let (clone, head) = repo(dir.path());
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.get("drained").is_none(), "not drained: not said");
+    let (status, body) = node(&state, "POST", "/v1/queue/drain", Some(hold)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!(true), "an idle runner is drained at once");
+    let push = json!({
+        "push": {"branch": "aura/a", "head": head, "remote": "origin"},
+        "origin": {},
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let (_, page) = node(&state, "GET", "/v1/queue/page", None).await;
+    assert_eq!(page["drained"], true);
+    assert_eq!(page["entries"][0]["status"], "queued", "nothing started");
+
+    let end = json!({"hold_secs": 0});
+    let (status, body) = node(&state, "POST", "/v1/queue/drain", Some(end)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(landed(&state).await, "it lands once the drain ends");
+    let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
+    assert_eq!(status, StatusCode::OK);
+}

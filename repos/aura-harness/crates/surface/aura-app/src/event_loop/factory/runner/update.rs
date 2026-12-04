@@ -1,0 +1,147 @@
+//! Giving a busy cloud runner the hub's newer aura build between entries
+//! (`docs/merge-queue-runner.md` §3), rather than only once it is idle: a
+//! runner that landed all evening kept a build from before the q824 fix
+//! and hung the same way at q844.
+//!
+//! # Invariants
+//!
+//! - A busy runner is recycled onto the hub's build only once it said it
+//!   is drained (`RunnerLink::drain`): no run is under way, so nothing is
+//!   cut off mid-push. Its drain is held for [`UPGRADE_HOLD`] while its
+//!   machine goes to sleep; should it run out anyway, a cut-off run is
+//!   recovered as after any recycle, and lands once.
+//! - Each ask holds the runner for [`DRAIN_HOLD`] only, renewed by the
+//!   next poll: the app asks only while the supervisor calls for it
+//!   ([`Action::Drain`]), so a hub that goes away, or trouble the ladder
+//!   acts on, leaves a runner that goes on by itself.
+//! - A runner that refuses (a build from before the call) is never asked
+//!   again: it keeps its build until it is idle, as before.
+//! - The lease stays the runner's throughout and the hub's gate shut.
+
+use super::supervisor::Action;
+use super::{lock, PollJob, RunnerHook, RESTART_AFTER};
+use std::time::{Duration, Instant};
+use tracing::{info, warn};
+
+/// How long one drain ask holds the runner: renewed by every poll.
+const DRAIN_HOLD: Duration = Duration::from_secs(2 * 60);
+/// How long the drain holds while the runner's machine goes to sleep.
+const UPGRADE_HOLD: Duration = Duration::from_secs(10 * 60);
+
+/// What the linked runner's drain says; a new link starts it over.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Drain {
+    /// It said it is drained
+    pub(super) drained: bool,
+    /// It refused the drain
+    pub(super) refused: bool,
+}
+
+impl Drain {
+    /// After the runner answered a drain ask with `answer`.
+    fn answered<E>(&mut self, answer: &Result<bool, E>) {
+        match answer {
+            Ok(drained) => self.drained = *drained,
+            Err(_) => {
+                *self = Self {
+                    drained: false,
+                    refused: true,
+                }
+            }
+        }
+    }
+}
+
+impl RunnerHook {
+    /// Take `action`, or start a runner that isn't `healthy` again every
+    /// [`RESTART_AFTER`] since it was `tried`; whether the poll waits
+    /// before the next (`false` after a hand-back).
+    pub(super) async fn take(
+        &self,
+        action: Action,
+        healthy: bool,
+        job: &PollJob,
+        (tried, opened): (&mut Option<Instant>, Instant),
+    ) -> bool {
+        match action {
+            Action::HandBack { why } => {
+                self.stop_because(Some(&why)).await;
+                return false;
+            }
+            Action::Recycle { .. } => {
+                self.recycle(job).await;
+                *tried = Some(Instant::now());
+            }
+            Action::Upgrade => {
+                self.hold_drain().await;
+                self.recycle(job).await;
+                *tried = Some(Instant::now());
+            }
+            Action::Drain => self.ask_drain().await,
+            Action::Wait if !healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER) => {
+                self.try_start(job, tried, opened).await;
+            }
+            Action::Wait => {}
+        }
+        true
+    }
+
+    /// Ask the linked runner to finish its run and start no other for
+    /// [`DRAIN_HOLD`]; once it says it is drained, the next poll upgrades
+    /// it, at once.
+    async fn ask_drain(&self) {
+        let Some(link) = self.link.read().await.clone() else {
+            return;
+        };
+        let answer = link.drain(DRAIN_HOLD).await;
+        match &answer {
+            Ok(true) => {
+                info!("The merge queue runner on an older build is drained; upgrading it");
+                self.wake.notify_one();
+            }
+            Ok(false) if !lock(&self.drain).drained => {
+                info!("The merge queue runner runs an older aura build; it finishes its run, then takes the hub's");
+            }
+            Ok(false) => {}
+            Err(error) => {
+                info!(%error, "The merge queue runner can't be drained; it keeps its build until it is idle");
+            }
+        }
+        lock(&self.drain).answered(&answer);
+    }
+
+    /// Hold a drained runner's drain while its machine goes to sleep.
+    async fn hold_drain(&self) {
+        if !lock(&self.drain).drained {
+            return;
+        }
+        let Some(link) = self.link.read().await.clone() else {
+            return;
+        };
+        if let Err(error) = link.drain(UPGRADE_HOLD).await {
+            warn!(%error, "Could not hold the merge queue runner's drain; recycling it all the same");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drain_answer_says_drained_or_refused() {
+        let mut drain = Drain::default();
+        drain.answered::<()>(&Ok(false));
+        assert_eq!(drain, Drain::default());
+        drain.answered::<()>(&Ok(true));
+        assert!(drain.drained);
+        drain.answered(&Err("404"));
+        assert_eq!(
+            drain,
+            Drain {
+                drained: false,
+                refused: true
+            }
+        );
+    }
+}

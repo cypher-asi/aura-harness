@@ -1,0 +1,94 @@
+//! Timing the processor's lease renewals: one still pending after
+//! [`RENEWAL_STALL`] means its run holds the lease's lock for good, and
+//! the run is cut off (`lease.rs`, [`crate::QueueError::Stalled`]).
+//!
+//! ## Invariants
+//!
+//! - Only a renewal that is still pending counts, never the time since
+//!   the last one: a long run between renewals (a cold build) is healthy
+//!   and is never cut off for it.
+//! - A renewal waits only for the lease's lock, which the run's landing
+//!   push holds until git answers or its own timeout
+//!   ([`crate::config::GIT_TIMEOUT`], 5 minutes) kills it. Waiting past
+//!   [`RENEWAL_STALL`], the lease's ttl, means the run holds the lock for
+//!   good (q824 and q844, on builds from before
+//!   [`super::Processor::step_renewing_every`] polled renewals beside the
+//!   run): the lease has lapsed by then, so cutting it off gives nothing
+//!   up.
+//! - Cutting off drops the run: its git children are killed
+//!   (`kill_on_drop`) and the lease's lock is freed. The processor
+//!   recovers the entry (`supervise.rs`), and a run whose push had landed
+//!   is found on the target by its next run and recorded merged without
+//!   a second push.
+
+use std::sync::Mutex;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// How long one lease renewal may wait before its run counts as stuck:
+/// the lease's ttl ([`crate::lease::LeaseTimes`]).
+pub(super) const RENEWAL_STALL: Duration = Duration::from_secs(10 * 60);
+
+/// When the renewal under way started, if one is.
+#[derive(Debug, Default)]
+pub(super) struct Watch {
+    pending_since: Mutex<Option<Instant>>,
+}
+
+impl Watch {
+    /// A renewal starts now.
+    fn begin(&self) {
+        *self.slot() = Some(Instant::now());
+    }
+
+    /// The renewal ended, however it went.
+    fn end(&self) {
+        *self.slot() = None;
+    }
+
+    /// How long the renewal under way has waited at `now`; zero with none.
+    pub(super) fn pending_for(&self, now: Instant) -> Duration {
+        self.slot()
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.pending_since
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Marks a renewal under way on its [`Watch`] until dropped, so a renewal
+/// cut off (its step ended first) ends too.
+pub(super) struct Renewing<'a>(&'a Watch);
+
+impl<'a> Renewing<'a> {
+    pub(super) fn start(watch: &'a Watch) -> Self {
+        watch.begin();
+        Self(watch)
+    }
+}
+
+impl Drop for Renewing<'_> {
+    fn drop(&mut self) {
+        self.0.end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_renewal_still_pending_counts() {
+        let watch = Watch::default();
+        assert_eq!(watch.pending_for(Instant::now()), Duration::ZERO);
+        {
+            let _renewing = Renewing::start(&watch);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(watch.pending_for(Instant::now()), Duration::from_secs(5));
+        }
+        assert_eq!(watch.pending_for(Instant::now()), Duration::ZERO);
+    }
+}

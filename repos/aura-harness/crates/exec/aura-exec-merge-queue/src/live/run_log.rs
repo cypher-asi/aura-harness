@@ -110,7 +110,7 @@ impl RunLogs {
         if logs.len() <= KEEP {
             return;
         }
-        logs.sort_by(|a, b| b.1.cmp(&a.1));
+        logs.sort_by_key(|log| std::cmp::Reverse(log.1));
         for (path, _) in logs.into_iter().skip(KEEP) {
             let _ = std::fs::remove_file(path);
         }

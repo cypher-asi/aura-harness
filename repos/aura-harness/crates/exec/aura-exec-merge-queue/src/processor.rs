@@ -29,6 +29,8 @@
 //!   its place uncharged and is announced as [`QueueEvent::Held`]; the
 //!   queue starts nothing until the hold's retry time, or until the
 //!   target moves when the hold waits for that.
+//! - A drained queue starts no step until its drain ends or runs out
+//!   ([`MergeQueue::drain_for`]).
 
 use crate::batch::Planner;
 use crate::entry::{EntryId, MergeEntry, MergeRequest};
@@ -121,6 +123,8 @@ struct Inner {
     /// What the last checks of mirrored runs against the target found
     /// ([`MergeQueue::settle_landed_runs`])
     landed: std::sync::Mutex<landed::LandedMemo>,
+    /// Whether it may start a step ([`drain`])
+    drain: std::sync::Mutex<drain::Drain>,
 }
 
 impl MergeQueue {
@@ -150,6 +154,7 @@ impl MergeQueue {
             mirrored_hold: std::sync::Mutex::new(None),
             feed,
             landed: std::sync::Mutex::default(),
+            drain: std::sync::Mutex::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -472,6 +477,7 @@ async fn blocking<T: Send + 'static>(
 mod access;
 mod actions;
 mod batch;
+mod drain;
 mod import;
 mod landed;
 mod lease;
@@ -481,6 +487,7 @@ mod recovery_tests;
 mod supervise;
 #[cfg(test)]
 mod tests;
+mod watchdog;
 
 use page::page_of;
 pub use page::QueuePage;
