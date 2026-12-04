@@ -85,3 +85,35 @@ fn leaving_the_channel_closes_swarm() {
     app.select_pane_tab(PaneTab::Agents(AgentsTab::Projects));
     assert_ne!(app.chat_tab(), ChatTab::Swarm);
 }
+
+#[test]
+fn a_merge_landing_keeps_frames_coming_until_its_slot_is_on_main() {
+    use std::time::{Duration, Instant};
+    let theme = crate::Theme::cyber();
+    let t0 = Instant::now();
+    let mut app = channel_app();
+    app.set_frame_time(Some(t0));
+    app.set_host_canvas(true);
+    app.show_chat_tab(ChatTab::Swarm);
+    draw(&mut app, &theme);
+    assert!(!app.swarm_animating(), "nothing moves on opening");
+
+    let t1 = t0 + Duration::from_secs(1);
+    app.set_frame_time(Some(t1));
+    let mut merged = entry("q1", "A0", MergeStateView::Merged);
+    merged.merged = Some("9f8e7d6".into());
+    app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
+        channel_id: "c1".into(),
+        queue: queue(vec![merged]),
+    }));
+    draw(&mut app, &theme);
+    assert!(app.swarm_animating(), "q1 is on its way to main");
+    app.set_frame_time(Some(t1 + aura_ui::design::FOLD));
+    draw(&mut app, &theme);
+    assert!(!app.swarm_animating(), "landed");
+
+    // Off SWARM, nothing keeps frames coming.
+    app.set_frame_time(Some(t1));
+    app.show_chat_tab(ChatTab::Chat);
+    assert!(!app.swarm_animating());
+}

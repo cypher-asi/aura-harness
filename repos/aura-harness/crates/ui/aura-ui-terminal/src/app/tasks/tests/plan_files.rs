@@ -99,15 +99,15 @@ fn a_click_opens_a_plan_and_its_fold_glyph_folds_it() {
 #[test]
 fn a_plan_leaves_the_open_side_tab_alone() {
     let mut app = App::new();
-    app.show_side_tab(SidePanelTab::Sandbox);
+    app.show_side_tab(SidePanelTab::Files);
     app.process_command(UiCommand::SetPlan(Some(plan("a", &[Todo, Todo]))));
-    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
+    assert_eq!(app.side_tab(), SidePanelTab::Files);
 
     app.process_command(UiCommand::SetPlan(Some(plan("a", &[Done, Todo]))));
-    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
+    assert_eq!(app.side_tab(), SidePanelTab::Files);
 
     app.process_command(UiCommand::SetPlan(Some(plan("b", &[Todo]))));
-    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
+    assert_eq!(app.side_tab(), SidePanelTab::Files);
 }
 
 #[test]

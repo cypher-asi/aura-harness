@@ -144,7 +144,17 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   first.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
-  tabbed panel bar draws its tabs with these.
+  tabbed panel bar draws its tabs with these. A tab is exactly as tall as
+  the icon buttons in its bar: in the desktop every labelled tab box, icon
+  tab and `*`, `⤢` or `✕` box in a bar is one `Row::height`, the
+  `icon_button_side` square, on one top edge
+  (`chrome/tests/side_bar.rs`). The terminal draws in whole cells, so the
+  closest match there is the same match: tabs and icons all sit on the
+  bar's one label row between the same frame lines
+  (`renderer/header/tests/side_bar.rs`). The side panel's bar labels
+  FILES, REPO, TRACE and TASKS in full and draws PROCESSES as an icon tab
+  (`Icon::Activity`) so they fit; see the STYLEGUIDE's side panel bar for
+  why that tab, and for the 42-column right column the desktop opens.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
   every foldable `ListHeading`, every item row with the fold chevron,
@@ -225,6 +235,16 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   halfway between the levels, in `faint` (`muted` while the object
   works, `error` while it fails). Level names are in `secondary` at the
   left, kept on screen while panning.
+  Each object holds its work as slots (`slots.rs`), one row each under
+  its subtitle, at most `SLOTS_SHOWN` and a `+N more` row: an agent's
+  failed merges and open tasks, the runner's running then waiting
+  merges, main's landed commits newest first. A slot is a chip in
+  `muted` mixed toward the background, with its state's glyph (`◐`
+  running, `●` waiting, `✓` landed, `✗` failed) and its label.
+  `motion.rs` moves a slot whose work changed objects with
+  `FoldMotion` (`FOLD`, cubic ease-out), from where it was drawn to
+  where it is laid out; the desktop keeps frames coming while one
+  moves (`App::swarm_animating`).
 
 ## Decisions
 - A plan the agent writes shows as a plan card, not as a `create_plan`
@@ -265,6 +285,12 @@ These were open questions, settled here. Change them here first.
   objects per level, so more runners need no change to it.
 - At most 12 archived agents are objects, the newest, after one
   `+N archived` object counting the rest.
+- Only slots that change objects move; objects reflow at once. A merge
+  seen for the first time starts from the task its agent finished in
+  the last two minutes (`HANDOFF`), else from its agent; a new task
+  appears in place, and nothing moves on the first layout after SWARM
+  opens. A failed merge goes back to its agent; a superseded one is
+  shown nowhere.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
@@ -314,7 +340,7 @@ These were open questions, settled here. Change them here first.
   `rows_that_fit`. `HeadingGap` stays for whoever needs it; nothing in
   the side panel does.
 - A row that folds what hangs under it (a member with subagents, a TASKS
-  plan or round, REPO's uncommitted changes, a SANDBOX folder) draws the
+  plan or round, REPO's uncommitted changes, a FILES folder) draws the
   heading's chevron, `fold_chevron` (`list_heading.rs`), in its own icon
   column: `Icon::FoldOpen`/`FoldClosed` in `icon_color`, hosted where the
   front end draws icons. A thread's message headers in INBOX draw it as
@@ -332,13 +358,29 @@ These were open questions, settled here. Change them here first.
   column. QUEUE's actions (Hold, Resume, Clear the history, an entry's
   Queue again, Run next, Cancel) and `← QUEUE` are Small buttons on lines
   of their own (`renderer/channel_queue/buttons.rs`), and only the
-  button's columns take the pointer. An entry's row ends in its actions
-  as Small buttons, with no `·` between them. MEMORY's `← MEMORY` is one
-  too.
-  An entry's buttons show once the pointer lights it, so one can land
-  under a pointer that has not moved: the app keeps the pointer's last
-  cell and hands the hover to that entry's own button after the frame
-  (`settle_queue_hover`); the wheel still leaves the hover alone.
+  button's columns take the pointer. MEMORY's `← MEMORY` is one too.
+- A QUEUE entry's row (RUS387) never shows its actions: the pointer only
+  lights the entry, so nothing covers the top right. Its actions (Queue
+  again, Let it run, Run next, Cancel, each where its state allows), then
+  Open agent and Open PR page where they apply, are the entry's
+  right-click menu, the app's one context menu (`MenuTarget::Merge`,
+  `app/apps/channels/queue_menu.rs`), so it looks and works as every
+  other row's. The menu keeps the merge's id, and the entry stays lit
+  under it, as a member's row does. The detail keeps its buttons.
+- The top right of a QUEUE entry is the code of the agent that pushed
+  it (`RUS376`), not its name (`rust-engineer #376`), against the row's
+  inset as RUS381 lined up the other code columns. It is the chat's
+  agent link (`agent_link_style`, a hand over it): a click opens the
+  agent in the main panel the way a code in the chat does
+  (`open_agent_link`). The detail's `Agent` fact names it by the same
+  code. A label the app can't resolve to an agent (another user's, or a
+  code it doesn't know) stays plain, as the queue gave it; no code is
+  guessed from a role and number, since registry prefixes are not
+  always the role's abbreviation. A narrow row drops the code.
+- In a terminal the same holds: a right click opens the same menu and
+  its keys work once it is open. No key opens it, since the panels take
+  no keys and letters go to the input; without a mouse an entry's detail
+  still has its actions as buttons.
 - KERNEL's kind, what and group columns (`renderer/record_panel.rs`,
   `fit_column`) stay in capitals: they are data columns, not headings.
   Only their status dot's gray moves to `icon_color`.
@@ -532,7 +574,7 @@ Decisions taken in the left panel:
 
 Done (RUS289): QUEUE and HISTORY's day headings are one row; QUEUE's
 actions, `← QUEUE` and MEMORY's back are `Button`s; MEMBERS, TASKS,
-REPO, SANDBOX and INBOX fold with the shared chevron; POLICIES, HOST,
+REPO, FILES and INBOX fold with the shared chevron; POLICIES, HOST,
 the process detail and QUEUE's documents head their sections as lists
 do; HOST's actions are `Button`s; REPO's strip is the tabs component.
 The choices are under Decisions. `renderer/tests/side_panel_design.rs`

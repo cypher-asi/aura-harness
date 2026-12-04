@@ -167,7 +167,7 @@ pub(super) fn fill_records(app: &mut App, tab: RecordsTab) -> List {
 /// Fill what the side panel's `tab` lists.
 fn side_rows(app: &mut App, tab: SidePanelTab, dir: &std::path::Path) {
     match tab {
-        SidePanelTab::Sandbox => {
+        SidePanelTab::Files => {
             for n in 0..ROWS {
                 std::fs::write(dir.join(format!("file{n:02}.rs")), "").unwrap();
             }
@@ -301,7 +301,7 @@ pub(super) fn fill_side(app: &mut App, tab: SidePanelTab, dir: &std::path::Path)
     side_rows(app, tab, dir);
     app.show_side_tab(tab);
     let highlight: fn(&App) -> Option<usize> = match tab {
-        SidePanelTab::Sandbox => |app| Some(app.sandbox().selected()),
+        SidePanelTab::Files => |app| Some(app.sandbox().selected()),
         SidePanelTab::Repo => |app| Some(app.repo_selected()),
         SidePanelTab::Processes => |app| Some(app.side.processes.selected),
         SidePanelTab::Trace => |app| Some(app.trace_feed().selected()),

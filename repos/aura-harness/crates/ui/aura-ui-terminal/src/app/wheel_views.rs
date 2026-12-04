@@ -238,7 +238,7 @@ impl App {
                 self.channels.member_scroll = self.wheel_list(list, scroll, delta.signum());
                 return;
             }
-            SidePanelTab::Sandbox => (WheelList::Sandbox, &mut self.side.sandbox_scroll),
+            SidePanelTab::Files => (WheelList::Sandbox, &mut self.side.sandbox_scroll),
             SidePanelTab::Repo => (WheelList::Repo, &mut self.repo.scroll),
             SidePanelTab::Processes => (WheelList::Processes, &mut self.side.processes.scroll),
             SidePanelTab::Trace => (WheelList::Trace, &mut self.side.trace_scroll),

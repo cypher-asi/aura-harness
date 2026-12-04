@@ -172,3 +172,70 @@ fn objects_say_what_they_are_doing() {
         "no queue yet"
     );
 }
+
+/// `a0`'s merges: one waiting, one running, one failed, two landed and
+/// one superseded.
+fn busy_queue() -> MergeQueueView {
+    let landed = |id: &str, day: u8| MergeEntryView {
+        merged: Some(format!("{id}sha")),
+        finished_at: Some(format!("2026-01-0{day}T00:00:00Z")),
+        ..entry(id, "A0", MergeStateView::Merged)
+    };
+    queue(vec![
+        entry("q7", "A0", MergeStateView::Queued),
+        entry("q6", "A0", MergeStateView::Running),
+        entry("q5", "A0", MergeStateView::Failed),
+        landed("q4", 2),
+        landed("q3", 1),
+        entry("q2", "A0", MergeStateView::Superseded),
+    ])
+}
+
+#[test]
+fn each_piece_of_work_sits_where_it_is_now() {
+    use super::super::slots::{SlotKey, SlotState};
+    let channel = channel(1, 0);
+    let queue = busy_queue();
+    let tasks = [
+        task("t1", "a0", TaskState::Open),
+        task("t2", "a0", TaskState::Running),
+        task("t3", "a0", TaskState::Completed),
+    ];
+    let model = build(&channel, Some(&queue), &tasks);
+    let keys = |key: ObjectKey| -> Vec<(SlotKey, SlotState)> {
+        let object = model.object(&key).unwrap();
+        object
+            .slots
+            .iter()
+            .map(|slot| (slot.key.clone(), slot.state))
+            .collect()
+    };
+    let entry = |id: &str| SlotKey::Entry(id.into());
+    assert_eq!(
+        keys(ObjectKey::Agent("a0".into())),
+        [
+            (entry("q5"), SlotState::Failed),
+            (SlotKey::Task("t2".into()), SlotState::Running),
+            (SlotKey::Task("t1".into()), SlotState::Waiting),
+        ],
+        "failed merges back with the agent, then its open tasks, running first"
+    );
+    assert_eq!(
+        keys(ObjectKey::Runner),
+        [
+            (entry("q6"), SlotState::Running),
+            (entry("q7"), SlotState::Waiting)
+        ]
+    );
+    assert_eq!(
+        keys(ObjectKey::Main),
+        [
+            (entry("q4"), SlotState::Merged),
+            (entry("q3"), SlotState::Merged)
+        ],
+        "newest landed first; superseded nowhere"
+    );
+    let main = model.object(&ObjectKey::Main).unwrap();
+    assert_eq!(main.slots[0].label, "q4sha aura/q4");
+    assert_eq!(main.slots[0].owner.as_deref(), Some("a0"));
+}
