@@ -63,9 +63,9 @@ pub struct StartedRunner {
     pub spec: RunnerSpec,
     /// The size it was asked for
     pub size: MachineSize,
-    /// Its node runs another aura build than the hub's cloud build: it
-    /// was found running, or the install failed
-    pub outdated: bool,
+    /// The hub's cloud build, when its node runs another: it was found
+    /// running, or the install failed
+    pub outdated: Option<String>,
 }
 
 impl CloudHub {
@@ -123,7 +123,7 @@ impl CloudHub {
                 op: "queue runner start",
                 message: e.to_string(),
             })?;
-        tracing::info!(machine = %machine.name, %size, outdated, "The merge queue runner is up");
+        tracing::info!(machine = %machine.name, %size, outdated = outdated.is_some(), "The merge queue runner is up");
         Ok(StartedRunner {
             machine,
             client,
@@ -208,8 +208,8 @@ impl CloudHub {
     }
 
     /// Claim the runner's `machine` with `git`; the token the hub calls
-    /// it with, and whether its node runs another build than the hub's
-    /// cloud build. A `quiet` machine (nothing runs on it yet) whose node
+    /// it with, and the hub's cloud build when its node runs another
+    /// ([`Self::runs_other_build`]). A `quiet` machine (nothing runs on it yet) whose node
     /// runs another aura than the hub's cloud build is given the hub's
     /// first and claimed again. When that install fails, it keeps its own.
     async fn claim_runner(
@@ -218,14 +218,14 @@ impl CloudHub {
         git: Option<GitClaim>,
         quiet: bool,
         boot: &BootReporter,
-    ) -> CloudResult<(BoxdToken, bool)> {
+    ) -> CloudResult<(BoxdToken, Option<String>)> {
         let (claimed, token) = self.fleet.claim_machine(machine, git.clone()).await?;
         if !quiet {
             let outdated = self.runs_other_build(claimed.build.as_deref()).await;
             return Ok((token, outdated));
         }
         let Some(binary) = self.build_to_install(claimed.build.as_deref()).await else {
-            return Ok((token, false));
+            return Ok((token, None));
         };
         let installed = self
             .fleet
@@ -239,12 +239,12 @@ impl CloudHub {
         Ok((token, outdated))
     }
 
-    /// Whether a node that says it runs `build` runs another than the
-    /// hub's cloud build; `false` when the hub has none.
-    async fn runs_other_build(&self, build: Option<&str>) -> bool {
+    /// The hub's cloud build, when a node that says it runs `build` runs
+    /// another; `None` when the hub has none.
+    async fn runs_other_build(&self, build: Option<&str>) -> Option<String> {
         self.hub_build()
             .await
-            .is_some_and(|hub| build != Some(hub.as_str()))
+            .filter(|hub| build != Some(hub.as_str()))
     }
 
     /// The plan of `repo`'s runner: the size the org's quota allows, the

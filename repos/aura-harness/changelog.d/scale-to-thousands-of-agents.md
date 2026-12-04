@@ -29,3 +29,10 @@
   the members its leads run.
 - `git_ship` is no longer cut off by the 120-second limit on a tool call, since its
   pre-ship check can run for longer.
+
+##### Fixed
+
+- The merge queue's cloud runner moves onto each new hub build as soon as no run is under
+  way there. Before, after one upgrade it stayed on its old build for 6 hours, however many
+  newer builds the app was restarted on. The 6 hours now apply only to retrying a build
+  that didn't take.

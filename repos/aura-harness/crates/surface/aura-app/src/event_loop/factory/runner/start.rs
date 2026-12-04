@@ -8,7 +8,6 @@ use aura_engine_cloud::hub::CloudHub;
 use aura_engine_cloud::BootReporter;
 use aura_exec_merge_queue::runner::RunnerLink;
 use aura_exec_merge_queue::Origin;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::{info, warn};
@@ -97,7 +96,7 @@ impl RunnerHook {
     /// Link the hub's queue to the runner that just `started`. One the
     /// user stopped while it started is stopped again.
     async fn link_to(&self, cloud: &Arc<CloudHub>, started: StartedRunner, job: &PollJob) {
-        info!(machine = %started.machine.name, size = %started.size, outdated = started.outdated, "The merge queue lands on its cloud runner");
+        info!(machine = %started.machine.name, size = %started.size, outdated = started.outdated.is_some(), "The merge queue lands on its cloud runner");
         let agents = Arc::clone(&job.agents);
         let fill = Arc::new(move |origin: &Origin| fill_origin(&agents, origin));
         let link = RunnerLink::new(
@@ -122,7 +121,7 @@ impl RunnerHook {
         let rates = aura_engine_cloud::cost::CostModel::from_config(cloud.config())
             .rates()
             .clone();
-        self.outdated.store(started.outdated, Ordering::SeqCst);
+        *super::lock(&self.outdated) = started.outdated;
         *lock(&self.drain) = super::update::Drain::default();
         self.show(|shown| shown.started(machine, started.size, &rates));
         *slot = Some(link);

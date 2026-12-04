@@ -99,7 +99,7 @@ Every timer, in one place:
 | `SILENT_AFTER` / `IDLE_AFTER` / `RUN_AFTER` | 3 min / 5 min / 3 h 15 min | `factory/runner/supervisor.rs` | Trouble signals |
 | `RECYCLES`, `RECYCLE_WAIT` | 2, 5 min each | same | Then hand back to the app |
 | `CLOUD_AGAIN_AFTER` | 1 h | same | Runner tried again |
-| `UPGRADE_EVERY`, drain hold | 6 h, 2 min | `supervisor.rs`, `update.rs` | Busy runner drained, then recycled |
+| `UPGRADE_EVERY`, drain hold | 6 h, 2 min | `supervisor.rs`, `update.rs` | Busy runner drained, then recycled; once per hub build, the 6 h only for a build that didn't take |
 | Runner GitHub scan | 5 min | `runner/scan.rs` `RUNNER_SCAN_EVERY` | Open PRs only |
 
 Every external call already has a time limit. The wait that is too
