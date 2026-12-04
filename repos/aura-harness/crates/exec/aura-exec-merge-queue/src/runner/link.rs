@@ -16,9 +16,11 @@
 //!   runner is unreachable (with a fallback) or stopped, and the lease
 //!   still has to expire first. When the runner answers again, the hub
 //!   hands the lease back between entries, with its queue.
-//! - One name per entry: the hub's. Each push the runner gets carries the
-//!   hub's id, and each poll has the runner rename a waiting entry it
-//!   knows by another ([`RunnerLink::match_ids`]).
+//! - One name per entry: the runner's (`docs/merge-queue-roadmap.md`
+//!   §2.2). A push the hub sends takes the id the runner answers with
+//!   ([`RunnerLink::forward`]); one queued while the runner was away
+//!   waits under a provisional hub id, and every mirror gives each entry
+//!   the runner's ([`crate::QueueState::mirror`]).
 //! - The runner's run shows as testing on the hub, marked `tested_by`
 //!   ([`crate::QueueState::mirror`]), and is never recovered or counted
 //!   as the hub's own run. One whose head the target holds, still
@@ -143,8 +145,11 @@ impl RunnerLink {
         &self.lease
     }
 
-    /// Queue `request`: in the hub's queue, then in the runner's. A runner
-    /// that can't be reached gets it on a later poll.
+    /// Queue `request`: in the hub's queue, then in the runner's, and
+    /// under the runner's id for it on both. A runner that can't be
+    /// reached gets it on a later poll (and finds it on the remote
+    /// itself, [`super::BranchIntake`]); it waits under a provisional id
+    /// of the hub's until the next mirror names it.
     ///
     /// # Errors
     /// The hub's queue can't be saved; the push is not queued then.
@@ -153,14 +158,19 @@ impl RunnerLink {
         if self.is_stopped() {
             return Ok(enqueued);
         }
-        let named = super::EnqueueRequest {
-            id: Some(enqueued.id().clone()),
-            request,
+        let (branch, head) = (request.push.branch.clone(), request.push.head.clone());
+        let answer = match self.api.enqueue(&request.into()).await {
+            Ok(answer) => answer,
+            Err(error) => {
+                tracing::warn!(%error, %branch, "The merge queue runner didn't take a push; it is sent again");
+                return Ok(enqueued);
+            }
         };
-        if let Err(error) = self.api.enqueue(&named).await {
-            tracing::warn!(%error, branch = %named.request.push.branch, "The merge queue runner didn't take a push; it is sent again");
-        }
-        Ok(enqueued)
+        let named = self.local.take_name(&branch, &head, &answer.id).await?;
+        Ok(match named {
+            crate::Naming::Same | crate::Naming::Taken => renamed(&enqueued, answer.id),
+            crate::Naming::Fixed | crate::Naming::Clash => enqueued,
+        })
     }
 
     /// Make a change by hand. A hold or a resume is the hub's queue's to
@@ -273,7 +283,6 @@ impl RunnerLink {
         };
         self.match_pause(&page).await;
         self.resend(&page).await;
-        self.match_ids(&page).await;
         self.settle_landed().await;
         Poll {
             state: LinkState::Runner,
@@ -398,41 +407,10 @@ impl RunnerLink {
             if entry.status != MergeStatus::Queued || known(&entry) {
                 continue;
             }
-            let named = super::EnqueueRequest {
-                request: request_of(&entry),
-                id: Some(entry.id.clone()),
-            };
-            if let Err(error) = self.api.enqueue(&named).await {
+            if let Err(error) = self.api.enqueue(&request_of(&entry).into()).await {
                 tracing::warn!(%error, entry = %entry.id, "Could not send an entry to the merge queue runner");
                 return;
             }
-        }
-    }
-
-    /// Have the runner name its waiting entries as the hub does: send it
-    /// the hub's record of each one it knows under another id, which it
-    /// takes in under the hub's id ([`crate::QueueState::import`]).
-    /// Entries queued before the hub named them, or whose name was taken
-    /// there, agree within a poll or two.
-    async fn match_ids(&self, page: &RunnerPage) {
-        let ours = self.local.entries().await;
-        let misnamed: Vec<MergeEntry> = ours
-            .into_iter()
-            .filter(|entry| entry.status == MergeStatus::Queued)
-            .filter(|entry| {
-                page.entries.iter().any(|theirs| {
-                    theirs.status == MergeStatus::Queued
-                        && theirs.branch == entry.branch
-                        && theirs.head == entry.head
-                        && theirs.id != entry.id
-                })
-            })
-            .collect();
-        if misnamed.is_empty() {
-            return;
-        }
-        if let Err(error) = self.api.handoff(misnamed).await {
-            tracing::warn!(%error, "Could not give the runner the hub's entry ids; tried again next poll");
         }
     }
 
@@ -479,6 +457,15 @@ pub enum StopError {
     /// The runner's queue couldn't be taken in
     #[error("the runner's queue couldn't be taken in: {0}")]
     Queue(QueueError),
+}
+
+/// `enqueued`, under the runner's id `id`.
+fn renamed(enqueued: &Enqueued, id: crate::EntryId) -> Enqueued {
+    match enqueued {
+        Enqueued::Added(_) => Enqueued::Added(id),
+        Enqueued::Updated(_) => Enqueued::Updated(id),
+        Enqueued::Duplicate(_) => Enqueued::Duplicate(id),
+    }
 }
 
 /// The push `entry` lands.

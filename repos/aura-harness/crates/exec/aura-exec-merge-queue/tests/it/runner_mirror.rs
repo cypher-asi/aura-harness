@@ -1,8 +1,8 @@
 //! What the QUEUE tab reads while a cloud runner lands: the hub's
 //! mirror of the runner's queue. The runner's run under test shows as
-//! testing, with when it started; the runner names entries as the hub
-//! does, even ones it had under its own ids; and a push while its branch
-//! is under test is one entry, not two.
+//! testing, with when it started; the hub names entries as the runner
+//! does, even ones it queued on its own; and a push while its branch is
+//! under test is one entry, not two.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -44,7 +44,7 @@ impl RunnerApi for Scripted {
     }
     async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
         let mut state = self.state.lock().unwrap();
-        let enqueued = state.enqueue_as(request.request.clone(), request.id.as_ref(), Utc::now());
+        let enqueued = state.enqueue(request.request.clone(), Utc::now());
         Ok(EnqueueAnswer::from(&enqueued))
     }
     async fn page(&self, _finished: usize) -> Result<RunnerPage, RunnerError> {
@@ -133,8 +133,8 @@ fn open(branch: &str, id: &str, status: MergeStatus) -> (String, String, MergeSt
     (branch.to_string(), id.to_string(), status)
 }
 
-/// One push queued before the hub named entries, the next through it:
-/// both end up named as the hub names them.
+/// One push each queue took on its own, the next through the hub: both
+/// end up named as the runner names them.
 async fn both_name_entries_alike(hub: &MergeQueue, runner: &Scripted, link: &RunnerLink) {
     hub.enqueue(push("aura/old", "o1")).await.unwrap();
     runner.with(|state| {
@@ -143,10 +143,14 @@ async fn both_name_entries_alike(hub: &MergeQueue, runner: &Scripted, link: &Run
     link.forward(push("aura/x", "x1")).await.unwrap();
     link.poll(10).await;
     let agreed = vec![
-        open("aura/old", "q1", MergeStatus::Queued),
-        open("aura/x", "q2", MergeStatus::Queued),
+        open("aura/old", "q15", MergeStatus::Queued),
+        open("aura/x", "q16", MergeStatus::Queued),
     ];
-    assert_eq!(ids_by_branch(&runner.entries()), agreed, "named as the hub");
+    assert_eq!(
+        ids_by_branch(&runner.entries()),
+        agreed,
+        "named as the runner"
+    );
     assert_eq!(ids_by_branch(&hub.entries().await), agreed);
 }
 
@@ -156,19 +160,23 @@ async fn the_runners_test_shows(hub: &MergeQueue, runner: &Scripted, link: &Runn
     let started = runner.state.lock().unwrap().claim_next(Utc::now()).unwrap();
     link.poll(10).await;
     let page = hub.page(10).await;
-    let testing = page.entries.iter().find(|e| e.id.as_str() == "q1").unwrap();
+    let testing = page
+        .entries
+        .iter()
+        .find(|e| e.id.as_str() == "q15")
+        .unwrap();
     assert_eq!(testing.status, MergeStatus::Running);
     assert_eq!(testing.started_at, started.started_at);
     assert_eq!(testing.tested_by.as_deref(), Some(OWNER));
     let said = waits(&page, "main", Utc::now());
     let line = |id: &str| said.get(&EntryId::new(id)).cloned();
     assert_eq!(
-        line("q1").as_deref(),
+        line("q15").as_deref(),
         Some("being built and tested on the cloud runner")
     );
     assert_eq!(
-        line("q2").as_deref(),
-        Some("next, after q1 finishes testing")
+        line("q16").as_deref(),
+        Some("next, after q15 finishes testing")
     );
 }
 
@@ -182,9 +190,9 @@ async fn the_tab_shows_the_runners_test_under_one_id_per_entry() {
     link.forward(push("aura/old", "o2")).await.unwrap();
     link.poll(10).await;
     let both = vec![
-        open("aura/old", "q1", MergeStatus::Running),
-        open("aura/x", "q2", MergeStatus::Queued),
-        open("aura/old", "q3", MergeStatus::Queued),
+        open("aura/old", "q15", MergeStatus::Running),
+        open("aura/x", "q16", MergeStatus::Queued),
+        open("aura/old", "q17", MergeStatus::Queued),
     ];
     assert_eq!(ids_by_branch(&runner.entries()), both);
     assert_eq!(ids_by_branch(&hub.entries().await), both);
@@ -196,18 +204,23 @@ async fn the_tab_shows_the_runners_test_under_one_id_per_entry() {
             note: "landed".to_string(),
             pr: None,
         };
-        state.finish(&EntryId::new("q1"), merged, Utc::now());
+        state.finish(&EntryId::new("q15"), merged, Utc::now());
     });
     link.poll(10).await;
     let landed = hub.entries().await;
-    let q1 = landed.iter().find(|e| e.id.as_str() == "q1").unwrap();
-    assert_eq!(q1.status, MergeStatus::Merged);
+    let q15 = landed.iter().find(|e| e.id.as_str() == "q15").unwrap();
+    assert_eq!(q15.status, MergeStatus::Merged);
 }
 
 #[tokio::test]
 async fn the_runners_live_feed_reaches_the_hubs_under_its_ids_and_wakes_the_poll() {
     let (_dir, hub, runner, link) = linked().await;
-    link.forward(push("aura/x", "x1")).await.unwrap();
+    let queued = link.forward(push("aura/x", "x1")).await.unwrap();
+    assert_eq!(
+        queued.id().as_str(),
+        "q15",
+        "the agent hears the runner's id"
+    );
     let (send, events) = tokio::sync::mpsc::channel(8);
     *runner.live.lock().unwrap() = Some(events);
     let (_, mut heard) = hub.feed().subscribe();
@@ -231,10 +244,10 @@ async fn the_runners_live_feed_reaches_the_hubs_under_its_ids_and_wakes_the_poll
         let got = heard.recv().await.unwrap();
         assert_eq!(
             (got.id.as_str(), got.kind),
-            ("q1", build),
-            "under the hub's id"
+            ("q15", build),
+            "under the runner's id, which the hub's entry took"
         );
-        let marks = hub.feed().marks(&EntryId::new("q1"));
+        let marks = hub.feed().marks(&EntryId::new("q15"));
         assert_eq!(marks.len(), 1, "the hub marks the step");
         cancel.cancel();
     };
