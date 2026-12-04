@@ -142,7 +142,8 @@ impl Shell {
             ),
         };
         // After the UI is rendered: it measures prose with these fonts.
-        self.painter.paint(&view);
+        self.input_slides
+            .paint(&mut self.painter, &view, front, now);
         if let Some(lift) = front.tui.notice_lift() {
             self.painter.lift_notice(&view, lift);
         }

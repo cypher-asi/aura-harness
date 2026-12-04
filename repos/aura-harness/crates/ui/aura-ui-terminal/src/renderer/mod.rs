@@ -34,6 +34,7 @@ mod hud;
 mod images;
 mod inbox;
 mod input;
+mod input_slot;
 mod list_drawer;
 mod markdown;
 mod member_tooltip;
@@ -173,6 +174,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.clear_shell_areas();
         let panels = (layout.swarm, layout.chat_column[0], layout.right);
         let chat = render_content_panels(frame, panels, app, &themes);
+        app.set_input_slot(input_slot::input_slot(app, &layout.chat_column, chat));
         if let Some(dock) = layout.dock {
             shell::dock::render(frame, dock, app, theme);
         }
