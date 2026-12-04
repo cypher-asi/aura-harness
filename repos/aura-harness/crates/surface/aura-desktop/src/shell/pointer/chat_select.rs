@@ -4,8 +4,11 @@
 //! whole text, and holding the drag above or below the chat scrolls it a
 //! row each tick. The selection is held as places in the chat's doc
 //! ([`Selection`]), so it stays on its text as the chat scrolls, and
-//! copying reads the doc. A selection in the grid and one in the chat
-//! never stand together.
+//! copying reads the doc. Letting go of the button copies what the drag
+//! (or a double or triple click) took, as a selection of the grid's cells
+//! is copied, and a right click opens the chat's text menu, whose Copy
+//! copies it again. A selection in the grid, the input's and one in the
+//! chat never stand together.
 
 use super::super::Shell;
 use super::DOUBLE_CLICK;
@@ -46,6 +49,8 @@ impl Shell {
         self.pointer.chat_select.last = Some((now, at, count));
         let tab = self.tabs.front_mut();
         tab.tui.clear_selection();
+        // Ctrl+C copies what was selected last.
+        tab.tui.clear_input_selection();
         let (Some(mark), Some(view)) = (self.painter.chat().mark_at(at), tab.tui.chat_view())
         else {
             self.pointer.chat_select.held = None;
@@ -136,15 +141,29 @@ impl Shell {
             .filter(|(first, last)| first != last)
     }
 
+    /// The text of the chat's selection in the tab in front, if any.
+    pub(super) fn chat_selection_text(&self) -> Option<String> {
+        let tab = self.tabs.front();
+        (self.pointer.chat_select.held.as_ref())
+            .filter(|(id, _)| *id == tab.id)
+            .zip(tab.tui.chat_view())
+            .and_then(|((_, selection), view)| selection.text(&view.doc))
+    }
+
+    /// Copy what was selected last: the input's text (Ctrl+A), else the
+    /// chat's. Returns whether anything was.
+    pub(in crate::shell) fn copy_selection(&mut self) -> bool {
+        if self.tabs.front_mut().tui.copy_input_selection() {
+            self.dirty = true;
+            return true;
+        }
+        self.copy_chat_selection()
+    }
+
     /// Copy the chat's selection, if text of it is selected. Returns
     /// whether it was.
     pub(in crate::shell) fn copy_chat_selection(&mut self) -> bool {
-        let tab = self.tabs.front();
-        let text = (self.pointer.chat_select.held.as_ref())
-            .filter(|(id, _)| *id == tab.id)
-            .zip(tab.tui.chat_view())
-            .and_then(|((_, selection), view)| selection.text(&view.doc));
-        let Some(text) = text else {
+        let Some(text) = self.chat_selection_text() else {
             return false;
         };
         self.tabs.front_mut().tui.copy_chat_text(text);

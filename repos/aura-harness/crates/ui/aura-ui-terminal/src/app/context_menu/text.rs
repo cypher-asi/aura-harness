@@ -1,0 +1,177 @@
+//! The text menu: one right-click menu for text, shared by every place
+//! that holds some. It offers what can be done with text there, each item
+//! enabled only when it applies; another place gets it by adding a
+//! [`TextTarget`].
+//!
+//! - In the input box (and a sign-in or integration prompt typed there):
+//!   Cut, Copy, Paste and Select all. Cut and Copy need a selection, and
+//!   a masked input (a password, a code, a secret key) never gives its
+//!   text to them. Paste is always on: the clipboard is read only once it
+//!   is picked, and an empty one says so. Select all needs text that is
+//!   not all selected already.
+//! - In the chat: Copy, of what was selected when the menu opened. The
+//!   selection is kept in the menu's target because every key drops the
+//!   screen's selection before the menu sees it.
+//!
+//! A right click on a web link in the chat still copies the link, and on
+//! a row of a list opens the row's own menu; the text menu is what a
+//! right click on text opens otherwise.
+
+use super::{ContextMenu, MenuItem, MenuTarget};
+use crate::app::agent_views::input_is_prompt_answer;
+use crate::app::{contains, App, AppState, Pane, Selection};
+use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Position;
+
+/// What a text menu was opened on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TextTarget {
+    /// The input box: Cut, Copy, Paste and Select all
+    Input,
+    /// The chat: Copy, of what was selected when it opened
+    Chat(Option<ChatCopy>),
+}
+
+/// What of the chat a text menu copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ChatCopy {
+    /// A selection of the screen's cells, put back and copied after the
+    /// next frame
+    Grid(Selection),
+    /// Text the front end selected in the chat it draws itself
+    Text(String),
+}
+
+/// What a text menu's `item` reads.
+pub(super) const fn label(item: MenuItem) -> &'static str {
+    match item {
+        MenuItem::Cut => "Cut",
+        MenuItem::Copy => "Copy",
+        MenuItem::Paste => "Paste",
+        _ => "Select all",
+    }
+}
+
+impl App {
+    /// The items a text menu on `target` shows, and those of them that do
+    /// nothing there.
+    fn text_items(&self, target: &TextTarget) -> (Vec<MenuItem>, Vec<MenuItem>) {
+        let offers: Vec<(MenuItem, bool)> = match target {
+            TextTarget::Input => {
+                let copyable = self.input_selection().is_some() && !self.input_is_masked();
+                let all = self.input.text.is_empty() || self.input_all_selected();
+                vec![
+                    (MenuItem::Cut, copyable),
+                    (MenuItem::Copy, copyable),
+                    (MenuItem::Paste, true),
+                    (MenuItem::SelectAll, !all),
+                ]
+            }
+            TextTarget::Chat(copy) => vec![(MenuItem::Copy, copy.is_some())],
+        };
+        let disabled = (offers.iter())
+            .filter(|(_, enabled)| !enabled)
+            .map(|&(item, _)| item)
+            .collect();
+        (offers.into_iter().map(|(item, _)| item).collect(), disabled)
+    }
+
+    /// Open the text menu on `target` at `anchor`.
+    pub(in crate::app) fn open_text_menu(&mut self, target: TextTarget, anchor: Position) {
+        let (items, disabled) = self.text_items(&target);
+        self.hover = None;
+        self.context_menu =
+            Some(ContextMenu::new(MenuTarget::Text(target), items, anchor).with_disabled(disabled));
+    }
+
+    /// A right click in the chat the front end draws itself, at screen
+    /// cell `column`, `row`: the chat's text menu there, copying
+    /// `selected`, the text selected in it, if any.
+    pub fn open_chat_text_menu(&mut self, column: u16, row: u16, selected: Option<String>) {
+        if !matches!(self.state(), AppState::Idle | AppState::Processing) {
+            return;
+        }
+        let copy = selected.filter(|text| !text.is_empty()).map(ChatCopy::Text);
+        self.open_text_menu(TextTarget::Chat(copy), Position::new(column, row));
+        self.ticks.redraw = true;
+    }
+
+    /// Run `item` of a text menu opened on `target`.
+    pub(super) fn run_text_item(&mut self, item: MenuItem, target: TextTarget) {
+        match (target, item) {
+            (TextTarget::Input, MenuItem::Cut) => {
+                self.cut_input_selection();
+            }
+            (TextTarget::Input, MenuItem::Copy) => {
+                self.copy_input_selection();
+            }
+            (TextTarget::Input, MenuItem::Paste) => self.request_paste(),
+            (TextTarget::Input, MenuItem::SelectAll) => self.select_all_input(),
+            (TextTarget::Chat(Some(ChatCopy::Grid(selection))), MenuItem::Copy) => {
+                self.select.selection = Some(selection);
+                self.select.copy_requested = true;
+                self.ticks.redraw = true;
+            }
+            (TextTarget::Chat(Some(ChatCopy::Text(text))), MenuItem::Copy) => {
+                self.copy_chat_text(text);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a menu may be open: any while the chat is idle or busy,
+    /// and the input's text menu while a prompt's answer is typed there.
+    pub(crate) fn context_menu_allowed(&self) -> bool {
+        if matches!(self.state(), AppState::Idle | AppState::Processing) {
+            return true;
+        }
+        input_is_prompt_answer(self.chat_state)
+            && (self.context_menu.as_ref())
+                .is_some_and(|menu| menu.target == MenuTarget::Text(TextTarget::Input))
+    }
+
+    /// A right click copies a link or opens a menu (see
+    /// `right_click_takes`), or opens the text menu of the input box or
+    /// the chat. Returns whether it did any of them.
+    pub(in crate::app) fn right_click(&mut self, column: u16, row: u16) -> bool {
+        let at = Position::new(column, row);
+        if self.right_click_takes(column, row) {
+            self.clear_selection();
+            self.hover = None;
+            return true;
+        }
+        if contains(self.areas.input, column, row) {
+            self.clear_selection();
+            self.open_text_menu(TextTarget::Input, at);
+            return true;
+        }
+        if self.panel_at(column, row) != Some(Pane::Chat) || self.on_notice(column, row) {
+            return false;
+        }
+        // The selection stays on screen while the menu is open.
+        let copy = (self.select.selection.clone())
+            .filter(|selection| !selection.is_empty())
+            .map(ChatCopy::Grid);
+        self.open_text_menu(TextTarget::Chat(copy), at);
+        true
+    }
+
+    /// The pointer while a prompt waits: the panels wait with it, but
+    /// the input's text menu works, opened by a right click in the box.
+    /// Returns whether the menu took the event.
+    pub(in crate::app) fn prompt_mouse(&mut self, mouse: MouseEvent) -> bool {
+        if !input_is_prompt_answer(self.chat_state) {
+            return false;
+        }
+        if self.context_menu.is_some() {
+            self.context_menu_mouse(mouse.kind, mouse.column, mouse.row);
+            return true;
+        }
+        let in_box = contains(self.areas.input, mouse.column, mouse.row);
+        if mouse.kind == MouseEventKind::Down(MouseButton::Right) && in_box {
+            self.open_text_menu(TextTarget::Input, Position::new(mouse.column, mouse.row));
+            return true;
+        }
+        false
+    }
+}

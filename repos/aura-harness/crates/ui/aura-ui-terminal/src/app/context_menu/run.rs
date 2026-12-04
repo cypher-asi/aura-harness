@@ -61,6 +61,10 @@ impl App {
         let Some(&item) = menu.items.get(menu.selected) else {
             return;
         };
+        if menu.is_disabled(item) {
+            self.context_menu = Some(menu);
+            return;
+        }
         match menu.target {
             MenuTarget::Archived(id) => {
                 if item == MenuItem::Restore {
@@ -77,6 +81,7 @@ impl App {
             MenuTarget::Project(key) => self.run_project_item(item, key),
             MenuTarget::Agent(id) => self.run_agent_item(item, id),
             MenuTarget::Integration(id) => self.run_integration_item(item, &id),
+            MenuTarget::Text(target) => self.run_text_item(item, target),
             target @ (MenuTarget::Vault | MenuTarget::VaultEntry(_)) => {
                 self.run_vault_item(item, target);
             }

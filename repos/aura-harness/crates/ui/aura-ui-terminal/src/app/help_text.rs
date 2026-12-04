@@ -48,7 +48,7 @@ pub(crate) const COMMANDS: [(&str, &str); 33] = [
 ];
 
 /// The keys.
-pub(crate) const KEYS: [(&str, &str); 21] = [
+pub(crate) const KEYS: [(&str, &str); 22] = [
     ("Enter / Shift+Enter", "Send / new line"),
     ("@path", "Attach a file or folder"),
     ("Ctrl+V", "Paste an image (or text)"),
@@ -61,10 +61,11 @@ pub(crate) const KEYS: [(&str, &str); 21] = [
     ("Ctrl+N", "New project (pick its folder)"),
     ("Shift+←/→", "Panel tabs, with nothing typed"),
     ("Nothing typed", "Keys work GRAPH, TIME, LOG, BENCH"),
-    ("Ctrl+X", "Chat panel full screen"),
+    ("Ctrl+A", "Select all the input's text"),
+    ("Ctrl+X", "Cut the selection, else full screen"),
     ("Alt+↑/↓/1..7 Alt+T", "Agent, app, thinking level"),
     ("Click / wheel", "Open a list's row / scroll it"),
-    ("Right-click", "A row's actions: fold, kill, run…"),
+    ("Right-click", "A row's actions; cut, copy, paste"),
     ("PgUp/PgDn Ctrl+Home/End", "Scroll chat, to end"),
     ("Ctrl+O", "Expand/collapse thinking & tools"),
     ("Click", "A summary, then a step's details"),

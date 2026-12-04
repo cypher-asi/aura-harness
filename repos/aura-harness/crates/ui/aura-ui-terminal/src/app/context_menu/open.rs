@@ -11,6 +11,15 @@ impl App {
         self.context_menu.as_ref()
     }
 
+    /// Close the open context menu, as a press elsewhere does, for a
+    /// front end that takes the press itself. Returns whether one was
+    /// open.
+    pub fn close_context_menu(&mut self) -> bool {
+        let open = self.context_menu.take().is_some();
+        self.ticks.redraw |= open;
+        open
+    }
+
     /// Record where the context menu was drawn this frame.
     pub(crate) fn set_context_menu_area(&mut self, area: Rect) {
         if let Some(menu) = self.context_menu.as_mut() {
@@ -72,6 +81,9 @@ impl App {
             MenuItem::VaultCopy => "Copy value…",
             MenuItem::VaultRekey => "Rekey vault…",
             MenuItem::VaultBack => "Back to integrations",
+            item @ (MenuItem::Cut | MenuItem::Copy | MenuItem::Paste | MenuItem::SelectAll) => {
+                super::text::label(item)
+            }
         }
     }
 

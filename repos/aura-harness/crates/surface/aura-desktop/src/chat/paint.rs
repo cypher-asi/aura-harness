@@ -57,7 +57,7 @@ pub struct ChatCanvas<'a> {
 const FLASH_MARGIN: f32 = 6.0;
 const FLASH_ALPHA: u8 = 48;
 /// How opaque the shade under selected text is.
-const SELECTION_ALPHA: u8 = 80;
+pub(super) const SELECTION_ALPHA: u8 = 80;
 
 /// Paints the chat, keeping each block's quads and layouts.
 #[derive(Default)]

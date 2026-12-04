@@ -122,7 +122,7 @@ fn list_row(
             heading.edit = app
                 .group_rename()
                 .filter(|rename| rename.id == *id)
-                .map(|rename| rename.edit.clone());
+                .map(|rename| rename.heading_edit());
             ListRow::Heading(heading)
         }
     }

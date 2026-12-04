@@ -4,7 +4,7 @@
 //! long composition takes rows of its own and the box grows and scrolls
 //! to hold it. A masked prompt never shows it.
 
-use crate::app::{AppState, Composing};
+use crate::app::Composing;
 use crate::App;
 use std::ops::Range;
 
@@ -19,8 +19,8 @@ pub(super) struct Spliced {
 
 /// `display`, the text as drawn with `before` of its chars before the
 /// cursor, with what `app`'s input method composes set in at the cursor.
-pub(super) fn splice(app: &App, command: bool, display: String, before: usize) -> Spliced {
-    let composing = app.input_composing().filter(|_| !masked(app, command));
+pub(super) fn splice(app: &App, display: String, before: usize) -> Spliced {
+    let composing = app.input_composing().filter(|_| !app.input_is_masked());
     match composing {
         Some(composing) => set_in(&display, before, composing),
         None => Spliced {
@@ -52,16 +52,6 @@ fn set_in(display: &str, before: usize, composing: &Composing) -> Spliced {
         before: start + caret,
         composing: Some(start..start + chars),
     }
-}
-
-/// Whether the input is shown masked, a dot per character.
-fn masked(app: &App, command: bool) -> bool {
-    !command
-        && match app.state() {
-            AppState::LinkCode | AppState::LoginPassword => true,
-            AppState::IntegrationInput => app.integration_input_is_secret(),
-            _ => false,
-        }
 }
 
 /// Of the chars `row` of the text as drawn (its first and its end), those

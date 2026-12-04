@@ -34,7 +34,8 @@
 //!
 //! While the heading's name is being edited in place ([`HeadingEdit`]),
 //! the typed text is drawn as typed in place of the label, with the cell
-//! at the caret lit, and no count or button.
+//! at the caret lit, what is selected in the selection's colors, and no
+//! count or button.
 //!
 //! ```text
 //!  ▾  ACTIVE                 3
@@ -46,6 +47,7 @@
 use super::button::Button;
 use super::copy_button::CopyButton;
 use super::list_row::{fill_style, icon_lead, truncate_record_info, CellState, StatusIcon};
+use super::text_selection::selected_spans;
 use crate::design::{self, NAME_COLUMN, ROW_INSET};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
@@ -76,6 +78,8 @@ pub struct HeadingEdit {
     pub text: String,
     /// The caret, a byte offset into `text` on a char boundary
     pub caret: usize,
+    /// The selected bytes of `text`, drawn in the selection's colors
+    pub selection: Option<std::ops::Range<usize>>,
 }
 
 /// A heading over the list items under it.
@@ -392,9 +396,12 @@ fn edit_row(
     let caret_style = Style::default()
         .fg(theme.colors.background)
         .bg(theme.colors.foreground);
-    spans.push(Span::styled(before, text));
+    let selection = edit.selection.as_ref();
+    let at = caret - before.len();
+    spans.extend(selected_spans(&before, at, selection, text, theme));
+    let after_at = caret + under.len().min(edit.text.len() - caret);
     spans.push(Span::styled(under, caret_style));
-    spans.push(Span::styled(after, text));
+    spans.extend(selected_spans(&after, after_at, selection, text, theme));
     padded(spans, width, fill)
 }
 

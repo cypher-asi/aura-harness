@@ -44,6 +44,9 @@ pub struct InputRow {
     /// The character of what is typed the row starts at, not counting
     /// characters being composed
     pub start: usize,
+    /// Bytes of the row's text that are selected (Ctrl+A), shaded as a
+    /// selection of the chat's text is
+    pub selected: Option<Range<usize>>,
 }
 
 impl InputRow {
