@@ -1,5 +1,13 @@
 //! Text as the terminal draws it: control characters made visible, and
-//! lines hard-wrapped to the view.
+//! lines wrapped to the view.
+//!
+//! Code keeps [`hard_wrap`], character by character under its gutter.
+//! Prose and a run's output use [`hang_wrap`]: rows break after
+//! whitespace, a path separator (`/`, `\`) or `::`, by character only
+//! when one word is wider than the row, and each row after the first is
+//! indented under the start of the line's text (a hanging indent), so a
+//! wrapped line reads as one. [`row_count`] counts the same rows without
+//! building them, so measuring and drawing always agree.
 
 use super::super::text::display_width;
 use ratatui::text::{Line, Span};
@@ -53,4 +61,217 @@ pub(super) fn hard_wrap<'a>(line: Line<'a>, width: usize, indent: &str) -> Vec<L
     }
     rows.push(Line::from(current));
     rows
+}
+
+/// Display width of the whitespace `text` starts with.
+pub(super) fn leading_width(text: &str) -> usize {
+    text.chars()
+        .take_while(|c| c.is_whitespace())
+        .map(|c| c.width().unwrap_or(0))
+        .sum()
+}
+
+/// How far the rows after the first of `text` are indented in a view
+/// `width` wide: under its text, past its leading whitespace, but at
+/// most half the width, so every row still has room to make progress.
+pub(super) fn hanging_indent(text: &str, width: usize) -> usize {
+    leading_width(text).min(width / 2)
+}
+
+/// Call `on_start` with the byte offset of each row of `text` after the
+/// first, for a first row `first` columns wide and the rest `rest` wide.
+/// Whitespace at a break is left at the end of the row before it, so a
+/// row after the first starts at its first word.
+fn each_row_start(text: &str, first: usize, rest: usize, mut on_start: impl FnMut(usize)) {
+    let mut room = first.max(1);
+    let (mut pos, mut row_start, mut used) = (0, 0, 0);
+    // Where the row may break last: right after a break point in it
+    let mut point: Option<usize> = None;
+    let mut at_row_start = false;
+    let mut seen_word = false;
+    while let Some(c) = text[pos..].chars().next() {
+        let next = pos + c.len_utf8();
+        if at_row_start {
+            if c.is_whitespace() {
+                pos = next;
+                continue;
+            }
+            at_row_start = false;
+            row_start = pos;
+            on_start(pos);
+        }
+        let width = c.width().unwrap_or(0);
+        if used + width > room && used > 0 {
+            // The part after the break point is laid out again on the
+            // new row, so it breaks there too when it is still too wide.
+            // Whitespace that doesn't fit is where the row breaks; a word
+            // too wide for a row of its own breaks where it overflows.
+            if !c.is_whitespace() {
+                let carried = point
+                    .filter(|point| *point > row_start)
+                    .filter(|point| word_width(&text[*point..]) <= rest.max(1));
+                pos = carried.unwrap_or(pos);
+            }
+            (used, room, point) = (0, rest.max(1), None);
+            (at_row_start, seen_word) = (true, false);
+            continue;
+        }
+        let double_colon = c == ':' && text[..pos].ends_with(':');
+        let breaks = if c.is_whitespace() {
+            seen_word
+        } else {
+            seen_word = true;
+            matches!(c, '/' | '\\') || double_colon
+        };
+        if breaks {
+            point = Some(next);
+        }
+        used += width;
+        pos = next;
+    }
+}
+
+/// Display width of the word `text` starts with: up to its first
+/// whitespace, or through its first path separator, where it could
+/// break again.
+fn word_width(text: &str) -> usize {
+    let mut width = 0;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            break;
+        }
+        width += c.width().unwrap_or(0);
+        if matches!(c, '/' | '\\') {
+            break;
+        }
+    }
+    width
+}
+
+/// Byte offsets where each row of `text` after its first starts, for a
+/// first row `first` columns wide and the rest `rest` wide.
+pub(super) fn row_starts(text: &str, first: usize, rest: usize) -> Vec<usize> {
+    let mut starts = Vec::new();
+    each_row_start(text, first, rest, |start| starts.push(start));
+    starts
+}
+
+/// How many rows [`row_starts`] lays `text` out in.
+pub(super) fn row_count(text: &str, first: usize, rest: usize) -> usize {
+    let mut rows = 1;
+    each_row_start(text, first, rest, |_| rows += 1);
+    rows
+}
+
+/// Rows of `text` led by `lead` columns of indent, in a view `width`
+/// wide, as [`lead_rows`] draws them.
+pub(super) fn lead_row_count(text: &str, lead: usize, width: usize) -> usize {
+    if lead + display_width(text) <= width {
+        return 1;
+    }
+    let indent = (lead + leading_width(text)).min(width / 2);
+    row_count(
+        text,
+        width.saturating_sub(lead),
+        width.saturating_sub(indent),
+    )
+}
+
+/// `text` led by `lead` columns of indent, wrapped to `width` with a
+/// hanging indent, each row's text in `style`.
+pub(super) fn lead_rows<'a>(
+    text: &str,
+    lead: usize,
+    width: usize,
+    style: ratatui::style::Style,
+) -> Vec<Line<'a>> {
+    let first = " ".repeat(lead);
+    if lead + display_width(text) <= width {
+        return vec![Line::from(vec![
+            Span::raw(first),
+            Span::styled(text.to_string(), style),
+        ])];
+    }
+    let indent = (lead + leading_width(text)).min(width / 2);
+    let starts = row_starts(
+        text,
+        width.saturating_sub(lead),
+        width.saturating_sub(indent),
+    );
+    let mut rows = Vec::with_capacity(starts.len() + 1);
+    let mut from = 0;
+    for (at, end) in starts.iter().copied().chain([text.len()]).enumerate() {
+        let pad = if at == 0 {
+            first.clone()
+        } else {
+            " ".repeat(indent)
+        };
+        let piece = text[from..end].trim_end().to_string();
+        rows.push(Line::from(vec![Span::raw(pad), Span::styled(piece, style)]));
+        from = end;
+    }
+    rows
+}
+
+/// How many rows [`hang_wrap`] breaks `line` into.
+pub(super) fn hang_row_count(line: &Line<'_>, width: usize) -> usize {
+    if line.width() <= width {
+        return 1;
+    }
+    let text: String = line.spans.iter().map(|span| &*span.content).collect();
+    let indent = hanging_indent(&text, width);
+    row_count(&text, width, width.saturating_sub(indent))
+}
+
+/// Break `line` into rows at most `width` columns wide at word and path
+/// boundaries, each row after the first indented under its text.
+pub(super) fn hang_wrap<'a>(line: Line<'a>, width: usize) -> Vec<Line<'a>> {
+    if line.width() <= width {
+        return vec![line];
+    }
+    let text: String = line.spans.iter().map(|span| &*span.content).collect();
+    let indent = hanging_indent(&text, width);
+    let starts = row_starts(&text, width, width.saturating_sub(indent));
+    let pad = " ".repeat(indent);
+    let mut rows: Vec<Line<'a>> = Vec::with_capacity(starts.len() + 1);
+    let mut current: Vec<Span<'a>> = Vec::new();
+    let mut ends = starts.iter().copied();
+    let mut end = ends.next().unwrap_or(text.len());
+    let mut offset = 0;
+    for span in line.spans {
+        let content = &*span.content;
+        let mut from = 0;
+        while offset + content.len() > end {
+            let cut = end - offset;
+            if cut > from {
+                current.push(Span::styled(content[from..cut].to_string(), span.style));
+            }
+            trim_row_end(&mut current);
+            rows.push(Line::from(std::mem::take(&mut current)));
+            current.push(Span::raw(pad.clone()));
+            from = cut;
+            end = ends.next().unwrap_or(text.len());
+        }
+        if content.len() > from {
+            current.push(Span::styled(content[from..].to_string(), span.style));
+        }
+        offset += content.len();
+    }
+    trim_row_end(&mut current);
+    rows.push(Line::from(current));
+    rows
+}
+
+/// Drop the whitespace a row ends with, where it broke.
+fn trim_row_end(row: &mut Vec<Span<'_>>) {
+    while let Some(last) = row.last_mut() {
+        let kept = last.content.trim_end().len();
+        if kept > 0 {
+            if kept < last.content.len() {
+                last.content = last.content[..kept].to_string().into();
+            }
+            return;
+        }
+        row.pop();
+    }
 }

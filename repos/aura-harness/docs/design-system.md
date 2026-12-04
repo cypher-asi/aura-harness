@@ -552,6 +552,26 @@ These were open questions, settled here. Change them here first.
   starts a full `FOLD` from where it is drawn, so nothing jumps; a
   slide past its `FOLD` is dropped before the frame is painted, so none
   is left part way. A terminal switches at once and keeps its layout.
+- A run's output (a merge over the chat, the merge runner's panel)
+  wraps at words and paths, never mid-word when a break point is on
+  the row: after whitespace, after `/` or `\`, and after `::`. A word
+  too wide for a row of its own breaks where it overflows. Each row
+  after a line's first starts under the line's text (a hanging indent:
+  the document's two columns plus the line's own leading spaces, at
+  most half the width), so a wrapped line reads as one
+  (`renderer/detail/wrap.rs`, `hang_wrap`). Records, processes,
+  threads and code keep their own wrapping.
+- Wrapping always follows the panel's width; the expand (maximize)
+  button doesn't turn it off. Expanding or restoring wraps the run
+  again at the new width once (each line measured once), and the view
+  stays on the line it showed: it scrolls by lines, not rows.
+- The footer's `N-M/total` counts lines, not screen rows, in both
+  panels: a line wrapped over three rows counts once, so the total is
+  the same at every width.
+- A merge over the chat opens at its top, its facts first. Scrolled to
+  its bottom it follows the run's output as it comes; scrolled up it
+  stays put and, while the merge runs, its footer adds `· N more below,
+  End follows`, as the merge runner's panel does.
 
 - Chat message rows (the **Message row** component): one group a run
   of messages from one author with no quiet longer than 10 minutes
