@@ -1,9 +1,10 @@
 use super::*;
 use crate::chrome::{Chrome, Model};
-use crate::geom::rgba;
+use crate::geom::{rgba, Color};
 use crate::grid::{Metrics, Palette};
+use crate::scene::Quad;
 use aura_ui_terminal::animation::{TabSwipe, TAB_SWIPE};
-use aura_ui_terminal::{ChatTab, Pane};
+use aura_ui_terminal::{ChatTab, Pane, TabStyle};
 use ratatui::layout::Rect;
 use ratatui::style::Color as TermColor;
 use std::time::{Duration, Instant};
@@ -16,6 +17,11 @@ const TABS: [PaneTab; 3] = [
 
 /// The chat bar with `TABS`, `active` shown and the accent at `accent`.
 fn chrome(active: usize, accent: Option<AccentSpan>) -> Chrome {
+    styled(active, accent, TabStyle::Full)
+}
+
+/// [`chrome`] with its tabs drawn in `style`.
+fn styled(active: usize, accent: Option<AccentSpan>, style: TabStyle) -> Chrome {
     let area = Rect::new(0, 0, 80, 30);
     let pane = PaneChrome {
         pane: Pane::Chat,
@@ -41,7 +47,9 @@ fn chrome(active: usize, accent: Option<AccentSpan>) -> Chrome {
             covered: false,
             origin: Point::new(6.0, 6.0),
             metrics: Metrics::new(14.0),
-            palette: Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber")),
+            palette: Palette::from_theme(
+                &aura_ui_terminal::Theme::by_name("cyber").with_tab_style(style),
+            ),
         },
         None,
     );
@@ -201,4 +209,88 @@ fn the_shown_tabs_label_is_lit_at_once() {
     };
     assert_eq!(ink(1), pen.palette.text, "the label leads the border");
     assert_eq!(ink(0), pen.palette.muted);
+}
+
+/// Every quad of each tab's box as drawn, with the ink of its label.
+fn boxes(chrome: &Chrome) -> Vec<(Vec<Quad>, Color)> {
+    let pen = chrome.pen(0.0).expect("a model");
+    let strip = strip(chrome);
+    strip
+        .labels
+        .iter()
+        .map(|label| {
+            let mut out = Vec::new();
+            let ink = strip.tab_box(&mut out, label.rect, (label.tab, None), &pen);
+            (out, ink)
+        })
+        .collect()
+}
+
+#[test]
+fn the_bottom_style_draws_only_each_boxs_bottom_line() {
+    let chrome = styled(1, Some(AccentSpan::on(1)), TabStyle::Bottom);
+    let pen = chrome.pen(0.0).expect("a model");
+    for ((quads, _), label) in boxes(&chrome).iter().zip(&strip(&chrome).labels) {
+        let rect = label.rect;
+        assert!(!quads.is_empty(), "a line under {:?}", label.tab);
+        for quad in quads {
+            #[allow(clippy::cast_precision_loss)]
+            let (y, h) = (quad.y as f32, quad.h as f32);
+            assert!(
+                (y - (rect.y + rect.height - pen.line)).abs() < 0.01 && (h - pen.line).abs() < 0.01,
+                "only the bottom stroke: {quad:?} in {rect:?}"
+            );
+        }
+    }
+    let strokes = accent_strokes(&chrome);
+    assert!(strokes[0].is_empty() && strokes[2].is_empty());
+    let rect = strip(&chrome).labels[1].rect;
+    assert_eq!(strokes[1].len(), 1, "the shown tab's bottom alone");
+    assert!((strokes[1][0].left - rect.x).abs() < 0.01);
+    assert!((strokes[1][0].right - (rect.x + rect.width)).abs() < 0.01);
+    let inks: Vec<Color> = boxes(&chrome).iter().map(|(_, ink)| *ink).collect();
+    assert_eq!(inks[1], pen.palette.text, "the label as in the full style");
+    assert_eq!(inks[0], pen.palette.muted);
+}
+
+#[test]
+fn the_bottom_style_swipes_along_the_bottom_line() {
+    let t0 = Instant::now();
+    let mut swipe = TabSwipe::rest(0, t0);
+    swipe.retarget(1, t0);
+    let chrome = styled(1, Some(swipe.span(t0 + ms(30))), TabStyle::Bottom);
+    let strokes = accent_strokes(&chrome);
+    let new = strip(&chrome).labels[1].rect;
+    assert_eq!(strokes[0].len(), 1, "the old box drains");
+    assert_eq!(strokes[1].len(), 1, "the new box fills");
+    assert!((strokes[1][0].left - new.x).abs() < 0.01);
+    assert!(strokes[1][0].right < new.x + new.width);
+}
+
+#[test]
+fn the_none_style_draws_no_lines_and_lights_the_shown_label() {
+    let chrome = styled(1, Some(AccentSpan::on(1)), TabStyle::Borderless);
+    let pen = chrome.pen(0.0).expect("a model");
+    let drawn = boxes(&chrome);
+    assert!(drawn.iter().all(|(quads, _)| quads.is_empty()), "{drawn:?}");
+    assert_eq!(
+        drawn[1].1, pen.palette.accent,
+        "the shown label in the accent"
+    );
+    assert_eq!(drawn[0].1, pen.palette.muted);
+    assert_eq!(drawn[2].1, pen.palette.muted);
+
+    // The pointer still shades a tab.
+    let strip = strip(&chrome);
+    let label = &strip.labels[0];
+    let mut out = Vec::new();
+    strip.tab_box(&mut out, label.rect, (label.tab, Some(label.tab)), &pen);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].color, rgba(pen.palette.hover));
+}
+
+#[test]
+fn the_full_style_outlines_every_box() {
+    let drawn = boxes(&chrome(1, Some(AccentSpan::on(1))));
+    assert!(drawn.iter().all(|(quads, _)| quads.len() >= 4), "{drawn:?}");
 }

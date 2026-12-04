@@ -6,7 +6,7 @@
 //! another palette is one more file beside `cyber.rs` and `day.rs` and an
 //! arm in [`Theme::by_name`], with no widget touched.
 
-use aura_ui::{Appearance, BorderPanel, PanelBorders, ThemeMode};
+use aura_ui::{Appearance, BorderPanel, PanelBorders, TabStyle, ThemeMode};
 use ratatui::style::Color;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +29,8 @@ pub struct Theme {
     /// Whether each top-level panel draws its border lines, as the user
     /// chose
     pub borders: PanelBorders,
+    /// How the panels' tabs are drawn, as the user chose
+    pub tab_style: TabStyle,
     /// Whether a panel body whose borders are off keeps the line along
     /// its bottom: the main panel's, while sections sit under it in the
     /// same column, so the first of them keeps the rule on its top
@@ -52,6 +54,7 @@ impl Theme {
             border_style: BorderStyle::Rounded,
             panel_borders: true,
             borders: PanelBorders::all(true),
+            tab_style: TabStyle::Full,
             body_bottom_rule: false,
             show_icons: true,
             animate_spinners: true,
@@ -60,23 +63,28 @@ impl Theme {
     }
 
     /// The theme for what the user chose: the cyber palette at night, the
-    /// day palette by day, with the panels' borders as chosen.
+    /// day palette by day, with the panels' borders and tabs as chosen.
     #[must_use]
     pub fn for_appearance(appearance: &Appearance) -> Self {
         let theme = match appearance.mode {
             ThemeMode::Night => Self::cyber(),
             ThemeMode::Day => Self::day(),
         };
-        theme.with_borders(appearance.borders)
+        theme
+            .with_borders(appearance.borders)
+            .with_tab_style(appearance.tab_style)
     }
 
     /// [`Self::for_appearance`], or the palette named `palette` when a run
-    /// asked for one (`--theme matrix`), with the borders as chosen. A
+    /// asked for one (`--theme matrix`), with the borders and tabs as
+    /// chosen. A
     /// name that is a mode (`day`, `dark`) gives that mode's palette.
     #[must_use]
     pub fn chosen(appearance: &Appearance, palette: Option<&str>) -> Self {
         match palette {
-            Some(name) => Self::by_name(name).with_borders(appearance.borders),
+            Some(name) => Self::by_name(name)
+                .with_borders(appearance.borders)
+                .with_tab_style(appearance.tab_style),
             None => Self::for_appearance(appearance),
         }
     }
@@ -222,6 +230,13 @@ impl Theme {
     pub const fn with_borders(mut self, borders: PanelBorders) -> Self {
         self.borders = borders;
         self.panel_borders = borders.main;
+        self
+    }
+
+    /// Set how the panels' tabs are drawn.
+    #[must_use]
+    pub const fn with_tab_style(mut self, style: TabStyle) -> Self {
+        self.tab_style = style;
         self
     }
 

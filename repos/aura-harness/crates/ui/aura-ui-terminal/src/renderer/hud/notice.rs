@@ -14,6 +14,7 @@ use super::super::columns::split_right_column;
 use super::super::text::display_width;
 use crate::app::{NoticeLift, NotificationType};
 use crate::components::{notice_fits, notice_layout, render_notice_box, NoticeBox};
+use crate::BorderPanel;
 use crate::{App, Theme};
 use ratatui::{
     buffer::{Buffer, Cell},
@@ -47,6 +48,8 @@ const LEAD: usize = 2;
 #[derive(Debug, Clone, Copy)]
 pub(in crate::renderer) struct NoticeBand {
     panel: Rect,
+    /// Which panel it is, whose border choice the notice's lines follow
+    kind: BorderPanel,
     rows: u16,
     /// How much of a row above `rows` the border is, for a front end that
     /// draws it by the pixel
@@ -114,9 +117,11 @@ fn max_rows(panel: Rect) -> u16 {
 /// the way, the last row it has passed.
 pub(in crate::renderer) fn notice_band(right: Option<Rect>, app: &mut App) -> Option<NoticeBand> {
     let (records, sandbox) = split_right_column(right, app);
-    let panel = sandbox
-        .or(records)
-        .filter(|&panel| notice_fits(LEAD, panel.width, max_rows(panel)));
+    let lowest = sandbox
+        .map(|panel| (panel, BorderPanel::Side))
+        .or(records.map(|panel| (panel, BorderPanel::Kernel)))
+        .filter(|&(panel, _)| notice_fits(LEAD, panel.width, max_rows(panel)));
+    let panel = lowest.map(|(panel, _)| panel);
     let need = panel
         .zip(app.notifications.visible())
         .map_or(0, |(panel, (text, _))| {
@@ -124,13 +129,14 @@ pub(in crate::renderer) fn notice_band(right: Option<Rect>, app: &mut App) -> Op
         });
     let lift = app.notifications.band(need);
     let by_pixel = app.host_chrome();
-    panel.map(|panel| {
+    lowest.map(|(panel, kind)| {
         let lift = lift.clamp(0.0, f32::from(max_rows(panel)));
         let whole = if by_pixel { lift.floor() } else { lift.round() };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let rows = whole as u16;
         NoticeBand {
             panel,
+            kind,
             rows,
             up: if by_pixel { lift - whole } else { 0.0 },
         }
@@ -192,18 +198,23 @@ fn lift_cells(buffer: &Buffer, lift: NoticeLift) -> impl Iterator<Item = Option<
 
 /// The panel's bottom border raised over its rows, the rows under it
 /// left to the panel's background, and the notice's box in them once the
-/// border is up, faded as far as it has come in.
+/// border is up, faded as far as it has come in. With the panel's border
+/// off (`Theme::borders`) neither the raised border nor the box's draws a
+/// line, and the words keep their cells.
 fn render_band(frame: &mut Frame, band: NoticeBand, app: &App, theme: &Theme) -> Option<Duration> {
     let border = band.border();
-    let rule = "─".repeat(usize::from(border.width.saturating_sub(2)));
+    let outlined = theme.borders.of(band.kind);
     frame.render_widget(Clear, band.area());
-    frame.buffer_mut().set_stringn(
-        border.x,
-        border.y,
-        format!("└{rule}┘"),
-        usize::from(border.width),
-        Style::default().fg(border_color(theme)),
-    );
+    if outlined {
+        let rule = "─".repeat(usize::from(border.width.saturating_sub(2)));
+        frame.buffer_mut().set_stringn(
+            border.x,
+            border.y,
+            format!("└{rule}┘"),
+            usize::from(border.width),
+            Style::default().fg(border_color(theme)),
+        );
+    }
     let notices = &app.notifications;
     let (text, kind) = notices.visible().filter(|_| notices.box_shown())?;
     let (icon, icon_color) = notice_icon(*kind, theme);
@@ -222,6 +233,7 @@ fn render_band(frame: &mut Frame, band: NoticeBand, app: &App, theme: &Theme) ->
             icon_color,
             text,
             border: border_color(theme),
+            outlined,
             scroll,
         },
         theme,

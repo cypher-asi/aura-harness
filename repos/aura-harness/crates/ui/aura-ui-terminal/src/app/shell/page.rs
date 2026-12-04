@@ -41,6 +41,8 @@ pub(crate) enum RowAction {
     AccountDetails,
     /// Day or night mode
     Night,
+    /// How the panels' tabs are drawn
+    TabStyle,
     /// One top-level panel's border lines
     PanelBorder(aura_ui::BorderPanel),
     /// Whether the terminal's font draws Carbon's icons
