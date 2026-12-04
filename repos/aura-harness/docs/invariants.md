@@ -490,6 +490,17 @@ Sanctioned `Command::new(...)` call sites:
 | [`crates/plugin/aura-plugin-hooks/src/engine/`](../crates/plugin/aura-plugin-hooks/src/engine/) | Lifecycle hook scripts (PreToolUse, PostToolUse, PermissionRequest, …) | Scrubbed env per §14; never touches `append_entry_*` or `ModelProvider`. |
 | [`crates/plugin/aura-plugin/src/mcp/client.rs`](../crates/plugin/aura-plugin/src/mcp/client.rs) | MCP server stdio JSON-RPC clients | Scrubbed env per §14; tool calls reaching models must still route through the kernel gateway. |
 
+Tests may spawn `git`, `gh` and `sh` anywhere, but the `Command::new` bands
+in `scripts/check_invariants.sh` tell tests apart by path only: a file
+under `tests/` or with `test` in its name. An inline `#[cfg(test)] mod
+tests` in a runtime file is not skipped. Put such tests in a tests file
+next to the module (`foo/tests.rs`) instead of adding the runtime file to
+an allowlist, which would also let its runtime code spawn the program.
+[`crates/engine/aura-engine-cloud/src/queue_runner/boot/tests.rs`](../crates/engine/aura-engine-cloud/src/queue_runner/boot/tests.rs)
+is one: it runs the runner's systemd install script under `sh` with fake
+`sudo`, while `boot.rs` only builds that script for the hub to run on the
+runner machine.
+
 ---
 
 ## 2. Every State Change For Agent A Passes Through Agent A's Kernel
