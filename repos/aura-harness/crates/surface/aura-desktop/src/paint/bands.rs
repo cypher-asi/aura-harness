@@ -38,8 +38,10 @@ pub(super) use rows::row_top;
 use super::bleed::Borders;
 use super::brush::{Brush, Row};
 use super::{Painted, Painter};
+use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;
 use crate::scene::{fill, Layers, RowCache};
+use crate::shapes::Side;
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
@@ -50,14 +52,27 @@ use std::ops::Range;
 /// Add to `cuts` the edges of the bands crossing screen row `y` and of
 /// the spans drawn over them, so each piece is inside a band or out of
 /// it, and covered or not.
-pub(super) fn cut_bands(cuts: &mut Vec<usize>, bands: &[ListBand], y: u16, len: usize) {
+pub(super) fn cut_bands(cuts: &mut Vec<usize>, bands: &[ListBand], y: u16, cells: &[Cell]) {
+    let len = cells.len();
     let before = cuts.len();
     let crosses = |band: &&ListBand| band.rows.contains(&y) || is_pinned_row(band, y);
     for band in bands.iter().filter(crosses) {
-        cuts.extend([
+        let (start, end) = (
             usize::from(band.columns.start),
             usize::from(band.columns.end),
-        ]);
+        );
+        cuts.extend([start, end]);
+        // An edge column holding its panel's border line is a piece of its
+        // own, so the fills beside it run on to the line
+        // (`Borders::within`).
+        if end - start > 2 {
+            if is_border(cells, start, Side::Right) {
+                cuts.push(start + 1);
+            }
+            if is_border(cells, end - 1, Side::Left) {
+                cuts.push(end - 1);
+            }
+        }
         for span in band.covered(y) {
             cuts.extend([usize::from(span.start), usize::from(span.end)]);
         }
@@ -67,6 +82,17 @@ pub(super) fn cut_bands(cuts: &mut Vec<usize>, bands: &[ListBand], y: u16, len: 
         cuts.sort_unstable();
         cuts.dedup();
     }
+}
+
+/// Whether the cell in column `col` of `cells` holds an upright line with
+/// nothing branching off it to the `inner` side: a panel's side border.
+fn is_border(cells: &[Cell], col: usize, inner: Side) -> bool {
+    let mut chars = cells.get(col).map(Cell::symbol).unwrap_or_default().chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    let cell = Rectangle::new(Point::new(0.0, 0.0), Size::new(1.0, 1.0));
+    crate::shapes::upright_line(c, cell, inner).is_some()
 }
 
 /// Whether screen row `y` is `band`'s pinned row, right under its rows.

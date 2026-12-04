@@ -116,3 +116,28 @@ async fn a_target_without_a_preship_check_ships_as_before() {
     assert!(shipped.preship.is_none());
     assert!(origin_has_work(&origin).await);
 }
+
+#[tokio::test]
+async fn a_preship_check_that_does_not_finish_lets_the_ship_go_on() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, _origin) = repo_with_bare_origin().await;
+    std::fs::create_dir_all(repo.join(".aura")).unwrap();
+    std::fs::write(repo.join(".aura/merge-queue.toml"), "preship = 'sleep 5'\n").unwrap();
+    git(&repo, &["add", "-A"]).await;
+    git(&repo, &["commit", "-qm", "slow check"]).await;
+    git(&repo, &["push", "-q", "origin", "HEAD:refs/heads/main"]).await;
+    git(&repo, &["fetch", "-q", "origin", "main"]).await;
+    let said = crate::git_tool::preship::check_preship_within(
+        &repo,
+        "main",
+        Duration::from_secs(20),
+        Duration::from_millis(200),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(said.contains("did not finish"), "{said}");
+    assert!(said.contains("timed out"), "{said}");
+}

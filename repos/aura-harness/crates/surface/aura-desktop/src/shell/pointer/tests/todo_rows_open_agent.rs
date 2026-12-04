@@ -8,7 +8,7 @@ use super::*;
 /// `#zode` open, coordinated by the seeded `a1`, with the member `RE37`
 /// (`re37`), and the coordinator's eight to-dos, the first given to
 /// `RE37`.
-fn channel_with_todos() -> Stage {
+pub(super) fn channel_with_todos() -> Stage {
     use aura_ui::events::{AgentSummary, ChannelSummary, TodoState, TodoView};
     use aura_ui_terminal::AgentsTab;
 
