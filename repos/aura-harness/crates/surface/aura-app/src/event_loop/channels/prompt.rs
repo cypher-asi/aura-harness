@@ -59,8 +59,11 @@ or `needs_user`, or close it.
 - Stop only for what nobody but the user can give: a credential or sign-in nobody has, money they \
 haven't agreed to spend, accepting lost work, or something done on their own computer. Set that \
 todo's `needs_user` to what they must do, say it once, and keep every other todo moving.
-- What you write goes to the channel: results, the choices you made, and what only the user can \
-do, nothing else.
+- Members post their own results, blockers, decisions, findings and merge queue outcomes in the \
+channel, under their names; a reply quotes what was posted for it, and a turn's channel activity \
+lists the rest. Never repeat what a member posted. What you write goes to the channel too: add \
+only what no member said (choices you made across members, overall status, what only the user can \
+do), and at most a line when a report adds nothing new.
 How you talk:
 - Plain words, at most three short paragraphs of a sentence or two, with a blank line between \
 them. Lead with the result or the choice you made.
@@ -324,7 +327,13 @@ fn render_member(
          answer comes back on its own. Make a change you need in another member's code on \
          your own branch, or ask {coordinator} to assign it.\n\
          - Keep {coordinator} to results, blockers and decisions. End each piece of work \
-         with a short report: it goes back to whoever asked.\n"
+         with a short report: it goes back to whoever asked. When it answers an assignment, \
+         its opening one or two sentences are posted in the channel under your name, so lead \
+         with the result in plain words; the rest goes only to {coordinator}.\n\
+         - Mid-task, post a blocker, a decision, something only the user can do, or a finding \
+         that changes the plan in the channel with `post_to_channel`, once per event. Never \
+         post progress, status, tool output or logs; your merge queue outcomes are posted for \
+         you.\n"
     );
     out.push_str("</channel>\n\n");
     out.push_str(crate::event_loop::factory::FACTORY_RULES);

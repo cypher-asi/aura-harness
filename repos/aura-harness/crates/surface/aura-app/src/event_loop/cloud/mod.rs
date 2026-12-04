@@ -430,6 +430,9 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
         hub.attach_traces(traces);
     }
     hub.set_current_owner(state.auth.owner());
+    hub.set_app_tools(Arc::new(super::channels::surface::ChannelHubTools::new(
+        &state.hub,
+    )));
     hub.set_plan_credentials(Arc::new(crate::cloud::plans::VaultPlans(Arc::clone(
         &state.auth,
     ))));
