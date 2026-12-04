@@ -21,6 +21,8 @@ mod context_menu;
 pub(crate) mod days;
 pub mod file_view;
 pub mod flow;
+mod fold_controls;
+pub use fold_controls::{FoldControl, FoldExtent, FoldKey, FoldRow};
 pub mod folder_picker;
 mod frame_notes;
 #[doc(hidden)]

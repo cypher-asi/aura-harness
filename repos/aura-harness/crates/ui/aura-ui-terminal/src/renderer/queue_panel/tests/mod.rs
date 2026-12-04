@@ -1,3 +1,4 @@
+mod folds;
 mod show_less;
 
 use crate::events::{QueuedItemView, UiCommand};

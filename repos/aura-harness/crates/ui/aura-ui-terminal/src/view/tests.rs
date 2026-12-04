@@ -262,6 +262,39 @@ fn heading_lines_count_each_rows_lines_and_keep_to_the_rows_on_screen() {
 }
 
 #[test]
+fn fold_rows_are_the_foldable_headings_and_the_items_with_the_fold_chevron() {
+    let theme = Theme::cyber();
+    let mut folder = item("src", CellState::Normal);
+    folder.icon = crate::components::fold_chevron(false, true, &theme);
+    let list = ListView {
+        rows: vec![
+            ListRow::Heading(ListHeading::foldable("Active", true)),
+            two_line("coordinator"),
+            ListRow::Heading(ListHeading::plain("Plain")),
+            ListRow::Item(folder),
+            ListRow::Heading(ListHeading::foldable("Yesterday", false).with_gap(HeadingGap::Above)),
+        ],
+        total: 5,
+        ..ListView::default()
+    };
+    let row = |line, label: &str, open| crate::FoldRow {
+        line,
+        label: label.to_owned(),
+        open,
+    };
+    assert_eq!(
+        list.fold_rows(20),
+        vec![
+            row(0, "Active", true),
+            row(4, "src", false),
+            row(6, "Yesterday", false)
+        ],
+        "a plain heading folds nothing; a gap row comes before the title"
+    );
+    assert_eq!(list.fold_rows(5).len(), 2, "off screen is left out");
+}
+
+#[test]
 fn a_hosted_items_one_column_icon_is_marked_and_a_terminals_is_not() {
     let theme = Theme::cyber();
     let list = |icons: bool| {

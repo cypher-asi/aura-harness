@@ -254,6 +254,10 @@ impl Body {
         self.draw(frame, &list.lines(self.rows.width, theme), scroll, theme);
         let heads = list.heading_lines(self.visible());
         app.shape_list_band(self.rows, heads, self.pinned);
+        // Every collapsible of every list, so a front end animates it.
+        let folds = list.fold_rows(self.visible());
+        let scope = (std::mem::discriminant(&tab), tab.label());
+        app.note_list_folds(scope, self.rows, &folds);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
                 frame.render_widget(Paragraph::new(line), row);

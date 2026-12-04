@@ -26,6 +26,8 @@ pub(crate) struct PanelLayout {
     pub(crate) wheel: super::wheel_views::WheelViews,
     /// The list pitch, and the lists drawn at it this frame
     pub(crate) list_bands: super::list_bands::ListBands,
+    /// The collapsibles drawn this frame
+    pub(crate) fold_controls: super::fold_controls::FoldControls,
 }
 
 impl Default for PanelLayout {
@@ -41,6 +43,7 @@ impl Default for PanelLayout {
             side_slide: None,
             wheel: super::wheel_views::WheelViews::default(),
             list_bands: super::list_bands::ListBands::default(),
+            fold_controls: super::fold_controls::FoldControls::default(),
         }
     }
 }

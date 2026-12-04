@@ -169,3 +169,48 @@ fn test_active_and_archived_end_in_how_many_members_they_hold() {
     let archived = heading_text(&rows, "ARCHIVED");
     assert!(archived.ends_with(" 1"), "REN9, folded: {archived:?}");
 }
+
+#[test]
+fn members_sections_and_days_are_recorded_as_collapsibles_with_their_state() {
+    use crate::{FoldControl, FoldExtent};
+    let mut app = archive_app();
+    let control = |app: &crate::App, rows: &[String], label: &str| -> FoldControl {
+        let y = rows
+            .iter()
+            .position(|row| row.contains(label))
+            .unwrap_or_else(|| panic!("no {label:?} in:\n{}", rows.join("\n")));
+        let x = rows[y].find(label).map(|at| rows[y][..at].chars().count());
+        let at = ratatui::layout::Position::new(
+            u16::try_from(x.unwrap_or(0)).unwrap(),
+            u16::try_from(y).unwrap(),
+        );
+        app.fold_control_at(at)
+            .unwrap_or_else(|| panic!("{label} is no collapsible"))
+    };
+    let rows = render_rows(&mut app, 140);
+    let active = control(&app, &rows, "ACTIVE");
+    let archived = control(&app, &rows, "ARCHIVED");
+    assert_eq!(active.extent, FoldExtent::Open);
+    assert_eq!(
+        archived.extent,
+        FoldExtent::Folded,
+        "ARCHIVED starts folded"
+    );
+    assert_ne!(active.key, archived.key);
+
+    app.toggle_members_section(true);
+    let rows = render_rows(&mut app, 140);
+    let opened = control(&app, &rows, "ARCHIVED");
+    assert_eq!(opened.key, archived.key, "the same collapsible");
+    assert_eq!(opened.extent, FoldExtent::Open);
+    assert_eq!(
+        control(&app, &rows, "EARLIER").extent,
+        FoldExtent::Open,
+        "its day"
+    );
+    assert!(
+        app.fold_control_at(ratatui::layout::Position::new(0, 0))
+            .is_none(),
+        "the header row folds nothing"
+    );
+}
