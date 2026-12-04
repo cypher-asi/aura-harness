@@ -43,7 +43,7 @@ pub(super) fn render_roster(
 /// gray `@`, the name and, at the far right, the muted abbreviation for
 /// each permanent agent. Markers and names share columns with the projects
 /// list, and abbreviations are laid out as its codes are
-/// ([`RowEnd::Code`]): left-aligned in a column as wide as the widest
+/// ([`RowEnd::Code`]): right-aligned in a column as wide as the widest
 /// one, one space from the edge, in the time color on the row's fill. A
 /// long name is cut first; a row that would leave the name fewer than
 /// four columns drops its abbreviation. The row under the pointer, and
