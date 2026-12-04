@@ -189,6 +189,19 @@ impl MergeQueueView {
             })
     }
 
+    /// The page `entry`'s external-link arrow opens: its PR, else its
+    /// branch on GitHub ([`Self::branch_url`]); `None` with neither.
+    #[must_use]
+    pub fn entry_page(&self, entry: &MergeEntryView) -> Option<String> {
+        let pr = entry
+            .pr
+            .as_deref()
+            .map(str::trim)
+            .filter(|pr| !pr.is_empty());
+        pr.map(str::to_string)
+            .or_else(|| self.branch_url(&entry.branch))
+    }
+
     /// The page of `branch` on github.com, under [`Self::web`]: `None`
     /// without a repo page, for an empty branch, or for one with a part
     /// that is no plain path segment.
@@ -265,6 +278,23 @@ pub fn parse_queue_action(url: &str) -> Option<(String, Option<String>)> {
 
 /// Links that are QUEUE actions, not pages, start with this.
 pub const QUEUE_ACTION_SCHEME: &str = "aura-queue:";
+
+/// Links that open a QUEUE entry's details in the app, not a page, start
+/// with this, then the entry's id.
+pub const ENTRY_DETAILS_SCHEME: &str = "aura-queue-entry:";
+
+/// The link that opens entry `id`'s details.
+#[must_use]
+pub fn entry_details_url(id: &str) -> String {
+    format!("{ENTRY_DETAILS_SCHEME}{id}")
+}
+
+/// The entry id a details link names, when `url` is one.
+#[must_use]
+pub fn parse_entry_details(url: &str) -> Option<&str> {
+    url.strip_prefix(ENTRY_DETAILS_SCHEME)
+        .filter(|id| !id.is_empty())
+}
 
 #[cfg(test)]
 mod tests {

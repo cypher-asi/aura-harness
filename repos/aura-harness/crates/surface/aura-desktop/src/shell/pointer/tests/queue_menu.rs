@@ -14,10 +14,27 @@ const TITLE: &str = "fix-lexer-rus37";
 /// merge it pushed, labelled by its name as the hub labels a local
 /// agent's merges.
 fn queue_with_a_waiting_merge() -> Stage {
-    use aura_ui::events::{
-        AgentSummary, ChannelCommand, ChannelSummary, MergeEntryView, MergeQueueView,
-        MergeStateView,
-    };
+    use aura_ui::events::{MergeEntryView, MergeQueueView, MergeStateView};
+    channel_queue_stage(MergeQueueView {
+        target: "main".into(),
+        entries: vec![MergeEntryView {
+            id: "q7".into(),
+            branch: format!("aura/{TITLE}"),
+            head: "a1b2c3d".into(),
+            agent: Some("rust-engineer #37".into()),
+            state: MergeStateView::Queued,
+            queued_at: "2026-12-01T12:00:00Z".into(),
+            ..MergeEntryView::default()
+        }],
+        ..MergeQueueView::default()
+    })
+}
+
+/// `#zode` open on its QUEUE tab, coordinated by the seeded `a1`, with
+/// the member `RE37` (`re37`, named `rust-engineer #37`), and `queue` as
+/// its repo's queue.
+pub(super) fn channel_queue_stage(queue: aura_ui::events::MergeQueueView) -> Stage {
+    use aura_ui::events::{AgentSummary, ChannelCommand, ChannelSummary};
     use aura_ui_terminal::{AgentsTab, SidePanelTab};
 
     let member = |id: &str, number: u32, code: &str| AgentSummary {
@@ -44,19 +61,7 @@ fn queue_with_a_waiting_merge() -> Stage {
         .shell
         .commands([UiCommand::Channel(ChannelCommand::SetMergeQueue {
             channel_id: "c1".into(),
-            queue: MergeQueueView {
-                target: "main".into(),
-                entries: vec![MergeEntryView {
-                    id: "q7".into(),
-                    branch: format!("aura/{TITLE}"),
-                    head: "a1b2c3d".into(),
-                    agent: Some("rust-engineer #37".into()),
-                    state: MergeStateView::Queued,
-                    queued_at: "2026-12-01T12:00:00Z".into(),
-                    ..MergeEntryView::default()
-                }],
-                ..MergeQueueView::default()
-            },
+            queue,
         })]);
     let tui = &mut stage.shell.tabs.front_mut().tui;
     tui.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelQueue));
@@ -93,6 +98,12 @@ fn point_at_the_entry(stage: &mut Stage) -> Position {
 /// the taller rows of the list under it.
 fn click_menu_item(stage: &mut Stage, label: &str) {
     let at = cell_of(stage, label).unwrap_or_else(|| panic!("{label} is drawn"));
+    click_over_lists(stage, at);
+}
+
+/// A left click on the cell at `at` of something drawn over the lists (a
+/// menu, a modal), pointed at by the grid's own rows, then a frame.
+pub(super) fn click_over_lists(stage: &mut Stage, at: Position) {
     let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
     let origin = stage.shell.metrics.origin(area, stage.shell.cols);
     let bar = tab_bar::height(&stage.shell.metrics);

@@ -45,6 +45,7 @@
 mod addressing;
 mod archive;
 mod drag;
+mod entry_modal;
 mod entry_panel;
 mod fold;
 pub(crate) mod folds;
@@ -62,6 +63,7 @@ mod runner_panel;
 mod side;
 mod welcome;
 
+pub(crate) use entry_modal::LIVE_RUN_SCHEME;
 pub(crate) use entry_panel::EntryPanel;
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
@@ -131,6 +133,8 @@ pub(crate) struct ChannelState {
     queue: queue::QueueState,
     /// What the merge over the chat drew, for the pointer and the clock
     entry_marks: entry_panel::EntryMarks,
+    /// The entry the details modal shows, while it is open
+    entry_modal: Option<entry_modal::EntryModal>,
     /// The HISTORY side tab: where it is, and its summaries
     history: history::HistoryState,
     /// A channel row pressed or dragged in the list, by channel id

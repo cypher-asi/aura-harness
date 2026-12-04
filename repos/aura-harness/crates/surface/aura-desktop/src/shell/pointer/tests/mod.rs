@@ -34,6 +34,7 @@ mod native_plan;
 mod native_sent;
 mod native_tokens;
 mod notice_folds;
+mod queue_details;
 mod queue_menu;
 mod queue_show_less;
 mod search_caret;
