@@ -380,6 +380,11 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.take_chat_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
+    // Only a front end that draws icon buttons as its own squares reads
+    // their marks; a terminal, icon font or not, shows the plain cells.
+    if !app.front_end_draws_icons() {
+        crate::components::clear_icon_button_marks(frame.buffer_mut());
+    }
 }
 
 /// Render the content panels (Swarm, Chat, Record, Sandbox) in the columns

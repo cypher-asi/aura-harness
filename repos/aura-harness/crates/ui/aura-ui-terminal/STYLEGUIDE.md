@@ -160,7 +160,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
     both in red. Other harness notes keep `* ` in `muted`.
 
   The red is `failure_color(theme)` (`renderer/mod.rs`), the one the
-  input's `■ Stop` is drawn in, never a red of its own. Any new way an
+  input's `■` stop button is drawn in, never a red of its own. Any new way an
   agent fails uses it and the same red dot.
 - **Waiting for sign-in**: an agent the model refused for its sign-in
   (a 401, or a 403 that isn't Cloudflare's) is paused, not failed: its
