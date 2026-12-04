@@ -170,7 +170,7 @@ pub(crate) use apps::HistoryKind;
 pub(crate) use apps::{
     entry_actions, queue_line_of, queue_row_lines, ChannelRow, ChannelWelcome, DayList,
     EntryAction, HistoryItem, InfoSection, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS,
-    CLEAR_HISTORY, HISTORY_ROWS, QUEUE_ROWS,
+    CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
@@ -296,6 +296,8 @@ pub enum AppState {
     ChannelForm,
     /// A plan the chat's plan card opened is shown over the screen
     ShowingPlan,
+    /// A QUEUE entry's details are shown over the screen
+    ShowingMergeEntry,
 }
 
 /// Main application struct managing UI state.

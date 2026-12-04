@@ -31,12 +31,13 @@ const OWNER: &str = "MQ";
 
 /// A merge's rows, each `room` columns wide, at `now` (Unix seconds),
 /// with `live` how its run does when the queue follows it; one under
-/// test is marked by `spinner` when it turns.
+/// test is marked by `spinner` when it turns. Where the front end draws
+/// icons (`icons`), the marker is centred across the icon column.
 pub(super) fn merge_lines(
     entry: &MergeEntryView,
     live: Option<&MergeLiveView>,
     (room, now): (usize, i64),
-    spinner: Option<&'static str>,
+    (spinner, icons): (Option<&'static str>, bool),
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     let stuck = live
@@ -51,7 +52,7 @@ pub(super) fn merge_lines(
         MergeStateView::Superseded => StatusDot::Off,
     };
     let (glyph, color) = crate::renderer::channel_queue::merge_marker(dot, spinner, theme);
-    let icon = StatusIcon::new(glyph, color);
+    let icon = StatusIcon::new(glyph, color).hosted(icons);
     let cell = cell_style(theme, CellState::Normal, content_text(theme));
     let mut lines = wrapped_list_row(room, 0, icon, &merge_text(entry, room), cell, None);
     let (said, bad) = match stuck {

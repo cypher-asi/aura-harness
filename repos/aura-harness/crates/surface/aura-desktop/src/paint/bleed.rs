@@ -11,6 +11,7 @@ use super::Painter;
 use crate::geom::{Point, Rectangle, Size};
 use crate::scene::Layers;
 use crate::shapes::{self, Side};
+use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 use std::ops::Range;
@@ -41,6 +42,25 @@ impl Borders {
             }
         }
         borders
+    }
+
+    /// These borders with the edges of `band` beside the piece `columns`
+    /// as well: a band's columns run from its panel's left border to its
+    /// right one, so a drawer under the chat, which is no pane of its
+    /// own, still has its rows' fills run on to its border lines. An edge
+    /// with no upright line keeps its half ([`Brush::bleed`]).
+    pub(super) fn within(self, band: Option<&ListBand>, columns: &Range<usize>) -> Self {
+        let Some(band) = band.filter(|band| band.columns.len() > 2) else {
+            return self;
+        };
+        let (left, right) = (
+            usize::from(band.columns.start),
+            usize::from(band.columns.end) - 1,
+        );
+        Self {
+            left: self.left.or((columns.start == left + 1).then_some(left)),
+            right: self.right.or((columns.end == right).then_some(right)),
+        }
     }
 
     /// These borders but the ones beside a cell of the prose `flow`,

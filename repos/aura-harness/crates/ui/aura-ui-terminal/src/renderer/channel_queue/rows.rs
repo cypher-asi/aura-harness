@@ -10,7 +10,9 @@
 //!    agent. Nothing covers it when the entry is lit: the entry's actions
 //!    are in its right-click menu and its detail, never on the row. A
 //!    narrow row drops the code;
-//! 2. the branch, a link to it on GitHub when the repo is there;
+//! 2. the branch, a link that opens the entry's details in a modal over
+//!    the screen, and at its right end a small arrow button that opens
+//!    the entry's PR, else its branch on GitHub, left out with neither;
 //! 3. its id, which other entries' rows name it by, then its state and
 //!    timing: `q855 · queued 3 minutes ago`, `in batch of 3 · 2
 //!    min`, `landed 5 minutes ago`, `failed 5 minutes ago · attempt 2`;
@@ -34,11 +36,13 @@ use crate::animation::AURA_WIDTH;
 use crate::app::agent_links::AGENT_LINK_SCHEME;
 use crate::app::{QueueLink, QUEUE_ROWS};
 use crate::components::{
-    cell_style, detail_row, list_primary, list_row, CellState, StatusDot, StatusIcon, ROW_INSET,
+    cell_style, detail_row, list_primary, list_row, Button, CellState, StatusDot, StatusIcon,
+    ROW_INSET,
 };
 use crate::design;
-use crate::events::{MergeEntryView, MergeQueueView, MergeStateView};
+use crate::events::{entry_details_url, MergeEntryView, MergeQueueView, MergeStateView};
 use crate::renderer::text::display_width;
+use crate::Icon;
 use crate::Theme;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
@@ -226,7 +230,7 @@ fn title_row(
     let cell = cell_style(theme, state, list_primary(theme));
     let end = fitting_end(ctx, (index, entry), (cell.bg, cell.time));
     let (glyph, color) = super::merge_marker(row_dot(entry), ctx.look.spinner, theme);
-    let icon = StatusIcon::new(glyph, color);
+    let icon = StatusIcon::new(glyph, color).hosted(ctx.look.icons);
     let room = ctx.width - end.width;
     let mut line = list_row(room, 0, icon, title(entry), cell, None);
     line.spans.extend(end.spans);
@@ -237,8 +241,13 @@ fn title_row(
     line
 }
 
-/// Row 2: the branch, underlined under the pointer when it opens on
-/// GitHub.
+/// The fewest columns of the branch row 2 keeps beside its arrow; a
+/// narrower row drops the arrow.
+const MIN_BRANCH: usize = 8;
+
+/// Row 2: the branch, underlined under the pointer, a click opening the
+/// entry's details over the screen; then, at the row's end, the arrow
+/// that opens its PR or else its branch on GitHub ([`arrow_end`]).
 fn branch_row(
     ctx: &RowCtx<'_>,
     (index, entry): (usize, &MergeEntryView),
@@ -247,27 +256,60 @@ fn branch_row(
 ) -> Line<'static> {
     let (bg, style) = muted(ctx.theme, state);
     let branch = entry.branch.trim();
-    let url = ctx.queue.branch_url(branch);
+    let id = entry.id.trim();
     let key = QueueLink::Entry(index, 1);
-    let hovered = url.is_some() && ctx.look.hovered_link == Some(key);
-    let line = detail_row(
-        ctx.width,
+    let hovered = !id.is_empty() && ctx.look.hovered_link == Some(key);
+    let end = arrow_end(ctx, (index, entry), bg);
+    let room = ctx.width - end.width;
+    let mut line = detail_row(
+        room,
         "",
         branch,
         (bg, design::link_style(style, hovered)),
         ctx.theme,
     );
-    if let Some(url) = url {
+    if !id.is_empty() {
         let width = line.spans.get(1).map_or(0, Span::width);
         links.push(RowLink {
             key,
             line: 1,
             x: LEAD,
             width,
-            url,
+            url: entry_details_url(id),
         });
     }
+    line.spans.extend(end.spans);
+    links.extend(end.links.into_iter().map(|link| RowLink {
+        line: 1,
+        x: room + link.x,
+        ..link
+    }));
     line
+}
+
+/// Row 2's right end: a small square arrow button (`Icon::Launch`) that
+/// opens the entry's PR, else its branch on GitHub
+/// ([`MergeQueueView::entry_page`]), lit under the pointer, then the
+/// row's inset. Nothing when there is neither page, or when the branch
+/// would keep fewer than [`MIN_BRANCH`] columns.
+fn arrow_end(ctx: &RowCtx<'_>, (index, entry): (usize, &MergeEntryView), bg: Option<Color>) -> End {
+    let mut end = End {
+        spans: Vec::new(),
+        width: 0,
+        links: Vec::new(),
+    };
+    let Some(url) = ctx.queue.entry_page(entry) else {
+        return end;
+    };
+    let key = QueueLink::Entry(index, 3);
+    let button = Button::square(Icon::Launch).with_hover(ctx.look.hovered_link == Some(key));
+    if LEAD + MIN_BRANCH + ROW_INSET + button.width() + ROW_INSET > ctx.width {
+        return end;
+    }
+    let fill = bg.map_or_else(Style::default, |bg| Style::default().bg(bg));
+    end.add_link(key, button.span(ctx.theme, ctx.look.icons, fill), url);
+    end.push(&" ".repeat(ROW_INSET), fill);
+    end
 }
 
 /// Why a failed or parked entry stopped, on one row: its first failing

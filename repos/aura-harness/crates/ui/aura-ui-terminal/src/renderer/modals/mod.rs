@@ -12,6 +12,7 @@ mod context;
 mod folder_picker;
 mod help;
 mod image;
+mod merge_entry;
 mod model_selector;
 mod plan;
 mod power;
@@ -47,6 +48,7 @@ pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme
         Some(ModalKind::Dialog(Dialog::ProjectInfo)) => project_info::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::ChannelForm)) => channel_form::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::Context)) => Some(context::render(frame, app, theme)),
+        Some(ModalKind::Dialog(Dialog::MergeEntry)) => Some(merge_entry::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::Plan)) => Some(plan::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::Image)) => image::render(frame, app, theme),
     };

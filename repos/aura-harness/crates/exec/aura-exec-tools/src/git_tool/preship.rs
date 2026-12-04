@@ -14,13 +14,18 @@
 //!   changes, and stops at the first failing test.
 //! - It runs with a timeout of its own, [`PRESHIP_TIMEOUT`], and dropping
 //!   it kills its process group.
+//! - Only the check's own verdict blocks the ship: a check that ran and
+//!   failed. One that times out, or can't be started or waited for, lets
+//!   the ship go on with a warning in its answer, since the queue still
+//!   checks every entry; a slow or broken machine doesn't stop an agent
+//!   from shipping (`docs/merge-queue-reliability.md`, Decisions).
 //! - [`OFF_ENV`]`=0` turns it off, for a machine that can't build.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use aura_exec_merge_queue::{preship_in, run_check_on, BASE_ENV, CONFIG_PATH};
-use tracing::info;
+use tracing::{info, warn};
 
 use super::executor::spawn_git;
 use super::GitToolError;
@@ -33,7 +38,8 @@ pub(super) const OFF_ENV: &str = "AURA_PRESHIP";
 const LOG_NAME: &str = "aura-preship.log";
 
 /// Run the pre-ship check the fetched `target` names on `workspace`'s
-/// branch: what it said when it passed, `None` when the target names none.
+/// branch: what it said when it passed or couldn't finish, `None` when
+/// the target names none.
 ///
 /// # Errors
 /// [`GitToolError::PreshipFailed`] when the check fails; a git error
@@ -42,6 +48,19 @@ pub(super) async fn check_preship(
     workspace: &Path,
     target: &str,
     timeout: Duration,
+) -> Result<Option<String>, GitToolError> {
+    check_preship_within(workspace, target, timeout, PRESHIP_TIMEOUT).await
+}
+
+/// [`check_preship`] with the check given `limit` to finish.
+///
+/// # Errors
+/// As [`check_preship`].
+pub(super) async fn check_preship_within(
+    workspace: &Path,
+    target: &str,
+    timeout: Duration,
+    limit: Duration,
 ) -> Result<Option<String>, GitToolError> {
     if std::env::var(OFF_ENV).is_ok_and(|set| set.trim() == "0") {
         return Ok(None);
@@ -60,15 +79,22 @@ pub(super) async fn check_preship(
     let log = Path::new(&git_dir).join(LOG_NAME);
     let env = [(BASE_ENV.to_string(), base)];
     let started = Instant::now();
-    let ran = run_check_on(&top, &command, PRESHIP_TIMEOUT, &log, &env).await;
+    let ran = run_check_on(&top, &command, limit, &log, &env).await;
     let secs = started.elapsed().as_secs();
     match ran {
         Ok(()) => {
             info!(%command, secs, outcome = "passed", "pre-ship check");
             Ok(Some(format!("`{command}` passed in {secs}s")))
         }
+        Err(failure) if !failure.exited => {
+            warn!(%command, secs, timed_out = failure.timed_out, reason = %first_line(&failure.reason), "pre-ship check did not finish; shipping anyway");
+            Ok(Some(format!(
+                "`{command}` did not finish ({}); shipped anyway, the merge queue checks it",
+                first_line(&failure.reason)
+            )))
+        }
         Err(failure) => {
-            info!(%command, secs, outcome = "failed", timed_out = failure.timed_out, "pre-ship check");
+            info!(%command, secs, outcome = "failed", "pre-ship check");
             Err(GitToolError::PreshipFailed {
                 command,
                 target: target.to_string(),
@@ -76,6 +102,11 @@ pub(super) async fn check_preship(
             })
         }
     }
+}
+
+/// The first line of `text`.
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or_default()
 }
 
 /// What `git rev-parse <arg>` prints, trimmed; it must succeed.

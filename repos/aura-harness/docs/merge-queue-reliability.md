@@ -335,6 +335,15 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
   warning. The queue still gates every landing, and a machine that can't
   build shouldn't stop an agent from shipping. Only a check that ran and
   failed blocks.
+- **The `preship` line waits for the builds**: the pre-ship code reached
+  main only with q978 (2026-12-04 15:20 UTC), and a hub or runner built
+  before it refuses the whole config file for the unknown key. Since
+  the file is read from main, the revert couldn't land through the
+  queue either. So the first ship makes the config reader tolerate keys
+  it doesn't know (refusing only near-typos) and makes a pre-ship that
+  times out non-blocking; the one-line `preship` change follows once
+  someone who can see the runner's and the app's builds confirms both
+  include q978.
 - **Broken main and direct pushes**: the queue's side is diagnosis
   (fix 2); stopping direct pushes is the user's call (fix 5).
 - **Conflicts** are not runner code: the queue already names the files.
