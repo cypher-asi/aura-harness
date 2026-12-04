@@ -47,6 +47,9 @@ pub struct FakeForge {
     /// Runs once, just before the next merge: someone pushes, or closes
     /// the PR, between the test and the merge
     before_merge: Mutex<Option<Hook>>,
+    /// While non-zero, each `pr` read takes one off and shows the PR as
+    /// it was last shown, as GitHub does for a few seconds after a push
+    pub stale_reads: AtomicUsize,
     /// PRs opened through `open_or_find`
     created: AtomicUsize,
     /// PR creations refused: no commits between the branch and its base
@@ -63,6 +66,7 @@ impl FakeForge {
             unavailable: AtomicBool::new(false),
             auto_merges: AtomicBool::new(true),
             before_merge: Mutex::default(),
+            stale_reads: AtomicUsize::new(0),
             created: AtomicUsize::new(0),
             refused: AtomicUsize::new(0),
         }
@@ -185,6 +189,11 @@ impl FakeForge {
                 pr.merge_commit = Some(pr.head.clone());
             }
         }
+        Self::shown(pr)
+    }
+
+    /// `pr` as it was last shown, without looking at origin again.
+    fn shown(pr: &FakePr) -> PullRequest {
         PullRequest {
             pr: PrRef {
                 number: pr.number,
@@ -299,6 +308,12 @@ impl Forge for FakeForge {
         }
         let mut prs = self.prs.lock().unwrap();
         let pr = prs.iter_mut().find(|pr| pr.number == number).unwrap();
+        // Reads hold the PR lock, so this load and store don't race.
+        let stale = self.stale_reads.load(Ordering::SeqCst);
+        if stale > 0 {
+            self.stale_reads.store(stale - 1, Ordering::SeqCst);
+            return Ok(Self::shown(pr));
+        }
         Ok(self.view(pr))
     }
 

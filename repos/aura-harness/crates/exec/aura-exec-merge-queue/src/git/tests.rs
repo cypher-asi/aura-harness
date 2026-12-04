@@ -53,3 +53,29 @@ async fn the_landing_commit_is_the_merge_that_took_a_head_in_or_the_head_itself(
         "the tip itself"
     );
 }
+
+#[tokio::test]
+async fn only_a_commit_the_queue_committed_is_made_by_the_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path();
+    git(top, &["init", "-q", "-b", "main"]);
+    let agents = commit(top, "an agent's");
+    ok(
+        top,
+        &["commit", "-q", "--allow-empty", "-m", "the queue's"],
+        TIMEOUT,
+    )
+    .await
+    .unwrap();
+    let queues = git(top, &["rev-parse", "HEAD"]);
+
+    assert!(made_by_queue(top, &queues, TIMEOUT).await);
+    assert!(
+        made_by_queue(top, &queues[..12], TIMEOUT).await,
+        "a short id"
+    );
+    assert!(!made_by_queue(top, &agents, TIMEOUT).await);
+    for not_one in ["", "HEAD", "--all", &"0".repeat(40)] {
+        assert!(!made_by_queue(top, not_one, TIMEOUT).await, "{not_one:?}");
+    }
+}
