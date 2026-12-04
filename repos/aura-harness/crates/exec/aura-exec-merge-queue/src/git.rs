@@ -1,5 +1,6 @@
 //! The queue's `git`: a closed set of subcommands, each run with a
-//! timeout and no terminal prompt.
+//! timeout and no prompt, neither on the terminal nor through an askpass
+//! program.
 //!
 //! This is a declared exception to the "every mutating git subprocess goes
 //! through the `GitExecutor`" rule (docs/invariants.md §1): the queue
@@ -180,6 +181,12 @@ fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // No prompt program either: git asks `GIT_ASKPASS`, then
+        // `core.askPass`, then `SSH_ASKPASS` before the terminal, and one
+        // nobody answers stalled a push for the whole timeout. Set but
+        // empty, it wins over the other two and means none, so a missing
+        // login fails at once ("could not read Username").
+        .env("GIT_ASKPASS", "")
         .env("GIT_COMMITTER_NAME", COMMITTER_NAME)
         .env("GIT_COMMITTER_EMAIL", COMMITTER_EMAIL)
         .env(

@@ -160,8 +160,10 @@ async fn without_a_token_git_cant_sign_in_and_the_queue_holds_saying_so() {
     let server = refusing_server();
     let integrator = integrator_on(&world, &server, None).await;
     // No token: git is left to its own config; with no helper it can't
-    // ask anyone, exactly as in the failed landings.
-    git(&world.hub, &["config", "--unset", "credential.helper"]);
+    // ask anyone, exactly as in the failed landings. An empty helper
+    // clears every helper git collected, the machine's global and system
+    // ones too, so a login a runner's own config holds is never sent.
+    git(&world.hub, &["config", "credential.helper", ""]);
 
     let hold = integrator
         .push_access()
@@ -172,6 +174,47 @@ async fn without_a_token_git_cant_sign_in_and_the_queue_holds_saying_so() {
         hold.reason,
         "GitHub login for the queue has expired: run `gh auth login`"
     );
+    let excerpt = hold.excerpt.unwrap_or_default();
+    assert!(excerpt.contains("could not read Username"), "{excerpt}");
+}
+
+#[tokio::test]
+async fn a_prompt_program_is_never_run_and_the_queue_holds_at_once() {
+    if !has_git() || pushes_rewritten() {
+        return;
+    }
+    let world = world();
+    let server = refusing_server();
+    let integrator = integrator_on(&world, &server, None).await;
+    git(&world.hub, &["config", "credential.helper", ""]);
+    // A prompt program that answers at once and says it was asked: git
+    // would run it before the terminal, as it runs a runner's
+    // `SSH_ASKPASS`, and one nobody answers stalls the push.
+    let asked = world.root.path().join("askpass-asked");
+    let askpass = world.root.path().join("askpass.sh");
+    std::fs::write(
+        &askpass,
+        format!("#!/bin/sh\necho \"$1\" >> '{}'\necho me\n", asked.display()),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&askpass, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    git(
+        &world.hub,
+        &["config", "core.askPass", &askpass.display().to_string()],
+    );
+
+    let hold = integrator
+        .push_access()
+        .await
+        .expect("the login is missing");
+
+    assert!(!asked.exists(), "the prompt program was run");
+    assert!(server.seen.lock().unwrap().is_empty(), "no login was sent");
+    assert_eq!(hold.reason, LOGIN_EXPIRED);
     let excerpt = hold.excerpt.unwrap_or_default();
     assert!(excerpt.contains("could not read Username"), "{excerpt}");
 }
