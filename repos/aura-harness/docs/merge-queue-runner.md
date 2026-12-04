@@ -191,7 +191,8 @@ there, and through the background start on a machine without systemd.
 The node is also the machine's watchdog on its runner
 (`handlers/cloud/queue_watchdog`): under systemd it pings the unit's
 watchdog every 20 s, and once a lease renewal (or claim) has waited
-6 minutes it stops the runner, keeping its spec and lease, and exits
+6 minutes it stops the runner, keeping its spec and lease but charging
+the running entry one attempt (`QueueRunner::stop_for_trouble`), and exits
 with 75 so systemd starts it again and the runner resumes, well before
 the lease expires. A node wedged as a whole stops pinging and systemd
 kills it after 2 minutes.
@@ -780,6 +781,7 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 |---|---|
 | Runner crashes mid-check | On restart it recovers its queue file: running entries go back in their place (charged one attempt, as today). Its lease is still its own (same owner id, kept on disk), so it goes on. |
 | Runner stopped on purpose mid-check (stop, restart, release, node SIGTERM, app quit) | The processor puts its run back uncharged before it ends (`processor/stop.rs`); git work under way (a merge or a landing) gets up to 20 s to finish first, checks are dropped at once. Only a stop that couldn't save that is charged, as a crash. |
+| Machine watchdog restarts the node (a lease call pending 6 minutes) | A recycle for trouble, not a planned stop: the runner stops through `QueueRunner::stop_for_trouble`, with the same 20 s grace for git work under way, and its running entry goes back charged one attempt, failing after three as after a crash. The spec and lease are kept, and systemd starts the node again. |
 | Runner crashed, killed or aborted mid-git (a fetch, a merge, a landing): git's `*.lock` files stay behind | The next processor clears them before it recovers the queue (`stale_locks.rs`), at its start and after a stall cut-off, once no git process works in the clone (from `/proc`, waiting up to 20 s; else it leaves them and logs the pid). Only locks unchanged since they were listed go, never `<git dir>/aura/`. The entry is charged only the crash's attempt and lands. Before, its next fetch failed it with "cannot lock ref", and a locked lease ref kept the runner from its lease. |
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |

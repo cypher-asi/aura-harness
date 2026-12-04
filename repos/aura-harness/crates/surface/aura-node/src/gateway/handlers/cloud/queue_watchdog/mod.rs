@@ -10,7 +10,7 @@
 //! process: every [`PING_EVERY`] it reads how long the runner's lease call
 //! under way has waited ([`QueueRunner::renewal_waited`]). Under
 //! [`RESTART_AFTER`] it pings systemd's watchdog; at it, it stops the
-//! runner ([`QueueRunner::stop`], a planned stop: the spec is kept and the
+//! runner ([`QueueRunner::stop_for_trouble`]: the spec is kept and the
 //! lease isn't given up) and exits with [`STALL_EXIT`], and systemd starts
 //! the node again.
 //!
@@ -35,9 +35,13 @@
 //!   the guard.
 //! - A runner slot taken (a start or restart under way, each within its
 //!   own time limit) or empty is healthy.
+//! - A watchdog restart uses up one of the running entry's attempts
+//!   (`docs/merge-queue-roadmap.md` §3.3): it is a recycle for trouble,
+//!   not a planned stop, so an entry whose run keeps stalling the lease
+//!   still fails after three, as after a crash.
 //!
 //! [`QueueRunner::renewal_waited`]: aura_exec_merge_queue::runner::QueueRunner::renewal_waited
-//! [`QueueRunner::stop`]: aura_exec_merge_queue::runner::QueueRunner::stop
+//! [`QueueRunner::stop_for_trouble`]: aura_exec_merge_queue::runner::QueueRunner::stop_for_trouble
 
 mod notify;
 #[cfg(test)]
@@ -60,6 +64,8 @@ pub(super) const STOP_LIMIT: Duration = Duration::from_secs(45);
 /// The node's exit status for a restart: `EX_TEMPFAIL`, a failure, so
 /// `Restart=on-failure` starts it again.
 pub(super) const STALL_EXIT: i32 = 75;
+/// What the entry the restart cut off says, charged one attempt.
+pub(super) const WHY: &str = "restarted by the machine watchdog: its lease renewal stalled";
 
 /// What the watchdog watches: the node's runner slot, a fake in tests.
 pub(super) trait Watched: Send + Sync {
@@ -67,7 +73,8 @@ pub(super) trait Watched: Send + Sync {
     /// `None` with no runner, or its slot taken.
     fn renewal_waited(&self) -> Option<Duration>;
 
-    /// Stop the hosted runner, keeping its spec and its lease.
+    /// Stop the hosted runner, keeping its spec and its lease, and charge
+    /// its running entry one attempt.
     fn stop_runner(&self) -> impl Future<Output = ()> + Send;
 }
 
@@ -83,7 +90,7 @@ impl Watched for HostedRunner {
     async fn stop_runner(&self) {
         let running = self.0.queue.lock().await.take();
         if let Some(running) = running {
-            running.stop().await;
+            running.stop_for_trouble(WHY).await;
         }
     }
 }

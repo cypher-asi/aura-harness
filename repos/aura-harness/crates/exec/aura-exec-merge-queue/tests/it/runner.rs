@@ -181,6 +181,36 @@ async fn planned_stops_mid_check_cost_no_attempt_and_the_entry_lands_once() {
 }
 
 #[tokio::test]
+async fn a_stop_for_trouble_mid_check_costs_one_attempt() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let go = world.root.path().join("go");
+    main_tests_with(
+        &world,
+        &format!("while [ ! -f \"{}\" ]; do sleep 0.05; done", go.display()),
+    );
+    let runner = start(&world).await;
+    runner
+        .enqueue(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    wait_for(&runner, "aura/a", MergeStatus::Running).await;
+    runner
+        .stop_for_trouble("restarted by the machine watchdog")
+        .await;
+    let attempts = wait_for(&runner, "aura/a", MergeStatus::Queued).await;
+    assert_eq!(attempts, 1, "a stop for trouble costs one attempt");
+
+    let runner = start(&world).await;
+    std::fs::write(&go, "").unwrap();
+    let attempts = wait_for(&runner, "aura/a", MergeStatus::Merged).await;
+    runner.stop().await;
+    assert_eq!(attempts, 2, "the watchdog's stop and the landing");
+}
+
+#[tokio::test]
 async fn the_cache_sits_next_to_the_worktree_where_queue_check_keeps_it() {
     if !has_git() {
         return;

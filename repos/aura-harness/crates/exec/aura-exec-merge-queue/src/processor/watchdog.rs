@@ -25,7 +25,10 @@
 //!   outside by [`super::MergeQueue::renewal_waited`]: the runner
 //!   machine's node restarts itself on a renewal pending 6 minutes
 //!   (`aura-node` `queue_watchdog`), before this cut-off and before the
-//!   lease runs out. This cut-off stays for nodes without systemd.
+//!   lease runs out. That restart stops the runner for trouble
+//!   (`QueueRunner::stop_for_trouble`), so it uses up one of the running
+//!   entry's attempts, as this cut-off does. This cut-off stays for nodes
+//!   without systemd.
 
 use std::sync::Mutex;
 use std::time::Duration;
