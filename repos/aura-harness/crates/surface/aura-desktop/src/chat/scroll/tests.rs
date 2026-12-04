@@ -1,6 +1,6 @@
 use super::*;
 use crate::grid::Metrics;
-use aura_ui_terminal::view::chat::ChatDoc;
+use aura_ui_terminal::view::chat::{BlockRole, ChatDoc};
 
 /// Blocks 1 to `roles.len()`, each of its role.
 fn chat_of(roles: &[BlockRole], anchor: Option<ChatAnchor>) -> HostedChat {
@@ -20,7 +20,6 @@ fn chat_of(roles: &[BlockRole], anchor: Option<ChatAnchor>) -> HostedChat {
         doc: ChatDoc { blocks },
         body: ratatui::layout::Rect::new(0, 0, 80, 20),
         text: ratatui::layout::Rect::new(10, 0, 60, 20),
-        room: 0,
         input: None,
         following: anchor.is_none(),
         anchor,
@@ -47,18 +46,17 @@ fn space() -> Spacing {
     Spacing::of(&Metrics::new(14.0))
 }
 
-/// A body 400 pixels tall, `room` of them kept blank while following.
-const fn scroll(slide: f32, room: f32) -> Scroll {
+/// A body 400 pixels tall.
+const fn scroll(slide: f32) -> Scroll {
     Scroll {
         top: 0.0,
         bottom: 400.0,
-        room,
         slide,
     }
 }
 
 fn placed(view: &HostedChat, slide: f32, height: f32) -> Vec<(u64, f32)> {
-    place(view, space(), scroll(slide, 0.0), &mut |_| height)
+    place(view, space(), scroll(slide), &mut |_| height)
 }
 
 /// The top of block `id` as placed.
@@ -68,8 +66,30 @@ fn top_of(placed: &[(u64, f32)], id: u64) -> Option<f32> {
         .find_map(|(at, top)| (*at == id).then_some(*top))
 }
 
+/// Where the last block placed ends, each block `height` tall.
+fn end_of(placed: &[(u64, f32)], height: f32) -> f32 {
+    placed.last().map(|(_, top)| top + height).unwrap()
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.01
+}
+
 #[test]
-fn a_jump_puts_its_block_at_the_top() {
+fn scrolled_to_the_top_the_first_block_is_on_the_body_top() {
+    let anchor = ChatAnchor {
+        block: 1,
+        rows: 0,
+        of: 4,
+    };
+    for height in [20.0, 50.0, 300.0] {
+        let placed = placed(&chat(40, Some(anchor)), 0.0, height);
+        assert_eq!(placed[0], (1, 0.0), "blocks {height} px tall");
+    }
+}
+
+#[test]
+fn a_jump_puts_its_block_a_gap_under_the_top() {
     let anchor = ChatAnchor {
         block: 5,
         rows: 0,
@@ -77,8 +97,7 @@ fn a_jump_puts_its_block_at_the_top() {
     };
     let view = chat(40, Some(anchor));
     let placed = placed(&view, 0.0, 50.0);
-    let space = space();
-    assert_eq!(placed[0], (5, space.pad / 2.0 + space.gap));
+    assert_eq!(placed[0], (5, space().gap), "the gap above it is its own");
 }
 
 #[test]
@@ -91,8 +110,8 @@ fn the_top_goes_into_a_block_as_far_as_the_rows_did() {
     let space = space();
     let unit = space.gap + 100.0;
     let placed = placed(&chat(40, Some(half)), 0.0, 100.0);
-    let top = space.pad / 2.0 - unit / 2.0 + space.gap;
-    assert!((placed[0].1 - top).abs() < 0.01, "{placed:?}");
+    let top = -unit / 2.0 + space.gap;
+    assert!(close(placed[0].1, top), "{placed:?}");
 }
 
 #[test]
@@ -108,7 +127,7 @@ fn the_slide_meets_the_next_row_without_a_jump() {
     };
     let slid = at(1, space.cell_h);
     let next = at(2, 0.0);
-    assert!((slid - next).abs() < 0.01, "{slid} then {next}");
+    assert!(close(slid, next), "{slid} then {next}");
     assert!(
         at(1, space.cell_h / 2.0) < at(1, 0.0),
         "a slide moves it up"
@@ -127,9 +146,21 @@ fn new_blocks_below_keep_the_view_still_until_it_follows() {
     assert_eq!(before, after, "a reply streaming below moves nothing");
 
     let following = placed(&chat(41, None), 0.0, 60.0);
-    let (last, top) = *following.last().unwrap();
-    assert_eq!(last, 41);
-    assert!((top + 60.0 + space().pad / 2.0 - 400.0).abs() < 0.01);
+    assert_eq!(following.last().unwrap().0, 41);
+    assert!(close(end_of(&following, 60.0), 400.0), "{following:?}");
+}
+
+#[test]
+fn following_a_long_chat_the_last_block_ends_on_the_body_bottom() {
+    for height in [7.0, 40.0, 130.0, 900.0] {
+        let placed = placed(&chat(40, None), 0.0, height);
+        assert_eq!(placed.last().unwrap().0, 40);
+        let end = end_of(&placed, height);
+        assert!(close(end, 400.0), "blocks {height} px tall end at {end}");
+        // The block above the first shown is off the top: at most the
+        // gap between them shows.
+        assert!(placed[0].1 <= space().gap, "the top is filled: {placed:?}");
+    }
 }
 
 #[test]
@@ -140,86 +171,46 @@ fn near_the_end_the_chat_sits_on_its_end_rather_than_leave_a_gap() {
         of: 30,
     };
     let placed = placed(&chat(40, Some(anchor)), 0.0, 20.0);
-    let (last, top) = *placed.last().unwrap();
-    assert_eq!(last, 40);
-    assert!((top + 20.0 + space().pad / 2.0 - 400.0).abs() < 0.01);
+    assert_eq!(placed.last().unwrap().0, 40);
+    assert!(close(end_of(&placed, 20.0), 400.0), "{placed:?}");
 }
 
 #[test]
-fn following_puts_the_latest_sent_message_at_the_top_with_the_reply_below() {
+fn a_short_chat_sits_on_the_body_top() {
     let space = space();
-    let view = exchange(10, None);
-    let placed = place(&view, space, scroll(0.0, 400.0 / 4.0), &mut |_| 40.0);
-    let head = space.pad / 2.0 + space.gap;
-    assert_eq!(placed[0], (11, head), "the sent message heads the view");
-    assert_eq!(
-        placed[1],
-        (12, head + 40.0 + space.gap),
-        "the reply under it"
-    );
-    assert_eq!(placed.len(), 2, "nothing above the sent message shows");
+    for view in [chat(2, None), exchange(0, None)] {
+        let placed = place(&view, space, scroll(0.0), &mut |_| 40.0);
+        assert_eq!(placed[0], (1, 0.0));
+        assert_eq!(placed[1], (2, 40.0 + space.gap));
+    }
 }
 
 #[test]
-fn the_sent_message_holds_still_until_the_reply_reaches_the_room_below() {
+fn an_empty_chat_places_nothing() {
+    assert!(placed(&chat(0, None), 0.0, 40.0).is_empty());
+}
+
+#[test]
+fn a_growing_reply_stays_flush_from_the_top_until_it_ends_on_the_bottom() {
     let space = space();
-    let room = 400.0 / 4.0;
-    let line = 400.0 - room;
-    let head = space.pad / 2.0 + space.gap;
-    let view = exchange(5, None);
-    let (mut still, mut followed) = (false, false);
+    let view = exchange(2, None);
+    let (mut short, mut long) = (false, false);
     for step in 1..120 {
         #[allow(clippy::cast_precision_loss)]
         let reply = step as f32 * 5.0;
-        let heights = &mut |block: &Arc<ChatBlock>| if block.id == 7 { reply } else { 40.0 };
-        let placed = place(&view, space, scroll(0.0, room), heights);
-        let reply_top = top_of(&placed, 7).expect("the reply shows");
-        let end = reply_top + reply;
-        let sent = top_of(&placed, 6);
-        let excess = head + 40.0 + space.gap + reply - line;
-        if excess.abs() < 0.01 {
-            continue;
-        }
-        if excess < 0.0 {
-            assert_eq!(sent, Some(head), "still while the reply is short");
-            still = true;
+        let heights = &mut |block: &Arc<ChatBlock>| if block.id == 4 { reply } else { 40.0 };
+        let placed = place(&view, space, scroll(0.0), heights);
+        let end = top_of(&placed, 4).expect("the reply shows") + reply;
+        let content = 3.0 * 40.0 + 3.0 * space.gap + reply;
+        if content < 400.0 {
+            assert_eq!(placed[0], (1, 0.0), "a short chat on the top");
+            assert!(close(end, content), "{end} for {content}");
+            short = true;
         } else {
-            assert!(
-                (end - line).abs() < 0.01,
-                "the end sits on the room line: {end}"
-            );
-            if let Some(sent) = sent {
-                let moved = head - sent;
-                assert!((moved - excess).abs() < 0.01, "up by the excess alone");
-            }
-            followed = true;
+            assert!(close(end, 400.0), "the end on the bottom: {end}");
+            assert!(placed[0].1 <= space.gap, "nothing blank above: {placed:?}");
+            long = true;
         }
     }
-    assert!(still && followed, "both sides of the crossover were seen");
-}
-
-#[test]
-fn a_short_chat_with_nothing_sent_sits_at_the_top() {
-    let space = space();
-    let view = chat(2, None);
-    let placed = place(&view, space, scroll(0.0, 400.0 / 4.0), &mut |_| 40.0);
-    assert_eq!(placed[0], (1, space.pad / 2.0));
-    assert_eq!(placed[1], (2, space.pad / 2.0 + 40.0 + space.gap));
-}
-
-#[test]
-fn scrolled_up_above_a_sent_message_at_the_top_keeps_its_place() {
-    let space = space();
-    let quarter = scroll(0.0, 400.0 / 4.0);
-    let following = place(&exchange(5, None), space, quarter, &mut |_| 40.0);
-    let anchor = ChatAnchor {
-        block: 5,
-        rows: 3,
-        of: 4,
-    };
-    let view = exchange(5, Some(anchor));
-    let placed = place(&view, space, quarter, &mut |_| 40.0);
-    assert_eq!(placed[0].0, 5, "the block above the sent message shows");
-    let (sent, head) = (top_of(&placed, 6).unwrap(), top_of(&following, 6).unwrap());
-    assert!(sent > head, "the sent message lower than following: {sent}");
+    assert!(short && long, "both sides of the crossover were seen");
 }

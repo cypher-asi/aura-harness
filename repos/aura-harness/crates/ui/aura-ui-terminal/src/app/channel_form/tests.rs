@@ -278,6 +278,37 @@ fn a_picked_folder_becomes_the_chosen_project_once_it_is_listed() {
 }
 
 #[test]
+fn a_picked_folder_selects_the_project_the_session_opened_for_it() {
+    let listed = [project("p1", "alpha"), project("p2", "beta")];
+    let mut form = ChannelForm::create(&listed, None);
+    form.focus = ChannelField::Project;
+    assert!(form.edit_key(KeyEvent::from(KeyCode::Left)));
+    let picked = std::path::PathBuf::from("/src/beta/repos/inner");
+    form.await_created_folder(picked.clone());
+
+    // Another folder's answer is not this form's.
+    form.project_opened(std::path::Path::new("/src/alpha"), "p1".into());
+    assert!(form.is_new_project());
+    // A project listed already, whose folder holds the one picked.
+    form.project_opened(&picked, "p2".into());
+    assert_eq!(chosen(&form), Some("p2"));
+    assert!(form.pending_folder().is_none());
+}
+
+#[test]
+fn a_named_project_is_selected_when_it_is_listed_after_the_answer() {
+    let mut form = ChannelForm::create(&[project("p1", "alpha")], None);
+    form.focus = ChannelField::Project;
+    assert!(form.edit_key(KeyEvent::from(KeyCode::Left)));
+    let picked = std::path::PathBuf::from("/src/gamma");
+    form.await_created_folder(picked.clone());
+    form.project_opened(&picked, "p9".into());
+    assert!(form.is_new_project(), "not listed yet");
+    form.set_projects(&[project("p1", "alpha"), project("p9", "gamma")]);
+    assert_eq!(chosen(&form), Some("p9"));
+}
+
+#[test]
 fn leaving_new_project_forgets_the_folder_it_was_waiting_on() {
     let mut form = ChannelForm::create(&[project("p1", "alpha")], None);
     form.focus = ChannelField::Project;

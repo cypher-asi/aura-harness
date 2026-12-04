@@ -50,7 +50,7 @@ fn every_error_state_reads_in_the_stop_buttons_red_on_its_row_icon_and_chat() {
     for (state, why) in REASONS {
         let mut app = errored(why);
         let buffer = render_buffer(&mut app, 160);
-        let stop = cell_at(&buffer, "■ Stop").fg;
+        let stop = cell_at(&buffer, "■  │").fg;
         assert_eq!(
             stop,
             crate::renderer::failure_color(&test_theme()),
@@ -82,7 +82,7 @@ fn every_error_state_reads_in_the_stop_buttons_red_on_its_row_icon_and_chat() {
 fn every_error_state_reads_in_the_stop_buttons_red_on_its_members_row() {
     let stop = {
         let mut busy = errored(REASONS[0].1);
-        cell_at(&render_buffer(&mut busy, 160), "■ Stop").fg
+        cell_at(&render_buffer(&mut busy, 160), "■  │").fg
     };
     for (state, why) in REASONS {
         let mut app = super::agent_failures::members_with_failure_and_start();

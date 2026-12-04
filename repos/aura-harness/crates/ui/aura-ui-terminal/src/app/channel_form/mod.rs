@@ -2,8 +2,9 @@
 //! channel menu's "Edit channel…" opens it on a channel to change it.
 //! Its fields are a slug, a title and a description, each a line edited
 //! as the input line is (see [`edit_line`]), then the project the
-//! channel's agents work in, a chooser of "None", every listed project,
-//! in list order, and "New project", and where the members it starts run
+//! channel's agents work in, a chooser of "None", every project of the
+//! session (on the desktop, those of other tabs too), in list order, and
+//! "New project", and where the members it starts run
 //! ("Agents run": locally or in the cloud).
 //!
 //! Keys:
@@ -15,8 +16,9 @@
 //!   ignored there.
 //! - Enter on "New project" opens the folder browser the projects list
 //!   uses. Esc there, or a press off it, returns to the form. A picked
-//!   folder creates the project without leaving the form, which selects
-//!   it once the project is listed. Enter otherwise goes to the next
+//!   folder opens its project without leaving the form, which selects the
+//!   project the session names for it (the folder's own, or one whose
+//!   folder holds it) once it is listed. Enter otherwise goes to the next
 //!   field, and on the last one (Agents run) submits. Ctrl+Enter submits
 //!   from any field. On "New project", before that project exists, it
 //!   stays there and sends nothing.
@@ -127,6 +129,9 @@ pub(crate) struct ChannelForm {
     pick: ProjectPick,
     /// Folder of a project just asked for, until that project is listed
     pending_folder: Option<PathBuf>,
+    /// The project the session opened for [`Self::pending_folder`], once
+    /// it said which: that folder's own, or one whose folder holds it
+    pending_project: Option<String>,
     /// Where the members the channel starts run
     placement: PlacementView,
     /// Field the keys go to
@@ -238,13 +243,6 @@ impl ChannelForm {
         self.pending_folder.as_deref()
     }
 
-    /// Remember `folder` until the project made from it is listed, and
-    /// stay on "New project" meanwhile.
-    fn await_created_folder(&mut self, folder: PathBuf) {
-        self.pick = ProjectPick::New;
-        self.pending_folder = Some(folder);
-    }
-
     /// Where the members the channel starts run.
     pub(crate) const fn placement(&self) -> PlacementView {
         self.placement
@@ -289,86 +287,6 @@ impl ChannelForm {
             focus = step(focus);
         }
         self.focus = focus;
-    }
-
-    /// Offer `projects` (and, while editing, the channel's own project),
-    /// dropping a chosen project that is no longer among them.
-    fn set_projects(&mut self, projects: &[ProjectSummary]) {
-        let mut choices = listed_choices(projects);
-        if let FormMode::Edit {
-            project: Some(own), ..
-        } = &self.mode
-        {
-            if !choices.iter().any(|choice| choice.id == own.id) {
-                choices.push(own.clone());
-            }
-        }
-        self.choices = choices;
-        self.claim_created_project();
-        self.drop_vanished_project();
-    }
-
-    /// Select the project made from the folder the form is waiting on,
-    /// once it is listed.
-    fn claim_created_project(&mut self) {
-        let Some(folder) = self.pending_folder.clone() else {
-            return;
-        };
-        let id = self
-            .choices
-            .iter()
-            .find(|choice| folders_match(&choice.folder, &folder))
-            .map(|choice| choice.id.clone());
-        if let Some(id) = id {
-            self.pick = ProjectPick::Listed(id);
-            self.pending_folder = None;
-        }
-    }
-
-    fn drop_vanished_project(&mut self) {
-        let ProjectPick::Listed(id) = &self.pick else {
-            return;
-        };
-        if !self.choices.iter().any(|choice| choice.id == *id) {
-            self.pick = ProjectPick::None;
-            self.pending_folder = None;
-        }
-    }
-
-    /// Choose the project after the chosen one, or the one before. "None"
-    /// is first, "New project" is last, and the listed projects are
-    /// between them. Leaving "New project" forgets a folder it was
-    /// waiting on.
-    fn cycle_project(&mut self, forward: bool) {
-        let listed = self.choices.len();
-        let positions = listed + 2;
-        let current = match &self.pick {
-            ProjectPick::None => 0,
-            ProjectPick::Listed(id) => self
-                .choices
-                .iter()
-                .position(|choice| choice.id == *id)
-                .map_or(0, |index| index + 1),
-            ProjectPick::New => listed + 1,
-        };
-        let next = if forward {
-            (current + 1) % positions
-        } else {
-            (current + positions - 1) % positions
-        };
-        let leaving_new = matches!(self.pick, ProjectPick::New) && next != listed + 1;
-        let listed_id = next
-            .checked_sub(1)
-            .filter(|index| *index < listed)
-            .map(|index| self.choices[index].id.clone());
-        self.pick = match listed_id {
-            Some(id) => ProjectPick::Listed(id),
-            None if next == listed + 1 => ProjectPick::New,
-            None => ProjectPick::None,
-        };
-        if leaving_new {
-            self.pending_folder = None;
-        }
     }
 
     /// Apply a key to the focused field: an editing key to a text field,
@@ -492,6 +410,7 @@ pub(crate) fn is_valid_slug(slug: &str) -> bool {
 }
 
 mod app;
+mod chooser;
 mod field;
 #[cfg(test)]
 mod tests;

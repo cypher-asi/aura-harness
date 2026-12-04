@@ -59,7 +59,7 @@ fn test_cached_chat_lines_follow_message_edits() {
 }
 
 #[test]
-fn test_chat_bottom_leaves_room_below_latest_prompt() {
+fn test_chat_bottom_puts_the_last_line_on_the_bottom_border() {
     use crate::components::{Message, MessageRole};
 
     let mut app = crate::App::new();
@@ -73,20 +73,17 @@ fn test_chat_bottom_leaves_room_below_latest_prompt() {
     app.add_message(Message::new(MessageRole::Assistant, "short reply"));
     let rows = render_rows(&mut app, 100);
     let screen = rows.join("\n");
-    let row = |needle: &str| {
-        rows.iter()
-            .position(|row| row.contains(needle))
-            .unwrap_or_else(|| panic!("{needle:?} not in:\n{screen}"))
-    };
-    // The prompt sits under its frame's border and padding rows.
-    assert!(row("latest prompt") <= row(" CHAT ") + 6, "{screen}");
-    assert!(screen.contains("short reply"), "{screen}");
-    assert!(!screen.contains("note 39"), "{screen}");
+    assert_eq!(rows_under(&rows, "short reply").1, 0, "{screen}");
+    assert!(screen.contains("latest prompt"), "{screen}");
+    assert!(
+        screen.contains("note 39"),
+        "the history fills the rest:\n{screen}"
+    );
     assert!(!screen.contains("lines below"), "{screen}");
 
     app.scroll_up(3);
     let screen = render_rows(&mut app, 100).join("\n");
-    assert!(!screen.contains("lines below"), "{screen}");
+    assert!(screen.contains(" ↓ 3 lines below "), "{screen}");
 }
 
 /// The row of `needle` in `rows`, and how many blank rows lie between it
@@ -115,7 +112,7 @@ pub(super) fn rows_under(rows: &[String], needle: &str) -> (usize, usize) {
 }
 
 #[test]
-fn test_chat_keeps_room_below_a_reply_that_reaches_the_bottom() {
+fn test_a_streaming_reply_ends_on_the_bottom_border_once_it_fills_the_chat() {
     use crate::components::{Message, MessageRole};
     use crate::events::UiCommand;
 
@@ -124,40 +121,29 @@ fn test_chat_keeps_room_below_a_reply_that_reaches_the_bottom() {
     app.process_command(UiCommand::StartStreaming);
     app.process_command(UiCommand::AppendText("line 00".to_string()));
     let rows = render_rows(&mut app, 100);
-    let height = app.areas.chat_text.expect("the chat is drawn").height;
-    let room = usize::from(height) / 4;
-    assert!(room > 1, "a quarter of {height} rows");
     let (_, under) = rows_under(&rows, "line 00");
-    assert!(under > room, "a short reply leaves the rest blank");
+    assert!(under > 1, "a short reply leaves the rest blank");
 
-    let mut scrolled = false;
+    let mut filled = false;
     for i in 1..40 {
         app.process_command(UiCommand::AppendText(format!("\n\nline {i:02}")));
         let rows = render_rows(&mut app, 100);
         let screen = rows.join("\n");
         let (_, under) = rows_under(&rows, &format!("line {i:02}"));
-        assert!(
-            under >= room,
-            "line {i:02} too close to the bottom:\n{screen}"
-        );
         assert!(!screen.contains("lines below"), "{screen}");
-        if !screen.contains("fix the login bug") {
-            // The reply pushed the prompt away: it scrolls with the room.
-            assert_eq!(under, room, "{screen}");
-            scrolled = true;
+        if filled {
+            assert_eq!(under, 0, "it follows the end flush:\n{screen}");
         }
+        filled |= under == 0;
     }
-    assert!(scrolled, "the reply outgrew the chat");
+    assert!(filled, "the reply outgrew the chat");
 
-    // The rows under the last line are blank, not lines left to read.
-    app.scroll_up(room);
-    let rows = render_rows(&mut app, 100);
-    let screen = rows.join("\n");
-    assert_eq!(rows_under(&rows, "line 39").1, 0, "{screen}");
-    assert!(!screen.contains("lines below"), "{screen}");
+    // The row under the last line is the border: no blank rows to scroll
+    // through before the lines above come back.
     app.scroll_up(1);
     let screen = render_rows(&mut app, 100).join("\n");
     assert!(screen.contains(" ↓ 1 line below "), "{screen}");
+    assert!(!screen.contains("line 39"), "{screen}");
 }
 
 #[test]
@@ -193,9 +179,6 @@ fn test_chat_runs_from_under_its_top_border_to_the_bottom_border() {
     app.add_message(Message::new(MessageRole::User, "prompt"));
     let reply: Vec<String> = (0..60).map(|i| format!("line {i:02}")).collect();
     app.add_message(Message::new(MessageRole::Assistant, &reply.join("\n\n")));
-    render_rows(&mut app, 100);
-    // Up past the blank rows kept below the last line.
-    app.scroll_up(chat_room(&app));
     let rows = render_rows(&mut app, 100);
     let screen = rows.join("\n");
     let last = rows

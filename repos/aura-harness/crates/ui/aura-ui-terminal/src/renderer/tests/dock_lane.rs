@@ -191,3 +191,24 @@ fn a_dock_icon_is_a_square_button_lit_with_the_buttons_hover() {
         }
     }
 }
+
+#[test]
+fn only_a_front_end_that_draws_icons_keeps_the_icon_button_marks() {
+    use crate::components::icon_button_mark;
+    let mut terminal = self::app(false);
+    let buffer = render_buffer(&mut terminal, WIDTH);
+    assert!(
+        buffer
+            .content
+            .iter()
+            .all(|cell| icon_button_mark(cell).is_none()),
+        "a terminal shows plain cells"
+    );
+    let mut window = self::app(true);
+    let buffer = render_buffer(&mut window, WIDTH);
+    for cell in window.dock_chrome() {
+        let area = cell.area;
+        let mark = icon_button_mark(&buffer[(area.x, area.y)]);
+        assert_eq!(mark, Some((area.width, 0)), "{:?}", cell.app);
+    }
+}

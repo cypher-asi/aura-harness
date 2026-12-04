@@ -84,6 +84,21 @@ impl ListPitch {
             fit
         }
     }
+
+    /// The fewest grid rows that hold `items` items of `item_rows` rows
+    /// each at this pitch, for a short list laid out above other rows: a
+    /// band's rows are whole grid rows, so its items never run into the
+    /// row under it. The grid's own pitch needs exactly their rows.
+    #[must_use]
+    pub fn rows_for(self, items: u16, item_rows: u16) -> u16 {
+        let rows = u32::from(items) * u32::from(item_rows.max(1));
+        if !self.is_tall() {
+            return u16::try_from(rows).unwrap_or(u16::MAX);
+        }
+        let pixels = rows * u32::from(self.tall(item_rows));
+        let cell = u32::from(self.cell);
+        u16::try_from(pixels.div_ceil(cell)).unwrap_or(u16::MAX)
+    }
 }
 
 /// A list drawn at the taller pitch this frame, or a document at the
@@ -255,6 +270,12 @@ impl App {
     #[must_use]
     pub fn list_bands(&self) -> &[ListBand] {
         &self.panels.list_bands.bands
+    }
+
+    /// The grid rows `items` items of `item_rows` rows each take at the
+    /// list pitch ([`ListPitch::rows_for`]): their own rows in a terminal.
+    pub(crate) fn list_span(&self, items: u16, item_rows: u16) -> u16 {
+        self.panels.list_bands.pitch.rows_for(items, item_rows)
     }
 
     /// The rows a single-line list in `panel` draws in, of the `rows` it

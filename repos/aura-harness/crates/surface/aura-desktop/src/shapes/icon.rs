@@ -83,6 +83,20 @@ pub fn boxed_size(rect: Rectangle, line: f32) -> f32 {
     IconSize::Large.pixels((0.0, 0.0), (rect.width, rect.height, line))
 }
 
+/// The side of every icon button's square at `metrics`' font: the
+/// design system's [`aura_ui::design::icon_button_side`], from the
+/// font's cell, whatever the height a list row is painted at.
+pub fn button_side(metrics: &crate::grid::Metrics) -> f32 {
+    let cell = crate::theme::cell_size(metrics.font_size);
+    aura_ui::design::icon_button_side(cell.height)
+}
+
+/// The stroke thickness of the window's lines and icons at `metrics`'
+/// font: a pixel at the default 14 px.
+pub fn line_width(metrics: &crate::grid::Metrics) -> f32 {
+    (metrics.font_size / 14.0).round().max(1.0)
+}
+
 /// Stamp `icon`, `size` pixels square, in the middle of `rect`.
 pub fn icon_in(
     out: &mut Vec<Quad>,

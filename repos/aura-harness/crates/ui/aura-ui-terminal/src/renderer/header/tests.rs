@@ -69,6 +69,25 @@ fn the_selected_tab_is_outlined_in_the_accent() {
 }
 
 #[test]
+fn tabs_not_drawn_whole_lose_the_dividers_between_them() {
+    let header = chat_header(40, None);
+    let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+    let theme = Theme::cyber().with_tab_style(crate::TabStyle::Bottom);
+    terminal
+        .draw(|frame| {
+            let (bar, _) = split(frame.area(), false);
+            let accent = header.tabs.resting_accent();
+            render_panel_header(frame, bar, &header, accent, &theme);
+        })
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    assert_eq!(row(buffer, 0), "┌".to_string() + &"─".repeat(38) + "┐");
+    assert_eq!(row(buffer, 1), "│       CHAT              TERMINAL     │");
+    assert_eq!(buffer[(5, 2)].fg, theme.colors.success, "CHAT underlined");
+    assert_eq!(buffer[(5, 0)].fg, theme.colors.faint, "not overlined");
+}
+
+#[test]
 fn short_panels_get_the_tab_row_only() {
     let buffer = draw(40, 5, &chat_header(40, None));
     assert_eq!(row(&buffer, 0), "│       CHAT        │     TERMINAL     │");

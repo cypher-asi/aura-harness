@@ -208,10 +208,12 @@ fn a_long_step_stays_until_its_own_short_line_arrives() {
             tool(id, "run_command", &format!(r#"{{"command":"{command}"}}"#)),
         )
     };
-    let short_line = |step: &str, line: &str| UiCommand::SetNowLine {
-        agent_id: "r2".into(),
-        step: step.into(),
-        line: line.into(),
+    let short_line = |step: &str, line: &str| {
+        UiCommand::SetNowLine(crate::events::NowLine {
+            agent_id: "r2".into(),
+            step: step.into(),
+            line: line.into(),
+        })
     };
     app.process_command(run("t1", command));
     let status = r2_status(&mut app);

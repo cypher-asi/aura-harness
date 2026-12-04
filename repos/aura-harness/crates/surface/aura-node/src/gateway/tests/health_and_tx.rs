@@ -30,14 +30,46 @@ async fn test_health_endpoint() {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["status"], "ok");
     assert!(json["version"].is_string());
-    // git_sha is baked in via AURA_HARNESS_GIT_SHA in container images and
-    // null for local builds; either way the key must be present.
+    // git_sha is the build's stamp, else AURA_HARNESS_GIT_SHA in container
+    // images, else null; either way the key must be present.
     assert!(
         json.get("git_sha").is_some(),
         "/health must always include the git_sha key"
     );
     assert!(json["git_sha"].is_string() || json["git_sha"].is_null());
     assert_eq!(json["safe_workspace"], true);
+}
+
+/// The build and boot fields read without a token: the commit the
+/// binary was stamped with, when the node started and since how long,
+/// and (keys always present) its digest and its machine's boot.
+#[tokio::test]
+async fn health_reports_the_build_and_boot_without_a_token() {
+    crate::stamp_git_sha("0cc721d3a1e4");
+    let app = create_router(test_router_state(create_test_store()));
+    let req = Request::builder()
+        .uri("/health")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["git_sha"], "0cc721d3a1e4");
+    let started = json["started_at"].as_str().expect("started_at");
+    assert!(
+        chrono::DateTime::parse_from_rfc3339(started).is_ok(),
+        "{started}"
+    );
+    assert!(json["uptime_secs"].is_u64(), "{json}");
+    for key in ["build", "machine_booted_at"] {
+        let value = json
+            .get(key)
+            .unwrap_or_else(|| panic!("{key} missing: {json}"));
+        assert!(value.is_string() || value.is_null(), "{key}: {value}");
+    }
 }
 
 /// Verify that `/health` exposes the effective tool policy so the

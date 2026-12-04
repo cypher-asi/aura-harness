@@ -67,7 +67,8 @@ impl Node {
     /// # Errors
     /// Returns error if the node fails to start.
     pub async fn run(mut self) -> anyhow::Result<()> {
-        info!("Starting Aura Node");
+        crate::build_info::mark_started();
+        info!(git_sha = ?crate::build_info::git_sha(), "Starting Aura Node");
         info!(data_dir = ?self.config.data_dir, "Data directory");
 
         // Bind the TCP listener FIRST so port collisions fail in

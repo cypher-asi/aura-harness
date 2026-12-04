@@ -6,9 +6,8 @@
 //! Only the button's own columns take the pointer (see `doc_links`).
 //!
 //! ```text
-//!   MERGES INTO  main
-//!   ~/code/zode
-//!   Hold the queue
+//!   Held by the user
+//!   Resume the queue
 //! ```
 
 use super::Marks;

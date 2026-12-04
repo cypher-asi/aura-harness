@@ -1,7 +1,7 @@
 //! QUEUE's list: each merge is an item of four rows drawn like MEMBERS
 //! (a dot, the title and the agent's code; then muted the branch, the
 //! state and its timing, and why it stopped or its PR), under the
-//! target, BROKEN and the hold on lines of their own.
+//! target's row, then BROKEN and the hold on lines of their own.
 
 use super::channels::channels_app;
 use super::*;
@@ -137,8 +137,8 @@ fn test_queue_lists_every_merge_newest_first_four_rows_each() {
     let mut app = queue_app();
     send_queue(&mut app, zode_queue());
     let rows = render_rows_sized(&mut app, 140, TALL);
-    let header = line_with(&rows, "MERGES INTO  main");
-    assert!(line_with(&rows, "/src/zode") == header + 1);
+    let header = line_with(&rows, "Merges into main");
+    assert_eq!(line_with(&rows, "Hold the queue"), header + 1);
     let running = line_with(&rows, "lexer");
     let failed = line_with(&rows, "escapes");
     let merged = line_with(&rows, "readme");
@@ -312,8 +312,8 @@ fn test_queue_tab_has_no_bold_and_only_its_dots_colored() {
     send_queue(&mut app, every_state());
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
-    let top = row_of(&buffer, "MERGES INTO");
-    let x0 = find_cell(&buffer, top, "MERGES INTO").unwrap().0 - 1;
+    let top = row_of(&buffer, "Merges into");
+    let x0 = find_cell(&buffer, top, "Merges into").unwrap().0 - 1;
     let plain = [
         theme.colors.foreground,
         theme.colors.list_primary,
@@ -345,7 +345,7 @@ fn test_queue_tab_without_merges_says_where_they_come_from() {
     let mut app = queue_app();
     let screen = render_rows(&mut app, 140).join("\n");
     assert!(screen.contains("No merges yet."), "{screen}");
-    assert!(!screen.contains("MERGES INTO"), "{screen}");
+    assert!(!screen.contains("Merges into"), "{screen}");
 
     send_queue(
         &mut app,
@@ -356,7 +356,7 @@ fn test_queue_tab_without_merges_says_where_they_come_from() {
         },
     );
     let rows = render_rows(&mut app, 140);
-    let header = line_with(&rows, "MERGES INTO  main");
+    let header = line_with(&rows, "Merges into main");
     assert!(line_with(&rows, "No merges yet.") > header);
 }
 
@@ -372,32 +372,12 @@ fn test_an_empty_queue_names_its_own_target() {
         },
     );
     let screen = render_rows(&mut app, 200).join("\n");
-    assert!(screen.contains("MERGES INTO  trunk"), "{screen}");
+    assert!(screen.contains("Merges into trunk"), "{screen}");
     let queue = app.open_channel_queue().cloned();
     let lines = super::super::channel_queue::queue_lines(queue.as_ref(), 400, &test_theme());
     let text: String = lines.iter().map(ToString::to_string).collect();
     assert!(text.contains("merges into `trunk` one at a time"), "{text}");
     assert!(!text.contains("main"), "{text}");
-}
-
-#[test]
-fn test_the_queue_says_where_its_cloud_runner_lands_merges_under_the_repo() {
-    let mut app = queue_app();
-    let runner = "The cloud runner aura-queue-1a2b can't be reached; merges wait for it.";
-    send_queue(
-        &mut app,
-        MergeQueueView {
-            runner: Some(runner.to_string()),
-            ..zode_queue()
-        },
-    );
-    let queue = app.open_channel_queue().cloned();
-    let lines = super::super::channel_queue::queue_lines(queue.as_ref(), 400, &test_theme());
-    let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
-    let repo = text.iter().position(|line| line.contains("/src/zode"));
-    let said = text.iter().position(|line| line.contains(runner));
-    assert!(repo.is_some(), "{text:?}");
-    assert_eq!(said, repo.map(|at| at + 1), "{text:?}");
 }
 
 #[test]

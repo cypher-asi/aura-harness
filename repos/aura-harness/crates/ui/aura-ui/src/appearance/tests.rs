@@ -14,6 +14,7 @@ fn default_is_night_with_every_border() {
     assert_eq!(appearance.mode, ThemeMode::Night);
     assert_eq!(appearance.borders, PanelBorders::all(true));
     assert!(appearance.borders.all_on());
+    assert_eq!(appearance.tab_style, TabStyle::Full);
     assert!(!appearance.icon_font);
 }
 
@@ -22,6 +23,7 @@ fn round_trips_through_json_with_the_old_flag_beside() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
         borders: MIXED,
+        tab_style: TabStyle::Bottom,
         icon_font: true,
     };
     let text = serde_json::to_string(&appearance).unwrap();
@@ -29,7 +31,8 @@ fn round_trips_through_json_with_the_old_flag_beside() {
         text,
         concat!(
             r#"{"mode":"day","panel_borders":false,"icon_font":true,"#,
-            r#""borders":{"left":true,"main":false,"kernel":true,"side":false}}"#
+            r#""borders":{"left":true,"main":false,"kernel":true,"side":false},"#,
+            r#""tab_style":"bottom"}"#
         ),
         "the old flag is the main panel's"
     );
@@ -126,6 +129,7 @@ fn saves_into_a_new_folder_and_loads_back() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
         borders: MIXED,
+        tab_style: TabStyle::Borderless,
         icon_font: false,
     };
     appearance.save(&path).unwrap();
@@ -190,4 +194,40 @@ fn a_failed_write_is_not_retried_until_the_next_change() {
         file.keep(day).is_ok(),
         "the same choice is not written again"
     );
+}
+
+#[test]
+fn tab_styles_read_back_and_a_missing_or_unknown_one_is_full() {
+    let cases = [
+        (r#"{"tab_style":"full"}"#, TabStyle::Full),
+        (r#"{"tab_style":"bottom"}"#, TabStyle::Bottom),
+        (r#"{"tab_style":"none"}"#, TabStyle::Borderless),
+        (r#"{"mode":"day"}"#, TabStyle::Full),
+    ];
+    for (text, style) in cases {
+        assert_eq!(Appearance::parse(text).tab_style, style, "{text}");
+    }
+    let newer = Appearance::parse(r#"{"mode":"day","tab_style":"pill","icon_font":true}"#);
+    assert_eq!(
+        newer.tab_style,
+        TabStyle::Full,
+        "a newer style reads as full"
+    );
+    assert_eq!(newer.mode, ThemeMode::Day, "and keeps the rest of the file");
+    assert!(newer.icon_font);
+}
+
+#[test]
+fn tab_styles_step_through_all_three_both_ways() {
+    let mut style = TabStyle::Full;
+    let mut seen = Vec::new();
+    for _ in TabStyle::ALL {
+        seen.push(style);
+        assert_eq!(style.next().previous(), style);
+        style = style.next();
+    }
+    assert_eq!(seen, TabStyle::ALL);
+    assert_eq!(style, TabStyle::Full, "back to the first");
+    let labels: Vec<&str> = TabStyle::ALL.iter().map(|s| s.label()).collect();
+    assert_eq!(labels, ["Full", "Bottom border", "None"]);
 }

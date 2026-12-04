@@ -1,6 +1,6 @@
 use super::*;
 use crate::animation::{TabSwipe, TAB_SWIPE};
-use crate::Theme;
+use crate::{TabStyle, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 use std::time::{Duration, Instant};
@@ -15,10 +15,16 @@ fn tabs(active: usize) -> Tabs<usize> {
 
 /// The bar's three rows with `tabs`' labels and the accent at `accent`.
 fn draw(tabs: &Tabs<usize>, accent: AccentSpan, height: u16) -> Buffer {
+    draw_styled(tabs, accent, (height, TabStyle::Full))
+}
+
+/// [`draw`] with the tabs drawn in `style`.
+fn draw_styled(tabs: &Tabs<usize>, accent: AccentSpan, (height, style): (u16, TabStyle)) -> Buffer {
     let bar = Rect::new(0, 0, 40, height);
     let mut buf = Buffer::empty(bar);
-    draw_tabs(&mut buf, bar, 39, tabs, &Theme::cyber());
-    draw_accent(&mut buf, bar, 39, (tabs, accent), ACCENT);
+    let theme = Theme::cyber().with_tab_style(style);
+    draw_tabs(&mut buf, bar, 39, tabs, &theme);
+    draw_accent(&mut buf, bar, 39, (tabs, accent), (ACCENT, style));
     buf
 }
 
@@ -161,4 +167,41 @@ fn the_shown_tab_is_in_the_content_gray_and_one_under_the_pointer_is_shaded() {
         (Some(colors.surface_hover), Some(colors.muted))
     );
     assert_eq!(tab_style(false, false, &Theme::cyber()).bg, None);
+}
+
+#[test]
+fn the_bottom_style_underlines_the_shown_tab_alone() {
+    let tabs = tabs(1);
+    let buf = draw_styled(&tabs, AccentSpan::on(1), (3, TabStyle::Bottom));
+    assert!(lit(&buf, 0).is_empty(), "no top line");
+    assert!(lit(&buf, 1).is_empty(), "no dividers");
+    assert_eq!(lit(&buf, 2), span(slot(&tabs, 1)), "the line under it");
+    for x in lit(&buf, 2) {
+        assert_eq!(buf[(x, 2)].symbol(), "─", "drawn where the row was blank");
+    }
+    let label = slot(&tabs, 1).0 + 2;
+    assert_eq!(buf[(label, 1)].fg, Theme::cyber().colors.text);
+}
+
+#[test]
+fn the_none_style_lights_the_shown_label_and_no_lines() {
+    let tabs = tabs(1);
+    let colors = Theme::cyber().colors;
+    let buf = draw_styled(&tabs, AccentSpan::on(1), (3, TabStyle::Borderless));
+    for y in 0..3 {
+        assert!(lit(&buf, y).is_empty(), "row {y}");
+        assert!(
+            (0..40).all(|x| buf[(x, y)].symbol() != "─"),
+            "no line on row {y}"
+        );
+    }
+    let (left, right) = slot(&tabs, 1);
+    let shown: Vec<Color> = (left + 1..right)
+        .filter(|&x| buf[(x, 1)].symbol() != " ")
+        .map(|x| buf[(x, 1)].fg)
+        .collect();
+    assert!(!shown.is_empty());
+    assert!(shown.iter().all(|&fg| fg == colors.success), "{shown:?}");
+    let other = slot(&tabs, 0).0 + 2;
+    assert_eq!(buf[(other, 1)].fg, colors.muted);
 }

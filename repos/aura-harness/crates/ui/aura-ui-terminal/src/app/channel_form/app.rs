@@ -2,9 +2,9 @@
 
 use super::{ChannelField, ChannelForm};
 use crate::app::{App, Dialog};
-use crate::events::UiEvent;
+use crate::events::{ProjectSummary, UiEvent};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl App {
     /// The channel form, while it is open.
@@ -17,7 +17,7 @@ impl App {
     /// the agent on screen before CHANNELS chosen.
     pub(crate) fn start_new_channel(&mut self) {
         let project = self.project_before_channels();
-        self.open_channel_form(ChannelForm::create(&self.project_list.projects, project));
+        self.open_channel_form(ChannelForm::create(self.project_list.every(), project));
     }
 
     /// Open the form on listed channel `channel_id`, filled with its
@@ -27,7 +27,7 @@ impl App {
         let Some(channel) = self.channels().iter().find(|c| c.id == channel_id) else {
             return;
         };
-        let form = ChannelForm::edit(channel, &self.project_list.projects);
+        let form = ChannelForm::edit(channel, self.project_list.every());
         self.open_channel_form(form);
     }
 
@@ -48,16 +48,35 @@ impl App {
             .project_id
             .clone()?;
         self.project_list
-            .projects
+            .every()
             .iter()
             .any(|listed| listed.id == project)
             .then_some(project)
     }
 
+    /// Every project of the session, for a front end whose projects list
+    /// holds only some of them: the channel form offers these.
+    pub fn set_every_project(&mut self, projects: Vec<ProjectSummary>) {
+        self.project_list.every = Some(projects);
+        self.projects_changed_under_channel_form();
+    }
+
     /// The projects list changed: let the open form offer the new one.
     pub(in crate::app) fn projects_changed_under_channel_form(&mut self) {
         if let Some(form) = self.channel_form.as_mut() {
-            form.set_projects(&self.project_list.projects);
+            form.set_projects(self.project_list.every());
+        }
+    }
+
+    /// The session opened `folder` as project `project_id`: the form
+    /// waiting on that folder selects it once it is listed.
+    pub(in crate::app) fn project_opened_under_channel_form(
+        &mut self,
+        folder: &Path,
+        project_id: String,
+    ) {
+        if let Some(form) = self.channel_form.as_mut() {
+            form.project_opened(folder, project_id);
         }
     }
 

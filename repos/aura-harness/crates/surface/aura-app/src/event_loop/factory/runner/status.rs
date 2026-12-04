@@ -1,5 +1,6 @@
-//! What the HOST tab shows of a repo's runner (its machine, size, state
-//! and costs) and the QUEUE tab says of it, kept as its polls find them.
+//! What the HOST tab shows of a repo's runner (its machine, size, state,
+//! build and costs) and the QUEUE tab says of it, kept as its polls find
+//! them.
 
 use crate::event_loop::channels::system::RunnerSays;
 use aura_config::MachineSize;
@@ -29,6 +30,39 @@ pub(super) struct Shown {
     heard_at: Option<i64>,
     /// What its supervisor found wrong and does about it, while it does
     trouble: Option<String>,
+    /// The build its node runs, once it was linked
+    build: Option<RunnerBuild>,
+}
+
+/// The build a runner's node runs: the commit its `/health` names, and
+/// whether the hub's claim found it on another build than the hub's
+/// cloud build (`StartedRunner::outdated`, which the supervisor upgrades).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct RunnerBuild {
+    /// The commit it was built from, when its node says
+    pub(super) git_sha: Option<String>,
+    /// It runs another build than the hub's
+    pub(super) outdated: bool,
+}
+
+impl RunnerBuild {
+    /// Its label on the HOST row, `ours` being this app's commit:
+    /// `build 0cc721d3a1e4`, `build 0cc721d3a1e4, not this app's
+    /// 2e0123be9d98` while it is behind, or `build unknown` from a node
+    /// that doesn't say.
+    pub(super) fn label(&self, ours: Option<&str>) -> String {
+        let theirs = self.git_sha.as_deref().unwrap_or("unknown");
+        if !self.outdated {
+            return format!("build {theirs}");
+        }
+        match ours {
+            Some(ours) if ours == theirs => {
+                format!("build {theirs}, another binary than this app's")
+            }
+            Some(ours) => format!("build {theirs}, not this app's {ours}"),
+            None => format!("build {theirs}, not this app's"),
+        }
+    }
 }
 
 impl Shown {
@@ -47,7 +81,13 @@ impl Shown {
             stop_why: None,
             heard_at: None,
             trouble: None,
+            build: None,
         }
+    }
+
+    /// Its node runs `build`; kept until the next link reads it again.
+    pub(super) fn built(&mut self, build: RunnerBuild) {
+        self.build = Some(build);
     }
 
     /// When a poll last reached it, Unix seconds.
@@ -101,6 +141,7 @@ impl Shown {
             "machine": self.machine,
             "size": size,
             "state": self.state.label(),
+            "git_sha": self.build.as_ref().and_then(|build| build.git_sha.as_deref()),
             "why": why.map(crate::app_log::swarm::text),
         });
         crate::app_log::swarm::record(event, fields);
@@ -187,9 +228,19 @@ impl Shown {
             machine: self.machine.clone().unwrap_or_default(),
             size: self.size.map(|size| size.as_spec()).unwrap_or_default(),
             state: self.state.label().to_string(),
+            build: self.build_label(),
             per_hour,
             today,
         }
+    }
+
+    /// Its build as its HOST row shows it; empty before it was linked.
+    fn build_label(&self) -> String {
+        let label = self
+            .build
+            .as_ref()
+            .map(|build| build.label(crate::git_sha()));
+        label.unwrap_or_default()
     }
 
     /// What the QUEUE tab says of it: where merges are tested and land,
@@ -301,182 +352,4 @@ pub(super) async fn is_asleep(provider: &dyn VmProvider, machine: &str) -> bool 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_poll_means_one_of_the_rows_states() {
-        let cases = [
-            (None, false, false, RunnerState::Starting),
-            (Some(LinkState::Runner), true, false, RunnerState::Landing),
-            (Some(LinkState::Runner), false, false, RunnerState::Idle),
-            (
-                Some(LinkState::Runner),
-                false,
-                true,
-                RunnerState::Hibernated,
-            ),
-            (
-                Some(LinkState::Unreachable { misses: 1 }),
-                true,
-                false,
-                RunnerState::Unreachable,
-            ),
-            (
-                Some(LinkState::Fallback),
-                false,
-                false,
-                RunnerState::Fallback,
-            ),
-            (Some(LinkState::Stopped), false, false, RunnerState::Stopped),
-        ];
-        for (link, busy, asleep, state) in cases {
-            assert_eq!(
-                state_of(link, busy, asleep),
-                state,
-                "{link:?} {busy} {asleep}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_row_shows_the_machine_its_state_and_its_costs() {
-        let mut shown = Shown::new("aura-harness".to_string());
-        let starting = shown.row();
-        assert_eq!(starting.state, "starting");
-        assert!(starting.per_hour.is_empty() && starting.machine.is_empty());
-
-        shown.started(
-            "aura-queue-1a2b3c4d".to_string(),
-            MachineSize::S16x64,
-            &PriceRates::boxd_list(),
-        );
-        shown.observe(RunnerState::Landing);
-        let landing = shown.row();
-        assert_eq!(landing.machine, "aura-queue-1a2b3c4d");
-        assert_eq!(landing.size, "16x64");
-        assert_eq!(landing.state, "landing");
-        assert!(landing.per_hour.starts_with('€') && landing.per_hour.ends_with("/h"));
-        assert!(landing.today.ends_with(" today"));
-
-        shown.stopped(None);
-        assert!(shown.is_stopped());
-        shown.observe(RunnerState::Landing);
-        assert_eq!(shown.row().state, "stopped: the hub lands", "a stop sticks");
-    }
-
-    #[test]
-    fn a_failed_start_shows_until_the_runner_is_up() {
-        let mut shown = Shown::new("aura-harness".to_string());
-        shown.start_failed();
-        assert_eq!(shown.row().state, "can't start: merges wait");
-        shown.observe(state_of(None, true, false));
-        assert_eq!(
-            shown.row().state,
-            "can't start: merges wait",
-            "still not up"
-        );
-        assert!(
-            shown.line().contains("/cloud stop-runner"),
-            "{}",
-            shown.line()
-        );
-
-        shown.started(
-            "aura-queue-1a2b3c4d".to_string(),
-            MachineSize::S8x32,
-            &PriceRates::boxd_list(),
-        );
-        shown.observe(state_of(Some(LinkState::Runner), true, false));
-        assert_eq!(shown.row().state, "landing");
-        assert_eq!(
-            shown.line(),
-            "Merges are tested and land on the cloud runner aura-queue-1a2b3c4d."
-        );
-    }
-
-    #[test]
-    fn the_queue_tab_says_why_merges_wait_and_where_they_land() {
-        let mut shown = Shown::new("aura-harness".to_string());
-        assert!(shown.line().contains("starting; they wait for it"));
-        shown.started(
-            "aura-queue-1a2b3c4d".to_string(),
-            MachineSize::S8x32,
-            &PriceRates::boxd_list(),
-        );
-        shown.observe(RunnerState::Unreachable);
-        assert_eq!(shown.row().state, "unreachable: merges wait");
-        assert!(shown.line().starts_with(
-            "The cloud runner aura-queue-1a2b3c4d can't be reached; merges wait for it."
-        ));
-        shown.stopped(None);
-        assert_eq!(
-            shown.line(),
-            "The cloud runner is stopped; merges land on this computer."
-        );
-    }
-
-    #[test]
-    fn a_runner_the_app_stopped_says_why_and_starts_again() {
-        let mut shown = Shown::new("aura-harness".to_string());
-        shown.stopped(Some("it landed nothing"));
-        assert!(shown.is_stopped() && shown.stopped_by_app());
-        assert!(
-            shown.line().contains("(it landed nothing)"),
-            "{}",
-            shown.line()
-        );
-        assert!(shown.line().contains("tried again later"));
-        shown.resumed();
-        assert!(!shown.is_stopped() && !shown.stopped_by_app());
-        assert_eq!(shown.row().state, "starting");
-        shown.stopped(None);
-        assert!(!shown.stopped_by_app(), "the user's stop is for good");
-    }
-
-    #[test]
-    fn its_member_row_says_where_merges_land_or_in_red_why_they_wait() {
-        let mut shown = Shown::new("aura-harness".to_string());
-        assert!(shown.says().busy, "starting");
-        shown.machine = Some("aura-queue-1".to_string());
-        shown.observe(RunnerState::Landing);
-        assert_eq!(shown.says().title, "Landing on aura-queue-1");
-        assert!(shown.says().busy);
-        shown.observe(RunnerState::Idle);
-        assert!(
-            !shown.says().busy,
-            "idle is not busy, though its line is the same"
-        );
-        shown.observe(RunnerState::Unreachable);
-        assert_eq!(
-            shown.says().error.as_deref(),
-            Some("aura-queue-1 can't be reached; merges wait")
-        );
-        shown.stopped(Some("it landed nothing"));
-        assert!(shown.says().title.contains("(it landed nothing)"));
-        assert_eq!(shown.says().error, None);
-    }
-
-    #[test]
-    fn a_runner_in_trouble_says_what_the_app_does_until_it_lands_again() {
-        let mut shown = Shown::new("aura-harness".to_string());
-        shown.machine = Some("aura-queue-1".to_string());
-        shown.observe(RunnerState::Landing);
-        let note =
-            "The cloud runner aura-queue-1: its lease ran out. Starting it afresh".to_string();
-        shown.troubled(Some(note.clone()));
-        assert_eq!(shown.line(), note);
-        assert_eq!(shown.says().error.as_deref(), Some(note.as_str()));
-        shown.troubled(None);
-        assert_eq!(
-            shown.line(),
-            "Merges are tested and land on the cloud runner aura-queue-1."
-        );
-        shown.troubled(Some(note));
-        shown.stopped(Some("it landed nothing"));
-        assert!(
-            shown.line().contains("(it landed nothing)"),
-            "a hand-back says why"
-        );
-    }
-}
+mod tests;

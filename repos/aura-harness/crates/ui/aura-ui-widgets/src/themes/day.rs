@@ -73,6 +73,7 @@ pub fn day_theme() -> Theme {
         border_style: BorderStyle::Rounded,
         panel_borders: true,
         borders: aura_ui::PanelBorders::all(true),
+        tab_style: aura_ui::TabStyle::Full,
         body_bottom_rule: false,
         show_icons: true,
         animate_spinners: true,

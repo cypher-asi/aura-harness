@@ -10,7 +10,7 @@ use super::{IconTab, Tabs};
 use crate::animation::AccentSpan;
 use crate::renderer::header::draw_centered;
 use crate::renderer::text::display_width;
-use crate::Theme;
+use crate::{TabStyle, Theme};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -31,6 +31,18 @@ pub(in crate::renderer) fn tab_style(active: bool, hovered: bool, theme: &Theme)
         Style::default().bg(colors.surface_hover).fg(colors.muted)
     } else {
         Style::default().fg(colors.muted)
+    }
+}
+
+/// A tab's style as the theme's tab style lights it: with no lines to
+/// mark it ([`TabStyle::Borderless`]) the shown tab's label takes the
+/// accent the lines would have had.
+fn lit_tab_style(active: bool, hovered: bool, theme: &Theme) -> Style {
+    let style = tab_style(active, hovered, theme);
+    if active && theme.tab_style == TabStyle::Borderless {
+        style.fg(theme.colors.success)
+    } else {
+        style
     }
 }
 
@@ -58,7 +70,7 @@ pub(in crate::renderer) fn draw_tabs<T: Copy + PartialEq>(
             break;
         }
         let width = cell.width.min(limit - cell.start);
-        let style = tab_style(
+        let style = lit_tab_style(
             tabs.active == Some(cell.tab),
             tabs.hovered == Some(cell.tab),
             theme,
@@ -85,7 +97,7 @@ fn draw_icon_tab<T: Copy + PartialEq>(
     let Some(cell) = icon.cell else {
         return;
     };
-    let style = tab_style(
+    let style = lit_tab_style(
         tabs.active == Some(icon.tab),
         tabs.hovered == Some(icon.tab),
         theme,
@@ -127,15 +139,18 @@ fn columns_of(share: f32, columns: u16) -> u16 {
 }
 
 /// The accent border where `accent` is: each tab it covers lit over the
-/// share it covers, from its left divider to its right one.
+/// share it covers, from its left divider to its right one. `style` says
+/// which of the tab's lines take it: the frame around it, only the line
+/// under it, or none ([`TabStyle::Borderless`], whose shown label takes
+/// the accent instead).
 pub(in crate::renderer) fn draw_accent<T: Copy + PartialEq>(
     buf: &mut Buffer,
     bar: Rect,
     limit: u16,
     (tabs, accent): (&Tabs<T>, AccentSpan),
-    color: Color,
+    (color, style): (Color, TabStyle),
 ) {
-    if bar.width < 2 || bar.height == 0 {
+    if bar.width < 2 || bar.height == 0 || style == TabStyle::Borderless {
         return;
     }
     for (index, slot) in slots(bar, limit, tabs).into_iter().enumerate() {
@@ -147,7 +162,32 @@ pub(in crate::renderer) fn draw_accent<T: Copy + PartialEq>(
             left + columns_of(from, columns),
             left + columns_of(to, columns),
         );
-        tint_slot(buf, bar, (left, right), lit, color);
+        if style == TabStyle::Bottom && bar.height >= FRAMED_HEIGHT {
+            underline_slot(buf, bar, (left, right), lit, color);
+        } else {
+            tint_slot(buf, bar, (left, right), lit, color);
+        }
+    }
+}
+
+/// Light the columns `lit.0..lit.1` of the frame's bottom under the slot
+/// from `left` to `right`, drawing the line where the panel's borders
+/// left it blank, so the shown tab is underlined either way.
+fn underline_slot(
+    buf: &mut Buffer,
+    bar: Rect,
+    (left, right): (u16, u16),
+    lit: (u16, u16),
+    color: Color,
+) {
+    let bottom = bar.y + FRAMED_HEIGHT - 1;
+    for column in lit.0.max(left)..lit.1.min(right + 1) {
+        if let Some(cell) = buf.cell_mut((bar.x + column, bottom)) {
+            if cell.symbol() == " " {
+                cell.set_symbol("─");
+            }
+            cell.fg = color;
+        }
     }
 }
 

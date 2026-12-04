@@ -74,6 +74,7 @@ mod tests {
     const DAY: Appearance = Appearance {
         mode: ThemeMode::Day,
         borders: aura_ui::PanelBorders::all(true),
+        tab_style: aura_ui::TabStyle::Full,
         icon_font: false,
     };
 

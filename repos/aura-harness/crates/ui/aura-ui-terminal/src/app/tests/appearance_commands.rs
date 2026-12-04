@@ -49,6 +49,7 @@ fn borders_toggle_or_set_and_keep_the_mode() {
     app.restore_appearance(Appearance {
         mode: ThemeMode::Day,
         borders: PanelBorders::all(true),
+        tab_style: aura_ui::TabStyle::Full,
         icon_font: false,
     });
     submit(&mut app, "/borders");
@@ -65,6 +66,7 @@ fn borders_toggle_or_set_and_keep_the_mode() {
         Some(Appearance {
             mode: ThemeMode::Day,
             borders: PanelBorders::all(false),
+            tab_style: aura_ui::TabStyle::Full,
             icon_font: false,
         })
     );
