@@ -212,6 +212,32 @@ With the runner on, the hub:
    than waiting out the ttl and the skew (§12). A link with a fallback (the library's
    default) instead takes the lease once the runner missed three polls in
    a row (`FALLBACK_MISSES`) and its lease expired.
+5. **Supervises the runner** (`factory/runner/supervisor.rs`). After each
+   poll the app decides what the queue needs from facts the runner can't
+   misreport: the hub's own entries (when a run last started or ended,
+   how long entries wait), whether the node answered, and the landing
+   lease read from GitHub (once a minute, only while work waits). The
+   lease is the heartbeat: a runner that stopped renewing it stopped
+   working, whatever its polls say. Trouble is one of: the runner's lease
+   ran out; the node hasn't answered for 3 minutes; entries waited 5
+   minutes with nothing running; a run hasn't moved for 3 h 15 min (past
+   the runner's own 3-hour limit). A held queue, or one with nothing to
+   do, is never in trouble. In trouble, the app **recycles** the runner's
+   machine (`CloudHub::recycle_queue_runner`): it hibernates it, waits
+   until boxd says it sleeps, and starts it again as a woken runner,
+   which installs the hub's cloud build before the node starts. So
+   recovery never asks the stuck node for anything, and an old build is
+   replaced on the way. Each recycle gets 5 minutes to get going; after
+   two, the queue is **handed back** to this computer (the gate opens and
+   the hub takes the lease once it expired) and the runner is tried again
+   an hour later, once this computer has nothing waiting. Any start or end
+   of a run starts the ladder over. The ladder (recycles, when, any hand-back
+   and why) is saved next to the queue (`merge-queue.runner.json`), with
+   wall-clock times, so quitting or restarting the app doesn't reset it.
+   An idle runner on another build than the hub's is recycled onto it at
+   most every 6 hours. While the app recycles, the QUEUE line and the
+   runner's member row say what it found and what it does, and the IN
+   FLIGHT rows say what each waiting merge waits for.
 
 ### Live feed and progress
 
@@ -471,8 +497,8 @@ switch-over, the new owner starts from the union of both (§6).
 | Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
 | Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
 | Runner stopped (HOST tab, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
-| Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left, the app's heal sees merges waiting with none running, restarts the runner after 5 minutes and hands the queue back to the hub 10 minutes after that if it still lands nothing. |
-| Heal restarts a runner | A start of the same spec only answers with the runner the node already runs, stuck or not. So the heal's restart asks the node to replace its runner (`POST /v1/queue/restart`, `RunnerLink::restart`): the stuck processor is stopped, the new runner takes its own lease back and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. A node from before the route answers `404`, and the hub starts the runner as before. |
+| Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left and its lease run out, the app's supervisor recycles the runner (§4 item 5). |
+| The app recycles a runner | A start of the same spec only answers with the runner the node already runs, stuck or not, and a stuck node may not answer a restart (`POST /v1/queue/restart` is still served, but nothing relies on it). So a recycle works on the machine: hibernate, wait until asleep, wake with the hub's build installed, claim, start. The new runner takes its own lease back (same owner, kept on disk) and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. Two recycles that land nothing hand the queue back to the hub, which takes the lease once it expired. |
 
 The one stale case: the runner failed an entry after the hub's last
 mirror, then became unreachable. The hub still has the entry as queued,
@@ -701,7 +727,10 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
 | Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. |
-| Runner answers but its processor is stuck | Its polls show work that never moves. The app's heal restarts it in place on its node (§6); a stop is bounded (30 s, then the processor is aborted), so a release always ends. Still stuck 10 minutes later, the queue is handed back to the hub. |
+| A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
+| Runner answers but its processor is stuck | Its polls show work that never moves, and it stops renewing its lease. The app's supervisor sees the lease run out on GitHub (or entries wait 5 minutes with nothing running) and recycles the machine (§4 item 5); two recycles that land nothing hand the queue back to the hub. Nothing in this depends on the stuck node answering. |
+| Runner on an older build than the hub's | A woken runner installs the hub's build before its node starts. One found running reports its build when claimed; when it differs, the app recycles it onto the hub's once it is idle (at most every 6 hours), or right away when it is in trouble. |
+| App quits or restarts while recovering | The supervisor's ladder is saved with the queue, in wall-clock times: the restarted app goes on where it left off (the next recycle, or the hand-back and when the runner is tried again). |
 | Runner loses the lease mid-check | The renewal fails; it abandons the run. The atomic push would have been rejected anyway. |
 | Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |
 | GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |

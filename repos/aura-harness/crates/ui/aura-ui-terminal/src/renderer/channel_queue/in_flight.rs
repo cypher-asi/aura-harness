@@ -103,7 +103,7 @@ pub(in crate::renderer) fn section_lines(
             (name(queue, merge), name_width),
             &when(queue, merge, now),
         );
-        let (label, percent, value) = bar(merge, now);
+        let (label, percent, value) = bar(queue, merge, now);
         info.bar(&label, percent, &value, Value::Quiet);
     }
     if live.len() > shown {
@@ -165,23 +165,28 @@ fn when(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> String {
     }
     match live.place {
         Some(place) => format!("#{place} in line"),
-        None => queue
-            .entries
-            .iter()
-            .find(|entry| entry.id == live.id)
-            .and_then(|entry| entry.waiting.clone())
-            .unwrap_or_else(|| "waits".to_string()),
+        None => waits_for(queue, live).unwrap_or_else(|| "waits".to_string()),
     }
+}
+
+/// What `live`'s entry waits for, in a sentence, when the hub said.
+fn waits_for(queue: &MergeQueueView, live: &MergeLiveView) -> Option<String> {
+    queue
+        .entries
+        .iter()
+        .find(|entry| entry.id == live.id)
+        .and_then(|entry| entry.waiting.clone())
 }
 
 /// The bar's label, how full it is and what follows it: the step under
 /// way and its tests (`test`, `812/2115 tests`); for a waiting merge,
-/// when it should start.
-fn bar(live: &MergeLiveView, now: i64) -> (String, u8, String) {
+/// when it should start, or without an estimate what it waits for.
+fn bar(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> (String, u8, String) {
     let Some(progress) = live.progress_at(now) else {
         let starts = live
             .starts
             .map(|at| format!("starts in ~{}", span((at - now).max(60))))
+            .or_else(|| waits_for(queue, live))
             .unwrap_or_default();
         return ("waiting".to_string(), 0, starts);
     };

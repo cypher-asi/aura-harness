@@ -116,6 +116,34 @@ async fn a_runner_whose_node_answers_keeps_it() {
 }
 
 #[tokio::test]
+async fn a_recycled_runner_sleeps_first_and_starts_again_as_a_woken_one() {
+    let (hub, fake, _starts, _dir) = hub_with_base().await;
+    let (machine, _) = hub
+        .runner_machine(&plan(MachineSize::S4x16), &BootReporter::none())
+        .await
+        .expect("runner machine");
+
+    hub.put_to_sleep(&machine.name).await.expect("asleep");
+    assert_eq!(fake.calls_matching("Hibernate(").len(), 1);
+    hub.put_to_sleep(&machine.name)
+        .await
+        .expect("asleep already");
+    assert_eq!(
+        fake.calls_matching("Hibernate(").len(),
+        1,
+        "a sleeping one is left as it is"
+    );
+
+    let (again, quiet) = hub
+        .runner_machine(&plan(MachineSize::S4x16), &BootReporter::none())
+        .await
+        .expect("woken");
+    assert!(quiet, "woken: it gets the hub's build before its claim");
+    assert_eq!(again.name, machine.name, "the same machine and disk");
+    assert_eq!(fake.calls_matching("Wake(").len(), 1);
+}
+
+#[tokio::test]
 async fn a_runner_found_running_without_its_node_has_it_started() {
     let (hub, fake, starts, _dir) = hub_with_base().await;
     let (machine, _) = hub

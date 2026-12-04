@@ -1,6 +1,9 @@
 //! A lease renewal never stops the run it renews for: due while the
 //! landing push holds the lease's lock, it waits beside the run instead
-//! of in its place (q824 on 2026-12-03).
+//! of in its place (q824 on 2026-12-03). A run stuck outside its checks
+//! is cut off and its entry goes back, so the queue never hangs on it.
+
+mod stall;
 
 use super::super::tests::{open, processor, request};
 use super::*;
@@ -69,7 +72,8 @@ async fn step_with(landing: Arc<Landing>) -> (Option<Vec<MergeEntry>>, Vec<Merge
     let queue = open(dir.path(), landing).await;
     queue.enqueue(request("a")).await.unwrap();
     let (processor, _) = processor(&queue).await;
-    let step = processor.step_renewing_every(Duration::from_millis(20));
+    let every = Duration::from_millis(20);
+    let step = processor.step_renewing_every(every, every);
     let done = tokio::time::timeout(Duration::from_secs(10), step).await;
     let finished = done.ok().map(|step| step.unwrap().unwrap_or_default());
     (finished, queue.entries().await)

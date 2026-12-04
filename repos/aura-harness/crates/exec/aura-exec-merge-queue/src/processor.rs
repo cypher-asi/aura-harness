@@ -17,6 +17,10 @@
 //!   too, in the same change: the processor runs one step at a time, so
 //!   an entry still running at a claim is one whose end was never saved.
 //! - A processor that panics starts again ([`MergeQueue::run`]).
+//! - A run stuck past [`Limits::stall`] in a step other than its checks
+//!   is cut off and its entries go back in their place, charged one
+//!   attempt, as after a crash: the processor never hangs for good on
+//!   a step that won't end.
 //! - An entry that runs past [`Limits::entry_timeout`] fails, unless it
 //!   landed before its time ran out ([`Integrator::landed`]); one whose
 //!   branch waits past [`Limits::queued_ttl`] since its last push
@@ -54,6 +58,10 @@ pub struct Limits {
     pub max_attempts: u32,
     /// Longest one entry may run
     pub entry_timeout: Duration,
+    /// Longest a run may stay in a step other than its checks (fetching
+    /// and merging, landing) before the processor cuts it off and puts
+    /// its entries back ([`Processor::step_renewing`])
+    pub stall: Duration,
     /// Longest an entry may wait after its branch's last push
     pub queued_ttl: chrono::Duration,
     /// Finished entries kept in the queue file; older ones move to the
@@ -66,6 +74,7 @@ impl Default for Limits {
         Self {
             max_attempts: 3,
             entry_timeout: Duration::from_secs(3 * 60 * 60),
+            stall: Duration::from_secs(30 * 60),
             queued_ttl: chrono::Duration::hours(24),
             keep_finished: 100,
         }
