@@ -326,7 +326,19 @@ Fix 1 comes before fix 2 although it prevents fewer failures overall:
 it is a config line, and it prevents more of the failures still
 happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
 
-## 8. Decisions
+## 8. Status (2026-12-04, evening)
+
+| # | Fix | State |
+|---|---|---|
+| 1 | Pre-ship check | **Half landed** (`aura/preship-check-on-rus391`): a pre-ship that times out or can't start no longer blocks, and the queue config now tolerates keys it doesn't know. The `preship` line itself waits for confirmation that the runner's and the app's builds include q978 (Decisions). Timed on a warm cache here: 162 s for a change to `aura-exec-merge-queue`, which checks 19 crates. |
+| 2 | Diagnosis for script checks | **Landed** (`aura/diagnose-script-checks-rus391`) |
+| 3 | Reporting bugs: stale feed, listed twice, requeue | **Landed** (`aura/queue-reporting-fixes-rus391`) |
+| 4 | Run record (`merge-runs.jsonl`, `recent_runs`) | **Needs its own member.** It spans the runner's processor, the runner API page, the node route, the hub's mirror and `queue_status`, with a protocol change both builds must share. |
+| 5, 6 | Only the queue pushes main; App "Commit statuses: write" | **The user's settings** |
+| 7 | Hot files to one member at a time | **Coordinators** |
+| 8 | Runner failures as holds | Not started; next after 4 |
+
+## 9. Decisions
 
 - **Rate denominator**: failures over failures plus landed PRs, each
   failed run counted. Distinct PRs (61 failed, 363 landed) are given
