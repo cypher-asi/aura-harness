@@ -31,8 +31,14 @@
 # every crate builds with (the root manifest, `Cargo.lock`, the
 # toolchain, lint and cargo config, `scripts/`, `workspace-hack/`, the
 # queue config, or a file outside every crate), when it can't tell, or
-# when `cargo tree` fails. An entry that only changes docs, changelog
-# fragments or plans checks nothing in the harness.
+# when `cargo tree` fails. An entry that only changes docs or plans
+# checks nothing in the harness.
+#
+# An entry that changes a harness changelog fragment (`changelog.d/`) or
+# `CHANGELOG.md` runs the fragment check, the root package's
+# `changelog_fragments` tests (`aura changelog --check` in a test), unless
+# the crates picked already include the root package: a fragment without
+# its `### ` title fails every entry tested after it.
 #
 # The build check builds each picked crate's libraries, binaries and
 # examples and, in the same cargo run, its tests as `cargo test` builds
@@ -86,6 +92,10 @@ EVERY_CRATE='^(Cargo\.toml|Cargo\.lock|rust-toolchain(\.toml)?|clippy\.toml|rust
 NO_CRATE='^(docs/|changelog\.d/|\.aura/plans/|\.github/|[^/]+\.md$)'
 # The root package's own files; any other root file is outside every crate.
 ROOT_PACKAGE='^(src/|tests/|benches/|examples/|build\.rs$)'
+# The root package, whose `it` tests hold the changelog fragment check.
+ROOT_CRATE=aura
+# Harness files the changelog fragment check reads.
+FRAGMENT_FILES='^(changelog\.d/|CHANGELOG\.md$)'
 
 usage() {
     echo "usage: $0 build|test" >&2
@@ -378,6 +388,24 @@ union_selection() {
     awk '{ print "-p"; print }' <<<"$picked"
 }
 
+# Whether the entry changes a harness changelog fragment and the crates
+# picked don't already test the root package, which holds the check.
+needs_fragment_check() {
+    $fragments || return 1
+    [[ "$selection" != --workspace ]] || return 1
+    ! grep -qFx -- "$ROOT_CRATE" <<<"$selection"
+}
+
+# Run `$check` for the changelog fragment check alone: build the root
+# package's `it` tests, or run its `changelog_fragments` tests.
+check_fragments() {
+    if [[ "$check" == build ]]; then
+        run cargo_build cargo build -p "$ROOT_CRATE" --test it
+    else
+        run cargo test -p "$ROOT_CRATE" --test it changelog_fragments::
+    fi
+}
+
 # Whether this check runs tests that use aura-db.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
@@ -390,11 +418,13 @@ needs_postgres() {
 harness=false
 gateway=false
 db=false
+fragments=false
 if files=$(changed_files); then
     grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
     grep -q "^${DB_DIR}/" <<<"$files" && db=true
     # The harness's files relative to its own root, as its checks see them.
     harness_files=$(sed -n "s|^${HARNESS_DIR}/||p" <<<"$files")
+    grep -qE "$FRAGMENT_FILES" <<<"$harness_files" && fragments=true
     top_files=$(grep -v '^repos/' <<<"$files" || true)
     top_code=$(grep -vE "$TOP_NO_CRATE" <<<"$top_files" | grep -v '^$' || true)
     selection=''
@@ -429,11 +459,14 @@ if needs_postgres && [[ -f "$QUEUE_POSTGRES" ]]; then
 fi
 
 if $harness; then
-    if [[ -z "$selection" ]]; then
-        echo "queue-check: harness: only docs, changelog fragments or plans changed; nothing to $check"
-    else
+    if [[ -n "$selection" ]]; then
         mapfile -t picked <<<"$selection"
         (cd "$HARNESS_DIR" && check_harness "${picked[@]}")
+    fi
+    if needs_fragment_check; then
+        (cd "$HARNESS_DIR" && check_fragments)
+    elif [[ -z "$selection" ]]; then
+        echo "queue-check: harness: only docs or plans changed; nothing to $check"
     fi
 fi
 
