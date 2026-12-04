@@ -1,6 +1,7 @@
 //! Clickable rows and copy buttons drawn in the chat.
 
 use super::*;
+use crate::components::CODE_COPY;
 
 impl App {
     /// Record where activity rows were drawn: `rows` holds the chat line
@@ -56,8 +57,14 @@ impl App {
             return;
         };
         let first = self.chat.first_line;
-        let button = crate::components::copy_button(self.host_icons());
+        let hosted = self.host_icons();
+        let copied = |line| self.copied_recently(CopyKey::ChatCode(line));
+        let shown: Vec<String> = (self.chat.code_copy_hits.iter())
+            .map(|hit| CODE_COPY.with_copied(copied(hit.line)).text(hosted))
+            .collect();
+        let mut shown = shown.into_iter();
         self.chat.code_copy_hits.retain(|hit| {
+            let button = shown.next().unwrap_or_default();
             let Some(y) = hit
                 .line
                 .checked_sub(first)
@@ -75,9 +82,13 @@ impl App {
     }
 
     /// Copy what the copy button at a screen cell copies after the next
-    /// frame. Returns whether there was a button there.
+    /// frame, and show at once that it did. Returns whether there was a
+    /// button there.
     pub(super) fn copy_code_at(&mut self, column: u16, row: u16) -> bool {
-        let Some(text) = self.code_copy_at(column, row).map(|hit| hit.text.clone()) else {
+        let Some((line, text)) = self
+            .code_copy_at(column, row)
+            .map(|hit| (hit.line, hit.text.clone()))
+        else {
             return false;
         };
         let (text, what) = match text {
@@ -97,6 +108,7 @@ impl App {
         };
         self.select.copy_pending_text = Some(text);
         self.select.copy_label = Some(what.to_string());
+        self.stamp_copied(CopyKey::ChatCode(line));
         true
     }
 

@@ -2,11 +2,13 @@
 //! rows of typed text, the cursor and the stop button, where `super`'s
 //! plan put them.
 
-use super::{prompt_spans, stop_label, Plan, TextArea, PLACEHOLDER_GAP};
+use super::{
+    attach_button, button_pad, prompt_spans, stop_button, Plan, TextArea, PLACEHOLDER_GAP,
+};
 use crate::{
     app::{HoverTarget, InputRows},
-    renderer::text::display_width,
-    App, Icon, Theme,
+    components::Button,
+    App, Theme,
 };
 use ratatui::{
     layout::Rect,
@@ -120,10 +122,12 @@ pub(super) fn place_cursor(
     }
 }
 
-/// Draw the attach button, [`Icon::Add`] (`+` in a terminal) and the
-/// blank cell after it, at column `x` of the box's first row, and return
-/// its cells. A front end that draws icons draws the `+` across both, so
-/// both light and click. It is lit while the pointer is on it.
+/// Draw the attach button, a small [`Button`] of [`crate::Icon::Add`] (`+` in a
+/// terminal) whose padding is the box's inset before it and the blank
+/// cell after it, so the `+` stays at column `x` of the box's first row,
+/// and return its cells. A front end that draws icons draws the `+`
+/// across the glyph's cell and the next. It is lit while the pointer is
+/// on it.
 pub(super) fn render_attach_button(
     frame: &mut Frame,
     x: u16,
@@ -131,31 +135,18 @@ pub(super) fn render_attach_button(
     app: &App,
     theme: &Theme,
 ) -> Rect {
-    let cell = Rect {
-        x,
-        y: inner.y,
-        width: ATTACH_WIDTH.min(inner.right().saturating_sub(x)),
-        height: 1,
-    };
-    let style = if app.hover() == Some(HoverTarget::AttachButton) {
-        Style::default()
-            .fg(theme.colors.primary)
-            .bg(theme.colors.surface_hover)
-    } else {
-        Style::default().fg(theme.colors.muted)
-    };
-    let glyph = format!("{} ", app.icon(Icon::Add));
-    frame.render_widget(Paragraph::new(Span::styled(glyph, style)), cell);
+    let hovered = app.hover() == Some(HoverTarget::AttachButton);
+    let button = attach_button(hovered);
+    let x = x.saturating_sub(button_pad()).max(inner.x);
+    let cell = button_cell(&button, x, inner);
+    let span = button.span(theme, app.host_icons(), Style::default());
+    frame.render_widget(Paragraph::new(span), cell);
     cell
 }
 
-/// Columns of the attach button: an icon is two cells wide on the
-/// desktop.
-const ATTACH_WIDTH: u16 = 2;
-
 /// Draw the stop button at column `x` on the box's first row and return
-/// its cells. It is in the error color, and lit while the pointer is on
-/// it like the other buttons.
+/// its cells. Its icon is in the error color, and it is lit while the
+/// pointer is on it like the other buttons.
 pub(super) fn render_stop_button(
     frame: &mut Frame,
     x: u16,
@@ -163,22 +154,26 @@ pub(super) fn render_stop_button(
     app: &App,
     theme: &Theme,
 ) -> Rect {
-    let label = stop_label(app);
-    let width = u16::try_from(display_width(&label)).unwrap_or(u16::MAX);
-    let cell = Rect {
+    let button = stop_button(app.hover() == Some(HoverTarget::StopTurn));
+    let cell = button_cell(&button, x, inner);
+    let style = button
+        .style(theme)
+        .fg(crate::renderer::failure_color(theme));
+    let text = button.text(app.host_icons());
+    frame.render_widget(Paragraph::new(Span::styled(text, style)), cell);
+    cell
+}
+
+/// The cells of `button` at column `x` of the box's first row, clipped
+/// to the box.
+fn button_cell(button: &Button, x: u16, inner: Rect) -> Rect {
+    let width = u16::try_from(button.width()).unwrap_or(u16::MAX);
+    Rect {
         x,
         y: inner.y,
         width: width.min(inner.right().saturating_sub(x)),
         height: 1,
-    };
-    let style = Style::default().fg(crate::renderer::failure_color(theme));
-    let style = if app.hover() == Some(HoverTarget::StopTurn) {
-        style.bg(theme.colors.surface_hover)
-    } else {
-        style
-    };
-    frame.render_widget(Paragraph::new(Span::styled(label, style)), cell);
-    cell
+    }
 }
 
 /// Turn the bottom corners of the border above `area` into joints, so

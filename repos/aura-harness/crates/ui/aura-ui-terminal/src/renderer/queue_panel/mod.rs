@@ -5,15 +5,16 @@
 //!
 //! ```text
 //! ├──────────────────────────────────────────────┤
-//! │ ▾  3 queued · 2 from agents          +1 more  —  │
+//! │ ▾  QUEUE  3 queued · 2 from agents  +1 more  —  │
 //! │ ●  RE36 replied: Parser done                  │
 //! │    reply from RE36, Reviewer                  │
-//! │ ●  Fix the footer   Send Now →  ✎  ✕         │
+//! │ ●  Fix the footer      → Send Now  ✎  ✕  │
 //! │    your message                               │
 //! ├──────────────────────────────────────────────┤
 //! ```
 //!
-//! The header gives the count, from agents and commands after it, and at
+//! The header is the panel's foldable heading, QUEUE
+//! (`list_drawer::Header`). It gives the count, from agents and commands after it, and at
 //! the right `+N more` while entries are off screen and the toggle, `—`
 //! to fold the panel to the header, `+` to open it. Each entry takes two
 //! rows ([`rows`]): its headline in the list's first tier, then in the
@@ -30,7 +31,7 @@
 //! `+N more` and the wheel show the next entries.
 //!
 //! ```text
-//! │ ▾  10 queued                         +1 more  —  │
+//! │ ▾  QUEUE  10 queued                 +1 more  —  │
 //! │ ●  m1                                            │
 //! │    your message                                  │
 //! │    …                                             │
@@ -52,7 +53,10 @@ use super::list_drawer::{self, ITEM_ROWS};
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
-use crate::components::{detail_row, icon_lead, list_primary, StatusDot, StatusIcon, ROW_INSET};
+use crate::components::{
+    detail_row, icon_lead, list_primary, Button, ButtonContent, StatusDot, StatusIcon, ROW_INSET,
+};
+use crate::design::ButtonSize;
 use crate::{App, Icon, Theme};
 use ratatui::{
     layout::Rect,
@@ -65,15 +69,29 @@ use ratatui::{
 /// Rows the border adds: only the bottom one, since the Chat body's
 /// bottom border sits on top.
 const BORDER_ROWS: u16 = 1;
-/// The send-now action's label, its send icon the front end's own when
-/// `hosted`.
-fn send_now(hosted: bool) -> String {
-    format!("Send Now {}", Icon::Send.glyph(hosted))
+/// What the panel's heading reads, drawn QUEUE.
+const LABEL: &str = "Queue";
+/// The send-now action's button.
+fn send_now() -> Button {
+    Button::new(
+        ButtonContent::IconLabel(Icon::Send, "Send Now".to_owned()),
+        ButtonSize::Small,
+    )
 }
-/// Columns from the send-now label's start to the row's end: the label,
-/// two spaces, the edit icon, two spaces, the remove icon and the closing
-/// pad. Each icon takes a column, hosted or not.
-const ACTIONS_WIDTH: u16 = 17;
+
+/// The edit and remove actions' button.
+fn icon_action(icon: Icon) -> Button {
+    Button::new(ButtonContent::Icon(icon), ButtonSize::Small)
+}
+
+/// Columns the send-now button takes: `→ Send Now` and its padding.
+const SEND_WIDTH: u16 = 12;
+/// Columns the edit and remove buttons each take: the icon and its
+/// padding, hosted or not.
+const ICON_ACTION_WIDTH: u16 = 3;
+/// Columns from the send-now button's start to the row's end: it, the
+/// edit and remove buttons, and the row's inset.
+const ACTIONS_WIDTH: u16 = SEND_WIDTH + 2 * ICON_ACTION_WIDTH + 1;
 /// Narrowest text the row keeps beside its actions; narrower rows leave
 /// the actions to the keyboard.
 const MIN_TEXT_WIDTH: u16 = 8;
@@ -232,9 +250,9 @@ fn render_entries(
     drawn
 }
 
-/// ` ▾  3 queued · 2 from agents` at the left; at the right `+N more`
-/// while `hidden` entries are off screen, then the toggle. Also returns
-/// where `+N more` went.
+/// `▾  QUEUE  3 queued · 2 from agents` at the left; at the right
+/// `+N more` while `hidden` entries are off screen, then the toggle. Also
+/// returns where `+N more` went.
 fn header_line(
     app: &App,
     width: u16,
@@ -243,33 +261,25 @@ fn header_line(
 ) -> (Line<'static>, list_drawer::HeaderCells) {
     let colors = &theme.colors;
     let open = !app.queue_collapsed();
-    let icon = StatusIcon::new(if open { "▾" } else { "▸" }, colors.muted);
-    let mut lead = icon_lead(icon, Style::default());
-    lead.push(Span::styled(
+    let mut detail = vec![Span::styled(
         format!("{} queued", app.queue().len()),
         list_primary(theme),
-    ));
+    )];
     for count in rows::counts(app.queue()) {
-        lead.push(Span::styled(
+        detail.push(Span::styled(
             format!(" · {count}"),
             Style::default().fg(colors.muted),
         ));
     }
-    let toggle = app.icon(if app.queue_collapsed() {
-        Icon::Add
-    } else {
-        Icon::Subtract
-    });
-    let toggle_color = if app.queue_hover() == Some(QueueSpot::Header) {
-        colors.foreground
-    } else {
-        colors.muted
-    };
+    let toggle_hovered = app.queue_hover() == Some(QueueSpot::Header);
     let more_hovered = app.queue_hover() == Some(QueueSpot::More);
     let header = list_drawer::Header {
-        lead,
+        label: LABEL,
+        open,
+        detail,
         more: (hidden > 0).then_some((hidden, more_hovered)),
-        buttons: &[(toggle, toggle_color)],
+        buttons: vec![list_drawer::fold_button(open, toggle_hovered)],
+        hosted: app.host_icons(),
     };
     header.line(width, theme)
 }
@@ -396,57 +406,56 @@ fn row_colors(look: RowLook, _editable: bool, theme: &Theme) -> (Option<Color>, 
     }
 }
 
-/// Where the send-now, edit and remove actions of `row` go, when drawn.
+/// Where the send-now, edit and remove buttons of `row` go, when drawn.
 fn action_rects(
     row: Rect,
     show_actions: bool,
     editable: bool,
 ) -> (Option<Rect>, Option<Rect>, Option<Rect>) {
     let right = row.x + row.width;
+    let remove = right - 1 - ICON_ACTION_WIDTH;
+    let edit = remove - ICON_ACTION_WIDTH;
     (
         show_actions.then(|| Rect {
             x: right - ACTIONS_WIDTH,
-            width: 10,
+            width: SEND_WIDTH,
             ..row
         }),
-        (show_actions && editable).then(|| Rect {
-            x: right - 6,
-            width: 3,
+        (show_actions && editable).then_some(Rect {
+            x: edit,
+            width: ICON_ACTION_WIDTH,
             ..row
         }),
-        show_actions.then(|| Rect {
-            x: right - 3,
-            width: 3,
+        show_actions.then_some(Rect {
+            x: remove,
+            width: ICON_ACTION_WIDTH,
             ..row
         }),
     )
 }
 
-/// The send-now, edit and remove actions after the row's text.
-fn action_spans<'a>(look: RowLook, base: Style, editable: bool, theme: &Theme) -> [Span<'a>; 6] {
-    let colors = &theme.colors;
-    let action = |part: QueuePart| {
-        let color = if look.hovered_part == Some(part) {
-            colors.foreground
-        } else if look.selected {
-            colors.on_selection
-        } else {
-            colors.muted
-        };
-        base.fg(color)
+/// The send-now, edit and remove buttons after the row's text, a blank
+/// before them; a row that can't be edited leaves the edit button's
+/// columns blank.
+fn action_spans(look: RowLook, base: Style, editable: bool, theme: &Theme) -> [Span<'static>; 4] {
+    let action = |button: Button, part: QueuePart| {
+        let hovered = look.hovered_part == Some(part);
+        let mut span = button.with_hover(hovered).span(theme, look.icons, base);
+        if look.selected && !hovered {
+            span.style = span.style.fg(theme.colors.on_selection);
+        }
+        span
     };
     let edit = if editable {
-        Icon::Edit.glyph(look.icons)
+        action(icon_action(Icon::Edit), QueuePart::Edit)
     } else {
-        " "
+        Span::styled(" ".repeat(usize::from(ICON_ACTION_WIDTH)), base)
     };
     [
         Span::styled(" ", base),
-        Span::styled(send_now(look.icons), action(QueuePart::SendNow)),
-        Span::styled("  ", base),
-        Span::styled(edit, action(QueuePart::Edit)),
-        Span::styled("  ", base),
-        Span::styled(Icon::Close.glyph(look.icons), action(QueuePart::Remove)),
+        action(send_now(), QueuePart::SendNow),
+        edit,
+        action(icon_action(Icon::Close), QueuePart::Remove),
     ]
 }
 
