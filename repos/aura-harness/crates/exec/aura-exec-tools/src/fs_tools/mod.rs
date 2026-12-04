@@ -15,7 +15,7 @@ mod walk;
 mod write;
 
 pub use cmd::{
-    cmd_run_with_threshold, cmd_spawn, command_was_stopped, commands_past_deadline,
+    cmd_run_with_threshold, cmd_spawn, command_was_stopped, commands_past_deadline, kill_commands,
     output_to_tool_result, register_past_deadline, stop_commands, CmdRunTool, LiveOutput,
     OverdueCommand, PastDeadline, ProcessTags, ThresholdResult, AGENT_ID_VAR, HARNESS_PID_VAR,
     TOOL_USE_ID_VAR,

@@ -22,13 +22,12 @@ use aura_agent::{AgentLoop, AgentLoopConfig, ProcessManager};
 use aura_agent_kernel::RecordObserver;
 use aura_auth::AuthManager;
 use aura_core_types::Transaction;
-use aura_exec_tools::{BackgroundProcessHook, ToolConfig};
+use aura_exec_tools::ToolConfig;
 use aura_model::ModelProvider;
 use aura_ui::{UiCommand, UiEvent};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
@@ -80,57 +79,6 @@ pub struct UiSession {
     /// The data directory the session's agents and records are in, where
     /// a UI keeps what it saves between runs beside them
     pub data_dir: PathBuf,
-}
-
-/// The spawned agent event loop of a [`UiSession`], and the background
-/// commands its agents started.
-pub struct SessionTask {
-    handle: JoinHandle<anyhow::Result<()>>,
-    background: Arc<dyn BackgroundProcessHook>,
-    /// Tells the event loop the UI is gone, so it shuts down
-    quit: CancellationToken,
-}
-
-impl SessionTask {
-    /// Call once the UI has quit. Stops background commands, then tells
-    /// the event loop to shut down and waits for it: the loop cancels the
-    /// agents' running turns and gives them time to end and save their
-    /// sessions, which an aborted loop would lose. A loop still running
-    /// after a few seconds more than that is aborted.
-    ///
-    /// # Errors
-    ///
-    /// The event loop's error, or a join error when it panicked.
-    pub async fn finish(mut self) -> anyhow::Result<()> {
-        event_loop::processes::stop_background_commands(self.background.as_ref());
-        self.quit.cancel();
-        let grace = event_loop::FINISH_GRACE;
-        match tokio::time::timeout(grace, &mut self.handle).await {
-            Ok(joined) => loop_result(joined),
-            Err(_) => {
-                warn!(
-                    grace_ms = u64::try_from(grace.as_millis()).unwrap_or(u64::MAX),
-                    "Agent event loop did not shut down in time; aborting it"
-                );
-                self.handle.abort();
-                Ok(())
-            }
-        }
-    }
-}
-
-/// What the event loop's task ending with `joined` means for the process:
-/// a loop that failed or panicked makes it exit non-zero, and one that was
-/// aborted is not a failure.
-fn loop_result(joined: Result<anyhow::Result<()>, JoinError>) -> anyhow::Result<()> {
-    match joined {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(e)) => Err(e.context("agent event loop failed")),
-        Err(join_err) if join_err.is_cancelled() => Ok(()),
-        Err(join_err) => Err(anyhow::anyhow!(
-            "agent event loop task did not join cleanly: {join_err}"
-        )),
-    }
 }
 
 /// Commands the UI may fall behind by before agents wait for it. Every
@@ -426,7 +374,8 @@ async fn launch(
     run.record_panel.set(session.agent_id());
     let quit = CancellationToken::new();
     let loop_quit = quit.clone();
-    stop_background_on_quit(Arc::clone(&harness.background), quit.clone());
+    let stopping_background =
+        stop_background_on_quit(Arc::clone(&harness.background), quit.clone());
     let handle = tokio::spawn(async move {
         let mut agent_loop = run.agent_loop;
         let ctx = event_loop::EventLoopContext {
@@ -450,17 +399,8 @@ async fn launch(
         handle,
         background: harness.background,
         quit,
+        stopping_background,
     })
-}
-
-/// Stop the agents' background commands once `quit` is cancelled, by
-/// [`SessionTask::finish`] or by a power stop, whose build check must not
-/// wait on an agent's `cargo test` holding Cargo's lock.
-fn stop_background_on_quit(background: Arc<dyn BackgroundProcessHook>, quit: CancellationToken) {
-    tokio::spawn(async move {
-        quit.cancelled().await;
-        event_loop::processes::stop_background_commands(background.as_ref());
-    });
 }
 
 /// Send the UI the lists, the channels and `agent_id`, the agent the
@@ -494,5 +434,6 @@ async fn show_opening(
 }
 
 pub(crate) mod opening;
-#[cfg(test)]
-mod tests;
+mod task;
+use task::stop_background_on_quit;
+pub use task::SessionTask;

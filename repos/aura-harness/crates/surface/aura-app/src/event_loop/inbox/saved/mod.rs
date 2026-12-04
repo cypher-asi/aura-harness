@@ -196,8 +196,17 @@ pub(in crate::event_loop) fn keep_saved(
     }))
 }
 
-/// As the loop shuts down, before it stops what runs: save, with the
-/// turns still under way, and wait for the write.
+/// As the loop shuts down, before it stops what runs: take the save,
+/// with the turns still under way, and start writing it. The caller
+/// waits for the write once the turns are stopped, never cutting it off.
+pub(in crate::event_loop) fn start_flush(
+    state: &LoopState<'_>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    keep_saved(state)
+}
+
+/// [`start_flush`], waiting for the write.
+#[cfg(test)]
 pub(in crate::event_loop) async fn flush_saved(state: &LoopState<'_>) {
     save_now(state).await;
 }

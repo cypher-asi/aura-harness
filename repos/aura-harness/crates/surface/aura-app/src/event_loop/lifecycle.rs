@@ -12,8 +12,12 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 /// Cancel every agent's work and give it a moment to record how it ended.
-pub(super) async fn shut_down(state: &mut LoopState<'_>, done_rx: &mut mpsc::Receiver<WorkDone>) {
-    shut_down_within(state, done_rx, SHUTDOWN_GRACE, None).await;
+/// Returns how many had not ended when the grace ran out.
+pub(super) async fn shut_down(
+    state: &mut LoopState<'_>,
+    done_rx: &mut mpsc::Receiver<WorkDone>,
+) -> usize {
+    shut_down_within(state, done_rx, SHUTDOWN_GRACE, None).await
 }
 
 /// Cancel every agent's work and wait up to `grace` for it to record
@@ -38,6 +42,9 @@ pub(super) async fn shut_down_within(
     state.queued.clear();
     state.approvals.cancel_all();
     state.hub.cancel_all();
+    // A command a turn runs in the foreground ends only when it exits,
+    // and its blocking thread holds the runtime's teardown until then.
+    let commands = kill_commands(state);
     report_stopping(state, progress).await;
     while state.in_flight > 0 {
         match tokio::time::timeout_at(deadline, done_rx.recv()).await {
@@ -58,12 +65,35 @@ pub(super) async fn shut_down_within(
     if let Err(error) = queues.await {
         warn!(%error, "Stopping the merge queue processors failed");
     }
+    stop_foreground_commands(state, commands).await;
     info!(
         in_flight = state.in_flight,
         elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "Agent work shut down"
     );
     state.in_flight
+}
+
+/// Kill the foreground commands of every agent at work, off the loop.
+fn kill_commands(state: &LoopState<'_>) -> tokio::task::JoinHandle<usize> {
+    let agents = state.hub.running_ids();
+    tokio::task::spawn_blocking(move || {
+        agents
+            .iter()
+            .map(|agent| aura_exec_tools::kill_commands(&agent.to_hex()))
+            .sum()
+    })
+}
+
+/// Wait for the kills `first` made, then kill whatever the turns still
+/// at work started meanwhile. Never cut off: no command may outlive the
+/// app.
+async fn stop_foreground_commands(state: &LoopState<'_>, first: tokio::task::JoinHandle<usize>) {
+    let mut killed = first.await.unwrap_or(0);
+    killed += kill_commands(state).await.unwrap_or(0);
+    if killed > 0 {
+        info!(killed, "Killed the commands agents were running");
+    }
 }
 
 /// Tell the UI how many turns a power stop still waits for.

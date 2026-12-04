@@ -48,6 +48,7 @@ pub mod repo_source;
 pub mod session;
 pub mod session_checkpoint;
 pub mod session_helpers;
+pub mod shutdown;
 pub mod threads;
 mod turn_calls;
 
