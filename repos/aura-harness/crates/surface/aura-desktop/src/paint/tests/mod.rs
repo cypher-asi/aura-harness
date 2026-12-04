@@ -3,10 +3,11 @@ use crate::raster;
 use crate::scene::{Fill, Motion, Quad};
 use aura_ui_terminal::animation::{HELD_SPINNER_MARK, SHIMMER_MARK};
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
 use ratatui::style::{Color as TermColor, Style};
 
+mod caret;
 mod content;
 mod icon_column;
 mod prose;
@@ -17,7 +18,7 @@ const ROWS: u16 = 4;
 
 struct Stage {
     buffer: Buffer,
-    cursor: Option<Position>,
+    cursor: Option<Cursor>,
     bar: Bar,
     chrome: Chrome,
     palette: Palette,
@@ -346,7 +347,7 @@ fn the_cursor_is_a_block_with_its_character_cut_out() {
     stage.buffer.set_string(0, 2, "ab", Style::default());
     let mut painter = Painter::default();
     let without = painter.paint_with(&stage.view(), &mut text).quads.len();
-    stage.cursor = Some(Position::new(1, 2));
+    stage.cursor = Some(Cursor::Block(Position::new(1, 2)));
     let scene = painter.paint_with(&stage.view(), &mut text);
     assert_eq!(scene.quads.len(), without + 2);
 
@@ -362,7 +363,7 @@ fn the_cursor_is_a_block_with_its_character_cut_out() {
     assert!(cut.x >= 8 && cut.right() <= 17, "{cut:?}");
 
     // Off the grid, there is no cursor to draw.
-    stage.cursor = Some(Position::new(COLS, 0));
+    stage.cursor = Some(Cursor::Block(Position::new(COLS, 0)));
     assert_eq!(
         painter.paint_with(&stage.view(), &mut text).quads.len(),
         without
