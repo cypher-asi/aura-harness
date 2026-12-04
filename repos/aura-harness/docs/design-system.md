@@ -33,8 +33,9 @@ which re-exports the rest.
 | `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid | Icon-only buttons such as the dock's. The desktop draws it as every icon button, the `icon_button_side` square. |
 | `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. From the font's cell, so a taller list row keeps it. A button with words lights as tall as this square, centred on the row the same way. |
 | `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every grid button's hover fill in a front end that draws pixels, icon-only or with words, and of the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
-| `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
-| `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
+| `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing, the same both ways. The desktop reads it through `FoldMotion`. |
+| `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. |
+| `FoldMotion` | `FOLD` eased by `fold_progress`, from the instant it starts | The one fold motion every collapsible runs on: `starting(now)`, `progress`, `running`, `between(from, to, now)`. The desktop's chevron turn, list fold (`shell/pointer/turn.rs`) and native chat fold (`chat/fold.rs`) each hold one. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
 
 | Color role | Theme field | Used for |
@@ -123,14 +124,18 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   tabbed panel bar draws its tabs with these.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
-  every foldable `ListHeading` and every item row with `fold_chevron`
-  that a side-panel list draws through `Body::draw_rows`, and every
+  every foldable `ListHeading`, every item row with the fold chevron,
+  every heading item (a PROJECTS project, open under the open folder)
+  and every item with a `▸`/`▾` badge (a benchmark) that a side-panel
+  list draws through `Body::draw_rows`, each clicked anywhere on its
+  lines, and every
   drawer header drawn with `list_drawer::Header::draw` (the to-do
   drawer and the queued-messages panel, with its `Show less` row), are
   recorded as a `FoldControl` with how far they are open (`FoldExtent`:
   folded, open, expanded, maximized). The desktop
   (`surface/aura-desktop/src/shell/pointer/turn.rs` and `fold/`) starts
-  the one motion, `FOLD` eased by `fold_progress`, whenever a click
+  the one motion, `FoldMotion` (`FOLD` eased by `fold_progress`, the
+  same opening and closing), whenever a click
   changes a control's extent, whatever its chevron did, and the rows
   move from where the frame before the click painted them
   (`paint/fold.rs`), so a list whose rows change height with it moves
@@ -139,8 +144,11 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   still starts it. `shell/pointer/tests/fold_motion.rs` checks the
   painted pixels for MEMBERS' ACTIVE, ARCHIVED and its days, INFO's
   sections, an agent row with subagents, and every button of the
-  to-do drawer and the queue panel. A fold done from the keyboard
-  switches at once.
+  to-do drawer and the queue panel; `fold_samples.rs` a project, a
+  CHANNELS group, a HISTORY day, a benchmark, a LOG panel, an INBOX
+  message and a Time row, both ways. A fold done from the keyboard or a
+  menu switches at once. Every collapsible, how it moves and whether it
+  animated before is listed in `ui/aura-ui-terminal/COLLAPSIBLES.md`.
 
 ## Decisions
 
@@ -448,5 +456,4 @@ panels are under the other sections.
   button shows `✓` at once and reverts after `COPIED_FLASH`.
 - `surface/aura-desktop/src/chrome/tabs/`, `tab_bar.rs`: the tab swipe
   should use the design motion.
-- `surface/aura-desktop/src/chat/fold.rs`: already on `FOLD` and
-  `fold_progress` through `paint::TURN` and `eased`.
+- `surface/aura-desktop/src/chat/fold.rs`: done, on `FoldMotion`.
