@@ -28,13 +28,15 @@
 //! "Finished to-dos" row, once it is opened. Past [`MAX_TODO_ROWS`] rows,
 //! or past the rows the screen leaves it, the items on screen start at
 //! the item in progress so it stays in view, keep the history row, and a
-//! `+N more` row counts the rest. A click on it (or `Alt+M`) loads the
-//! next page of items still open (`App::load_more_todos`): the drawer then
-//! lists them in order, a window of at most [`rows::MAX_LOADED_ROWS`] rows
-//! the wheel and `Alt+PgUp`/`PgDn` scroll, with `+N more` after the last
-//! one loaded while some are left, and a `Show less` row under the last
-//! one loaded that (like `Alt+L`) goes back to the first view; a
-//! maximized drawer, which loads them itself, has none. An opened history starts them at its
+//! `+N more` in the header counts the rest. A click on it (or `Alt+M`)
+//! loads the next page of items still open (`App::load_more_todos`): the
+//! drawer then lists them in order, a window of at most
+//! [`rows::MAX_LOADED_ROWS`] rows the wheel and `Alt+PgUp`/`PgDn` scroll,
+//! loading the next page as the last one loaded comes into view. The
+//! header's slot then reads `less`, centred in the cell `+N more` took so
+//! nothing beside it moves; a click on it (like `Alt+L`) goes back to the
+//! first view, `+N more` and all. A maximized drawer, which loads them
+//! itself, keeps `+N more`. An opened history starts them at its
 //! own row instead, and the wheel scrolls them from there. Only the
 //! entries on screen are laid out.
 //!
@@ -46,7 +48,7 @@ mod rows;
 use super::chrome::stacked_block;
 use super::hud::truncate;
 use super::input::join_divider;
-use super::list_drawer::{self, HeaderCells};
+use super::list_drawer::{self, HeaderCells, Toggle};
 use crate::app::{AppState, TodoHit};
 use crate::components::Button;
 use crate::events::{MergeStateView, TodoState};
@@ -130,7 +132,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 
     let header = Rect { height: 1, ..inner };
     let room = usize::from(inner.height.saturating_sub(1));
-    load_while_maximized(app, false);
+    load_while_expanded(app, false);
     let columns = text_columns(area.width);
     let hidden = rows::fit_drawer(app, &rows::entries(app), (room, columns)).hidden;
     let (line, cells) = header_line(app, inner.width, hidden, theme);
@@ -160,7 +162,7 @@ fn forget_rows(app: &mut App) {
     app.note_todo_merge_running(false);
     let first = app.todo_history_scroll();
     app.set_todo_history_scroll(first, None);
-    app.note_todo_window((first, 0, 0), None);
+    app.note_todo_window((first, 0, 0));
 }
 
 /// Draw the rows under `header`, down to `bottom`, at most `room` of
@@ -185,7 +187,7 @@ fn draw_rows(
             rows::Entry::Open(_) | rows::Entry::Closed(_) | rows::Entry::Merge(_) => {
                 hovered == Some(drawn.hits.len())
             }
-            rows::Entry::History { .. } | rows::Entry::ShowLess => false,
+            rows::Entry::History { .. } => false,
         };
         let lines = rows::entry_lines(app, entry, text_room, theme);
         let area = drawn.entry(frame, lines, bottom, lit.then_some(theme));
@@ -213,21 +215,23 @@ fn draw_rows(
         == (0..entries.len()).rev().find(is_open).as_ref();
     let window_first = shown.first().copied().unwrap_or(0);
     app.set_todo_history_scroll(first, scroll_rows);
-    app.note_todo_window((window_first, open, shown.len()), drawn.less);
+    app.note_todo_window((window_first, open, shown.len()));
     app.set_todo_item_hits(drawn.hits);
     app.note_todo_merge_running(drawn.running);
     app.set_todo_history_row(drawn.history);
-    load_while_maximized(app, at_end);
+    load_while_expanded(app, at_end);
 }
 
 /// Maximized, the whole list is reached by scrolling: a first page loads
 /// at once, and the next each time the last item loaded is on screen
-/// (`more_shown`), drawn from the next frame on.
-fn load_while_maximized(app: &mut App, more_shown: bool) {
-    if !app.todo_drawer_maximized() {
+/// (`more_shown`), drawn from the next frame on. Expanded by `+N more`,
+/// whose slot then reads `less`, the next page loads the same way.
+fn load_while_expanded(app: &mut App, more_shown: bool) {
+    let maximized = app.todo_drawer_maximized();
+    let first = app.todo_loaded().is_none();
+    if !maximized && first {
         return;
     }
-    let first = app.todo_loaded().is_none();
     let loaded = (first || more_shown) && app.load_more_todos();
     if loaded && !first {
         app.request_redraw();
@@ -240,8 +244,6 @@ struct Drawn {
     /// The next row to draw on
     y: u16,
     history: Option<Rect>,
-    /// The `Show less` row
-    less: Option<Rect>,
     hits: Vec<(Rect, TodoHit)>,
     /// Whether a merge under test is on screen, whose time moves
     running: bool,
@@ -253,17 +255,15 @@ impl Drawn {
             header,
             y: header.y + 1,
             history: None,
-            less: None,
             hits: Vec::new(),
             running: false,
         }
     }
 
     /// Note where `entry` went: the history row, on its own line under any
-    /// blank row above it, `Show less`, or an item.
+    /// blank row above it, or an item.
     fn note(&mut self, entry: rows::Entry<'_>, area: Option<Rect>) {
         match entry {
-            rows::Entry::ShowLess => self.less = area,
             rows::Entry::History { gap, .. } => {
                 let skip = u16::from(gap);
                 self.history = area.filter(|area| area.height > skip).map(|area| Rect {
@@ -325,7 +325,8 @@ impl Drawn {
 }
 
 /// `▾  TO-DO  2 active · 5 done` at the left, with the item in progress
-/// when folded; at the right `+N more` while items are left out, then the
+/// when folded; at the right `+N more` while items are left out (`less`
+/// in its cell once it loaded more), then the
 /// maximize button (`⤢`, `⤡` while maximized) and the fold toggle
 /// ([`list_drawer::Header`]). Also returns where those went.
 fn header_line(
@@ -337,9 +338,13 @@ fn header_line(
     let working = app.state() == AppState::Processing;
     let shimmer = (working && theme.animate_spinners).then(|| app.animation_frame());
     let folded = app.todo_drawer_folded();
-    let more = (!folded && hidden > 0)
-        .then_some(hidden)
-        .map(|hidden| (hidden, app.todo_more_hovered()));
+    let toggle = match app.todo_less_width_of() {
+        Some(width_of) => Some(Toggle::Less(width_of)),
+        None => (hidden > 0).then_some(Toggle::More(hidden)),
+    };
+    let more = toggle
+        .filter(|_| !folded)
+        .map(|toggle| (toggle, app.todo_more_hovered()));
     let mut header = list_drawer::Header {
         label: LABEL,
         open: !folded,
