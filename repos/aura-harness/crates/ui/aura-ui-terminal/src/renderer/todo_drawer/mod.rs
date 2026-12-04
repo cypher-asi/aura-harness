@@ -47,9 +47,9 @@ use super::chrome::stacked_block;
 use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, HeaderCells};
-use crate::app::AppState;
+use crate::app::{AppState, TodoHit};
 use crate::components::Button;
-use crate::events::TodoState;
+use crate::events::{MergeStateView, TodoState};
 use crate::{App, Icon, Theme};
 use ratatui::{
     layout::Rect,
@@ -157,6 +157,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 fn forget_rows(app: &mut App) {
     app.set_todo_history_row(None);
     app.set_todo_item_hits(Vec::new());
+    app.note_todo_merge_running(false);
     let first = app.todo_history_scroll();
     app.set_todo_history_scroll(first, None);
     app.note_todo_window((first, 0, 0), None);
@@ -181,7 +182,9 @@ fn draw_rows(
     for &index in &shown {
         let entry = entries[index];
         let lit = match entry {
-            rows::Entry::Open(_) | rows::Entry::Closed(_) => hovered == Some(drawn.hits.len()),
+            rows::Entry::Open(_) | rows::Entry::Closed(_) | rows::Entry::Merge(_) => {
+                hovered == Some(drawn.hits.len())
+            }
             rows::Entry::History { .. } | rows::Entry::ShowLess => false,
         };
         let lines = rows::entry_lines(app, entry, text_room, theme);
@@ -212,6 +215,7 @@ fn draw_rows(
     app.set_todo_history_scroll(first, scroll_rows);
     app.note_todo_window((window_first, open, shown.len()), drawn.less);
     app.set_todo_item_hits(drawn.hits);
+    app.note_todo_merge_running(drawn.running);
     app.set_todo_history_row(drawn.history);
     load_while_maximized(app, at_end);
 }
@@ -238,7 +242,9 @@ struct Drawn {
     history: Option<Rect>,
     /// The `Show less` row
     less: Option<Rect>,
-    hits: Vec<(Rect, Option<String>)>,
+    hits: Vec<(Rect, TodoHit)>,
+    /// Whether a merge under test is on screen, whose time moves
+    running: bool,
 }
 
 impl Drawn {
@@ -249,6 +255,7 @@ impl Drawn {
             history: None,
             less: None,
             hits: Vec::new(),
+            running: false,
         }
     }
 
@@ -267,8 +274,14 @@ impl Drawn {
             }
             rows::Entry::Open(todo) | rows::Entry::Closed(todo) => {
                 if let Some(area) = area {
-                    self.hits.push((area, todo.assignee.clone()));
+                    self.hits.push((area, TodoHit::Item(todo.assignee.clone())));
                 }
+            }
+            rows::Entry::Merge(entry) => {
+                if let Some(area) = area {
+                    self.hits.push((area, TodoHit::Merge(entry.id.clone())));
+                }
+                self.running |= entry.state == MergeStateView::Running;
             }
         }
     }

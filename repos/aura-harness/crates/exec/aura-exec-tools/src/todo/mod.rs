@@ -18,8 +18,9 @@ mod reports;
 mod waits;
 pub use assigned::{assigned_member, name_assignee, ASSIGNED_TO};
 pub use reports::{
-    apply_reports, land_branch, prove_marked, queue_landed_line, queue_landings, report_task,
-    reported_pushes, task_report_line, task_reports, TaskReport,
+    apply_reports, fail_branch, land_branch, prove_marked, queue_failed_line, queue_failures,
+    queue_landed_line, queue_landings, report_task, reported_pushes, task_report_line,
+    task_reports, TaskReport,
 };
 pub use waits::{startable, waits_for};
 

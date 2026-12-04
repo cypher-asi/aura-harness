@@ -25,6 +25,10 @@ pub(super) struct Shown {
     error: Option<String>,
     /// Why the app stopped it, when the user didn't
     stop_why: Option<String>,
+    /// When a poll last reached it, Unix seconds
+    heard_at: Option<i64>,
+    /// What its supervisor found wrong and does about it, while it does
+    trouble: Option<String>,
 }
 
 impl Shown {
@@ -41,7 +45,14 @@ impl Shown {
             failed: false,
             error: None,
             stop_why: None,
+            heard_at: None,
+            trouble: None,
         }
+    }
+
+    /// When a poll last reached it, Unix seconds.
+    pub(super) const fn heard_at(&self) -> Option<i64> {
+        self.heard_at
     }
 
     /// Its machine, once started.
@@ -73,6 +84,9 @@ impl Shown {
 
     /// A poll couldn't reach it because of `error`, or (`None`) reached it.
     pub(super) fn heard(&mut self, error: Option<String>) {
+        if error.is_none() {
+            self.heard_at = Some(chrono::Utc::now().timestamp());
+        }
         if error != self.error {
             self.error = error;
             self.journal("queue_runner_error", self.error.as_deref());
@@ -115,6 +129,7 @@ impl Shown {
         self.bill();
         self.state = RunnerState::Stopped;
         self.stop_why = why.map(str::to_string);
+        self.trouble = None;
         self.journal("queue_runner", Some(why.unwrap_or("stopped by the user")));
     }
 
@@ -127,14 +142,14 @@ impl Shown {
         self.journal("queue_runner", Some("tried again after a hand-back"));
     }
 
-    /// The queue landed nothing for `stuck` while work waited: the app
-    /// takes `step`.
-    pub(super) fn healing(&self, step: &str, stuck: std::time::Duration) {
-        let why = format!(
-            "{step}: nothing started or finished for {} min",
-            stuck.as_secs() / 60
-        );
-        self.journal("queue_runner_heal", Some(&why));
+    /// Its supervisor found it in trouble and says what it does about it
+    /// (`note`), or (`None`) found it landing again.
+    pub(super) fn troubled(&mut self, note: Option<String>) {
+        if note != self.trouble {
+            self.trouble = note;
+            let why = self.trouble.as_deref().unwrap_or("landing again");
+            self.journal("queue_runner_trouble", Some(why));
+        }
     }
 
     /// Whether the app stopped it, not the user.
@@ -182,6 +197,9 @@ impl Shown {
     pub(super) fn line(&self) -> String {
         let machine = self.machine.as_deref().unwrap_or_default();
         let here = "Stop it on the HOST tab (/cloud stop-runner) to land them on this computer.";
+        if let (Some(trouble), false) = (&self.trouble, self.is_stopped()) {
+            return trouble.clone();
+        }
         match self.state {
             RunnerState::Starting => {
                 "Merges are tested and land on a cloud runner, which is starting; they wait for it."
@@ -229,6 +247,13 @@ impl Shown {
             error: Some(why),
             busy: false,
         };
+        if let (Some(trouble), false) = (&self.trouble, self.is_stopped()) {
+            return RunnerSays {
+                title: format!("Starting {machine} afresh"),
+                error: Some(trouble.clone()),
+                busy: true,
+            };
+        }
         match self.state {
             RunnerState::Starting => RunnerSays {
                 busy: true,
@@ -430,5 +455,28 @@ mod tests {
         shown.stopped(Some("it landed nothing"));
         assert!(shown.says().title.contains("(it landed nothing)"));
         assert_eq!(shown.says().error, None);
+    }
+
+    #[test]
+    fn a_runner_in_trouble_says_what_the_app_does_until_it_lands_again() {
+        let mut shown = Shown::new("aura-harness".to_string());
+        shown.machine = Some("aura-queue-1".to_string());
+        shown.observe(RunnerState::Landing);
+        let note =
+            "The cloud runner aura-queue-1: its lease ran out. Starting it afresh".to_string();
+        shown.troubled(Some(note.clone()));
+        assert_eq!(shown.line(), note);
+        assert_eq!(shown.says().error.as_deref(), Some(note.as_str()));
+        shown.troubled(None);
+        assert_eq!(
+            shown.line(),
+            "Merges are tested and land on the cloud runner aura-queue-1."
+        );
+        shown.troubled(Some(note));
+        shown.stopped(Some("it landed nothing"));
+        assert!(
+            shown.line().contains("(it landed nothing)"),
+            "a hand-back says why"
+        );
     }
 }

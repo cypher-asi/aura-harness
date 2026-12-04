@@ -76,7 +76,7 @@ impl GitIntegrator {
             "the batch ended; its entries run again"
         };
         let tone = if landed { Tone::Good } else { Tone::Plain };
-        self.feed.line(said, tone);
+        self.feed.say(said, tone);
         self.feed.end(landed);
         outcome
     }

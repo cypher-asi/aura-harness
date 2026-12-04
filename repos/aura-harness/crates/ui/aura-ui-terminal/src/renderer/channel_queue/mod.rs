@@ -11,11 +11,11 @@
 //!  ▾  TODAY
 //!  ●  queue-agent-links-rus206          RUS206
 //!     aura/queue-agent-links-rus206
-//!     testing in batch of 3 · 2 min
+//!     q16 · in batch of 3 · 2 min
 //!     PR #244 · harness: testing with nextest
 //!  ●  fix-parser-rus201                 RUS201
 //!     aura/fix-parser-rus201
-//!     failed 5 minutes ago · attempt 2
+//!     q15 · failed 5 minutes ago · attempt 2
 //!     parser::escapes
 //! 150 older merges
 //!
@@ -43,11 +43,12 @@
 //! now, as its live feed said last; `MergeLive` commands bring the feed
 //! between whole queues.
 //!
-//! Enter, or a click on an entry off its links, shows the entry's full
-//! detail in place of the list (see `detail`): every fact the list leaves
-//! out, the failing tests and their output first, under a `← QUEUE` row
-//! that goes back, as Esc does. A merge waiting or running shows its run
-//! there as it happens (see `feed`).
+//! A click on an entry off its links opens it in full in a panel over
+//! the chat (see `detail`, drawn by `renderer::detail::merge_entry`):
+//! every fact the list leaves out, the failing tests and their output
+//! first, a merge waiting or running its run as it happens (see `feed`),
+//! and the run's output. A merge under test is marked by the spinner in
+//! place of its dot, as a working member is.
 //!
 //! Times read as people say them (`components::relative_time`). The tab
 //! records when the soonest of them next reads differently, and the app
@@ -61,7 +62,7 @@ use super::chrome::{pad_sides, Body};
 use crate::app::agent_links::agent_link_id;
 use crate::app::{HoverTarget, Pane, QueueLink};
 use crate::components::{Info, InfoDoc, StatusDot, Value};
-use crate::events::{queue_action_url, MergeQueueView};
+use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, RunOutputView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use chrono::{DateTime, Local};
 use ratatui::{layout::Rect, text::Line, Frame};
@@ -78,6 +79,10 @@ mod list;
 mod rows;
 mod timing;
 
+pub(super) use detail::state_dot;
+pub(super) use feed::live_section;
+pub(super) use rows::title;
+
 /// What QUEUE is drawn for: the time it is, the link and the time under
 /// the pointer, and the agents its entries' codes open.
 #[derive(Debug, Clone, Copy)]
@@ -88,6 +93,9 @@ pub(super) struct QueueLook<'a> {
     /// The agent each entry's agent label opens, by id; an entry whose
     /// label isn't here shows it plain
     pub agents: Option<&'a HashMap<String, String>>,
+    /// The spinner's frame a merge under test shows for its dot; `None`
+    /// draws the dot
+    pub spinner: Option<&'static str>,
 }
 
 impl QueueLook<'_> {
@@ -98,7 +106,21 @@ impl QueueLook<'_> {
             hovered_link: None,
             hovered_time: None,
             agents: None,
+            spinner: None,
         }
+    }
+}
+
+/// The marker of a merge whose dot is `dot`: `spinner`, muted as a
+/// working member's, for one under test (`Busy`), else the dot.
+pub(super) fn merge_marker(
+    dot: StatusDot,
+    spinner: Option<&'static str>,
+    theme: &Theme,
+) -> (&'static str, ratatui::style::Color) {
+    match spinner.filter(|_| dot == StatusDot::Busy) {
+        Some(spinner) => (spinner, theme.colors.muted),
+        None => (dot.glyph(), dot.color(theme)),
     }
 }
 
@@ -166,8 +188,8 @@ impl<'a> Marks<'a> {
 }
 
 /// Draw the open channel's merge queue into `inner`, the body below the
-/// tab bar of the panel bordered by `area`: an entry's detail when one is
-/// open, else the list, else what an empty queue says. Records where its
+/// tab bar of the panel bordered by `area`: the list, else what an empty
+/// queue says. Records where its
 /// links, times and entries went, and when a time next changes. Without
 /// an open channel there is nothing to draw.
 pub(super) fn render_channel_queue(
@@ -186,11 +208,6 @@ pub(super) fn render_channel_queue(
     let look = look_now(app, &agents);
     let queue = app.open_channel_queue().cloned();
     let width = usize::from(pad_sides(inner).width);
-    if let Some(entry) = app.channel_queue_detail().cloned() {
-        let doc = detail::detail_doc(queue.as_ref(), &entry, width, theme, look);
-        draw_doc(frame, (area, inner), app, theme, doc);
-        return;
-    }
     match queue.as_ref().filter(|queue| !queue.entries.is_empty()) {
         Some(queue) => list::render_list(frame, (area, inner), app, theme, (queue, look)),
         None => {
@@ -213,6 +230,7 @@ fn look_now<'a>(app: &App, agents: &'a HashMap<String, String>) -> QueueLook<'a>
             _ => None,
         },
         agents: Some(agents),
+        spinner: Some(app.spinner_char()),
         ..QueueLook::at(Local::now())
     }
 }
@@ -231,16 +249,54 @@ fn line_area(line: usize, rows: Rect, first: usize) -> Option<Rect> {
 /// Where each link of `doc`, drawn in `rows` from line `first`, is on
 /// screen, with what it opens.
 fn doc_links(doc: &QueueDoc, rows: Rect, first: usize) -> ScreenLinks {
+    link_areas(doc, |line| line_area(line, rows, first))
+        .into_iter()
+        .map(|(at, area, url)| (QueueLink::Line(at), area, url))
+        .collect()
+}
+
+/// Each link of `doc` on screen by its place among them, where it is
+/// (its line's row, `area_of` it, narrowed to its last span for a button
+/// or an agent's link) and what it opens.
+pub(super) fn link_areas(
+    doc: &QueueDoc,
+    area_of: impl Fn(usize) -> Option<Rect>,
+) -> Vec<(usize, Rect, String)> {
     doc.links
         .iter()
         .enumerate()
         .filter_map(|(at, (line, url))| {
-            let area = line_area(*line, rows, first)?;
+            let area = area_of(*line)?;
             let narrow = doc.buttons.contains(line) || agent_link_id(url).is_some();
             let area = agents::on_last_span(&doc.lines, *line, narrow, area);
-            Some((QueueLink::Line(at), area, url.clone()))
+            Some((at, area, url.clone()))
         })
         .collect()
+}
+
+/// `entry` of `queue` in full for the panel over the chat, `width`
+/// columns wide, with `output` its run's and the panel's link or time
+/// under the pointer lit.
+pub(super) fn entry_doc(
+    app: &App,
+    (queue, entry): (Option<&MergeQueueView>, &MergeEntryView),
+    output: Option<&RunOutputView>,
+    width: usize,
+    theme: &Theme,
+) -> QueueDoc {
+    let agents = agents::targets(app);
+    let (hovered_link, hovered_time) = match app.hover() {
+        Some(HoverTarget::MergeEntryLink(at)) => (Some(QueueLink::Line(at)), None),
+        Some(HoverTarget::MergeEntryTime(at)) => (None, Some(at)),
+        _ => (None, None),
+    };
+    let look = QueueLook {
+        hovered_link,
+        hovered_time,
+        agents: Some(&agents),
+        ..QueueLook::at(Local::now())
+    };
+    detail::detail_doc((queue, entry), output, width, theme, look)
 }
 
 /// Draw `doc` as the whole tab, scrolled by the wheel.

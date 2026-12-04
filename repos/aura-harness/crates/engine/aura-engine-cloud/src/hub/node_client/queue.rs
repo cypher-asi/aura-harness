@@ -6,7 +6,7 @@ use aura_exec_merge_queue::runner::{
     ActAnswer, ActRequest, EnqueueAnswer, EnqueueRequest, Handoff, RunnerApi, RunnerError,
     RunnerPage, RunnerSpec,
 };
-use aura_exec_merge_queue::{LiveEvent, MergeEntry};
+use aura_exec_merge_queue::{LiveEvent, LogChunk, LogQuery, MergeEntry};
 use futures_util::StreamExt;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -15,6 +15,9 @@ use tokio_tungstenite::tungstenite::Message;
 /// Longest a restart may take: the old runner gets 30 s to stop before
 /// it is aborted, then the new one opens its queue.
 const RESTART_TIMEOUT: Duration = Duration::from_secs(2 * 60);
+
+/// What a node answers a read of a log it doesn't have.
+pub const NO_RUN_LOG: &str = "no such run log";
 
 fn runner_error(error: &crate::CloudError) -> RunnerError {
     RunnerError(error.to_string())
@@ -78,6 +81,20 @@ impl RunnerApi for NodeClient {
             Err(_) => return Err(RunnerError("queue live: no answer in time".to_string())),
         };
         Ok(read_live(socket))
+    }
+
+    /// A missing log answers `404` with [`NO_RUN_LOG`]: `None`. A node from
+    /// before the call answers a bare `404`: an error.
+    async fn log(&self, query: &LogQuery) -> Result<Option<LogChunk>, RunnerError> {
+        let url = format!("{}/v1/queue/log", self.base);
+        match self
+            .read("queue log", self.http.post(url).json(query))
+            .await
+        {
+            Ok(chunk) => Ok(Some(chunk)),
+            Err(error) if error.to_string().contains(NO_RUN_LOG) => Ok(None),
+            Err(error) => Err(runner_error(&error)),
+        }
     }
 
     async fn release(&self) -> Result<RunnerPage, RunnerError> {

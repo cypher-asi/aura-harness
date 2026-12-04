@@ -114,17 +114,24 @@ impl App {
             .find(|hit| hit.line == line && (hit.x..hit.x + hit.width).contains(&x))
     }
 
-    /// The link at a screen cell as a hover target.
+    /// The link at a screen cell as a hover target: the chat's, or a link
+    /// or time of the merge over it.
     pub(super) fn hovered_link(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        if let Some(target) = self.hovered_merge_entry(column, row) {
+            return Some(target);
+        }
         self.link_at(column, row)
             .map(|hit| HoverTarget::Link(hit.link))
     }
 
-    /// Whether the pointer is on a link in the chat, which a front end
-    /// with a pointer of its own shows as a hand.
+    /// Whether the pointer is on a link in the chat or the merge over it,
+    /// which a front end with a pointer of its own shows as a hand.
     #[must_use]
     pub fn hovers_link(&self) -> bool {
-        matches!(self.hover, Some(HoverTarget::Link(_)))
+        matches!(
+            self.hover,
+            Some(HoverTarget::Link(_) | HoverTarget::MergeEntryLink(_))
+        )
     }
 
     /// The links clicks opened, in order; tests read them instead of a

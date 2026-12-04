@@ -16,9 +16,12 @@
 //!   [`RESTART_AFTER`]. A stop opens the gate: the hub then lands once
 //!   the runner's lease is gone. One landing owner at a time, always.
 //! - The user stops a runner for good (the HOST tab's Stop,
-//!   `/cloud stop-runner`). The app stops one whose queue lands nothing
-//!   while merges wait, after starting it again once ([`heal`]), and
-//!   tries it again an hour later once this computer lands nothing.
+//!   `/cloud stop-runner`). The app's [`supervisor`] keeps the queue
+//!   landing without the user: a runner in trouble (its lease ran out,
+//!   its node is silent, it starts nothing) has its machine recycled,
+//!   twice, and then the queue is handed back to this computer and the
+//!   runner tried again an hour later. Its ladder is saved with the
+//!   queue ([`ladder`]), so a restart of the app goes on up it.
 //!
 //! The poll runs every [`BUSY_POLL`] while entries wait or run, and
 //! rarely when none does, so an idle runner can hibernate.
@@ -28,10 +31,7 @@
 use crate::event_loop::channels::system::RunnerSays;
 use crate::event_loop::subagents::AgentHub;
 use aura_config::{QueueRunnerConfig, RunnerIdle};
-use aura_engine_cloud::github::RepoRef;
-use aura_engine_cloud::hub::queue_runner::StartedRunner;
 use aura_engine_cloud::hub::CloudHub;
-use aura_engine_cloud::BootReporter;
 use aura_exec_merge_queue::credentials::GitCredentials;
 use aura_exec_merge_queue::lease::{LeaseTimes, RemoteLease};
 use aura_exec_merge_queue::runner::{LinkState, RunnerLink};
@@ -42,14 +42,18 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use supervisor::{Action, Ladder};
 use tokio::sync::{Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-mod heal;
+mod facts;
 mod host;
+mod ladder;
 mod live;
+mod start;
 mod status;
+mod supervisor;
 
 pub(crate) use host::{rows, stop_all, stoppable};
 
@@ -57,8 +61,8 @@ pub(crate) use host::{rows, stop_all, stoppable};
 pub(super) const BUSY_POLL: Duration = Duration::from_secs(15);
 /// How long a failed start waits before it is tried again.
 const RESTART_AFTER: Duration = Duration::from_secs(2 * 60);
-/// Why the app stopped a runner, on its HOST row and QUEUE line.
-const HANDED_BACK: &str = "it landed nothing for 15 minutes while merges waited";
+/// Why the app stopped a runner, when the ladder doesn't say.
+const HANDED_BACK: &str = "it landed nothing while merges waited";
 /// Finished entries each poll mirrors.
 const POLL_PAGE: usize = 100;
 
@@ -89,6 +93,10 @@ pub(super) struct RunnerHook {
     status: std::sync::Mutex<status::Shown>,
     /// What the QUEUE tab says of it changed
     changed: Notify,
+    /// Where its supervisor's ladder is saved
+    ladder_path: PathBuf,
+    /// Its node runs another build than the hub's cloud build
+    outdated: AtomicBool,
 }
 
 /// What the poll needs from the service.
@@ -151,6 +159,8 @@ impl RunnerHook {
             wake: Notify::new(),
             status: std::sync::Mutex::new(status::Shown::new(repo_name(repo))),
             changed: Notify::new(),
+            ladder_path: ladder::path_in(&repo.queue_dir()),
+            outdated: AtomicBool::new(false),
         }
     }
 
@@ -168,6 +178,11 @@ impl RunnerHook {
     /// What the runner's member row in MEMBERS says of it.
     pub(super) fn says(&self) -> RunnerSays {
         lock(&self.status).says()
+    }
+
+    /// When a poll last reached the runner, Unix seconds.
+    pub(super) fn heard_at(&self) -> Option<i64> {
+        lock(&self.status).heard_at()
     }
 
     /// Wait until what the QUEUE tab or MEMBERS says of the runner
@@ -231,18 +246,24 @@ impl RunnerHook {
     }
 
     /// Start the runner and poll it until `job.quit`, or until the user
-    /// stops it. One the app stopped ([`heal`]) is tried again later.
+    /// stops it, its [`supervisor`] taking each poll's step. One the app
+    /// handed back, in this run of it or the last, is tried again later.
     pub(super) async fn run(self: Arc<Self>, job: PollJob) {
         let mut tried: Option<Instant> = None;
         let opened = Instant::now();
-        let mut heal = heal::Heal::default();
-        let mut handed_back = Instant::now();
+        let mut ladder = ladder::load(&self.ladder_path);
+        let mut lease = facts::LeaseRead::default();
+        if ladder.handed_back(chrono::Utc::now()) {
+            let why = ladder.handed_back_why.as_deref().unwrap_or(HANDED_BACK);
+            info!(%why, "The merge queue was handed back to this computer before the app started; it lands here");
+            self.stop_because(Some(why)).await;
+        }
         loop {
             if lock(&self.status).is_stopped() {
                 if !lock(&self.status).stopped_by_app() {
                     return;
                 }
-                if !self.may_return(handed_back, &job.queue).await {
+                if !self.may_return(&mut ladder, &job.queue).await {
                     tokio::select! {
                         () = job.quit.cancelled() => return,
                         () = tokio::time::sleep(BUSY_POLL * 4) => continue,
@@ -255,19 +276,12 @@ impl RunnerHook {
                 Some(link) => Some(self.poll(&link, &job).await),
                 None => None,
             };
-            let healthy = state == Some(LinkState::Runner);
             self.note(state, &job.queue).await;
-            let step = self.heal_step(&mut heal, state, &job.queue).await;
-            if step == heal::Step::HandBack {
-                handed_back = Instant::now();
-                self.stop_because(Some(HANDED_BACK)).await;
+            let facts = self.facts(state, &job.queue, &mut lease).await;
+            let action = self.climb(&facts, &mut ladder);
+            let healthy = state == Some(LinkState::Runner);
+            if !self.take(action, healthy, &job, (&mut tried, opened)).await {
                 continue;
-            }
-            // A restart replaces the runner on its node ([`heal`]).
-            let restart =
-                step == heal::Step::Restart && healthy && self.heal_restart(&mut heal).await;
-            if restart || (!healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER)) {
-                self.try_start(&job, &mut tried, opened).await;
             }
             let pause = self.pause(&job.queue).await;
             tokio::select! {
@@ -278,19 +292,88 @@ impl RunnerHook {
         }
     }
 
-    /// Start the runner on the cloud hub, `tried` now. Without the hub
-    /// nothing is tried yet: attaching it wakes the poll ([`attach_cloud`]).
-    /// One long in coming since the queue `opened` may never come, so the
-    /// user is told.
-    async fn try_start(&self, job: &PollJob, tried: &mut Option<Instant>, opened: Instant) {
-        match cloud() {
-            Some(cloud) => {
-                *tried = Some(Instant::now());
-                self.connect(&cloud, job).await;
+    /// Take `action`, or start a runner that isn't `healthy` again every
+    /// [`RESTART_AFTER`] since it was `tried`; whether the poll waits
+    /// before the next (`false` after a hand-back).
+    async fn take(
+        &self,
+        action: Action,
+        healthy: bool,
+        job: &PollJob,
+        (tried, opened): (&mut Option<Instant>, Instant),
+    ) -> bool {
+        match action {
+            Action::HandBack { why } => {
+                self.stop_because(Some(&why)).await;
+                return false;
             }
-            None if opened.elapsed() >= RESTART_AFTER => self.show(status::Shown::start_failed),
-            None => {}
+            Action::Recycle { .. } | Action::Upgrade => {
+                self.recycle(job).await;
+                *tried = Some(Instant::now());
+            }
+            Action::Wait if !healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER) => {
+                self.try_start(job, tried, opened).await;
+            }
+            Action::Wait => {}
         }
+        true
+    }
+
+    /// The step `facts` call for: `ladder` climbed, saved when it moved,
+    /// and what the runner's rows say of it.
+    fn climb(&self, facts: &supervisor::Facts, ladder: &mut Ladder) -> Action {
+        let before = ladder.clone();
+        let action = supervisor::decide(facts, ladder);
+        if *ladder != before {
+            ladder::save(&self.ladder_path, ladder);
+        }
+        let machine = lock(&self.status).machine();
+        let runner = machine.map_or_else(
+            || "The cloud runner".to_string(),
+            |machine| format!("The cloud runner {machine}"),
+        );
+        match &action {
+            Action::Recycle { why, attempt } => {
+                warn!(%why, attempt, "The merge queue's runner is in trouble; recycling it");
+                let note = format!(
+                    "{runner}: {why}. Starting it afresh (try {attempt} of {}); if it still lands \
+                     nothing, merges land on this computer.",
+                    supervisor::RECYCLES
+                );
+                self.show(|shown| shown.troubled(Some(note)));
+            }
+            Action::HandBack { why } => {
+                warn!(%why, "The merge queue's runner is still in trouble; handing the queue back to this computer");
+            }
+            Action::Upgrade => {
+                info!("The merge queue's runner is idle on another build; recycling it onto the hub's");
+            }
+            Action::Wait if supervisor::trouble(facts, ladder).is_none() => {
+                self.show(|shown| shown.troubled(None));
+            }
+            Action::Wait => {}
+        }
+        action
+    }
+
+    /// Whether the runner the app handed back is tried again now:
+    /// [`supervisor::CLOUD_AGAIN_AFTER`] on, with nothing waiting or
+    /// running here and no lease held, so one owner lands at a time.
+    /// Shows it starting when it is.
+    async fn may_return(&self, ladder: &mut Ladder, queue: &MergeQueue) -> bool {
+        if ladder.handed_back(chrono::Utc::now())
+            || queue_busy(queue).await
+            || self.lease.holds().await
+        {
+            return false;
+        }
+        info!("Trying the merge queue's cloud runner again after handing the queue back");
+        ladder.handed_back_at = None;
+        ladder.handed_back_why = None;
+        ladder::save(&self.ladder_path, ladder);
+        self.gate.store(false, Ordering::SeqCst);
+        self.show(status::Shown::resumed);
+        true
     }
 
     /// One poll of `link`; who lands now.
@@ -315,68 +398,6 @@ impl RunnerHook {
             _ => false,
         };
         self.show(|shown| shown.observe(status::state_of(state, busy, asleep)));
-    }
-
-    /// Start (or wake and claim again) the runner on `cloud`, and link
-    /// the hub's queue to it. A failure is logged and shown on its row;
-    /// merges wait for the next try, and an old link keeps polling.
-    async fn connect(&self, cloud: &Arc<CloudHub>, job: &PollJob) {
-        let Some(slug) = aura_exec_merge_queue::forge::origin_slug(&job.top).await else {
-            warn!(repo = %job.top.display(), "The merge queue runner needs a repo on GitHub; merges wait");
-            self.show(status::Shown::start_failed);
-            return;
-        };
-        let repo = RepoRef {
-            owner: slug.owner,
-            name: slug.name,
-        };
-        let boot = BootReporter::none();
-        match cloud
-            .start_queue_runner(&repo, &job.target, &self.config, &boot)
-            .await
-        {
-            Ok(started) => self.link_to(cloud, started, job).await,
-            Err(error) => {
-                warn!(%error, "Could not start the merge queue runner; merges wait for the next try");
-                self.show(|shown| shown.failed_start(&error.to_string()));
-            }
-        }
-    }
-
-    /// Link the hub's queue to the runner that just `started`. One the
-    /// user stopped while it started is stopped again.
-    async fn link_to(&self, cloud: &Arc<CloudHub>, started: StartedRunner, job: &PollJob) {
-        info!(machine = %started.machine.name, size = %started.size, "The merge queue lands on its cloud runner");
-        let agents = Arc::clone(&job.agents);
-        let fill = Arc::new(move |origin: &Origin| fill_origin(&agents, origin));
-        let link = RunnerLink::new(
-            Arc::new(started.client),
-            job.queue.clone(),
-            Arc::clone(&self.lease),
-            Arc::clone(&self.gate),
-        )
-        .without_fallback()
-        .with_origins(fill);
-        let link = Arc::new(link);
-        let machine = started.machine.name;
-        // Checked and linked under the link's lock, which a stop takes
-        // too: a stop either finds this link or is seen here.
-        let mut slot = self.link.write().await;
-        if lock(&self.status).is_stopped() {
-            drop(slot);
-            let said = host::stop_runner(cloud, &link, &machine).await;
-            info!(%said, "The merge queue runner was stopped while it started");
-            return;
-        }
-        let rates = aura_engine_cloud::cost::CostModel::from_config(cloud.config())
-            .rates()
-            .clone();
-        self.show(|shown| shown.started(machine, started.size, &rates));
-        *slot = Some(link);
-        drop(slot);
-        // Poll at once: a runner on a new machine has none of the hub's
-        // queue yet, its hold by hand included.
-        self.wake.notify_one();
     }
 
     /// How long until the next poll: [`BUSY_POLL`] while the hub's queue

@@ -35,8 +35,21 @@ pub(crate) fn queue_view(
         cleared: None,
         runner: None,
         live: Vec::new(),
+        runner_heard: None,
     }
 }
+
+/// Where `entry` is or was tested: the machine of the runner that tested
+/// it, else this computer once it ran here.
+pub(crate) fn tested_on(entry: &MergeEntry) -> Option<String> {
+    match entry.tested_by.as_deref() {
+        Some(by) => Some(by.strip_prefix("runner:").unwrap_or(by).to_string()),
+        None => entry.started_at.map(|_| THIS_COMPUTER.to_string()),
+    }
+}
+
+/// Where a merge the hub tests itself is tested.
+pub(crate) const THIS_COMPUTER: &str = "this computer";
 
 fn entry_view(entry: &MergeEntry) -> MergeEntryView {
     MergeEntryView {
@@ -65,6 +78,8 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         parked: entry.parked_at.is_some(),
         found_on_github: entry.origin.found_on_github,
         waiting: None,
+        tested_on: tested_on(entry),
+        channel: entry.origin.channel.clone(),
     }
 }
 

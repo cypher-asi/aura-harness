@@ -171,6 +171,16 @@ pub trait RunnerApi: Send + Sync {
             "this runner can't be restarted in place".to_string(),
         ))
     }
+    /// Part of a run's whole log ([`crate::live::RunLogs`]); `None` when
+    /// there is no such log. A runner that doesn't know the call refuses it.
+    async fn log(
+        &self,
+        query: &crate::live::LogQuery,
+    ) -> Result<Option<crate::live::LogChunk>, RunnerError> {
+        let _ = query;
+        Err(RunnerError("this runner keeps no run logs".to_string()))
+    }
+
     /// Make a change by hand ([`crate::QueueAction`]). A runner that
     /// doesn't know the call refuses it.
     async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
@@ -226,6 +236,23 @@ impl RunnerApi for QueueRunner {
 
     async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
         Ok(crate::live::forward(self.queue.feed()))
+    }
+
+    async fn log(
+        &self,
+        query: &crate::live::LogQuery,
+    ) -> Result<Option<crate::live::LogChunk>, RunnerError> {
+        let mut query = query.clone();
+        if let Some((branch, head)) = &query.entry {
+            let entries = self.queue.entries().await;
+            let ours = entries
+                .into_iter()
+                .find(|entry| &entry.branch == branch && &entry.head == head);
+            if let Some(ours) = ours {
+                query.id = ours.id;
+            }
+        }
+        Ok(self.queue.run_logs().read(&query).await)
     }
 
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {

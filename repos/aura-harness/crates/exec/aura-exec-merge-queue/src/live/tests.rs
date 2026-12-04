@@ -126,3 +126,41 @@ fn an_event_round_trips_through_json() {
     assert!(json.contains(r#""kind":"stage""#), "{json}");
     assert_eq!(serde_json::from_str::<LiveEvent>(&json).unwrap(), event);
 }
+
+#[test]
+fn a_recording_feed_keeps_each_run_s_whole_output_per_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = RunLogs::new(dir.path().to_path_buf());
+    let feed = Feed::recording(logs.clone());
+    let (mut a, mut b) = (entry("q1", "aura/a"), entry("q2", "aura/b"));
+    (a.attempts, b.attempts) = (1, 2);
+    feed.begin(&[a.clone(), b.clone()]);
+    feed.stage(Stage::Test, "test: cargo test");
+    feed.say("merged with main", Tone::Plain);
+    feed.output(b"running 2 tests\ntest x ... ok\n");
+    feed.line("parsed from the output, not written twice", Tone::Plain);
+    feed.end(true);
+    feed.output(b"after the run\n");
+
+    let a_log = std::fs::read_to_string(logs.path(&a.id, 1)).unwrap();
+    let b_log = std::fs::read_to_string(logs.path(&b.id, 2)).unwrap();
+    assert!(
+        a_log.starts_with("── q1 · aura/a @ aura/a-h · attempt 1 · "),
+        "{a_log}"
+    );
+    assert!(
+        a_log.contains("── q2 · aura/b"),
+        "a batch's header names each entry"
+    );
+    for wanted in [
+        "▸ test · test: cargo test",
+        "merged with main",
+        "test x ... ok",
+        "▸ landed",
+    ] {
+        assert!(a_log.contains(wanted), "{wanted:?} in {a_log}");
+    }
+    assert!(!a_log.contains("parsed from the output"));
+    assert!(!a_log.contains("after the run"));
+    assert_eq!(a_log, b_log, "a batch's entries alike");
+}

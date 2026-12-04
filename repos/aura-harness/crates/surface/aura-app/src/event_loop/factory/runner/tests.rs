@@ -1,14 +1,16 @@
 use super::*;
-use aura_exec_merge_queue::runner::{RunnerError as Refusal, RunnerPage as Page};
 
-fn hook() -> (RunnerHook, RepoPaths) {
-    let dir = std::env::temp_dir();
-    let repo = RepoPaths::new(dir.clone(), dir.join(".git"), &dir.join("w"));
+fn hook_in(dir: &std::path::Path) -> (RunnerHook, RepoPaths) {
+    let repo = RepoPaths::new(dir.to_path_buf(), dir.join(".git"), &dir.join("w"));
     let config = QueueRunnerConfig {
         enabled: true,
         ..QueueRunnerConfig::default()
     };
     (RunnerHook::new(config, &repo, None), repo)
+}
+
+fn hook() -> (RunnerHook, RepoPaths) {
+    hook_in(&std::env::temp_dir())
 }
 
 #[test]
@@ -56,82 +58,35 @@ async fn the_queue_tab_hears_of_a_change_of_its_line_only() {
     assert!(hook.line().contains("can't start"));
 }
 
-/// A runner's node that restarts it in place, or refuses as a node from
-/// before `/v1/queue/restart` does; counts the restarts asked for.
-struct Node {
-    restarts: std::sync::atomic::AtomicU32,
-    can_restart: bool,
-}
+#[test]
+fn a_runner_in_trouble_is_recycled_its_ladder_saved_and_the_queue_tab_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
+    let now = chrono::Utc::now();
+    let mut facts = supervisor::Facts::of(&[], now);
+    facts.queued = true;
+    facts.reach = supervisor::Reach::Answers;
+    facts.waiting_since = Some(now - chrono::Duration::minutes(30));
+    let mut ladder = Ladder::default();
 
-#[async_trait::async_trait]
-impl aura_exec_merge_queue::runner::RunnerApi for Node {
-    async fn start(&self, _: &aura_exec_merge_queue::runner::RunnerSpec) -> Result<Page, Refusal> {
-        Ok(Page::default())
-    }
-    async fn enqueue(
-        &self,
-        _: &aura_exec_merge_queue::runner::EnqueueRequest,
-    ) -> Result<aura_exec_merge_queue::runner::EnqueueAnswer, Refusal> {
-        Err(Refusal("not here".to_string()))
-    }
-    async fn page(&self, _: usize) -> Result<Page, Refusal> {
-        Ok(Page::default())
-    }
-    async fn handoff(&self, _: Vec<aura_exec_merge_queue::MergeEntry>) -> Result<usize, Refusal> {
-        Ok(0)
-    }
-    async fn release(&self) -> Result<Page, Refusal> {
-        Ok(Page::default())
-    }
-    async fn restart(&self) -> Result<Page, Refusal> {
-        self.restarts.fetch_add(1, Ordering::SeqCst);
-        if self.can_restart {
-            Ok(Page::default())
-        } else {
-            Err(Refusal("404 Not Found".to_string()))
-        }
-    }
-}
-
-/// `hook` linked to `node`, its queue in `dir`.
-async fn link(hook: &RunnerHook, node: Arc<Node>, dir: &std::path::Path) {
-    let repo = RepoPaths::new(dir.to_path_buf(), dir.join(".git"), &dir.join("w"));
-    let integrator = aura_exec_merge_queue::GitIntegrator::new(
-        repo.clone(),
-        aura_exec_merge_queue::QueueConfig::unchecked("main"),
+    let action = hook.climb(&facts, &mut ladder);
+    assert!(
+        matches!(action, Action::Recycle { attempt: 1, .. }),
+        "{action:?}"
     );
-    let queue = MergeQueue::open(repo, Arc::new(integrator), Default::default())
-        .await
-        .unwrap();
-    let link = RunnerLink::new(node, queue, hook.lease(), Arc::clone(&hook.gate));
-    *hook.link.write().await = Some(Arc::new(link.without_fallback()));
-}
+    assert_eq!(
+        ladder::load(&hook.ladder_path),
+        ladder,
+        "saved for the next start"
+    );
+    assert!(
+        hook.line().contains("Starting it afresh (try 1 of 2)"),
+        "{}",
+        hook.line()
+    );
 
-#[tokio::test]
-async fn a_heal_restart_replaces_the_runner_on_its_node() {
-    let (hook, _) = hook();
-    assert!(!hook.restart_in_place().await, "no runner linked yet");
-    let dir = tempfile::tempdir().unwrap();
-    let node = Arc::new(Node {
-        restarts: Default::default(),
-        can_restart: true,
-    });
-    link(&hook, Arc::clone(&node), dir.path()).await;
-
-    assert!(hook.restart_in_place().await);
-    assert_eq!(node.restarts.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn a_node_that_cannot_restart_in_place_is_started_again_instead() {
-    let (hook, _) = hook();
-    let dir = tempfile::tempdir().unwrap();
-    let node = Arc::new(Node {
-        restarts: Default::default(),
-        can_restart: false,
-    });
-    link(&hook, Arc::clone(&node), dir.path()).await;
-
-    assert!(!hook.restart_in_place().await, "the caller starts it");
-    assert_eq!(node.restarts.load(Ordering::SeqCst), 1);
+    let mut moving = supervisor::Facts::of(&[], now);
+    moving.reach = supervisor::Reach::Answers;
+    assert!(matches!(hook.climb(&moving, &mut ladder), Action::Wait));
+    assert!(!hook.line().contains("afresh"), "{}", hook.line());
 }

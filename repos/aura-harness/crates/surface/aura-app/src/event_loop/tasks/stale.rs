@@ -7,10 +7,11 @@
 //! items are checked against the evidence there is:
 //!
 //! - the inbox reports, which the items carry as their proof
-//!   ([`TodoProof::Reported`]), and the agent's newest request, whose list
-//!   may have been proved since;
-//! - the merge queue's history: an item reported with a branch that has
-//!   landed since is proved by that landing ([`Landed`]);
+//!   ([`TodoProof::Reported`], [`TodoProof::Shipped`] once it pushed
+//!   code), and the agent's newest request, whose list may have been
+//!   proved since;
+//! - the merge queue's history: an item shipped with a branch that has
+//!   landed since records that landing ([`Landed`]);
 //! - an item marked completed in a request whose turn ended well (it is
 //!   open or was completed, not failed or stopped) is proved by that
 //!   ([`TodoProof::Marked`]); one marked in a turn cut off is not.
@@ -68,16 +69,14 @@ impl Landed {
         }
     }
 
-    /// Prove `item` by the landing of a branch it was reported with.
+    /// Record on `item` the landing of a branch it was shipped with.
     /// Returns whether it changed.
     fn prove(&self, item: &mut TodoView) -> bool {
-        let Some(TodoProof::Reported {
-            pushed: Some(pushed),
-        }) = &item.proof
-        else {
+        let Some(proof) = &item.proof else {
             return false;
         };
-        let Some(merge) = pushed.iter().find_map(|branch| self.0.get(branch)) else {
+        let shipped = proof.shipped();
+        let Some(merge) = shipped.iter().find_map(|branch| self.0.get(branch)) else {
             return false;
         };
         item.proof = Some(TodoProof::Landed {

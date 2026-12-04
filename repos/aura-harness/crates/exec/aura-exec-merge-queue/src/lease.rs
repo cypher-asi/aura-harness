@@ -124,8 +124,6 @@ pub struct RemoteLease {
     takeover: Option<Arc<AtomicBool>>,
     /// The GitHub login its pushes and reads use ([`crate::credentials`])
     credentials: Option<Arc<dyn GitCredentials>>,
-    /// What the last read of the remote found (`lease/seen.rs`)
-    seen: std::sync::Mutex<Option<SeenLease>>,
 }
 
 impl std::fmt::Debug for RemoteLease {
@@ -152,7 +150,6 @@ impl RemoteLease {
             held: Mutex::new(None),
             takeover: None,
             credentials: None,
-            seen: std::sync::Mutex::new(None),
         }
     }
 
@@ -379,7 +376,6 @@ impl RemoteLease {
             let (sha, name) = line.split_once('\t')?;
             (name == LEASE_REF).then(|| sha.to_string())
         }) else {
-            self.keep_seen(None);
             return Ok(None);
         };
         let spec = format!("+{LEASE_REF}:refs/aura-queue/lease-seen");
@@ -392,7 +388,6 @@ impl RemoteLease {
         )
         .await?;
         let record = record_of(&said, &sha, self.times.ttl);
-        self.keep_seen(Some(&record));
         Ok(Some(Held { sha, record }))
     }
 
@@ -485,8 +480,9 @@ fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
     }
 }
 
-mod seen;
+mod peek;
 mod stale;
-pub use seen::{SeenLease, SEEN_FRESH};
 #[cfg(test)]
 mod tests;
+
+pub use peek::LeaseSeen;

@@ -18,10 +18,11 @@
 //! ▸  Finished to-dos  5
 //! ```
 //!
-//! A finished item is done only with evidence: a landed queue entry, its
-//! agent's ok report of work that needed no code, or its coordinator
-//! marking it completed in a turn that ended well (`●` in `success`,
-//! `done`). One dropped on purpose stays `○` and `cancelled`. Any other is
+//! A finished item is done only with evidence: its agent's ok report,
+//! naming the code it shipped to the merge queue or saying it needed
+//! none, a landed queue entry, or its coordinator marking it completed in
+//! a turn that ended well (`●` in `success`, `done`). The merge of shipped
+//! code is the queue's; a real failure of it reopens the item. One dropped on purpose stays `○` and `cancelled`. Any other is
 //! only closed: no longer tracked and not claimed done (`○` and `closed`,
 //! both muted).
 //!
@@ -31,11 +32,13 @@
 //! [`MAX_NAME_ROWS`]: crate::components::MAX_NAME_ROWS
 
 mod item;
+mod merge;
 
+use crate::app::merge_is_open;
 use crate::components::{
     as_content, cell_style, content_text, list_row_with_detail, CellState, IconView, StatusIcon,
 };
-use crate::events::{TodoState, TodoView};
+use crate::events::{MergeEntryView, MergeStateView, TodoProof, TodoState, TodoView};
 use crate::{App, Theme};
 use item::item_lines;
 use item::item_text;
@@ -59,6 +62,9 @@ pub(super) enum Entry<'a> {
     History { open: bool, gap: bool },
     /// A closed item, under the opened history row
     Closed(&'a TodoView),
+    /// A merge of the channel's queue, the merge runner's own work: with
+    /// the items while it waits or runs, under the history once it ended
+    Merge(&'a MergeEntryView),
     /// `Show less`, after the open items loaded past the first view: a
     /// click on it goes back to that view
     ShowLess,
@@ -70,6 +76,7 @@ impl Entry<'_> {
     pub(super) fn rows(self, columns: usize) -> usize {
         match self {
             Self::Open(todo) | Self::Closed(todo) => item_text(todo, columns).len() + 1,
+            Self::Merge(entry) => merge::merge_text(entry, columns).len() + 1,
             Self::History { gap, .. } => 1 + usize::from(gap),
             Self::ShowLess => 1,
         }
@@ -77,11 +84,13 @@ impl Entry<'_> {
 }
 
 /// Every entry the drawer has for `app`'s list, before it is fitted to
-/// the screen: the items still open, `Show less` after them once more
-/// were loaded (not while maximized, which loads them itself), then the
-/// history row when an item is closed, a blank row under anything above
-/// it, then the closed items when the history is open (always, for a list
-/// with nothing left open).
+/// the screen: the items still open with the merges still open, `Show
+/// less` after them once more were loaded (not while maximized, which
+/// loads them itself), then the history row when an item is closed or a
+/// merge ended, a blank row under anything above it, then the closed
+/// items and ended merges when the history is open (always, for a list
+/// with nothing left open). A merge follows the item shipped with its
+/// branch, else the items of its part.
 pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     let todos = &app.hud().todos;
     let mut rows: Vec<Entry<'_>> = todos
@@ -92,11 +101,21 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     // Those past the pages loaded are counted in the header instead.
     if let Some(loaded) = app.todo_loaded() {
         rows.truncate(loaded);
-        if !app.todo_drawer_maximized() {
-            rows.push(Entry::ShowLess);
-        }
     }
-    let closed: Vec<&TodoView> = todos.iter().filter(|t| t.state.is_closed()).collect();
+    let (open_merges, ended): (Vec<_>, Vec<_>) = app
+        .todo_merges()
+        .into_iter()
+        .partition(|entry| merge_is_open(entry));
+    place_merges(&mut rows, open_merges);
+    if app.todo_loaded().is_some() && !app.todo_drawer_maximized() {
+        rows.push(Entry::ShowLess);
+    }
+    let mut closed: Vec<Entry<'_>> = todos
+        .iter()
+        .filter(|t| t.state.is_closed())
+        .map(Entry::Closed)
+        .collect();
+    place_merges(&mut closed, ended);
     // A finished list `/todos` brought back has only its history to show.
     let open = app.todo_history_open() || rows.is_empty();
     if !closed.is_empty() {
@@ -105,10 +124,43 @@ pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
             gap: !rows.is_empty(),
         });
         if open {
-            rows.extend(closed.into_iter().map(Entry::Closed));
+            rows.extend(closed);
         }
     }
     rows
+}
+
+/// Put each of `merges` in `rows` after the item shipped with its branch
+/// (and the merges already after it), else at the end.
+fn place_merges<'a>(rows: &mut Vec<Entry<'a>>, merges: Vec<&'a MergeEntryView>) {
+    for merge in merges {
+        let item = rows.iter().rposition(|entry| match entry {
+            Entry::Open(todo) | Entry::Closed(todo) => todo
+                .proof
+                .as_ref()
+                .is_some_and(|proof| shipped_with(proof, merge)),
+            _ => false,
+        });
+        let mut at = item.map_or(rows.len(), |item| item + 1);
+        while matches!(rows.get(at), Some(Entry::Merge(_))) {
+            at += 1;
+        }
+        rows.insert(at, Entry::Merge(merge));
+    }
+}
+
+/// Whether `proof` is of the item `merge` lands: shipped with its branch,
+/// or landed as its merge commit.
+fn shipped_with(proof: &TodoProof, merge: &MergeEntryView) -> bool {
+    if proof.names(&merge.branch) {
+        return true;
+    }
+    let landed = merge
+        .merged
+        .as_deref()
+        .map(str::trim)
+        .filter(|sha| !sha.is_empty());
+    matches!((proof, landed), (TodoProof::Landed { merge: full }, Some(sha)) if full.starts_with(sha))
 }
 
 /// Which entries the drawer shows in at most `room` rows, and how.
@@ -307,9 +359,10 @@ fn window(
 }
 
 /// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it
-/// during a turn: `done` counts the items proved done, `dropped` those
-/// cancelled on purpose, `closed` the other finished ones, each when there
-/// are any.
+/// during a turn: `active` counts the items and merges still open, `done`
+/// the items proved done and the merges landed, `dropped` the items
+/// cancelled on purpose, `closed` the other finished ones and the merges
+/// that failed, each when there are any.
 pub(super) fn count_spans(
     app: &App,
     theme: &Theme,
@@ -317,8 +370,14 @@ pub(super) fn count_spans(
     frame: Option<usize>,
 ) -> Vec<Span<'static>> {
     let todos = &app.hud().todos;
-    let active = todos.iter().filter(|t| !t.state.is_closed()).count();
-    let done = todos.iter().filter(|t| t.is_done()).count();
+    let merges = app.todo_merges();
+    let open_merges = merges.iter().filter(|entry| merge_is_open(entry)).count();
+    let landed_merges = merges
+        .iter()
+        .filter(|entry| entry.state == MergeStateView::Merged)
+        .count();
+    let active = todos.iter().filter(|t| !t.state.is_closed()).count() + open_merges;
+    let done = todos.iter().filter(|t| t.is_done()).count() + landed_merges;
     let dropped = todos
         .iter()
         .filter(|t| t.state == TodoState::Cancelled)
@@ -327,7 +386,8 @@ pub(super) fn count_spans(
         .iter()
         .filter(|t| t.state.is_closed() && !t.is_done())
         .count()
-        - dropped;
+        - dropped
+        + (merges.len() - open_merges - landed_merges);
     let lit = content_text(theme);
     let mut spans = Vec::new();
     let count = format!("{active} active");
@@ -372,6 +432,12 @@ pub(super) fn entry_lines(
         Entry::Open(todo) | Entry::Closed(todo) => {
             item_lines(todo, app.todo_agent(todo).as_ref(), room, theme)
         }
+        Entry::Merge(entry) => {
+            let live = app.open_channel_queue().and_then(|q| q.live_of(&entry.id));
+            let now = chrono::Utc::now().timestamp();
+            let spinner = Some(app.spinner_char());
+            merge::merge_lines(entry, live, (room, now), spinner, theme)
+        }
         Entry::History { open, gap } => {
             let mut lines = vec![Line::default(); usize::from(gap)];
             lines.push(history_line(app, open, room, theme));
@@ -385,12 +451,14 @@ pub(super) fn entry_lines(
 /// is the row's icon; the words are the list's first tier. The count,
 /// while folded, follows the name.
 fn history_line(app: &App, open: bool, room: usize, theme: &Theme) -> Line<'static> {
+    let ended = app.todo_merges().into_iter().filter(|m| !merge_is_open(m));
     let closed = app
         .hud()
         .todos
         .iter()
         .filter(|t| t.state.is_closed())
-        .count();
+        .count()
+        + ended.count();
     let chevron = IconView::chevron(open, theme.colors.muted).text(app.host_icons());
     let icon = StatusIcon::new(&chevron, theme.colors.muted);
     let count = (!open).then(|| closed.to_string());

@@ -49,15 +49,11 @@ fn test_a_click_under_a_later_heading_opens_that_merge_and_one_on_it_folds_the_d
     let click = MouseEventKind::Down(MouseButton::Left);
     mouse_at(&mut app, click, (x, readme + 2));
     assert_eq!(
-        app.channel_queue_detail().map(|entry| entry.id.as_str()),
+        app.merge_entry_panel().map(|panel| panel.entry_id.as_str()),
         Some("q1"),
         "the merge under the second heading"
     );
-    let detail = queue_buffer(&mut app, &theme);
-    let back = row_of(&detail, "← QUEUE");
-    let (x, _) = find_cell(&detail, back, "← QUEUE").unwrap();
-    mouse_at(&mut app, click, (x + 1, back));
-    assert!(app.channel_queue_detail().is_none(), "back to the list");
+    app.close_detail();
 
     let buffer = queue_buffer(&mut app, &theme);
     let older = row_of(&buffer, "TUESDAY");
@@ -66,7 +62,7 @@ fn test_a_click_under_a_later_heading_opens_that_merge_and_one_on_it_folds_the_d
     assert!(matches!(app.hover(), Some(HoverTarget::ChannelQueueDay(_))));
     mouse_at(&mut app, click, (x, older));
     assert!(
-        app.channel_queue_detail().is_none(),
+        app.merge_entry_panel().is_none(),
         "a heading opens no merge"
     );
     let folded = queue_buffer(&mut app, &theme);

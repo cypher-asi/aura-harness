@@ -12,11 +12,16 @@
 //! - Recovery runs as soon as the lock is held, before waiting for the
 //!   landing lease: what this queue left running isn't running, whoever
 //!   lands now.
+//! - A run cut off for stalling ([`QueueError::Stalled`]) is recovered
+//!   at once, as a crashed one would be at the next start: its entries
+//!   go back in their place, and one that landed before it stalled is
+//!   found on the target by its next run.
 //! - Dropping [`MergeQueue::run`]'s future aborts the loop's task.
 //! - No step starts while the queue's GitHub login is refused
 //!   ([`Processor::check_access`]): checked at start and before each step.
 
 use super::{MergeQueue, Processor, POLL, SAVE_RETRY};
+use crate::error::QueueError;
 use std::time::Duration;
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
@@ -91,6 +96,13 @@ impl MergeQueue {
             let pause = match step {
                 Ok(Some(_)) => continue,
                 Ok(None) => POLL,
+                Err(QueueError::Stalled(_)) => {
+                    self.inner.feed.end(false);
+                    if let Err(error) = processor.recover().await {
+                        tracing::error!(%error, "Could not put back the run that was cut off");
+                    }
+                    continue;
+                }
                 Err(error) => {
                     tracing::error!(%error, "The merge queue could not save its state");
                     SAVE_RETRY
