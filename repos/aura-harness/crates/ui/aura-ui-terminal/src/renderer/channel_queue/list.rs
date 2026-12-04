@@ -1,4 +1,5 @@
-//! QUEUE's list: the lines above it, then its rows, each day's heading
+//! QUEUE's list: its target's row (see `target`) and the lines under
+//! it, then its rows, each day's heading
 //! (see `day_heading`) and the merges queued that day, four rows each
 //! (see `rows`), then the count of older merges under them, and the
 //! merges in flight pinned at the bottom (see `in_flight`).
@@ -26,6 +27,7 @@ pub(super) fn render_list(
     (queue, look): (&MergeQueueView, QueueLook<'_>),
 ) {
     let (inner, flight_due) = super::in_flight::draw(frame, inner, theme, (queue, look));
+    let inner = super::target::draw_target(frame, (area, inner), app, theme, queue);
     let head = head_doc(queue, usize::from(pad_sides(inner).width), theme, look);
     let footer = if queue.older > 0 { 2 } else { 0 };
     let room = inner.height.saturating_sub(footer);

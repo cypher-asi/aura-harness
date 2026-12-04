@@ -131,9 +131,14 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     assert_eq!(band_over(&mut app, "feat/lexer"), Some(FOUR_LINES), "QUEUE");
     assert_eq!(band_over(&mut app, "docs/readme"), Some(FOUR_LINES));
     assert_eq!(
-        band_over(&mut app, "MERGES INTO"),
+        band_over(&mut app, "Merges into main"),
+        Some(ONE_LINE),
+        "the target's row is a single-line list row"
+    );
+    assert_eq!(
+        band_over(&mut app, "Hold the queue"),
         Some(DESKTOP.cell),
-        "the header is a document at the grid's row height"
+        "the lines under it are a document at the grid's row height"
     );
 }
 
