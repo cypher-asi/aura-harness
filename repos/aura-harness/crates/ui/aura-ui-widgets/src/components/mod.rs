@@ -30,6 +30,7 @@ mod row_badge;
 mod status;
 mod status_dot;
 pub mod syntax;
+mod text_selection;
 mod tool_card;
 
 pub use activity::elapsed_ms;
@@ -78,4 +79,5 @@ pub use relative_time::{
 pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
 pub use status::StatusBar;
 pub use status_dot::StatusDot;
+pub use text_selection::{selected_spans, selected_style, selection_line};
 pub use tool_card::{ToolCard, ToolStatus};

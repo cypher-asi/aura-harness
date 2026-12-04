@@ -13,6 +13,7 @@
 //!   CHANNELS; a refused one then puts the old name back.
 
 use crate::app::line_edit::edit_line;
+use crate::app::line_select::{selected, LineSelection};
 use crate::app::{contains, App};
 use crate::components::HeadingEdit;
 use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
@@ -25,6 +26,19 @@ pub(crate) struct GroupRename {
     pub id: String,
     /// What is typed so far, with its caret
     pub edit: HeadingEdit,
+    /// What of it is selected (Ctrl+A)
+    pub selection: Option<LineSelection>,
+}
+
+impl GroupRename {
+    /// The heading's edit as drawn, with what is selected.
+    pub(crate) fn heading_edit(&self) -> HeadingEdit {
+        let (text, caret) = (&self.edit.text, self.edit.caret);
+        HeadingEdit {
+            selection: selected(text, caret, self.selection.as_ref()),
+            ..self.edit.clone()
+        }
+    }
 }
 
 impl App {
@@ -43,7 +57,12 @@ impl App {
         let caret = name.len();
         self.channels.renaming = Some(GroupRename {
             id: id.to_owned(),
-            edit: HeadingEdit { text: name, caret },
+            edit: HeadingEdit {
+                text: name,
+                caret,
+                selection: None,
+            },
+            selection: None,
         });
     }
 
@@ -65,7 +84,8 @@ impl App {
             }
             KeyCode::Esc => self.channels.renaming = None,
             _ => {
-                edit_line(&mut rename.edit.text, &mut rename.edit.caret, key);
+                let edit = &mut rename.edit;
+                edit_line(&mut edit.text, &mut edit.caret, &mut rename.selection, key);
             }
         }
         true

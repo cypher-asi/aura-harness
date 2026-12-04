@@ -1,10 +1,12 @@
 //! Styled spans for what is typed and for the prompt before it.
 
+use crate::components::selected_style;
 use crate::Theme;
 use ratatui::{
     style::{Modifier, Style},
     text::Span,
 };
+use std::ops::Range;
 
 /// A chat draft: [`prose_spans`], with every `/plan` word in the theme's
 /// accent (bold) so it reads as "this goes in plan mode", like the badge.
@@ -59,6 +61,46 @@ pub(in crate::renderer) fn prose_spans<'a>(text: &'a str, theme: &Theme) -> Vec<
         spans.push(Span::styled(&text[start..], plain));
     }
     spans
+}
+
+/// `spans` with the chars `selected` of their text in the selection's
+/// colors, split where the selection starts and ends; a chip keeps its
+/// underline.
+pub(super) fn select_spans<'a>(
+    spans: Vec<Span<'a>>,
+    selected: &Range<usize>,
+    theme: &Theme,
+) -> Vec<Span<'a>> {
+    let mut out = Vec::with_capacity(spans.len() + 2);
+    let mut at = 0;
+    for span in spans {
+        let len = span.content.chars().count();
+        let (from, to) = (at, at + len);
+        at = to;
+        if to <= selected.start || from >= selected.end {
+            out.push(span);
+            continue;
+        }
+        let byte = |chars: usize| {
+            let chars = chars.clamp(from, to) - from;
+            (span.content.char_indices())
+                .nth(chars)
+                .map_or(span.content.len(), |(byte, _)| byte)
+        };
+        let (start, end) = (byte(selected.start), byte(selected.end));
+        let text = span.content.as_ref();
+        let pieces = [
+            (text.get(..start), span.style),
+            (text.get(start..end), selected_style(span.style, theme)),
+            (text.get(end..), span.style),
+        ];
+        for (piece, style) in pieces {
+            if let Some(piece) = piece.filter(|piece| !piece.is_empty()) {
+                out.push(Span::styled(piece.to_owned(), style));
+            }
+        }
+    }
+    out
 }
 
 /// Length of an `[image N]` or `[file N]` chip at the start of `text`,

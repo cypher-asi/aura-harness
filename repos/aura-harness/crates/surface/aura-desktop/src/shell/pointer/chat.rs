@@ -1,6 +1,7 @@
 //! The pointer over the chat the window draws itself
 //! (`docs/desktop-native-chat.md`, phase 6): what is under it lights
-//! up and sets the cursor, and a click on a link, a copy button, a group
+//! up and sets the cursor, a right click opens the chat's text menu
+//! (Copy), and a click on a link, a copy button, a group
 //! of steps or an attachment goes to the App as a `ChatAction`, which
 //! keeps the App's rules (only web and mail links open; a file is shown
 //! in its folder, never run); a group of steps then folds open or shut
@@ -15,6 +16,7 @@ use crate::geom::Point;
 use crate::tab_bar;
 use aura_ui_terminal::view::chat::ChatAction;
 use std::time::Instant;
+use winit::event::MouseButton;
 use winit::window::CursorIcon;
 
 impl Shell {
@@ -55,12 +57,21 @@ impl Shell {
         true
     }
 
-    /// A left press at `in_grid` at `now`: over the chat a click on what
-    /// does something does it, and one on text starts selecting it.
-    /// Returns whether the chat took the press.
-    pub(super) fn press_chat(&mut self, in_grid: Point, now: Instant) -> bool {
+    /// A press of `button` at `in_grid` at `now`: over the chat a left
+    /// click on what does something does it, and one on text starts
+    /// selecting it; a right click opens the chat's text menu. Returns
+    /// whether the chat took the press.
+    pub(super) fn press_chat(&mut self, in_grid: Point, button: MouseButton, now: Instant) -> bool {
         if !self.over_chat(in_grid) {
             return false;
+        }
+        match button {
+            MouseButton::Left => self.dirty |= self.tabs.front_mut().tui.close_context_menu(),
+            MouseButton::Right => {
+                self.open_chat_menu(in_grid);
+                return true;
+            }
+            _ => return false,
         }
         if let Some(action) = self.chat_hit(in_grid).and_then(ChatHit::action) {
             self.clear_chat_selection();
@@ -77,6 +88,16 @@ impl Shell {
         true
     }
 
+    /// The chat's text menu at `in_grid`, copying what is selected in the
+    /// chat, if anything.
+    fn open_chat_menu(&mut self, in_grid: Point) {
+        let cell = self.cell_at(in_grid);
+        let selected = self.chat_selection_text();
+        let tui = &mut self.tabs.front_mut().tui;
+        tui.open_chat_text_menu(cell.x, cell.y, selected);
+        self.dirty = true;
+    }
+
     /// A left press at `in_grid` on the input's text the window draws
     /// puts the cursor there; the UI still hears the press.
     pub(super) fn press_input_text(&mut self, in_grid: Point) {
@@ -87,13 +108,15 @@ impl Shell {
         }
     }
 
-    /// The left button came up after a press the chat took. Returns
+    /// The left button came up after a press the chat took: what it
+    /// selected is copied, as a selection of the grid's cells is. Returns
     /// whether there was one.
     pub(super) fn release_chat(&mut self) -> bool {
         if !std::mem::take(&mut self.pointer.chat_press) {
             return false;
         }
         self.end_chat_drag();
+        self.copy_chat_selection();
         self.pointer.left_down = false;
         true
     }

@@ -1,7 +1,8 @@
 //! The chat's input box drawn natively (phase 9 of
 //! `docs/desktop-native-chat.md`): the rows the App wrapped, each set in
 //! the prose face (decision 3) on its grid row, `[image N]`, `[file N]`
-//! and `@path` chips shaded, the caret, an IME's text being composed,
+//! and `@path` chips shaded, the selection shaded as the chat's is, the
+//! caret, an IME's text being composed,
 //! and the ATTACHED strip's thumbnails as pixels. The box, the `+` and
 //! stop buttons, the strip's captions and remove buttons stay in the
 //! grid's cells, so their hover and clicks are the App's.
@@ -9,6 +10,7 @@
 use super::attach::image_quad;
 use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, ChatColors, Spacing, SANS};
+use super::paint::SELECTION_ALPHA;
 use super::pixels::{clip_into, pixels_of};
 use super::thumbs::Thumbs;
 use crate::geom::{Point, Rectangle, Size};
@@ -189,6 +191,10 @@ fn paint_row(
     let origin = Point::new(left, y);
     for chip in chips {
         shade(&layout, chip.clone(), origin, pen.colors.surface, drawn);
+    }
+    if let Some(selected) = row.selected.clone() {
+        let [r, g, b, _] = pen.colors.accent;
+        shade(&layout, selected, origin, [r, g, b, SELECTION_ALPHA], drawn);
     }
     pen.text.write_rich(&mut drawn.over, &layout, origin);
     // The App wraps the text before the box's edge; the caret, and the

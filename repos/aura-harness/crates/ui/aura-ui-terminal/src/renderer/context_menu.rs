@@ -12,7 +12,7 @@
 //! own.
 
 use super::hud::truncate;
-use crate::app::{AppState, MenuTarget, SubmenuEntry, WorkspaceTarget};
+use crate::app::{MenuTarget, SubmenuEntry, WorkspaceTarget};
 use crate::components::menu::{place_menu, place_submenu, render_menu, row_y};
 use crate::components::MenuRow;
 use crate::{App, Theme};
@@ -24,7 +24,7 @@ const MAX_TITLE: usize = 28;
 
 /// Render the context menu, if one is open, and record where it went.
 pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Theme) {
-    if !matches!(app.state(), AppState::Idle | AppState::Processing) {
+    if !app.context_menu_allowed() {
         return;
     }
     let Some(menu) = app.context_menu() else {
@@ -35,11 +35,12 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
         .iter()
         .map(|&item| {
             let label = app.menu_label(menu, item);
-            if item.has_submenu() {
+            let row = if item.has_submenu() {
                 MenuRow::submenu(label)
             } else {
                 MenuRow::with_detail(label, app.menu_detail(menu, item))
-            }
+            };
+            row.disabled(menu.is_disabled(item))
         })
         .collect();
     let (anchor, selected) = (menu.anchor, menu.selected);

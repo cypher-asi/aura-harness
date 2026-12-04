@@ -35,6 +35,10 @@
 //! settings, "Test" and "Disconnect", each only where it applies (see
 //! `apps/integrations.rs`).
 //!
+//! A right click on text opens the text menu (see `text.rs`): Cut, Copy,
+//! Paste and Select all in the input box, Copy in the chat, each enabled
+//! only where it applies ([`ContextMenu::disabled`]).
+//!
 //! The panels take no keys, so what a list's rows do beyond a click is
 //! in their menu too: a workflow's, a permanent agent's, BENCH's, a
 //! member's, an INBOX thread's, a process's, a REPO row's, a TASKS row's
@@ -49,6 +53,7 @@ mod input;
 mod lists;
 mod open;
 mod run;
+mod text;
 mod workspace;
 
 use super::contains;
@@ -58,6 +63,7 @@ use crate::components::MenuStep;
 use crossterm::event::KeyCode;
 pub(crate) use lists::RowMenu;
 use ratatui::layout::{Position, Rect};
+pub(crate) use text::TextTarget;
 
 /// Where a project is to go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,8 +147,9 @@ impl Submenu {
 }
 
 /// The highlight after a navigation key in a list of `len` rows, wrapping
-/// at the ends; `None` for any other key.
-fn step(selected: usize, len: usize, code: KeyCode) -> Option<usize> {
+/// at the ends and passing over the rows `skip` says are disabled; `None`
+/// for any other key.
+fn step(selected: usize, len: usize, code: KeyCode, skip: impl Fn(usize) -> bool) -> Option<usize> {
     let step = match code {
         KeyCode::Up => MenuStep::Up,
         KeyCode::Down => MenuStep::Down,
@@ -150,7 +157,7 @@ fn step(selected: usize, len: usize, code: KeyCode) -> Option<usize> {
         KeyCode::End => MenuStep::Last,
         _ => return None,
     };
-    Some(menu::step(selected, len, step))
+    Some(menu::step_over(selected, len, step, skip))
 }
 
 /// What lies under the pointer of an open menu.
@@ -207,6 +214,8 @@ pub(crate) enum MenuTarget {
     Step { run_id: String, node_id: String },
     /// The footer's placement switch of an agent, by id
     Placement(String),
+    /// Text: the input box, or the chat (see `text.rs`)
+    Text(TextTarget),
 }
 
 /// An entry of the menu.
@@ -287,6 +296,14 @@ pub(crate) enum MenuItem {
     RunLocal,
     /// Moves the agent to a cloud machine
     RunCloud,
+    /// Copies the selected text, then deletes it
+    Cut,
+    /// Copies the selected text
+    Copy,
+    /// Types the clipboard's text, over the selected text
+    Paste,
+    /// Selects all of the text
+    SelectAll,
 }
 
 impl MenuItem {
@@ -317,6 +334,9 @@ pub(crate) struct ContextMenu {
     pub area: Option<Rect>,
     /// The submenu of the highlighted item, while open
     pub submenu: Option<Submenu>,
+    /// The items shown that do nothing here, such as Copy with nothing
+    /// selected: drawn faint, passed over by the keys, run by nothing
+    pub disabled: Vec<MenuItem>,
 }
 
 impl ContextMenu {
@@ -328,7 +348,30 @@ impl ContextMenu {
             selected: 0,
             area: None,
             submenu: None,
+            disabled: Vec::new(),
         }
+    }
+
+    /// The menu with `disabled` of its items shown but doing nothing, the
+    /// first of the others highlighted.
+    pub(in crate::app) fn with_disabled(mut self, disabled: Vec<MenuItem>) -> Self {
+        self.selected = (self.items.iter())
+            .position(|item| !disabled.contains(item))
+            .unwrap_or(0);
+        self.disabled = disabled;
+        self
+    }
+
+    /// Whether `item` is shown but does nothing here.
+    pub(crate) fn is_disabled(&self, item: MenuItem) -> bool {
+        self.disabled.contains(&item)
+    }
+
+    /// Whether the item at `index` is disabled.
+    fn item_disabled(&self, index: usize) -> bool {
+        self.items
+            .get(index)
+            .is_some_and(|&item| self.is_disabled(item))
     }
 
     /// The item drawn at a screen cell, inside the menu's border.

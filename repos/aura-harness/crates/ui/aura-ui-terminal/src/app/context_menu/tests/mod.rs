@@ -9,4 +9,5 @@ use support::*;
 
 mod menus;
 mod submenu_over_menu;
+mod text_menu;
 mod workspace_moves;

@@ -32,7 +32,7 @@ use super::super::text::display_width;
 use super::with_notice;
 use crate::app::channel_form::{ChannelField, ChannelForm, FormMode, NEW_PROJECT_HINT, SLUG_HINT};
 use crate::app::NotificationType;
-use crate::components::{caret_line, Modal, ModalArea};
+use crate::components::{caret_line, selection_line, Modal, ModalArea};
 use crate::host::PlacementView;
 use crate::{App, Theme};
 use ratatui::{
@@ -140,6 +140,9 @@ fn value_line(
     };
     if form.focus() == field {
         let lead = vec![Span::raw(INDENT)];
+        if let Some(selected) = form.selection(field) {
+            return selection_line(lead, text, &selected, width, style, theme);
+        }
         return caret_line(lead, text, form.cursor(field), width, style, theme);
     }
     let room = width.saturating_sub(INDENT.len());

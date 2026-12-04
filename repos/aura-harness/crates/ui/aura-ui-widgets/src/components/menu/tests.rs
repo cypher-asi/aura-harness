@@ -133,3 +133,31 @@ fn rows_read_in_two_tiers_and_the_highlight_is_lit_across() {
         .iter()
         .all(|span| span.style.bg != Some(colors.surface_hover)));
 }
+
+#[test]
+fn the_keys_pass_over_disabled_rows() {
+    let off = |index: usize| index == 1 || index == 2;
+    assert_eq!(step_over(0, 4, MenuStep::Down, off), 3);
+    assert_eq!(step_over(3, 4, MenuStep::Up, off), 0);
+    assert_eq!(step_over(3, 4, MenuStep::Down, off), 0, "wraps");
+    assert_eq!(step_over(3, 4, MenuStep::First, |i| i == 0), 1);
+    assert_eq!(step_over(0, 4, MenuStep::Last, |i| i == 3), 2);
+    assert_eq!(step_over(0, 2, MenuStep::Down, |_| true), 1, "all off");
+}
+
+#[test]
+fn a_disabled_row_reads_faint_and_is_never_lit() {
+    let theme = Theme::cyber();
+    let colors = &theme.colors;
+    let entries = vec![MenuRow::new("Cut").disabled(true), MenuRow::new("Paste")];
+    let lines = menu_lines(&entries, (0, false), &theme);
+    assert!(lines[0]
+        .spans
+        .iter()
+        .all(|span| span.style.fg == Some(colors.faint)
+            && span.style.bg != Some(colors.surface_hover)));
+    assert!(lines[1]
+        .spans
+        .iter()
+        .all(|span| span.style.fg != Some(colors.faint)));
+}

@@ -17,6 +17,13 @@ fn is_paste_key(key: KeyEvent) -> bool {
         && key.code == KeyCode::Char('v')
 }
 
+/// Ctrl+X, or Cmd+X (Super): cut the input's selection.
+fn is_cut_key(key: KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER)
+        && key.code == KeyCode::Char('x')
+}
+
 impl App {
     /// Handle a key event.
     pub fn handle_key(&mut self, key: KeyEvent) -> KeyResult {
@@ -54,6 +61,10 @@ impl App {
             return KeyResult::continue_running();
         }
         if self.shell_key(key) || self.workflow_key(key) {
+            return KeyResult::continue_running();
+        }
+        if is_cut_key(key) && self.input_selection().is_some() {
+            self.cut_input_selection();
             return KeyResult::continue_running();
         }
         if key.modifiers.contains(KeyModifiers::CONTROL)

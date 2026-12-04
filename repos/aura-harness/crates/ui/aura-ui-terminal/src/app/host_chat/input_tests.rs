@@ -173,3 +173,21 @@ fn the_input_is_drawn_into_only_where_nothing_covers_it() {
     let open: u32 = app.input_clip().iter().map(|r| r.area()).sum();
     assert_eq!(open, text.area(), "all of it is open");
 }
+
+#[test]
+fn the_selected_text_is_handed_over_as_bytes_of_its_row() {
+    let mut app = chat();
+    app.set_host_chat(true);
+    typed(&mut app, "héllo");
+    draw(&mut app);
+    let input = app.hosted_input().expect("handed over");
+    assert_eq!(input.rows[0].selected, None);
+    app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    draw(&mut app);
+    let input = app.hosted_input().expect("handed over");
+    assert_eq!(input.rows[0].selected, Some(0.."héllo".len()));
+    let spans = &input.rows[0].spans;
+    assert_eq!(spans.len(), 1, "not split: the front end shades it");
+    let text = crate::Theme::cyber().colors.text;
+    assert_eq!(spans[0].style.fg, Some(text), "in the text's own color");
+}

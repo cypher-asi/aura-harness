@@ -76,6 +76,8 @@ impl App {
     /// scrolls, it follows them as they scroll; anywhere else it is the
     /// panel's text as it stands.
     pub(super) fn new_selection(&mut self, panel: Pane, at: Position) -> Option<Selection> {
+        // Ctrl+C copies what was selected last.
+        self.input.selection = None;
         self.select.scroll_step = None;
         self.select.scroll_stuck = None;
         let view = self.scroll_view_at(panel, at);
