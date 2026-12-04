@@ -274,6 +274,21 @@ impl Chrome {
             .map(|rect| Point::new(rect.center_x(), rect.center_y()))
     }
 
+    /// The text of each labelled tab `pane`'s bar draws, left to right,
+    /// then the tabs it draws as icons.
+    #[cfg(test)]
+    pub fn bar_tabs(&self, pane: Pane) -> (Vec<String>, Vec<PaneTab>) {
+        self.layout
+            .bars
+            .iter()
+            .find(|bar| bar.pane == pane)
+            .map(|bar| {
+                let labels = bar.tabs.labels.iter().map(|l| l.text.clone()).collect();
+                (labels, bar.tabs.icons().map(|(_, tab)| tab).collect())
+            })
+            .unwrap_or_default()
+    }
+
     /// The close box of `pane`'s bar, if it is drawn.
     #[cfg(test)]
     pub fn close_box(&self, pane: Pane) -> Option<Rectangle> {

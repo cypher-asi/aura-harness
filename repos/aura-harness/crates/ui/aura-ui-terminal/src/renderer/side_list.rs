@@ -30,7 +30,7 @@ use ratatui::{
 ///
 /// | tab       | `Active`                                 | `Settled`                                    |
 /// |-----------|------------------------------------------|----------------------------------------------|
-/// | SANDBOX   | files and folders                        | dot entries, "more" rows                     |
+/// | FILES     | files and folders                        | dot entries, "more" rows                     |
 /// | REPO      | changes, commits, open PRs, branches     | merged and closed PRs, gone branches, notes  |
 /// | PROCESSES | running, idle, paused                    | exited, failed, killed                       |
 /// | TRACE     | steps still pending                      | finished steps                               |

@@ -212,8 +212,8 @@ impl TabLayout<()> {
 mod tests {
     use super::*;
 
-    const LABELS: [&str; 3] = ["SANDBOX", "PROCESSES", "TRACE"];
-    const SHORT: [&str; 3] = ["SBX", "PRC", "TRC"];
+    const LABELS: [&str; 3] = ["HISTORY", "PROCESSES", "TRACE"];
+    const SHORT: [&str; 3] = ["HIS", "PRC", "TRC"];
 
     fn layout(width: u16) -> TabLayout<usize> {
         TabLayout::new([0, 1, 2], |i| LABELS[i], |i| SHORT[i], width)
@@ -242,7 +242,7 @@ mod tests {
 
         let narrow = layout(20);
         assert_eq!(narrow.fit, TabFit::Short);
-        assert_eq!(narrow.cells[0].label, "SBX");
+        assert_eq!(narrow.cells[0].label, "HIS");
         let last = narrow.cells[2];
         assert_eq!(last.start + last.width, 19);
         assert!(narrow.fits(20));
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(bar.fit, TabFit::Short);
         assert_eq!(widths(&bar), [8, 8, 8]);
         let labels: Vec<&str> = bar.cells.iter().map(|cell| cell.label).collect();
-        assert_eq!(labels, ["SANDBOX", "PRC", "TRACE"]);
+        assert_eq!(labels, ["HISTORY", "PRC", "TRACE"]);
     }
 
     #[test]

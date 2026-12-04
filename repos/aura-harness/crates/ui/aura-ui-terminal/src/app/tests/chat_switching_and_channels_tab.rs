@@ -319,7 +319,7 @@ fn test_a_channel_runs_commands_and_keeps_the_other_chat_tabs_away() {
         .iter()
         .map(|cell| cell.tab)
         .collect();
-    assert_eq!(tabs, [ChatTab::Chat, ChatTab::Terminal]);
+    assert_eq!(tabs, [ChatTab::Chat, ChatTab::Terminal, ChatTab::Swarm]);
 
     app.handle_key(KeyEvent::new(KeyCode::Char('$'), KeyModifiers::empty()));
     assert_eq!(app.chat_tab(), ChatTab::Terminal);

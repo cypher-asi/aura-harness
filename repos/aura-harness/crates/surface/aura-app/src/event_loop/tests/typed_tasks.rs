@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::event_loop::factory::flow::Stage;
-use crate::event_loop::factory::hooks::{self, BUILDING_PLAN, PLANNING_FIRST};
+use crate::event_loop::factory::hooks::{self, BUILDING_PLAN};
 use crate::event_loop::turns::{Prompt, Request, Work};
 use aura_context_prompts::system::sections::plan_mode::{render, Build};
 use aura_exec_tools::plan_tools::CREATE_PLAN_TOOL_NAME;
@@ -78,7 +78,7 @@ fn planning_prompt(fixture: &Fixture, agent: AgentId) -> String {
 }
 
 #[tokio::test]
-async fn a_task_typed_into_a_members_chat_plans_first_and_its_chat_says_so() {
+async fn a_task_typed_into_a_members_chat_plans_first_in_plan_mode_with_no_note() {
     let (fixture, mut commands) = fixture();
     let member = fixture.second;
     channel_with_member(&fixture).await;
@@ -98,7 +98,10 @@ async fn a_task_typed_into_a_members_chat_plans_first_and_its_chat_says_so() {
     assert_eq!(state.hub.mode_of(member), PermissionMode::Plan);
     let sent = sent_to(&mut commands, member);
     assert!(modes(&sent).contains(&PermissionMode::Plan), "{sent:?}");
-    assert_eq!(notes(&sent), [PLANNING_FIRST], "not what /plan says");
+    assert!(
+        notes(&sent).is_empty(),
+        "no note: its plan shows as a card, {sent:?}"
+    );
     let prompt = planning_prompt(&fixture, member);
     assert!(prompt.contains(&render(Build::RightAway)), "{prompt}");
 }
@@ -132,7 +135,12 @@ async fn a_member_asked_to_build_or_in_plan_mode_the_user_chose_takes_no_task() 
         "it waits for implement"
     );
     let sent = sent_to(&mut commands, member);
-    assert!(!notes(&sent).contains(&PLANNING_FIRST), "{sent:?}");
+    assert!(
+        !notes(&sent)
+            .iter()
+            .any(|note| note.starts_with("Planning first")),
+        "{sent:?}"
+    );
     let prompt = planning_prompt(&fixture, member);
     assert!(prompt.contains(&render(Build::WhenAsked)), "{prompt}");
 }
@@ -229,7 +237,7 @@ async fn a_cloud_members_chat_shows_its_task_planning_then_the_build() {
     assert_eq!(state.hub.mode_of(member), PermissionMode::Plan);
     let sent = sent_to(&mut commands, member);
     assert_eq!(modes(&sent), [PermissionMode::Plan]);
-    assert_eq!(notes(&sent), [PLANNING_FIRST]);
+    assert!(notes(&sent).is_empty(), "{sent:?}");
     let machine = state.hub.cloud_turn(member).system_prompt.unwrap();
     assert!(machine.contains(&render(Build::RightAway)), "{machine}");
 

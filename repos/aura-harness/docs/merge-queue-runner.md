@@ -809,6 +809,55 @@ queue little to fail. A runner of 8 vCPU checks two batches side by side
 well; a pipeline of 4 or more wants a larger machine (§8), since every
 segment builds at once.
 
+### Trees
+
+A pipeline throws away everything after its first failing segment.
+`leaves = L` (at most 8, default 1, which is no tree) has the queue run
+as a two-level tree instead, in rounds (`crate::tree`; the design is
+`.aura/plans/merge-tree-of-runners_5e1d7a20.plan.md` at the monorepo's
+top):
+
+1. **Leaves.** Each new entry goes to one of `L` leaves: the one whose
+   entries change the same folders (its files' folders, a crate deep;
+   generated files and changelog fragments don't count), unless that leaf
+   holds more than twice the mean and more than a group, else the leaf
+   holding fewest (`tree::assign`). In a round every leaf checks one chain
+   of its own entries on `T`, on a check worker of its own (`work/worker-k`):
+   a new group of up to `batch`, or half of a chain that failed. A leaf
+   never lands; a group it passed waits for the root. A leaf with 16
+   passed entries waiting takes no new ones.
+2. **Root.** In the same round the root merges up to 8 passed groups,
+   taken in turn across the leaves, onto `T`, and checks the result in the
+   queue's worktree with the full diagnosis. A group with an entry that
+   won't merge with the groups before it is left out and goes back to its
+   leaf, which merges it with main again.
+3. The root passed: everything in it lands in one fenced push. It failed:
+   the tip after each of its groups but the last is checked at once on
+   the workers, the groups before the first failing one land, and that
+   group goes back to its leaf, which narrows it down by halves while the
+   root goes on with the others.
+4. An entry narrowed down to itself, or one that can't join its leaf's
+   chain, runs on its own after the round, exactly as without batches:
+   that run lands it or fails it with its own report.
+
+Between rounds every entry is back in its place in the queue, uncharged,
+with what it waits for ("passed its leaf's check; waits for the root");
+the processor only remembers which leaf holds it (`tree::forest`), so a
+restart costs checks, never correctness. Only a checked tip lands.
+
+Landings per check-time with a busy queue, simulated
+(`scripts/merge_tree_sim.py`) on the same number of check workers: 7
+leaves and the root against a pipeline of 8, `batch = 4`:
+
+| Scenario | Pipeline of 8 | Tree of 7 leaves |
+|---|---|---|
+| 3% fail, 0.5% break across areas | 4.3 | 17.1 |
+| 3% fail, 2% break across areas | 3.2 | 10.8 |
+| 10% fail, 2% break across areas | 1.5 | 9.4 |
+
+The leaves are the runner's own check workers for now; a tree of `L`
+leaves builds `L + 1` checks at once, so it wants a machine to match (§8).
+
 ### Pre-ship check
 
 `preship = "<command>"` in `.aura/merge-queue.toml` has `git_ship` run
@@ -826,8 +875,8 @@ Each run is logged with its outcome and time, and its output kept in
 
 Hubs and runners older than this change read `.aura/merge-queue.toml`
 strictly and refuse a file with keys they don't know, which stops their
-queue. **Set `pipeline` or `preship` in a repo only once every hub and
-runner working on it has this change.** This repo sets neither yet.
+queue. **Set `pipeline`, `leaves` or `preship` in a repo only once every
+hub and runner working on it has the change that added the key.**
 
 ## 8. Cost
 
@@ -897,6 +946,7 @@ The lease lasts 10 minutes and is renewed every minute
 # .aura/merge-queue.toml (the repo's, committed on the target)
 batch = 4                # this repo's; the default 1 is one at a time; up to 8 tested together
 # pipeline = 2           # batches checked side by side (§7, Pipelines); default 1, up to 8
+# leaves = 4             # groups checked side by side, then together at the root (§7, Trees); default 1, up to 8
 # preship = "bash scripts/queue-check.sh test"   # run by git_ship before it pushes (§7)
 ```
 

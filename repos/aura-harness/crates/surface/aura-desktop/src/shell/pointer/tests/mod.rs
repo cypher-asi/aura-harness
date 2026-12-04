@@ -11,6 +11,7 @@ use winit::keyboard::{ModifiersState, NamedKey};
 use winit::window::CursorIcon;
 
 mod attach_button;
+mod bench_rows;
 mod canvas;
 mod chat;
 mod chat_folds;
@@ -28,7 +29,9 @@ mod native_edges;
 mod native_follow;
 mod native_hover;
 mod native_input;
+mod native_plan;
 mod native_sent;
+mod notice_folds;
 mod queue_show_less;
 mod side_folds;
 mod side_slide;

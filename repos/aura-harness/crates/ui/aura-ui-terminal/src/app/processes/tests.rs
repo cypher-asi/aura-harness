@@ -136,7 +136,7 @@ fn clicking_tabs_and_rows() {
 
     app.close_detail();
     app.handle_mouse(click(82, 11));
-    assert_eq!(app.side_tab(), SidePanelTab::Sandbox);
+    assert_eq!(app.side_tab(), SidePanelTab::Files);
 
     app.areas.side_icon_tab = Some(Rect::new(104, 11, 4, 1));
     app.handle_mouse(MouseEvent {
