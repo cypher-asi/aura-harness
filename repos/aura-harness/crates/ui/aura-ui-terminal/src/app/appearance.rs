@@ -8,7 +8,7 @@
 //! the desktop each turn it into their own colors.
 
 use super::App;
-use aura_ui::{Appearance, ThemeMode};
+use aura_ui::{Appearance, BorderPanel, PanelBorders, ThemeMode};
 
 /// The appearance and whether it changed since a front end last took it.
 #[derive(Debug, Default)]
@@ -52,11 +52,20 @@ impl App {
         mode
     }
 
-    /// Turn the main panels' border lines on or off.
+    /// Turn every top-level panel's border lines on or off.
     pub fn set_panel_borders(&mut self, on: bool) {
         self.set_appearance(Appearance {
-            panel_borders: on,
+            borders: PanelBorders::all(on),
             ..self.appearance()
+        });
+    }
+
+    /// Turn `panel`'s border lines on or off, leaving the others.
+    pub fn set_panel_border(&mut self, panel: BorderPanel, on: bool) {
+        let look = self.appearance();
+        self.set_appearance(Appearance {
+            borders: look.borders.with(panel, on),
+            ..look
         });
     }
 
@@ -113,7 +122,7 @@ mod tests {
         let mut app = App::new();
         let day = Appearance {
             mode: ThemeMode::Day,
-            panel_borders: false,
+            borders: PanelBorders::all(false),
             icon_font: false,
         };
         app.restore_appearance(day);
@@ -124,9 +133,22 @@ mod tests {
             app.take_appearance_change(),
             Some(Appearance {
                 mode: ThemeMode::Day,
-                panel_borders: true,
+                borders: PanelBorders::all(true),
                 icon_font: false,
             })
         );
+    }
+
+    #[test]
+    fn one_panels_border_changes_alone() {
+        let mut app = App::new();
+        app.set_panel_border(BorderPanel::Kernel, false);
+        let taken = app.take_appearance_change().expect("changed");
+        assert_eq!(
+            taken.borders,
+            PanelBorders::all(true).with(BorderPanel::Kernel, false)
+        );
+        app.set_panel_border(BorderPanel::Kernel, false);
+        assert_eq!(app.take_appearance_change(), None, "no change twice");
     }
 }

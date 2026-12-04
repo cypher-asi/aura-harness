@@ -1,24 +1,37 @@
 use super::*;
 
+/// The left and kernel panels on, the main and side panels off.
+const MIXED: PanelBorders = PanelBorders {
+    left: true,
+    main: false,
+    kernel: true,
+    side: false,
+};
+
 #[test]
-fn default_is_night_with_borders() {
+fn default_is_night_with_every_border() {
     let appearance = Appearance::default();
     assert_eq!(appearance.mode, ThemeMode::Night);
-    assert!(appearance.panel_borders);
+    assert_eq!(appearance.borders, PanelBorders::all(true));
+    assert!(appearance.borders.all_on());
     assert!(!appearance.icon_font);
 }
 
 #[test]
-fn round_trips_through_json() {
+fn round_trips_through_json_with_the_old_flag_beside() {
     let appearance = Appearance {
         mode: ThemeMode::Day,
-        panel_borders: false,
+        borders: MIXED,
         icon_font: true,
     };
     let text = serde_json::to_string(&appearance).unwrap();
     assert_eq!(
         text,
-        r#"{"mode":"day","panel_borders":false,"icon_font":true}"#
+        concat!(
+            r#"{"mode":"day","panel_borders":false,"icon_font":true,"#,
+            r#""borders":{"left":true,"main":false,"kernel":true,"side":false}}"#
+        ),
+        "the old flag is the main panel's"
     );
     assert_eq!(Appearance::parse(&text), appearance);
 }
@@ -44,13 +57,43 @@ fn reads_aliases_and_missing_or_unknown_fields() {
     for (text, mode, borders) in cases {
         let appearance = Appearance::parse(text);
         assert_eq!(appearance.mode, mode, "{text}");
-        assert_eq!(appearance.panel_borders, borders, "{text}");
+        assert_eq!(
+            appearance.borders,
+            PanelBorders::all(borders),
+            "the old flag sets every panel: {text}"
+        );
         assert!(
             !appearance.icon_font,
             "older files have no icon font: {text}"
         );
     }
     assert!(Appearance::parse(r#"{"icon_font":true}"#).icon_font);
+}
+
+#[test]
+fn per_panel_borders_win_over_the_old_flag_and_missing_panels_are_on() {
+    let text = r#"{"panel_borders":true,"borders":{"main":false,"side":false}}"#;
+    assert_eq!(Appearance::parse(text).borders, MIXED);
+    let text = r#"{"panel_borders":false,"borders":{}}"#;
+    assert_eq!(Appearance::parse(text).borders, PanelBorders::all(true));
+}
+
+#[test]
+fn each_panel_is_set_on_its_own() {
+    for panel in BorderPanel::ALL {
+        let off = PanelBorders::default().with(panel, false);
+        assert!(!off.of(panel), "{panel:?}");
+        assert!(!off.all_on(), "{panel:?}");
+        for other in BorderPanel::ALL.into_iter().filter(|&p| p != panel) {
+            assert!(off.of(other), "{panel:?} left {other:?} alone");
+        }
+        assert_eq!(off.with(panel, true), PanelBorders::default());
+    }
+    let labels: Vec<&str> = BorderPanel::ALL.iter().map(|p| p.label()).collect();
+    assert_eq!(
+        labels,
+        ["Left panel", "Main panel", "Kernel panel", "Side panel"]
+    );
 }
 
 #[test]
@@ -82,7 +125,7 @@ fn saves_into_a_new_folder_and_loads_back() {
     let path = Appearance::file_in(&dir.path().join("home"));
     let appearance = Appearance {
         mode: ThemeMode::Day,
-        panel_borders: false,
+        borders: MIXED,
         icon_font: false,
     };
     appearance.save(&path).unwrap();
@@ -109,7 +152,14 @@ fn keep_writes_only_on_a_change() {
     };
     file.keep(day).unwrap();
     assert_eq!(Appearance::load(&path), day);
-    assert_eq!(AppearanceFile::open(Some(path)).appearance(), day);
+    assert_eq!(AppearanceFile::open(Some(path.clone())).appearance(), day);
+
+    let one_off = Appearance {
+        borders: PanelBorders::default().with(BorderPanel::Kernel, false),
+        ..day
+    };
+    file.keep(one_off).unwrap();
+    assert_eq!(AppearanceFile::open(Some(path)).appearance(), one_off);
 }
 
 #[test]

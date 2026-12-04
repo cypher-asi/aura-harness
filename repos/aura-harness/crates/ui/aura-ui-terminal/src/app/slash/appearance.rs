@@ -1,6 +1,6 @@
-//! Appearance commands: `/theme` for day or night, `/borders` for the
-//! panels' border lines. Both keep the choice for the next run, through
-//! the front end ([`App::take_appearance_change`]).
+//! Appearance commands: `/theme` for day or night, `/borders` for every
+//! panel's border lines at once. Both keep the choice for the next run,
+//! through the front end ([`App::take_appearance_change`]).
 
 use crate::app::{App, NotificationType};
 use aura_ui::ThemeMode;
@@ -33,11 +33,11 @@ impl App {
         self.notify_appearance(format!("Theme: {}", mode.name()));
     }
 
-    /// `/borders [on|off]`: turn the panels' border lines on or off, or
-    /// set them.
+    /// `/borders [on|off]`: turn every panel's border lines on or off, or
+    /// set them: bare, off while they are all on, else all on.
     fn borders_command(&mut self, arg: &str) {
         let on = match arg.to_ascii_lowercase().as_str() {
-            "" => !self.appearance().panel_borders,
+            "" => !self.appearance().borders.all_on(),
             "on" | "show" | "yes" | "true" => true,
             "off" | "hide" | "no" | "false" => false,
             _ => {

@@ -244,7 +244,11 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   and standing on its bottom border. The fill hides the list under it,
   in the desktop too, where the list's rows are drawn taller
 - **The to-do drawer, queue and benchmark panels**: the Chat panel's
-  border, joined to it by `├`/`┤`
+  border, joined to it by `├`/`┤`. Each keeps the rule on its top with
+  the main panel's borders off; its sides and bottom follow them
+- **Border toggles**: Settings › Appearance turns each top-level panel's
+  border lines on or off on its own (left, main, Kernel, side); off, the
+  lines go blank and nothing moves
 - **Approval dialog**: `warning` border
 - **Code blocks and step rules**: `faint`
 - **Spacing**: panels side by side sit one blank column apart and one

@@ -43,6 +43,7 @@ mod mention_menu;
 mod merge_runner;
 mod modals;
 mod overlays;
+mod panel_themes;
 mod plan_bar;
 mod plan_doc;
 mod plans;
@@ -84,6 +85,7 @@ pub(crate) use record_panel::record_line;
 pub(crate) use side_list::empty_line;
 
 use columns::{columns, split_right_column};
+use panel_themes::PanelThemes;
 
 use crate::components::syntax;
 use crate::mode_command::ApprovalLevel;
@@ -147,7 +149,9 @@ pub(crate) const fn failure_color(theme: &Theme) -> ratatui::style::Color {
 
 /// Render the full application UI: the header row, then the panels, with
 /// the input at the bottom of the Chat panel and the footer under it. The
-/// side columns end level with the input.
+/// side columns end level with the input. Each panel draws with its own
+/// border choice ([`PanelThemes`]); everything in the Chat column draws
+/// as the main panel.
 pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.note_theme(theme);
     app.stage_notification();
@@ -157,6 +161,8 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
+        let themes = PanelThemes::new(theme, &layout.chat_column[1..=4]);
+        let main = &themes.main;
         app.set_prose_rows(Vec::new());
         app.start_status_frame();
         app.clear_chat_scroll();
@@ -165,16 +171,16 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.set_context_indicator(None);
         app.clear_shell_areas();
         let panels = (layout.swarm, layout.chat_column[0], layout.right);
-        let chat = render_content_panels(frame, panels, app, theme);
+        let chat = render_content_panels(frame, panels, app, &themes);
         if let Some(dock) = layout.dock {
             shell::dock::render(frame, dock, app, theme);
         }
         app.capture_list_bands(frame.buffer_mut());
         // After the panels, which start this frame's clickable areas afresh.
         app_header::render_header(frame, layout.header, app, theme);
-        render_chat_overlays(frame, chat, app, theme);
-        render_below_chat(frame, &layout, app, theme);
-        render_popups(frame, chat, app, theme);
+        render_chat_overlays(frame, chat, app, main);
+        render_below_chat(frame, &layout, app, main);
+        render_popups(frame, chat, app, main);
         drop_covered(frame, app);
     });
     app.drew_plain_code(plain.then_some(colored));
@@ -377,23 +383,23 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
 }
 
 /// Render the content panels (Swarm, Chat, Record, Sandbox) in the columns
-/// [`columns`] gave them, returning where the Chat panel's body was drawn,
-/// below its header bar.
+/// [`columns`] gave them, each with its own theme, returning where the
+/// Chat panel's body was drawn, below its header bar.
 fn render_content_panels(
     frame: &mut Frame,
     (swarm, chat, right): (Option<Rect>, Rect, Option<Rect>),
     app: &mut App,
-    theme: &Theme,
+    themes: &PanelThemes,
 ) -> Rect {
     app.clear_pane_chrome();
     app.clear_pane_views();
     app.flow_mut().set_view(None, false);
     app.clear_hosted_chat();
     if !app.shell_app().is_home() {
-        return shell::render_shell_screen(frame, (swarm, chat), app, theme);
+        return shell::render_shell_screen(frame, (swarm, chat), app, themes);
     }
     if app.open_workflow_state().is_some() {
-        return workflow::render_workflow_screen(frame, (swarm, chat, right), app, theme);
+        return workflow::render_workflow_screen(frame, (swarm, chat, right), app, themes);
     }
     let (records, sandbox) = split_right_column(right, app);
     let areas = PanelAreas {
@@ -406,16 +412,16 @@ fn render_content_panels(
     app.set_panel_areas(areas);
 
     if let Some(swarm) = areas.swarm {
-        agents::render_agents_panel(frame, swarm, app, theme);
+        agents::render_agents_panel(frame, swarm, app, &themes.left);
     }
     if let Some(chat) = areas.chat {
-        chat_panel::render_chat_panel(frame, chat, app, theme);
+        chat_panel::render_chat_panel(frame, chat, app, &themes.main);
     }
     if let Some(records) = areas.records {
-        record_panel::render_record_panel(frame, records, app, theme);
+        record_panel::render_record_panel(frame, records, app, &themes.kernel);
     }
     if let Some(sandbox) = areas.sandbox {
-        sandbox::render_sandbox_panel(frame, sandbox, app, theme);
+        sandbox::render_sandbox_panel(frame, sandbox, app, &themes.side);
     }
     header::split(chat, app.host_chrome()).1
 }
