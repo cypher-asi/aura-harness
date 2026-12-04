@@ -106,6 +106,20 @@ pub fn upright_line(c: char, cell: Rectangle, inner: Side) -> Option<(f32, f32)>
     Some((x, x + width))
 }
 
+/// The top and bottom edges of the line [`draw`] runs across `cell` for
+/// the box-drawing character `c`, when it runs one sideways: where
+/// something above or below the line meets it.
+pub fn horizontal_line(c: char, cell: Rectangle) -> Option<(f32, f32)> {
+    let [_, right, _, left] = box_edges(c)?;
+    let weight = left.max(right);
+    if weight == 0 {
+        return None;
+    }
+    let width = f32::from(weight) * light(cell);
+    let (_, y) = center(cell, width);
+    Some((y, y + width))
+}
+
 fn rect(out: &mut Vec<Quad>, x0: f32, y0: f32, x1: f32, y1: f32, color: [u8; 4]) {
     out.extend(Quad::solid(x0, y0, x1, y1, color));
 }
