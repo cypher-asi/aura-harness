@@ -200,7 +200,11 @@ With the runner on, the hub:
    local `merge-queue.json` as today (status `queued`), and only then to
    the runner. An entry the runner hasn't acknowledged is sent again on
    the next poll. Enqueue is idempotent, so resending never makes a
-   second entry.
+   second entry. The runner doesn't depend on it: every 30 s while it
+   holds the lease it lists the remote's `aura/*` branches and queues
+   each new head itself (`QueueRunner::intake_once`,
+   `merge-queue-roadmap.md` §2.1), so the hub's send only makes a push
+   reach it sooner.
 2. **Mirrors the runner.** It polls `page` and mirrors what it reads
    into its local copy (`QueueState::mirror`): the runner's state wins,
    so the entry it tests shows as testing, with its start time, marked
@@ -221,13 +225,18 @@ With the runner on, the hub:
    runner or the hub lands, and each open entry says what it waits for
    (`waits`): `being built and tested on the cloud runner`, `next, after
    q15 finishes testing`, `waits behind q16 and 2 more`.
-3. **Names the entries.** Every push it sends carries the hub's id, and
-   the runner's copy takes it; an entry queued before (or one whose id
-   the runner had given to another) gets the hub's id on the next poll
-   (`RunnerLink::match_ids`, through `handoff`), unless it is already
-   under test, whose id can't change mid-run: a change by hand on it is
-   answered in the hub's id. So `q808` is `q808` in the tab, in
-   `queue_status` and in the runner's answers.
+3. **Takes the runner's names.** Only the runner hands out entry ids
+   (`merge-queue-roadmap.md` §2.2). It starts past every id main's
+   first-parent history names (merge subjects and `Aura-Queue-Entry:`
+   trailers, `runner/seed.rs`), so a runner on a fresh disk never gives
+   one twice, and every merge commit it makes names its entry in that
+   trailer. A push the hub sends takes the id the runner answers with
+   (`RunnerLink::forward`), so the agent hears the runner's number; one
+   queued while the runner was away waits under a provisional hub id,
+   and every mirror gives each entry the runner's (`QueueState::take_name`;
+   a waiting hub entry holding that id moves to a new one). So `q808` is
+   `q808` in the tab, in `queue_status`, in the runner's answers and on
+   main.
 4. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no
@@ -304,7 +313,7 @@ Design choices, each one the user can revisit:
   ping every 20 s). The hub follows it (`RunnerLink::follow_live`) while
   its queue has entries waiting or running, so an idle runner can still
   hibernate, and opens it again after 2 s, doubling to 60 s, when it
-  drops. Each event goes into the hub's own feed under the hub's id for
+  drops. Each event goes into the hub's own feed under the hub's id (the runner's, once a mirror named it) for
   the entry. A step that begins or a run that ends wakes the hub's poll
   at once (`RunnerLink::poll_now`), so the tab's states follow within a
   moment; the 15 s poll stays as the fallback, and the runner's page

@@ -459,10 +459,14 @@ mod clear;
 mod import;
 mod mirror;
 mod naming;
+mod seed;
 mod throttle;
 pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use clear::Cleared;
 pub use import::Imported;
+pub use naming::Naming;
+pub use seed::highest_landed_id;
+pub(crate) use seed::ENTRY_TRAILER;
 pub use throttle::{RETRY_BASE, RETRY_CAP};
 #[cfg(test)]
 mod tests;

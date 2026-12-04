@@ -5,7 +5,7 @@ use super::{MergeQueue, QueueEvent};
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
 use crate::error::QueueError;
 use crate::report::{Hold, HoldKind};
-use crate::state::Imported;
+use crate::state::{Imported, Naming};
 use chrono::Utc;
 
 impl MergeQueue {
@@ -43,6 +43,9 @@ impl MergeQueue {
         let imported = self
             .change(move |state| state.mirror(entries, &owner, Utc::now()))
             .await?;
+        for (ours, theirs) in &imported.kept_ids {
+            tracing::warn!(%ours, %theirs, "A mirrored entry keeps the hub's id: a running or finished entry has the runner's");
+        }
         if imported.changed > 0 {
             self.announce(QueueEvent::Changed);
         }
@@ -56,6 +59,36 @@ impl MergeQueue {
             }
         }
         Ok(imported.added)
+    }
+
+    /// Give the entry of `branch` at `head` the id `name`, the runner's
+    /// for it ([`crate::QueueState::take_name_of`]).
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn take_name(
+        &self,
+        branch: &str,
+        head: &str,
+        name: &EntryId,
+    ) -> Result<Naming, QueueError> {
+        let (branch, head, name) = (branch.to_string(), head.to_string(), name.clone());
+        let naming = self
+            .change(move |state| state.take_name_of(&branch, &head, &name))
+            .await?;
+        if naming == Naming::Taken {
+            self.announce(QueueEvent::Changed);
+        }
+        Ok(naming)
+    }
+
+    /// Move the next id past `landed`, the highest one the target's
+    /// history names ([`crate::QueueState::seed_ids`]); whether it moved.
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn seed_ids(&self, landed: u64) -> Result<bool, QueueError> {
+        self.change(move |state| state.seed_ids(landed)).await
     }
 
     async fn take_in(&self, entries: Vec<MergeEntry>) -> Result<Imported, QueueError> {

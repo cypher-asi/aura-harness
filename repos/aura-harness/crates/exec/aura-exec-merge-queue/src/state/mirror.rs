@@ -1,11 +1,14 @@
 //! Mirroring the queue a cloud runner lands into the hub's
 //! (`docs/merge-queue-runner.md` §4): the runner's record of each entry
-//! is the truth, under the hub's id.
+//! is the truth, under the runner's id.
 //!
 //! ## Invariants
 //!
-//! - The hub names entries: a mirrored entry keeps the hub's id, and one
-//!   the hub lacks keeps the runner's only when the hub never gave it.
+//! - The runner names entries: a mirrored entry takes the runner's id
+//!   ([`QueueState::take_name`]), and one the hub lacks keeps it. Only a
+//!   running or finished hub entry holding that id, from before the
+//!   runner named every entry, keeps it ([`Imported::kept_ids`]); a newer
+//!   push the runner is yet to get keeps the hub's provisional id.
 //! - The runner's run shows as running, marked [`MergeEntry::tested_by`],
 //!   with when it started; the hub's processor never recovers it, and
 //!   puts it back to wait only when it lands itself
@@ -17,7 +20,7 @@
 //! - A branch has at most one waiting entry: older pushes waiting beside
 //!   it are retired as superseded by the newest.
 
-use super::{Imported, QueueState, RunOutcome};
+use super::{Imported, Naming, QueueState, RunOutcome};
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
 use crate::report::{Failure, FailureKind};
 use chrono::{DateTime, Utc};
@@ -86,11 +89,13 @@ impl QueueState {
         owner: &str,
         imported: &mut Imported,
     ) -> Option<EntryId> {
+        let ours = self.entries.get(at)?;
+        if ours.status.is_finished() || is_newer_push(ours, &theirs) {
+            return Some(ours.id.clone());
+        }
+        self.name_as(at, &theirs.id, imported);
         let ours = self.entries.get_mut(at)?;
         let id = ours.id.clone();
-        if ours.status.is_finished() || is_newer_push(ours, &theirs) {
-            return Some(id);
-        }
         let followed = as_mirrored(theirs, ours, owner);
         if followed != *ours {
             if followed.status.is_finished() {
@@ -102,25 +107,37 @@ impl QueueState {
         Some(id)
     }
 
-    /// Add `theirs`, an entry this queue lacks, at the end: under its own
-    /// id when this queue never gave it, else under a new one. One that
-    /// finished there is history here, announced to no one.
+    /// Give the entry at `at` the runner's id `name` when it can, noting
+    /// in `imported` a rename and a name it can't take.
+    fn name_as(&mut self, at: usize, name: &EntryId, imported: &mut Imported) {
+        let ours = self.entries.get(at).map(|entry| entry.id.clone());
+        match self.take_name(at, name) {
+            Naming::Taken => imported.changed += 1,
+            Naming::Clash => imported
+                .kept_ids
+                .extend(ours.map(|ours| (ours, name.clone()))),
+            Naming::Same | Naming::Fixed => {}
+        }
+    }
+
+    /// Add `theirs`, an entry this queue lacks, at the end, under the
+    /// runner's id: a waiting entry here that has it moves to a new one.
+    /// Only when a running or finished entry here has it does `theirs`
+    /// get a new id of this queue. One that finished there is history
+    /// here, announced to no one.
     fn add_mirrored(
         &mut self,
         mut theirs: MergeEntry,
         owner: &str,
         imported: &mut Imported,
     ) -> EntryId {
-        let free = theirs
-            .id
-            .seq()
-            .filter(|seq| *seq >= self.next_seq && !self.has_id(&theirs.id));
-        match free {
-            Some(seq) => self.next_seq = seq + 1,
-            None => {
-                theirs.id = EntryId::from_seq(self.next_seq);
-                self.next_seq += 1;
-            }
+        if theirs.id.seq().is_some() && self.free_name(&theirs.id) {
+            self.count_past(&theirs.id);
+        } else {
+            let fresh = EntryId::from_seq(self.next_seq);
+            self.next_seq += 1;
+            imported.kept_ids.push((fresh.clone(), theirs.id.clone()));
+            theirs.id = fresh;
         }
         theirs.tested_by = (theirs.status == MergeStatus::Running).then(|| owner.to_string());
         let id = theirs.id.clone();
@@ -128,11 +145,6 @@ impl QueueState {
         self.entries.push(theirs);
         imported.changed += 1;
         id
-    }
-
-    /// Whether an entry here has `id`.
-    pub(super) fn has_id(&self, id: &EntryId) -> bool {
-        self.entries.iter().any(|entry| &entry.id == id)
     }
 
     /// Put back to wait each mirrored run not in `running`, the runs the
