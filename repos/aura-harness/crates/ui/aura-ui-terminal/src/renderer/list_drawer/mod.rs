@@ -24,10 +24,22 @@
 //! took, so nothing beside it moves) or by a `Show less` row
 //! ([`show_less_line`]) under the items (the queued-messages panel).
 //!
+//! The header, and the fold rows under the items ("Finished to-dos",
+//! `Show less`), fill with `surface_hover` while the pointer is anywhere
+//! on them ([`Header::hovered`]), as every hovered heading does. A drawer
+//! is measured at the list pitch ([`DockPitch`]): on a front end that
+//! draws lists taller than the grid its header and fold rows are
+//! single-line rows and its items' lines are at the two-line pitch, and
+//! it records itself as a band (`App::dock_band`).
+//!
 //! Each drawer says what its items are and does what a click asks; the
 //! drawing and the hit areas are this module's. [`Header::draw`] also
 //! records the drawer as a collapsible ([`crate::FoldControl`]) with how
 //! far it is open, so a front end animates whatever its buttons do.
+
+mod pitch;
+
+pub(crate) use pitch::DockPitch;
 
 use super::text::display_width;
 use crate::components::{icon_lead, Button, ButtonContent, ListHeading, StatusIcon};
@@ -129,6 +141,9 @@ pub(crate) struct Header {
     pub(crate) buttons: Vec<Button>,
     /// Whether the front end draws the icons itself
     pub(crate) hosted: bool,
+    /// Whether the pointer is on its row, which fills it as every
+    /// hovered heading is filled
+    pub(crate) hovered: bool,
 }
 
 /// Where a header's clickable parts went, in columns from its start, as
@@ -151,6 +166,7 @@ impl Header {
         actions.extend(self.buttons.iter().cloned());
         ListHeading::foldable(self.label, self.open)
             .with_icons(self.hosted)
+            .with_hover(self.hovered)
             .with_detail(self.detail.clone())
             .with_actions(actions)
     }

@@ -318,6 +318,27 @@ fn the_queue_panels_controls_move_smoothly() {
     fold_at(&mut stage, at, area).assert_smooth("queue Show less");
 }
 
+/// The to-do drawer and the queue under it share a border, each of their
+/// bands reaching into its stroke: folding the drawer over the queue
+/// still moves smoothly, its header ending on that stroke once folded.
+#[test]
+fn the_todo_drawer_folds_smoothly_over_the_queue() {
+    let mut stage = eight_todos();
+    let queued = QueuedItemView {
+        id: 1,
+        text: "m1".to_string(),
+        editable: true,
+        urgent: false,
+    };
+    stage.shell.commands([UiCommand::SetQueue(vec![queued])]);
+    stage.draw();
+    let area = pane_area(&stage, Pane::Chat);
+    for round in ["fold", "open"] {
+        let at = header_button(&stage, "TO-DO", 0);
+        fold_at(&mut stage, at, area).assert_smooth(&format!("to-do over the queue {round}"));
+    }
+}
+
 #[test]
 fn an_agent_row_folding_its_subagents_moves_smoothly() {
     let agents = (0..6)

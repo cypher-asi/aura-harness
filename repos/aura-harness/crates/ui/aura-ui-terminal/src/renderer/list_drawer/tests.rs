@@ -27,6 +27,7 @@ fn toggled(more: Option<(Toggle, bool)>, open: bool) -> Header {
         more,
         buttons: vec![icon_button(Icon::Maximize, false), fold_button(open, false)],
         hosted: false,
+        hovered: false,
     }
 }
 
@@ -99,4 +100,30 @@ fn room_after_detail_leaves_the_buttons_their_columns() {
     let h = header(None, true);
     // 4 lead + 5 label + 2 gap + 8 detail + 1 gap + 6 buttons + 1 inset.
     assert_eq!(h.room_after_detail(40), 40 - 27);
+}
+
+#[test]
+fn a_hovered_header_fills_its_row_as_every_hovered_heading() {
+    let theme = Theme::cyber();
+    let hover = theme.colors.surface_hover;
+    let (plain, _) = header(Some((3, false)), true).line(40, &theme);
+    assert!(plain.spans.iter().all(|span| span.style.bg != Some(hover)));
+    let lit = Header {
+        hovered: true,
+        ..header(Some((3, false)), true)
+    };
+    let (line, _) = lit.line(40, &theme);
+    assert_eq!(display_width(&text(&line)), 40);
+    assert!(
+        line.spans.iter().all(|span| span.style.bg.is_some()),
+        "every cell filled: {line:?}"
+    );
+    assert_eq!(
+        line.spans.first().and_then(|span| span.style.bg),
+        Some(hover)
+    );
+    assert_eq!(
+        line.spans.last().and_then(|span| span.style.bg),
+        Some(hover)
+    );
 }
