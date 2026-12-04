@@ -84,6 +84,7 @@ mod roster;
 mod running_group_fold;
 mod sent_to_top;
 mod side_panel;
+mod side_panel_design;
 mod side_panel_tabs;
 mod side_slide;
 mod sign_ins;

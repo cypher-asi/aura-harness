@@ -16,7 +16,8 @@ use super::side_list::render_empty;
 use super::tabs::{IconTab, Tabs};
 use crate::app::sandbox::{SandboxEntryKind, SandboxRow};
 use crate::app::{DetailView, HoverTarget, Pane, PaneTab, SidePanelTab, SideScope};
-use crate::components::{CellState, StatusIcon};
+use crate::components::{fold_chevron, CellState, StatusIcon};
+use crate::design;
 use crate::view::{ListItem, ListRow, ListView};
 use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
@@ -132,6 +133,7 @@ fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme:
         Some(DetailView::File(view)) => Some(view.path.as_path()),
         _ => None,
     };
+    let icons = app.host_icons();
     let tree = app.sandbox();
     let rows = tree
         .rows()
@@ -141,7 +143,7 @@ fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme:
         .take(visible)
         .map(|(i, row)| {
             let state = CellState::of(shown == Some(row.path.as_path()), hovered == Some(i));
-            ListRow::Item(sandbox_item(row, state, theme))
+            ListRow::Item(sandbox_item(row, (state, icons), theme))
         })
         .collect();
     let list = ListView {
@@ -176,24 +178,26 @@ fn empty_message(app: &App) -> String {
     }
 }
 
-/// A tree item: the fold glyph of a directory (none for files), then the
-/// name, a symlink's with `@`.
-fn sandbox_item(row: &SandboxRow, state: CellState, theme: &Theme) -> ListItem {
-    let (glyph, name) = match row.kind {
-        SandboxEntryKind::Dir => (if row.expanded { "▾" } else { "▸" }, row.name.clone()),
-        SandboxEntryKind::File => (" ", row.name.clone()),
-        SandboxEntryKind::Symlink => (" ", format!("{}@", row.name)),
-        SandboxEntryKind::More(_) => (" ", row.name.clone()),
+/// A tree item: the shared fold chevron of a directory ([`fold_chevron`],
+/// the front end's own icon when it draws `icons`; none for files), then
+/// the name, a symlink's with `@`.
+fn sandbox_item(row: &SandboxRow, (state, icons): (CellState, bool), theme: &Theme) -> ListItem {
+    let blank = || StatusIcon::new(" ", design::icon_color(theme));
+    let (icon, name) = match row.kind {
+        SandboxEntryKind::Dir => (fold_chevron(row.expanded, icons, theme), row.name.clone()),
+        SandboxEntryKind::File | SandboxEntryKind::More(_) => (blank(), row.name.clone()),
+        SandboxEntryKind::Symlink => (blank(), format!("{}@", row.name)),
     };
     ListItem {
         depth: row.depth,
-        ..ListItem::new(state, StatusIcon::new(glyph, theme.colors.muted), name)
+        ..ListItem::new(state, icon, name)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Icon;
     use ratatui::style::Color;
     use ratatui::text::Line;
     use std::path::PathBuf;
@@ -204,7 +208,7 @@ mod tests {
         width: usize,
         theme: &Theme,
     ) -> Line<'static> {
-        sandbox_item(row, state, theme).line(width, theme)
+        sandbox_item(row, (state, false), theme).line(width, theme)
     }
 
     fn row(name: &str, kind: SandboxEntryKind) -> SandboxRow {
@@ -271,6 +275,10 @@ mod tests {
         assert!(text(&sandbox_line(&dir, CellState::Normal, 40, &theme)).starts_with(" ▸"));
         dir.expanded = true;
         assert!(text(&sandbox_line(&dir, CellState::Normal, 40, &theme)).starts_with(" ▾"));
+        let hosted = sandbox_item(&dir, (CellState::Normal, true), &theme).line(40, &theme);
+        let chevron = &hosted.spans[1];
+        assert_eq!(chevron.content.as_ref(), Icon::FoldOpen.hosted());
+        assert_eq!(chevron.style.fg, Some(design::icon_color(&theme)));
     }
 
     #[test]

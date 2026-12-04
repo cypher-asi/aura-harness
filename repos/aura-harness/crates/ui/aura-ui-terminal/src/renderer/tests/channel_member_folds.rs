@@ -6,7 +6,7 @@ use super::channels::channels_app;
 use super::*;
 
 /// `#zode` with a member `re` whose subagent `sb` runs, folded.
-fn folded_app(running: bool) -> crate::App {
+pub(super) fn folded_app(running: bool) -> crate::App {
     use crate::events::{AgentSummary, UiCommand};
     let mut app = channels_app();
     let mut channels = app.channels().to_vec();

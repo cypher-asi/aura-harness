@@ -74,13 +74,13 @@ fn test_the_wheel_scrolls_entries_and_leaves_the_highlight() {
     let top = line_with(&rows, "entry-00");
     let column = u16::try_from(char_column(&rows[top], "entry-00")).unwrap();
     let at = (column, u16::try_from(top).unwrap());
-    // A notch a row: the day's heading, two rows over the first entry,
+    // A notch a row: the day's heading, one row over the first entry,
     // then an entry each.
     for _ in 0..3 {
         mouse_at(&mut app, MouseEventKind::ScrollDown, at);
     }
     let rows = render_rows_sized(&mut app, 140, 30);
-    let list_top = top - 2;
+    let list_top = top - 1;
     assert!(
         rows[list_top].contains("entry-02"),
         "the heading, then two entries: {}",

@@ -3,8 +3,7 @@
 //! alone, so nothing about it is lost.
 //!
 //! ```text
-//! ← QUEUE
-//!
+//!  ← QUEUE
 //! ● FAILED  a1b2c3d
 //!   feat/parser
 //!   Failing   parser::escapes
@@ -19,33 +18,36 @@
 //!   Queue again
 //! ```
 //!
-//! `← QUEUE` goes back to the list, as Esc does. A broken target's
+//! `← QUEUE` goes back to the list, as Esc does. It and every action are
+//! small buttons (see `buttons`), and no blank row follows a section. A broken target's
 //! `BROKEN` comes first, then the entry: its state and sha, its branch
 //! (a link to it on GitHub when the repo is there), the tests that failed
 //! it and their output right under its branch, then its facts and what
 //! can be done to it, each action a link. The pointer on a time shows it
 //! in full; on the agent it is the chat's agent link.
 
+use super::buttons::{add_button, label};
 use super::{broken_section, Marks, QueueDoc, QueueLook};
 use crate::app::agent_links::AGENT_LINK_SCHEME;
 use crate::app::{entry_actions, QUEUE_BACK_LINK};
 use crate::components::{
-    exact_time, parse_time, relative_time, relative_time_changes, truncate_line, Info, StatusDot,
-    Value,
+    exact_time, parse_time, relative_time, relative_time_changes, truncate_line, ButtonContent,
+    Info, StatusDot, Value,
 };
 use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
 use crate::Theme;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::Line;
 
-/// The row the detail opens with, which goes back to the list.
-pub(super) const BACK: &str = "← QUEUE";
+/// What the button the detail opens with, which goes back to the list,
+/// says after its arrow.
+const BACK: &str = "QUEUE";
 
 /// Most lines of a failure's output the detail shows.
 const EXCERPT_LINES: usize = 24;
 
 /// `entry` of `queue` in full, `width` columns wide: `← QUEUE` (its
-/// first link), a blank line, BROKEN, then the entry.
+/// first link), BROKEN, then the entry.
 pub(super) fn detail_doc(
     queue: Option<&MergeQueueView>,
     entry: &MergeEntryView,
@@ -53,30 +55,15 @@ pub(super) fn detail_doc(
     theme: &Theme,
     look: QueueLook<'_>,
 ) -> QueueDoc {
-    let mut marks = Marks::new(look);
-    let back_hovered = marks.next_hovered();
-    marks.links.push((0, QUEUE_BACK_LINK.to_string()));
-    let mut info = Info::new(width, theme).side_panel().wrap_values();
-    let style = Style::default().fg(theme.colors.list_primary);
-    let back = Line::styled(BACK, underlined(style, back_hovered));
-    // `← QUEUE` leads. The section under it keeps a blank line before
-    // itself, which is the blank the row used to be followed by, and
-    // every line the rest of the document numbers already includes both.
-    info.verbatim([back]);
+    let mut marks = Marks::new(look, theme);
+    let mut info = super::doc_info(width, theme);
+    let back = ButtonContent::Mark("←", Some(BACK.to_owned()));
+    add_button(&mut info, &mut marks, (back, QUEUE_BACK_LINK.to_string()));
     if let Some(queue) = queue {
         broken_section(&mut info, queue);
     }
     entry_lines(&mut info, queue, entry, theme, &mut marks);
     marks.into_doc(info.into_parts())
-}
-
-/// `style`, underlined while `hovered`.
-fn underlined(style: Style, hovered: bool) -> Style {
-    if hovered {
-        style.add_modifier(Modifier::UNDERLINED)
-    } else {
-        style
-    }
 }
 
 /// An entry as its own section: its header, its branch on a line of its
@@ -127,14 +114,12 @@ fn live_first(
     }
 }
 
-/// What can be done to `entry` by hand, each a link of its own line
+/// What can be done to `entry` by hand, each a button of its own line
 /// (`aura-queue:` links, which the tab sends as actions, not pages).
 fn action_lines(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_>) {
     for action in entry_actions(entry) {
-        let hovered = marks.next_hovered();
-        let line = info.link(action.label, hovered);
         let url = queue_action_url(action.action, Some(entry.id.trim()));
-        marks.links.push((line, url));
+        add_button(info, marks, (label(action.label), url));
     }
 }
 

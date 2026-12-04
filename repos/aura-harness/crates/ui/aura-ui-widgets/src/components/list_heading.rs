@@ -10,8 +10,9 @@
 //! column blank. A channel's MEMBERS heads ACTIVE and ARCHIVED with it,
 //! INFO its sections, CHANNELS a group, every list by day a day, and the
 //! vault its sections. A heading may still take a blank row above or
-//! below it ([`HeadingGap`]), which the lists by day of QUEUE and HISTORY
-//! use; nothing else leaves a gap after a section's content.
+//! below it ([`HeadingGap`]), but no list does: nothing leaves a gap after
+//! a section's content. An item row that folds what hangs under it draws
+//! the same chevron ([`fold_chevron`]) in its icon column.
 //!
 //! The chevron is [`Icon::FoldOpen`] or [`Icon::FoldClosed`]: `▾` and `▸`
 //! in a terminal, Carbon's chevron where the front end draws icons itself
@@ -248,7 +249,7 @@ impl ListHeading {
             .map_or_else(Style::default, |bg| Style::default().bg(bg));
         let text = fill.patch(cell.text);
         let lead = match self.fold {
-            Some(open) => icon_lead(chevron(open, self.icons, theme), fill),
+            Some(open) => icon_lead(fold_chevron(open, self.icons, theme), fill),
             None => vec![Span::styled(" ".repeat(NAME_COLUMN), fill)],
         };
         if let Some(edit) = &self.edit {
@@ -358,9 +359,13 @@ fn cut(text: &str, room: usize) -> String {
     out
 }
 
-/// The fold chevron in the muted gray, pointing down while `open`, the
-/// icon's private-use character when the front end draws `icons`.
-fn chevron(open: bool, icons: bool, theme: &Theme) -> StatusIcon {
+/// The fold chevron in the icon gray (`design::icon_color`), pointing
+/// down while `open`, the icon's private-use character when the front end
+/// draws `icons`. A heading draws it in its icon column; an item row that
+/// folds what hangs under it (a member with subagents, a plan, a folder)
+/// puts it in its own icon column, so every fold looks the same.
+#[must_use]
+pub fn fold_chevron(open: bool, icons: bool, theme: &Theme) -> StatusIcon {
     let icon = if open {
         Icon::FoldOpen
     } else {

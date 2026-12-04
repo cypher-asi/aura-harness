@@ -7,6 +7,7 @@ use super::overlays::DETAIL_LABEL_WIDTH;
 use super::side_list::{render_empty, render_hidden, shown_process, Lit};
 use crate::app::{HoverTarget, MenuTarget};
 use crate::components::{CellState, Info, StatusIcon, Value};
+use crate::design;
 use crate::events::{ProcessKind, ProcessStatus, ProcessSummary};
 use crate::view::{ListItem, ListRow, ListView, RowEnd};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -107,11 +108,11 @@ pub(super) fn status_icon(app: &App, status: ProcessStatus, theme: &Theme) -> St
 pub(super) const fn status_glyph(status: ProcessStatus, theme: &Theme) -> (&'static str, Color) {
     match status {
         ProcessStatus::Running => ("●", theme.colors.pending),
-        ProcessStatus::Idle => ("◦", theme.colors.muted),
+        ProcessStatus::Idle => ("◦", design::icon_color(theme)),
         ProcessStatus::Paused => ("‖", theme.colors.warning),
         ProcessStatus::Exited => ("✓", theme.colors.success),
         ProcessStatus::Failed => ("✗", theme.colors.error),
-        ProcessStatus::Killed => ("■", theme.colors.muted),
+        ProcessStatus::Killed => ("■", design::icon_color(theme)),
     }
 }
 
@@ -157,7 +158,8 @@ pub(super) fn process_detail_lines(
 ) -> Vec<Line<'static>> {
     let mut info = Info::new(width, theme)
         .label_width(DETAIL_LABEL_WIDTH)
-        .wrap_values();
+        .wrap_values()
+        .list_headings();
     push_identity(&mut info, process);
     push_timing(&mut info, process);
     push_origin(&mut info, process);
@@ -285,7 +287,7 @@ mod tests {
             "  Spawned by    root",
             "  Duration      42s",
             "  PID           4242",
-            "COMMAND",
+            "  COMMAND",
             "  cargo build --release",
         ] {
             assert!(text.iter().any(|l| l == fact), "{fact:?} in {text:#?}");

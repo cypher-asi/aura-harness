@@ -41,7 +41,7 @@ use crate::animation::AURA_WIDTH;
 use crate::app::{
     offset_of, phase, HoverTarget, MemberLine, Phase, Shows, CHANNEL_MEMBER_ROWS, FADE_STEPS,
 };
-use crate::components::{CellState, StatusDot, StatusIcon, ROW_INSET};
+use crate::components::{fold_chevron, CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::AgentSummary;
 use crate::view::{ItemBadge, ItemCloud, ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -242,7 +242,8 @@ fn status_room(guides: &str, width: usize) -> (usize, usize) {
 
 /// A member's icon column: the spinner while it, or a subagent folded
 /// under it, works; else the red dot of a member whose work failed;
-/// else `▸` over the subagents it folds, `▾` once they show; else the
+/// else the shared fold chevron ([`fold_chevron`]), closed over the
+/// subagents it folds and open once they show; else the
 /// dot of a member ([`member_dot`]), or nothing for a subagent, whose
 /// guides run on through it.
 fn member_icon(app: &App, (member, index): (&AgentSummary, usize), theme: &Theme) -> StatusIcon {
@@ -252,7 +253,7 @@ fn member_icon(app: &App, (member, index): (&AgentSummary, usize), theme: &Theme
     } else if member.error.is_some() {
         member_dot(app, member, theme)
     } else if let Some(folded) = app.channel_member_fold(index) {
-        StatusIcon::new(if folded { "▸" } else { "▾" }, theme.colors.muted)
+        fold_chevron(!folded, app.host_icons(), theme)
     } else if member.depth == 0 {
         member_dot(app, member, theme)
     } else {

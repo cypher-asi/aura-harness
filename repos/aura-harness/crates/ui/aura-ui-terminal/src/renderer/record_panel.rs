@@ -255,7 +255,7 @@ fn status_span<'a>(status: RecordStatus, theme: &Theme) -> Span<'a> {
         RecordStatus::Ok => (" ✓ ", theme.colors.success),
         RecordStatus::Error => (" ✗ ", theme.colors.error),
         RecordStatus::Pending => (" ◌ ", theme.colors.pending),
-        RecordStatus::None => (" · ", theme.colors.muted),
+        RecordStatus::None => (" · ", crate::design::icon_color(theme)),
     };
     Span::styled(status_text, Style::default().fg(status_color))
 }

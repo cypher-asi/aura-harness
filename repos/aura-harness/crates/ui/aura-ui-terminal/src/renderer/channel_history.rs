@@ -1,12 +1,11 @@
 //! The HISTORY tab of an open channel's side panel: every message the user
 //! sent in the channel, newest first, under a foldable heading for each
 //! day they were sent on (see `day_heading`), drawn as MEMBERS draws its
-//! members, two rows each, as each heading takes. A click on a heading
-//! folds or opens its day.
+//! members, two rows each, the heading one row with the day's first
+//! message right under it. A click on a heading folds or opens its day.
 //!
 //! ```text
 //!  ▾  TODAY
-//!
 //!  ●  Make the footer links open in a new tab
 //!     20:31 · to members
 //!  ●  Plan the parser rewrite and split it…
@@ -33,7 +32,7 @@ use super::day_heading::day_heading;
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
-use crate::app::days::DayRow;
+use crate::app::days::{self, DayRow};
 use crate::app::{DayList, HistoryItem, HistoryKind, HoverTarget, HISTORY_ROWS};
 use crate::components::{CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::{wants_summary, ChannelSummary, POST_SUMMARY_MIN_CHARS};
@@ -66,27 +65,28 @@ pub(super) fn render_channel_history(
     let body = Body::items(app, (area, inner), HISTORY_ROWS);
     app.set_channel_history_rows(Some(body.rows()));
     let all = app.channel_history_rows(&items);
-    // A panel too short for a row's two lines still shows its text.
-    let visible = (body.visible() / HISTORY_ROWS).max(1);
-    let first = app.sync_channel_history_scroll(&all, &items, visible);
+    let first = app.sync_channel_history_scroll(&all, &items, body.visible());
     let width = body.width();
-    let rows = all
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(body.visible().div_ceil(HISTORY_ROWS))
-        .map(|(at, &row)| match row {
+    let mut rows = Vec::new();
+    let mut used = 0;
+    for (at, &row) in all.iter().enumerate().skip(first) {
+        // A row that starts on screen is kept whole; the body clips it.
+        if used >= body.visible() {
+            break;
+        }
+        used += days::day_row_lines(row, HISTORY_ROWS);
+        rows.push(match row {
             DayRow::Day(day) => {
                 let open = app.channel_day_open(DayList::History, day);
                 let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(at));
-                ListRow::Heading(day_heading(day, open, at == 0, hovered))
+                ListRow::Heading(day_heading(day, open, hovered))
             }
             DayRow::Item(index) => {
                 let item = (at, &items[index]);
                 ListRow::Item(history_item(app, &channel, item, width, theme))
             }
-        })
-        .collect();
+        });
+    }
     let list = ListView {
         rows,
         first,
@@ -94,9 +94,9 @@ pub(super) fn render_channel_history(
         ..ListView::default()
     };
     let scroll = ScrollView {
-        total: all.len() * HISTORY_ROWS,
+        total: days::line_of(&all, HISTORY_ROWS, all.len()),
         visible: body.visible(),
-        first: first * HISTORY_ROWS,
+        first: days::line_of(&all, HISTORY_ROWS, first),
     };
     let tab = PaneTab::Side(SidePanelTab::ChannelHistory);
     body.draw_rows(frame, app, (tab, list), scroll, theme);

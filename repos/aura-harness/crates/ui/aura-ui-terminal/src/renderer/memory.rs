@@ -17,25 +17,26 @@
 use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;
 use crate::app::{HoverTarget, MEMORY_ROWS};
-use crate::components::{list_primary, relative_time, CellState, StatusIcon};
+use crate::components::{
+    list_primary, relative_time, Button, ButtonContent, CellState, StatusIcon,
+};
+use crate::design::{self, ButtonSize};
 use crate::view::{ListItem, ListRow, ListView, SecondRow};
 use crate::{App, PaneTab, RecordsTab, Theme};
 use aura_core_types::memory::{Memory, MemoryAuthor, MemoryChange, MemoryPayload};
 use chrono::{DateTime, Local, TimeZone};
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::Line,
-    Frame,
-};
+use ratatui::{layout::Rect, style::Style, text::Line, Frame};
 
 /// What MEMORY says before the agent keeps anything.
 pub(super) const NO_MEMORIES: &str =
     "No memories yet. The agent keeps one with `remember`; each change is a record of its kernel.";
 
-/// The row an open memory's history starts with, which goes back to the
-/// list.
-pub(super) const BACK: &str = " ← MEMORY";
+/// The button an open memory's history starts with, which goes back to
+/// the list: a small [`Button`], lit under the pointer.
+fn back_button(hovered: bool) -> Button {
+    let content = ButtonContent::Mark("←", Some("MEMORY".to_owned()));
+    Button::new(content, ButtonSize::Small).with_hover(hovered)
+}
 
 /// Draw the MEMORY tab into `inner`, the body below the tab bar of the
 /// panel bordered by `area`.
@@ -123,7 +124,7 @@ fn memory_item(
 ) -> ListItem {
     let hovered = app.hover() == Some(HoverTarget::MemoryRow(index));
     let state = CellState::of(false, hovered);
-    let icon = StatusIcon::new("◆", theme.colors.muted);
+    let icon = StatusIcon::new("◆", design::icon_color(theme));
     ListItem {
         second: Some(SecondRow {
             guides: String::new(),
@@ -153,17 +154,14 @@ pub(super) fn detail_text(memory: &Memory, now: &DateTime<Local>) -> String {
 }
 
 /// The open memory's history, oldest first, when one is open: the
-/// [`BACK`] row, underlined under the pointer, a title, then for each
+/// [`back_button`], lit under the pointer, a title, then for each
 /// transaction its change and who made it when, and the text it set.
 fn history_lines(app: &App, now: &DateTime<Local>, theme: &Theme) -> Option<Vec<Line<'static>>> {
     let (id, memory, txs) = app.open_memory()?;
     let muted = Style::default().fg(theme.colors.muted);
-    let mut back = Style::default().fg(theme.colors.text);
-    if app.hover() == Some(HoverTarget::MemoryBack) {
-        back = back.add_modifier(Modifier::UNDERLINED);
-    }
+    let back = back_button(app.hover() == Some(HoverTarget::MemoryBack));
     let mut lines = vec![
-        Line::styled(BACK, back),
+        Line::from(back.span(theme, false, Style::default())),
         Line::default(),
         Line::styled(
             format!(" {} · {} change(s)", short_id(&id.to_string()), txs.len()),

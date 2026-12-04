@@ -9,8 +9,8 @@
 //! sends for it ([`App::set_post_summaries`]), else it is cut at a word.
 //!
 //! The items are listed under the day each was sent on, a heading that
-//! folds the day (see `renderer::day_heading`). Each item, and each
-//! heading, takes [`HISTORY_ROWS`] rows. The wheel scrolls the list. A
+//! folds the day (see `renderer::day_heading`). Each item takes
+//! [`HISTORY_ROWS`] rows and each heading one. The wheel scrolls the list. A
 //! click on a heading folds or opens its day; a click on an item jumps
 //! the chat to the message
 //! ([`App::request_chat_jump`]), going back from a member's chat to the
@@ -19,7 +19,7 @@
 //! [`POST_SUMMARY_MIN_CHARS`]: crate::events::POST_SUMMARY_MIN_CHARS
 
 use super::folds::DayList;
-use crate::app::days::{day_of, day_rows, row_of_item, DayRow, DAY_HEADING_ROWS};
+use crate::app::days::{self, day_of, day_rows, row_of_item, DayRow};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, App};
 use crate::events::{ChannelPostAuthor, ChannelPostView};
@@ -33,8 +33,8 @@ pub(crate) use plan::PLANNER_GONE;
 mod typed;
 
 /// Rows each item takes: the message, then when it was sent. A day's
-/// heading takes as many.
-pub(crate) const HISTORY_ROWS: usize = DAY_HEADING_ROWS;
+/// heading takes one, with the day's first item right under it.
+pub(crate) const HISTORY_ROWS: usize = 2;
 
 /// Where the HISTORY tab is, and the summaries it shows.
 #[derive(Debug, Default)]
@@ -132,14 +132,14 @@ impl App {
         })
     }
 
-    /// Keep the HISTORY tab's first row inside its `rows`, `visible` of
-    /// them fitting, the highlighted of its `items` (or the folded day it
-    /// is in) on screen; returns it.
+    /// Keep the HISTORY tab's first row inside its `rows`, `lines` screen
+    /// rows of them fitting, the highlighted of its `items` (or the folded
+    /// day it is in) on screen; returns it.
     pub(crate) fn sync_channel_history_scroll(
         &mut self,
         rows: &[DayRow],
         items: &[HistoryItem],
-        visible: usize,
+        lines: usize,
     ) -> usize {
         let chosen = self
             .channels
@@ -150,6 +150,8 @@ impl App {
         let selected = row_of_item(&history_days(items), open, chosen).unwrap_or(0);
         let state = &mut self.channels.history;
         state.selected = chosen;
+        let from = state.scroll.min(selected);
+        let visible = days::rows_that_fit(rows, HISTORY_ROWS, (from, lines));
         let at = (state.scroll, selected);
         state.scroll =
             self.panels
@@ -158,11 +160,15 @@ impl App {
         state.scroll
     }
 
-    /// HISTORY's rows as drawn last frame and the row of the list on its
-    /// top row: each row takes [`HISTORY_ROWS`] screen rows.
-    pub(in crate::app) const fn channel_history_view(&self) -> (Option<Rect>, usize) {
+    /// HISTORY's rows as drawn last frame and the screen row of the list
+    /// on its top row: the lines of the rows scrolled past.
+    pub(in crate::app) fn channel_history_view(&self) -> (Option<Rect>, usize) {
         let state = &self.channels.history;
-        (state.rows_area, state.scroll * HISTORY_ROWS)
+        let rows = self.channel_history_rows(&self.channel_history());
+        (
+            state.rows_area,
+            days::line_of(&rows, HISTORY_ROWS, state.scroll),
+        )
     }
 
     /// Record where the HISTORY tab's rows were drawn this frame.
@@ -195,8 +201,9 @@ impl App {
         let area = state
             .rows_area
             .filter(|&rows| contains(Some(rows), column, row))?;
-        let index = state.scroll + usize::from(row - area.y) / HISTORY_ROWS;
         let rows = self.channel_history_rows(&self.channel_history());
+        let line = usize::from(row - area.y);
+        let index = days::row_at_line(&rows, HISTORY_ROWS, (state.scroll, line))?;
         Some((index, *rows.get(index)?))
     }
 
