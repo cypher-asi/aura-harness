@@ -5,9 +5,8 @@ use aura_ui::events::{MergeEntryView, MergeQueueView, MergeStateView};
 
 /// The view of `entries` (oldest first) of the queue of the repo at
 /// `repo`, merging into `target`, with `older` finished merges not in
-/// them and the repo's page on GitHub, `web`: the entry that changed
-/// last first, as `queue_status` lists them ([`MergeEntry::changed_at`]),
-/// each open entry with the work it overlaps
+/// them and the repo's page on GitHub, `web`: newest queued first
+/// ([`newest_queued_first`]), each open entry with the work it overlaps
 /// ([`super::overlap::entry_overlaps`]).
 pub(crate) fn queue_view(
     target: &str,
@@ -17,10 +16,8 @@ pub(crate) fn queue_view(
     web: Option<String>,
 ) -> MergeQueueView {
     let mut overlaps = super::overlap::entry_overlaps(entries, repo);
-    let mut newest: Vec<&MergeEntry> = entries.iter().rev().collect();
-    // Stable: entries that changed at the same time keep the newest
-    // place in the queue first.
-    newest.sort_by_key(|entry| std::cmp::Reverse(entry.changed_at()));
+    let mut newest: Vec<&MergeEntry> = entries.iter().collect();
+    newest.sort_by(|a, b| newest_queued_first(a, b));
     let entries = newest
         .into_iter()
         .map(|entry| {
@@ -42,6 +39,18 @@ pub(crate) fn queue_view(
         live: Vec::new(),
         runner_heard: None,
     }
+}
+
+/// QUEUE's order: newest queued first, the higher id first on a tie, so
+/// the newest entry is always on top and nothing moves when an entry is
+/// claimed, put back by a batch that split, started, retried or landed:
+/// only a new entry comes in, on top. The coordinator's `queue_status`
+/// lists by last change instead ([`MergeEntry::changed_at`]).
+pub(crate) fn newest_queued_first(a: &MergeEntry, b: &MergeEntry) -> std::cmp::Ordering {
+    b.enqueued_at
+        .cmp(&a.enqueued_at)
+        .then_with(|| b.id.seq().cmp(&a.id.seq()))
+        .then_with(|| b.id.cmp(&a.id))
 }
 
 /// Where `entry` is or was tested: the machine of the runner that tested
@@ -273,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn an_older_entry_the_runner_tests_or_lands_is_listed_first() {
+    fn an_older_entry_the_runner_tests_or_lands_keeps_its_place_and_says_when() {
         let at = |s: i64| chrono::DateTime::from_timestamp(1_700_000_000 + s, 0).unwrap();
         let mut state = QueueState::default();
         for (branch, queued) in [("aura/old", at(0)), ("aura/new", at(10))] {
@@ -295,10 +304,10 @@ mod tests {
         assert_eq!(
             order(&state),
             [
-                ("aura/old".to_string(), MergeStateView::Running),
                 ("aura/new".to_string(), MergeStateView::Queued),
+                ("aura/old".to_string(), MergeStateView::Running),
             ],
-            "the entry under test first, as queue_status lists it"
+            "by when each was queued, the entry under test where it was"
         );
         let landed = aura_exec_merge_queue::RunOutcome::Merged {
             merged: "m".to_string(),
@@ -307,9 +316,9 @@ mod tests {
         };
         state.finish(&first, landed, at(30));
         let view = queue_view("main", "/repo", &state.entries, 0, None);
-        assert_eq!(view.entries[0].branch, "aura/old", "its landing first");
+        assert_eq!(view.entries[1].branch, "aura/old", "its landing in place");
         assert_eq!(
-            view.entries[0].changed_at.as_deref(),
+            view.entries[1].changed_at.as_deref(),
             Some(at(30).to_rfc3339().as_str())
         );
     }
@@ -347,5 +356,80 @@ mod tests {
         };
         assert_eq!(on("aura/there").as_deref(), Some("aura-queue-8ca31cee"));
         assert_eq!(on("aura/here").as_deref(), Some(THIS_COMPUTER));
+    }
+
+    /// The ids of `state`'s entries as the view lists them.
+    fn listed(state: &QueueState) -> Vec<String> {
+        let view = queue_view("main", "/repo", &state.entries, 0, None);
+        view.entries.into_iter().map(|entry| entry.id).collect()
+    }
+
+    #[test]
+    fn the_order_is_newest_queued_first_and_stays_through_a_split_batch() {
+        use aura_exec_merge_queue::{Failure, FailureKind, RunOutcome};
+        let start = chrono::Utc::now();
+        let at = |minutes: i64| start + chrono::Duration::minutes(minutes);
+        let mut state = QueueState::default();
+        for (n, branch) in ["aura/a", "aura/b", "aura/c", "aura/d"].iter().enumerate() {
+            let push = QueuedPush {
+                branch: (*branch).to_string(),
+                head: format!("{branch}-head"),
+                remote: Some("origin".to_string()),
+            };
+            let origin = Origin::default();
+            let minutes = i64::try_from(n).unwrap_or_default();
+            state.enqueue(MergeRequest { push, origin }, at(minutes));
+        }
+        let order = ["q4", "q3", "q2", "q1"];
+        assert_eq!(listed(&state), order, "queued");
+
+        let batch: Vec<_> = state
+            .claim_batch(3, at(10))
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(batch.len(), 3);
+        assert_eq!(listed(&state), order, "in a batch");
+        state.release(
+            &batch,
+            "its batch of 3 failed; testing fewer together",
+            at(20),
+        );
+        assert_eq!(listed(&state), order, "the batch split");
+
+        let first = state.claim_next(at(21)).expect("q1 runs alone").id;
+        let merged = RunOutcome::Merged {
+            merged: "abc".to_string(),
+            note: String::new(),
+            pr: None,
+        };
+        state.finish(&first, merged, at(30));
+        assert_eq!(listed(&state), order, "q1 landed");
+        let second = state.claim_next(at(31)).expect("q2 runs alone").id;
+        let failed = RunOutcome::Failed(Failure::new(FailureKind::Check, "cargo test failed"));
+        state.finish(&second, failed, at(40));
+        assert_eq!(listed(&state), order, "q2 failed");
+    }
+
+    #[test]
+    fn entries_queued_at_the_same_time_list_the_higher_id_first() {
+        let now = chrono::Utc::now();
+        let mut state = QueueState::default();
+        for branch in ["aura/a", "aura/b", "aura/c"] {
+            let push = QueuedPush {
+                branch: branch.to_string(),
+                head: format!("{branch}-head"),
+                remote: None,
+            };
+            state.enqueue(
+                MergeRequest {
+                    push,
+                    origin: Origin::default(),
+                },
+                now,
+            );
+        }
+        state.entries.swap(0, 2);
+        assert_eq!(listed(&state), ["q3", "q2", "q1"]);
     }
 }

@@ -136,3 +136,69 @@ fn a_branch_that_keeps_failing_says_until_when_it_waits() {
         "finished: nothing to wait for"
     );
 }
+
+/// The ids of `page`'s line at `now`.
+fn line(page: &QueuePage, now: DateTime<Utc>) -> Vec<String> {
+    run_order(page, now)
+        .iter()
+        .map(|entry| entry.id.to_string())
+        .collect()
+}
+
+#[test]
+fn the_line_keeps_its_order_when_a_failed_batch_splits() {
+    let now = Utc::now();
+    let mut state = queue(&["a", "b", "c", "d"], now);
+    let batch: Vec<EntryId> = state
+        .claim_batch(3, now)
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(line(&page_of(&state), now), ["q4"], "the rest of the line");
+    state.release(&batch, "its batch of 3 failed; testing fewer together", now);
+    let page = page_of(&state);
+    assert_eq!(line(&page, now), ["q1", "q2", "q3", "q4"]);
+    assert_eq!(
+        said(&page, "q4", now).as_deref(),
+        Some("waits behind q1 and 2 more")
+    );
+    let next = state.claim_batch(2, now);
+    let ids: Vec<&str> = next.iter().map(|entry| entry.id.as_str()).collect();
+    assert_eq!(ids, ["q1", "q2"], "claimed in the line's order");
+}
+
+#[test]
+fn the_line_follows_run_next_and_leaves_out_the_parked_and_the_throttled() {
+    let now = Utc::now();
+    let mut state = QueueState::default();
+    for head in ["h1", "h2"] {
+        let mut request = push("x");
+        request.push.head = head.to_string();
+        state.enqueue(request, now);
+        let id = state.claim_next(now).unwrap().id;
+        state.finish(&id, RunOutcome::Failed("tests failed".into()), now);
+    }
+    for branch in ["x", "a", "b", "c"] {
+        let mut request = push(branch);
+        request.push.head = format!("{branch}3");
+        state.enqueue(request, now);
+    }
+    state.entries[3].parked_at = Some("tip".to_string());
+    let page = page_of(&state);
+    assert_eq!(line(&page, now), ["q5", "q6"], "q3 throttled, q4 parked");
+    assert_eq!(said(&page, "q6", now).as_deref(), Some("waits behind q5"));
+    let later = now + Duration::minutes(2);
+    assert_eq!(line(&page, later), ["q3", "q5", "q6"], "its wait ran out");
+
+    let by = "the user";
+    state
+        .act(
+            &crate::QueueAction::Prioritize {
+                id: EntryId::new("q6"),
+            },
+            by,
+            now,
+        )
+        .unwrap();
+    assert_eq!(line(&page_of(&state), now), ["q6", "q5"]);
+}

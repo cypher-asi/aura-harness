@@ -5,6 +5,11 @@
 //! The first that fits says it: under test (on the cloud runner or
 //! here), parked behind a broken target, held by hand, held by the
 //! queue, its branch waiting out its failures, or its place in line.
+//!
+//! The line is [`run_order`]: the one order the queue runs its waiting
+//! entries in. What each entry waits behind, IN FLIGHT's places and the
+//! estimates of when each starts all read it, so they agree with each
+//! other and with what the queue claims next.
 
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
 use crate::processor::QueuePage;
@@ -27,15 +32,14 @@ pub fn waits(page: &QueuePage, target: &str, now: DateTime<Utc>) -> HashMap<Entr
         .filter(|entry| entry.status == MergeStatus::Running)
         .map(|entry| &entry.id)
         .collect();
-    let mut ahead: Vec<&EntryId> = Vec::new();
+    let line: Vec<&EntryId> = run_order(page, now).iter().map(|e| &e.id).collect();
     let mut said = HashMap::new();
     for entry in &page.entries {
         let why = match entry.status {
             MergeStatus::Running => Some(under_test(entry).to_string()),
             MergeStatus::Queued => held(page, &state, entry, target, now).or_else(|| {
-                let place = in_line(&ahead, &running);
-                ahead.push(&entry.id);
-                Some(place)
+                let place = line.iter().position(|id| **id == entry.id)?;
+                Some(in_line(&line[..place], &running))
             }),
             MergeStatus::Merged | MergeStatus::Failed => None,
         };
@@ -44,6 +48,26 @@ pub fn waits(page: &QueuePage, target: &str, now: DateTime<Utc>) -> HashMap<Entr
         }
     }
     said
+}
+
+/// The waiting entries of `page` in the order the queue runs them at
+/// `now`, the next first: queued, not parked behind a broken target and
+/// not of a branch waiting out its failures, in the queue's own order,
+/// as [`QueueState::claim_batch`] takes them. Splitting a failed batch
+/// puts its entries back in their places, so it leaves this order as it
+/// was; only running one next, queuing one again and a new push change
+/// it. A hold of the whole queue holds the line, not its order.
+#[must_use]
+pub fn run_order(page: &QueuePage, now: DateTime<Utc>) -> Vec<&MergeEntry> {
+    let state = QueueState {
+        entries: page.entries.clone(),
+        ..QueueState::default()
+    };
+    page.entries
+        .iter()
+        .filter(|entry| entry.status == MergeStatus::Queued && entry.parked_at.is_none())
+        .filter(|entry| state.retry_at(&entry.branch).is_none_or(|at| now >= at))
+        .collect()
 }
 
 /// Where a running entry is tested.

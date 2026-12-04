@@ -92,7 +92,7 @@ pub mod union_files;
 mod waiting;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, DEFAULT_PIPELINE, MAX_BATCH, MAX_PIPELINE};
-pub use checks::{run_check_on, CheckFailure, BASE_ENV, BATCH_ENV};
+pub use checks::{run_check_on, CheckFailure, BASE_ENV, BATCH_ENV, TESTS_ENV, TIP_ENV};
 pub use config::{
     preship_in, target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET, GIT_TIMEOUT,
 };
@@ -112,4 +112,4 @@ pub use state::{
 pub use store::{QueueStore, QUEUE_FILE};
 pub use target::resolve_target;
 pub use union_files::UnionFiles;
-pub use waiting::waits;
+pub use waiting::{run_order, waits};

@@ -292,9 +292,11 @@ impl MergeEntry {
     }
 
     /// When it last changed: its last update, else when it finished,
-    /// else when it started, else when it was queued. Both the QUEUE tab
-    /// and `queue_status` list entries by it, newest first, so an old
-    /// entry the cloud runner just started or landed comes first.
+    /// else when it started, else when it was queued. The coordinator's
+    /// `queue_status` lists entries by it, newest first, so an old entry
+    /// the cloud runner just started or landed comes first there; the
+    /// QUEUE tab lists by when each was queued instead, so its order
+    /// stays put.
     #[must_use]
     pub fn changed_at(&self) -> DateTime<Utc> {
         self.updated_at

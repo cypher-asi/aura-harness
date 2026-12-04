@@ -1,5 +1,5 @@
-//! QUEUE's merges under the day each last changed on (else was queued
-//! on): a foldable heading over each day's, one row beside the four of a
+//! QUEUE's merges under the day each was queued on, newest queued first:
+//! a foldable heading over each day's, one row beside the four of a
 //! merge, so a click lands on the right row whatever is above it, and no
 //! blank row under a heading or after a day's last merge.
 
@@ -39,20 +39,68 @@ fn test_merges_are_listed_under_the_day_each_was_queued() {
 }
 
 #[test]
-fn test_a_merge_queued_one_day_and_landed_the_next_is_under_the_later_day() {
+fn test_a_merge_queued_one_day_and_landed_the_next_stays_under_its_queue_day() {
     let mut app = queue_app();
     let mut queue = two_day_queue();
-    for entry in &mut queue.entries {
-        entry.queued_at = "2024-11-26T12:00:00Z".to_string();
-    }
-    queue.entries[0].changed_at = Some("2024-11-27T12:00:00Z".to_string());
+    // The oldest landed the next day, after the others changed.
+    queue.entries[2].changed_at = Some("2024-11-28T12:00:00Z".to_string());
+    queue.entries[2].finished_at = Some("2024-11-28T12:00:00Z".to_string());
     send_queue(&mut app, queue);
     let buffer = queue_buffer(&mut app, &test_theme());
-    let landed = row_of(&buffer, "▾  WEDNESDAY, NOVEMBER 27 2024");
+    let newer = row_of(&buffer, "▾  WEDNESDAY, NOVEMBER 27 2024");
     let lexer = row_of(&buffer, "lexer");
-    let queued = row_of(&buffer, "▾  TUESDAY, NOVEMBER 26 2024");
-    assert_eq!(lexer, landed + 1, "under the day it last changed");
-    assert!(queued > lexer, "the others under the day they were queued");
+    let older = row_of(&buffer, "▾  TUESDAY, NOVEMBER 26 2024");
+    let readme = row_of(&buffer, "readme");
+    assert_eq!(lexer, newer + 1, "the newest queued still on top");
+    assert_eq!(readme, older + 1, "under the day it was queued");
+    assert!(older > lexer);
+    let text: String = (0..buffer.area.height)
+        .map(|y| super::channel_queue::row_text(&buffer, y))
+        .collect();
+    assert!(!text.contains("NOVEMBER 28"), "no heading for the landing");
+}
+
+#[test]
+fn test_a_queue_sent_by_last_change_is_listed_newest_queued_first() {
+    let mut app = queue_app();
+    let mut queue = zode_queue();
+    // An older hub's order: the one that changed last first.
+    queue.entries.reverse();
+    send_queue(&mut app, queue);
+    let buffer = queue_buffer(&mut app, &test_theme());
+    let (lexer, escapes, readme) = (
+        row_of(&buffer, "lexer"),
+        row_of(&buffer, "escapes"),
+        row_of(&buffer, "readme"),
+    );
+    assert!(lexer < escapes && escapes < readme, "q3, q2, q1");
+}
+
+#[test]
+fn test_the_order_stays_put_as_a_split_batch_runs_and_lands() {
+    let mut app = queue_app();
+    let order = |app: &mut crate::App| -> Vec<u16> {
+        let buffer = queue_buffer(app, &test_theme());
+        ["lexer", "escapes", "readme"]
+            .map(|title| row_of(&buffer, title))
+            .to_vec()
+    };
+    let mut queue = zode_queue();
+    for entry in &mut queue.entries {
+        entry.state = MergeStateView::Queued;
+        entry.finished_at = None;
+    }
+    send_queue(&mut app, queue.clone());
+    let before = order(&mut app);
+    // q1 and q2 split out of a failed batch and run again; q1 lands.
+    queue.entries[2].state = MergeStateView::Merged;
+    queue.entries[2].changed_at = Some("2024-11-28T09:00:00Z".to_string());
+    queue.entries[1].state = MergeStateView::Running;
+    queue.entries[1].started_at = Some("2024-11-28T09:30:00Z".to_string());
+    queue.entries[1].changed_at = Some("2024-11-28T09:30:00Z".to_string());
+    queue.entries.reverse();
+    send_queue(&mut app, queue);
+    assert_eq!(order(&mut app), before);
 }
 
 #[test]
