@@ -26,8 +26,12 @@
 //!
 //! A conflict only in generated files (the changelog, lockfiles) is
 //! resolved mechanically and the merge goes on to the checks
-//! ([`crate::resolve`]). Any other conflict, a failed check, a missing
-//! branch or commit, or a git error fails the entry with its reason. A target that moved while the entry
+//! ([`crate::resolve`]). Any other conflict, a failed check, a branch
+//! gone from the remote or a force-pushed commit fails the entry with its
+//! reason. The runner's or the network's trouble (a git error it
+//! recognizes, a target the remote lacks, a check that can't start or
+//! link on the plain target either) holds the queue instead ([`trouble`]).
+//! A target that moved while the entry
 //! was checked is retried from the fetch, up to [`LAND_ATTEMPTS`] times.
 
 use crate::batch::BatchOutcome;
@@ -61,6 +65,7 @@ mod remote;
 mod run;
 mod stamp;
 mod tree;
+mod trouble;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
@@ -170,14 +175,24 @@ impl Stop {
 }
 
 impl From<QueueError> for Stop {
-    /// A git call GitHub refused for the login holds the queue; any
-    /// other error fails the entry.
+    /// A git call GitHub refused for the login holds the queue; so does
+    /// the network's or the runner's trouble ([`trouble`]): a git error
+    /// it recognizes, a file of the queue's own that can't be written, a
+    /// wait that ran out. Any other error fails the entry.
     fn from(error: QueueError) -> Self {
         let said = error.to_string();
         if access::refused_login(&said) {
             return Self::Hold(Box::new(access::login_hold(&said)));
         }
-        Self::fail(FailureKind::Other, said)
+        let trouble = match &error {
+            QueueError::Git { command, reason } => trouble::git_trouble(command, reason),
+            QueueError::Io { .. } | QueueError::TimedOut { .. } => Some(trouble::Trouble::Runner),
+            _ => None,
+        };
+        match trouble {
+            Some(trouble) => Self::Hold(Box::new(trouble.hold(said))),
+            None => Self::fail(FailureKind::Other, said),
+        }
     }
 }
 
@@ -348,8 +363,10 @@ impl GitIntegrator {
         let target_ref = if let Some(remote) = entry.remote.as_deref() {
             let target_spec = format!("+refs/heads/{target}:{TARGET_REF}");
             let entry_spec = format!("+refs/heads/{}:{ENTRY_REF}", entry.branch);
-            self.remote_ok(&[&git::FETCH_ARGS[..], &[remote, &target_spec, &entry_spec]].concat())
-                .await?;
+            let args = [&git::FETCH_ARGS[..], &[remote, &target_spec, &entry_spec]].concat();
+            if let Err(error) = self.remote_ok(&args).await {
+                return Err(self.fetch_failed(entry, remote, error).await);
+            }
             TARGET_REF.to_string()
         } else {
             format!("refs/heads/{target}")
@@ -361,10 +378,7 @@ impl GitIntegrator {
         )
         .await?;
         if !tip.ok {
-            return Err(Stop::fail(
-                FailureKind::Other,
-                format!("the target branch {target} does not exist"),
-            ));
+            return Err(self.no_local_target());
         }
         let commit = format!("{}^{{commit}}", entry.head);
         let head = git::run(top, &["rev-parse", "--verify", "--quiet", &commit], timeout).await?;

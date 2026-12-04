@@ -141,6 +141,7 @@ pub(crate) fn queue_status(
         "repo": repo,
         "broken": broken_json(page),
         "held": held_line(page),
+        "hold": hold_json(page),
         "paused": page.paused.as_ref().map(|paused| json!({
             "by": paused.by,
             "reason": paused.reason,
@@ -168,6 +169,27 @@ fn held_line(page: &QueuePage) -> Option<String> {
         .as_ref()
         .filter(|hold| hold.kind != HoldKind::TargetBroken)
         .map(|hold| hold.reason.clone())
+}
+
+/// The queue's own hold in `page` (not a broken target, which is
+/// `broken`): its kind (`runner`, `forge_unavailable`, `lease_lost`), why,
+/// since when, when it tries again, and what the runner printed.
+fn hold_json(page: &QueuePage) -> Option<Value> {
+    let hold = page
+        .hold
+        .as_ref()
+        .filter(|hold| hold.kind != HoldKind::TargetBroken)?;
+    Some(json!({
+        "kind": hold.kind.label(),
+        "reason": hold.reason,
+        "since": hold.since.to_rfc3339(),
+        "retry_at": hold.retry_at.to_rfc3339(),
+        "tip": hold.target_tip.as_deref().map(short),
+        "excerpt": hold
+            .excerpt
+            .as_deref()
+            .map(|text| text.chars().take(EXCERPT_CHARS).collect::<String>()),
+    }))
 }
 
 /// The entries under test in `page`, whether they are a batch, and since
@@ -208,4 +230,55 @@ fn broken_json(page: &QueuePage) -> Option<Value> {
             .map(|suspect| json!({"sha": short(&suspect.sha), "author": suspect.author, "subject": suspect.subject}))
             .collect::<Vec<_>>(),
     }))
+}
+
+#[cfg(test)]
+mod hold_tests {
+    use super::*;
+    use aura_exec_merge_queue::Hold;
+
+    fn page_holding(kind: HoldKind) -> QueuePage {
+        let since = DateTime::parse_from_rfc3339("2026-12-04T21:00:00Z")
+            .map(|at| at.with_timezone(&Utc))
+            .unwrap_or_default();
+        QueuePage {
+            entries: Vec::new(),
+            older: 0,
+            held: None,
+            hold: Some(Hold {
+                reason: "the runner can't run build `x` (exit 127)".to_string(),
+                kind,
+                since,
+                retry_at: since + chrono::Duration::minutes(10),
+                target_tip: Some("abcdef1234567890".to_string()),
+                tests: Vec::new(),
+                excerpt: Some("y".repeat(1_000)),
+                suspects: Vec::new(),
+            }),
+            paused: None,
+            cleared: None,
+        }
+    }
+
+    #[test]
+    fn queue_status_shows_a_runner_hold_with_its_kind_and_reason() {
+        let page = page_holding(HoldKind::Runner);
+        let status = queue_status("main", "r", &page, &QueueQuery::default(), Utc::now());
+        let hold = &status["hold"];
+        assert_eq!(hold["kind"], "runner");
+        assert_eq!(hold["reason"], "the runner can't run build `x` (exit 127)");
+        assert_eq!(hold["retry_at"], "2026-12-04T21:10:00+00:00");
+        let excerpt = hold["excerpt"].as_str().unwrap_or_default();
+        assert_eq!(excerpt.chars().count(), EXCERPT_CHARS, "cut");
+        assert_eq!(status["held"], "the runner can't run build `x` (exit 127)");
+        assert!(status["broken"].is_null());
+    }
+
+    #[test]
+    fn a_broken_target_is_not_the_queues_own_hold() {
+        let page = page_holding(HoldKind::TargetBroken);
+        let status = queue_status("main", "r", &page, &QueueQuery::default(), Utc::now());
+        assert!(status["hold"].is_null());
+        assert!(!status["broken"].is_null());
+    }
 }
