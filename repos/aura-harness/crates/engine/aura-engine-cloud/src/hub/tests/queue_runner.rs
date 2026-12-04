@@ -168,3 +168,36 @@ async fn a_runner_found_running_without_its_node_has_it_started() {
         .await
         .expect("its node takes the claim");
 }
+
+#[tokio::test]
+async fn a_runner_node_is_made_a_service_that_starts_at_boot_before_its_resize() {
+    use crate::queue_runner::boot::{install_unit_script, NODE_UNIT};
+    let (hub, fake, _starts, _dir) = hub_with_base().await;
+    let given = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let inner = fake.exec_handler().expect("a handler");
+    let seen = Arc::clone(&given);
+    fake.on_exec(Arc::new(move |machine, command, stdin| {
+        if command == install_unit_script() {
+            seen.lock().push(stdin.unwrap_or_default().to_vec());
+        }
+        inner(machine, command, stdin)
+    }));
+
+    let (machine, _) = hub
+        .runner_machine(&plan(MachineSize::S8x32), &BootReporter::none())
+        .await
+        .expect("runner machine");
+
+    assert_eq!(*given.lock(), vec![NODE_UNIT.as_bytes().to_vec()]);
+    let calls = fake.calls();
+    let install = format!("Exec({}, {})", machine.name, install_unit_script());
+    let installed = calls.iter().position(|c| c == &install).expect("installed");
+    let resized = calls
+        .iter()
+        .position(|c| c.starts_with("Resize("))
+        .expect("resized");
+    assert!(
+        installed < resized,
+        "the resize's reboot starts it: {calls:?}"
+    );
+}

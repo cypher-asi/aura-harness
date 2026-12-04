@@ -231,6 +231,7 @@ pub fn runner_cost(size: MachineSize, rates: &PriceRates) -> RunnerCost {
 }
 
 pub mod bench;
+pub mod boot;
 pub mod status;
 #[cfg(test)]
 mod tests;
