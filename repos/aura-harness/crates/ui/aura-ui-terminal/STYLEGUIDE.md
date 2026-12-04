@@ -25,6 +25,7 @@ buttons, the copy button, tabs, the fold) are in the design system:
 | Dark gray  | `#242424` | `(36, 36, 36)`    | `DARK_GRAY`   | Raised surfaces (user prompt band)     |
 | Graphite   | `#2e2e2e` | `(46, 46, 46)`    | `GRAPHITE`    | Hover fill                             |
 | Slate      | `#383838` | `(56, 56, 56)`    | `SLATE`       | Selection fill                         |
+| Jet        | `#000000` | `(0, 0, 0)`       | `JET`         | Selected text, on the accent fill      |
 
 ## Semantic Color Mapping
 
@@ -48,6 +49,7 @@ themes keep working:
 | `surface_hover` | Graphite   | Hovered rows and inactive tabs. Hover changes the fill only |
 | `selection`     | Slate      | The selected row's fill                              |
 | `on_selection`  | White      | The words and the meta on a selected row             |
+| `on_text_selection` | Jet    | Selected (highlighted) text: a drag, a double click or Ctrl+A. It sits on the accent (`success`) fill; read both through `colors.text_selection()`, `selected_style` or `select_cell`, never per view |
 | `list_primary`  | Silver     | A list item's first tier, its name or title, and a side panel's document |
 | `list_secondary`| Gray       | A list item's second tier: its detail rows and previews |
 

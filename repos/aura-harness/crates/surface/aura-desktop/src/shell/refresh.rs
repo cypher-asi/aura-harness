@@ -79,6 +79,9 @@ impl Shell {
         self.panes
             .extend(tui.pane_chrome().iter().map(|chrome| chrome.area));
         self.lists = paint::panels::lists(tui.pane_views(), cols, tui_theme);
+        if let Some(selection) = tui.selection() {
+            paint::panels::highlight(&mut self.lists, selection, tui_theme);
+        }
         self.context = tui
             .host_rings()
             .then(|| tui.context_indicator().cloned())

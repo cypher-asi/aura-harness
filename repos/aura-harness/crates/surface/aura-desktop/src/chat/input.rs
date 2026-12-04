@@ -1,8 +1,8 @@
 //! The chat's input box drawn natively (phase 9 of
 //! `docs/desktop-native-chat.md`): the rows the App wrapped, each set in
 //! the prose face (decision 3) on its grid row, `[image N]`, `[file N]`
-//! and `@path` chips shaded, the selection shaded as the chat's is, the
-//! caret, an IME's text being composed,
+//! and `@path` chips shaded, the selection filled with the accent as the
+//! chat's is, the caret, an IME's text being composed,
 //! and the ATTACHED strip's thumbnails as pixels. The box, the `+` and
 //! stop buttons, the strip's captions and remove buttons stay in the
 //! grid's cells, so their hover and clicks are the App's.
@@ -10,8 +10,8 @@
 use super::attach::image_quad;
 use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, ChatColors, Spacing, SANS};
-use super::paint::SELECTION_ALPHA;
 use super::pixels::{clip_into, pixels_of};
+use super::select::ink_selected;
 use super::thumbs::Thumbs;
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;
@@ -192,11 +192,15 @@ fn paint_row(
     for chip in chips {
         shade(&layout, chip.clone(), origin, pen.colors.surface, drawn);
     }
+    let shaded = drawn.under.len();
     if let Some(selected) = row.selected.clone() {
-        let [r, g, b, _] = pen.colors.accent;
-        shade(&layout, selected, origin, [r, g, b, SELECTION_ALPHA], drawn);
+        shade(&layout, selected, origin, pen.colors.accent, drawn);
     }
+    let glyphs = drawn.over.len();
     pen.text.write_rich(&mut drawn.over, &layout, origin);
+    if let (Some(over), Some(shades)) = (drawn.over.get_mut(glyphs..), drawn.under.get(shaded..)) {
+        ink_selected(over, shades, pen.colors.selected_text);
+    }
     // The App wraps the text before the box's edge; the caret, and the
     // input method's window with it, stays in the box whatever comes.
     let inside = |x: f32| x.min(right - 2.0).max(left);

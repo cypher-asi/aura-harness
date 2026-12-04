@@ -153,6 +153,32 @@ fn test_theme_colors_are_set() {
 }
 
 #[test]
+fn every_theme_selects_text_in_its_accent_with_black_ink() {
+    let themes = [
+        Theme::cyber(),
+        Theme::day(),
+        Theme::matrix(),
+        Theme::synthwave(),
+        Theme::minimal(),
+    ];
+    for theme in themes {
+        let colors = &theme.colors;
+        assert_eq!(
+            colors.text_selection(),
+            (colors.success, colors.on_text_selection),
+            "{}",
+            theme.name
+        );
+        assert_eq!(
+            colors.on_text_selection,
+            crate::themes::JET,
+            "{}",
+            theme.name
+        );
+    }
+}
+
+#[test]
 fn test_custom_theme() {
     let colors = ThemeColors {
         background: Color::Black,
@@ -170,6 +196,7 @@ fn test_custom_theme() {
         surface_hover: Color::Gray,
         selection: Color::LightBlue,
         on_selection: Color::Black,
+        on_text_selection: Color::Black,
         list_primary: Color::Gray,
         list_secondary: Color::DarkGray,
         syntax_keyword: Color::Magenta,

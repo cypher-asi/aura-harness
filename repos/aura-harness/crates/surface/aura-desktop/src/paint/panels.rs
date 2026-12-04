@@ -13,8 +13,9 @@
 //!
 //! `AURA_DESKTOP_NATIVE_PANELS=0` paints every list from the grid.
 
+use aura_ui_terminal::components::select_cell;
 use aura_ui_terminal::view::PaneView;
-use aura_ui_terminal::{ListBand, Theme};
+use aura_ui_terminal::{ListBand, Selection, Theme};
 use ratatui::buffer::Cell;
 use std::borrow::Cow;
 use std::ops::Range;
@@ -105,6 +106,20 @@ pub fn lists(views: &[PaneView], cols: u16, theme: &Theme) -> Vec<PanelList> {
         .iter()
         .map(|view| PanelList::new(view, cols, theme))
         .collect()
+}
+
+/// Mark the cells of `lists` that `selection` covers as selected text
+/// ([`select_cell`]). The grid leaves a hosted list's rows blank and
+/// unselected, so the selection is drawn here, on the text the views
+/// drew.
+pub fn highlight(lists: &mut [PanelList], selection: &Selection, theme: &Theme) {
+    for at in selection.cells() {
+        for list in lists.iter_mut() {
+            if let Some(cell) = list.cell_mut(at.x, at.y) {
+                select_cell(cell, theme);
+            }
+        }
+    }
 }
 
 /// Screen row `y` of the grid, `cells`, as the window shows it: where a

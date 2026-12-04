@@ -3,7 +3,7 @@
 
 use super::super::hits::{columns_of, Spot, SpotKind};
 use super::Mark;
-use crate::scene::Quad;
+use crate::scene::{Fill, Quad};
 use crate::text::RichLayout;
 
 /// The selected bytes of a spot's text, and whether the selection goes
@@ -68,6 +68,38 @@ pub fn light(
             _ => {}
         }
     }
+}
+
+/// Recolor in `ink` the glyphs of `over` that sit on one of `shades`,
+/// the selection's fills, so selected text reads on the accent. A glyph
+/// is on a shade when its centre is; its coverage (alpha) is kept. Color
+/// glyphs (emoji, images) keep their own colors.
+pub fn ink_selected(over: &mut [Quad], shades: &[Quad], ink: [u8; 4]) {
+    let Some(bounds) = shades.iter().map(edges).reduce(|a, b| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    }) else {
+        return;
+    };
+    let inside =
+        |[x0, y0, x1, y1]: [i64; 4], (x, y): (i64, i64)| x0 <= x && x < x1 && y0 <= y && y < y1;
+    for glyph in over.iter_mut().filter(|quad| quad.fill == Fill::Mask) {
+        let [x0, y0, x1, y1] = edges(glyph);
+        let centre = ((x0 + x1) / 2, (y0 + y1) / 2);
+        if inside(bounds, centre) && shades.iter().any(|shade| inside(edges(shade), centre)) {
+            glyph.color = [ink[0], ink[1], ink[2], glyph.color[3]];
+        }
+    }
+}
+
+/// A quad's left, top, right and bottom pixel edges.
+fn edges(quad: &Quad) -> [i64; 4] {
+    let (x, y) = (i64::from(quad.x), i64::from(quad.y));
+    [x, y, x + i64::from(quad.w), y + i64::from(quad.h)]
 }
 
 /// Each line of `layout` the stretch covers, as `shade` takes it.
