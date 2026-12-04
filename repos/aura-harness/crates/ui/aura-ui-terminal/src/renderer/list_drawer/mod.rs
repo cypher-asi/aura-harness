@@ -18,9 +18,11 @@
 //! in the item's own style (`list_primary` unless its state has a color of
 //! its own), the second a muted detail under its text. The item under the
 //! pointer, or the one the keyboard is on, fills both rows with the
-//! hover or selection color, as MEMBERS does. Expanded, a `Show less` row
-//! ([`show_less_line`]) under the items takes the drawer back to its
-//! first view.
+//! hover or selection color, as MEMBERS does. Expanded, a drawer takes
+//! its first view back by `less` in the `+N more` slot ([`Toggle::Less`],
+//! the to-do drawer: the same cell, centred in the columns `+N more`
+//! took, so nothing beside it moves) or by a `Show less` row
+//! ([`show_less_line`]) under the items (the queued-messages panel).
 //!
 //! Each drawer says what its items are and does what a click asks; the
 //! drawing and the hit areas are this module's.
@@ -48,9 +50,38 @@ pub(crate) const MAX_LOADED_ROWS: usize = 20;
 /// says.
 pub(crate) const SHOW_LESS: &str = "Show less";
 
+/// What the header's toggle reads once `+N more` expanded a drawer.
+pub(crate) const LESS: &str = "less";
+
 /// What `+N more` reads in a header.
 pub(crate) fn more_label(hidden: usize) -> String {
     format!("+{hidden} more")
+}
+
+/// What the header's `+N more` slot holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Toggle {
+    /// `+N more`: N items left out, a click expands the drawer
+    More(usize),
+    /// `less`, centred in the columns `+N more` takes with this N, so
+    /// the slot keeps its cell: a click takes the drawer back
+    Less(usize),
+}
+
+impl Toggle {
+    /// The small button it draws, lit or not.
+    fn button(self, hovered: bool) -> Button {
+        let button = match self {
+            Self::More(hidden) => {
+                Button::new(ButtonContent::Label(more_label(hidden)), ButtonSize::Small)
+            }
+            Self::Less(hidden) => {
+                Button::new(ButtonContent::Label(LESS.to_owned()), ButtonSize::Small)
+                    .with_content_width(display_width(&more_label(hidden)))
+            }
+        };
+        button.with_hover(hovered)
+    }
 }
 
 /// `Show less`, in the column where the items' text starts, `muted` as
@@ -82,7 +113,7 @@ pub(crate) fn fold_button(open: bool, hovered: bool) -> Button {
 
 /// A drawer's header, a foldable [`ListHeading`]: the chevron, `label`
 /// in capitals and its `detail` (the counts) at the left; at the right
-/// `+N more` when `more` is set, then each of `buttons`.
+/// `+N more` (or `less`) when `more` is set, then each of `buttons`.
 pub(crate) struct Header {
     /// What the heading reads, drawn in capitals
     pub(crate) label: &'static str,
@@ -90,8 +121,8 @@ pub(crate) struct Header {
     pub(crate) open: bool,
     /// Words after the label
     pub(crate) detail: Vec<Span<'static>>,
-    /// Items left to load, and whether the pointer is on `+N more`
-    pub(crate) more: Option<(usize, bool)>,
+    /// What the `+N more` slot holds, and whether the pointer is on it
+    pub(crate) more: Option<(Toggle, bool)>,
     /// The drawer's buttons, left to right
     pub(crate) buttons: Vec<Button>,
     /// Whether the front end draws the icons itself
@@ -102,7 +133,7 @@ pub(crate) struct Header {
 /// `(first column, width)`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct HeaderCells {
-    /// `+N more`'s cell
+    /// The `+N more` slot's cell, `less` or `+N more` alike
     pub(crate) more: Option<(u16, u16)>,
     /// Each button's cell, left to right; none when they don't fit
     pub(crate) buttons: Vec<(u16, u16)>,
@@ -112,9 +143,8 @@ impl Header {
     /// The heading it draws.
     fn heading(&self) -> ListHeading {
         let mut actions = Vec::with_capacity(self.buttons.len() + 1);
-        if let Some((hidden, hovered)) = self.more {
-            let more = ButtonContent::Label(more_label(hidden));
-            actions.push(Button::new(more, ButtonSize::Small).with_hover(hovered));
+        if let Some((toggle, hovered)) = self.more {
+            actions.push(toggle.button(hovered));
         }
         actions.extend(self.buttons.iter().cloned());
         ListHeading::foldable(self.label, self.open)

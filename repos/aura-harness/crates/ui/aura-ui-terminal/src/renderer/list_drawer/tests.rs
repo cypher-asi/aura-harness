@@ -13,6 +13,13 @@ fn cut(shown: &str, (x, w): (u16, u16)) -> String {
 }
 
 fn header(more: Option<(usize, bool)>, open: bool) -> Header {
+    toggled(
+        more.map(|(hidden, hovered)| (Toggle::More(hidden), hovered)),
+        open,
+    )
+}
+
+fn toggled(more: Option<(Toggle, bool)>, open: bool) -> Header {
     Header {
         label: "Queue",
         open,
@@ -59,6 +66,32 @@ fn without_more_the_buttons_keep_the_right_edge() {
     assert!(shown.ends_with(" ⤢  +  "), "{shown:?}");
     assert_eq!(cells.more, None);
     assert_eq!(cells.buttons.last(), Some(&(26, 3)));
+}
+
+#[test]
+fn less_takes_the_cell_more_had_centred_in_it() {
+    let theme = Theme::cyber();
+    let (more_line, more_cells) = header(Some((4, false)), true).line(40, &theme);
+    for hovered in [false, true] {
+        let (line, cells) = toggled(Some((Toggle::Less(4), hovered)), true).line(40, &theme);
+        let shown = text(&line);
+        assert_eq!(cells, more_cells, "the same cells, buttons and all");
+        assert_eq!(cut(&shown, cells.more.expect("its cell")), "  less   ");
+        let more = text(&more_line);
+        assert_eq!(
+            shown.replace("  less   ", " +4 more "),
+            more,
+            "only the label changed"
+        );
+    }
+    let (lit, _) = toggled(Some((Toggle::Less(4), true)), true).line(40, &theme);
+    let less = lit.spans.iter().find(|s| s.content.contains(LESS)).unwrap();
+    let at_rest = more_line
+        .spans
+        .iter()
+        .find(|s| s.content.contains("+4 more"))
+        .unwrap();
+    assert_ne!(less.style, at_rest.style, "lit under the pointer");
 }
 
 #[test]

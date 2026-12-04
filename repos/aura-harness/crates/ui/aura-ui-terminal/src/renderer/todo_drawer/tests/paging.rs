@@ -1,5 +1,6 @@
 //! "+N more" loads the next page of open to-dos, which the drawer then
-//! scrolls, at most [`MAX_LOADED_ROWS`] rows tall.
+//! scrolls, at most [`MAX_LOADED_ROWS`] rows tall, loading the rest as
+//! they come into view.
 
 use super::super::rows::MAX_LOADED_ROWS;
 use super::*;
@@ -81,13 +82,15 @@ fn a_click_on_more_loads_the_next_page_and_counts_the_rest() {
         loaded.join("\n")
     );
 
-    // The header counts what is left; the loaded items end at the 25th.
+    // The header's slot reads `less`; the rest loads as the last item
+    // loaded comes into view, page by page.
     let end = scroll_to_end(&mut app);
-    assert!(row_with(&end, "Item 24 ").is_some(), "{}", end.join("\n"));
-    assert!(row_with(&end, "Item 25 ").is_none());
-    let (more, _) = row_with(&end, "+35 more").expect("the rest counted");
+    assert!(row_with(&end, "Item 59 ").is_some(), "{}", end.join("\n"));
+    assert_eq!(app.todo_loaded(), Some(60));
+    let (less, _) = row_with(&end, "  less   ").expect("less in the slot");
     let (head, _) = header(&end).unwrap();
-    assert_eq!(more, head, "in the header");
+    assert_eq!(less, head, "in the header");
+    assert!(row_with(&end, " more").is_none());
 }
 
 #[test]

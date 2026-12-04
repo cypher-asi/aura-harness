@@ -26,7 +26,7 @@
 //! lands, down both rows.
 //!
 //! A click on `+N more` expands the panel to [`EXPANDED_ENTRIES`] entries,
-//! with the to-do drawer's `Show less` row (`list_drawer::show_less_line`)
+//! with a `Show less` row (`list_drawer::show_less_line`)
 //! under the last; it takes the panel back to its first view. Expanded,
 //! `+N more` and the wheel show the next entries.
 //!
@@ -277,7 +277,7 @@ fn header_line(
         label: LABEL,
         open,
         detail,
-        more: (hidden > 0).then_some((hidden, more_hovered)),
+        more: (hidden > 0).then_some((list_drawer::Toggle::More(hidden), more_hovered)),
         buttons: vec![list_drawer::fold_button(open, toggle_hovered)],
         hosted: app.host_icons(),
     };
