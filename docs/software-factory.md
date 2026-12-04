@@ -1315,7 +1315,9 @@ and not one replaced by a later push of the branch, reopens it: the
 coordinator's `failed` line carries `<queue_failed branch=… id=…/>`,
 which sets the todo shipped with that branch back to pending, its proof
 gone, for the coordinator to hand out again. A report saved before this
-that names pushed branches reads as shipped.
+that names pushed branches reads as shipped. The merge shows in the
+channel's to-do drawer as a row of its own, owned by MQ, after the todo
+shipped with its branch, until it ends.
 
 **The sweep.** Every minute, with the stall sweep, each channel's
 coordinator is looked at. One that is in a turn, starting, moving, has work

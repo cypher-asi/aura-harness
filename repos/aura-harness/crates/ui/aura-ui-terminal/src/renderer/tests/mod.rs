@@ -96,6 +96,7 @@ mod tab_swipe;
 mod terminal_inline;
 mod terminal_pane;
 mod text_layout;
+mod todo_drawer_merges;
 mod todos;
 mod turn_activity;
 mod update_failed;

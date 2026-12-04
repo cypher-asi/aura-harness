@@ -68,13 +68,14 @@ pub(super) fn runner_header(
     ("MERGE RUNNER".to_string(), Some(info))
 }
 
-/// The panel's lines, `width` columns wide, at `now` (Unix seconds).
+/// The panel's lines, `width` columns wide, and the line its focused
+/// run's block starts on, when it shows that run.
 pub(super) fn runner_lines(
     app: &App,
     panel: &RunnerPanel,
     width: u16,
     theme: &Theme,
-) -> Vec<Line<'static>> {
+) -> (Vec<Line<'static>>, Option<usize>) {
     let now = chrono::Utc::now().timestamp();
     let mut info = Info::new(usize::from(width), theme);
     let Some(queue) = app.channel_queue(&panel.channel_id) else {
@@ -83,16 +84,20 @@ pub(super) fn runner_lines(
             "This channel's project has no merge queue yet.",
             Value::Quiet,
         );
-        return info.into_lines();
+        return (info.into_lines(), None);
     };
     now_section(&mut info, queue, now);
     recent::recent_section(&mut info, queue);
     let logs = app.runner_logs(&panel.channel_id);
+    let mut focus = None;
     for entry in shown_runs(queue) {
+        if panel.focus.as_deref() == Some(entry.id.as_str()) {
+            focus = Some(info.line_count());
+        }
         let output = logs.and_then(|logs| logs.run(&entry.id));
         run_block(&mut info, (queue, entry), output, theme, now);
     }
-    info.into_lines()
+    (info.into_lines(), focus)
 }
 
 /// Where the runner works, what it does now, what waits, and when it

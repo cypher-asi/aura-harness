@@ -27,9 +27,14 @@
 //! the first view, as do folding the drawer, another agent's list or a
 //! list that fits the first view again.
 //!
+//! In a channel the drawer also lists the channel's merges, or the
+//! member's in a member's chat ([`merges`]), each after the item shipped
+//! with its branch, else after the items.
+//!
 //! Mouse: a left press on the header row folds or opens the drawer, one
 //! on the history row its history, one on an item opens the agent it was
-//! given to (nothing for an item given to no agent). The drawer has no
+//! given to (nothing for an item given to no agent), one on a merge the
+//! merge runner's panel at its run. The drawer has no
 //! highlight, so no key opens an item and the wheel moves none. A pointer move over the header
 //! lights its toggle and is never used up, so the rest of the screen
 //! still sees where the pointer went.
@@ -41,6 +46,7 @@
 use super::App;
 use crate::events::{TodoState, TodoView};
 use crossterm::event::{MouseButton, MouseEventKind};
+pub(crate) use merges::{merge_is_open, TodoHit};
 #[cfg(test)]
 pub(crate) use paging::TODO_PAGE;
 use paging::{Drawn, Paging};
@@ -80,8 +86,9 @@ pub(crate) struct TodoDrawer {
     /// Where the rows the wheel scrolls were drawn in the last frame;
     /// `None` while they all fit or the history is folded
     scroll_rows: Option<Rect>,
-    /// Each item's rows in the last frame, with the agent it was given to
-    item_hits: Vec<(Rect, Option<String>)>,
+    /// Each item's and merge's rows in the last frame, with what a click
+    /// on them opens
+    item_hits: Vec<(Rect, TodoHit)>,
     /// Where the header's `+N more` was drawn in the last frame
     more_row: Option<Rect>,
     /// Whether the pointer is on `+N more`
@@ -105,6 +112,8 @@ pub(crate) struct TodoDrawer {
     drawn: Drawn,
     /// When each item was first seen in progress, by agent and text
     started: HashMap<(String, String), Instant>,
+    /// When a merge under test the drawer drew reads differently
+    merge_due: Option<Instant>,
 }
 
 impl App {
@@ -130,7 +139,9 @@ impl App {
         if self.no_agent_on_screen() {
             return false;
         }
-        self.hud.has_open_todos() || (self.todo_drawer.forced && !self.hud.todos.is_empty())
+        self.hud.has_open_todos()
+            || (self.todo_drawer.forced && !self.hud.todos.is_empty())
+            || self.has_open_merges()
     }
 
     /// Fold the drawer to its header, or open it, in its default view.
@@ -262,10 +273,11 @@ impl App {
             .enumerate()
             .find(|(_, (area, _))| super::contains(Some(*area), column, row));
         self.todo_drawer.hovered_item = item
-            .filter(|(_, (_, assignee))| {
-                assignee
+            .filter(|(_, (_, hit))| match hit {
+                TodoHit::Item(assignee) => assignee
                     .as_deref()
-                    .is_some_and(|a| self.assignee_agent(a).is_some())
+                    .is_some_and(|a| self.assignee_agent(a).is_some()),
+                TodoHit::Merge(_) => true,
             })
             .map(|(at, _)| at);
         self.hover_todo_maximize(column, row);
@@ -306,9 +318,9 @@ impl App {
         self.todo_drawer.scroll_rows = rows;
     }
 
-    /// Record where each item's rows were drawn this frame, with the
-    /// agent it was given to.
-    pub(crate) fn set_todo_item_hits(&mut self, hits: Vec<(Rect, Option<String>)>) {
+    /// Record where each item's and merge's rows were drawn this frame,
+    /// with what a click on them opens.
+    pub(crate) fn set_todo_item_hits(&mut self, hits: Vec<(Rect, TodoHit)>) {
         self.todo_drawer.item_hits = hits;
     }
 
@@ -390,22 +402,28 @@ impl App {
         }
     }
 
-    /// A left press on an item opens the agent it was given to. An item
-    /// given to no agent, or to one not listed, opens nothing, but the
-    /// press is still the drawer's.
+    /// A left press on an item opens the agent it was given to, one on a
+    /// merge the merge runner's panel at its run. An item given to no
+    /// agent, or to one not listed, opens nothing, but the press is still
+    /// the drawer's.
     fn click_todo_item(&mut self, column: u16, row: u16) -> bool {
-        let Some(assignee) = self
+        let Some(hit) = self
             .todo_drawer
             .item_hits
             .iter()
             .find(|(area, _)| super::contains(Some(*area), column, row))
-            .map(|(_, assignee)| assignee.clone())
+            .map(|(_, hit)| hit.clone())
         else {
             return false;
         };
         self.clear_selection();
-        if let Some((id, name)) = assignee.as_deref().and_then(|a| self.assignee_agent(a)) {
-            self.open_assigned_agent(&id, &name);
+        match hit {
+            TodoHit::Item(assignee) => {
+                if let Some((id, name)) = assignee.as_deref().and_then(|a| self.assignee_agent(a)) {
+                    self.open_assigned_agent(&id, &name);
+                }
+            }
+            TodoHit::Merge(entry_id) => self.open_merge_runner_at(&entry_id),
         }
         true
     }
@@ -413,4 +431,5 @@ impl App {
 
 mod assignee;
 mod maximize;
+mod merges;
 mod paging;

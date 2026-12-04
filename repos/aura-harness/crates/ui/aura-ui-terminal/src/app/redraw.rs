@@ -214,13 +214,15 @@ impl App {
     }
 
     /// What time moves on its own between frames: a drag held past a
-    /// list's edge scrolls it, and a QUEUE time or a chat header's time
-    /// that reads differently by now draws the screen again.
+    /// list's edge scrolls it, and a QUEUE time, a chat header's time or
+    /// a merge under test in the to-do drawer that reads differently by
+    /// now draws the screen again.
     fn timed_steps(&mut self) {
         self.reorder_tick();
         let queue = self.take_channel_queue_time_due();
         let chat = self.take_chat_time_due();
-        if queue || chat {
+        let merges = self.take_todo_merge_due();
+        if queue || chat || merges {
             self.ticks.redraw = true;
         }
     }

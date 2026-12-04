@@ -1112,7 +1112,8 @@ under a fold arrow, then the timeline, newest first.
   a turn and between turns, a drawer sits under the Chat body (under the
   plan row, when there is one) in the same column of borders, above the
   benchmark and queue panels. In an
-  open channel it shows the coordinator's list. Its
+  open channel it shows the coordinator's list, and opens for a merge
+  still open too. Its
   header is `⬢` `faint`, then `Working` in `list_primary` with `on N active`
   `muted` during a turn, or `N active` in `list_primary` when idle, then
   `· N done`, `· N closed` and `· N dropped` in `muted` when
@@ -1123,19 +1124,32 @@ under a fold arrow, then the timeline, newest first.
   whole (**Two Tiers**), then in `list_secondary` under it the agent it
   was given to and how it does, `FEN6 · working 4m` (or `idle`): its
   code, whether it works, and how long the item has been in progress.
-  An item given to no agent says its state. Finished items sit under a
+  An item given to no agent says its state. The channel's merges are
+  rows of their own, the merge queue's work and not an agent's: `Land
+  #424 lexer (q830)` by its status dot, then in `list_secondary` `MQ ·`
+  and how it stands: `test 812/2115 · 4m` under test (drawn again each
+  second), `#2 in line · ~14 min` or `parked: <why>` waiting, `landed
+  9f8e7d6`, `superseded by a later push`, and in `error` `failed:
+  <why>` or `no word for 12 min`. A merge follows the item shipped with
+  its branch, else the items of its part; in a member's chat, only the
+  merges that member pushed. One still waiting or under test counts
+  `active` and sits with the open items; one that ended in the last day
+  sits under the history, a landing counted `done`, any other end
+  `closed`. A click on one opens the merge runner's panel with that run
+  on top. Finished items sit under a
   `muted` `▸ Finished to-dos  N` row, a blank row under the items (or
   the plan) so the finished read apart from the open, folded by
   default; a click on it, `Alt+H` or
   `/todos history` opens it (`▾`), listing each with its agent and how
   it ended. There are two end states, never mixed up: **done**, `✓` in
   `success` and `done` (`Done` with no agent), only for an item with
-  evidence (its queue entry landed; its agent reported it finished with
-  nothing pushed; or the coordinator marked it completed in a turn that
-  ended well); and **closed**, a `muted` `–` and `closed` (`Closed`), for
-  any other finished item: one still open when a later request
-  superseded its task, one marked in a turn that failed or was cut off,
-  one whose push hasn't landed. Closed never claims done. An item dropped
+  evidence (its agent reported it finished, with its code pushed to the
+  merge queue or nothing to push; its queue entry landed; or the
+  coordinator marked it completed in a turn that ended well); and
+  **closed**, a `muted` `–` and `closed` (`Closed`), for any other
+  finished item: one still open when a later request superseded its
+  task, one marked in a turn that failed or was cut off. Closed never
+  claims done. An item dropped
   on purpose keeps `⊘` and `cancelled`. Up to ten rows show, starting at the item in
   progress so it stays in view and keeping the history row; a `muted`
   `+N more` in the header, right-aligned before its buttons, counts the

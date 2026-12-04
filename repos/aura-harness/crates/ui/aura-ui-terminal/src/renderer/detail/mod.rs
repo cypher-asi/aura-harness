@@ -185,6 +185,7 @@ fn draw_text_view(
                 top_row: plan.first,
                 view: plan.view,
                 thread_headers: Vec::new(),
+                focus: None,
             }
         })
     } else {
@@ -203,7 +204,7 @@ fn apply_drawn(frame: &mut Frame, app: &mut App, (area, text): (Rect, Rect), mut
     if matches!(app.detail_view(), Some(DetailView::Thread(_))) {
         app.set_thread_header_rows(std::mem::take(&mut drawn.thread_headers));
     }
-    app.runner_panel_drawn(drawn.max_scroll);
+    app.runner_panel_drawn(drawn.max_scroll, drawn.focus);
     app.set_detail_bounds(drawn.max_scroll, drawn.shown);
     app.set_chat_rows(Some((text, drawn.top_row)));
     let scrollbar = chat_scrollbar(
@@ -228,11 +229,15 @@ struct Drawn {
     /// For a thread, the wrapped row of each message header, from the
     /// top of the content, with the message's id
     thread_headers: Vec<(usize, u64)>,
+    /// For the merge runner's panel, the source line of the run it keeps
+    /// on top
+    focus: Option<usize>,
 }
 
-/// A record's, process's or thread's lines and, for a thread, the line of
-/// each message header with its id.
-type RecordLines<'a> = (Vec<Line<'a>>, Vec<(usize, u64)>);
+/// A record's, process's, thread's or runner panel's lines, for a thread
+/// the line of each message header with its id, and for the panel the
+/// line of the run it keeps on top.
+type RecordLines<'a> = (Vec<Line<'a>>, Vec<(usize, u64)>, Option<usize>);
 
 /// The lines of what `draw_record` shows; `None` for views drawn elsewhere.
 fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<RecordLines<'a>> {
@@ -240,16 +245,19 @@ fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<Record
         DetailView::Record => {
             let record = app.selected_record_data()?;
             let lines = record_detail_lines(record, usize::from(rows.width), theme);
-            Some((lines, Vec::new()))
+            Some((lines, Vec::new(), None))
         }
         DetailView::Process(process) => {
             let lines = process_detail_lines(process, usize::from(rows.width), theme);
-            Some((lines, Vec::new()))
+            Some((lines, Vec::new(), None))
         }
-        DetailView::Thread(view) => Some(thread_lines(app, view, rows.width, theme)),
+        DetailView::Thread(view) => {
+            let (lines, headers) = thread_lines(app, view, rows.width, theme);
+            Some((lines, headers, None))
+        }
         DetailView::MergeRunner(panel) => {
-            let lines = super::merge_runner::runner_lines(app, panel, rows.width, theme);
-            Some((lines, Vec::new()))
+            let (lines, focus) = super::merge_runner::runner_lines(app, panel, rows.width, theme);
+            Some((lines, Vec::new(), focus))
         }
         // Drawn by `plan_doc::draw_plan`.
         DetailView::Plan(_) | DetailView::File(_) | DetailView::Graph | DetailView::Image(_) => {
@@ -265,7 +273,7 @@ fn draw_record(
     app: &App,
     theme: &Theme,
 ) -> Option<Drawn> {
-    let (lines, headers) = record_lines(app, rows, theme)?;
+    let (lines, headers, focus) = record_lines(app, rows, theme)?;
     let source = Source::Styled(lines);
     let width = usize::from(rows.width).max(1);
     let thread_headers = headers
@@ -275,10 +283,10 @@ fn draw_record(
     let visible = usize::from(rows.height);
     let total = source.len();
     let max_scroll = last_page_start(&source, width, visible);
-    let first = if app.detail_follows() {
-        max_scroll
-    } else {
-        app.detail_scroll().min(max_scroll)
+    let first = match focus {
+        Some(line) => line.min(max_scroll),
+        None if app.detail_follows() => max_scroll,
+        None => app.detail_scroll().min(max_scroll),
     };
     let (lines, shown) = source.visible(first, width, visible, theme, None);
 
@@ -308,6 +316,7 @@ fn draw_record(
         top_row: source.rows_before(first, width),
         view,
         thread_headers,
+        focus,
     })
 }
 

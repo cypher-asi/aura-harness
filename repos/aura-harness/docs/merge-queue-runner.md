@@ -361,6 +361,17 @@ opening anything; and the run's whole output when that isn't enough.
   once, and the first look at a repo's queue tells nothing, so a
   restart doesn't replay old starts. Landed, failed and parked lines
   still gather for 120 s into one notice.
+- **Merges in the to-do drawer.** In a channel the drawer lists its
+  merges as rows of their own, owned by MQ, never in an agent's
+  `todo_write` list: `Land #424 lexer (q830)` over `MQ · test 812/2115 ·
+  4m` (or `#2 in line · ~14 min`, `parked: …`, `landed 9f8e7d6`, and in
+  red `failed: …` or `no word for 12 min`). A channel's chat shows the
+  merges pushed from it, a member's chat those the member pushed. Each
+  follows the todo shipped with its branch; one that ended in the last
+  24 hours moves under the history. A click opens the merge runner's
+  panel with that run's heading on top (at its bottom when the panel no
+  longer shows the run), until scrolled. The todo itself is done on the
+  push (see [software-factory.md](../../../docs/software-factory.md)).
 
 ## 5. The lease
 

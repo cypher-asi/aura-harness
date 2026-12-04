@@ -115,9 +115,9 @@ pub(crate) use chat_waiting::{ChatWaiting, LOADING};
 #[cfg(test)]
 pub(crate) use chat_waiting::{EMPTY_CHAT, LOADING_HISTORY, RECONNECTING, RESTORING, STARTING};
 pub use images::attach::ATTACH_PROMPT;
-pub(crate) use todo_drawer::TodoAgent;
 #[cfg(test)]
 pub(crate) use todo_drawer::TODO_PAGE;
+pub(crate) use todo_drawer::{merge_is_open, TodoAgent, TodoHit};
 pub use workflow::{
     HostedWorkflow, OpenWorkflow, PanelLink, WebhookSecret, WorkflowGraph, WorkflowPanel,
 };

@@ -9,6 +9,7 @@
 - A landed entry on the QUEUE tab reads `landed as 5c896bb4`, the commit it became on the target. Another finished entry without a PR reads `pushed c192cbfc`, the branch head it was pushed at. The detail's facts read `Pushed` and `Landed`, and a batch's line is shorter: `in batch of 3 · 2 min`.
 - A coordinator's `queue_status` says where each entry was tested (`tested_on`). Under `testing.live` it gives, for each run under test, its step, percent done and minutes left, test count, newest feed lines, when it last said anything, how long it has been quiet, whether it reads as stuck, and when the cloud runner last answered.
 - When a merge starts testing, the channel's coordinator gets a line in its chat right away, without starting a turn: `Merge queue: q830 started testing: #424 RUS271 aura/live-queue-tab-rus271 on aura-queue-8ca3 (waited 15 h 25 min)`.
+- A channel's to-do drawer lists its merges as their own rows, owned by MQ: `Land #424 lexer (q830)` with how it stands (`test 812/2115 · 4m`, `#2 in line · ~14 min`, `landed 9f8e7d6`, or `failed: …` in red), each after the todo shipped with its branch. A member's chat lists the merges that member pushed. Merges that ended in the last day move under the finished to-dos. Clicking one opens the merge runner's panel at that run.
 - Each run's whole output is kept in `<work>/logs/<entry>-<attempt>.log` (the newest 30), and the runner's node serves it on `POST /v1/queue/log`.
 
 ##### Changed
