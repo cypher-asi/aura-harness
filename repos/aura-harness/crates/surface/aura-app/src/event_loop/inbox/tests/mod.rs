@@ -10,5 +10,6 @@ mod leads;
 mod peers;
 mod pushes;
 mod support;
+mod surfaced;
 mod threads;
 mod withdraw;
