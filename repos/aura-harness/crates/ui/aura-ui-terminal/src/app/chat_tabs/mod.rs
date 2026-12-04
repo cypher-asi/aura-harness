@@ -1,16 +1,21 @@
 //! The chat panel's tabs: the conversation, the terminal that runs the
-//! session's shell commands, the graph of what the agent and the agents
-//! it spawned did, the same work over time, or the run log of the agent
-//! and the agents below it. Each agent keeps the tab it was left on (see
+//! session's shell commands, an open channel's swarm, the graph of what
+//! the agent and the agents it spawned did, the same work over time, or
+//! the run log of the agent and the agents below it. Each agent keeps the tab it was left on (see
 //! `agent_views`).
 
 use super::flow::FlowMode;
 use super::{tab_at, tab_bar::TabLayout, App, HoverTarget};
 use ratatui::layout::Rect;
 
-/// Tabs an open channel draws: the conversation, and the terminal that
-/// runs a shell command. The project's other chat tabs stay away.
-const CHANNEL_CHAT_TABS: [ChatTab; 2] = [ChatTab::Chat, ChatTab::Terminal];
+/// Tabs an open channel draws: the conversation, the terminal that runs
+/// a shell command, and the channel's swarm. The project's other chat
+/// tabs stay away, and SWARM is the channel's alone.
+const CHANNEL_CHAT_TABS: [ChatTab; 3] = [ChatTab::Chat, ChatTab::Terminal, ChatTab::Swarm];
+
+/// Tabs a channel member's own chat draws: its conversation and the
+/// terminal. The swarm is the channel's, so it stays on the channel's bar.
+const MEMBER_CHAT_TABS: [ChatTab; 2] = [ChatTab::Chat, ChatTab::Terminal];
 
 /// Views of the chat panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -28,6 +33,9 @@ pub enum ChatTab {
     /// The run log of the agent on screen and of every agent below it,
     /// and where it is stored.
     Log,
+    /// An open channel's swarm: its agents, its merge runner and main,
+    /// as a tree the work flows up (`app::swarm`).
+    Swarm,
 }
 
 impl ChatTab {
@@ -47,6 +55,7 @@ impl ChatTab {
             Self::Graph => "GRAPH",
             Self::Time => "TIME",
             Self::Log => "LOG",
+            Self::Swarm => "SWARM",
         }
     }
 
@@ -59,6 +68,7 @@ impl ChatTab {
             Self::Graph => "GRP",
             Self::Time => "TIM",
             Self::Log => "LOG",
+            Self::Swarm => "SWM",
         }
     }
 
@@ -79,6 +89,8 @@ impl App {
                 FlowMode::Canvas => ChatTab::Graph,
                 FlowMode::Timeline => ChatTab::Time,
             }
+        } else if self.swarm.is_open() {
+            ChatTab::Swarm
         } else if self.log.is_open() {
             ChatTab::Log
         } else if self.terminal_mode {
@@ -102,6 +114,7 @@ impl App {
         self.flow
             .set_open(matches!(tab, ChatTab::Graph | ChatTab::Time));
         self.log.set_open(tab == ChatTab::Log);
+        self.swarm.set_open(tab == ChatTab::Swarm);
         self.history().reset();
     }
 
@@ -139,7 +152,7 @@ impl App {
                 }
             }
             ChatTab::Log => self.request_log(),
-            ChatTab::Chat | ChatTab::Terminal => {}
+            ChatTab::Chat | ChatTab::Terminal | ChatTab::Swarm => {}
         }
     }
 
@@ -158,7 +171,7 @@ impl App {
         match tab {
             ChatTab::Graph => self.flow.restore_mode(FlowMode::Canvas),
             ChatTab::Time => self.flow.restore_mode(FlowMode::Timeline),
-            ChatTab::Chat | ChatTab::Terminal | ChatTab::Log => {}
+            ChatTab::Chat | ChatTab::Terminal | ChatTab::Log | ChatTab::Swarm => {}
         }
     }
 
@@ -201,12 +214,19 @@ impl App {
     }
 
     /// The chat panel's tabs in a header bar `width` columns wide.
-    /// An open channel keeps its title in the info cell beside CHAT and
-    /// TERMINAL. Where the bar shows only CHAT ([`Self::shown_chat_tabs`]),
+    /// An open channel keeps its title in the info cell beside CHAT,
+    /// TERMINAL and SWARM. Where the bar shows only CHAT ([`Self::shown_chat_tabs`]),
     /// it has no tabs and may show a title instead ([`Self::app_chat_title`]).
     #[must_use]
     pub(crate) fn chat_tab_layout(&self, width: u16) -> TabLayout<ChatTab> {
-        if self.channel_app() && self.channel_open() {
+        if self.channel_app() && self.channel_open() && self.member_chat().is_some() {
+            TabLayout::with_info_kept(
+                MEMBER_CHAT_TABS,
+                ChatTab::label,
+                ChatTab::short_label,
+                width,
+            )
+        } else if self.channel_app() && self.channel_open() {
             TabLayout::with_info_kept(
                 CHANNEL_CHAT_TABS,
                 ChatTab::label,
@@ -221,10 +241,12 @@ impl App {
     }
 
     /// CHAT always, and the other tabs the bar draws. An open channel runs
-    /// shell commands, so it keeps TERMINAL; GRAPH, TIME and LOG stay with
-    /// the project. An app with no agent tabs, or nothing open, draws none.
+    /// shell commands, so it keeps TERMINAL, and shows its swarm on SWARM;
+    /// GRAPH, TIME and LOG stay with the project. An app with no agent tabs, or nothing open, draws none.
     fn shown_chat_tabs(&self) -> &'static [ChatTab] {
-        if self.channel_app() && self.channel_open() {
+        if self.channel_app() && self.channel_open() && self.member_chat().is_some() {
+            &MEMBER_CHAT_TABS
+        } else if self.channel_app() && self.channel_open() {
             &CHANNEL_CHAT_TABS
         } else if self.chat_only() || self.app_empty() {
             &[]
