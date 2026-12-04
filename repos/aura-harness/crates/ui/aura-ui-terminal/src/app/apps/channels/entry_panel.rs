@@ -13,7 +13,11 @@
 //!   with the entry).
 //! - An entry that left the queue while shown says so; the panel stays
 //!   until closed.
+//! - It opens at its top, so the facts show first. Scrolled to its
+//!   bottom it follows the run's output as it comes; scrolling up stops
+//!   that, and End starts it again (`runner_panel`).
 
+use super::OutputRows;
 use crate::app::{contains, App, DetailView, HoverTarget};
 use crate::events::MergeEntryView;
 use ratatui::layout::Rect;
@@ -26,6 +30,11 @@ pub struct EntryPanel {
     pub channel_id: String,
     /// Its entry's id
     pub entry_id: String,
+    /// Whether it keeps its bottom on screen as output comes: once
+    /// scrolled there, until scrolled up
+    pub follow: bool,
+    /// Its largest scroll in the last frame
+    pub max_scroll: usize,
 }
 
 /// What the entry panel drew last frame for the pointer and the clock.
@@ -49,6 +58,8 @@ impl App {
         self.open_detail(DetailView::MergeEntry(Box::new(EntryPanel {
             channel_id,
             entry_id: entry_id.to_string(),
+            follow: false,
+            max_scroll: 0,
         })));
     }
 
@@ -137,5 +148,17 @@ impl App {
             marks.due = None;
         }
         due && self.merge_entry_panel().is_some()
+    }
+
+    /// The wrapped rows of the shown merge's run, taken out to lay it out
+    /// beside the run it measures; [`Self::put_output_rows`] gives them
+    /// back.
+    pub(crate) fn take_output_rows(&mut self) -> OutputRows {
+        std::mem::take(&mut self.channels.output_rows)
+    }
+
+    /// Keep `rows` for the next frame.
+    pub(crate) fn put_output_rows(&mut self, rows: OutputRows) {
+        self.channels.output_rows = rows;
     }
 }

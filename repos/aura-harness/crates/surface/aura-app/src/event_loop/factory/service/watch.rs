@@ -14,6 +14,9 @@
 //!   at its last whole lines under that size; the panel says the full
 //!   log has more.
 //! - A finished run is read to its end once, then left alone.
+//! - A watch's first part of each run is marked `restart`: it is the
+//!   log from its start (or its last `READ_MAX` bytes) again, so the UI
+//!   replaces what it held instead of adding it a second time.
 
 use super::coordinators::repo_queue_of;
 use super::{RepoQueue, SERVICE};
@@ -163,11 +166,14 @@ async fn read(
         }
     }
     let ended = chunk.next >= chunk.len;
+    // A watch's first part is read from the log's start (or its last
+    // READ_MAX bytes) again, so it replaces what the panel held.
     let output = RunOutput {
         attempt,
         text: chunk.text,
         skipped,
         path: Some(chunk.path),
+        restart: from.is_none(),
     };
     Some((output, chunk.next, ended))
 }

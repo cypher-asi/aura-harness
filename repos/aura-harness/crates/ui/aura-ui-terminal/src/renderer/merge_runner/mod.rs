@@ -24,8 +24,9 @@
 //! ```
 //!
 //! A finished run shows its last [`FINISHED_LINES`] lines; a running
-//! one all the panel holds ([`crate::events::RUN_LINES`]). Lines left
-//! out are counted, with where the full log is.
+//! one its newest [`RUNNING_LINES`] of the [`crate::events::RUN_LINES`]
+//! held. Lines left out are counted, with where the full log is. Output
+//! lines wrap at words and paths, each under its own text.
 
 mod recent;
 
@@ -41,7 +42,10 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 
 /// Lines of a finished run's output the panel shows.
-pub(super) const FINISHED_LINES: usize = 40;
+pub(crate) const FINISHED_LINES: usize = 40;
+/// Lines of a running run's output the panel shows: it lays out every
+/// run it shows whole each frame, so it keeps to fewer than a run holds.
+const RUNNING_LINES: usize = 5_000;
 /// Finished runs the panel shows, newest last; the hub sends the
 /// output of as many.
 const FINISHED_RUNS: usize = 3;
@@ -214,13 +218,36 @@ fn run_block(
 }
 
 /// A run's output under its `OUTPUT` heading, with how much is left out
-/// and where the full log is.
+/// and where the full log is: a running run's newest [`RUNNING_LINES`],
+/// a finished one's last [`FINISHED_LINES`].
 pub(super) fn output_lines(
     info: &mut Info<'_>,
     output: Option<&RunOutputView>,
     running: bool,
     theme: &Theme,
 ) {
+    let most = if running {
+        RUNNING_LINES
+    } else {
+        FINISHED_LINES
+    };
+    let (Some(run), Some(from)) = (output, output_heading(info, output, running, most)) else {
+        return;
+    };
+    let style = Style::default().fg(theme.colors.muted);
+    let lines = (run.shown().skip(from)).map(|line| Line::styled(line.into_owned(), style));
+    info.indented(lines.collect::<Vec<_>>());
+}
+
+/// A run's `OUTPUT` heading for its last `most` lines at most, with how
+/// many are left out and where the full log is. Returns the run's first
+/// line to show under it; `None` when it has no output.
+pub(crate) fn output_heading(
+    info: &mut Info<'_>,
+    output: Option<&RunOutputView>,
+    running: bool,
+    most: usize,
+) -> Option<usize> {
     let Some(run) = output.filter(|run| !run.is_empty()) else {
         let said = if running {
             "No output yet."
@@ -228,14 +255,10 @@ pub(super) fn output_lines(
             "No output kept."
         };
         info.section("OUTPUT", Some(said));
-        return;
+        return None;
     };
-    let take = if running {
-        run.len()
-    } else {
-        run.len().min(FINISHED_LINES)
-    };
-    let left_out = run.dropped + (run.len() - take);
+    let from = run.len().saturating_sub(most);
+    let left_out = run.dropped + from;
     let full = run.path.as_deref().map(|path| format!("full log {path}"));
     let note = match (left_out, run.cut) {
         (0, false) => full,
@@ -246,10 +269,5 @@ pub(super) fn output_lines(
         }
     };
     info.section("OUTPUT", note.as_deref());
-    let style = Style::default().fg(theme.colors.muted);
-    let lines = run.shown().skip(run.len() - take).map(|line| {
-        let clean = aura_ui::ansi::strip_ansi(line).replace('\t', "    ");
-        Line::styled(clean, style)
-    });
-    info.indented(lines.collect::<Vec<_>>());
+    Some(from)
 }

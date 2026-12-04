@@ -32,7 +32,7 @@ use ratatui::{
     widgets::{Clear, Paragraph},
     Frame,
 };
-use source::{last_page_start, Source};
+use source::{last_page_start, RunSource, Source};
 
 /// The header's status: `icon` and `label` in `color`, or just the icon
 /// when space is short.
@@ -279,6 +279,19 @@ fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<Record
     }
 }
 
+/// `lines` to draw: the runner panel's run output wraps at words, under
+/// each line's text; records, processes and threads keep their wrapping.
+fn record_source<'a>(app: &App, lines: Vec<Line<'a>>) -> Source<'a> {
+    if app.runner_panel().is_some() {
+        Source::Run(RunSource {
+            head: lines,
+            body: None,
+        })
+    } else {
+        Source::Styled(lines)
+    }
+}
+
 /// Draw the highlighted record.
 fn draw_record(
     frame: &mut Frame,
@@ -287,7 +300,7 @@ fn draw_record(
     theme: &Theme,
 ) -> Option<Drawn> {
     let (lines, headers, focus) = record_lines(app, rows, theme)?;
-    let source = Source::Styled(lines);
+    let source = record_source(app, lines);
     let width = usize::from(rows.width).max(1);
     let thread_headers = headers
         .into_iter()
@@ -379,3 +392,5 @@ fn draw_frame(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wrap_tests;

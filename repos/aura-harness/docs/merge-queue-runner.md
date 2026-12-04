@@ -461,6 +461,22 @@ opening anything; and the run's whole output when that isn't enough.
   screen as output comes; scrolling up stops it (`N more below, End
   follows`), End starts it again. Esc or the close button closes it. It
   has no input: the runner has no chat, and keys scroll the panel.
+- **A merge in full, live.** A click on a QUEUE row opens the merge
+  over the chat (`DetailView::MergeEntry`) with its run's output under
+  `OUTPUT`, fed by the same watch. The first part each watch sends is
+  marked `restart` (`RunOutput::restart`): it is the log from its start
+  (or its last 1 MB) again, so the UI replaces what it held rather than
+  adding the log a second time on every reopen. The UI holds a run's
+  newest 20,000 lines (`RUN_LINES`), split and cleaned (the last `\r`
+  segment, no escape sequences, tabs as spaces) once, as they arrive.
+  The panel counts each line's wrapped rows once, keeps the counts
+  between frames (`app/apps/channels/output_rows.rs`, keyed by run,
+  generation and width) and lays out only the rows on screen
+  (`renderer/detail/source/run.rs`), so a frame costs the same on a run
+  of fifty lines or fifty thousand (`docs/performance.md`, "Merge queue
+  live run view"). It opens at its top and follows the output once
+  scrolled to its bottom. The merge runner's panel still shows a
+  running run's newest 5,000 lines and a finished one's last 40.
 - **QUEUE rows name their entry.** Each row's state line starts with
   the entry's id (`q858 · queued 1 minute ago`), which `waits behind
   q830` refers to. A landed row ends `landed as 5c896bb4`, the commit

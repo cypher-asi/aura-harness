@@ -43,6 +43,7 @@ fn test_a_merge_opens_over_the_chat_with_its_runs_output() {
             attempt: 2,
             text: "test escapes ... FAILED\n".to_string(),
             skipped: 0,
+            restart: false,
             path: Some("/work/logs/q2-2.log".to_string()),
         },
     }));

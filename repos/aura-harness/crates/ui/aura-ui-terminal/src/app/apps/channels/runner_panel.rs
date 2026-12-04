@@ -131,10 +131,15 @@ impl App {
         logs.apply(entry_id, output);
     }
 
-    /// Whether the panel shows its bottom, following new output.
+    /// Whether the runner panel, or a merge shown in full, shows its
+    /// bottom, following new output.
     #[must_use]
     pub(crate) fn detail_follows(&self) -> bool {
-        self.runner_panel().is_some_and(|panel| panel.follow)
+        match self.detail.view.as_ref() {
+            Some(DetailView::MergeRunner(panel)) => panel.follow,
+            Some(DetailView::MergeEntry(panel)) => panel.follow,
+            _ => false,
+        }
     }
 
     /// The panel was drawn with `max_scroll` its largest scroll and, when
@@ -142,6 +147,13 @@ impl App {
     /// when it doesn't show the run: it follows its bottom then). A
     /// following panel stays at its bottom.
     pub(crate) fn runner_panel_drawn(&mut self, max_scroll: usize, focus: Option<usize>) {
+        if let Some(DetailView::MergeEntry(panel)) = self.detail.view.as_mut() {
+            panel.max_scroll = max_scroll;
+            if panel.follow {
+                self.detail.scroll = max_scroll;
+            }
+            return;
+        }
         let Some(DetailView::MergeRunner(panel)) = self.detail.view.as_mut() else {
             return;
         };
@@ -160,13 +172,20 @@ impl App {
         }
     }
 
-    /// The panel was scrolled: it keeps no run on top any more, and
-    /// follows again once at its bottom.
+    /// The panel, or a merge shown in full, was scrolled: the panel keeps
+    /// no run on top any more, and either follows again once at its
+    /// bottom.
     pub(in crate::app) fn runner_panel_scrolled(&mut self) {
         let scroll = self.detail.scroll;
-        if let Some(DetailView::MergeRunner(panel)) = self.detail.view.as_mut() {
-            panel.focus = None;
-            panel.follow = scroll >= panel.max_scroll;
+        match self.detail.view.as_mut() {
+            Some(DetailView::MergeRunner(panel)) => {
+                panel.focus = None;
+                panel.follow = scroll >= panel.max_scroll;
+            }
+            Some(DetailView::MergeEntry(panel)) => {
+                panel.follow = scroll >= panel.max_scroll;
+            }
+            _ => {}
         }
     }
 }
