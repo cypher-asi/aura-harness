@@ -71,8 +71,8 @@ pub use app::{
     ContextIndicator, ContextShare, DockCell, HostedWorkflow, InboxRow, LastSelection, ListBand,
     ListPitch, MemberRow, NoticeLift, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab,
     PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, SettingsArea, ShellApp,
-    SidePanelTab, SideScope, TextSlide, WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove,
-    WorkspaceTarget, SELECTION_FILE,
+    SidePanelTab, SideScope, TextSlide, TitleStyle, WebhookSecret, WorkflowGraph, WorkflowPanel,
+    WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};

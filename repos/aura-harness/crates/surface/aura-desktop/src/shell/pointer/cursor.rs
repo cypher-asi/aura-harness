@@ -34,6 +34,7 @@ impl Shell {
                     | chrome::Hit::Close(_)
                     | chrome::Hit::Expand(_)
                     | chrome::Hit::Scope(_)
+                    | chrome::Hit::Plan(_)
             )
         ) || self.tabs.front().tui.hovers_link()
         {
