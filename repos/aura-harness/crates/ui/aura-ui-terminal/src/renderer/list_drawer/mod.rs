@@ -2,16 +2,18 @@
 //! queued-messages panel, drawn the same way.
 //!
 //! ```text
-//! │  ⬢ 3 active · 2 done              +4 more  ⤢  —  │
-//! │ ◐ Fix the redirect                               │
-//! │   FEN6 · working 4m                              │
-//! │ ☐ Run the tests                                  │
-//! │   Pending                                        │
+//! │ ▾  TO-DO  3 active · 2 done        +4 more  ⤢  —  │
+//! │ ◐  Fix the redirect                               │
+//! │    FEN6 · working 4m                              │
+//! │ ☐  Run the tests                                  │
+//! │    Pending                                        │
 //! ```
 //!
-//! A header row: a faint mark and a count at the left, then at the right
-//! `+N more` while items are left out (a click expands the drawer, up to
-//! [`MAX_LOADED_ROWS`] rows), and the drawer's buttons. Under it the
+//! A header row, a foldable [`ListHeading`]: the fold chevron in the icon
+//! column, the drawer's name in capitals and its counts after it, then at
+//! the right, each a small [`Button`], `+N more` while items are left out
+//! (a click expands the drawer, up to [`MAX_LOADED_ROWS`] rows) and the
+//! drawer's buttons, its fold toggle last. Under it the
 //! items, two rows each: the first
 //! in the item's own style (`list_primary` unless its state has a color of
 //! its own), the second a muted detail under its text. The item under the
@@ -23,10 +25,10 @@
 //! Each drawer says what its items are and does what a click asks; the
 //! drawing and the hit areas are this module's.
 
-use super::chrome::PAD_SIDE;
 use super::text::display_width;
-use crate::components::{icon_lead, StatusIcon};
-use crate::Theme;
+use crate::components::{icon_lead, Button, ButtonContent, ListHeading, StatusIcon};
+use crate::design::{ButtonSize, NAME_COLUMN, ROW_INSET};
+use crate::{Icon, Theme};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
@@ -64,69 +66,91 @@ pub(crate) fn show_less_line(hovered: bool, theme: &Theme) -> Line<'static> {
     Line::from(spans)
 }
 
-/// A drawer's header: its lead (mark and counts) at the left; at the
-/// right `+N more` when `more` is set, then each button, a space apart,
-/// and the closing pad.
-pub(crate) struct Header<'a> {
-    pub(crate) lead: Vec<Span<'static>>,
+/// Blanks the heading leaves between its label and its detail.
+const DETAIL_GAP: usize = 2;
+
+/// A small icon button, lit while the pointer is on it.
+pub(crate) fn icon_button(icon: Icon, hovered: bool) -> Button {
+    Button::new(ButtonContent::Icon(icon), ButtonSize::Small).with_hover(hovered)
+}
+
+/// The fold toggle's button: `+` to open a folded drawer, `—` to fold an
+/// open one.
+pub(crate) fn fold_button(open: bool, hovered: bool) -> Button {
+    icon_button(if open { Icon::Subtract } else { Icon::Add }, hovered)
+}
+
+/// A drawer's header, a foldable [`ListHeading`]: the chevron, `label`
+/// in capitals and its `detail` (the counts) at the left; at the right
+/// `+N more` when `more` is set, then each of `buttons`.
+pub(crate) struct Header {
+    /// What the heading reads, drawn in capitals
+    pub(crate) label: &'static str,
+    /// Whether the drawer is open
+    pub(crate) open: bool,
+    /// Words after the label
+    pub(crate) detail: Vec<Span<'static>>,
     /// Items left to load, and whether the pointer is on `+N more`
     pub(crate) more: Option<(usize, bool)>,
-    /// Glyph and color of each button, left to right
-    pub(crate) buttons: &'a [(&'static str, Color)],
+    /// The drawer's buttons, left to right
+    pub(crate) buttons: Vec<Button>,
+    /// Whether the front end draws the icons itself
+    pub(crate) hosted: bool,
 }
 
-/// Where a header's clickable parts went, in columns from its start.
+/// Where a header's clickable parts went, in columns from its start, as
+/// `(first column, width)`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct HeaderCells {
-    /// `+N more`'s first column and width
+    /// `+N more`'s cell
     pub(crate) more: Option<(u16, u16)>,
-    /// Each button's column
-    pub(crate) buttons: Vec<u16>,
+    /// Each button's cell, left to right; none when they don't fit
+    pub(crate) buttons: Vec<(u16, u16)>,
 }
 
-impl Header<'_> {
+impl Header {
+    /// The heading it draws.
+    fn heading(&self) -> ListHeading {
+        let mut actions = Vec::with_capacity(self.buttons.len() + 1);
+        if let Some((hidden, hovered)) = self.more {
+            let more = ButtonContent::Label(more_label(hidden));
+            actions.push(Button::new(more, ButtonSize::Small).with_hover(hovered));
+        }
+        actions.extend(self.buttons.iter().cloned());
+        ListHeading::foldable(self.label, self.open)
+            .with_icons(self.hosted)
+            .with_detail(self.detail.clone())
+            .with_actions(actions)
+    }
+
+    /// Columns left after the detail in a header `width` wide, the gap
+    /// before the buttons and the inset after them kept.
+    pub(crate) fn room_after_detail(&self, width: u16) -> usize {
+        let heading = self.heading();
+        let buttons: usize = heading.actions.iter().map(Button::width).sum();
+        let end = if buttons == 0 {
+            0
+        } else {
+            1 + buttons + ROW_INSET
+        };
+        usize::from(width).saturating_sub(
+            NAME_COLUMN + display_width(self.label) + DETAIL_GAP + used(&self.detail) + end,
+        )
+    }
+
     /// The header's line, `width` columns wide, and where its parts are.
     pub(crate) fn line(self, width: u16, theme: &Theme) -> (Line<'static>, HeaderCells) {
-        let pad = " ".repeat(usize::from(PAD_SIDE));
-        let more = self.more.map(|(hidden, hovered)| {
-            let color = if hovered {
-                theme.colors.foreground
-            } else {
-                theme.colors.muted
-            };
-            (more_label(hidden), color)
-        });
-        let tail: usize = more.as_ref().map_or(0, |(text, _)| display_width(text) + 2)
-            + self
-                .buttons
-                .iter()
-                .map(|(glyph, _)| display_width(glyph) + 1)
-                .sum::<usize>()
-            + pad.len().saturating_sub(1);
-        let mut spans = self.lead;
-        let used = used(&spans);
-        let fill = usize::from(width).saturating_sub(used + tail);
-        spans.push(Span::raw(" ".repeat(fill)));
+        let heading = self.heading();
+        let mut columns = heading
+            .action_columns(usize::from(width))
+            .into_iter()
+            .map(|range| (column(range.start), column(range.len())));
         let mut cells = HeaderCells::default();
-        let mut at = used + fill;
-        if let Some((text, color)) = more {
-            let w = display_width(&text);
-            cells.more = Some((column(at), column(w)));
-            spans.push(Span::styled(text, Style::default().fg(color)));
-            spans.push(Span::raw("  "));
-            at += w + 2;
+        if self.more.is_some() {
+            cells.more = columns.next();
         }
-        for (i, (glyph, color)) in self.buttons.iter().enumerate() {
-            if i > 0 {
-                spans.push(Span::raw(" "));
-                at += 1;
-            }
-            cells.buttons.push(column(at));
-            spans.push(Span::styled(*glyph, Style::default().fg(*color)));
-            at += display_width(glyph);
-        }
-        spans.push(Span::raw(pad));
-        (Line::from(spans), cells)
+        cells.buttons = columns.collect();
+        (heading.title(usize::from(width), theme), cells)
     }
 }
 

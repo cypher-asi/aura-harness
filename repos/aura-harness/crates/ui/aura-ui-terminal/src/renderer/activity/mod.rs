@@ -17,7 +17,9 @@ use super::chat_panel::format_elapsed;
 use super::command::wrap_spans;
 use super::text::{display_width, wrap_words};
 use super::MoreRows;
-use crate::components::{Activity, Message, MoreSection, ThinkingStep, ToolStatus, ToolStep};
+use crate::components::{
+    Activity, IconView, Message, MoreSection, ThinkingStep, ToolStatus, ToolStep,
+};
 use crate::Theme;
 use group::{count, thought_label};
 use ratatui::{
@@ -117,20 +119,29 @@ impl From<bool> for Shown {
     }
 }
 
+/// What the marker before a step or a group is drawn with: `spinner`
+/// while it runs, else its fold chevron, the front end's own icon when
+/// `hosted`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Marks<'a> {
+    pub spinner: &'a str,
+    pub hosted: bool,
+}
+
 /// Lines for an activity block `width` columns wide, and its rows that
-/// show more of a part cut short. `spinner` is drawn in place of the
-/// marker while the step is in progress. A step with a `number` sits
+/// show more of a part cut short. `marks.spinner` is drawn in place of
+/// the marker while the step is in progress. A step with a `number` sits
 /// inside a group, numbered by its place in the turn.
 pub(super) fn activity_lines(
     activity: &Activity,
     shown: Shown,
     number: Option<StepNumber>,
-    spinner: &str,
+    marks: Marks<'_>,
     width: usize,
     theme: &Theme,
 ) -> (Vec<Line<'static>>, MoreRows) {
     let expanded = shown.expanded;
-    let marker = step_marker(activity.is_running(), expanded, number, spinner, theme);
+    let marker = step_marker(activity.is_running(), expanded, number, marks, theme);
     let body = Body::new(body_indent(number), width);
     match activity {
         Activity::Thinking(step) => (
@@ -151,7 +162,7 @@ pub(super) fn running_tool_lines(
     step: &ToolStep,
     parts: &ToolParts,
     number: Option<StepNumber>,
-    spinner: &str,
+    marks: Marks<'_>,
     width: usize,
     theme: &Theme,
 ) -> (Vec<Line<'static>>, MoreRows) {
@@ -159,28 +170,32 @@ pub(super) fn running_tool_lines(
         step.status == ToolStatus::Running,
         parts.expanded,
         number,
-        spinner,
+        marks,
         theme,
     );
     parts.lines(step, marker, width, theme)
 }
 
-/// The marker before a step's label: `spinner` while it runs, else an
-/// arrow that says whether it is open, after its number in a group.
+/// `marks.spinner` and a space while something runs, else its fold
+/// chevron, open or not, in the same two columns.
+fn marker_text(running: bool, open: bool, marks: Marks<'_>, theme: &Theme) -> String {
+    if running {
+        format!("{} ", marks.spinner)
+    } else {
+        IconView::chevron(open, theme.colors.faint).text(marks.hosted)
+    }
+}
+
+/// The marker before a step's label: the spinner while it runs, else a
+/// chevron that says whether it is open, after its number in a group.
 fn step_marker(
     running: bool,
     expanded: bool,
     number: Option<StepNumber>,
-    spinner: &str,
+    marks: Marks<'_>,
     theme: &Theme,
 ) -> Span<'static> {
-    let marker = if running {
-        spinner
-    } else if expanded {
-        "▾"
-    } else {
-        "▸"
-    };
+    let marker = marker_text(running, expanded, marks, theme);
     let lead = match number {
         Some(n) => format!(
             "{:pad$}{:>w$} ",
@@ -192,7 +207,7 @@ fn step_marker(
         None => INDENT.to_string(),
     };
     Span::styled(
-        format!("{lead}{marker} "),
+        format!("{lead}{marker}"),
         Style::default().fg(theme.colors.faint),
     )
 }

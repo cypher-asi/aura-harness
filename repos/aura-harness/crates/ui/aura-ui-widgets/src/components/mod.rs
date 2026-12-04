@@ -43,7 +43,7 @@ pub use boot::{
     MAX_BOOT_LOG_LINES,
 };
 pub use button::{Button, ButtonContent};
-pub use code_block::{copy_button, unframe_code};
+pub use code_block::{copy_button, unframe_code, CODE_COPY};
 pub use code_block::{highlight_code_line, CodeBlock, GrowingCodeBlock};
 pub use copy_button::{CopyButton, CopyVariant, COPIED_MARK};
 pub use detail_row::detail_row;

@@ -96,13 +96,14 @@ fn test_busy_input_shows_a_stop_button_at_the_right_edge() {
     assert!(in_box.starts_with("│ +  "), "{in_box:?}");
 
     let stop = app.input_stop_area().expect("the button's cells");
-    assert_eq!((usize::from(stop.y), stop.width, stop.height), (y, 6, 1));
+    // A small button: `■ Stop` and a blank of padding each side.
+    assert_eq!((usize::from(stop.y), stop.width, stop.height), (y, 8, 1));
     let (x, end) = (usize::from(stop.x), usize::from(stop.right()));
-    assert_eq!(columns(&chars, x, end), "■ Stop");
+    assert_eq!(columns(&chars, x, end), " ■ Stop ");
     assert_eq!(
-        end + 2,
+        end + 1,
         chat_right,
-        "two columns of padding before the border"
+        "its own padding, then the box's, before the border"
     );
 }
 
@@ -138,16 +139,19 @@ fn test_typing_beside_the_stop_button_wraps_before_it() {
     assert!(y < last, "the text wraps onto more rows: {rows:#?}");
 
     let first: Vec<char> = rows[y].chars().collect();
-    assert_eq!(columns(&first, x, x + 6), "■ Stop", "{:?}", rows[y]);
-    assert_eq!(first[x - 1], ' ', "a gap before the button");
-    assert!(first[x - 2].is_ascii_lowercase(), "{:?}", rows[y]);
+    assert_eq!(columns(&first, x, x + 8), " ■ Stop ", "{:?}", rows[y]);
+    assert!(
+        first[x - 1].is_ascii_lowercase(),
+        "the button's padding is the gap: {:?}",
+        rows[y]
+    );
 
     let mut shown = String::new();
     for row in &rows[y..=last] {
         let chars: Vec<char> = row.chars().collect();
-        shown += columns(&chars, typing, x - 1).trim_end();
+        shown += columns(&chars, typing, x).trim_end();
         if row != &rows[y] {
-            let beyond = columns(&chars, x - 1, chat_right);
+            let beyond = columns(&chars, x, chat_right);
             assert!(beyond.trim().is_empty(), "under the button: {row:?}");
         }
     }
@@ -435,14 +439,17 @@ fn a_front_end_that_draws_icons_gets_stop_and_attach_in_the_same_cells() {
     let (hosted_stop, hosted_attach, stop_label, attach_glyph) = busy(true);
     assert_eq!(
         (plain_stop.as_str(), plain_attach.as_str()),
-        ("■ Stop", "+ ")
+        (" ■ Stop ", " + ")
     );
     assert_eq!(
         (hosted_stop, hosted_attach),
         (stop, attach),
         "the same cells"
     );
-    assert_eq!(attach.width, 2, "the + and the cell its icon spills into");
-    assert_eq!(stop_label, format!("{} Stop", Icon::Stop.hosted()));
-    assert_eq!(attach_glyph, format!("{} ", Icon::Add.hosted()));
+    assert_eq!(
+        attach.width, 3,
+        "a small button: the + and the cell its icon spills into"
+    );
+    assert_eq!(stop_label, format!(" {} Stop ", Icon::Stop.hosted()));
+    assert_eq!(attach_glyph, format!(" {} ", Icon::Add.hosted()));
 }

@@ -4,6 +4,8 @@
 use super::support::{cell_point, click_glyph, row_of};
 use super::*;
 use crate::scene::Fill;
+use crate::shapes::{chevron_in, ChevronFace};
+use aura_ui::icon::Icon;
 
 /// A chat with a plan, two to-dos, one of them finished, and a message
 /// queued.
@@ -46,9 +48,12 @@ fn chat_lists() -> Stage {
 fn folding(symbol: &str) -> bool {
     symbol == "▸"
         || symbol == "▾"
-        || symbol
-            .chars()
-            .any(|glyph| ('\u{10FE00}'..='\u{10FE2D}').contains(&glyph))
+        || symbol == aura_ui::icon::Icon::FoldClosed.hosted()
+        || symbol == aura_ui::icon::Icon::FoldOpen.hosted()
+        || symbol.chars().any(|glyph| {
+            ('\u{10FE00}'..='\u{10FE2D}').contains(&glyph)
+                || ('\u{10FD00}'..='\u{10FD2D}').contains(&glyph)
+        })
 }
 
 /// The cell of the chevron just before `needle`, and the chevron. The
@@ -127,15 +132,42 @@ fn fold(stage: &mut Stage, needle: &str) -> ([Vec<i32>; 4], [String; 4]) {
     (drawn.try_into().unwrap(), chevrons.try_into().unwrap())
 }
 
+/// How a fold chevron shown as `first` is drawn: sketched where the grid
+/// draws `▸`, Carbon's where it hands the front end the fold icons.
+fn face(first: &str) -> ChevronFace {
+    if first == "▸" || first == "▾" {
+        ChevronFace::Sketched
+    } else {
+        ChevronFace::Carbon
+    }
+}
+
+/// A chevron of `face` turned `degrees` toward pointing down.
+fn turned(face: ChevronFace, degrees: f32) -> String {
+    chevron_in(face, degrees).to_string()
+}
+
+/// A chevron of `face` at rest, open or folded.
+fn rest(face: ChevronFace, open: bool) -> String {
+    match (face, open) {
+        (ChevronFace::Sketched, true) => "▾".to_string(),
+        (ChevronFace::Sketched, false) => "▸".to_string(),
+        (ChevronFace::Carbon, true) => Icon::FoldOpen.hosted().to_string(),
+        (ChevronFace::Carbon, false) => Icon::FoldClosed.hosted().to_string(),
+    }
+}
+
 #[test]
 fn folding_the_chat_lists_moves_their_boxes_with_the_turning_chevron() {
     let mut stage = chat_lists();
-    let turned = |degrees: f32| {
-        crate::shapes::chevron_in(crate::shapes::ChevronFace::Sketched, degrees).to_string()
-    };
-
     let (edges, chevron) = fold(&mut stage, "Finished to-dos");
-    let opening = ["▸".to_string(), turned(0.0), turned(64.0), "▾".to_string()];
+    let f = face(&chevron[0]);
+    let opening = [
+        rest(f, false),
+        turned(f, 0.0),
+        turned(f, 64.0),
+        rest(f, true),
+    ];
     assert_eq!(chevron, opening, "Finished to-dos opens");
     assert_eq!(
         edges[1], edges[0],
@@ -149,7 +181,13 @@ fn folding_the_chat_lists_moves_their_boxes_with_the_turning_chevron() {
 
     for needle in ["queued", "active"] {
         let (edges, chevron) = fold(&mut stage, needle);
-        let closing = ["▾".to_string(), turned(90.0), turned(26.0), "▸".to_string()];
+        let f = face(&chevron[0]);
+        let closing = [
+            rest(f, true),
+            turned(f, 90.0),
+            turned(f, 26.0),
+            rest(f, false),
+        ];
         assert_eq!(chevron, closing, "{needle} shuts");
         assert_eq!(
             edges[1], edges[0],

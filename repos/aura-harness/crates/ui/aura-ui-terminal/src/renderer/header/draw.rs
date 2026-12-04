@@ -1,12 +1,9 @@
 //! Drawing a header bar: its frame, tabs, info cell and buttons.
 
-use super::{
-    close_cell, ExpandButton, PanelHeader, ScopeButton, CLOSE_GLYPH, EXPAND_GLYPH, FRAMED_HEIGHT,
-    RESTORE_GLYPH,
-};
+use super::HOSTED_ICONS;
+use super::{close_button, close_cell, ExpandButton, PanelHeader, ScopeButton, FRAMED_HEIGHT};
 use crate::animation::AccentSpan;
-use crate::app::SideScope;
-use crate::components::truncate_record_info;
+use crate::components::{truncate_record_info, Button};
 use crate::renderer::tabs::{draw_accent, draw_tabs, outline_cell, tab_style};
 use crate::renderer::text::display_width;
 use crate::Theme;
@@ -151,19 +148,27 @@ fn draw_frame(buf: &mut Buffer, parts: &BarParts, (frame_style, outlined): (Styl
     }
 }
 
-/// The scope button, lit like a shown tab while on.
+/// The scope button: a [`Button`] at rest or under the pointer while
+/// off, lit like a shown tab while on.
 fn draw_scope_button(buf: &mut Buffer, parts: &BarParts, theme: &Theme) {
-    if let Some((button, cell)) = parts.scope {
-        let style = tab_style(button.on, button.hovered, theme);
-        draw_centered(buf, cell, SideScope::BUTTON, style);
-        if button.on {
+    if let Some((scope, cell)) = parts.scope {
+        let button = scope.button();
+        let style = if scope.on {
+            tab_style(true, scope.hovered, theme)
+        } else {
+            button.style(theme)
+        };
+        draw_button(buf, cell, &button, style);
+        if scope.on {
             let start = cell.x.saturating_sub(parts.bar.x);
             outline_cell(buf, parts.bar, (start, cell.width), theme.colors.success);
         }
     }
 }
 
-/// The info cell, less the columns of the buttons beside it.
+/// The info cell, less the columns of the buttons beside it: it ends on
+/// the first button's leading blank, so one blank is left before the
+/// button's icon.
 fn draw_info_cell<T>(
     buf: &mut Buffer,
     parts: &BarParts,
@@ -171,39 +176,44 @@ fn draw_info_cell<T>(
     theme: &Theme,
 ) {
     if let Some((start, width)) = header.tabs.layout.info {
-        let buttons = u16::from(parts.close.is_some()) + u16::from(parts.expand.is_some());
-        let width = width.min(parts.last - start).saturating_sub(2 * buttons);
+        let buttons: u16 = [
+            parts.close.map(|(_, cell)| cell),
+            parts.expand.map(|(_, cell)| cell),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|cell| cell.width)
+        .sum();
+        let width = width
+            .min(parts.last - start)
+            .saturating_sub(buttons.saturating_sub(1));
         let area = Rect::new(parts.bar.x + start, parts.middle, width, 1);
         draw_info(buf, area, header, theme);
     }
 }
 
-/// The close and expand buttons.
+/// The close and expand buttons, each a [`Button`] filling its cell.
 fn draw_buttons(buf: &mut Buffer, parts: &BarParts, theme: &Theme) {
-    let colors = &theme.colors;
-    let button_style = |hovered| {
-        if hovered {
-            Style::default()
-                .bg(colors.surface_hover)
-                .fg(colors.foreground)
-        } else {
-            Style::default().fg(colors.muted)
-        }
-    };
     if let Some((hovered, cell)) = parts.close {
-        draw_centered(buf, cell, CLOSE_GLYPH, button_style(hovered));
+        let button = close_button(hovered);
+        draw_button(buf, cell, &button, button.style(theme));
     }
-    if let Some((button, cell)) = parts.expand {
-        let style = button_style(button.hovered);
-        let glyph = if button.expanded {
-            RESTORE_GLYPH
-        } else {
-            EXPAND_GLYPH
-        };
-        buf.set_style(cell, style);
-        // After the space of a padded cell; a tight cell is the glyph.
-        buf.set_string(cell.x + u16::from(cell.width > 1), cell.y, glyph, style);
+    if let Some((expand, cell)) = parts.expand {
+        let button = expand.button();
+        draw_button(buf, cell, &button, button.style(theme));
     }
+}
+
+/// `button` in `cell`, in `style`: its text, padding and all, in a cell
+/// as wide as it; just its content in a tight cell of a narrow bar
+/// ([`super::bar_end`]).
+fn draw_button(buf: &mut Buffer, cell: Rect, button: &Button, style: Style) {
+    let text = if usize::from(cell.width) >= button.width() {
+        button.text(HOSTED_ICONS)
+    } else {
+        button.content_text(HOSTED_ICONS)
+    };
+    draw_centered(buf, cell, &text, style);
 }
 
 /// The frame of a bar the front end draws: its top and sides around empty
