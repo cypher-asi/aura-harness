@@ -16,15 +16,32 @@
 //!   found by a single run, exactly as without batches.
 //! - [`Planner`] only chooses how many entries to try next. Every choice
 //!   is safe; a wrong one costs a test run, never correctness.
+//!
+//! ## Pipelines
+//!
+//! With `pipeline` above 1, the chain holds up to `pipeline` batches one
+//! after another, and every batch's tip is checked at once, each on a
+//! check worker of its own (`integrate::pipeline`). A later batch's tip
+//! holds every batch before it, so the longest run of passing batches
+//! from the front lands in one move to its last tip, which was tested.
+//! What comes after the first failing batch was tested on top of it, so
+//! its results are thrown away and it goes back, uncharged.
 
 use crate::report::{Failure, Hold};
 use crate::state::RunOutcome;
 
-/// Largest batch, whatever the config says.
+/// Largest batch, whatever the config says. More throughput comes from
+/// more batches at once (`pipeline`), not larger ones: a larger batch
+/// makes every bisection longer, and the planner's halving starts here.
 pub const MAX_BATCH: usize = 8;
 /// Batch size when the config sets none: one entry at a time, so each
 /// merge's own checks pass before it lands.
 pub const DEFAULT_BATCH: usize = 1;
+/// Most batches checked at once, whatever the config says: each needs a
+/// check worker of its own, with its own worktree and build cache.
+pub const MAX_PIPELINE: usize = 8;
+/// Batches checked at once when the config sets none: one.
+pub const DEFAULT_PIPELINE: usize = 1;
 
 /// The batch size a config's `batch` value asks for: `None` is the
 /// default, and anything else is kept between 1 (no batches) and
@@ -32,6 +49,14 @@ pub const DEFAULT_BATCH: usize = 1;
 #[must_use]
 pub fn batch_size(set: Option<usize>) -> usize {
     set.unwrap_or(DEFAULT_BATCH).clamp(1, MAX_BATCH)
+}
+
+/// The pipeline depth a config's `pipeline` value asks for: `None` is the
+/// default, and anything else is kept between 1 (one batch at a time) and
+/// [`MAX_PIPELINE`].
+#[must_use]
+pub fn pipeline_depth(set: Option<usize>) -> usize {
+    set.unwrap_or(DEFAULT_PIPELINE).clamp(1, MAX_PIPELINE)
 }
 
 /// How a batch run ended.
@@ -45,6 +70,18 @@ pub enum BatchOutcome {
     /// (not flaky, not the target's fault). Nothing landed.
     Failed {
         /// How many entries the failing combination held
+        tried: usize,
+        /// Why it failed
+        failure: Failure,
+    },
+    /// A pipeline's first batches landed, one [`RunOutcome::Merged`] each
+    /// in order, and the `tried` entries right after them failed their
+    /// checks together. The entries after those weren't judged: their
+    /// checks ran on top of the failing ones. All but the landed go back.
+    Partly {
+        /// The entries that landed, from the front
+        landed: Vec<RunOutcome>,
+        /// How many entries the failing batch after them held
         tried: usize,
         /// Why it failed
         failure: Failure,
@@ -128,6 +165,13 @@ impl Planner {
     pub fn run_single(&mut self) {
         self.single = true;
     }
+
+    /// Whether the next run may check several batches at once: not while
+    /// a failure is narrowed down, which tests one prefix at a time.
+    #[must_use]
+    pub fn pipelines(&self) -> bool {
+        !self.single && self.failing.is_none()
+    }
 }
 
 #[cfg(test)]
@@ -197,5 +241,32 @@ mod tests {
     fn a_limit_of_one_turns_batches_off() {
         assert_eq!(Planner::default().next(1), 1);
         assert_eq!(Planner::default().next(0), 1);
+    }
+
+    #[test]
+    fn the_pipeline_depth_is_one_unless_set_and_stays_in_bounds() {
+        let cases = [
+            (None, DEFAULT_PIPELINE),
+            (Some(0), 1),
+            (Some(3), 3),
+            (Some(99), MAX_PIPELINE),
+        ];
+        for (set, depth) in cases {
+            assert_eq!(pipeline_depth(set), depth, "{set:?}");
+        }
+    }
+
+    #[test]
+    fn a_failure_being_narrowed_down_checks_one_batch_at_a_time() {
+        let mut planner = Planner::default();
+        assert!(planner.pipelines());
+        planner.failed(4);
+        assert!(!planner.pipelines(), "bisecting");
+        planner.landed(4);
+        assert!(planner.pipelines(), "the failing prefix landed");
+        planner.run_single();
+        assert!(!planner.pipelines());
+        planner.single_failed();
+        assert!(planner.pipelines());
     }
 }

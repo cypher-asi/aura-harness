@@ -3,49 +3,48 @@
 //! ## Invariants
 //!
 //! - Only the queue's own worktrees are ever removed: the one in its work
-//!   folder when its folder is there but git no longer knows it, and the
-//!   one from before the move, `<common>/aura/merge-worktree`.
+//!   folder (or a check worker's there) when its folder is there but git
+//!   no longer knows it, and the one from before the move,
+//!   `<common>/aura/merge-worktree`.
 //! - This runs only in the processor, which holds the repo's processor
-//!   lock, so no other processor is using either worktree.
+//!   lock, so no other processor is using any of them.
 
 use super::{GitIntegrator, Step, Stop};
 use crate::git;
 use crate::report::FailureKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl GitIntegrator {
     /// Put the queue's worktree at `target`, clean, creating it if needed.
     pub(super) async fn prepare_worktree(&self, target: &str) -> Step<()> {
         let worktree = self.repo.worktree();
-        let timeout = self.config.git_timeout;
         if !worktree.join(".git").exists() {
             self.retire_legacy_worktree().await;
+        }
+        self.prepare_tree(&worktree, target).await
+    }
+
+    /// Put the queue's worktree `tree` (its own, or a check worker's) at
+    /// `at`, clean, creating it if needed.
+    pub(super) async fn prepare_tree(&self, tree: &Path, at: &str) -> Step<()> {
+        let timeout = self.config.git_timeout;
+        if !tree.join(".git").exists() {
             let top = &self.repo.top;
             git::run(top, &["worktree", "prune"], timeout).await?;
             // A folder git no longer knows (its `.git` was cleaned away
             // with the cache) is ours to start again.
-            remove_folder(worktree.clone()).await?;
+            remove_folder(tree.to_path_buf()).await?;
             create_folder(self.repo.work().to_path_buf()).await?;
-            let path = worktree.display().to_string();
-            git::ok(
-                top,
-                &["worktree", "add", "--detach", &path, target],
-                timeout,
-            )
-            .await?;
+            let path = tree.display().to_string();
+            git::ok(top, &["worktree", "add", "--detach", &path, at], timeout).await?;
             return Ok(());
         }
         // A merge a crash left open; there is usually none.
-        git::run(&worktree, &["merge", "--abort"], timeout).await?;
-        git::ok(
-            &worktree,
-            &["checkout", "--detach", "--force", target],
-            timeout,
-        )
-        .await?;
-        git::ok(&worktree, &["reset", "--hard", target], timeout).await?;
+        git::run(tree, &["merge", "--abort"], timeout).await?;
+        git::ok(tree, &["checkout", "--detach", "--force", at], timeout).await?;
+        git::ok(tree, &["reset", "--hard", at], timeout).await?;
         // Ignored files (build caches) stay, so the next build is quick.
-        git::ok(&worktree, &["clean", "-fd"], timeout).await?;
+        git::ok(tree, &["clean", "-fd"], timeout).await?;
         Ok(())
     }
 

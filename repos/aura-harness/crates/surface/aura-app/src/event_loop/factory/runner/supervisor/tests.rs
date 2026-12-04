@@ -190,7 +190,7 @@ fn an_idle_runner_on_another_build_is_upgraded_now_and_then_a_busy_one_drained_f
     let entries = tonight();
     let mut ladder = Ladder::default();
     let outdated = |entries: &[MergeEntry], now| Facts {
-        outdated: true,
+        outdated: Some("b2".to_string()),
         ..facts(entries, now)
     };
     assert_eq!(
@@ -216,7 +216,7 @@ fn an_idle_runner_on_another_build_is_upgraded_now_and_then_a_busy_one_drained_f
 fn a_busy_runner_on_another_build_is_upgraded_once_drained_unless_it_refuses() {
     let entries = tonight();
     let busy = |drained, drain_refused| Facts {
-        outdated: true,
+        outdated: Some("b2".to_string()),
         drained,
         drain_refused,
         ..facts(&entries, at(29))
@@ -232,11 +232,47 @@ fn a_busy_runner_on_another_build_is_upgraded_once_drained_unless_it_refuses() {
     assert_eq!(
         decide(&busy(false, false), &mut ladder),
         Action::Wait,
-        "once per {UPGRADE_EVERY}"
+        "b2 again only after {UPGRADE_EVERY}"
     );
     let current = Facts {
-        outdated: false,
+        outdated: None,
         ..busy(false, false)
     };
     assert_eq!(decide(&current, &mut Ladder::default()), Action::Wait);
+}
+
+/// Tonight: upgraded at 03:38, then the hub restarted on newer builds
+/// at 04:07, 06:27 and 07:05, each found the runner outdated and none
+/// upgraded it, since six hours hadn't passed.
+#[test]
+fn a_newer_hub_build_upgrades_the_runner_at_once_after_an_upgrade() {
+    let entries = tonight();
+    let on = |build: &str, entries: &[MergeEntry], now| Facts {
+        outdated: Some(build.to_string()),
+        ..facts(entries, now)
+    };
+    let mut ladder = Ladder::default();
+    assert_eq!(
+        decide(&on("b2", &entries[..1], at(0)), &mut ladder),
+        Action::Upgrade
+    );
+    assert_eq!(
+        decide(&on("b3", &entries, at(30)), &mut ladder),
+        Action::Drain,
+        "a new build: drained between entries"
+    );
+    assert_eq!(
+        decide(&on("b3", &entries[..1], at(31)), &mut ladder),
+        Action::Upgrade
+    );
+    assert_eq!(ladder.upgraded_to.as_deref(), Some("b3"));
+    let saved: Ladder = serde_json::from_value(serde_json::json!({
+        "upgraded_at": at(0),
+    }))
+    .unwrap();
+    assert_eq!(
+        decide(&on("b2", &entries[..1], at(1)), &mut saved.clone()),
+        Action::Upgrade,
+        "a ladder saved before the build was kept"
+    );
 }

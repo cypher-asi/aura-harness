@@ -65,7 +65,13 @@ pub fn draw(
 
 /// Stroke width of a light line at this cell size.
 fn light(cell: Rectangle) -> f32 {
-    (cell.width / 8.0).round().max(1.0)
+    light_stroke(cell.width)
+}
+
+/// Stroke width of a light line, such as a panel's border, in cells
+/// `cell_width` pixels wide.
+pub(crate) fn light_stroke(cell_width: f32) -> f32 {
+    (cell_width / 8.0).round().max(1.0)
 }
 
 /// Center of the cell on the pixel grid, where strokes of width `t` start.

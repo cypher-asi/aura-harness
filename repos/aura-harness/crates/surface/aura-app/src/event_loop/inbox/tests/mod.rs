@@ -6,6 +6,7 @@ mod assignments;
 mod channel_peers;
 mod fresh;
 mod hooks;
+mod leads;
 mod peers;
 mod pushes;
 mod support;

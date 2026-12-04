@@ -47,8 +47,13 @@ it. Tell the member to record the choice in its doc, and say it in one line in t
 user can change it. Never wait for an approval, a pick or a go-ahead.
 - Run independent work side by side: start every open todo that doesn't wait on another one now, \
 each with its own member and its `todo_id`, whatever else is running. Set `after` on a todo that \
-can only start once another one is done. A job in phases goes to one member, which takes each \
+can only start once another one is done. Give each todo the `paths` it changes: one that shares \
+paths with a todo in progress waits for it, so two members never change the same files. A job in phases goes to one member, which takes each \
 phase through the merge queue before it starts the next.
+- Work with more than about eight independent pieces is too much to follow yourself: split it into \
+parts by crate, module or feature area, and `assign` each part to a new `lead`, naming the paths \
+it covers. A lead runs up to about thirty members of its own and reports once its part has landed; \
+follow it by its line in `<members_now>`, not by its members.
 - Never end a turn with a todo `<open_todos>` marks \"nobody on it\": assign it, set its `after` \
 or `needs_user`, or close it.
 - Stop only for what nobody but the user can give: a credential or sign-in nobody has, money they \
@@ -75,28 +80,35 @@ them. Lead with the result or the choice you made.
 pub(crate) fn channel_prompt(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
     let (channel, members) = read_channel(hub, agent_id)?;
     let registry = lock(&hub.registry);
+    let joined = members
+        .iter()
+        .any(|member| member.agent_id == agent_id && is_channel_agent(&registry, member));
     if channel.coordinator == agent_id {
         Some(render(&registry, &channel, &members))
-    } else if members
-        .iter()
-        .any(|member| member.agent_id == agent_id && is_channel_agent(&registry, member))
-    {
+    } else if joined && is_lead_agent(&registry, agent_id) {
+        Some(super::leads::render_lead(
+            &registry, agent_id, &channel, &members,
+        ))
+    } else if joined {
         Some(render_member(&registry, agent_id, &channel, &members))
     } else {
         None
     }
 }
 
-/// What the members of the channel `agent_id` coordinates are doing as
-/// its turn starts, for the turn's message: each top-level member
-/// `working`, `free`, or what keeps it from its work ([`state_word`]),
-/// with the title of what it is (or last was) on, how much waits in its
-/// queue and how many subagents it has. `None` when `agent_id`
-/// coordinates no channel, the channel has no member but it, or it can't
-/// be read.
+/// What the members `agent_id` runs, as its channel's coordinator or a
+/// lead ([`Teams`]), are doing as its turn starts, for the turn's
+/// message: each one `working`, `free`, or what keeps it from its work
+/// ([`state_word`]), with the title of what it is (or last was) on, how
+/// much waits in its queue, how many subagents it has and, for a lead,
+/// how many work under it. Members under a lead are the lead's to follow,
+/// so a channel of any size takes one line per member it runs. `None`
+/// when `agent_id` runs no members, has none, or the channel can't be
+/// read.
 pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
     let (channel, members) = read_channel(hub, agent_id)?;
-    if channel.coordinator != agent_id {
+    let teams = Teams::of(&lock(&hub.registry), &channel, &members);
+    if !teams.runs(agent_id) {
         return None;
     }
     let states: HashMap<AgentId, &'static str> = members
@@ -110,12 +122,15 @@ pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
     let registry = lock(&hub.registry);
     let mut lines = String::new();
     for member in top_level_members(&registry, &members) {
-        if member.agent_id != channel.coordinator {
+        if member.agent_id != agent_id && teams.boss(member.agent_id) == agent_id {
             let now = Now {
                 state: states.get(&member.agent_id).copied(),
                 queued: queued.get(&member.agent_id).copied().unwrap_or(0),
+                team: teams
+                    .is_lead(member.agent_id)
+                    .then(|| super::leads::team_note(&teams, &registry, member.agent_id, &states)),
             };
-            member_line(&mut lines, &registry, member, &members, now);
+            member_line(&mut lines, &registry, member, &members, &now);
         }
     }
     drop(registry);
@@ -145,15 +160,16 @@ pub(crate) fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str>
     }
 }
 
-const WORKING: &str = "working";
+pub(super) const WORKING: &str = "working";
 
 /// What a member is doing, for its line of [`members_now`].
-#[derive(Clone, Copy)]
 struct Now {
     /// What keeps it from being free ([`state_word`])
     state: Option<&'static str>,
     /// How much waits in its queue
     queued: usize,
+    /// For a lead, what its line says of its team
+    team: Option<Option<String>>,
 }
 
 /// `member`'s line of [`members_now`].
@@ -162,10 +178,13 @@ fn member_line(
     registry: &AgentRegistry,
     member: &MemberRecord,
     members: &[MemberRecord],
-    now: Now,
+    now: &Now,
 ) {
     let busy = now.state == Some(WORKING);
     let _ = write!(out, "- {}", code_or_name(registry, member.agent_id));
+    if now.team.is_some() {
+        out.push_str(" (lead)");
+    }
     let _ = write!(out, ": {}", now.state.unwrap_or("free"));
     if let Some(title) = registry
         .find(member.agent_id)
@@ -183,6 +202,9 @@ fn member_line(
         .count();
     if subagents > 0 {
         let _ = write!(out, ", {subagents} subagent(s)");
+    }
+    if let Some(Some(team)) = &now.team {
+        out.push_str(team);
     }
     out.push('\n');
 }
@@ -240,10 +262,16 @@ fn render(registry: &AgentRegistry, channel: &ChannelRecord, members: &[MemberRe
         out.push_str(CHECKOUTS_NOTE);
     }
     out.push_str("Members:\n");
+    let teams = Teams::of(registry, channel, members);
     for member in top_level_members(registry, members) {
+        if teams.boss(member.agent_id) != channel.coordinator {
+            continue;
+        }
         let _ = write!(out, "- {}", label(registry, member.agent_id));
         if member.agent_id == channel.coordinator {
             out.push_str(" (you)");
+        } else if teams.is_lead(member.agent_id) {
+            out.push_str(" (lead)");
         }
         out.push('\n');
     }
@@ -256,14 +284,17 @@ fn render(registry: &AgentRegistry, channel: &ChannelRecord, members: &[MemberRe
 }
 
 /// The `<channel>` block of `agent_id`, a top-level member of `channel`
-/// but not its coordinator.
+/// but not its coordinator nor a lead. A member under a lead has the lead
+/// for its coordinator, and the lead's other members beside it.
 fn render_member(
     registry: &AgentRegistry,
     agent_id: AgentId,
     channel: &ChannelRecord,
     members: &[MemberRecord],
 ) -> String {
-    let coordinator = code_or_name(registry, channel.coordinator);
+    let teams = Teams::of(registry, channel, members);
+    let boss = teams.boss(agent_id);
+    let coordinator = code_or_name(registry, boss);
     let mut out = String::from("<channel>\n");
     let _ = writeln!(
         out,
@@ -275,7 +306,11 @@ fn render_member(
     write_about(&mut out, registry, channel);
     write_own_checkout(&mut out, registry, agent_id);
     let others: Vec<String> = top_level_members(registry, members)
-        .filter(|member| member.agent_id != agent_id && member.agent_id != channel.coordinator)
+        .filter(|member| {
+            member.agent_id != agent_id
+                && member.agent_id != boss
+                && teams.boss(member.agent_id) == boss
+        })
         .map(|member| label(registry, member.agent_id))
         .collect();
     if !others.is_empty() {
@@ -297,7 +332,7 @@ fn render_member(
 }
 
 /// The description and project lines of `channel`'s block.
-fn write_about(out: &mut String, registry: &AgentRegistry, channel: &ChannelRecord) {
+pub(super) fn write_about(out: &mut String, registry: &AgentRegistry, channel: &ChannelRecord) {
     if !channel.description.is_empty() {
         let _ = writeln!(out, "Description: {}", channel.description);
     }
@@ -373,7 +408,7 @@ fn top_level_members<'m>(
 
 /// `REN4 rust-engineer #4`: an agent's code and name, as the blocks name
 /// it.
-fn label(registry: &AgentRegistry, agent_id: AgentId) -> String {
+pub(super) fn label(registry: &AgentRegistry, agent_id: AgentId) -> String {
     match registry.find(agent_id) {
         Some(agent) => match agent.code.as_deref() {
             Some(code) => format!("{code} {}", agent.name),

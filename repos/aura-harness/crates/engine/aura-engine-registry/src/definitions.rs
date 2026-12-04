@@ -29,8 +29,8 @@ pub use bundled_skills::{
     bundled_skill_files, bundled_skill_names, write_bundled_skills, BUNDLED_SKILLS_DIR,
 };
 pub use coordinator_tools::{
-    CHANNEL_TASKS_TOOL_NAME, COORDINATOR_TOOLS, LOCAL_GIT_TOOL_NAME, MANAGE_MEMBERS_TOOL_NAME,
-    MEMBER_LOG_TOOL_NAME, QUEUE_STATUS_TOOL_NAME,
+    CHANNEL_TASKS_TOOL_NAME, COORDINATOR_TOOLS, LEAD_TOOLS, LOCAL_GIT_TOOL_NAME,
+    MANAGE_MEMBERS_TOOL_NAME, MEMBER_LOG_TOOL_NAME, QUEUE_STATUS_TOOL_NAME,
 };
 pub use skills::SkillsIn;
 
@@ -43,6 +43,11 @@ const NEW_DEFINITION_NAME: &str = "new-agent";
 /// instances: it can't be started on its own and is never offered to
 /// `task` or `assign`.
 pub const COORDINATOR_DEFINITION: &str = "coordinator";
+
+/// The definition a channel's leads run: a coordinator of one part of a
+/// channel's work, which the channel's coordinator starts with `assign`.
+/// Never offered to `task`: a lead runs members, not subagents.
+pub const LEAD_DEFINITION: &str = "lead";
 
 /// Names of the seeded definitions already added once, one per line.
 const SEEDED_FILE: &str = ".seeded";
@@ -78,6 +83,7 @@ const SEED_DEFINITIONS: &[(&str, &str)] = &[
         COORDINATOR_DEFINITION,
         include_str!("definitions/coordinator.md"),
     ),
+    (LEAD_DEFINITION, include_str!("definitions/lead.md")),
 ];
 
 /// Seeds written by versions that seeded only when creating the directory.
@@ -144,6 +150,13 @@ impl AgentDefinition {
     #[must_use]
     pub fn is_coordinator(&self) -> bool {
         self.name == COORDINATOR_DEFINITION
+    }
+
+    /// Whether this runs members of a channel rather than doing work: the
+    /// coordinator, or a lead ([`LEAD_DEFINITION`]).
+    #[must_use]
+    pub fn runs_members(&self) -> bool {
+        self.is_coordinator() || self.name == LEAD_DEFINITION
     }
 
     /// Parse a definition file's contents.
