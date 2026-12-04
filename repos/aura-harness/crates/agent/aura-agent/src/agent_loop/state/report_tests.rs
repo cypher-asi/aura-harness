@@ -23,6 +23,7 @@ fn config_with_handed_todo() -> AgentLoopConfig {
             proof: None,
             needs_user: None,
             after: None,
+            paths: Vec::new(),
         }],
         ..AgentLoopConfig::for_agent("claude-test-model")
     }
