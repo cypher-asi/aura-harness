@@ -83,6 +83,7 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
         }
         DetailView::MergeEntry(panel) => Some(merge_entry::entry_header(app, panel, theme)),
         DetailView::Swarm(detail) => Some(swarm::swarm_header(app, detail, theme)),
+        DetailView::Instance(code) => Some(super::programmed::instance_header(app, code, theme)),
     }
 }
 
@@ -249,6 +250,11 @@ fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<Record
         }
         DetailView::Swarm(detail) => {
             Some((swarm::swarm_lines(app, detail, theme), Vec::new(), None))
+        }
+        DetailView::Instance(code) => {
+            let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0);
+            let lines = super::programmed::instance_lines(app, code, rows.width, now, theme);
+            Some((lines, Vec::new(), None))
         }
         // Drawn by `plan_doc::draw_plan`, `draw_file`, `merge_entry` and
         // their own.

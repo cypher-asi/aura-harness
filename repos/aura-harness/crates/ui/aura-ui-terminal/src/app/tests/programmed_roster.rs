@@ -63,3 +63,28 @@ fn spawn_and_agent_refuse_a_programmed_agent() {
     app.input.cursor_pos = app.input.text.len();
     assert!(app.agent_picks().is_empty(), "not offered to add");
 }
+
+#[test]
+fn an_instances_menu_opens_it_and_stops_it_while_it_may_be() {
+    use crate::app::context_menu::MenuItem;
+    use crate::events::{ProgrammedAction, ProgrammedInstance};
+    let (mut app, mut rx) = app_with_programmed();
+    let mut stuck =
+        ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP1", "app", "desktop app");
+    stuck.stoppable = true;
+    let fixed = ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP2", "app2", "desktop app");
+    app.process_command(UiCommand::SetProgrammedInstances(vec![stuck, fixed]));
+    // reviewer on row 4, supervisor on 5, its instances on 6 and 7.
+    assert!(app.open_row_menu(Pane::Agents, 5, 6));
+    assert_eq!(menu_items(&app), [MenuItem::Open, MenuItem::Stop]);
+    app.pick_menu_item(MenuItem::Stop);
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::Programmed(ProgrammedAction::Stop { code })) if code == "SUP1"
+    ));
+    assert!(app.open_row_menu(Pane::Agents, 5, 7));
+    assert_eq!(menu_items(&app), [MenuItem::Open]);
+    app.pick_menu_item(MenuItem::Open);
+    assert_eq!(app.instance_panel(), Some("SUP2"));
+    assert!(rx.try_recv().is_err());
+}

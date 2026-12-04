@@ -65,20 +65,22 @@ impl App {
     /// Open the chat of member `index` of the open channel, highlighting
     /// its row; past the members, an archived one's, which stays
     /// archived. The coordinator's row goes back to the channel's chat. A
-    /// system member has no chat: the merge runner's row opens its panel
-    /// over the chat instead (`channels::runner_panel`), the supervisor's
-    /// is only highlighted.
+    /// programmed agent's instance has no chat: the merge runner's row
+    /// opens its panel over the chat instead (`channels::runner_panel`),
+    /// the supervisor's its instance's panel (`apps::programmed`).
     pub(in crate::app) fn open_channel_member(&mut self, index: usize) {
-        let Some((id, system)) = self
+        let Some((id, system, code)) = self
             .channel_member_at(index)
-            .map(|member| (member.id.clone(), member.system))
+            .map(|member| (member.id.clone(), member.system, member.code.clone()))
         else {
             return;
         };
         self.select_channel_member(index);
         if let Some(system) = system {
-            if system == ProgrammedAgent::MergeRunner {
-                self.open_merge_runner();
+            match (system, code) {
+                (ProgrammedAgent::MergeRunner, _) => self.open_merge_runner(),
+                (_, Some(code)) => self.open_instance_code(&code),
+                (_, None) => {}
             }
             return;
         }

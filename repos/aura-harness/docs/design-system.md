@@ -698,6 +698,15 @@ Decisions taken in the left panel:
   benchmark's state dot.
 - AGENTS' `@` and CHANNELS' `#` stay text marks in the icon column, in
   `muted`: they are not icons and the inventory did not list them.
+- A programmed agent's row in AGENTS (`merge-runner`, `supervisor`;
+  `docs/programmed-agents.md`) has `Icon::Settings` in the icon column
+  (`row_icon`) where an LLM agent has its `@`: the gear says its behavior
+  is code. Its instances hang one level in under it, single-line items
+  like the rest of AGENTS, with the status dots (`StatusDot`): running
+  `Ok`, idle `Waiting`, stuck `Failed` with the name in the failure
+  color, stopped `Off`. A one-line row has no cloud column, so a cloud
+  instance's detail starts with the cloud mark; its code ends the row in
+  the abbreviations' column.
 - The archive button shows the archive icon in a terminal too (`📦`, as
   the ARCHIVE tab does), where it showed `✕`. As a small button it is
   four columns, so it sits one column further from the name, and its
