@@ -1129,6 +1129,12 @@ under a fold arrow, then the timeline, newest first.
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
+  The header, the to-do drawer's "Finished to-dos" and the queue's
+  `Show less` are fold rows: under the pointer, anywhere on them, each
+  fills with `surface_hover` as every hovered heading does, while the
+  button under the pointer lights as well. On the desktop the rows are
+  list rows (see **The Desktop Window**): the header and fold rows
+  a single-line row tall, each line of an item at the two-line pitch.
   A click on `+N more` expands a drawer, at most 20 rows tall
   (`MAX_LOADED_ROWS`). The to-do drawer then shows `less` in the same
   header cell, a small button centred in the columns `+N more` took
@@ -1711,8 +1717,14 @@ and that gap, the list draws in the whole items that fit at it, and the
 window paints those rows stretched, the panel's borders with them,
 mapping the pointer back through them. What is drawn over a list later,
 a menu or a notice, is painted where the grid has it, unstretched.
-QUEUE's IN FLIGHT section and the to-do drawer keep the grid's rows:
-they are sections docked under a list, or sit under the chat.
+The to-do drawer and the queued-messages panel under the chat are
+docked lists at the same pitch (`App::dock_band`,
+`list_drawer::DockPitch`): their header, "Finished to-dos" and `Show
+less` are single-line rows, their items' lines are at the two-line
+pitch, and they keep the footprint their rows cap gives them on the
+grid, so at the taller pitch they show fewer lines and `+N more` counts
+the rest. QUEUE's IN FLIGHT section keeps the grid's rows: it is a
+section docked under a list.
 
 A terminal's rows are whole cells, so lists there keep one cell per row
 and no spacer: a blank row under each two-line item would show a third

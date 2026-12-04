@@ -402,4 +402,5 @@ fn a_bands_lines_meet_at_a_pitch_of_part_of_a_pixel() {
 mod centring;
 mod heights;
 mod led;
+mod strokes;
 mod views;
