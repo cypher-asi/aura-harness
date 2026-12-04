@@ -121,5 +121,13 @@ pub(super) fn fenced_outcome(pushed: &git::GitOutput) -> Option<Fenced> {
     {
         return Some(Fenced::Moved);
     }
+    // The remote refused a ref without saying why (GitHub's bare
+    // `[remote rejected] (failed)`, q979 on 2026-12-04). The push is
+    // atomic, so nothing moved: try again from the fetch. The retry is
+    // fenced on the same lease, so a lease taken meanwhile still ends
+    // in `stale info`, never a landing.
+    if said.contains("[remote rejected]") {
+        return Some(Fenced::Moved);
+    }
     rejected(pushed).then_some(Fenced::Moved)
 }

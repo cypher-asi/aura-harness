@@ -276,15 +276,23 @@ impl GitIntegrator {
         }
     }
 
-    /// The remote's target is still `target`; else try again.
+    /// The remote's target is still `target`; else try again. A tip that
+    /// can't be read (GitHub didn't answer, q980 on 2026-12-04) isn't the
+    /// entry's fault and doesn't throw its passed checks away: the landing
+    /// push goes on, and it is the check that counts, as it never forces
+    /// the target (a target that moved rejects it: [`Stop::Moved`]).
     pub(super) async fn target_unchanged(&self, entry: &MergeEntry, target: &str) -> Step<()> {
         match self.tip_of_target(entry.remote.as_deref()).await {
             Some(tip) if tip == target => Ok(()),
             Some(_) => Err(Stop::Moved),
-            None => Err(Stop::fail(
-                FailureKind::Other,
-                format!("could not read {} on the remote", self.config.target),
-            )),
+            None => {
+                tracing::warn!(
+                    entry = %entry.id,
+                    target = %self.config.target,
+                    "Could not read the target on the remote before landing; the fenced push checks it"
+                );
+                Ok(())
+            }
         }
     }
 

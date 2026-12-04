@@ -637,6 +637,48 @@ Each is small enough for one member and one queue entry.
    starts lacks boxd's `AURA_GH_*`, but it never fills a claim's GitHub
    placeholder itself; `aura node claim --stdin` does that in the hub's
    exec session.
+   **Reboot check, second try (RUS349, 2026-12-04): the runner resumed
+   on its own, but on an older build, so the boot start is still not
+   shown from outside.** The user rebooted `aura-queue-8ca31cee` once
+   with the app closed, on main `ffb803bc`. From 15:17Z the lease was
+   `runner:aura-queue-8ca31cee` at epoch 11, the same epoch as at 04:45Z,
+   and it moved every minute (at :23.4 s). Taking the lease under
+   another owner always raises the epoch (`lease.rs` `next_epoch`), so no
+   other queue, the hub included, held it in between. The runner landed
+   q978 at 15:20:53Z, before anyone pressed anything. Its `/health` still
+   has no `git_sha`, `started_at` or `machine_booted_at`, so its build is
+   older than q964. Landings q963 to q977 carry the trailer and the
+   deterministic merge date, so it is no older than q888, with item 4's
+   boot start. Only the app's supervisor upgrades the runner, and the app
+   was closed. Proving the boot start still needs the runner on q964 or
+   later and one more idle reboot.
+   **"tested_on: this computer" was a label, not a local landing.** The
+   hub's mirror marked a runner's entry `tested_by` only while it ran
+   and cleared the mark when the entry finished, and `tested_on` reads a
+   started entry without the mark as this computer. So every finished
+   runner entry (q969 to q977, then q979 and q980, which COO2 watched
+   start "on aura-queue-8ca31cee") read as this computer. Fixed in
+   `aura/runner-landings-keep-tested-by-rus349`: a run there keeps the
+   mark once it ends, and a run started here or queued again clears it.
+   **q979 and q980 were not two runners.** q979's fenced push came back
+   `[remote rejected] (failed)` on the lease. The push is atomic, so main
+   didn't move. The lease stayed epoch 11. Only a queue holding the
+   lease as `runner:aura-queue-8ca31cee` makes such a push, and one node
+   hosts one runner (`queue_start_handler`). Sampled from 15:30Z, the
+   lease moved once a minute plus once per claim between a run's steps,
+   one writer's pattern. GitHub refused the ref without saying why, and
+   `fenced_outcome` didn't know the bare `(failed)` (it looked for
+   `[rejected]`), so the entry failed outright. q980 then failed with
+   "could not read main on the remote": the `ls-remote` after its checks
+   failed once, and `target_unchanged` failed the entry and threw its
+   passed checks away. Both were one GitHub call failing once. Fixed in
+   the same branch: a bare `[remote rejected]` on the fenced push is
+   `Fenced::Moved` (retried from the fetch, still fenced on the same
+   lease), and an unreadable tip goes on to the push, which never forces
+   main and so is the check that counts. Tests:
+   `a_landing_the_remote_refused_without_a_reason_lands_on_the_retry`,
+   `a_target_github_did_not_list_after_the_checks_still_lands`,
+   `a_ref_the_remote_refused_without_a_reason_is_tried_again`.
 5. **Done (RUS312): the lease's lock isn't held across the push, and
    the queue lands main only** (2.5). Tests: a renewal while a push
    waits on the remote returns within a second

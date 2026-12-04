@@ -159,6 +159,35 @@ async fn a_conflict_leaves_the_pr_open_with_a_comment_naming_the_files() {
 }
 
 #[tokio::test]
+async fn a_target_github_did_not_list_after_the_checks_still_lands() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let forge = forge(&world);
+    // During the checks origin stops listing main to `ls-remote` (q980 on
+    // 2026-12-04: "could not read main on the remote"); pushes still work.
+    let hide = format!(
+        "git -C '{}' config uploadpack.hideRefs refs/heads/main",
+        world.origin.display()
+    );
+    let config = QueueConfig {
+        test: Some(hide),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue_with_forge(&world, config, Arc::clone(&forge)).await;
+    queue
+        .enqueue(agent_pushes(&world, "aura/a-rus1", "a.txt", "a\n"))
+        .await
+        .unwrap();
+
+    let done = processor.process_next().await.unwrap().unwrap();
+
+    assert_eq!(done.status, MergeStatus::Merged, "{:?}", done.detail);
+    assert_eq!(done.merged.as_deref(), Some(origin_main(&world).as_str()));
+}
+
+#[tokio::test]
 async fn a_failing_test_blocks_the_merge() {
     if !has_git() {
         return;
