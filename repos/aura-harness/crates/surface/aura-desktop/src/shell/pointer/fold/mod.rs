@@ -24,6 +24,7 @@ use crate::scene::Quad;
 use crate::text;
 pub(super) use align::spinner;
 use align::{align, keys, row_key, visual};
+use aura_ui::design::FoldMotion;
 use aura_ui_terminal::{ContentRun, ListBand, ProseRow};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
@@ -97,8 +98,9 @@ pub(in crate::shell) struct ListFold {
 }
 
 impl ListFold {
-    /// The rows drawn `at` of the way from before the click, 0, to now, 1.
-    pub(in crate::shell) fn view(&self, at: f32) -> Fold<'_> {
+    /// The rows drawn `at` of the way from before the click, 0, to now, 1,
+    /// moving with `motion`.
+    pub(in crate::shell) fn view(&self, motion: FoldMotion, at: f32) -> Fold<'_> {
         Fold {
             columns: self.columns.clone(),
             rows: self.rows.clone(),
@@ -107,6 +109,7 @@ impl ListFold {
             was_tops: &self.was_tops,
             notice: self.notice,
             at,
+            motion,
         }
     }
 

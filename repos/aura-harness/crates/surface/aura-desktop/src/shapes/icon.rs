@@ -129,7 +129,9 @@ pub fn fill_button(out: &mut Vec<Quad>, rect: Rectangle, color: Color) {
 }
 
 /// The stroke thickness of the window's lines and icons at `metrics`'
-/// font: a pixel at the default 14 px.
+/// font: a pixel at the default 14 px. It is also the thickness of the
+/// accent border under a shown tab, the panel bars' channel tabs and the
+/// title bar's numbered tabs alike, so the two rows can't drift apart.
 pub fn line_width(metrics: &crate::grid::Metrics) -> f32 {
     (metrics.font_size / 14.0).round().max(1.0)
 }

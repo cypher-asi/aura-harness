@@ -445,7 +445,8 @@ them all, and Esc closes the view.
 
 Narrow bars drop the tab padding, then switch to three-letter labels
 (`short_label`), and give the info cell's room to the tabs when it would be
-under three columns.
+under three columns. A bar ending in buttons tightens the buttons before
+it shortens a label: whole labels come before padded buttons.
 
 #### Tabs
 
@@ -484,16 +485,36 @@ the frame's line. The desktop moves each box's top and bottom strokes to
 the pixel and lights a side while the border still reaches it; the gap
 between two boxes never lights.
 
-The side panel's bar ends in buttons, each a cell after a divider of its
-own: `⤢` against the border, `*` (`ALL`) left of it, and left of that
-HOST, drawn as its icon `🖥` rather than a label. The icon is a tab like
-the others, lit, hovered and clicked the same way, and centered in its
-cell. The cells are padded while the tabs fit beside them, then shrink to
-their glyphs, and on a bar narrower still `⤢` goes.
+The side panel's bar labels FILES, REPO, TRACE and TASKS, then ends in
+icon tabs and buttons, each a cell after a divider of its own: `⤢`
+against the border, `*` (`ALL`) left of it, left of that HOST, drawn as
+its icon `🖥`, and left of HOST PROCESSES, drawn as its icon `∿`
+(`Icon::Activity`, Carbon's `activity` pulse in the desktop). The icons
+are tabs like the others, lit, hovered and clicked the same way, and
+centered in their cells; like every icon tab they show no name or
+tooltip. The cells are padded while the tabs fit beside them in full,
+then shrink to their glyphs, and on a bar narrower still `⤢` goes.
 
 ```text
-│ SBX │REPO │ PRC │TRACE│TASKS│ 🖥  │ * │ ⤢ │
+│FILES│REPO │TRACE│TASKS│ ∿ │ 🖥  │ * │ ⤢ │
+│FILES│REPO │TRACE│TASKS│∿│🖥 │*│⤢│
 ```
+
+Every label in that bar shows in full at the widths the app opens at.
+PROCESSES is the one tab drawn as an icon for it: it has the longest
+label, and a terminal bar's cells are all as wide as its widest label,
+so without it the cells are five columns, not nine. Its job, live turns,
+agents and commands, reads clearly as a pulse. FILES would read as a
+folder just as well, but leaves PROCESSES setting the cells' width. The
+terminal shows the four labels in full from a 34-column bar (36 at the
+default 24% of a 150-column screen). The desktop's boxes are wider (a
+letter of padding each side, and square icon buttons), so where the
+front end draws the bars the right column opens at least 42 columns wide
+(`renderer/columns.rs`) while the Chat panel has the room; a divider
+the user dragged keeps its place. Narrower bars fall back to the short
+labels (`FLS`, `RPO`, `TRC`, `TSK`). The tab boxes are exactly as tall
+as the icon buttons beside them: one label row in the terminal, the
+design system's icon button square (`icon_button_side`) in the desktop.
 
 The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and WORKFLOWS,
 then ends the same way in three icon tabs, each in a cell of its own:
@@ -787,11 +808,13 @@ What the rows are depends on what the tab shows:
     column (`Waiting` queued, `Busy` testing, alone or in a batch,
     `Ok` landed, `Failed` failed, hollow `Off` parked or superseded),
     the title in `list_primary` (the branch's last segment; the view has
-    no PR title), and at the right end the code of the agent that pushed
-    it. The code is the chat's agent link when the app can open that
-    agent: `muted` at rest, underlined in the accent with its code, kind
-    and status in a tip under it while the pointer is on it, and a click
-    opens the agent; one the app can't open stays plain.
+    no PR title), and at the right end, against the row's inset, the
+    code of the agent that pushed it (`RUS376`; a local agent's name,
+    `rust-engineer #376`, reads as its code). The code is the chat's
+    agent link when the app can open that agent: `muted` at rest,
+    underlined in the accent while the pointer is on it, and a click
+    opens the agent in the main panel; one the app can't open stays
+    plain, as the queue gave it.
   - **Rows 2 to 4** are `detail_row`s in `list_secondary` under the title: the
     branch, underlined under the pointer and a click opens it on GitHub
     (`https://github.com/owner/repo/tree/<branch>`; plain off GitHub);
@@ -804,15 +827,18 @@ What the rows are depends on what the tab shows:
     (underlined under the pointer, a click opens the PR) with `on
     GitHub` for one the scan found and `overlaps 2`.
   - **Lit:** the pointer fills all four rows, as MEMBERS fills its two.
-    On the lit entry row 1 shows its actions as `muted` links before the
-    code (`run next · cancel`); a narrow row drops the code, then the
-    last actions, to keep the title eight columns.
+    Nothing else changes on a lit entry: no actions cover the code. A
+    narrow row drops the code.
   - **Actions** by state: a failed merge can be requeued; a waiting one
     prioritized (run next) or cancelled, and a parked one unparked too;
-    a running or merged one has none. Each sends one `QueueAction` and
-    opens no page; the row shows what the next `MergeQueueView` says.
-  - **The wheel** scrolls an entry a notch. No key works the list: its
-    actions are the links on the lit entry.
+    a running or merged one has none. They are the entry's right-click
+    menu (the app's one context menu), with Open agent and Open PR page
+    after them where they apply, and buttons in its detail. Each sends
+    one `QueueAction` and opens no page; the row shows what the next
+    `MergeQueueView` says. The entry stays lit while its menu is open.
+  - **The wheel** scrolls an entry a notch. No key works the list or
+    opens the menu (letters are the input's); once the menu is open its
+    keys work as in every menu.
   - **Full bleed:** the list runs from the first row under the top
     border to the rule over the docked sections, with no row kept blank
     at either end, as the chat does. Scrolled to the end its last line

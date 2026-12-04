@@ -18,6 +18,7 @@
 //! - At most [`ARCHIVED_SHOWN`] archived agents are objects, the newest;
 //!   one more object counts the rest.
 
+use super::slots::SwarmSlot;
 use crate::events::{
     AgentSummary, ChannelSummary, MergeEntryView, MergeQueueView, MergeStateView, TaskView,
 };
@@ -99,6 +100,8 @@ pub struct SwarmObject {
     pub standing: Standing,
     /// The object its work goes to, one level up
     pub parent: Option<ObjectKey>,
+    /// The work in it, in the order shown (`slots`)
+    pub slots: Vec<SwarmSlot>,
 }
 
 /// The swarm of the open channel, its objects bottom up.
@@ -132,6 +135,7 @@ impl SwarmModel {
         objects.extend(active.iter().map(|agent| active_object(agent, from.tasks)));
         objects.push(runner_object(from.queue));
         objects.push(main_object(from.queue));
+        super::slots::fill(&mut objects, from);
         let archived = archived_members(from.channel).len();
         Self { objects, archived }
     }
@@ -175,6 +179,7 @@ fn archived_objects(channel: &ChannelSummary, coordinator: Option<&ObjectKey>) -
             subtitle: agent.title.clone().unwrap_or_else(|| "archived".into()),
             standing: Standing::Gone,
             parent: coordinator.cloned(),
+            slots: Vec::new(),
         })
         .collect();
     if hidden > 0 {
@@ -187,6 +192,7 @@ fn archived_objects(channel: &ChannelSummary, coordinator: Option<&ObjectKey>) -
                 subtitle: "older members".into(),
                 standing: Standing::Gone,
                 parent: coordinator.cloned(),
+                slots: Vec::new(),
             },
         );
     }
@@ -232,6 +238,7 @@ fn active_object(agent: &AgentSummary, tasks: &[TaskView]) -> SwarmObject {
         subtitle,
         standing,
         parent: Some(ObjectKey::Runner),
+        slots: Vec::new(),
     }
 }
 
@@ -265,6 +272,7 @@ fn runner_object(queue: Option<&MergeQueueView>) -> SwarmObject {
         subtitle,
         standing,
         parent: Some(ObjectKey::Main),
+        slots: Vec::new(),
     }
 }
 
@@ -297,6 +305,7 @@ fn main_object(queue: Option<&MergeQueueView>) -> SwarmObject {
         subtitle,
         standing,
         parent: None,
+        slots: Vec::new(),
     }
 }
 

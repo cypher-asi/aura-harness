@@ -4,7 +4,7 @@ use super::{label_size, unit, Bar, Hit, Status, Title, BRAND, CONTROLS};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, fill_round, Layers, Quad};
-use crate::shapes::icon::{boxed_size, icon_in};
+use crate::shapes::icon::{boxed_size, icon_in, line_width};
 use crate::shapes::{self, LineCap, LineJoin, Outline};
 use crate::text::{Align, Face, Label, ShapeKey, Shaping, TextSystem, LABEL_LINE_EM};
 use aura_ui::design::ICON_BUTTON_RADIUS;
@@ -18,7 +18,8 @@ const CROSS: u32 = 0x0011_0000;
 /// What every section of the bar is drawn with.
 struct Pen {
     palette: Palette,
-    /// Stroke thickness
+    /// Stroke thickness, and the front tab's accent border's
+    /// ([`line_width`], shared with the panel bars' channel tabs)
     line: f32,
     /// Advance of one label character
     unit: f32,
@@ -44,6 +45,19 @@ fn middle(rect: &Rectangle) -> Point {
     Point::new(rect.center_x(), rect.center_y())
 }
 
+/// The round accent dot in the top right corner of the tab at `rect`
+/// that says one of its agents works: a sixth of the box's height across,
+/// at least two strokes, a stroke in from the corner.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn busy_dot(out: &mut Vec<Quad>, rect: Rectangle, pen: &Pen) {
+    let side = (rect.height / 6.0).round().max(2.0 * pen.line);
+    let x = rect.x + rect.width - pen.line - side;
+    let y = rect.y + pen.line;
+    // Half of a few pixels: well inside a `u8`, and never negative.
+    let radius = (side / 2.0) as u8;
+    fill_round(out, x, y, side, side, pen.palette.accent, radius);
+}
+
 impl Bar {
     /// The bar's quads, from the top of the window.
     pub fn quads(&self, text: &mut TextSystem, out: &mut Layers) {
@@ -54,7 +68,7 @@ impl Bar {
         let unit = unit(&model.metrics);
         let pen = Pen {
             palette: model.palette,
-            line: (model.metrics.font_size / 14.0).round().max(1.0),
+            line: line_width(&model.metrics),
             unit,
             arm: (unit * 0.55).round(),
             plain: Label {
@@ -88,8 +102,11 @@ impl Bar {
         self.controls_quads(&pen, text, out);
     }
 
-    /// The tabs' boxes and labels: the one in front filled, and a line
-    /// along the bottom of a tab while an agent of it works.
+    /// The tabs' boxes and labels: the one in front filled with the
+    /// accent border along its bottom, as thick as the channel tabs'
+    /// ([`line_width`]); no other tab has a border, under the pointer or
+    /// not. A tab one of whose agents works shows a round accent dot in
+    /// its top right corner instead, so it never reads as the one in front.
     fn tabs_quads(&self, pen: &Pen, text: &mut TextSystem, out: &mut Layers) {
         let Some(model) = &self.model else {
             return;
@@ -97,13 +114,15 @@ impl Bar {
         let palette = pen.palette;
         for (index, (rect, item)) in self.layout.tabs.iter().zip(&model.items).enumerate() {
             let ink = if index == model.front {
+                let (x, y, w, h) = (rect.x, rect.y, rect.width, rect.height);
+                fill(&mut out.under, x, y, w, h, palette.selection);
                 fill(
                     &mut out.under,
-                    rect.x,
-                    rect.y,
-                    rect.width,
-                    rect.height,
-                    palette.selection,
+                    x,
+                    y + h - pen.line,
+                    w,
+                    pen.line,
+                    palette.accent,
                 );
                 palette.fg
             } else {
@@ -116,16 +135,7 @@ impl Bar {
             };
             text.write(&mut out.over, &label, middle(rect));
             if item.busy {
-                let thick = 2.0 * pen.line;
-                let bottom = rect.y + rect.height - thick;
-                fill(
-                    &mut out.under,
-                    rect.x,
-                    bottom,
-                    rect.width,
-                    thick,
-                    palette.accent,
-                );
+                busy_dot(&mut out.under, *rect, pen);
             }
         }
     }

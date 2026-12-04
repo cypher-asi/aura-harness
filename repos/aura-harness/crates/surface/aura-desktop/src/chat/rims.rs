@@ -45,8 +45,10 @@ pub(super) struct Rims {
     pub top: f32,
     pub bottom: f32,
     /// Pixels of the border rows open to the chat, as
-    /// `[left, top, right, bottom]`
+    /// `[left, top, right, bottom]`: those of the row above the body,
+    /// then from [`Self::first_below`] those of the row below it
     pub strips: Vec<[i32; 4]>,
+    pub first_below: usize,
 }
 
 /// What a border row beside the body holds, at the body's first column.
@@ -72,6 +74,7 @@ impl Rims {
             top: body_top,
             bottom: body_bottom,
             strips: Vec::new(),
+            first_below: 0,
         };
         let at = (origin, metrics);
         if let Some(row) = body.y.checked_sub(1) {
@@ -92,6 +95,7 @@ impl Rims {
                 rims.open(touching, &open, (rims.top, body_top), at);
             }
         }
+        rims.first_below = rims.strips.len();
         if let Some((border, open)) = reach(body, body.bottom(), grid, at) {
             let row = Rect {
                 y: body.bottom(),

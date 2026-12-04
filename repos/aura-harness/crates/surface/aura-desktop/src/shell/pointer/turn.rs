@@ -85,7 +85,7 @@ impl Turning {
     /// The list moving around its fold, drawn as far along as it is now.
     pub(in crate::shell) fn list(&self, now: Instant) -> Option<Fold<'_>> {
         let (fold, motion) = self.fold.as_ref()?;
-        Some(fold.view(motion.progress(now)))
+        Some(fold.view(*motion, motion.progress(now)))
     }
 
     /// The fold motion the rows move with, while they move.

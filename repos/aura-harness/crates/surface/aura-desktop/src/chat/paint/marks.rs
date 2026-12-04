@@ -1,11 +1,12 @@
-//! What the painter lays over the blocks on screen besides the
-//! selection: the light of a block a jump landed on, the underline of the
-//! link under the pointer, and the hover fill of the plan card under it.
+//! What the painter lays over the blocks on screen: the light of a block
+//! a jump landed on, the text selected, the underline of the link under
+//! the pointer, and the hover fill of the plan card under it.
 
 use super::{ChatCanvas, ChatColors, ChatPainter};
 use crate::chat::hits::SpotKind;
 use crate::chat::hover::underline_link;
 use crate::chat::plan_card::light_card;
+use crate::chat::select::{ink_selected, light};
 use crate::scene::{Layers, Quad};
 use aura_ui_terminal::view::chat::HostedChat;
 
@@ -96,5 +97,49 @@ impl ChatPainter {
                 .under
                 .extend(light_card([x0, top + y0, x1, top + y1], canvas.colors));
         }
+    }
+
+    /// Fill the selected text of the blocks on screen with the accent,
+    /// under the text, and ink its glyphs to read on it.
+    pub(super) fn light(
+        &self,
+        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
+        placed: &[(u64, f32)],
+        drawn: &mut Layers,
+    ) {
+        let Some((first, last)) = canvas.selection.filter(|(first, last)| first != last) else {
+            return;
+        };
+        let blocks = &view.doc.blocks;
+        let place = |id: u64| blocks.iter().position(|block| block.id == id);
+        let (Some(from), Some(to)) = (place(first.block), place(last.block)) else {
+            return;
+        };
+        let color = canvas.colors.accent;
+        let shaded = drawn.under.len();
+        let mut at = 0;
+        for (id, top) in placed {
+            // The blocks on screen come in the doc's order.
+            let Some(index) = (blocks.iter().skip(at).position(|block| block.id == *id))
+                .map(|index| index + at)
+                .or_else(|| place(*id))
+            else {
+                continue;
+            };
+            at = index;
+            if let Some(kept) = self.blocks.get(id) {
+                let order = (index.cmp(&from), index.cmp(&to));
+                let spots = &kept.painted.spots;
+                light(
+                    spots,
+                    (*id, top.round()),
+                    (first, last),
+                    order,
+                    (color, &mut drawn.under),
+                );
+            }
+        }
+        let shades = drawn.under.get(shaded..).unwrap_or_default();
+        ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
     }
 }

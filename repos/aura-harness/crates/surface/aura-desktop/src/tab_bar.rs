@@ -1,13 +1,16 @@
 //! The strip above the grid, which is also the window's title bar: AURA,
-//! a small box per tab holding its number, the one in front filled, a
-//! `+` box after the last, the name of what the tab in front shows in the
-//! middle, and at the right end the tab's sign-in status, the hamburger
-//! box that hides or shows the right column, the minimize and maximize
-//! boxes, and right of those the power box, which opens the power menu
-//! (Shut down, Restart, Force quit). The bar has no close box: the
-//! system's close command and the power menu quit. No box is outlined: the
-//! pointer fills the one it is over, an icon box with its corners
-//! rounded (`aura_ui::design::ICON_BUTTON_RADIUS`), a numbered tab square.
+//! a small box per tab holding its number, the one in front filled with
+//! the accent border along its bottom, as thick as the one under the
+//! panel bars' shown channel tab, and a dot in the corner of a tab whose
+//! agent works, a `+` box after the last, the name of what the tab in
+//! front shows in the middle, and at the right end the tab's sign-in
+//! status, the hamburger box that hides or shows the right column, the
+//! minimize and maximize boxes, and right of those the power box, which
+//! opens the power menu (Shut down, Restart, Force quit). The bar has no
+//! close box: the system's close command and the power menu quit. No box
+//! is outlined: the pointer fills the one it is over, an icon box with its
+//! corners rounded (`aura_ui::design::ICON_BUTTON_RADIUS`), a numbered tab
+//! square.
 //!
 //! One [`Layout`] places the boxes for both the painter ([`quads`]) and
 //! the pointer, so a click lands on what is drawn.
@@ -50,7 +53,8 @@ const CONTROLS: [Hit; 3] = [Hit::Minimize, Hit::Maximize, Hit::Power];
 pub struct Item {
     /// The tab's number.
     pub label: String,
-    /// Whether an agent of the tab is working.
+    /// Whether an agent of the tab is working, shown as a dot in the
+    /// tab's corner, never as the front tab's border.
     pub busy: bool,
 }
 
@@ -378,3 +382,6 @@ impl Bar {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod border_tests;

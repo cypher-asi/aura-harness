@@ -265,14 +265,14 @@ fn test_expand_button_fills_the_screen_with_the_chat_panel() {
 }
 
 /// The side panel's header tab row and its left and right border
-/// columns, found from its SBX tab.
+/// columns, found from its FILES tab, `FLS` in a 120-column screen.
 fn side_panel(rows: &[String]) -> (usize, usize, usize) {
     let tabs = rows
         .iter()
-        .position(|r| r.contains("SBX"))
+        .position(|r| r.contains("FLS"))
         .unwrap_or_else(|| panic!("no side panel bar in:\n{}", rows.join("\n")));
     let row: Vec<char> = rows[tabs].chars().collect();
-    let sbx = rows[tabs][..rows[tabs].find("SBX").unwrap()]
+    let sbx = rows[tabs][..rows[tabs].find("FLS").unwrap()]
         .chars()
         .count();
     let left = row[..=sbx].iter().rposition(|&c| c == '│').unwrap();

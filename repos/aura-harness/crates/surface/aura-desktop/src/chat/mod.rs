@@ -32,5 +32,5 @@ mod tests;
 mod thumbs;
 
 pub use look::ChatColors;
-pub use paint::{ChatCanvas, ChatPainter};
+pub use paint::{BodyEdge, ChatCanvas, ChatPainter};
 pub use rims::GridCells;
