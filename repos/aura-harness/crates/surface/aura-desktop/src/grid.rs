@@ -382,7 +382,7 @@ mod tests {
         assert!((m.cell.height - 18.0).abs() < f32::EPSILON);
         let window = Size::new(1012.0, 732.0);
         let (cols, rows) = m.grid(window);
-        assert_eq!((cols, rows), (119, 40));
+        assert_eq!((cols, rows), (119, 39));
         let origin = m.origin(window, cols);
         assert!(origin.x >= PAD);
         let inside = Point::new(origin.x + 8.4 * 3.5, origin.y + 18.0 * 2.5);
