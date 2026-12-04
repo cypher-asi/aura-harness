@@ -105,6 +105,23 @@ pub struct PaneChrome {
     /// [`App::toggle_pane_scope`] works; `Some(true)` while the panel's
     /// lists show the whole project's items rather than the active agent's
     pub scope: Option<bool>,
+    /// How the bar shows its `title`
+    pub title_style: TitleStyle,
+    /// Whether the bar has a PLAN button, which [`App::open_pane_plan`]
+    /// works: the agent on screen has a plan
+    pub plan: bool,
+}
+
+/// How a bar shows its title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TitleStyle {
+    /// In a box with a faint edge, first on the bar
+    #[default]
+    Boxed,
+    /// An agent's name in the middle of the bar, on the accent with dark
+    /// text and no edge, so the tabs before it stay where they are
+    /// whatever the name: a channel member's chat
+    AgentHeader,
 }
 
 impl PaneChrome {
@@ -258,6 +275,14 @@ impl App {
         self.clear_selection();
         if pane == Pane::Side {
             self.toggle_side_scope();
+        }
+    }
+
+    /// Open the agent's plan over `pane`, as its bar's PLAN button does:
+    /// the chat's only.
+    pub fn open_pane_plan(&mut self, pane: Pane) {
+        if pane == Pane::Chat {
+            self.open_agent_plan();
         }
     }
 }
