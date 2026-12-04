@@ -14,6 +14,9 @@ rows under the collapsible open or close between their neighbours while
 the rows around it slide, all on the same clock. The desktop runs it in
 `surface/aura-desktop/src/shell/pointer/turn.rs` (grid and hosted lists,
 drawers) and `surface/aura-desktop/src/chat/fold.rs` (the native chat).
+The rows a fold moves stop above the notice under the lowest right panel
+(`App::notice_area`): the notice's raised border and box stay exactly
+where they are while the list folds or unfolds above them.
 
 The desktop starts it in one of three ways, by how the collapsible is
 found:
@@ -93,3 +96,7 @@ motion or none:
   `chat_folds.rs` and `chat/fold/tests.rs`: MEMBERS, INFO, the drawers,
   an agent with subagents, the chat's lists and the native chat's
   groups.
+- `aura-desktop` `shell/pointer/tests/notice_folds.rs`: a notice under
+  MEMBERS is painted the same before, during and after ARCHIVED opens
+  and closes; `paint/fold_tests.rs`: nothing moving is painted past the
+  notice's top.
