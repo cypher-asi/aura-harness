@@ -16,9 +16,19 @@
 //!
 //! Output that names no tests (not libtest's) fails the entry as before:
 //! running a whole unknown suite three times costs more than it tells.
+//!
+//! A check that isn't a plain `cargo test` or `cargo nextest run` (such
+//! as `.aura/queue-check.sh`) can't be rerun by test name on its own
+//! command line. It is still diagnosed: step 1 runs it whole, and step 2
+//! runs it on the target with [`TIP_ENV`] naming the merge (so it covers
+//! what the entry's merge covered) and [`TESTS_ENV`] naming the failing
+//! tests (so a script that reads them runs only those; one that doesn't
+//! runs whole, which is slower but as right). Before this, a script check
+//! was never diagnosed, and every broken target and flaky test was
+//! charged to the entry (`docs/merge-queue-reliability.md` §4.2).
 
 use super::{GitIntegrator, Step, Stop};
-use crate::checks::run_check_on;
+use crate::checks::{run_check_on, TESTS_ENV, TIP_ENV};
 use crate::config::QueueConfig;
 use crate::entry::short_sha;
 use crate::failure::{failed_tests, rerun_command, test_excerpt};
@@ -56,9 +66,9 @@ impl GitIntegrator {
         // libtest or nextest; only a cargo command is rerun by test.
         failure.excerpt = test_excerpt(&output, &tests).or(failure.excerpt.take());
         failure.tests.clone_from(&tests);
-        let Some(rerun) = rerun_command(command, &tests) else {
+        if tests.is_empty() {
             return Err(Stop::Fail(failure));
-        };
+        }
         if let Some(known) = self.known_broken_at(target, &tests) {
             tracing::info!(tests = %tests.join(", "), "The target is known broken at this tip; parking");
             return Err(Stop::Hold(Box::new(known)));
@@ -83,6 +93,10 @@ impl GitIntegrator {
                 tests.join(", ")
             ));
         }
+        let rerun = match rerun_command(command, &tests) {
+            Some(rerun) => Rerun::Command(rerun),
+            None => Rerun::Script(command.to_string()),
+        };
         Err(self
             .rerun_on_target(&rerun, config, target, &tests, failure)
             .await)
@@ -93,7 +107,7 @@ impl GitIntegrator {
     /// there too, the target is broken and the queue holds.
     async fn rerun_on_target(
         &self,
-        rerun: &str,
+        rerun: &Rerun,
         config: &QueueConfig,
         target: &str,
         tests: &[String],
@@ -102,6 +116,16 @@ impl GitIntegrator {
         let worktree = self.repo.worktree();
         let log = self.repo.check_log().with_extension("rerun.log");
         let timeout = self.config.git_timeout;
+        let mut env = self.check_env(target);
+        if let Rerun::Script(_) = rerun {
+            match git::run(&worktree, &["rev-parse", "HEAD"], timeout).await {
+                Ok(merge) => env.push((TIP_ENV.to_string(), merge.stdout.trim().to_string())),
+                Err(error) => return Stop::from(error),
+            }
+            if names_are_plain(tests) {
+                env.push((TESTS_ENV.to_string(), tests.join(" ")));
+            }
+        }
         let checked_out = git::ok(
             &worktree,
             &["checkout", "--detach", "--force", target],
@@ -111,15 +135,9 @@ impl GitIntegrator {
         if let Err(error) = checked_out {
             return Stop::from(error);
         }
-        if run_check_on(
-            &worktree,
-            rerun,
-            config.check_timeout,
-            &log,
-            &self.check_env(target),
-        )
-        .await
-        .is_ok()
+        if run_check_on(&worktree, rerun.command(), config.check_timeout, &log, &env)
+            .await
+            .is_ok()
         {
             failure.reason = format!(
                 "{} fail on the merge and pass on {} at {}: {}",
@@ -203,6 +221,32 @@ impl GitIntegrator {
             .take(20)
             .collect()
     }
+}
+
+/// How the failing tests are run again on the plain target.
+enum Rerun {
+    /// A command that runs only them
+    Command(String),
+    /// The check's own command, told the merge and the tests by
+    /// [`TIP_ENV`] and [`TESTS_ENV`]
+    Script(String),
+}
+
+impl Rerun {
+    fn command(&self) -> &str {
+        match self {
+            Self::Command(command) | Self::Script(command) => command,
+        }
+    }
+}
+
+/// Whether every one of `tests` is a plain test name, safe to pass in a
+/// variable a script splits on spaces.
+fn names_are_plain(tests: &[String]) -> bool {
+    tests.iter().all(|test| {
+        test.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_:-.".contains(&b))
+    })
 }
 
 /// The end of the log at `path` (all of it up to [`LOG_BYTES`]); empty

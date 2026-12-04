@@ -21,6 +21,13 @@ pub const BASE_ENV: &str = "AURA_QUEUE_BASE";
 /// should then run every test rather than stop at the first failure, so
 /// the batch's bisection sees which entries break what.
 pub const BATCH_ENV: &str = "AURA_QUEUE_BATCH";
+/// The variable naming the commit whose changes pick what a check covers,
+/// when it isn't `HEAD`: the diagnosis runs failing tests on the plain
+/// target over what the entry's merge picked ([`crate::integrate`]).
+pub const TIP_ENV: &str = "AURA_QUEUE_TIP";
+/// The variable naming the only tests a test check runs, space-separated:
+/// the failing tests the diagnosis runs again on the plain target.
+pub const TESTS_ENV: &str = "AURA_QUEUE_TESTS";
 /// Lines of a failed check's output kept for its reason.
 const TAIL_LINES: usize = 30;
 /// Characters of a failed check's output kept for its reason.
@@ -124,7 +131,8 @@ async fn spawn(
 }
 
 /// `sh -c <command>` in `dir` with `env` set. The queue's own variables
-/// ([`BASE_ENV`], [`BATCH_ENV`]) come only from `env`, never from the
+/// ([`BASE_ENV`], [`BATCH_ENV`], [`TIP_ENV`], [`TESTS_ENV`]) come only
+/// from `env`, never from the
 /// queue's process: a queue that itself runs as a batch's check would
 /// otherwise tell every check it runs, a lone entry's too, that it tests
 /// a batch, onto that outer batch's base.
@@ -136,6 +144,8 @@ fn check_command(dir: &Path, command: &str, env: &[(String, String)]) -> Command
         .current_dir(dir)
         .env_remove(BASE_ENV)
         .env_remove(BATCH_ENV)
+        .env_remove(TIP_ENV)
+        .env_remove(TESTS_ENV)
         // A stale snapshot fails the check instead of writing a new one
         // (`.snap.new`) and passing.
         .env("INSTA_UPDATE", "no")
