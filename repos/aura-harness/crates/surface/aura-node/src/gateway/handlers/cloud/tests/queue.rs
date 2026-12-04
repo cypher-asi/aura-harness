@@ -127,3 +127,73 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
     let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
     assert_eq!(status, StatusCode::CONFLICT, "released: nothing runs");
 }
+
+/// Whether the runner's first entry shows `status` within 30 s.
+async fn shows(state: &RouterState, status: &str) -> bool {
+    for _ in 0..600 {
+        let (_, page) = node(state, "GET", "/v1/queue/page?finished=10", None).await;
+        if page["entries"][0]["status"] == status {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    let (status, _) = node(&state, "POST", "/v1/queue/restart", None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no runner to restart");
+
+    let (clone, head) = repo(dir.path());
+    // Main's check waits for a file that never comes: the run never ends.
+    let seed = dir.path().join("seed");
+    git(&seed, &["checkout", "-q", "main"]);
+    std::fs::create_dir_all(seed.join(".aura")).expect("mkdir");
+    let never = dir.path().join("never");
+    let config = format!(
+        "test = 'while [ ! -f \"{}\" ]; do sleep 0.05; done'\n",
+        never.display()
+    );
+    std::fs::write(seed.join(".aura/merge-queue.toml"), config).expect("write");
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "slow check"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+    git(&clone, &["fetch", "-q", "origin"]);
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let push = json!({
+        "push": {"branch": "aura/a", "head": head, "remote": "origin"},
+        "origin": {},
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/entries", Some(push)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(shows(&state, "running").await, "the run started");
+    // Its landing reached main, but the runner never saw the run end.
+    git(&seed, &["merge", "-q", "--no-edit", "aura/a"]);
+    git(&seed, &["push", "-q", "origin", "main"]);
+
+    // Starting it again only answers with the stuck runner.
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["entries"][0]["status"], "running");
+
+    let (status, body) = node(&state, "POST", "/v1/queue/restart", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["owner"], "runner:test");
+    assert!(
+        shows(&state, "merged").await,
+        "the new runner recorded it merged"
+    );
+    let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
+    assert_eq!(status, StatusCode::OK);
+}

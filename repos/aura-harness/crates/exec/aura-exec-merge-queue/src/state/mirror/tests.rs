@@ -220,3 +220,49 @@ fn a_finish_on_the_hub_is_never_undone() {
     assert_eq!(hub.entries.len(), 1);
     assert_eq!(hub.entries[0].status, MergeStatus::Failed);
 }
+
+#[test]
+fn a_mirrored_run_on_the_target_is_finished_with_the_commit_that_landed_it() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    let id = hub.enqueue(push("a", "a1"), now).id().clone();
+    runner.enqueue(push("a", "a1"), now);
+    runner.claim_next(now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    let note = || "landed".to_string();
+
+    assert!(
+        hub.finish_landed_mirror(&id, "a0", "m1", note(), now)
+            .is_none(),
+        "another head"
+    );
+    let done = hub
+        .finish_landed_mirror(&id, "a1", "m1", note(), now)
+        .unwrap();
+
+    assert_eq!(done.status, MergeStatus::Merged);
+    assert_eq!(done.merged.as_deref(), Some("m1"));
+    assert_eq!(done.tested_by, None);
+    assert!(
+        hub.finish_landed_mirror(&id, "a1", "m2", note(), now)
+            .is_none(),
+        "finished"
+    );
+    // The runner still reports it running: the finish stays.
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert_eq!(hub.entries[0].status, MergeStatus::Merged);
+    assert_eq!(hub.entries[0].merged.as_deref(), Some("m1"));
+}
+
+#[test]
+fn the_hubs_own_run_is_never_finished_as_a_landed_mirror() {
+    let now = Utc::now();
+    let mut hub = QueueState::default();
+    let id = hub.enqueue(push("a", "a1"), now).id().clone();
+    hub.claim_next(now);
+    let before = hub.entries.clone();
+    assert!(hub
+        .finish_landed_mirror(&id, "a1", "m1", String::new(), now)
+        .is_none());
+    assert_eq!(hub.entries, before);
+}

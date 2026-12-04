@@ -193,3 +193,49 @@ async fn the_cache_sits_next_to_the_worktree_where_queue_check_keeps_it() {
     // worktree's parent, and replaces any other.
     assert_eq!(runner.cache().parent(), repo.worktree().parent());
 }
+
+#[tokio::test]
+async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    git(
+        &world.origin,
+        &["config", "core.logAllRefUpdates", "always"],
+    );
+    let never = world.root.path().join("never");
+    let finished = world.root.path().join("finished.log");
+    main_tests_with(
+        &world,
+        &format!(
+            "while [ ! -f \"{}\" ]; do sleep 0.05; done; echo done >> \"{}\"",
+            never.display(),
+            finished.display()
+        ),
+    );
+    let runner = start(&world).await;
+    runner
+        .enqueue(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    wait_for(&runner, "aura/a", MergeStatus::Running).await;
+    // The run's landing reached main, but the runner never saw it end:
+    // it still shows the entry running, as q824's did.
+    let before = origin_main(&world);
+    git(&world.agent, &["push", "-q", "origin", "aura/a:main"]);
+    let landed = origin_main(&world);
+
+    let runner = runner.restart().await.unwrap();
+    wait_for(&runner, "aura/a", MergeStatus::Merged).await;
+    runner.stop().await;
+
+    assert!(
+        log_lines(&world, "finished.log").is_empty(),
+        "the stuck check never ended"
+    );
+    assert_eq!(origin_main(&world), landed, "nothing landed twice");
+    let moves = git(&world.origin, &["reflog", "show", "--format=%H", "main"]);
+    assert_eq!(moves.lines().take_while(|sha| *sha != before).count(), 1);
+    assert_eq!(runner.page(0).await.owner, "runner:test");
+}
