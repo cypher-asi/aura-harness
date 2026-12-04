@@ -395,6 +395,13 @@ def main():
                 for cost in (1.0, 0.6, 0.3)
             ]
             print(f"| {leaves} | " + " | ".join(cells) + " |")
+        print("\nOne runner's workers: a pipeline of W against W - 1 leaves and the root:\n")
+        print("| workers | pipeline | tree |")
+        print("|---|---|---|")
+        for workers in (4, 8):
+            flat = cell(*run_flat(p, q, 4, workers, horizon, seed))
+            tree = cell(*run_tree_eject(p, q, x, workers - 1, 8, 8, 1, 1.0, horizon, seed))
+            print(f"| {workers} | {flat} | {tree} |")
         print()
 
 
