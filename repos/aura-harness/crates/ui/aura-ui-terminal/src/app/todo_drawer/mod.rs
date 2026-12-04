@@ -21,7 +21,8 @@
 //! scrolls them; elsewhere the wheel is the chat's.
 //!
 //! Past its first view, a left press on `+N more` (or `Alt+M`) loads the
-//! next [`paging::TODO_PAGE`] items still open, for the agent on screen; the
+//! next [`paging::TODO_PAGE`] items still open, for the agent on screen,
+//! starting the window at the first entry the first view left out; the
 //! drawer then scrolls them with the wheel and `Alt+PgUp`/`PgDn`, loading
 //! the next page as the last one loaded comes into view. The header's
 //! slot then reads `less`, in the same cell: a press on it (or `Alt+L`)

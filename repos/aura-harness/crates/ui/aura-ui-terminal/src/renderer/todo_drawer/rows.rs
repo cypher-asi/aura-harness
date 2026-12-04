@@ -34,6 +34,7 @@
 mod fit;
 mod item;
 mod merge;
+mod pick;
 
 use crate::app::merge_is_open;
 use crate::components::{
