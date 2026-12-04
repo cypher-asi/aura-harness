@@ -9,12 +9,15 @@
 //!   running while the runner answers; any queued or running while it
 //!   doesn't. A queue held or paused waits on purpose and is never stuck.
 //! - A stuck queue's runner is started again once ([`Step::Restart`]):
-//!   replaced on its node by a fresh one ([`RunnerHook::restart_in_place`]),
-//!   since a start only reconnects to the runner its node runs, stuck or
-//!   not; a node that can't restart it in place is started as before.
+//!   replaced on its node by a fresh one ([`RunnerHook::restart_in_place`]).
 //!   Still stuck [`HAND_BACK_AFTER`] later, the queue is handed back to
 //!   this computer ([`Step::HandBack`]) as the user's Stop would, so one
 //!   landing owner at a time still holds.
+//! - A node that can't restart its runner in place (one from before
+//!   `/v1/queue/restart` answers `404`) has the queue handed back at once
+//!   ([`RunnerHook::restart`]): a start only reconnects to the runner its
+//!   node still runs, stuck or not, and the hand-back's Stop is what
+//!   frees a stuck one (q844 on 2026-12-04).
 //! - The runner is tried again [`CLOUD_AGAIN_AFTER`] after a hand-back,
 //!   once this computer lands nothing and holds no lease.
 //! - Any start or finish starts the count over.
@@ -107,10 +110,7 @@ impl Heal {
                 Step::Restart
             }
             Some(at) if now.duration_since(at) >= HAND_BACK_AFTER => {
-                *self = Self {
-                    moved: look.moved,
-                    ..Self::default()
-                };
+                self.handed_back();
                 Step::HandBack
             }
             _ => Step::Wait,
@@ -121,6 +121,14 @@ impl Heal {
     pub(super) fn stuck_for(&self, now: Instant) -> Duration {
         self.since
             .map_or(Duration::ZERO, |since| now.duration_since(since))
+    }
+
+    /// The queue was handed back: the count starts over.
+    fn handed_back(&mut self) {
+        *self = Self {
+            moved: self.moved,
+            ..Self::default()
+        };
     }
 }
 
@@ -153,9 +161,25 @@ impl RunnerHook {
         step
     }
 
+    /// A heal's [`Step::Restart`] of the runner that answers its polls:
+    /// [`Step::Wait`] once it is replaced on its node, else
+    /// [`Step::HandBack`] at once, with `heal` started over.
+    pub(super) async fn restart(&self, heal: &mut Heal) -> Step {
+        if self.restart_in_place().await {
+            return Step::Wait;
+        }
+        warn!("The merge queue's runner can't be replaced on its machine; handing the queue back to this computer");
+        lock(&self.status).healing(
+            "handing the queue back to this computer",
+            heal.stuck_for(Instant::now()),
+        );
+        heal.handed_back();
+        Step::HandBack
+    }
+
     /// Have the linked runner replaced by a fresh one on its node; whether
     /// it was. `false` with no link, or when the node refused or couldn't
-    /// be reached (logged): the caller starts it as before.
+    /// be reached (logged).
     pub(super) async fn restart_in_place(&self) -> bool {
         let Some(link) = self.link.read().await.clone() else {
             return false;
@@ -167,7 +191,7 @@ impl RunnerHook {
                 true
             }
             Err(error) => {
-                warn!(%error, "Could not restart the merge queue runner in place; starting it again");
+                warn!(%error, "Could not restart the merge queue runner in place");
                 false
             }
         }

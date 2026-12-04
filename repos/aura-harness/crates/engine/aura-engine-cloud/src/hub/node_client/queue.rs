@@ -88,7 +88,7 @@ impl RunnerApi for NodeClient {
     }
 
     /// A node from before `/v1/queue/restart` answers `404`: an error, and
-    /// the hub starts the runner instead.
+    /// the hub hands the queue back to its computer instead.
     async fn restart(&self) -> Result<RunnerPage, RunnerError> {
         let url = format!("{}/v1/queue/restart", self.base);
         let request = self.http.post(url).timeout(RESTART_TIMEOUT);
