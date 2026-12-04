@@ -23,7 +23,7 @@ use super::look::{ChatColors, Spacing};
 use super::pixels::{clip_into, pixels_of};
 use super::rims::{GridCells, Rims};
 use super::scroll::{place, Scroll};
-use super::select::{light, Mark};
+use super::select::{ink_selected, light, Mark};
 use super::thumbs::Thumbs;
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
@@ -67,8 +67,6 @@ pub struct ChatCanvas<'a> {
 /// opaque it is.
 const FLASH_MARGIN: f32 = 6.0;
 const FLASH_ALPHA: u8 = 48;
-/// How opaque the shade under selected text is.
-pub(super) const SELECTION_ALPHA: u8 = 80;
 
 /// Paints the chat, keeping each block's quads and layouts.
 #[derive(Default)]
@@ -370,7 +368,8 @@ impl ChatPainter {
         clip_into(drawn, &self.open, out);
     }
 
-    /// Shade the selected text of the blocks on screen, under the text.
+    /// Fill the selected text of the blocks on screen with the accent,
+    /// under the text, and ink its glyphs to read on it.
     fn light(
         &self,
         (view, canvas): (&HostedChat, &ChatCanvas<'_>),
@@ -385,8 +384,8 @@ impl ChatPainter {
         let (Some(from), Some(to)) = (place(first.block), place(last.block)) else {
             return;
         };
-        let [r, g, b, _] = canvas.colors.accent;
-        let color = [r, g, b, SELECTION_ALPHA];
+        let color = canvas.colors.accent;
+        let shaded = drawn.under.len();
         let mut at = 0;
         for (id, top) in placed {
             // The blocks on screen come in the doc's order.
@@ -409,6 +408,8 @@ impl ChatPainter {
                 );
             }
         }
+        let shades = drawn.under.get(shaded..).unwrap_or_default();
+        ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
     }
 
     /// Underline the link under the pointer, when its block is on screen

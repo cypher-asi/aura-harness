@@ -81,5 +81,5 @@ pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
 pub use search_field::{add_button, SearchField};
 pub use status::StatusBar;
 pub use status_dot::StatusDot;
-pub use text_selection::{selected_spans, selected_style, selection_line};
+pub use text_selection::{select_cell, selected_spans, selected_style, selection_line};
 pub use tool_card::{ToolCard, ToolStatus};

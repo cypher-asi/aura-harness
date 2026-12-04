@@ -66,6 +66,7 @@ pub fn day_theme() -> Theme {
             surface_hover: CLOUD,
             selection: SILVER,
             on_selection: INK,
+            on_text_selection: super::JET,
             list_primary: GRAPHITE,
             list_secondary: GRAY,
             syntax_keyword: VIOLET,

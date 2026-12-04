@@ -1,27 +1,43 @@
-//! Selected text in a line being typed into: the selected part drawn in
-//! the theme's selection colors (`selection` behind, `on_selection` on
-//! it), as a selected list row is, the rest in its own style. The input
-//! box, a dialog's field and a heading being renamed all draw it so.
+//! Selected text: the selected part drawn in the theme's text-selection
+//! colors ([`ThemeColors::text_selection`]: the accent behind,
+//! `on_text_selection` on it), the rest in its own style. The input box,
+//! a dialog's field, a heading being renamed and a search field draw it
+//! through [`selected_style`]; a drag over the grid's cells marks them
+//! with [`select_cell`].
+//!
+//! [`ThemeColors::text_selection`]: crate::themes::ThemeColors::text_selection
 
 use crate::themes::Theme;
 use ratatui::{
-    style::Style,
+    buffer::Cell,
+    style::{Modifier, Style},
     text::{Line, Span},
 };
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
-/// `style` as the selected part of a text takes it: the selection's
+/// `style` as the selected part of a text takes it: the text-selection
 /// colors over whatever else it has, such as a chip's underline.
 #[must_use]
 pub fn selected_style(style: Style, theme: &Theme) -> Style {
-    style
-        .fg(theme.colors.on_selection)
-        .bg(theme.colors.selection)
+    let (fill, ink) = theme.colors.text_selection();
+    style.fg(ink).bg(fill)
+}
+
+/// Mark a drawn cell as selected text. The colors are stored the other
+/// way round (`fg` the fill, `bg` the ink) under `REVERSED`, so that a
+/// terminal and a front end that applies reverse video both show the
+/// accent behind black text; `REVERSED` stays the mark a front end tells
+/// selected cells by. `DIM` is dropped so the ink stays solid.
+pub fn select_cell(cell: &mut Cell, theme: &Theme) {
+    let (fill, ink) = theme.colors.text_selection();
+    cell.set_fg(fill).set_bg(ink);
+    cell.modifier.remove(Modifier::DIM);
+    cell.modifier.insert(Modifier::REVERSED);
 }
 
 /// `part`, the bytes of a text from `offset` on, in `style`, with what of
-/// it `selection` (bytes of the whole text) takes in the selection's
+/// it `selection` (bytes of the whole text) takes in the text-selection
 /// colors. Empty pieces are left out.
 #[must_use]
 pub fn selected_spans(
@@ -58,7 +74,7 @@ pub fn selected_spans(
 
 /// A line being typed into with part of it selected, `width` columns:
 /// `lead`, then `text` in `style` with `selected` (bytes of it) in the
-/// selection's colors. Text is dropped from the left while the line is
+/// text-selection colors. Text is dropped from the left while the line is
 /// too wide, so its end stays in view, as the caret's does in
 /// [`super::caret_line`].
 #[must_use]
@@ -88,14 +104,42 @@ mod tests {
     use ratatui::style::Color;
 
     fn pieces(spans: &[Span<'_>], theme: &Theme) -> Vec<(String, bool)> {
+        let (fill, ink) = theme.colors.text_selection();
         spans
             .iter()
             .map(|span| {
-                let lit = span.style.bg == Some(theme.colors.selection)
-                    && span.style.fg == Some(theme.colors.on_selection);
+                let lit = span.style.bg == Some(fill) && span.style.fg == Some(ink);
                 (span.content.to_string(), lit)
             })
             .collect()
+    }
+
+    #[test]
+    fn selected_text_is_the_accent_behind_black_ink() {
+        for theme in [Theme::cyber(), Theme::day()] {
+            let style = selected_style(Style::default().fg(Color::Red), &theme);
+            assert_eq!(style.bg, Some(theme.colors.success), "{}", theme.name);
+            assert_eq!(style.fg, Some(crate::themes::JET), "{}", theme.name);
+        }
+    }
+
+    #[test]
+    fn a_selected_cell_reverses_into_the_accent_behind_black_ink() {
+        let theme = Theme::cyber();
+        let mut cell = Cell::new("x");
+        cell.set_fg(Color::Red).set_bg(Color::Blue);
+        cell.modifier.insert(Modifier::DIM | Modifier::BOLD);
+        select_cell(&mut cell, &theme);
+        let (fill, ink) = theme.colors.text_selection();
+        // Stored swapped, so reverse video shows the fill behind the ink.
+        assert_eq!((cell.fg, cell.bg), (fill, ink));
+        assert!(cell.modifier.contains(Modifier::REVERSED));
+        assert!(
+            !cell.modifier.contains(Modifier::DIM),
+            "the ink stays solid"
+        );
+        assert!(cell.modifier.contains(Modifier::BOLD), "the rest is kept");
+        assert_eq!(cell.symbol(), "x");
     }
 
     #[test]
