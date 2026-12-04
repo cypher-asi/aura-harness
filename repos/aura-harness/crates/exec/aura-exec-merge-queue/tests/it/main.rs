@@ -20,6 +20,7 @@ mod live_feed;
 mod overlap;
 mod pull_requests;
 mod push_auth;
+mod reproducible_landing;
 mod runner;
 #[cfg(target_os = "linux")]
 mod runner_crash;
