@@ -15,7 +15,7 @@
     clippy::cast_sign_loss
 )]
 
-use crate::scene::{Fill, Quad, Scene};
+use crate::scene::{Fill, Picture, Quad, Scene};
 use crate::text::Atlas;
 use rustc_hash::FxHashMap;
 
@@ -75,7 +75,7 @@ impl Shrinker {
             ),
         };
         for quad in &scene.quads {
-            self.add(quad, atlas, &map);
+            self.add(quad, (atlas, scene.picture.as_deref()), &map);
         }
         out.clear();
         out.reserve(self.blend.len() * 4);
@@ -86,7 +86,7 @@ impl Shrinker {
     }
 
     /// Blend `quad` in.
-    fn add(&mut self, quad: &Quad, atlas: &Atlas, map: &Mapping) {
+    fn add(&mut self, quad: &Quad, (atlas, picture): (&Atlas, Option<&Picture>), map: &Mapping) {
         let (sx, sy) = map.scale;
         let x0 = (quad.x - map.crop.x) as f32 * sx;
         let y0 = (quad.y - map.crop.y) as f32 * sy;
@@ -103,7 +103,13 @@ impl Shrinker {
                 let density = self.density(atlas, quad);
                 self.cover(map.size, rect, quad.color, alpha * density);
             }
-            Fill::Image => self.sample(atlas, quad, map, alpha),
+            Fill::Image => self.sample((atlas.pixels(), atlas.size()), quad, map, alpha),
+            Fill::Picture => {
+                if let Some(picture) = picture {
+                    let size = (picture.width, picture.height);
+                    self.sample((&picture.rgba, size), quad, map, alpha);
+                }
+            }
         }
     }
 
@@ -155,12 +161,21 @@ impl Shrinker {
         }
     }
 
-    /// Blend an image quad's atlas pixels in, one read at the middle of
-    /// each thumbnail pixel it covers.
-    fn sample(&mut self, atlas: &Atlas, quad: &Quad, map: &Mapping, alpha: f32) {
+    /// Blend an image quad's pixels in, from the atlas or the scene's
+    /// picture, `aw` × `ah` RGBA, one read at the middle of each
+    /// thumbnail pixel it covers.
+    fn sample(
+        &mut self,
+        (pixels, (aw, ah)): (&[u8], (u32, u32)),
+        quad: &Quad,
+        map: &Mapping,
+        alpha: f32,
+    ) {
         let (sx, sy) = map.scale;
         let (width, height) = map.size;
-        let (aw, ah) = atlas.size();
+        if aw == 0 || ah == 0 {
+            return;
+        }
         let left = (quad.x - map.crop.x) as f32;
         let top = (quad.y - map.crop.y) as f32;
         let rect = [
@@ -169,7 +184,6 @@ impl Shrinker {
             (left + quad.w as f32) * sx,
             (top + quad.h as f32) * sy,
         ];
-        let pixels = atlas.pixels();
         for py in span(rect[1], rect[3], height) {
             let ty = ((py as f32 + 0.5) / sy - top).clamp(0.0, quad.h as f32 - 1.0) as u32;
             let down = overlap(py, rect[1], rect[3]);
@@ -219,6 +233,7 @@ mod tests {
             height: 120,
             background: BG,
             quads,
+            picture: None,
         }
     }
 

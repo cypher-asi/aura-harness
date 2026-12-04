@@ -72,6 +72,7 @@ impl Overview {
         let fading = look.open < 1.0;
         if fading {
             scene.background = live.background;
+            scene.picture.clone_from(&live.picture);
             scene.quads.extend_from_slice(&live.quads);
             let mut veil = backdrop;
             veil.a = look.open;
