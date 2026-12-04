@@ -10,6 +10,11 @@
 //! and keys ask of the chat as [`ChatAction`]s, which go through the same
 //! rules as the grid's clicks: only web and mail links open, and an
 //! attached file is shown in its folder, never run.
+//!
+//! The input's text is handed over whenever the chat is hosted, with or
+//! without a conversation on screen ([`App::hosted_input`]): an empty,
+//! loading or welcome chat and the TERMINAL tab's prompt are typed in,
+//! and composed by an input method, as a conversation's input is.
 
 use super::flow::take_marks;
 use super::{App, CopyKey, NotificationType, ToggleTarget};
@@ -38,6 +43,9 @@ pub(crate) struct HostChat {
     /// The cells of the input's text and the strip's thumbnails nothing
     /// was drawn over
     input_clip: Vec<Rect>,
+    /// Text an input method is composing at the cursor, wrapped with the
+    /// input's text while it is handed over
+    composing: Option<Composing>,
 }
 
 /// Where the grid laid the conversation out this frame, for
@@ -127,21 +135,23 @@ impl App {
         self.host.chat.input_clip.clear();
     }
 
-    /// Once the frame is drawn: which cells of the hosted body nothing
-    /// covers, and where the input box went.
+    /// Once the frame is drawn: which cells of the hosted body and of the
+    /// input nothing covers, and where the input box went. The input's
+    /// are taken with no conversation on screen too: an empty, loading or
+    /// welcome chat and the terminal hand their input over all the same.
     pub(crate) fn take_chat_marks(&mut self, buffer: &mut Buffer) {
-        let input = self.areas.input;
-        let Some(view) = self.host.chat.view.as_mut() else {
-            return;
-        };
-        view.input = input;
-        let body = view.body;
         // The strip's thumbnails lie over the body: their cells go to the
         // input first, so the chat is not painted over them.
         let handed = (self.host.chat.input.iter().map(|input| input.text))
             .chain(self.host.chat.thumbs.iter().map(|thumb| thumb.cells));
         let clip = handed.flat_map(|area| take_marks(buffer, area)).collect();
         self.host.chat.input_clip = clip;
+        let input = self.areas.input;
+        let Some(view) = self.host.chat.view.as_mut() else {
+            return;
+        };
+        view.input = input;
+        let body = view.body;
         self.host.chat.clip = take_marks(buffer, body);
     }
 
@@ -313,7 +323,12 @@ fn blank(buffer: &mut Buffer, area: Rect) {
 }
 
 mod input;
+pub(crate) use input::Composing;
+#[cfg(test)]
+mod composing_tests;
 #[cfg(test)]
 mod input_tests;
+#[cfg(test)]
+mod states_tests;
 #[cfg(test)]
 mod tests;

@@ -233,7 +233,7 @@ impl Shell {
     }
 
     /// One key, with the terminal's Ctrl+C and Ctrl+D rules. `true` quits.
-    fn key_press(&mut self, key: KeyEvent) -> bool {
+    pub(super) fn key_press(&mut self, key: KeyEvent) -> bool {
         let copy = key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
         if copy && self.copy_chat_selection() {
             return false;
@@ -359,7 +359,7 @@ mod tests {
         stage.type_text("hello there");
         assert!(stage.shell.dirty());
         stage.shell.frame(stage.now);
-        assert!(stage.shell.text().contains("hello there"));
+        assert!(stage.shell.shown_text().contains("hello there"));
 
         stage.key(NONE, Press::of(NamedKey::Enter));
         stage.shell.frame(stage.now);

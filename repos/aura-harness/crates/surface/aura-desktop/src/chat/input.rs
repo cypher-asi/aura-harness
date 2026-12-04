@@ -10,7 +10,6 @@ use super::attach::image_quad;
 use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, ChatColors, Spacing, SANS};
 use super::pixels::{clip_into, pixels_of};
-use super::select::clamp;
 use super::thumbs::Thumbs;
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;
@@ -18,14 +17,16 @@ use crate::scene::{Layers, Quad};
 use crate::text::{RichLayout, RichSpan, TextSystem};
 use aura_ui_terminal::view::chat::{HostedInput, InputRow, PendingThumb};
 use ratatui::layout::Rect;
+use std::ops::Range;
 use std::sync::Arc;
 
 /// The block id the input's layouts are kept under, apart from the
 /// chat's blocks.
 const INPUT_BLOCK: u64 = u64::MAX;
 
-/// Text an input method is composing, not yet typed: shown at the
-/// caret, its own caret `cursor` bytes in.
+/// Text an input method is composing, not yet typed, its own caret
+/// `cursor` bytes in. The App wraps it with the typed text
+/// (`App::set_input_composing`), and its rows say where it is.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Preedit {
     pub text: String,
@@ -41,33 +42,53 @@ pub struct InputCanvas<'a> {
     pub clip: &'a [Rect],
     /// Whether the caret is in the on half of its blink
     pub caret_on: bool,
-    pub preedit: Option<&'a Preedit>,
+    /// Whether an input method is composing: the App set its text into
+    /// the rows ([`InputRow::composing`]), and the caret shows steadily
+    pub composing: bool,
 }
 
 /// What the input was painted as, for the pointer and the input method.
 #[derive(Default)]
 pub struct InputPainted {
-    /// Each row: its left, top, right and bottom, its layout, and the
-    /// character of the input it starts at
-    rows: Vec<([f32; 4], Arc<RichLayout>, usize)>,
+    /// Each row: its left, top, right and bottom, its layout, the
+    /// character of the input it starts at, and the bytes of it being
+    /// composed
+    rows: Vec<PaintedRow>,
     /// The caret: its left, top and height
     caret: Option<(f32, f32, f32)>,
 }
 
+type PaintedRow = ([f32; 4], Arc<RichLayout>, usize, Option<Range<usize>>);
+
 impl InputPainted {
-    /// The character of the input a press at `at` puts the cursor before.
+    /// The character of the input a press at `at` puts the cursor before:
+    /// characters being composed aren't typed, so don't count.
     pub fn char_at(&self, at: Point) -> Option<usize> {
-        let (rect, layout, start) = (self.rows.iter()).find(|([x0, y0, x1, y1], _, _)| {
-            at.y >= *y0 && at.y < *y1 && at.x >= *x0 && at.x < *x1
-        })?;
+        let (rect, layout, start, composing) =
+            (self.rows.iter()).find(|([x0, y0, x1, y1], _, _, _)| {
+                at.y >= *y0 && at.y < *y1 && at.x >= *x0 && at.x < *x1
+            })?;
         let byte = layout.byte_at(at.x - rect[0], layout.height / 2.0);
-        Some(start + layout.text.get(..byte)?.chars().count())
+        let typed = |bytes: Range<usize>| layout.text.get(bytes).map_or(0, |s| s.chars().count());
+        let chars = match composing {
+            Some(range) if byte > range.start => {
+                typed(0..range.start) + typed(range.end.min(byte)..byte)
+            }
+            _ => typed(0..byte),
+        };
+        Some(start + chars)
     }
 
     /// Row `index` as painted: left, top, right and bottom.
     #[cfg(test)]
     pub fn row(&self, index: usize) -> Option<[f32; 4]> {
-        self.rows.get(index).map(|(rect, _, _)| *rect)
+        self.rows.get(index).map(|(rect, _, _, _)| *rect)
+    }
+
+    /// How many rows were painted.
+    #[cfg(test)]
+    pub fn rows(&self) -> usize {
+        self.rows.len()
     }
 
     /// The text row `index` was painted with, the text being composed
@@ -76,7 +97,21 @@ impl InputPainted {
     pub fn row_text(&self, index: usize) -> Option<&str> {
         self.rows
             .get(index)
-            .map(|(_, layout, _)| layout.text.as_str())
+            .map(|(_, layout, _, _)| layout.text.as_str())
+    }
+
+    /// The bytes of row `index`'s text being composed, shaded.
+    #[cfg(test)]
+    pub fn row_composing(&self, index: usize) -> Option<Range<usize>> {
+        self.rows.get(index).and_then(|row| row.3.clone())
+    }
+
+    /// The right edge of the widest text painted, past its row's left.
+    #[cfg(test)]
+    pub fn widest_text(&self) -> f32 {
+        (self.rows.iter())
+            .map(|([left, ..], layout, _, _)| left + layout.width)
+            .fold(0.0, f32::max)
     }
 
     /// Where the caret was painted, for the input method's window: its
@@ -112,7 +147,9 @@ pub fn paint(pen: &mut InputPen<'_>, canvas: &InputCanvas<'_>, out: &mut Layers)
         let frame = [left, y, right, y + space.cell_h];
         let laid = paint_row(pen, canvas, (index, row, empty), frame, &mut drawn);
         painted.caret = laid.1.or(painted.caret);
-        painted.rows.push((frame, laid.0, row.start));
+        painted
+            .rows
+            .push((frame, laid.0, row.start, row.composing.clone()));
     }
     for thumb in canvas.thumbs {
         thumbnail(pen, thumb, &mut drawn);
@@ -135,80 +172,34 @@ fn paint_row(
     [left, y, right, bottom]: [f32; 4],
     drawn: &mut Layers,
 ) -> (Arc<RichLayout>, Option<(f32, f32, f32)>) {
-    let caret = canvas.input.caret.filter(|(at, _)| *at == index);
-    let preedit = canvas.preedit.filter(|_| caret.is_some());
+    let caret_byte = (canvas.input.caret)
+        .filter(|(at, _)| *at == index)
+        .map(|(_, byte)| byte);
     let text = pen.colors.text;
     let mut spans: Vec<RichSpan<'_>> = (row.spans.iter())
         .map(|span| plain(&span.text, SANS, ChatColors::term(span.style.fg, text)))
         .collect();
-    let mut chips = row.chips.clone();
-    let mut caret_byte = caret.map(|(_, byte)| byte);
-    if let (Some(preedit), Some(byte)) = (preedit, caret_byte) {
-        spans = with_preedit(&spans, byte, &preedit.text, text);
-        let added = preedit.text.len();
-        for chip in chips.iter_mut().filter(|chip| chip.start >= byte) {
-            *chip = chip.start + added..chip.end + added;
-        }
-        chips.push(byte..byte + added);
-        // Some input methods put their caret past the text they compose.
-        let cursor = preedit.cursor.map_or(added, |at| clamp(&preedit.text, at));
-        caret_byte = Some(byte + cursor);
-    }
+    // What an input method composes is shaded like a chip.
+    let chips = row.chips.iter().chain(&row.composing);
     let placeholder = canvas.input.placeholder.as_ref();
-    if let Some(placeholder) = placeholder.filter(|_| empty && index == 0 && preedit.is_none()) {
+    if let Some(placeholder) = placeholder.filter(|_| empty && index == 0) {
         spans = vec![plain(placeholder, SANS, pen.colors.muted)];
     }
     let layout = lay(pen, index, &spans, Spacing::of(&pen.metrics));
     let origin = Point::new(left, y);
-    for chip in &chips {
+    for chip in chips {
         shade(&layout, chip.clone(), origin, pen.colors.surface, drawn);
     }
     pen.text.write_rich(&mut drawn.over, &layout, origin);
-    // Text composed past the row's end is cut there; the caret, and the
-    // input method's window with it, stays in the box.
+    // The App wraps the text before the box's edge; the caret, and the
+    // input method's window with it, stays in the box whatever comes.
     let inside = |x: f32| x.min(right - 2.0).max(left);
     let caret = caret_byte.map(|byte| (inside(left + layout.caret(byte).1).round(), y, bottom - y));
-    if let Some((x, _, _)) = caret.filter(|_| canvas.caret_on || preedit.is_some()) {
+    if let Some((x, _, _)) = caret.filter(|_| canvas.caret_on || canvas.composing) {
         let bar = Quad::solid(x, y + 2.0, x + 2.0, bottom - 2.0, pen.colors.fg);
         drawn.over.extend(bar);
     }
     (layout, caret)
-}
-
-/// `spans` with `preedit` set in at byte `at` of their text.
-fn with_preedit<'s>(
-    spans: &[RichSpan<'s>],
-    at: usize,
-    preedit: &'s str,
-    color: [u8; 4],
-) -> Vec<RichSpan<'s>> {
-    let mut out = Vec::with_capacity(spans.len() + 2);
-    let mut start = 0;
-    let mut placed = false;
-    for span in spans {
-        let end = start + span.text.len();
-        if !placed && at >= start && at <= end {
-            let cut = clamp(span.text, at - start);
-            let (before, after) = span.text.split_at(cut);
-            out.extend((!before.is_empty()).then_some(RichSpan {
-                text: before,
-                ..*span
-            }));
-            out.push(plain(preedit, SANS, color));
-            out.extend((!after.is_empty()).then_some(RichSpan {
-                text: after,
-                ..*span
-            }));
-            placed = true;
-        } else {
-            out.push(*span);
-        }
-        start = end;
-    }
-    if !placed {
-        out.push(plain(preedit, SANS, color));
-    }
-    out
 }
 
 /// Row `index` laid out on one line, kept while it reads the same.

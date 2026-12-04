@@ -17,7 +17,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SCREEN = (1600, 1000)
+# The X11 screen; IME_CHECK_SCREEN=WxH changes it, for instance to
+# leave the input method little room under the input.
+SCREEN = tuple(int(n) for n in os.environ.get("IME_CHECK_SCREEN", "1600x1000").split("x"))
 LOCALE = "en_US.UTF-8"
 
 # Mozc starts in direct (Latin) input under ibus unless told otherwise.
@@ -292,7 +294,7 @@ class Session:
             AURA_DESKTOP_DEMO_TRANSCRIPT=str(self.transcript),
             AURA_DESKTOP_NATIVE_CHAT="1" if self.plan.chat == "native" else "0",
             AURA_HOME=str(Path(self.env["HOME"]) / ".aura"),
-            RUST_LOG="aura_desktop=info,winit=info",
+            RUST_LOG=os.environ.get("IME_CHECK_RUST_LOG", "aura_desktop=info,winit=info"),
         )
         if self.plan.display == "x11":
             env.pop("WAYLAND_DISPLAY", None)

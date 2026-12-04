@@ -25,11 +25,17 @@ impl Shell {
     }
 
     /// The window's text as it reads: the grid's rows, then what the
-    /// chat painted of the conversation on screen, a line per text.
+    /// chat painted of the conversation on screen, a line per text, then
+    /// each row of the input as painted.
     pub fn shown_text(&self) -> String {
         let mut out = self.text();
         if let Some(view) = self.tabs.front().tui.chat_view() {
             out.push_str(&self.painter.chat().shown_text(&view.doc));
+        }
+        let input = self.painter.chat().input();
+        for row in (0..input.rows()).filter_map(|index| input.row_text(index)) {
+            out.push_str(row);
+            out.push('\n');
         }
         out
     }
@@ -113,6 +119,15 @@ impl Stage {
     pub fn pass(&mut self, time: Duration) {
         self.now += time;
         self.shell.advance(self.now);
+    }
+
+    /// Block until the thumbnails asked for are decoded and draw the
+    /// frame that takes them, so a test sees them painted without sleeping.
+    pub fn land_thumbnails(&mut self) {
+        self.shell.painter.chat_mut().wait_for_thumbnails();
+        self.shell.dirty = true;
+        self.shell.frame(self.now);
+        assert!(!self.shell.painter.chat().waiting(), "none asked again");
     }
 }
 
@@ -215,7 +230,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         fold: None,
         chat: super::refresh::chat_of(
             shell.tabs.front(),
-            shell.chat_inputs(shell.ime.preedit.as_ref()),
+            shell.chat_inputs(shell.ime.preedit.is_some()),
         ),
     };
     let mut pixels = Vec::new();

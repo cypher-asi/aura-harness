@@ -529,9 +529,13 @@ the reason is given.
     failed chips are unchanged, as they were the App's already; tests
     cover the `+`, the ✕ hover and click, the attach-path prompt, a
     dropped file's chip and a waiting image's thumbnail with the native
-    input on. The terminal draws its input as before.
+    input on. The terminal app draws its input as before. At first the
+    input was handed over only beside a conversation; since decision 26
+    it is handed over in every state of a hosted chat and on the
+    TERMINAL tab.
 20. **IME (phase 9b).** The window allows an input method only while
-    the input is drawn natively and keeps its candidate window under the
+    the input is drawn natively (in every chat state and on the
+    TERMINAL tab since decision 26) and keeps its candidate window under the
     caret (`shell/window/ime.rs`). Text being composed is drawn at the
     caret, shaded like a chip, and never reaches the App; while it is
     being composed, keys are the input method's and the window does not
@@ -601,7 +605,8 @@ the reason is given.
     clears the echo. A preedit caret past its text, or inside a
     character, is clamped to it, and the caret (with the candidate
     window) is kept inside its row however long the preedit grows.
-    The text past the row's end is cut until it is committed. X11
+    The text past the row's end was cut until it was committed (fixed
+    since, below). X11
     takes only a spot for the candidate window and puts the window's
     top there, so it is given the caret's bottom; Windows and Wayland
     get the caret's rectangle (`ImeState::requests`, now worked out
@@ -610,6 +615,15 @@ the reason is given.
     A commit forwards the App's events and restarts the caret's blink,
     as a key does. What's left for real machines is in
     [`desktop-native-chat-ime-checklist.md`](desktop-native-chat-ime-checklist.md).
+    The real input method run then found three bugs, since fixed
+    ([`desktop-native-chat-ime.md`](desktop-native-chat-ime.md),
+    section 8): ibus's silent cancel (an unanswered Escape ends the
+    composition, a committed `\r` is Enter, and ibus is started afresh
+    after a cancel and each commit), X11's spot (the caret's bottom, its
+    top only where nothing fits under it), and the cut-off long
+    composition, which the App now wraps with the typed text
+    (`App::set_input_composing`, `InputRow::composing`) instead of the
+    caret's row holding it all.
 25. **The grid's chat removed.** The desktop no longer has a way back
     to the grid's chat: `AURA_DESKTOP_NATIVE_CHAT`, `chat::enabled`,
     `shell::Options::native_chat` and `tab::Settings::native_chat` are
@@ -630,9 +644,11 @@ the reason is given.
     - Tests that only looked for the conversation's words read them
       from what the chat painted on screen (`Shell::shown_text`, from
       `ChatPainter::shown_text`), and the queue and to-do `Show less`
-      tests run once, with the chat hosted. Two IME tests that turned
-      the hosting off to take the input box away now empty the chat
-      instead.
+      tests run once, with the chat hosted, as does RUS282's
+      `todo_rows_open_agent` test (a channel's to-do row opens its
+      member), which landed checking both chats. Two IME tests that
+      turned the hosting off to take the input box away now empty the
+      chat instead.
     - Painting a frame afresh in the tests paints the chat too
       (`refresh::chat_of`). The streaming test compares the grid's kept
       rows outside the chat's body; with the body in, the kept frame
@@ -657,10 +673,41 @@ the reason is given.
     is never hosted; the native chat's scrolling uses `Glide` and
     `App::chat_scroll` (decision 14). `App::set_host_chat` stays, off
     by default, for the terminal, which draws its chat in cells. The
-    App still hands the input box over only with a conversation, so
-    with an empty, loading or welcome chat, and on the TERMINAL tab,
-    the grid draws the input and the window allows no input method:
-    the first message of a new chat cannot be typed through one yet.
+    App then still handed the input box over only with a conversation,
+    so the first message of a new chat could not be typed through an
+    input method; decision 26 fixed that.
+
+26. **Native input in every chat state.** The input was handed over,
+    and an input method allowed, only beside a conversation: a chat
+    with no messages, one waiting for its history, an empty channel's
+    welcome, an app with nothing to show and the TERMINAL tab's prompt
+    left the input in the grid's cells, which take no input method, so a first
+    message could not be composed through ibus, fcitx5 or the Windows
+    IME, and an image attached there showed blank cells where its
+    thumbnail goes. Now `render_input` hands the input over whenever the
+    chat is hosted, and the terminal's inline prompt
+    (`renderer/input/inline.rs`) does too; its prompt (`[u@h d]$`)
+    stays in the grid's cells as the box's `+` and stop button do.
+    `App::take_chat_marks` takes the input's and the thumbnails' clip
+    with no conversation on screen. On the desktop `ChatCanvas::view` is
+    an `Option`, so the painter paints the input alone, keeping its laid
+    out blocks for when the conversation comes back, and
+    `ChatPainter::forget_frame` drops the input painted in an earlier
+    frame once nothing of the chat is painted, so a click or the input
+    method's window never goes where an input was frames ago. The
+    terminal's prompt is set in the chat's prose face (Inter) as the
+    box's text is; a monospace face for shell commands is a possible
+    follow-up. Tests: `terminal/app/host_chat/states_tests.rs` (each
+    state hands its input over and wraps a composition in it; with the
+    hosting off, as in the terminal app, the grid draws it) and
+    `desktop/shell/window/ime/tests/states.rs` (the first message
+    composed, committed once and sent in each state; the terminal's
+    prompt composes; a cancel leaves nothing; no caret is left for the
+    input method once the input is no longer native). An emptied chat
+    keeps its native input now, so the two IME tests that emptied it to
+    take the input away (decision 25) turn the hosting off again, and
+    the tests that read typed text from the screen read the input as
+    painted (`Shell::shown_text`).
 
 ## 7. Progress
 
@@ -679,3 +726,4 @@ the reason is given.
 | 10 | Landed: the native chat on by default with the grid's for one release (decision 21), then the grid's chat and its switch removed, the hosted chat's pixel scrolling fixed (decision 25). `ProseRow`, `pack_prose` and the `Slide` stay for the plan document, the channel welcome and the TERMINAL tab |
 | Follow-ups | Landed: a URL in a warning is a link alone or in a run of notices (decision 22); groups of steps fold open and shut over a turn with their arrow turning (decision 23); `native_chat_stream_timings` unchanged: 5,950 layouts on the 2,000-line reply as before; p99 16.0 to 16.6 ms against main's 16.6 to 17.7 ms on the same (slower, shared) machine where phase 8 measured 9.5 ms; ten runs on an idle 4-core machine gave main p99 14.4 to 16.6 ms, which led to the change in decision 18 |
 | Column and room | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's; the grid's blank quarter kept under the end (`HostedChat::room`, `breathing_room`); following, the message last sent heads the view with the reply streaming below it still until its end reaches the room, then the end sits on the room's top edge (`desktop/chat/scroll/mod.rs::follow`) |
+| Input in every state | Landed: the input box and the TERMINAL tab's prompt drawn natively, with input methods, in a chat with no messages, one loading, an empty channel's welcome and an app with nothing to show (decision 26) |

@@ -182,14 +182,9 @@ mod tests {
     }
 
     fn wait(thumbs: &mut Thumbs) {
-        for _ in 0..500 {
-            thumbs.take_ready();
-            if !thumbs.waiting() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        panic!("no thumbnail came");
+        thumbs.wait_decoded();
+        thumbs.take_ready();
+        assert!(!thumbs.waiting(), "no thumbnail came");
     }
 
     #[test]

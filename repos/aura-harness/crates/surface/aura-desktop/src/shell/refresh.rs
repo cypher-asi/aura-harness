@@ -56,6 +56,9 @@ impl Shell {
         }
         let (tui, tui_theme) = (&mut tab.tui, &self.tui_theme);
         tui.set_list_pitch(self.metrics.list_pitch());
+        // What the input method composes wraps with the typed text.
+        let preedit = self.ime.preedit.as_ref();
+        tui.set_input_composing(preedit.map(|it| (it.text.as_str(), it.cursor)));
         // This frame shows whatever changed so far.
         tui.take_redraw();
         // Spinners, the working line and aura rings stay put in the cells
@@ -99,7 +102,7 @@ impl Shell {
         self.cursor_shown = self.cursor_on(now);
         self.drawn = now;
         let front = self.tabs.front();
-        let chat = self.chat_inputs(self.ime.preedit.as_ref());
+        let chat = self.chat_inputs(self.ime.preedit.is_some());
         let view = View {
             size: self.window,
             cells: &self.cells,
@@ -139,15 +142,12 @@ impl Shell {
     }
 
     /// What the native chat of the frame last drawn is painted with
-    /// besides the App's view of it, `preedit` being what the input
-    /// method composes.
-    pub(super) fn chat_inputs<'a>(
-        &self,
-        preedit: Option<&'a crate::chat::input::Preedit>,
-    ) -> ChatInputs<'a> {
+    /// besides the App's view of it, `composing` saying whether an input
+    /// method composes (the App wraps its text into the input's rows).
+    pub(super) fn chat_inputs(&self, composing: bool) -> ChatInputs {
         ChatInputs {
             selection: self.chat_selection(),
-            preedit,
+            composing,
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
             caret_on: self.cursor_shown,
@@ -280,20 +280,19 @@ pub(super) fn canvas_of<'a>(
 
 /// What the native chat is painted with besides the App's view of it.
 #[derive(Clone, Copy)]
-pub(super) struct ChatInputs<'a> {
+pub(super) struct ChatInputs {
     selection: Option<(crate::chat::select::Mark, crate::chat::select::Mark)>,
-    preedit: Option<&'a crate::chat::input::Preedit>,
+    composing: bool,
     colors: crate::chat::ChatColors,
     slide: f32,
     caret_on: bool,
     now: Instant,
 }
 
-/// The chat the window draws in `front`, its input included, if any.
-pub(super) fn chat_of<'a>(
-    front: &'a Tab,
-    with: ChatInputs<'a>,
-) -> Option<crate::chat::ChatCanvas<'a>> {
+/// The chat the window draws in `front`, its input included, if any: a
+/// conversation, an input handed over with no conversation on screen
+/// (an empty, loading or welcome chat, the terminal), or both.
+pub(super) fn chat_of(front: &Tab, with: ChatInputs) -> Option<crate::chat::ChatCanvas<'_>> {
     let tui = &front.tui;
     let input = tui
         .hosted_input()
@@ -302,9 +301,10 @@ pub(super) fn chat_of<'a>(
             thumbs: tui.pending_thumbs(),
             clip: tui.input_clip(),
             caret_on: with.caret_on,
-            preedit: with.preedit,
+            composing: with.composing,
         });
-    tui.chat_view().map(|view| crate::chat::ChatCanvas {
+    let view = tui.chat_view();
+    (view.is_some() || input.is_some()).then(|| crate::chat::ChatCanvas {
         view,
         clip: tui.chat_clip(),
         colors: with.colors,
