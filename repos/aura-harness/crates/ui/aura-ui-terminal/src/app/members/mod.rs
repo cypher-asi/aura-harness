@@ -69,9 +69,9 @@ impl RecordsTab {
         }
     }
 
-    /// The tabs' cells in a header bar `width` columns wide, with the open
-    /// tab's count after them. The renderer draws the bar with this layout
-    /// and clicks are mapped back through it.
+    /// The tabs' cells in a header bar `width` columns wide, with room
+    /// after them for POLICIES' permissions. The renderer draws the bar
+    /// with this layout and clicks are mapped back through it.
     #[must_use]
     pub fn layout(width: u16) -> TabLayout<Self> {
         TabLayout::with_info_kept(Self::ALL, Self::label, Self::short_label, width)
