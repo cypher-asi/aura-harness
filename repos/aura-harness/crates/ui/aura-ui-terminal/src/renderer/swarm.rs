@@ -38,6 +38,12 @@ pub(super) fn render_swarm(frame: &mut Frame, area: Rect, app: &mut App, theme: 
     frame.render_widget(block, area);
     clear_chat_layout(app, inner);
     app.refresh_swarm();
+    // A view over the chat covers the swarm: nothing is left for the
+    // front end to draw under it.
+    if app.detail_view().is_some() {
+        app.swarm_mut().set_view(None, false);
+        return;
+    }
     if app.swarm().model().objects.is_empty() {
         app.swarm_mut().set_view(None, false);
         render_empty(frame, inner, "No channel open.", theme);
