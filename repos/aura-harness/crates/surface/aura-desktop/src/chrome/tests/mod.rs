@@ -19,6 +19,8 @@ fn pane(which: Pane, area: Rect, tabs: Vec<PaneTab>) -> PaneChrome {
         closable: false,
         expand: None,
         scope: None,
+        title_style: aura_ui_terminal::TitleStyle::Boxed,
+        plan: false,
     }
 }
 
@@ -411,4 +413,5 @@ fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
 }
 
 mod agents_bar;
+mod chat_header;
 mod icon_buttons;

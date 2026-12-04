@@ -93,8 +93,8 @@ pub enum UiEvent {
     Cancel(String),
 
     /// User asked to send the oldest queued message of the agent with this
-    /// hex id now: its running turn is cancelled and the message runs next,
-    /// ahead of the rest of the queue.
+    /// hex id now: a typed message goes into its running turn if that takes
+    /// input, else the turn is cancelled and the message runs next.
     SendQueuedNow(String),
 
     /// User removed one queued message or command from an agent's queue

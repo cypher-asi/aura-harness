@@ -1,12 +1,14 @@
 //! Handing work and messages to agents: now, into a running turn, or
 //! queued until the agent is free.
 
+use super::agent_events::AgentUi;
 use super::start_work::start_work;
 use super::steering::SteerSource;
 use super::turns::{Prompt, Request, Work};
 use super::{attachments, cloud, gather, hud, LoopState};
 use aura_core_types::AgentId;
 use aura_ui::events::Attachment;
+use aura_ui::UiCommand;
 use tracing::info;
 
 /// Give `text` from `source` to `agent_id`. A harness notice goes into its
@@ -43,8 +45,8 @@ pub(crate) async fn deliver_with_attachments(
         return;
     }
     // A user's message waits its turn in the queue, and the user can send
-    // it now (`UiEvent::SendQueuedNow`). Harness notices still go straight
-    // into the running turn.
+    // it now (`UiEvent::SendQueuedNow`), which puts it into the running
+    // turn ([`send_queued_now`]). Harness notices go straight in.
     if source == SteerSource::Harness && steer(state, agent_id, source, &text).await {
         return;
     }
@@ -189,17 +191,63 @@ fn is_the_users(work: &Work) -> bool {
     }
 }
 
-/// Force the oldest queued work of `agent_id` to run now: the running turn
-/// is cancelled, and `handle_work_done` then starts the front of the queue.
-/// The queue itself is kept, so nothing the user queued is dropped, and
-/// what the stopped turn was asked through its inbox waits for the next
-/// turn that ends well.
+/// Run the oldest queued work of `agent_id` now. A message the user typed
+/// goes straight into its running turn when that still takes input
+/// ([`steer_front`]): it leaves the queue and shows in the chat at once,
+/// and the model reads it before its next call. Other work, or a turn
+/// that takes no input, cancels the running turn, and `handle_work_done`
+/// then starts the front of the queue. The queue itself is kept, so
+/// nothing the user queued is dropped, and what a stopped turn was asked
+/// through its inbox waits for the next turn that ends well.
 pub(super) async fn send_queued_now(state: &mut LoopState<'_>, agent_id: AgentId) {
     if state.queued.len(agent_id) == 0 {
         return;
     }
+    if steer_front(state, agent_id).await {
+        return;
+    }
     if !stop_turn(state, agent_id).await && !state.hub.is_running(agent_id) {
         start_next(state, agent_id).await;
+    }
+}
+
+/// Whether the front of `agent_id`'s queue, a message the user typed,
+/// went into its running turn. It leaves the queue only once the turn
+/// took it, so a turn that no longer takes input leaves the queue as it
+/// was. A message the model never saw runs next, already shown
+/// (`lifecycle::handle_work_done`).
+async fn steer_front(state: &mut LoopState<'_>, agent_id: AgentId) -> bool {
+    let Some((text, shown)) = state.queued.front(agent_id).and_then(steerable_text) else {
+        return false;
+    };
+    let text = text.to_string();
+    if !steer(state, agent_id, SteerSource::User, &text).await {
+        return false;
+    }
+    state.queued.pop_front(agent_id);
+    if !shown {
+        AgentUi::new(state.commands.clone(), agent_id)
+            .send(UiCommand::UserSteered(text))
+            .await;
+    }
+    hud::send_queued(state, agent_id).await;
+    true
+}
+
+/// The text of `work`, and whether the chat shows it already, when it is
+/// a message the user typed that a running turn can take: text only, a
+/// new request, with no context ahead of it.
+fn steerable_text(work: &Work) -> Option<(&str, bool)> {
+    match work {
+        Work::Prompt { prompt, shown }
+            if prompt.mentions
+                && prompt.attachments.is_empty()
+                && prompt.request == Request::New
+                && prompt.preamble.is_none() =>
+        {
+            Some((prompt.text.as_str(), *shown))
+        }
+        _ => None,
     }
 }
 

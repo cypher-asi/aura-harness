@@ -20,6 +20,12 @@
 //! (`aura_ui::design::icon_button_side`), the window title bar's size,
 //! with no border, filled under the pointer as the title bar's boxes are.
 //!
+//! The chat's bar over an agent with a plan has a PLAN box left of the
+//! others at its right end, which opens the plan over the chat. Over a
+//! channel member's chat the member's name has no box: it sits in the
+//! middle of the bar on the accent, in dark text, so CHAT and TERMINAL
+//! keep their place whatever the name.
+//!
 //! The dividers between panels live here too: bands over the gap between
 //! two panels and the border right of it, which drag to move the border.
 //! The border left of the gap stays the panel's: the agents and chat
@@ -34,12 +40,15 @@ mod tabs;
 
 use crate::geom::{Color, Point, Rectangle};
 use crate::grid::{Metrics, Palette};
-use aura_ui_terminal::{Pane, PaneChrome, PaneSplits, PaneTab};
+use aura_ui_terminal::{Pane, PaneChrome, PaneSplits, PaneTab, TitleStyle};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 /// Label characters of padding on each side of a label.
 const SIDE: f32 = 1.0;
+
+/// The label of the box that opens the agent's plan.
+const PLAN: &str = "PLAN";
 
 /// A border between panels that can be dragged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +77,8 @@ pub enum Hit {
     /// The `*` box, which switches a panel's lists between the active
     /// agent's items and the whole project's
     Scope(Pane),
+    /// The PLAN box, which opens the agent's plan over the panel
+    Plan(Pane),
     /// The rest of a title bar
     Bar(Pane),
     Divider(Divider),
@@ -131,6 +142,7 @@ fn unpainted(cell: &ratatui::buffer::Cell) -> bool {
 struct Boxed {
     rect: Rectangle,
     text: String,
+    style: TitleStyle,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -157,6 +169,8 @@ struct BarLayout {
     expand: Option<(Rectangle, bool)>,
     /// The `*` box, and whether it is on
     scope: Option<(Rectangle, bool)>,
+    /// The PLAN box, for bars over an agent with a plan
+    plan: Option<Rectangle>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -271,6 +285,13 @@ impl Chrome {
     pub fn scope_box(&self, pane: Pane) -> Option<Rectangle> {
         let bar = self.layout.bars.iter().find(|bar| bar.pane == pane)?;
         bar.scope.map(|(rect, _)| rect)
+    }
+
+    /// The PLAN box of `pane`'s bar, if it is drawn.
+    #[cfg(test)]
+    pub fn plan_box(&self, pane: Pane) -> Option<Rectangle> {
+        let bar = self.layout.bars.iter().find(|bar| bar.pane == pane)?;
+        bar.plan
     }
 
     /// The middle of the band of `divider`, if there is one.
