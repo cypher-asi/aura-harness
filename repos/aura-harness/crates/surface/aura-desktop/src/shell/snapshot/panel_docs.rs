@@ -1,6 +1,7 @@
 //! The side panels' info documents, POLICIES, HOST and a channel's INFO,
 //! paint from their views exactly as from the grid: as they come,
-//! scrolled, with a button under the pointer and under an open menu.
+//! scrolled, with a button under the pointer and under an open menu. Their
+//! lines are single-line list rows, as tall as every list's.
 
 use super::fixtures::{agent, seed};
 use super::panels::{band_of, on_row, same_both_ways, view_of};
@@ -12,7 +13,7 @@ use aura_ui::host::{HostAction, HostFact, HostLink, HostSection, HostView, Place
 use aura_ui::{ApprovalLevel, PermissionMode};
 use aura_ui_terminal::components::InfoBlock;
 use aura_ui_terminal::view::DocView;
-use aura_ui_terminal::{AgentsTab, PaneTab, RecordsTab, SidePanelTab};
+use aura_ui_terminal::{AgentsTab, ListBand, PaneTab, RecordsTab, SidePanelTab};
 use winit::event::{MouseButton, MouseScrollDelta};
 
 const POLICIES: PaneTab = PaneTab::Records(RecordsTab::Policies);
@@ -29,6 +30,17 @@ fn open(h: &mut Stage, tab: PaneTab) {
 fn document(h: &Stage, tab: PaneTab) -> DocView {
     let view = view_of(h, tab);
     view.document().expect("the tab shows a document").clone()
+}
+
+/// `band`'s rows are single-line list rows, as every side panel's lists
+/// have: taller than a grid row, a heading as tall as a line.
+fn assert_single_line_rows(h: &Stage, band: &ListBand, what: &str) {
+    let cell = h.shell.metrics.cell.height;
+    assert!(f32::from(band.tall) > cell, "{what}: {band:?} is not flat");
+    assert_eq!(
+        band.single, band.tall,
+        "{what}: a heading is a line's height"
+    );
 }
 
 /// Turn the wheel down `notches` over the document `tab` shows.
@@ -143,6 +155,11 @@ fn policies_paint_from_their_view_as_from_the_grid_as_they_scroll() {
     h.apply([UiCommand::SetPolicies(policies())]);
     open(&mut h, POLICIES);
     same_both_ways("docs-policies", &mut h);
+    let band = band_of(
+        h.shell.tabs.front().tui.list_bands(),
+        &view_of(&h, POLICIES),
+    );
+    assert_single_line_rows(&h, band.expect("POLICIES' band"), "POLICIES");
 
     wheel_down(&mut h, POLICIES, 3);
     assert_ne!(document(&h, POLICIES).first, 0, "the wheel scrolled it");
@@ -194,6 +211,8 @@ fn host_paints_from_its_view_scrolled_to_its_buttons_and_under_the_pointer() {
     h.apply([UiCommand::SetHost(Box::new(host()))]);
     open(&mut h, HOST);
     same_both_ways("docs-host", &mut h);
+    let band = band_of(h.shell.tabs.front().tui.list_bands(), &view_of(&h, HOST));
+    assert_single_line_rows(&h, band.expect("HOST's band"), "HOST");
 
     wheel_down(&mut h, HOST, 40);
     assert_ne!(document(&h, HOST).first, 0, "the wheel scrolled it");
@@ -241,7 +260,7 @@ fn a_channels_info_paints_from_its_view_and_its_menu_from_the_grid() {
     let view = view_of(&h, INFO);
     let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
     let band = band.expect("INFO is recorded as a band");
-    assert_eq!(f32::from(band.tall), h.shell.metrics.cell.height, "flat");
+    assert_single_line_rows(&h, band, "INFO");
     assert!(
         band.rows.clone().any(|y| band.covered(y).next().is_some()),
         "the channel's menu is over INFO"

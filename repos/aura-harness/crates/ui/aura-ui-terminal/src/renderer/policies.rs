@@ -33,11 +33,14 @@ pub(super) fn render_policies(
     app: &mut App,
     theme: &Theme,
 ) {
-    let Some(view) = app.policies() else {
+    if app.policies().is_none() {
         render_empty(frame, inner, "No kernel open for this agent.", theme);
         return;
+    }
+    let body = Body::document(app, area, inner);
+    let Some(view) = app.policies() else {
+        return;
     };
-    let body = Body::new(area, inner);
     let (lines, doc) = policy_doc(view, body.text_width(), theme);
     let first = app.sync_policies_scroll(lines.len(), body.visible());
     app.set_document_rows(Pane::Records, body.rows(), first);

@@ -123,6 +123,12 @@ These were open questions, settled here. Change them here first.
   panel exactly; the pinned row reaches the bottom border's stroke, or
   the panel's foot with the borders off. Headings keep their capitals:
   their label is already the items' size.
+- A side panel's info document (POLICIES, HOST, an empty QUEUE's note)
+  and a channel's INFO are single-line list rows on the desktop: each
+  section header and line is as tall as a CHANNELS row, never the grid's
+  own row height. Wrapped prose gets a row a line, so one panel never
+  mixes two pitches. Only REPO's filter strip, chips rather than headers
+  or items, stays a grid row tall.
 - Plain and foldable headings start their label at `NAME_COLUMN`. Plain
   headings leave the icon column blank.
 - A label with nothing after it may run to the border, as a name does.
