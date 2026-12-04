@@ -438,8 +438,9 @@ These were open questions, settled here. Change them here first.
   dialog's frame: centred, closable, Esc closes it. It is the first
   modal with links in it: it records their places when drawn and
   `modal_mouse` lights and follows them, and a drag over its body
-  selects its text. A testing entry's `Live run` links to the merge
-  runner panel instead of drawing the live run again.
+  selects its text. A testing entry's `Live run` opens the entry panel
+  over the chat on it (`open_merge_entry`, the live run view) instead of
+  drawing the live run again.
 - QUEUE's order (RUS387): newest queued first, the higher id on a
   tie, in the hub's view and again in the app (`newest_queued_first`),
   days by queue day, so the list never reshuffles. IN FLIGHT, `waits
