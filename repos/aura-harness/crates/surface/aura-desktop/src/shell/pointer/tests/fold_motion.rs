@@ -11,19 +11,21 @@ use aura_ui::events::{AgentSummary, ChannelSummary, QueuedItemView, TodoState, T
 use aura_ui_terminal::{AgentsTab, SidePanelTab};
 use ratatui::layout::Rect;
 
-/// What a probe saw at the four moments of a fold.
+/// What a probe saw at the four moments of a fold, and whether the one
+/// fold motion was running a third of the way in and once `FOLD` was over.
 #[derive(Debug)]
-struct Seen {
+pub(super) struct Seen {
     before: Vec<i32>,
     landed: Vec<i32>,
     middle: Vec<i32>,
     after: Vec<i32>,
+    pub(super) moving: [bool; 2],
 }
 
 impl Seen {
     /// Fails unless the rows moved smoothly: still as the click lands,
     /// part way after a third of `FOLD`, and settled somewhere new.
-    fn assert_smooth(&self, label: &str) {
+    pub(super) fn assert_smooth(&self, label: &str) {
         // A row painted at another height than it was centres its text to
         // the nearest pixel, so the text may sit a pixel off.
         let near = |a: &[i32], b: &[i32]| {
@@ -45,17 +47,18 @@ impl Seen {
 }
 
 /// The top pixel row of every glyph painted in the first three columns
-/// of the names and labels inside `area`'s columns and rows, sorted:
-/// where the rows a fold moves are. The icon column and the buttons at
-/// a row's end are left out, so a chevron turning or a button lit under
-/// the pointer is no move.
+/// of the names and labels inside `area`'s columns and rows, `skip`
+/// columns past where names start (past a tree's guides), sorted: where
+/// the rows a fold moves are. The icon column and the buttons at a row's
+/// end are left out, so a chevron turning or a button lit under the
+/// pointer is no move.
 #[allow(clippy::cast_precision_loss)]
-fn painted(stage: &Stage, area: Rect) -> Vec<i32> {
+fn painted(stage: &Stage, area: Rect, skip: u16) -> Vec<i32> {
     let shell = &stage.shell;
     let metrics = shell.metrics;
     let origin = metrics.origin(shell.grid_area(), shell.cols);
     let bar = crate::tab_bar::height(&metrics);
-    let name = area.x + 1 + u16::try_from(aura_ui::design::NAME_COLUMN).unwrap_or(4);
+    let name = area.x + 1 + u16::try_from(aura_ui::design::NAME_COLUMN).unwrap_or(4) + skip;
     let left = origin.x + f32::from(name) * metrics.cell.width;
     let right = left + 3.0 * metrics.cell.width;
     let top = bar + origin.y + f32::from(area.y) * metrics.cell.height;
@@ -76,32 +79,40 @@ fn painted(stage: &Stage, area: Rect) -> Vec<i32> {
 
 /// Click grid cell `at`, then read `area` before the click, as it lands,
 /// a third of `FOLD` on and once `FOLD` is over.
-fn fold_at(stage: &mut Stage, at: Position, area: Rect) -> Seen {
+pub(super) fn fold_at(stage: &mut Stage, at: Position, area: Rect) -> Seen {
+    fold_at_past(stage, at, area, 0)
+}
+
+/// [`fold_at`], reading the names `skip` columns past where they start.
+pub(super) fn fold_at_past(stage: &mut Stage, at: Position, area: Rect, skip: u16) -> Seen {
     stage.shell.pointer_moved(cell_point(stage, at.x, at.y));
     stage.draw();
-    let before = painted(stage, area);
+    let before = painted(stage, area, skip);
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();
-    let landed = painted(stage, area);
+    let landed = painted(stage, area, skip);
     stage.now += FOLD / 3;
     stage.draw();
-    let middle = painted(stage, area);
+    let middle = painted(stage, area, skip);
+    let moving_middle = stage.shell.pointer.turning.motion().is_some();
     stage.now += FOLD;
     stage.draw();
-    let after = painted(stage, area);
+    let after = painted(stage, area, skip);
+    let moving_after = stage.shell.pointer.turning.motion().is_some();
     Seen {
         before,
         landed,
         middle,
         after,
+        moving: [moving_middle, moving_after],
     }
 }
 
 /// The columns of panel `pane`, from under its title bar to the grid's
 /// last row: the drawers sit under the chat's body, in its column. The
 /// title bar is the panel's chrome, which no fold moves.
-fn pane_area(stage: &Stage, pane: Pane) -> Rect {
+pub(super) fn pane_area(stage: &Stage, pane: Pane) -> Rect {
     let tui = &stage.shell.tabs.front().tui;
     let chrome = tui.pane_chrome().iter().find(|c| c.pane == pane);
     let chrome = chrome.expect("the panel is drawn");
@@ -114,7 +125,7 @@ fn pane_area(stage: &Stage, pane: Pane) -> Rect {
 }
 
 /// The cell `label` starts in, the last time it is on its row.
-fn label_cell(stage: &Stage, label: &str) -> Position {
+pub(super) fn label_cell(stage: &Stage, label: &str) -> Position {
     let row = row_of(stage, label);
     let text = stage.shell.text();
     let line = text.lines().nth(usize::from(row)).unwrap_or_default();
@@ -136,7 +147,7 @@ fn member(id: &str, archived_at_ms: Option<u64>) -> AgentSummary {
 
 /// A channel with two members at work and `archived` archived, one a
 /// day from today back.
-fn channel(archived: u64) -> ChannelSummary {
+pub(super) fn channel(archived: u64) -> ChannelSummary {
     let today = aura_core_types::time::now_ms();
     let day = 24 * 60 * 60 * 1000;
     ChannelSummary {
@@ -152,7 +163,7 @@ fn channel(archived: u64) -> ChannelSummary {
 }
 
 /// `channel`, open, its side panel on `tab`.
-fn channel_stage(tab: SidePanelTab, channel: ChannelSummary) -> Stage {
+pub(super) fn channel_stage(tab: SidePanelTab, channel: ChannelSummary) -> Stage {
     let mut stage = stage();
     stage
         .shell

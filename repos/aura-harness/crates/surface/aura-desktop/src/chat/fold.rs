@@ -4,8 +4,8 @@
 //! A click on a group's row asks the App to open or close it, and the
 //! App draws the group's rows anew at their other length in the next
 //! frame. Instead of switching at once, the block grows or shrinks to its
-//! new height over [`TURN`], easing out as the grid's chevrons do, and
-//! the blocks around it move with it:
+//! new height with the one fold motion ([`FoldMotion`]), as the grid's
+//! chevrons do, and the blocks around it move with it:
 //!
 //! - opening, the new rows are cut to the height reached so far;
 //! - closing, the rows going are kept as they were painted before the
@@ -23,9 +23,9 @@
 use super::block::{Painted, Pen};
 use super::hits::{hit_in, ChatHit, Spot};
 use crate::geom::Point;
-use crate::paint::{eased, TURN};
 use crate::scene::{Layers, Quad};
 use crate::shapes::{self, ChevronFace};
+use aura_ui::design::FoldMotion;
 use aura_ui_terminal::view::chat::{ChatBlock, Element};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -49,7 +49,7 @@ struct Arrow {
 #[derive(Debug)]
 struct Folding {
     block: u64,
-    started: Instant,
+    motion: FoldMotion,
     /// The block as painted before the click, and what the pointer
     /// reaches in it
     before: Painted,
@@ -61,23 +61,19 @@ struct Folding {
 }
 
 impl Folding {
-    fn along(&self, now: Instant) -> f32 {
-        eased(now.saturating_duration_since(self.started))
-    }
-
     fn running(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.started) < TURN
+        self.motion.running(now)
     }
 
     /// Its height at `now`, on its way to `to`.
     fn height(&self, to: f32, now: Instant) -> f32 {
-        self.from + (to - self.from) * self.along(now)
+        self.motion.between(self.from, to, now)
     }
 
     /// How far round its arrow is at `now`.
     fn degrees(&self, now: Instant) -> f32 {
         let (from, to) = self.degrees;
-        from + (to - from) * self.along(now)
+        self.motion.between(from, to, now)
     }
 
     /// What the pointer reaches `y` below the block's top at `now`, the
@@ -140,7 +136,7 @@ impl Folds {
         let start = under_way.map_or(if opens { 0.0 } else { 90.0 }, |f| f.degrees(now));
         self.running = Some(Folding {
             block: block.id,
-            started: now,
+            motion: FoldMotion::starting(now),
             before: old,
             from,
             degrees: (start, if opens { 90.0 } else { 0.0 }),

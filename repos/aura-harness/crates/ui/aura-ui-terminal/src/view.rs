@@ -17,11 +17,12 @@
 
 use crate::app::content_runs_in;
 use crate::components::{
-    fold_state, mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading, SearchField,
+    mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading, SearchField,
 };
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
 use crate::{ContentRun, FoldRow, PaneTab, Theme};
+use aura_ui::icon::Icon;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
@@ -364,9 +365,11 @@ impl ListView {
 
     /// The collapsible rows among the first `height` lines, from the top
     /// of the rows on screen: each foldable heading at its title's line,
-    /// and each item whose icon is the fold chevron, with what it reads
-    /// and whether it is open. A front end animates these opening and
-    /// closing ([`crate::FoldControl`]).
+    /// each item whose icon is the fold chevron, each heading item (a
+    /// project over its agents) and each item with a fold arrow after its
+    /// name (a benchmark), with what it reads and whether it is open. A
+    /// front end animates these opening and closing
+    /// ([`crate::FoldControl`]).
     #[must_use]
     pub fn fold_rows(&self, height: usize) -> Vec<FoldRow> {
         let mut folds = Vec::new();
@@ -380,14 +383,23 @@ impl ListView {
                     let title = line + usize::from(heading.gap == HeadingGap::Above);
                     (title, heading.label.clone(), open)
                 }),
-                ListRow::Item(item) => {
-                    fold_state(&item.icon).map(|open| (line, item.name.clone(), open))
-                }
+                ListRow::Item(item) => item_fold(item).map(|open| (line, item.name.clone(), open)),
                 ListRow::Record(_) | ListRow::Blank | ListRow::Mail(_) | ListRow::Lines(_) => None,
             };
             if let Some((at, label, open)) = fold.filter(|(at, ..)| *at < height) {
-                if let Ok(line) = u16::try_from(at) {
-                    folds.push(FoldRow { line, label, open });
+                // A heading's title is one line; an item is clicked on any
+                // of its lines.
+                let lines = match row {
+                    ListRow::Item(_) => row.height(),
+                    _ => 1,
+                };
+                if let (Ok(line), Ok(lines)) = (u16::try_from(at), u16::try_from(lines)) {
+                    folds.push(FoldRow {
+                        line,
+                        label,
+                        open,
+                        lines,
+                    });
                 }
             }
             line += row.height();
@@ -400,6 +412,27 @@ impl ListView {
     pub fn pinned_line(&self, width: u16, theme: &Theme) -> Option<Line<'static>> {
         let item = self.pinned.as_ref()?;
         Some(item.line(usize::from(width), theme))
+    }
+}
+
+/// Whether `item` folds what hangs under it, and then whether it is
+/// open: by its fold chevron, the shared one or the same icon padded to
+/// the icon column, as PROJECTS' and ARCHIVE's agents draw it; as a heading item, open under the open folder and folded
+/// under anything else (the folder, or the spinner of agents at work
+/// under it); or by the `▸`/`▾` arrow after its name.
+fn item_fold(item: &ListItem) -> Option<bool> {
+    let glyph = item.icon.glyph().trim_end();
+    let is = |icon: Icon| glyph == icon.glyph(true) || glyph == icon.glyph(false);
+    if is(Icon::FoldOpen) || is(Icon::FoldClosed) {
+        return Some(is(Icon::FoldOpen));
+    }
+    if item.heading {
+        return Some(is(Icon::FolderOpen));
+    }
+    match item.badge.as_ref().map(|badge| badge.text.trim()) {
+        Some("▾") => Some(true),
+        Some("▸") => Some(false),
+        _ => None,
     }
 }
 
