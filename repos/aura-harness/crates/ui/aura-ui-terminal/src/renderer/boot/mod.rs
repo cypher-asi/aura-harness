@@ -10,8 +10,8 @@ use super::text::{display_width, wrap_words};
 use super::MoreRows;
 use crate::app::{CodeCopyHit, CopyText};
 use crate::components::{
-    boot_duration as duration, copy_button, wait_clock, BootConsole, BootStep, BootWait,
-    MoreSection,
+    boot_duration as duration, wait_clock, BootConsole, BootStep, BootWait, IconView, MoreSection,
+    CODE_COPY,
 };
 use crate::events::BootStageState;
 use crate::Theme;
@@ -42,7 +42,7 @@ const QUIET_WARN_MS: u64 = 60_000;
 /// The copy button on `console`'s header, drawn `width` columns wide.
 pub(super) fn boot_copy(console: &BootConsole, width: usize) -> Option<CodeCopyHit> {
     // The button takes the same columns whether its icon is hosted.
-    let button = display_width(&copy_button(false));
+    let button = CODE_COPY.width();
     (width >= MIN_COPY_WIDTH).then(|| CodeCopyHit {
         line: 0,
         x: u16::try_from(width - button).unwrap_or(0),
@@ -75,19 +75,17 @@ fn header_line(
     (width, hosted): (usize, bool),
     theme: &Theme,
 ) -> Line<'static> {
-    let header = header(console, expanded, spinner, theme);
+    let header = header(console, (expanded, hosted), spinner, theme);
     if width < MIN_COPY_WIDTH {
         return clip(header, width);
     }
-    let button = copy_button(hosted);
-    let room = width - display_width(&button);
+    let room = width - CODE_COPY.width();
     let mut header = clip(header, room - 1);
     let pad = room - header.width();
     header.spans.push(Span::raw(" ".repeat(pad)));
-    header.spans.push(Span::styled(
-        button,
-        Style::default().fg(theme.colors.muted),
-    ));
+    header
+        .spans
+        .push(CODE_COPY.span(theme, hosted, Style::default()));
     header
 }
 
@@ -192,7 +190,12 @@ pub(super) fn boot_lines(
     (lines, more)
 }
 
-fn header(console: &BootConsole, expanded: bool, spinner: &str, theme: &Theme) -> Line<'static> {
+fn header(
+    console: &BootConsole,
+    (expanded, hosted): (bool, bool),
+    spinner: &str,
+    theme: &Theme,
+) -> Line<'static> {
     let faint = Style::default().fg(theme.colors.faint);
     let mut spans: Vec<Span<'static>> = Vec::new();
     match &console.outcome {
@@ -201,10 +204,9 @@ fn header(console: &BootConsole, expanded: bool, spinner: &str, theme: &Theme) -
             Style::default().fg(theme.colors.success),
         )),
         Some(outcome) => {
-            spans.push(Span::styled(
-                format!("{INDENT}{} ", if expanded { "▾" } else { "▸" }),
-                faint,
-            ));
+            let chevron = IconView::chevron(expanded, theme.colors.faint);
+            spans.push(Span::styled(INDENT, faint));
+            spans.push(chevron.span(hosted, Style::default()));
             spans.push(if outcome.ok {
                 Span::styled("✓ ", Style::default().fg(theme.colors.success))
             } else {

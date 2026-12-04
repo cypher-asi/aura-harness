@@ -4,46 +4,37 @@
 //! shares.
 
 use super::*;
+use crate::components::{Button, ButtonContent};
+use crate::design::ButtonSize;
 
-/// Columns of the header's hamburger button: a space, then its glyph in
-/// the header's last column, where the text there always ends.
-const SIDE_TOGGLE_WIDTH: u16 = 2;
-
-/// The hamburger button's glyph. A front end that draws the chrome
-/// leaves the cells blank and draws its own.
-const SIDE_TOGGLE_GLYPH: &str = crate::Icon::Menu.fallback();
+/// The hamburger button that shows or hides the right column, lit while
+/// `hovered`: a small button, its padding the blank before the status
+/// and the blank after its glyph against the header's end. A front end
+/// that draws the chrome leaves the cells blank and draws its own.
+fn side_toggle(hovered: bool) -> Button {
+    Button::new(ButtonContent::Icon(crate::Icon::Menu), ButtonSize::Small).with_hover(hovered)
+}
 
 /// Render the header bar: the title on the left, the sign-in status and
 /// the hamburger button that shows or hides the right column on the right.
 pub(super) fn render_header(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
-    let toggle = (area.width >= 40 && area.height > 0).then(|| {
-        Rect::new(
-            area.right() - SIDE_TOGGLE_WIDTH,
-            area.y,
-            SIDE_TOGGLE_WIDTH,
-            1,
-        )
-    });
+    let button = side_toggle(app.hover() == Some(crate::app::HoverTarget::SideToggle));
+    let width = u16::try_from(button.width()).unwrap_or(u16::MAX);
+    let toggle = (area.width >= 40 && area.height > 0)
+        .then(|| Rect::new(area.right() - width, area.y, width, 1));
     app.set_side_toggle_area(toggle);
     if let Some(cell) = toggle {
         if !app.host_chrome() {
-            let style = if app.hover() == Some(crate::app::HoverTarget::SideToggle) {
-                Style::default()
-                    .bg(theme.colors.surface_hover)
-                    .fg(theme.colors.foreground)
-            } else {
-                Style::default().fg(theme.colors.muted)
-            };
-            let buf = frame.buffer_mut();
-            buf.set_style(cell, style);
-            buf.set_string(cell.x + 1, cell.y, SIDE_TOGGLE_GLYPH, style);
+            let span = button.span(theme, app.host_icons(), Style::default());
+            frame.render_widget(Paragraph::new(span), cell);
         }
     }
-    // The status keeps a column of space from the button.
+    // The button's padding is the column of space the status keeps from
+    // its glyph.
     let area = Rect {
         width: area
             .width
-            .saturating_sub(toggle.map_or(0, |cell| cell.width + 1)),
+            .saturating_sub(toggle.map_or(0, |cell| cell.width)),
         ..area
     };
 

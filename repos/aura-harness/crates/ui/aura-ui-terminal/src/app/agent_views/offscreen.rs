@@ -2,7 +2,7 @@
 //! are applied to its kept view, and what the user should notice about
 //! them is raised as an alert or notification.
 
-use super::is_busy;
+use super::{is_busy, AgentView};
 use crate::app::{App, NotificationType, SidePanelTab};
 use crate::events::{QueuedItemView, TraceNode, UiCommand};
 use crate::renderer::format_elapsed;
@@ -48,6 +48,7 @@ impl App {
     /// for a chat off screen asks for a frame ([`Self::take_redraw`]) only
     /// when it changes something on screen.
     pub(in crate::app) fn process_agent_command(&mut self, agent_id: &str, command: UiCommand) {
+        self.now.heard(agent_id, &command);
         self.queue_alert(agent_id, &command);
         if let UiCommand::SetMode(mode) = &command {
             // The Agents panel marks every agent in plan mode, on screen
@@ -103,7 +104,12 @@ impl App {
     /// Run `command` on the chat of `agent_id`, off screen, swapped in for
     /// the time being, then tell what came of it.
     fn process_offscreen_command(&mut self, agent_id: &str, command: UiCommand, asks: bool) {
-        let mut view = self.switching.views.remove(agent_id).unwrap_or_default();
+        // The view's key goes back with it: no new `String` per command.
+        let (key, mut view) = self
+            .switching
+            .views
+            .remove_entry(agent_id)
+            .unwrap_or_else(|| (agent_id.to_string(), AgentView::default()));
         let state = self.chat_state;
         let parked = std::mem::take(&mut self.notifications);
         let redraw = self.ticks.redraw;
@@ -123,22 +129,23 @@ impl App {
         self.chat_state = state;
         self.swap_chat(&mut view);
         view.busy = busy;
-        self.switching.views.insert(agent_id.to_string(), view);
+        self.switching.views.insert(key, view);
         if !busy {
             self.shed_views(Some(agent_id));
         }
         self.ticks.redraw = redraw;
         self.notifications = parked;
 
-        let name = self.agent_name(agent_id);
+        // The agent's name only for a notice: most commands raise none.
+        let name = || self.agent_name(agent_id);
         let noticed = match produced.current().cloned() {
-            Some((message, kind)) => Some((format!("{name}: {message}"), kind)),
+            Some((message, kind)) => Some((format!("{}: {message}", name()), kind)),
             None if asks => Some((
-                format!("{name} needs your approval; switch to it to answer"),
+                format!("{} needs your approval; switch to it to answer", name()),
                 NotificationType::Warning,
             )),
             None if was_busy && !busy => {
-                Some((format!("{name} finished"), NotificationType::Success))
+                Some((format!("{} finished", name()), NotificationType::Success))
             }
             None => None,
         };
