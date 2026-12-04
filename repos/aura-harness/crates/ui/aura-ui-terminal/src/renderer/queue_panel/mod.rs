@@ -4,13 +4,13 @@
 //! list drawer, drawn as the to-do drawer is (`super::list_drawer`).
 //!
 //! ```text
-//! ├──────────────────────────────────────────────┤
-//! │ ▾  QUEUE  3 queued · 2 from agents  +1 more  —  │
-//! │ ●  RE36 replied: Parser done                  │
-//! │    reply from RE36, Reviewer                  │
-//! │ ●  Fix the footer      → Send Now  ✎  ✕  │
-//! │    your message                               │
-//! ├──────────────────────────────────────────────┤
+//! ├──────────────────────────────────────────────────┤
+//! │ ▾  QUEUE  3 queued · 2 from agents  +1 more   —  │
+//! │ ●  RE36 replied: Parser done                     │
+//! │    reply from RE36, Reviewer                     │
+//! │ ●  Fix the footer              → Send Now  ✎  ✕  │
+//! │    your message                                  │
+//! ├──────────────────────────────────────────────────┤
 //! ```
 //!
 //! The header is the panel's foldable heading, QUEUE
@@ -31,7 +31,7 @@
 //! `+N more` and the wheel show the next entries.
 //!
 //! ```text
-//! │ ▾  QUEUE  10 queued                 +1 more  —  │
+//! │ ▾  QUEUE  10 queued                 +1 more   —  │
 //! │ ●  m1                                            │
 //! │    your message                                  │
 //! │    …                                             │

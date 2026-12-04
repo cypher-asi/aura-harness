@@ -4,10 +4,10 @@
 //! Left to themselves these kill the process outright, and the
 //! background commands its agents started, which lead their own process
 //! groups, run on with nothing to stop them. So the first closes the
-//! window as its close button does, and the session shuts down after
-//! it; a second exits at once, for when that shutdown hangs. So does the
-//! first, when the window had already closed and the shutdown is under
-//! way.
+//! window as the system's close command does, and the session shuts
+//! down after it; a second exits at once, for when that shutdown hangs.
+//! So does the first, when the window had already closed and the
+//! shutdown is under way.
 
 use super::window::Wake;
 

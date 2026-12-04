@@ -91,25 +91,28 @@ impl App {
         else {
             return false;
         };
-        let (text, what) = match text {
-            CopyText::Code(code) => (code.to_string(), "the code"),
-            CopyText::BootLog(id) => {
-                let Some(console) = self
-                    .messages
-                    .iter()
-                    .rev()
-                    .filter_map(|m| m.boot_console())
-                    .find(|console| console.id == id)
-                else {
-                    return true;
-                };
-                (console.transcript(), "the boot log")
-            }
-        };
-        self.select.copy_pending_text = Some(text);
-        self.select.copy_label = Some(what.to_string());
-        self.stamp_copied(CopyKey::ChatCode(line));
+        // A console gone since the frame copies nothing.
+        if let Some((text, what)) = self.copy_text_of(&text) {
+            self.select.copy_pending_text = Some(text);
+            self.select.copy_label = Some(what.to_string());
+            self.stamp_copied(CopyKey::ChatCode(line));
+        }
         true
+    }
+
+    /// What a chat copy button copying `text` puts on the clipboard, and
+    /// what that is for the notice; `None` for a boot console no longer
+    /// in the chat.
+    pub(super) fn copy_text_of(&self, text: &CopyText) -> Option<(String, &'static str)> {
+        match text {
+            CopyText::Code(code) => Some((code.to_string(), "the code")),
+            CopyText::BootLog(id) => {
+                let console = (self.messages.iter().rev())
+                    .filter_map(|m| m.boot_console())
+                    .find(|console| &console.id == id)?;
+                Some((console.transcript(), "the boot log"))
+            }
+        }
     }
 
     /// Open or close the group of steps, the step or the to-do checklist

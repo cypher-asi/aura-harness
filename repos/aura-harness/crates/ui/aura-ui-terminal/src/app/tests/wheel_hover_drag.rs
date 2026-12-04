@@ -199,8 +199,7 @@ fn a_selection_dragged_past_a_panel_that_fits_does_not_scroll_it() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _rx) = app(true);
     fill_side(&mut app, SidePanelTab::ChannelInfo, dir.path());
-    // Its members folded, INFO fits.
-    app.toggle_channel_info(crate::app::InfoSection::Members);
+    // It lists no members, so INFO fits however many the channel has.
     draw(&mut app);
     let (rows, first) = app.areas.side_document.expect("INFO is drawn");
     assert_eq!(first, 0);

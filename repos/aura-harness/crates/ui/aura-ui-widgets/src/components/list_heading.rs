@@ -30,7 +30,9 @@
 //! their own styles ([`ListHeading::with_detail`], such as its counts),
 //! cut before the label is, and [`Button`]s at the right end between the
 //! count and the copy button ([`ListHeading::with_actions`]), placed by
-//! [`ListHeading::action_columns`].
+//! [`ListHeading::action_columns`]. Buttons side by side, the actions and
+//! the copy button after them, leave [`design::BUTTON_GAP`] between them,
+//! so their hover fills never touch.
 //!
 //! While the heading's name is being edited in place ([`HeadingEdit`]),
 //! the typed text is drawn as typed in place of the label, with the cell
@@ -48,7 +50,7 @@ use super::button::Button;
 use super::copy_button::CopyButton;
 use super::list_row::{fill_style, icon_lead, truncate_record_info, CellState, StatusIcon};
 use super::text_selection::selected_spans;
-use crate::design::{self, NAME_COLUMN, ROW_INSET};
+use crate::design::{self, BUTTON_GAP, NAME_COLUMN, ROW_INSET};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
 use ratatui::style::Style;
@@ -191,7 +193,8 @@ impl ListHeading {
     }
 
     /// The columns of a row `width` wide each of its actions is drawn
-    /// in, left to right: all of them when they fit beside the label's
+    /// in, left to right, [`design::BUTTON_GAP`] apart and that far from
+    /// the copy button: all of them when they fit beside the label's
     /// column, else none.
     #[must_use]
     pub fn action_columns(&self, width: usize) -> Vec<Range<usize>> {
@@ -202,10 +205,13 @@ impl ListHeading {
             return Vec::new();
         };
         if let Some(button) = self.button_columns(width) {
-            end = button.start;
+            end = button.start.saturating_sub(BUTTON_GAP);
         }
         let mut columns = Vec::with_capacity(self.actions.len());
         for action in self.actions.iter().rev() {
+            if !columns.is_empty() {
+                end = end.saturating_sub(BUTTON_GAP);
+            }
             let Some(start) = end.checked_sub(action.width()) else {
                 return Vec::new();
             };
@@ -217,6 +223,14 @@ impl ListHeading {
         }
         columns.reverse();
         columns
+    }
+
+    /// Columns its actions take side by side, the gaps between them
+    /// included.
+    #[must_use]
+    pub fn actions_width(&self) -> usize {
+        let buttons: usize = self.actions.iter().map(Button::width).sum();
+        buttons + BUTTON_GAP * self.actions.len().saturating_sub(1)
     }
 
     /// How many rows the heading takes: its own and its blank row.
@@ -264,14 +278,22 @@ impl ListHeading {
             end.push(Span::styled(count.to_string(), fill.fg(cell.time)));
         }
         let actions = self.action_columns(width);
+        let gap = || Span::styled(" ".repeat(BUTTON_GAP), fill);
         if !actions.is_empty() {
             if !end.is_empty() {
                 end.push(Span::styled(" ", fill));
             }
-            end.extend(self.actions.iter().map(|b| b.span(theme, self.icons, fill)));
+            for (at, action) in self.actions.iter().enumerate() {
+                if at > 0 {
+                    end.push(gap());
+                }
+                end.push(action.span(theme, self.icons, fill));
+            }
         }
         if let Some(button) = self.button.filter(|_| self.button_columns(width).is_some()) {
-            if !end.is_empty() && actions.is_empty() {
+            if !actions.is_empty() {
+                end.push(gap());
+            } else if !end.is_empty() {
                 end.push(Span::styled(" ", fill));
             }
             end.push(button.span(theme, self.icons, fill));

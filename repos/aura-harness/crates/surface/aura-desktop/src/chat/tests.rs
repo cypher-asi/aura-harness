@@ -66,6 +66,7 @@ pub(super) fn paint_hovering(
     let canvas = ChatCanvas {
         view: Some(view),
         clip: app.chat_clip(),
+        grid: crate::chat::GridCells::default(),
         colors: ChatColors::of(&theme, palette),
         slide: 0.0,
         selection: None,
@@ -228,6 +229,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
     let canvas = ChatCanvas {
         view: Some(app.chat_view().unwrap()),
         clip: app.chat_clip(),
+        grid: crate::chat::GridCells::default(),
         colors,
         slide: 0.0,
         selection: None,

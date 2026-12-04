@@ -2,7 +2,7 @@
 //! queued-messages panel, drawn the same way.
 //!
 //! ```text
-//! │ ▾  TO-DO  3 active · 2 done        +4 more  ⤢  —  │
+//! │ ▾  TO-DO  3 active · 2 done      +4 more   ⤢   —  │
 //! │ ◐  Fix the redirect                               │
 //! │    FEN6 · working 4m                              │
 //! │ ☐  Run the tests                                  │
@@ -11,9 +11,10 @@
 //!
 //! A header row, a foldable [`ListHeading`]: the fold chevron in the icon
 //! column, the drawer's name in capitals and its counts after it, then at
-//! the right, each a small [`Button`], `+N more` while items are left out
-//! (a click expands the drawer, up to [`MAX_LOADED_ROWS`] rows) and the
-//! drawer's buttons, its fold toggle last. Under it the
+//! the right, each a small [`Button`] a [`BUTTON_GAP`](crate::design::BUTTON_GAP)
+//! from the next, `+N more` while items are left out (a click expands the
+//! drawer, up to [`MAX_LOADED_ROWS`] rows) and the drawer's buttons, its
+//! fold toggle last. Under it the
 //! items, two rows each: the first
 //! in the item's own style (`list_primary` unless its state has a color of
 //! its own), the second a muted detail under its text. The item under the
@@ -175,7 +176,7 @@ impl Header {
     /// before the buttons and the inset after them kept.
     pub(crate) fn room_after_detail(&self, width: u16) -> usize {
         let heading = self.heading();
-        let buttons: usize = heading.actions.iter().map(Button::width).sum();
+        let buttons = heading.actions_width();
         let end = if buttons == 0 {
             0
         } else {

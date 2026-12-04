@@ -12,21 +12,12 @@ fn test_channel_info_tab_shows_what_the_channel_is() {
     let rows = render_rows(&mut app, 140);
     let description = info_row(&rows, "Ship it");
     let coordinator = info_row(&rows, "COORDINATOR");
-    let members = info_row(&rows, "2 agents");
     let heading = info_row(&rows, "PROJECT");
     let project = info_row(&rows, "zodeproj");
     assert!(rows[project].contains("/src/zodeproj"), "{}", rows[project]);
     let placement = info_row(&rows, "AGENTS RUN");
     let local = info_row(&rows, "Locally");
-    let order = [
-        description,
-        coordinator,
-        members,
-        heading,
-        project,
-        placement,
-        local,
-    ];
+    let order = [description, coordinator, heading, project, placement, local];
     assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
     let screen = rows.join("\n");
     assert!(!screen.contains("LINKED PROJECTS"), "{screen}");
@@ -150,21 +141,43 @@ fn test_channel_info_top_is_a_foldable_heading_with_its_details_under_its_label(
 }
 
 #[test]
-fn test_channel_info_lists_its_members_each_with_a_dot() {
+fn test_channel_info_lists_no_members_only_its_coordinator() {
     let mut app = channel_info_app(None);
     let rows = render_rows(&mut app, 140);
     let screen = rows.join("\n");
-    let members = info_row(&rows, "▾  MEMBERS");
-    let count = info_row(&rows, "2 agents");
-    let coordinator = rows[members..]
-        .iter()
-        .position(|row| row.contains("Coordinator"))
-        .map_or_else(|| panic!("{screen}"), |at| at + members);
-    assert!(members < count && count < coordinator, "{screen}");
+    let info = |row: usize| -> String {
+        rows[row]
+            .rsplit('│')
+            .nth(1)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let first = info_row(&rows, "▾  CHANNEL ");
+    let last = info_row(&rows, "Locally");
+    let column: Vec<String> = (first..=last).map(info).collect();
+    let is_count = |line: &String| {
+        line.starts_with(|c: char| c.is_ascii_digit())
+            && (line.ends_with(" agents") || line.ends_with(" agent"))
+    };
+    assert!(
+        column
+            .iter()
+            .all(|line| !line.contains("MEMBERS") && !is_count(line)),
+        "no MEMBERS section: {column:#?}"
+    );
+    assert!(
+        column.iter().all(|line| !line.contains("subagent")),
+        "the MEMBERS tab lists the rest: {column:#?}"
+    );
+    // The coordinator is one row with its dot, then PROJECT.
+    let heading = info_row(&rows, "▾  COORDINATOR");
+    let coordinator = heading + 1;
+    assert!(info(coordinator).contains("Coordinator"), "{screen}");
     let name = char_column(&rows[coordinator], "Coordinator");
     let dot: String = rows[coordinator].chars().skip(name - 3).take(1).collect();
     assert_eq!(dot, "●", "{:?}", rows[coordinator]);
-    assert!(rows[coordinator + 1].contains("subagent"), "{screen}");
+    assert!(info(coordinator + 1).contains("PROJECT"), "{screen}");
 }
 
 #[test]
@@ -249,7 +262,7 @@ fn test_no_blank_row_sits_between_a_sections_content_and_the_next_heading() {
         "blank rows {blanks:?}:\n{}",
         rows.join("\n")
     );
-    for heading in ["COORDINATOR", "MEMBERS", "PROJECT", "AGENTS RUN"] {
+    for heading in ["COORDINATOR", "PROJECT", "AGENTS RUN"] {
         let row = info_row(&rows, &format!("▾  {heading}"));
         assert!(!info(row - 1).is_empty(), "{heading}");
     }

@@ -715,8 +715,8 @@ What the rows are depends on what the tab shows:
   in the icon column, its name in capitals where the items' names start,
   a blank row between sections. Its top is `CHANNEL` with the `#slug`,
   the title and the description on lines under the heading's name, as
-  COORDINATOR, MEMBERS (`N agents`, then each member), PROJECT and
-  AGENTS RUN have theirs. An agent is a one-row item with the agent dot
+  COORDINATOR (its one agent), PROJECT and AGENTS RUN have theirs. It
+  lists no members: the MEMBERS tab does. An agent is a one-row item with the agent dot
   and its code at the right. A click on a heading folds its section or
   opens it; each channel remembers which are folded, and all start
   open. Nothing on it is bold.
@@ -976,12 +976,23 @@ under a fold arrow, then the timeline, newest first.
   the first message's first row is the body's first; scrolled to the
   end, the last line (or the working line under it) is the body's last,
   right on the input. No blank rows are added after the end, so there
-  is nothing past it to scroll into. A conversation shorter than the
-  body starts at its top, the blank below its end. The terminal pane's
-  output runs down to its prompt.
-- **Sending**: sending a message scrolls the chat to its end, even when
-  it was scrolled up; the message sits on the input and the reply
-  streams in under it, the chat following the end as it grows.
+  is nothing past it to scroll into, except under a message just sent
+  (below). A conversation shorter than the body starts at its top, the
+  blank below its end. The terminal pane's output runs down to its
+  prompt.
+- **Sending**: sending a message brings it to the top of the chat, even
+  when it was scrolled up: its frame on the body's first row after the
+  gap above it, as a HISTORY jump puts a message. The reply streams in
+  below it with the view still, and runs on past the bottom without the
+  chat following it (`↓ N lines below` counts what is under the view).
+  A chat too short for the message to reach the top keeps the blank
+  rows that takes under its end, no more. A message waiting for a busy
+  agent, or routed to channel members, comes to the top once it shows.
+  A scroll, End, a jump or another chat lets it go; from then on the
+  blank rows only shrink, those below the view at once and those on
+  screen as text fills them, so the view never jumps and no blank band
+  is left (`app/sent_top.rs`). Opening or switching chats and messages
+  that come in without a send follow the end as before.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1110,7 +1121,8 @@ under a fold arrow, then the timeline, newest first.
   the input share one look (`renderer::list_drawer`): a header row with a
   `faint` mark and a `list_primary` count at the left, `muted` counts after
   ` · `, and at the right a `muted` `+N more` (`foreground` under the
-  pointer) while items are left out, then the panel's buttons; under it
+  pointer) while items are left out, then the panel's buttons, one
+  blank column (`BUTTON_GAP`) between each two of them; under it
   each item in the two tiers: its text in `list_primary` (or its state's
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
@@ -1407,8 +1419,8 @@ column with its panel; the agents panel stays.
   The count sits one column in from the right border in `muted`, on the
   heading's fill, as a row's time does; a label too long is cut, never
   the count, and a heading being renamed shows none. Day headings and
-  INFO's sections have no count: a day is a date, and INFO's MEMBERS
-  says `N agents` already. The desktop draws the same count in the same
+  INFO's sections have no count: a day is a date, and an INFO section
+  holds a fact or two, not a list. The desktop draws the same count in the same
   columns. The chevron is
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list
