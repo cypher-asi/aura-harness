@@ -310,7 +310,9 @@ fn an_inbox_message_folds_and_opens_with_the_one_motion() {
     let tui = &mut stage.shell.tabs.front_mut().tui;
     tui.select_pane_tab(PaneTab::Records(aura_ui_terminal::RecordsTab::Inbox));
     stage.draw();
-    super::support::click_on(&mut stage, "Review parser chan");
+    // The thread's row shortens its subject to make room for who wrote
+    // and when: `Review par… (2)  Lead ↔ scout  12:55`.
+    super::support::click_on(&mut stage, "Review par");
     stage.now += Duration::from_secs(1);
     stage.draw();
     let pane = |stage: &Stage| {
