@@ -128,6 +128,27 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   sections, an agent row with subagents, and every button of the
   to-do drawer and the queue panel. A fold done from the keyboard
   switches at once.
+- **Canvas**: every pannable, zoomable canvas of cells in the chat
+  panel is one component in two halves. The app half is
+  `aura-ui-terminal` `canvas/viewport.rs` (`Viewport`): the pan, the
+  zoom between `MIN_ZOOM` and `MAX_ZOOM`, the cells it was drawn in
+  (`CanvasView`, `canvas_at`), whether the front end hosts it, the
+  clip of cells no overlay covers (`mark_hosted`, then `take_marks`)
+  and the drag that pans it. A tab's state holds one; the GRAPH tab's
+  `FlowState` does, and adds following the selection and the minimap.
+  The front end reaches whichever canvas is in front through
+  `App::hosted_canvas`, `pan_canvas`, `zoom_canvas`, `click_canvas_at`
+  and `hover_canvas_at` (`app/hosted_canvas.rs`), never through the
+  tab. The desktop half is `surface/aura-desktop/src/canvas/pen.rs`
+  (`CanvasPen`): canvas cells to pixels at the pan and zoom, which
+  cells are `shown`, the line width, text at half-pixel sizes and as
+  bars below `GREEK_BELOW`, the fold marker, the framed box (`frame`),
+  wire stretches (`run`, `rise`), `fit`, and `clip_into` to cut what
+  was drawn to the clip. The graph's own pen wraps it and draws only
+  the flow's names, wires and cards; `shell/snapshot/graph_pinned.rs`
+  pins a hash of the graph's quads so the graph draws exactly as
+  before. The workflow editor's canvas (`canvas::View`) is a separate
+  editor with node dragging and keeps its own view.
 
 ## Decisions
 

@@ -25,9 +25,10 @@ mod open;
 mod tests;
 pub mod timeline;
 mod view;
-pub(crate) use view::take_marks;
+pub(crate) use crate::canvas::viewport::take_marks;
 
 use super::App;
+use crate::canvas::viewport::Viewport;
 use crate::events::{FlowLane, FlowNode, UiEvent};
 use layout::FlowLayout;
 use ratatui::layout::Rect;
@@ -46,20 +47,9 @@ const ROOM: f32 = 2.0;
 /// Columns one turn of the wheel pans sideways.
 const WHEEL_COLUMNS: f32 = 8.0;
 /// How far the view zooms out and in.
-pub const MIN_ZOOM: f32 = 0.25;
-pub const MAX_ZOOM: f32 = 2.0;
+pub use crate::canvas::viewport::{MAX_ZOOM, MIN_ZOOM};
 /// What one press of `+` or `-` zooms by.
 const ZOOM_STEP: f32 = 1.25;
-
-/// How large the canvas is drawn: 1 is a canvas cell to a screen cell.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Zoom(f32);
-
-impl Default for Zoom {
-    fn default() -> Self {
-        Self(1.0)
-    }
-}
 
 /// Agents whose folds, selection and view are kept for when their flow is
 /// shown again.
@@ -84,38 +74,15 @@ struct Kept {
     big: bool,
     selected: Option<String>,
     follow_tail: bool,
-    pan: (f32, f32),
-    zoom: Zoom,
+    /// Its pan and zoom, drawn nowhere
+    viewport: Viewport,
     detached: bool,
     timeline: TimelineState,
 }
 
-/// Where the canvas was drawn in the last frame, for the mouse.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FlowView {
-    /// The screen cells the canvas is in
-    pub area: Rect,
-    /// Canvas cell at the top left of `area`. The terminal draws from
-    /// whole cells; the desktop window from the fraction too.
-    pub pan: (f32, f32),
-}
-
-impl FlowView {
-    /// The canvas point in the middle of screen cell `(column, row)`,
-    /// when the cell is on the canvas.
-    #[must_use]
-    pub fn canvas_at(&self, column: u16, row: u16) -> Option<(f32, f32)> {
-        let area = self.area;
-        let inside =
-            column >= area.x && column < area.right() && row >= area.y && row < area.bottom();
-        inside.then(|| {
-            (
-                self.pan.0.floor() + f32::from(column - area.x) + 0.5,
-                self.pan.1.floor() + f32::from(row - area.y) + 0.5,
-            )
-        })
-    }
-}
+/// Where the canvas was drawn in the last frame, for the mouse: the
+/// shared canvas's view (`canvas::viewport`).
+pub type FlowView = crate::canvas::viewport::CanvasView;
 
 /// The flow shown by the GRAPH tab.
 #[derive(Debug, Default)]
@@ -150,11 +117,9 @@ pub struct FlowState {
     follow_tail: bool,
     /// The node `f` last jumped from, so the next `f` goes somewhere else
     came_from: Option<String>,
-    /// Canvas cell at the top left of the view; anywhere, on the canvas
-    /// or off it
-    pan: (f32, f32),
-    /// How large the front end draws the canvas; always 1 in a terminal
-    zoom: Zoom,
+    /// The pan, the zoom, where the canvas was drawn and whether the
+    /// front end draws it
+    viewport: Viewport,
     /// The view was panned off the selection; it stays there until the
     /// selection moves
     detached: bool,
@@ -166,13 +131,6 @@ pub struct FlowState {
     /// Rows of the view the layout fits its columns to; 0 before there
     /// is one
     room: usize,
-    view: Option<FlowView>,
-    /// Whether the front end draws the canvas in the cells of `view`
-    hosted: bool,
-    /// The parts of a hosted canvas nothing was drawn over this frame
-    clip: Vec<Rect>,
-    /// Screen cell a drag that pans the view is at
-    drag: Option<(u16, u16)>,
     /// Id of the head of the card whose fold button the pointer is over
     fold_hover: Option<String>,
     /// `m` hid the map of the whole canvas
@@ -284,7 +242,7 @@ impl App {
     /// no overlay, menu or selection was drawn over.
     #[must_use]
     pub fn flow_canvas_clip(&self) -> &[Rect] {
-        &self.flow.clip
+        self.flow.viewport.clip()
     }
 
     /// Ask for the flow of the agent on screen, and for it to be kept up

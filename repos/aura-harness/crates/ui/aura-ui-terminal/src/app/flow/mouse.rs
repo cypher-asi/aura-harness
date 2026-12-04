@@ -112,7 +112,7 @@ impl App {
             self.flow.minimap_drag = true;
             return true;
         }
-        if self.flow.hosted {
+        if self.flow.viewport.is_hosted() {
             // The front end works its own canvas.
             return false;
         }
@@ -123,12 +123,8 @@ impl App {
                 }
                 true
             }
-            None if self
-                .flow
-                .view
-                .is_some_and(|view| view.canvas_at(column, row).is_some()) =>
-            {
-                self.flow.drag = Some((column, row));
+            None if self.flow.viewport.canvas_at(column, row).is_some() => {
+                self.flow.viewport.start_drag(column, row);
                 true
             }
             None => false,
@@ -144,19 +140,16 @@ impl App {
             }
             return true;
         }
-        let Some((from_column, from_row)) = self.flow.drag else {
+        let Some((dx, dy)) = self.flow.viewport.drag_to(column, row) else {
             return false;
         };
-        let dx = f32::from(from_column) - f32::from(column);
-        let dy = f32::from(from_row) - f32::from(row);
         self.flow.pan_by(dx, dy);
-        self.flow.drag = Some((column, row));
         true
     }
 
     /// The button came up. Returns whether it ended a drag of the GRAPH
     /// tab's view.
     pub(in crate::app) fn release_flow(&mut self) -> bool {
-        std::mem::take(&mut self.flow.minimap_drag) | self.flow.drag.take().is_some()
+        std::mem::take(&mut self.flow.minimap_drag) | self.flow.viewport.end_drag()
     }
 }
