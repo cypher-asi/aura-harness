@@ -1,13 +1,14 @@
 //! TASKS tab: the work agents did or are doing, grouped under the plan it
-//! works on, the groups under the day they last moved on, headed in
-//! first-tier capitals as the Archive heads its days. Each plan's header
+//! works on, the groups under the day they last moved on, each day under
+//! the one list heading (capitals in the secondary gray, from the names'
+//! column) as the Archive heads its days. Each plan's header
 //! shows its todo progress, then its todos. Work of no listed plan goes
 //! last in each day, under `No Plan`. Requests have no row: their todo
 //! items are listed, and a task handed out sits one level under the todo
 //! or item it does, titled by it. Builds of a todo list the plan no
 //! longer has are listed under an earlier round's header (see
 //! [`crate::app::tasks`]). Every other row's icon sits under its header's
-//! fold arrow.
+//! fold chevron, the shared one ([`fold_chevron`]).
 //!
 //! A task, to-do or item is its title in the list's first tier, wrapped
 //! over as many rows as it takes (up to [`MAX_NAME_ROWS`]), then a row in
@@ -16,7 +17,7 @@
 //! [`MAX_NAME_ROWS`]: crate::components::MAX_NAME_ROWS
 //!
 //! ```text
-//!  TODAY
+//!  ▾  TODAY
 //!  ▾  Auth rework                 1/3
 //!  ✓  Add session table
 //!  ◐  Write the login handler
@@ -27,7 +28,7 @@
 //!  ✓  Find the uses  → explorer
 //!    ✓  Find the uses  → explorer
 //!  ✓  Fix the typo  → coder
-//!  YESTERDAY
+//!  ▾  YESTERDAY
 //!  ▸  Parser cleanup            ✓ 5/5
 //! ```
 
@@ -37,7 +38,7 @@ use super::side_list::{render_empty, render_hidden, Lit};
 use crate::app::days::day_name;
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, MenuTarget};
-use crate::components::{format_ago, CellState, ListHeading, StatusIcon};
+use crate::components::{fold_chevron, format_ago, CellState, ListHeading, StatusIcon};
 use crate::events::{PlanView, TaskState, TaskView};
 use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -158,7 +159,7 @@ fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &
             ListRow::Heading(ListHeading::foldable(label, open).with_hover(hovered))
         }
         TaskRow::Plan { plan, open, .. } => {
-            let fold = fold_icon(open, theme);
+            let fold = fold_icon(open, app, theme);
             ListRow::Item(match plan.and_then(|plan| list.plans().get(plan)) {
                 Some(plan) => plan_item(plan, fold, state, theme),
                 None => ListItem::new(state, fold, NO_PLAN),
@@ -173,7 +174,7 @@ fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &
             |first| {
                 ListRow::Item(round_item(
                     first,
-                    fold_icon(open, theme),
+                    fold_icon(open, app, theme),
                     progress,
                     state,
                     theme,
@@ -186,9 +187,11 @@ fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &
     }
 }
 
-/// A heading's fold glyph: `▾` while what is under it shows, else `▸`.
-fn fold_icon(open: bool, theme: &Theme) -> StatusIcon {
-    StatusIcon::new(if open { "▾" } else { "▸" }, theme.colors.muted)
+/// A plan's or round's fold chevron: the shared one ([`fold_chevron`]),
+/// open while what is under it shows, the front end's own icon when it
+/// draws icons.
+fn fold_icon(open: bool, app: &App, theme: &Theme) -> StatusIcon {
+    fold_chevron(open, app.host_icons(), theme)
 }
 
 /// A plan's header: its fold glyph, its name and its todo progress.

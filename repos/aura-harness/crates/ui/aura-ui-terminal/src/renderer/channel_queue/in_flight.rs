@@ -3,7 +3,7 @@
 //! app's info documents draw bars (`Info::bar`):
 //!
 //! ```text
-//! IN FLIGHT  1 testing · 2 waiting
+//!   IN FLIGHT  1 testing · 2 waiting
 //!   ◐ queue-tab-live-rus271   4 min · ~6 min left
 //!     test     ████████░░░░░░░░░░░░ 812/2115 tests
 //!   ● fix-parser-rus201       #1 in line
@@ -88,7 +88,7 @@ pub(in crate::renderer) fn section_lines(
     } else {
         live.len()
     };
-    let mut info = Info::new(width, theme).side_panel();
+    let mut info = Info::new(width, theme).side_panel().list_headings();
     info.section("IN FLIGHT", Some(&counts(live)));
     let name_width = live
         .iter()

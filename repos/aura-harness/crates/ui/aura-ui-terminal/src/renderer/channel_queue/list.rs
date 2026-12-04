@@ -176,7 +176,7 @@ fn add_row(
         DayRow::Day(day) => {
             let open = app.channel_day_open(DayList::Queue, day);
             let hovered = app.hover() == Some(HoverTarget::ChannelQueueDay(at));
-            let heading = day_heading(day, open, at == 0, hovered).with_icons(app.host_icons());
+            let heading = day_heading(day, open, hovered).with_icons(app.host_icons());
             drawn.add_lines(heading.lines(ctx.width, ctx.theme));
         }
         DayRow::Item(index) => match ctx.queue.entries.get(index) {

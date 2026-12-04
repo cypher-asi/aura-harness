@@ -52,8 +52,8 @@ const BAR_WIDTH: usize = 10;
 const INDENT: &str = "  ";
 /// The fewest columns an item's detail is drawn in; fewer drop it.
 const MIN_DETAIL: usize = 4;
-/// Between two buttons on a line.
-const BUTTON_GAP: &str = "  ";
+/// Between two buttons on a line, past the padding each has.
+const BUTTON_GAP: &str = " ";
 
 /// How a fact's value is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +95,7 @@ pub struct Info<'t> {
     label_width: usize,
     wrap_values: bool,
     side_panel: bool,
+    list_headings: bool,
     theme: &'t Theme,
     /// The gray of its words: its title, sections and plain values
     plain: Color,
@@ -109,6 +110,7 @@ impl<'t> Info<'t> {
             label_width: LABEL_WIDTH,
             wrap_values: false,
             side_panel: false,
+            list_headings: false,
             theme,
             plain: theme.colors.text,
             lines: Vec::new(),
@@ -122,6 +124,18 @@ impl<'t> Info<'t> {
     pub const fn side_panel(mut self) -> Self {
         self.side_panel = true;
         self.plain = self.theme.colors.list_primary;
+        self
+    }
+
+    /// Sections headed as a side panel's lists head theirs
+    /// (`design::heading_text`): the title in capitals, in the secondary
+    /// gray, from the column the section's facts and items start in, its
+    /// note after it muted; no blank row above a section, so none follows
+    /// the one before. Buttons follow the last section the same way, each
+    /// label in that column too.
+    #[must_use]
+    pub const fn list_headings(mut self) -> Self {
+        self.list_headings = true;
         self
     }
 
@@ -303,10 +317,11 @@ impl<'t> Info<'t> {
         self.add(InfoBlock::Actions(actions.collect()));
     }
 
-    /// `[ pull changes ]  [ sleep ]`: buttons that work the thing, after a
-    /// blank row, as many to a line as fit, each in `text` and the one the
-    /// pointer is over shaded. Returns where each is drawn, for the caller
-    /// to find them under the pointer.
+    /// ` pull changes   sleep `: buttons that work the thing, each a small
+    /// [`super::Button`], the one the pointer is over lit, as many to a
+    /// line as fit, after a blank row (none with
+    /// [`Self::list_headings`]). Returns where each is drawn, for the
+    /// caller to find them under the pointer.
     pub fn buttons(&mut self, buttons: &[(&str, bool)]) -> Vec<ButtonSpot> {
         if buttons.is_empty() {
             return Vec::new();
@@ -359,6 +374,7 @@ impl<'t> Info<'t> {
             label_width: self.label_width,
             wrap_values: self.wrap_values,
             side_panel: self.side_panel,
+            list_headings: self.list_headings,
             blocks: self.blocks,
         };
         (self.lines, doc)

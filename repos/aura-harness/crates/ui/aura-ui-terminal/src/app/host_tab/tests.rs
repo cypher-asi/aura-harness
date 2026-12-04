@@ -248,7 +248,7 @@ fn a_click_on_a_host_button_works_it() {
         ..HostView::default()
     })));
     app.show_side_tab(SidePanelTab::Host);
-    let (column, row) = drawn_at(&mut app, "[ sleep ]");
+    let (column, row) = drawn_at(&mut app, " sleep ");
     app.handle_mouse(mouse(MouseEventKind::Moved, column + 2, row));
     assert_eq!(app.hover(), Some(HoverTarget::HostButton(1)));
     app.handle_mouse(mouse(
@@ -263,7 +263,7 @@ fn a_click_on_a_host_button_works_it() {
             ..
         })
     ));
-    let past = column + u16::try_from("[ sleep ]".len()).expect("short") + 1;
+    let past = column + u16::try_from(" sleep ".len()).expect("short") + 1;
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), past, row));
     assert!(rx.try_recv().is_err(), "off the buttons nothing runs");
 }

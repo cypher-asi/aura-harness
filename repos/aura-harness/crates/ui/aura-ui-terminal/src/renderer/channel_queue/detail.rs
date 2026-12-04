@@ -24,10 +24,11 @@
 //! sha, its branch (a link to it on GitHub when the repo is there), the
 //! tests that failed it and their output right under its branch, its run
 //! as it happens, then its facts and what can be done to it, each action
-//! a link, and last its run's output when the session sent it. The
-//! pointer on a time shows it in full; on the agent it is the chat's
-//! agent link.
+//! a small button (see `buttons`), and last its run's output when the
+//! session sent it. No blank row follows a section. The pointer on a time
+//! shows it in full; on the agent it is the chat's agent link.
 
+use super::buttons::{add_button, label};
 use super::{broken_section, Marks, QueueDoc, QueueLook};
 use crate::app::agent_links::AGENT_LINK_SCHEME;
 use crate::app::entry_actions;
@@ -54,14 +55,13 @@ pub(super) fn detail_doc(
     theme: &Theme,
     look: QueueLook<'_>,
 ) -> QueueDoc {
-    let mut marks = Marks::new(look);
-    let mut info = Info::new(width, theme).wrap_values();
+    let mut marks = Marks::new(look, theme);
+    let mut info = Info::new(width, theme).wrap_values().list_headings();
     if let Some(queue) = queue {
         broken_section(&mut info, queue);
     }
     entry_lines(&mut info, queue, entry, theme, &mut marks);
     if output.is_some() || entry.started_at.is_some() {
-        info.blank();
         let running = entry.state == MergeStateView::Running;
         crate::renderer::merge_runner::output_lines(&mut info, output, running, theme);
     }
@@ -160,14 +160,12 @@ fn live_first(
     }
 }
 
-/// What can be done to `entry` by hand, each a link of its own line
+/// What can be done to `entry` by hand, each a button of its own line
 /// (`aura-queue:` links, which the tab sends as actions, not pages).
 fn action_lines(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_>) {
     for action in entry_actions(entry) {
-        let hovered = marks.next_hovered();
-        let line = info.link(action.label, hovered);
         let url = queue_action_url(action.action, Some(entry.id.trim()));
-        marks.links.push((line, url));
+        add_button(info, marks, (label(action.label), url));
     }
 }
 
