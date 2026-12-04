@@ -1,5 +1,5 @@
-//! The WORKFLOWS tab: two rows per workflow, the pinned "+ New
-//! workflow", the open workflow in the main area, and the wheel.
+//! The WORKFLOWS tab: its search row, two rows per workflow, the
+//! open workflow in the main area, and the wheel.
 
 use super::*;
 use crate::app::AgentsTab;
@@ -85,7 +85,7 @@ fn each_workflow_is_a_name_row_and_a_detail_row() {
         "{}",
         rows[broken + 1]
     );
-    assert!(line_with(&rows, "New workflow") > broken);
+    assert!(line_with(&rows, "Search workflows") < nightly);
 
     // The dots: enabled, disabled (hollow) and failed.
     let buffer = render_buffer(&mut app, 200);

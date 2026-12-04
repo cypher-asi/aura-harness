@@ -81,7 +81,7 @@ fn band_over(app: &mut crate::App, text: &str) -> Option<u16> {
 fn every_left_panel_list_has_its_rows_taller() {
     let mut app = padded_app();
     for (tab, text, tall) in [
-        (AgentsTab::Channels, "New channel", None),
+        (AgentsTab::Channels, "Search channels", Some(ONE_LINE)),
         (AgentsTab::Channels, "#  zode", Some(ONE_LINE)),
         (AgentsTab::Projects, "Agent aa", Some(ONE_LINE)),
         (AgentsTab::Archive, "Agent zz", Some(ONE_LINE)),

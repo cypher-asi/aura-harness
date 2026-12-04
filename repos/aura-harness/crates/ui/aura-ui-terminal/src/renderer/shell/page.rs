@@ -14,7 +14,7 @@
 //! - Every other row is a [`ListItem`]: its label as the item's name, its
 //!   value as the item's muted detail after it. A command (sign in or
 //!   out, the account's details) is an item like any other, its whole row
-//!   taking the click, as CHANNELS' "New channel" does.
+//!   taking the click, as a channel's row in CHANNELS does.
 //! - A value's tone shows in the icon column as the shared
 //!   [`StatusDot`]: the accent dot for a value that is on or needs
 //!   attention, the error dot for a failure; other rows leave it blank.

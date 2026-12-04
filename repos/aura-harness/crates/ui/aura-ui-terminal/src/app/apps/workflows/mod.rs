@@ -17,6 +17,7 @@ pub(crate) mod tests;
 
 use super::super::{contains, App, NotificationType};
 use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
+use crate::app::list_search::{shown_indices, shown_position, SearchList};
 use crate::app::wheel_views::WheelList;
 use crate::events::{UiEvent, WorkflowRequest, WorkflowSummary, WorkflowView};
 use aura_core_workflows::WorkflowId;
@@ -29,8 +30,8 @@ pub(crate) const WORKFLOW_ROWS: usize = 2;
 /// The WORKFLOWS app's state.
 #[derive(Debug, Default)]
 pub(crate) struct WorkflowsState {
-    rows: Vec<WorkflowView>,
-    /// The highlighted workflow; `rows.len()` is "+ New workflow"
+    pub(in crate::app) rows: Vec<WorkflowView>,
+    /// The highlighted workflow; `rows.len()` is the search row's "+"
     selected: usize,
     loaded: bool,
     asking: Option<Asking>,
@@ -57,7 +58,7 @@ impl App {
         self.workflows.loaded
     }
 
-    /// The highlighted row; [`Self::workflows`]' length is "+ New workflow".
+    /// The highlighted row; [`Self::workflows`]' length is the search row's "+".
     #[must_use]
     pub const fn selected_workflow(&self) -> usize {
         self.workflows.selected
@@ -160,17 +161,25 @@ impl App {
         self.notifications.show(Some((text, kind)));
     }
 
+    /// The workflows the list shows, by index: those whose name holds its
+    /// search, all of them without one.
+    #[must_use]
+    pub(crate) fn shown_workflows(&self) -> Vec<usize> {
+        let needle = self.search_needle(SearchList::Workflows);
+        shown_indices(&self.workflows.rows, needle.as_deref(), |row| &row.name)
+    }
+
     /// Keep the first workflow shown placed for `visible` workflows, the
-    /// wheel's place or the highlight's.
+    /// wheel's place or the highlight's, among those the search shows.
     pub(crate) fn sync_workflows_scroll(&mut self, visible: usize) {
+        let shown = self.shown_workflows();
         let state = &mut self.workflows;
+        let selected = state.selected.min(state.rows.len().saturating_sub(1));
+        let at = shown_position(&shown, selected, state.rows.len());
         state.scroll = self.panels.wheel.place(
             WheelList::Workflows,
-            (
-                state.scroll,
-                state.selected.min(state.rows.len().saturating_sub(1)),
-            ),
-            (visible, state.rows.len()),
+            (state.scroll, at.min(shown.len().saturating_sub(1))),
+            (visible, shown.len()),
         );
     }
 
@@ -180,7 +189,8 @@ impl App {
         self.workflows.scroll
     }
 
-    /// Record where the rows and "+ New workflow" were drawn this frame.
+    /// Record where the rows and the search row's "+", which makes a new
+    /// workflow, were drawn this frame.
     pub(crate) fn set_workflow_areas(&mut self, rows: Rect, new_row: Rect) {
         self.workflows.rows_area = Some(rows);
         self.workflows.new_row_area = Some(new_row);
@@ -191,8 +201,8 @@ impl App {
         self.send_workflow_request(WorkflowRequest::List);
     }
 
-    /// The workflow row at a screen cell, its two rows either; the list's
-    /// length for "+ New workflow".
+    /// The workflow at a screen cell, its two rows either, by its index;
+    /// the list's length for the search row's "+".
     pub(in crate::app) fn workflow_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let state = &self.workflows;
         if contains(state.new_row_area, column, row) {
@@ -201,12 +211,12 @@ impl App {
         let rows = state
             .rows_area
             .filter(|&r| contains(Some(r), column, row))?;
-        let index = state.scroll + usize::from(row - rows.y) / WORKFLOW_ROWS;
-        (index < state.rows.len()).then_some(index)
+        let at = state.scroll + usize::from(row - rows.y) / WORKFLOW_ROWS;
+        self.shown_workflows().get(at).copied()
     }
 
     /// A click highlights the row and opens its workflow, or makes one on
-    /// "+ New workflow".
+    /// the search row's "+".
     pub(in crate::app) fn click_workflow_row(&mut self, column: u16, row: u16) {
         let Some(index) = self.workflow_row_at(column, row) else {
             return;

@@ -1,12 +1,14 @@
-//! The VAULT screen's list, in the Integrations app's place: a heading,
-//! a row per entry, and "+ Add secret…" pinned under them; or the audit,
-//! with "‹ Vault" pinned. No value is ever drawn: there is none here.
+//! The VAULT screen's list, in the Integrations app's place: the search
+//! row, whose `+` opens the menu that adds a secret, a heading, and a row
+//! per entry whose name holds what is typed in the search; or the audit,
+//! with "‹ Vault" pinned and no search. No value is ever drawn: there is
+//! none here.
 //!
 //! ```text
+//!  ⌕  Search secrets              +
 //!  VAULT
 //!  ●  integration.render-network
 //!  ○  notes.pin
-//!  +  Add secret…
 //! ```
 //!
 //! An entry's dot: usable `Ok`, expiring `Busy` (warning), expired or
@@ -14,10 +16,11 @@
 //! `Failed`, not used in 90 days `Off`. The row under the pointer and
 //! the row whose menu is open are lit.
 
+use crate::app::list_search::SearchList;
 use crate::app::{AgentsTab, HoverTarget, MenuTarget, PaneTab};
-use crate::components::{format_ago, CellState, ListHeading, StatusDot, StatusIcon};
+use crate::components::{format_ago, CellState, ListHeading, SearchField, StatusDot, StatusIcon};
 use crate::events::{VaultAuditRow, VaultEntryState, VaultEntryView};
-use crate::renderer::agents::{new_row, row_mark, split_pinned};
+use crate::renderer::agents::{row_mark, search_row, split_search};
 use crate::renderer::chrome::Body;
 use crate::view::{ListItem, ListRow, ListView};
 use crate::{App, Theme};
@@ -33,20 +36,45 @@ pub(super) fn render_vault(
     app: &mut App,
     theme: &Theme,
 ) {
-    let (rows, pinned) = split_pinned(app, area, body);
+    let audit = app.vault_shows_audit();
+    let (body, search, pinned) = if audit {
+        audit_body(app, area, body)
+    } else {
+        let split = split_search(app, (area, body), 1, false);
+        let add = hovered(app, app.vault_entries().len());
+        let (field, plus) = search_row(app, SearchList::Vault, split.search, Some(add));
+        let body = Body::new(area, split.rows).with_search(split.search);
+        (body, Some(field), plus)
+    };
+    let rows = body.rows();
     app.set_vault_areas(rows, pinned);
     // The heading takes the first row.
     let visible = usize::from(rows.height).saturating_sub(1);
     let first = app.sync_vault_scroll(visible);
-    let list = if app.vault_shows_audit() {
+    let list = if audit {
         audit_list(app, (first, visible), theme)
     } else {
         entries_list(app, (first, visible), theme)
     };
     let tab = PaneTab::Agents(AgentsTab::Integrations);
-    Body::new(area, rows)
-        .with_pinned(pinned)
-        .draw_list(frame, app, (tab, list), theme);
+    let list = ListView { search, ..list };
+    body.draw_list(frame, app, (tab, list), theme);
+}
+
+/// The audit's body in `body`, inside the panel bordered by `area`: its
+/// rows, with no search, and "‹ Vault" pinned at the bottom.
+fn audit_body(app: &mut App, area: Rect, body: Rect) -> (Body, Option<SearchField>, Rect) {
+    let room = Rect {
+        height: body.height.saturating_sub(1),
+        ..body
+    };
+    let pinned = Rect {
+        y: room.bottom(),
+        height: body.height.min(1),
+        ..body
+    };
+    let rows = app.list_rows(area, room);
+    (Body::new(area, rows).with_pinned(pinned), None, pinned)
 }
 
 fn hovered(app: &App, index: usize) -> bool {
@@ -64,36 +92,32 @@ fn entries_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> L
     } else {
         "VAULT"
     };
+    let shown = app.shown_vault_entries();
     let mut rows = vec![ListRow::Heading(ListHeading::plain(heading))];
     rows.extend(
-        entries
+        shown
             .iter()
-            .enumerate()
             .skip(first)
             .take(visible)
+            .filter_map(|&index| entries.get(index).map(|entry| (index, entry)))
             .map(|(index, entry)| {
                 let menu = matches!(menu_target, Some(MenuTarget::VaultEntry(name)) if *name == entry.name);
                 let state = CellState::of(false, hovered(app, index) || menu);
                 ListRow::Item(entry_item(entry, state, now, theme))
             }),
     );
-    let add = new_row(
-        app,
-        CellState::of(false, hovered(app, entries.len())),
-        "Add secret…",
-        theme,
-    );
-    let empty = if loaded {
+    let empty = if !loaded {
+        "Loading…"
+    } else if entries.is_empty() {
         "No secrets yet."
     } else {
-        "Loading…"
+        crate::view::NO_MATCHES
     };
     ListView {
         rows,
         first,
-        total: entries.len() + 1,
-        note: entries.is_empty().then(|| empty.to_owned()),
-        pinned: Some(add),
+        total: shown.len() + 1,
+        note: shown.is_empty().then(|| empty.to_owned()),
         ..ListView::default()
     }
 }

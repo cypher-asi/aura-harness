@@ -1,4 +1,4 @@
-//! The VAULT screen's menus: the vault's, on "+ Add secret…", and an
+//! The VAULT screen's menus: the vault's, on the search row's "+", and an
 //! entry's. They go through the app's one right-click menu
 //! (`context_menu`), their submenus' entries as [`VaultPick`]s.
 

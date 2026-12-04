@@ -66,7 +66,7 @@ fn names_line_up_from_one_app_to_the_next() {
     let column = |panel: &[String], name: &str| char_column(row_naming(panel, name), name);
     let bench = agents_panel(&render_rows(&mut app, 200));
     let name = column(&bench, "swe-pro ×2");
-    assert_eq!(column(&bench, "New bench"), name, "{bench:#?}");
+    assert_eq!(column(&bench, "Search benchmarks"), name, "{bench:#?}");
     show_app(&mut app, '2');
     let projects = agents_panel(&render_rows(&mut app, 200));
     assert_eq!(column(&projects, "Planner"), name, "{projects:#?}");

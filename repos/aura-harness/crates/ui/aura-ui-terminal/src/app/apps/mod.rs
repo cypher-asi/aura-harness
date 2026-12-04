@@ -151,6 +151,10 @@ impl App {
             }
             return;
         }
+        if self.on_list_search(column, row) {
+            self.focus_list_search();
+            return;
+        }
         match self.agents_tab {
             AgentsTab::Channels => self.click_channel_row(column, row),
             AgentsTab::Projects => self.click_agent_row(column, row),
@@ -164,8 +168,16 @@ impl App {
         }
     }
 
-    /// What the pointer is over in the app in front's list.
+    /// What the pointer is over in the app in front's list, its search
+    /// row included.
     pub(super) fn hovered_agents_panel(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        self.hovered_agents_row(column, row)
+            .or_else(|| self.hovered_list_search(column, row))
+    }
+
+    /// What the pointer is over among the app in front's rows, the "+" of
+    /// its search row (its "new" row) included.
+    pub(in crate::app) fn hovered_agents_row(&self, column: u16, row: u16) -> Option<HoverTarget> {
         match self.agents_tab {
             AgentsTab::Projects => self.hovered_project_row(column, row),
             AgentsTab::Channels => self
@@ -190,6 +202,9 @@ impl App {
     /// opened.
     pub(super) fn open_context_menu(&mut self, column: u16, row: u16) -> bool {
         self.context_menu = None;
+        if self.on_list_search(column, row) {
+            return false;
+        }
         match self.agents_tab {
             AgentsTab::Projects => self.open_project_menu(column, row),
             AgentsTab::Archive => self.open_archive_menu(column, row),
@@ -244,6 +259,7 @@ impl App {
         if was == tab {
             return false;
         }
+        self.leave_list_search();
         self.remember_app(was);
         match was {
             AgentsTab::Channels => self.leave_channel_app(),

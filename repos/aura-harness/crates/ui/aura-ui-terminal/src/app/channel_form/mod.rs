@@ -1,4 +1,4 @@
-//! The channel form: "+ New channel" opens it to make a channel, and the
+//! The channel form: the search row's "+" opens it to make a channel, and the
 //! channel menu's "Edit channel…" opens it on a channel to change it.
 //! Its fields are a slug, a title and a description, each a line edited
 //! as the input line is (see [`edit_line`]), then the project the

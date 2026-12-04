@@ -1,6 +1,7 @@
 //! The projects list as rows: projects, their agents and the agents they
 //! spawned, and folding them.
 
+use crate::app::list_search::{name_matches, SearchList};
 use crate::app::{App, ProjectListRow};
 use crate::events::{empty_projects, starts_project, AgentSummary};
 
@@ -15,8 +16,23 @@ impl App {
     /// while expanded, its agents with the agents they spawned. Each
     /// project's header comes right after the last row of the one above
     /// it, with no blank row between them.
+    ///
+    /// While the search filters the list, every fold is open and only
+    /// matches have rows: a project whose name holds the query keeps all
+    /// its agents, and one with a matching agent keeps its header over
+    /// the matching agents. The last row is always the search row's "+"
+    /// (`NewProject`).
     #[must_use]
     pub(crate) fn project_rows(&self) -> Vec<ProjectListRow> {
+        match self.search_needle(SearchList::Projects) {
+            Some(needle) => self.matching_project_rows(self.project_rows_opened(true), &needle),
+            None => self.project_rows_opened(false),
+        }
+    }
+
+    /// The rows of [`Self::project_rows`] before the search, every fold
+    /// open when `open_all`.
+    fn project_rows_opened(&self, open_all: bool) -> Vec<ProjectListRow> {
         let mut empty = empty_projects(&self.project_list.projects, &self.agents)
             .into_iter()
             .peekable();
@@ -29,22 +45,23 @@ impl App {
                 }
                 let root = index;
                 let end = self.project_end(root);
-                let expanded = !self
-                    .project_list
-                    .collapsed_projects
-                    .contains(self.agents[root].project_key());
+                let expanded = open_all
+                    || !self
+                        .project_list
+                        .collapsed_projects
+                        .contains(self.agents[root].project_key());
                 rows.push(ProjectListRow::Project { root, expanded });
                 if expanded {
                     let mut agent_index = root;
                     while agent_index < end {
                         rows.push(ProjectListRow::Agent { index: agent_index });
-                        agent_index = self.next_shown_agent(agent_index);
+                        agent_index = self.next_listed_agent(agent_index, open_all);
                     }
                 }
                 index = end;
             } else {
                 rows.push(ProjectListRow::Agent { index });
-                index = self.next_shown_agent(index);
+                index = self.next_listed_agent(index, open_all);
             }
         }
         for (_, project) in empty {
@@ -52,6 +69,64 @@ impl App {
         }
         rows.push(ProjectListRow::NewProject);
         rows
+    }
+
+    /// The rows of `rows` the search keeps for `needle`: see
+    /// [`Self::project_rows`].
+    fn matching_project_rows(
+        &self,
+        rows: Vec<ProjectListRow>,
+        needle: &str,
+    ) -> Vec<ProjectListRow> {
+        let mut kept = Vec::with_capacity(rows.len());
+        // The project the rows are in: its header, whether its name
+        // matches, and whether its header is kept yet.
+        let mut project: Option<(ProjectListRow, bool, bool)> = None;
+        for row in rows {
+            match row {
+                ProjectListRow::Project { root, .. } => {
+                    let matched = self
+                        .agents
+                        .get(root)
+                        .is_some_and(|agent| name_matches(needle, project_name(agent)));
+                    if matched {
+                        kept.push(row);
+                    }
+                    project = Some((row, matched, matched));
+                }
+                ProjectListRow::EmptyProject { project: at } => {
+                    project = None;
+                    let name = self.project_list.projects.get(at).map(|p| p.name.as_str());
+                    if name.is_some_and(|name| name_matches(needle, name)) {
+                        kept.push(row);
+                    }
+                }
+                ProjectListRow::Agent { index } => {
+                    let in_match = project.is_some_and(|(_, matched, _)| matched);
+                    let own = name_matches(needle, &self.agents[index].name);
+                    if !(in_match || own) {
+                        continue;
+                    }
+                    if let Some((header, _, shown @ false)) = project.as_mut() {
+                        kept.push(*header);
+                        *shown = true;
+                    }
+                    kept.push(row);
+                }
+                ProjectListRow::NewProject => kept.push(row),
+            }
+        }
+        kept
+    }
+
+    /// The agent listed after agent `index`: past its spawns when folded,
+    /// unless every fold is open (`open_all`).
+    fn next_listed_agent(&self, index: usize, open_all: bool) -> usize {
+        if open_all {
+            index + 1
+        } else {
+            self.next_shown_agent(index)
+        }
     }
 
     /// Index just past the agents of the project whose first agent is
@@ -317,4 +392,15 @@ impl App {
         let len = self.project_rows().len();
         self.project_list.selected = self.project_list.selected.min(len.saturating_sub(1));
     }
+}
+
+/// The name a project's row shows, from its first agent: the project's
+/// name, else the agent's.
+fn project_name(agent: &AgentSummary) -> &str {
+    agent
+        .project
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(&agent.name)
 }

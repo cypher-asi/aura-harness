@@ -4,7 +4,7 @@
 //!
 //! - **The list** has a row per entry: its state's dot and its name,
 //!   then what it is, who may use it, how it reaches cloud machines and
-//!   its fingerprint, muted. "+ Add secret…" is pinned under it and opens
+//!   its fingerprint, muted. The search row's "+" opens
 //!   the vault's menu: Add, Audit, Rekey vault… and back to the
 //!   integrations.
 //! - **An entry's menu** ([`menu`]) rotates it, sets its integrations,
@@ -25,6 +25,7 @@ pub(crate) use input::VaultAsk;
 pub(crate) use menu::VaultPick;
 
 use super::super::{contains, App, NotificationType};
+use crate::app::list_search::{shown_indices, shown_position, SearchList};
 use crate::events::{
     RevealedSecret, UiEvent, VaultAction, VaultAuditView, VaultEntryView, VaultView,
 };
@@ -45,7 +46,7 @@ pub(crate) struct VaultState {
     /// The highlighted entry
     selected: usize,
     /// The first row shown
-    scroll: usize,
+    pub(in crate::app) scroll: usize,
     /// Whether an action was sent whose note hasn't come back
     acted: bool,
     /// The newest note seen, by its `seq`
@@ -157,7 +158,26 @@ impl App {
         self.integrations.vault.entry_area = Some(area);
     }
 
-    /// How many rows the shown list has: entries, or audit rows.
+    /// The entries the vault lists, by index: those whose name holds its
+    /// search, all of them without one.
+    #[must_use]
+    pub(crate) fn shown_vault_entries(&self) -> Vec<usize> {
+        let needle = self.search_needle(SearchList::Vault);
+        shown_indices(self.vault_entries(), needle.as_deref(), |entry| &entry.name)
+    }
+
+    /// How many rows the shown list scrolls through: the entries the
+    /// search shows, or the audit's rows.
+    fn vault_shown_len(&self) -> usize {
+        if self.vault_shows_audit() {
+            self.vault_len()
+        } else {
+            self.shown_vault_entries().len()
+        }
+    }
+
+    /// How many rows the shown list has: entries, or audit rows. Its
+    /// pinned row, or the search row's "+", is this index.
     fn vault_len(&self) -> usize {
         if self.vault_shows_audit() {
             self.vault_audit().map_or(0, |audit| audit.rows.len())
@@ -169,14 +189,17 @@ impl App {
     /// The first row to show in a list `visible` rows tall, moved as
     /// little as needed to show the highlighted entry.
     pub(crate) fn sync_vault_scroll(&mut self, visible: usize) -> usize {
-        let len = self.vault_len();
+        let len = self.vault_shown_len();
+        let shown = self.shown_vault_entries();
+        let entries = self.vault_entries().len();
         let vault = &mut self.integrations.vault;
         let visible = visible.max(1);
         if !vault.showing_audit {
-            if vault.selected < vault.scroll {
-                vault.scroll = vault.selected;
-            } else if vault.selected >= vault.scroll + visible {
-                vault.scroll = vault.selected + 1 - visible;
+            let at = shown_position(&shown, vault.selected, entries);
+            if at < vault.scroll {
+                vault.scroll = at;
+            } else if at >= vault.scroll + visible {
+                vault.scroll = at + 1 - visible;
             }
         }
         vault.scroll = vault.scroll.min(len.saturating_sub(visible));
@@ -185,7 +208,7 @@ impl App {
 
     /// Move the shown list by `delta` rows, as the wheel does.
     pub(in crate::app) fn scroll_vault(&mut self, delta: isize) {
-        let len = self.vault_len();
+        let len = self.vault_shown_len();
         let vault = &mut self.integrations.vault;
         vault.scroll = vault
             .scroll
@@ -205,8 +228,11 @@ impl App {
             .filter(|&rows| contains(Some(rows), column, row))?;
         // The list's heading takes the first row.
         let offset = usize::from(row - rows.y).checked_sub(1)?;
-        let index = vault.scroll + offset;
-        (index < self.vault_len()).then_some(index)
+        let at = vault.scroll + offset;
+        if self.vault_shows_audit() {
+            return (at < self.vault_len()).then_some(at);
+        }
+        self.shown_vault_entries().get(at).copied()
     }
 
     /// Whether a screen cell is on the integrations' "Vault ›".
@@ -215,7 +241,7 @@ impl App {
     }
 
     /// A click or a right click on the vault: an entry's menu, the vault's
-    /// menu on "+ Add secret…", or back to the list from the audit.
+    /// menu on the search row's "+", or back to the list from the audit.
     /// Returns whether something happened.
     pub(in crate::app) fn click_vault(&mut self, column: u16, row: u16) -> bool {
         let Some(index) = self.vault_row_at(column, row) else {

@@ -29,7 +29,7 @@ pub(super) fn channels_app() -> crate::App {
 }
 
 #[test]
-fn test_channels_tab_lists_channels_over_new_channel() {
+fn test_channels_tab_lists_channels_under_its_search_row() {
     let mut app = channels_app();
     let rows = render_rows(&mut app, 120);
     let row_with = |needle: &str| {
@@ -42,11 +42,10 @@ fn test_channels_tab_lists_channels_over_new_channel() {
     let channel = (0..rows.len())
         .find(|&row| row != bar && rows[row].contains("#  zode"))
         .unwrap_or_else(|| panic!("no #zode row in:\n{}", rows.join("\n")));
-    let new_channel = row_with("New channel");
-    assert!(rows[new_channel].contains('+'), "{}", rows[new_channel]);
-    assert!(channel < new_channel);
-    // The `#` is the row's icon, over the `+` of "+ New channel", and the
-    // slug its name, as a project's folder and name are.
+    let search = row_with("Search channels");
+    assert_eq!(search + 1, channel, "the search row is right over the list");
+    // The `#` is the row's icon, under the search row's icon, and the
+    // slug its name, where the placeholder starts.
     let column = |row: usize, text: &str| {
         rows[row]
             .find(text)
@@ -54,25 +53,20 @@ fn test_channels_tab_lists_channels_over_new_channel() {
     };
     assert_eq!(
         column(channel, "#"),
-        column(new_channel, "+"),
+        column(search, "⌕"),
         "{}",
         rows[channel]
     );
     assert_eq!(
         column(channel, "zode"),
-        column(new_channel, "New channel"),
+        column(search, "Search channels"),
         "{}",
         rows[channel]
     );
+    assert!(rows[search].contains('+'), "its + makes a channel");
     // The row is the slug and nothing else: no description.
     assert!(!rows[channel].contains("Ship it"), "{}", rows[channel]);
-    // "+ New channel" is pinned to the panel's last row, right above its
-    // bottom border: no other tab's heading follows it.
-    assert!(
-        rows[new_channel + 1].contains('└'),
-        "{}",
-        rows[new_channel + 1]
-    );
+    assert!(!rows.join("\n").contains("New channel"), "no bottom row");
 }
 
 #[test]
@@ -82,7 +76,7 @@ fn test_channels_tab_says_when_there_are_none() {
     app.select_pane_tab(PaneTab::Agents(AgentsTab::Channels));
     let screen = render_rows(&mut app, 120).join("\n");
     assert!(screen.contains("No channels yet."), "{screen}");
-    assert!(screen.contains("New channel"), "{screen}");
+    assert!(screen.contains("Search channels"), "{screen}");
 }
 
 #[test]
@@ -107,7 +101,7 @@ fn test_an_open_channel_keeps_the_list_and_lists_its_members_on_the_right() {
     };
     // The left panel is still the list.
     at("#  docs");
-    at("New channel");
+    at("Search channels");
     assert!(!screen.contains("‹ #zode"), "{screen}");
     // The members are in the right column, two rows each: the worker, a
     // subagent of no permanent agent, under its parent, and each one's
@@ -252,7 +246,10 @@ fn test_channels_with_nothing_open_say_so_and_hide_the_right_column() {
     let mut app = crate::App::new();
     app.select_pane_tab(PaneTab::Agents(AgentsTab::Channels));
     let screen = render_rows(&mut app, 140).join("\n");
-    assert!(screen.contains("Start one with + New channel"), "{screen}");
+    assert!(
+        screen.contains("Start one with the + in the search row"),
+        "{screen}"
+    );
     for agent_feature in ["SANDBOX", "KERNEL", "TERMINAL", "GRAPH"] {
         assert!(
             !screen.contains(agent_feature),

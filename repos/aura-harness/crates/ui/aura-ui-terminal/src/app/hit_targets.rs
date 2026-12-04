@@ -23,19 +23,22 @@ pub(crate) enum HoverTarget {
     /// The placement switch at the right end of the footer, before the
     /// context ring.
     PlacementSwitch,
-    /// A row in the projects list, including "+ New project".
+    /// A row in the projects list, including the search row's "+".
     ProjectRow(usize),
     /// The "+" at the right end of a project's row in the projects list.
     AddToProject(usize),
     /// The archive button left of the time on an agent's row in the
     /// projects list, shown while the row is hovered.
     ArchiveAgent(usize),
-    /// A row in the roster, including "+ New agent".
+    /// The search row at the top of the agents panel's list, away from
+    /// its "+".
+    ListSearch,
+    /// A row in the roster, including the search row's "+".
     DefinitionRow(usize),
-    /// A selectable row of the CHANNELS tab: a channel or "+ New channel".
+    /// A selectable row of the CHANNELS tab: a channel or the search row's "+".
     ChannelRow(usize),
     /// A row of BENCH's list, by its index in `App::bench_rows`: a
-    /// benchmark, one of its agents, or "+ New bench".
+    /// benchmark, one of its agents, or the search row's "+".
     BenchRow(usize),
     /// A member row of an open channel's MEMBERS side tab.
     ChannelMemberRow(usize),
@@ -62,7 +65,7 @@ pub(crate) enum HoverTarget {
     ArchiveDay(usize),
     /// A row of the INTEGRATIONS list.
     IntegrationRow(usize),
-    /// A workflow's two rows in WORKFLOWS, or "+ New workflow" at the
+    /// A workflow's two rows in WORKFLOWS, or the search row's "+" at the
     /// list's length
     WorkflowRow(usize),
     /// A row in the sandbox tree.
@@ -249,6 +252,6 @@ pub(crate) enum ProjectListRow {
     EmptyProject { project: usize },
     /// An agent under a project.
     Agent { index: usize },
-    /// The "+ New project" row.
+    /// The the search row's "+" row.
     NewProject,
 }

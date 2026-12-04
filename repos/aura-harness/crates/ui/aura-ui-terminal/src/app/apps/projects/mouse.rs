@@ -21,7 +21,7 @@ impl App {
     }
 
     /// Projects-list row drawn at a screen cell: a listed project or agent,
-    /// or the pinned "+ New project". Gaps are not rows to act on.
+    /// or the search row's "+". Gaps are not rows to act on.
     pub(in crate::app) fn project_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let rows = self.project_rows();
         let new_project = rows.len().checked_sub(1)?;
@@ -100,7 +100,7 @@ impl App {
 
     /// Clicking a project folds or opens it and leaves the highlight where
     /// it was, as does clicking the fold marker of an agent with spawns;
-    /// clicking an agent elsewhere or "+ New project" highlights and acts
+    /// clicking an agent elsewhere or the search row's "+" highlights and acts
     /// on it.
     pub(in crate::app) fn click_agent_row(&mut self, column: u16, row: u16) {
         let Some(index) = self.project_row_at(column, row) else {

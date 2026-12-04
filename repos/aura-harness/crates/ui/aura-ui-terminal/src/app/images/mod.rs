@@ -288,7 +288,7 @@ impl App {
             }
             return;
         }
-        if self.detail.view.is_some() {
+        if self.detail.view.is_some() || self.paste_into_list_search(text) {
             return;
         }
         self.notifications.show(None);

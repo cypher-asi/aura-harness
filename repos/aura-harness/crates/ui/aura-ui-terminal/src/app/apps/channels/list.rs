@@ -50,7 +50,7 @@ impl App {
     }
 
     /// Highlighted row of the list, where `channel_rows().len()` is
-    /// "+ New channel".
+    /// the search row's "+".
     #[cfg(test)]
     #[must_use]
     pub(crate) const fn selected_channel(&self) -> usize {
@@ -64,7 +64,7 @@ impl App {
     }
 
     /// Keep the list's highlight inside rows `visible_rows` tall.
-    /// "+ New channel" is pinned below them, so it never scrolls.
+    /// The search row's "+" is over them, so it never scrolls.
     pub(crate) fn sync_channels_scroll(&mut self, visible_rows: usize) {
         let state = &mut self.channels;
         state.scroll = self.panels.wheel.place(
@@ -79,7 +79,7 @@ impl App {
         self.channels.rows_area = Some(area);
     }
 
-    /// Record where "+ New channel" was drawn this frame.
+    /// Record where the search row's "+" was drawn this frame.
     pub(crate) fn set_new_channel_area(&mut self, area: Rect) {
         self.channels.new_channel_area = Some(area);
     }
@@ -167,7 +167,7 @@ impl App {
     }
 
     /// Row of the list drawn at a screen cell (see `rows`), or
-    /// "+ New channel" (`channel_rows().len()`).
+    /// the search row's "+" (`channel_rows().len()`).
     pub(in crate::app) fn channel_row_at(&self, column: u16, row: u16) -> Option<usize> {
         let state = &self.channels;
         if contains(state.new_channel_area, column, row) {
@@ -197,7 +197,7 @@ impl App {
     }
 
     /// The channel row of the list a right click at a screen cell is on,
-    /// which it highlights. `None` on "+ New channel" or empty space.
+    /// which it highlights. `None` on the search row's "+" or empty space.
     pub(in crate::app) fn channel_menu_target_at(
         &mut self,
         column: u16,

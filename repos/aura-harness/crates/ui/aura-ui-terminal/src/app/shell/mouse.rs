@@ -9,10 +9,13 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 impl App {
     /// What takes the pointer before the panels, after a modal: a channel
-    /// group's name being edited, then the dock and Profile or Settings,
+    /// group's name being edited, a list's search row, then the dock and Profile or Settings,
     /// then an open workflow. Returns whether one took it.
     pub(in crate::app) fn mouse_before_panels(&mut self, mouse: MouseEvent) -> bool {
-        self.group_rename_mouse(mouse) || self.shell_mouse(mouse) || self.workflow_mouse(mouse)
+        self.group_rename_mouse(mouse)
+            || self.list_search_mouse(mouse)
+            || self.shell_mouse(mouse)
+            || self.workflow_mouse(mouse)
     }
 
     /// Handle `mouse` when it is the shell's: over the dock, or anywhere

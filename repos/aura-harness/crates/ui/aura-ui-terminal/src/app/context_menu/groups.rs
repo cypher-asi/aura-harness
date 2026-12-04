@@ -1,7 +1,7 @@
 //! The menus of CHANNELS' groups: a group heading's ("Rename…", "New
 //! group", "Remove group"), a channel's "Move to group" with its submenu
 //! of the other groups and a new one, and "Remove from group", and the
-//! list's own ("New group") on its empty part or "+ New channel".
+//! list's own ("New group") on its empty part or the search row's "+".
 //!
 //! A new group is named in place: it opens straight into renaming its
 //! heading (see `apps::channels::rename`). Removing a group asks nothing,

@@ -1,8 +1,13 @@
-//! The agents panel's PROJECTS tab: projects, each over its agents and
-//! the agents they spawned, with "+ New project" pinned to the bottom.
+//! The agents panel's PROJECTS tab: the search row, whose `+` makes a
+//! new project, over the projects, each over its agents and the agents
+//! they spawned. What is typed in the search row keeps the projects and
+//! agents whose name holds it (see `App::project_rows`).
 
 use super::drop_marks::drop_line_at;
-use super::{agent_badge, agent_cloud, fold_icon, new_row, row_icon, split_pinned, working_icon};
+use super::{
+    agent_badge, agent_cloud, fold_icon, row_icon, search_row, split_search, working_icon,
+};
+use crate::app::list_search::SearchList;
 pub(in crate::renderer) use crate::components::DROP_RAIL;
 use crate::components::{format_ago, CellState, RowBadge, StatusDot, StatusIcon};
 use crate::renderer::chrome::Body;
@@ -17,7 +22,7 @@ use ratatui::{layout::Rect, Frame};
 use std::ops::Range;
 
 /// Draw the PROJECTS tab into `body`, the inside of the panel bordered
-/// by `area`, with "+ New project" pinned to its bottom row.
+/// by `area`, its search row on top.
 pub(super) fn render_projects(
     frame: &mut Frame,
     area: Rect,
@@ -25,22 +30,26 @@ pub(super) fn render_projects(
     app: &mut App,
     theme: &Theme,
 ) {
-    let (rows, pinned) = split_pinned(app, area, body);
+    let split = split_search(app, (area, body), 1, false);
+    let rows = split.rows;
     let visible = usize::from(rows.height);
+    let new_project = app.project_rows().len().saturating_sub(1);
+    let add = app.hover() == Some(HoverTarget::ProjectRow(new_project));
+    let (search, plus) = search_row(app, SearchList::Projects, split.search, Some(add));
     app.set_agent_rows_area(rows);
-    app.set_new_project_area(pinned);
+    app.set_new_project_area(plus);
     app.sync_agents_scroll(visible);
     let first = app.agents_scroll();
-    let (shown, new_project, total, drop) = build_swarm_rows(app, first..first + visible, theme);
+    let (shown, total, drop) = build_swarm_rows(app, first..first + visible, theme);
     let list = ListView {
         rows: shown,
         first,
         total,
-        pinned: Some(new_project),
         drop,
+        search: Some(search),
         ..ListView::default()
     };
-    let body = Body::new(area, rows).with_pinned(pinned);
+    let body = Body::new(area, rows).with_search(split.search);
     let tab = PaneTab::Agents(AgentsTab::Projects);
     body.draw_list(frame, app, (tab, list), theme);
 }
@@ -57,8 +66,7 @@ pub(super) fn render_projects(
 /// a busy one shows the ring alone, which still folds it.
 /// Every row is one line, and only the highlighted one has a background:
 /// the agent shown in the chat, or the folded agent it is hidden under.
-/// Projects are never highlighted. The
-/// last line is "+ New project", which the panel pins to its bottom row:
+/// Projects are never highlighted.
 ///
 /// ```text
 ///  🗁  WEBSITE                 +
@@ -67,22 +75,16 @@ pub(super) fn render_projects(
 ///     Agent 2          5m AGE2
 ///  🗀  RESEARCH                +
 ///  …
-///  +  New project
 /// ```
 ///
-/// Returns the rows in `window` of the ones that scroll, the pinned last
-/// row, how many rows scroll, and where a dragged row would land. Only
+/// Returns the rows in `window` of the ones that scroll, how many rows
+/// scroll, and where a dragged row would land. Only
 /// those rows are built, so a long list costs what fits on screen.
 fn build_swarm_rows(
     app: &App,
     window: Range<usize>,
     theme: &Theme,
-) -> (
-    Vec<ListRow>,
-    ListItem,
-    usize,
-    Option<crate::components::DropLine>,
-) {
+) -> (Vec<ListRow>, usize, Option<crate::components::DropLine>) {
     // While a project or agent is dragged its rows stay lit, and a line
     // in the accent color between rows marks where they go.
     let drag = app.project_drag_hit();
@@ -96,19 +98,12 @@ fn build_swarm_rows(
     let swarm = Swarm::new(app, theme, &roots, drag.map(|drag| drag.dragged));
     let mut projects_seen = 0;
     let mut shown = Vec::with_capacity(window.len());
-    let mut new_project = swarm.new_project_line(RowState {
-        is_selected: false,
-        is_hovered: false,
-        add_hovered: false,
-        pointer_on_row: false,
-    });
 
     for (row_index, row) in rows.into_iter().enumerate() {
         if matches!(row, ProjectListRow::Project { .. }) {
             projects_seen += 1;
         }
-        let pinned = matches!(row, ProjectListRow::NewProject);
-        if !pinned && (row_index >= listed || !window.contains(&row_index)) {
+        if row_index >= listed || !window.contains(&row_index) {
             continue;
         }
         let state = swarm.row_state(row, row_index);
@@ -127,10 +122,10 @@ fn build_swarm_rows(
             ProjectListRow::Agent { index } => {
                 shown.push(ListRow::Item(swarm.agent_line(index, row_index, state)));
             }
-            ProjectListRow::NewProject => new_project = swarm.new_project_line(state),
+            ProjectListRow::NewProject => {}
         }
     }
-    (shown, new_project, listed, drop_line)
+    (shown, listed, drop_line)
 }
 
 /// The root agent of every project row; a project's agents run up to the
@@ -343,11 +338,6 @@ impl<'s> Swarm<'s> {
         } else {
             marker.unwrap_or_else(|| StatusIcon::new("", self.theme.colors.muted))
         }
-    }
-
-    fn new_project_line(&self, state: RowState) -> ListItem {
-        let cell = CellState::of(state.is_selected, state.is_hovered);
-        new_row(self.app, cell, "New project", self.theme)
     }
 }
 

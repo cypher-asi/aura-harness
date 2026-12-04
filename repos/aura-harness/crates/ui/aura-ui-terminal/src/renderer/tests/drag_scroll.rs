@@ -51,7 +51,7 @@ fn test_a_scrolled_projects_list_draws_the_rows_it_shows() {
                 assert!(find_cell(&buffer, y, &name).is_some(), "{name} at {y}");
             }
         }
-        assert!(row_of(&buffer, "New project") > top);
+        assert!(row_of(&buffer, "Search projects") < top);
     }
     assert!(app.agents_scroll() > 0);
 }
