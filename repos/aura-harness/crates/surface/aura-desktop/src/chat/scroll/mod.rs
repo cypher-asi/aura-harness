@@ -13,7 +13,10 @@
 //! The blocks run flush to the body's edges: scrolled to the top, the
 //! first block's top is the body's top; following the end, the last
 //! block ends on the body's bottom (above the working line, when there
-//! is one), right on the input. No blank band is kept at either end. A
+//! is one), right on the input. The body's edges are the border lines
+//! around it, not its cells' edges (`chat::rims`): the chat runs on into
+//! the border rows to each stroke, or across a row a borderless theme
+//! leaves blank. No blank band is kept at either end. A
 //! conversation shorter than the body sits at its top, the blank below
 //! its end.
 //!

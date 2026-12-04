@@ -120,7 +120,7 @@ fn long_queues_show_five_rows_and_count_the_rest() {
     assert!(row_with(&rows, "m5 ").is_some());
     assert!(row_with(&rows, "m6 ").is_none());
     assert!(
-        header_row.contains("+2 more  —"),
+        header_row.contains("+2 more   —"),
         "right-aligned in the header: {header_row:?}"
     );
     let (more, _) = row_with(&rows, "+2 more").unwrap();

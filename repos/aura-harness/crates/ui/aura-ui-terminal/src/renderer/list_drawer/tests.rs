@@ -1,4 +1,5 @@
 use super::*;
+use crate::design::BUTTON_GAP;
 
 fn text(line: &Line<'_>) -> String {
     line.spans.iter().map(|s| s.content.as_ref()).collect()
@@ -50,12 +51,21 @@ fn more_and_the_buttons_are_small_buttons_where_their_cells_say() {
     let (line, cells) = header(Some((4, false)), true).line(40, &theme);
     let shown = text(&line);
     assert_eq!(display_width(&shown), 40, "{shown:?}");
-    assert!(shown.ends_with(" +4 more  ⤢  —  "), "{shown:?}");
+    assert!(shown.ends_with(" +4 more   ⤢   —  "), "{shown:?}");
     let more = cells.more.expect("its cell");
     assert_eq!(cut(&shown, more), " +4 more ");
     let buttons: Vec<String> = cells.buttons.iter().map(|&c| cut(&shown, c)).collect();
     assert_eq!(buttons, [" ⤢ ", " — "]);
     assert!(cells.buttons.iter().all(|&(_, w)| w == 3), "icon + 2");
+    let starts: Vec<u16> = [more].iter().chain(&cells.buttons).map(|c| c.0).collect();
+    let ends: Vec<u16> = [more]
+        .iter()
+        .chain(&cells.buttons)
+        .map(|c| c.0 + c.1)
+        .collect();
+    for (end, next) in ends.iter().zip(&starts[1..]) {
+        assert_eq!(usize::from(next - end), BUTTON_GAP, "{cells:?}");
+    }
 }
 
 #[test]
@@ -63,7 +73,7 @@ fn without_more_the_buttons_keep_the_right_edge() {
     let theme = Theme::cyber();
     let (line, cells) = header(None, false).line(30, &theme);
     let shown = text(&line);
-    assert!(shown.ends_with(" ⤢  +  "), "{shown:?}");
+    assert!(shown.ends_with(" ⤢   +  "), "{shown:?}");
     assert_eq!(cells.more, None);
     assert_eq!(cells.buttons.last(), Some(&(26, 3)));
 }
@@ -97,6 +107,7 @@ fn less_takes_the_cell_more_had_centred_in_it() {
 #[test]
 fn room_after_detail_leaves_the_buttons_their_columns() {
     let h = header(None, true);
-    // 4 lead + 5 label + 2 gap + 8 detail + 1 gap + 6 buttons + 1 inset.
-    assert_eq!(h.room_after_detail(40), 40 - 27);
+    // 4 lead + 5 label + 2 gap + 8 detail + 1 gap + 6 buttons + 1
+    // between them + 1 inset.
+    assert_eq!(h.room_after_detail(40), 40 - 28);
 }

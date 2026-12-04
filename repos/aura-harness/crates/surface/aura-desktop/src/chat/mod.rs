@@ -22,6 +22,7 @@ pub mod layout;
 mod look;
 mod paint;
 mod pixels;
+mod rims;
 mod scroll;
 pub mod select;
 #[cfg(test)]
@@ -30,6 +31,7 @@ mod thumbs;
 
 pub use look::ChatColors;
 pub use paint::{ChatCanvas, ChatPainter};
+pub use rims::GridCells;
 
 /// ` · 14:05`, when `at_ms` was sent, in local time.
 fn time_of(at_ms: u64) -> Option<String> {
