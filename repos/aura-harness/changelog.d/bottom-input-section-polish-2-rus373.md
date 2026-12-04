@@ -1,14 +1,4 @@
-### The bottom input section reads shorter, its buttons light like icon buttons, and YOLO opens a menu
-
-##### Added
-
-- The approval level at the left of the footer under the input (`YOLO`,
-  `ASK` or `STRICT`) is a button. A click opens a menu of the three
-  levels with the current one marked; picking another switches the agent
-  to it, as `/approval` does, and the button reads the new level. A pick,
-  Escape or a click outside closes the menu. The menu is a reusable
-  dropdown (`components::Dropdown`, `App::open_dropdown`) any button can
-  open.
+### The bottom input section reads shorter and its buttons light like icon buttons
 
 ##### Changed
 
@@ -29,8 +19,3 @@
   window draws itself, shares its box (`shapes::icon::text_button_box`).
   The ring now also takes the pointer and clicks on that column either
   side.
-
-##### Fixed
-
-- The footer counted each ` · ` between its parts as four columns rather
-  than three, so it dropped a stat at the end that had room to show.
