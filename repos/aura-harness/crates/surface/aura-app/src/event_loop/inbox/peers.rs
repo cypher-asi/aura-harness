@@ -179,10 +179,11 @@ fn find_archived(
 ) -> Result<(AgentId, String), String> {
     let not_coordinator = || "only a channel's coordinator acts on its members".to_string();
     let (channel, members) = read_channel(hub, coordinator).ok_or_else(not_coordinator)?;
-    if channel.coordinator != coordinator {
+    let registry = lock(&hub.registry);
+    let teams = channels::Teams::of(&registry, &channel, &members);
+    if !teams.runs(coordinator) {
         return Err(not_coordinator());
     }
-    let registry = lock(&hub.registry);
     let hex = target.to_ascii_lowercase();
     let named = |agent: &&RegisteredAgent| {
         agent
@@ -195,7 +196,9 @@ fn find_archived(
     let found = members
         .iter()
         .filter(|record| {
-            record.agent_id != coordinator && channels::is_channel_agent(&registry, record)
+            record.agent_id != coordinator
+                && teams.boss(record.agent_id) == coordinator
+                && channels::is_channel_agent(&registry, record)
         })
         .filter_map(|record| registry.find(record.agent_id))
         .find(named)
@@ -210,17 +213,22 @@ fn find_archived(
     Ok((found.agent_id, found.short().to_string()))
 }
 
-/// The id of the channel `member` is a member of, and its coordinator;
-/// `None` for a coordinator, a member's subagent, an agent in no channel,
-/// or when the channel can't be read (logged). Reads the channel store
-/// synchronously, as [`circle_of`] does.
-pub(crate) fn member_channel(hub: &AgentHub, member: AgentId) -> Option<(String, AgentId)> {
+/// The channel `member` is a member of, by id, with its coordinator and
+/// the member's boss: the lead that started it, else the coordinator
+/// ([`channels::Teams::boss`]). `None` for a coordinator, a member's
+/// subagent, an agent in no channel, or when the channel can't be read
+/// (logged). Reads the channel store synchronously, as [`circle_of`] does.
+pub(crate) fn member_channel(
+    hub: &AgentHub,
+    member: AgentId,
+) -> Option<(String, AgentId, AgentId)> {
     let (channel, members) = read_channel(hub, member)?;
     let registry = lock(&hub.registry);
     let joined = members
         .iter()
         .any(|record| record.agent_id == member && channels::is_channel_agent(&registry, record));
-    (joined && channel.coordinator != member).then_some((channel.id, channel.coordinator))
+    let boss = channels::Teams::of(&registry, &channel, &members).boss(member);
+    (joined && channel.coordinator != member).then_some((channel.id, channel.coordinator, boss))
 }
 
 /// The circle of `caller`; `None` for an agent the registry doesn't have,
@@ -285,9 +293,10 @@ fn circle_in(
     let mut peers: Vec<Peer> = Vec::new();
     let mut slot = None;
     if let Some((channel, members)) = channel {
-        let coordinates = channel.coordinator == caller;
+        let teams = channels::Teams::of(registry, channel, members);
+        let coordinates = teams.runs(caller);
         slot = Some((channel.slug.clone(), coordinates));
-        peers = channel_peers(registry, caller, channel, members);
+        peers = channel_peers(registry, &teams, caller, members);
         if coordinates {
             return Some(Circle {
                 me: Named::of(me),
@@ -363,27 +372,33 @@ fn read_members(
     })
 }
 
-/// The `members` of `channel` that `caller` reaches: every one of the
+/// The `members` of a channel, in `teams`, that `caller` reaches: of the
 /// channel's own agents ([`channels::is_channel_agent`]) but itself and
-/// the archived, wherever in the spawn tree they were registered.
+/// the archived, wherever in the spawn tree they were registered, its
+/// boss as its coordinator, the members it runs, and, unless it runs
+/// members, those beside it under the same boss.
 fn channel_peers(
     registry: &AgentRegistry,
+    teams: &channels::Teams,
     caller: AgentId,
-    channel: &ChannelRecord,
     members: &[MemberRecord],
 ) -> Vec<Peer> {
+    let boss = teams.boss(caller);
+    let runs = teams.runs(caller);
     let mut peers = Vec::new();
     for member in members {
         if member.agent_id == caller || !channels::is_channel_agent(registry, member) {
             continue;
         }
+        let theirs = teams.boss(member.agent_id);
+        let reached = member.agent_id == boss || theirs == caller || (!runs && theirs == boss);
         let Some(agent) = registry
             .find(member.agent_id)
-            .filter(|agent| !agent.archived)
+            .filter(|agent| reached && !agent.archived)
         else {
             continue;
         };
-        let relation = if member.agent_id == channel.coordinator {
+        let relation = if member.agent_id == boss {
             Relation::Coordinator
         } else {
             Relation::Member

@@ -207,7 +207,7 @@ impl GitIntegrator {
 
 /// The end of the log at `path` (all of it up to [`LOG_BYTES`]); empty
 /// when it can't be read.
-async fn read_log(path: &Path) -> String {
+pub(super) async fn read_log(path: &Path) -> String {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let Ok(mut file) = tokio::fs::File::open(path).await else {
         return String::new();

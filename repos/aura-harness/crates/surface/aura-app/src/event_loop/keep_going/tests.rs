@@ -13,6 +13,7 @@ fn todo(id: &str, content: &str) -> TodoItem {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     }
 }
 

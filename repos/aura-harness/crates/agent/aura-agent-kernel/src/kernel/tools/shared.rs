@@ -28,10 +28,15 @@ use std::time::Duration;
 /// `task` dispatches a subagent and blocks (`SpawnMode::Wait`) while the child
 /// agent loop runs under the agent host's own (longer) timeout +
 /// parent cancellation token. The kernel's 120s default would otherwise abort
-/// a legitimately long child run prematurely. The name is hardcoded rather than
-/// imported from `aura-exec-tools` to keep the kernel free of an upward dependency
-/// on the tool crate.
-const TIMEOUT_EXEMPT_TOOLS: &[&str] = &["run_command", "task"];
+/// a legitimately long child run prematurely.
+///
+/// `git_ship` bounds each of its git steps and its pre-ship check (the
+/// build and tests the repo's queue config names, often minutes) with a
+/// timeout of its own, and kills the check's process group on expiry.
+///
+/// The names are hardcoded rather than imported from `aura-exec-tools` to
+/// keep the kernel free of an upward dependency on the tool crate.
+const TIMEOUT_EXEMPT_TOOLS: &[&str] = &["run_command", "task", "git_ship"];
 
 fn tool_manages_own_timeout(tool_name: &str) -> bool {
     TIMEOUT_EXEMPT_TOOLS.contains(&tool_name)
@@ -370,6 +375,7 @@ mod summarisation_tests {
     fn run_command_owns_its_timeout_budget() {
         assert!(tool_manages_own_timeout("run_command"));
         assert!(tool_manages_own_timeout("task"));
+        assert!(tool_manages_own_timeout("git_ship"));
         assert!(!tool_manages_own_timeout("read_file"));
     }
 

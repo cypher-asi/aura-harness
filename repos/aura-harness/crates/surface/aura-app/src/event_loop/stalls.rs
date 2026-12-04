@@ -90,13 +90,13 @@ async fn sweep_commands(state: &mut LoopState<'_>) {
     state.hub.standing.clear_commands_except(&still);
 }
 
-/// Cancel `member`'s turn and tell its coordinator the command would not
-/// end. A member with no coordinator is told itself.
+/// Cancel `member`'s turn and tell its boss (its lead, else its
+/// coordinator) the command would not end. A member with neither is told
+/// itself.
 async fn stop_stuck_turn(state: &mut LoopState<'_>, member: AgentId) {
     let _ = state.cloud.cancel(member);
     let _ = state.hub.cancel(member);
-    let to = super::inbox::member_channel(&state.hub, member)
-        .map_or(member, |(_, coordinator)| coordinator);
+    let to = super::inbox::member_channel(&state.hub, member).map_or(member, |(_, _, boss)| boss);
     let _ = state
         .hub
         .notices

@@ -31,7 +31,7 @@ async fn spend_plan(state: &mut LoopState<'_>, member: AgentId) {
 
 /// The posts in `member`'s channel.
 fn posts(state: &LoopState<'_>, member: AgentId) -> Vec<String> {
-    let (channel_id, _) = crate::event_loop::inbox::member_channel(&state.hub, member).unwrap();
+    let (channel_id, _, _) = crate::event_loop::inbox::member_channel(&state.hub, member).unwrap();
     let store = state.hub.channels.as_ref().unwrap();
     let posts = store.posts(&channel_id, None).unwrap();
     posts.into_iter().map(|post| post.text).collect()
