@@ -84,15 +84,15 @@ Every timer, in one place:
 | Timer | Value | Where | What it does |
 |---|---|---|---|
 | Lease ttl / skew | 10 min / 2 min | `lease.rs` `LeaseTimes` | An expired lease may be taken 12 min after its last renewal |
-| Renewal | every 60 s | `processor/lease.rs` `RENEW` | Polled beside the run since q824 |
-| `RENEWAL_STALL` | 10 min | `processor/watchdog.rs` | A renewal stuck that long cuts the run off (RUS308, q871) |
+| Renewal | every 60 s | `processor/lease.rs` `RENEW` | Polled beside the run since q824; never waits on a landing push since item 5 |
+| `RENEWAL_STALL` | 10 min | `processor/watchdog.rs` | A renewal stuck that long cuts the run off (RUS308, q871); a backstop since item 5 |
 | `Limits::stall` | 30 min | `processor.rs` | A non-check step that long is cut off |
 | `Limits::entry_timeout` | 3 h | `processor.rs` | Checks |
 | `Limits::max_attempts` | 3 | `processor.rs`, `state.rs` `recover` | "interrupted 3 times while merging" |
 | `Limits::queued_ttl` | 24 h | `processor.rs` | Waiting entries expire |
 | Git calls | 5 min | `config::GIT_TIMEOUT` | Killed on timeout |
 | gh calls | `FORGE_TIMEOUT` | `forge/gh.rs` | |
-| Settle after a branch push | about 30 s | `integrate/settle.rs` (RUS305, q864) | Waits for GitHub to show the push |
+| ~~Settle after a branch push~~ | ~~about 30 s~~ | ~~`integrate/settle.rs` (RUS305, q864)~~ | Gone with item 5: nothing is pushed to the PR branch |
 | Runner start in node | 60 s | `runner.rs` `START_LIMIT` | |
 | Node client start / restart | 90 s / 2 min | `hub/node_client/queue.rs` | |
 | Whole start or recycle from the app | 60 min | `hub/queue_runner.rs` `START_TIMEOUT` | Awaited inline in the app's runner loop |
@@ -102,10 +102,10 @@ Every timer, in one place:
 | `UPGRADE_EVERY`, drain hold | 6 h, 2 min | `supervisor.rs`, `update.rs` | Busy runner drained, then recycled |
 | Runner GitHub scan | 5 min | `runner/scan.rs` `RUNNER_SCAN_EVERY` | Open PRs only |
 
-Every external call already has a time limit. The waits that are too
-long are the app's 60-minute inline start (the poll and the supervisor
-stop meanwhile) and the lease lock held across a network push (bounded
-only by the 5-minute git timeout).
+Every external call already has a time limit. The wait that is too
+long is the app's 60-minute inline start (the poll and the supervisor
+stop meanwhile). The lease lock held across a network push (bounded
+only by the 5-minute git timeout) went with item 5.
 
 ### The incidents, traced
 
@@ -114,11 +114,11 @@ only by the 5-minute git timeout).
 | q808 vs q15, q851 as q56 | Two id counters | `state/naming.rs`, `match_ids`, `EnqueueRequest.id` |
 | Every entry "queued" while one was under test | The app showed its copy, not the run | `tested_by` in the mirror |
 | q824 landed, never reported | The app waits for the runner's word | `processor/landed.rs` `settle_landed_runs` |
-| q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308) |
+| q824, q844 hang after push | Renewal and push share the lease's lock | Polled side by side; `RENEWAL_STALL` (RUS308); fixed by item 5 (RUS312): the lock isn't held across the push |
 | 12-minute stall after an app restart | The app held its own old lease | `lease/stale.rs` |
 | 401s | Two queues of one repo, each rewriting the token | One queue per repo (RUS292) |
 | "interrupted N times while merging" | Planned stops count as crashes | none yet |
-| q874 merged three times on one main | Retry after the unfenced branch push (likely) | none yet |
+| q874 merged three times on one main | A retry after the unfenced push of the tested merge onto the PR branch merged that merge again (confirmed, 3.4) | Fixed by item 5 (RUS312): main only is pushed |
 | Stalls needing Stop | Healing only runs in the app | ENG22's heal (q866), RUS308's drain |
 
 Five of the nine are the two queues disagreeing.
@@ -190,22 +190,32 @@ runner is a fresh runner machine (3.1) or a standby taking the lease
 
 ### 2.5 Smaller simplifications
 
-- **Land main only; stop pushing onto the PR branch** (medium payoff,
-  low cost, needs one check). `test_and_merge` in
-  `integrate/pull_request.rs` pushes the tested merge onto the PR's
-  branch (`push_to_branch`, unfenced), waits for GitHub to show it
-  (`integrate/settle.rs`, up to about 30 s), then pushes main. GitHub
+- **Done (item 5, RUS312): land main only; stop pushing onto the PR
+  branch.** `test_and_merge` in `integrate/pull_request.rs` (and the
+  batch's `land_chain`) pushed the tested merge onto the PR's branch
+  (`push_to_branch`, unfenced), waited for GitHub to show it
+  (`integrate/settle.rs`, up to about 30 s), then pushed main. GitHub
   marks a PR merged whenever its head commit is reachable from the base,
   and the tested merge has the head as its second parent, so the branch
-  push isn't needed for that. Removes `push_to_branch`, `settle.rs` and
-  the RUS305 class of bug, and makes the landing idempotent (3.4).
-  Confirm first on a scratch repo that GitHub marks the PR merged.
-- **The lease's lock isn't held across the push.** `push_fenced` holds
-  `held: Mutex<Option<Held>>` while git talks to GitHub. Read the held
-  record, release the lock, push, then compare-and-set the cache. The
-  remote compare-and-swap is the real fence; the in-process lock only
-  guards the cache. Removes the deadlock class of q824 and q844 and,
-  once deployed everywhere, `processor/watchdog.rs`.
+  push wasn't needed for that. Confirmed on this repo rather than a
+  scratch one: PR #415's head `48397a4` was never main's tip, only the
+  second parent of the queue's merge `32e7815`, and GitHub shows it
+  merged by that commit. `push_to_branch` and `settle.rs` are gone; the
+  PR is read once and must be open at the tested head. Each attempt now
+  merges the agent's own head, so a retry can't nest (3.4).
+- **Done (item 5, RUS312): the lease's lock isn't held across the
+  push.** `push_fenced` (`lease/fenced.rs`) takes the cache lock to
+  prepare the renewal, lets go of it while git talks to GitHub, and
+  takes it again to record how the push went, only if the cache still
+  names the lease it pushed from. A second lock, `pushing`, is held for
+  the whole push; a claim only tries it and, while a push is under way,
+  answers from the cache without touching the remote, so it never waits
+  and never swaps the lease under the push's compare-and-swap. The
+  remote compare-and-swap is the fence: a lease taken while the push was
+  in flight makes the remote refuse the whole atomic push (`cannot lock
+  ref 'refs/aura-queue/lease'`), read as `Fenced::NotOwner`. Removes the
+  deadlock class of q824 and q844; `processor/watchdog.rs` stays as a
+  backstop until this is deployed everywhere.
 - **One configuration for the runner.** `RunnerSpec` is saved on the
   machine's disk with the queue (3.1), so a start needs no app.
 
@@ -281,31 +291,47 @@ leave the entry queued.
 
 ### 3.4 Every landing step can be resumed (likely, medium cost)
 
-**Failure.** The landing isn't idempotent. After the tested merge is
-pushed onto the PR branch, a retry merges main into the queue's own
+**Failure.** The landing wasn't idempotent. After the tested merge was
+pushed onto the PR branch, a retry merged main into the queue's own
 earlier merge. q874 shows three nested merges of one branch on the same
 main `40325ef`: `22b3ec4` (03:56 UTC), `3c580ee` (04:00) and `1d59c72`
-(04:03). The likely trigger is a stale read of the PR after the branch
-push or a cut-off run; the runner's `merge-history.jsonl` for q874 would
-confirm it.
+(04:03).
 
-**Fix.** Make each step a pure function of `(target, heads)` that can be
-redone: build the merge deterministically (fixed author and committer
-dates from the inputs, so the same inputs give the same sha), find an
-existing tested merge of the same inputs before building one, and land
-main only (2.5). A run cut off anywhere then either finds its head on
-main (recorded merged, as today) or starts over at the same commit.
+**Finding (RUS312, item 5): the cause is confirmed, the trigger isn't.**
+Each merge's second parent is the one before it: `22b3ec4` merges the
+agent's head `798eb0b`, `3c580ee` merges `22b3ec4`, `1d59c72` merges
+`3c580ee`, and PR #462's timeline shows the queue committing all three
+onto the branch. Main moved once, to `1d59c72`: one landing, built
+three times, not three landings. So any retry after the branch push
+(`Stop::Moved` and `LAND_ATTEMPTS`, a batch that ended, a recovered or
+cut-off run) fetched the queue's merge back as the branch's head and
+merged it again. q876 (`f2bcf6c`, then `851a260` 5 s later, PR #463) and
+q12 (`944ad99`, then `368fdbc`) show the same pattern. What triggered
+each retry needs the runner's `merge-history.jsonl`, which isn't
+reachable; q876's 5-second gap rules out the ~30 s settle wait timing out
+and a cut-off run as its trigger. Landing main only (2.5, done) makes
+every trigger harmless: a retry merges the agent's head again, so it
+can't nest. Test: `pull_requests::a_landing_tried_again_after_main_moved_merges_the_agents_head_once`
+fails on the old code exactly as q874 did.
+
+**Fix, the rest.** Make each step a pure function of `(target, heads)`
+that can be redone: build the merge deterministically (fixed author and
+committer dates from the inputs, so the same inputs give the same sha),
+find an existing tested merge of the same inputs before building one. A
+run cut off anywhere then either finds its head on main (recorded
+merged, as today) or starts over at the same commit.
 
 ### 3.5 Only the lease holder has side effects (unlikely, medium cost)
 
-**Failure.** Only the main push is fenced. Branch pushes, branch
-deletes, PR statuses, comments and scan enqueues run on a runner that
-may have lost its lease.
+**Failure.** Only the main push is fenced. Branch deletes, PR statuses,
+comments and scan enqueues run on a runner that may have lost its lease
+(the branch push went with item 5).
 
 **Fix.** Check the held lease (not expired, by this process's clock,
-with the skew as margin) before each side effect, and drop the branch
-push (2.5). A runner with a stale lease can still never push main: the
-atomic push fails on the lease ref.
+with the skew as margin) before each side effect. A runner with a stale
+lease can still never push main: the atomic push fails on the lease ref,
+also when the lease was taken while the push was under way
+(`tests/it/lease_push.rs`).
 
 ### 3.6 One source of truth for entry ids (certain today, low cost)
 
@@ -314,10 +340,10 @@ with a trailer in each landing commit.
 
 ### 3.7 Time limits on every wait (rare, low cost)
 
-Every external call has one today (section 1). Two need shortening: the
-app's 60-min inline start goes with 3.2, and the lease lock across the
-push goes with 2.5. Add a time limit on the runner's whole poll handler
-(30 s) so a slow page can't hold a route.
+Every external call has one today (section 1). The app's 60-min inline
+start still needs shortening, and goes with 3.2; the lease lock across
+the push went with item 5. Add a time limit on the runner's whole poll
+handler (30 s) so a slow page can't hold a route.
 
 ### 3.8 Direct pushes skip the queue (happens, decision)
 
@@ -450,8 +476,15 @@ Each is small enough for one member and one queue entry.
    runner machine the node is a systemd unit, so it starts at every
    boot. Test: a node restarted with a saved spec serves the queue
    routes and lands (`a_node_restarted_with_a_saved_spec_serves_the_queue_routes`).
-5. **The lease's lock isn't held across the push** (2.5). Test: a
-   renewal while a slow push runs returns within a second.
+5. **Done (RUS312): the lease's lock isn't held across the push, and
+   the queue lands main only** (2.5). Tests: a renewal while a push
+   waits on the remote returns within a second
+   (`lease_push::a_renewal_never_waits_for_a_landing_push`); a runner
+   whose lease is taken while its push is under way gets `NotOwner` and
+   main doesn't move
+   (`lease_push::a_queue_whose_lease_was_taken_during_its_push_moves_nothing`);
+   a landing retried after main moved merges the agent's head once
+   (q874, 3.4).
 
 After these, phase 2 (the app read-only) is the large deletion.
 
