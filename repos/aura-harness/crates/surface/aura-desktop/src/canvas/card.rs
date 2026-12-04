@@ -91,12 +91,7 @@ impl Pen<'_, '_> {
             Standing::Linked => colors.muted,
             Standing::Other => colors.faint,
         };
-        let out = &mut self.out.under;
-        fill(out, left, top, right - left, bottom - top, colors.bg);
-        fill(out, left, top, right - left, edge, border);
-        fill(out, left, bottom - edge, right - left, edge, border);
-        fill(out, left, top, edge, bottom - top, border);
-        fill(out, right - edge, top, edge, bottom - top, border);
+        self.frame((left, right), (top, bottom), edge, (colors.bg, border));
     }
 
     /// The head of a card: its node's label, and the card's tokens and
