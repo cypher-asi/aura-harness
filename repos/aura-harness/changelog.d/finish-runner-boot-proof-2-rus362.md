@@ -1,3 +1,7 @@
+### Docs: the third runner reboot check is recorded
+
+##### Changed
+
 - Docs: recorded the third runner reboot check (RUS362) under item 4 of
   `docs/merge-queue-roadmap.md`. The runner is now on `ffb803bc` (q977)
   and landed q986 to q990 at lease epoch 11, but its machine hasn't

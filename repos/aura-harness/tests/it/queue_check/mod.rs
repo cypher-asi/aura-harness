@@ -438,14 +438,9 @@ fn what_every_crate_builds_with_or_a_file_of_none_tests_everything() {
 }
 
 #[test]
-fn docs_changelogs_and_plans_test_nothing_in_the_harness() {
+fn docs_and_plans_test_nothing_in_the_harness() {
     let repo = harness();
-    repo.merge_entry_changing(&[
-        "docs/x.md",
-        "changelog.d/x.md",
-        "README.md",
-        ".aura/plans/x.md",
-    ]);
+    repo.merge_entry_changing(&["docs/x.md", "README.md", ".aura/plans/x.md"]);
     let (ok, calls) = repo.check("test");
     assert!(ok);
     assert!(calls.is_empty(), "{calls:?}");
@@ -467,4 +462,5 @@ fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
 }
 
 mod build;
+mod fragments;
 mod projects;
