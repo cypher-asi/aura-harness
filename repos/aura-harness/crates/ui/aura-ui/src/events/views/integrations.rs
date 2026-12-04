@@ -16,6 +16,8 @@ pub enum IntegrationState {
     Failed,
     /// An action is running (Connect or Test)
     Busy,
+    /// Its status is being checked: listed before its check came back
+    Checking,
 }
 
 /// One setting of an integration.

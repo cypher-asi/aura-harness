@@ -92,6 +92,8 @@ the rest the same way for all of them:
 | `add` | Register one; a duplicate id is refused |
 | `list`, `get` | Manifests in the order added; one by id |
 | `status`, `views` | Status within the time limit; the panel's `IntegrationView`s (manifest, status, config values, access, whether a credential is stored) |
+| `check(id)` | A `Check`: the status and whether a credential is stored, read at once under one time limit (a hung store read included). Never fails: what went wrong is a `Misconfigured` status |
+| `config_values(manifest)` | Each setting with its value or default, from memory (no IO) |
 | `test` | The health check |
 | `connect(id, secret)` | Runs the health check **with the new secret**, and only stores it, sealed, when the check passes |
 | `configure(id, key, value)` | Checks the value against its field; an empty value clears it |
@@ -268,7 +270,9 @@ uses the same icon cell, tooltip and active state as BENCH.
 
 - **Each row** is one line: the shared `StatusDot` (`aura-ui-widgets`, as
   MEMBERS and QUEUE draw it) for its state, `Ok` connected, `Off` not
-  connected, `Failed`, or `Busy` while a Connect or Test runs, then its
+  connected, `Failed`, `Busy` while a Connect or Test runs, or `Waiting`
+  (a quiet muted `●`) while its status is still being checked
+  (`IntegrationState::Checking`), then its
   name, lined up with the names of the other lists. No glyph of its own. ↑/↓ move the highlight.
 - **Its menu** opens with Enter, a click or a right click on the row, as
   a project's or an agent's does. It offers only what applies:
@@ -287,8 +291,18 @@ uses the same icon cell, tooltip and active state as BENCH.
   (`aura-ui` `events/views/integrations.rs`), and `UiEvent::Integration
   { id, action }` carries the action. `IntegrationAction`'s `Debug` hides
   a Connect's key. aura-app runs each action off the event loop
-  (`integrations/ui.rs`), refreshes the connected snapshot, and sends the
-  list back. Each view carries the note its last action left: what it
+  (`integrations/ui.rs`) and sends the list back at once, built from what
+  it holds in memory (`integrations/panel/`): no IO, so the tab shows its
+  rows the moment it opens. Then every integration is checked
+  (`Registry::check`), each in its own task, in parallel and under the
+  time limit, and the list goes out again as each check comes back, so a
+  slow, failing or panicking one holds up none of the others; a row not
+  checked yet is `Checking`. The checks are kept for the life of the
+  process (the startup refresh fills them), so a tab opened again shows
+  the last known states at once. Lists go out in the order they are
+  taken, and a check never replaces one started after it. The connected
+  snapshot is taken from those checks, and the commit-credit lookup (a
+  network call) runs last, after the panel has filled in. Each view carries the note its last action left: what it
   said, whether it worked, and a `seq` counting the actions finished in
   the session, so a front end tells a new note from one it has shown.
 - **Code:** terminal `app/apps/integrations.rs`,

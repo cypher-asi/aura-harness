@@ -202,7 +202,13 @@ impl App {
         let Some(view) = self.integrations().get(index) else {
             return false;
         };
-        let connected = view.stored || view.state != IntegrationState::NotConnected;
+        // A row still being checked is not known to be connected; its
+        // stored key, once checked, offers Disconnect.
+        let connected = view.stored
+            || !matches!(
+                view.state,
+                IntegrationState::NotConnected | IntegrationState::Checking
+            );
         let offered = [
             (
                 MenuItem::Connect,

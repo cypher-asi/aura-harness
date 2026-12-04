@@ -117,6 +117,16 @@ fn test_a_rows_menu_offers_what_applies_to_it() {
 }
 
 #[test]
+fn test_a_row_still_being_checked_offers_no_disconnect() {
+    let (mut app, _rx) = integrations_app();
+    let mut rows = views();
+    rows[1].state = IntegrationState::Checking;
+    app.process_command(UiCommand::SetIntegrations(rows));
+    open_menu_on(&mut app, 1);
+    assert_eq!(menu_items(&app), [MenuItem::Connect, MenuItem::Test]);
+}
+
+#[test]
 fn test_a_click_or_a_right_click_on_a_row_opens_its_menu_there() {
     let (mut app, _rx) = integrations_app();
     let at = cell_with(&mut app, "boxd");

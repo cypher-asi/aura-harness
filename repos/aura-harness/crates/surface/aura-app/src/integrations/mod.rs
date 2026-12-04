@@ -16,6 +16,9 @@
 //!   startup and after every change), and their tools are registered on
 //!   each agent's executor from it. Every call checks connection and
 //!   access again.
+//! - The panel's list goes out at once from what is known, and again as
+//!   each integration's check, run in parallel, comes back; the checks
+//!   are kept between openings ([`panel`]).
 //! - The GitHub token stored here is also kept for the REPO tab, which
 //!   reads it after `GH_TOKEN` and `GITHUB_TOKEN`.
 
@@ -29,14 +32,17 @@ use aura_exec_tools::{Tool, ToolExecutor};
 use aura_model::ToolDefinition;
 use aura_store_db::RocksStore;
 use aura_store_vault::{SystemClock, Vault};
+use aura_ui::UiCommand;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
+use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 pub mod cloud;
 mod cloud_tools;
 mod credit;
+mod panel;
 mod secrets;
 mod transfers;
 mod ui;
@@ -56,6 +62,8 @@ pub struct Integrations {
     registry: Arc<Registry>,
     /// Ids connected at the last [`Self::refresh`]
     connected: RwLock<HashSet<IntegrationId>>,
+    /// Each integration's last check, for the panel ([`panel`])
+    checks: panel::CheckCache,
     /// GitHub's stored token, for the REPO tab
     github_token: RwLock<Option<Secret>>,
     /// What each integration's last action said, for the panel
@@ -170,6 +178,7 @@ impl Integrations {
         Self {
             registry: Arc::new(registry),
             connected: RwLock::default(),
+            checks: panel::CheckCache::default(),
             github_token: RwLock::default(),
             notes: RwLock::default(),
             boxd_stored: std::sync::atomic::AtomicBool::new(false),
@@ -205,18 +214,26 @@ impl Integrations {
     /// Ask every integration whether it is connected, and keep the
     /// answer for kernels and the REPO tab.
     pub async fn refresh(&self) {
-        let mut connected = HashSet::new();
-        for manifest in self.registry.list() {
-            let id = manifest.id.clone();
-            if self
-                .registry
-                .status(id.as_str())
-                .await
-                .is_ok_and(|status| status.is_connected())
-            {
-                connected.insert(id);
-            }
-        }
+        self.refresh_sending(None).await;
+    }
+
+    /// [`Self::refresh`], sending the panel's list to `commands` as each
+    /// integration's check comes back. The checks run first and at once;
+    /// the commit-credit lookup, a network call, runs last, so the list
+    /// never waits on it.
+    pub(crate) async fn refresh_sending(&self, commands: Option<&mpsc::Sender<UiCommand>>) {
+        self.check_all(commands).await;
+        let connected: HashSet<IntegrationId> = self
+            .registry
+            .list()
+            .into_iter()
+            .filter(|manifest| {
+                self.checks
+                    .get(manifest.id.as_str())
+                    .is_some_and(|check| check.status.is_connected())
+            })
+            .map(|manifest| manifest.id.clone())
+            .collect();
         info!(connected = connected.len(), "Integrations checked");
         *write(&self.connected) = connected;
         let token = match self.registry.context("github").await {

@@ -1,9 +1,10 @@
 //! The Integrations panel's side in the app: each action runs off the
-//! event loop, then the whole list goes back (`UiCommand::SetIntegrations`)
-//! with what the action said.
+//! event loop, then the list goes back (`UiCommand::SetIntegrations`) at
+//! once with what the action said, and again as each integration's
+//! check comes back ([`super::panel`]).
 
-use super::{read, write, Integrations};
-use aura_engine_integrations::{AuthKind, IntegrationView as Model, Secret, Status};
+use super::{write, Integrations};
+use aura_engine_integrations::{AuthKind, Check, Manifest, Registry, Secret, Status};
 use aura_ui::events::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
     LoginLabels,
@@ -13,22 +14,32 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::info;
 
-/// Run `action` on integration `id` and send the list back. Does nothing
-/// before the integrations are opened.
+/// What a row says while its first check runs.
+const CHECKING: &str = "checking…";
+
+/// Run `action` on integration `id` and send the list back
+/// ([`answer`]). Does nothing before the integrations are opened.
 pub(crate) fn act(commands: mpsc::Sender<UiCommand>, id: String, action: IntegrationAction) {
     let Some(service) = super::get().map(Arc::clone) else {
         return;
     };
-    tokio::spawn(async move {
-        if let Some(said) = service.run(&id, action).await {
-            service.note(id, said);
-        }
-        service.refresh().await;
-        // A closed UI takes no more views; nothing to do then.
-        let _ = commands
-            .send(UiCommand::SetIntegrations(service.panel().await))
-            .await;
-    });
+    tokio::spawn(answer(service, commands, id, action));
+}
+
+/// Run `action` on `id`, then send the list at once, from what is known,
+/// and again as each integration's check comes back. What is slow
+/// (the checks, the commit-credit lookup) holds up no list.
+pub(crate) async fn answer(
+    service: Arc<Integrations>,
+    commands: mpsc::Sender<UiCommand>,
+    id: String,
+    action: IntegrationAction,
+) {
+    if let Some(said) = service.run(&id, action).await {
+        service.note(id, said);
+    }
+    service.send_panel(&commands).await;
+    service.refresh_sending(Some(&commands)).await;
 }
 
 impl Integrations {
@@ -73,34 +84,18 @@ impl Integrations {
         let seq = notes.values().map(|note| note.seq).max().unwrap_or(0) + 1;
         notes.insert(id, IntegrationNote { text, ok, seq });
     }
-
-    /// Every integration as the panel shows it.
-    pub(crate) async fn panel(&self) -> Vec<IntegrationView> {
-        let notes = read(&self.notes).clone();
-        self.registry
-            .views()
-            .await
-            .into_iter()
-            .map(|model| {
-                let note = notes.get(model.manifest.id.as_str()).cloned();
-                view(&model, note)
-            })
-            .collect()
-    }
 }
 
-/// `model` as the panel shows it, its last action's `note` on it; a
+/// `manifest`'s integration as the panel shows it: its last `check`,
+/// `Checking` before it has one, and its last action's `note` on it; a
 /// failed last action shows the row failed.
-fn view(model: &Model, note: Option<IntegrationNote>) -> IntegrationView {
-    let manifest = &model.manifest;
-    let (mut state, status) = match &model.status {
-        Status::Connected { via } => (IntegrationState::Connected, via.clone()),
-        Status::NotConnected { hint } => (IntegrationState::NotConnected, hint.clone()),
-        Status::Misconfigured { why } => (IntegrationState::Failed, why.clone()),
-    };
-    if note.as_ref().is_some_and(|note| !note.ok) {
-        state = IntegrationState::Failed;
-    }
+pub(super) fn view(
+    registry: &Registry,
+    manifest: &Manifest,
+    check: Option<&Check>,
+    note: Option<IntegrationNote>,
+) -> IntegrationView {
+    let (state, status) = state_of(check, note.as_ref());
     let login = match &manifest.auth {
         AuthKind::CliLogin { login, .. } => Some(login.clone()),
         _ => None,
@@ -119,11 +114,11 @@ fn view(model: &Model, note: Option<IntegrationNote>) -> IntegrationView {
             password: login.password_label.clone(),
         }),
         login,
-        stored: model.stored,
+        stored: check.is_some_and(|check| check.stored),
         // An advanced field (an API URL override) shows once it is set
         // to something other than its default.
-        config: model
-            .config
+        config: registry
+            .config_values(manifest)
             .iter()
             .filter(|(field, value)| !field.advanced || *value != field.default)
             .map(|(field, value)| IntegrationFieldView {
@@ -137,7 +132,22 @@ fn view(model: &Model, note: Option<IntegrationNote>) -> IntegrationView {
             .iter()
             .map(|tool| aura_engine_integrations::tool_name(&manifest.id, &tool.name))
             .collect(),
-        access: model.access.describe(),
+        access: registry.access(&manifest.id).describe(),
         note,
     }
+}
+
+/// The row's state and what it says: its `check`'s, `Checking` before
+/// it has one, and failed when its last action (`note`) failed.
+fn state_of(check: Option<&Check>, note: Option<&IntegrationNote>) -> (IntegrationState, String) {
+    let (state, status) = match check.map(|check| &check.status) {
+        Some(Status::Connected { via }) => (IntegrationState::Connected, via.clone()),
+        Some(Status::NotConnected { hint }) => (IntegrationState::NotConnected, hint.clone()),
+        Some(Status::Misconfigured { why }) => (IntegrationState::Failed, why.clone()),
+        None => (IntegrationState::Checking, CHECKING.to_string()),
+    };
+    if note.is_some_and(|note| !note.ok) {
+        return (IntegrationState::Failed, status);
+    }
+    (state, status)
 }
