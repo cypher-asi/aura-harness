@@ -74,7 +74,8 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
         terminal::render_terminal(frame, (area, body, padded), app, theme);
         return;
     }
-    app.set_chat_text_area(padded);
+    let (column, gutter) = chat_column(app, padded, terminal);
+    app.set_chat_text_area(column);
 
     if empty {
         clear_chat_rows(app, padded);
@@ -86,17 +87,29 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
             live_tail(app, theme)
         };
         if !render_waiting(frame, app, padded, (terminal, &tail), theme) {
-            let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
+            let rows = render_chat_lines(frame, (body, column), app, theme, &tail);
             if app.host_chat() && !terminal {
                 let place = crate::app::HandOver {
                     body,
-                    text: padded,
+                    text: column,
+                    gutter,
                     first: rows.first,
                 };
                 app.hand_over_chat(frame.buffer_mut(), place, &tail.lines, theme);
             }
             render_chat_scroll(frame, app, (area, padded), &rows, theme);
         }
+    }
+}
+
+/// The column the conversation's rows are laid out in, inside `padded`,
+/// and the gutter left of it: a hosted chat keeps one for the senders'
+/// avatars, the grid's chat and the terminal none.
+fn chat_column(app: &App, padded: Rect, terminal: bool) -> (Rect, u16) {
+    if app.host_chat() && !terminal {
+        text_area::hosted_column(padded)
+    } else {
+        (padded, 0)
     }
 }
 

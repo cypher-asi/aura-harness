@@ -14,6 +14,7 @@ mod attach;
 mod block;
 mod code;
 mod fold;
+mod header;
 pub mod hits;
 mod hover;
 pub mod input;
@@ -32,10 +33,3 @@ mod thumbs;
 pub use look::ChatColors;
 pub use paint::{ChatCanvas, ChatPainter};
 pub use rims::GridCells;
-
-/// ` · 14:05`, when `at_ms` was sent, in local time.
-fn time_of(at_ms: u64) -> Option<String> {
-    let at = chrono::DateTime::from_timestamp_millis(i64::try_from(at_ms).ok()?)?;
-    let local: chrono::DateTime<chrono::Local> = at.into();
-    Some(format!(" \u{b7} {}", local.format("%H:%M")))
-}

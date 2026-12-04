@@ -36,6 +36,9 @@ use std::time::Instant;
 /// The fold arrow on a block's first row.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Arrow {
+    /// The element whose first row it is on: the block's rows, after its
+    /// header when it opens a group
+    element: usize,
     /// Its cell from the row's left
     column: u16,
     style: Style,
@@ -183,6 +186,7 @@ impl Folds {
             return false;
         };
         let (cell_w, cell_h) = (pen.space.cell_w, pen.space.cell_h);
+        let row_top = |arrow: Arrow| painted.starts.get(arrow.element).map_or(0.0, |s| s.y);
         let skip = (fold.arrow).map(|arrow| {
             // Carbon's icons are drawn across two cells.
             let cells = if arrow.face == ChevronFace::Carbon {
@@ -190,8 +194,8 @@ impl Folds {
             } else {
                 1.0
             };
-            let x = pen.left + f32::from(arrow.column) * cell_w;
-            [x, 0.0, x + cell_w * cells, cell_h]
+            let (x, y) = (pen.left + f32::from(arrow.column) * cell_w, row_top(arrow));
+            [x, y, x + cell_w * cells, y + cell_h]
         });
         let shown = Shown {
             now: (&painted.layers, painted.height),
@@ -202,7 +206,8 @@ impl Folds {
         #[allow(clippy::cast_possible_truncation)]
         shown.draw(top.round() as i32, out);
         if let Some(arrow) = fold.arrow {
-            pen.mono(&[chevron_row(arrow, fold.degrees(now))], top, out);
+            let row = [chevron_row(arrow, fold.degrees(now))];
+            pen.mono(&row, top + row_top(arrow), out);
         }
         true
     }
@@ -251,9 +256,16 @@ fn centred_in(quad: &Quad, [x0, y0, x1, y1]: [f32; 4]) -> bool {
 
 /// The fold arrow on the first row of `block`'s steps, if it has one.
 fn arrow_of(block: &ChatBlock) -> Option<Arrow> {
-    let Some(Element::Mono(lines)) = block.elements.first() else {
-        return None;
-    };
+    let (element, lines) = block
+        .elements
+        .iter()
+        .enumerate()
+        .find_map(|(at, element)| {
+            let Element::Mono(lines) = element else {
+                return None;
+            };
+            Some((at, lines))
+        })?;
     let line = lines.first()?;
     let width = u16::try_from(line.width()).unwrap_or(u16::MAX).max(1);
     let mut row = Buffer::empty(Rect::new(0, 0, width, 1));
@@ -261,6 +273,7 @@ fn arrow_of(block: &ChatBlock) -> Option<Arrow> {
     row.content.iter().zip(0..).find_map(|(cell, column)| {
         let (down, face) = shapes::fold_arrow(cell.symbol())?;
         Some(Arrow {
+            element,
             column,
             style: cell.style(),
             down,

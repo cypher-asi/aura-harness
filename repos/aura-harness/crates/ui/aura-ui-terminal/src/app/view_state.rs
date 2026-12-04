@@ -301,7 +301,7 @@ impl App {
 /// What the header over a reply of `channel`'s coordinator names it: its
 /// code, else its name, else `coordinator` when it isn't among the
 /// members.
-fn coordinator_label(channel: &crate::events::ChannelSummary) -> &str {
+pub(super) fn coordinator_label(channel: &crate::events::ChannelSummary) -> &str {
     channel
         .members
         .iter()

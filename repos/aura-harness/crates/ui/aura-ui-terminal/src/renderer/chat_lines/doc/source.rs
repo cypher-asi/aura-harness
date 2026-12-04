@@ -1,6 +1,7 @@
 //! The chat's blocks as the line cache last laid them out, as sources of
 //! the doc.
 
+use super::senders::Senders;
 use super::{BlockSource, DocBuilder};
 use crate::app::CodeCopyHit;
 use crate::components::Message;
@@ -15,11 +16,12 @@ use std::collections::VecDeque;
 impl ChatLineCache {
     /// The chat as a doc: the blocks of the last [`Self::update`], made
     /// from `messages` and `posts` as it made them, each built by
-    /// `builder` unless it has not changed since.
+    /// `builder` unless it has not changed since. `agent` names the
+    /// chat's agent in the headers of its messages.
     pub(crate) fn chat_doc(
         &self,
         (messages, posts): (&VecDeque<Message>, &[ChannelPostView]),
-        builder: &mut DocBuilder,
+        (builder, agent): (&mut DocBuilder, &str),
         theme: &Theme,
     ) -> ChatDoc {
         let history = self.history(messages);
@@ -28,24 +30,16 @@ impl ChatLineCache {
         let shown = interleave_posts(history, posts, &post_messages);
         let runs = block_runs(&shown);
         let places = self.places(&shown, &runs);
+        let mut senders = Senders::new(agent);
         let sources = runs.iter().zip(&places).filter_map(|(run, place)| {
             let members = shown.get(run.clone())?;
             let id = members.first()?.version().0;
             let laid = self.entries.get(&id)?;
-            let header = laid
-                .header
-                .as_ref()
-                .map(super::super::header::Header::source);
-            let author = members
-                .first()
-                .filter(|_| members.len() == 1)
-                .and_then(|message| message.author())
-                .map(|author| (author.to_string(), None));
             Some(BlockSource {
                 id,
                 revision: laid.revision,
                 members,
-                header: header.or(author),
+                header: senders.next(members),
                 meta: place.meta.and_then(meta_text),
                 rows: &laid.lines,
                 copies: &laid.codes,

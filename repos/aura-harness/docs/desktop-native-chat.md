@@ -712,6 +712,29 @@ the reason is given.
     the tests that read typed text from the screen read the input as
     painted (`Shell::shown_text`).
 
+27. **Slack-style message rows.** Each run of messages from one sender
+    opens with a header: the sender's avatar, a rounded square two
+    prose lines tall (36 px at 14 pt) with their initial on a colour
+    picked from the name (the user's on the accent), in a gutter left
+    of the text; the name in bold; and the time after it, smaller and
+    grey, on the name's baseline, on Slack's 12-hour clock (`12:58 PM`,
+    with the date on another day). The body, steps and attachments
+    start under the name at its left edge, and the user's band is gone:
+    every message is the same kind of row. The doc decides the groups
+    (`terminal/renderer/chat_lines/doc/senders.rs`): the user's messages
+    and posts are from `You`, an agent's post from its author, an inbox
+    message from its sender's code, and the agent's replies and rows
+    from the chat's agent (`App::chat_sender_label`); notices are from
+    nobody and never break a group. Groups split on the sender only, not
+    after a pause, as an agent's turn can run for minutes. A block's
+    heading is mixed into its revision, so a header that comes or goes
+    paints the block again. The gutter (`AVATAR_GUTTER`, 6 columns,
+    `HostedChat::gutter`) is taken off the column's left where the grid
+    lays the rows out (`chat_panel/text_area.rs::hosted_column`), so
+    steps and diffs are laid out as narrow as they are painted; a column
+    under 30 columns keeps none. The terminal UI keeps its `@ CO1 · 3m
+    ago` headers.
+
 ## 7. Progress
 
 | Phase | State |
@@ -731,3 +754,4 @@ the reason is given.
 | Column and flush ends | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's. The blocks run flush to the body: scrolled to the top the first block's top is the body's top, and following, the last block ends on the body's bottom (the working line a gap under it), right on the input; a chat shorter than the body sits at its top (`desktop/chat/scroll/mod.rs::follow`). The body's edges are the border lines around its cells (`desktop/chat/rims.rs`): the chat runs on into the border row above and below to the stroke drawn through the row's middle, or across the row when a borderless theme leaves it blank, and keeps clear of whatever else the row holds, such as `↓ 3 lines below`; cut at the cells, half a row stayed blank under the bar and over the input or the to-do drawer. This replaced the blank bottom quarter (`breathing_room`, `HostedChat::room`), the rule that brought the message last sent to the top of the view, and a half-cell pad above and below the blocks, all of which showed as an empty band at the ends; the grid's chat adds no blank rows after its end either, so both front ends scroll the same rows |
 | Sent to the top | Landed: a message the user sends heads the view again, a gap under the body's top as a jump leaves a block, and its reply streams in below it with the view still, past the bottom too. Unlike the rule the flush ends replaced, blank rows go under the end only right after a send and only while the message needs them to reach the top; a scroll, End, a jump or another chat lets the message go, after which the blank rows only shrink (`aura-ui-terminal/src/app/sent_top.rs`). The App hands the hold over as `HostedChat::held`, and `desktop/chat/scroll/mod.rs::place` keeps a held view on its anchor instead of falling back to following when its blocks end above the bottom. Tests: `renderer/tests/sent_to_top.rs`, `app/sent_top/tests.rs`, `chat/scroll/tests.rs`, `shell/pointer/tests/native_sent.rs` |
 | Input in every state | Landed: the input box and the TERMINAL tab's prompt drawn natively, with input methods, in a chat with no messages, one loading, an empty channel's welcome and an app with nothing to show (decision 26) |
+| Message rows | Landed: Slack-style rows, an avatar, bold name and grey time over each group of messages from one sender, the body at the name's left edge (decision 27) |

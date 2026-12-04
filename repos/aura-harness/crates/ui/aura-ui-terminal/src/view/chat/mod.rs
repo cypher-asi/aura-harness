@@ -93,12 +93,15 @@ pub enum BlockRole {
 /// One element of a block, drawn under the one before.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
-    /// Who sent the block and when: `@ CO1 · 3m ago`. The time is left
-    /// to the front end so it can tick on its own; `None` for a post's
-    /// author label, which has no time.
+    /// Who sent the block and when, over the first block of a group of
+    /// messages from one sender: the front end draws the sender's avatar
+    /// beside it, in the column's gutter ([`HostedChat::gutter`]). The
+    /// time is left to the front end to set; `None` when it is not known.
     Header {
         sender: String,
         at_ms: Option<u64>,
+        /// It is the user, whose avatar is set apart
+        user: bool,
     },
     /// A line of flowing text, wrapped to the chat's width
     Paragraph(Vec<Span>),
@@ -225,6 +228,11 @@ impl ChatBlock {
     }
 }
 
+/// Columns kept left of a hosted chat's text for the senders' avatars:
+/// a cell is 0.6 em wide and 1.3 em tall, so an avatar two lines tall
+/// takes about 4.3 of them, and one more parts it from the text.
+pub const AVATAR_GUTTER: u16 = 6;
+
 /// The conversation as a front end that draws it itself gets it each
 /// frame ([`crate::App::chat_view`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -234,8 +242,12 @@ pub struct HostedChat {
     /// grid
     pub body: ratatui::layout::Rect,
     /// The column of `body` the conversation's text runs in: the chat's
-    /// side padding, width limit and centering, as the grid lays it out
+    /// side padding, width limit and centering, as the grid lays it out,
+    /// less the gutter on its left
     pub text: ratatui::layout::Rect,
+    /// Columns left of `text` kept for the senders' avatars: [`AVATAR_GUTTER`],
+    /// or 0 on a column too narrow to spare them
+    pub gutter: u16,
     /// The input box under it, which the grid still draws
     pub input: Option<ratatui::layout::Rect>,
     /// The block at the top of the body as the grid scrolled it, and

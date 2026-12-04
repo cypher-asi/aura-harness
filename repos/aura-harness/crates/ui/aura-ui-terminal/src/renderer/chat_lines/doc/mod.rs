@@ -16,6 +16,7 @@
 
 mod codes;
 mod content;
+mod senders;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ use crate::Theme;
 use content::{Settled, TextStyle};
 use ratatui::style::Style;
 use ratatui::text::Line;
+use senders::Heading;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -40,9 +42,9 @@ pub(crate) struct BlockSource<'a> {
     /// Changes whenever what it shows does
     pub(crate) revision: u64,
     pub(crate) members: &'a [&'a Message],
-    /// Who sent it and when, if it is headed: `None` for a post's
-    /// author label, which has no time
-    pub(crate) header: Option<(String, Option<u64>)>,
+    /// Who sent it and when, if it opens a group of messages from one
+    /// sender (see [`senders`])
+    pub(crate) header: Option<Heading>,
     /// The turn's model, tokens and cost, when it is the turn's last
     /// block from the agent
     pub(crate) meta: Option<String>,
@@ -100,17 +102,22 @@ impl DocBuilder {
         theme: &Theme,
         codes: &AgentCodes,
     ) -> Arc<ChatBlock> {
+        // Whether a block is headed hangs on the blocks before it, so its
+        // heading is part of its revision.
+        let revision = senders::revision_with(source.revision, source.header.as_ref());
         if let Some(kept) = self.kept.get(&source.id) {
-            if kept.revision == source.revision {
+            if kept.revision == revision {
                 return Arc::clone(&kept.block);
             }
         }
         let mut settled = self.kept.remove(&source.id).and_then(|kept| kept.settled);
-        let block = Arc::new(build_block(source, &mut settled, theme, codes));
+        let mut block = build_block(source, &mut settled, theme, codes);
+        block.revision = revision;
+        let block = Arc::new(block);
         self.kept.insert(
             source.id,
             Kept {
-                revision: source.revision,
+                revision,
                 block: Arc::clone(&block),
                 settled,
             },
@@ -159,27 +166,33 @@ fn build_block(
     codes: &AgentCodes,
 ) -> ChatBlock {
     let role = role_of(source.members);
-    let (elements, links) = match (role, source.members) {
-        (BlockRole::Rows, _) | (_, []) => (vec![Element::Mono(source.rows.to_vec())], Vec::new()),
+    let mut elements: Vec<Element> = source
+        .header
+        .iter()
+        .map(|heading| Element::Header {
+            sender: heading.sender.clone(),
+            at_ms: heading.at_ms,
+            user: heading.user,
+        })
+        .collect();
+    let links = match (role, source.members) {
+        (BlockRole::Rows, _) | (_, []) => {
+            elements.push(Element::Mono(source.rows.to_vec()));
+            Vec::new()
+        }
         (_, [message, ..]) => {
             let mut text = body(source.members, role, settled, theme);
             if matches!(role, BlockRole::User | BlockRole::Agent) {
                 codes::link_codes(&mut text, codes, theme);
             }
-            let mut elements = Vec::with_capacity(text.elements.len() + 3);
-            if let Some((sender, at_ms)) = &source.header {
-                elements.push(Element::Header {
-                    sender: sender.clone(),
-                    at_ms: *at_ms,
-                });
-            }
+            elements.reserve(text.elements.len() + 2);
             elements.append(&mut text.elements);
             if !message.attachments().is_empty() {
                 let items = crate::view::chat::attachment_items(message.attachments());
                 elements.push(Element::Attachments(items));
             }
             elements.extend(source.meta.clone().map(Element::Meta));
-            (elements, text.links)
+            text.links
         }
     };
     ChatBlock {

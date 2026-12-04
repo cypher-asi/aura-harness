@@ -20,7 +20,7 @@ pub struct ChatColors {
     pub muted: [u8; 4],
     /// Rules and quote bars
     pub faint: [u8; 4],
-    /// The user's band, code boxes, inline code
+    /// Code boxes, inline code
     pub surface: [u8; 4],
     /// File cards and image placeholders
     pub card: [u8; 4],
@@ -66,8 +66,6 @@ pub struct Spacing {
     pub prose: f32,
     /// A line of prose
     pub line: f32,
-    /// Room left and right of the text
-    pub pad: f32,
     /// Between two blocks
     pub gap: f32,
 }
@@ -81,7 +79,6 @@ impl Spacing {
             mono: metrics.font_size,
             prose: theme::prose_size(metrics.font_size),
             line: cell_h,
-            pad: (cell_w * 2.0).round(),
             gap: cell_h,
         }
     }

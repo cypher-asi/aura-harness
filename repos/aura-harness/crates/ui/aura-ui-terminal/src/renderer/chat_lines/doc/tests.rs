@@ -40,7 +40,7 @@ fn outline(block: &ChatBlock) -> Vec<String> {
         .elements
         .iter()
         .map(|element| match element {
-            Element::Header { sender, at_ms } => format!("header {sender} {}", at_ms.is_some()),
+            Element::Header { sender, at_ms, .. } => format!("header {sender} {}", at_ms.is_some()),
             Element::Paragraph(spans) => format!("p {}", text(spans)),
             Element::Heading { level, spans } => format!("h{level} {}", text(spans)),
             Element::List {
@@ -148,20 +148,6 @@ fn agent_codes_in_prose_link_to_their_agent_but_not_in_code() {
         panic!("a paragraph");
     };
     assert!(spans.iter().all(|span| span.link.is_none()), "inline code");
-}
-
-#[test]
-fn a_headed_reply_starts_with_its_sender_and_ends_with_the_turns_meta() {
-    let message = Message::new(MessageRole::Assistant, "done");
-    let members = [&message];
-    let mut header = source(&members, 1);
-    header.header = Some(("CO1".to_string(), Some(5)));
-    header.meta = Some("claude \u{b7} 2k tok".to_string());
-    let doc = DocBuilder::default().build([header], &Theme::default(), &AgentCodes::default());
-    assert_eq!(
-        outline(&doc.blocks[0]),
-        ["header CO1 true", "p done", "meta claude \u{b7} 2k tok"]
-    );
 }
 
 fn view(kind: AttachmentKind, name: &str, label: usize, upload: Option<&str>) -> AttachmentView {
@@ -289,7 +275,7 @@ fn laid_out(chat: &VecDeque<Message>) -> ChatDoc {
     };
     let mut cache = ChatLineCache::default();
     cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
-    cache.chat_doc((chat, &[]), &mut DocBuilder::default(), &theme)
+    cache.chat_doc((chat, &[]), (&mut DocBuilder::default(), "AG1"), &theme)
 }
 
 #[test]
@@ -418,12 +404,16 @@ fn the_doc_follows_the_blocks_the_line_cache_laid_out() {
     chat.push_back(reply);
     let mut cache = ChatLineCache::default();
     cache.update((&chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
-    let doc = cache.chat_doc((&chat, &[]), &mut DocBuilder::default(), &theme);
+    let doc = cache.chat_doc((&chat, &[]), (&mut DocBuilder::default(), "AG1"), &theme);
     let roles: Vec<BlockRole> = doc.blocks.iter().map(|block| block.role).collect();
     assert_eq!(roles, [BlockRole::User, BlockRole::Rows, BlockRole::Agent]);
-    let Element::Mono(rows) = &doc.blocks[1].elements[0] else {
-        panic!("the step's rows");
+    assert_eq!(outline(&doc.blocks[0]), ["header You true", "p hello"]);
+    // The agent's group opens on its steps, and its reply goes on in it.
+    let [Element::Header { sender, .. }, Element::Mono(rows)] = doc.blocks[1].elements.as_slice()
+    else {
+        panic!("the step's header and rows");
     };
+    assert_eq!(sender, "AG1");
     assert!(!rows.is_empty());
     let last = outline(&doc.blocks[2]);
     assert_eq!(last.first().map(String::as_str), Some("p hi there"));
@@ -435,8 +425,8 @@ fn the_doc_follows_the_blocks_the_line_cache_laid_out() {
 /// The rows of the first block of `doc`, one that keeps them.
 fn rows(doc: &ChatDoc) -> &[Line<'static>] {
     match doc.blocks[0].elements.as_slice() {
-        [Element::Mono(rows)] => rows,
-        other => panic!("one element of rows: {other:?}"),
+        [Element::Header { .. }, Element::Mono(rows)] => rows,
+        other => panic!("a header and rows: {other:?}"),
     }
 }
 
@@ -457,7 +447,7 @@ fn a_running_console_is_built_again_as_its_clock_moves() {
     let mut builder = DocBuilder::default();
     let mut frame = |chat: &VecDeque<Message>| {
         cache.update((chat, &[]), (60, Measure::GRID), &theme, "*", &groups);
-        cache.chat_doc((chat, &[]), &mut builder, &theme)
+        cache.chat_doc((chat, &[]), (&mut builder, "AG1"), &theme)
     };
 
     let first = frame(&chat);

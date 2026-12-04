@@ -9,8 +9,9 @@
 //! are parts 0 and on; every other element has one text, part 0. Rules
 //! and blank lines are an empty part, so copying keeps their line.
 
-use super::super::block::{header_text, list_mark, ERROR_MARK, NOTICE_MARK};
+use super::super::block::{list_mark, ERROR_MARK, NOTICE_MARK};
 use super::super::code::table_rows;
+use super::super::header::header_parts;
 use super::Mark;
 use aura_ui_terminal::view::chat::{ChatBlock, ChatDoc, Element, Span};
 use ratatui::text::Line;
@@ -38,7 +39,10 @@ pub fn parts(block: &ChatBlock) -> Vec<Part> {
             });
         };
         match item {
-            Element::Header { sender, at_ms } => push(0, header_text(sender, *at_ms), ""),
+            Element::Header { sender, at_ms, .. } => {
+                (header_parts(sender, *at_ms).into_iter())
+                    .for_each(|(at, text, join)| push(at, text, join));
+            }
             Element::Paragraph(spans)
             | Element::Heading { spans, .. }
             | Element::Quote { spans, .. } => push(0, joined(spans), ""),

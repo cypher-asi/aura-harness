@@ -29,6 +29,8 @@ pub struct Pen<'a> {
     pub space: Spacing,
     /// Left edge of the text, in pixels
     pub left: f32,
+    /// Pixels left of `left` kept for the senders' avatars
+    pub gutter: f32,
     /// How wide the text may be
     pub width: f32,
     /// Thumbnails of the images sent
@@ -62,8 +64,7 @@ pub struct ElementStart {
 impl Painted {
     /// Add the quads of the elements that reach between `body`'s top and
     /// bottom, `top` pixels lower, the block's top at `top` in the body.
-    /// All of them when it is not known where each element begins (a
-    /// user's band goes before the first).
+    /// All of them when it is not known where each element begins.
     pub fn lowered_into(&self, top: i32, (above, below): (f32, f32), out: &mut Layers) {
         let (under, over) = (&self.layers.under, &self.layers.over);
         let whole = self
@@ -116,21 +117,16 @@ impl Pen<'_> {
     /// itself and on where the ones before it end, so only the elements
     /// from the first that differs are painted again: while a reply
     /// streams, its open end (phase 8 of `docs/desktop-native-chat.md`).
-    /// A user's block is painted whole, as its band is sized to it. The
-    /// user's text keeps the column's width, so it wraps where the grid's
-    /// rows do, and its band reaches `space.pad` out past the column on
-    /// each side, as the grid's frame reaches two cells out from the
-    /// text.
+    /// A block that opens with a header is at least as tall as the
+    /// avatar beside it.
     pub fn block(
         &mut self,
         block: &ChatBlock,
         before: Option<(Arc<ChatBlock>, Painted)>,
     ) -> (Painted, usize) {
-        let user = block.role == BlockRole::User;
-        let inset = if user { self.space.pad } else { 0.0 };
-        let kept = (before.filter(|(old, _)| !user && old.role == block.role))
+        let kept = (before.filter(|(old, _)| old.role == block.role))
             .and_then(|(old, painted)| kept_part(&old, painted, block));
-        let (first, y, mut painted) = kept.unwrap_or((0, inset / 2.0, Painted::default()));
+        let (first, y, mut painted) = kept.unwrap_or((0, 0.0, Painted::default()));
         let mut cursor = Cursor {
             pen: self,
             block,
@@ -145,10 +141,10 @@ impl Pen<'_> {
             cursor.element(index, element);
         }
         starts.push(cursor.start());
-        let height = (cursor.y + inset / 2.0).ceil();
-        let (spots, mut layers) = (cursor.spots, cursor.out);
-        if user {
-            layers.under.splice(0..0, self.band(height));
+        let (spots, layers) = (cursor.spots, cursor.out);
+        let mut height = cursor.y.ceil();
+        if matches!(block.elements.first(), Some(Element::Header { .. })) {
+            height = height.max(self.avatar_side());
         }
         let anew = block.elements.len().saturating_sub(first);
         let painted = Painted {
@@ -158,15 +154,6 @@ impl Pen<'_> {
             starts,
         };
         (painted, anew)
-    }
-
-    /// The band under a user's block `height` pixels tall, reaching
-    /// `space.pad` out past the column on each side.
-    fn band(&self, height: f32) -> Option<Quad> {
-        let pad = self.space.pad;
-        let (left, right) = (self.left - pad, self.left + self.width + pad);
-        let band = Quad::solid(left, 0.0, right, height, self.colors.surface);
-        band.map(|band| band.rounded(6))
     }
 
     /// Rows laid out in cells, painted with the grid's brush from `y`.
@@ -215,10 +202,11 @@ impl Cursor<'_, '_> {
             colors.text
         };
         match element {
-            Element::Header { sender, at_ms } => {
-                let text = header_text(sender, *at_ms);
-                self.prose(0, &[plain(&text, SANS, colors.muted)], 0.0);
-            }
+            Element::Header {
+                sender,
+                at_ms,
+                user,
+            } => self.header(sender, *at_ms, *user),
             Element::Paragraph(spans) => self.prose(0, &rich_spans(spans, default), 0.0),
             Element::Heading { spans, .. } => {
                 let mut rich = rich_spans(spans, colors.text);
@@ -446,12 +434,6 @@ fn kept_part(
 /// What leads a notice's line, and an error's.
 pub(super) const NOTICE_MARK: &str = "* ";
 pub(super) const ERROR_MARK: &str = "\u{2717} ";
-
-/// A header's line: `@ CO1 · 14:05`.
-pub(super) fn header_text(sender: &str, at_ms: Option<u64>) -> String {
-    let when = at_ms.and_then(super::time_of).unwrap_or_default();
-    format!("@ {sender}{when}")
-}
 
 /// A list item's mark: its marker, and a task's box.
 pub(super) fn list_mark(marker: &str, task: Option<bool>) -> String {

@@ -55,12 +55,6 @@ impl Header {
         header_line(&self.sender, &short_relative_time(&at, now), theme)
     }
 
-    /// Who sent the message, and when in Unix milliseconds.
-    pub(super) fn source(&self) -> (String, Option<u64>) {
-        let at = u64::try_from(self.at.timestamp_millis()).ok();
-        (self.sender.clone(), at)
-    }
-
     /// Whether the line's time reads differently by `now_ms`.
     fn is_due(&self, now_ms: u64) -> bool {
         self.changes_at_ms.is_some_and(|due| now_ms >= due)

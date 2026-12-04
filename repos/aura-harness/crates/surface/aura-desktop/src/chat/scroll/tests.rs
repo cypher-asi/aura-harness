@@ -21,6 +21,7 @@ fn chat_of(roles: &[BlockRole], anchor: Option<ChatAnchor>) -> HostedChat {
         doc: ChatDoc { blocks },
         body: ratatui::layout::Rect::new(0, 0, 80, 20),
         text: ratatui::layout::Rect::new(10, 0, 60, 20),
+        gutter: 0,
         input: None,
         following: anchor.is_none(),
         held: false,

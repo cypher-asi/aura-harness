@@ -173,7 +173,12 @@ fn the_agents_text_keeps_to_the_grids_column() {
         let edge = |cells: u16| (f32::from(cells) * cell.width).round() as i32;
         let (left, right) = (edge(view.text.x), edge(view.text.right()));
         assert!(view.text.x > view.body.x, "side padding at {width}");
-        let glyphs = out.over.iter().filter(|quad| quad.w > 0);
+        // The avatar's initial sits in the gutter, left of the column.
+        let (avatar, glyphs): (Vec<&Quad>, Vec<&Quad>) =
+            (out.over.iter().filter(|quad| quad.w > 0)).partition(|quad| quad.x < left);
+        let gutter = edge(view.text.x) - edge(view.text.x - view.gutter);
+        assert!(avatar.iter().all(|quad| quad.x >= left - gutter));
+        let glyphs = glyphs.into_iter();
         let x0 = glyphs.clone().map(|quad| quad.x).min().unwrap();
         let x1 = glyphs
             .map(|quad| quad.x + i32::try_from(quad.w).unwrap())
@@ -409,7 +414,7 @@ fn grid_column(app: &mut App, needle: &str) -> u16 {
 }
 
 /// A message sent, a step and a reply with prose, a list and code.
-fn exchange_with_content() -> App {
+pub(super) fn exchange_with_content() -> App {
     let mut app = App::new();
     app.add_message(Message::new(MessageRole::User, "see this please"));
     let tool = aura_ui_terminal::Activity::tool("c1", "read_file", "{\"path\":\"a.rs\"}");
@@ -433,10 +438,11 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     ];
     hosted(&mut app);
     let mut painter = ChatPainter::default();
-    let (out, _) = paint(&app, &mut painter);
+    paint(&app, &mut painter);
     let view = app.chat_view().unwrap();
     let cell = Metrics::new(14.0).cell.width;
-    let x = |column: u16| f32::from(column) * cell;
+    // The grid's chat, not hosted, keeps no gutter for avatars.
+    let x = |column: u16| f32::from(column + view.gutter) * cell;
     let spots = painter.painted_spots();
     let left_of = |block: usize, want: &dyn Fn(&SpotKind) -> bool| {
         let (_, spots) = spots[block];
@@ -452,7 +458,7 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     let arrow = cell * 2.0;
     let steps = left_of(1, &|kind| matches!(kind, SpotKind::Cells { .. }));
     let placed = [
-        left_of(0, &text(0)) + arrow,
+        left_of(0, &text(1)) + arrow,
         steps + cell * 6.0,
         left_of(2, &text(0)),
         left_of(2, &text(3)),
@@ -463,11 +469,9 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
             "{native} for column {column}"
         );
     }
-    assert_eq!(view.text.x, grid[4], "the code box starts on the column");
-    // The user's band reaches two cells past the column, as its frame.
-    let band = out.under.iter().find(|quad| quad.radius > 0).unwrap();
-    let left = f32::from(i16::try_from(band.x).unwrap());
-    assert!((left - x(view.text.x - 2)).abs() < 1.0, "{left}");
-    let right = left + f32::from(u16::try_from(band.w).unwrap());
-    assert!((right - x(view.text.right() + 2)).abs() < 1.0, "{right}");
+    assert_eq!(
+        view.text.x,
+        grid[4] + view.gutter,
+        "the code box starts on the column"
+    );
 }

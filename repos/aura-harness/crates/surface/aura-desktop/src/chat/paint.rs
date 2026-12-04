@@ -200,6 +200,7 @@ impl ChatPainter {
             colors: canvas.colors,
             space,
             left,
+            gutter: f32::from(view.gutter) * space.cell_w,
             width: (right - left).max(space.cell_w * 8.0),
             thumbs: &mut self.thumbs,
         };
@@ -346,7 +347,7 @@ impl ChatPainter {
             return;
         };
         let [r, g, b, _] = colors.accent;
-        let (left, width) = (f32::from_bits(kept.frame.0), f32::from_bits(kept.frame.1));
+        let (left, width) = kept.reach();
         let (x0, x1) = (left - FLASH_MARGIN, left + width + FLASH_MARGIN);
         let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
         let band = Quad::solid(x0, y0, x1, y1, [r, g, b, FLASH_ALPHA]);
