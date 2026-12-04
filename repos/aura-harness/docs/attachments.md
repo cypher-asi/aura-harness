@@ -2,8 +2,18 @@
 
 A user message can carry files and images. Each shows as a chip,
 `[image N]` or `[file N]`, in the text and in the ATTACHED strip above
-the input, where its `✕` takes it off. Deleting a chip drops its
-attachment, so what is sent is what the input shows.
+the input, where its `✕` takes it off, and every copy of its chip with
+it. Deleting a chip drops its attachment at once, so what is sent is
+what the input shows, and typing the chip again brings nothing back.
+
+In the input a chip is one object, drawn in the theme's accent: one
+Backspace after it or Delete before it takes the whole chip and its
+attachment, the arrow keys and word moves step over it, nothing is typed
+or clicked into its middle, and deleting or cutting a selection takes
+whole chips. Clicking an image's chip opens the image as clicking its
+thumbnail does. Chips keep their numbers: taking `[image 1]` off leaves
+`[image 2]` as it is, and the next image takes the number after the
+highest one waiting. The input has no undo.
 
 ## Attaching
 

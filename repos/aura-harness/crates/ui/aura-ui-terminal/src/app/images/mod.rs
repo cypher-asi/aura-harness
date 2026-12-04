@@ -300,5 +300,6 @@ pub(crate) use viewer::{Gallery, GalleryOrigin, ViewerButton};
 mod sent;
 #[cfg(test)]
 mod tests;
+pub(crate) mod tokens;
 #[cfg(test)]
 pub(crate) mod viewer_tests;

@@ -53,6 +53,9 @@ pub(crate) struct ChatView {
     pub(crate) opened_links: Vec<String>,
     /// Thumbnails of the images waiting in the input, in the last frame
     pub(crate) pending_image_areas: Vec<(Rect, usize)>,
+    /// The cells of the input's `[image N]` tokens and their labels, in
+    /// the last frame the terminal drew the input's text itself
+    pub(crate) input_token_areas: Vec<(Rect, usize)>,
     /// The remove buttons of the attachments waiting in the input, in the
     /// last frame
     pub(crate) pending_remove_areas: Vec<(Rect, crate::events::AttachmentKind, usize)>,
@@ -104,6 +107,7 @@ impl Default for ChatView {
             #[cfg(test)]
             opened_links: Vec::new(),
             pending_image_areas: Vec::new(),
+            input_token_areas: Vec::new(),
             pending_remove_areas: Vec::new(),
             queued_images: VecDeque::new(),
             early_policies: Vec::new(),

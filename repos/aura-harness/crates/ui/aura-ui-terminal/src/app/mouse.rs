@@ -249,6 +249,7 @@ impl App {
         }
         self.clear_selection();
         self.input.selection = None;
+        self.click_input_token(mouse.column, mouse.row);
         true
     }
 

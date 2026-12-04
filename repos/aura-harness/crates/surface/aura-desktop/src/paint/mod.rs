@@ -1,5 +1,5 @@
 //! The window as quads: the tab bar, the grid's rows, the panels' title
-//! bars and the cursor, laid out into one [`Scene`] a frame.
+//! bars and the cursor ([`cursor`]), laid out into one [`Scene`] a frame.
 //!
 //! A row is one rectangle per run of background color, one shaped run
 //! per stretch of same-styled ASCII, box, block, braille and status
@@ -25,18 +25,22 @@ mod basis;
 mod bleed;
 mod brush;
 mod cells;
+mod chat_edge;
 mod columns;
+mod cursor;
 mod fold;
 mod input_slide;
 mod motion;
 mod notice;
 pub mod panels;
 mod slide;
+mod text_slide;
 
 #[cfg(test)]
 pub(crate) use bands::band_row_span;
 pub use bands::cell_in_bands;
 pub use cells::paint_cells;
+pub use cursor::Cursor;
 pub(crate) use fold::{row_tops, rows_of, Fold};
 pub use input_slide::{InputBand, InputPlace};
 pub use panels::PanelList;
@@ -55,8 +59,9 @@ use basis::Basis;
 use bleed::Borders;
 use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
-use ratatui::layout::{Position, Rect};
+use ratatui::layout::Rect;
 use std::ops::Range;
+use text_slide::{blank_span, text_slide};
 
 /// What one frame shows.
 pub struct View<'a> {
@@ -78,8 +83,8 @@ pub struct View<'a> {
     /// The side panels' lists drawn from their views, which their bands
     /// paint instead of the grid's cells
     pub lists: &'a [PanelList],
-    /// The cell the cursor is on, while it shows
-    pub cursor: Option<Position>,
+    /// The cursor, while it shows: the cell it is on and its shape
+    pub cursor: Option<Cursor>,
     pub metrics: Metrics,
     pub palette: Palette,
     /// The strip above the grid
@@ -185,6 +190,7 @@ impl Painter {
         if let Some(fold) = view.fold.as_ref() {
             fold::apply(&mut self.scene.quads, view, fold);
         }
+        self.add_riding();
         &self.scene
     }
 
@@ -239,7 +245,8 @@ impl Painter {
             canvas.quads(brush.text, metrics, grid, &mut self.frame);
         }
         if let Some(chat) = &view.chat {
-            (self.chat).paint(chat, (brush.text, metrics, palette), grid, &mut self.frame);
+            let chat = chat_edge::riding(view, chat);
+            (self.chat).paint(&chat, (brush.text, metrics, palette), grid, &mut self.frame);
         } else {
             self.chat.forget_frame();
         }
@@ -255,14 +262,7 @@ impl Painter {
             self.viewer.paint(image, pen, grid, &mut self.top)
         });
 
-        let on_grid = |at: &Position| at.x < view.cols && at.y < view.rows;
-        if let Some(at) = view.cursor.filter(on_grid) {
-            let index = usize::from(at.y) * usize::from(view.cols) + usize::from(at.x);
-            self.scratch.clear();
-            brush.cursor(&mut self.scratch, at.x, view.cells.get(index));
-            self.frame
-                .extend_lowered(&self.scratch, top + i32::from(at.y) * height);
-        }
+        self.paint_cursor(&mut brush, view, top);
         self.built = self.rows.finish_frame() + self.tall_rows.finish_frame();
     }
 
@@ -430,31 +430,6 @@ impl Painter {
         self.frame
             .extend_clipped(&self.scratch, top, top..top + height);
     }
-}
-
-/// The status line sliding through `columns` of screen row `y`.
-fn text_slide<'a>(
-    slides: &'a [TextSlide],
-    y: u16,
-    columns: &Range<usize>,
-) -> Option<&'a TextSlide> {
-    slides.iter().find(|slide| {
-        slide.y == y
-            && columns.start < usize::from(slide.x.saturating_add(slide.width))
-            && usize::from(slide.x) < columns.end
-    })
-}
-
-/// `cells` with the sliding line's columns blank, so its resting glyphs
-/// are not drawn under the swipe.
-fn blank_span(cells: &[Cell], slide: &TextSlide) -> Vec<Cell> {
-    let mut blank = cells.to_vec();
-    let start = usize::from(slide.x).min(blank.len());
-    let end = (start + usize::from(slide.width)).min(blank.len());
-    for cell in &mut blank[start..end] {
-        cell.set_symbol(" ");
-    }
-    blank
 }
 
 /// A sliding body: its cells, how many pixels up it is drawn, and the

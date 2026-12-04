@@ -2,7 +2,9 @@
 //! (`docs/merge-queue-runner.md`, "Live feed and progress"). Each text
 //! frame is one [`LiveEvent`] as JSON: what the feed sent so far first,
 //! then each event as it happens. A ping goes out every [`PING_EVERY`]
-//! so an idle socket stays open; the hub reconnects when it drops.
+//! so an idle socket stays open; the hub reconnects when it drops. When
+//! the feed ends (its runner stopped or restarted) the socket is closed,
+//! so the hub opens the new runner's feed instead of waiting on the old.
 
 use super::*;
 use aura_exec_merge_queue::LiveEvent;
@@ -22,11 +24,16 @@ pub(in crate::gateway) async fn queue_live_handler(
     let events = aura_exec_merge_queue::live::forward(runner.queue().feed());
     ws.on_upgrade(move |socket| async move {
         let (sink, mut stream) = socket.split();
-        let pumping = tokio::spawn(pump(sink, events));
-        // Read until the hub closes, so its close and pongs are answered.
-        while let Some(Ok(message)) = stream.next().await {
-            if matches!(message, WsMessage::Close(_)) {
-                break;
+        let mut pumping = tokio::spawn(pump(sink, events));
+        // Read until the hub closes, so its close and pongs are answered,
+        // or until the pump ends with the feed.
+        loop {
+            tokio::select! {
+                _ = &mut pumping => break,
+                message = stream.next() => match message {
+                    Some(Ok(WsMessage::Close(_)) | Err(_)) | None => break,
+                    Some(Ok(_)) => {}
+                },
             }
         }
         pumping.abort();
@@ -34,7 +41,7 @@ pub(in crate::gateway) async fn queue_live_handler(
 }
 
 /// Send each of `events` into `sink` as a JSON text frame, pinging while
-/// none comes, until either side ends.
+/// none comes, until either side ends; a close frame once the feed ends.
 pub(super) async fn pump<S>(mut sink: S, mut events: mpsc::Receiver<LiveEvent>)
 where
     S: futures_util::Sink<WsMessage> + Unpin,
@@ -51,7 +58,11 @@ where
                         continue;
                     }
                 },
-                None => return,
+                None => {
+                    // The hub may be gone already; the socket ends either way.
+                    let _ = sink.send(WsMessage::Close(None)).await;
+                    return;
+                }
             },
             _ = ping.tick() => WsMessage::Ping(Vec::new().into()),
         };

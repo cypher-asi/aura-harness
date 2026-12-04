@@ -116,6 +116,7 @@ fn the_card_under_the_pointer_takes_the_hover_fill() {
             hovered_plan: hovered,
             input: None,
             now: std::time::Instant::now(),
+            edge: None,
         };
         let mut out = Layers::default();
         let mut painter = ChatPainter::default();

@@ -16,7 +16,7 @@ mod input;
 mod tests;
 
 use super::{AgentsTab, App};
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 
 /// A list with a search row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -160,9 +160,10 @@ impl App {
         self.searches.focused == Some(list)
     }
 
-    /// Whether keys go to a search, so the chat input shows no cursor.
+    /// Whether keys go to the search row of the list on screen: its caret
+    /// is the cursor then, and the chat input shows none.
     #[must_use]
-    pub(crate) fn typing_in_search(&self) -> bool {
+    pub fn typing_in_search(&self) -> bool {
         self.searches
             .focused
             .is_some_and(|list| self.searched_list() == Some(list))
@@ -196,9 +197,21 @@ impl App {
         Some((x, area.y))
     }
 
-    /// Record where the shown list's search row was drawn this frame.
-    pub(crate) fn set_search_area(&mut self, area: Rect) {
+    /// Record where the shown list's search row was drawn this frame,
+    /// and the cell its caret stands in while keys go to it.
+    pub(crate) fn set_search_area(&mut self, area: Rect, caret: Option<Position>) {
         self.areas.list_search = Some(area);
+        self.areas.list_search_caret = caret;
+    }
+
+    /// The screen cell of the search row's caret as last drawn, while keys
+    /// go to the search: where the cursor goes in place of the chat
+    /// input's, so it blinks as that one does.
+    #[must_use]
+    pub fn search_caret_cell(&self) -> Option<Position> {
+        self.areas
+            .list_search_caret
+            .filter(|_| self.typing_in_search())
     }
 
     /// Send keys to the shown list's search, the caret at the end of what

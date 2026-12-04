@@ -373,7 +373,9 @@ fn zoomed<'a>(
         panes: &[],
         bands: &[],
         lists: &[],
-        cursor: Some(ratatui::layout::Position::new(3, 2)),
+        cursor: Some(crate::paint::Cursor::Block(ratatui::layout::Position::new(
+            3, 2,
+        ))),
         metrics,
         palette,
         bar,

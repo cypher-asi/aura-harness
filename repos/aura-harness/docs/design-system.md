@@ -46,6 +46,7 @@ which re-exports the rest.
 | `button_text` | `muted`, no fill | A button at rest. |
 | `button_hover` | `list_primary` on `surface_hover` | A button under the pointer. |
 | `button_done` | `success` | A button that just worked, such as a copy button's check. |
+| `attachment_token` | `success`, underlined as a chip | An attachment token in the chat input: an `[image N]` or `[file N]` whose attachment waits under it. A chip typed with nothing under it stays the text color. The desktop paints the colour the App hands it, on the chip shade. |
 | `card_fill` | `surface` | A card's inside, a shade lighter than the chat: the plan card. |
 | `card_hover` | `surface_hover` | A card's inside under the pointer, the fill a button lights with. |
 | `card_border` | `faint` | A card's rounded border. |
@@ -259,6 +260,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `FoldMotion` (`FOLD`, cubic ease-out), from where it was drawn to
   where it is laid out; the desktop keeps frames coming while one
   moves (`App::swarm_animating`).
+  A click (`open.rs`, `SwarmLayout::hit_at`) hits a slot, else its
+  object: a merge opens its queue entry in full (`DetailView::MergeEntry`),
+  the runner its panel (`DetailView::MergeRunner`), and a task, an agent,
+  main or the archived agents the swarm's own view over the chat
+  (`DetailView::Swarm`, `renderer/detail/swarm.rs`): label and value
+  rows with headings in `heading_text`, unfolding row by row over
+  `FoldMotion` as it opens. Esc or the close button brings SWARM back
+  as it was left.
 
 ## Decisions
 - A plan the agent writes shows as a plan card, not as a `create_plan`
@@ -305,6 +314,13 @@ These were open questions, settled here. Change them here first.
   appears in place, and nothing moves on the first layout after SWARM
   opens. A failed merge goes back to its agent; a superseded one is
   shown nowhere.
+- A click hits where a slot is laid out, not where it is drawn on its
+  way there; a move lasts only `FOLD`.
+- The item opened from SWARM uses the existing view over the chat
+  panel (`DetailView`), the same modal the QUEUE entry, the merge
+  runner and the plan document open in, rather than a second modal
+  component. It is a new `Swarm` variant beside `MergeEntry` and
+  `MergeRunner`, which merges and the runner reuse as they are.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
@@ -337,6 +353,13 @@ These were open questions, settled here. Change them here first.
   one row tall.
 - A copy button keeps its width in both states. The copied state lasts
   2 s and is drawn in the accent.
+- An attachment token in the chat input is one object, drawn in the
+  accent (`attachment_token`, the same role as `button_done`) rather than
+  a color of its own, so a theme change carries it. It edits as one
+  character (one Backspace or Delete takes it and its preview, the
+  cursor steps over it, a selection takes it whole), and a click on an
+  image's token opens the image as a click on its thumbnail does: the
+  desktop shows the hand over it.
 - The copied mark is Carbon's `checkmark` (`Icon::Checkmark`, U+10F023),
   drawn wherever the front end draws icons; a terminal shows its
   fallback, `✓`, so its text and widths are unchanged.

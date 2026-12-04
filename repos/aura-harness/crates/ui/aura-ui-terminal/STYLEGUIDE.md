@@ -1627,7 +1627,9 @@ thread or a message,
 lines already laid out, as QUEUE draws an entry and REPO its filter
 strip, or a kernel record in KERNEL's columns. The view also says what
 the list says while it has nothing to list, its search row
-(`SearchField`, the left panel's first row), the item pinned under it
+(`SearchField`, the left panel's first row, whose caret is the
+terminal's cursor and in the desktop the chat input's blinking bar, never
+a lit cell: `SearchField::caret_column`), the item pinned under it
 (INTEGRATIONS' "› Vault") and where a dragged item would land. The terminal
 draws the view with the list widgets; the desktop
 (`App::set_host_panels`) gets the same views from `App::pane_views` and

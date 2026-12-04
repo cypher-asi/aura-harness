@@ -7,7 +7,7 @@ use crate::tab_bar::Bar;
 use crate::text::TextSystem;
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color as TermColor, Style};
 
 const COLS: u16 = 20;
@@ -93,6 +93,7 @@ fn fold_of<'a>(was: &'a [Option<u16>], gone: &'a [(u16, Quad)], at: f32) -> Fold
         was_tops: &[],
         notice: None,
         at,
+        motion: aura_ui::design::FoldMotion::starting(std::time::Instant::now()),
     }
 }
 
@@ -403,5 +404,39 @@ fn tops_of_another_length_are_left_for_this_frames() {
         assert_eq!(tops, lines.tops);
         let old = Before::new(&tops, &lines);
         assert_eq!(old.top(9), lines.top(4), "past the last, its bottom");
+    });
+}
+
+#[test]
+fn a_rows_shift_is_how_far_its_quads_are_moved() {
+    let (open, [_, _, next]) = open_rows();
+    let was = [Some(0), None, Some(1), Some(2)];
+    let red = Position::new(0, 2);
+    for at in [0.0, 1.0 / 3.0, 0.5, 1.0] {
+        let fold = fold_of(&was, &[], at);
+        let shift = with_view(&open, &[], None, |view| row_shift(view, &fold, red));
+        let painted = fills(&paint(&open, Some(fold_of(&was, &[], at))), RED);
+        assert_eq!(
+            shift.map(|dy| next.0 + dy),
+            painted.first().map(|fill| fill.0),
+            "at {at}"
+        );
+    }
+    let fold = fold_of(&was, &[], 0.0);
+    with_view(&open, &[], None, |view| {
+        assert_eq!(
+            row_shift(view, &fold, red),
+            Some(-18),
+            "a row up at the click"
+        );
+        let child = Position::new(0, 1);
+        assert_eq!(row_shift(view, &fold, child), None, "a row coming in");
+        let outside = Position::new(COLS, 2);
+        assert_eq!(row_shift(view, &fold, outside), None, "past the columns");
+        let shorter = Fold {
+            rows: 0..2,
+            ..fold.clone()
+        };
+        assert_eq!(row_shift(view, &shorter, red), None, "past the rows");
     });
 }
