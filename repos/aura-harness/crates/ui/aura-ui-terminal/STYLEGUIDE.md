@@ -30,7 +30,7 @@ collapsible and how it moves is listed in
 | Gray       | `#808080` | `(128, 128, 128)` | `GRAY`        | What is said about an item, and meta: times, counts, ids |
 | Dim gray   | `#5a5a5a` | `(90, 90, 90)`    | `DIM_GRAY`    | Chrome: borders, rules, tree guides, the footer |
 | Black      | `#191919` | `(25, 25, 25)`    | `BLACK`       | Background                             |
-| Dark gray  | `#242424` | `(36, 36, 36)`    | `DARK_GRAY`   | Raised surfaces (user prompt band)     |
+| Dark gray  | `#242424` | `(36, 36, 36)`    | `DARK_GRAY`   | Raised surfaces: code boxes, cards    |
 | Graphite   | `#2e2e2e` | `(46, 46, 46)`    | `GRAPHITE`    | Hover fill                             |
 | Slate      | `#383838` | `(56, 56, 56)`    | `SLATE`       | Selection fill                         |
 | Jet        | `#000000` | `(0, 0, 0)`       | `JET`         | Selected text, on the accent fill      |
@@ -1006,9 +1006,10 @@ under a fold arrow, then the timeline, newest first.
   conversation's text column is the body less two columns a side (one
   below 40 columns), at most 110 columns wide, then 17% narrower
   (rounded to a column) and centered, so the blank space on either side
-  matches. It starts a row below the border. Inside the column: a sent
-  message's frame sits two columns outside it on each side with its
-  text on the column's first cell; prose, list markers and a code box's
+  matches; then the avatars' gutter, 6 columns, comes off its left
+  unless that leaves under 30. It starts a row below the border. Inside
+  the column: a header's name and the text under it sit on the
+  column's first cell; prose, list markers and a code box's
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
 - **Flush ends**: no blank band at either end. Scrolled to the top,
@@ -1104,7 +1105,27 @@ under a fold arrow, then the timeline, newest first.
   plain ASCII. It is drawn,
   not posted: the first message replaces it, and a member's own chat
   never shows it.
-- **User messages**: a `muted` `→ ` prompt, then `foreground` text
+- **Message rows**: each group of messages from one author opens with
+  a header row: an avatar box in the gutter left of the text column, 4
+  columns by 2 rows in `faint` border glyphs, empty for now, then the
+  author's name in `text` and the time in `secondary` (`12:58 PM`,
+  dated another day). The messages sit under the name at its left
+  edge. Every author gets the row: the user (by the signed-in name, or
+  `You`), the agent or coordinator, and any member's post. A group runs
+  on while the author stays the same with no quiet over 10 minutes;
+  notices never head or break one (**Message row** in
+  `docs/design-system.md`).
+
+```text
+│  ╭──╮  You 12:58 PM                                │
+│  ╰──╯  where are we?                               │
+│                                                    │
+│  ╭──╮  COO2 12:58 PM                               │
+│  ╰──╯  Halfway through the release.                │
+```
+
+- **User messages**: `foreground` text under the user's header, with
+  no prompt and no frame
 - **Replies**: `text`, list markers `muted`, inline code in the gray of
   the text around it on `surface`; each line of text is a paragraph, a
   blank row above it even where the reply put no empty line before it
@@ -1603,8 +1624,9 @@ chat's column as the grid lays it out (`HostedChat::text`): the same
 side padding, width limit and centering, so its lines wrap where the
 grid's do: in pixels, the column's left edge is its first cell's
 (column times the cell width) and its right edge its last cell's. A
-sent message's band reaches two cells past the column on each side, as
-the grid's frame does; a code box spans the column with its text and
+group's avatar sits in the gutter left of the column, an empty square
+with a rounded `faint` border two prose lines on a side, beside its
+header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
 first cell, as the grid's. It keeps the **Flush ends** rule above in
 pixels: scrolled to the top its first block's top is the body's top, and
@@ -1664,9 +1686,12 @@ strip keeps the grid's own row height (`App::flat_band`).
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)
 and `+`, the name of what the front tab shows in the middle, and at the
-right end the sign-in status the header row shows in a terminal, the
-hamburger that hides or shows the right column, and the minimize,
-maximize and close boxes. The box under the pointer fills with
+right end what the header row shows there in a terminal (the API dot,
+the model, its thinking level and the two-letter slug of the account
+serving the model, `● Sonnet 4.6 · auto · CM`, the slug `muted` like
+the model and the account's full label left to Profile and Settings),
+the hamburger that hides or shows the right column, and the minimize,
+maximize and power boxes. The box under the pointer fills with
 `surface_hover`, and a window tab whose agent works has a bar of the
 status accent along its bottom. The grid has no header row then
 (`App::set_host_chrome`) and sits centered down the room under the bar:

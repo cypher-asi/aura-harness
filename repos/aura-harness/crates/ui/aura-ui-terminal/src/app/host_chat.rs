@@ -54,8 +54,10 @@ pub(crate) struct HostChat {
 pub(crate) struct HandOver {
     /// The body's cells
     pub(crate) body: Rect,
-    /// The text column inside it
+    /// The text column inside it, right of the gutter
     pub(crate) text: Rect,
+    /// Columns left of `text` kept for the senders' avatars
+    pub(crate) gutter: u16,
     /// The chat row at the top of the body
     pub(crate) first: usize,
 }
@@ -115,6 +117,7 @@ impl App {
             doc,
             body: place.body,
             text: place.text,
+            gutter: place.gutter,
             input: None,
             anchor,
             following: self.scroll_offset == 0 && !held,

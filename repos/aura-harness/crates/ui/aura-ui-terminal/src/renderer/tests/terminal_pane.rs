@@ -86,7 +86,7 @@ fn test_stop_button_shows_in_chat_and_not_in_terminal() {
 }
 
 #[test]
-fn test_user_prompt_renders_markdown_under_its_prompt() {
+fn test_user_prompt_renders_markdown_under_its_header() {
     use crate::components::{Message, MessageRole};
 
     let mut app = app_with_model(None);
@@ -96,11 +96,11 @@ fn test_user_prompt_renders_markdown_under_its_prompt() {
     ));
     let screen = render_rows(&mut app, 100).join("\n");
     assert!(
-        screen.contains("→ Read-only. Use git show here."),
+        screen.contains("Read-only. Use git show here.") && !screen.contains("→ Read"),
         "{screen}"
     );
-    assert!(screen.contains("  • first item"), "{screen}");
-    assert!(screen.contains("  • second item"), "{screen}");
+    assert!(screen.contains("• first item"), "{screen}");
+    assert!(screen.contains("• second item"), "{screen}");
     assert!(!screen.contains("**"), "{screen}");
     assert!(!screen.contains('`'), "{screen}");
 }

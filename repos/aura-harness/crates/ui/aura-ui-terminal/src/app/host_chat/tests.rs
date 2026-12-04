@@ -239,3 +239,19 @@ fn the_anchor_says_how_far_into_its_block_the_top_is_and_a_jump_lights_its_block
     draw(&mut app);
     assert_eq!(app.chat_view().unwrap().flash, Some(block));
 }
+
+#[test]
+fn the_handed_over_column_leaves_a_gutter_for_the_avatars() {
+    let mut app = chat();
+    draw(&mut app);
+    let grid = app.areas.chat_text.expect("the grid's column");
+    app.set_host_chat(true);
+    draw(&mut app);
+    let view = app.chat_view().expect("handed over");
+    let gutter = crate::view::chat::AVATAR_GUTTER;
+    assert_eq!(view.gutter, gutter);
+    // The grid's chat keeps the same gutter for its avatar boxes, so
+    // both lay the rows out in one column.
+    assert_eq!(view.text, grid);
+    assert_eq!(app.areas.chat_text, Some(view.text), "rows laid out there");
+}

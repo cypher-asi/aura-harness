@@ -234,6 +234,21 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pins a hash of the graph's quads so the graph draws exactly as
   before. The workflow editor's canvas (`canvas::View`) is a separate
   editor with node dragging and keeps its own view.
+- **Message row** (`aura-ui-terminal` `renderer/chat_lines/senders.rs`,
+  `header.rs`, `chat_panel/avatars.rs`; desktop `chat/header.rs`):
+  the row every group of chat messages from one author opens with, in
+  both UIs. An avatar sits in the gutter left of the chat's text column
+  (`view::chat::AVATAR_GUTTER`, 6 columns), top-aligned with a header
+  line: the author's name in `text`, a blank, then the time in
+  `secondary`. The message sits under the name at its left edge, never
+  under the avatar. The avatar is a placeholder for now, an empty
+  square with a rounded `faint` border: in the terminal a 4 by 2 box in
+  the theme's border glyphs (`╭──╮` over `╰──╯` with rounded borders),
+  on the desktop a square two prose lines on a side (36 px at 14 pt)
+  with a 1 px border. The author can be anyone: the user, the chat's
+  agent or coordinator, or any member posting in the channel, by
+  code or name.
+
 - **Swarm view** (`aura-ui-terminal` `app/swarm/`,
   `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
   SWARM tab, an open channel's swarm on the shared canvas. `model.rs`
@@ -569,6 +584,24 @@ These were open questions, settled here. Change them here first.
   starts a full `FOLD` from where it is drawn, so nothing jumps; a
   slide past its `FOLD` is dropped before the frame is painted, so none
   is left part way. A terminal switches at once and keeps its layout.
+
+- Chat message rows (the **Message row** component): one group a run
+  of messages from one author with no quiet longer than 10 minutes
+  (`GROUP_WINDOW_MS`) between them; Slack's window is about 5 minutes,
+  but an agent's turn runs longer through its tool calls. The harness's
+  notices belong to nobody: they never head or break a group. The user
+  is named by the signed-in zOS user's name, `You` with nobody signed
+  in. The chat's agent is the coordinator's code in its channel, else
+  the agent's code, else its name. The name is `text` (the chat's
+  first tier; the theme's `primary` is for text on a fill) and the time
+  `secondary`, neither bold. The time is a clock time, `12:58 PM`,
+  dated on another day (`Nov 26, 12:58 PM`) and with its year before
+  this year, the same in both UIs (`components::clock_time`). The
+  user's messages take the same row: their frame and `→ ` prompt are
+  gone, their words stay `foreground`. The gutter is taken off the
+  column's left before the rows are laid out, so steps and diffs keep
+  their columns; a column under 30 columns of text keeps none, and its
+  headers go without avatars.
 
 ## Rollout inventory
 
