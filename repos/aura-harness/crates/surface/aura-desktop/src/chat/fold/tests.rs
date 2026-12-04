@@ -31,6 +31,7 @@ fn steps(id: u64, row: &str) -> ChatBlock {
         role: BlockRole::Rows,
         elements: vec![Element::Mono(vec![Line::from(row.to_string())])],
         links: Vec::new(),
+        copies: Vec::new(),
     }
 }
 

@@ -131,8 +131,8 @@ fn test_the_pointer_on_the_ring_opens_a_card_of_what_fills_the_context() {
         "right-aligned with the ring:\n{screen}"
     );
 
-    // It goes with the pointer.
-    mouse_at(&mut app, MouseEventKind::Moved, (ring.x - 1, ring.y));
+    // It goes with the pointer, past the column either side of the ring.
+    mouse_at(&mut app, MouseEventKind::Moved, (ring.x - 2, ring.y));
     let screen = render_rows(&mut app, 170).join("\n");
     assert!(!screen.contains("click for details"), "{screen}");
 }

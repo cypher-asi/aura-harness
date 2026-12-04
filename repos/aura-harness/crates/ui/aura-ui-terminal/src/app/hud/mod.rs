@@ -2,7 +2,7 @@
 //! the status line, the todo strip, and the `/context`, `/cost` and
 //! `/todos` commands. Each agent has its own, swapped in with its chat.
 
-use super::format::{format_partial_cost, format_tokens};
+use super::format::{format_count, format_partial_cost, format_tokens};
 use crate::events::{
     CallStats, ContextView, InstructionFileView, InstructionStatus, JobView, PolicyView,
     QueuedItemView, SessionTotals, SourceUsage, TodoState, TodoView,
@@ -236,7 +236,7 @@ impl Hud {
         let cost = match stats.cost_label() {
             Some(cost) if stats.unpriced_calls > 0 => format!(
                 "about {cost} at API list prices, leaving out {} call{} with no known price",
-                stats.unpriced_calls,
+                format_count(u64::from(stats.unpriced_calls)),
                 plural(stats.unpriced_calls)
             ),
             Some(cost) => format!("about {cost} at API list prices"),
@@ -244,7 +244,7 @@ impl Hud {
         };
         format!(
             "Cost: {cost}\n{} model call{}\n  new input   {:>8}\n  cache read  {:>8}\n  cache write {:>8}\n  output      {:>8}",
-            stats.calls,
+            format_count(u64::from(stats.calls)),
             plural(stats.calls),
             format_tokens(stats.input_tokens),
             format_tokens(stats.cache_read_tokens),

@@ -75,12 +75,18 @@ pub(crate) struct TodoDrawer {
     forced: bool,
     /// Where the header was drawn in the last frame
     header: Option<Rect>,
-    /// Whether the pointer is over the header
+    /// Whether the pointer is over the header, off its other buttons,
+    /// which lights its fold toggle
     hovered: bool,
+    /// Whether the pointer is anywhere on the header's row, which fills
+    /// it as a hovered heading
+    header_hovered: bool,
     /// Whether the history of closed items is open
     history_open: bool,
     /// Where the history row was drawn in the last frame
     history_row: Option<Rect>,
+    /// Whether the pointer is on the history row
+    history_hovered: bool,
     /// First entry shown while the history is open: the history row when
     /// it opens, then wherever the wheel moves it
     history_scroll: usize,
@@ -127,6 +133,19 @@ impl App {
     #[must_use]
     pub(crate) const fn todo_drawer_hovered(&self) -> bool {
         self.todo_drawer.hovered
+    }
+
+    /// Whether the pointer is anywhere on the drawer's header row, its
+    /// buttons included, which fills the row as a hovered heading.
+    #[must_use]
+    pub(crate) const fn todo_header_hovered(&self) -> bool {
+        self.todo_drawer.header_hovered
+    }
+
+    /// Whether the pointer is on the "Finished to-dos" row.
+    #[must_use]
+    pub(crate) const fn todo_history_hovered(&self) -> bool {
+        self.todo_drawer.history_hovered
     }
 
     /// Whether the drawer has anything to show: an agent's list with an
@@ -181,20 +200,29 @@ impl App {
         self.todo_drawer.header = header;
         if header.is_none() {
             self.todo_drawer.hovered = false;
+            self.todo_drawer.header_hovered = false;
         }
     }
 
     /// Pointer state that changes how the drawer looks, so a move that
     /// leaves it as it was skips a redraw.
-    pub(super) const fn todo_drawer_pointer_state(&self) -> (bool, bool, bool) {
+    pub(super) const fn todo_drawer_pointer_state(&self) -> [bool; 5] {
         let drawer = &self.todo_drawer;
-        (drawer.hovered, drawer.maximize_hovered, drawer.more_hovered)
+        [
+            drawer.hovered,
+            drawer.header_hovered,
+            drawer.history_hovered,
+            drawer.maximize_hovered,
+            drawer.more_hovered,
+        ]
     }
 
     /// Forget the pointer over the drawer, as when the mouse went
     /// somewhere the drawer can't follow.
     pub(super) fn drop_todo_drawer_hover(&mut self) {
         self.todo_drawer.hovered = false;
+        self.todo_drawer.header_hovered = false;
+        self.todo_drawer.history_hovered = false;
         self.todo_drawer.more_hovered = false;
         self.todo_drawer.hovered_item = None;
         self.todo_drawer.maximize_hovered = false;
@@ -261,13 +289,17 @@ impl App {
     /// Only an item whose agent can be opened is noted, so only those
     /// light up as clickable. The header lights its fold toggle anywhere
     /// but on the buttons that sit in its row, so only the one under the
-    /// pointer lights.
+    /// pointer lights; the header's row and the history row fill
+    /// wherever the pointer is on them.
     fn hover_todo_drawer(&mut self, on_header: bool, column: u16, row: u16) {
         let on_more = super::contains(self.todo_drawer.more_row, column, row);
         self.hover_todo_maximize(column, row);
         let on_maximize = self.todo_drawer.maximize_hovered;
         self.todo_drawer.more_hovered = on_more;
         self.todo_drawer.hovered = on_header && !on_more && !on_maximize;
+        self.todo_drawer.header_hovered = on_header;
+        let history = self.todo_drawer.history_row;
+        self.todo_drawer.history_hovered = super::contains(history, column, row);
         let item = self
             .todo_drawer
             .item_hits
@@ -328,6 +360,9 @@ impl App {
     /// Record where the drawer drew its history row this frame.
     pub(crate) fn set_todo_history_row(&mut self, row: Option<Rect>) {
         self.todo_drawer.history_row = row;
+        if row.is_none() {
+            self.todo_drawer.history_hovered = false;
+        }
     }
 
     /// Note when the items of `agent`'s list `todos` went into progress,
@@ -381,6 +416,7 @@ impl App {
                 self.clear_selection();
                 self.toggle_todo_drawer();
                 self.todo_drawer.hovered = true;
+                self.todo_drawer.header_hovered = true;
                 true
             }
             MouseEventKind::Down(MouseButton::Left) => self.click_todo_item(column, row),

@@ -10,6 +10,7 @@ use ratatui::style::{Color as TermColor, Style};
 mod content;
 mod icon_column;
 mod prose;
+mod selection;
 
 const COLS: u16 = 20;
 const ROWS: u16 = 4;

@@ -4,7 +4,7 @@
 //! row, past the placement switch (`context_indicator`).
 //!
 //! ```text
-//! qwen3:4b · auto thinking · 96% cached · 2 calls              ● Ready
+//! Opus 5.5 · auto · 96% cached · 2 calls              ● Ready
 //! ```
 
 mod notice;
@@ -12,6 +12,7 @@ mod notice;
 pub(super) use notice::{drop_covered_lift, notice_band, notice_icon, render_notice};
 
 use super::text::display_width;
+use crate::app::format::format_count;
 use crate::app::hud::{Hud, SessionStats};
 use crate::mode_command::PermissionMode;
 use crate::{App, Theme};
@@ -99,7 +100,8 @@ fn push_usage_parts(
     }
     if stats.calls > 0 {
         let plural = if stats.calls == 1 { "" } else { "s" };
-        parts.push((format!("{} call{plural}", stats.calls), theme.colors.muted));
+        let calls = format_count(u64::from(stats.calls));
+        parts.push((format!("{calls} call{plural}"), theme.colors.muted));
     }
 }
 

@@ -33,6 +33,11 @@ pub const ICON_GAP: usize = 1;
 /// The column every heading label and item name starts at.
 pub const NAME_COLUMN: usize = ROW_INSET + ICON_COLUMNS + ICON_GAP;
 
+/// The blank between two buttons side by side, past the padding each
+/// has: a heading's actions, a section's buttons. In a front end that
+/// draws pixels it keeps the hover fills of neighbouring buttons apart.
+pub const BUTTON_GAP: usize = 1;
+
 /// Rows a heading takes: one, with no blank row after its content.
 pub const HEADING_ROWS: usize = 1;
 
@@ -252,5 +257,10 @@ mod tests {
     #[test]
     fn a_square_button_has_no_padding() {
         assert_eq!(ButtonSize::Square.padding(), 0);
+    }
+
+    #[test]
+    fn buttons_side_by_side_leave_one_column_between_them() {
+        assert_eq!(BUTTON_GAP, 1);
     }
 }

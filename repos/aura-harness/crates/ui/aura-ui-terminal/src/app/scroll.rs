@@ -74,11 +74,18 @@ impl App {
     }
 
     /// Scroll the chat on screen to `place`, as another chat comes on
-    /// screen, and return where it was.
+    /// screen, and return where it was. A message held at the top is let
+    /// go, and the blank rows kept for it are left out of the place, so
+    /// the chat comes back as it would have without them.
     pub(super) fn replace_chat_place(&mut self, place: ChatPlace) -> ChatPlace {
-        ChatPlace {
+        let pad = self.take_sent_pad();
+        let left = ChatPlace {
             offset: mem::replace(&mut self.scroll_offset, place.offset),
             lines: mem::replace(&mut self.chat.line_count, place.lines),
+        };
+        ChatPlace {
+            offset: left.offset.saturating_sub(pad),
+            lines: left.lines.saturating_sub(pad),
         }
     }
 
@@ -95,8 +102,10 @@ impl App {
         self.scroll_offset = usize::MAX;
     }
 
-    /// Scroll the chat to the end and keep following new output.
+    /// Scroll the chat to the end and keep following new output, letting
+    /// go of a message held at the top.
     pub(crate) fn scroll_chat_to_bottom(&mut self) {
+        self.forget_sent_top();
         self.scroll_offset = 0;
     }
 

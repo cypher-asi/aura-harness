@@ -2,9 +2,9 @@
 
 use super::doc::{ButtonSpot, InfoBlock};
 use super::text::{truncate_line, wrap};
-use super::{Info, Value, BAR_WIDTH, BUTTON_GAP, INDENT, MIN_DETAIL};
+use super::{Info, Value, BAR_WIDTH, INDENT, MIN_DETAIL};
 use crate::components::{Button, ButtonContent, StatusDot};
-use crate::design::{self, ButtonSize};
+use crate::design::{self, ButtonSize, BUTTON_GAP};
 use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
@@ -305,9 +305,9 @@ impl Info<'_> {
                 .with_hover(*hovered);
             let width = button.width();
             match lines.last_mut() {
-                Some(spans) if column + BUTTON_GAP.len() + width <= self.width => {
-                    spans.push(Span::raw(BUTTON_GAP));
-                    column += BUTTON_GAP.len();
+                Some(spans) if column + BUTTON_GAP + width <= self.width => {
+                    spans.push(Span::raw(" ".repeat(BUTTON_GAP)));
+                    column += BUTTON_GAP;
                 }
                 _ => {
                     lines.push(vec![Span::raw(" ".repeat(lead))]);

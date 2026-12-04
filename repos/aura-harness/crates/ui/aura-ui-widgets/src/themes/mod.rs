@@ -24,6 +24,6 @@ mod theme;
 
 pub use aura_ui::{Appearance, ThemeMode};
 pub use choice::ThemeChoice;
-pub use cyber::{cyber_theme, BLACK, CYAN, DIM_GRAY, GRAY, LIGHT_GRAY, PURPLE, RED, WHITE};
+pub use cyber::{cyber_theme, BLACK, CYAN, DIM_GRAY, GRAY, JET, LIGHT_GRAY, PURPLE, RED, WHITE};
 pub use day::{day_theme, DAY_ACCENT, PAPER};
 pub use theme::{BorderStyle, Theme, ThemeColors};

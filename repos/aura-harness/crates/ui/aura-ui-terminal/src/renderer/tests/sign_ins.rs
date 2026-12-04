@@ -228,7 +228,7 @@ fn test_on_one_model_the_ring_measures_context_against_its_window() {
     );
     let status = &rows[rows.len() - 1];
     assert!(
-        status.contains("Claude Haiku 4.5 · auto thinking"),
+        status.contains("Haiku 4.5 · auto") && !status.contains("Claude"),
         "{status:?}"
     );
     assert!(!status.contains("model"), "{status:?}");

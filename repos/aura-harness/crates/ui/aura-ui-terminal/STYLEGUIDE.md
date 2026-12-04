@@ -33,6 +33,7 @@ collapsible and how it moves is listed in
 | Dark gray  | `#242424` | `(36, 36, 36)`    | `DARK_GRAY`   | Raised surfaces (user prompt band)     |
 | Graphite   | `#2e2e2e` | `(46, 46, 46)`    | `GRAPHITE`    | Hover fill                             |
 | Slate      | `#383838` | `(56, 56, 56)`    | `SLATE`       | Selection fill                         |
+| Jet        | `#000000` | `(0, 0, 0)`       | `JET`         | Selected text, on the accent fill      |
 
 ## Semantic Color Mapping
 
@@ -56,6 +57,7 @@ themes keep working:
 | `surface_hover` | Graphite   | Hovered rows and inactive tabs. Hover changes the fill only |
 | `selection`     | Slate      | The selected row's fill                              |
 | `on_selection`  | White      | The words and the meta on a selected row             |
+| `on_text_selection` | Jet    | Selected (highlighted) text: a drag, a double click or Ctrl+A. It sits on the accent (`success`) fill; read both through `colors.text_selection()`, `selected_style` or `select_cell`, never per view |
 | `list_primary`  | Silver     | A list item's first tier, its name or title, and a side panel's document |
 | `list_secondary`| Gray       | A list item's second tier: its detail rows and previews |
 
@@ -984,12 +986,23 @@ under a fold arrow, then the timeline, newest first.
   the first message's first row is the body's first; scrolled to the
   end, the last line (or the working line under it) is the body's last,
   right on the input. No blank rows are added after the end, so there
-  is nothing past it to scroll into. A conversation shorter than the
-  body starts at its top, the blank below its end. The terminal pane's
-  output runs down to its prompt.
-- **Sending**: sending a message scrolls the chat to its end, even when
-  it was scrolled up; the message sits on the input and the reply
-  streams in under it, the chat following the end as it grows.
+  is nothing past it to scroll into, except under a message just sent
+  (below). A conversation shorter than the body starts at its top, the
+  blank below its end. The terminal pane's output runs down to its
+  prompt.
+- **Sending**: sending a message brings it to the top of the chat, even
+  when it was scrolled up: its frame on the body's first row after the
+  gap above it, as a HISTORY jump puts a message. The reply streams in
+  below it with the view still, and runs on past the bottom without the
+  chat following it (`↓ N lines below` counts what is under the view).
+  A chat too short for the message to reach the top keeps the blank
+  rows that takes under its end, no more. A message waiting for a busy
+  agent, or routed to channel members, comes to the top once it shows.
+  A scroll, End, a jump or another chat lets it go; from then on the
+  blank rows only shrink, those below the view at once and those on
+  screen as text fills them, so the view never jumps and no blank band
+  is left (`app/sent_top.rs`). Opening or switching chats and messages
+  that come in without a send follow the end as before.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1118,11 +1131,18 @@ under a fold arrow, then the timeline, newest first.
   the input share one look (`renderer::list_drawer`): a header row with a
   `faint` mark and a `list_primary` count at the left, `muted` counts after
   ` · `, and at the right a `muted` `+N more` (`foreground` under the
-  pointer) while items are left out, then the panel's buttons; under it
+  pointer) while items are left out, then the panel's buttons, one
+  blank column (`BUTTON_GAP`) between each two of them; under it
   each item in the two tiers: its text in `list_primary` (or its state's
   own color), one row on the queue and wrapped whole on the to-do
   drawer, then a detail row in `list_secondary` indented under the text.
   The item under the pointer, or the keyboard's, fills all its rows.
+  The header, the to-do drawer's "Finished to-dos" and the queue's
+  `Show less` are fold rows: under the pointer, anywhere on them, each
+  fills with `surface_hover` as every hovered heading does, while the
+  button under the pointer lights as well. On the desktop the rows are
+  list rows (see **The Desktop Window**): the header and fold rows
+  a single-line row tall, each line of an item at the two-line pitch.
   A click on `+N more` expands a drawer, at most 20 rows tall
   (`MAX_LOADED_ROWS`). The to-do drawer then shows `less` in the same
   header cell, a small button centred in the columns `+N more` took
@@ -1705,8 +1725,14 @@ and that gap, the list draws in the whole items that fit at it, and the
 window paints those rows stretched, the panel's borders with them,
 mapping the pointer back through them. What is drawn over a list later,
 a menu or a notice, is painted where the grid has it, unstretched.
-QUEUE's IN FLIGHT section and the to-do drawer keep the grid's rows:
-they are sections docked under a list, or sit under the chat.
+The to-do drawer and the queued-messages panel under the chat are
+docked lists at the same pitch (`App::dock_band`,
+`list_drawer::DockPitch`): their header, "Finished to-dos" and `Show
+less` are single-line rows, their items' lines are at the two-line
+pitch, and they keep the footprint their rows cap gives them on the
+grid, so at the taller pitch they show fewer lines and `+N more` counts
+the rest. QUEUE's IN FLIGHT section keeps the grid's rows: it is a
+section docked under a list.
 
 A terminal's rows are whole cells, so lists there keep one cell per row
 and no spacer: a blank row under each two-line item would show a third

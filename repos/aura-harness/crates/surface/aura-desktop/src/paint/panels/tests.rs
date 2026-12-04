@@ -2,7 +2,8 @@ use super::*;
 use aura_ui_terminal::components::{CellState, Info, StatusIcon};
 use aura_ui_terminal::view::{BodyView, DocView, ListItem, ListRow, ListView, RowEnd};
 use aura_ui_terminal::{PaneTab, SidePanelTab};
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
+use ratatui::style::Modifier;
 
 /// One step of TRACE in a panel at column 4, row 2, its rows inside the
 /// borders from row 3.
@@ -54,6 +55,26 @@ fn a_list_holds_the_pieces_of_its_band_inside_its_borders() {
     assert!(!list.holds(&band, &(35..36)), "its right border");
     let other = ListBand::new(4..36, 2..9, (2, 27));
     assert!(!list.holds(&other, &(5..35)), "another list's band");
+}
+
+#[test]
+fn a_selection_over_a_list_marks_its_cells_in_the_text_selection_colors() {
+    let theme = Theme::by_name("cyber");
+    let (fill, ink) = theme.colors.text_selection();
+    let mut lists = vec![PanelList::new(&view(&theme), 40, &theme)];
+    let before = lists[0].row(3, 40).expect("its first row").to_vec();
+    let mut selection = Selection::new(Rect::new(5, 3, 30, 2), 0, Position::new(9, 3));
+    selection.extend_to(Position::new(12, 3));
+    highlight(&mut lists, &selection, &theme);
+    let row = lists[0].row(3, 40).expect("its first row");
+    let text: String = row[9..13].iter().map(Cell::symbol).collect();
+    assert_eq!(text, "Read", "the text stays");
+    for cell in &row[9..13] {
+        assert_eq!((cell.fg, cell.bg), (fill, ink), "reversed: the fill behind");
+        assert!(cell.modifier.contains(Modifier::REVERSED));
+    }
+    assert_eq!(row[..9], before[..9], "before the selection");
+    assert_eq!(row[13..], before[13..], "after it");
 }
 
 #[test]

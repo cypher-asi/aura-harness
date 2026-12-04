@@ -26,8 +26,13 @@
 //! ([`icon_button_mark`]) and draws every such button as the same square
 //! (`aura_ui::design::icon_button_side`), its hover fill's corners
 //! rounded (`aura_ui::design::ICON_BUTTON_RADIUS`), its icon in the middle,
-//! whatever its columns; a terminal has the marks cleared
-//! ([`clear_icon_button_marks`]) and shows the cells as they are.
+//! whatever its columns. A button with words marks its cells too, in
+//! another green ([`text_button_mark`]): its width and its first glyph's
+//! column. Such a front end gives its hover fill the icon square's height
+//! and corners, across its cells and past each side as far as a small
+//! icon button's square reaches past its cells, so a row of mixed
+//! buttons lines up and lights the same. A terminal has the marks
+//! cleared ([`clear_button_marks`]) and shows the cells as they are.
 
 use super::icon_view::IconView;
 use crate::design::{self, ButtonSize, IconSize, ICON_COLUMNS};
@@ -48,7 +53,7 @@ pub enum ButtonContent {
     /// An icon, then words
     IconLabel(Icon, String),
     /// A glyph that is not one of the icons, then words when there are
-    /// any, such as the check a copy button shows once it copied
+    /// any, such as a back arrow
     Mark(&'static str, Option<String>),
 }
 
@@ -168,13 +173,17 @@ impl Button {
         (room - drawn) / 2 + self.size.padding()
     }
 
-    /// The mark an icon-only button's cells carry as their underline
-    /// color: its width and its glyph's column, a nibble each. `None` for
-    /// a button with words, or one too wide to say.
+    /// The mark its cells carry as their underline color, so a front end
+    /// that draws pixels finds the button: for an icon-only button its
+    /// width and its glyph's column, a nibble each ([`icon_button_mark`]);
+    /// for one with words the same two, a byte each, in another green
+    /// ([`text_button_mark`]). `None` for a button too wide to say.
     #[must_use]
     pub fn mark(&self) -> Option<Color> {
         if !self.is_icon_only() {
-            return None;
+            let width = u8::try_from(self.width()).ok().filter(|&w| w > 0)?;
+            let offset = u8::try_from(self.glyph_offset()).ok()?;
+            return Some(Color::Rgb(offset, TEXT_MARK_GREEN, width));
         }
         let nibble = |n: usize| u8::try_from(n).ok().filter(|&n| n <= NIBBLE);
         let width = nibble(self.width()).filter(|&width| width > 0)?;
@@ -204,8 +213,7 @@ impl Button {
         }
     }
 
-    /// Its style: at rest, lit or done, with its [`Self::mark`] when it
-    /// shows an icon alone.
+    /// Its style: at rest, lit or done, with its [`Self::mark`].
     #[must_use]
     pub fn style(&self, theme: &Theme) -> Style {
         let base = if self.hovered {
@@ -242,6 +250,9 @@ impl Button {
 /// is 1.
 const MARK_GREEN: u8 = 2;
 
+/// The green of a text button's mark; no other mark uses it.
+const TEXT_MARK_GREEN: u8 = 3;
+
 /// The most a nibble of the mark holds.
 const NIBBLE: u8 = 0x0F;
 
@@ -258,11 +269,25 @@ pub fn icon_button_mark(cell: &Cell) -> Option<(u16, u16)> {
     }
 }
 
-/// Clear every icon button's mark in `buffer` back to an ordinary
-/// underline color, so a terminal shows the cells as written.
-pub fn clear_icon_button_marks(buffer: &mut Buffer) {
+/// Where a button with words that covers `cell` lies, from its mark
+/// ([`Button::mark`]): the columns it takes and the column of its first
+/// glyph among them. `None` for a cell no such button covers.
+#[must_use]
+pub fn text_button_mark(cell: &Cell) -> Option<(u16, u16)> {
+    match cell.underline_color {
+        Color::Rgb(offset, TEXT_MARK_GREEN, width) if width > 0 => {
+            Some((u16::from(width), u16::from(offset)))
+        }
+        _ => None,
+    }
+}
+
+/// Clear every button's mark in `buffer`, icon-only or with words, back
+/// to an ordinary underline color, so a terminal shows the cells as
+/// written.
+pub fn clear_button_marks(buffer: &mut Buffer) {
     for cell in &mut buffer.content {
-        if icon_button_mark(cell).is_some() {
+        if icon_button_mark(cell).is_some() || text_button_mark(cell).is_some() {
             cell.underline_color = Color::Reset;
         }
     }

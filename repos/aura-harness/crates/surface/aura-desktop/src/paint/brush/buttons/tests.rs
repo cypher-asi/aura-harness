@@ -181,7 +181,7 @@ fn unmarked_cells_paint_as_cells() {
     let mut text = TextSystem::new();
     let button = Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small).with_hover(true);
     let mut buffer = row_with(&button, 4, None);
-    aura_ui_terminal::components::clear_icon_button_marks(&mut buffer);
+    aura_ui_terminal::components::clear_button_marks(&mut buffer);
     let (out, _) = paint(&mut text, &buffer, 18.0);
     let [cells] = solids(&out.under)[..] else {
         panic!("the cells' fill: {:?}", solids(&out.under));
@@ -216,4 +216,72 @@ fn a_lit_small_buttons_fill_keeps_off_the_icon_of_the_one_beside_it() {
         right < ink_left(&beside.under),
         "{square:?} reaches the next icon"
     );
+}
+
+fn more(hovered: bool) -> Button {
+    Button::new(ButtonContent::Label("+3 more".into()), ButtonSize::Small).with_hover(hovered)
+}
+
+#[test]
+fn a_lit_text_button_is_the_icon_squares_height_and_corners() {
+    let mut text = TextSystem::new();
+    for cell_h in [18.0, 30.0] {
+        let buffer = row_with(&more(true), 2, None);
+        let (out, looks) = paint(&mut text, &buffer, cell_h);
+        let [fill] = solids(&out.under)[..] else {
+            panic!("one fill: {:?}", solids(&out.under));
+        };
+        assert_eq!(fill.h, SIDE, "{cell_h}: {fill:?}");
+        assert_eq!(fill.radius, ICON_BUTTON_RADIUS, "rounded: {fill:?}");
+        assert_eq!(fill.color, looks[3], "the button's hover fill");
+        let down = fill.y as f32 + SIDE as f32 / 2.0;
+        assert!((down - cell_h / 2.0).abs() <= 1.0, "{cell_h}: {fill:?}");
+        let width = Metrics::new(14.0).cell.width;
+        assert!(fill.x as f32 <= 2.0 * width, "covers its cells: {fill:?}");
+        assert!((fill.x + fill.w as i32) as f32 >= 11.0 * width, "{fill:?}");
+        assert!(!out.over.is_empty(), "its words are still drawn");
+    }
+}
+
+#[test]
+fn a_resting_text_button_has_no_fill() {
+    let mut text = TextSystem::new();
+    let buffer = row_with(&more(false), 2, None);
+    let (out, _) = paint(&mut text, &buffer, 18.0);
+    assert!(solids(&out.under).is_empty(), "{:?}", solids(&out.under));
+    assert!(!out.over.is_empty(), "its words are drawn");
+}
+
+/// The fill of `buttons` written side by side from column 0, a column
+/// apart, with the one at `lit` under the pointer.
+fn lit_fill(text: &mut TextSystem, buttons: &[Button], lit: usize) -> Quad {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 24, 1));
+    let mut x = 0;
+    for (at, button) in buttons.iter().enumerate() {
+        let button = button.clone().with_hover(at == lit);
+        buffer.set_string(x, 0, button.text(true), button.style(&theme()));
+        x += u16::try_from(button.width()).unwrap() + 1;
+    }
+    let (out, _) = paint(text, &buffer, 18.0);
+    let [fill] = solids(&out.under)[..] else {
+        panic!("one fill: {:?}", solids(&out.under));
+    };
+    fill
+}
+
+#[test]
+fn a_row_of_mixed_buttons_leaves_the_same_gap_between_every_fill() {
+    let mut text = TextSystem::new();
+    let icon = |icon| Button::new(ButtonContent::Icon(icon), ButtonSize::Small);
+    let buttons = [more(false), icon(Icon::Maximize), icon(Icon::Subtract)];
+    let fills: Vec<Quad> = (0..buttons.len())
+        .map(|lit| lit_fill(&mut text, &buttons, lit))
+        .collect();
+    let gaps: Vec<i32> = fills
+        .windows(2)
+        .map(|pair| pair[1].x - (pair[0].x + pair[0].w as i32))
+        .collect();
+    assert!(gaps.iter().all(|&gap| gap > 0), "apart: {gaps:?}");
+    assert!((gaps[0] - gaps[1]).abs() <= 1, "even: {gaps:?}");
+    assert!(fills.iter().all(|fill| fill.h == SIDE), "{fills:?}");
 }

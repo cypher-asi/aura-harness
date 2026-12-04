@@ -85,6 +85,14 @@ impl App {
         self.areas.context_ring
     }
 
+    /// The button around the ring as last drawn: its cells and a column
+    /// either side, as the placement switch's, lit under the pointer and
+    /// taking its clicks.
+    #[must_use]
+    pub(crate) fn context_ring_button(&self) -> Option<Rect> {
+        self.areas.context_ring.map(super::padded_button)
+    }
+
     /// What a front end draws for the ring this frame.
     pub(crate) fn set_context_indicator(&mut self, indicator: Option<ContextIndicator>) {
         self.context_indicator = indicator;
@@ -100,7 +108,7 @@ impl App {
     /// A left press on the context ring opens the panel. Returns whether
     /// it took the press.
     pub(super) fn click_context_ring(&mut self, column: u16, row: u16) -> bool {
-        if !contains(self.areas.context_ring, column, row) {
+        if !contains(self.context_ring_button(), column, row) {
             return false;
         }
         self.open_context_panel();

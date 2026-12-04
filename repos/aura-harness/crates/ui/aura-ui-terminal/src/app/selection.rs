@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 use ratatui::{
     buffer::Buffer,
     layout::{Position, Rect},
-    style::Modifier,
 };
 use unicode_width::UnicodeWidthStr;
 
 use super::{App, Pane};
+use crate::components::select_cell;
+use crate::Theme;
 
 /// A drag selection inside one panel. Like a terminal selection it runs
 /// from the anchor to the head in reading order, so rows between the two
@@ -135,19 +136,25 @@ impl Selection {
         })
     }
 
-    /// Draw the part of the selection in view in reverse video.
-    pub fn highlight(&self, buffer: &mut Buffer) {
-        if self.is_empty() {
-            return;
-        }
-        for (row, left, right) in self.rows() {
-            let Some(y) = self.screen_row(row) else {
-                continue;
-            };
-            for column in left..right {
-                if let Some(cell) = buffer.cell_mut((column, y)) {
-                    cell.modifier.insert(Modifier::REVERSED);
-                }
+    /// The screen cells of the selection in view, row by row, when it
+    /// covers more than the cell it started on.
+    pub fn cells(&self) -> impl Iterator<Item = Position> + '_ {
+        let rows = (!self.is_empty())
+            .then(|| self.rows())
+            .into_iter()
+            .flatten();
+        rows.filter_map(|(row, left, right)| Some((self.screen_row(row)?, left, right)))
+            .flat_map(|(y, left, right)| (left..right).map(move |x| Position::new(x, y)))
+    }
+
+    /// Draw the part of the selection in view in the text-selection
+    /// colors ([`select_cell`]). Cells marked `skip` are left alone: a
+    /// front end paints those (a hosted panel or chat) and draws the
+    /// selection over what it paints.
+    pub fn highlight(&self, buffer: &mut Buffer, theme: &Theme) {
+        for at in self.cells() {
+            if let Some(cell) = buffer.cell_mut(at).filter(|cell| !cell.skip) {
+                select_cell(cell, theme);
             }
         }
     }
@@ -236,7 +243,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::style::Style;
+    use ratatui::style::{Modifier, Style};
 
     fn buffer(lines: &[&str]) -> Buffer {
         let width = lines.iter().map(|l| l.width()).max().unwrap_or(0);
@@ -274,15 +281,46 @@ mod tests {
     }
 
     #[test]
-    fn highlight_reverses_only_selected_cells() {
+    fn highlight_paints_only_selected_cells_in_the_accent_behind_black() {
+        let theme = Theme::cyber();
+        let (fill, ink) = theme.colors.text_selection();
         let mut buf = buffer(&["abcd"]);
         let mut sel = Selection::new(buf.area, 0, Position::new(1, 0));
         sel.extend_to(Position::new(2, 0));
-        sel.highlight(&mut buf);
+        sel.highlight(&mut buf, &theme);
         let reversed: Vec<bool> = (0..4)
             .map(|x| buf[(x, 0)].modifier.contains(Modifier::REVERSED))
             .collect();
         assert_eq!(reversed, [false, true, true, false]);
+        // Reverse video swaps these: the fill behind, the ink on it.
+        assert_eq!((buf[(1, 0)].fg, buf[(1, 0)].bg), (fill, ink));
+        assert_eq!(buf[(0, 0)].fg, ratatui::style::Color::Reset);
+    }
+
+    #[test]
+    fn highlight_leaves_the_cells_a_front_end_paints() {
+        let theme = Theme::cyber();
+        let mut buf = buffer(&["abcd"]);
+        buf[(2, 0)].set_skip(true);
+        let blank = buf[(2, 0)].clone();
+        let mut sel = Selection::new(buf.area, 0, Position::new(0, 0));
+        sel.extend_to(Position::new(3, 0));
+        sel.highlight(&mut buf, &theme);
+        assert_eq!(buf[(2, 0)], blank, "a hosted cell is not drawn over");
+        assert!(buf[(1, 0)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn cells_are_the_selected_positions_in_view() {
+        let buf = buffer(&["abcd", "efgh", "ijkl"]);
+        let mut sel = Selection::new(buf.area, 0, Position::new(2, 0));
+        assert_eq!(sel.cells().count(), 0, "only the cell it started on");
+        sel.extend_to(Position::new(1, 1));
+        let cells: Vec<(u16, u16)> = sel.cells().map(|at| (at.x, at.y)).collect();
+        assert_eq!(cells, [(2, 0), (3, 0), (0, 1), (1, 1)]);
+        sel.scroll_to(1);
+        let cells: Vec<(u16, u16)> = sel.cells().map(|at| (at.x, at.y)).collect();
+        assert_eq!(cells, [(0, 0), (1, 0)], "the first row scrolled away");
     }
 
     #[test]
@@ -302,7 +340,7 @@ mod tests {
         assert_eq!(sel.text(&shown), "ero\none\ntwo\nthr");
 
         let mut highlighted = shown.clone();
-        sel.highlight(&mut highlighted);
+        sel.highlight(&mut highlighted, &Theme::cyber());
         let reversed = |y: u16| {
             (0..5)
                 .filter(|&x| highlighted[(x, y)].modifier.contains(Modifier::REVERSED))

@@ -44,7 +44,7 @@ pub use boot::{
     boot_duration, wait_clock, BootConsole, BootOutcome, BootStep, BootWait, LIVE_BOOT_LOG_LINES,
     MAX_BOOT_LOG_LINES,
 };
-pub use button::{clear_icon_button_marks, icon_button_mark, Button, ButtonContent};
+pub use button::{clear_button_marks, icon_button_mark, text_button_mark, Button, ButtonContent};
 pub use code_block::{copy_button, unframe_code, CODE_COPY};
 pub use code_block::{highlight_code_line, CodeBlock, GrowingCodeBlock};
 pub use copy_button::{CopyButton, CopyVariant, COPIED_MARK};
@@ -81,5 +81,5 @@ pub use row_badge::{RowBadge, RowCloud, PLAN_BADGE};
 pub use search_field::{add_button, SearchField};
 pub use status::StatusBar;
 pub use status_dot::StatusDot;
-pub use text_selection::{selected_spans, selected_style, selection_line};
+pub use text_selection::{select_cell, selected_spans, selected_style, selection_line};
 pub use tool_card::{ToolCard, ToolStatus};

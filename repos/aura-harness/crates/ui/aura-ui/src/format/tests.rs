@@ -166,3 +166,41 @@ fn a_partly_priced_total_is_marked_and_an_unpriced_one_is_left_out() {
     assert_eq!(format_partial_cost(None, 3), None);
     assert_eq!(format_partial_cost(None, 0), None);
 }
+
+#[test]
+fn counts_take_thousands_separators() {
+    let cases = [
+        (0, "0"),
+        (7, "7"),
+        (999, "999"),
+        (1_000, "1,000"),
+        (51_234, "51,234"),
+        (999_999, "999,999"),
+        (1_234_567, "1,234,567"),
+        (u64::MAX, "18,446,744,073,709,551,615"),
+    ];
+    for (n, want) in cases {
+        assert_eq!(format_count(n), want, "{n}");
+    }
+}
+
+#[test]
+fn model_labels_drop_the_claude_prefix_only() {
+    let cases = [
+        ("Claude Opus 5.5", "Opus 5.5"),
+        ("claude opus 5.5", "opus 5.5"),
+        ("CLAUDE Sonnet 4.6", "Sonnet 4.6"),
+        ("Claude Haiku 4.5", "Haiku 4.5"),
+        ("Claude", "Claude"),
+        ("Claude ", "Claude "),
+        ("claude-opus-5-5", "claude-opus-5-5"),
+        ("Claudette x", "Claudette x"),
+        ("GPT-5", "GPT-5"),
+        ("qwen3:4b", "qwen3:4b"),
+        ("", ""),
+        ("Clé", "Clé"),
+    ];
+    for (label, want) in cases {
+        assert_eq!(short_model_label(label), want, "{label:?}");
+    }
+}

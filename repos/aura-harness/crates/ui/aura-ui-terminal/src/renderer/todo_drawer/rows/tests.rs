@@ -240,19 +240,22 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
         gap: true,
     });
     // Six items of two rows, and the history row a blank row under them.
-    assert_eq!(fit(&entries, 14, None, 60), ((0..7).collect(), false));
     assert_eq!(
-        fit(&entries, 6, None, 60),
+        fit(&entries, 14, None, Measure::rows(60)),
+        ((0..7).collect(), false)
+    );
+    assert_eq!(
+        fit(&entries, 6, None, Measure::rows(60)),
         (vec![3, 4, 6], true),
         "from the current item, with the history row"
     );
     assert_eq!(
-        fit(&entries, 5, None, 60),
+        fit(&entries, 5, None, Measure::rows(60)),
         (vec![3, 6], true),
         "the history row and its blank row take the place of an item"
     );
     assert_eq!(
-        fit(&entries, 1, None, 60),
+        fit(&entries, 1, None, Measure::rows(60)),
         (vec![3], true),
         "the current item, cut short"
     );
@@ -264,7 +267,7 @@ fn fitting_keeps_the_item_in_progress_and_the_history_row() {
         gap: true,
     });
     assert_eq!(
-        fit(&late, 6, None, 60),
+        fit(&late, 6, None, Measure::rows(60)),
         (vec![4, 5, 6], true),
         "rows left at the end go to the items before"
     );
@@ -282,17 +285,43 @@ fn an_open_history_fits_from_where_the_wheel_left_it() {
     });
     entries.extend([Entry::Closed(&done); 5]);
     // Six rows for entries: the header counts what is left out.
-    assert_eq!(fit(&entries, 6, Some(2), 60), (vec![2, 3, 4], true));
-    assert_eq!(fit(&entries, 6, Some(4), 60), (vec![4, 5, 6], true));
     assert_eq!(
-        fit(&entries, 6, Some(40), 60),
+        fit(&entries, 6, Some(2), Measure::rows(60)),
+        (vec![2, 3, 4], true)
+    );
+    assert_eq!(
+        fit(&entries, 6, Some(4), Measure::rows(60)),
+        (vec![4, 5, 6], true)
+    );
+    assert_eq!(
+        fit(&entries, 6, Some(40), Measure::rows(60)),
         (vec![5, 6, 7], true),
         "past the end, the last page"
     );
-    assert_eq!(fit(&entries, 30, Some(4), 60), ((0..8).collect(), false));
     assert_eq!(
-        fit(&entries, 1, Some(3), 60),
+        fit(&entries, 30, Some(4), Measure::rows(60)),
+        ((0..8).collect(), false)
+    );
+    assert_eq!(
+        fit(&entries, 1, Some(3), Measure::rows(60)),
         (vec![3], true),
         "one, cut short"
     );
+}
+
+#[test]
+fn at_the_desktop_pitch_an_item_line_and_the_history_row_weigh_as_every_lists() {
+    use crate::app::ListPitch;
+    use crate::renderer::list_drawer::DockPitch;
+    let measure = Measure {
+        columns: 60,
+        pitch: DockPitch::of(ListPitch { cell: 18, gap: 9 }),
+    };
+    let open = todo(TodoState::Pending);
+    assert_eq!(Entry::Open(&open).units(measure), 2 * 23, "two lines");
+    let history = |gap| Entry::History { open: false, gap };
+    assert_eq!(history(false).units(measure), 27, "a single-line row");
+    assert_eq!(history(true).units(measure), 23 + 27, "after a blank line");
+    assert_eq!(Entry::Open(&open).units(Measure::rows(60)), 2);
+    assert_eq!(history(true).units(Measure::rows(60)), 2);
 }
