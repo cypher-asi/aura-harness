@@ -5,7 +5,7 @@
 use super::*;
 use crate::event_loop::agent_events::AgentUi;
 use aura_core_types::time::now_ms;
-use aura_engine_cloud::hub::{TurnAsk, TurnMark, RECONNECTED};
+use aura_engine_cloud::hub::{TurnAsk, TurnMark, RECONNECTED, WORKING};
 use aura_engine_cloud::{BootEvent, BootStage, StageState};
 use aura_ui::events::BootUpdate;
 use aura_ui::UiCommand;
@@ -29,7 +29,7 @@ async fn left_running(p: &Placed) -> TurnMark {
     let mut events = p.hub.run_turn(p.agent, ask(), CancellationToken::new());
     loop {
         match events.recv().await.expect("the turn runs") {
-            RemoteEvent::Status(status) if status == "Working in the cloud" => break,
+            RemoteEvent::Status(status) if status == WORKING => break,
             RemoteEvent::Failed(err) => panic!("the turn failed: {err}"),
             _ => {}
         }

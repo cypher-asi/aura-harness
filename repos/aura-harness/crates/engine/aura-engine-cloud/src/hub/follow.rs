@@ -180,7 +180,7 @@ impl RunWatch<'_> {
                 Ok(false) => return Err(self.ended_unseen(tx).await),
                 Ok(true) => match connect_run(self.node, self.run_id).await {
                     Ok(socket) => {
-                        let status = RemoteEvent::Status("Working in the cloud".into());
+                        let status = RemoteEvent::Status(super::turn::WORKING.into());
                         let _ = tx.send(status).await;
                         return Ok(socket);
                     }

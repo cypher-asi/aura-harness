@@ -1,9 +1,10 @@
 use super::*;
+use crate::app::context_menu::MenuItem;
 use crate::app::HoverTarget;
 use crate::events::UiCommand;
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-fn app() -> (App, tokio::sync::mpsc::Receiver<UiEvent>) {
+pub(super) fn app() -> (App, tokio::sync::mpsc::Receiver<UiEvent>) {
     let (tx, rx) = tokio::sync::mpsc::channel(16);
     let mut app = App::new();
     app.link.event_tx = Some(tx);
@@ -11,14 +12,14 @@ fn app() -> (App, tokio::sync::mpsc::Receiver<UiEvent>) {
     (app, rx)
 }
 
-fn set_placement(app: &mut App, state: PlacementState) {
+pub(super) fn set_placement(app: &mut App, state: PlacementState) {
     app.process_command(UiCommand::SetPlacement {
         agent_id: "aa".into(),
         state,
     });
 }
 
-fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+pub(super) fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
     MouseEvent {
         kind,
         column,
@@ -120,6 +121,8 @@ fn clicking_the_switch_shows_the_move_before_the_app_answers() {
     let rect = switch_rect(row, &switch_label(&app.placement(), false)).expect("fits");
     let click = mouse(MouseEventKind::Down(MouseButton::Left), rect.x + 1, 30);
     assert!(app.click_placement_switch(click));
+    assert!(rx.try_recv().is_err(), "the click only opens the menu");
+    app.pick_menu_item(MenuItem::RunCloud);
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::SetPlacement {
@@ -153,8 +156,13 @@ fn the_switch_takes_clicks_and_the_pointer_a_column_either_side() {
     assert!(!app.placement_switch_lit());
     let press = |column| mouse(MouseEventKind::Down(MouseButton::Left), column, 30);
     assert!(!app.click_placement_switch(press(rect.x - 2)));
+    assert!(app.context_menu().is_none());
     assert!(app.click_placement_switch(press(rect.right())));
-    assert!(rx.try_recv().is_ok());
+    assert!(app.context_menu().is_some(), "the placement menu opens");
+    assert!(
+        rx.try_recv().is_err(),
+        "nothing moves until an item is picked"
+    );
 }
 
 #[test]
@@ -301,6 +309,7 @@ fn a_click_on_a_preview_link_opens_it() {
     let (column, row) = drawn_at(&mut app, "web-aura");
     app.handle_mouse(mouse(MouseEventKind::Moved, column + 2, row));
     assert_eq!(app.hover(), Some(HoverTarget::HostLink(0)));
+    assert!(app.hovers_link(), "a hand over the link");
     app.handle_mouse(mouse(
         MouseEventKind::Down(MouseButton::Left),
         column + 2,

@@ -18,7 +18,8 @@
 //! The close, expand and `*` boxes and the icon tabs are icon buttons
 //! (`quads::icon_box`): the design system's square
 //! (`aura_ui::design::icon_button_side`), the window title bar's size,
-//! with no border, filled under the pointer as the title bar's boxes are.
+//! with no border, filled under the pointer as the title bar's boxes are,
+//! the fill's corners rounded (`aura_ui::design::ICON_BUTTON_RADIUS`).
 //!
 //! The chat's bar over an agent with a plan has a PLAN box left of the
 //! others at its right end, which opens the plan over the chat. Over a

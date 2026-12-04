@@ -4,9 +4,10 @@
 //! of a four-line QUEUE entry at 1.125, so every item has the same half row
 //! more. A channel's MEMBERS, TASKS and HISTORY share the two-line pitch,
 //! so switching between them leaves the day heading where it was. QUEUE's
-//! target row leads its entries' band at a single-line row's height; its
-//! note with no target known stays at the grid's own row height, and a
-//! terminal keeps every list as it was.
+//! target row leads its entries' band at a single-line row's height; a
+//! channel's INFO and an empty QUEUE's note are single-line rows too, so
+//! their headings and lines are as tall as every list's. A terminal keeps
+//! every list as it was.
 
 use super::channels::channels_app;
 use super::*;
@@ -124,8 +125,8 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelQueue));
     assert_eq!(
         band_over(&mut app, "No merges yet."),
-        Some(DESKTOP.cell),
-        "an empty QUEUE is a document at the grid's row height"
+        Some(ONE_LINE),
+        "an empty QUEUE's note is a single-line row, as a list's"
     );
     app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
         channel_id: "c1".to_string(),
@@ -200,6 +201,23 @@ fn a_terminal_keeps_every_item_on_its_own_rows_with_no_spacer() {
             |(at, _)| at,
         );
     assert_eq!(worker, lead + 2, "two rows an item, nothing between");
+}
+
+#[test]
+fn a_channels_info_is_single_line_rows_with_its_headings_marked() {
+    let mut app = super::channels::channel_info_app(None);
+    app.set_list_pitch(DESKTOP);
+    assert_eq!(band_over(&mut app, "AGENTS RUN"), Some(ONE_LINE), "INFO");
+    let side = app.areas.sandbox.expect("the channel's panel");
+    let band = app
+        .list_bands()
+        .iter()
+        .find(|band| band.columns.contains(&(side.x + 1)))
+        .cloned()
+        .expect("INFO's band");
+    assert_eq!(band.single, band.tall, "a heading is an item's height");
+    assert_eq!(band.heads.first(), Some(&0), "CHANNEL heads the list");
+    assert!(band.heads.len() > 1, "every section's heading: {band:?}");
 }
 
 /// Where the side panel draws its `Today` heading, and the band over it

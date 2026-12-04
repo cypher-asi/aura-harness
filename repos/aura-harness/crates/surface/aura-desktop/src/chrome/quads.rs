@@ -3,7 +3,7 @@
 use super::{BarLayout, Boxed, Chrome, Hit, Info, PLAN};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::Palette;
-use crate::scene::{fill, Layers, Quad};
+use crate::scene::{fill, fill_round, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in};
 use crate::shapes::light_stroke;
 use crate::tab_bar::{
@@ -12,6 +12,7 @@ use crate::tab_bar::{
     unit,
 };
 use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
+use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::{Icon, SideScope, TitleStyle};
 
 /// How far toward the ink a label at rest on the accent goes: dark, a
@@ -312,7 +313,8 @@ fn info_quads(pen: &Pen, (info, color): (&Info, Color), text: &mut TextSystem, o
 }
 
 /// An icon button's box in a bar, the design system's square with no
-/// border, as the window's title bar draws its boxes: the close, expand
+/// border and corners rounded to [`ICON_BUTTON_RADIUS`], as the window's
+/// title bar draws its boxes: the close, expand
 /// and `*` boxes and the icon tabs. Filled while the pointer is over it
 /// unless it is `on` (the tab shown, the `*` box switched on). Gives the
 /// ink of what is drawn in it: the accent while on, the content gray
@@ -328,7 +330,8 @@ pub(super) fn icon_box(
         return palette.accent;
     }
     if over {
-        fill(out, rect.x, rect.y, rect.width, rect.height, palette.hover);
+        let (x, y, w, h) = (rect.x, rect.y, rect.width, rect.height);
+        fill_round(out, x, y, w, h, palette.hover, ICON_BUTTON_RADIUS);
         return palette.fg;
     }
     palette.muted
