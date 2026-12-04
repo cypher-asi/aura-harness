@@ -12,6 +12,7 @@ mod context;
 mod folder_picker;
 mod help;
 mod model_selector;
+mod plan;
 mod power;
 mod project_info;
 
@@ -39,6 +40,7 @@ pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme
         Some(ModalKind::Dialog(Dialog::ProjectInfo)) => project_info::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::ChannelForm)) => channel_form::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::Context)) => Some(context::render(frame, app, theme)),
+        Some(ModalKind::Dialog(Dialog::Plan)) => Some(plan::render(frame, app, theme)),
     };
     app.set_modal_area(area);
 }

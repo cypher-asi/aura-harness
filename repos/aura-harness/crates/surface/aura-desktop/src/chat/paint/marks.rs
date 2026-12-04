@@ -1,10 +1,12 @@
-//! What the native chat lights over its blocks: the block a jump landed
-//! on, the text selected and the link under the pointer.
+//! What the painter lays over the blocks on screen: the light of a block
+//! a jump landed on, the text selected, the underline of the link under
+//! the pointer, and the hover fill of the plan card under it.
 
-use super::super::hover::underline_link;
-use super::super::look::ChatColors;
-use super::super::select::{ink_selected, light};
-use super::{ChatCanvas, ChatPainter};
+use super::{ChatCanvas, ChatColors, ChatPainter};
+use crate::chat::hits::SpotKind;
+use crate::chat::hover::underline_link;
+use crate::chat::plan_card::light_card;
+use crate::chat::select::{ink_selected, light};
 use crate::scene::{Layers, Quad};
 use aura_ui_terminal::view::chat::HostedChat;
 
@@ -36,6 +38,65 @@ impl ChatPainter {
         let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
         let band = Quad::solid(x0, y0, x1, y1, [r, g, b, FLASH_ALPHA]);
         drawn.under.extend(band.map(|quad| quad.rounded(6)));
+    }
+
+    /// Underline the link under the pointer, when its block is on screen
+    /// and no group of steps is folding (the blocks move under it then).
+    pub(super) fn underline(
+        &self,
+        canvas: &ChatCanvas<'_>,
+        (placed, font_size): (&[(u64, f32)], f32),
+        drawn: &mut Layers,
+    ) {
+        let Some((id, link)) = canvas.hovered_link else {
+            return;
+        };
+        if self.folds.active(canvas.now) {
+            return;
+        }
+        let Some((kept, top)) = (placed.iter())
+            .find(|(placed, _)| *placed == id)
+            .and_then(|(id, top)| Some((self.blocks.get(id)?, top.round())))
+        else {
+            return;
+        };
+        let thickness = crate::theme::underline_thickness(font_size);
+        underline_link(
+            &kept.painted.spots,
+            (top, link),
+            thickness,
+            &mut drawn.under,
+        );
+    }
+
+    /// Light the plan card under the pointer with the hover fill, over
+    /// its fill and under its text, when its block is on screen and no
+    /// group of steps is folding.
+    pub(super) fn light_plan(
+        &self,
+        canvas: &ChatCanvas<'_>,
+        placed: &[(u64, f32)],
+        drawn: &mut Layers,
+    ) {
+        let Some(id) = canvas.hovered_plan else {
+            return;
+        };
+        if self.folds.active(canvas.now) {
+            return;
+        }
+        let Some((kept, top)) = (placed.iter())
+            .find(|(placed, _)| *placed == id)
+            .and_then(|(id, top)| Some((self.blocks.get(id)?, top.round())))
+        else {
+            return;
+        };
+        let spots = kept.painted.spots.iter();
+        for spot in spots.filter(|spot| matches!(spot.kind, SpotKind::Plan)) {
+            let [x0, y0, x1, y1] = spot.rect;
+            drawn
+                .under
+                .extend(light_card([x0, top + y0, x1, top + y1], canvas.colors));
+        }
     }
 
     /// Fill the selected text of the blocks on screen with the accent,
@@ -80,34 +141,5 @@ impl ChatPainter {
         }
         let shades = drawn.under.get(shaded..).unwrap_or_default();
         ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
-    }
-
-    /// Underline the link under the pointer, when its block is on screen
-    /// and no group of steps is folding (the blocks move under it then).
-    pub(super) fn underline(
-        &self,
-        canvas: &ChatCanvas<'_>,
-        (placed, font_size): (&[(u64, f32)], f32),
-        drawn: &mut Layers,
-    ) {
-        let Some((id, link)) = canvas.hovered_link else {
-            return;
-        };
-        if self.folds.active(canvas.now) {
-            return;
-        }
-        let Some((kept, top)) = (placed.iter())
-            .find(|(placed, _)| *placed == id)
-            .and_then(|(id, top)| Some((self.blocks.get(id)?, top.round())))
-        else {
-            return;
-        };
-        let thickness = crate::theme::underline_thickness(font_size);
-        underline_link(
-            &kept.painted.spots,
-            (top, link),
-            thickness,
-            &mut drawn.under,
-        );
     }
 }

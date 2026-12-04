@@ -43,6 +43,9 @@ pub struct Fold<'a> {
     /// then the bottom of the last, in window pixels ([`row_tops`]).
     /// Empty, they are taken as this frame's.
     pub was_tops: &'a [i32],
+    /// The grid row a notice under `rows` starts on: nothing moving is
+    /// painted from its top down, so it stays as it is
+    pub notice: Option<u16>,
     /// How far along it is: 0 as before the click, 1 as now
     pub at: f32,
     /// The motion it runs on, which tells one fold from the next
@@ -58,15 +61,20 @@ pub(super) fn apply(quads: &mut Vec<Quad>, view: &View<'_>, fold: &Fold<'_>) {
     let rows: Vec<Option<u16>> = quads.iter().map(|&quad| lines.row_of(quad)).collect();
     let ink = Ink::new(&lines, &rows, fold);
     let morph = Morph::new(&lines, fold, &ink);
+    let floor = fold.notice.map(|row| {
+        let top = (f32::from(row) * view.metrics.cell.height).round() as i32;
+        lines.origin + top
+    });
+    let place = |place: Option<Place>| place.map(|place| place.above(floor));
     let mut kept = Vec::with_capacity(quads.len() + fold.gone.len());
     for (quad, row) in quads.drain(..).zip(rows) {
         match row {
-            Some(row) => kept.extend(morph.now(row).and_then(|place| place.put(quad))),
+            Some(row) => kept.extend(place(morph.now(row)).and_then(|place| place.put(quad))),
             None => kept.push(quad),
         }
     }
     for &(row, quad) in fold.gone {
-        kept.extend(morph.before(row).and_then(|place| place.put(quad)));
+        kept.extend(place(morph.before(row)).and_then(|place| place.put(quad)));
     }
     *quads = kept;
 }
@@ -178,6 +186,18 @@ struct Place {
 }
 
 impl Place {
+    /// Cut to above pixel row `floor`, when there is one.
+    fn above(self, floor: Option<i32>) -> Self {
+        let Some(floor) = floor else {
+            return self;
+        };
+        let (top, bottom) = self.clip.unwrap_or((i32::MIN, floor));
+        Self {
+            clip: Some((top, bottom.min(floor))),
+            ..self
+        }
+    }
+
     fn put(self, quad: Quad) -> Option<Quad> {
         let moved = if self.dy == 0 {
             quad

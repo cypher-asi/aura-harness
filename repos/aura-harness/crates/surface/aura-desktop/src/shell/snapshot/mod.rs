@@ -28,6 +28,7 @@ mod panels;
 mod plan_badge;
 mod screens;
 mod support;
+mod swarm;
 mod tabs;
 
 pub use fixtures::{agent, seed, steps};

@@ -44,7 +44,7 @@ pub use panels::PanelList;
 pub use slide::Slide;
 
 use crate::canvas::workflow::WorkflowCanvas;
-use crate::canvas::Canvas;
+use crate::canvas::TabCanvas;
 use crate::chrome::Chrome;
 use crate::geom::{rgba, Point, Size};
 use crate::grid::{Metrics, Palette};
@@ -92,8 +92,8 @@ pub struct View<'a> {
     pub slide: Option<Slide<'a>>,
     /// Status lines sliding up into a new phrase
     pub slides: &'a [TextSlide],
-    /// The GRAPH tab's canvas, over the blank cells left for it
-    pub canvas: Option<Canvas<'a>>,
+    /// The GRAPH or SWARM tab's canvas, over the blank cells left for it
+    pub canvas: Option<TabCanvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
     pub workflow: Option<WorkflowCanvas<'a>>,
     /// The context ring and its card, over the blank cells at the right

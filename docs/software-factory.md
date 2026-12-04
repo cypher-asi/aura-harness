@@ -50,8 +50,10 @@ them).
 - A turn at `Planning` runs in **plan mode**. For a local agent the kernel
   switches its policy, as `/plan` does. For a cloud agent the hub sets the
   mode, so the machine gets the plan-mode prompt. Either way the chat
-  shows plan mode, and says "Planning first: …" (`hooks::PLANNING_FIRST`)
-  instead of `/plan`'s note about "implement". The channel's MEMBERS
+  shows plan mode, with no note about it (`/plan`'s note about
+  "implement" is for plan mode chosen by hand). The plan the turn writes
+  shows in the chat as a plan card, "Creating plan..." then "Created
+  Plan", which opens the plan in a modal. The channel's MEMBERS
   shows `(P)` after the member's name, as PROJECTS does.
 - Nobody is asked to start the build. While the agent is at `Planning`,
   its `<plan_mode>` section is the one for a plan built right after the

@@ -3,6 +3,7 @@
 
 use super::live_tail::LiveTail;
 use super::user_band::BandEdge;
+use crate::components::PlanCard;
 use crate::renderer::chat_lines::{BlockLines, ChatLineCache};
 use crate::{
     app::{ToggleRow, ToggleTarget},
@@ -82,16 +83,17 @@ impl VisibleRows {
         theme: &Theme,
     ) {
         let hovered = |offset: usize| {
-            block
-                .toggles
-                .iter()
-                .any(|toggle| toggle.line == offset && hovered_activity == Some(toggle.target))
+            (block.toggles.iter())
+                .find(|toggle| toggle.line == offset && hovered_activity == Some(toggle.target))
+                .map(|toggle| toggle.target)
         };
         for (offset, line) in block.lines.iter().enumerate() {
             if self.line_index >= self.start && self.lines.len() < self.rows {
                 let mut line = line.clone();
-                if hovered(offset) {
-                    apply_activity_hover(&mut line, theme);
+                match hovered(offset) {
+                    Some(ToggleTarget::Plan(_)) => PlanCard::light(&mut line, theme),
+                    Some(_) => apply_activity_hover(&mut line, theme),
+                    None => {}
                 }
                 if let Some(Some(indent)) = block.prose.get(offset).filter(|_| line.width() > 0) {
                     self.prose.push((self.lines.len(), *indent));

@@ -91,6 +91,7 @@ fn fold_of<'a>(was: &'a [Option<u16>], gone: &'a [(u16, Quad)], at: f32) -> Fold
         was,
         gone,
         was_tops: &[],
+        notice: None,
         at,
         motion: aura_ui::design::FoldMotion::starting(std::time::Instant::now()),
     }
@@ -167,6 +168,43 @@ fn a_row_closing_under_its_line_shrinks_and_pulls_the_rows_under_it_up() {
     let shut = at(1.0);
     assert!(fills(&shut, BLUE).is_empty());
     assert_eq!(fills(&shut, RED), [(child.0, 18)]);
+}
+
+#[test]
+fn nothing_moving_is_painted_over_a_notice_under_the_rows() {
+    let (open, [_, child, next]) = open_rows();
+    let closed = lines(&[(0, "line", GREEN), (1, "next", RED)]);
+    let gone = going(&open, 1);
+    let was = [Some(0), Some(2), Some(3), None];
+    // The notice starts on row 2, where the next row was before the click.
+    let floor = next.0;
+    let at = |at: f32, notice: Option<u16>| {
+        let fold = Fold {
+            notice,
+            ..fold_of(&was, &gone, at)
+        };
+        paint(&closed, Some(fold))
+    };
+    assert_eq!(fills(&at(0.0, None), RED), [next], "without it, row 2");
+    for step in [0.0, 0.5, 1.0] {
+        let quads = at(step, Some(2));
+        for (y, h) in fills(&quads, RED).into_iter().chain(fills(&quads, BLUE)) {
+            assert!(
+                y + h.cast_signed() <= floor,
+                "{step}: {y}+{h} reaches the notice"
+            );
+        }
+    }
+    assert_eq!(
+        fills(&at(0.0, Some(2)), BLUE),
+        [child],
+        "the row going stays"
+    );
+    assert_eq!(
+        fills(&at(0.5, Some(2)), RED),
+        [(child.0 + 9, 9)],
+        "cut at it"
+    );
 }
 
 #[test]

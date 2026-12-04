@@ -230,8 +230,10 @@ fn layout_rows(
     let jump = app.pending_chat_jump();
     let lit = app.chat_flash();
     let codes = std::sync::Arc::clone(app.agent_codes());
+    let frame = app.animation_frame();
     let (shown, cache, groups) = app.chat_line_cache();
     cache.set_agent_codes(&codes);
+    cache.set_frame(frame);
     let width = padded.width as usize;
     let reflowed = cache.update(shown, (width, measure), theme, spinner, &groups);
     let gap = cache.block_gap();

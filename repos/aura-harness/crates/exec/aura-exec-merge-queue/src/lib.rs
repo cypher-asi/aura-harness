@@ -40,6 +40,8 @@
 //! - [`runner`]: a repo's queue on a machine of its own, the cloud runner.
 //! - [`batch`]: several entries tested as one merge, when a repo's config
 //!   asks for it, and narrowing down a failed one.
+//! - [`tree`]: groups checked side by side on leaves, then merged and
+//!   checked together at the root, when a repo's config asks for it.
 //! - [`waiting`]: what each open entry waits for, in a sentence.
 //! - [`live`]: each run's steps and check output as they happen.
 //! - [`estimate`]: how long each step usually takes, and when a waiting
@@ -85,6 +87,7 @@ mod stale_locks;
 mod state;
 mod store;
 mod target;
+pub mod tree;
 pub mod union_files;
 mod waiting;
 

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::event_loop::factory::flow::Stage;
-use crate::event_loop::factory::hooks::{PLANNING_FIRST, SHIP_PROMPT};
+use crate::event_loop::factory::hooks::SHIP_PROMPT;
 use aura_context_prompts::system::sections::plan_mode::{render, Build};
 use aura_ui::events::ChannelCommand;
 use aura_ui::events::{ChannelSummary, MessageRole};
@@ -118,7 +118,10 @@ async fn plan_in_a_channel_plans_in_a_new_member_whose_chat_comes_on_screen() {
     );
     let sent = drain(&mut commands);
     let notes = notes_to(&sent, planner);
-    assert!(notes.iter().any(|note| note == PLANNING_FIRST), "{notes:?}");
+    assert!(
+        !notes.iter().any(|note| note.starts_with("Planning first")),
+        "no planning note: the plan shows as a card, {notes:?}"
+    );
     assert!(!ask_to_build(&notes), "{notes:?}");
     let hex = planner.to_hex();
     let listed = sent.iter().position(|(_, command)| {

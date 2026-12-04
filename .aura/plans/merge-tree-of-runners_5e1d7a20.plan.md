@@ -9,16 +9,19 @@ todos:
   content: "Phase 0: measure the root check cost and cross-group conflicts from main's history (scripts/merge_tree_measure.py)"
   status: completed
 - id: leaf-runner
-  content: "Phase 2a: a leaf runner role: checks groups on top of main and publishes each passing group as a ref with its check record; never lands"
-  status: pending
+  content: "Phase 2a: leaves check groups on top of main and never land; built as the runner's own check workers (crate::tree, `leaves` in the queue config)"
+  status: completed
 - id: assign
-  content: "Phase 2b: assign entries to leaves by shared paths with load balancing, so overlapping entries meet in one leaf and a busy area gets several leaves"
-  status: pending
+  content: "Phase 2b: assign entries to leaves by shared folders with load balancing, so overlapping entries meet in one leaf and a busy area gets several leaves (tree::assign)"
+  status: completed
 - id: root
-  content: "Phase 2c: the root takes whole groups round-robin, merges and checks them, lands the passing prefix in one fenced push, and sends a failing or conflicting group back to its leaf"
+  content: "Phase 2c: the root takes whole groups round-robin, merges and checks them, lands the passing prefix in one fenced push, and sends a failing or conflicting group back to its leaf (integrate/tree.rs)"
+  status: completed
+- id: enable
+  content: "Phase 2f: once the runner runs a build with trees, set `leaves = 4` in .aura/merge-queue.toml on a runner machine sized for 5 checks at once, and compare landings per hour with the queue's history"
   status: pending
 - id: ops
-  content: "Phase 2d: leaf machines started, slept and recycled by the hub's supervisor; leaf count in the hub's runner settings, not the repo's queue config; QUEUE tab shows leaves"
+  content: "Phase 2g: leaves on machines of their own, started, slept and recycled by the hub's supervisor, each publishing its passed groups as refs; QUEUE tab shows leaves"
   status: pending
 - id: every-crate-scripts
   content: "Phase 2e: queue-check.sh maps each harness script to what reads it instead of checking the whole workspace for any file in scripts/ (6 of 95 code merges since Dec 1 checked everything for the icon generator alone)"
@@ -197,7 +200,31 @@ what keeps that inside a leaf.
 
 ## Phases
 
-### Phase 2: two levels (next)
+### Phase 2: two levels
+
+**As built (a to c).** The tree runs on the runner's machine: each leaf
+is one of its check workers, and the processor plans each round from
+what every leaf holds (`aura-exec-merge-queue`, `crate::tree`;
+`docs/merge-queue-runner.md` §7, "Trees"). It differs from the design
+below in four ways:
+
+- Leaves don't publish groups as refs: the root builds every chain
+  itself, so nothing crosses machines yet. That is phase 2g, with the
+  operations (d) below.
+- The leaf count is `leaves` in `.aura/merge-queue.toml`, like
+  `pipeline`: with leaves as the runner's own workers it is a property of
+  how the queue checks. It must only be set once the runner has the
+  change, as for `pipeline`.
+- A failing group is narrowed down by halves on its leaf, each half a
+  round; the entry it ends on runs on its own, with the full diagnosis.
+- Entries' paths are the files the queue records for them; todo paths
+  aren't used.
+
+At the same number of workers the simulation gives the tree about 4×
+the pipeline's landings (17.1 against 4.3 per check-time with 8 workers,
+3% failing), so it pays before any leaf has a machine of its own.
+
+The design, as planned:
 
 - **Leaf runner role** (a)
   - The runner code as built, with landing off: after a passing batch it
@@ -234,7 +261,7 @@ what keeps that inside a leaf.
   - Leaves are smaller machines than the root, which keeps a warm build
     cache of main.
 
-- **Every-crate scripts** (e)
+- **Every-crate scripts** (e, done)
   - `queue-check.sh` checks the whole workspace for any file in the
     harness's `scripts/`. Map the scripts tests read (the cloud build
     script, the invariant check) to the crates whose tests read them, and

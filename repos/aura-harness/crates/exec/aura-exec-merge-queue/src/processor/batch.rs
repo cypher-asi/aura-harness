@@ -36,6 +36,10 @@ impl Processor {
     pub async fn process_step(&self) -> Result<Option<Vec<MergeEntry>>, QueueError> {
         let integrator = &self.queue.inner.integrator;
         let limit = integrator.batch_limit().await;
+        let leaves = integrator.tree_limit().await;
+        if leaves > 1 {
+            return self.tree_step(leaves, limit).await;
+        }
         let (size, pipelines) = {
             let planner = self.planner();
             (planner.next(limit), planner.pipelines())
@@ -195,7 +199,7 @@ impl Processor {
 
     /// The batch ran into `hold`: every entry of it waits, as one entry
     /// that ran into it would.
-    async fn batch_held(
+    pub(super) async fn batch_held(
         &self,
         ids: Vec<EntryId>,
         hold: crate::report::Hold,

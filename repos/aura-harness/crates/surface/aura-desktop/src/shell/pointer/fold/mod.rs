@@ -11,6 +11,10 @@
 //! painted it to where it is now, and the rows only one of them has open
 //! or close between their neighbours. A row going is kept from the frame
 //! before the click, painted as it was then.
+//!
+//! A notice under the lowest right panel is no row of its list: the rows
+//! that move end above its raised border, and none is painted over it,
+//! so it stays exactly where it is while the list folds above it.
 
 mod align;
 
@@ -89,6 +93,8 @@ pub(in crate::shell) struct ListFold {
     /// Where `prior` painted the rows: each one's top, then the bottom of
     /// the last, in window pixels
     was_tops: Vec<i32>,
+    /// The row a notice under the rows starts on, which they stay above
+    notice: Option<u16>,
 }
 
 impl ListFold {
@@ -101,6 +107,7 @@ impl ListFold {
             was: &self.was,
             gone: &self.gone,
             was_tops: &self.was_tops,
+            notice: self.notice,
             at,
             motion,
         }
@@ -117,7 +124,7 @@ impl ListFold {
         at: Position,
         from: u16,
     ) -> Option<Self> {
-        let (columns, rows) = region(shell, at)?;
+        let (columns, rows, notice) = region(shell, at)?;
         if !rows.contains(&from) {
             return None;
         }
@@ -144,10 +151,7 @@ impl ListFold {
         if was.iter().zip(rows.clone()).all(|(&was, y)| was == Some(y)) {
             return None;
         }
-        let mut kept = vec![false; rows.len()];
-        for &row in was.iter().flatten() {
-            kept[usize::from(row - first)] = true;
-        }
+        let kept = kept_rows(&was, &rows);
         let all_kept = kept.iter().all(|&kept| kept);
         let (gone, was_tops) = with_prior_view(shell, prior, |view| {
             let tops = paint::row_tops(view, &columns, rows.clone());
@@ -166,8 +170,19 @@ impl ListFold {
             was,
             gone,
             was_tops,
+            notice,
         })
     }
+}
+
+/// For each of `rows`, whether a row of this frame was drawn from it
+/// before the click, as `was` says.
+fn kept_rows(was: &[Option<u16>], rows: &Range<u16>) -> Vec<bool> {
+    let mut kept = vec![false; rows.len()];
+    for &row in was.iter().flatten() {
+        kept[usize::from(row - rows.start)] = true;
+    }
+    kept
 }
 
 /// How many characters row `from` of `prior` and row `at.y` now start with
@@ -175,7 +190,7 @@ impl ListFold {
 /// either way. The more, the likelier they are the same line, moved: a
 /// header can say more folded than open.
 pub(super) fn likeness(shell: &Shell, prior: &Prior, at: Position, from: u16) -> usize {
-    let columns = region(shell, at).map_or(0..usize::from(shell.cols), |(columns, _)| {
+    let columns = region(shell, at).map_or(0..usize::from(shell.cols), |(columns, ..)| {
         columns.start + 1..columns.end.saturating_sub(1)
     });
     let old = visual(&prior.cells, prior.cols, &prior.lists, from);
@@ -237,11 +252,11 @@ fn gone_rows(
 /// from under the title bar and the top border to the bottom border. Under
 /// a panel, in its column, they run down to the bottom of the box the
 /// marker is in: the chat's lists, down to the bottom of the input box.
-fn region(shell: &Shell, at: Position) -> Option<(Range<usize>, Range<u16>)> {
-    let pane = shell
-        .tabs
-        .front()
-        .tui
+/// A notice under the panel stays where it is: the rows end above its
+/// raised border, the row also given third.
+fn region(shell: &Shell, at: Position) -> Option<(Range<usize>, Range<u16>, Option<u16>)> {
+    let tui = &shell.tabs.front().tui;
+    let pane = tui
         .pane_chrome()
         .iter()
         .filter(|pane| (pane.area.x..pane.area.right()).contains(&at.x) && pane.area.y <= at.y)
@@ -262,6 +277,14 @@ fn region(shell: &Shell, at: Position) -> Option<(Range<usize>, Range<u16>)> {
                 .is_some_and(|cell| cell.symbol() == "└")
         })?
     };
-    (head <= at.y && at.y < end)
-        .then(|| (usize::from(area.x)..usize::from(area.right()), head..end))
+    let notice = tui
+        .notice_area()
+        .filter(|notice| notice.x < area.right() && area.x < notice.right())
+        .map(|notice| notice.y)
+        .filter(|y| (head..end).contains(y));
+    let end = notice.unwrap_or(end);
+    (head <= at.y && at.y < end).then(|| {
+        let columns = usize::from(area.x)..usize::from(area.right());
+        (columns, head..end, notice)
+    })
 }
