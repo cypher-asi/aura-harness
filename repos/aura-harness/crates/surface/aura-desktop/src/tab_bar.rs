@@ -5,7 +5,8 @@
 //! box that hides or shows the right column, the minimize, maximize
 //! and close boxes, and right of those the power box, which opens the
 //! power menu (Shut down, Restart, Force quit). No box is outlined: the
-//! pointer fills the one it is over.
+//! pointer fills the one it is over, an icon box with its corners
+//! rounded (`aura_ui::design::ICON_BUTTON_RADIUS`), a numbered tab square.
 //!
 //! One [`Layout`] places the boxes for both the painter ([`quads`]) and
 //! the pointer, so a click lands on what is drawn.

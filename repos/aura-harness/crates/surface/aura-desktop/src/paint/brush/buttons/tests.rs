@@ -6,6 +6,7 @@ use crate::geom::rgba;
 use crate::grid::{Metrics, Palette};
 use crate::scene::{Fill, Layers, Quad};
 use crate::text::TextSystem;
+use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::components::{Button, ButtonContent};
 use aura_ui_terminal::design::ButtonSize;
 use aura_ui_terminal::{Icon, Theme};
@@ -89,7 +90,7 @@ fn assert_near(got: (f32, f32), want: (f32, f32), what: &str) {
 }
 
 /// The square's side at the default font.
-const SIDE: u32 = 23;
+const SIDE: u32 = 28;
 
 #[test]
 fn a_lit_small_button_is_one_square_fill_with_its_icon_in_the_middle() {
@@ -102,6 +103,7 @@ fn a_lit_small_button_is_one_square_fill_with_its_icon_in_the_middle() {
     };
     assert_eq!((square.w, square.h), (SIDE, SIDE), "{square:?}");
     assert_eq!(square.color, looks[5], "the button's hover fill");
+    assert_eq!(square.radius, ICON_BUTTON_RADIUS, "rounded: {square:?}");
     let square_middle = (
         square.x as f32 + SIDE as f32 / 2.0,
         square.y as f32 + SIDE as f32 / 2.0,
@@ -120,6 +122,7 @@ fn a_lit_square_button_is_the_same_square_as_a_small_one() {
         panic!("one fill: {:?}", solids(&out.under));
     };
     assert_eq!((square.w, square.h), (SIDE, SIDE), "{square:?}");
+    assert_eq!(square.radius, ICON_BUTTON_RADIUS, "rounded: {square:?}");
     let square_middle = (
         square.x as f32 + SIDE as f32 / 2.0,
         square.y as f32 + SIDE as f32 / 2.0,
@@ -184,4 +187,33 @@ fn unmarked_cells_paint_as_cells() {
         panic!("the cells' fill: {:?}", solids(&out.under));
     };
     assert_eq!(cells.h, 18, "a cell's height, not the square's: {cells:?}");
+}
+
+/// The left edge of the icon ink among `quads`.
+fn ink_left(quads: &[Quad]) -> i32 {
+    let masks = quads.iter().filter(|q| q.fill == Fill::Mask);
+    masks.map(|q| q.x).min().expect("the icon is drawn")
+}
+
+#[test]
+fn a_lit_small_buttons_fill_keeps_off_the_icon_of_the_one_beside_it() {
+    // Heading actions, such as the to-do drawer's, sit side by side.
+    let mut text = TextSystem::new();
+    let lit = Button::new(ButtonContent::Icon(Icon::Maximize), ButtonSize::Small).with_hover(true);
+    let rest = Button::new(ButtonContent::Icon(Icon::Subtract), ButtonSize::Small);
+    let next = 4 + u16::try_from(lit.width()).unwrap();
+    let mut buffer = row_with(&lit, 4, None);
+    let style = Style::default().patch(rest.style(&theme()));
+    buffer.set_string(next, 0, rest.text(true), style);
+    let (out, _) = paint(&mut text, &buffer, 18.0);
+    let [square] = solids(&out.under)[..] else {
+        panic!("one fill: {:?}", solids(&out.under));
+    };
+    let alone = row_with(&rest, next, None);
+    let (beside, _) = paint(&mut text, &alone, 18.0);
+    let right = square.x + SIDE as i32;
+    assert!(
+        right < ink_left(&beside.under),
+        "{square:?} reaches the next icon"
+    );
 }
