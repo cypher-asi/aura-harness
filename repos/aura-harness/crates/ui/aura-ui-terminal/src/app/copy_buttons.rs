@@ -16,9 +16,14 @@
 //! - At most one button shows that it copied: the last one pressed.
 
 use super::{contains, App, InfoSection};
+use crate::components::CODE_COPY;
 use crate::design::COPIED_FLASH;
+use crate::view::chat::RowCopied;
+use crate::Theme;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui::text::Line;
 use std::time::Instant;
 
 /// Which copy button: the same one from frame to frame.
@@ -34,6 +39,10 @@ pub(crate) enum CopyKey {
     /// A code block's in the desktop's native chat: its block and the
     /// element in it
     NativeCode(u64, usize),
+    /// One drawn in a block's rows in the desktop's native chat, such as
+    /// a boot console's on its header: its block and its index in the
+    /// block's `ChatBlock::copies`
+    NativeRow(u64, usize),
 }
 
 /// A copy button drawn this frame.
@@ -144,6 +153,26 @@ impl App {
         }
     }
 
+    /// The native chat's row copy button that shows it copied, with the
+    /// button as the grid draws it copied in `theme`.
+    #[must_use]
+    pub(crate) fn copied_native_row(&self, theme: &Theme) -> Option<RowCopied> {
+        let buttons = &self.select.copy_buttons;
+        let Some((key @ CopyKey::NativeRow(block, index), _)) = buttons.copied else {
+            return None;
+        };
+        if !buttons.copied_at(key, Instant::now()) {
+            return None;
+        }
+        let button = CODE_COPY.with_copied(true);
+        let span = button.span(theme, self.host_icons(), Style::default());
+        Some(RowCopied {
+            block,
+            index,
+            button: Line::from(span),
+        })
+    }
+
     /// Whether a copy button shows it copied, so ticks keep coming until
     /// it reverts.
     #[must_use]
@@ -158,9 +187,10 @@ impl App {
         }
     }
 
-    /// Move the last copy `by` into the past, as if that long went by.
-    #[cfg(test)]
-    pub(crate) fn age_copied(&mut self, by: std::time::Duration) {
+    /// Move the last copy `by` into the past, as if that long went by,
+    /// so a test sees the check revert without waiting.
+    #[doc(hidden)]
+    pub fn age_copied(&mut self, by: std::time::Duration) {
         if let Some((_, when)) = &mut self.select.copy_buttons.copied {
             *when = when.checked_sub(by).unwrap_or(*when);
         }

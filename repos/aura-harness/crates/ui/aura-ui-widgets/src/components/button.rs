@@ -48,7 +48,7 @@ pub enum ButtonContent {
     /// An icon, then words
     IconLabel(Icon, String),
     /// A glyph that is not one of the icons, then words when there are
-    /// any, such as the check a copy button shows once it copied
+    /// any, such as a back arrow
     Mark(&'static str, Option<String>),
 }
 

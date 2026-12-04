@@ -19,8 +19,8 @@ strings in `src/icon/carbon.rs`:
 `email`, `archive`, `tools`, `plug`, `screen`, `menu`, `maximize`,
 `minimize`, `cloud`, `home`, `attachment`, `document`, `image`,
 `settings`, `search`, `bot`, `password`, `power`, `user`, `subtract`,
-`chevron--right`, `chevron--down`, `laptop`, `pause`, `play` and
-`trash-can`.
+`chevron--right`, `chevron--down`, `laptop`, `pause`, `play`,
+`trash-can` and `checkmark`.
 
 ## Changes (Apache-2.0 section 4(b))
 

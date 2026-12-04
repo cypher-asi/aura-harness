@@ -211,7 +211,11 @@ impl ChatPainter {
             folds.height(block.id, painted(blocks, laid, &mut pen, block), now)
         });
         let end = draw_placed(
-            (&self.blocks, &self.folds, view.copied),
+            (
+                &self.blocks,
+                &self.folds,
+                (view.copied, view.copied_row.as_ref()),
+            ),
             (&placed, (top, bottom)),
             (&mut pen, now),
             &mut drawn,
@@ -461,7 +465,7 @@ impl ChatPainter {
 /// and bottom into `drawn`, as `kept` holds them, one folding part way.
 /// Returns where the last of them ends.
 fn draw_placed(
-    (kept, folds, copied): (&FxHashMap<u64, Kept>, &Folds, Option<(u64, usize)>),
+    (kept, folds, copied): (&FxHashMap<u64, Kept>, &Folds, super::code::Copied<'_>),
     (placed, body): (&[(u64, f32)], (f32, f32)),
     (pen, now): (&mut Pen<'_>, Instant),
     drawn: &mut Layers,
