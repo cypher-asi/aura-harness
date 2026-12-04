@@ -146,7 +146,6 @@ mod tests {
             screen.contains("│  KERNEL  │ MEMBERS  │ POLICIES │"),
             "{screen}"
         );
-        assert!(screen.contains("3 AGENTS │"), "{screen}");
         let lead = rows.iter().find(|row| row.contains("Lead")).unwrap();
         assert!(lead.contains("lead"), "{lead}");
         let child = rows.iter().find(|row| row.contains("bb-worker")).unwrap();
@@ -162,17 +161,34 @@ mod tests {
     }
 
     #[test]
-    fn the_kernel_tab_keeps_its_record_count_beside_the_tabs() {
+    fn no_kernel_panel_tab_shows_a_count() {
         let mut app = app_with_members();
-        let rows = render_rows(&mut app, 300, 30);
-        let screen = rows.join("\n");
+        let screen = render_rows(&mut app, 300, 30).join("\n");
         assert_eq!(app.records_tab(), RecordsTab::Kernel);
         assert!(
             screen.contains("│  KERNEL  │ MEMBERS  │ POLICIES │"),
             "{screen}"
         );
-        assert!(screen.contains("0 RECORDS │"), "{screen}");
+        assert!(!screen.contains("0 RECORDS"), "{screen}");
         assert!(!screen.contains("bb-worker"), "{screen}");
+
+        app.set_host_chrome(true);
+        let counted = [
+            RecordsTab::Kernel,
+            RecordsTab::Members,
+            RecordsTab::Inbox,
+            RecordsTab::Memory,
+        ];
+        for tab in counted {
+            app.select_pane_tab(crate::PaneTab::Records(tab));
+            render_rows(&mut app, 240, 30);
+            let chrome = app
+                .pane_chrome()
+                .iter()
+                .find(|chrome| chrome.pane == crate::Pane::Records)
+                .expect("the kernel bar is handed over");
+            assert_eq!(chrome.info, None, "{tab:?} shows no count");
+        }
     }
 
     #[test]
@@ -182,7 +198,6 @@ mod tests {
         app.select_pane_tab(crate::PaneTab::Records(RecordsTab::Members));
         let screen = render_rows(&mut app, 240, 30).join("\n");
         assert!(screen.contains("No agents joined yet."), "{screen}");
-        assert!(screen.contains("1 AGENT │"), "{screen}");
     }
 
     #[test]
@@ -211,6 +226,6 @@ mod tests {
             Some(crate::PaneTab::Records(RecordsTab::Members))
         );
         assert_eq!(chrome.title, None);
-        assert_eq!(chrome.info.as_deref(), Some("3 AGENTS"));
+        assert_eq!(chrome.info, None, "no count of the members");
     }
 }
