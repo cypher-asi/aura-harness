@@ -99,6 +99,7 @@ impl Node {
             start_claim_socket(&state, &self.config.data_dir, addr.port());
             state.start_keepalive();
             state.resume_queue_runner();
+            state.start_queue_watchdog();
         }
         let app = create_router(state);
 
