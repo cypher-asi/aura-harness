@@ -87,8 +87,8 @@ fn the_runners_run_shows_as_testing_under_the_runners_id() {
         "no news, no change"
     );
 
-    // The runner lands it: the finish arrives, and the hub no longer
-    // marks it tested elsewhere.
+    // The runner lands it: the finish arrives, and the hub still says
+    // where it ran.
     runner.finish(&a.id, merged("m1"), started);
     let imported = hub.mirror(runner.entries.clone(), OWNER, started);
     assert_eq!(imported.finished.len(), 1);
@@ -97,7 +97,51 @@ fn the_runners_run_shows_as_testing_under_the_runners_id() {
         (landed.id.as_str(), landed.status),
         ("q2", MergeStatus::Merged)
     );
-    assert_eq!(landed.tested_by, None);
+    assert_eq!(landed.tested_by.as_deref(), Some(OWNER), "landed there");
+}
+
+#[test]
+fn only_runs_on_the_runner_name_it_once_finished() {
+    let now = Utc::now();
+    let mut runner = QueueState::default();
+    for branch in ["ran", "cancelled", "waits"] {
+        runner.enqueue(push(branch, &format!("{branch}1")), now);
+    }
+    let ran = runner.claim_next(now).unwrap();
+    runner.finish(&ran.id, merged("m1"), now);
+    let cancelled = EntryId::from_seq(2);
+    runner
+        .act(&crate::QueueAction::Cancel { id: cancelled }, "user", now)
+        .unwrap();
+
+    let mut hub = QueueState::default();
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    let tested_by = |branch| by_branch(&hub, branch)[0].tested_by.clone();
+    assert_eq!(tested_by("ran").as_deref(), Some(OWNER));
+    assert_eq!(tested_by("cancelled"), None, "never ran");
+    assert_eq!(tested_by("waits"), None, "not run yet");
+}
+
+#[test]
+fn a_runner_failure_queued_again_and_run_here_is_this_queues_own_run() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    hub.enqueue(push("a", "a1"), now);
+    runner.enqueue(push("a", "a1"), now);
+    let run = runner.claim_next(now).unwrap();
+    let failure = Failure::new(FailureKind::Check, "tests failed");
+    runner.finish(&run.id, RunOutcome::Failed(failure), now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert_eq!(hub.entries[0].tested_by.as_deref(), Some(OWNER));
+
+    let id = hub.entries[0].id.clone();
+    hub.act(&crate::QueueAction::Requeue { id }, "user", now)
+        .unwrap();
+    assert_eq!(hub.entries[0].tested_by, None, "waits again");
+    // Even an entry still marked as another queue's starts as this one's.
+    hub.entries[0].tested_by = Some(OWNER.to_string());
+    let claimed = hub.claim_next(now).unwrap();
+    assert_eq!(claimed.tested_by, None, "a run started here is its own");
 }
 
 #[test]
@@ -268,7 +312,7 @@ fn a_mirrored_run_on_the_target_is_finished_with_the_commit_that_landed_it() {
 
     assert_eq!(done.status, MergeStatus::Merged);
     assert_eq!(done.merged.as_deref(), Some("m1"));
-    assert_eq!(done.tested_by, None);
+    assert_eq!(done.tested_by.as_deref(), Some(OWNER), "it ran there");
     assert!(
         hub.finish_landed_mirror(&id, "a1", "m2", note(), now)
             .is_none(),

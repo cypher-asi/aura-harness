@@ -47,6 +47,20 @@ fn a_target_that_moved_is_tried_again() {
 }
 
 #[test]
+fn a_ref_the_remote_refused_without_a_reason_is_tried_again() {
+    // q979 on 2026-12-04, as the runner's push printed it.
+    let said = GitOutput {
+        ok: false,
+        stdout: "To https://github.com/o/r.git\n \
+                 \td93d3d5:refs/heads/main\tbbf3472..d93d3d5\n\
+                 !\tad613ad:refs/aura-queue/lease\t[remote rejected] (failed)\nDone"
+            .to_string(),
+        stderr: "error: failed to push some refs to 'https://github.com/o/r.git'".to_string(),
+    };
+    assert_eq!(fenced_outcome(&said), Some(Fenced::Moved));
+}
+
+#[test]
 fn a_lease_record_round_trips_through_its_commit_message() {
     let record = LeaseRecord {
         owner: "runner:aura-queue-o-r".to_string(),

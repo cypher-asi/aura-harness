@@ -170,7 +170,13 @@ impl GitIntegrator {
                 .await
                 .ok();
         };
-        let listed = self.remote_ok(&["ls-remote", remote, &branch]).await.ok()?;
+        let listed = match self.remote_ok(&["ls-remote", remote, &branch]).await {
+            Ok(listed) => listed,
+            Err(error) => {
+                tracing::warn!(%error, %branch, "Could not read the target on the remote");
+                return None;
+            }
+        };
         listed.lines().find_map(|line| {
             let (sha, name) = line.split_once('\t')?;
             (name == branch).then(|| sha.to_string())

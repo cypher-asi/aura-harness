@@ -258,10 +258,11 @@ pub struct MergeEntry {
     /// something to fix; the entry stays `Failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub superseded_by: Option<EntryId>,
-    /// Who tests it, when another queue does: the lease owner of the
-    /// cloud runner (`runner:<machine>`) whose run this queue mirrors
-    /// ([`crate::QueueState::mirror`]). A running entry without it runs
-    /// in this queue's own processor.
+    /// Who tests or tested it, when another queue does: the lease owner
+    /// of the cloud runner (`runner:<machine>`) whose run this queue
+    /// mirrors ([`crate::QueueState::mirror`]), kept once that run
+    /// finished there. A running entry without it runs in this queue's
+    /// own processor; a run started here clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tested_by: Option<String>,
     /// When each step of its last run started and ended

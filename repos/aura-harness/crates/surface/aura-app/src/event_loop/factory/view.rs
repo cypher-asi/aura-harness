@@ -45,7 +45,7 @@ pub(crate) fn queue_view(
 }
 
 /// Where `entry` is or was tested: the machine of the runner that tested
-/// it, else this computer once it ran here.
+/// it (kept once that run finished), else this computer once it ran here.
 pub(crate) fn tested_on(entry: &MergeEntry) -> Option<String> {
     match entry.tested_by.as_deref() {
         Some(by) => Some(by.strip_prefix("runner:").unwrap_or(by).to_string()),
@@ -312,5 +312,40 @@ mod tests {
             view.entries[0].changed_at.as_deref(),
             Some(at(30).to_rfc3339().as_str())
         );
+    }
+
+    #[test]
+    fn a_landing_of_the_runner_names_its_machine_and_one_here_this_computer() {
+        let now = chrono::Utc::now();
+        let landed = || aura_exec_merge_queue::RunOutcome::Merged {
+            merged: "m".to_string(),
+            note: String::new(),
+            pr: None,
+        };
+        let request = |branch: &str| MergeRequest {
+            push: QueuedPush {
+                branch: branch.to_string(),
+                head: format!("{branch}-head"),
+                remote: Some("origin".to_string()),
+            },
+            origin: Origin::default(),
+        };
+        let mut runner = QueueState::default();
+        runner.enqueue(request("aura/there"), now);
+        let run = runner.claim_next(now).unwrap();
+        runner.finish(&run.id, landed(), now);
+
+        let mut hub = QueueState::default();
+        hub.mirror(runner.entries.clone(), "runner:aura-queue-8ca31cee", now);
+        hub.enqueue(request("aura/here"), now);
+        let run = hub.claim_next(now).unwrap();
+        hub.finish(&run.id, landed(), now);
+
+        let on = |branch: &str| {
+            let entry = hub.entries.iter().find(|e| e.branch == branch).unwrap();
+            tested_on(entry)
+        };
+        assert_eq!(on("aura/there").as_deref(), Some("aura-queue-8ca31cee"));
+        assert_eq!(on("aura/here").as_deref(), Some(THIS_COMPUTER));
     }
 }
