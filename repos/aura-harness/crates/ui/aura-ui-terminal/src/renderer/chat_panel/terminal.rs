@@ -48,7 +48,7 @@ pub(super) fn render_terminal(
     } else {
         let rows = render_chat_lines(
             frame,
-            (output_body, output),
+            (output_body, output, 0),
             app,
             theme,
             &LiveTail::default(),

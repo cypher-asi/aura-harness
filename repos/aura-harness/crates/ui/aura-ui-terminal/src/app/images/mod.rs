@@ -104,6 +104,20 @@ impl App {
         self.open_detail(super::DetailView::Image(Box::new(view)));
     }
 
+    /// Open image `label` waiting in the input, the one entry point a
+    /// click on its thumbnail and one on its token share. Returns whether
+    /// there was one to open.
+    pub(in crate::app) fn open_pending_image(&mut self, label: usize) -> bool {
+        let preview = (self.input.images.iter())
+            .find(|p| p.is_image() && p.label == label)
+            .and_then(|p| p.preview.clone());
+        let Some(preview) = preview else {
+            return false;
+        };
+        self.open_image(preview, label);
+        true
+    }
+
     /// The chat thumbnail at a screen cell, using the last frame.
     fn chat_image_at(&self, column: u16, row: u16) -> Option<super::ImageHit> {
         let area = self.areas.chat_text?;
@@ -131,14 +145,7 @@ impl App {
             .iter()
             .find(|(area, _)| super::contains(Some(*area), column, row))
         {
-            let preview = self
-                .input
-                .images
-                .iter()
-                .find(|p| p.is_image() && p.label == label)
-                .and_then(|p| p.preview.clone());
-            if let Some(preview) = preview {
-                self.open_image(preview, label);
+            if self.open_pending_image(label) {
                 return true;
             }
         }
@@ -331,3 +338,4 @@ mod placements;
 mod sent;
 #[cfg(test)]
 mod tests;
+pub(crate) mod tokens;

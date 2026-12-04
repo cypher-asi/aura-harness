@@ -3,14 +3,15 @@
 //! the accent border along its bottom, as thick as the one under the
 //! panel bars' shown channel tab, and a dot in the corner of a tab whose
 //! agent works, a `+` box after the last, the name of what the tab in
-//! front shows in the middle, and at the right end the tab's sign-in
-//! status, the hamburger box that hides or shows the right column, the
-//! minimize and maximize boxes, and right of those the power box, which
-//! opens the power menu (Shut down, Restart, Force quit). The bar has no
-//! close box: the system's close command and the power menu quit. No box
-//! is outlined: the pointer fills the one it is over, an icon box with its
-//! corners rounded (`aura_ui::design::ICON_BUTTON_RADIUS`), a numbered tab
-//! square.
+//! front shows in the middle, and at the right end the tab's model,
+//! thinking level and account slug
+//! (`aura_ui_terminal::header_status_spans`), the hamburger box that hides
+//! or shows the right column, the minimize and maximize boxes, and right
+//! of those the power box, which opens the power menu (Shut down, Restart,
+//! Force quit). The bar has no close box: the system's close command and
+//! the power menu quit. No box is outlined: the pointer fills the one it
+//! is over, an icon box with its corners rounded
+//! (`aura_ui::design::ICON_BUTTON_RADIUS`), a numbered tab square.
 //!
 //! One [`Layout`] places the boxes for both the painter ([`quads`]) and
 //! the pointer, so a click lands on what is drawn.
@@ -65,8 +66,8 @@ pub struct Model {
     pub front: usize,
     /// What the tab in front shows, for the middle of the bar.
     pub title: String,
-    /// The tab in front's sign-in status, as runs of text in their
-    /// colors, for the right end.
+    /// The tab in front's model, thinking level and account slug, as runs
+    /// of text in their colors, for the right end.
     pub status: Vec<(String, Color)>,
     /// Left edge and width of the grid below, which the bar lines up with.
     pub x: f32,

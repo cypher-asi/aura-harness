@@ -185,3 +185,44 @@ fn lines_status_and_counts_go_to_the_tab_and_steps_send_the_whole_queue() {
     assert_eq!(update_of(&event(stage)), None);
     assert_eq!(update_of(&event(LiveKind::Ended { passed: true })), None);
 }
+
+#[test]
+fn a_run_whose_events_have_not_come_shows_none_of_the_last_runs() {
+    let state = queue();
+    let page = QueuePage {
+        entries: state.entries.clone(),
+        ..QueuePage::default()
+    };
+    let run = &state.entries[1];
+    let earlier = |minute, kind| LiveEvent {
+        id: run.id.clone(),
+        branch: run.branch.clone(),
+        head: run.head.clone(),
+        at: at(minute),
+        kind,
+    };
+    let feed = Feed::new();
+    let merge = LiveKind::Stage {
+        stage: Stage::Merge,
+        said: "merging a batch of 4 with main".to_string(),
+    };
+    feed.send(earlier(80, merge));
+    let ended = LiveKind::Line {
+        text: "the batch ended; its entries run again".to_string(),
+        tone: Tone::Plain,
+    };
+    feed.send(earlier(90, ended));
+    feed.send(earlier(90, LiveKind::Ended { passed: false }));
+
+    let views = live_views(&page, &feed, at(102));
+    let view = &views[0];
+    assert_eq!(view.id, run.id.as_str());
+    assert!(view.lines.is_empty(), "no earlier lines: {:?}", view.lines);
+    assert_eq!(view.heard, None, "not heard from since it started");
+    assert!(view.stages.iter().all(|stage| stage.said.is_none()));
+    assert_eq!(
+        view.quiet_at(at(102).timestamp()),
+        None,
+        "2 minutes into its run, counted from its start"
+    );
+}

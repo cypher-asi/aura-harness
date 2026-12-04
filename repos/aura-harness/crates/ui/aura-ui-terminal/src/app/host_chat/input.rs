@@ -81,13 +81,15 @@ impl App {
     }
 
     /// Put the input's cursor before character `chars` of what is typed,
-    /// as a click on the text the front end drew asks.
+    /// as a click on the text the front end drew asks; a click inside an
+    /// attachment token puts it at the token's nearer edge.
     pub fn set_input_cursor(&mut self, chars: usize) {
         let text = &self.input.text;
         let byte = text
             .char_indices()
             .nth(chars)
             .map_or(text.len(), |(at, _)| at);
+        let byte = crate::app::line_edit::atoms::nearest_edge(byte, &self.input_token_atoms());
         if self.input.cursor_pos != byte {
             self.input.cursor_pos = byte;
             self.ticks.redraw = true;

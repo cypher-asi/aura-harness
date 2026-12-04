@@ -12,7 +12,7 @@ use aura_exec_merge_queue::runner::{
 };
 use aura_exec_merge_queue::{
     waits, EntryId, Integrator, Limits, LiveEvent, LiveKind, MergeEntry, MergeQueue, MergeRequest,
-    MergeStatus, Origin, QueueState, QueuedPush, RepoPaths, RunOutcome, Stage,
+    MergeStatus, Origin, QueueState, QueuedPush, RepoPaths, RunOutcome, Stage, Tone,
 };
 use chrono::Utc;
 use std::sync::atomic::AtomicBool;
@@ -24,7 +24,8 @@ const OWNER: &str = "runner:r1";
 /// sends.
 struct Scripted {
     state: Mutex<QueueState>,
-    live: Mutex<Option<tokio::sync::mpsc::Receiver<LiveEvent>>>,
+    /// Its feed, one receiver per socket the hub opens
+    live: Mutex<Vec<tokio::sync::mpsc::Receiver<LiveEvent>>>,
 }
 
 impl Scripted {
@@ -62,8 +63,11 @@ impl RunnerApi for Scripted {
         self.page(0).await
     }
     async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<LiveEvent>, RunnerError> {
-        let taken = self.live.lock().unwrap().take();
-        taken.ok_or_else(|| RunnerError("no feed".to_string()))
+        let mut sockets = self.live.lock().unwrap();
+        if sockets.is_empty() {
+            return Err(RunnerError("no feed".to_string()));
+        }
+        Ok(sockets.remove(0))
     }
 }
 
@@ -112,7 +116,7 @@ async fn linked() -> (tempfile::TempDir, MergeQueue, Arc<Scripted>, RunnerLink) 
             next_seq: 15,
             ..QueueState::default()
         }),
-        live: Mutex::new(None),
+        live: Mutex::new(Vec::new()),
     });
     let lease = Arc::new(RemoteLease::new(
         dir.path().to_path_buf(),
@@ -222,7 +226,7 @@ async fn the_runners_live_feed_reaches_the_hubs_under_its_ids_and_wakes_the_poll
         "the agent hears the runner's id"
     );
     let (send, events) = tokio::sync::mpsc::channel(8);
-    *runner.live.lock().unwrap() = Some(events);
+    runner.live.lock().unwrap().push(events);
     let (_, mut heard) = hub.feed().subscribe();
     let cancel = tokio_util::sync::CancellationToken::new();
     let following = link.follow_live(&cancel);
@@ -256,4 +260,68 @@ async fn the_runners_live_feed_reaches_the_hubs_under_its_ids_and_wakes_the_poll
     })
     .await
     .expect("the event arrives and the poll wakes");
+}
+
+/// Line `n` of `aura/x`'s run, said `n` seconds after `start`.
+fn line_of_x(start: chrono::DateTime<Utc>, n: i64) -> LiveEvent {
+    LiveEvent {
+        id: EntryId::new("q15"),
+        branch: "aura/x".to_string(),
+        head: "x1".to_string(),
+        at: start + chrono::Duration::seconds(n),
+        kind: LiveKind::Line {
+            text: format!("line {n}"),
+            tone: Tone::Plain,
+        },
+    }
+}
+
+/// The text of each line `events` hold, in order.
+fn texts(events: Vec<LiveEvent>) -> Vec<String> {
+    events
+        .into_iter()
+        .filter_map(|event| match event.kind {
+            LiveKind::Line { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_live_feed_opened_again_puts_in_only_what_the_hub_lacks() {
+    let (_dir, hub, runner, link) = linked().await;
+    link.forward(push("aura/x", "x1")).await.unwrap();
+    let start = Utc::now();
+    // The first socket brings lines 1 and 2, then drops; the second
+    // replays the runner's backlog (1 and 2) before line 3.
+    let (first, first_events) = tokio::sync::mpsc::channel(8);
+    let (second, second_events) = tokio::sync::mpsc::channel(8);
+    runner.live.lock().unwrap().push(first_events);
+    runner.live.lock().unwrap().push(second_events);
+    for n in [1, 2] {
+        first.send(line_of_x(start, n)).await.unwrap();
+    }
+    drop(first);
+    for n in [1, 2, 3] {
+        second.send(line_of_x(start, n)).await.unwrap();
+    }
+    let (_, mut heard) = hub.feed().subscribe();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let following = link.follow_live(&cancel);
+    let checking = async {
+        let mut got = Vec::new();
+        while got.len() < 3 {
+            got.extend(texts(vec![heard.recv().await.unwrap()]));
+        }
+        cancel.cancel();
+        got
+    };
+    let (_, got) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(following, checking)
+    })
+    .await
+    .expect("the second socket is opened and read");
+    assert_eq!(got, ["line 1", "line 2", "line 3"], "no replayed line");
+    let kept = texts(hub.feed().subscribe().0);
+    assert_eq!(kept, ["line 1", "line 2", "line 3"], "each line once");
 }

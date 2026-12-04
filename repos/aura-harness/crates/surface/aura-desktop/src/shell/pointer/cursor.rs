@@ -6,7 +6,8 @@ use winit::window::{CursorIcon, ResizeDirection};
 
 impl Shell {
     /// The pointer's shape where it is: arrows over what resizes or
-    /// drags, a hand over a panel's tab or a link in the chat.
+    /// drags, a hand over a panel's tab, a link in the chat or an image's
+    /// token in the input.
     pub fn cursor_icon(&self) -> CursorIcon {
         let hover = self.chrome.hover();
         let divider = self.pointer.dragging.or(match hover {
@@ -37,6 +38,7 @@ impl Shell {
                     | chrome::Hit::Plan(_)
             )
         ) || self.tabs.front().tui.hovers_link()
+            || self.over_input_token()
         {
             CursorIcon::Pointer
         } else {

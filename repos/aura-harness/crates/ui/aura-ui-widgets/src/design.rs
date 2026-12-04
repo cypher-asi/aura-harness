@@ -49,6 +49,14 @@ pub fn button_done(theme: &Theme) -> Style {
     Style::default().fg(theme.colors.success)
 }
 
+/// An attachment token in the input, `[image N]` or `[file N]` with its
+/// attachment waiting under it: the accent, so it reads as one object
+/// rather than typed text.
+#[must_use]
+pub fn attachment_token(theme: &Theme) -> Style {
+    Style::default().fg(theme.colors.success)
+}
+
 /// A card's fill, such as the chat's plan card: a shade lighter than the
 /// chat behind it.
 #[must_use]
@@ -110,6 +118,13 @@ mod tests {
         let theme = Theme::default();
         assert_eq!(button_hover(&theme).bg, Some(theme.colors.surface_hover));
         assert_eq!(button_text(&theme).bg, None);
+    }
+
+    #[test]
+    fn an_attachment_token_is_the_accent() {
+        let theme = Theme::default();
+        assert_eq!(attachment_token(&theme).fg, Some(theme.colors.success));
+        assert_eq!(attachment_token(&theme).bg, None);
     }
 
     #[test]

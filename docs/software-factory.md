@@ -547,7 +547,11 @@ from GitHub on top of what it has, before the agent's first turn:
 
 1. The agent's branch is checked out at the hub's HEAD and `origin` is set
    to the project's GitHub repository (`workspace::start_branch`). A fork instead moves its parent's
-   disk to its own branch (`workspace::fork_branch`).
+   disk to its own branch (`workspace::fork_branch`). When `origin`
+   already has the agent's branch (the agent was placed before: a
+   replaced machine, a retried or restarted start), the branch is checked
+   out where `origin` has it instead, and step 2 merges the target onto
+   that (`workspace::pull::resume_or`; the boot's `resumed` fact says so).
 2. `git fetch origin <target>` runs with the machine's credentials (from
    its claim), bounded by 120 seconds. Then `origin/<target>` is merged into the
    agent's branch. That is a fast-forward when the branch has nothing of
@@ -700,6 +704,26 @@ to open a pull request. Three things keep them in the queue:
 - **Cloud channels:** each member has its own machine, its own clone and
   its own branch (`aura/<slug>-<code>`). Members never share a checkout,
   and the branch pin keeps each one to its own branch.
+  - **Why member branches went back to main.** A member's branch name
+    comes from its task title and code, so it stays the same for the
+    whole task. Every placement ran the machine's branch script, which
+    for a channel member did `checkout -f -B <branch> origin/<target>`.
+    A second placement of the same member mid-task (a coordinator's
+    `cloud_replace`, a retried failed start, a start lost to an app
+    restart and begun again) therefore made the branch afresh at main's
+    tip on the new machine. The pushed commits stayed on
+    `origin/<branch>` but were gone from the member's checkout; unpushed
+    ones went with the old machine (the replace's loss gate warns about
+    those). Now the script first fetches `origin/<branch>`, and when
+    `origin` has it, checks the branch out there and merges the target on
+    top; a merge that conflicts is aborted and the branch stays as pushed
+    (`workspace::pull::resume_or`, tested in
+    `aura-engine-cloud/tests/it/resumed_branch.rs`). Only a branch
+    `origin` lacks starts at the target. Local members were checked too:
+    their worktree is re-added on the existing branch (no `-B`), and the
+    sweep deletes only branches whose commits another ref holds, so
+    nothing there moves a branch back. The merge queue, `git_ship`,
+    `git_push` and `git_start_task` never reset a branch either.
 - **The queue:** it works only in its own worktree and private refs. It
   never touches an agent's workspace or the user's checkout, except the
   clean fast-forward of a local target described above.

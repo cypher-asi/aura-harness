@@ -400,8 +400,40 @@ fn a_clean_new_machine_gets_no_uncommitted_changes_and_starts_from_main() {
     );
     let started = script.find("checkout -q -f -B 'aura/a-b' 'refs/remotes/origin/main'");
     assert!(started.unwrap() < script.find(BASE_REF).unwrap());
-    assert!(
-        !script.contains("merge -q --no-edit"),
-        "no merge onto the hub's HEAD"
+    // The one merge is onto the branch resumed from origin, never onto the
+    // hub's HEAD.
+    let merges: Vec<_> = script.match_indices("merge -q --no-edit").collect();
+    assert_eq!(merges.len(), 1, "{script}");
+    let resumed = script
+        .find("checkout -q -f -B 'aura/a-b' 'refs/remotes/origin/aura/a-b'")
+        .unwrap();
+    assert!(resumed < merges[0].0 && merges[0].0 < started.unwrap());
+}
+
+#[test]
+fn a_fork_placed_again_resumes_its_branch_from_origin() {
+    if !has_git() {
+        return;
+    }
+    let repos = repos();
+    // The child's earlier machine pushed its work.
+    git(&repos.other, &["checkout", "-q", "-b", "aura/child-ch01"]);
+    let pushed = commit(&repos.other, "child.txt", "child's work\n");
+    git(&repos.other, &["push", "-q", "origin", "aura/child-ch01"]);
+    git(&repos.other, &["checkout", "-q", "main"]);
+    let landed = repos.main_moves("theirs.txt", "x\n");
+
+    let script = fork_branch("aura/child-ch01", "main").unwrap();
+    let out = repos.run(&script);
+    assert!(out.starts_with("merged origin/main"), "{out}");
+    let m = &repos.machine;
+    assert_eq!(git(m, &["branch", "--show-current"]), "aura/child-ch01");
+    git(m, &["merge-base", "--is-ancestor", &pushed, "HEAD"]);
+    git(m, &["merge-base", "--is-ancestor", &landed, "HEAD"]);
+    assert!(m.join("child.txt").exists() && m.join("theirs.txt").exists());
+    assert_eq!(
+        parse_resumed("aura-resume: origin/aura/child-ch01 at 1a2b3c4\naura-pull: up to date\n"),
+        Some("origin/aura/child-ch01 at 1a2b3c4")
     );
+    assert_eq!(parse_resumed("aura-pull: up to date\n"), None);
 }

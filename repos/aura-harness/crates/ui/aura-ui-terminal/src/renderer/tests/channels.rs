@@ -381,7 +381,7 @@ fn channel_chat_header_shows_its_tabs_without_a_channel_tag() {
 fn a_leading_plan_command_is_drawn_in_the_accent() {
     let theme = test_theme();
     let accent = theme.colors.success;
-    let spans = super::super::input::chat_spans("/plan add @src/a.rs", &theme);
+    let spans = super::super::input::chat_spans("/plan add @src/a.rs", &theme, &[]);
     assert_eq!(spans[0].content, "/plan");
     assert_eq!(spans[0].style.fg, Some(accent));
     assert!(!spans[0].style.add_modifier.contains(Modifier::BOLD));
@@ -391,12 +391,12 @@ fn a_leading_plan_command_is_drawn_in_the_accent() {
         .any(|s| s.content == "@src/a.rs" && s.style.add_modifier.contains(Modifier::UNDERLINED)));
 
     for plain in ["/planner", "/pla", "src/plan", "/build x /plan"] {
-        let spans = super::super::input::chat_spans(plain, &theme);
+        let spans = super::super::input::chat_spans(plain, &theme, &[]);
         assert!(spans.iter().all(|s| s.style.fg != Some(accent)), "{plain}");
     }
 
     // Anywhere in the draft, each `/plan` word takes the accent.
-    let spans = super::super::input::chat_spans("fix it /plan then /PLAN", &theme);
+    let spans = super::super::input::chat_spans("fix it /plan then /PLAN", &theme, &[]);
     let lit: Vec<&str> = spans
         .iter()
         .filter(|s| s.style.fg == Some(accent))

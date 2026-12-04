@@ -296,6 +296,10 @@ impl Shell {
                 return None;
             }
             if button == MouseButton::Left {
+                if self.press_input_token(at) {
+                    self.settle(started);
+                    return None;
+                }
                 self.press_input_text(at);
             }
         }
