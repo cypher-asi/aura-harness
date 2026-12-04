@@ -378,10 +378,12 @@ impl QueueRunner {
         self.queue.renewal_waited()
     }
 
-    /// Stop landing: the running entry, if any, is cut off and goes back
-    /// in its place when a processor next recovers the queue. A processor
-    /// that doesn't end within [`STOP_WAIT`] of the cancel is aborted, so
-    /// a stop never hangs on a stuck run.
+    /// Stop landing: a planned stop, so the running entry, if any, goes
+    /// back in its place uncharged once git work under way finished
+    /// (`processor/stop.rs`). A processor that doesn't end within
+    /// [`STOP_WAIT`] of the cancel is aborted, so a stop never hangs on a
+    /// stuck run; its entry is then charged at the next start, as after
+    /// a crash.
     pub async fn stop(&self) {
         self.cancel.cancel();
         let Some(mut task) = self.task.lock().await.take() else {

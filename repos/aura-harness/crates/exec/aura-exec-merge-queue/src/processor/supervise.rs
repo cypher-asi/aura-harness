@@ -17,12 +17,16 @@
 //!   go back in their place, and one that landed before it stalled is
 //!   found on the target by its next run.
 //! - Dropping [`MergeQueue::run`]'s future aborts the loop's task.
+//! - Cancelling it is a planned stop: the run under way goes back
+//!   uncharged before the loop ends, git work under way finishing first
+//!   ([`super::stop`]). Only a run cut off any other way (an abort, a
+//!   crash, a panic, a stall) counts toward its attempts.
 //! - No step starts while the queue's GitHub login is refused
 //!   ([`Processor::check_access`]): checked at start and before each step.
 //! - No step starts while the queue is drained ([`MergeQueue::drain_for`]);
 //!   the lease is still taken and renewed every turn.
 
-use super::{MergeQueue, Processor, POLL, SAVE_RETRY};
+use super::{MergeEntry, MergeQueue, Processor, POLL, SAVE_RETRY};
 use crate::error::QueueError;
 use std::time::Duration;
 use tokio::task::AbortHandle;
@@ -56,7 +60,8 @@ impl MergeQueue {
     /// Process entries until `cancel` fires: wait to become the processor,
     /// recover, then land one entry at a time, waiting for pushes while
     /// none is queued. A loop that panics starts again. An entry it was
-    /// running when cancelled is recovered by the next processor.
+    /// running when cancelled goes back in its place uncharged
+    /// ([`super::stop`]).
     pub async fn run(&self, cancel: CancellationToken) {
         loop {
             let queue = self.clone();
@@ -128,11 +133,28 @@ impl MergeQueue {
             // Drained: woken when the drain ends, else at its end.
             Err(left) => return Next::After(left.min(POLL)),
         };
-        let step = tokio::select! {
-            () = cancel.cancelled() => return Next::Cancelled,
-            step = processor.step_renewing() => step,
-        };
-        match step {
+        let mut step = Box::pin(processor.step_renewing());
+        tokio::select! {
+            () = cancel.cancelled() => {}
+            ended = &mut step => return self.after_step(processor, ended).await,
+        }
+        // A planned stop: git work under way finishes, checks are
+        // dropped, and the run goes back uncharged (`stop.rs`).
+        if let Some(ended) = self.settle_for_stop(step.as_mut()).await {
+            self.after_step(processor, ended).await;
+        }
+        drop(step);
+        processor.put_back_stopped().await;
+        Next::Cancelled
+    }
+
+    /// What the loop does after a step `ended`.
+    async fn after_step(
+        &self,
+        processor: &Processor,
+        ended: Result<Option<Vec<MergeEntry>>, QueueError>,
+    ) -> Next {
+        match ended {
             Ok(Some(_)) => Next::Now,
             Ok(None) => Next::After(POLL),
             Err(QueueError::Stalled(_)) => {
