@@ -9,8 +9,16 @@
 //! check_timeout_secs = 3600          # per check
 //! land = "pull_request"              # or "push"; see [`Landing`]
 //! batch = 1                          # entries tested together; 1 (the default) = one at a time
+//! pipeline = 1                       # batches checked at once, each on its own worker; 1 (the default) = one
 //! union = ["docs/stores.md"]         # files the queue merges by union
+//! preship = "bash .aura/queue-check.sh test"  # git_ship runs it before pushing; none by default
 //! ```
+//!
+//! `preship` is read by the agent's `git_ship` from the target it pulled
+//! ([`preship_in`]), not by the queue: it runs at the repo's top on the
+//! branch as merged with the target, with `AURA_QUEUE_BASE` set to the
+//! target, and a failure stops the push. It catches on the agent's own
+//! machine what the queue would fail, so the queue's batches pass.
 //!
 //! `union` names files that branches only add lines to: when an entry's
 //! merge conflicts only in those (and generated files), the queue keeps
@@ -27,7 +35,7 @@
 //! a working folder agents edit: a push can't turn off the checks that
 //! gate it. The target is read where the queue opens ([`QueueConfig::load`]).
 
-use crate::batch::{batch_size, DEFAULT_BATCH};
+use crate::batch::{batch_size, pipeline_depth, DEFAULT_BATCH, DEFAULT_PIPELINE};
 use crate::error::QueueError;
 use serde::Deserialize;
 use std::path::Path;
@@ -60,6 +68,9 @@ pub struct QueueConfig {
     /// Most entries tested together as one merge ([`crate::batch`]); 1
     /// lands one at a time
     pub batch: usize,
+    /// Most batches checked at once, each on a check worker of its own
+    /// ([`crate::batch`], "Pipelines"); 1 checks one at a time
+    pub pipeline: usize,
 }
 
 /// How the queue lands an entry it checked.
@@ -88,6 +99,7 @@ impl QueueConfig {
             git_timeout: GIT_TIMEOUT,
             land: Landing::Auto,
             batch: DEFAULT_BATCH,
+            pipeline: DEFAULT_PIPELINE,
         }
     }
 
@@ -162,6 +174,16 @@ pub fn union_in(text: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The pre-ship check a config file's `text` names; none when it names
+/// none, an empty one, or doesn't parse.
+#[must_use]
+pub fn preship_in(text: &str) -> Option<String> {
+    ConfigFile::parse(text, CONFIG_PATH)
+        .ok()?
+        .preship
+        .filter(|command| !command.trim().is_empty())
+}
+
 /// The optional fields of `.aura/merge-queue.toml`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -172,9 +194,13 @@ struct ConfigFile {
     check_timeout_secs: Option<u64>,
     land: Option<Landing>,
     batch: Option<usize>,
+    pipeline: Option<usize>,
     /// Read by [`union_in`] from the target's commit when a merge
     /// conflicts, not kept in [`QueueConfig`]
     union: Option<Vec<String>>,
+    /// Read by [`preship_in`] in the agent's `git_ship`, not kept in
+    /// [`QueueConfig`]
+    preship: Option<String>,
 }
 
 impl ConfigFile {
@@ -205,6 +231,7 @@ impl ConfigFile {
             git_timeout: GIT_TIMEOUT,
             land: self.land.unwrap_or_default(),
             batch: batch_size(self.batch),
+            pipeline: pipeline_depth(self.pipeline),
         }
     }
 }
@@ -319,5 +346,31 @@ mod tests {
         assert_eq!(batch(Some("batch = 1")), 1);
         assert_eq!(batch(Some("batch = 3")), 3);
         assert_eq!(batch(Some("batch = 99")), crate::batch::MAX_BATCH);
+    }
+
+    #[test]
+    fn the_preship_check_is_read_only_when_named() {
+        let named = "preship = \"bash .aura/queue-check.sh test\"\nbatch = 4\n";
+        assert_eq!(
+            preship_in(named).as_deref(),
+            Some("bash .aura/queue-check.sh test")
+        );
+        assert_eq!(preship_in("batch = 4"), None);
+        assert_eq!(preship_in("preship = \"  \""), None);
+        assert_eq!(preship_in("nonsense ="), None);
+        let dir = tempfile::tempdir().unwrap();
+        let queue = QueueConfig::unchecked("main").with_checks(Some(named), dir.path());
+        assert!(queue.is_ok(), "the queue accepts the key it doesn't use");
+    }
+
+    #[test]
+    fn the_target_sets_the_pipeline_depth_within_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = QueueConfig::unchecked("main");
+        let depth = |text: Option<&str>| base.with_checks(text, dir.path()).unwrap().pipeline;
+        assert_eq!(depth(None), 1, "one batch at a time unless set");
+        assert_eq!(depth(Some("batch = 4")), 1);
+        assert_eq!(depth(Some("pipeline = 3")), 3);
+        assert_eq!(depth(Some("pipeline = 99")), crate::batch::MAX_PIPELINE);
     }
 }

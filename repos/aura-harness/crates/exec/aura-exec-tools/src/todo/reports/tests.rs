@@ -9,6 +9,7 @@ fn item(id: &str, status: TodoStatus) -> TodoItem {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     }
 }
 

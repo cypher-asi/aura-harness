@@ -10,6 +10,7 @@ fn item(id: &str, content: &str, status: TodoStatus) -> TodoItem {
         proof: None,
         needs_user: None,
         after: None,
+        paths: Vec::new(),
     }
 }
 
@@ -85,6 +86,59 @@ fn an_item_after_another_waits_while_that_one_is_open() {
 
     let cleared = json!({"merge": true, "todos": [{"id": "build", "after": ""}]});
     assert_eq!(apply_todo_write(&todos, &cleared).unwrap()[1].after, None);
+}
+
+#[test]
+fn an_item_waits_while_one_in_progress_changes_the_same_paths() {
+    let list = json!({"todos": [
+        {"id": "server", "content": "server routes", "status": "in_progress",
+         "paths": ["crates/server/**"]},
+        {"id": "auth", "content": "auth in the server", "paths": [" crates/server/src/auth.rs ", ""]},
+        {"id": "db", "content": "the db crate", "paths": ["crates/db"]},
+        {"id": "docs", "content": "docs"}
+    ]});
+    let todos = apply_todo_write(&[], &list).unwrap();
+    assert_eq!(todos[1].paths, ["crates/server/src/auth.rs"]);
+    assert_eq!(
+        sharing_paths(&todos, &todos[1]).map(|busy| busy.id.as_str()),
+        Some("server")
+    );
+    assert_eq!(sharing_paths(&todos, &todos[0]), None, "already under way");
+    assert_eq!(ids(startable(&todos)), ["server", "db", "docs"]);
+    assert!(render_todos(&todos).contains("(id: auth, shares paths with: server)"));
+
+    let landed = json!({"merge": true, "todos": [{"id": "server", "status": "completed"}]});
+    let next = apply_todo_write(&todos, &landed).unwrap();
+    assert_eq!(ids(startable(&next)), ["auth", "db", "docs"]);
+
+    let cleared = json!({"merge": true, "todos": [{"id": "auth", "paths": []}]});
+    assert!(apply_todo_write(&todos, &cleared).unwrap()[1]
+        .paths
+        .is_empty());
+    let saved = serde_json::to_value(&todos[3]).unwrap();
+    assert!(saved.get("paths").is_none(), "{saved}");
+}
+
+#[test]
+fn paths_overlap_when_one_holds_the_other() {
+    for (a, b) in [
+        ("crates/server/**", "crates/server/src/main.rs"),
+        ("crates/server", "crates/server"),
+        ("./crates/server/", "crates/server/src/*.rs"),
+        ("*.md", "crates/db/README.md"),
+        ("crates/server/src/*.rs", "crates/server/src/lib.rs"),
+    ] {
+        assert!(paths_overlap(a, b), "{a} and {b}");
+        assert!(paths_overlap(b, a), "{b} and {a}");
+    }
+    for (a, b) in [
+        ("crates/server/src/*.rs", "crates/server/Cargo.toml"),
+        ("crates/server/**", "crates/serverless/src/lib.rs"),
+        ("crates/server", "crates/db"),
+        ("src/app.rs", "src/app.rs.bak"),
+    ] {
+        assert!(!paths_overlap(a, b), "{a} and {b}");
+    }
 }
 
 #[test]

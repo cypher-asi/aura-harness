@@ -231,7 +231,7 @@ async fn turn_preamble(
     } else {
         None
     };
-    let todos = channels::is_coordinator(session.definition.as_deref())
+    let todos = channels::runs_members(session.definition.as_deref())
         .then(|| {
             let on_it = channels::members_on_todos(&state.hub, agent_id);
             channels::open_todos_block(&session.todos, &on_it)
