@@ -32,6 +32,11 @@ impl App {
             ChannelCommand::SetMergeQueue { channel_id, queue } => {
                 self.set_merge_queue(channel_id, queue);
             }
+            ChannelCommand::MergeLive {
+                channel_id,
+                entry_id,
+                update,
+            } => self.merge_live(&channel_id, &entry_id, update),
         }
     }
 }

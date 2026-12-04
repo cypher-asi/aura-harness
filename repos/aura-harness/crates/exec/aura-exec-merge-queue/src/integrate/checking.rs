@@ -5,6 +5,7 @@ use super::{GitIntegrator, Step, Stop};
 use crate::checks::{run_check_on, BASE_ENV, BATCH_ENV};
 use crate::config::QueueConfig;
 use crate::git;
+use crate::live::{LogTail, Stage};
 use crate::report::{Failure, FailureKind};
 use std::path::Path;
 
@@ -62,15 +63,10 @@ impl GitIntegrator {
             let Some(command) = command.as_deref() else {
                 continue;
             };
-            if let Err(failure) = run_check_on(
-                &worktree,
-                command,
-                config.check_timeout,
-                &log,
-                &self.check_env(target),
-            )
-            .await
-            {
+            let checked = self
+                .followed_check(name, (&worktree, &log), (command, &config), target)
+                .await;
+            if let Err(failure) = checked {
                 let stop = check_failed(name, &failure);
                 // A hung check is not run again: a rerun would only hang
                 // too, and one cut off on the target would read as a
@@ -95,6 +91,34 @@ impl GitIntegrator {
             said.push_str(&format!("; {note}"));
         }
         Ok(said)
+    }
+
+    /// Run check `name`, `command` of `config`, in `worktree` with its
+    /// output in `log`, as a step of the run's feed whose lines it
+    /// follows ([`crate::live`]).
+    async fn followed_check(
+        &self,
+        name: &str,
+        (worktree, log): (&Path, &Path),
+        (command, config): (&str, &QueueConfig),
+        target: &str,
+    ) -> Result<(), crate::checks::CheckFailure> {
+        let stage = if name == "build" {
+            Stage::Build
+        } else {
+            Stage::Test
+        };
+        self.feed.stage(stage, format!("{name}: {command}"));
+        // The last check's log isn't this one's: the follower starts on
+        // an empty one. None there is fine too.
+        if let Err(error) = tokio::fs::remove_file(log).await {
+            tracing::trace!(%error, "No check log to clear");
+        }
+        let tail = LogTail::follow(log.to_path_buf(), self.feed.clone());
+        let env = self.check_env(target);
+        let checked = run_check_on(worktree, command, config.check_timeout, log, &env).await;
+        tail.finish().await;
+        checked
     }
 
     /// The config with the checks of the target commit `target`'s config

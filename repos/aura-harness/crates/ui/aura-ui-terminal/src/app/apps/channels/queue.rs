@@ -169,6 +169,25 @@ impl App {
         self.channels.merge_queues.insert(channel_id, queue);
     }
 
+    /// Take in what entry `entry_id` of channel `channel_id`'s queue just
+    /// did; nothing for an entry the queue last sent doesn't follow live
+    /// (it ended since, and the next queue says so).
+    pub(in crate::app) fn merge_live(
+        &mut self,
+        channel_id: &str,
+        entry_id: &str,
+        update: aura_ui::events::LiveUpdate,
+    ) {
+        let live = self
+            .channels
+            .merge_queues
+            .get_mut(channel_id)
+            .and_then(|queue| queue.live.iter_mut().find(|live| live.id == entry_id));
+        if let Some(live) = live {
+            live.apply(update);
+        }
+    }
+
     /// Highlighted entry of QUEUE, counted from the newest.
     #[cfg(test)]
     #[must_use]

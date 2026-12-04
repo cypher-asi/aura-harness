@@ -1,0 +1,192 @@
+//! QUEUE live: the `IN FLIGHT` section under the list with a bar for
+//! each merge waiting or running, a running merge's newest line on its
+//! last row, `MergeLive` updates taken in between whole queues, and the
+//! `LIVE` section of a running merge's detail.
+
+use super::channel_queue::{open_entry, queue_app, send_queue, zode_queue, TALL};
+use super::*;
+use crate::events::{
+    ChannelCommand, FeedLineView, LiveUpdate, MergeLiveView, MergeQueueView, StageView, UiCommand,
+};
+
+/// Seconds since the epoch now.
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+/// The four steps of a run that started `ago` seconds ago, merge (60 s
+/// usually) and build (300 s) done and test (600 s) under way for 120 s,
+/// land (40 s) to come.
+fn steps(ago: i64) -> Vec<StageView> {
+    let start = now() - ago;
+    let step = |name: &str, from: Option<i64>, to: Option<i64>, usual: i64| StageView {
+        stage: name.to_string(),
+        said: Some(format!("{name}: doing it")),
+        started: from.map(|from| start + from),
+        ended: to.map(|to| start + to),
+        passed: to.map(|_| true),
+        usual: Some(usual),
+    };
+    vec![
+        step("merge", Some(0), Some(60), 60),
+        step("build", Some(60), Some(360), 300),
+        step("test", Some(360), None, 600),
+        step("land", None, None, 40),
+    ]
+}
+
+/// `#zode`'s queue with its running `q3` (feat/lexer) followed live, 8
+/// minutes in, and `q9` (feat/tokens) waiting next.
+fn live_queue() -> MergeQueueView {
+    let mut queue = zode_queue();
+    let mut waiting = queue.entries[0].clone();
+    waiting.id = "q9".to_string();
+    waiting.branch = "feat/tokens".to_string();
+    waiting.state = crate::events::MergeStateView::Queued;
+    queue.entries.insert(0, waiting);
+    queue.live = vec![
+        MergeLiveView {
+            id: "q3".to_string(),
+            running: true,
+            started: Some(now() - 480),
+            stages: steps(480),
+            tests: Some((812, 2115)),
+            ..MergeLiveView::default()
+        },
+        MergeLiveView {
+            id: "q9".to_string(),
+            place: Some(1),
+            starts: Some(now() + 9 * 60),
+            stages: Vec::new(),
+            ..MergeLiveView::default()
+        },
+    ];
+    queue
+}
+
+#[test]
+fn test_in_flight_lists_each_merge_with_its_bar_time_and_place() {
+    let theme = test_theme();
+    let lines = crate::renderer::channel_queue::in_flight::section_lines(
+        &live_queue(),
+        70,
+        &theme,
+        (now(), 20),
+    );
+    let rows: Vec<String> = lines.iter().map(ToString::to_string).collect();
+    assert!(
+        rows[0].contains("IN FLIGHT  1 testing · 1 waiting"),
+        "{rows:#?}"
+    );
+    let lexer = line_with(&rows, "lexer");
+    assert!(rows[lexer].contains('◐'), "{}", rows[lexer]);
+    assert!(
+        rows[lexer].contains("8 min · ~8 min left"),
+        "{}",
+        rows[lexer]
+    );
+    assert!(rows[lexer + 1].contains("test"), "{}", rows[lexer + 1]);
+    assert!(
+        rows[lexer + 1].contains("812/2115 tests"),
+        "{}",
+        rows[lexer + 1]
+    );
+    assert!(rows[lexer + 1].contains('█'), "a bar partly full");
+    let tokens = line_with(&rows, "tokens");
+    assert!(rows[tokens].contains("#1 in line"), "{}", rows[tokens]);
+    assert!(rows[tokens + 1].contains("waiting"), "{}", rows[tokens + 1]);
+    assert!(
+        rows[tokens + 1].contains("starts in ~9 min"),
+        "{}",
+        rows[tokens + 1]
+    );
+    assert!(!rows[tokens + 1].contains('█'), "an empty bar");
+
+    // Too little room for both: the heading, one merge and the rest said.
+    let cut = crate::renderer::channel_queue::in_flight::section_lines(
+        &live_queue(),
+        70,
+        &theme,
+        (now(), 4),
+    );
+    let cut: Vec<String> = cut.iter().map(ToString::to_string).collect();
+    assert_eq!(cut.len(), 4, "{cut:#?}");
+    assert!(cut[3].contains("and 1 more"), "{cut:#?}");
+}
+
+#[test]
+fn test_in_flight_is_pinned_under_the_list() {
+    let mut app = queue_app();
+    send_queue(&mut app, live_queue());
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let heading = line_with(&rows, "IN FLIGHT");
+    let newest = line_with(&rows, "tokens");
+    assert!(newest < heading, "the list above it");
+    let running = rows.iter().rposition(|row| row.contains("lexer")).unwrap();
+    assert_eq!(running, heading + 1, "the running merge first under it");
+    assert!(rows[running + 1].contains("test"), "{}", rows[running + 1]);
+}
+
+#[test]
+fn test_a_live_line_reaches_the_running_merges_last_row_without_a_whole_queue() {
+    let mut app = queue_app();
+    send_queue(&mut app, live_queue());
+    app.process_command(UiCommand::Channel(ChannelCommand::MergeLive {
+        channel_id: "c1".to_string(),
+        entry_id: "q3".to_string(),
+        update: LiveUpdate::Line(FeedLineView {
+            at: now(),
+            text: "FAIL: lexer::tokens".to_string(),
+            ..FeedLineView::default()
+        }),
+    }));
+    let live = &app.open_channel_queue().unwrap().live[0];
+    assert_eq!(
+        live.lines[0].stage.as_deref(),
+        Some("test"),
+        "said in the test"
+    );
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let top = line_with(&rows, "lexer");
+    assert!(
+        rows[top + 3].contains("FAIL: lexer::tokens"),
+        "{}",
+        rows[top + 3]
+    );
+    // An update for a merge no longer followed changes nothing.
+    app.process_command(UiCommand::Channel(ChannelCommand::MergeLive {
+        channel_id: "c1".to_string(),
+        entry_id: "q1".to_string(),
+        update: LiveUpdate::Status("compiling".to_string()),
+    }));
+    assert_eq!(app.open_channel_queue().unwrap().live.len(), 2);
+}
+
+#[test]
+fn test_a_running_merges_detail_streams_its_steps_and_lines() {
+    let mut app = queue_app();
+    let mut queue = live_queue();
+    queue.live[0].lines = vec![FeedLineView {
+        at: now() - 100,
+        text: "harness: testing with nextest".to_string(),
+        stage: Some("test".to_string()),
+        ..FeedLineView::default()
+    }];
+    queue.live[0].status = Some("compiling aura-app".to_string());
+    send_queue(&mut app, queue);
+    open_entry(&mut app, "lexer");
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let live = line_with(&rows, "LIVE");
+    let test = line_with(&rows, "◐ test");
+    let line = line_with(&rows, "harness: testing with");
+    let now_line = line_with(&rows, "812/2115 tests ·");
+    let land = rows.iter().rposition(|row| row.contains("land")).unwrap();
+    assert!(
+        live < test && test < line && line < land && land < now_line,
+        "{rows:#?}"
+    );
+    assert!(
+        rows[line_with(&rows, "● build")].contains("5 min"),
+        "it took"
+    );
+}

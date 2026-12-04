@@ -48,6 +48,7 @@ use tracing::{info, warn};
 
 mod heal;
 mod host;
+mod live;
 mod status;
 
 pub(crate) use host::{rows, stop_all, stoppable};

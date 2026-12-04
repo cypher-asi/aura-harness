@@ -54,6 +54,9 @@ pub use views::integrations::{
     LoginLabels,
 };
 pub use views::mail::MailView;
+pub use views::merge_live::{
+    FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, StageView, FEED_LINES,
+};
 pub use views::merge_queue::{
     parse_queue_action, queue_action_url, HistoryClearedView, MergeEntryView, MergeQueueView,
     MergeStateView, QUEUE_ACTION_SCHEME,

@@ -11,8 +11,8 @@ use aura_exec_merge_queue::runner::{
     EnqueueAnswer, EnqueueRequest, RunnerApi, RunnerError, RunnerLink, RunnerPage, RunnerSpec,
 };
 use aura_exec_merge_queue::{
-    waits, EntryId, Integrator, Limits, MergeEntry, MergeQueue, MergeRequest, MergeStatus, Origin,
-    QueueState, QueuedPush, RepoPaths, RunOutcome,
+    waits, EntryId, Integrator, Limits, LiveEvent, LiveKind, MergeEntry, MergeQueue, MergeRequest,
+    MergeStatus, Origin, QueueState, QueuedPush, RepoPaths, RunOutcome, Stage,
 };
 use chrono::Utc;
 use std::sync::atomic::AtomicBool;
@@ -20,9 +20,11 @@ use std::sync::{Arc, Mutex};
 
 const OWNER: &str = "runner:r1";
 
-/// A runner whose queue the test moves by hand.
+/// A runner whose queue the test moves by hand, and whose live feed it
+/// sends.
 struct Scripted {
     state: Mutex<QueueState>,
+    live: Mutex<Option<tokio::sync::mpsc::Receiver<LiveEvent>>>,
 }
 
 impl Scripted {
@@ -58,6 +60,10 @@ impl RunnerApi for Scripted {
     }
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
         self.page(0).await
+    }
+    async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<LiveEvent>, RunnerError> {
+        let taken = self.live.lock().unwrap().take();
+        taken.ok_or_else(|| RunnerError("no feed".to_string()))
     }
 }
 
@@ -106,6 +112,7 @@ async fn linked() -> (tempfile::TempDir, MergeQueue, Arc<Scripted>, RunnerLink) 
             next_seq: 15,
             ..QueueState::default()
         }),
+        live: Mutex::new(None),
     });
     let lease = Arc::new(RemoteLease::new(
         dir.path().to_path_buf(),
@@ -195,4 +202,45 @@ async fn the_tab_shows_the_runners_test_under_one_id_per_entry() {
     let landed = hub.entries().await;
     let q1 = landed.iter().find(|e| e.id.as_str() == "q1").unwrap();
     assert_eq!(q1.status, MergeStatus::Merged);
+}
+
+#[tokio::test]
+async fn the_runners_live_feed_reaches_the_hubs_under_its_ids_and_wakes_the_poll() {
+    let (_dir, hub, runner, link) = linked().await;
+    link.forward(push("aura/x", "x1")).await.unwrap();
+    let (send, events) = tokio::sync::mpsc::channel(8);
+    *runner.live.lock().unwrap() = Some(events);
+    let (_, mut heard) = hub.feed().subscribe();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let following = link.follow_live(&cancel);
+    let event = |kind| LiveEvent {
+        id: EntryId::new("q15"),
+        branch: "aura/x".to_string(),
+        head: "x1".to_string(),
+        at: Utc::now(),
+        kind,
+    };
+    let checking = async {
+        let woken = link.poll_now().notified();
+        let build = LiveKind::Stage {
+            stage: Stage::Build,
+            said: "building".to_string(),
+        };
+        send.send(event(build.clone())).await.unwrap();
+        woken.await;
+        let got = heard.recv().await.unwrap();
+        assert_eq!(
+            (got.id.as_str(), got.kind),
+            ("q1", build),
+            "under the hub's id"
+        );
+        let marks = hub.feed().marks(&EntryId::new("q1"));
+        assert_eq!(marks.len(), 1, "the hub marks the step");
+        cancel.cancel();
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(following, checking)
+    })
+    .await
+    .expect("the event arrives and the poll wakes");
 }

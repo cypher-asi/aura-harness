@@ -2,11 +2,12 @@
 //! push to the remote's target, or a compare-and-swap of a local one.
 
 use super::access::push_failed;
-use super::{checkout_of, GitIntegrator, Step, Stop, TARGET_REF};
+use super::{GitIntegrator, Step, Stop, TARGET_REF};
 use crate::entry::MergeEntry;
 use crate::git;
 use crate::lease::{Fenced, RemoteLease};
 use crate::report::{FailureKind, Hold, HoldKind};
+use std::path::PathBuf;
 
 /// How long a queue that lost the lease waits before it tries again.
 const LEASE_RETRY: chrono::Duration = chrono::Duration::minutes(1);
@@ -166,5 +167,35 @@ impl GitIntegrator {
             let (sha, name) = line.split_once('\t')?;
             (name == branch).then(|| sha.to_string())
         })
+    }
+}
+
+/// The worktree `worktree list --porcelain` shows with `branch` checked
+/// out, if any.
+pub(super) fn checkout_of(listed: &str, branch: &str) -> Option<PathBuf> {
+    let mut path = None;
+    for line in listed.lines() {
+        if let Some(found) = line.strip_prefix("worktree ") {
+            path = Some(PathBuf::from(found));
+        } else if line.strip_prefix("branch ") == Some(branch) {
+            return path;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_checkout_of_a_branch() {
+        let listed = "worktree /repo\nHEAD 1\nbranch refs/heads/main\n\n\
+                      worktree /wt\nHEAD 2\ndetached\n";
+        assert_eq!(
+            checkout_of(listed, "refs/heads/main"),
+            Some(PathBuf::from("/repo"))
+        );
+        assert_eq!(checkout_of(listed, "refs/heads/dev"), None);
     }
 }

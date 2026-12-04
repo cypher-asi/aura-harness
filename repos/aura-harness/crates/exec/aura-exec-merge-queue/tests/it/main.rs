@@ -12,6 +12,7 @@ mod fetch_refs;
 mod git_integration;
 mod landed_entries;
 mod lease;
+mod live_feed;
 mod overlap;
 mod pull_requests;
 mod push_auth;

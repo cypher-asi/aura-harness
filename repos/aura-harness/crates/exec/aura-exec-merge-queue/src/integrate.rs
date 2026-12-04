@@ -42,7 +42,7 @@ use crate::report::{Failure, FailureKind, Hold};
 use crate::resolve::{self, conflict_reason, Settled};
 use crate::state::RunOutcome;
 use async_trait::async_trait;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 pub use crate::repo::RepoPaths;
@@ -55,6 +55,7 @@ mod diagnose;
 mod land;
 mod pull_request;
 mod remote;
+mod run;
 mod worktree;
 
 /// How many times an entry is tried again when the target moved under it.
@@ -103,6 +104,12 @@ pub trait Integrator: Send + Sync {
     /// GitHub login ([`LOGIN_EXPIRED`]); `None` when it would work, or
     /// can't be told.
     async fn push_access(&self) -> Option<Hold> {
+        None
+    }
+
+    /// The feed it reports each run's steps into ([`crate::live`]);
+    /// none by default, and the queue's feed then stays quiet.
+    fn feed(&self) -> Option<crate::live::Feed> {
         None
     }
 }
@@ -165,12 +172,14 @@ pub struct GitIntegrator {
     /// Whether the checks running now test a batch: they get
     /// [`crate::BATCH_ENV`]. One processor runs one check at a time.
     testing_batch: std::sync::atomic::AtomicBool,
+    /// Where its runs report their steps ([`crate::live`])
+    feed: crate::live::Feed,
 }
 
 impl GitIntegrator {
     /// An integrator for `repo` with `config`.
     #[must_use]
-    pub const fn new(repo: RepoPaths, config: QueueConfig) -> Self {
+    pub fn new(repo: RepoPaths, config: QueueConfig) -> Self {
         Self {
             repo,
             config,
@@ -183,6 +192,7 @@ impl GitIntegrator {
             check_env: Vec::new(),
             git_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
+            feed: crate::live::Feed::new(),
         }
     }
 
@@ -239,7 +249,10 @@ impl GitIntegrator {
                 pr: None,
             });
         };
+        self.feed.line(how.clone(), crate::live::Tone::Plain);
         let checked = self.check(&target).await?;
+        let landing_on = format!("landing on {}", self.config.target);
+        self.feed.stage(crate::live::Stage::Land, landing_on);
         self.land(entry, &landing, &target).await?;
         Ok(RunOutcome::Merged {
             merged: landing,
@@ -438,63 +451,10 @@ impl Integrator for GitIntegrator {
     }
 
     async fn integrate(&self, entry: &MergeEntry) -> RunOutcome {
-        // An entry whose branch is gone and whose commit is on the target
-        // already (it landed, and a copy of it was queued again) is merged:
-        // there is nothing to fetch, test or blame it for. A branch that
-        // still exists takes the usual path, which also closes its PR.
-        if let Some(tip) = self.landed_and_gone(entry).await {
-            return RunOutcome::Merged {
-                merged: tip,
-                note: format!(
-                    "{} is on {} already; nothing to merge",
-                    entry.short_head(),
-                    self.config.target
-                ),
-                pr: entry.pr.clone(),
-            };
-        }
-        for _ in 0..LAND_ATTEMPTS {
-            match self.attempt(entry).await {
-                Ok(outcome) => {
-                    if let RunOutcome::Merged { merged, .. } = &outcome {
-                        *self
-                            .last_green
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                            Some(merged.clone());
-                    }
-                    return outcome;
-                }
-                Err(Stop::Fail(failure)) => return RunOutcome::Failed(*failure),
-                Err(Stop::Hold(hold)) => return RunOutcome::Held(*hold),
-                Err(Stop::Moved) => {
-                    tracing::info!(entry = %entry.id, "Target moved while checking; trying again");
-                }
-            }
-        }
-        RunOutcome::Failed(Failure::new(
-            FailureKind::Other,
-            format!(
-                "{} or the branch kept moving; tried {LAND_ATTEMPTS} times",
-                self.config.target
-            ),
-        ))
+        self.run_reported(entry).await
+    }
+
+    fn feed(&self) -> Option<crate::live::Feed> {
+        Some(self.feed.clone())
     }
 }
-
-/// The worktree `worktree list --porcelain` shows with `branch` checked
-/// out, if any.
-fn checkout_of(listed: &str, branch: &str) -> Option<PathBuf> {
-    let mut path = None;
-    for line in listed.lines() {
-        if let Some(found) = line.strip_prefix("worktree ") {
-            path = Some(PathBuf::from(found));
-        } else if line.strip_prefix("branch ") == Some(branch) {
-            return path;
-        }
-    }
-    None
-}
-
-#[cfg(test)]
-mod tests;

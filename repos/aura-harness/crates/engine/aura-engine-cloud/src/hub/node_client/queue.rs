@@ -6,8 +6,11 @@ use aura_exec_merge_queue::runner::{
     ActAnswer, ActRequest, EnqueueAnswer, EnqueueRequest, Handoff, RunnerApi, RunnerError,
     RunnerPage, RunnerSpec,
 };
-use aura_exec_merge_queue::MergeEntry;
+use aura_exec_merge_queue::{LiveEvent, MergeEntry};
+use futures_util::StreamExt;
 use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
 
 /// Longest a restart may take: the old runner gets 30 s to stop before
 /// it is aborted, then the new one opens its queue.
@@ -59,6 +62,24 @@ impl RunnerApi for NodeClient {
             .map_err(|e| runner_error(&e))
     }
 
+    async fn live(&self) -> Result<mpsc::Receiver<LiveEvent>, RunnerError> {
+        if self.exec.is_some() {
+            return Err(RunnerError(
+                "the runner is reached over exec; no live feed".to_string(),
+            ));
+        }
+        let url = crate::hub::turn::ws_url(&self.base, "/v1/queue/live");
+        let request =
+            crate::hub::turn::ws_request(&url, &self.token).map_err(|e| runner_error(&e))?;
+        let connect = tokio_tungstenite::connect_async(request);
+        let socket = match tokio::time::timeout(super::NODE_TIMEOUT, connect).await {
+            Ok(Ok((socket, _))) => socket,
+            Ok(Err(error)) => return Err(RunnerError(format!("queue live: {error}"))),
+            Err(_) => return Err(RunnerError("queue live: no answer in time".to_string())),
+        };
+        Ok(read_live(socket))
+    }
+
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
         let url = format!("{}/v1/queue/release", self.base);
         self.read("queue release", self.http.post(url))
@@ -74,5 +95,63 @@ impl RunnerApi for NodeClient {
         self.read("queue restart", request)
             .await
             .map_err(|e| runner_error(&e))
+    }
+}
+
+/// Events a live socket's reader holds before it waits on the hub.
+const LIVE_BUFFER: usize = 256;
+
+/// The events `socket` brings, on a channel, until it closes or the
+/// receiver is dropped. A frame that isn't an event is skipped.
+fn read_live<S>(socket: S) -> mpsc::Receiver<LiveEvent>
+where
+    S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
+        + Send
+        + Unpin
+        + 'static,
+{
+    let (tx, rx) = mpsc::channel(LIVE_BUFFER);
+    tokio::spawn(async move {
+        let mut socket = socket;
+        while let Some(Ok(message)) = socket.next().await {
+            let Message::Text(text) = message else {
+                continue;
+            };
+            match serde_json::from_str::<LiveEvent>(&text) {
+                Ok(event) => {
+                    if tx.send(event).await.is_err() {
+                        return;
+                    }
+                }
+                Err(error) => tracing::debug!(%error, "Skipped a live queue frame"),
+            }
+        }
+    });
+    rx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_exec_merge_queue::{EntryId, LiveKind};
+
+    #[tokio::test]
+    async fn the_live_socket_s_events_come_in_order_and_other_frames_are_skipped() {
+        let event = LiveEvent {
+            id: EntryId::new("q3"),
+            branch: "aura/x".to_string(),
+            head: "abc".to_string(),
+            at: chrono::Utc::now(),
+            kind: LiveKind::Ended { passed: true },
+        };
+        let text = serde_json::to_string(&event).unwrap_or_default();
+        let frames = vec![
+            Ok(Message::Ping(Vec::new().into())),
+            Ok(Message::Text("not an event".into())),
+            Ok(Message::Text(text.into())),
+        ];
+        let mut events = read_live(futures_util::stream::iter(frames));
+        assert_eq!(events.recv().await, Some(event));
+        assert_eq!(events.recv().await, None, "ends with the socket");
     }
 }
