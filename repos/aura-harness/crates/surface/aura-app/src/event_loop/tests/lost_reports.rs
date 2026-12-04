@@ -142,12 +142,17 @@ async fn end_cloud_turn(
     cloud::handle_ended(state, cloud::Ended::Turn(member, Some(outcome))).await;
 }
 
-/// The words a report carries, after its header.
+/// The words a report carries, after its header and the line quoting
+/// what was posted in the channel for it, if any.
 fn words(report: &notices::Notice) -> &str {
-    report
+    let rest = report
         .prompt
         .split_once("\n\n")
-        .map_or("", |(_, rest)| rest)
+        .map_or("", |(_, rest)| rest);
+    match rest.split_once("\n\n") {
+        Some((posted, words)) if posted.starts_with("Posted in the channel under ") => words,
+        _ => rest,
+    }
 }
 
 /// Assign the member the footer again and start its turn on it, as a

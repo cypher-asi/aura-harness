@@ -36,7 +36,7 @@ pub(in crate::event_loop) fn give_up(state: &LoopState<'_>, agent_id: AgentId, w
 /// Answer each request `agent_id` owes that the turn which ended well
 /// with `messages`, its conversation, answers ([`take_answered`]), with
 /// the last thing it said. Requests no turn has started on stay owed.
-pub(crate) fn answer_seen(hub: &AgentHub, agent_id: AgentId, messages: &[Message]) {
+pub(crate) fn answer_seen(hub: &Arc<AgentHub>, agent_id: AgentId, messages: &[Message]) {
     answer_turn(hub, agent_id, messages, None);
 }
 
@@ -46,9 +46,12 @@ pub(crate) fn answer_seen(hub: &AgentHub, agent_id: AgentId, messages: &[Message
 /// earlier turn left when this turn's copy failed, holds. A turn that
 /// answers several senders gives each its own part ([`super::parts`]),
 /// and a follow-up the report on the work it followed up covers gets no
-/// reply of its own ([`super::follow_up::covered`]).
+/// reply of its own ([`super::follow_up::covered`]). A finished
+/// assignment's report also opens with what is posted in the channel
+/// under the agent's name ([`channels::surface::result_post`]), which its
+/// reply quotes so its sender doesn't repeat it.
 pub(crate) fn answer_turn(
-    hub: &AgentHub,
+    hub: &Arc<AgentHub>,
     agent_id: AgentId,
     messages: &[Message],
     said: Option<&str>,
@@ -63,11 +66,14 @@ pub(crate) fn answer_turn(
             .unwrap_or_else(|| "(finished without a word)".to_string());
         let said = super::parts::part_for(&said, owed.from, &codes).unwrap_or(said);
         let pushed = pushed_since(messages, at);
+        let posted = (owed.kind == InboxKind::Assignment)
+            .then(|| channels::surface::result_post(hub, agent_id, &said))
+            .flatten();
         reply(
             hub,
             agent_id,
             &owed,
-            Outcome::Done(pushed.as_deref()),
+            (Outcome::Done(pushed.as_deref()), posted.as_deref()),
             &said,
         );
     }
@@ -132,7 +138,7 @@ fn tell_stopped(
                 hub,
                 agent_id,
                 owed,
-                Outcome::Stopped,
+                (Outcome::Stopped, None),
                 &stopped(why, said.as_deref()),
             );
             continue;
@@ -143,7 +149,7 @@ fn tell_stopped(
         for (owed, _) in &items {
             body.push_str(&format!("- {}\n", owed.subject));
         }
-        reply(hub, agent_id, &items[0].0, Outcome::Stopped, &body);
+        reply(hub, agent_id, &items[0].0, (Outcome::Stopped, None), &body);
     }
 }
 
@@ -303,8 +309,16 @@ enum Outcome<'a> {
 /// Send `agent_id`'s answer `said` to `owed`, ending as `outcome`, closing
 /// the sender's todo when it named one. A finished one's report names the
 /// branches the agent pushed since its last reply: the todo is done, and
-/// a real failure of their merge reopens it.
-fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, said: &str) {
+/// a real failure of their merge reopens it. What was `posted` in the
+/// channel for it comes first ([`posted_line`]), so the reader knows,
+/// before the report, what the channel has already.
+fn reply(
+    hub: &AgentHub,
+    agent_id: AgentId,
+    owed: &Owed,
+    (outcome, posted): (Outcome<'_>, Option<&str>),
+    said: &str,
+) {
     let (ok, pushed) = reported(owed, outcome);
     let (from, to) = {
         let registry = lock(&hub.registry);
@@ -325,7 +339,8 @@ fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, s
         &from.name,
         &owed.subject,
     );
-    let mut prompt = format!("{header}\n\n{}", capped(said, REPLY_CHARS));
+    let posted = posted.map(|posted| posted_line(from.short(), posted));
+    let mut prompt = format!("{header}\n\n{}", reply_body(posted, said));
     if let Some(todo) = &owed.todo {
         prompt.push('\n');
         prompt.push_str(&task_report_line(todo, ok, pushed.as_deref()));
@@ -351,6 +366,22 @@ fn reply(hub: &AgentHub, agent_id: AgentId, owed: &Owed, outcome: Outcome<'_>, s
     if super::saved::send(hub, notice).is_err() {
         warn!(agent = %agent_id.to_hex(), "Inbox reply after the event loop ended; dropped");
     }
+}
+
+/// A reply's words: the line on what was `posted` in the channel, if
+/// anything was, then what the agent `said`, capped.
+fn reply_body(posted: Option<String>, said: &str) -> String {
+    let said = capped(said, REPLY_CHARS);
+    match posted {
+        Some(posted) => format!("{posted}\n\n{said}"),
+        None => said,
+    }
+}
+
+/// The line telling a reply's reader what was posted in the channel under
+/// `who`, its sender, so it isn't said there twice.
+pub(crate) fn posted_line(who: &str, posted: &str) -> String {
+    format!("Posted in the channel under {who}: \"{posted}\" Don't repeat it there.")
 }
 
 /// Whether `outcome` is a finished one, and the branches its report on
