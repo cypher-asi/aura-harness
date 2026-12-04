@@ -1,5 +1,5 @@
 //! The single-line lists of the side and Kernel panels, CHANNELS, AGENTS,
-//! ARCHIVE, INTEGRATIONS, KERNEL, SANDBOX and PROCESSES, paint from their
+//! ARCHIVE, INTEGRATIONS, KERNEL, FILES and PROCESSES, paint from their
 //! views exactly as from the grid: as they come, under the pointer, under
 //! an open menu, dragged, shown over the chat, scrolled and with nothing
 //! to list.
@@ -22,7 +22,7 @@ const AGENTS: PaneTab = PaneTab::Agents(AgentsTab::Roster);
 const ARCHIVE: PaneTab = PaneTab::Agents(AgentsTab::Archive);
 const INTEGRATIONS: PaneTab = PaneTab::Agents(AgentsTab::Integrations);
 const KERNEL: PaneTab = PaneTab::Records(RecordsTab::Kernel);
-const SANDBOX: PaneTab = PaneTab::Side(SidePanelTab::Sandbox);
+const FILES: PaneTab = PaneTab::Side(SidePanelTab::Files);
 const PROCESSES: PaneTab = PaneTab::Side(SidePanelTab::Processes);
 
 const HOUR_MS: u64 = 3_600_000;
@@ -288,30 +288,30 @@ fn the_vault_paints_its_entries_in_the_integrations_place_under_a_menu() {
 }
 
 #[test]
-fn the_sandbox_paints_its_tree_from_its_view_opened_and_shown() {
+fn the_files_tab_paints_its_tree_from_its_view_opened_and_shown() {
     let mut h = stage();
     session(&mut h);
     h.apply([UiCommand::SetSandboxRoot(env!("CARGO_MANIFEST_DIR").into())]);
-    open(&mut h, SANDBOX);
-    same_both_ways("lists-sandbox", &mut h);
+    open(&mut h, FILES);
+    same_both_ways("lists-files", &mut h);
 
     let (manifest, src) = (
-        row_named(&h, SANDBOX, "Cargo.toml"),
-        row_named(&h, SANDBOX, "src"),
+        row_named(&h, FILES, "Cargo.toml"),
+        row_named(&h, FILES, "src"),
     );
-    hover(&mut h, SANDBOX, manifest);
+    hover(&mut h, FILES, manifest);
     click(&mut h, MouseButton::Left);
-    hover(&mut h, SANDBOX, src);
-    let shown = states(&h, SANDBOX)[usize::from(manifest)];
+    hover(&mut h, FILES, src);
+    let shown = states(&h, FILES)[usize::from(manifest)];
     assert_eq!(shown, CellState::Selected, "the file is over the chat");
-    same_both_ways("lists-sandbox-shown", &mut h);
+    same_both_ways("lists-files-shown", &mut h);
 
     // Opened, `src` lists what is in it under it, its chevron turning.
     click(&mut h, MouseButton::Left);
-    let rows = list_of(&h, SANDBOX).rows;
+    let rows = list_of(&h, FILES).rows;
     let under = rows.get(usize::from(src) + 1).and_then(ListRow::item);
     assert_eq!(under.map(|item| item.depth), Some(1), "src opened");
-    same_both_ways("lists-sandbox-open", &mut h);
+    same_both_ways("lists-files-open", &mut h);
 }
 
 fn process(n: usize, now: u64) -> ProcessSummary {
