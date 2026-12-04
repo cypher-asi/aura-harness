@@ -14,7 +14,7 @@ use crate::{App, PaneTab, RecordsTab, Theme};
 use ratatui::{layout::Rect, text::Line, Frame};
 use unicode_width::UnicodeWidthStr;
 
-/// The header's info cell: `AGENT/ASK`, muted like every other count.
+/// The header's info cell: `AGENT/ASK`, muted.
 pub(super) fn header_info(app: &App, theme: &Theme) -> Option<HeaderInfo> {
     let view = app.policies()?;
     Some(HeaderInfo {
