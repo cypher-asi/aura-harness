@@ -83,16 +83,6 @@ impl Chrome {
         }
     }
 
-    /// The edge and ink of a window-style box, brighter while `hit` is
-    /// under the pointer.
-    fn box_colors(&self, pen: &Pen, hit: Hit) -> (Color, Color) {
-        if self.hover == Some(hit) {
-            (pen.palette.muted, pen.palette.fg)
-        } else {
-            (pen.palette.faint, pen.palette.muted)
-        }
-    }
-
     /// The close box and its cross.
     fn close_quads(
         &self,
@@ -103,8 +93,8 @@ impl Chrome {
         out: &mut Layers,
     ) {
         rect.y += pen.top;
-        let (edge, ink) = self.box_colors(pen, Hit::Close(bar.pane));
-        outline(&mut out.under, rect, edge, pen.line);
+        let over = self.hover == Some(Hit::Close(bar.pane));
+        let ink = icon_box(&mut out.under, rect, (false, over), &pen.palette);
         let arm = (pen.unit * 0.55).round();
         let middle = Point::new(rect.center_x(), rect.center_y());
         cross(text, out, middle, (arm, pen.line), ink);
@@ -122,7 +112,7 @@ impl Chrome {
         let (mut rect, on) = scope;
         rect.y += pen.top;
         let lit = (on, self.hover == Some(Hit::Scope(bar.pane)));
-        let ink = tab_box(&mut out.under, rect, lit, &pen.palette, pen.line);
+        let ink = icon_box(&mut out.under, rect, lit, &pen.palette);
         let label = Label {
             text: SideScope::BUTTON,
             color: rgba(ink),
@@ -169,8 +159,8 @@ impl Chrome {
     ) {
         let (mut rect, expanded) = expand;
         rect.y += pen.top;
-        let (edge, ink) = self.box_colors(pen, Hit::Expand(bar.pane));
-        outline(&mut out.under, rect, edge, pen.line);
+        let over = self.hover == Some(Hit::Expand(bar.pane));
+        let ink = icon_box(&mut out.under, rect, (false, over), &pen.palette);
         let icon = if expanded {
             Icon::Restore
         } else {
@@ -241,10 +231,34 @@ fn info_quads(pen: &Pen, info: &Info, text: &mut TextSystem, out: &mut Layers) {
     text.write(&mut out.over, &label, end);
 }
 
-/// A box lit like a tab, the `*` box: outlined in the accent while on,
-/// with the label in the content gray; shaded under the pointer;
-/// otherwise outlined faintly with a muted label. Gives the ink of what
-/// is drawn in it. The tabs themselves are drawn by `tabs::TabStrip`.
+/// An icon button's box in a bar, the design system's square with no
+/// border, as the window's title bar draws its boxes: the close, expand
+/// and `*` boxes and the icon tabs. Filled while the pointer is over it
+/// unless it is `on` (the tab shown, the `*` box switched on). Gives the
+/// ink of what is drawn in it: the accent while on, the content gray
+/// under the pointer, muted at rest. The labelled tabs are drawn by
+/// `tabs::TabStrip`.
+pub(super) fn icon_box(
+    out: &mut Vec<Quad>,
+    rect: Rectangle,
+    (on, over): (bool, bool),
+    palette: &Palette,
+) -> Color {
+    if on {
+        return palette.accent;
+    }
+    if over {
+        fill(out, rect.x, rect.y, rect.width, rect.height, palette.hover);
+        return palette.fg;
+    }
+    palette.muted
+}
+
+/// A labelled box lit like a tab, the PLAN box: outlined in the accent
+/// while `shown`, with the label in the content gray; shaded under the
+/// pointer; otherwise outlined faintly with a muted label. Gives the ink
+/// of what is drawn in it. The tabs themselves are drawn by
+/// `tabs::TabStrip`, the icon boxes by [`icon_box`].
 pub(super) fn tab_box(
     out: &mut Vec<Quad>,
     rect: Rectangle,

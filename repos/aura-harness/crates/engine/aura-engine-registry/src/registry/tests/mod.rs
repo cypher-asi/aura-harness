@@ -230,6 +230,7 @@ mod archive;
 mod code_migration;
 mod codes;
 mod compare_runs;
+mod folders;
 mod identity;
 mod migration;
 mod partial_saves;

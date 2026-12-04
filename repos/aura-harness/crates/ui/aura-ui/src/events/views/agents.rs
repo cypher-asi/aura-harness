@@ -1,6 +1,7 @@
 //! Agents, permanent agents and projects, for the Projects list.
 
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// Summary of a permanent agent for display in the roster.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,4 +228,29 @@ pub struct ProjectSummary {
     pub listed_agents: usize,
     /// How many of its agents sit in the Archive
     pub archived_agents: usize,
+}
+
+/// The project the session opened for the folder a `CreateProject`
+/// named: that folder's own, or a listed one whose folder holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectOpened {
+    /// The folder, as the event named it
+    pub folder: PathBuf,
+    /// Project id
+    pub project_id: String,
+    /// Whether the project was put on the list now: made, or brought back
+    pub new: bool,
+}
+
+/// A short line of what an agent is doing, written by the title model
+/// for one live step. The members row shows it while that step is still
+/// the one under way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NowLine {
+    /// Agent the line is about (hex id)
+    pub agent_id: String,
+    /// The tool use id the line names
+    pub step: String,
+    /// The line, a few words
+    pub line: String,
 }

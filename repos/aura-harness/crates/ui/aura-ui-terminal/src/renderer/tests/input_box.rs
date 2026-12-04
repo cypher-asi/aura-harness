@@ -92,14 +92,14 @@ fn test_busy_input_shows_a_stop_button_at_the_right_edge() {
     let (_, chat_left, chat_right) = chat_panel(&rows);
     let chars: Vec<char> = rows[y].chars().collect();
     let in_box = columns(&chars, chat_left, chat_right + 1);
-    assert!(in_box.ends_with(" ■ Stop  │"), "{in_box:?}");
+    assert!(in_box.ends_with(" ■  │"), "{in_box:?}");
     assert!(in_box.starts_with("│ +  "), "{in_box:?}");
 
     let stop = app.input_stop_area().expect("the button's cells");
-    // A small button: `■ Stop` and a blank of padding each side.
-    assert_eq!((usize::from(stop.y), stop.width, stop.height), (y, 8, 1));
+    // A small icon button: `■` and a blank of padding each side.
+    assert_eq!((usize::from(stop.y), stop.width, stop.height), (y, 3, 1));
     let (x, end) = (usize::from(stop.x), usize::from(stop.right()));
-    assert_eq!(columns(&chars, x, end), " ■ Stop ");
+    assert_eq!(columns(&chars, x, end), " ■ ");
     assert_eq!(
         end + 1,
         chat_right,
@@ -111,7 +111,7 @@ fn test_busy_input_shows_a_stop_button_at_the_right_edge() {
 fn test_idle_input_has_no_stop_button() {
     let mut app = app_with_model(None);
     let screen = render_rows(&mut app, 120).join("\n");
-    assert!(!screen.contains("Stop"), "{screen}");
+    assert!(!screen.contains(" ■  │"), "{screen}");
     assert_eq!(app.input_stop_area(), None);
 
     // It comes with a turn and goes with it.
@@ -120,7 +120,7 @@ fn test_idle_input_has_no_stop_button() {
     assert!(app.input_stop_area().is_some());
     app.cancel();
     let screen = render_rows(&mut app, 120).join("\n");
-    assert!(!screen.contains("■ Stop"), "{screen}");
+    assert!(!screen.contains(" ■  │"), "{screen}");
     assert_eq!(app.input_stop_area(), None);
 }
 
@@ -139,7 +139,7 @@ fn test_typing_beside_the_stop_button_wraps_before_it() {
     assert!(y < last, "the text wraps onto more rows: {rows:#?}");
 
     let first: Vec<char> = rows[y].chars().collect();
-    assert_eq!(columns(&first, x, x + 8), " ■ Stop ", "{:?}", rows[y]);
+    assert_eq!(columns(&first, x, x + 3), " ■ ", "{:?}", rows[y]);
     assert!(
         first[x - 1].is_ascii_lowercase(),
         "the button's padding is the gap: {:?}",
@@ -437,10 +437,7 @@ fn a_front_end_that_draws_icons_gets_stop_and_attach_in_the_same_cells() {
     };
     let (stop, attach, plain_stop, plain_attach) = busy(false);
     let (hosted_stop, hosted_attach, stop_label, attach_glyph) = busy(true);
-    assert_eq!(
-        (plain_stop.as_str(), plain_attach.as_str()),
-        (" ■ Stop ", " + ")
-    );
+    assert_eq!((plain_stop.as_str(), plain_attach.as_str()), (" ■ ", " + "));
     assert_eq!(
         (hosted_stop, hosted_attach),
         (stop, attach),
@@ -450,6 +447,6 @@ fn a_front_end_that_draws_icons_gets_stop_and_attach_in_the_same_cells() {
         attach.width, 3,
         "a small button: the + and the cell its icon spills into"
     );
-    assert_eq!(stop_label, format!(" {} Stop ", Icon::Stop.hosted()));
+    assert_eq!(stop_label, format!(" {} ", Icon::Stop.hosted()));
     assert_eq!(attach_glyph, format!(" {} ", Icon::Add.hosted()));
 }

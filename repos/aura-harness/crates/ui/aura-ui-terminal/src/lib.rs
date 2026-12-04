@@ -79,7 +79,7 @@ pub use app::{FrameNotes, LayoutNotes};
 /// What the user chose about how the app looks, and the file it is kept
 /// in between runs: day or night, and the panels' borders.
 pub use aura_ui::{
-    Appearance, AppearanceFile, BorderPanel, PanelBorders, ThemeMode, APPEARANCE_FILE,
+    Appearance, AppearanceFile, BorderPanel, PanelBorders, TabStyle, ThemeMode, APPEARANCE_FILE,
 };
 pub use events::{UiCommand, UiEvent};
 pub use icon::Icon;

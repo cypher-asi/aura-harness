@@ -10,6 +10,7 @@ use crate::themes::Theme;
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
+    symbols::border,
     text::{Line, Span},
     widgets::{Block, Clear, Paragraph},
     Frame,
@@ -48,6 +49,9 @@ pub struct NoticeBox<'a> {
     pub text: &'a str,
     /// The box's border, the panels' own color
     pub border: Color,
+    /// Whether the border's lines are drawn: off with the panel's own
+    /// borders, the box keeps its size and its words their cells
+    pub outlined: bool,
     /// First wrapped line drawn
     pub scroll: usize,
 }
@@ -93,7 +97,14 @@ pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, t
         return;
     }
     frame.render_widget(Clear, area);
-    let block = Block::bordered().border_style(Style::default().fg(notice.border));
+    let lines = if notice.outlined {
+        border::PLAIN
+    } else {
+        border::EMPTY
+    };
+    let block = Block::bordered()
+        .border_set(lines)
+        .border_style(Style::default().fg(notice.border));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let lead = format!("{} ", notice.icon);
@@ -211,6 +222,7 @@ mod tests {
             icon_color: theme.colors.success,
             text,
             border: theme.colors.faint,
+            outlined: true,
             scroll: 0,
         }
     }
@@ -275,5 +287,22 @@ mod tests {
     fn a_box_cut_short_shows_its_top_border_first() {
         let cut = rows(&draw(Rect::new(0, 0, 24, 1), notice("Copied 4 characters")));
         assert_eq!(cut[0], format!("┌{}┐", "─".repeat(22)));
+    }
+
+    #[test]
+    fn a_box_without_lines_keeps_its_words_where_they_were() {
+        let area = Rect::new(0, 0, 24, 3);
+        let lined = rows(&draw(area, notice("Copied 4 characters")));
+        let bare = NoticeBox {
+            outlined: false,
+            ..notice("Copied 4 characters")
+        };
+        let blank = rows(&draw(area, bare));
+        assert_eq!(blank[0].trim(), "", "no top line");
+        assert_eq!(blank[2].trim(), "", "no bottom line");
+        assert_eq!(blank[1].chars().next(), Some(' '), "no side");
+        assert_eq!(blank[1].chars().last(), Some(' '));
+        let inner = |row: &str| row.chars().skip(1).take(22).collect::<String>();
+        assert_eq!(inner(&blank[1]), inner(&lined[1]), "the words stay put");
     }
 }

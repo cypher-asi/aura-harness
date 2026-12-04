@@ -194,3 +194,107 @@ async fn the_plan_sent_carries_the_factorys_stage() {
     let stage = sent_stage(&mut commands).flatten();
     assert!(stage.is_some(), "the factory's stage");
 }
+
+/// The plan the agent on screen was last sent, by `commands`: what its
+/// plan bar and PLAN button show.
+fn shown_plan(
+    commands: &[(Option<String>, UiCommand)],
+    agent: AgentId,
+) -> Option<aura_ui::events::PlanView> {
+    let hex = agent.to_hex();
+    commands
+        .iter()
+        .filter(|(to, _)| to.as_deref().is_none_or(|to| to == hex))
+        .filter_map(|(_, c)| match c {
+            UiCommand::SetPlan(plan) => Some(plan.clone()),
+            _ => None,
+        })
+        .next_back()
+        .flatten()
+}
+
+/// Opened mid-turn, an agent shows the plan its turn works on at once,
+/// not only once that plan next changes.
+#[tokio::test]
+async fn opening_a_busy_agent_shows_its_plan_at_once() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let (first, second) = (fixture.first, fixture.second);
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    give_plan(&fixture, &mut state, "pending");
+    handle_ui_event(&mut state, message(first, "slow job", true), &links).await;
+    assert!(state.hub.is_running(first));
+    handle_ui_event(&mut state, UiEvent::SelectAgent(second.to_hex()), &links).await;
+    settle(&mut state).await;
+    let _ = drain(&mut commands);
+
+    handle_ui_event(&mut state, UiEvent::SelectAgent(first.to_hex()), &links).await;
+    settle(&mut state).await;
+    let sent = drain(&mut commands);
+    let shown = shown_plan(&sent, first);
+    assert_eq!(
+        shown.map(|plan| plan.name),
+        Some("Parser".to_string()),
+        "{sent:?}"
+    );
+
+    fixture.gate.add_permits(1);
+    let finished = next_done(&mut done).await;
+    handle_work_done(&mut state, finished).await;
+}
+
+/// A plan the turn writes becomes the one the agent shows when opened
+/// mid-turn.
+#[tokio::test]
+async fn a_plan_written_mid_turn_is_the_turns_plan() {
+    let (fixture, _commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    give_plan(&fixture, &mut state, "pending");
+    let first = fixture.first;
+    let session = &state.idle[&first];
+    let hub = Arc::clone(&state.hub);
+    hub.start_running(
+        first,
+        Arc::clone(&session.kernel),
+        CancellationToken::new(),
+        None,
+    );
+    hub.set_turn_plan(first, session.active_plan.clone());
+    let written = ".aura/plans/lexer_00000002.plan.md";
+    std::fs::write(
+        fixture.workspace.join(written),
+        "---\nname: Lexer\ntodos:\n  - id: a\n    content: Lex\n    status: pending\n---\n",
+    )
+    .unwrap();
+    let link = crate::event_loop::HubLink::default();
+    link.set(&hub);
+    let plan = crate::event_loop::agent_events::TurnPlan {
+        agent: first,
+        tasks: Arc::clone(&session.tasks),
+        workspace: fixture.workspace.clone(),
+        building: None,
+        build: crate::event_loop::plan_mode::Build::WhenAsked,
+        hub: link,
+    };
+    let (tx, rx) = mpsc::channel(4);
+    tx.send(aura_agent::AgentLoopEvent::ToolResult {
+        tool_use_id: "toolu_plan".to_string(),
+        tool_name: aura_exec_tools::plan_tools::CREATE_PLAN_TOOL_NAME.to_string(),
+        content: format!("Plan saved: {written}"),
+        is_error: false,
+        image: None,
+    })
+    .await
+    .unwrap();
+    drop(tx);
+    let ui = crate::event_loop::agent_events::AgentUi::new(fixture.commands_tx.clone(), first);
+    crate::event_loop::forward_agent_events(rx, ui, None, None, plan, None).await;
+
+    let (_, turn_plan) = hub.turn_plan(first).expect("still running");
+    assert_eq!(turn_plan.as_deref(), Some(written));
+    hub.stop_running(first);
+    assert_eq!(hub.turn_plan(first), None, "nothing kept once it stops");
+}

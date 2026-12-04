@@ -190,6 +190,7 @@ impl AgentHub {
                 steering,
                 subtasks: Vec::new(),
                 generation,
+                plan: None,
             },
         );
         generation
@@ -338,6 +339,26 @@ impl AgentHub {
         lock(&self.running)
             .get(&agent_id)
             .map(|running| Arc::clone(&running.kernel))
+    }
+
+    /// Note that the work `agent_id` has in flight works on `plan`, a
+    /// workspace-relative plan path, so opening the agent mid-turn shows
+    /// it. Nothing is kept for an agent with no work in flight.
+    pub(crate) fn set_turn_plan(&self, agent_id: AgentId, plan: Option<String>) {
+        if let Some(running) = lock(&self.running).get_mut(&agent_id) {
+            running.plan = plan;
+        }
+    }
+
+    /// The workspace and plan of the work `agent_id` has in flight
+    /// ([`Self::set_turn_plan`]); `None` when it has none.
+    pub(in crate::event_loop) fn turn_plan(
+        &self,
+        agent_id: AgentId,
+    ) -> Option<(PathBuf, Option<String>)> {
+        lock(&self.running)
+            .get(&agent_id)
+            .map(|running| (running.kernel.agent_workspace(), running.plan.clone()))
     }
 
     /// Stop the work of `agent_id`. Returns whether it had any.

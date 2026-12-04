@@ -39,6 +39,13 @@ impl Tabs {
                 self.place_projects();
                 self.send_agents();
             }
+            UiCommand::ProjectOpened(ref opened) => {
+                if !opened.new {
+                    self.opened_listed(&opened.project_id);
+                }
+                // The tab whose channel form asked for it selects it.
+                self.broadcast(command);
+            }
             // Each tab's GRAPH shows the flow of its own agent and ignores
             // the others'; so does its BENCH with sessions and estimates.
             // Every tab lists every benchmark.
@@ -127,6 +134,23 @@ impl Tabs {
             self.lists[slot] = Some(command.clone());
         }
         self.broadcast(command);
+    }
+
+    /// The session opened a project listed already, so no new one is
+    /// coming to place: what a tab or `+` asked for is answered, and `+`
+    /// brings the tab holding the project to the front.
+    fn opened_listed(&mut self, project_id: &str) {
+        self.asker = None;
+        if !std::mem::take(&mut self.opening) {
+            return;
+        }
+        if let Some(index) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.projects.iter().any(|id| id == project_id))
+        {
+            self.front = index;
+        }
     }
 
     /// A command without an address goes to the tab of the active agent.

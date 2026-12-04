@@ -1,0 +1,114 @@
+//! A machine boxd is making, or has made, that the fleet doesn't keep yet.
+//!
+//! # Invariant
+//!
+//! A provision dropped between asking boxd for a machine and keeping it
+//! ([`VmFleet::provision_reported`](super::VmFleet::provision_reported))
+//! leaves no machine behind: a cancelled start or one that took too long
+//! must not leave a machine billing that nothing tracks. The create runs
+//! on a task of its own, so a dropped waiter never cuts boxd's create off
+//! halfway, and the guard destroys the machine once it is answered.
+//!
+//! # Failure modes
+//!
+//! Without a runtime (the app shutting down) the guard can only log; the
+//! orphan sweep at the next hub start covers machines of archived agents.
+
+use std::sync::Arc;
+
+use tokio::task::JoinHandle;
+
+use crate::error::{CloudError, CloudResult};
+use crate::provider::{MachineInfo, MachineOrigin, NewMachine, VmProvider};
+
+/// Destroys the machine it was given when dropped while armed.
+pub(super) struct Unkept {
+    provider: Arc<dyn VmProvider>,
+    /// The create boxd is answering, while it is pending
+    pending: Option<JoinHandle<CloudResult<MachineInfo>>>,
+    /// The machine boxd made
+    name: Option<String>,
+}
+
+impl Unkept {
+    /// A guard over machines `provider` makes.
+    pub(super) fn new(provider: Arc<dyn VmProvider>) -> Self {
+        Self {
+            provider,
+            pending: None,
+            name: None,
+        }
+    }
+
+    /// Ask boxd for `spec`'s machine from `origin`, on a task of its own,
+    /// and keep it under this guard once made.
+    ///
+    /// # Errors
+    ///
+    /// The create's error, or the create's task failing.
+    pub(super) async fn create(
+        &mut self,
+        spec: &NewMachine,
+        origin: &MachineOrigin,
+    ) -> CloudResult<MachineInfo> {
+        let provider = Arc::clone(&self.provider);
+        let (spec, origin) = (spec.clone(), origin.clone());
+        let pending = self.pending.insert(tokio::spawn(async move {
+            provider.create(&spec, &origin).await
+        }));
+        let created = pending.await;
+        self.pending = None;
+        let machine = created
+            .map_err(|err| CloudError::io("create a machine", std::io::Error::other(err)))??;
+        self.name = Some(machine.name.clone());
+        Ok(machine)
+    }
+
+    /// The machine is kept, or its failure handled as before: leave it.
+    pub(super) fn disarm(&mut self) {
+        self.pending = None;
+        self.name = None;
+    }
+
+    /// Whether dropping it now would destroy a machine.
+    #[cfg(test)]
+    pub(super) fn is_armed(&self) -> bool {
+        self.pending.is_some() || self.name.is_some()
+    }
+}
+
+impl Drop for Unkept {
+    fn drop(&mut self) {
+        let (pending, name) = (self.pending.take(), self.name.take());
+        if pending.is_none() && name.is_none() {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            tracing::warn!(machine = ?name, "a machine's start was given up with no runtime to destroy it; the next orphan sweep may");
+            return;
+        };
+        let provider = Arc::clone(&self.provider);
+        runtime.spawn(destroy_unkept(provider, pending, name));
+    }
+}
+
+/// Destroy the machine `name` names, or the one `pending` makes once boxd
+/// answers.
+async fn destroy_unkept(
+    provider: Arc<dyn VmProvider>,
+    pending: Option<JoinHandle<CloudResult<MachineInfo>>>,
+    name: Option<String>,
+) {
+    let name = match (name, pending) {
+        (Some(name), _) => name,
+        (None, Some(pending)) => match pending.await {
+            Ok(Ok(machine)) => machine.name,
+            _ => return,
+        },
+        (None, None) => return,
+    };
+    tracing::warn!(machine = %name, "a machine's start was given up before the fleet kept it; destroying it");
+    if let Err(err) = provider.destroy(&name).await {
+        tracing::warn!(machine = %name, error = %err, "could not destroy a machine whose start was given up");
+    }
+}

@@ -2,7 +2,6 @@
 //! which rows are on screen, and what is drawn over them.
 
 use super::below::{hand_over_scroll, BelowRow};
-use super::breathing_room;
 use super::links;
 use super::live_tail::LiveTail;
 use super::prose::{pack_prose_mapped, prose_columns, ColumnMap};
@@ -22,12 +21,11 @@ type PackedRows = Vec<(usize, ColumnMap)>;
 
 /// How the chat's rows fell in the last frame.
 pub(super) struct ChatRows {
-    /// Rows in the whole conversation, blank padding included
+    /// Rows in the whole conversation; the last is its end, with no
+    /// blank rows after it
     pub(super) total: usize,
     /// First row on screen
     pub(super) first: usize,
-    /// Blank rows after the end
-    pub(super) padding: usize,
 }
 
 /// Draw the rows of the conversation that fall in `padded` at the current
@@ -70,7 +68,6 @@ pub(super) fn render_chat_lines(
         image_hits,
         code_hits,
         total,
-        padding,
         start,
         ..
     } = layout;
@@ -87,7 +84,6 @@ pub(super) fn render_chat_lines(
     ChatRows {
         total,
         first: start,
-        padding,
     }
 }
 
@@ -212,10 +208,8 @@ struct RowLayout {
     tail_gap: usize,
     /// Blank rows between two blocks
     gap: usize,
-    /// Rows in the whole conversation, blank padding included
+    /// Rows in the whole conversation, up to its end
     total: usize,
-    /// Blank rows after the end
-    padding: usize,
     /// First row on screen
     start: usize,
     /// The rows of the block a jump lit, while it is: its first row and
@@ -251,15 +245,14 @@ fn layout_rows(
         code_hits,
         link_hits,
         message_rows,
-        last_prompt_row,
     } = BlockHits::collect(cache, gap);
     let tail_gap = usize::from(message_rows > 0 && !tail.lines.is_empty());
     let tail_start = message_rows + tail_gap;
     let tail_toggle = push_tail_toggles(&mut toggle_rows, app, tail, tail_start);
-    let content = tail_start + tail.lines.len();
+    // The conversation ends on its last row: scrolled to the bottom, that
+    // row is the body's last, with no blank band under it.
+    let total = tail_start + tail.lines.len();
     let height = padded.height as usize;
-    let padding = end_padding(app.terminal_pane(), last_prompt_row, content, height);
-    let total = content + padding;
     if let Some((key, row)) = jump {
         app.land_chat_jump(key, row, (total, height));
     }
@@ -275,7 +268,6 @@ fn layout_rows(
         tail_gap,
         gap,
         total,
-        padding,
         start,
         flash,
     }
@@ -290,8 +282,6 @@ struct BlockHits {
     link_hits: Vec<LinkHit>,
     /// Rows the blocks take, the gaps between them included
     message_rows: usize,
-    /// First row of the latest prompt
-    last_prompt_row: Option<usize>,
 }
 
 impl BlockHits {
@@ -301,13 +291,9 @@ impl BlockHits {
         let mut code_hits = Vec::new();
         let mut link_hits: Vec<LinkHit> = Vec::new();
         let mut message_rows = 0;
-        let mut last_prompt_row = None;
         for (i, block) in cache.blocks().enumerate() {
             if i > 0 {
                 message_rows += gap;
-            }
-            if block.user {
-                last_prompt_row = Some(message_rows);
             }
             toggle_rows.extend(block.toggles.iter().map(|toggle| ToggleRow {
                 line: message_rows + toggle.line,
@@ -333,7 +319,6 @@ impl BlockHits {
             code_hits,
             link_hits,
             message_rows,
-            last_prompt_row,
         }
     }
 }
@@ -358,25 +343,6 @@ fn push_tail_toggles(
     tail_toggle
 }
 
-/// Blank rows after the end. Following the end (sending scrolls there),
-/// they bring the latest prompt to the top of the view, and the reply
-/// streams in below it with the view still. Once the prompt and reply
-/// reach the blank bottom quarter ([`breathing_room`]), the padding is
-/// that room alone, so the view follows the end with the room kept blank
-/// and the prompt scrolls up off the top. At the crossover both give the
-/// same padding, so nothing jumps. The terminal's output runs to the
-/// bottom row, as a terminal's does.
-fn end_padding(
-    terminal: bool,
-    last_prompt_row: Option<usize>,
-    content: usize,
-    height: usize,
-) -> usize {
-    let room = if terminal { 0 } else { breathing_room(height) };
-    last_prompt_row
-        .map_or(0, |row| (row + height).saturating_sub(content))
-        .max(room)
-}
 /// Draw `lines` into `padded`, then pack its `prose` rows; returns what
 /// the front end needs of each prose row, and for each packed one, by its
 /// row in `lines`, where its columns went.

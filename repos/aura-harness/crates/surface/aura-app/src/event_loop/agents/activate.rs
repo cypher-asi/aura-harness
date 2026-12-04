@@ -236,8 +236,6 @@ pub(super) async fn show_active_agent(
     lists: Option<AgentLists>,
 ) {
     let agent_id = state.active;
-    // A cloud turn streams into the chat the way a local one does.
-    let running = state.hub.is_running(agent_id) || state.cloud.is_running(agent_id);
 
     state.hub.record_panel.set(agent_id);
     let _ = state
@@ -279,8 +277,9 @@ pub(super) async fn show_active_agent(
     super::super::policies::send_policies_of(state, agent_id).await;
     super::super::hud::send_instructions_of(state, agent_id).await;
     send_sandbox_root(state).await;
-    if running {
-        // Its turn shows its plan again when it next changes.
+    if state.cloud.is_running(agent_id) {
+        // Not the plan of the agent shown before while its machine's
+        // plans are read; a local turn's plan comes with the side panels.
         let _ = state.commands.send(UiCommand::SetPlan(None)).await;
     }
     state.fill_side_panels(agent_id);

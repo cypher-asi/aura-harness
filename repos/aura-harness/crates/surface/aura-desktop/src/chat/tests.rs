@@ -134,17 +134,16 @@ fn a_long_chat_paints_only_the_blocks_on_screen() {
     hosted(&mut app);
     let mut painter = ChatPainter::default();
     paint(&app, &mut painter);
-    // Following, the last message sent heads the view, its reply below.
-    assert_eq!(painter.laid(), 2, "the last exchange alone");
+    // Following, the blocks up from the end that fill the body alone.
+    let laid = painter.laid();
+    assert!(laid > 3 && laid < 40, "laid {laid}");
 
     app.scroll_up(30);
     hosted(&mut app);
     let (out, body) = paint(&app, &mut painter);
-    assert!(
-        painter.laid() > 3 && painter.laid() < 40,
-        "laid {}",
-        painter.laid()
-    );
+    // Only the blocks scrolled in: those on screen before are kept.
+    let laid = painter.laid();
+    assert!(laid > 0 && laid < 40, "laid {laid}");
     assert!(!out.over.is_empty());
     assert!(out.over.iter().all(|quad| inside(quad, body)));
 }

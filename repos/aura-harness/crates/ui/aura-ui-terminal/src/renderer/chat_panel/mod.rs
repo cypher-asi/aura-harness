@@ -38,7 +38,7 @@ use rows::{render_chat_lines, ChatRows};
 
 pub(crate) use live_tail::format_elapsed;
 pub(super) use prose::{pack_prose, prose_columns};
-pub(super) use text_area::{breathing_room, terminal_text_area};
+pub(super) use text_area::terminal_text_area;
 
 /// Render the Chat panel: a CHAT | TERMINAL | GRAPH header bar over the
 /// conversation, the terminal (its commands and output, then its prompt),
@@ -88,11 +88,9 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
         if !render_waiting(frame, app, padded, (terminal, &tail), theme) {
             let rows = render_chat_lines(frame, (body, padded), app, theme, &tail);
             if app.host_chat() && !terminal {
-                let room = breathing_room(usize::from(padded.height));
                 let place = crate::app::HandOver {
                     body,
                     text: padded,
-                    room: u16::try_from(room).unwrap_or(padded.height),
                     first: rows.first,
                 };
                 app.hand_over_chat(frame.buffer_mut(), place, &tail.lines, theme);
@@ -359,7 +357,7 @@ fn render_chat_scroll(
     let last = view.total.saturating_sub(view.visible);
     let scrollbar = chat_scrollbar(ScrollTarget::Chat, (area, padded), view, last);
     app.set_chat_scrollbar(scrollbar, frame.buffer_mut());
-    let below = app.scroll_offset().saturating_sub(rows.padding);
+    let below = app.scroll_offset();
     render_lines_below_hint(frame, area, below, theme);
 }
 

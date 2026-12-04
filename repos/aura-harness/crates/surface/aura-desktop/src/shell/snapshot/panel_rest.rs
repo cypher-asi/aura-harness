@@ -301,13 +301,25 @@ fn queue_target_row_is_a_list_row_tall_with_the_first_day_under_it() {
     let band = (tui.list_bands().iter())
         .find(|band| band.rows.start == row && band.columns.contains(&col))
         .expect("the target's row leads a band");
-    let lead = h.shell.metrics.list_pitch().tall(1);
-    assert_eq!(band.lead, lead, "a single-line list row's height");
+    let pitch = h.shell.metrics.list_pitch();
+    assert_eq!(
+        (band.heads.as_slice(), band.single),
+        (&[0][..], pitch.tall(1))
+    );
     let grid = (h.shell.cells.as_slice(), usize::from(h.shell.cols));
     let (top, bottom) = crate::paint::band_row_span(band, h.shell.metrics, grid, 0);
+    let (line_top, line_end) = crate::paint::band_row_span(band, h.shell.metrics, grid, 1);
+    // Every row of the band is scaled alike to fill it: the head keeps a
+    // single-line row's share against an entry's line.
+    let ratio = (bottom - top) / (line_end - line_top);
+    let want = f32::from(pitch.tall(1)) / f32::from(pitch.tall(4));
     assert!(
-        (bottom - top - f32::from(lead)).abs() < 0.01,
-        "{top}..{bottom}"
+        (ratio - want).abs() < 0.01,
+        "{top}..{bottom}: {ratio} vs {want}"
+    );
+    assert!(
+        bottom - top < 30.0,
+        "about a list row, not two grid rows: {top}..{bottom}"
     );
     let (day_top, _) = crate::paint::band_row_span(band, h.shell.metrics, grid, 1);
     assert!(

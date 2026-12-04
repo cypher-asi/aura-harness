@@ -160,7 +160,8 @@ fn test_at_a_taller_pitch_the_target_row_leads_the_entries_band() {
         .find(|band| band.rows.start == target_y && band.columns.contains(&target_x))
         .cloned()
         .expect("the target's row starts a band");
-    assert_eq!(band.lead, 27, "a single-line list row's height");
+    assert_eq!(band.heads, [0], "the target's row is the band's head");
+    assert_eq!(band.single, 27, "a single-line list row's height");
     assert_eq!(band.tall, 20, "the entries' lines, four to an item");
     assert!(
         rows[target + 1].contains("NOVEMBER"),

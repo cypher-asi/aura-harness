@@ -29,7 +29,7 @@ pub mod run_log;
 pub mod sandbox;
 
 pub use appearance::{
-    Appearance, AppearanceFile, BorderPanel, PanelBorders, ThemeMode, APPEARANCE_FILE,
+    Appearance, AppearanceFile, BorderPanel, PanelBorders, TabStyle, ThemeMode, APPEARANCE_FILE,
 };
 pub use events::{UiCommand, UiEvent};
 pub use history::InputHistory;

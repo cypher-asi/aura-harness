@@ -160,7 +160,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
     both in red. Other harness notes keep `* ` in `muted`.
 
   The red is `failure_color(theme)` (`renderer/mod.rs`), the one the
-  input's `■ Stop` is drawn in, never a red of its own. Any new way an
+  input's `■` stop button is drawn in, never a red of its own. Any new way an
   agent fails uses it and the same red dot.
 - **Waiting for sign-in**: an agent the model refused for its sign-in
   (a 401, or a 403 that isn't Cloudflare's) is paused, not failed: its
@@ -270,7 +270,7 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   border to border, and the heads over a list's columns, such as LOG's
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
-  gap. The chat keeps its breathing room above the input.
+  gap. The chat runs flush too: its last line sits on the input.
 
 ### The Dock
 
@@ -757,10 +757,11 @@ What the rows are depends on what the tab shows:
     held one, and `Icon::TrashCan` (`⌫`), shown only while there are
     finished merges, clears the history (it asks `y` to confirm). Each
     is a QUEUE link on its own columns, lit under the pointer.
-  - **Height:** the row leads the entries' band (`App::list_items_led`,
-    `ListBand::lead`): on the desktop it is painted a single-line list
-    row tall (27 px at the default font) and the first day's heading
-    starts at its bottom. A terminal draws it on its own row, the day on
+  - **Height:** the row is the head of the entries' band
+    (`App::list_items_led`, `ListBand::heads` `[0]`): on the desktop it
+    is a single-line list row (27 px at the default font, scaled with
+    the band's other rows as every list's are) and the first day's
+    heading starts at its bottom. A terminal draws it on its own row, the day on
     the next.
   - **Empty:** with no merge it leads one plain list, the last clear
     (`History cleared by …`, shown only here) and where merges come from,
@@ -964,18 +965,16 @@ under a fold arrow, then the timeline, newest first.
   text on the column's first cell; prose, list markers and a code box's
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
-- **Room below**: once the conversation reaches it, a quarter of the
-  chat's rows (rounded down) stays blank under its last line, so new
-  text scrolls up with space below it instead of running into the
-  border. It has been a quarter since the rule began. The terminal
-  pane's output runs down to its prompt.
-- **Sending**: sending a message scrolls the chat so the message sits
-  at the top, under its frame's border, even when the chat was scrolled
-  up. The reply streams in below it and the view holds still. Once the
-  reply's last line reaches the blank room below, the chat follows the
-  end with that room kept blank, and the sent message scrolls up off
-  the top. Nothing jumps where one gives way to the other. A chat with
-  nothing sent yet starts at its first message.
+- **Flush ends**: no blank band at either end. Scrolled to the top,
+  the first message's first row is the body's first; scrolled to the
+  end, the last line (or the working line under it) is the body's last,
+  right on the input. No blank rows are added after the end, so there
+  is nothing past it to scroll into. A conversation shorter than the
+  body starts at its top, the blank below its end. The terminal pane's
+  output runs down to its prompt.
+- **Sending**: sending a message scrolls the chat to its end, even when
+  it was scrolled up; the message sits on the input and the reply
+  streams in under it, the chat following the end as it grows.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1396,7 +1395,12 @@ column with its panel; the agents panel stays.
   `Icon::FoldOpen` or `Icon::FoldClosed`: `▾` and `▸` in a terminal,
   Carbon's `chevron--down` and `chevron--right` on the desktop. A list
   handed over as a view (`Body::draw_rows`) follows `App::host_icons`
-  on its own. A heading may take
+  on its own. On the desktop a heading is as tall as a single-line row
+  and its label as big as an item's name, and a one-column mark in an
+  item's icon column (an agent's dot, the spinner, `#`, `@`) is centred
+  across the two-cell column, as the chevron and the other icons are
+  (`StatusIcon::hosted`, `ICON_MARK`), so the chevron lines up with the
+  dots and marks under it. A heading may take
   a blank row above or below and fills across on hover.
 - **Icons in a terminal** are the plain glyphs. A terminal whose font
   draws IBM Carbon at the icons' private-use codepoints (U+10F000 on)
@@ -1525,10 +1529,10 @@ grid's do: in pixels, the column's left edge is its first cell's
 sent message's band reaches two cells past the column on each side, as
 the grid's frame does; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
-first cell, as the grid's. It keeps the same blank room below
-(`HostedChat::room`, a quarter of the chat's rows) when it sits on the
-end, while a reply streams and after the window is resized, and follows
-the **Sending** rule above.
+first cell, as the grid's. It keeps the **Flush ends** rule above in
+pixels: scrolled to the top its first block's top is the body's top, and
+on the end its last block ends on the body's bottom (the working line a
+gap under it), while a reply streams and after the window is resized.
 
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen
@@ -1648,7 +1652,15 @@ the lists of the side and Kernel panels) is 1.5 rows tall, a two-line
 item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of
 its lines 1.25, and a QUEUE entry 4.5, each of its four lines 1.125, so
 the gap between any two items is the same. Text stays
-centred in its row. The terminal UI lays every list out through
+centred in its row. A heading (`ListRow::Heading`) and the item pinned
+under a list ("+ New channel") are always a single-line row tall, in a
+two-line or four-line list too: the list tells the window which of its
+drawn rows hold a heading's title and that the row under it is pinned
+(`ListBand::heads`, `ListBand::pinned`, through `App::shape_list_band`),
+and the window scales the items' lines, the headings and the pinned row
+by one factor so together they fill the panel, the pinned row down to
+the bottom border's stroke or to the panel's foot when its borders are
+off. The terminal UI lays every list out through
 `App::list_rows` (one row an item, via `Body::list` or `split_pinned`)
 or `App::list_items` (several, via `Body::items` or
 `split_pinned_items`): the desktop sets a `ListPitch` of its cell height

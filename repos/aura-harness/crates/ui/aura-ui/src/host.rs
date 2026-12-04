@@ -169,6 +169,11 @@ pub struct RunnerRow {
     /// `unreachable: merges wait`, `can't start: merges wait`,
     /// `fallback: the hub lands` or `stopped: the hub lands`.
     pub state: String,
+    /// The build its node runs (`build 0cc721d3a1e4`, or `build
+    /// 0cc721d3a1e4, not this app's 2e0123be9d98` while it is behind),
+    /// or empty before it was linked.
+    #[serde(default)]
+    pub build: String,
     /// What an hour costs in that state (`€0.94/h`).
     pub per_hour: String,
     /// Spent today so far (`€2.10 today`).

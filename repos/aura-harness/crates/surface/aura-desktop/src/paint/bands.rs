@@ -28,6 +28,7 @@
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
+mod pinned;
 mod pitch;
 mod rows;
 
@@ -50,7 +51,8 @@ use std::ops::Range;
 /// it, and covered or not.
 pub(super) fn cut_bands(cuts: &mut Vec<usize>, bands: &[ListBand], y: u16, len: usize) {
     let before = cuts.len();
-    for band in bands.iter().filter(|band| band.rows.contains(&y)) {
+    let crosses = |band: &&ListBand| band.rows.contains(&y) || is_pinned_row(band, y);
+    for band in bands.iter().filter(crosses) {
         cuts.extend([
             usize::from(band.columns.start),
             usize::from(band.columns.end),
@@ -64,6 +66,11 @@ pub(super) fn cut_bands(cuts: &mut Vec<usize>, bands: &[ListBand], y: u16, len: 
         cuts.sort_unstable();
         cuts.dedup();
     }
+}
+
+/// Whether screen row `y` is `band`'s pinned row, right under its rows.
+fn is_pinned_row(band: &ListBand, y: u16) -> bool {
+    band.pinned && band.rows.end == y
 }
 
 /// The band the piece `columns` of screen row `y` is inside, if any.
@@ -178,11 +185,11 @@ impl TallRows {
 
 /// Whether `band`'s rows are painted a grid row tall, as a document's
 /// are, so nothing in it is stretched. A document pulled out to a border
-/// stroke is not: its rows share that taller span. Nor is a led band.
+/// stroke is not: its rows share that taller span.
 fn is_flat(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize) -> bool {
     let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
-    (pitch.line - metrics.cell.height).abs() < 0.5
-        && pitch.lead < 0.5
+    !pitch.has_pinned()
+        && (pitch.line - metrics.cell.height).abs() < 0.5
         && pitch.rise < 0.5
         && pitch.drop < 0.5
 }
@@ -256,15 +263,8 @@ impl Painter {
         let k = row.y - band.rows.start;
         let pixels = |at: f32| at.round() as i32;
         let band_top = row.top - pixels(f32::from(k) * pitch.grid);
-        let rows = f32::from(band.rows.end - band.rows.start);
         let x = u16::try_from(columns.start).ok();
-        let foot = band.rows.end.saturating_sub(1);
-        let drop = if x.is_some_and(|x| band.is_covered(x, foot)) {
-            0.0
-        } else {
-            pitch.drop
-        };
-        let clip = (band_top - pixels(pitch.rise))..(band_top + pixels(rows * pitch.grid + drop));
+        let clip = clip(pitch, band, x, band_top);
         let (drawn, content) = source(row, band, columns);
         let cells: &[Cell] = &drawn;
         let lines = grid_cells(row, band);
@@ -303,56 +303,24 @@ impl Painter {
             self.top.extend_lowered(quads, row.top);
         }
     }
+}
 
-    /// Paint the piece `columns` of a pinned row — the row a list band
-    /// ends on, with a horizontal border under it — half a cell taller,
-    /// so it meets that stroke. Returns whether this piece is one.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub(super) fn paint_pinned(
-        &mut self,
-        brush: &mut Brush<'_>,
-        row: &Painted<'_>,
-        columns: &Range<usize>,
-        borders: Borders,
-    ) -> bool {
-        let Some(x) = u16::try_from(columns.start).ok() else {
-            return false;
-        };
-        let ends = row.bands.iter().any(|band| {
-            band.rows.end == row.y
-                && usize::from(band.columns.start) <= columns.start
-                && columns.end <= usize::from(band.columns.end)
-        });
-        let cols = row.cells.len();
-        if !ends
-            || pitch::hbar(row.grid, cols, row.y, x)
-            || !pitch::hbar(row.grid, cols, row.y.saturating_add(1), x)
-        {
-            return false;
-        }
-        let line = brush.metrics.cell.height * 1.5;
-        let mut stretched = Brush {
-            text: &mut *brush.text,
-            metrics: Metrics {
-                cell: crate::geom::Size::new(brush.metrics.cell.width, line),
-                ..brush.metrics
-            },
-            palette: brush.palette,
-            origin: brush.origin,
-            corner: 0,
-        };
-        let key = (line * 64.0).round() as u32;
-        let cache = self.tall_rows.at(key);
-        let quads = piece_quads(cache, &mut stretched, row.cells, columns, &row.content);
-        self.frame.extend_lowered(quads, row.top);
-        self.paint_bleed(
-            &stretched,
-            (row.cells, row.cells),
-            (columns, borders),
-            (row.top, None),
-        );
-        true
-    }
+/// The window's pixel rows `band`'s rows are cut to, its top at `band_top`:
+/// from its block's top to its foot, or to its pinned row. Over column
+/// `x` of its last row covered by something drawn over it, they keep off
+/// the border below.
+#[allow(clippy::cast_possible_truncation)]
+fn clip(pitch: pitch::RowPitch<'_>, band: &ListBand, x: Option<u16>, band_top: i32) -> Range<i32> {
+    let pixels = |at: f32| at.round() as i32;
+    let foot = band.rows.end.saturating_sub(1);
+    let bottom = if pitch.has_pinned() {
+        pitch.pinned_top()
+    } else if x.is_some_and(|x| band.is_covered(x, foot)) {
+        f32::from(band.rows.end - band.rows.start) * pitch.grid
+    } else {
+        f32::from(band.rows.end - band.rows.start) * pitch.grid + pitch.drop
+    };
+    (band_top - pixels(pitch.rise))..(band_top + pixels(bottom))
 }
 
 /// The quads of the piece `columns` of a row of `cells`, kept in `cache`
@@ -405,6 +373,9 @@ pub fn cell_in_bands(
     if into < 0.0 {
         return cell;
     }
+    if pitch.has_pinned() && into >= pitch.pinned_top() + pitch.rise {
+        return Position::new(cell.x, band.rows.end);
+    }
     let row = pitch.row_at(into);
     let last = band.rows.end.saturating_sub(1);
     Position::new(cell.x, (band.rows.start + row).min(last))
@@ -432,18 +403,19 @@ fn holds(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize, cell: P
         return false;
     }
     let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
-    let in_body = band.rows.contains(&cell.y);
-    let in_rise = pitch.rise > 0.0 && cell.y + 1 == band.rows.start;
-    let in_drop = pitch.drop > 0.0 && cell.y == band.rows.end;
+    let kept = band.kept_rows();
+    let in_body = kept.contains(&cell.y);
+    let in_rise = pitch.rise > 0.0 && cell.y + 1 == kept.start;
+    let in_drop = pitch.drop > 0.0 && cell.y == kept.end;
     if !(in_body || in_rise || in_drop) {
         return false;
     }
     let y = if in_body {
         cell.y
     } else if in_rise {
-        band.rows.start
+        kept.start
     } else {
-        band.rows.end.saturating_sub(1)
+        kept.end.saturating_sub(1)
     };
     !band.is_covered(cell.x, y)
 }

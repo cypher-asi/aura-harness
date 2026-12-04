@@ -67,7 +67,19 @@ pub(super) async fn start_work(state: &mut LoopState<'_>, agent_id: AgentId, wor
         Work::Compact { focus } => compact_task(state, &session, focus),
         Work::Build { .. } => return,
     };
+    run_launch(state, session, launch, ui, cancel).await;
+}
 
+/// Start `launch`, the task of `session`'s work, streaming into `ui`
+/// until `cancel` stops it, and note that the agent is running.
+async fn run_launch(
+    state: &mut LoopState<'_>,
+    session: AgentSession,
+    launch: Launch,
+    ui: AgentUi,
+    cancel: CancellationToken,
+) {
+    let agent_id = session.agent_id();
     if let Some(row) = launch.row {
         state.processes.start(row, Some(cancel.clone()));
     }
@@ -77,6 +89,10 @@ pub(super) async fn start_work(state: &mut LoopState<'_>, agent_id: AgentId, wor
         cancel.clone(),
         launch.steering,
     );
+    // Opening the agent mid-turn shows the plan its turn works on.
+    state
+        .hub
+        .set_turn_plan(agent_id, session.active_plan.clone());
     state.in_flight += 1;
     turns::spawn(session, launch.task, ui, cancel, state.work_done.clone());
     agents::send_agent_list(state).await;

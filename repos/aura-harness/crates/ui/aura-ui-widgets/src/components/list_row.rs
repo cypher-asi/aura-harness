@@ -13,7 +13,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub use cells::{
     as_content, cell_style, chat_content, content_text, fill_style, list_primary, list_secondary,
-    CellState, CellStyle, CONTENT_MARK,
+    CellState, CellStyle, CONTENT_MARK, ICON_MARK,
 };
 
 fn display_width(text: &str) -> usize {
@@ -37,6 +37,9 @@ const _: () = assert!(AURA_WIDTH == crate::design::ICON_COLUMNS && INSET.len() =
 pub struct StatusIcon {
     glyph: String,
     color: Color,
+    /// Centred across the icon column by a front end that draws icons
+    /// ([`Self::hosted`])
+    centred: bool,
 }
 
 impl StatusIcon {
@@ -44,7 +47,40 @@ impl StatusIcon {
         Self {
             glyph: glyph.to_string(),
             color,
+            centred: false,
         }
+    }
+
+    /// The same icon, marked to be centred across the icon column
+    /// ([`ICON_MARK`]) when the front end draws icons itself (`icons`)
+    /// and the glyph is one column wide and not an icon's private-use
+    /// character: an icon is drawn across both cells already, so a dot or
+    /// a mark lines up with the chevron above or below it.
+    #[must_use]
+    pub fn hosted(mut self, icons: bool) -> Self {
+        let mut chars = self.glyph.chars();
+        let one = match (chars.next(), chars.next()) {
+            (Some(c), None) => c.width() == Some(1) && aura_ui::icon::Icon::from_char(c).is_none(),
+            _ => false,
+        };
+        self.centred = icons && one;
+        self
+    }
+
+    /// Whether the glyph is marked to be centred ([`Self::hosted`]).
+    #[must_use]
+    pub const fn is_centred(&self) -> bool {
+        self.centred
+    }
+
+    /// The glyph's span in `style`, carrying [`ICON_MARK`] when centred.
+    fn span(self, style: Style) -> Span<'static> {
+        let style = if self.centred {
+            style.underline_color(ICON_MARK)
+        } else {
+            style
+        };
+        Span::styled(self.glyph, style)
     }
 }
 
@@ -55,9 +91,10 @@ impl StatusIcon {
 pub fn icon_lead(icon: StatusIcon, fill: Style) -> Vec<Span<'static>> {
     let icon_width = display_width(&icon.glyph);
     let icon_pad = AURA_WIDTH.saturating_sub(icon_width) + crate::design::ICON_GAP;
+    let color = icon.color;
     vec![
         Span::styled(INSET, fill),
-        Span::styled(icon.glyph, fill.fg(icon.color)),
+        icon.span(fill.fg(color)),
         Span::styled(" ".repeat(icon_pad), fill),
     ]
 }
@@ -263,7 +300,7 @@ fn indented_row<'a>(
     let icon_color = cell.icon.unwrap_or(icon.color);
     let mut spans = vec![
         indent,
-        Span::styled(icon.glyph, fill.fg(icon_color)),
+        icon.span(fill.fg(icon_color)),
         Span::styled(" ".repeat(icon_pad), fill),
     ];
     spans.extend(label_spans(label, text_width, cell, fill));

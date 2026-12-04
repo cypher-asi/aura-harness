@@ -69,8 +69,7 @@ fn test_smooth_scrolling_draws_the_chat_row_below_the_body() {
     assert_eq!(app.chat_scroll(), None, "only when the front end asks");
 
     app.set_smooth_scroll(true);
-    // Up past the blank rows kept below the last line, to a line of text.
-    let up = chat_room(&app) + 21;
+    let up = 21;
     app.scroll_chat_rows(isize::try_from(up).unwrap());
     render_buffer(&mut app, 120);
     let view = app.chat_scroll().expect("the chat is drawn");

@@ -141,10 +141,10 @@ fn a_channels_members_and_history_are_two_line_items_and_queue_four_line_ones() 
     let band = app
         .list_bands()
         .iter()
-        .find(|band| band.lead > 0)
+        .find(|band| band.heads == [0])
         .cloned()
         .expect("the target's row leads the entries' band");
-    assert_eq!((band.lead, band.tall), (ONE_LINE, FOUR_LINES));
+    assert_eq!((band.single, band.tall), (ONE_LINE, FOUR_LINES));
 }
 
 fn reply_record(seq: u64) -> crate::events::RecordSummary {

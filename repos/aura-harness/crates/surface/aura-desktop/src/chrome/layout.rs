@@ -219,7 +219,7 @@ fn bar_rect(model: &Model, bar: Rect) -> Rectangle {
 fn row(model: &Model, rect: Rectangle) -> Row {
     let cell = model.metrics.cell;
     let unit = unit(&model.metrics);
-    let height = (cell.height * 1.25).round().min(rect.height - 4.0);
+    let height = aura_ui::design::icon_button_side(cell.height).min(rect.height - 4.0);
     let margin = ((rect.height - height) / 2.0).floor();
     Row {
         unit,

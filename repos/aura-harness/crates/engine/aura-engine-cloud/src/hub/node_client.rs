@@ -489,8 +489,10 @@ pub enum RunStart {
     Busy(String),
 }
 
+mod health;
 mod over_exec;
 mod queue;
 mod unreachable;
+pub use health::NodeHealth;
 pub(crate) use unreachable::failure_text;
 pub use unreachable::{is_unreachable, READY_TIMEOUT};

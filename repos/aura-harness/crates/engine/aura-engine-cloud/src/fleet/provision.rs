@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::claim::Accept;
+use super::unkept::Unkept;
 use super::{Entry, MachineView, ProvisionRequest, VmFleet, VmState};
 
 /// What boxd says about a machine it just made, as boot facts.
@@ -124,10 +125,7 @@ impl VmFleet {
         self.check_quota(boot).await?;
         self.check_request(&request)?;
         let ledger = names::machine_ledger(&request.agent_zns);
-        let spec = self.machine_spec(&request);
-        let machine = self.create_machine(&spec, &request.origin, boot).await?;
-        self.created_row(&request.origin, &machine, &ledger);
-        self.keep_claiming(&request, &machine, &ledger);
+        let machine = self.create_kept(&request, &ledger, boot).await?;
         self.configure(&request.agent, &machine, boot).await?;
         let installed = match &request.update_to {
             Some(binary) => self.install_before_claim(&machine.name, binary, boot).await,
@@ -295,12 +293,41 @@ impl VmFleet {
         }
     }
 
+    /// Create `request`'s machine and keep it, claiming, with its row on
+    /// `ledger`. Dropped before it is kept, what boxd made is destroyed
+    /// ([`Unkept`]): nothing else would track it. A create that fails
+    /// leaves it as before.
+    async fn create_kept(
+        &self,
+        request: &ProvisionRequest,
+        ledger: &str,
+        boot: &BootReporter,
+    ) -> CloudResult<MachineInfo> {
+        let spec = self.machine_spec(request);
+        let mut unkept = Unkept::new(std::sync::Arc::clone(&self.provider));
+        let created = self
+            .create_machine(&spec, &request.origin, &mut unkept, boot)
+            .await;
+        let machine = match created {
+            Ok(machine) => machine,
+            Err(err) => {
+                unkept.disarm();
+                return Err(err);
+            }
+        };
+        self.created_row(&request.origin, &machine, ledger);
+        self.keep_claiming(request, &machine, ledger);
+        unkept.disarm();
+        Ok(machine)
+    }
+
     /// Create `spec`'s machine from `origin` as the [`BootStage::Create`]
     /// stage, showing what boxd reports about it.
     async fn create_machine(
         &self,
         spec: &NewMachine,
         origin: &MachineOrigin,
+        unkept: &mut Unkept,
         boot: &BootReporter,
     ) -> CloudResult<MachineInfo> {
         let creating = match origin {
@@ -317,7 +344,7 @@ impl VmFleet {
                         BootStage::Create,
                         creating,
                         Some(CREATE_TIMEOUT),
-                        self.provider.create(spec, origin),
+                        unkept.create(spec, origin),
                     )
                     .await?;
                 machine_facts(boot, &machine, &spec.networks);

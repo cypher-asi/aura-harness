@@ -11,6 +11,7 @@
 
 use super::agent_events::AgentUi;
 use super::cloud::MachinePlans;
+use super::factory::plan_row::with_stage;
 use super::plan_mode::{plan_view_among, plan_views};
 use super::subagents::AgentHub;
 use super::tasks::Landed;
@@ -41,7 +42,7 @@ impl LoopState<'_> {
                     .kernel_for(agent_id)
                     .map(|kernel| kernel.agent_workspace()),
             },
-            // A busy agent's turn shows its plan in the strip.
+            // A busy agent's comes from its running turn when filled.
             strip: self
                 .idle
                 .get(&agent_id)
@@ -74,7 +75,8 @@ struct SidePanels {
     /// cloud agent's tasks only
     workspace: Option<PathBuf>,
     /// Its idle session's workspace and plan, for the plan strip; `None`
-    /// leaves the strip as it is
+    /// takes them from its running turn, if any, else leaves the strip
+    /// as it is
     strip: Option<(PathBuf, Option<String>)>,
     /// A cloud agent's plans and plan strip, read on its machine
     machine_plans: Option<MachinePlans>,
@@ -104,14 +106,14 @@ impl SidePanels {
         );
     }
 
-    /// The Plans tab, and the plan strip of an idle agent.
+    /// The Plans tab, and the plan strip of an agent idle or working here.
     async fn send_plans(&self) {
         if let Some(plans) = &self.machine_plans {
             let ui = AgentUi::new(self.commands.clone(), self.agent_id);
             plans.send(&ui).await;
             return;
         }
-        let (workspace, strip) = (self.workspace.clone(), self.strip.clone());
+        let (workspace, strip) = (self.workspace.clone(), self.strip_source());
         if workspace.is_none() && strip.is_none() {
             return;
         }
@@ -133,8 +135,20 @@ impl SidePanels {
             ui.send(UiCommand::SetPlans(plans)).await;
         }
         if let Some(strip) = strip {
+            let flows = Some(&self.hub.factory_flows);
+            let strip = strip.map(|view| with_stage(flows, self.agent_id, view));
             ui.send(UiCommand::SetPlan(strip)).await;
         }
+    }
+
+    /// The workspace and plan the plan strip shows: the idle session's,
+    /// else those of the turn running here
+    /// ([`AgentHub::turn_plan`]), read now so a plan the turn wrote since
+    /// the switch counts.
+    fn strip_source(&self) -> Option<(PathBuf, Option<String>)> {
+        self.strip
+            .clone()
+            .or_else(|| self.hub.turn_plan(self.agent_id))
     }
 
     /// The Record panel, in one replace-all command: it clears the

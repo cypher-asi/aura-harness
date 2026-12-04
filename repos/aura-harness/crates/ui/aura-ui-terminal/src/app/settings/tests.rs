@@ -84,6 +84,8 @@ fn appearance_rows_flip_night_mode_and_border_lines() {
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.appearance().mode, aura_ui::ThemeMode::Day);
+    // Past the tab style row.
+    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Char(' '));
     assert!(!app.appearance().borders.left);
@@ -102,6 +104,8 @@ fn each_panel_has_a_border_row_that_flips_only_its_panel() {
         assert!(drawn.contains(panel.label()), "{panel:?} in {drawn}");
     }
     press(&mut app, KeyCode::Enter);
+    // Past the tab style row.
+    press(&mut app, KeyCode::Down);
     for panel in BorderPanel::ALL {
         press(&mut app, KeyCode::Down);
         press(&mut app, KeyCode::Char(' '));
@@ -118,13 +122,43 @@ fn each_panel_has_a_border_row_that_flips_only_its_panel() {
 }
 
 #[test]
+fn the_tab_style_row_steps_through_the_styles_both_ways() {
+    use aura_ui::TabStyle;
+
+    let (mut app, _rx) = settings_on(SettingsArea::Appearance);
+    let drawn = screen(&mut app);
+    assert!(drawn.contains("Tab style"), "{drawn}");
+    assert!(drawn.contains("Full"), "the default: {drawn}");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Down);
+    for (key, style) in [
+        (KeyCode::Enter, TabStyle::Bottom),
+        (KeyCode::Char(' '), TabStyle::Borderless),
+        (KeyCode::Right, TabStyle::Full),
+        (KeyCode::Left, TabStyle::Borderless),
+        (KeyCode::Left, TabStyle::Bottom),
+    ] {
+        press(&mut app, key);
+        assert_eq!(app.appearance().tab_style, style, "{key:?}");
+        let kept = app.take_appearance_change().expect("kept for the next run");
+        assert_eq!(kept.tab_style, style);
+    }
+    assert!(screen(&mut app).contains("Bottom border"));
+    assert_eq!(
+        app.appearance().mode,
+        aura_ui::ThemeMode::Night,
+        "mode alone"
+    );
+}
+
+#[test]
 fn the_icon_font_row_turns_on_carbons_characters_in_a_terminal() {
     let (mut app, _rx) = settings_on(SettingsArea::Appearance);
     assert!(screen(&mut app).contains("Carbon icon font"));
     assert!(!app.host_icons(), "off by default");
     press(&mut app, KeyCode::Enter);
-    // Past the four panels' border rows.
-    for _ in 0..5 {
+    // Past the tab style row and the four panels' border rows.
+    for _ in 0..6 {
         press(&mut app, KeyCode::Down);
     }
     press(&mut app, KeyCode::Char(' '));

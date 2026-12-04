@@ -85,11 +85,10 @@ impl ListPitch {
         }
     }
 
-    /// Rows of `rows` cells taken, under a one-row lead (a led band's
-    /// first row, [`ListBand::lead`], [`Self::tall`] of one row tall),
-    /// by the whole items of `item_rows` rows that fit at this pitch: at
-    /// least one item, cut to the rows under the lead, and never the
-    /// lead's row.
+    /// Rows of `rows` cells taken, under a one-row head drawn a
+    /// single-line row tall ([`Self::tall`] of one row), by the whole
+    /// items of `item_rows` rows that fit at this pitch: at least one
+    /// item, cut to the rows under the head, and never the head's row.
     #[must_use]
     pub fn fit_led(self, rows: u16, item_rows: u16) -> u16 {
         let item_rows = item_rows.max(1);
@@ -118,10 +117,15 @@ pub struct ListBand {
     pub shown: u16,
     /// Pixels each of those rows is painted
     pub tall: u16,
-    /// Pixels the first of those rows is painted instead, when the band
-    /// is led by a row of its own height (a list's head row over items
-    /// of another height); `0` when every row is [`Self::tall`]
-    pub lead: u16,
+    /// Pixels a single-line row is painted: a heading's line and the
+    /// pinned row's, whatever the items' lines are
+    pub single: u16,
+    /// The band's drawn rows, from its top, that hold a heading's title,
+    /// in order: drawn [`Self::single`] tall
+    pub heads: Vec<u16>,
+    /// The grid row under the band holds the list's pinned item ("+ New
+    /// channel"), drawn [`Self::single`] tall with the band's rows
+    pub pinned: bool,
     /// The band's cells as the panels drew them, row after row
     cells: Vec<Cell>,
     /// Spans drawn over the band later, by grid row
@@ -139,17 +143,19 @@ impl ListBand {
             rows,
             shown,
             tall,
-            lead: 0,
+            single: tall,
+            heads: Vec::new(),
+            pinned: false,
             cells: Vec::new(),
             covered: Vec::new(),
         }
     }
 
-    /// The same band, its first row painted `lead` pixels.
+    /// The grid rows the band keeps a copy of: its own, and the pinned
+    /// row under them when it has one.
     #[must_use]
-    pub const fn with_lead(mut self, lead: u16) -> Self {
-        self.lead = lead;
-        self
+    pub fn kept_rows(&self) -> Range<u16> {
+        self.rows.start..self.rows.end.saturating_add(u16::from(self.pinned))
     }
 
     /// The band's row `y` (a grid row) as the panels drew it, across
@@ -200,7 +206,8 @@ impl ListBand {
     /// `y` as an index into the copied cells, when the band has that row.
     fn row_index(&self, y: u16) -> Option<usize> {
         let index = usize::from(y.checked_sub(self.rows.start)?);
-        (index < usize::from(self.rows.end.saturating_sub(self.rows.start))).then_some(index)
+        let kept = self.kept_rows();
+        (index < usize::from(kept.end.saturating_sub(kept.start))).then_some(index)
     }
 
     /// The copied cell at column `x` of row `index`.
@@ -215,7 +222,7 @@ impl ListBand {
     /// Copy the band's cells from `buffer`, as the panels drew them.
     pub fn capture(&mut self, buffer: &Buffer) {
         self.cells.clear();
-        for y in self.rows.clone() {
+        for y in self.kept_rows() {
             for x in self.columns.clone() {
                 self.cells
                     .push(buffer.cell((x, y)).cloned().unwrap_or_default());
@@ -228,7 +235,7 @@ impl ListBand {
     pub fn cover(&mut self, buffer: &Buffer) {
         self.covered.clear();
         let width = usize::from(self.columns.end - self.columns.start);
-        for (index, y) in self.rows.clone().enumerate() {
+        for (index, y) in self.kept_rows().enumerate() {
             let mut run: Option<u16> = None;
             for (at, x) in self.columns.clone().enumerate() {
                 let copied = self.cells.get(index * width + at);
@@ -257,7 +264,8 @@ impl ListBand {
         if start >= end {
             return;
         }
-        for y in area.y.max(self.rows.start)..area.bottom().min(self.rows.end) {
+        let kept = self.kept_rows();
+        for y in area.y.max(kept.start)..area.bottom().min(kept.end) {
             let (mut from, mut to) = (start, end);
             self.covered.retain(|(row, span)| {
                 let meets = *row == y && span.start <= to && from <= span.end;
@@ -306,6 +314,9 @@ impl App {
         }
         let shown = pitch.fit(rows.height, item_rows);
         self.push_band(panel, rows, (shown, pitch.tall(item_rows)));
+        if let Some(band) = self.panels.list_bands.bands.last_mut() {
+            band.single = pitch.tall(1);
+        }
         Rect {
             height: shown,
             ..rows
@@ -315,16 +326,18 @@ impl App {
     /// The rows of a list led by a one-row head, in `panel`: `rows`' first
     /// row is the head's, and the list of items `item_rows` rows tall each
     /// draws in the rows returned, the whole items that fit under it at
-    /// the list pitch. At a taller pitch head and items are one band, the
-    /// head painted as a single-line list row ([`ListBand::lead`]) and the
-    /// first item right under it, whatever the grid's rows.
+    /// the list pitch. At a taller pitch head and items are one band whose
+    /// first row is a heading's ([`ListBand::heads`]), drawn a single-line
+    /// row tall, and the first item right under it, whatever the grid's
+    /// rows.
     pub(crate) fn list_items_led(&mut self, panel: Rect, rows: Rect, item_rows: u16) -> Rect {
         let pitch = self.panels.list_bands.pitch;
         let shown = pitch.fit_led(rows.height, item_rows);
         if pitch.is_tall() && rows.height > 0 {
             self.push_band(panel, rows, (shown + 1, pitch.tall(item_rows)));
             if let Some(band) = self.panels.list_bands.bands.last_mut() {
-                band.lead = pitch.tall(1);
+                band.single = pitch.tall(1);
+                band.heads = vec![0];
             }
         }
         Rect {
@@ -332,6 +345,25 @@ impl App {
             height: shown,
             ..rows
         }
+    }
+
+    /// Tell the band of the list drawn in `rows` which of its drawn rows
+    /// hold a heading's title (`heads`, from its top) and whether the
+    /// list's pinned item is on the row right under it (`pinned`), so a
+    /// front end draws those a single-line row tall. Without a band, as in
+    /// a terminal, nothing changes.
+    pub(crate) fn shape_list_band(&mut self, rows: Rect, heads: Vec<u16>, pinned: Option<Rect>) {
+        let band = self
+            .panels
+            .list_bands
+            .bands
+            .iter_mut()
+            .find(|band| band.rows.start == rows.y && band.columns.contains(&rows.x));
+        let Some(band) = band else {
+            return;
+        };
+        band.heads = heads.into_iter().filter(|&k| k < band.shown).collect();
+        band.pinned = pinned.is_some_and(|row| row.height > 0 && row.y == band.rows.end);
     }
 
     /// At a taller pitch, record the `rows` an info document in `panel`

@@ -64,6 +64,10 @@ pub(super) async fn run_agent_turn(
         limits,
         recorder,
     } = controls;
+    // This run works on the session's plan, until it writes another.
+    if let Some(hub) = session.hub.hub() {
+        hub.set_turn_plan(session.agent_id(), session.active_plan.clone());
+    }
     let (agent_event_tx, agent_event_rx) = tokio::sync::mpsc::channel::<AgentLoopEvent>(1024);
     // A timeout or cost stop ends the turn without it counting as
     // cancelled by the user.

@@ -171,7 +171,7 @@ fn buttons(actions: &[HostAction], hovered: Option<usize>) -> Vec<(&'static str,
 
 /// The merge queue runners' rows, under their own heading, in the list
 /// rows the PROJECT hosts use: the repository, then its machine, size,
-/// state and costs.
+/// state, build and costs.
 fn runner_lines(info: &mut Info, runners: &[crate::host::RunnerRow]) {
     if runners.is_empty() {
         return;
@@ -183,8 +183,13 @@ fn runner_lines(info: &mut Info, runners: &[crate::host::RunnerRow]) {
         } else {
             format!("{} · ", row.machine)
         };
+        let build = if row.build.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", row.build)
+        };
         let detail = format!(
-            "{machine}{} · {} · {} · {}",
+            "{machine}{} · {}{build} · {} · {}",
             row.size, row.state, row.per_hour, row.today
         );
         info.item(&row.repo, Some(&detail));
