@@ -2,6 +2,7 @@
 //! the doc.
 
 use super::{BlockSource, DocBuilder};
+use crate::app::CodeCopyHit;
 use crate::components::Message;
 use crate::events::ChannelPostView;
 use crate::renderer::chat_lines::timeline::{block_runs, interleave_posts, post_message};
@@ -47,9 +48,16 @@ impl ChatLineCache {
                 header: header.or(author),
                 meta: place.meta.and_then(meta_text),
                 rows: &laid.lines,
+                copies: &laid.codes,
             })
         });
         builder.build(sources, theme, &self.codes)
+    }
+
+    /// The copy buttons drawn in block `key` as last laid out, `line`
+    /// counted from its first row.
+    pub(crate) fn copies_of(&self, key: u64) -> &[CodeCopyHit] {
+        self.entries.get(&key).map_or(&[], |block| &block.codes)
     }
 
     /// The block at `row` of the chat as last laid out, how many of its

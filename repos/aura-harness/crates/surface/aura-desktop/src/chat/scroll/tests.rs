@@ -13,6 +13,7 @@ fn chat_of(roles: &[BlockRole], anchor: Option<ChatAnchor>) -> HostedChat {
                 role: *role,
                 elements: Vec::new(),
                 links: Vec::new(),
+                copies: Vec::new(),
             })
         })
         .collect();
@@ -27,6 +28,7 @@ fn chat_of(roles: &[BlockRole], anchor: Option<ChatAnchor>) -> HostedChat {
         tail: Vec::new(),
         flash: None,
         copied: None,
+        copied_row: None,
     }
 }
 

@@ -153,3 +153,6 @@ pub(super) const TRASH_CAN: &[&str] = &[
     "M4,6V8H6V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V8h2V6ZM8,28V8H24V28Z",
     "M12 2H20V4H12z",
 ];
+/// Carbon's `checkmark`.
+pub(super) const CHECKMARK: &[&str] =
+    &["M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z"];

@@ -221,7 +221,7 @@ and files only by the same safe rules as links.
 | `index` | heights of all blocks as a prefix sum, so the blocks on screen are found by a search; blocks not yet laid out use an estimate, corrected without moving what is on screen |
 | `paint` | quads for the blocks on screen into `Layers`, clipped to the body; code boxes, the user band, quote bars, table rules |
 | `scroll` | pixel scroll anchored to a block, following the tail while at the bottom, wheel and touchpad eased with `glide`'s constants |
-| `hits` | the pointer on a link, copy button, toggle, attachment or header |
+| `hits` | the pointer on a link, copy button, toggle, attachment or header; a copy button drawn in a block's rows (`ChatBlock::copies`, a boot console's header) is its own spot and takes the click before the row's fold |
 | `select` | selection between two text positions (block, element, byte), drawn as rectangles, copied from the model |
 | `attach` | attachments as one look in messages and in the input: an image as a rounded thumbnail, a file as a card with an icon, name and size; thumbnails decoded off the window thread into a second texture, kept by id and size |
 | `input` (later) | the input box drawn from `InputView`: the `+` button at its left, the chips row, the text with an IME preedit, the stop button |

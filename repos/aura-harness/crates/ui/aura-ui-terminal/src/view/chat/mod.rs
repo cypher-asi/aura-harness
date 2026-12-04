@@ -45,6 +45,35 @@ pub struct ChatBlock {
     pub elements: Vec<Element>,
     /// Where the block's links go, by the number its spans carry
     pub links: Vec<Arc<str>>,
+    /// The copy buttons the terminal drew in the block's rows, such as a
+    /// boot console's on its header: empty unless it is
+    /// [`BlockRole::Rows`]. A click on one asks [`ChatAction::CopyRow`]
+    /// by its index here, never the row's fold.
+    pub copies: Vec<RowCopy>,
+}
+
+/// A copy button drawn in a block's [`Element::Mono`] rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowCopy {
+    /// The row it is on, from the block's first
+    pub row: usize,
+    /// Its first cell, from the rows' left
+    pub column: u16,
+    /// Cells it takes
+    pub width: u16,
+}
+
+/// A row copy button that copied a moment ago, for
+/// `design::COPIED_FLASH` after the click.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowCopied {
+    /// The block it is in
+    pub block: u64,
+    /// Its index in the block's [`ChatBlock::copies`]
+    pub index: usize,
+    /// The button as the grid draws it once copied, in its cells: the
+    /// check mark and `Copied` in the accent
+    pub button: Line<'static>,
 }
 
 /// Who a block is from, which decides how it is set off.
@@ -227,6 +256,9 @@ pub struct HostedChat {
     /// `design::COPIED_FLASH` after the click: its block and the element
     /// in it
     pub copied: Option<(u64, usize)>,
+    /// The row copy button that shows it copied, for
+    /// `design::COPIED_FLASH` after the click
+    pub copied_row: Option<RowCopied>,
 }
 
 /// Where the chat is scrolled to: a block and a distance into it.
@@ -262,6 +294,9 @@ pub enum ChatAction {
     OpenLink { block: u64, link: usize },
     /// Copy the code block that is element `element` of block `block`
     CopyCode { block: u64, element: usize },
+    /// Copy what copy button `index` of block `block`'s
+    /// [`ChatBlock::copies`] copies, as the grid's button there does
+    CopyRow { block: u64, index: usize },
     /// Open or close the steps of block `block`
     ToggleGroup { block: u64 },
     /// Open attachment `index` of block `block`: an image in the app's

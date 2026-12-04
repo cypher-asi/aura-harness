@@ -21,6 +21,7 @@ mod list_folds;
 mod lists;
 mod menus;
 mod native_chat;
+mod native_copy;
 mod native_edges;
 mod native_follow;
 mod native_hover;

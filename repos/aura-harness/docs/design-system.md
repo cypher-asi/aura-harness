@@ -95,7 +95,9 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   itself keeps the mark with `Button::marked`.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
   `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
-  reads `⧉`, then `✓`. Both states take the same columns. The app side
+  reads `⧉`, then `✓`. The check is `Icon::Checkmark`, Carbon's
+  `checkmark` where the front end draws icons and `✓` in a terminal.
+  Both states take the same columns. The app side
   is `ui/aura-ui-terminal/src/app/copy_buttons.rs`: a panel records each
   button it draws (`App::add_copy_button`), a press on one is taken
   before anything else in the panel (`mouse.rs`, `press_panel`), the
@@ -161,8 +163,9 @@ These were open questions, settled here. Change them here first.
   one row tall.
 - A copy button keeps its width in both states. The copied state lasts
   2 s and is drawn in the accent.
-- The copied mark is the `✓` glyph, not a new Carbon icon, which would
-  need regenerated icon data.
+- The copied mark is Carbon's `checkmark` (`Icon::Checkmark`, U+10F023),
+  drawn wherever the front end draws icons; a terminal shows its
+  fallback, `✓`, so its text and widths are unchanged.
 - INFO's copy buttons (CHANNEL copies the `#slug`, PROJECT the folder
   when there is one) are always shown, not only on hover, so the button
   does not flicker as the pointer moves onto it.
@@ -211,7 +214,7 @@ These were open questions, settled here. Change them here first.
   `icon_color`: no left chevron is among the icons, and adding one means
   regenerating icon data.
 - TASKS' marks (`☐`, `⊘`, `✓`) and the PROCESSES status glyphs stay
-  glyphs, the gray ones in `icon_color`, as the copied check does.
+  glyphs, the gray ones in `icon_color`.
 - The footer's placement switch (`host_tab::split_footer`) is chrome with
   its own sweep, so it stays as it is; the header and chrome rollout owns
   it.
@@ -226,8 +229,17 @@ These were open questions, settled here. Change them here first.
   copies is not cloned every frame. `drop_covered_code_copies` compares
   the drawn text with the state it painted.
 - The desktop native chat's code copy button stays an icon. A click
-  covers it with the code box's shade and `✓` in the accent until
-  `COPIED_FLASH` passes (`HostedChat::copied`, `CopyKey::NativeCode`).
+  covers it with the code box's shade and Carbon's check mark in the
+  accent until `COPIED_FLASH` passes (`HostedChat::copied`,
+  `CopyKey::NativeCode`).
+- A copy button the grid draws in a block's rows (a boot console's on
+  its header) is handed to the native chat with the block
+  (`ChatBlock::copies`, from the chat's `CodeCopyHit`s). It is its own
+  spot, matched before the row's fold toggle, so a click copies
+  (`ChatAction::CopyRow`, `CopyKey::NativeRow`) and never folds the row;
+  the rest of the row still folds it. Until `COPIED_FLASH` passes the
+  desktop paints the grid's copied button over its cells
+  (`HostedChat::copied_row`).
 - Every fold chevron in the chat column is `IconView::chevron`, the
   front end's Carbon chevron where it draws icons: step groups and steps,
   boot consoles, the LOG tab's rows, the flow canvas and timeline, the

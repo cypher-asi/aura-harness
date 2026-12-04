@@ -239,3 +239,14 @@ fn the_queue_icons_are_appended_after_the_laptop_one_column_wide() {
     }
     assert_ne!(Icon::Pause.segments(), Icon::Stop.segments());
 }
+
+#[test]
+fn the_check_mark_is_appended_after_the_trash_can_one_column_wide() {
+    let check = Icon::Checkmark;
+    assert_eq!(u32::from(check.codepoint()), 0x10_F023);
+    assert_eq!(check.fallback(), "✓");
+    assert_eq!(check.hosted().chars().count(), 1);
+    assert_eq!(check.carbon_name(), "checkmark");
+    assert!(!check.segments().is_empty());
+    assert_eq!(Icon::ALL.last(), Some(&check));
+}
