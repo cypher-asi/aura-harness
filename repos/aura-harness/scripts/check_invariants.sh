@@ -187,10 +187,47 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     landing pushes in a worktree of its own: fetch into private refs,
 #     rebase, non-forced push of the checked result to the target branch.
 #     Closed subcommand allowlist; declared exception in docs/invariants.md.
+#   * `crates/surface/aura-app/build.rs` — the build script stamps the
+#     binary with the commit it is built from (`AURA_GIT_SHA`): `rev-parse
+#     --short=12 HEAD`, `symbolic-ref -q HEAD` and `rev-parse --git-path`
+#     to watch HEAD for rebuilds. It runs in cargo at compile time, where
+#     no agent can reach it, and only reads. Exactly this file (not build
+#     scripts in general; `automaton/build.rs` is runtime code), its calls
+#     pinned by the check after this band. Declared in docs/invariants.md.
 #   * Test files.
 run_band "§1" "Command::new(\"git\") outside the GitExecutor / declared exceptions" \
     'Command::new\("git"\)' \
-    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+
+# §1 — aura-app's build script reads git and nothing else. It holds one
+# `Command::new("git")`, inside its `git` helper, which takes its arguments
+# only as a parameter; no literal `.arg(` / `.args([` may run git another
+# way. Each `git(&[...])` call is one of the three read-only forms its row
+# in docs/invariants.md lists. The arguments are pinned, not just the
+# subcommand: `symbolic-ref` with a second argument would rewrite HEAD.
+build_file='crates/surface/aura-app/build.rs'
+# Counting the `"git"` literal, not just `Command::new("git")`, also catches
+# a program name passed through a variable.
+build_git_count=$(rg -c '"git"' "$build_file" || true)
+if [[ "${build_git_count:-0}" != "1" || "$(rg -c 'Command::new\("git"\)' "$build_file" || true)" != "1" ]]; then
+    report "§1" "expected exactly one \"git\", in Command::new(\"git\"), found ${build_git_count:-0}" "$build_file"
+fi
+if rg -q '\.args?\(\[?\s*"' "$build_file"; then
+    report "§1" "literal git arguments outside the git(&[...]) helper calls" "$build_file"
+fi
+build_allowed='^("rev-parse", "--short=12", "HEAD"|"symbolic-ref", "-q", "HEAD"|"rev-parse", "--git-path", [a-z_]+)$'
+# Each call's arguments on one line, whitespace collapsed and any trailing
+# comma dropped, so a call rustfmt wraps reads the same.
+build_calls=$(perl -0777 -ne 'while (/\bgit\(&\[(.*?)\]/sg) { (my $a = $1) =~ s/\s+/ /g; $a =~ s/^ //; $a =~ s/,? ?$//; print "$a\n" }' "$build_file")
+if [[ -z "$build_calls" ]]; then
+    report "§1" "no git calls found to check in ${build_file}" "$build_file"
+fi
+while IFS= read -r call; do
+    [[ -z "$call" ]] && continue
+    if [[ ! "$call" =~ $build_allowed ]]; then
+        report "§1" "git ${call} is not one of the build script's read-only calls" "$build_file"
+    fi
+done <<<"$build_calls"
 
 # §1 — `sh -c` processes run only where a command is the point: the
 # command tool (`fs_tools/cmd/spawn.rs`, `confine.rs`), the verify runner,
