@@ -19,7 +19,7 @@ mod tests;
 
 pub(crate) use desk::{MachineAsk, MachineDesk};
 
-use super::coordinated_channel;
+use super::viewed_channel;
 use crate::cloud::hub::UnsavedWork;
 use crate::event_loop::subagents::{lock, AgentHub};
 use crate::event_loop::HubLink;
@@ -100,9 +100,7 @@ async fn scope(
     let (Some(caller), Some(hub)) = (ctx.caller_agent_id, link.hub()) else {
         return Err(refused());
     };
-    let channel = coordinated_channel(&hub, caller)
-        .await
-        .ok_or_else(refused)?;
+    let channel = viewed_channel(&hub, caller).await.ok_or_else(refused)?;
     Ok((hub, caller, channel))
 }
 

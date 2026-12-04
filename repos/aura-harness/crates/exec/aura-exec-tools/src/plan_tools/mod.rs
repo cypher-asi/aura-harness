@@ -247,6 +247,7 @@ pub fn todo_items(plan: &PlanFile) -> Vec<TodoItem> {
             proof: None,
             needs_user: None,
             after: None,
+            paths: Vec::new(),
         })
         .collect()
 }

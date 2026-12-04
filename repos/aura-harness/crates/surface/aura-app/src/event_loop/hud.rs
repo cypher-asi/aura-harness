@@ -253,6 +253,7 @@ mod tests {
             proof: None,
             needs_user: None,
             after: None,
+            paths: Vec::new(),
         };
         let views = todo_views(&[item(TodoStatus::InProgress), item(TodoStatus::Cancelled)]);
         assert_eq!(views[0].state, TodoState::InProgress);

@@ -18,6 +18,7 @@ mod lease;
 mod lease_push;
 mod live_feed;
 mod overlap;
+mod pipeline;
 mod pull_requests;
 mod push_auth;
 mod reproducible_landing;

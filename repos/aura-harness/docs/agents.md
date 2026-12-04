@@ -32,6 +32,46 @@ The coordinator's rules route 3D work to them, and split a job that spans severa
 - GPU renders on RunPod use the project's RunPod integration and stay within its spending
   limits (`docs/integrations.md`).
 
+## Leads
+
+A coordinator follows at most a few dozen members well: each one is a line of its turn's
+`<members_now>` and a report in its inbox. `lead` lets a channel grow past that. The
+coordinator `assign`s a large part of the work (a crate, a module, a feature area, named by
+its paths) to a new member started from `lead`, and the lead runs that part with members of
+its own, as a coordinator does: with `assign`, its own todos and `<open_todos>`, and its
+own `<members_now>`.
+
+- **Who answers to whom.** A member's row in the channel names the agent that started it
+  (`parent`). A member started by a lead answers to the lead, any other to the coordinator
+  (`channels::Teams`). Its reports, its holds and stuck commands go to that boss, its
+  `<channel>` block names the boss as its coordinator, and it reaches only the boss and the
+  members beside it. A coordinator or a lead assigns to, and reaches, only the members it
+  runs, so neither can hand work to the other's.
+- **What the coordinator sees.** One line per member it runs. A lead's line says how many
+  work under it and how many of them are working (`LEA1 (lead): working on "Backend",
+  leads 24 member(s), 9 working`), so a channel of a thousand members still takes a
+  coordinator a few dozen lines.
+- **What a lead can do.** The coordinator's tools for its own members (`LEAD_TOOLS`), and
+  reads of the channel's merge queue and tasks; the queue's entries and the user's checkout
+  stay with the coordinator. A lead runs on the hub, with no checkout of its own, whatever
+  the channel's placement, since it only runs members. It is never offered to `task`, and
+  can't be started on its own.
+- **How a lead reports.** Its first turn's last words answer the assignment, so it says
+  there what it started. Once its whole part has landed it sends the coordinator one report
+  with `send_to_agent`, rather than relaying each member's.
+
+The coordinator's rules have it split work of more than about eight independent pieces
+into leads, each running up to about thirty members.
+
+### Todos that name their paths
+
+A todo can list the files or folders it changes (`paths` in `todo_write`; a trailing `/**`
+or a glob stands for its folder). A todo whose paths overlap those of a todo in progress
+waits for it: it isn't startable, and `<open_todos>` marks it `waits: <id> changes the same
+paths` instead of `nobody on it`, so the coordinator doesn't start two members on the same
+files and leave the merge queue a conflict. The coordinator's and leads' rules ask for
+`paths` on every todo.
+
 ## Built-in skills
 
 The skills the built-in agents use live in `crates/engine/aura-engine-registry/skills/`,

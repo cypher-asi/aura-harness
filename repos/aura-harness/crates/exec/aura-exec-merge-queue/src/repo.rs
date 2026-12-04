@@ -93,6 +93,20 @@ impl RepoPaths {
         self.work.join("check.log")
     }
 
+    /// Check worker `k`'s worktree (1 and up; worker 0 is
+    /// [`Self::worktree`]), which checks a later batch of a pipeline
+    /// ([`crate::batch`], "Pipelines").
+    #[must_use]
+    pub fn worker(&self, k: usize) -> PathBuf {
+        self.work.join(format!("worker-{k}"))
+    }
+
+    /// Where check worker `k`'s output goes.
+    #[must_use]
+    pub fn worker_log(&self, k: usize) -> PathBuf {
+        self.work.join(format!("worker-{k}.check.log"))
+    }
+
     /// Where each run's whole log is kept ([`crate::live::RunLogs`]).
     #[must_use]
     pub fn run_logs(&self) -> crate::live::RunLogs {

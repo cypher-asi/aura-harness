@@ -12,7 +12,6 @@
 //! put, so the provider's prompt cache still covers it.
 
 use super::chat::DIGEST_HEADER;
-use super::is_coordinator;
 use aura_model::{ContentBlock, Message, Role};
 
 /// Exchanges kept verbatim. An exchange is a user prompt and everything
@@ -31,11 +30,12 @@ const EARLIER_OPEN: &str = "<earlier>\n";
 const EARLIER_CLOSE: &str = "</earlier>";
 
 /// Replace `messages` with the coordinator's working set when
-/// `definition` is the channel coordinator. Any other agent's transcript
+/// `definition` is the channel coordinator or a lead, which run members
+/// the same way ([`super::runs_members`]). Any other agent's transcript
 /// is left as it is. The chat and the record are not inputs: they keep
 /// the full transcript on their own.
 pub(crate) fn prepare_model_context(definition: Option<&str>, messages: &mut Vec<Message>) {
-    if is_coordinator(definition) {
+    if super::runs_members(definition) {
         slim(messages);
     }
 }
