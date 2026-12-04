@@ -251,8 +251,13 @@ fn test_a_running_merges_detail_says_where_and_when_it_was_last_heard() {
     open_entry(&mut app, "lexer");
     let rows = render_rows_sized(&mut app, 140, TALL);
     assert!(rows[line_with(&rows, "Where")].contains("aura-queue-8ca3"));
+    // The view reads the clock again as it draws, so a second may tick
+    // between setting `heard` and drawing it.
+    let heard = &rows[line_with(&rows, "Heard ")];
     assert!(
-        rows[line_with(&rows, "Heard ")].contains("40 s ago"),
+        ["40 s ago", "41 s ago", "42 s ago"]
+            .iter()
+            .any(|ago| heard.contains(ago)),
         "{rows:#?}"
     );
     let runner = line_with(&rows, "Runner");

@@ -383,10 +383,12 @@ fn an_opened_history_lists_its_items_even_under_four_open_ones() {
     assert!(open[at + 1].contains("│ ●  Step 0 "), "{}", open.join("\n"));
     assert!(open[at + 2].contains("RUS3 · done"), "{:?}", open[at + 2]);
     assert!(open[at + 3].contains("●  Step 1 "), "{:?}", open[at + 3]);
+    let (head, head_row) = header(&open).expect("header");
     assert!(
-        row_with(&open, " more").is_none(),
-        "the wheel reaches the rest"
+        head_row.contains("+4 more"),
+        "the open items scrolled above are counted: {head_row:?}"
     );
+    assert!(head < at);
     let x = open[at].chars().position(|c| c == '▾').unwrap();
 
     // The wheel over the rows scrolls them, two items down.

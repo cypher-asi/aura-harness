@@ -5,12 +5,14 @@
 //! The document (the head) is short and laid out whole. The output (the
 //! body) is held by the run itself: its row counts come from the
 //! [`OutputRows`] kept between frames, and its lines are wrapped and
-//! styled only when they are on screen.
+//! styled only when they are on screen. Each line is counted and drawn
+//! as it is shown (`run_output::shown_text`), so the kept counts always
+//! match the rows drawn.
 
 use super::super::wrap::{hang_row_count, hang_wrap, lead_row_count, lead_rows};
 use crate::app::OutputRows;
 use crate::events::RunOutputView;
-use ratatui::style::Style;
+use crate::renderer::run_output::{shown_text, styled, OutputLook};
 use ratatui::text::Line;
 
 /// Columns a run's output line is indented by, as a document's section
@@ -20,7 +22,7 @@ const OUTPUT_LEAD: usize = 2;
 /// Rows a whole line of a run's output takes in a view `width` wide:
 /// what [`OutputRows`] counts.
 pub(in crate::renderer::detail) fn output_line_rows(line: &str, width: usize) -> usize {
-    lead_row_count(line, OUTPUT_LEAD, width)
+    lead_row_count(&shown_text(line), OUTPUT_LEAD, width)
 }
 
 /// A document, then a run's output.
@@ -38,7 +40,8 @@ pub(in crate::renderer::detail) struct RunBody<'a> {
     pub rows: &'a OutputRows,
     /// The run's first line shown; those before are left out
     pub from: usize,
-    pub style: Style,
+    /// How its lines read
+    pub look: OutputLook,
 }
 
 impl RunBody<'_> {
@@ -72,7 +75,7 @@ impl RunBody<'_> {
     /// Its line `index`, laid out in rows.
     fn lay_out<'a>(&self, index: usize, width: usize) -> Vec<Line<'a>> {
         let text = self.run.line(self.from + index).unwrap_or_default();
-        lead_rows(&text, OUTPUT_LEAD, width, self.style)
+        lead_rows(styled(&shown_text(&text), self.look), OUTPUT_LEAD, width)
     }
 }
 

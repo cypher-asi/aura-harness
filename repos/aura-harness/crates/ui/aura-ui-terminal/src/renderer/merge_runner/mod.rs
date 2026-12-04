@@ -32,13 +32,13 @@ mod recent;
 
 use super::channel_queue::{live_section, state_dot, title};
 use super::header::HeaderInfo;
+use super::run_output::{shown_text, styled, OutputLook};
 use crate::app::RunnerPanel;
 use crate::components::{Info, Value};
 use crate::events::{
     pr_number, MergeEntryView, MergeQueueView, MergeStateView, ProgrammedAgent, RunOutputView,
 };
 use crate::{App, Theme};
-use ratatui::style::Style;
 use ratatui::text::Line;
 
 /// Lines of a finished run's output the panel shows.
@@ -239,8 +239,8 @@ pub(super) fn output_lines(
     let (Some(run), Some(from)) = (output, output_heading(info, output, running, most)) else {
         return;
     };
-    let style = Style::default().fg(theme.colors.muted);
-    let lines = (run.shown().skip(from)).map(|line| Line::styled(line.into_owned(), style));
+    let look = OutputLook::of(theme);
+    let lines = (run.shown().skip(from)).map(|line| Line::from(styled(&shown_text(&line), look)));
     info.indented(lines.collect::<Vec<_>>());
 }
 

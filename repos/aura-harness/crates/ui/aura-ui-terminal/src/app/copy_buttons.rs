@@ -33,6 +33,9 @@ pub(crate) enum CopyKey {
     ChannelInfo(InfoSection),
     /// The LOG tab's, which copies the whole run log
     RunLog,
+    /// The one on the `OUTPUT` heading of a merge over the chat, which
+    /// copies its run's output as it came, built when pressed
+    RunOutput,
     /// A code block's or a boot console's in the chat, by the chat line
     /// it is drawn on
     ChatCode(usize),
@@ -52,7 +55,8 @@ pub(crate) struct CopySpot {
     pub area: Rect,
     /// Which button it is
     pub key: CopyKey,
-    /// What it copies
+    /// What it copies; for [`CopyKey::RunOutput`], whose text is too
+    /// long to build each frame, nothing until it is pressed
     pub text: String,
     /// What that is, for the notice once it is copied
     pub what: &'static str,
@@ -120,7 +124,14 @@ impl App {
         let Some(spot) = self.copy_button_at(column, row).cloned() else {
             return false;
         };
-        self.select.copy_pending_text = Some(spot.text);
+        let text = match spot.key {
+            CopyKey::RunOutput => self.merge_entry_output_text(),
+            _ => Some(spot.text),
+        };
+        let Some(text) = text else {
+            return true;
+        };
+        self.select.copy_pending_text = Some(text);
         self.select.copy_label = Some(spot.what.to_owned());
         self.stamp_copied(spot.key);
         true

@@ -33,7 +33,7 @@ pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
 /// it waits on them.
 fn shown_content(todo: &TodoItem) -> String {
     match todo.needs_user.as_deref().filter(|_| todo.status.is_open()) {
-        Some(what) => format!("{} (needs you: {what})", todo.content),
+        Some(what) => TodoView::needs_you_content(&todo.content, what),
         None => todo.content.clone(),
     }
 }

@@ -23,15 +23,18 @@
 //! its bottom, as the merge runner's panel does; scrolled up it stays
 //! put and its footer says how much is below.
 
+use super::output_copy;
 use super::source::{last_page_start, output_line_rows, RunBody, RunSource, Source};
 use super::{draw_frame, status_info, Drawn};
 use crate::app::{EntryPanel, OutputRows, RowsKey};
+use crate::components::CopyButton;
 use crate::components::Info;
 use crate::components::Value;
 use crate::events::{MergeStateView, RunOutputView};
 use crate::renderer::channel_queue::{entry_doc, link_areas, state_dot, title};
 use crate::renderer::chrome::ScrollView;
 use crate::renderer::header::HeaderInfo;
+use crate::renderer::run_output::OutputLook;
 use crate::{App, Theme};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -54,12 +57,13 @@ pub(super) fn entry_header(
     (format!("MERGE {} {}", entry.id, title(entry)), Some(info))
 }
 
-/// What a frame of the panel told the app: its links and times, and
-/// when a time next reads differently.
+/// What a frame of the panel told the app: its links and times, when a
+/// time next reads differently, and where its output's copy button went.
 type EntryMarks = (
     Vec<(usize, Rect, String)>,
     Vec<(usize, Rect)>,
     Option<Instant>,
+    Option<(Rect, CopyButton)>,
 );
 
 /// Draw the merge over `area`, the chat panel, its text in `rows`, and
@@ -81,8 +85,11 @@ pub(super) fn draw_entry(
         theme,
     );
     app.put_output_rows(output_rows);
-    let (drawn, (links, times, due)) = drawn;
+    let (drawn, (links, times, due, copy)) = drawn;
     app.set_merge_entry_marks(links, times, due);
+    if let Some((area, button)) = copy {
+        output_copy::record_button(app, area, button);
+    }
     Some(drawn)
 }
 
@@ -99,7 +106,7 @@ fn draw_shown(
     let Some(entry) = app.merge_entry_shown() else {
         let source = gone_source(panel, width, theme);
         let (drawn, _) = draw_source(frame, (area, rows, hosted), app, &source, (0, false), theme);
-        return (drawn, (Vec::new(), Vec::new(), None));
+        return (drawn, (Vec::new(), Vec::new(), None, None));
     };
     let queue = app.channel_queue(&panel.channel_id);
     let output = app
@@ -108,10 +115,8 @@ fn draw_shown(
     let doc = entry_doc(app, (queue, entry), output, width, theme);
     let body = (output.zip(doc.output_from))
         .map(|shown| run_body(shown, panel, output_rows, (width, theme)));
-    let source = Source::Run(RunSource {
-        head: doc.lines.clone(),
-        body,
-    });
+    let (head, copy) = head_with_copy(app, &doc.lines, body.is_some(), (width, theme));
+    let source = Source::Run(RunSource { head, body });
     let shape = (doc.lines.len(), entry.state == MergeStateView::Running);
     let (drawn, area_of) = draw_source(frame, (area, rows, hosted), app, &source, shape, theme);
     let links = link_areas(&doc, &area_of);
@@ -122,7 +127,37 @@ fn draw_shown(
         .filter_map(|(at, line)| Some((at, area_of(*line)?)))
         .collect();
     let due = doc.due.map(|due| Instant::now() + due);
-    (drawn, (links, times, due))
+    let copy = copy.and_then(|(line, column, button)| {
+        let row = area_of(line)?;
+        let at = |columns: usize| u16::try_from(columns).unwrap_or(u16::MAX);
+        let area = Rect {
+            x: row.x.saturating_add(at(column)),
+            width: at(button.width()),
+            ..row
+        };
+        Some((area, button))
+    });
+    (drawn, (links, times, due, copy))
+}
+
+/// The document's `lines` to draw, with the copy button after the
+/// `OUTPUT` heading, its last line, when the run has `output` to copy;
+/// and that line, the button's column on it and the button.
+fn head_with_copy(
+    app: &App,
+    lines: &[Line<'static>],
+    output: bool,
+    (width, theme): (usize, &Theme),
+) -> (Vec<Line<'static>>, Option<(usize, usize, CopyButton)>) {
+    let mut head = lines.to_vec();
+    let heading = head.len().checked_sub(1).filter(|_| output);
+    let button = output_copy::copy_button(app);
+    let copy = heading.and_then(|at| {
+        let line = head.get_mut(at)?;
+        let column = output_copy::add_button(line, button, (width, app.host_icons(), theme))?;
+        Some((at, column, button))
+    });
+    (head, copy)
 }
 
 /// What the panel says of an entry that left the queue.
@@ -155,7 +190,7 @@ fn run_body<'a>(
         run,
         rows: output_rows,
         from,
-        style: Style::default().fg(theme.colors.muted),
+        look: OutputLook::of(theme),
     }
 }
 

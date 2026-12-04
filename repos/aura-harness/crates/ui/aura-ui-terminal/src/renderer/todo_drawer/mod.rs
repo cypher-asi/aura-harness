@@ -26,18 +26,23 @@
 //! it takes, then in the second tier the agent it was given to and how
 //! that agent is doing, as a member is on the side panel ([`rows`]). Closed items only show under the
 //! "Finished to-dos" row, once it is opened. Past [`MAX_TODO_ROWS`] rows,
-//! or past the rows the screen leaves it, the items on screen start at
-//! the item in progress so it stays in view, keep the history row, and a
-//! `+N more` in the header counts the rest. A click on it (or `Alt+M`)
-//! loads the next page of items still open (`App::load_more_todos`): the
-//! drawer then lists them in order, a window of at most
+//! or past the rows the screen leaves it, the entries on screen are
+//! picked by what matters most (`rows::pick`): the item in progress so
+//! it stays in view, the history row, the items waiting on the user,
+//! then the rest, shown in list order. A `+N more` in the header counts
+//! every active entry left out, open merges included, so the rows on
+//! screen and `N` always add up to the header's `N active`. A click on
+//! it (or `Alt+M`) loads the next page of items still open
+//! (`App::load_more_todos`): the drawer then lists them in order from the
+//! first entry left out, a window of at most
 //! [`rows::MAX_LOADED_ROWS`] rows the wheel and `Alt+PgUp`/`PgDn` scroll,
 //! loading the next page as the last one loaded comes into view. The
 //! header's slot then reads `less`, centred in the cell `+N more` took so
 //! nothing beside it moves; a click on it (like `Alt+L`) goes back to the
 //! first view, `+N more` and all. A maximized drawer, which loads them
 //! itself, keeps `+N more`. An opened history starts them at its
-//! own row instead, and the wheel scrolls them from there. Only the
+//! own row instead, and the wheel scrolls them from there; `+N more`
+//! still counts the active entries scrolled out of view. Only the
 //! entries on screen are laid out.
 //!
 //! The drawer is measured in the units of the list pitch
@@ -206,7 +211,7 @@ fn forget_rows(app: &mut App) {
     app.note_todo_merge_running(false);
     let first = app.todo_history_scroll();
     app.set_todo_history_scroll(first, None);
-    app.note_todo_window((first, 0, 0));
+    app.note_todo_window((first, 0, 0, None));
 }
 
 /// Draw the rows under `header`, above `bottom`, in at most `room`
@@ -227,7 +232,12 @@ fn draw_rows(
         columns: text_room,
         pitch: DockPitch::of(app.list_pitch()),
     };
-    let rows::Fitted { shown, scrolls, .. } = rows::fit_drawer(app, &entries, (room, measure));
+    let rows::Fitted {
+        shown,
+        scrolls,
+        first_hidden,
+        ..
+    } = rows::fit_drawer(app, &entries, (room, measure));
     // An entry cut short is cut where its lines stop fitting at the pitch.
     let fits = u16::try_from(measure.pitch.lines_in(room)).unwrap_or(u16::MAX);
     let lines_bottom = bottom.min(header.y.saturating_add(1).saturating_add(fits));
@@ -255,22 +265,8 @@ fn draw_rows(
         height: bottom.saturating_sub(header.y + 1),
         ..header
     });
-    // The wheel moves on from where the window was drawn, not from past
-    // its end; a history that fits keeps its start for when it no longer
-    // does.
-    let first = if scrolls {
-        shown.first().copied().unwrap_or(0)
-    } else {
-        app.todo_history_scroll()
-    };
-    let is_open = |at: &usize| matches!(entries[*at], rows::Entry::Open(_));
-    let open = shown.iter().filter(|at| is_open(at)).count();
-    // The last open item loaded is on screen: the next page is due.
-    let at_end = shown.iter().rev().find(|at| is_open(at))
-        == (0..entries.len()).rev().find(is_open).as_ref();
-    let window_first = shown.first().copied().unwrap_or(0);
-    app.set_todo_history_scroll(first, scroll_rows);
-    app.note_todo_window((window_first, open, shown.len()));
+    let (open, at_end) = open_shown(&entries, &shown);
+    note_window(app, (&shown, open, first_hidden), scroll_rows);
     app.set_todo_item_hits(drawn.hits);
     app.note_todo_merge_running(drawn.running);
     app.set_todo_history_row(drawn.history);
@@ -279,6 +275,38 @@ fn draw_rows(
         count: drawn.y - (header.y + 1),
         history: drawn.history.map(|row| row.y - (header.y + 1)),
     }
+}
+
+/// How many of the entries `shown` of `entries` are open items, and
+/// whether the last open item loaded is among them, so the next page is
+/// due.
+fn open_shown(entries: &[rows::Entry<'_>], shown: &[usize]) -> (usize, bool) {
+    let is_open = |at: &usize| matches!(entries[*at], rows::Entry::Open(_));
+    let open = shown.iter().filter(|at| is_open(at)).count();
+    let at_end = shown.iter().rev().find(|at| is_open(at))
+        == (0..entries.len()).rev().find(is_open).as_ref();
+    (open, at_end)
+}
+
+/// Record the window `shown` drawn, the `open` items in it, the first
+/// active entry it left out, and the rows the wheel scrolls (`None`
+/// when they all fit).
+fn note_window(
+    app: &mut App,
+    (shown, open, first_hidden): (&[usize], usize, Option<usize>),
+    scroll_rows: Option<Rect>,
+) {
+    let window_first = shown.first().copied().unwrap_or(0);
+    // The wheel moves on from where the window was drawn, not from past
+    // its end; a history that fits keeps its start for when it no longer
+    // does.
+    let first = if scroll_rows.is_some() {
+        window_first
+    } else {
+        app.todo_history_scroll()
+    };
+    app.set_todo_history_scroll(first, scroll_rows);
+    app.note_todo_window((window_first, open, shown.len(), first_hidden));
 }
 
 /// Maximized, the whole list is reached by scrolling: a first page loads

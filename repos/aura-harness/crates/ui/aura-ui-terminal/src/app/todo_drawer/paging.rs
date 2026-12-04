@@ -32,6 +32,9 @@ pub(super) struct Drawn {
     pub(super) open: usize,
     /// Entries shown
     pub(super) page: usize,
+    /// The first active entry the default view left out, which `+N more`
+    /// brings into view
+    pub(super) first_hidden: Option<usize>,
 }
 
 impl App {
@@ -58,14 +61,21 @@ impl App {
         let drawn = self.todo_drawer.drawn;
         let loaded = self.todo_loaded();
         let now = loaded.unwrap_or(drawn.open);
-        if now >= total || self.todo_drawer.folded {
+        // The default view may leave out only merges, or items it skipped
+        // for ones that matter more: `+N more` still brings them in.
+        let left_out = loaded.is_none() && drawn.first_hidden.is_some();
+        if (now >= total && !left_out) || self.todo_drawer.folded {
             return false;
         }
         let default_open = match &self.todo_drawer.paging {
             Some(paging) if loaded.is_some() => paging.default_open,
             _ => {
-                // The window starts where the default view had it.
-                self.todo_drawer.history_scroll = drawn.first;
+                // The window starts where the default view had it, or
+                // above it at the first entry it left out, so what `+N
+                // more` counted comes into view.
+                self.todo_drawer.history_scroll = drawn
+                    .first_hidden
+                    .map_or(drawn.first, |hidden| hidden.min(drawn.first));
                 drawn.open
             }
         };
@@ -130,9 +140,18 @@ impl App {
     }
 
     /// Record what the drawer showed this frame: its first entry, the
-    /// open to-dos among them and how many entries.
-    pub(crate) fn note_todo_window(&mut self, (first, open, page): (usize, usize, usize)) {
-        self.todo_drawer.drawn = Drawn { first, open, page };
+    /// open to-dos among them, how many entries, and the first active
+    /// entry it left out.
+    pub(crate) fn note_todo_window(
+        &mut self,
+        (first, open, page, first_hidden): (usize, usize, usize, Option<usize>),
+    ) {
+        self.todo_drawer.drawn = Drawn {
+            first,
+            open,
+            page,
+            first_hidden,
+        };
     }
 
     /// Whether the header's `+N more` slot reads `less`: pages are loaded

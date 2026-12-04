@@ -142,7 +142,8 @@ pub(super) struct QueueDoc {
     pub times: Vec<usize>,
     pub due: Option<Duration>,
     /// For a merge in full, the first line of its run's output to show
-    /// under the document; `None` when it has none
+    /// under the document; `None` when it has none. The output's
+    /// `OUTPUT` heading is then the document's last line.
     pub output_from: Option<usize>,
 }
 

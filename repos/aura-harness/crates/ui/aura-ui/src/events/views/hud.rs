@@ -53,6 +53,10 @@ pub struct TodoView {
     pub proof: Option<TodoProof>,
 }
 
+/// What follows an open item's text while only the user can move it,
+/// before what they must do.
+const NEEDS_YOU: &str = " (needs you: ";
+
 impl TodoView {
     /// Done, with evidence: completed and proved by a landed queue entry
     /// or a report of work that needed no code. Any other closed item is
@@ -61,6 +65,21 @@ impl TodoView {
     pub fn is_done(&self) -> bool {
         self.state == TodoState::Completed
             && self.proof.as_ref().is_some_and(TodoProof::is_verified)
+    }
+
+    /// The text an open item waiting on the user shows: its `content`,
+    /// then `what` only the user can do for it. [`Self::waits_on_user`]
+    /// reads it back.
+    #[must_use]
+    pub fn needs_you_content(content: &str, what: &str) -> String {
+        format!("{content}{NEEDS_YOU}{what})")
+    }
+
+    /// Whether the item is still open and waits on the user, its text
+    /// made by [`Self::needs_you_content`].
+    #[must_use]
+    pub fn waits_on_user(&self) -> bool {
+        !self.state.is_closed() && self.content.contains(NEEDS_YOU)
     }
 }
 
@@ -139,4 +158,39 @@ pub enum InstructionStatus {
     OnRequest,
     /// Left out because the size limit was reached
     Omitted,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(content: String, state: TodoState) -> TodoView {
+        TodoView {
+            content,
+            state,
+            assignee: None,
+            task: None,
+            proof: None,
+        }
+    }
+
+    #[test]
+    fn an_open_item_needing_the_user_reads_so_and_a_closed_one_does_not() {
+        let content = TodoView::needs_you_content("Ship it", "approve the spend");
+        assert_eq!(content, "Ship it (needs you: approve the spend)");
+        for (state, waits) in [
+            (TodoState::Pending, true),
+            (TodoState::InProgress, true),
+            (TodoState::Completed, false),
+            (TodoState::Cancelled, false),
+            (TodoState::Closed, false),
+        ] {
+            assert_eq!(
+                item(content.clone(), state).waits_on_user(),
+                waits,
+                "{state:?}"
+            );
+        }
+        assert!(!item("Ship it".to_owned(), TodoState::Pending).waits_on_user());
+    }
 }

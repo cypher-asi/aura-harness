@@ -8,6 +8,7 @@
 mod file;
 mod highlight;
 mod merge_entry;
+mod output_copy;
 mod source;
 mod swarm;
 mod wrap;
