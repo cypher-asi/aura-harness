@@ -169,14 +169,6 @@ pub fn fill_placeholders(
                     ));
                 }
                 git.placeholder = Some(value);
-            } else {
-                // The claim's token files are then removed: say why, since
-                // git and `gh` fail later with no word of it. A node systemd
-                // started without the saved secret env lands here.
-                tracing::warn!(
-                    env,
-                    "The claim names a repository secret this node's environment doesn't hold; git and gh get no GitHub login"
-                );
             }
         }
     }
