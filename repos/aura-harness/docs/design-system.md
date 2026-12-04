@@ -114,10 +114,52 @@ These were open questions, settled here. Change them here first.
   QUEUE and HISTORY keep their blank row (`HeadingGap`,
   `DAY_HEADING_ROWS = 2`) until the merge-queue panel work lands. They
   are first in the rollout.
-- Code-block copy buttons (terminal `components/code_block`, desktop
-  `chat/code.rs`) keep their look until the rollout. Their hit check
-  (`drop_covered_code_copies`) compares the drawn text, so it moves with
-  them.
+- Code-block and boot-log copy buttons are `components::CODE_COPY`, a
+  labelled small `CopyButton` (`  ⧉ Copy  `, ten columns, the room
+  `✓ Copied` takes). The chat's cached lines hold it at rest; its hover
+  and copied states are painted over its cells each frame
+  (`renderer/chat_panel/copies.rs`), keyed in the copy-button registry
+  by the chat line it sits on (`CopyKey::ChatCode`), so a click shows
+  `✓ Copied` at once without laying the block out again. The chat keeps
+  its own hit list for the click (`CodeCopyHit`), as the code a button
+  copies is not cloned every frame. `drop_covered_code_copies` compares
+  the drawn text with the state it painted.
+- The desktop native chat's code copy button stays an icon. A click
+  covers it with the code box's shade and `✓` in the accent until
+  `COPIED_FLASH` passes (`HostedChat::copied`, `CopyKey::NativeCode`).
+- Every fold chevron in the chat column is `IconView::chevron`, the
+  front end's Carbon chevron where it draws icons: step groups and steps,
+  boot consoles, the LOG tab's rows, the flow canvas and timeline, the
+  graph, the to-do drawer's rows.
+- Step-group summaries (`Explored 4 files`) and the live tail stay in
+  sentence case: they read as items, not headings.
+- The list drawers' header row is a foldable `ListHeading` named TO-DO
+  or QUEUE, its counts after the name (`ListHeading::with_detail`), and
+  `+N more`, maximize and the fold toggle as small `Button`s at its right
+  end (`ListHeading::with_actions`, placed by `action_columns`). Those
+  two builders are the only additions to `ListHeading`.
+- A queued message's actions are small `Button`s; Send Now reads
+  `→ Send Now`, icon first, as every icon-and-label button does.
+- The benchmark panel keeps its tab strip, which is the tabs
+  component's (and keeps each picked tab's `✕`); only its fold toggle
+  is a `Button`. The plan bar is an item row with no heading, so it is
+  unchanged.
+- The header and chrome buttons are small, not large: a bar's cells
+  (`close_cell`, `expand_cell`, the padded `bar_end` cell) are three
+  columns, a small icon button, and a large one would take two more
+  columns per button from the tabs. The close and expand buttons beside
+  each other read `⤢  ✕`, each with its own padding. The bars the
+  terminal draws only appear where the front end draws none, so they
+  show the plain glyphs.
+- The app header's side toggle, the attach `+` and Stop keep their
+  glyphs in the columns they had; the button's padding takes the blank
+  that used to sit beside them, so each hit area grew by its padding
+  (the attach button is three columns, Stop eight). A front end that
+  draws icons still draws the `+` across its cell and the next.
+- The chat panel's view header titles (`renderer/detail/`: a process's
+  kind, a status in capitals) are a bar's title and status in the
+  status's color, not list headings, so they keep their colors.
+  `renderer/plan_doc/` draws no hand-made headings or chevrons.
 
 ## Rollout inventory
 
@@ -127,22 +169,59 @@ fold and should switch to the components above. Paths are under
 
 ### Left panel (agents panel)
 
-- `renderer/agents/projects.rs`: project rows are headers over their
-  agents but draw as items in `list_primary`, and their `+` is a bare
-  glyph. Move them to `heading_text`, and the `+` to `Button`/`IconView`.
-- `renderer/agents/mod.rs`: the panel's top tabs are already the tabs
-  component; its icon tabs (archive, plug, wrench) go to `IconView`
-  Large.
-- `renderer/agents/roster.rs`, `renderer/agents/workflows.rs`,
-  `renderer/agents/integrations.rs`,
-  `renderer/agents/integrations/vault.rs` (the pinned `‹ Vault` row),
-  `renderer/agents/archive.rs`, `renderer/agents/channels.rs` and
-  `renderer/agents/bench/`: the New rows' `+`, back marks and row
-  actions go to `Button` or `IconView`.
-- `ui/aura-ui-widgets/src/components/agent_row.rs` (`AgentButton`):
-  becomes a `Button` with `ButtonContent::Icon`.
-- `renderer/side_list.rs`, `renderer/agents/drop_marks.rs`: check the
-  row spacing against the tokens.
+Done (RUS286). Every row of the agents panel is on the components and
+tokens; `renderer/tests/left_panel_design.rs` checks the columns, sizes
+and grays.
+
+- `renderer/agents/projects.rs`: a project row stays an item, so it
+  keeps its folder, fold and drag, but its name is a heading's
+  (`ListItem::heading`, `heading_text`) at `NAME_COLUMN`. Its `+` is a
+  small `Button` (`app::project_add_button`, ending one `ROW_INSET` from
+  the border), at rest in `button_text` and lit with `button_hover`; the
+  renderer draws it and the pointer finds it by the same width.
+- `renderer/agents/mod.rs`: `row_icon` puts an `IconView` Small in the
+  icon gray in a row's icon column, `fold_icon` the fold chevron there,
+  `row_mark` a mark that is not an icon, and `new_row` the pinned
+  `+  New …` row. CHANNELS, PROJECTS, AGENTS, WORKFLOWS, BENCH and the
+  vault's `Add secret…` all use `new_row`; their `+` was the item gray
+  in four lists and a literal `+` in the vault.
+- `renderer/agents/integrations.rs`: `› Vault` is `Icon::Submenu`.
+  `renderer/agents/integrations/vault.rs`: `‹ Vault` is a mark in the
+  icon gray (see below).
+- `renderer/agents/archive.rs` and PROJECTS' agent rows: the fold
+  chevron is `Icon::FoldOpen`/`FoldClosed` in the icon column, as a
+  heading's is, so the desktop draws and turns Carbon's chevron there.
+- `ui/aura-ui-widgets/src/components/agent_row.rs`: `AgentButton::button`
+  is a small `Button` with `ButtonContent::Icon(Icon::Archive)`.
+  `agent_button_offset` and `agent_button_at` measure from its width:
+  its whole box, padding included, is the click.
+- `ui/aura-ui-terminal/src/view/item.rs`: `RowEnd::Button` ends a row in
+  a `Button`; an `ItemButton` is lit by `hovered` instead of carrying a
+  color, and `ListItem::end_color` is gone. Other rollouts can end a row
+  in a button the same way.
+- `renderer/agents/mod.rs` (the bar): the icon tabs stay on the tabs
+  component, whose padded icon cell is the `IconView` Large box (four
+  columns, a blank each side); a test pins it.
+- `renderer/side_list.rs` draws no rows of its own: lists go through
+  `list_row`, on `ROW_INSET`, `ICON_COLUMNS` and `ICON_GAP`.
+  `renderer/agents/drop_marks.rs` draws a drop under the row above the
+  edge and adds no row, as `HEADING_ROWS` asks; a unit test checks it.
+
+Decisions taken in the left panel:
+
+- The vault audit's back mark stays the `‹` glyph, drawn in the icon
+  column in `icon_color`. The icons have no back arrow, and one would
+  need new icon data, as the `✓` decision above avoids.
+- BENCH keeps its fold chevron after the name: its icon column holds the
+  benchmark's state dot.
+- AGENTS' `@` and CHANNELS' `#` stay text marks in the icon column, in
+  `muted`: they are not icons and the inventory did not list them.
+- The archive button shows the archive icon in a terminal too (`📦`, as
+  the ARCHIVE tab does), where it showed `✕`. As a small button it is
+  four columns, so it sits one column further from the name, and its
+  right padding and the time's blank leave two blanks before the time.
+- `side_list`'s `EMPTY_INDENT` (2) stays: it places an empty list's
+  message, not a row, and every side panel's empty state shares it.
 
 ### Info and side panel
 
@@ -167,34 +246,18 @@ fold and should switch to the components above. Paths are under
 
 ### Chat column
 
-- `renderer/chat_panel/rows.rs` (`highlight_copy_button`),
-  `renderer/segments.rs`, `renderer/chat_lines/codes.rs`,
-  `ui/aura-ui-widgets/src/components/code_block/` (`copy_button`),
-  `app/chat_hits.rs` and `renderer/boot/`: code and boot-log copy
-  buttons go to `CopyButton` with the copy-button registry.
-- `renderer/activity/` (`group.rs`, `mod.rs`),
-  `renderer/chat_lines/group.rs`: step groups' hand-drawn chevrons and
-  their capitals.
-- `renderer/queue_panel/`, `renderer/todo_drawer/` (`mod.rs`,
-  `rows.rs`), `renderer/list_drawer/`, `renderer/plan_bar/`,
-  `renderer/bench_panel/`: drawer headers go to `ListHeading`, their `—`,
-  `+`, maximize, edit and close glyphs to `Button`.
-- `renderer/input/draw.rs` (attach and stop buttons): `Button` or
-  `IconView` Large.
-- `renderer/run_log/rows.rs`, `renderer/flow/` (`card.rs`, `mod.rs`),
-  `renderer/flow_timeline.rs`, `renderer/graph.rs`, `renderer/detail/`,
-  `renderer/plan_doc/`, `renderer/chat_panel/live_tail.rs`: hand-drawn
-  chevrons and headers in capitals.
-- `app/chat_tabs/`: already on the tabs component.
+Done: the copy buttons, chevrons, drawer headers and their buttons, and
+the input's attach and Stop buttons are on the components above, in the
+terminal UI and the desktop native chat (see Decisions). `app/chat_tabs/`
+was already on the tabs component.
 
 ### Header and chrome
 
-- `renderer/app_header.rs`, `renderer/header/` (expand, close and scope
-  buttons), `renderer/chrome.rs`,
-  `ui/aura-ui-widgets/src/components/header.rs`: `Button` and `IconView`
-  Large.
-- `renderer/todo_drawer/mod.rs` (`maximize_button`),
-  `renderer/chat_panel/mod.rs` (`expand_button`): `Button`.
+Done: the panel header's expand, restore, close and scope buttons, the
+chat bar's expand button, the to-do drawer's maximize, the app header's
+side-panel toggle and the input's attach and Stop buttons are `Button`s
+(see Decisions). `renderer/chrome.rs` and aura-ui-widgets'
+`components/header.rs` draw no icon buttons, so they are unchanged.
 
 ### Settings, Home and Profile
 
@@ -219,9 +282,8 @@ panels are under the other sections.
 
 ### Desktop
 
-- `surface/aura-desktop/src/chat/code.rs`: the native chat's copy button
-  should take `CopyButton`'s behavior (immediate check, revert after
-  `COPIED_FLASH`).
+- `surface/aura-desktop/src/chat/code.rs`: done, the native chat's copy
+  button shows `✓` at once and reverts after `COPIED_FLASH`.
 - `surface/aura-desktop/src/chrome/tabs/`, `tab_bar.rs`: the tab swipe
   should use the design motion.
 - `surface/aura-desktop/src/chat/fold.rs`: already on `FOLD` and

@@ -3,29 +3,35 @@
 //! over the list of the app in front and nothing else, one module per
 //! app.
 //!
-//! Every app lays its rows out alike, so names line up from one app to
-//! the next (drawn here without the row's inset):
+//! Every app lays its rows out alike, on the design system's columns
+//! (`crate::design`), so names line up from one app to the next (drawn
+//! here without the row's inset):
 //!
 //! ```text
-//! TODAY
-//! ▾  name  detail                   5m
-//!    ├── name                       2m
-//!    └── name                       2d
+//! 🗁  WEBSITE                    +
+//! ▾  name  detail               5m
+//!    ├── name                   2m
+//!    └── name                   2d
 //! +  New …
 //! ```
 //!
-//! - The row's inset, the icon column (as wide as the aura ring), a space,
-//!   then the name.
+//! - The row's inset (`ROW_INSET`), the icon column (`ICON_COLUMNS`), a
+//!   space (`ICON_GAP`), then the name at `NAME_COLUMN`.
 //! - The icon column holds one thing: the spinner while the row, or a row
-//!   folded under it, works; else `▸` over the rows it folds, `▾` once
-//!   they show; else the app's mark (`#`, `@`, a folder, `+`); else
-//!   nothing.
+//!   folded under it, works; else the fold chevron over the rows it folds
+//!   (`Icon::FoldClosed`, `Icon::FoldOpen`); else the app's mark (`#`,
+//!   `@`, a folder, `+`); else nothing. An icon there is an `IconView`
+//!   Small in the icon gray ([`row_icon`]).
 //! - A muted detail may follow the name, and is cut first. The right end
-//!   is muted too: how long ago, a code, or a project's `+`.
+//!   is muted too: how long ago, a code, or a button: a project's `+`,
+//!   an agent's archive button under the pointer, each a small `Button`.
 //! - Rows under a row hang from its name on tree lines.
-//! - A header grouping rows, a project or a day, starts in the icon
-//!   column and is written in muted capitals.
-//! - The row that makes something new is pinned to the bottom.
+//! - A header grouping rows is in the secondary gray, in capitals, its
+//!   label at the name column: a day is a `ListHeading`, and a project an
+//!   item whose name is a heading's ([`ListItem::heading`]), so it keeps
+//!   its folder, fold and drag.
+//! - The row that makes something new is pinned to the bottom
+//!   ([`new_row`]).
 
 mod archive;
 mod bench;
@@ -41,11 +47,13 @@ pub(super) mod roster;
 use super::chrome::render_body_block;
 use super::header::{self, PanelHeader};
 use super::tabs::{IconTab, Tabs};
-use crate::components::{RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
+use crate::components::{CellState, IconView, RowBadge, RowCloud, StatusIcon, PLAN_BADGE};
+use crate::design::{self, IconSize};
+use crate::view::ListItem;
 use crate::{
     app::{AgentsTab, HoverTarget, Pane},
     host::PlacementView,
-    App, Theme,
+    App, Icon, Theme,
 };
 use ratatui::{layout::Rect, Frame};
 
@@ -258,4 +266,36 @@ pub(super) fn aura_icon(app: &App, theme: &Theme) -> StatusIcon {
 /// working agent or folded project in the projects list.
 pub(super) fn working_icon(app: &App, theme: &Theme) -> StatusIcon {
     StatusIcon::new(app.spinner_char(), theme.colors.muted)
+}
+
+/// `icon` in a row's icon column: the design system's small icon, two
+/// columns, in the icon gray. A selected row draws it in the selection's
+/// color, as it does any icon.
+pub(in crate::renderer) fn row_icon(app: &App, icon: Icon, theme: &Theme) -> StatusIcon {
+    let view = IconView::new(icon, IconSize::Small, design::icon_color(theme));
+    StatusIcon::new(&view.text(app.host_icons()), view.color)
+}
+
+/// A mark that is not one of the icons, such as the vault audit's `‹`,
+/// in the icon column in the icon gray, as [`row_icon`] draws an icon.
+pub(in crate::renderer) fn row_mark(mark: &str, theme: &Theme) -> StatusIcon {
+    StatusIcon::new(mark, design::icon_color(theme))
+}
+
+/// The fold chevron of a row over rows it folds: open or folded, the
+/// chevron a heading has, in the row's icon column.
+pub(in crate::renderer) fn fold_icon(app: &App, open: bool, theme: &Theme) -> StatusIcon {
+    let icon = if open {
+        Icon::FoldOpen
+    } else {
+        Icon::FoldClosed
+    };
+    row_icon(app, icon, theme)
+}
+
+/// `+  New …`, the row pinned under a list that makes something new: the
+/// add icon in the icon column ([`row_icon`]), then `label` where every
+/// name starts.
+pub(super) fn new_row(app: &App, state: CellState, label: &str, theme: &Theme) -> ListItem {
+    ListItem::new(state, row_icon(app, Icon::Add, theme), label)
 }
