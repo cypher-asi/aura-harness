@@ -3,7 +3,7 @@
 use super::*;
 
 /// What aura-db's test check runs.
-const DB_TEST: &str = "test --manifest-path repos/aura-db/Cargo.toml --workspace";
+pub(super) const DB_TEST: &str = "test --manifest-path repos/aura-db/Cargo.toml --workspace";
 
 #[test]
 fn an_aura_db_change_runs_its_own_check_and_waits_for_it() {
@@ -40,7 +40,7 @@ fn an_aura_db_change_checks_the_harness_once_the_harness_uses_it() {
 
 /// A harness that uses aura-db: `store` depends on it and the root
 /// package `aura` on `store`; `ui` doesn't reach it.
-fn harness_using_db() -> Repo {
+pub(super) fn harness_using_db() -> Repo {
     let repo = Repo::new(true);
     repo.write("aura-db/Cargo.toml", "[workspace]\n");
     repo.write("Cargo.lock", "[[package]]\nname = \"aura-db\"\n");

@@ -34,11 +34,13 @@
 # when `cargo tree` fails. An entry that only changes docs or plans
 # checks nothing in the harness.
 #
-# An entry that changes a harness changelog fragment (`changelog.d/`) or
-# `CHANGELOG.md` runs the fragment check, the root package's
-# `changelog_fragments` tests (`aura changelog --check` in a test), unless
-# the crates picked already include the root package: a fragment without
-# its `### ` title fails every entry tested after it.
+# An entry that changes a changelog fragment (`changelog.d/`) or
+# `CHANGELOG.md` of the harness or of aura-db runs the fragment check, the
+# root package's `changelog_fragments` tests (`aura changelog --check` in
+# a test, which reads every project's changelog), unless the crates
+# picked already include the root package: a fragment without its `### `
+# title fails every entry tested after it. (The gateway's checks carry
+# their own fragment test.)
 #
 # The build check builds each picked crate's libraries, binaries and
 # examples and, in the same cargo run, its tests as `cargo test` builds
@@ -63,7 +65,9 @@
 # harness depends on it (its `Cargo.lock` lists `aura-db`), the harness's
 # for the crates that depend on aura-db, directly or not (`cargo tree
 # --invert`): no other harness crate builds with it. The whole harness is
-# checked when that can't be read.
+# checked when that can't be read. aura-db's `changelog.d/` and
+# `CHANGELOG.md` are no aura-db code: changing only them runs the fragment
+# check alone.
 #
 # A test check of aura-db, or of a harness crate that is it or depends
 # on it directly, gets a throwaway Postgres of its own for the live suites
@@ -96,6 +100,8 @@ ROOT_PACKAGE='^(src/|tests/|benches/|examples/|build\.rs$)'
 ROOT_CRATE=aura
 # Harness files the changelog fragment check reads.
 FRAGMENT_FILES='^(changelog\.d/|CHANGELOG\.md$)'
+# aura-db's files the same check reads; aura-db's own check doesn't.
+DB_FRAGMENT_FILES="^${DB_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 
 usage() {
     echo "usage: $0 build|test" >&2
@@ -421,7 +427,11 @@ db=false
 fragments=false
 if files=$(changed_files); then
     grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
-    grep -q "^${DB_DIR}/" <<<"$files" && db=true
+    # aura-db's changelog is read by the fragment check alone, not by
+    # any aura-db crate.
+    db_code=$(grep "^${DB_DIR}/" <<<"$files" | grep -vE "$DB_FRAGMENT_FILES" || true)
+    [[ -n "$db_code" ]] && db=true
+    grep -qE "$DB_FRAGMENT_FILES" <<<"$files" && fragments=true
     # The harness's files relative to its own root, as its checks see them.
     harness_files=$(sed -n "s|^${HARNESS_DIR}/||p" <<<"$files")
     grep -qE "$FRAGMENT_FILES" <<<"$harness_files" && fragments=true
@@ -444,6 +454,11 @@ if files=$(changed_files); then
         harness=true
         db_users=$(cd "$HARNESS_DIR" && db_dependents)
         selection=$(union_selection "$selection" "$db_users")
+    fi
+    # The fragment check lives in the harness, whichever project's
+    # fragment changed.
+    if $fragments; then
+        harness=true
     fi
 else
     harness=true
