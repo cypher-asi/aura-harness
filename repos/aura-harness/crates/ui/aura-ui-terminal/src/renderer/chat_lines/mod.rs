@@ -7,6 +7,7 @@ mod header;
 mod layout;
 mod message;
 mod notes;
+mod plan_card;
 mod stream;
 mod timeline;
 
@@ -22,6 +23,7 @@ use crate::Theme;
 use group::KeptSteps;
 use layout::{Layout, Stale, PARALLEL_BLOCKS};
 use message::content_lines;
+pub(crate) use plan_card::plan_card;
 use ratatui::text::Line;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -102,6 +104,8 @@ pub struct ChatLineCache {
     sender: Option<String>,
     /// The time headers are read at, set by tests; the clock's otherwise
     clock: Option<chrono::DateTime<chrono::FixedOffset>>,
+    /// The animation frame a plan card being written shimmers at
+    frame: usize,
 }
 
 /// One block of the chat as drawn.
@@ -237,6 +241,13 @@ impl ChatLineCache {
         }
     }
 
+    /// Lay what animates out at animation frame `frame` from the next
+    /// [`Self::update`] on: a plan card being written shimmers. It is a
+    /// live block, laid out again every frame anyway.
+    pub(crate) const fn set_frame(&mut self, frame: usize) {
+        self.frame = frame;
+    }
+
     /// Blank rows between two blocks: chat messages are spaced apart, the
     /// terminal's commands follow each other like a shell's.
     pub(crate) const fn block_gap(&self) -> usize {
@@ -279,6 +290,7 @@ impl ChatLineCache {
             measure,
             theme,
             spinner,
+            frame: self.frame,
             codes: &self.codes,
             sender: self.sender.as_deref(),
             now,

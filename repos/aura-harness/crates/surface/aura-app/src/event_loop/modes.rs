@@ -289,7 +289,9 @@ async fn announce_switch(
             to.mode.description()
         )))
         .await;
-        if to.mode == PermissionMode::Plan {
+        // The software factory's planning says nothing here: its plan
+        // shows as a card once written.
+        if to.mode == PermissionMode::Plan && !plan_note.is_empty() {
             ui.send(system_message(plan_note.to_string())).await;
         }
     }

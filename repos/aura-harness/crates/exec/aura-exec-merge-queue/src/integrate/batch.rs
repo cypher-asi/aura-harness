@@ -50,16 +50,17 @@ pub(super) struct Link {
 }
 
 impl GitIntegrator {
-    /// The batch size and pipeline depth the target's config file sets,
-    /// read at the target as last fetched; 1 and 1 when it can't be read.
-    pub(super) async fn configured_batch(&self) -> (usize, usize) {
+    /// The batch size, pipeline depth and leaf count the target's config
+    /// file sets, read at the target as last fetched; all 1 when it can't
+    /// be read.
+    pub(super) async fn configured_batch(&self) -> (usize, usize, usize) {
         let at = match self.resolve(TARGET_REF).await {
             Ok(Some(_)) => TARGET_REF.to_string(),
             _ => format!("refs/heads/{}", self.config.target),
         };
         match self.checks_at(&at, &self.repo.worktree()).await {
-            Ok(config) => (config.batch, config.pipeline),
-            Err(_) => (1, 1),
+            Ok(config) => (config.batch, config.pipeline, config.leaves),
+            Err(_) => (1, 1, 1),
         }
     }
 
@@ -135,7 +136,7 @@ impl GitIntegrator {
         };
         self.prepare_worktree(&target).await?;
         let forge = self.forge_for(first, &target).await?;
-        let chain = self.chain(forge.as_deref(), entries, &target).await?;
+        let chain = self.chain(forge.as_deref(), entries, 0, &target).await?;
         if chain.len() < 2 {
             return Ok(BatchOutcome::Single);
         }
@@ -161,7 +162,7 @@ impl GitIntegrator {
 
     /// Fetch the target and every entry's branch; returns the target's
     /// tip. Without a remote, the local target's tip.
-    async fn fetch_batch(&self, entries: &[MergeEntry]) -> Step<String> {
+    pub(super) async fn fetch_batch(&self, entries: &[MergeEntry]) -> Step<String> {
         let target = &self.config.target;
         let (reference, remote) = match entries.first().and_then(|e| e.remote.as_deref()) {
             Some(remote) => (TARGET_REF.to_string(), remote),
@@ -196,17 +197,19 @@ impl GitIntegrator {
         Ok(out.ok.then_some(out.stdout))
     }
 
-    /// Join every entry it can to the chain on `target`, in order,
-    /// stopping at the first that can't join.
-    async fn chain(
+    /// Join every entry it can to the chain on `target` (the worktree's
+    /// head), in order, stopping at the first that can't join. `first` is
+    /// the first entry's place among those [`Self::fetch_batch`] fetched.
+    pub(super) async fn chain(
         &self,
         forge: Option<&dyn Forge>,
         entries: &[MergeEntry],
+        first: usize,
         target: &str,
     ) -> Step<Vec<Link>> {
         let mut chain = Vec::with_capacity(entries.len());
         for (index, entry) in entries.iter().enumerate() {
-            match self.link(forge, index, entry, target).await {
+            match self.link(forge, first + index, entry, target).await {
                 Ok(Some(link)) => chain.push(link),
                 Ok(None) => break,
                 Err(Stop::Fail(failure)) => {

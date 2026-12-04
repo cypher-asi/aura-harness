@@ -197,10 +197,9 @@ fn a_benchmark_folds_and_opens_with_the_one_motion() {
     let tui = &mut stage.shell.tabs.front_mut().tui;
     tui.select_pane_tab(PaneTab::Agents(AgentsTab::Bench));
     stage.draw();
-    // A benchmark folds by a click on its icon column, here on its second
-    // row: the first row's cells take the search row's clicks, as BENCH
-    // lays its search out an item (two rows) tall.
-    // Its agents' names start past their tree's guides, `├── `.
+    // A benchmark folds by a click on its icon column, on its first line,
+    // the one under the search row (`bench_rows` checks every pixel of
+    // it). Its agents' names start past their tree's guides, `├── `.
     let sample = Sample {
         skip: 4,
         ..Sample::recorded("a benchmark", Pane::Agents)
@@ -210,7 +209,7 @@ fn a_benchmark_folds_and_opens_with_the_one_motion() {
         let tui = &stage.shell.tabs.front().tui;
         let control = tui.fold_controls().iter().find(|c| c.anchor.y == at.y);
         let hit = control.expect("the benchmark is recorded").hit;
-        Position::new(hit.x + 1, at.y + 1)
+        Position::new(hit.x + 1, at.y)
     });
 }
 

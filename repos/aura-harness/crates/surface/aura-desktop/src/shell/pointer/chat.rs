@@ -2,7 +2,7 @@
 //! (`docs/desktop-native-chat.md`, phase 6): what is under it lights
 //! up and sets the cursor, a right click opens the chat's text menu
 //! (Copy), and a click on a link, a copy button, a group
-//! of steps or an attachment goes to the App as a `ChatAction`, which
+//! of steps, an attachment or a plan card goes to the App as a `ChatAction`, which
 //! keeps the App's rules (only web and mail links open; a file is shown
 //! in its folder, never run); a group of steps then folds open or shut
 //! over a turn (`chat/fold.rs`). Over the chat the terminal UI hears
@@ -126,6 +126,15 @@ impl Shell {
     pub(in crate::shell) fn chat_link_hover(&self) -> Option<(u64, usize)> {
         match self.pointer.chat_hover? {
             ChatHit::Link { block, link } => Some((block, link)),
+            _ => None,
+        }
+    }
+
+    /// The plan card of the chat the window draws under the pointer, by
+    /// its block, which the chat lights with the hover fill.
+    pub(in crate::shell) fn chat_plan_hover(&self) -> Option<u64> {
+        match self.pointer.chat_hover? {
+            ChatHit::Plan { block } => Some(block),
             _ => None,
         }
     }

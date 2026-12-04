@@ -3,6 +3,7 @@
 use super::group::{group_lines, group_view, more_toggles, single_lines, KeptSteps};
 use super::header::{self, Header};
 use super::message::message_lines;
+use super::plan_card::card_lines;
 use super::stream::{self, Laid, Settled};
 use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace, USER_FRAME_ROWS};
 use crate::app::{ImageHit, ToggleRow};
@@ -35,6 +36,8 @@ pub(super) struct Layout<'a> {
     pub(super) measure: Measure,
     pub(super) theme: &'a Theme,
     pub(super) spinner: &'a str,
+    /// The animation frame a plan card being written shimmers at
+    pub(super) frame: usize,
     /// Agent codes to make links of, in prose
     pub(super) codes: &'a crate::app::agent_links::AgentCodes,
     /// Who the coordinator's replies are headed with, if anyone
@@ -214,6 +217,11 @@ impl Layout<'_> {
     /// and frame.
     fn body(self, block: &Stale<'_>, before: Option<BlockLines>) -> Body {
         let members = block.members;
+        if let (1, Some(card)) = (members.len(), super::plan_card(members[0])) {
+            let marks = (self.frame, self.measure.icons());
+            let card = card_lines((members[0], &card), self.width, self.theme, marks);
+            return Body::of(card);
+        }
         let shell = members[0].shell_run().filter(|_| self.terminal);
         match (shell, block.view) {
             (Some(run), _) => Body::of((

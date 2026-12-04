@@ -141,6 +141,9 @@ pub(crate) enum ToggleTarget {
     /// The `… more lines` row of a part of a message cut short, by
     /// message id
     More(u64, MoreSection),
+    /// A plan card, any of its rows, by the id of its `create_plan`
+    /// step's message: it opens the plan
+    Plan(u64),
 }
 
 /// A thumbnail in the chat that opens its image when clicked.

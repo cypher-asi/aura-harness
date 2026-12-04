@@ -24,6 +24,7 @@ pub mod menu;
 mod message;
 mod modal;
 mod notice;
+mod plan_card;
 mod progress;
 mod relative_time;
 mod row_badge;
@@ -71,6 +72,9 @@ pub use modal::{
 };
 pub use notice::{
     fits as notice_fits, layout as notice_layout, render_notice_box, NoticeBox, NoticeLayout,
+};
+pub use plan_card::{
+    PlanCard, PlanCardState, CREATED_LABEL, CREATING_LABEL, PLAN_CARD_ROWS, PLAN_TOOL,
 };
 pub use progress::ProgressBar;
 pub use relative_time::{

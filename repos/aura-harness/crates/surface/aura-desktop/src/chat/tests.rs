@@ -71,6 +71,7 @@ pub(super) fn paint_hovering(
         slide: 0.0,
         selection: None,
         hovered_link: hovered,
+        hovered_plan: None,
         input: None,
         now: std::time::Instant::now(),
     };
@@ -234,6 +235,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         slide: 0.0,
         selection: None,
         hovered_link: None,
+        hovered_plan: None,
         input: None,
         now: std::time::Instant::now(),
     };
