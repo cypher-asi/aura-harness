@@ -26,6 +26,22 @@ fn by_branch<'a>(state: &'a QueueState, branch: &str) -> Vec<&'a MergeEntry> {
         .collect()
 }
 
+fn merged(sha: &str) -> RunOutcome {
+    RunOutcome::Merged {
+        merged: sha.to_string(),
+        note: "landed".to_string(),
+        pr: None,
+    }
+}
+
+fn ids_by_branch(state: &QueueState) -> Vec<(&str, &str)> {
+    state
+        .entries
+        .iter()
+        .map(|e| (e.branch.as_str(), e.id.as_str()))
+        .collect()
+}
+
 /// A hub and a runner that both took `a` and `b`, the runner first taking
 /// an entry of its own so their ids differ.
 fn hub_and_runner(now: DateTime<Utc>) -> (QueueState, QueueState) {
@@ -39,33 +55,32 @@ fn hub_and_runner(now: DateTime<Utc>) -> (QueueState, QueueState) {
 }
 
 #[test]
-fn the_runners_run_shows_as_testing_under_the_hubs_id() {
+fn the_runners_run_shows_as_testing_under_the_runners_id() {
     let now = Utc::now();
     let (mut hub, mut runner) = hub_and_runner(now);
     runner.claim_next(now);
     let started = now + Duration::minutes(1);
     let a = runner.claim_next(started);
     assert!(a.is_none(), "one run at a time");
-    runner.finish(
-        &EntryId::from_seq(1),
-        RunOutcome::Merged {
-            merged: "m0".to_string(),
-            note: String::new(),
-            pr: None,
-        },
-        started,
-    );
+    runner.finish(&EntryId::from_seq(1), merged("m0"), started);
     let a = runner.claim_next(started).unwrap();
     assert_eq!(a.id.as_str(), "q2", "the runner's own id");
 
     let imported = hub.mirror(runner.entries.clone(), OWNER, started);
 
     let mirrored = by_branch(&hub, "a")[0];
-    assert_eq!(mirrored.id.as_str(), "q1", "the hub's id");
+    assert_eq!(mirrored.id.as_str(), "q2", "the runner's id");
     assert_eq!(mirrored.status, MergeStatus::Running);
     assert_eq!(mirrored.started_at, Some(started));
     assert_eq!(mirrored.tested_by.as_deref(), Some(OWNER));
     assert_eq!(imported.added.len(), 1, "the runner's own entry");
+    let ids = ids_by_branch(&hub);
+    assert_eq!(
+        ids,
+        [("a", "q2"), ("b", "q3"), ("own", "q1")],
+        "the runner's"
+    );
+    assert!(imported.kept_ids.is_empty());
     assert_eq!(
         hub.mirror(runner.entries.clone(), OWNER, started).changed,
         0,
@@ -74,39 +89,50 @@ fn the_runners_run_shows_as_testing_under_the_hubs_id() {
 
     // The runner lands it: the finish arrives, and the hub no longer
     // marks it tested elsewhere.
-    runner.finish(
-        &a.id,
-        RunOutcome::Merged {
-            merged: "m1".to_string(),
-            note: "landed".to_string(),
-            pr: None,
-        },
-        started,
-    );
+    runner.finish(&a.id, merged("m1"), started);
     let imported = hub.mirror(runner.entries.clone(), OWNER, started);
     assert_eq!(imported.finished.len(), 1);
     let landed = by_branch(&hub, "a")[0];
     assert_eq!(
         (landed.id.as_str(), landed.status),
-        ("q1", MergeStatus::Merged)
+        ("q2", MergeStatus::Merged)
     );
     assert_eq!(landed.tested_by, None);
 }
 
 #[test]
-fn an_entry_the_hub_lacks_keeps_the_runners_id_only_when_the_hub_never_gave_it() {
+fn an_entry_the_hub_lacks_takes_the_runners_id_from_a_provisional_one() {
     let now = Utc::now();
     let mut hub = QueueState::default();
+    // Queued while the runner was away, under a provisional id.
     hub.enqueue(push("a", "a1"), now);
     let mut runner = QueueState::default();
     runner.enqueue(push("x", "x1"), now);
     runner.next_seq = 5;
     runner.enqueue(push("y", "y1"), now);
-    hub.mirror(runner.entries.clone(), OWNER, now);
+    let imported = hub.mirror(runner.entries.clone(), OWNER, now);
     let id_of = |branch: &str| by_branch(&hub, branch)[0].id.as_str().to_string();
-    assert_eq!(id_of("x"), "q2", "q1 is the hub's a");
-    assert_eq!(id_of("y"), "q5", "never given here");
+    assert_eq!(id_of("x"), "q1", "the runner's");
+    assert_eq!(id_of("a"), "q2", "moved off the runner's name");
+    assert_eq!(id_of("y"), "q5");
     assert_eq!(hub.next_seq, 6);
+    assert!(imported.kept_ids.is_empty());
+}
+
+#[test]
+fn a_runner_id_a_finished_hub_entry_has_is_not_taken_and_is_reported() {
+    let now = Utc::now();
+    let mut hub = QueueState::default();
+    let old = hub.enqueue(push("old", "o1"), now).id().clone();
+    hub.claim_next(now);
+    hub.finish(&old, RunOutcome::Failed("x".into()), now);
+    let mut runner = QueueState::default();
+    runner.enqueue(push("new", "n1"), now);
+    let imported = hub.mirror(runner.entries.clone(), OWNER, now);
+    let new = by_branch(&hub, "new")[0].id.clone();
+    assert_eq!(new.as_str(), "q2", "a new id of the hub's");
+    assert_eq!(imported.kept_ids, [(new, EntryId::new("q1"))]);
+    assert_eq!(by_branch(&hub, "old")[0].id, old, "history never changes");
 }
 
 #[test]

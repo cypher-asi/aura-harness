@@ -34,6 +34,7 @@ mod act;
 mod intake;
 mod link;
 mod scan;
+mod seed;
 mod start;
 
 pub use intake::{BranchIntake, IntakeReport, BRANCH_INTAKE_EVERY};
@@ -96,22 +97,19 @@ pub struct DrainRequest {
 }
 
 /// A push the hub sends its runner: `POST /v1/queue/entries`. On the
-/// wire it is the [`MergeRequest`] with the hub's id beside it, so an
-/// older runner reads it as the request alone.
+/// wire it is the [`MergeRequest`] alone. The runner names the entry
+/// ([`EnqueueAnswer::id`]); the `id` an older hub sends beside it is
+/// ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnqueueRequest {
     /// The push
     #[serde(flatten)]
     pub request: MergeRequest,
-    /// The hub's id of the entry, which the runner's copy takes when it
-    /// can, so both name it alike
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<EntryId>,
 }
 
 impl From<MergeRequest> for EnqueueRequest {
     fn from(request: MergeRequest) -> Self {
-        Self { request, id: None }
+        Self { request }
     }
 }
 
@@ -167,7 +165,7 @@ pub struct RunnerError(pub String);
 pub trait RunnerApi: Send + Sync {
     /// Start the runner `spec` says (the one running when the same).
     async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError>;
-    /// Queue a push, under the hub's id when it names one.
+    /// Queue a push; the answer names the entry, as the runner does.
     async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError>;
     /// The queue with its newest `finished` finished entries.
     async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError>;
@@ -225,9 +223,9 @@ pub struct ActRequest {
     pub action: crate::QueueAction,
     /// Who asked
     pub by: String,
-    /// The branch and head of the entry it changes: ids differ between
-    /// the hub's queue and the runner's, so the runner finds the entry
-    /// by these
+    /// The branch and head of the entry it changes: an entry the hub
+    /// queued while the runner was away has a provisional id there until
+    /// the next mirror, so the runner finds the entry by these
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<(String, String)>,
 }
@@ -248,7 +246,7 @@ impl RunnerApi for QueueRunner {
     }
 
     async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
-        Self::enqueue_as(self, request.clone())
+        Self::enqueue(self, request.request.clone())
             .await
             .map_err(|e| RunnerError(e.to_string()))
     }
@@ -349,21 +347,12 @@ impl QueueRunner {
         self.cache.clone()
     }
 
-    /// Queue `request`.
+    /// Queue `request`, under an id of this runner's.
     ///
     /// # Errors
     /// The queue can't be saved.
     pub async fn enqueue(&self, request: MergeRequest) -> Result<EnqueueAnswer, QueueError> {
-        self.enqueue_as(request.into()).await
-    }
-
-    /// Queue `request`, under the hub's id when it names one
-    /// ([`crate::QueueState::enqueue_as`]).
-    ///
-    /// # Errors
-    /// The queue can't be saved.
-    pub async fn enqueue_as(&self, request: EnqueueRequest) -> Result<EnqueueAnswer, QueueError> {
-        let enqueued = self.queue.enqueue_as(request.request, request.id).await?;
+        let enqueued = self.queue.enqueue(request).await?;
         Ok(EnqueueAnswer::from(&enqueued))
     }
 

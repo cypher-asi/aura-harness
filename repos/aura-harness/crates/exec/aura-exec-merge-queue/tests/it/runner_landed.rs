@@ -32,7 +32,7 @@ impl RunnerApi for Wedged {
     }
     async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
         let mut state = self.state.lock().unwrap();
-        let enqueued = state.enqueue_as(request.request.clone(), request.id.as_ref(), Utc::now());
+        let enqueued = state.enqueue(request.request.clone(), Utc::now());
         state.claim_next(Utc::now());
         Ok(EnqueueAnswer::from(&enqueued))
     }
