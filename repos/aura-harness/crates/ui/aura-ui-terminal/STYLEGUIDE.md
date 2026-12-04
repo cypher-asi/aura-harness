@@ -808,11 +808,13 @@ What the rows are depends on what the tab shows:
     column (`Waiting` queued, `Busy` testing, alone or in a batch,
     `Ok` landed, `Failed` failed, hollow `Off` parked or superseded),
     the title in `list_primary` (the branch's last segment; the view has
-    no PR title), and at the right end the code of the agent that pushed
-    it. The code is the chat's agent link when the app can open that
-    agent: `muted` at rest, underlined in the accent with its code, kind
-    and status in a tip under it while the pointer is on it, and a click
-    opens the agent; one the app can't open stays plain.
+    no PR title), and at the right end, against the row's inset, the
+    code of the agent that pushed it (`RUS376`; a local agent's name,
+    `rust-engineer #376`, reads as its code). The code is the chat's
+    agent link when the app can open that agent: `muted` at rest,
+    underlined in the accent while the pointer is on it, and a click
+    opens the agent in the main panel; one the app can't open stays
+    plain, as the queue gave it.
   - **Rows 2 to 4** are `detail_row`s in `list_secondary` under the title: the
     branch, underlined under the pointer and a click opens it on GitHub
     (`https://github.com/owner/repo/tree/<branch>`; plain off GitHub);
@@ -825,15 +827,18 @@ What the rows are depends on what the tab shows:
     (underlined under the pointer, a click opens the PR) with `on
     GitHub` for one the scan found and `overlaps 2`.
   - **Lit:** the pointer fills all four rows, as MEMBERS fills its two.
-    On the lit entry row 1 shows its actions as `muted` links before the
-    code (`run next · cancel`); a narrow row drops the code, then the
-    last actions, to keep the title eight columns.
+    Nothing else changes on a lit entry: no actions cover the code. A
+    narrow row drops the code.
   - **Actions** by state: a failed merge can be requeued; a waiting one
     prioritized (run next) or cancelled, and a parked one unparked too;
-    a running or merged one has none. Each sends one `QueueAction` and
-    opens no page; the row shows what the next `MergeQueueView` says.
-  - **The wheel** scrolls an entry a notch. No key works the list: its
-    actions are the links on the lit entry.
+    a running or merged one has none. They are the entry's right-click
+    menu (the app's one context menu), with Open agent and Open PR page
+    after them where they apply, and buttons in its detail. Each sends
+    one `QueueAction` and opens no page; the row shows what the next
+    `MergeQueueView` says. The entry stays lit while its menu is open.
+  - **The wheel** scrolls an entry a notch. No key works the list or
+    opens the menu (letters are the input's); once the menu is open its
+    keys work as in every menu.
   - **Full bleed:** the list runs from the first row under the top
     border to the rule over the docked sections, with no row kept blank
     at either end, as the chat does. Scrolled to the end its last line

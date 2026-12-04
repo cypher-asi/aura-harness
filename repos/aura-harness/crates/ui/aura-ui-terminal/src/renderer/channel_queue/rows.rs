@@ -4,13 +4,12 @@
 //! 1. a `list_row`: the entry's status dot in the icon column (a spinner
 //!    while it is under test), its title
 //!    in `list_primary` (the branch's last segment: the view has no PR
-//!    title), and at the right end the code of the agent that pushed it,
-//!    the chat's agent link when the app can open that agent. While the
-//!    entry is lit (highlighted or under the pointer) its actions come
-//!    before the code as small buttons (`Button`): ` run next  cancel `,
-//!    the one under the pointer lit. A narrow row
-//!    drops the code first, then the last actions, so the title keeps
-//!    [`MIN_TITLE`] columns; the keys and the detail still have them all;
+//!    title), and at the right end, against the row's inset, the code of
+//!    the agent that pushed it (`RUS376`, its name `rust-engineer #376`
+//!    read as its code), the chat's agent link when the app can open that
+//!    agent. Nothing covers it when the entry is lit: the entry's actions
+//!    are in its right-click menu and its detail, never on the row. A
+//!    narrow row drops the code;
 //! 2. the branch, a link to it on GitHub when the repo is there;
 //! 3. its id, which other entries' rows name it by, then its state and
 //!    timing: `q855 · queued 3 minutes ago`, `in batch of 3 · 2
@@ -25,21 +24,20 @@
 //!    detail's.
 //!
 //! Rows 2 to 4 are `detail_row`s under the title, in the list's second
-//! tier. The whole entry takes one fill when lit. Only the dot is colored, and the agent link
-//! under the pointer in the accent; the other links underline, and the
-//! buttons take the hover fill.
+//! tier. The whole entry takes one fill when lit. Only the dot is
+//! colored, and the agent link under the pointer in the accent; the
+//! other links underline.
 
 use super::detail::pr_label;
 use super::QueueLook;
 use crate::animation::AURA_WIDTH;
 use crate::app::agent_links::AGENT_LINK_SCHEME;
-use crate::app::{entry_actions, QueueLink, QUEUE_ROWS};
+use crate::app::{QueueLink, QUEUE_ROWS};
 use crate::components::{
-    cell_style, detail_row, list_primary, list_row, Button, ButtonContent, CellState, StatusDot,
-    StatusIcon, ROW_INSET,
+    cell_style, detail_row, list_primary, list_row, CellState, StatusDot, StatusIcon, ROW_INSET,
 };
-use crate::design::{self, ButtonSize};
-use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
+use crate::design;
+use crate::events::{MergeEntryView, MergeQueueView, MergeStateView};
 use crate::renderer::text::display_width;
 use crate::Theme;
 use ratatui::style::{Color, Style};
@@ -48,10 +46,6 @@ use std::time::Duration;
 
 /// Where the text of rows 2 to 4 starts: under the title.
 const LEAD: usize = ROW_INSET + AURA_WIDTH + 1;
-
-/// The fewest title columns the first row keeps beside the actions; a
-/// narrower row leaves the actions to the keys and the detail.
-const MIN_TITLE: usize = 8;
 
 /// What every entry is drawn with.
 pub(super) struct RowCtx<'a> {
@@ -160,14 +154,14 @@ impl End {
     }
 }
 
-/// The first row's right end: the entry's first `actions` actions, then
-/// its agent's code when `with_code`, a link when the app can open the
-/// agent.
+/// The first row's right end: the code of the agent that pushed the
+/// entry ([`code`]) between blanks, the last the row's inset; else that
+/// inset alone. Nothing else ever comes here, lit or not: what can be
+/// done to the entry is in its right-click menu.
 fn end_of(
     ctx: &RowCtx<'_>,
     (index, entry): (usize, &MergeEntryView),
     (bg, time): (Option<Color>, Color),
-    (actions, with_code): (usize, bool),
 ) -> End {
     let fill = bg.map_or_else(Style::default, |bg| Style::default().bg(bg));
     let plain = fill.fg(time);
@@ -176,69 +170,43 @@ fn end_of(
         width: 0,
         links: Vec::new(),
     };
-    let all = entry_actions(entry);
-    let shown = &all[..actions.min(all.len())];
-    // A button's padding is the blank before it; a code alone keeps one.
-    if shown.is_empty() {
-        end.push(" ", fill);
-    }
-    for (at, action) in shown.iter().enumerate() {
-        let key = QueueLink::Entry(index, 3 + at);
-        let content = ButtonContent::Label(action.short.to_owned());
-        let button =
-            Button::new(content, ButtonSize::Small).with_hover(ctx.look.hovered_link == Some(key));
-        let url = queue_action_url(action.action, Some(entry.id.trim()));
-        end.add_link(key, button.span(ctx.theme, false, plain), url);
-    }
     let label = entry
         .agent
         .as_deref()
         .filter(|label| !label.trim().is_empty());
-    if let Some(label) = label.filter(|_| with_code) {
-        if !shown.is_empty() {
-            end.push("  ", fill);
-        }
+    if let Some(label) = label {
+        end.push(" ", fill);
         code(ctx, &mut end, (index, label), plain);
     }
     end.push(" ", fill);
     end
 }
 
-/// The agent's code on the first row: the chat's agent link
-/// ([`design::agent_link_style`]) when the app can open the agent; plain
-/// text otherwise.
+/// The agent's code on the first row (`RUS376`, not `rust-engineer
+/// #376`): the chat's agent link ([`design::agent_link_style`]) when the
+/// app can open the agent; else the label as the queue gave it, plain.
 fn code(ctx: &RowCtx<'_>, end: &mut End, (index, label): (usize, &str), plain: Style) {
-    let shown = label.trim();
-    let Some(id) = ctx.look.agents.and_then(|ids| ids.get(label)) else {
-        end.push(shown, plain);
+    let Some(agent) = ctx.look.agents.and_then(|agents| agents.get(label)) else {
+        end.push(label.trim(), plain);
         return;
     };
     let key = QueueLink::Entry(index, 0);
     let hovered = ctx.look.hovered_link == Some(key);
     let style = design::agent_link_style(ctx.theme, plain, hovered);
-    end.link(key, shown, style, format!("{AGENT_LINK_SCHEME}{id}"));
+    let url = format!("{AGENT_LINK_SCHEME}{}", agent.id);
+    end.link(key, agent.shown(label), style, url);
 }
 
-/// The first row's right end that leaves the title room: while the entry
-/// is lit, as many of its actions as fit, with the code if it fits too
-/// (more actions before the code); else the code alone, else nothing.
+/// The first row's right end ([`end_of`]) when it leaves the title its
+/// lead; else nothing, so a narrow row drops the code first.
 fn fitting_end(
     ctx: &RowCtx<'_>,
-    (index, entry): (usize, &MergeEntryView),
+    entry: (usize, &MergeEntryView),
     colors: (Option<Color>, Color),
-    lit: bool,
 ) -> End {
-    let actions = if lit { entry_actions(entry).len() } else { 0 };
-    let tries = (1..=actions)
-        .rev()
-        .flat_map(|n| [(n, true), (n, false)])
-        .chain([(0, true)]);
-    for (n, with_code) in tries {
-        let end = end_of(ctx, (index, entry), colors, (n, with_code));
-        let room = if n > 0 { LEAD + MIN_TITLE } else { LEAD };
-        if room + end.width <= ctx.width {
-            return end;
-        }
+    let end = end_of(ctx, entry, colors);
+    if LEAD + end.width <= ctx.width {
+        return end;
     }
     End {
         spans: Vec::new(),
@@ -256,8 +224,7 @@ fn title_row(
 ) -> Line<'static> {
     let theme = ctx.theme;
     let cell = cell_style(theme, state, list_primary(theme));
-    let lit = state != CellState::Normal;
-    let end = fitting_end(ctx, (index, entry), (cell.bg, cell.time), lit);
+    let end = fitting_end(ctx, (index, entry), (cell.bg, cell.time));
     let (glyph, color) = super::merge_marker(row_dot(entry), ctx.look.spinner, theme);
     let icon = StatusIcon::new(glyph, color);
     let room = ctx.width - end.width;
