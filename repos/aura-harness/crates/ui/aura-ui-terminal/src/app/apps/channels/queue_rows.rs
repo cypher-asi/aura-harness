@@ -77,13 +77,14 @@ impl App {
             .filter(|&rows| contains(Some(rows), column, row))?;
         let rows = self.channel_queue_rows();
         let line = usize::from(row - area.y);
-        let at = days::row_at_line(&rows, QUEUE_ROWS, (state.scroll, line))?;
+        let top = state.top_line;
+        let at = days::row_at_line(&rows, QUEUE_ROWS, (0, top + line))?;
         Some((at, *rows.get(at)?))
     }
 
-    /// The screen row the list's top shows: the screen rows above its
-    /// first row on screen.
-    pub(in crate::app) fn channel_queue_top_line(&self) -> usize {
-        queue_line_of(&self.channel_queue_rows(), self.channels.queue.scroll)
+    /// The screen row the list's top shows: the line of its content on
+    /// the top of its rows, as last drawn.
+    pub(in crate::app) const fn channel_queue_top_line(&self) -> usize {
+        self.channels.queue.top_line
     }
 }

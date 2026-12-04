@@ -30,7 +30,7 @@
 //! buttons take the hover fill.
 
 use super::detail::pr_label;
-use super::{QueueLook, ScreenLinks};
+use super::QueueLook;
 use crate::animation::AURA_WIDTH;
 use crate::app::agent_links::AGENT_LINK_SCHEME;
 use crate::app::{entry_actions, QueueLink, QUEUE_ROWS};
@@ -42,7 +42,6 @@ use crate::design::ButtonSize;
 use crate::events::{queue_action_url, MergeEntryView, MergeQueueView, MergeStateView};
 use crate::renderer::text::display_width;
 use crate::Theme;
-use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::time::Duration;
@@ -67,75 +66,20 @@ pub(super) struct RowCtx<'a> {
 
 /// A link on an entry's rows: which it is, the row and columns it takes
 /// from the entry's top left, and what it opens.
-struct RowLink {
-    key: QueueLink,
-    line: usize,
-    x: usize,
-    width: usize,
-    url: String,
+pub(super) struct RowLink {
+    pub key: QueueLink,
+    pub line: usize,
+    pub x: usize,
+    pub width: usize,
+    pub url: String,
 }
 
 /// An entry as drawn: its rows, its links, and how long until its time
 /// reads differently.
 pub(super) struct EntryRows {
-    lines: Vec<Line<'static>>,
-    links: Vec<RowLink>,
-    due: Option<Duration>,
-}
-
-/// The entries drawn so far into `rows`: their lines, where their links
-/// went on screen, and when the soonest time changes.
-pub(super) struct Drawn {
-    rows: Rect,
-    lines: Vec<Line<'static>>,
-    links: ScreenLinks,
-    due: Option<Duration>,
-}
-
-impl Drawn {
-    pub(super) const fn new(rows: Rect) -> Self {
-        Self {
-            rows,
-            lines: Vec::new(),
-            links: Vec::new(),
-            due: None,
-        }
-    }
-
-    /// Add `entry`, drawn from row `top` of the list on screen.
-    pub(super) fn add(&mut self, top: usize, entry: EntryRows) {
-        for link in entry.links {
-            let (Ok(y), Ok(x), Ok(width)) = (
-                u16::try_from(top + link.line),
-                u16::try_from(link.x),
-                u16::try_from(link.width),
-            ) else {
-                continue;
-            };
-            if y < self.rows.height && width > 0 {
-                let area = Rect::new(self.rows.x + x, self.rows.y + y, width, 1);
-                self.links.push((link.key, area, link.url));
-            }
-        }
-        if let Some(due) = entry.due {
-            self.due = Some(self.due.map_or(due, |soonest| soonest.min(due)));
-        }
-        self.lines.extend(entry.lines);
-    }
-
-    /// Add `lines` with no links, as a day's heading.
-    pub(super) fn add_lines(&mut self, lines: Vec<Line<'static>>) {
-        self.lines.extend(lines);
-    }
-
-    /// The `visible` lines on screen, the links on them and the due time.
-    pub(super) fn finish(
-        mut self,
-        visible: usize,
-    ) -> (Vec<Line<'static>>, ScreenLinks, Option<Duration>) {
-        self.lines.truncate(visible);
-        (self.lines, self.links, self.due)
-    }
+    pub lines: Vec<Line<'static>>,
+    pub links: Vec<RowLink>,
+    pub due: Option<Duration>,
 }
 
 /// Entry `index`'s rows, lit as `state` says.

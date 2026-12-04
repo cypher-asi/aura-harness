@@ -282,19 +282,14 @@ fn members_active_lines_up_with_its_members_and_is_a_single_line_tall() {
     assert!(icons.len() >= 2, "ACTIVE's chevron and a member: {icons:?}");
     assert_lined_up(&at, &icons[..2], "ACTIVE's chevron and the member's dot");
 
-    // A list stretches its rows by one factor to fill its panel, so the
-    // heading is to a member's line as a single-line row is to a
-    // two-line item's line, 27 to 23 px at the 14 px grid.
+    // ACTIVE leads its band: a single-line row tall, unscaled, as every
+    // panel's first heading is, and the members' lines share the rest,
+    // each at least a two-line item's 23 px at the 14 px grid.
     let right = at.inside.end - 4;
     let point = on_row(&h, MEMBERS, 0);
     let heading = lit_height(&mut h, point, right);
     let point = on_row(&h, MEMBERS, 1);
     let member = lit_height(&mut h, point, right);
-    #[allow(clippy::cast_precision_loss)]
-    let ratio = heading as f32 * 2.0 / member as f32;
-    assert!(
-        (ratio - 27.0 / 23.0).abs() < 0.06,
-        "ACTIVE is {heading} px, a member's two lines {member}"
-    );
-    assert!(heading >= 27, "at least a single-line row: {heading}");
+    assert_eq!(heading, 27, "ACTIVE is a single-line row");
+    assert!(member >= 46, "a member's two lines are {member} px");
 }

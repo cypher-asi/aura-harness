@@ -92,6 +92,10 @@ fn test_the_last_clear_shows_who_made_it() {
     let rows = render_rows_sized(&mut app, 140, 60);
     let target = line_with(&rows, "Merges into main");
     let cleared = line_with(&rows, "History cleared by");
-    assert_eq!(cleared, target + 1, "right under the target's row");
-    assert!(line_with(&rows, "No merges since") > cleared);
+    assert!(
+        cleared < target,
+        "the note on top, the target docked under it"
+    );
+    let since = line_with(&rows, "No merges since");
+    assert!(cleared < since && since < target);
 }

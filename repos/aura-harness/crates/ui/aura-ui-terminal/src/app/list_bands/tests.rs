@@ -75,41 +75,24 @@ fn a_taller_pitch_fits_fewer_rows_from_the_top() {
 }
 
 #[test]
-fn a_led_list_fits_its_items_under_a_single_line_row() {
-    for (pitch, (rows, item_rows), fit) in [
-        (ListPitch::default(), (20, 4), 19),
-        (ListPitch::default(), (1, 1), 0),
-        (DESKTOP, (20, 1), 12),
-        (DESKTOP, (20, 4), 16),
-        (DESKTOP, (10, 4), 4),
-        (DESKTOP, (2, 4), 1),
-        (DESKTOP, (1, 1), 0),
-        (DESKTOP, (0, 1), 0),
-    ] {
-        assert_eq!(
-            pitch.fit_led(rows, item_rows),
-            fit,
-            "{pitch:?} {rows} rows of {item_rows}"
-        );
-    }
-}
-
-#[test]
-fn a_led_list_is_one_band_its_first_row_a_single_line_rows_height() {
+fn a_band_whose_first_drawn_row_is_a_heading_leads_with_a_single_line_row() {
     let panel = Rect::new(1, 3, 32, 22);
-    let rows = Rect::new(2, 4, 30, 20);
     let mut app = App::new();
-    assert_eq!(app.list_items_led(panel, rows, 4), Rect::new(2, 5, 30, 19));
-    assert!(app.list_bands().is_empty(), "a terminal records no band");
     app.set_list_pitch(DESKTOP);
-    assert_eq!(app.list_items_led(panel, rows, 4), Rect::new(2, 5, 30, 16));
+    let rows = app.list_items(panel, Rect::new(2, 4, 30, 20), 4);
+    assert_eq!(app.list_bands()[0].lead, None, "unshaped");
+    app.shape_list_band(rows, vec![0, 5], None);
     let band = &app.list_bands()[0];
-    assert_eq!((band.columns.clone(), band.rows.clone()), (1..33, 4..24));
-    assert_eq!((band.shown, band.tall, band.single), (17, 20, 27));
-    assert_eq!(band.heads, [0], "its first row a heading's height");
-    let plain = app.list_items(panel, rows, 4);
-    assert_eq!(plain.height, 16);
-    assert!(app.list_bands()[1].heads.is_empty(), "an unled band");
+    assert_eq!((band.heads.as_slice(), band.lead), (&[0, 5][..], Some(27)));
+    app.shape_list_band(rows, vec![4], None);
+    assert_eq!(app.list_bands()[0].lead, None, "an item on top");
+
+    // A flat band (a document's, or INFO's) leads the same way.
+    let flat = Rect::new(40, 4, 30, 20);
+    app.document_band(Rect::new(39, 3, 32, 22), flat);
+    app.shape_list_band(flat, vec![0], None);
+    let band = &app.list_bands()[1];
+    assert_eq!((band.tall, band.lead), (18, Some(27)));
 }
 
 #[test]

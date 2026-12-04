@@ -1,10 +1,12 @@
-//! QUEUE's first row, `Merges into main`: the branch the queue lands
-//! merges on, how the queue stands, and what can be done to it.
+//! QUEUE's last row, `Merges into main`: the branch the queue lands
+//! merges on, how the queue stands, and what can be done to it, docked
+//! at the bottom of the panel under a rule, as IN FLIGHT is over it.
 //!
 //! ```text
-//!  ●  Merges into main  held by COO2 · cargo test failed  broken  ▶  ⌫
-//!  ▾  TODAY
 //!  ●  fix-parser-rus201                                    RUS201
+//! ├─────────────────────────────────────────────────────────────┤
+//!  ●  Merges into main  held by COO2 · cargo test failed  broken  ▶  ⌫
+//! └─────────────────────────────────────────────────────────────┘
 //! ```
 //!
 //! It is the shared [`ListItem`], so it has a list row's face, inset and
@@ -17,10 +19,9 @@
 //! confirm the clear. Each is a QUEUE link on its own columns, lit while
 //! the pointer is on it.
 //!
-//! Over the list it leads the list's band (`App::list_items_led`): at a
-//! front end's taller pitch it is painted a single-line row tall and the
-//! first day's heading starts right under it. With no merge it leads the
-//! note on what the queue does, as one plain list (`empty`).
+//! It is a one-row list of its own (`dock`), so the desktop paints it as
+//! a list row and hosts its buttons. With no merge, the note on what the
+//! queue does is a plain list on top (`render_empty`).
 
 use super::{QueueLook, ScreenLinks};
 use crate::app::{QueueLink, CLEAR_HISTORY};
@@ -29,7 +30,7 @@ use crate::components::{
 };
 use crate::design::{ButtonSize, NAME_COLUMN};
 use crate::events::{queue_action_url, MergeQueueView};
-use crate::renderer::chrome::Body;
+use crate::renderer::chrome::{render_divider, Body};
 use crate::view::{ListItem, ListRow, ListView};
 use crate::{App, Icon, PaneTab, SidePanelTab, Theme};
 use ratatui::style::Style;
@@ -151,9 +152,55 @@ fn buttons(queue: &MergeQueueView, look: QueueLook<'_>) -> Vec<(Button, String)>
         .collect()
 }
 
+/// The fewest rows of the body the target's section is docked in: its
+/// row, the rule above it, and a row left for what goes above.
+const DOCK_ROWS: u16 = 3;
+
+/// Dock `queue`'s target row on the last row of `inner`, the body of the
+/// panel bordered by `area`, under a rule in the border's color, as
+/// IN FLIGHT is docked: a one-row list of its own, so the desktop paints
+/// it as a list row and hosts its buttons. Returns the rows left above
+/// the rule and where the row's buttons went; `inner` whole and no
+/// buttons when the target is not known or the body is too short.
+pub(super) fn dock(
+    frame: &mut Frame,
+    (area, inner): (Rect, Rect),
+    app: &mut App,
+    pen: Pen<'_>,
+    queue: &MergeQueueView,
+) -> (Rect, ScreenLinks) {
+    if inner.height < DOCK_ROWS {
+        return (inner, Vec::new());
+    }
+    let row = Rect {
+        y: inner.bottom() - 1,
+        height: 1,
+        ..inner
+    };
+    let Some(head) = target_row(queue, pen, row) else {
+        return (inner, Vec::new());
+    };
+    let rule = row.y - 1;
+    render_divider(frame, (area, inner), rule, pen.theme);
+    let body = Body::list(app, area, row);
+    let list = ListView {
+        rows: vec![ListRow::Lines(vec![head.line])],
+        total: 1,
+        ..ListView::default()
+    };
+    let tab = PaneTab::Side(SidePanelTab::ChannelQueue);
+    body.draw_list(frame, app, (tab, list), pen.theme);
+    let left = Rect {
+        height: rule - inner.y,
+        ..inner
+    };
+    (left, head.links)
+}
+
 /// Draw `queue` with no merge into `inner`, the body of the panel
-/// bordered by `area`, as one plain list: the target's row, then the
-/// last clear and what the queue does, muted, in the names' column.
+/// bordered by `area`: the last clear and what the queue does, muted, in
+/// the names' column, as a plain list from the top, and the target's row
+/// docked at the bottom.
 pub(super) fn render_empty(
     frame: &mut Frame,
     (area, inner): (Rect, Rect),
@@ -161,25 +208,22 @@ pub(super) fn render_empty(
     pen: Pen<'_>,
     queue: &MergeQueueView,
 ) {
+    let (inner, links) = dock(frame, (area, inner), app, pen, queue);
     let body = Body::list(app, area, inner);
-    let rows = body.rows();
-    let Some(head) = target_row(queue, pen, Rect { height: 1, ..rows }) else {
-        return;
-    };
-    let (note, due) = note_lines(queue, pen, usize::from(rows.width));
-    let lines = std::iter::once(head.line).chain(note);
+    let (note, due) = note_lines(queue, pen, body.width());
+    let rows: Vec<ListRow> = note
+        .into_iter()
+        .map(|line| ListRow::Lines(vec![line]))
+        .collect();
     let list = ListView {
-        rows: lines.map(|line| ListRow::Lines(vec![line])).collect(),
+        total: rows.len(),
+        rows,
         ..ListView::default()
-    };
-    let list = ListView {
-        total: list.rows.len(),
-        ..list
     };
     let tab = PaneTab::Side(SidePanelTab::ChannelQueue);
     body.draw_list(frame, app, (tab, list), pen.theme);
     let due = due.map(|due| Instant::now() + due);
-    app.set_channel_queue_marks(head.links, Vec::new(), due);
+    app.set_channel_queue_marks(links, Vec::new(), due);
 }
 
 /// The note under the target's row while the queue shows no merge,

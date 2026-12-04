@@ -84,24 +84,6 @@ impl ListPitch {
             fit
         }
     }
-
-    /// Rows of `rows` cells taken, under a one-row head drawn a
-    /// single-line row tall ([`Self::tall`] of one row), by the whole
-    /// items of `item_rows` rows that fit at this pitch: at least one
-    /// item, cut to the rows under the head, and never the head's row.
-    #[must_use]
-    pub fn fit_led(self, rows: u16, item_rows: u16) -> u16 {
-        let item_rows = item_rows.max(1);
-        let under = rows.saturating_sub(1);
-        if !self.is_tall() || under == 0 {
-            return under;
-        }
-        let pixels =
-            (u32::from(rows) * u32::from(self.cell)).saturating_sub(u32::from(self.tall(1)));
-        let item = u32::from(self.tall(item_rows)) * u32::from(item_rows);
-        let items = u16::try_from(pixels / item.max(1)).unwrap_or(u16::MAX);
-        items.max(1).saturating_mul(item_rows).min(under)
-    }
 }
 
 /// A list drawn at the taller pitch this frame, or a document at the
@@ -123,6 +105,10 @@ pub struct ListBand {
     /// The band's drawn rows, from its top, that hold a heading's title,
     /// in order: drawn [`Self::single`] tall
     pub heads: Vec<u16>,
+    /// Pixels the band's first row is painted, unscaled, when it is a
+    /// heading's: a single-line row, so the first heading of every
+    /// panel lands on the same pixels whatever the rows under it
+    pub lead: Option<u16>,
     /// The grid row under the band holds the list's pinned item ("+ New
     /// channel"), drawn [`Self::single`] tall with the band's rows
     pub pinned: bool,
@@ -145,6 +131,7 @@ impl ListBand {
             tall,
             single: tall,
             heads: Vec::new(),
+            lead: None,
             pinned: false,
             cells: Vec::new(),
             covered: Vec::new(),
@@ -323,36 +310,15 @@ impl App {
         }
     }
 
-    /// The rows of a list led by a one-row head, in `panel`: `rows`' first
-    /// row is the head's, and the list of items `item_rows` rows tall each
-    /// draws in the rows returned, the whole items that fit under it at
-    /// the list pitch. At a taller pitch head and items are one band whose
-    /// first row is a heading's ([`ListBand::heads`]), drawn a single-line
-    /// row tall, and the first item right under it, whatever the grid's
-    /// rows.
-    pub(crate) fn list_items_led(&mut self, panel: Rect, rows: Rect, item_rows: u16) -> Rect {
-        let pitch = self.panels.list_bands.pitch;
-        let shown = pitch.fit_led(rows.height, item_rows);
-        if pitch.is_tall() && rows.height > 0 {
-            self.push_band(panel, rows, (shown + 1, pitch.tall(item_rows)));
-            if let Some(band) = self.panels.list_bands.bands.last_mut() {
-                band.single = pitch.tall(1);
-                band.heads = vec![0];
-            }
-        }
-        Rect {
-            y: rows.y + rows.height.min(1),
-            height: shown,
-            ..rows
-        }
-    }
-
     /// Tell the band of the list drawn in `rows` which of its drawn rows
     /// hold a heading's title (`heads`, from its top) and whether the
     /// list's pinned item is on the row right under it (`pinned`), so a
-    /// front end draws those a single-line row tall. Without a band, as in
-    /// a terminal, nothing changes.
+    /// front end draws those a single-line row tall. A band whose first
+    /// drawn row is a heading's leads with it ([`ListBand::lead`]), so
+    /// the first heading of every panel is painted alike. Without a band,
+    /// as in a terminal, nothing changes.
     pub(crate) fn shape_list_band(&mut self, rows: Rect, heads: Vec<u16>, pinned: Option<Rect>) {
+        let pitch = self.panels.list_bands.pitch;
         let band = self
             .panels
             .list_bands
@@ -363,6 +329,7 @@ impl App {
             return;
         };
         band.heads = heads.into_iter().filter(|&k| k < band.shown).collect();
+        band.lead = (band.heads.first() == Some(&0)).then(|| pitch.tall(1));
         band.pinned = pinned.is_some_and(|row| row.height > 0 && row.y == band.rows.end);
     }
 

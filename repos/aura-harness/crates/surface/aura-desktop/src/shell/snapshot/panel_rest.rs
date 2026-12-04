@@ -1,7 +1,7 @@
 //! INBOX, REPO, TASKS and QUEUE paint from their views exactly as from
 //! the grid: a mail row, the repo's list under its strip, a task whose
-//! title wraps with its detail under it, and a queue's target row leading its
-//! four-row entries. A heading's count shows in the window where the
+//! title wraps with its detail under it, and a queue's four-row entries
+//! over its target row, docked in a band of its own. A heading's count shows in the window where the
 //! terminal draws it.
 
 use super::fixtures::{agent, seed};
@@ -19,7 +19,7 @@ const REPO: PaneTab = PaneTab::Side(SidePanelTab::Repo);
 const TASKS: PaneTab = PaneTab::Side(SidePanelTab::Tasks);
 const QUEUE: PaneTab = PaneTab::Side(SidePanelTab::ChannelQueue);
 
-fn open(h: &mut Stage, tab: PaneTab) {
+pub(super) fn open(h: &mut Stage, tab: PaneTab) {
     h.shell.tabs.front_mut().tui.select_pane_tab(tab);
     h.shell.frame(h.now);
 }
@@ -39,7 +39,7 @@ fn channel() -> ChannelSummary {
     }
 }
 
-fn open_channel(h: &mut Stage) {
+pub(super) fn open_channel(h: &mut Stage) {
     use super::panels::list_of;
     use aura_ui_terminal::AgentsTab;
     use winit::event::MouseButton;
@@ -287,7 +287,7 @@ fn one_merge_queue() -> Stage {
 }
 
 #[test]
-fn queue_target_row_is_a_list_row_tall_with_the_first_day_under_it() {
+fn queue_target_row_is_docked_in_a_band_of_its_own_under_the_days() {
     use super::panel_docs::{find_text, point_of};
     use aura_ui::events::UiEvent;
     use aura_ui::icon::Icon;
@@ -295,36 +295,28 @@ fn queue_target_row_is_a_list_row_tall_with_the_first_day_under_it() {
     let mut h = one_merge_queue();
     let (x, y) = find_text(&h, "Merges into main").expect("the target's row");
     let (_, day_y) = find_text(&h, &day(true, "TUESDAY")).expect("the first day");
-    assert_eq!(day_y, y + 1, "the first day on the next row");
+    assert!(day_y < y, "the days over the docked target");
     let (col, row) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    let day_row = u16::try_from(day_y).unwrap();
     let tui = &h.shell.tabs.front().tui;
-    let band = (tui.list_bands().iter())
-        .find(|band| band.rows.start == row && band.columns.contains(&col))
-        .expect("the target's row leads a band");
+    let band_at = |start: u16| {
+        (tui.list_bands().iter())
+            .find(|band| band.rows.start == start && band.columns.contains(&col))
+            .cloned()
+    };
+    let target = band_at(row).expect("the target's row is a band");
+    assert_eq!(target.rows, row..row + 1, "one row");
     let pitch = h.shell.metrics.list_pitch();
+    let days = band_at(day_row).expect("the first day starts the list's band");
     assert_eq!(
-        (band.heads.as_slice(), band.single),
-        (&[0][..], pitch.tall(1))
+        (days.heads.first(), days.lead),
+        (Some(&0), Some(pitch.tall(1)))
     );
     let grid = (h.shell.cells.as_slice(), usize::from(h.shell.cols));
-    let (top, bottom) = crate::paint::band_row_span(band, h.shell.metrics, grid, 0);
-    let (line_top, line_end) = crate::paint::band_row_span(band, h.shell.metrics, grid, 1);
-    // Every row of the band is scaled alike to fill it: the head keeps a
-    // single-line row's share against an entry's line.
-    let ratio = (bottom - top) / (line_end - line_top);
-    let want = f32::from(pitch.tall(1)) / f32::from(pitch.tall(4));
+    let (top, bottom) = crate::paint::band_row_span(&days, h.shell.metrics, grid, 0);
     assert!(
-        (ratio - want).abs() < 0.01,
-        "{top}..{bottom}: {ratio} vs {want}"
-    );
-    assert!(
-        bottom - top < 30.0,
-        "about a list row, not two grid rows: {top}..{bottom}"
-    );
-    let (day_top, _) = crate::paint::band_row_span(band, h.shell.metrics, grid, 1);
-    assert!(
-        (day_top - bottom).abs() < 0.01,
-        "the first day starts at its bottom"
+        (bottom - top - f32::from(pitch.tall(1))).abs() < 0.01,
+        "the first day a list row tall: {top}..{bottom}"
     );
     same_both_ways("rest-queue-target", &mut h);
 

@@ -5,7 +5,6 @@
 //! MEMBERS draws its members (see `rows` and `list`):
 //!
 //! ```text
-//!     Merges into main                          ⏸  ⌫
 //!  ▾  TODAY
 //!  ●  queue-agent-links-rus206          RUS206
 //!     aura/queue-agent-links-rus206
@@ -15,28 +14,31 @@
 //!     aura/fix-parser-rus201
 //!     q15 · failed 5 minutes ago · attempt 2
 //!     parser::escapes
-//! 150 older merges
+//!
+//!   150 older merges
 //! ───────────────────────────────────────────────
-//! IN FLIGHT  1 testing · 1 waiting
+//!   IN FLIGHT  1 testing · 1 waiting
 //!   ◐ queue-agent-links-rus206   2 min · ~9 min left
 //!     build    ████░░░░░░░░░░░░░░░░ compiling aura-app
+//! ───────────────────────────────────────────────
+//!     Merges into main                          ⏸  ⌫
 //! ```
-//! On top, `Merges into main` names the branch merges land on (see
-//! `target`): a list row whose detail says who held the queue and why
-//! the target is broken, with a failed dot and `broken` when it is, and
-//! icon buttons at its right end that hold or resume the queue and clear
-//! its history. The first day's heading is right under it: it leads the
-//! list's band (`App::list_items_led`), so on the desktop it is a
-//! single-line row tall and the list's items are drawn taller under it.
-//! Under the list, `N older merges` says how many the session has not
-//! sent yet; the last row coming on screen asks for the next page. A
-//! click on a day's heading folds or opens the day.
+//! The list runs from the body's first row, the first day's heading, to
+//! the rule over the sections docked under it, with no row kept blank at
+//! either end (see `list`). Under its last merge, `N older merges` says
+//! how many the session has not sent yet; the last row coming on screen
+//! asks for the next page. A click on a day's heading folds or opens the
+//! day.
 //!
-//! Under it all, below a rule in the panel's border color, `IN FLIGHT`
-//! (see `in_flight`) has a bar for each merge
-//! waiting or running, and a running merge's last row says what it does
-//! now, as its live feed said last; `MergeLive` commands bring the feed
-//! between whole queues.
+//! Docked under the list, each under a rule in the panel's border color:
+//! `IN FLIGHT` (see `in_flight`) has a bar for each merge waiting or
+//! running, and a running merge's last row says what it does now, as its
+//! live feed said last; `MergeLive` commands bring the feed between whole
+//! queues. On the panel's last row, `Merges into main` names the branch
+//! merges land on (see `target`): a list row whose detail says who held
+//! the queue and why the target is broken, with a failed dot and `broken`
+//! when it is, and icon buttons at its right end that hold or resume the
+//! queue and clear its history.
 //!
 //! A click on an entry off its links opens it in full in a panel over
 //! the chat (see `detail`, drawn by `renderer::detail::merge_entry`):
@@ -50,8 +52,9 @@
 //! redraws then, not every frame.
 //!
 //! Only the dots are colored, and an agent link under the pointer;
-//! nothing is bold. With nothing in it, the target's row leads a note
-//! saying where merges come from; without a known target the note alone.
+//! nothing is bold. With nothing in it, a note on top says where merges
+//! come from, over the docked target's row; without a known target the
+//! note alone.
 
 use super::chrome::{pad_sides, Body};
 use crate::app::agent_links::agent_link_id;
@@ -67,6 +70,7 @@ use std::time::{Duration, Instant};
 mod agents;
 mod buttons;
 mod detail;
+mod drawn;
 mod feed;
 mod history;
 pub(super) mod in_flight;
@@ -204,20 +208,21 @@ pub(super) fn render_channel_queue(
     let look = look_now(app, &agents);
     let queue = app.open_channel_queue().cloned();
     let width = usize::from(pad_sides(inner).width);
+    let pen = target::Pen {
+        look,
+        theme,
+        icons: app.host_icons(),
+    };
     match queue.as_ref().filter(|queue| !queue.entries.is_empty()) {
-        Some(queue) => list::render_list(frame, (area, inner), app, theme, (queue, look)),
+        Some(queue) => {
+            let (inner, links) = target::dock(frame, (area, inner), app, pen, queue);
+            list::render_list(frame, (area, inner), app, theme, (queue, look), links);
+        }
         None => match queue
             .as_ref()
             .filter(|queue| !queue.target.trim().is_empty())
         {
-            Some(queue) => {
-                let pen = target::Pen {
-                    look,
-                    theme,
-                    icons: app.host_icons(),
-                };
-                target::render_empty(frame, (area, inner), app, pen, queue);
-            }
+            Some(queue) => target::render_empty(frame, (area, inner), app, pen, queue),
             None => {
                 let doc = empty_doc(queue.as_ref(), width, theme, look);
                 draw_doc(frame, (area, inner), app, theme, doc);
@@ -332,9 +337,9 @@ fn draw_doc(
     body.draw_doc(frame, app, (tab, first), (doc.lines, doc.doc), theme);
 }
 
-/// What QUEUE says above or instead of its list, `width` columns wide:
-/// the target's row, then the note an empty queue has; the note alone
-/// without a known target.
+/// What QUEUE says besides its list, `width` columns wide: the target's
+/// row, then the note an empty queue has; the note alone without a known
+/// target.
 #[cfg(test)]
 pub(super) fn queue_lines(
     queue: Option<&MergeQueueView>,

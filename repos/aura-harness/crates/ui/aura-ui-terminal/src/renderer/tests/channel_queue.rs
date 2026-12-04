@@ -138,14 +138,14 @@ fn test_queue_lists_every_merge_newest_first_four_rows_each() {
     send_queue(&mut app, zode_queue());
     let rows = render_rows_sized(&mut app, 140, TALL);
     let header = line_with(&rows, "Merges into main");
-    assert!(
-        rows[header + 1].contains("NOVEMBER"),
-        "the first day under it"
-    );
     let running = line_with(&rows, "lexer");
     let failed = line_with(&rows, "escapes");
     let merged = line_with(&rows, "readme");
-    assert!(header < running, "the header above the list");
+    assert!(
+        line_with(&rows, "NOVEMBER") < running,
+        "the first day on top"
+    );
+    assert!(merged < header, "the target docked under the list");
     assert_eq!(
         (failed - running, merged - failed),
         (4, 4),
@@ -360,7 +360,11 @@ fn test_queue_tab_without_merges_says_where_they_come_from() {
     );
     let rows = render_rows(&mut app, 140);
     let header = line_with(&rows, "Merges into main");
-    assert!(line_with(&rows, "No merges yet.") > header);
+    assert!(
+        line_with(&rows, "No merges yet.") < header,
+        "the note on top, the target docked under it"
+    );
+    assert!(rows[header - 1].contains("────"), "{}", rows[header - 1]);
 }
 
 #[test]
