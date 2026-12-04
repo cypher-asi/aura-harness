@@ -61,6 +61,14 @@ fn threads(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// How many threads the INBOX tab lists as unread.
+fn unread_threads(app: &App) -> usize {
+    app.inbox_rows()
+        .iter()
+        .filter(|row| matches!(row, InboxRow::Thread { unread: true, .. }))
+        .count()
+}
+
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::from(code)
 }
@@ -184,18 +192,18 @@ fn clicking_a_message_opens_its_thread_there_and_marks_it_read() {
     send(&mut app, mail(1, "t1", LEAD, "bb", 100));
     send(&mut app, mail(2, "t1", "bb", LEAD, 200));
     send(&mut app, mail(3, "t2", "bb", LEAD, 50));
-    assert_eq!(app.inbox_header_counts(), (2, 2));
+    assert_eq!(unread_threads(&app), 2);
     app.show_inbox();
     fold(&mut app, 0);
     click(&mut app, 1);
     assert_eq!(open_thread(&app), Some(("t1".into(), Some(1))));
-    assert_eq!(app.inbox_header_counts(), (1, 2));
+    assert_eq!(unread_threads(&app), 1);
 
     // A thread row opens at its newest message.
     app.handle_key(key(KeyCode::Esc));
     click(&mut app, 3);
     assert_eq!(open_thread(&app), Some(("t2".into(), Some(3))));
-    assert_eq!(app.inbox_header_counts(), (0, 2));
+    assert_eq!(unread_threads(&app), 0);
 }
 
 #[test]
@@ -203,11 +211,11 @@ fn new_mail_makes_a_read_thread_unread() {
     let mut app = app_with_lead();
     send(&mut app, mail(1, "t1", LEAD, "bb", 100));
     app.open_thread("t1".into(), None);
-    assert_eq!(app.inbox_header_counts(), (0, 1));
+    assert_eq!(unread_threads(&app), 0);
     app.handle_key(key(KeyCode::Esc));
     assert!(app.detail_view().is_none());
     send(&mut app, mail(2, "t1", "bb", LEAD, 200));
-    assert_eq!(app.inbox_header_counts(), (1, 1));
+    assert_eq!(unread_threads(&app), 1);
 }
 
 #[test]
@@ -365,7 +373,7 @@ fn new_mail_in_the_open_thread_shows_unfolded_and_read() {
     send(&mut app, mail(4, "t1", "bb", LEAD, 400));
     send(&mut app, mail(5, "t2", "bb", LEAD, 500));
     assert_eq!(unfolded(&app), [1, 3, 4]);
-    assert_eq!(app.inbox_header_counts(), (1, 2), "only t2 is unread");
+    assert_eq!(unread_threads(&app), 1, "only t2 is unread");
 }
 
 #[test]
