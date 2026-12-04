@@ -2,9 +2,13 @@
 //! its pitch ([`DockPitch`]): rows in a terminal, a front end's pixels at
 //! its taller list pitch, where an item's lines and the header's
 //! single-line rows differ in height.
+//!
+//! Invariant: in the default view, the active entries shown plus
+//! [`Fitted::hidden`] are the header's `N active`, whatever the room and
+//! whether the history is open; nothing active is left out uncounted.
 
+use super::pick::pick;
 use super::{Entry, MAX_LOADED_ROWS};
-use crate::events::TodoState;
 use crate::renderer::list_drawer::DockPitch;
 use crate::App;
 
@@ -46,8 +50,13 @@ impl Entry<'_> {
 pub(in crate::renderer::todo_drawer) struct Fitted {
     /// The entries on screen, by index
     pub(in crate::renderer::todo_drawer) shown: Vec<usize>,
-    /// Open items left out, which the header's `+N more` counts
+    /// Active entries left out (items still open and merges that wait or
+    /// run), which the header's `+N more` counts: with those shown, the
+    /// header's `N active`
     pub(in crate::renderer::todo_drawer) hidden: usize,
+    /// The first active entry left out, by index, where `+N more` starts
+    /// the drawer it expands; `None` once more were loaded
+    pub(in crate::renderer::todo_drawer) first_hidden: Option<usize>,
     /// Whether they are a window the wheel and `Alt+PgUp`/`PgDn` scroll
     pub(in crate::renderer::todo_drawer) scrolls: bool,
     /// Units the drawer takes for them: all of `room` while they scroll,
@@ -58,10 +67,11 @@ pub(in crate::renderer::todo_drawer) struct Fitted {
 
 /// What the drawer shows of `entries` in at most `room` units. With more
 /// to-dos loaded ([`App::todo_loaded`]) it is a window of at most
-/// [`MAX_LOADED_ROWS`] rows' height from where it was scrolled; else the
-/// default view ([`fit`]) in [`MAX_TODO_ROWS`] rows' height. Either way
-/// the items left out are counted for the header's `+N more`, not given a
-/// row.
+/// [`MAX_LOADED_ROWS`] rows' height from where it was scrolled, and the
+/// items not loaded yet are counted for the header. Else it is the
+/// default view ([`fit`]) in [`MAX_TODO_ROWS`] rows' height, and every
+/// active entry it leaves out is counted, the history open or folded, so
+/// no row goes missing without the header saying so.
 ///
 /// [`MAX_TODO_ROWS`]: crate::renderer::hud::MAX_TODO_ROWS
 pub(in crate::renderer::todo_drawer) fn fit_drawer(
@@ -81,20 +91,24 @@ pub(in crate::renderer::todo_drawer) fn fit_drawer(
     } else {
         units_of(entries, &shown, measure)
     };
-    // An opened history scrolls; else the open items left out are counted.
-    let hidden = if scrolls {
-        0
-    } else {
-        (0..entries.len())
-            .filter(|at| matches!(entries[*at], Entry::Open(_)) && !shown.contains(at))
-            .count()
-    };
+    let left_out = left_out(entries, &shown);
     Fitted {
+        hidden: left_out.len(),
+        first_hidden: left_out.first().copied(),
         shown,
-        hidden,
         scrolls,
         units,
     }
+}
+
+/// The active entries of `entries` not in `shown`, in list order.
+pub(in crate::renderer::todo_drawer) fn left_out(
+    entries: &[Entry<'_>],
+    shown: &[usize],
+) -> Vec<usize> {
+    (0..entries.len())
+        .filter(|at| entries[*at].is_active() && !shown.contains(at))
+        .collect()
 }
 
 /// [`fit_drawer`] once `loaded` open items were loaded: all of them in
@@ -125,6 +139,7 @@ fn fit_loaded(
         return Fitted {
             shown: all,
             hidden,
+            first_hidden: None,
             scrolls: false,
             units: total,
         };
@@ -132,6 +147,7 @@ fn fit_loaded(
     Fitted {
         shown: scrolled(entries, app.todo_history_scroll(), (room, measure)),
         hidden,
+        first_hidden: None,
         scrolls: true,
         units: room,
     }
@@ -149,9 +165,9 @@ pub(in crate::renderer::todo_drawer) fn units_of(
 /// Which of `entries` fit in `room` units, and whether some are left out
 /// (the header counts them). With the history open the entries start at
 /// `start`, where the wheel left them, moved up so the last page is full.
-/// Otherwise they start at the item in progress, so it stays in view,
-/// and keep the history row; the item in progress shows even in less
-/// room than it takes, cut short.
+/// Otherwise they are picked by what matters most ([`pick`]): the item in
+/// progress, which shows even in less room than it takes, cut short, the
+/// history row, the items waiting on the user, then the rest.
 pub(in crate::renderer::todo_drawer) fn fit(
     entries: &[Entry<'_>],
     room: usize,
@@ -165,29 +181,7 @@ pub(in crate::renderer::todo_drawer) fn fit(
     if let Some(start) = start {
         return (scrolled(entries, start, (room, measure)), true);
     }
-    let current = entries
-        .iter()
-        .position(|e| matches!(e, Entry::Open(t) if t.state == TodoState::InProgress))
-        .unwrap_or(0);
-    let (first, end) = window(entries, current, (room, measure));
-    if first == end {
-        return (vec![current], true);
-    }
-    let mut shown: Vec<usize> = (first..end).collect();
-    let history = entries
-        .iter()
-        .position(|e| matches!(e, Entry::History { .. }));
-    if let Some(history) = history.filter(|&at| at >= end) {
-        // The last items give their room to the history row.
-        let needs = entries[history].units(measure);
-        while shown.len() > 1 && units_of(entries, &shown, measure) + needs > room {
-            shown.pop();
-        }
-        if units_of(entries, &shown, measure) + needs <= room {
-            shown.push(history);
-        }
-    }
-    (shown, true)
+    (pick(entries, (room, measure)), true)
 }
 
 /// The entries that fill `room` units from `start` on, `start` moved up
@@ -218,25 +212,4 @@ fn history_start(app: &App, entries: &[Entry<'_>]) -> Option<usize> {
         .iter()
         .any(|e| matches!(e, Entry::History { open: true, .. }))
         .then(|| app.todo_history_scroll())
-}
-
-/// The entries that fill `room` units from `current` on, then before it
-/// once the list ends, as the range `first..end`; empty when `current`
-/// alone takes more.
-fn window(
-    entries: &[Entry<'_>],
-    current: usize,
-    (room, measure): (usize, Measure),
-) -> (usize, usize) {
-    let units = |at: usize| entries[at].units(measure);
-    let (mut first, mut end, mut used) = (current, current, 0);
-    while end < entries.len() && used + units(end) <= room {
-        used += units(end);
-        end += 1;
-    }
-    while end > current && first > 0 && used + units(first - 1) <= room {
-        first -= 1;
-        used += units(first);
-    }
-    (first, end)
 }
