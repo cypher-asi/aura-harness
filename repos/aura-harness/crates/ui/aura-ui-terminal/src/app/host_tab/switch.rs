@@ -12,10 +12,12 @@ use ratatui::layout::Rect;
 /// Columns kept between the status and the switch.
 pub const SWITCH_GAP: u16 = 2;
 
-/// Columns either side of the label that light with it under the pointer
-/// and take its clicks: the left one from the gap before it, the right
-/// one from the gap before the context ring, or the footer's edge inset.
-const SWITCH_PAD: u16 = 1;
+/// Columns either side of a footer button's text that light with it
+/// under the pointer and take its clicks. For the switch, the left one
+/// is from the gap before it and the right one from the gap before the
+/// context ring, or the footer's edge inset; for the ring, the left one
+/// is from that gap and the right one from the edge inset.
+const BUTTON_PAD: u16 = 1;
 
 /// A move that landed on the other placement.
 #[derive(Debug)]
@@ -79,14 +81,16 @@ pub fn switch_rect(row: Rect, label: &str) -> Option<Rect> {
     })
 }
 
-/// The button around the switch drawn at `rect`: its cells and a column
-/// either side.
+/// The button around a footer button's text drawn at `rect`, the
+/// switch's or the context ring's: its cells and a column either side.
+/// It lights as one boxed text button
+/// ([`crate::components::mark_text_button`]).
 #[must_use]
-pub(crate) fn switch_button(rect: Rect) -> Rect {
-    let x = rect.x.saturating_sub(SWITCH_PAD);
+pub(crate) fn padded_button(rect: Rect) -> Rect {
+    let x = rect.x.saturating_sub(BUTTON_PAD);
     Rect {
         x,
-        width: rect.right().saturating_add(SWITCH_PAD) - x,
+        width: rect.right().saturating_add(BUTTON_PAD) - x,
         ..rect
     }
 }
@@ -98,7 +102,7 @@ impl App {
         let row = Rect { height: 1, ..area };
         self.host.cloud.switch =
             switch_rect(row, &switch_label(&self.placement(), self.host_icons()))
-                .map(switch_button);
+                .map(padded_button);
     }
 
     /// Whether `column`, `row` is on the switch's button as last drawn.

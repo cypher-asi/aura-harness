@@ -30,8 +30,8 @@ which re-exports the rest.
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
 | `ButtonSize::Large` | padding 2 columns each side, one row | Buttons in a bar, dialog or page header. |
 | `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid | Icon-only buttons such as the dock's. The desktop draws it as every icon button, the `icon_button_side` square. |
-| `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. From the font's cell, so a taller list row keeps it. |
-| `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every icon button's hover fill in a front end that draws pixels: the grid's icon buttons, the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
+| `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. Boxed text buttons and the footer's context ring are lit at this height across their columns (`shapes::icon::button_box`). From the font's cell, so a taller list row keeps it. |
+| `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every icon button's hover fill in a front end that draws pixels, and of a boxed text button's (`shapes::icon::fill_button`): the grid's icon buttons, the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
 | `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing. The desktop's `paint::TURN` is this token. |
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. The desktop's `paint::eased` is this function. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
@@ -85,6 +85,15 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   renderer clears the marks for a terminal
   (`clear_icon_button_marks`), which shows the cells. A caller that
   colors a button itself keeps the mark with `Button::marked`.
+  A button with words lights the same way when it is boxed
+  (`Button::boxed`, small or large): every cell carries its width
+  (`text_button_mark`, read back with `text_button_width`), and the
+  desktop lights it in `button_box` (`shapes/icon.rs`), as tall as the
+  icon square, centred on the row and across the button's columns, with
+  corners rounded to `ICON_BUTTON_RADIUS` (`fill_button`); its words stay
+  on its cells. Text that lights as a button but is not drawn as one
+  takes the mark with `mark_text_button`. `clear_icon_button_marks`
+  clears both marks for a terminal.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
   `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
   reads `⧉`, then `✓`. Both states take the same columns. The app side
@@ -205,8 +214,11 @@ These were open questions, settled here. Change them here first.
 - TASKS' marks (`☐`, `⊘`, `✓`) and the PROCESSES status glyphs stay
   glyphs, the gray ones in `icon_color`, as the copied check does.
 - The footer's placement switch (`host_tab::split_footer`) is chrome with
-  its own sweep, so it stays as it is; the header and chrome rollout owns
-  it.
+  its own sweep, but it lights as a boxed text button: its label and a
+  column either side (`padded_button`) carry `mark_text_button`. The
+  context ring past it lights and takes clicks over the same padded
+  columns, and the desktop draws its hover fill with `button_box` and
+  `fill_button` (`context.rs`), so both match the icon buttons.
 - Code-block and boot-log copy buttons are `components::CODE_COPY`, a
   labelled small `CopyButton` (`  ⧉ Copy  `, ten columns, the room
   `✓ Copied` takes). The chat's cached lines hold it at rest; its hover

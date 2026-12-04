@@ -217,3 +217,78 @@ fn a_lit_small_buttons_fill_keeps_off_the_icon_of_the_one_beside_it() {
         "{square:?} reaches the next icon"
     );
 }
+
+/// A boxed text button reading `local`, lit or not.
+fn local(hovered: bool) -> Button {
+    Button::new(ButtonContent::Label("local".into()), ButtonSize::Small)
+        .boxed()
+        .with_hover(hovered)
+}
+
+#[test]
+fn a_lit_text_button_is_one_box_as_tall_as_the_icon_square_across_its_columns() {
+    let mut text = TextSystem::new();
+    let button = local(true);
+    let buffer = row_with(&button, 2, None);
+    let (out, looks) = paint(&mut text, &buffer, 18.0);
+    let [lit] = solids(&out.under)[..] else {
+        panic!("one fill, no cell backgrounds: {:?}", solids(&out.under));
+    };
+    let cell_w = Metrics::new(14.0).cell.width;
+    let width = u16::try_from(button.width()).unwrap();
+    assert_eq!(lit.h, SIDE, "the icon square's height: {lit:?}");
+    assert_eq!(lit.radius, ICON_BUTTON_RADIUS, "rounded: {lit:?}");
+    assert_eq!(lit.color, looks[3], "the button's hover fill");
+    let left = (2.0 * cell_w).round();
+    assert!((lit.x as f32 - left).abs() < f32::EPSILON, "{lit:?}");
+    let right = (f32::from(2 + width) * cell_w).round();
+    let reach = (lit.x + lit.w as i32) as f32;
+    assert!(
+        (reach - right).abs() < f32::EPSILON,
+        "across its columns: {lit:?}"
+    );
+    let down = lit.y as f32 + SIDE as f32 / 2.0;
+    assert!((down - 9.0).abs() <= 1.0, "centred on the row: {lit:?}");
+    assert!(
+        out.over.iter().any(|q| q.fill == Fill::Mask),
+        "its words are still drawn"
+    );
+}
+
+#[test]
+fn a_resting_text_button_has_no_fill_and_keeps_its_words() {
+    let mut text = TextSystem::new();
+    let buffer = row_with(&local(false), 2, None);
+    let (out, _) = paint(&mut text, &buffer, 18.0);
+    assert!(solids(&out.under).is_empty(), "{:?}", solids(&out.under));
+    assert!(out.over.iter().any(|q| q.fill == Fill::Mask));
+}
+
+#[test]
+fn a_text_button_and_an_icon_button_light_to_the_same_height_and_corners() {
+    let mut text = TextSystem::new();
+    let (words, _) = paint(&mut text, &row_with(&local(true), 2, None), 18.0);
+    let icon = Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small).with_hover(true);
+    let (glyph, _) = paint(&mut text, &row_with(&icon, 2, None), 18.0);
+    let (words, glyph) = (solids(&words.under), solids(&glyph.under));
+    assert_eq!(
+        (words[0].y, words[0].h, words[0].radius, words[0].color),
+        (glyph[0].y, glyph[0].h, glyph[0].radius, glyph[0].color)
+    );
+}
+
+#[test]
+fn an_unboxed_or_cleared_text_button_paints_as_cells() {
+    let mut text = TextSystem::new();
+    let plain =
+        Button::new(ButtonContent::Label("local".into()), ButtonSize::Small).with_hover(true);
+    let mut cleared = row_with(&local(true), 2, None);
+    aura_ui_terminal::components::clear_icon_button_marks(&mut cleared);
+    for buffer in [row_with(&plain, 2, None), cleared] {
+        let (out, _) = paint(&mut text, &buffer, 18.0);
+        let [cells] = solids(&out.under)[..] else {
+            panic!("the cells' fill: {:?}", solids(&out.under));
+        };
+        assert_eq!(cells.h, 18, "a cell's height: {cells:?}");
+    }
+}

@@ -44,7 +44,10 @@ pub use boot::{
     boot_duration, wait_clock, BootConsole, BootOutcome, BootStep, BootWait, LIVE_BOOT_LOG_LINES,
     MAX_BOOT_LOG_LINES,
 };
-pub use button::{clear_icon_button_marks, icon_button_mark, Button, ButtonContent};
+pub use button::{
+    clear_icon_button_marks, icon_button_mark, mark_text_button, text_button_mark,
+    text_button_width, Button, ButtonContent,
+};
 pub use code_block::{copy_button, unframe_code, CODE_COPY};
 pub use code_block::{highlight_code_line, CodeBlock, GrowingCodeBlock};
 pub use copy_button::{CopyButton, CopyVariant, COPIED_MARK};

@@ -33,10 +33,11 @@ pub(crate) fn paint(
         grid.y + f32::from(area.y) * cell.height,
     );
     if indicator.hovered {
-        let wash = rgba(palette.bg.mix(palette.fg, 0.14));
+        // Lit as the placement switch beside it and the icon buttons: a
+        // column either side, their box's height and corners.
         let right = at.x + f32::from(area.width) * cell.width;
-        out.under
-            .extend(Quad::solid(at.x, at.y, right, at.y + cell.height, wash));
+        let lit = shapes::icon::button_box(&metrics, (at.x - cell.width, right + cell.width), at.y);
+        shapes::icon::fill_button(&mut out.under, lit, palette.hover);
         card(indicator, text, metrics, grid, palette, out);
     }
     let mut columns = 0.0;
@@ -286,6 +287,19 @@ mod tests {
         );
 
         let hovered = painted(true);
+        let lit = hovered.under.first().expect("the ring's fill comes first");
+        let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));
+        let side = crate::shapes::icon::button_side(&Metrics::new(14.0));
+        assert_eq!(lit.h as f32, side, "the icon buttons' height: {lit:?}");
+        assert_eq!(lit.radius, aura_ui::design::ICON_BUTTON_RADIUS);
+        assert_eq!(lit.color, rgba(palette.hover), "the hover fill");
+        let cell = Metrics::new(14.0).cell;
+        let (left, right) = ((9.0 * cell.width).round(), (16.0 * cell.width).round());
+        assert_eq!(
+            (lit.x as f32, lit.w as f32),
+            (left, right - left),
+            "a column either side"
+        );
         assert!(
             hovered
                 .under

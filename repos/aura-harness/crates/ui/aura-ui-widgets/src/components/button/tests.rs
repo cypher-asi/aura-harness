@@ -184,3 +184,74 @@ fn clearing_the_marks_leaves_plain_cells() {
     assert_eq!(buffer[(1, 0)].symbol(), Icon::Close.glyph(false));
     assert_eq!(buffer[(1, 0)].fg, theme.colors.muted);
 }
+
+/// The text-button mark `button`'s style puts on a cell, decoded.
+fn text_mark_of(button: &Button) -> Option<u16> {
+    let mut cell = Cell::default();
+    cell.set_style(button.style(&Theme::default()));
+    text_button_width(&cell)
+}
+
+#[test]
+fn a_boxed_button_with_words_marks_its_width_and_an_unboxed_one_does_not() {
+    let words = [
+        ButtonContent::Label("local".into()),
+        ButtonContent::IconLabel(Icon::Copy, "Copy".into()),
+        ButtonContent::Mark("✓", Some("Copied".into())),
+    ];
+    for content in words {
+        for size in [ButtonSize::Small, ButtonSize::Large] {
+            let plain = Button::new(content.clone(), size);
+            assert_eq!(text_mark_of(&plain), None, "{content:?} {size:?}");
+            let boxed = plain.boxed();
+            let width = text_mark_of(&boxed).expect("a boxed button is marked");
+            assert_eq!(usize::from(width), boxed.width(), "{content:?} {size:?}");
+            assert_eq!(mark_of(&boxed), None, "it is not an icon button");
+        }
+    }
+}
+
+#[test]
+fn boxing_leaves_icon_buttons_marks_and_every_buttons_colors_alone() {
+    let theme = Theme::default();
+    let icon = Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small);
+    assert_eq!(mark_of(&icon.clone().boxed()), mark_of(&icon));
+    assert_eq!(text_mark_of(&icon.boxed()), None);
+    for hovered in [false, true] {
+        let label =
+            Button::new(ButtonContent::Label("more".into()), ButtonSize::Small).with_hover(hovered);
+        let (plain, boxed) = (label.style(&theme), label.boxed().style(&theme));
+        assert_eq!((plain.fg, plain.bg), (boxed.fg, boxed.bg));
+    }
+}
+
+#[test]
+fn a_text_button_too_wide_to_say_carries_no_mark() {
+    let wide = Button::new(ButtonContent::Label("x".repeat(300)), ButtonSize::Small).boxed();
+    assert_eq!(text_mark_of(&wide), None);
+    assert_eq!(text_button_mark(0), None);
+    assert_eq!(text_button_mark(255).map(|_| ()), Some(()));
+    assert_eq!(text_button_mark(256), None);
+}
+
+#[test]
+fn mark_text_button_marks_one_row_of_a_rect_and_clearing_removes_it() {
+    let theme = Theme::default();
+    let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 10, 2));
+    buffer.set_string(2, 0, " local ", Style::default().fg(theme.colors.muted));
+    mark_text_button(&mut buffer, ratatui::layout::Rect::new(2, 0, 7, 2));
+    let marked: Vec<Option<u16>> = (0..10)
+        .map(|x| text_button_width(&buffer[(x, 0)]))
+        .collect();
+    let want: Vec<Option<u16>> = (0..10).map(|x| (2..9).contains(&x).then_some(7)).collect();
+    assert_eq!(marked, want);
+    assert!((0..10).all(|x| text_button_width(&buffer[(x, 1)]).is_none()));
+    assert_eq!(buffer[(3, 0)].fg, theme.colors.muted, "its colors stay");
+
+    clear_icon_button_marks(&mut buffer);
+    assert!(buffer
+        .content
+        .iter()
+        .all(|cell| text_button_width(cell).is_none()));
+    assert_eq!(buffer[(3, 0)].symbol(), "l");
+}

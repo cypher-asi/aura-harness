@@ -63,6 +63,7 @@ mod dock_lane;
 mod drag_scroll;
 mod edge_gaps;
 mod flush_ends;
+mod footer_buttons;
 mod hosted_icons;
 mod input_box;
 mod input_overlays;

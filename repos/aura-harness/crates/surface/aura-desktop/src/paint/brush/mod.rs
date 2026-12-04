@@ -211,6 +211,10 @@ impl Brush<'_> {
         found.retain(|button| button.columns.end <= flow.start || flow.end <= button.columns.start);
         let hidden = (!found.is_empty()).then(|| buttons::hidden(row.looks, &found));
         let marked = row;
+        // A text button's fill goes under its glyphs, drawn shapes too.
+        for button in found.iter().filter(|button| button.is_text()) {
+            self.button_fill(out, marked, button);
+        }
         let row = &Row {
             cells: row.cells,
             looks: hidden.as_deref().unwrap_or(row.looks),

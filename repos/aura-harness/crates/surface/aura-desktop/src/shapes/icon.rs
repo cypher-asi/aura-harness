@@ -15,10 +15,10 @@
 
 use super::outline::Outline;
 use super::pen::stamp;
-use crate::geom::{Point, Rectangle};
-use crate::scene::Quad;
+use crate::geom::{Color, Point, Rectangle, Size};
+use crate::scene::{fill_round, Quad};
 use crate::text::{Atlas, ShapeKey};
-use aura_ui::design::IconSize;
+use aura_ui::design::{IconSize, ICON_BUTTON_RADIUS};
 use aura_ui::icon::{Icon, Segment, GRID};
 use tiny_skia::{FillRule, Paint, Pixmap, Transform};
 
@@ -89,6 +89,35 @@ pub fn boxed_size(rect: Rectangle, line: f32) -> f32 {
 pub fn button_side(metrics: &crate::grid::Metrics) -> f32 {
     let cell = crate::theme::cell_size(metrics.font_size);
     aura_ui::design::icon_button_side(cell.height)
+}
+
+/// The box every button is lit in at `metrics`' font, from `left` to
+/// `right` on a row whose top is at `top`: [`button_side`] tall, centred
+/// on the font's row, its edges on whole pixels. An icon button's is its
+/// square; a boxed text button's and the context ring's run across their
+/// columns. All of them share the height, so a text button and an icon
+/// button beside it light alike.
+pub fn button_box(
+    metrics: &crate::grid::Metrics,
+    (left, right): (f32, f32),
+    top: f32,
+) -> Rectangle {
+    let side = button_side(metrics);
+    let (left, right) = (left.round(), right.round().max(left.round()));
+    let y = (top + (metrics.cell.height - side) / 2.0).round();
+    Rectangle::new(Point::new(left, y), Size::new(right - left, side))
+}
+
+/// A button's lit fill: `rect` in `color`, its corners rounded to
+/// [`ICON_BUTTON_RADIUS`].
+pub fn fill_button(out: &mut Vec<Quad>, rect: Rectangle, color: Color) {
+    let Rectangle {
+        x,
+        y,
+        width,
+        height,
+    } = rect;
+    fill_round(out, x, y, width, height, color, ICON_BUTTON_RADIUS);
 }
 
 /// The stroke thickness of the window's lines and icons at `metrics`'

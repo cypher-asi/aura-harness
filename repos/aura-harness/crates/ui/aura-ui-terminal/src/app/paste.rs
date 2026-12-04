@@ -2,6 +2,7 @@
 //! [`MAX_INPUT_BYTES`]; past that refused whole, and said so. A paste is
 //! never cut short. A prompt's answer pastes too, on one line.
 
+use super::format::format_count;
 use super::{App, NotificationType};
 
 /// Most bytes the input holds. Far past any model's context window, so
@@ -61,15 +62,7 @@ fn megabytes(bytes: usize) -> String {
 
 /// `n` with thousands separators: `51,234`.
 fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    format_count(u64::try_from(n).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]
