@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::event_loop::delivery::deliver;
+use crate::event_loop::steering::SteerSource;
 
 #[tokio::test]
 async fn another_agent_works_while_the_first_is_busy() {
@@ -76,9 +77,34 @@ async fn message_to_a_busy_agent_waits_in_the_queue() {
     assert!(shown, "the chat shows the message when its turn starts");
 }
 
+/// What the UI of `agent_id` was told: the chat lines added mid-turn and
+/// the last queue it was shown.
+fn steered_and_queue(
+    commands: &mut mpsc::Receiver<UiCommand>,
+    agent_id: AgentId,
+) -> (Vec<String>, Option<Vec<String>>) {
+    let hex = agent_id.to_hex();
+    let mut steered = Vec::new();
+    let mut queue = None;
+    for (to, command) in drain(commands) {
+        match command {
+            _ if to.as_deref() != Some(hex.as_str()) => {}
+            UiCommand::UserSteered(text) => steered.push(text),
+            UiCommand::SetQueue(items) => queue = Some(items.into_iter().map(|v| v.text).collect()),
+            _ => {}
+        }
+    }
+    (steered, queue)
+}
+
+/// Every user message of `agent_id`'s idle session, joined.
+fn all_user_text(state: &LoopState<'_>, agent_id: AgentId) -> String {
+    user_texts(state, agent_id).join("\n")
+}
+
 #[tokio::test]
-async fn send_queued_now_cancels_the_turn_and_runs_the_message_next() {
-    let (fixture, _commands) = fixture();
+async fn send_queued_now_puts_a_typed_message_into_the_running_turn() {
+    let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let first = fixture.first;
@@ -88,13 +114,65 @@ async fn send_queued_now_cancels_the_turn_and_runs_the_message_next() {
     handle_ui_event(&mut state, message(first, "slow start", true), &links).await;
     handle_ui_event(&mut state, message(first, "urgent", false), &links).await;
     handle_ui_event(&mut state, message(first, "later", false), &links).await;
+    drain(&mut commands);
+
+    handle_ui_event(&mut state, UiEvent::SendQueuedNow(first.to_hex()), &links).await;
+    assert_eq!(
+        state.queued.len(first),
+        1,
+        "the message left the queue at once"
+    );
+    assert!(
+        state.hub.is_running(first),
+        "the turn goes on, not cancelled"
+    );
+    let (steered, queue) = steered_and_queue(&mut commands, first);
+    assert_eq!(steered, ["urgent"], "the chat shows it at once");
+    assert_eq!(queue, Some(vec!["later".to_string()]));
+
+    // The one permit lets the slow turn's model call through; it then
+    // reads the message and ends, and "later" runs next.
+    fixture.gate.add_permits(1);
+    let finished = next_done(&mut done).await;
+    assert!(finished.unseen.is_empty(), "the turn took the message");
+    handle_work_done(&mut state, finished).await;
+    let finished = next_done(&mut done).await;
+    handle_work_done(&mut state, finished).await;
+
+    let texts = all_user_text(&state, first);
+    let steered = format!("{}urgent", SteerSource::User.prefix());
+    let urgent = texts.find(&steered).expect("the turn got the message");
+    let later = texts.find("later").expect("the next message ran");
+    assert!(urgent < later, "{texts}");
+    assert!(state.queued.is_empty());
+}
+
+#[tokio::test]
+async fn send_queued_now_stops_the_turn_for_work_it_cannot_take() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let first = fixture.first;
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+
+    handle_ui_event(&mut state, message(first, "slow start", true), &links).await;
+    handle_ui_event(
+        &mut state,
+        message_with_image(first, "urgent", false),
+        &links,
+    )
+    .await;
+    handle_ui_event(&mut state, message(first, "later", false), &links).await;
     assert_eq!(state.queued.len(first), 2);
 
-    // The slow turn is never released: only the cancellation ends it. The
-    // cancelled turn leaves "slow start" as the last user message and the
-    // next prompt joins it, so the mock holds the later turns too; these
-    // permits let them through.
+    // A running turn takes no attachments, so the slow turn is cancelled;
+    // it is never released otherwise. The cancelled turn leaves "slow
+    // start" as the last user message and the next prompt joins it, so
+    // the mock holds the later turns too; these permits let them through.
     handle_ui_event(&mut state, UiEvent::SendQueuedNow(first.to_hex()), &links).await;
+    assert_eq!(state.queued.len(first), 2, "it waits for the turn to stop");
+    assert!(steered_and_queue(&mut commands, first).0.is_empty());
     let finished = next_done(&mut done).await;
     fixture.gate.add_permits(2);
     handle_work_done(&mut state, finished).await;
@@ -106,9 +184,10 @@ async fn send_queued_now_cancels_the_turn_and_runs_the_message_next() {
     let finished = next_done(&mut done).await;
     handle_work_done(&mut state, finished).await;
 
-    let texts = user_texts(&state, first);
-    let position = |text: &str| texts.iter().position(|t| t == text);
-    assert!(position("urgent") < position("later"), "{texts:?}");
+    let texts = all_user_text(&state, first);
+    let urgent = texts.find("urgent").expect("the message ran");
+    let later = texts.find("later").expect("and the next");
+    assert!(urgent < later, "{texts}");
     assert!(state.queued.is_empty());
 }
 
@@ -144,7 +223,13 @@ async fn send_queued_now_starts_the_message_before_the_run_is_written_up() {
     let mut state = loop_state(&fixture, &mut b);
 
     handle_ui_event(&mut state, message(first, "slow start", true), &links).await;
-    handle_ui_event(&mut state, message(first, "urgent", false), &links).await;
+    // Attachments keep it out of the running turn, so the turn stops.
+    handle_ui_event(
+        &mut state,
+        message_with_image(first, "urgent", false),
+        &links,
+    )
+    .await;
     let (release, held) = std::sync::mpsc::channel();
     let (written, write_up) = std::sync::mpsc::channel();
     let run = state.hub.traces.recorder(first).expect("the turn's run");
@@ -154,7 +239,7 @@ async fn send_queued_now_starts_the_message_before_the_run_is_written_up() {
     }));
 
     // The permit is for the queued message's turn; see
-    // `send_queued_now_cancels_the_turn_and_runs_the_message_next`.
+    // `send_queued_now_stops_the_turn_for_work_it_cannot_take`.
     handle_ui_event(&mut state, UiEvent::SendQueuedNow(first.to_hex()), &links).await;
     let finished = next_done(&mut done).await;
     fixture.gate.add_permits(1);
