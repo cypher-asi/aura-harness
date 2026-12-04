@@ -62,6 +62,7 @@ fn test_an_agent_the_app_can_open_lights_in_the_accent_without_a_label() {
     assert_eq!(rest.fg, theme.colors.muted, "muted at rest");
 
     mouse_at(&mut app, MouseEventKind::Moved, at);
+    assert!(app.hovers_link(), "a hand over the code");
     let lit = draw(&mut app);
     for x in at.0..at.0 + 4 {
         let cell = &lit[(x, at.1)];
@@ -79,6 +80,7 @@ fn test_an_agent_the_app_can_open_lights_in_the_accent_without_a_label() {
     // The title beside it is no link: the entry lights, the code does not.
     let (title, _) = find_cell(&lit, at.1, "lexer").unwrap();
     mouse_at(&mut app, MouseEventKind::Moved, (title, at.1));
+    assert!(!app.hovers_link(), "the title is no link");
     let off = draw(&mut app);
     assert!(!off[at].modifier.contains(Modifier::UNDERLINED));
 }
@@ -114,6 +116,7 @@ fn test_an_agent_the_app_cant_open_stays_plain_and_opens_nothing() {
     super::channel_queue::sent(&mut rx);
     let at = code_cell(&buffer, "escapes", "RUS999");
     mouse_at(&mut app, MouseEventKind::Moved, at);
+    assert!(!app.hovers_link(), "no hand over an agent it can't open");
     let lit = draw(&mut app);
     assert!(!lit[at].modifier.contains(Modifier::UNDERLINED));
     assert_ne!(lit[at].fg, test_theme().colors.success);
@@ -159,6 +162,8 @@ fn test_the_detail_names_the_agent_by_the_same_link() {
         .unwrap();
     let (x, _) = find_cell(&buffer, y, "RE36").unwrap();
     super::channel_queue::sent(&mut rx);
+    mouse_at(&mut app, MouseEventKind::Moved, (x, y));
+    assert!(app.hovers_link(), "a hand over the detail's agent");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (x, y));
     let events = super::channel_queue::sent(&mut rx);
     assert!(

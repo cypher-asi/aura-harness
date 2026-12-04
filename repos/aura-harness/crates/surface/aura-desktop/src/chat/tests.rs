@@ -50,6 +50,15 @@ pub(super) fn paint(app: &App, painter: &mut ChatPainter) -> (Layers, [i32; 4]) 
 
 /// [`paint`] with the fonts and atlas of `text`.
 fn paint_with(app: &App, painter: &mut ChatPainter, text: &mut TextSystem) -> (Layers, [i32; 4]) {
+    paint_hovering(app, painter, (text, None))
+}
+
+/// [`paint_with`] with the pointer on link `hovered`, by block and index.
+pub(super) fn paint_hovering(
+    app: &App,
+    painter: &mut ChatPainter,
+    (text, hovered): (&mut TextSystem, Option<(u64, usize)>),
+) -> (Layers, [i32; 4]) {
     let theme = Theme::by_name("cyber");
     let palette = Palette::from_theme(&theme);
     let metrics = Metrics::new(14.0);
@@ -60,6 +69,7 @@ fn paint_with(app: &App, painter: &mut ChatPainter, text: &mut TextSystem) -> (L
         colors: ChatColors::of(&theme, palette),
         slide: 0.0,
         selection: None,
+        hovered_link: hovered,
         input: None,
         now: std::time::Instant::now(),
     };
@@ -221,6 +231,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         colors,
         slide: 0.0,
         selection: None,
+        hovered_link: None,
         input: None,
         now: std::time::Instant::now(),
     };

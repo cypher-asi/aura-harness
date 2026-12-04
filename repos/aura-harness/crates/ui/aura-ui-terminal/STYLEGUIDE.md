@@ -1441,7 +1441,14 @@ column with its panel; the agents panel stays.
 - **Clickable text** (records link, collapsed steps): `muted`
 - **Links** in the chat: `muted`, with the ` (url)` after a label, and
   not underlined at rest. The pointer over a link underlines every row of
-  it; a click opens web and mail links only. Web addresses in the
+  it; a click opens web and mail links only. The desktop, which draws
+  the chat itself, underlines every line of the link under the pointer
+  in the link's own color, as thick and as low as the grid's underlines
+  (`chat::hover`). Every link, in the chat, on QUEUE, in a merge's
+  detail and on HOST, shows the pointing hand on the desktop
+  (`App::hovers_link`). On the grid a link takes its look from
+  `design::link_style`, an agent link from `design::agent_link_style`.
+  Web addresses in the
   harness's own lines are links too: notices, warnings, errors and longer
   system messages such as `/login`'s sign-in URL, shown in full (it may
   be used on another machine) and one link on every row it wraps over;
@@ -1451,7 +1458,8 @@ column with its panel; the agents panel stays.
   accent (`success`) when they name an agent the user can open (listed,
   archived, or a member of a listed channel), plain otherwise, and
   always plain in inline code, code blocks and tool output. The pointer
-  over one underlines it and shows a one-row box under it, shaded as a
+  over one underlines it (in the accent on the desktop too) and shows a
+  one-row box under it, shaded as a
   hovered button (`surface_hover`, `foreground`):
   `RUS207 · rust-engineer · working`. A click opens that agent's chat, as
   a TASKS row does; a code two agents share stays plain.
