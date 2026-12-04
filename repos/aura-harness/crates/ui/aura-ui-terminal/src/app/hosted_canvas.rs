@@ -67,7 +67,7 @@ impl App {
     pub fn click_canvas_at(&mut self, x: f32, y: f32) -> bool {
         match self.front() {
             Some(Front::Flow) => self.click_flow_at(x, y),
-            Some(Front::Swarm) => self.swarm.layout().object_at(x, y).is_some(),
+            Some(Front::Swarm) => self.click_swarm_at(x, y),
             None => false,
         }
     }

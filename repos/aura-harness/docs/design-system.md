@@ -245,6 +245,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `FoldMotion` (`FOLD`, cubic ease-out), from where it was drawn to
   where it is laid out; the desktop keeps frames coming while one
   moves (`App::swarm_animating`).
+  A click (`open.rs`, `SwarmLayout::hit_at`) hits a slot, else its
+  object: a merge opens its queue entry in full (`DetailView::MergeEntry`),
+  the runner its panel (`DetailView::MergeRunner`), and a task, an agent,
+  main or the archived agents the swarm's own view over the chat
+  (`DetailView::Swarm`, `renderer/detail/swarm.rs`): label and value
+  rows with headings in `heading_text`, unfolding row by row over
+  `FoldMotion` as it opens. Esc or the close button brings SWARM back
+  as it was left.
 
 ## Decisions
 - A plan the agent writes shows as a plan card, not as a `create_plan`
@@ -291,6 +299,13 @@ These were open questions, settled here. Change them here first.
   appears in place, and nothing moves on the first layout after SWARM
   opens. A failed merge goes back to its agent; a superseded one is
   shown nowhere.
+- A click hits where a slot is laid out, not where it is drawn on its
+  way there; a move lasts only `FOLD`.
+- The item opened from SWARM uses the existing view over the chat
+  panel (`DetailView`), the same modal the QUEUE entry, the merge
+  runner and the plan document open in, rather than a second modal
+  component. It is a new `Swarm` variant beside `MergeEntry` and
+  `MergeRunner`, which merges and the runner reuse as they are.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
