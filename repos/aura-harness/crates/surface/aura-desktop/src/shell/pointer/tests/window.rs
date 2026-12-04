@@ -159,6 +159,41 @@ fn the_bar_shows_aura_and_the_sign_in_status_and_the_grid_has_no_header_row() {
 }
 
 #[test]
+fn the_bar_ends_in_the_model_its_thinking_and_the_accounts_slug() {
+    use aura_ui::events::{ModelOptionView, UiCommand};
+
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.commands([UiCommand::SetModels {
+        options: vec![ModelOptionView {
+            id: "claude/claude-sonnet-4-6".into(),
+            label: "Claude Sonnet 4.6".into(),
+            local: false,
+            installed: true,
+            group: "Claude plan".into(),
+            provider: Some("claude".into()),
+            available: true,
+            context_window: None,
+        }],
+        current: "claude/claude-sonnet-4-6".into(),
+        route: None,
+        user: Some("alice".into()),
+        account: None,
+        plans: vec!["Claude Max 20x".into(), "OpenRouter".into()],
+        thinking: None,
+    }]);
+    stage.draw();
+    let status = stage.shell.bar.status().expect("room for the status");
+    let dot = status.chars().next().unwrap_or_default();
+    assert!(dot == '●' || dot == '○', "{status:?}");
+    assert!(status.ends_with(" Sonnet 4.6 · auto · CM"), "{status:?}");
+    let lower = status.to_lowercase();
+    for label in ["claude max", "openrouter", "alice", "zos"] {
+        assert!(!lower.contains(label), "{label} in {status:?}");
+    }
+}
+
+#[test]
 fn tabs_open_switch_and_close_from_the_bar() {
     let mut stage = stage();
     stage.seed(false);
