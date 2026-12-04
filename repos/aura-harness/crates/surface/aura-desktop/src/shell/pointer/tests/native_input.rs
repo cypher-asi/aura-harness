@@ -121,14 +121,11 @@ fn a_waiting_images_thumbnail_is_painted_in_the_strip() {
         .unwrap();
     stage.draw();
     assert_eq!(stage.shell.tabs.front().tui.pending_thumbs().len(), 1);
-    for _ in 0..500 {
-        stage.shell.dirty = true;
-        stage.draw();
-        if !stage.shell.painter.chat().waiting() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    // The strip's image may be asked for only on the frame after it is
+    // pending.
+    stage.shell.dirty = true;
+    stage.draw();
+    stage.land_thumbnails();
     stage.shell.dirty = true;
     let scene = stage.shell.frame(stage.now).clone();
     let blue = (scene.quads.iter())

@@ -86,6 +86,11 @@ const WINDOW: Size = Size::new(1320.0, 860.0);
 /// animations pick up where they were instead of spinning through the
 /// night.
 const MAX_OWED: u128 = 40;
+/// Most loading animation steps a frame moves on from the one before,
+/// however many steps passed: well under the spinner's ten glyphs, so a
+/// frame drawn late on a busy machine never lands on the glyph already
+/// on screen.
+const MAX_SHOWN_STEPS: usize = 2;
 
 /// The channel pair connecting the UI to an agent session.
 pub struct Handles {
@@ -187,6 +192,8 @@ pub struct Shell {
     ticked: Instant,
     /// The time the loading animation has been stepped up to
     animated: Instant,
+    /// The loading animation's frame as last drawn
+    animation_shown: usize,
     /// Whether the window looks different from the last frame
     dirty: bool,
     /// The loading animation in front stepped and only its quads need
@@ -264,6 +271,7 @@ impl Shell {
             cursor_shown: true,
             ticked: now,
             animated: now,
+            animation_shown: 0,
             dirty: true,
             motion: false,
             drawn: now,
@@ -365,7 +373,7 @@ impl Shell {
             || front.side_sliding();
         self.motion = false;
         self.glide.moved = self.easing();
-        let animation = self.tabs.front().tui.animation_frame();
+        let animation = self.shown_animation();
         if retouch {
             self.painter.apply_motion(animation);
             self.stats.retouched(started.elapsed());
@@ -373,6 +381,19 @@ impl Shell {
             self.paint_frame(now, animation, (started, rendered));
         }
         self.painter.scene()
+    }
+
+    /// The loading animation's frame to draw: the tab in front's, but at
+    /// most [`MAX_SHOWN_STEPS`] on from the frame last drawn. Steps made
+    /// up after a late wake would otherwise come round to the glyph on
+    /// screen, and the spinner would look stuck while the machine is busy.
+    fn shown_animation(&mut self) -> usize {
+        let frame = self.tabs.front().tui.animation_frame();
+        let behind = frame.wrapping_sub(self.animation_shown);
+        self.animation_shown = self
+            .animation_shown
+            .wrapping_add(behind.min(MAX_SHOWN_STEPS));
+        self.animation_shown
     }
 
     /// After input was handled: pass on what the UIs asked of the

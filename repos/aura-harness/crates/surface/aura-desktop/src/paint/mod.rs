@@ -229,22 +229,20 @@ impl Painter {
         };
         self.paint_rows(&mut brush, view, top, height);
 
+        let grid = Point::new(origin.x, bar + origin.y);
         if let Some(canvas) = &view.canvas {
-            let grid = Point::new(origin.x, bar + origin.y);
             canvas.quads(brush.text, metrics, grid, &mut self.frame);
         }
         if let Some(chat) = &view.chat {
-            let grid = Point::new(origin.x, bar + origin.y);
-            self.chat
-                .paint(chat, (brush.text, metrics, palette), grid, &mut self.frame);
+            (self.chat).paint(chat, (brush.text, metrics, palette), grid, &mut self.frame);
+        } else {
+            self.chat.forget_frame();
         }
         if let Some(workflow) = &view.workflow {
-            let grid = Point::new(origin.x, bar + origin.y);
             workflow.quads(brush.text, metrics, grid, &mut self.frame);
         }
         view.chrome.quads(brush.text, &mut self.frame, bar);
         if let Some(indicator) = view.context {
-            let grid = Point::new(origin.x, bar + origin.y);
             crate::context::paint(indicator, brush.text, metrics, grid, palette, &mut self.top);
         }
 

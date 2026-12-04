@@ -143,10 +143,9 @@ fn the_input_method_switched_on_again_starts_afresh() {
 fn the_input_box_going_while_composing_does_not_keep_the_keys() {
     let mut stage = native();
     preedit(&mut stage, "\u{306b}", Some(3));
-    // The chat emptied: no conversation, so no input drawn natively.
-    stage
-        .shell
-        .commands([UiCommand::LoadConversation(Vec::new())]);
+    // The input no longer drawn natively. An emptied chat keeps it
+    // (decision 26), so the hosting is turned off, as the terminal app's.
+    stage.shell.tabs.front_mut().tui.set_host_chat(false);
     stage.shell.dirty = true;
     draw(&mut stage);
     assert!(!stage.shell.wants_ime());

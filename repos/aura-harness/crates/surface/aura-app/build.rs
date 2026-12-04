@@ -58,6 +58,11 @@ fn list(out: &mut String, files: &[(String, PathBuf)]) {
 }
 
 /// `git` run with `args` here, its output trimmed; `None` when it fails.
+///
+/// Read-only, and the only way this script runs git: a declared §1
+/// exception (`docs/invariants.md`). `scripts/check_invariants.sh` pins
+/// every call to the three reads [`stamp_commit`] makes, so a new one
+/// needs its row and the script's pattern changed too.
 fn git(args: &[&str]) -> Option<String> {
     let output = std::process::Command::new("git").args(args).output().ok()?;
     output

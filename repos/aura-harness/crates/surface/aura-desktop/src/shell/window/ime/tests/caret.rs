@@ -268,10 +268,9 @@ fn the_window_wants_an_input_method_only_for_the_native_input() {
     let asked = state.requests(stage.shell.wants_ime(), stage.shell.ime_area(), false);
     assert_eq!(asked.allow, Some(true));
     assert!(asked.area.is_some(), "the caret of the empty input");
-    // The chat emptied: no conversation, so no input drawn natively.
-    stage
-        .shell
-        .commands([UiCommand::LoadConversation(Vec::new())]);
+    // The input no longer drawn natively. An emptied chat keeps it
+    // (decision 26), so the hosting is turned off, as the terminal app's.
+    stage.shell.tabs.front_mut().tui.set_host_chat(false);
     stage.shell.dirty = true;
     draw(&mut stage);
     let asked = state.requests(stage.shell.wants_ime(), stage.shell.ime_area(), false);

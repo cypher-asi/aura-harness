@@ -35,7 +35,10 @@ mod probe;
 /// The chat to paint this frame.
 #[derive(Clone, Copy)]
 pub struct ChatCanvas<'a> {
-    pub view: &'a HostedChat,
+    /// The conversation, when one is on screen: an empty, loading or
+    /// welcome chat and the terminal have none, but still hand their
+    /// input over
+    pub view: Option<&'a HostedChat>,
     /// The cells of the body to paint in
     pub clip: &'a [Rect],
     pub colors: ChatColors,
@@ -131,16 +134,53 @@ impl ChatPainter {
         self.rebase((metrics, canvas.colors, text.atlas().generation()));
         // Before a thumbnail's clear below: the fold takes the block as
         // painted before the click from the blocks kept.
-        self.start_fold(canvas);
+        if let Some(view) = canvas.view {
+            self.start_fold(view, canvas.now);
+        }
         if self.thumbs.take_ready() {
             // Blocks painted with a placeholder get their thumbnail.
             self.blocks.clear();
         }
+        match canvas.view {
+            Some(view) => {
+                self.paint_view((view, canvas), (&mut *text, metrics, palette), origin, out);
+            }
+            None => self.forget_view(),
+        }
+        self.paint_input(canvas, (text, metrics), origin, out);
+        self.drawn_at = Some(canvas.now);
+    }
+
+    /// Forget what was painted in an earlier frame, as nothing of the
+    /// chat is painted in this one: the pointer and the input method
+    /// never read where a conversation or an input was frames ago. The
+    /// blocks are kept, for when the conversation comes back.
+    pub fn forget_frame(&mut self) {
+        self.forget_view();
+        self.input = InputPainted::default();
+    }
+
+    /// No conversation on screen: nothing of it is under the pointer.
+    /// Its blocks are kept, for when it comes back.
+    fn forget_view(&mut self) {
+        self.shown.clear();
+        self.open.clear();
+        self.body = (0.0, 0.0);
+    }
+
+    /// Paint the conversation `view` of `canvas` into `out`.
+    fn paint_view(
+        &mut self,
+        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
+        (text, metrics, palette): (&mut TextSystem, Metrics, Palette),
+        origin: Point,
+        out: &mut Layers,
+    ) {
         let space = Spacing::of(&metrics);
-        let [_, top, _, bottom] = pixels_of(canvas.view.body, (origin, &metrics));
+        let [_, top, _, bottom] = pixels_of(view.body, (origin, &metrics));
         // The text keeps to the grid's column: the chat's side padding,
         // width limit and centering.
-        let [left, _, right, _] = pixels_of(canvas.view.text, (origin, &metrics));
+        let [left, _, right, _] = pixels_of(view.text, (origin, &metrics));
         let mut pen = Pen {
             text,
             layouts: self.layouts.get_or_insert_with(ChatLayouts::new),
@@ -153,36 +193,34 @@ impl ChatPainter {
             thumbs: &mut self.thumbs,
         };
         let mut drawn = Layers::default();
-        let tail = pen.mono(&canvas.view.tail, 0.0, &mut Layers::default());
+        let tail = pen.mono(&view.tail, 0.0, &mut Layers::default());
         // The working line comes a gap under the last block.
         let under = if tail > 0.0 { tail + space.gap } else { 0.0 };
         let scroll = Scroll {
             top,
             bottom: bottom - under,
-            room: f32::from(canvas.view.room) * space.cell_h,
+            room: f32::from(view.room) * space.cell_h,
             slide: canvas.slide,
         };
         let (blocks, laid, folds, now) =
             (&mut self.blocks, &mut self.laid, &self.folds, canvas.now);
-        let placed = place(canvas.view, space, scroll, &mut |block| {
+        let placed = place(view, space, scroll, &mut |block| {
             folds.height(block.id, painted(blocks, laid, &mut pen, block), now)
         });
         let end = draw_placed(
-            (&self.blocks, &self.folds, canvas.view.copied),
+            (&self.blocks, &self.folds, view.copied),
             (&placed, (top, bottom)),
             (&mut pen, now),
             &mut drawn,
         );
         let tail_top = end.map_or(top, |end| end + space.gap).min(bottom - tail);
-        pen.mono(&canvas.view.tail, tail_top, &mut drawn);
-        self.flash(canvas, &placed, &mut drawn);
-        self.light(canvas, &placed, &mut drawn);
+        pen.mono(&view.tail, tail_top, &mut drawn);
+        self.flash((view, canvas.colors), &placed, &mut drawn);
+        self.light((view, canvas), &placed, &mut drawn);
         self.body = (top, bottom);
         self.cut(canvas.clip, (origin, &metrics), &drawn, out);
-        self.paint_input(canvas, (text, metrics), origin, out);
         self.shown = placed;
-        self.drawn_at = Some(canvas.now);
-        self.forget_gone(&canvas.view.doc.blocks);
+        self.forget_gone(&view.doc.blocks);
     }
 
     /// What is under the pointer at `at`, in the window, as last painted.
@@ -280,8 +318,13 @@ impl ChatPainter {
     }
 
     /// Light the block a jump just landed on, under its text.
-    fn flash(&self, canvas: &ChatCanvas<'_>, placed: &[(u64, f32)], drawn: &mut Layers) {
-        let Some(id) = canvas.view.flash else {
+    fn flash(
+        &self,
+        (view, colors): (&HostedChat, ChatColors),
+        placed: &[(u64, f32)],
+        drawn: &mut Layers,
+    ) {
+        let Some(id) = view.flash else {
             return;
         };
         let Some((kept, top)) = (placed.iter())
@@ -290,7 +333,7 @@ impl ChatPainter {
         else {
             return;
         };
-        let [r, g, b, _] = canvas.colors.accent;
+        let [r, g, b, _] = colors.accent;
         let (left, width) = (f32::from_bits(kept.frame.0), f32::from_bits(kept.frame.1));
         let (x0, x1) = (left - FLASH_MARGIN, left + width + FLASH_MARGIN);
         let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
@@ -310,11 +353,16 @@ impl ChatPainter {
     }
 
     /// Shade the selected text of the blocks on screen, under the text.
-    fn light(&self, canvas: &ChatCanvas<'_>, placed: &[(u64, f32)], drawn: &mut Layers) {
+    fn light(
+        &self,
+        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
+        placed: &[(u64, f32)],
+        drawn: &mut Layers,
+    ) {
         let Some((first, last)) = canvas.selection.filter(|(first, last)| first != last) else {
             return;
         };
-        let blocks = &canvas.view.doc.blocks;
+        let blocks = &view.doc.blocks;
         let place = |id: u64| blocks.iter().position(|block| block.id == id);
         let (Some(from), Some(to)) = (place(first.block), place(last.block)) else {
             return;
@@ -348,11 +396,11 @@ impl ChatPainter {
     /// Start the fold a click asked for, when the block it is on was
     /// painted at another revision than the doc's: the block as painted
     /// before the click goes to the fold, and is painted anew.
-    fn start_fold(&mut self, canvas: &ChatCanvas<'_>) {
-        let Some(id) = self.folds.take_request(canvas.now) else {
+    fn start_fold(&mut self, view: &HostedChat, now: Instant) {
+        let Some(id) = self.folds.take_request(now) else {
             return;
         };
-        let blocks = &canvas.view.doc.blocks;
+        let blocks = &view.doc.blocks;
         let Some(block) = blocks.iter().find(|block| block.id == id) else {
             return;
         };
@@ -362,7 +410,7 @@ impl ChatPainter {
             .is_some_and(|kept| kept.block.revision != block.revision)
         {
             if let Some(old) = self.blocks.remove(&id) {
-                self.folds.start(block, old.painted, canvas.now);
+                self.folds.start(block, old.painted, now);
             }
         }
     }
