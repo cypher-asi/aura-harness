@@ -1,16 +1,13 @@
 ---
 name: Merge tree of runners
-overview: Land many times more entries per hour by checking them on several leaf runners at once, each passing group merged and checked once more by the root runner that alone lands on main. Check results are reused by the input hash of each crate, so the root re-tests only what two groups both changed. Measure first, then build result reuse (it helps today's queue too), then the two-level tree; a third level only if the root saturates.
+overview: Land several times more entries per hour by checking them on several leaf runners at once, each passing group merged and checked once more by the root runner that alone lands on main. Measured on this repo (phase 0, done), reusing check results per crate saves the root almost nothing, since one change already selects about half the code; the tree's gain is the leaves filtering failures so the root can take large batches. So the two-level tree comes next, and finer-grained reuse after it, as the lever past the tree's ceiling.
 created_at: 2026-12-04T17:30:00Z
 author: cursor
 model: claude-opus-5-5
 todos:
 - id: measure
-  content: "Phase 0: record per-crate check time and input hashes per entry, and how often a batch fails only in combination; compute the root check cost and the cross-area break rate from a few days of history"
-  status: pending
-- id: reuse
-  content: "Phase 1: reuse passed check results by crate input hash (git tree hashes of the crate and its path dependencies, Cargo.lock, toolchain, check script) in queue-check.sh, shared by all runners of a repo"
-  status: pending
+  content: "Phase 0: measure the root check cost and cross-group conflicts from main's history (scripts/merge_tree_measure.py)"
+  status: completed
 - id: leaf-runner
   content: "Phase 2a: a leaf runner role: checks groups on top of main and publishes each passing group as a ref with its check record; never lands"
   status: pending
@@ -18,13 +15,19 @@ todos:
   content: "Phase 2b: assign entries to leaves by shared paths with load balancing, so overlapping entries meet in one leaf and a busy area gets several leaves"
   status: pending
 - id: root
-  content: "Phase 2c: the root takes whole groups round-robin, merges and checks them with reused results, lands the passing prefix in one fenced push, and sends a failing or conflicting group back to its leaf"
+  content: "Phase 2c: the root takes whole groups round-robin, merges and checks them, lands the passing prefix in one fenced push, and sends a failing or conflicting group back to its leaf"
   status: pending
 - id: ops
   content: "Phase 2d: leaf machines started, slept and recycled by the hub's supervisor; leaf count in the hub's runner settings, not the repo's queue config; QUEUE tab shows leaves"
   status: pending
+- id: every-crate-scripts
+  content: "Phase 2e: queue-check.sh maps each harness script to what reads it instead of checking the whole workspace for any file in scripts/ (6 of 95 code merges since Dec 1 checked everything for the icon generator alone)"
+  status: pending
+- id: reuse
+  content: "Phase 3: finer-grained reuse, per test binary keyed by what it links, and splitting the crates most selections reach (aura-ui-terminal, aura-app), measured with merge_tree_measure.py's re-check table"
+  status: pending
 - id: third-level
-  content: "Phase 3 (only if measured root load stays above 80%): middle runners per cluster of areas doing the root's job for their leaves"
+  content: "Phase 4 (only if measured root load stays above 80%): middle runners per cluster of areas doing the root's job for their leaves"
   status: pending
 ---
 
@@ -66,12 +69,12 @@ flowchart LR
 - **The root** is today's runner, the only holder of the landing lease.
   It takes whole groups round-robin across leaves, chains them on main,
   checks the chain, and lands every passing group in one fenced push.
-- **Results are reused by input hash** (the merkle part). A crate's key
-  is the hash of the git tree hashes of its folder and of each path
-  dependency's, `Cargo.lock`, the toolchain, the check script and what
-  the check runs against (postgres version). A crate whose key passed
-  before isn't checked again. At the root, that leaves the crates whose
-  inputs two groups both changed, and their dependents.
+- **Results can be reused by input hash** (the merkle part, phase 3). A
+  test's key is the hash of the git tree hashes of what it builds from,
+  `Cargo.lock`, the toolchain, the check script and what the check runs
+  against (postgres version). A test whose key passed before isn't run
+  again. At the root, that leaves what two groups' changes both reach.
+  Per crate, that is nearly everything in this repo (phase 0 results).
 - **A failure at the root is narrowed to a group, not an entry.** The
   groups before it land, and it goes back to its leaf, which merges the
   new main (now holding the change it breaks with, so its own check
@@ -124,7 +127,9 @@ What follows:
    more machine time per entry.
 2. **The root is the ceiling**, and its check cost sets it. Without
    reuse the tree stops gaining past 8 to 16 leaves, at 11 to 28 per
-   check-time. Reuse is a prerequisite, not an extra.
+   check-time. Phase 0 found that per-crate reuse leaves this repo's
+   root check at 0.9 to 1.0 (below), so those are the numbers to expect
+   from the tree, and finer-grained reuse is what lifts them.
 3. **How often areas break each other sets the rest.** At `q` 0.5% the
    tree passes 80 per check-time (about 1,000 an hour); at 2% it stops at
    about 37 (about 440 an hour). Assigning entries so that overlapping
@@ -149,42 +154,50 @@ From main's queue merges since 2026-12-01 (109) and the queue's history:
   remove conflicts; grouping entries that share paths moves them to the
   leaf, where they cost nothing but the entry, and the todo paths and
   pre-ship check already cut them at the source.
-- **The UI crates are where reuse helps least**: when two groups both
-  change them, the root rebuilds and tests them. Phase 0 measures how
-  much of a check that is, which is the root check cost above.
+- **The crates on top are where reuse helps least**: when two groups'
+  changes both reach them, the root rebuilds and tests them. Phase 0
+  measured how much of a check that is (next section).
+
+## Phase 0 results (done)
+
+`python3 repos/aura-harness/scripts/merge_tree_measure.py --since
+2026-12-01`, over main's 110 queue merges since then (95 change code).
+It selects crates as `queue-check.sh` does, assigns merges to leaves in
+landing order, forms root batches of groups of 4, and costs a crate by
+its Rust source size (a stand-in for check seconds).
+
+**Root check cost with per-crate reuse:**
+
+| groups per root batch | 2 | 4 | 8 |
+|---|---|---|---|
+| as the queue selects | 0.62 | 0.89 | 1.00 |
+| files every crate builds with counted as no crate | 0.64 | 0.86 | 0.89 |
+
+- One merge's own selection is a median 47% of all code (mean 56%): most
+  changes are in crates that `aura-ui-terminal` (20% of the code),
+  `aura-app` (18%), `aura-desktop` and the root package depend on, and
+  those are checked again with them. In every 8-group batch, every one
+  of the ten largest crates was changed below by two groups or more.
+- 16 of the 95 changed a file every crate builds with: the icon
+  generator `scripts/gen_carbon_icons.mjs` (6), `Cargo.lock` (5),
+  `.aura/queue-check.sh` (2), other harness scripts and manifests.
+- So per-crate reuse would save the root little here: the tree's
+  numbers are the simulation's "1.0 root check" column, 11 to 28 per
+  check-time against 3 to 4 for the queue as built (3 to 8 times), and
+  its gain comes from the leaves filtering failures, which lets the root
+  take batches of 32 entries that rarely fail.
+
+**Cross-group conflicts:** none of the 173 pairs of landed merges written
+side by side conflict. That says little: landed heads are the ones that
+merged (an entry that conflicted was fixed and shipped again), and today
+few entries are in flight at once. The queue's own record is the better
+guide: about 10% of entries conflict with main at about 5 in flight, and
+more in flight means more. The tree's assignment by shared crates is
+what keeps that inside a leaf.
 
 ## Phases
 
-### Phase 0: measure (small, now)
-
-- `queue-check.sh` records, per entry, the crates it checked with their
-  input keys and seconds, in the queue's history.
-- The queue records whether a failing batch's entries each passed alone
-  (a combination failure).
-- A script reads a few days of it: the share of check time in crates two
-  recent entries both changed (the root check cost, for leaf groups of
-  4 to 8), and the combination failure rate (an upper bound on `q`).
-- Decide the leaf count from the simulation with those two numbers.
-
-### Phase 1: reuse check results by input hash
-
-Worth having on its own: bisection probes and pipeline segments re-test
-crates whose inputs an earlier check of the same run already passed.
-
-- The key per crate, from git tree hashes (`git rev-parse HEAD:<dir>`)
-  of the crate and each transitive path dependency, the `Cargo.lock`
-  blob, `rust-toolchain.toml`, the check script's blob, the test command
-  and the check's services (postgres version).
-- Pass records only, written after a check passed whole, never from a
-  run that retried a test; kept in a ref of the repo the runners share
-  (one ref per runner, so pushes don't contend), and read by all.
-- `queue-check.sh` skips a crate's tests whose key passed and says so in
-  its output; `AURA_QUEUE_REUSE=0` turns it off.
-- Tests: a crate whose dependency changed is checked again; a changed
-  `Cargo.lock` or toolchain checks everything; a failed run records
-  nothing.
-
-### Phase 2: two levels
+### Phase 2: two levels (next)
 
 - **Leaf runner role** (a)
   - The runner code as built, with landing off: after a passing batch it
@@ -221,7 +234,31 @@ crates whose inputs an earlier check of the same run already passed.
   - Leaves are smaller machines than the root, which keeps a warm build
     cache of main.
 
-### Phase 3: a middle level (only if needed)
+- **Every-crate scripts** (e)
+  - `queue-check.sh` checks the whole workspace for any file in the
+    harness's `scripts/`. Map the scripts tests read (the cloud build
+    script, the invariant check) to the crates whose tests read them, and
+    the rest to none, with a test per mapping in `tests/it/queue_check`.
+    This helps the queue as built too.
+
+### Phase 3: finer-grained reuse
+
+Per-crate keys are too coarse for a workspace where one change reaches
+half the code. Two ways to make the root re-check less, each measured
+with `merge_tree_measure.py`'s table of how often each crate is checked
+again:
+
+- Reuse per test binary, keyed by the hashes of the crates it links and
+  its own sources, so a change below `aura-app` that its integration
+  tests don't link doesn't re-run them. The key is from git tree hashes
+  (`git rev-parse HEAD:<dir>`) of each linked crate, the `Cargo.lock`
+  entries they resolve, the toolchain, the check script and the check's
+  services (postgres version). Pass records only, never from a run that
+  retried a test, kept in a ref per runner and read by all.
+- Split the crates most selections reach (`aura-ui-terminal`,
+  `aura-app`) so a change below reaches less of them.
+
+### Phase 4: a middle level (only if needed)
 
 If the root stays above 80% busy with a measured `q` and root check cost
 that the simulation says a third level fixes, add middle runners per
@@ -241,4 +278,5 @@ the root is the measured bottleneck.
 - **Machines**: 8 to 16 leaves cost 8 to 16 boxd machines while the
   queue is busy; idle ones sleep, as the runner does.
 - **Complexity**: a second runner role, the group refs and the
-  assignment. Phases 0 and 1 are worth having even if phase 2 waits.
+  assignment. Phase 2e is worth having even if the rest of phase 2
+  waits.
