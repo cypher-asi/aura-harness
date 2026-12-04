@@ -129,7 +129,14 @@ impl Shell {
             ),
             context: self.context.as_ref(),
             fold: self.pointer.turning.list(now),
-            chat: chat_of(front, chat),
+            chat: chat_of(
+                front,
+                chat,
+                crate::chat::GridCells {
+                    cells: &self.cells,
+                    cols: self.cols,
+                },
+            ),
         };
         // After the UI is rendered: it measures prose with these fonts.
         self.painter.paint(&view);
@@ -153,6 +160,15 @@ impl Shell {
             slide: self.glide.by(),
             caret_on: self.cursor_shown,
             now: self.drawn,
+        }
+    }
+
+    /// The grid as last drawn, for what the chat reads of it.
+    #[cfg(test)]
+    pub(super) fn grid_cells(&self) -> crate::chat::GridCells<'_> {
+        crate::chat::GridCells {
+            cells: &self.cells,
+            cols: self.cols,
         }
     }
 
@@ -293,8 +309,13 @@ pub(super) struct ChatInputs {
 
 /// The chat the window draws in `front`, its input included, if any: a
 /// conversation, an input handed over with no conversation on screen
-/// (an empty, loading or welcome chat, the terminal), or both.
-pub(super) fn chat_of(front: &Tab, with: ChatInputs) -> Option<crate::chat::ChatCanvas<'_>> {
+/// (an empty, loading or welcome chat, the terminal), or both. `grid` is
+/// the grid as drawn, whose border rows the conversation runs on into.
+pub(super) fn chat_of<'a>(
+    front: &'a Tab,
+    with: ChatInputs,
+    grid: crate::chat::GridCells<'a>,
+) -> Option<crate::chat::ChatCanvas<'a>> {
     let tui = &front.tui;
     let input = tui
         .hosted_input()
@@ -309,6 +330,7 @@ pub(super) fn chat_of(front: &Tab, with: ChatInputs) -> Option<crate::chat::Chat
     (view.is_some() || input.is_some()).then(|| crate::chat::ChatCanvas {
         view,
         clip: tui.chat_clip(),
+        grid,
         colors: with.colors,
         slide: with.slide,
         selection: with.selection,
