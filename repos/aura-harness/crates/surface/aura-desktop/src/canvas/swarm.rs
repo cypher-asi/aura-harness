@@ -14,10 +14,12 @@ use crate::geom::{Color, Point};
 use crate::grid::Metrics;
 use crate::scene::Layers;
 use crate::text::{Align, TextSystem};
-use aura_ui_terminal::swarm::layout::{PlacedObject, GAP_Y};
+use aura_ui_terminal::swarm::layout::{PlacedObject, PlacedSlot, GAP_Y, SLOT_TOP};
 use aura_ui_terminal::swarm::model::{Standing, SwarmObject};
+use aura_ui_terminal::swarm::slots::{SlotState, SwarmSlot, SLOTS_SHOWN};
 use aura_ui_terminal::swarm::SwarmState;
 use ratatui::layout::Rect;
+use std::time::Instant;
 
 /// The SWARM tab's canvas, as its UI last rendered it.
 pub struct SwarmCanvas<'a> {
@@ -27,6 +29,8 @@ pub struct SwarmCanvas<'a> {
     /// The parts of `area` it is drawn in
     pub clip: &'a [Rect],
     pub colors: Colors,
+    /// The time slots on their way are drawn at
+    pub now: Instant,
 }
 
 impl SwarmCanvas<'_> {
@@ -62,7 +66,35 @@ impl SwarmCanvas<'_> {
                 self.object(pen, placed, object);
             }
         }
+        // Last, so a slot on its way passes over what it crosses.
+        for placed in &layout.slots {
+            let slot = &model.objects[placed.object].slots[placed.index];
+            self.slot(pen, placed, slot);
+        }
         self.labels(pen);
+    }
+
+    /// A slot where it is now, laid out or on its way: a chip a row
+    /// tall with its state's glyph and what it is.
+    fn slot(&self, pen: &mut CanvasPen<'_>, placed: &PlacedSlot, slot: &SwarmSlot) {
+        let Some((x, y)) = self.swarm.slot_place(&placed.key, self.now) else {
+            return;
+        };
+        let colors = self.colors;
+        let width = f32::from(placed.rect.width);
+        let (left, right) = (pen.x(x + 0.5).round(), pen.x(x + width - 0.5).round());
+        let (top, bottom) = (pen.y(y + 0.1).round(), pen.y(y + 0.9).round());
+        let face = colors.muted.mix(colors.bg, 0.8);
+        pen.frame((left, right), (top, bottom), 0.0, (face, face));
+        let (glyph, color) = slot_glyph(slot.state, colors);
+        pen.write(glyph, (x + 1.0, y), color, Align::Left);
+        let room = usize::from(placed.rect.width.saturating_sub(5));
+        pen.write(
+            &fit(&slot.label, room),
+            (x + 3.0, y),
+            colors.fg,
+            Align::Left,
+        );
     }
 
     /// Whether any of `placed` is on screen.
@@ -150,6 +182,21 @@ impl SwarmCanvas<'_> {
             colors.muted,
             Align::Left,
         );
+        if object.slots.len() > SLOTS_SHOWN {
+            let more = format!("+{} more", object.slots.len() - SLOTS_SHOWN);
+            let y = f32::from(rect.y + SLOT_TOP) + SLOTS_SHOWN as f32;
+            pen.write(&more, (x, y), colors.muted, Align::Left);
+        }
+    }
+}
+
+/// A slot's glyph and its color: under way, waiting, landed, failed.
+const fn slot_glyph(state: SlotState, colors: Colors) -> (&'static str, Color) {
+    match state {
+        SlotState::Running => ("◐", colors.success),
+        SlotState::Waiting => ("●", colors.muted),
+        SlotState::Merged => ("✓", colors.success),
+        SlotState::Failed => ("✗", colors.error),
     }
 }
 

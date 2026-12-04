@@ -6,7 +6,9 @@
 //!
 //! ```text
 //!  MAIN      ● main · 3 landed
+//!              ✓ 9f8e7d6 aura/fix-parser
 //!  RUNNER    ◐ merge-runner · 1 running · 2 queued
+//!              ◐ q12 aura/lexer
 //!  ACTIVE    ◐ coordinator · COO2 · 2 tasks
 //!            ● rust-engineer #372 · RUS372 · idle
 //!  ARCHIVED  5 agents
@@ -15,6 +17,7 @@
 use super::chrome::body_block;
 use super::side_list::render_empty;
 use crate::app::swarm::model::{Level, Standing, SwarmModel, SwarmObject};
+use crate::app::swarm::slots::{SlotState, SwarmSlot, SLOTS_SHOWN};
 use crate::canvas::viewport::Viewport;
 use crate::components::StatusDot;
 use crate::design::{heading_text, item_text};
@@ -86,9 +89,31 @@ pub(crate) fn swarm_text(model: &SwarmModel, theme: &Theme) -> Vec<Line<'static>
                 " ".repeat(LABEL_COLUMNS)
             };
             lines.push(object_line(lead, object, theme));
+            // Main's commits and the runner's merges; an agent's work is
+            // its count.
+            if matches!(level, Level::Main | Level::Runner) {
+                let shown = object.slots.iter().take(SLOTS_SHOWN);
+                lines.extend(shown.map(|slot| slot_line(slot, theme)));
+            }
         }
     }
     lines
+}
+
+fn slot_line(slot: &SwarmSlot, theme: &Theme) -> Line<'static> {
+    let colors = &theme.colors;
+    let (glyph, color) = match slot.state {
+        SlotState::Running => ("◐", colors.success),
+        SlotState::Waiting => ("●", colors.muted),
+        SlotState::Merged => ("✓", colors.success),
+        SlotState::Failed => ("✗", colors.error),
+    };
+    Line::from(vec![
+        Span::raw(" ".repeat(LABEL_COLUMNS + 2)),
+        Span::styled(glyph, Style::default().fg(color)),
+        Span::raw(" "),
+        Span::styled(slot.label.clone(), item_text(theme)),
+    ])
 }
 
 fn object_line(lead: String, object: &SwarmObject, theme: &Theme) -> Line<'static> {

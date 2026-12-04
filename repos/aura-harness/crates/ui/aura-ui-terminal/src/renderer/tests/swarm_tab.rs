@@ -23,6 +23,7 @@ fn test_a_terminal_lists_main_the_runner_the_active_agents_and_counts_the_archiv
     assert!(main < runner && runner < active && active < archived);
     assert!(rows[main].contains("main · 0 landed"), "{}", rows[main]);
     assert!(rows[runner].contains("merge-runner · 1 running · 0 queued"));
+    assert!(rows[runner + 1].contains("◐ q1 aura/q1"), "its merge");
     assert!(rows[active].contains("coordinator · CO · idle"));
     assert!(rows[active + 1].contains("worker 0 · A0"));
     assert!(rows[archived].contains("3 agents"));

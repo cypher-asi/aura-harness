@@ -32,6 +32,7 @@ mod native_input;
 mod native_plan;
 mod native_sent;
 mod notice_folds;
+mod queue_menu;
 mod queue_show_less;
 mod side_folds;
 mod side_slide;

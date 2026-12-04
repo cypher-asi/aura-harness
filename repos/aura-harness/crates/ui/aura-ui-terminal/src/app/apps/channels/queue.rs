@@ -9,12 +9,13 @@
 //! full in a panel over the chat (see `entry_panel`), the list staying
 //! beside it.
 //!
-//! What can be done to an entry by hand ([`entry_actions`]) is a link on
-//! its first row while the pointer is on it, and in its detail: requeue
-//! a failed merge, prioritize a waiting one (run it next), cancel a
-//! waiting one and unpark a parked one. Each sends one `QueueAction`
-//! with its action string; the tab keeps no state of its own about it,
-//! and what came of it arrives as chat lines and a new `MergeQueueView`.
+//! What can be done to an entry by hand ([`entry_actions`]) is in its
+//! right-click menu (see `queue_menu`) and in its detail, never on its
+//! row, so the pointer only lights the entry: requeue a failed merge,
+//! prioritize a waiting one (run it next), cancel a waiting one and
+//! unpark a parked one. Each sends one `QueueAction` with its action
+//! string; the tab keeps no state of its own about it, and what came of
+//! it arrives as chat lines and a new `MergeQueueView`.
 //!
 //! On the target's row above the list, the clear button clears the
 //! finished merges from view once the next key is `y` ([`CLEAR_HISTORY`]);
@@ -43,9 +44,8 @@ pub(crate) enum QueueLink {
     /// A link of a document: the lines above the list (the hold), or an
     /// entry in full, by its place among them
     Line(usize),
-    /// Link `nth` of list entry `entry`: its code, branch and PR first,
-    /// then its actions, so the actions showing while it is lit leave
-    /// the others where they were
+    /// Link `nth` of list entry `entry`: its agent's code, its branch and
+    /// its PR
     Entry(usize, usize),
 }
 
@@ -54,10 +54,8 @@ pub(crate) enum QueueLink {
 pub(crate) struct EntryAction {
     /// The `QueueAction` it sends
     pub action: &'static str,
-    /// How the detail names it
+    /// How the detail and the entry's menu name it
     pub label: &'static str,
-    /// How the entry's first row names it
-    pub short: &'static str,
     /// Its key on the highlighted entry
     pub key: char,
 }
@@ -65,25 +63,21 @@ pub(crate) struct EntryAction {
 const REQUEUE: EntryAction = EntryAction {
     action: "requeue",
     label: "Queue again",
-    short: "requeue",
     key: 'r',
 };
 const UNPARK: EntryAction = EntryAction {
     action: "unpark",
     label: "Let it run",
-    short: "let run",
     key: 'u',
 };
 const PRIORITIZE: EntryAction = EntryAction {
     action: "prioritize",
     label: "Run next",
-    short: "run next",
     key: 'p',
 };
 const CANCEL: EntryAction = EntryAction {
     action: "cancel",
     label: "Cancel",
-    short: "cancel",
     key: 'x',
 };
 
@@ -129,9 +123,6 @@ pub(crate) struct QueueState {
     /// The channel whose QUEUE tab last asked for older merges, and how
     /// many merges it showed then: it asks once per page shown
     older_asked: Option<(String, usize)>,
-    /// Where the pointer last moved to, for an entry whose buttons show
-    /// once the pointer lights it (see `settle_queue_hover`)
-    pointer: Option<(u16, u16)>,
 }
 
 impl QueueState {
@@ -251,7 +242,7 @@ impl App {
     }
 
     /// Highlight entry `index`, the last one for an index past them.
-    fn select_channel_queue(&mut self, index: usize) {
+    pub(super) fn select_channel_queue(&mut self, index: usize) {
         self.panels.wheel.release(WheelList::ChannelQueue);
         let len = self
             .open_channel_queue()
@@ -283,31 +274,6 @@ impl App {
         state.links = links;
         state.times = times;
         state.time_due = due;
-        self.settle_queue_hover();
-    }
-
-    /// Note where the pointer moved to.
-    pub(in crate::app) const fn note_queue_pointer(&mut self, column: u16, row: u16) {
-        self.channels.queue.pointer = Some((column, row));
-    }
-
-    /// An entry the pointer lit shows its buttons, and one may now be
-    /// under the pointer that has not moved: the hover goes to that
-    /// button, as the next move would take it. Only the entry's own
-    /// buttons take it, so the wheel still leaves the hover alone.
-    fn settle_queue_hover(&mut self) {
-        let Some(HoverTarget::ChannelQueueRow(entry)) = self.hover else {
-            return;
-        };
-        let Some((column, row)) = self.channels.queue.pointer else {
-            return;
-        };
-        let target = self.hover_target(column, row);
-        if let Some(HoverTarget::ChannelQueueLink(QueueLink::Entry(at, _))) = target {
-            if at == entry {
-                self.hover = target;
-            }
-        }
     }
 
     /// The link QUEUE drew at a screen cell, if any, and what it opens.
@@ -365,7 +331,7 @@ impl App {
     }
 
     /// A click on QUEUE: a branch or PR opens its page, an entry's agent
-    /// opens that agent, an action runs; anywhere else on an entry
+    /// opens that agent, a button of the target's row runs; anywhere else on an entry
     /// highlights it and opens it over the chat, and on a day heading
     /// folds or opens that day.
     pub(in crate::app) fn click_channel_queue(&mut self, column: u16, row: u16) {
@@ -402,7 +368,7 @@ impl App {
     /// Ask the session to do `action` to entry `id` of the open channel's
     /// queue, or to the queue itself. Clearing the history asks to
     /// confirm first ([`CLEAR_HISTORY`]).
-    fn send_queue_action(&mut self, action: String, id: Option<String>) {
+    pub(super) fn send_queue_action(&mut self, action: String, id: Option<String>) {
         let Some(channel_id) = self.channels.open.clone() else {
             return;
         };

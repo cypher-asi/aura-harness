@@ -42,7 +42,9 @@
 //! The panels take no keys, so what a list's rows do beyond a click is
 //! in their menu too: a workflow's, a permanent agent's, BENCH's, a
 //! member's, an INBOX thread's, a process's, a REPO row's, a TASKS row's
-//! and a TRACE step's (see `lists.rs`).
+//! and a TRACE step's (see `lists.rs`). A QUEUE entry's is its actions
+//! (run next, cancel, queue again, let run), then Open agent and Open PR
+//! page (see `apps/channels/queue_menu.rs`).
 //!
 //! A left click on the footer's placement switch opens the agent's
 //! placement menu: "Run on this machine" and "Run in the cloud", the
@@ -63,6 +65,7 @@ mod workspace;
 use super::contains;
 use super::dropdown::DropdownKind;
 use super::tasks::TaskRow;
+use super::EntryAction;
 use crate::components::menu::{self, row_at};
 use crate::components::Dropdown;
 use crate::components::MenuStep;
@@ -216,6 +219,8 @@ pub(crate) enum MenuTarget {
     Repo(Option<String>),
     /// A row of the TASKS tab
     Task(TaskRow),
+    /// An entry of a channel's QUEUE tab, by the merge's id
+    Merge(String),
     /// A step of the TRACE tab, by its run's id and its node's
     Step { run_id: String, node_id: String },
     /// The footer's placement switch of an agent, by id
@@ -314,6 +319,8 @@ pub(crate) enum MenuItem {
     SelectAll,
     /// A dropdown's choice, by its index (see `dropdown.rs`)
     Choice(usize),
+    /// Something done to a QUEUE entry by hand, read by its label
+    QueueAction(EntryAction),
 }
 
 impl MenuItem {

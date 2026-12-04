@@ -124,7 +124,7 @@ impl Shell {
             chrome: &self.chrome,
             slide: self.glide.slide(&front.tui),
             slides: front.tui.text_slides(),
-            canvas: canvas_of(front, &self.tui_theme, self.palette),
+            canvas: canvas_of(front, (&self.tui_theme, self.palette), now),
             workflow: workflow_of(
                 front,
                 (&self.tui_theme, self.palette),
@@ -289,8 +289,8 @@ pub(super) fn workflow_of<'a>(
 /// The GRAPH or SWARM tab's canvas, when `tab` shows one.
 pub(super) fn canvas_of<'a>(
     tab: &'a Tab,
-    theme: &aura_ui_terminal::Theme,
-    palette: Palette,
+    (theme, palette): (&aura_ui_terminal::Theme, Palette),
+    now: Instant,
 ) -> Option<TabCanvas<'a>> {
     let tui = &tab.tui;
     let colors = canvas::Colors::new(theme, palette);
@@ -309,6 +309,7 @@ pub(super) fn canvas_of<'a>(
             area,
             clip: swarm.viewport().clip(),
             colors,
+            now,
         })
     })
 }
