@@ -181,18 +181,6 @@ impl App {
         self.inbox_listed().selected
     }
 
-    /// Unread threads and all threads the INBOX tab lists, for its header.
-    #[must_use]
-    pub fn inbox_header_counts(&self) -> (usize, usize) {
-        self.inbox_rows()
-            .iter()
-            .fold((0, 0), |(unread, threads), row| match row {
-                InboxRow::Thread { unread: true, .. } => (unread + 1, threads + 1),
-                InboxRow::Thread { .. } => (unread, threads + 1),
-                InboxRow::Message { .. } => (unread, threads),
-            })
-    }
-
     /// Keep the highlighted row inside a list `visible_rows` tall,
     /// returning the first row to show.
     pub fn sync_inbox_scroll(&mut self, visible_rows: usize) -> usize {

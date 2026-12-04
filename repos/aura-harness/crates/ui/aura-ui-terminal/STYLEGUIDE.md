@@ -328,9 +328,9 @@ Every panel has its own header bar above its body: a bordered frame of
 equal-width tab cells, then an info cell filling the rest of the width.
 Most tab bars spread their tabs over the whole width. The Kernel panel's
 KERNEL | MEMBERS | POLICIES | INBOX | MEMORY bar keeps its tabs at their own
-width and leaves the rest to the info cell, which shows the open tab's
-count (or, on POLICIES, the agent's `MODE/APPROVAL`; on INBOX, `N NEW` while
-threads are unread; on MEMORY, `N MEMORIES`) on its right. MEMORY's short
+width and leaves the rest to the info cell. On POLICIES that cell shows the
+agent's `MODE/APPROVAL` on its right; the other tabs leave it empty and
+show no count of their rows. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
 without tabs (a record or file shown over the chat, a member's chat, a
 benchmark or a workflow) show a title on the left of the info cell. An
@@ -351,7 +351,7 @@ case matters in a path.
 
 ```text
 ┌──────────┬──────────┬──────────┬──────────┬────────────┐
-│  KERNEL  │▓MEMBERS ▓│ POLICIES │  INBOX   │   3 AGENTS │
+│  KERNEL  │▓MEMBERS ▓│ POLICIES │  INBOX   │            │
 └──────────┴──────────┴──────────┴──────────┴────────────┘
 ```
 
@@ -366,7 +366,7 @@ TOOLS rows mark each tool `✓`, `?` or `✗` in the accent, then give its
 state (`on`, `ask`, `off`) and the deciding rule in `muted`. Only what
 weakens the guardrails takes the accent: `yolo`, commands that can't be
 confined, no live prompts. The header's `MODE/APPROVAL` info stays
-`muted` like every other count.
+`muted`.
 
 The INBOX tab lists the threads of mail between the agents of the run,
 the most recently active first. A thread row starts with the unread dot
@@ -956,9 +956,11 @@ under a fold arrow, then the timeline, newest first.
   prompt and the command, its output under it, then the prompt where the
   next command is typed, highlighted as a command, on the row after the
   last line, lined up with the output. Once the output fills the body it
-  scrolls up and the prompt keeps the body's last rows. While a command
-  runs, the stop button, `■` alone, sits at the prompt row's right end. A view over the chat
-  brings the input box back for as long as it covers the terminal.
+  scrolls up and the prompt keeps the body's last rows. No stop button
+  shows in the terminal, even while a command runs: the prompt takes the
+  whole row, Ctrl+T stops the command and Ctrl+C cancels. The stop
+  button is the CHAT tab's only. A view over the chat brings the input
+  box back for as long as it covers the terminal.
 
 ```text
 │  [u@h aura]$ echo hi                         │
