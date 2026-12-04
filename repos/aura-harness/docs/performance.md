@@ -767,7 +767,34 @@ lines, so the 20,000-line run showed its last 5,000.
 The merge runner's panel lays out every run it shows each frame, so it
 keeps to a running run's newest 5,000 lines; it stays near 2 ms.
 
-Not changed: the queue's own log follower (`live/log_tail.rs`,
-`Reading::read_more`) splits lines with the same drain from the front.
-It reads at most 256 KiB at a time and feeds the run's feed and log,
-not this view, so it was left for a follow-up.
+## Merge queue log follower
+
+While a check runs, the queue follows its log (`live/log_tail.rs`,
+`Reading::read_more`): every 250 ms it reads up to 256 KiB from where it
+stopped and turns each line into the run's feed. It split the read into
+lines by draining each line from the front of the text, which moved
+everything after that line each time: quadratic in a read's size. Now
+one pass (`take_lines`) hands out each whole line, and the unfinished
+end is moved once per read. A read with no `\n` in it is not split
+again, so a long unfinished line is not scanned on every read. The lines
+are exactly the old ones: the `\n` and any `\r` before it are dropped, a
+partial last line waits for the next read, and a read may end anywhere,
+even between `\r` and `\n` (`live/log_tail/split_tests.rs` checks every
+cut of a mixed log against the old loop).
+
+Measured with an ignored test that reads a log of N cargo test lines
+(some long, every tenth CRLF) from its start, best of 3:
+
+```sh
+cargo test --release -p aura-exec-merge-queue --lib log_tail_perf -- --ignored --nocapture
+```
+
+| Lines   | Bytes   | Before    | After    |
+|--------:|--------:|----------:|---------:|
+| 5,000   | 179 KB  | 6.23 ms   | 0.90 ms  |
+| 20,000  | 728 KB  | 32.48 ms  | 3.36 ms  |
+| 100,000 | 3.7 MB  | 187.15 ms | 14.27 ms |
+
+A read is at most 256 KiB, which kept the old cost per read bounded,
+but a follower that starts behind or a check that prints fast spent tens
+of milliseconds a read moving text. `AURA_PERF_LINES` changes the sizes.
