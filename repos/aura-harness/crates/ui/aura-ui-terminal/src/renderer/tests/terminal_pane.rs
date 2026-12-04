@@ -41,10 +41,48 @@ fn test_pane_shows_the_running_command_and_the_prompt_under_it() {
     let (_, chat_left, _) = chat_panel(&rows);
     let typed: String = rows[command + 1].chars().skip(chat_left + 3).collect();
     assert!(typed.starts_with("[u@h d]$ "), "{:?}", rows[command + 1]);
+    assert!(app.is_busy(), "the command runs");
     assert!(
-        typed.contains("■ Stop"),
-        "the running command stops here: {typed:?}"
+        !typed.contains('■') && app.input_stop_area().is_none(),
+        "the terminal shows no stop button: {typed:?}"
     );
+}
+
+/// The stop button is the CHAT tab's only: switching to TERMINAL mid-turn
+/// hides it and gives its columns back to the prompt, and switching back
+/// shows it again.
+#[test]
+fn test_stop_button_shows_in_chat_and_not_in_terminal() {
+    use crate::app::{ChatTab, PaneTab};
+    use crate::App;
+
+    let mut app = app_with_model(None);
+    app.set_shell_prompt("$ ");
+    let show = |app: &mut App, tab: ChatTab| {
+        app.select_pane_tab(PaneTab::Chat(tab));
+        assert_eq!(app.chat_tab(), tab, "the switch to {tab:?} was taken");
+        render_rows(app, 120);
+    };
+    show(&mut app, ChatTab::Terminal);
+    let idle_width = app.areas.input_wrap.expect("the prompt's width");
+    show(&mut app, ChatTab::Chat);
+
+    submit_message(&mut app, "hi");
+    assert!(app.is_busy());
+    render_rows(&mut app, 120);
+    assert!(app.input_stop_area().is_some(), "CHAT shows it mid-turn");
+
+    show(&mut app, ChatTab::Terminal);
+    assert_eq!(app.input_stop_area(), None, "TERMINAL does not");
+    assert_eq!(
+        app.areas.input_wrap,
+        Some(idle_width),
+        "and leaves no gap where it was"
+    );
+
+    show(&mut app, ChatTab::Chat);
+    assert!(app.input_stop_area().is_some(), "back in CHAT it shows");
+    assert!(app.is_busy());
 }
 
 #[test]
