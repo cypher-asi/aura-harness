@@ -32,6 +32,7 @@ use aura_context_prompts::auxiliary::chat_title::{
 use aura_core_types::text::truncate_with_ellipsis;
 use aura_core_types::{AgentId, BenchSource};
 use aura_model::{Message, ModelProvider, Role};
+use aura_ui::events::NowLine;
 use aura_ui::UiCommand;
 use std::sync::Arc;
 pub(super) use subtask::{described_subtitle, fallback_subtitle, subtitle_of_spawn};
@@ -191,11 +192,11 @@ pub(super) fn spawn_now_line(
         if let Some(line) = condense_now(&gateway, &config, &model, &label).await {
             // A closed channel means the UI is gone; nobody is left to show it.
             let _ = commands
-                .send(UiCommand::SetNowLine {
+                .send(UiCommand::SetNowLine(NowLine {
                     agent_id,
                     step,
                     line,
-                })
+                }))
                 .await;
         }
     });

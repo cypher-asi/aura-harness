@@ -5,6 +5,7 @@ use aura_core_types::AgentId;
 use chrono::Utc;
 use std::path::{Path, PathBuf};
 
+use super::folders::covering_project;
 use super::{
     code, AgentRegistry, AgentRegistryError, IdCache, Opened, Project, RegisteredAgent, Spawned,
     COMPARE_ARM_ZNS_PREFIX, COMPARE_ZNS_PREFIX, DEFAULT_PROJECT_AGENT, HEADLESS_AGENT_NAME,
@@ -62,11 +63,12 @@ impl AgentRegistry {
         })
     }
 
-    /// Open `folder` as a project. A folder is one project: when it is
-    /// listed already, that project's first listed agent is returned and
-    /// nothing changes. Otherwise the project is made, or put back on the
-    /// list with its archived agents left in the Archive, and gets a new
-    /// agent, which is returned.
+    /// Open `folder` as a project. A folder is one project, and so is a
+    /// folder inside a project's folder in the same git checkout: it opens
+    /// that project. When the project is listed already, its first listed
+    /// agent is returned and nothing changes. Otherwise the project is
+    /// made, or put back on the list with its archived agents left in the
+    /// Archive, and gets a new agent, which is returned.
     ///
     /// # Errors
     /// Returns an error if `folder` is not a directory or the registry
@@ -84,12 +86,7 @@ impl AgentRegistry {
         if !folder.is_dir() {
             return Err(AgentRegistryError::NotAFolder { folder });
         }
-        let known = self
-            .file
-            .projects
-            .iter()
-            .find(|p| p.folder == folder)
-            .map(|p| p.id.clone());
+        let known = covering_project(&self.file.projects, &folder).map(|p| p.id.clone());
         let Some(id) = known else {
             let id = self.project_for(&folder);
             let agent = self.push(RegisteredAgent {

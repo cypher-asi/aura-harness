@@ -17,6 +17,9 @@ impl App {
             UiCommand::SetHost(view) => self.cmd_set_host(*view),
             UiCommand::SetRepo(view) => self.cmd_set_repo(*view),
             UiCommand::SetProjects(projects) => self.cmd_set_projects(projects),
+            UiCommand::ProjectOpened(opened) => {
+                self.project_opened_under_channel_form(&opened.folder, opened.project_id);
+            }
             UiCommand::SetAgents(agents) => self.cmd_set_agents(agents),
             UiCommand::SetArchivedAgents(agents) => self.set_archived(agents),
             UiCommand::StartupDone => self.switching.startup_done = true,
@@ -27,11 +30,7 @@ impl App {
             UiCommand::SwitchFailed(agent_id) => self.cmd_switch_failed(&agent_id),
             UiCommand::SetAgentDefinitions(definitions) => self.set_definitions(definitions),
             UiCommand::SetProcesses(processes) => self.set_processes(processes),
-            UiCommand::SetNowLine {
-                agent_id,
-                step,
-                line,
-            } => self.set_now_line(&agent_id, &step, &line),
+            UiCommand::SetNowLine(now) => self.set_now_line(&now.agent_id, &now.step, &now.line),
             other => return Some(other),
         }
         None

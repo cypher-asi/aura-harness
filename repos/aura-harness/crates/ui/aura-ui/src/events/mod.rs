@@ -33,8 +33,8 @@ pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};
 pub use rewind::RewindScope;
 pub use views::account::ZosAccountView;
 pub use views::agents::{
-    empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, ProjectSummary,
-    SpawnedByView, StartStep,
+    empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, NowLine, ProjectOpened,
+    ProjectSummary, SpawnedByView, StartStep,
 };
 pub use views::attachments::{
     Attachment, AttachmentKind, AttachmentView, UploadOutcome, UploadState,

@@ -58,6 +58,12 @@ pub(crate) async fn handle_create_project(state: &mut LoopState<'_>, folder: &Pa
     let name = project.name();
     let path = project.folder.display().to_string();
     info!(zns_id = %agent.zns_id, project = %name, folder = %path, ?opened, "Opened project");
+    let answer = UiCommand::ProjectOpened(aura_ui::events::ProjectOpened {
+        folder: folder.to_path_buf(),
+        project_id: project.id.clone(),
+        new: opened != Opened::Existing,
+    });
+    let _ = state.commands.send(answer).await;
     if switch {
         activate_agent(state, agent.agent_id(), Chat::Reload).await;
     } else {
@@ -65,6 +71,12 @@ pub(crate) async fn handle_create_project(state: &mut LoopState<'_>, folder: &Pa
     }
     let notice = match opened {
         Opened::Created => UiCommand::ShowSuccess(format!("Created project {name} in {path}")),
+        Opened::Existing if folder.canonicalize().is_ok_and(|picked| picked != project.folder) => {
+            UiCommand::ShowWarning(format!(
+                "{} is in project {name}, {path}",
+                folder.display()
+            ))
+        }
         Opened::Existing => UiCommand::ShowWarning(format!("{path} is already project {name}")),
         Opened::Revived => UiCommand::ShowSuccess(format!("Reopened project {name}")),
     };

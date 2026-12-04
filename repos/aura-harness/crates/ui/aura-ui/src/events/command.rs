@@ -223,17 +223,8 @@ pub enum UiCommand {
         subject: String,
     },
 
-    /// A short line of what an agent is doing, written by the title model
-    /// for one live step. The members row shows it while that step is
-    /// still the one under way.
-    SetNowLine {
-        /// Agent the line is about (hex id)
-        agent_id: String,
-        /// The tool use id the line names
-        step: String,
-        /// The line, a few words
-        line: String,
-    },
+    /// A short line of what an agent is doing, for one live step
+    SetNowLine(NowLine),
 
     /// A command for the chat of one agent. Agents work in parallel, so
     /// anything an agent's turn sends is addressed to it; the UI applies it
@@ -257,6 +248,9 @@ pub enum UiCommand {
     /// Update the listed projects, in list order. Sent before the
     /// [`Self::SetAgents`] that lists their agents.
     SetProjects(Vec<ProjectSummary>),
+
+    /// What a [`UiEvent::CreateProject`] opened, before the lists show it
+    ProjectOpened(ProjectOpened),
 
     /// Update the list of agents in the swarm, project by project
     SetAgents(Vec<AgentSummary>),

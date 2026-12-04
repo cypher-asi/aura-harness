@@ -73,6 +73,41 @@ fn test_new_channel_row_opens_the_form() {
 }
 
 #[test]
+fn test_the_form_offers_every_project_not_only_those_listed_here() {
+    let (mut app, _rx) = app_with_channel();
+    app.process_command(UiCommand::SetProjects(vec![project_summary("p1", "alpha")]));
+    app.set_every_project(vec![
+        project_summary("p1", "alpha"),
+        project_summary("p2", "beta"),
+    ]);
+    open_new_channel_form(&mut app);
+    focus_project(&mut app);
+    app.handle_key(key(KeyCode::Right));
+    app.handle_key(key(KeyCode::Right));
+    assert_eq!(form_project(&app).as_deref(), Some("p2"));
+}
+
+#[test]
+fn test_a_folder_picked_for_the_form_selects_the_project_the_session_names() {
+    let (mut app, mut rx) = app_with_channel_form_and_projects();
+    focus_project(&mut app);
+    app.handle_key(key(KeyCode::Left));
+    let folder = std::path::PathBuf::from("/src/beta/repos/inner");
+    app.return_to_channel_form_with_folder(folder.clone());
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::CreateProject { switch: false, .. })
+    ));
+    assert_eq!(form_project(&app), None);
+    app.process_command(UiCommand::ProjectOpened(crate::events::ProjectOpened {
+        folder,
+        project_id: "p2".into(),
+        new: false,
+    }));
+    assert_eq!(form_project(&app).as_deref(), Some("p2"));
+}
+
+#[test]
 fn test_an_invalid_slug_shows_the_hint_and_blocks_submit() {
     let (mut app, mut rx) = app_with_channel_form();
     type_keys(&mut app, "bad slug!");
