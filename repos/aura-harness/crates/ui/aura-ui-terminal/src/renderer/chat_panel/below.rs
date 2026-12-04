@@ -1,7 +1,7 @@
 //! The row below the chat's screen, which the smooth scroll slides in.
 
-use super::prose::{pack_prose, prose_columns};
 use super::avatars::{paint_avatars, AvatarRow};
+use super::prose::{pack_prose, prose_columns};
 use super::visible::NextRow;
 use crate::renderer::text::Measure;
 use crate::{

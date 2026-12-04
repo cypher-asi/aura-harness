@@ -21,6 +21,7 @@ mod source;
 mod tests;
 
 use super::plan_card;
+use super::senders::Heading;
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
 use crate::app::CodeCopyHit;
@@ -31,7 +32,6 @@ use crate::Theme;
 use content::{Settled, TextStyle};
 use ratatui::style::Style;
 use ratatui::text::Line;
-use super::senders::Heading;
 use std::collections::HashMap;
 use std::sync::Arc;
 

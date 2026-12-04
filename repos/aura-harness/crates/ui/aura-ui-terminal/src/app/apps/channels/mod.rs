@@ -355,8 +355,10 @@ impl App {
 
     /// Open the listed channel `id` in the channel app and tell the
     /// session. A channel that is not listed, or is open already, is
-    /// left as it is.
-    pub(crate) fn open_channel_by_id(&mut self, id: &str) {
+    /// left as it is. Public for a front end's tests, which open a
+    /// channel's chat as a click on its row would.
+    #[doc(hidden)]
+    pub fn open_channel_by_id(&mut self, id: &str) {
         let Some(index) = self.channels.list.iter().position(|c| c.id == id) else {
             return;
         };

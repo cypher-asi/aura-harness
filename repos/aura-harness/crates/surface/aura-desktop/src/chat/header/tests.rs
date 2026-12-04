@@ -1,7 +1,14 @@
 use super::*;
-use crate::chat::tests::{exchange_with_content, hosted, paint};
+use crate::chat::hits::{Spot, SpotKind};
+use crate::chat::tests::{hosted, paint};
 use crate::chat::ChatPainter;
 use crate::grid::Metrics;
+use crate::scene::Quad;
+use aura_ui::events::{
+    AgentSummary, ChannelCommand, ChannelPostAuthor, ChannelPostView, ChannelSummary, MessageData,
+    MessageRole, UiCommand,
+};
+use aura_ui_terminal::App;
 use chrono::TimeZone;
 
 /// 14:05 on Dec 4 2026, an hour east of UTC.
@@ -19,7 +26,6 @@ fn a_time_reads_as_a_clock_today_and_with_its_date_before() {
     let zone = now().timezone();
     let cases = [
         (zone.with_ymd_and_hms(2026, 12, 4, 12, 58, 0), "12:58 PM"),
-        (zone.with_ymd_and_hms(2026, 12, 4, 0, 7, 0), "12:07 AM"),
         (
             zone.with_ymd_and_hms(2026, 11, 26, 9, 30, 0),
             "Nov 26, 9:30 AM",
@@ -34,60 +40,137 @@ fn a_time_reads_as_a_clock_today_and_with_its_date_before() {
     }
 }
 
-#[test]
-fn a_time_is_read_in_the_zone_of_now() {
-    // 23:30 UTC on Dec 3 is 00:30 on Dec 4 an hour east: today.
-    let utc = chrono::Utc
-        .with_ymd_and_hms(2026, 12, 3, 23, 30, 0)
-        .unwrap();
-    let at = u64::try_from(utc.timestamp_millis()).unwrap();
-    assert_eq!(time_label(at, &now()).as_deref(), Some("12:30 AM"));
+/// Unix milliseconds `secs` seconds ago.
+fn ago(secs: u64) -> u64 {
+    u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap() - secs * 1000
+}
+
+/// `#zode` open on its coordinator `CO1`'s chat: the user's question,
+/// the coordinator's answer, then a post of the member `WK1`.
+fn channel_chat() -> App {
+    let member = |id: &str, code: &str| AgentSummary {
+        id: id.to_string(),
+        name: code.to_string(),
+        code: Some(code.to_string()),
+        ..AgentSummary::default()
+    };
+    let mut app = App::new();
+    app.process_command(UiCommand::SetChannels(vec![ChannelSummary {
+        id: "c1".to_string(),
+        slug: "zode".to_string(),
+        coordinator_id: "co".to_string(),
+        members: vec![member("co", "CO1"), member("wk", "WK1")],
+        ..ChannelSummary::default()
+    }]));
+    app.process_command(UiCommand::SetActiveAgent("co".to_string()));
+    app.open_channel_by_id("c1");
+    let said = |role, text: &str, secs| MessageData {
+        timestamp_ms: Some(ago(secs)),
+        ..MessageData::new(role, text)
+    };
+    app.process_command(UiCommand::LoadConversation(vec![
+        said(MessageRole::User, "where are we?", 240),
+        said(MessageRole::Assistant, "halfway through the release", 210),
+    ]));
+    let post = ChannelPostView {
+        seq: 1,
+        author: ChannelPostAuthor::Agent {
+            id: "wk".to_string(),
+            code: Some("WK1".to_string()),
+            name: "Worker".to_string(),
+        },
+        text: "the parser is fixed".to_string(),
+        at_ms: ago(120),
+        ..ChannelPostView::default()
+    };
+    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
+        channel_id: "c1".to_string(),
+        posts: vec![post],
+    }));
+    app
+}
+
+/// The spot of text `part` of element `element`.
+fn text_spot(spots: &[Spot], element: usize, part: usize) -> &Spot {
+    spots
+        .iter()
+        .find(|spot| {
+            matches!(spot.kind, SpotKind::Text { element: e, part: p, .. } if e == element && p == part)
+        })
+        .unwrap_or_else(|| panic!("no text {element}.{part}"))
+}
+
+/// Where the first line of the text of `spot` sits on its baseline.
+fn baseline_of(spot: &Spot) -> f32 {
+    match &spot.kind {
+        SpotKind::Text { layout, .. } => spot.rect[1] + baseline(layout),
+        _ => panic!("not text"),
+    }
 }
 
 #[test]
-fn an_avatar_carries_the_senders_first_letter_upper_cased() {
-    assert_eq!(initial("re36").as_deref(), Some("R"));
-    assert_eq!(initial("@ CO1").as_deref(), Some("C"));
-    assert_eq!(initial("You").as_deref(), Some("Y"));
-    assert_eq!(initial("\u{21a9} !"), None);
-}
-
-#[test]
-fn a_senders_colour_stays_the_same_and_their_replies_share_it() {
-    assert_eq!(avatar_color("RE36"), avatar_color("RE36"));
-    assert_eq!(avatar_color("RE36 \u{21a9}"), avatar_color("RE36"));
-    let colors: std::collections::HashSet<[u8; 4]> = ["RE36", "CO1", "RU384", "QA2", "DE9"]
-        .into_iter()
-        .map(avatar_color)
-        .collect();
-    assert!(colors.len() > 1, "senders get different colours");
-}
-
-#[test]
-fn the_users_avatar_sits_in_the_gutter_beside_its_name() {
-    let mut app = exchange_with_content();
+fn every_author_gets_an_avatar_a_name_and_time_and_the_text_under_the_name() {
+    let mut app = channel_chat();
     hosted(&mut app);
     let mut painter = ChatPainter::default();
     let (out, _) = paint(&app, &mut painter);
     let view = app.chat_view().unwrap();
     let cell = Metrics::new(14.0).cell.width;
-    let spots = painter.painted_spots();
-    assert_eq!(view.gutter, aura_ui_terminal::view::chat::AVATAR_GUTTER);
-    // The user's avatar, the first rounded quad, sits in the gutter left
-    // of the column, top-aligned with the name, 36 pixels at 14pt.
-    let avatar = out.under.iter().find(|quad| quad.radius > 0).unwrap();
     let column = f32::from(view.text.x) * cell;
     let gutter = f32::from(view.gutter) * cell;
-    let left = f32::from(i16::try_from(avatar.x).unwrap());
-    assert!((left - (column - gutter)).abs() < 1.0, "{left}");
-    assert_eq!((avatar.w, avatar.h), (36, 36));
-    let name = spots[0].1.first().expect("the name's spot");
-    assert!(
-        (name.rect[0] - column).abs() < 1.0,
-        "the name starts the column"
-    );
-    assert!(
-        name.rect[1].abs() < f32::EPSILON,
-        "the name heads its block"
-    );
+    assert_eq!(view.gutter, aura_ui_terminal::view::chat::AVATAR_GUTTER);
+    // Each block's top, as painted, from the frame's placed blocks.
+    let spots = painter.painted_spots();
+    let senders: Vec<&str> = (view.doc.blocks.iter())
+        .filter_map(|block| match block.elements.first() {
+            Some(aura_ui_terminal::view::chat::Element::Header { sender, .. }) => {
+                Some(sender.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(senders, ["You", "CO1", "WK1"]);
+    let avatars: Vec<&Quad> = (out.under.iter())
+        .filter(|quad| quad.radius > 0 && quad.w == 36)
+        .collect();
+    assert_eq!(avatars.len(), 3, "one avatar an author: {avatars:?}");
+    for ((_, spots), avatar) in spots.iter().zip(&avatars) {
+        let name = text_spot(spots, 0, 0);
+        let time = text_spot(spots, 0, 1);
+        let body = text_spot(spots, 1, 0);
+        // The avatar: a 36 px square at the gutter's left.
+        let left = f32::from(i16::try_from(avatar.x).unwrap());
+        assert!((left - (column - gutter)).abs() < 1.0, "{left}");
+        assert_eq!(avatar.h, 36);
+        // The name on the column, the time right of it on its line, the
+        // text under the name at the same left edge.
+        assert!((name.rect[0] - column).abs() < 1.0);
+        assert!(time.rect[0] > name.rect[2], "the time after the name");
+        assert!(
+            (baseline_of(time) - baseline_of(name)).abs() < 1.0,
+            "the time on the name's baseline"
+        );
+        assert!(
+            (body.rect[0] - name.rect[0]).abs() < 1.0,
+            "text under the name"
+        );
+        assert!(body.rect[1] >= name.rect[3] - 0.5, "text below the name");
+    }
+}
+
+#[test]
+fn the_avatar_is_an_empty_square_with_a_faint_rounded_border() {
+    let mut app = channel_chat();
+    hosted(&mut app);
+    let (out, _) = paint(&app, &mut ChatPainter::default());
+    let theme = aura_ui_terminal::Theme::by_name("cyber");
+    let colors = crate::chat::ChatColors::of(&theme, crate::grid::Palette::from_theme(&theme));
+    let outer = (out.under.iter())
+        .position(|quad| quad.radius > 0 && quad.w == 36)
+        .expect("an avatar");
+    let (border, inside) = (&out.under[outer], &out.under[outer + 1]);
+    assert_eq!(border.color, colors.faint);
+    assert_eq!(inside.color, colors.background, "empty inside");
+    assert_eq!((inside.x - border.x, inside.w), (1, 34), "a 1 px border");
+    assert!(inside.radius > 0);
 }

@@ -116,7 +116,9 @@ fn a_quiet_past_the_window_heads_the_same_author_again() {
     let mut senders = Senders::new(&names);
     assert!(senders.next(&[&first]).is_some());
     assert!(senders.next(&[&close]).is_none(), "nine minutes on");
-    let again = senders.next(&[&late]).expect("eleven minutes after the last");
+    let again = senders
+        .next(&[&late])
+        .expect("eleven minutes after the last");
     assert_eq!(again.at_ms, Some(late.timestamp_ms()));
 }
 
@@ -141,7 +143,11 @@ fn posts_name_their_author_and_inbox_messages_their_sender() {
     let mut senders = Senders::new(&names);
     let post_heading = senders.next(&[&post]).unwrap();
     assert_eq!(post_heading.sender, "RE36 \u{21a9}");
-    assert_eq!(post_heading.at_ms, Some(post.timestamp_ms()), "posts show a time");
+    assert_eq!(
+        post_heading.at_ms,
+        Some(post.timestamp_ms()),
+        "posts show a time"
+    );
     let you = senders.next(&[&mine]).unwrap();
     assert_eq!((you.sender.as_str(), you.user), (YOU, true));
     assert_eq!(senders.next(&[&inbox]).unwrap().sender, "PRC1");

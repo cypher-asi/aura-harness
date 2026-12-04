@@ -2,9 +2,9 @@
 
 use super::group::{group_lines, group_view, more_toggles, single_lines, KeptSteps};
 use super::header::{self, Header};
-use super::senders::Heading;
 use super::message::message_lines;
 use super::plan_card::card_lines;
+use super::senders::Heading;
 use super::stream::{self, Laid, Settled};
 use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace};
 use crate::app::{ImageHit, ToggleRow};
@@ -195,11 +195,7 @@ impl Layout<'_> {
 
     /// Put the header above `block` when it opens a group of one
     /// author's messages, and return it.
-    fn put_header(
-        self,
-        block: &Stale<'_>,
-        laid: (&mut Laid, &mut [ToggleRow]),
-    ) -> Option<Header> {
+    fn put_header(self, block: &Stale<'_>, laid: (&mut Laid, &mut [ToggleRow])) -> Option<Header> {
         let heading = block.heading.clone()?;
         let (header, line) = Header::new(heading, &self.now, self.theme);
         header::put_header(line, laid);

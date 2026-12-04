@@ -68,9 +68,16 @@ fn each_author_opens_a_group_with_their_name_and_clock_time() {
     ]);
     let mut cache = channel_cache();
     lay_out(&mut cache, &chat, &[]);
-    assert_eq!(first_lines(&cache), ["You 8:26 PM", "CO1 8:26 PM", "Two tasks."]);
+    assert_eq!(
+        first_lines(&cache),
+        ["You 8:26 PM", "CO1 8:26 PM", "Two tasks."]
+    );
     let user = cache.blocks().next().expect("the user's");
-    assert_eq!(user.lines[1].to_string().trim_end(), "what is left?", "no prompt");
+    assert_eq!(
+        user.lines[1].to_string().trim_end(),
+        "what is left?",
+        "no prompt"
+    );
     assert_eq!(user.lines.len(), 2, "no frame rows");
 }
 

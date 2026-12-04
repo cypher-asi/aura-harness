@@ -2,13 +2,14 @@
 
 ##### Changed
 
-- In the desktop app, each run of messages from one sender now opens
-  with a header like Slack's: a rounded avatar with the sender's initial
-  in a gutter left of the text, the sender's name in bold, and the time
-  in smaller grey text (`12:58 PM`, with the date on another day). The
-  message, the agent's steps and any attachments start under the name
-  at the same left edge. A turn reads as one `You` group then one group
-  for the agent; channel posts name their author and inbox messages
-  their sender, and the harness's notices never break a group. The
-  user's messages no longer sit on a shaded band. The terminal UI is
-  unchanged.
+- In both the desktop app and the terminal UI, each group of messages
+  from one author now opens with a Slack-style row: an avatar on the
+  left (an empty square with a rounded border for now; a 4 by 2 box of
+  border characters in the terminal), the author's name, and the time
+  in grey (`12:58 PM`, with the date on another day). The message sits
+  under the name, lined up with it rather than under the avatar.
+- Every author gets the same row: your own messages (named by your
+  zOS sign-in, or `You`), the agent or channel coordinator, and any
+  member's post. Messages from one author within 10 minutes of each
+  other share one header; the harness's notices never break a group.
+- Your messages no longer sit in a frame or start with `→ `.

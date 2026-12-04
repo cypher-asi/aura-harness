@@ -40,9 +40,9 @@ So the chat is a grid of Geist Mono cells, 0.6 em by 1.3 em
 | Tool calls and groups | `terminal/renderer/activity/`: a one-line header or the full detail, steps grouped under a summary line, a running step's spinner and clock | grid cells; the spinner and shimmer are retouched in place (`desktop/paint/motion.rs`) |
 | Markdown and code blocks | `terminal/renderer/markdown*` (inline styles, tables, links, fields) and `segments.rs`; code highlighted by `components::syntax`, long code on other threads | grid cells, monospace |
 | Diffs, shell runs, boot console | `renderer/diff.rs`, `command.rs`, `boot/` | grid cells |
-| Header line | `chat_lines/header.rs`: `@ CO1 · 3m ago`, all of it in `theme.colors.secondary`, redrawn alone when the time reads differently (`ChatView::time_due`) | grid cells |
+| Header line | `chat_lines/header.rs`: the author and the clock time over each group of one author's messages, the name in `text` and the time in `secondary`, redrawn alone when the time reads differently (`ChatView::time_due`); an avatar box in the gutter (`chat_panel/avatars.rs`, decision 27) | grid cells |
 | Working line | `chat_panel/live_tail.rs`: `⬢ Thinking… 12s` under the conversation | grid cells, the light sweep retouched in place |
-| User's messages | `chat_panel/user_band.rs` paints a band behind them | grid cells |
+| User's messages | the same row as every author's since decision 27; `chat_panel/user_band.rs` painted a band behind them before | grid cells |
 | Input box | `terminal/renderer/input/`; editing in `app/line_edit.rs`, history, slash and mention menus, pasted images as chips | grid cells; keys arrive as crossterm events made from winit keys (`desktop/shell/keys.rs`) |
 | Scrolling | the App scrolls by whole rows (`app/scroll.rs`) | `desktop/shell/glide.rs` slides the body up to one row in pixels between them (`App::chat_scroll`, `App::chat_row_below`, `paint::Slide`) |
 | Scrollbar, lines below | `renderer/chrome.rs`, `chat_panel/below.rs` | grid cells |
@@ -712,28 +712,24 @@ the reason is given.
     the tests that read typed text from the screen read the input as
     painted (`Shell::shown_text`).
 
-27. **Slack-style message rows.** Each run of messages from one sender
-    opens with a header: the sender's avatar, a rounded square two
-    prose lines tall (36 px at 14 pt) with their initial on a colour
-    picked from the name (the user's on the accent), in a gutter left
-    of the text; the name in bold; and the time after it, smaller and
-    grey, on the name's baseline, on Slack's 12-hour clock (`12:58 PM`,
-    with the date on another day). The body, steps and attachments
-    start under the name at its left edge, and the user's band is gone:
-    every message is the same kind of row. The doc decides the groups
-    (`terminal/renderer/chat_lines/doc/senders.rs`): the user's messages
-    and posts are from `You`, an agent's post from its author, an inbox
-    message from its sender's code, and the agent's replies and rows
-    from the chat's agent (`App::chat_sender_label`); notices are from
-    nobody and never break a group. Groups split on the sender only, not
-    after a pause, as an agent's turn can run for minutes. A block's
-    heading is mixed into its revision, so a header that comes or goes
-    paints the block again. The gutter (`AVATAR_GUTTER`, 6 columns,
-    `HostedChat::gutter`) is taken off the column's left where the grid
-    lays the rows out (`chat_panel/text_area.rs::hosted_column`), so
-    steps and diffs are laid out as narrow as they are painted; a column
-    under 30 columns keeps none. The terminal UI keeps its `@ CO1 · 3m
-    ago` headers.
+27. **Slack-style message rows.** Each group of messages from one
+    author opens with a header (the **Message row** of
+    `docs/design-system.md`, which records the choices): the author's
+    avatar in a gutter left of the text, an empty square with a rounded
+    1 px `faint` border two prose lines on a side (36 px at 14 pt), top-
+    aligned with the name in `text`, regular weight, and the time after
+    it, smaller and in `muted`, on the name's baseline (`12:58 PM`,
+    dated on another day). The body, steps and attachments start under
+    the name at its left edge; the user's band is gone. The terminal's
+    line cache works the groups out (`renderer/chat_lines/senders.rs`)
+    and heads each group's first block, mixing its heading into the
+    block's revision; the doc reads the same headings back as
+    `Element::Header`, so both UIs group alike, and leaves the
+    terminal's header line out of a block's `Mono` rows. The gutter
+    (`AVATAR_GUTTER`, `HostedChat::gutter`) is taken off the column
+    where the grid lays the rows out (`chat_panel/text_area.rs::
+    chat_column`), for the grid's chat too, which draws a 4 by 2 box of
+    border glyphs in it.
 
 ## 7. Progress
 
@@ -754,4 +750,4 @@ the reason is given.
 | Column and flush ends | Landed: the text set in the grid's chat column (`HostedChat::text`), the user's band two cells past it; a code block's text two cells into its box, as the grid's. The blocks run flush to the body: scrolled to the top the first block's top is the body's top, and following, the last block ends on the body's bottom (the working line a gap under it), right on the input; a chat shorter than the body sits at its top (`desktop/chat/scroll/mod.rs::follow`). The body's edges are the border lines around its cells (`desktop/chat/rims.rs`): the chat runs on into the border row above and below to the stroke drawn through the row's middle, or across the row when a borderless theme leaves it blank, and keeps clear of whatever else the row holds, such as `↓ 3 lines below`; cut at the cells, half a row stayed blank under the bar and over the input or the to-do drawer. This replaced the blank bottom quarter (`breathing_room`, `HostedChat::room`), the rule that brought the message last sent to the top of the view, and a half-cell pad above and below the blocks, all of which showed as an empty band at the ends; the grid's chat adds no blank rows after its end either, so both front ends scroll the same rows |
 | Sent to the top | Landed: a message the user sends heads the view again, a gap under the body's top as a jump leaves a block, and its reply streams in below it with the view still, past the bottom too. Unlike the rule the flush ends replaced, blank rows go under the end only right after a send and only while the message needs them to reach the top; a scroll, End, a jump or another chat lets the message go, after which the blank rows only shrink (`aura-ui-terminal/src/app/sent_top.rs`). The App hands the hold over as `HostedChat::held`, and `desktop/chat/scroll/mod.rs::place` keeps a held view on its anchor instead of falling back to following when its blocks end above the bottom. Tests: `renderer/tests/sent_to_top.rs`, `app/sent_top/tests.rs`, `chat/scroll/tests.rs`, `shell/pointer/tests/native_sent.rs` |
 | Input in every state | Landed: the input box and the TERMINAL tab's prompt drawn natively, with input methods, in a chat with no messages, one loading, an empty channel's welcome and an app with nothing to show (decision 26) |
-| Message rows | Landed: Slack-style rows, an avatar, bold name and grey time over each group of messages from one sender, the body at the name's left edge (decision 27) |
+| Message rows | Landed: Slack-style rows in both UIs, a placeholder avatar, the name and the time over each group of messages from one author, the body at the name's left edge (decision 27) |

@@ -101,7 +101,8 @@ pub enum Element {
     Header {
         sender: String,
         at_ms: Option<u64>,
-        /// It is the user, whose avatar is set apart
+        /// It is the user, whose avatar a front end may set apart (such as
+        /// with a profile picture, once there are any)
         user: bool,
     },
     /// A line of flowing text, wrapped to the chat's width

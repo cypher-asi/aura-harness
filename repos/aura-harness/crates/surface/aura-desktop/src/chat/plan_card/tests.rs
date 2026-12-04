@@ -66,8 +66,10 @@ fn a_plan_card_is_a_rounded_card_in_the_body_that_a_click_opens() {
     let mut painter = ChatPainter::default();
     let (out, [left, top, right, bottom]) = paint(&app, &mut painter);
     let rect = card_rect(&painter, id);
+    // The avatar beside the header is rounded too, and square.
     let rounded: Vec<&Quad> = (out.under.iter())
         .filter(|quad| quad.radius == CARD_RADIUS || quad.radius == CARD_RADIUS - 1)
+        .filter(|quad| quad.w != quad.h)
         .collect();
     assert_eq!(rounded.len(), 2, "its border and its fill");
     assert_eq!(rounded[0].color, colors().faint);

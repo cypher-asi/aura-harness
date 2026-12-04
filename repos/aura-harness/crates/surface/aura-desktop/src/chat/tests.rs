@@ -115,7 +115,7 @@ fn a_hosted_chat_paints_its_text_boxes_and_attachments_inside_the_body() {
     assert_eq!(painter.laid(), 2);
     assert!(out.over.len() > 40, "glyphs: {}", out.over.len());
     let rounded = out.under.iter().filter(|quad| quad.radius > 0).count();
-    // The user's band, the image placeholder, the file card, inline code
+    // The avatar's two quads, the image placeholder, the file card, inline code
     // and the code box.
     assert!(rounded >= 5, "rounded quads: {rounded}");
     assert!(out
@@ -443,8 +443,8 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     paint(&app, &mut painter);
     let view = app.chat_view().unwrap();
     let cell = Metrics::new(14.0).cell.width;
-    // The grid's chat, not hosted, keeps no gutter for avatars.
-    let x = |column: u16| f32::from(column + view.gutter) * cell;
+    // The grid's chat keeps the same gutter for its avatar boxes.
+    let x = |column: u16| f32::from(column) * cell;
     let spots = painter.painted_spots();
     let left_of = |block: usize, want: &dyn Fn(&SpotKind) -> bool| {
         let (_, spots) = spots[block];
@@ -455,12 +455,11 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
             .rect[0]
     };
     let text = |element| move |kind: &SpotKind| matches!(kind, SpotKind::Text { element: e, .. } if *e == element);
-    // The user's text after its arrow, the step's name after its two
-    // blanks, arrow and mark, prose, code.
-    let arrow = cell * 2.0;
+    // The user's text under its header (no prompt), the step's name
+    // after its two blanks, arrow and mark, prose, code.
     let steps = left_of(1, &|kind| matches!(kind, SpotKind::Cells { .. }));
     let placed = [
-        left_of(0, &text(1)) + arrow,
+        left_of(0, &text(1)),
         steps + cell * 6.0,
         left_of(2, &text(0)),
         left_of(2, &text(3)),
@@ -471,9 +470,5 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
             "{native} for column {column}"
         );
     }
-    assert_eq!(
-        view.text.x,
-        grid[4] + view.gutter,
-        "the code box starts on the column"
-    );
+    assert_eq!(view.text.x, grid[4], "the code box starts on the column");
 }

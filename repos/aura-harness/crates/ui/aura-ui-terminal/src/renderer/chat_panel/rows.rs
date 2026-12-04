@@ -1,11 +1,11 @@
 //! The conversation's rows: where everything falls in the whole chat,
 //! which rows are on screen, and what is drawn over them.
 
+use super::avatars::paint_avatars;
 use super::below::{hand_over_scroll, BelowRow};
 use super::links;
 use super::live_tail::LiveTail;
 use super::prose::{pack_prose_mapped, prose_columns, ColumnMap};
-use super::avatars::paint_avatars;
 use super::visible::{NextRow, VisibleRows};
 use crate::renderer::chat_lines::ChatLineCache;
 use crate::renderer::text::Measure;
@@ -41,10 +41,7 @@ pub(super) fn render_chat_lines(
     tail: &LiveTail,
 ) -> ChatRows {
     let spinner = app.spinner_char();
-    let hovered_activity = match app.hover() {
-        Some(HoverTarget::Activity(target)) => Some(target),
-        _ => None,
-    };
+    let hovered_activity = hovered_activity(app);
     let measure = Measure::prose(app.prose_measure(), theme).with_icons(app.host_icons());
     let layout = layout_rows(app, padded, (measure, spinner), theme, tail);
     let height = padded.height as usize;
@@ -91,6 +88,14 @@ pub(super) fn render_chat_lines(
     ChatRows {
         total,
         first: start,
+    }
+}
+
+/// The step or group header under the pointer, if any.
+fn hovered_activity(app: &App) -> Option<ToggleTarget> {
+    match app.hover() {
+        Some(HoverTarget::Activity(target)) => Some(target),
+        _ => None,
     }
 }
 

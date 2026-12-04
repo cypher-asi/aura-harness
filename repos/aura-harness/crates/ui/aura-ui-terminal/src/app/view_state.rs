@@ -304,11 +304,13 @@ impl App {
     fn chat_names(&self) -> Names {
         let agent = match self.channels.coordinated_by(&self.active_agent_id) {
             Some(channel) => coordinator_label(channel),
-            None => self.known_agent(&self.active_agent_id).map_or("Agent", |agent| {
-                (agent.code.as_deref())
-                    .filter(|code| !code.is_empty())
-                    .unwrap_or(&agent.name)
-            }),
+            None => self
+                .known_agent(&self.active_agent_id)
+                .map_or("Agent", |agent| {
+                    (agent.code.as_deref())
+                        .filter(|code| !code.is_empty())
+                        .unwrap_or(&agent.name)
+                }),
         };
         let user = (self.account.user.as_deref())
             .map(str::trim)

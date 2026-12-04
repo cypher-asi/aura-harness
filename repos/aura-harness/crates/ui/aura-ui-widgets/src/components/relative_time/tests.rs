@@ -194,7 +194,9 @@ fn a_clock_time_is_the_time_today_and_dated_another_day() {
 #[test]
 fn a_clock_time_is_read_in_the_zone_of_now() {
     // 23:30 UTC on the 26th is 00:30 on the 27th an hour east: today.
-    let utc = chrono::Utc.with_ymd_and_hms(2024, 11, 26, 23, 30, 0).unwrap();
+    let utc = chrono::Utc
+        .with_ymd_and_hms(2024, 11, 26, 23, 30, 0)
+        .unwrap();
     let then = utc.with_timezone(&zone());
     assert_eq!(clock_time(&then, &now()), "12:30 AM");
 }

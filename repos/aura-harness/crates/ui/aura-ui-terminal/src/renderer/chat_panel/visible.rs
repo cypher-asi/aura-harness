@@ -1,8 +1,8 @@
 //! The conversation's rows that fall on screen, gathered from the line
 //! cache and the live tail.
 
-use super::live_tail::LiveTail;
 use super::avatars::AvatarRow;
+use super::live_tail::LiveTail;
 use crate::components::PlanCard;
 use crate::renderer::chat_lines::{BlockLines, ChatLineCache};
 use crate::{

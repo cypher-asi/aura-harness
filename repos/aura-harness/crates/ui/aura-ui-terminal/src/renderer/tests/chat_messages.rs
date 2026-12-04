@@ -206,7 +206,10 @@ fn test_measured_prose_packs_into_the_cells_it_covers() {
                 .collect()
         })
         .collect();
-    assert!(rows.iter().all(|row| row.indent == 0), "no prompt before it");
+    assert!(
+        rows.iter().all(|row| row.indent == 0),
+        "no prompt before it"
+    );
     assert_eq!(texts.join(" "), prompt, "every character is kept, in order");
     assert!(
         texts[0].chars().count() > usize::from(rows[0].width) * 3 / 2,
@@ -326,7 +329,9 @@ fn test_user_message_reads_like_any_other_with_no_frame_or_prompt() {
     let rows = buffer_rows(terminal.backend().buffer());
     let screen = rows.join("\n");
     let header = rows.iter().position(|r| r.contains("You ")).unwrap();
-    let name = rows[header][..rows[header].find("You ").unwrap()].chars().count();
+    let name = rows[header][..rows[header].find("You ").unwrap()]
+        .chars()
+        .count();
     let text: String = rows[header + 1].chars().skip(name).take(2).collect();
     assert_eq!(text, "hi", "under the name, no prompt:\n{screen}");
     assert!(!screen.contains("→ hi"), "{screen}");

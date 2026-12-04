@@ -78,12 +78,23 @@ fn each_author_opens_with_an_avatar_box_their_name_and_time_then_the_text() {
         // The box sits at the gutter's left, a blank or two from the name.
         let column = x - gutter;
         assert_eq!(cells(&buffer, (column, y), 6), "╭──╮  ", "{name}'s top");
-        assert_eq!(cells(&buffer, (column, y + 1), 6), "╰──╯  ", "{name}'s bottom");
+        assert_eq!(
+            cells(&buffer, (column, y + 1), 6),
+            "╰──╯  ",
+            "{name}'s bottom"
+        );
         // The text starts under the name, not under the box.
-        assert_eq!(find_cell(&buffer, y + 1, text).map(|(at, _)| at), Some(x), "{name}");
+        assert_eq!(
+            find_cell(&buffer, y + 1, text).map(|(at, _)| at),
+            Some(x),
+            "{name}"
+        );
     }
     let screen = render_rows(&mut app, 120).join("\n");
-    assert!(!screen.contains("→ where"), "no prompt before the user's text");
+    assert!(
+        !screen.contains("→ where"),
+        "no prompt before the user's text"
+    );
 }
 
 #[test]

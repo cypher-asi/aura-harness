@@ -18,8 +18,10 @@ pub struct ChatColors {
     pub fg: [u8; 4],
     /// Headers, markers, links, meta
     pub muted: [u8; 4],
-    /// Rules and quote bars
+    /// Rules, quote bars and the avatars' borders
     pub faint: [u8; 4],
+    /// The chat's background, inside an avatar's border
+    pub background: [u8; 4],
     /// Code boxes, inline code
     pub surface: [u8; 4],
     /// File cards and image placeholders
@@ -38,6 +40,7 @@ impl ChatColors {
             fg: rgba(palette.fg),
             muted: rgba(palette.muted),
             faint: rgba(palette.faint),
+            background: rgba(palette.bg),
             surface: term(theme.colors.surface, palette.hover),
             card: rgba(palette.hover),
             accent: rgba(palette.accent),
