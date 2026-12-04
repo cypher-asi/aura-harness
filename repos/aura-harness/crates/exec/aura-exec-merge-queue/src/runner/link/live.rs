@@ -8,7 +8,10 @@
 //!
 //! The socket comes and goes: it is opened again after [`RETRY_FIRST`],
 //! doubling to [`RETRY_MOST`] while it fails, and the polls go on either
-//! way; the steps marked on the runner's page keep the bars right.
+//! way; the steps marked on the runner's page keep the bars right. A
+//! socket opened again starts with what the runner's feed sent so far;
+//! what the hub has put in already is skipped ([`Seen`]), so no line
+//! shows twice.
 
 use super::RunnerLink;
 use crate::entry::EntryId;
@@ -34,11 +37,12 @@ impl RunnerLink {
     /// the link is stopped, opening it again whenever it drops.
     pub async fn follow_live(&self, cancel: &CancellationToken) {
         let mut wait = RETRY_FIRST;
+        let mut seen = Seen::default();
         while !cancel.is_cancelled() && !self.is_stopped() {
             match self.api.live().await {
                 Ok(events) => {
                     tracing::debug!("Following the merge queue runner's live feed");
-                    if self.follow(events, cancel).await {
+                    if self.follow(events, &mut seen, cancel).await {
                         wait = RETRY_FIRST;
                     }
                 }
@@ -54,11 +58,12 @@ impl RunnerLink {
         }
     }
 
-    /// Put `events` into the hub's feed until they end or `cancel`;
-    /// whether any came.
+    /// Put `events` into the hub's feed until they end or `cancel`,
+    /// skipping those `seen` already; whether any came.
     async fn follow(
         &self,
         mut events: tokio::sync::mpsc::Receiver<LiveEvent>,
+        seen: &mut Seen,
         cancel: &CancellationToken,
     ) -> bool {
         let mut ids = HubIds::default();
@@ -72,6 +77,9 @@ impl RunnerLink {
                 return any;
             };
             any = true;
+            if !seen.is_new(&event) {
+                continue;
+            }
             event.id = ids.of(self, &event).await;
             let wakes = matches!(event.kind, LiveKind::Stage { .. } | LiveKind::Ended { .. });
             self.local.feed().send(event);
@@ -79,6 +87,30 @@ impl RunnerLink {
                 self.poll_now.notify_one();
             }
         }
+    }
+}
+
+/// The newest event the hub put in for each entry (by branch and head),
+/// kept across sockets: a socket opened again replays the runner's
+/// backlog, which is older, or the same event again.
+#[derive(Default)]
+struct Seen {
+    newest: HashMap<(String, String), LiveEvent>,
+}
+
+impl Seen {
+    /// Whether `event` is newer than every event of its entry put in so
+    /// far; remembers it when it is.
+    fn is_new(&mut self, event: &LiveEvent) -> bool {
+        let key = (event.branch.clone(), event.head.clone());
+        let replayed = self
+            .newest
+            .get(&key)
+            .is_some_and(|newest| event.at < newest.at || event == newest);
+        if !replayed {
+            self.newest.insert(key, event.clone());
+        }
+        !replayed
     }
 }
 

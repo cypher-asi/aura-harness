@@ -21,10 +21,11 @@ mod source;
 mod tests;
 
 use super::plan_card;
+use super::senders::Heading;
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
 use crate::app::CodeCopyHit;
-use crate::components::{Message, MessageRole, PlanCard};
+use crate::components::{Message, MessageRole};
 use crate::renderer::markdown::{Breaks, DocText};
 use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy};
 use crate::Theme;
@@ -41,16 +42,31 @@ pub(crate) struct BlockSource<'a> {
     /// Changes whenever what it shows does
     pub(crate) revision: u64,
     pub(crate) members: &'a [&'a Message],
-    /// Who sent it and when, if it is headed: `None` for a post's
-    /// author label, which has no time
-    pub(crate) header: Option<(String, Option<u64>)>,
+    /// Who sent it and when, if it opens a group of messages from one
+    /// author (see [`super::senders`])
+    pub(crate) header: Option<Heading>,
     /// The turn's model, tokens and cost, when it is the turn's last
     /// block from the agent
     pub(crate) meta: Option<String>,
-    /// The block as the terminal laid it out
+    /// The block as the terminal laid it out, its header's line first
+    /// when it has a header
     pub(crate) rows: &'a [Line<'static>],
     /// The copy buttons drawn in `rows`
     pub(crate) copies: &'a [CodeCopyHit],
+}
+
+impl BlockSource<'_> {
+    /// The rows the terminal laid out over the block's own: its header's
+    /// line, which the front end draws itself from [`Element::Header`].
+    fn header_rows(&self) -> usize {
+        usize::from(self.header.is_some())
+    }
+
+    /// The block's rows as the terminal laid them out, its header's line
+    /// left out.
+    fn body_rows(&self) -> &[Line<'static>] {
+        self.rows.get(self.header_rows()..).unwrap_or_default()
+    }
 }
 
 /// A block as built, and what a reply being written settled.
@@ -145,7 +161,7 @@ fn role_of(members: &[&Message]) -> BlockRole {
 }
 
 /// Whether `message` keeps the rows the terminal laid it out in.
-fn is_rows(message: &Message) -> bool {
+pub(super) fn is_rows(message: &Message) -> bool {
     message.activity_step().is_some()
         || message.shell_run().is_some()
         || message.diff_block().is_some()
@@ -162,32 +178,42 @@ fn build_block(
     codes: &AgentCodes,
 ) -> ChatBlock {
     let role = role_of(source.members);
+    let mut elements: Vec<Element> = source
+        .header
+        .iter()
+        .map(|heading| Element::Header {
+            sender: heading.sender.clone(),
+            at_ms: heading.at_ms,
+            user: heading.user,
+        })
+        .collect();
     let card = match source.members {
         [message] => plan_card(message),
         _ => None,
     };
-    let (elements, links) = match (role, source.members) {
-        (BlockRole::Rows, _) | (_, []) => (vec![Element::Mono(source.rows.to_vec())], Vec::new()),
-        _ if card.is_some() => (card_elements(source, card), Vec::new()),
+    let links = match (role, source.members) {
+        (BlockRole::Rows, _) | (_, []) => {
+            elements.push(Element::Mono(source.body_rows().to_vec()));
+            Vec::new()
+        }
+        _ if card.is_some() => {
+            elements.extend(card.map(Element::PlanCard));
+            elements.extend(source.meta.clone().map(Element::Meta));
+            Vec::new()
+        }
         (_, [message, ..]) => {
             let mut text = body(source.members, role, settled, theme);
             if matches!(role, BlockRole::User | BlockRole::Agent) {
                 codes::link_codes(&mut text, codes, theme);
             }
-            let mut elements = Vec::with_capacity(text.elements.len() + 3);
-            if let Some((sender, at_ms)) = &source.header {
-                elements.push(Element::Header {
-                    sender: sender.clone(),
-                    at_ms: *at_ms,
-                });
-            }
+            elements.reserve(text.elements.len() + 2);
             elements.append(&mut text.elements);
             if !message.attachments().is_empty() {
                 let items = crate::view::chat::attachment_items(message.attachments());
                 elements.push(Element::Attachments(items));
             }
             elements.extend(source.meta.clone().map(Element::Meta));
-            (elements, text.links)
+            text.links
         }
     };
     ChatBlock {
@@ -196,31 +222,21 @@ fn build_block(
         role,
         elements,
         links,
-        copies: row_copies(role, source.copies),
+        copies: row_copies(role, source),
     }
-}
-
-/// The elements of a plan card's block: its header when it has one,
-/// `card`, and the turn's footer when it ends the turn.
-fn card_elements(source: &BlockSource<'_>, card: Option<PlanCard>) -> Vec<Element> {
-    let header = (source.header.clone()).map(|(sender, at_ms)| Element::Header { sender, at_ms });
-    header
-        .into_iter()
-        .chain(card.map(Element::PlanCard))
-        .chain(source.meta.clone().map(Element::Meta))
-        .collect()
 }
 
 /// The copy buttons a block of `role` hands over: those drawn in its
 /// rows, when it keeps the terminal's rows.
-fn row_copies(role: BlockRole, copies: &[CodeCopyHit]) -> Vec<RowCopy> {
+fn row_copies(role: BlockRole, source: &BlockSource<'_>) -> Vec<RowCopy> {
     if role != BlockRole::Rows {
         return Vec::new();
     }
-    copies
-        .iter()
-        .map(|hit| RowCopy {
-            row: hit.line,
+    let skip = source.header_rows();
+    (source.copies.iter())
+        .filter_map(|hit| hit.line.checked_sub(skip).map(|row| (row, hit)))
+        .map(|(row, hit)| RowCopy {
+            row,
             column: hit.x,
             width: hit.width,
         })

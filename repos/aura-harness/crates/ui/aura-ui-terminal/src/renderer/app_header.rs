@@ -1,13 +1,14 @@
-//! The app's own header bar across the top: the title at the left, the
-//! sign-in status and the hamburger button that shows or hides the right
-//! column at the right, and the model and thinking indicators the HUD
-//! shares.
+//! The app's own header bar across the top: the title at the left; at
+//! the right the model, its thinking level and the serving account's
+//! two-letter slug, then the hamburger button that shows or hides the
+//! right column. The model and thinking indicators are the HUD's too.
 
 use super::*;
 use crate::app::approval_label;
 use crate::app::format::short_model_label;
 use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
+use aura_ui::account_slug::account_slug;
 
 /// The hamburger button that shows or hides the right column, lit while
 /// `hovered`: a small button, its padding the blank before the status
@@ -17,8 +18,9 @@ fn side_toggle(hovered: bool) -> Button {
     Button::new(ButtonContent::Icon(crate::Icon::Menu), ButtonSize::Small).with_hover(hovered)
 }
 
-/// Render the header bar: the title on the left, the sign-in status and
-/// the hamburger button that shows or hides the right column on the right.
+/// Render the header bar: the title on the left, the model, thinking
+/// level and account slug ([`header_status_spans`]) and the hamburger
+/// button that shows or hides the right column on the right.
 pub(super) fn render_header(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let button = side_toggle(app.hover() == Some(crate::app::HoverTarget::SideToggle));
     let width = u16::try_from(button.width()).unwrap_or(u16::MAX);
@@ -66,48 +68,25 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|s| text::display_width(&s.content)).sum()
 }
 
-/// `● local` when signed out, otherwise the one sign-in that serves the
-/// chat's model: `● CLAUDE MAX 20X`. While the Postgres sync's database
-/// is offline its line comes first: `Database offline, 3 changes waiting
-/// to sync · ● CLAUDE MAX 20X`.
-/// It follows the model as it changes; when no sign-in serves it (a local
-/// model, say) the first one is shown. The dot reflects API connectivity.
-/// A front end that draws the chrome shows it in its own top bar, as the
-/// header row is not drawn then.
+/// The dot, then the chat's model, its thinking level and the two-letter
+/// slug of the account serving the model, in that order and joined as the
+/// footer joins its parts: `● Sonnet 4.6 · auto · CM`. The slug
+/// ([`account_slug`]) is `muted`, as the model is, so it is never louder
+/// than the model; the account's full label is not drawn here (Profile
+/// and Settings list it). Until the kernel reports the model only the
+/// slug follows the dot: `● LO`.
+/// While the Postgres sync's database is offline its line comes first:
+/// `Database offline, 3 changes waiting to sync · ● Sonnet 4.6 · auto ·
+/// CM`. The dot reflects API connectivity. A front end that draws the
+/// chrome shows it in its own top bar, as the header row is not drawn
+/// then.
 pub fn header_status_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
     let (icon, icon_color) = if app.api_active() {
         ("● ", theme.colors.success)
     } else {
         ("○ ", theme.colors.error)
     };
-    let muted = Style::default().fg(theme.colors.muted);
-    let signed_in = Style::default().fg(theme.colors.primary);
-
-    // Each sign-in, tagged with the provider id it serves models for.
-    let mut segments: Vec<(Option<&str>, Vec<Span<'a>>)> = Vec::new();
-    if let Some(user) = app.user() {
-        segments.push((
-            Some("zos"),
-            vec![Span::styled(user, signed_in), Span::styled(" (zOS)", muted)],
-        ));
-    }
-    for plan in app.plans() {
-        segments.push((
-            plan.split_whitespace().next(),
-            vec![Span::styled(plan.to_uppercase(), signed_in)],
-        ));
-    }
-    if segments.is_empty() {
-        segments.push((None, vec![Span::styled("local", muted)]));
-    }
-
-    let active = current_provider(app)
-        .and_then(|provider| {
-            segments
-                .iter()
-                .position(|(id, _)| id.is_some_and(|id| id.eq_ignore_ascii_case(provider)))
-        })
-        .unwrap_or(0);
+    let separator = Style::default().fg(theme.colors.faint);
 
     let mut spans = Vec::new();
     if let Some(line) = app.db_sync() {
@@ -115,13 +94,54 @@ pub fn header_status_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
             line,
             Style::default().fg(theme.colors.warning),
         ));
-        spans.push(Span::styled(" · ", Style::default().fg(theme.colors.faint)));
+        spans.push(Span::styled(HEADER_SEPARATOR, separator));
     }
     spans.push(Span::styled(icon, Style::default().fg(icon_color)));
-    if let Some((_, segment)) = segments.into_iter().nth(active) {
-        spans.extend(segment);
+
+    let slug = Span::styled(
+        account_slug(serving_account(app)),
+        Style::default().fg(theme.colors.muted),
+    );
+    let parts = [
+        model_indicator_spans(app, theme),
+        thinking_indicator_spans(app, theme),
+        vec![slug],
+    ];
+    let mut first = true;
+    for part in parts.into_iter().filter(|part| !part.is_empty()) {
+        if !first {
+            spans.push(Span::styled(HEADER_SEPARATOR, separator));
+        }
+        first = false;
+        spans.extend(part);
     }
     spans
+}
+
+/// What the header's parts are joined with, as the footer's are.
+const HEADER_SEPARATOR: &str = " · ";
+
+/// The label of the account that serves the chat's model: `zOS` for the
+/// zOS sign-in, a plan's label (`Claude Max 20x`), or `local` when signed
+/// out. It follows the model as it changes; when no sign-in serves it (a
+/// local model, say) the first one stands.
+fn serving_account(app: &App) -> &str {
+    // Each sign-in, tagged with the provider id it serves models for.
+    let mut accounts: Vec<(&str, &str)> = Vec::new();
+    if app.user().is_some() {
+        accounts.push(("zos", "zOS"));
+    }
+    for plan in app.plans() {
+        accounts.push((plan.split_whitespace().next().unwrap_or_default(), plan));
+    }
+    let serving = current_provider(app).and_then(|provider| {
+        accounts
+            .iter()
+            .find(|(id, _)| id.eq_ignore_ascii_case(provider))
+    });
+    serving
+        .or_else(|| accounts.first())
+        .map_or("local", |(_, label)| label)
 }
 
 /// Provider id (`zos`, `claude`, `chatgpt`, `openrouter`) that serves the

@@ -1,6 +1,7 @@
 //! Input, copying, approvals and which panels are shown.
 
 use super::*;
+use crate::renderer::{Names, YOU};
 
 impl App {
     /// Get the current input text.
@@ -40,11 +41,8 @@ impl App {
             self.chat.terminal_lines.set_prompt(&self.shell_prompt);
             &mut self.chat.terminal_lines
         } else {
-            let sender = self
-                .channels
-                .coordinated_by(&self.active_agent_id)
-                .map(coordinator_label);
-            self.chat.chat_lines.set_sender(sender);
+            let names = self.chat_names();
+            self.chat.chat_lines.set_names(names);
             &mut self.chat.chat_lines
         };
         let posts = self.channels.coordinator_posts(&self.active_agent_id);
@@ -295,6 +293,33 @@ impl App {
     #[must_use]
     pub fn side_column_shown(&self) -> bool {
         self.record_panel_visible() || self.sandbox_panel_visible()
+    }
+}
+
+impl App {
+    /// What the chat's headers call its agent and the user: the
+    /// coordinator's label in a channel it coordinates, else the agent's
+    /// code, or its name when it has none; the signed-in zOS user's name,
+    /// or `You` with nobody signed in.
+    fn chat_names(&self) -> Names {
+        let agent = match self.channels.coordinated_by(&self.active_agent_id) {
+            Some(channel) => coordinator_label(channel),
+            None => self
+                .known_agent(&self.active_agent_id)
+                .map_or("Agent", |agent| {
+                    (agent.code.as_deref())
+                        .filter(|code| !code.is_empty())
+                        .unwrap_or(&agent.name)
+                }),
+        };
+        let user = (self.account.user.as_deref())
+            .map(str::trim)
+            .filter(|user| !user.is_empty())
+            .unwrap_or(YOU);
+        Names {
+            agent: agent.to_string(),
+            user: user.to_string(),
+        }
     }
 }
 

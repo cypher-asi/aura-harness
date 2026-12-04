@@ -147,22 +147,28 @@ impl App {
             + 1
     }
 
-    /// Take attachment `label` of `kind` off the message: its chip leaves
-    /// the input. Returns whether there was one.
+    /// Take attachment `label` of `kind` off the message: every token of
+    /// it leaves the input, each with the blank after it. Returns whether
+    /// there was one.
     pub fn remove_attachment(&mut self, kind: AttachmentKind, label: usize) -> bool {
         let chip = kind.chip(label);
-        let Some(at) = self.input.text.find(&chip) else {
-            return false;
-        };
-        let mut end = at + chip.len();
-        if self.input.text[end..].starts_with(' ') {
-            end += 1;
+        let mut removed = false;
+        while let Some(at) = self.input.text.find(&chip) {
+            let mut end = at + chip.len();
+            if self.input.text[end..].starts_with(' ') {
+                end += 1;
+            }
+            self.input.text.replace_range(at..end, "");
+            if self.input.cursor_pos > at {
+                self.input.cursor_pos = self.input.cursor_pos.saturating_sub(end - at).max(at);
+            }
+            removed = true;
         }
-        self.input.text.replace_range(at..end, "");
-        if self.input.cursor_pos > at {
-            self.input.cursor_pos = self.input.cursor_pos.saturating_sub(end - at).max(at);
+        if !removed {
+            return false;
         }
         self.input.cursor_pos = self.input.cursor_pos.min(self.input.text.len());
+        self.input.selection = None;
         self.prune_images();
         self.ticks.redraw = true;
         true

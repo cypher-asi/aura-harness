@@ -378,7 +378,8 @@ fn render_entry(
     } else {
         dot.color(theme)
     };
-    let icon = StatusIcon::new(dot.glyph(), dot_color);
+    // Centred across the icon column, under the header's chevron.
+    let icon = StatusIcon::new(dot.glyph(), dot_color).hosted(look.icons);
     let mut first = icon_lead(icon, base);
     if look.drop_target {
         first[0] = Span::styled(DROP_RAIL, base.fg(colors.success));

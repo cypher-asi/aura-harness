@@ -56,6 +56,19 @@ pub(super) fn with_holds(mut page: QueuePage, state: &QueueState) -> QueuePage {
     page
 }
 
+/// Drop from `archived` (newest first) each entry the queue file's
+/// `entries` hold too, and each older copy of one archived again: the
+/// same id at the same head. A hub that took archived landings back in
+/// from its runner, before [`QueueState::archived_away`], archived them
+/// again, so its history holds copies; each is listed once.
+fn drop_copies(archived: &mut Vec<MergeEntry>, entries: &[MergeEntry]) {
+    let mut seen: std::collections::HashSet<(String, String)> = entries
+        .iter()
+        .map(|entry| (entry.id.to_string(), entry.head.clone()))
+        .collect();
+    archived.retain(|entry| seen.insert((entry.id.to_string(), entry.head.clone())));
+}
+
 /// The page of `state` with its newest `finished` finished entries,
 /// reading older ones with `history(skip, take)` (newest first) from
 /// those shown since the last clear.
@@ -86,6 +99,7 @@ pub(super) fn page_of(
     };
     let shown = in_state.min(finished) as u64 + archived.len() as u64;
     let older = (in_state as u64 + state.shown_history()).saturating_sub(shown);
+    drop_copies(&mut archived, &entries);
     archived.reverse();
     archived.append(&mut entries);
     Ok(QueuePage {
@@ -96,4 +110,53 @@ pub(super) fn page_of(
         paused: None,
         cleared: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::entry::{MergeRequest, Origin, QueuedPush};
+    use crate::state::RunOutcome;
+    use chrono::Utc;
+
+    fn landed(state: &mut QueueState, branch: &str) -> MergeEntry {
+        let now = Utc::now();
+        state.enqueue(
+            MergeRequest {
+                push: QueuedPush {
+                    branch: branch.to_string(),
+                    head: format!("{branch}1"),
+                    remote: None,
+                },
+                origin: Origin::default(),
+            },
+            now,
+        );
+        let id = state.claim_next(now).unwrap().id;
+        let merged = RunOutcome::Merged {
+            merged: "m".to_string(),
+            note: String::new(),
+            pr: None,
+        };
+        state.finish(&id, merged, now).unwrap()
+    }
+
+    #[test]
+    fn copies_in_the_history_are_listed_once() {
+        let mut state = QueueState::default();
+        let a = landed(&mut state, "a");
+        let b = landed(&mut state, "b");
+        // `a` was archived twice, and `b` once while the file holds it too.
+        state.entries.retain(|entry| entry.id == b.id);
+        state.history.count = 3;
+        let history = [b.clone(), a.clone(), a.clone()];
+        let page = page_of(&state, 10, |_, take| {
+            Ok(history.iter().take(take).cloned().collect())
+        })
+        .unwrap();
+        let ids: Vec<&str> = page.entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, [a.id.as_str(), b.id.as_str()]);
+    }
 }

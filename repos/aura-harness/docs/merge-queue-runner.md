@@ -883,16 +883,23 @@ before anything is pushed, at the top of the agent's checkout, with
 selects what the branch changes, as the queue does), for at most 30
 minutes. A command that fails means nothing is pushed: the agent is told
 what failed and fixes it on its own branch, where the queue would have
-failed the entry later and sent it back. The command is read from the
+failed the entry later and sent it back. A command that runs past its
+30 minutes, or can't be started, doesn't block: the ship goes on and
+says so, since the queue still checks the entry. The command is read from the
 fetched target, never from the branch, so a branch can't change what it
 is checked with. `AURA_PRESHIP=0` in the agent's environment skips it.
 Each run is logged with its outcome and time, and its output kept in
 `aura-preship.log` in the checkout's git directory.
 
-Hubs and runners older than this change read `.aura/merge-queue.toml`
-strictly and refuse a file with keys they don't know, which stops their
-queue. **Set `pipeline`, `leaves` or `preship` in a repo only once every
-hub and runner working on it has the change that added the key.**
+Hubs and runners from before 2026-12-04 evening read
+`.aura/merge-queue.toml` strictly and refuse a file with keys they don't
+know, which stops their queue; and since the file is read from the
+target, the change that takes the key out can't land through it. **Set
+`pipeline`, `leaves` or `preship` in a repo only once every hub and
+runner working on it has the change that added the key.** Builds since
+`aura/preship-check-on-rus391` log a key they don't know and leave it
+out, refusing only one that reads as a typo of a known key (at most two
+edits away, as `targte`), so later keys are safe to add.
 
 ## 8. Cost
 

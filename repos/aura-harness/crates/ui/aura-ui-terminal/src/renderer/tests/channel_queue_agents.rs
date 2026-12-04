@@ -132,7 +132,7 @@ fn test_an_agent_the_app_cant_open_stays_plain_and_opens_nothing() {
 }
 
 #[test]
-fn test_the_branch_link_still_opens_github_beside_an_agent_link() {
+fn test_the_branch_beside_an_agent_link_opens_the_details_not_the_agent() {
     let (mut app, mut rx) = app();
     let rows = render_rows_sized(&mut app, 140, TALL);
     let row = line_with(&rows, "feat/lexer");
@@ -142,10 +142,8 @@ fn test_the_branch_link_still_opens_github_beside_an_agent_link() {
         MouseEventKind::Down(MouseButton::Left),
         (x, u16::try_from(row).unwrap()),
     );
-    assert_eq!(
-        app.opened_links(),
-        ["https://github.com/o/r/tree/feat/lexer"]
-    );
+    assert_eq!(app.entry_modal_id(), Some("q3"));
+    assert!(app.opened_links().is_empty());
     let events = super::channel_queue::sent(&mut rx);
     assert!(!events
         .iter()

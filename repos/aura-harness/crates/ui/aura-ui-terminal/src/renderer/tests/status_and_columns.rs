@@ -30,6 +30,7 @@ fn test_thinking_level_sits_after_the_model() {
     let footer = |app: &mut crate::App| {
         render_rows(app, 120)
             .into_iter()
+            .rev()
             .find(|row| row.contains("qwen3:4b"))
             .unwrap()
     };
@@ -64,6 +65,7 @@ fn test_thinking_level_outlasts_the_stats_after_a_turn() {
     let footer = |app: &mut crate::App, width| {
         render_rows(app, width)
             .into_iter()
+            .rev()
             .find(|row| row.contains("qwen3:4b"))
             .expect("the footer shows the model")
     };
@@ -92,6 +94,7 @@ fn test_thinking_level_gives_way_before_the_model() {
     app.process_command(UiCommand::SetMode(crate::PermissionMode::Plan));
     let footer = render_rows(&mut app, 136)
         .into_iter()
+        .rev()
         .find(|row| row.contains("qwen3:4b"))
         .expect("the model stays when the footer is too narrow for both");
     assert!(!footer.contains("· auto"), "{footer:?}");
@@ -105,6 +108,7 @@ fn test_approval_level_sits_before_the_model() {
     let input_row = |app: &mut crate::App| {
         render_rows(app, 136)
             .into_iter()
+            .rev()
             .find(|row| row.contains("qwen3:4b"))
             .unwrap()
     };

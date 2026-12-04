@@ -233,13 +233,45 @@ Three reporting bugs make the live picture worse; section 7 fixes them:
    the old socket open after the feed ends. And the hub never drops a
    socket that has gone silent. A reconnect also replays the runner's
    backlog into the hub's feed, so lines show twice.
-2. **Every landed entry is listed twice.** Section 7 has the cause once
-   it is confirmed.
+2. **Every landed entry is listed twice.** The hub keeps its newest 100
+   finished entries in the queue file (`Limits::keep_finished`) and
+   archives the rest to `merge-history.jsonl`. It also asks the runner
+   for the runner's newest 100. The two sets differ: the hub has
+   superseded copies the runner lacks, and it archives in queue order,
+   not by time. So the runner's page holds entries the hub has archived.
+   The mirror matched them only against the queue file, took each one
+   back in, and the next change archived it again. Each copy shows once
+   from the history and once from the file, and the history grew a copy
+   every poll.
 3. **Failed on the hub, merged on the runner.** A requeue on the runner
    keeps the entry's id, but the hub's mirror never updates an entry it
    has as finished ("a finish on the hub is never undone"). So the hub
    keeps showing the old failure after the entry lands, and a requeue
    sent from the hub is refused by the runner because the entry merged.
+
+**Fixed by `aura/queue-reporting-fixes-rus391`:**
+
+- *Stale live feed.* A run's live view takes only events from after
+  the run started (`factory/live.rs` `this_run`), so a run whose own
+  events haven't arrived yet reads as heard at its start. It no longer
+  shows the previous run's lines and silence. The runner's node closes
+  the live socket once its feed ends (`aura-node` `queue_live.rs`), and
+  the hub drops a socket that brings no frame, not even a ping, for 60 s
+  (`node_client/queue.rs` `LIVE_IDLE`). Either way the hub opens the
+  live runner's feed again within a minute. A reopened socket's replay
+  of the runner's backlog is skipped by the newest event seen per entry
+  (`runner/link/live.rs` `Seen`), so no line shows twice.
+- *Listed twice.* The queue file records when the newest archived
+  entry finished (`QueueState::archived_through`). A finished entry the
+  queue lacks that finished no later than that is not taken in again,
+  from a mirror or a hand-back (`state/archived.rs`), as a cleared one
+  isn't. A page also lists each id and head once, which hides the copies
+  already in a hub's history (`processor/page.rs` `drop_copies`).
+- *Failed on the hub, merged on the runner.* A failure of a run on the
+  runner that the runner queued again since follows the runner's record
+  (`state/mirror.rs` `reopened_there`). It moves to the end, as it does
+  there, waits, runs and lands, and the landing is announced. A failure
+  or landing of the hub's own stays final.
 
 One more gap, found here: **the queue's commit status on PRs has been
 missing since 2026-12-04 03:25 UTC.** Before that, the app's queue set
@@ -303,12 +335,29 @@ happening (4 of 6 non-conflict failures on 12-04, plus today's batch).
   warning. The queue still gates every landing, and a machine that can't
   build shouldn't stop an agent from shipping. Only a check that ran and
   failed blocks.
+- **The `preship` line waits for the builds**: the pre-ship code reached
+  main only with q978 (2026-12-04 15:20 UTC), and a hub or runner built
+  before it refuses the whole config file for the unknown key. Since
+  the file is read from main, the revert couldn't land through the
+  queue either. So the first ship makes the config reader tolerate keys
+  it doesn't know (refusing only near-typos) and makes a pre-ship that
+  times out non-blocking; the one-line `preship` change follows once
+  someone who can see the runner's and the app's builds confirms both
+  include q978.
 - **Broken main and direct pushes**: the queue's side is diagnosis
   (fix 2); stopping direct pushes is the user's call (fix 5).
 - **Conflicts** are not runner code: the queue already names the files.
   The fix is in how work is assigned (fix 7).
 - **Run record size**: built here only if it fits a day; otherwise
   reported as needing its own member.
+- **No `feed_heard_at` in `queue_status`**: with runs counted from their
+  own start and dead sockets dropped within a minute, a silent feed
+  already reads as a quiet run beside a fresh `runner_heard_at`. An idle
+  feed has no events to time, so a separate feed clock would mislead.
+- **Archived entries kept out by time, not by reading the history**: the
+  mirror is pure state code, and a time mark is how a clear already
+  keeps entries out. A runner entry that finished before the newest
+  archived one and that the hub never had is history either way.
 - **UI code**: the QUEUE tab's live view and list belong to RUS388 and
   RUS387. The fixes here are on the data side: the feed, the mirror and
   `queue_status`.

@@ -75,6 +75,7 @@ mod feed;
 mod history;
 pub(super) mod in_flight;
 mod list;
+mod modal;
 mod rows;
 mod target;
 mod timing;
@@ -96,6 +97,8 @@ pub(super) struct QueueLook<'a> {
     /// The spinner's frame a merge under test shows for its dot; `None`
     /// draws the dot
     pub spinner: Option<&'static str>,
+    /// Whether the front end draws icons itself
+    pub icons: bool,
 }
 
 impl QueueLook<'_> {
@@ -107,6 +110,7 @@ impl QueueLook<'_> {
             hovered_time: None,
             agents: None,
             spinner: None,
+            icons: false,
         }
     }
 }
@@ -249,6 +253,7 @@ fn look_now<'a>(app: &App, agents: &'a HashMap<String, agents::QueueAgent>) -> Q
         },
         agents: Some(agents),
         spinner: Some(app.spinner_char()),
+        icons: app.host_icons(),
         ..QueueLook::at(Local::now())
     }
 }
@@ -315,6 +320,26 @@ pub(super) fn entry_doc(
         ..QueueLook::at(Local::now())
     };
     detail::detail_doc((queue, entry), output, width, theme, look)
+}
+
+/// The entry the details modal shows, for the modal, `width` columns
+/// wide, its link under the pointer lit; `None` once its queue no longer
+/// has it.
+pub(in crate::renderer) fn entry_modal_doc(
+    app: &App,
+    width: usize,
+    theme: &Theme,
+) -> Option<QueueDoc> {
+    let entry = app.entry_modal_entry()?;
+    let queue = app.open_channel_queue()?;
+    let agents = agents::targets(app);
+    let look = QueueLook {
+        hovered_link: app.entry_modal_hovered().map(QueueLink::Line),
+        agents: Some(&agents),
+        icons: app.host_icons(),
+        ..QueueLook::at(Local::now())
+    };
+    Some(modal::modal_doc((queue, entry), width, theme, look))
 }
 
 /// Draw `doc` as the whole tab, scrolled by the wheel.

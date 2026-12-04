@@ -3,9 +3,12 @@
 //! `cursor_pos` is a byte offset into `input` and always sits on a char
 //! boundary.
 
+pub(crate) mod atoms;
+
 use super::line_select::{edit_selected, LineSelection};
 use super::App;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::ops::Range;
 
 /// What an editing key did to the input line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,14 +31,23 @@ impl App {
     ///   cursor (terminals send Ctrl+Backspace as Ctrl+H)
     /// - Ctrl or Alt + Delete, Alt+D: delete the word after the cursor
     /// - Ctrl+U/K: delete to the start or end
+    ///
+    /// The draft's attachment tokens edit as one character each
+    /// ([`atoms`]), and a token an edit deletes takes its attachment.
     pub(super) fn edit_input(&mut self, key: KeyEvent) -> Option<LineEdit> {
+        let atoms = self.input_token_atoms();
         let input = &mut self.input;
-        edit_line(
+        let edit = edit_line_around(
             &mut input.text,
             &mut input.cursor_pos,
             &mut input.selection,
             key,
-        )
+            &atoms,
+        );
+        if edit == Some(LineEdit::Changed) {
+            self.prune_deleted_tokens();
+        }
+        edit
     }
 
     /// Break the input line at the cursor.
@@ -69,7 +81,7 @@ impl App {
         };
         match target {
             Some(target) => {
-                self.input.cursor_pos = target;
+                self.input.cursor_pos = atoms::nearest_edge(target, &self.input_token_atoms());
                 true
             }
             None => false,
@@ -87,13 +99,26 @@ pub(super) fn edit_line(
     selection: &mut Option<LineSelection>,
     key: KeyEvent,
 ) -> Option<LineEdit> {
-    if let Some(edit) = edit_selected(text, cursor, selection, key) {
+    edit_line_around(text, cursor, selection, key, &[])
+}
+
+/// [`edit_line`], with `atoms` (sorted byte ranges of `text`, see
+/// [`atoms`]) edited as one character each: a move or delete that would
+/// stop inside one takes all of it, and typing lands at an edge.
+pub(super) fn edit_line_around(
+    text: &mut String,
+    cursor: &mut usize,
+    selection: &mut Option<LineSelection>,
+    key: KeyEvent,
+    atoms: &[Range<usize>],
+) -> Option<LineEdit> {
+    if let Some(edit) = edit_selected(text, cursor, selection, key, atoms) {
         return Some(edit);
     }
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let len = text.len();
-    let pos = (*cursor).min(len);
+    let pos = atoms::nearest_edge((*cursor).min(len), atoms);
     let line = text.as_str();
     let (target, delete) = match key.code {
         // Ctrl+Alt is AltGr on Windows, which types characters.
@@ -121,6 +146,7 @@ pub(super) fn edit_line(
         KeyCode::Char('k') if ctrl => (len, true),
         _ => return None,
     };
+    let target = atoms::snap(target, pos, atoms);
     let (start, end) = (target.min(pos), target.max(pos));
     if !delete || start == end {
         *cursor = target;

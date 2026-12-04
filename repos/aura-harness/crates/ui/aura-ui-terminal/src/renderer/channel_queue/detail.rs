@@ -206,7 +206,7 @@ fn failure_first(info: &mut Info<'_>, entry: &MergeEntryView, theme: &Theme) {
 /// The `Agent` fact: a link to the agent that pushed the entry, by its
 /// code as the list shows it, when the app can open it; the label as the
 /// queue gave it, plain, otherwise.
-fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>) {
+pub(super) fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>) {
     let Some(known) = marks.look.agents.and_then(|agents| agents.get(agent)) else {
         info.fact("Agent", agent, Value::Plain);
         return;
@@ -287,7 +287,7 @@ pub(in crate::renderer) const fn state_dot(state: MergeStateView) -> StatusDot {
 /// is on it. Its line goes in `marks`, and when it next reads
 /// differently. A time that does not parse is shown as sent, cut to its
 /// minutes.
-fn time_fact(info: &mut Info<'_>, label: &str, at: &str, marks: &mut Marks<'_>) {
+pub(super) fn time_fact(info: &mut Info<'_>, label: &str, at: &str, marks: &mut Marks<'_>) {
     let index = marks.times.len();
     marks.times.push(info.line_count());
     let Some(time) = parse_time(at) else {

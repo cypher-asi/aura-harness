@@ -47,13 +47,15 @@ pub enum Dialog {
     Context,
     /// A plan the chat's plan card opened
     Plan,
+    /// A QUEUE entry's details, opened by a click on its branch
+    MergeEntry,
 }
 
 impl Dialog {
     /// Every dialog, for the tests that go through them all: a dialog
     /// added belongs here.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Help,
         Self::ModelSelector,
         Self::FolderPicker,
@@ -61,6 +63,7 @@ impl Dialog {
         Self::ChannelForm,
         Self::Context,
         Self::Plan,
+        Self::MergeEntry,
     ];
 }
 
@@ -75,6 +78,7 @@ impl Dialog {
             Self::ChannelForm => AppState::ChannelForm,
             Self::Context => AppState::ShowingContext,
             Self::Plan => AppState::ShowingPlan,
+            Self::MergeEntry => AppState::ShowingMergeEntry,
         }
     }
 }
@@ -215,7 +219,8 @@ impl App {
             | Dialog::ProjectInfo
             | Dialog::ChannelForm
             | Dialog::Context
-            | Dialog::Plan => return,
+            | Dialog::Plan
+            | Dialog::MergeEntry => return,
         };
         self.panels.wheel.detach(list);
     }
@@ -228,6 +233,7 @@ impl App {
             Some(Dialog::ProjectInfo) => self.project_list.project_info = None,
             Some(Dialog::ChannelForm) => self.channel_form = None,
             Some(Dialog::Plan) => self.modals.plan = None,
+            Some(Dialog::MergeEntry) => self.drop_entry_modal(),
             Some(Dialog::Help | Dialog::ModelSelector | Dialog::Context) | None => {}
         }
         self.modals.area = None;
@@ -303,6 +309,9 @@ impl App {
         let ModalKind::Dialog(dialog) = modal else {
             return;
         };
+        if dialog == Dialog::MergeEntry && self.entry_modal_mouse(mouse) {
+            return;
+        }
         let down = match mouse.kind {
             MouseEventKind::ScrollUp => false,
             MouseEventKind::ScrollDown => true,
@@ -314,7 +323,7 @@ impl App {
             }
         };
         match dialog {
-            Dialog::Help | Dialog::Plan => {
+            Dialog::Help | Dialog::Plan | Dialog::MergeEntry => {
                 let scroll = &mut self.modals.help_scroll;
                 *scroll = if down {
                     scroll.saturating_add(WHEEL_LINES)

@@ -18,7 +18,11 @@
 //!   once the target holds its head and the runner still reports it
 //!   running ([`QueueState::finish_landed_mirror`]).
 //! - A finish on the hub is never undone, and a mirror with no news
-//!   changes nothing.
+//!   changes nothing. The one exception is the runner's own: a failure
+//!   of a run on the runner that the runner queued again since (a
+//!   requeue keeps the id) follows the runner, so the hub doesn't show
+//!   it failed while it runs or after it landed
+//!   ([`reopened_there`]).
 //! - A branch has at most one waiting entry: older pushes waiting beside
 //!   it are retired as superseded by the newest.
 
@@ -46,7 +50,7 @@ impl QueueState {
             let is_running = theirs.status == MergeStatus::Running;
             let id = match self.match_of(&theirs) {
                 Some(found) => self.follow(found, theirs, owner, &mut imported),
-                None if self.cleared_away(&theirs) => None,
+                None if self.cleared_away(&theirs) || self.archived_away(&theirs) => None,
                 None => Some(self.add_mirrored(theirs, owner, &mut imported)),
             };
             if let (true, Some(id)) = (is_running, id) {
@@ -83,7 +87,8 @@ impl QueueState {
 
     /// Make the entry at `at` the runner's record `theirs`,
     /// unless it finished here or is a newer push the runner is yet to
-    /// get. Returns its id.
+    /// get. One the runner queued again goes to the end, as it does
+    /// there. Returns its id.
     fn follow(
         &mut self,
         at: usize,
@@ -92,9 +97,17 @@ impl QueueState {
         imported: &mut Imported,
     ) -> Option<EntryId> {
         let ours = self.entries.get(at)?;
-        if ours.status.is_finished() || is_newer_push(ours, &theirs) {
+        let reopened = reopened_there(ours, &theirs);
+        if (ours.status.is_finished() && !reopened) || is_newer_push(ours, &theirs) {
             return Some(ours.id.clone());
         }
+        let at = if reopened {
+            let entry = self.entries.remove(at);
+            self.entries.push(entry);
+            self.entries.len() - 1
+        } else {
+            at
+        };
         self.name_as(at, &theirs.id, imported);
         let ours = self.entries.get_mut(at)?;
         let id = ours.id.clone();
@@ -266,6 +279,18 @@ fn is_newer_push(ours: &MergeEntry, theirs: &MergeEntry) -> bool {
         && theirs.status == MergeStatus::Queued
         && ours.head != theirs.head
         && ours.waiting_since() >= theirs.waiting_since()
+}
+
+/// Whether `ours`, a failure of a run on the runner, was queued again
+/// there since: the runner's record `theirs` of the same push changed
+/// after it and no longer reads as that failure. Only a run on the
+/// runner reopens; a failure or landing of this queue's own stays.
+fn reopened_there(ours: &MergeEntry, theirs: &MergeEntry) -> bool {
+    ours.status == MergeStatus::Failed
+        && ours.tested_by.is_some()
+        && ours.head == theirs.head
+        && theirs.status != MergeStatus::Failed
+        && theirs.changed_at() > ours.changed_at()
 }
 
 /// `theirs` as this queue keeps it in place of `ours`: under our id, with

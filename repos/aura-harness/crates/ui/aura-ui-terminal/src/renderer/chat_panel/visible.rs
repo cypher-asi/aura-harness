@@ -1,8 +1,8 @@
 //! The conversation's rows that fall on screen, gathered from the line
 //! cache and the live tail.
 
+use super::avatars::AvatarRow;
 use super::live_tail::LiveTail;
-use super::user_band::BandEdge;
 use crate::components::PlanCard;
 use crate::renderer::chat_lines::{BlockLines, ChatLineCache};
 use crate::{
@@ -16,8 +16,9 @@ pub(super) struct VisibleRows {
     pub(super) lines: Vec<Line<'static>>,
     /// Rows of `lines` that are prose, with the columns of their indent
     pub(super) prose: Vec<(usize, u16)>,
-    /// Rows of `lines` in a user's message, with where each falls in it
-    pub(super) user_rows: Vec<(usize, BandEdge)>,
+    /// Rows of `lines` beside a group's header, with which row of its
+    /// avatar's box each is
+    pub(super) avatar_rows: Vec<(usize, AvatarRow)>,
     /// Row of the conversation the next line pushed is
     line_index: usize,
     /// First row on screen
@@ -26,15 +27,15 @@ pub(super) struct VisibleRows {
     rows: usize,
 }
 
-/// The row below the screen, with its prose indent and its band edge.
-pub(super) type NextRow = (Option<Line<'static>>, (Option<u16>, Option<BandEdge>));
+/// The row below the screen, with its prose indent and its avatar row.
+pub(super) type NextRow = (Option<Line<'static>>, (Option<u16>, Option<AvatarRow>));
 
 impl VisibleRows {
     pub(super) fn new(start: usize, rows: usize) -> Self {
         Self {
             lines: Vec::with_capacity(rows),
             prose: Vec::new(),
-            user_rows: Vec::new(),
+            avatar_rows: Vec::new(),
             line_index: 0,
             start,
             rows,
@@ -98,9 +99,9 @@ impl VisibleRows {
                 if let Some(Some(indent)) = block.prose.get(offset).filter(|_| line.width() > 0) {
                     self.prose.push((self.lines.len(), *indent));
                 }
-                if block.user {
-                    let edge = BandEdge::at(offset, block.lines.len());
-                    self.user_rows.push((self.lines.len(), edge));
+                let avatar = AvatarRow::at(offset, block.lines.len()).filter(|_| block.is_headed());
+                if let Some(edge) = avatar {
+                    self.avatar_rows.push((self.lines.len(), edge));
                 }
                 self.lines.push(line);
             }
@@ -132,7 +133,7 @@ impl VisibleRows {
     }
 
     /// Take out the row past the first `height`, the one below the screen,
-    /// with its prose indent, at most `width`, and its band edge.
+    /// with its prose indent, at most `width`, and its avatar row.
     pub(super) fn take_next(&mut self, height: usize, width: u16) -> NextRow {
         let next = (self.lines.len() > height)
             .then(|| self.lines.pop())
@@ -143,13 +144,13 @@ impl VisibleRows {
             .filter(|(row, _)| *row == height)
             .map(|&(_, indent)| indent.min(width));
         self.prose.retain(|(row, _)| *row < height);
-        let next_user = self
-            .user_rows
+        let next_avatar = self
+            .avatar_rows
             .last()
             .filter(|(row, _)| *row == height)
             .map(|&(_, edge)| edge);
-        self.user_rows.retain(|(row, _)| *row < height);
-        (next, (next_prose, next_user))
+        self.avatar_rows.retain(|(row, _)| *row < height);
+        (next, (next_prose, next_avatar))
     }
 }
 

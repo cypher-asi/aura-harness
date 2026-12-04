@@ -65,7 +65,7 @@ pub(crate) use channels::PLANNER_GONE;
 pub(crate) use channels::{
     entry_actions, ChannelRow, ChannelWelcome, EntryAction, EntryPanel, HistoryItem, HistoryKind,
     OutputRows, QueueLink, RowsKey, RunnerPanel, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS,
-    QUEUE_ROWS,
+    LIVE_RUN_SCHEME, QUEUE_ROWS,
 };
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};

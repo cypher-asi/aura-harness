@@ -8,6 +8,7 @@ mod layout;
 mod message;
 mod notes;
 mod plan_card;
+pub(crate) mod senders;
 mod stream;
 mod timeline;
 
@@ -99,9 +100,8 @@ pub struct ChatLineCache {
     order: Vec<u64>,
     /// What the updates laid out since asked, for frame notes
     notes: crate::app::LayoutNotes,
-    /// Who the coordinator's replies are headed with, in the chat of a
-    /// channel's coordinator
-    sender: Option<String>,
+    /// What the headers call the chat's agent and the user
+    names: senders::Names,
     /// The time headers are read at, set by tests; the clock's otherwise
     clock: Option<chrono::DateTime<chrono::FixedOffset>>,
     /// The animation frame a plan card being written shimmers at
@@ -139,11 +139,20 @@ pub(crate) struct BlockLines {
     pub prose: Vec<Option<u16>>,
     /// How much of a reply that is still streaming is laid out for good
     settled: Option<Settled>,
-    /// The sender and time line the block starts with, if it has one
+    /// The line naming who opened a group of messages and when, which
+    /// the block starts with when it opens one
     header: Option<header::Header>,
     /// The steps of a group still running, by the id of each step's
     /// message, so its next frame lays out only the steps that changed
     steps: HashMap<u64, StepLines>,
+}
+
+impl BlockLines {
+    /// Whether the block opens a group of one author's messages, so its
+    /// first line is the group's header and an avatar goes beside it.
+    pub(crate) const fn is_headed(&self) -> bool {
+        self.header.is_some()
+    }
 }
 
 /// One step of a live group as drawn. A group grows while its turn runs,
@@ -292,13 +301,15 @@ impl ChatLineCache {
             spinner,
             frame: self.frame,
             codes: &self.codes,
-            sender: self.sender.as_deref(),
             now,
         };
         let mut stale = Vec::new();
         self.order.clear();
+        let mut senders = senders::Senders::new(&self.names);
         for (i, (run, place)) in runs.iter().zip(&places).enumerate() {
-            let block = Stale::of(&shown[run.clone()], *place, groups, i + 1 == runs.len());
+            let members = &shown[run.clone()];
+            let heading = senders.next(members).filter(|_| !self.terminal);
+            let block = Stale::of((members, heading), *place, groups, i + 1 == runs.len());
             self.order.push(block.key);
             if !block.live && self.is_current(&block) {
                 continue;
@@ -426,10 +437,6 @@ impl ChatLineCache {
         self.order.iter().filter_map(|key| self.entries.get(key))
     }
 }
-
-/// Blank rows above and below a user's message: the frame's border, then
-/// a row of padding between it and the text.
-pub(crate) const USER_FRAME_ROWS: usize = 2;
 
 /// Run `f`, and when it drew code plain while highlighted later, keep in
 /// `plain` how much highlighting was done later before it

@@ -141,11 +141,19 @@ impl App {
         )
     }
 
-    /// The links clicks opened, in order; tests read them instead of a
-    /// browser starting.
-    #[cfg(test)]
-    pub(crate) fn opened_links(&self) -> &[String] {
+    /// The links clicks opened, in order, while they are held; tests read
+    /// them instead of a browser starting.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn opened_links(&self) -> &[String] {
         &self.chat.opened_links
+    }
+
+    /// Keep the links clicks open from now on instead of handing them to
+    /// the system's opener, for a front end's tests ([`Self::opened_links`]).
+    #[doc(hidden)]
+    pub fn hold_opened_links(&mut self) {
+        self.chat.hold_links = true;
     }
 
     /// Open the link at a screen cell: an agent code opens its agent's
@@ -200,9 +208,10 @@ impl App {
             )));
             return;
         }
-        #[cfg(test)]
-        self.chat.opened_links.push(url.to_owned());
-        #[cfg(not(test))]
+        if self.chat.hold_links {
+            self.chat.opened_links.push(url.to_owned());
+            return;
+        }
         if let Err(error) = super::image_preview::open_with_system(url) {
             self.notifications.show(Some((
                 format!("Could not open {url}: {error}"),

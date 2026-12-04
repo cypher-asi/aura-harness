@@ -345,13 +345,13 @@ impl Painter {
             cells.len(),
             flow.as_ref(),
         );
-        bands::cut_bands(&mut self.cuts, row.bands, row.y, cells.len());
+        bands::cut_bands(&mut self.cuts, row.bands, row.y, cells);
         let mut looks = None;
         let cuts = std::mem::take(&mut self.cuts);
         for piece in cuts.windows(2) {
             let columns = piece[0]..piece[1];
-            let borders = Borders::of(panes, row.y, &columns);
             let band = bands::band_at(row.bands, row.y, &columns);
+            let borders = Borders::of(panes, row.y, &columns).within(band, &columns);
             if band.is_some_and(|band| self.paint_in_band(brush, row, band, (&columns, borders))) {
                 continue;
             }

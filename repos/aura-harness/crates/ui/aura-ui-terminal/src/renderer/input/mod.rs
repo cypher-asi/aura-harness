@@ -30,6 +30,7 @@ mod native;
 mod ring;
 mod rows;
 mod spans;
+mod tokens;
 #[cfg(test)]
 mod wrap_tests;
 
@@ -142,9 +143,9 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, (visible, host): (usize, bo
     let spans = if shape.command {
         super::command::command_spans(&shape.display, theme)
     } else if shape.prompt == CHAT_PROMPT {
-        chat_spans(&shape.display, theme)
+        chat_spans(&shape.display, theme, &app.live_chips())
     } else {
-        prose_spans(&shape.display, theme)
+        prose_spans(&shape.display, theme, &[])
     };
     let spans = match shape.selected.clone().filter(|_| !host) {
         Some(selected) => select_spans(spans, &selected, theme),
@@ -362,6 +363,9 @@ pub(super) struct InputDrawn {
     pub(super) rows: Option<InputRows>,
     /// The text left for the front end to draw, while it hosts the chat
     pub(super) hosted: Option<crate::view::chat::HostedInput>,
+    /// The cells of the image tokens drawn, by label, for a click to
+    /// open; none while the front end hosts the text
+    pub(super) tokens: Vec<(Rect, usize)>,
 }
 
 /// Narrowest input, its borders, padding and two columns of text.
@@ -410,6 +414,11 @@ pub(super) fn render_text(
         .map(|x| render_stop_button(frame, x, inner, app, theme));
     let rows = plan.shown;
     let hosted = host.then(|| native::hosted(frame.buffer_mut(), &plan, &text, app));
+    let tokens = if host {
+        Vec::new()
+    } else {
+        token_areas(app, &plan, &text)
+    };
     if !host {
         if let Some(placeholder) = plan.placeholder {
             render_placeholder(frame, placeholder, &text, theme);
@@ -423,7 +432,42 @@ pub(super) fn render_text(
         wrap_width: Some(wrap_width),
         rows: Some(rows),
         hosted,
+        tokens,
     }
+}
+
+/// The cells of the chat draft's image tokens as `plan` lays them out
+/// in `text`.
+fn token_areas(app: &App, plan: &Plan<'_>, text: &TextArea) -> Vec<(Rect, usize)> {
+    if plan.prompt != CHAT_PROMPT || app.input_is_command() {
+        return Vec::new();
+    }
+    let input = app.input();
+    let chars = |byte: usize| input.get(..byte).map_or(0, |s| s.chars().count());
+    let images: Vec<_> = (app.input_tokens().into_iter())
+        .filter(|token| token.kind == crate::events::AttachmentKind::Image)
+        .map(|token| {
+            (
+                chars(token.bytes.start)..chars(token.bytes.end),
+                token.label,
+            )
+        })
+        .collect();
+    if images.is_empty() {
+        return Vec::new();
+    }
+    let origin = tokens::Origin {
+        x: text.x,
+        y: text.y,
+    };
+    let cells = tokens::token_cells(input, (&plan.starts, plan.shown), &origin, &images);
+    let right = text.x.saturating_add(text.width);
+    (cells.into_iter())
+        .filter_map(|(cell, label)| {
+            let width = cell.width.min(right.saturating_sub(cell.x));
+            (width > 0).then_some((Rect { width, ..cell }, label))
+        })
+        .collect()
 }
 
 /// Where the rows of typed text go: their column, first row and width.
