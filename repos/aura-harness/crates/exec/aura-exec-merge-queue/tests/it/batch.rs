@@ -1,7 +1,8 @@
 //! Batches on a bare origin: by default every entry tested and landed on
 //! its own; with a batch size, several entries tested as one merge, landed
 //! in order at exactly the tested commit; a failing batch narrowed down
-//! until its culprit fails alone and the others land; a conflict ending a
+//! until its culprit fails alone and the others land, whether the culprit
+//! is in the middle or at the front; a conflict ending a
 //! batch; PRs merging together; `batch` in the target's config turning
 //! batches on; and a batch's checks told to run every test
 //! (`AURA_QUEUE_BATCH=1`).
@@ -62,6 +63,16 @@ fn recorded_world() -> World {
 
 fn first_parent(world: &World, commit: &str) -> String {
     git(&world.hub, &["rev-parse", &format!("{commit}^1")])
+}
+
+/// Whether origin's `commit` holds `ancestor`.
+fn is_ancestor(world: &World, ancestor: &str, commit: &str) -> bool {
+    Command::new("git")
+        .args(["merge-base", "--is-ancestor", ancestor, commit])
+        .current_dir(&world.origin)
+        .status()
+        .unwrap()
+        .success()
 }
 
 async fn run_all(processor: &Processor) {
@@ -171,6 +182,65 @@ async fn a_batch_with_one_bad_entry_is_narrowed_down_and_the_other_two_land() {
             .success()
     };
     assert!(!on_main(&bad.head));
+}
+
+#[tokio::test]
+async fn a_bad_entry_at_the_front_of_a_batch_fails_alone_and_the_entries_behind_it_land() {
+    if !has_git() {
+        return;
+    }
+    let world = recorded_world();
+    let config = QueueConfig {
+        test: Some(recording_test(&world)),
+        batch: 4,
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, config).await;
+    let before = origin_main(&world);
+    for (branch, file) in [
+        ("aura/bad", "bad.txt"),
+        ("aura/a", "a.txt"),
+        ("aura/c", "c.txt"),
+    ] {
+        queue
+            .enqueue(agent_pushes(&world, branch, file, "x\n"))
+            .await
+            .unwrap();
+    }
+
+    run_all(&processor).await;
+
+    let entries = queue.entries().await;
+    let bad = by_branch(&entries, "aura/bad");
+    assert_eq!(bad.status, MergeStatus::Failed);
+    assert_eq!(bad.failure.as_ref().unwrap().kind, FailureKind::Check);
+    assert_eq!(bad.attempts, 1, "only its run alone is charged");
+    // The two behind it aren't stuck: they land, together, once the
+    // culprit is out.
+    let a = by_branch(&entries, "aura/a");
+    let c = by_branch(&entries, "aura/c");
+    assert_eq!(
+        (a.status, c.status),
+        (MergeStatus::Merged, MergeStatus::Merged)
+    );
+    let moves = main_moves(&world, &before);
+    assert_eq!(
+        moves,
+        [origin_main(&world)],
+        "one move, for the batch of two"
+    );
+    // Main never pointed at the failing batch, nor at anything untested
+    // or holding the culprit.
+    let tested: Vec<String> = tested(&world).into_iter().map(|(c, _)| c).collect();
+    assert!(!moves.contains(&tested[0]), "{moves:?} {tested:?}");
+    assert!(
+        moves.iter().all(|sha| tested.contains(sha)),
+        "{moves:?} {tested:?}"
+    );
+    assert!(
+        !is_ancestor(&world, &bad.head, &moves[0]),
+        "the culprit never landed"
+    );
 }
 
 #[tokio::test]
