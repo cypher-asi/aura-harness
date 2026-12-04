@@ -6,6 +6,7 @@
 mod bar;
 mod step;
 
+use super::run_output::status_verb;
 use super::text::{display_width, wrap_words};
 use super::MoreRows;
 use crate::app::{CodeCopyHit, CopyText};
@@ -392,19 +393,6 @@ fn log_lines(console: &BootConsole, width: usize, theme: &Theme) -> Vec<Line<'st
         lines.push(clip(Line::from(spans), BODY.len() + 2 + text_width));
     }
     lines
-}
-
-/// A status verb as build tools print it, right-aligned after spaces:
-/// `   Compiling tokio v1.49.0`, `  Downloaded serde`, `    Finished`.
-fn status_verb(text: &str) -> Option<(&str, &str, &str)> {
-    let body = text.trim_start();
-    let indent = &text[..text.len() - body.len()];
-    let (verb, rest) = body.split_once(' ').unwrap_or((body, ""));
-    let mut chars = verb.chars();
-    let looks_like = chars.next().is_some_and(|c| c.is_ascii_uppercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c == '-')
-        && (verb.ends_with("ing") || verb.ends_with("ed") || verb == "Fresh");
-    (!indent.is_empty() && verb.len() >= 4 && looks_like).then_some((indent, verb, rest))
 }
 
 /// A line of command output in color: the command run, build tools'

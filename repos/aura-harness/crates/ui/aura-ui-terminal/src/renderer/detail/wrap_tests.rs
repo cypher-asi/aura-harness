@@ -123,17 +123,45 @@ fn styles_carry_across_the_breaks() {
     }
 }
 
+/// `line` as two spans, its first half muted and the rest red.
+fn two_styles(line: &str) -> Vec<Span<'static>> {
+    let half = (0..=line.len() / 2)
+        .rev()
+        .find(|at| line.is_char_boundary(*at))
+        .unwrap_or(0);
+    vec![
+        Span::styled(
+            line[..half].to_string(),
+            Style::default().fg(Color::DarkGray),
+        ),
+        Span::styled(line[half..].to_string(), Style::default().fg(Color::Red)),
+    ]
+}
+
 #[test]
 fn a_led_line_counts_the_rows_it_draws() {
-    let muted = Style::default().fg(Color::DarkGray);
+    let styles = [
+        Style::default(),
+        Style::default().fg(Color::DarkGray),
+        Style::default().fg(Color::Red),
+    ];
     for line in [TEST_LINE.trim_start(), RUNNING_LINE, "short", "", "x  y"] {
         for width in 1..90 {
-            let rows = lead_rows(line, 2, width, muted);
+            let rows = lead_rows(two_styles(line), 2, width);
             assert_eq!(
                 lead_row_count(line, 2, width),
                 rows.len(),
                 "{line:?} at {width}"
             );
+            let mut spans = rows.iter().flat_map(|row| row.spans.iter());
+            assert!(
+                spans.all(|span| styles.contains(&span.style)),
+                "{line:?} at {width}"
+            );
+            if !line.is_empty() {
+                let last = rows.last().and_then(|row| row.spans.last());
+                assert_eq!(last.and_then(|span| span.style.fg), Some(Color::Red));
+            }
             let whole = format!("  {line}");
             if width >= 4 {
                 let trimmed = |rows: Vec<String>| -> Vec<String> {

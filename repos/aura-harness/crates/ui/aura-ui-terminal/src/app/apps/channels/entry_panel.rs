@@ -72,6 +72,17 @@ impl App {
         }
     }
 
+    /// The output of the run the panel over the chat shows, every line
+    /// it holds as the run printed it (no path shortened), one a line:
+    /// what its `OUTPUT` heading's copy button copies.
+    #[must_use]
+    pub(crate) fn merge_entry_output_text(&self) -> Option<String> {
+        let panel = self.merge_entry_panel()?;
+        let run = self.runner_logs(&panel.channel_id)?.run(&panel.entry_id)?;
+        let lines: Vec<_> = run.shown().collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+
     /// The entry the panel over the chat shows, while its queue holds it.
     #[must_use]
     pub(crate) fn merge_entry_shown(&self) -> Option<&MergeEntryView> {

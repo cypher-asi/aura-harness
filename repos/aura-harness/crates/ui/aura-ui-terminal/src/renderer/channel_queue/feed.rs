@@ -23,9 +23,9 @@
 use super::in_flight::span;
 use crate::components::{truncate_line, Info, StatusDot, Value};
 use crate::events::{FeedLineView, FeedTone, MergeLiveView, StageView};
+use crate::renderer::run_output::{shown_text, styled, OutputLook};
 use crate::Theme;
-use ratatui::style::Style;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 
 /// How much further than its step a feed line starts: under the step's
 /// name, past its dot.
@@ -68,13 +68,11 @@ pub(in crate::renderer) fn live_section(
         info.text(&text, kind);
     }
     let width = live.stages.iter().map(|s| s.stage.len()).max().unwrap_or(0);
+    let look = OutputLook::of(theme);
     for stage in &live.stages {
         stage_row(info, stage, width, theme, now);
         let room = info.indented_width().saturating_sub(FEED_INDENT.len());
-        let lines = lines_of(live, stage).map(|line| {
-            let text = format!("{FEED_INDENT}{}", truncate_line(&line.text, room));
-            Line::styled(text, tone_style(line.tone, theme))
-        });
+        let lines = lines_of(live, stage).map(|line| feed_line(line, room, look));
         info.indented(lines);
     }
     if let Some(now_line) = right_now(live) {
@@ -130,11 +128,15 @@ fn right_now(live: &MergeLiveView) -> Option<String> {
     }
 }
 
-/// A feed line's look: muted, a failure in `error`.
-fn tone_style(tone: FeedTone, theme: &Theme) -> Style {
-    let color = match tone {
-        FeedTone::Bad => theme.colors.error,
-        FeedTone::Plain | FeedTone::Good => theme.colors.muted,
-    };
-    Style::default().fg(color)
+/// A feed line `room` columns wide after its indent: shown as the run's
+/// output is (`run_output`), runner paths shortened before it is cut to
+/// fit, and a failure whole in `error`.
+fn feed_line(line: &FeedLineView, room: usize, look: OutputLook) -> Line<'static> {
+    let text = truncate_line(&shown_text(&line.text), room);
+    let mut spans = vec![Span::raw(FEED_INDENT)];
+    match line.tone {
+        FeedTone::Bad => spans.push(Span::styled(text, look.failure)),
+        FeedTone::Plain | FeedTone::Good => spans.extend(styled(&text, look)),
+    }
+    Line::from(spans)
 }

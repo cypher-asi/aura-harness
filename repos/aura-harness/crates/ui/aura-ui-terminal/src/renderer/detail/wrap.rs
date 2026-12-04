@@ -177,40 +177,24 @@ pub(super) fn lead_row_count(text: &str, lead: usize, width: usize) -> usize {
     )
 }
 
-/// `text` led by `lead` columns of indent, wrapped to `width` with a
-/// hanging indent, each row's text in `style`.
-pub(super) fn lead_rows<'a>(
-    text: &str,
-    lead: usize,
-    width: usize,
-    style: ratatui::style::Style,
-) -> Vec<Line<'a>> {
+/// `spans`, a line's text, led by `lead` columns of indent and wrapped to
+/// `width` with a hanging indent, each piece keeping its style.
+pub(super) fn lead_rows<'a>(spans: Vec<Span<'a>>, lead: usize, width: usize) -> Vec<Line<'a>> {
     let first = " ".repeat(lead);
-    if lead + display_width(text) <= width {
-        return vec![Line::from(vec![
-            Span::raw(first),
-            Span::styled(text.to_string(), style),
-        ])];
+    let text: String = spans.iter().map(|span| &*span.content).collect();
+    if lead + display_width(&text) <= width {
+        let mut row = Vec::with_capacity(spans.len() + 1);
+        row.push(Span::raw(first));
+        row.extend(spans);
+        return vec![Line::from(row)];
     }
-    let indent = (lead + leading_width(text)).min(width / 2);
+    let indent = (lead + leading_width(&text)).min(width / 2);
     let starts = row_starts(
-        text,
+        &text,
         width.saturating_sub(lead),
         width.saturating_sub(indent),
     );
-    let mut rows = Vec::with_capacity(starts.len() + 1);
-    let mut from = 0;
-    for (at, end) in starts.iter().copied().chain([text.len()]).enumerate() {
-        let pad = if at == 0 {
-            first.clone()
-        } else {
-            " ".repeat(indent)
-        };
-        let piece = text[from..end].trim_end().to_string();
-        rows.push(Line::from(vec![Span::raw(pad), Span::styled(piece, style)]));
-        from = end;
-    }
-    rows
+    cut_rows(spans, &starts, (&first, &" ".repeat(indent)))
 }
 
 /// How many rows [`hang_wrap`] breaks `line` into.
@@ -232,13 +216,28 @@ pub(super) fn hang_wrap<'a>(line: Line<'a>, width: usize) -> Vec<Line<'a>> {
     let text: String = line.spans.iter().map(|span| &*span.content).collect();
     let indent = hanging_indent(&text, width);
     let starts = row_starts(&text, width, width.saturating_sub(indent));
-    let pad = " ".repeat(indent);
+    cut_rows(line.spans, &starts, ("", &" ".repeat(indent)))
+}
+
+/// `spans` cut into rows where each row after the first starts (byte
+/// offsets into their joined text): the first row led by `first`, the
+/// rest by `pad`, each piece keeping its span's style and each row
+/// without the whitespace it broke at.
+fn cut_rows<'a>(
+    spans: Vec<Span<'a>>,
+    starts: &[usize],
+    (first, pad): (&str, &str),
+) -> Vec<Line<'a>> {
+    let total: usize = spans.iter().map(|span| span.content.len()).sum();
     let mut rows: Vec<Line<'a>> = Vec::with_capacity(starts.len() + 1);
     let mut current: Vec<Span<'a>> = Vec::new();
+    if !first.is_empty() {
+        current.push(Span::raw(first.to_string()));
+    }
     let mut ends = starts.iter().copied();
-    let mut end = ends.next().unwrap_or(text.len());
+    let mut end = ends.next().unwrap_or(total);
     let mut offset = 0;
-    for span in line.spans {
+    for span in spans {
         let content = &*span.content;
         let mut from = 0;
         while offset + content.len() > end {
@@ -248,9 +247,9 @@ pub(super) fn hang_wrap<'a>(line: Line<'a>, width: usize) -> Vec<Line<'a>> {
             }
             trim_row_end(&mut current);
             rows.push(Line::from(std::mem::take(&mut current)));
-            current.push(Span::raw(pad.clone()));
+            current.push(Span::raw(pad.to_string()));
             from = cut;
-            end = ends.next().unwrap_or(text.len());
+            end = ends.next().unwrap_or(total);
         }
         if content.len() > from {
             current.push(Span::styled(content[from..].to_string(), span.style));

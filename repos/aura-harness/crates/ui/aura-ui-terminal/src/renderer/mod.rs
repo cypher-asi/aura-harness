@@ -55,6 +55,7 @@ mod queue_panel;
 mod record_panel;
 mod repo_tab;
 mod run_log;
+mod run_output;
 mod sandbox;
 mod segments;
 mod shell;
