@@ -1,6 +1,10 @@
-use super::{started_line, Notes};
+use super::{outcome_line, started_line, Notes};
 use aura_core_types::AgentId;
-use aura_exec_merge_queue::{MergeRequest, Origin, PrRef, QueueState, QueuedPush};
+use aura_exec_merge_queue::{
+    Failure, FailureKind, MergeRequest, Origin, PrRef, QueueAction, QueueState, QueuedPush,
+    RunOutcome,
+};
+use aura_exec_tools::todo::queue_failed_line;
 use chrono::{DateTime, TimeZone, Utc};
 use std::path::Path;
 
@@ -30,6 +34,28 @@ fn queued() -> QueueState {
         url: "https://github.com/o/r/pull/424".to_string(),
     });
     state
+}
+
+#[test]
+fn a_real_failure_carries_the_line_that_reopens_its_todos_and_a_cancel_none() {
+    let mut state = queued();
+    let id = state
+        .claim_next(at(60))
+        .map_or_else(|| panic!("claimed"), |entry| entry.id);
+    let failure = Failure::new(FailureKind::Check, "test `cargo test` ended with exit 101");
+    state.finish(&id, RunOutcome::Failed(failure), at(120));
+    let (outcome, line) = outcome_line(&state.entries[0]).unwrap_or_default();
+    assert_eq!(outcome, "failed");
+    let marker = queue_failed_line("aura/live-queue-tab-rus271", "q1");
+    assert!(line.ends_with(&format!("\n{marker}")), "{line}");
+
+    let mut state = queued();
+    let id = state.entries[0].id.clone();
+    let cancel = QueueAction::Cancel { id };
+    assert!(state.act(&cancel, "the user", at(30)).is_ok());
+    let (_, line) = outcome_line(&state.entries[0]).unwrap_or_default();
+    assert!(line.contains("cancelled by the user"), "{line}");
+    assert!(!line.contains("<queue_failed"), "a cancel reopens nothing");
 }
 
 #[test]

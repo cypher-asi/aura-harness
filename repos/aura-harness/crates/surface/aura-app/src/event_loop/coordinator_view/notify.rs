@@ -13,13 +13,15 @@
 //!   past is not news.
 //! - Lines wait per coordinator; a coordinator with none gets nothing.
 //! - A landed entry's line carries a [`queue_landed_line`] after it, so
-//!   the coordinator's todos reported with its branch count as done.
+//!   the coordinator's todos shipped with its branch record the landing;
+//!   a really failed one's (not cancelled, not superseded) a
+//!   [`queue_failed_line`], which reopens them.
 
 use super::queue::state_of;
 use crate::event_loop::factory::view::{tested_on, THIS_COMPUTER};
 use aura_core_types::AgentId;
-use aura_exec_merge_queue::{MergeEntry, MergeStatus};
-use aura_exec_tools::todo::queue_landed_line;
+use aura_exec_merge_queue::{FailureKind, MergeEntry, MergeStatus};
+use aura_exec_tools::todo::{queue_failed_line, queue_landed_line};
 use aura_ui::notice::QUEUE_CHANGES;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -52,28 +54,13 @@ pub(crate) fn outcome_line(entry: &MergeEntry) -> Option<(&'static str, String)>
                 .take(8)
                 .collect();
             let line = format!("{id} landed: {pr}{owner} {branch} (merge {merged})");
-            // The marker proves done the todos reported with this branch.
+            // The marker records the landing on the todos shipped with this branch.
             match entry.merged.as_deref().filter(|merge| !merge.is_empty()) {
                 Some(merge) => format!("{line}\n{}", queue_landed_line(branch, merge)),
                 None => line,
             }
         }
-        "failed" => {
-            let why = entry
-                .failure
-                .as_ref()
-                .map(|failure| failure.reason.clone())
-                .or_else(|| entry.detail.clone())
-                .unwrap_or_default();
-            let why: String = why
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .take(160)
-                .collect();
-            format!("{id} failed: {pr}{owner} {branch}: {why}")
-        }
+        "failed" => failed_line(entry, &format!("{pr}{owner} {branch}")),
         "parked" => {
             let why = entry.detail.as_deref().unwrap_or("waiting");
             let why: String = why.chars().take(160).collect();
@@ -82,6 +69,36 @@ pub(crate) fn outcome_line(entry: &MergeEntry) -> Option<(&'static str, String)>
         _ => return None,
     };
     Some((outcome, line))
+}
+
+/// The line of `entry`, which failed, said as `who` (`#424 RUS271
+/// aura/x`): its first line of why, then, unless a person cancelled it,
+/// the marker that reopens the todos shipped with its branch.
+fn failed_line(entry: &MergeEntry, who: &str) -> String {
+    let why = entry
+        .failure
+        .as_ref()
+        .map(|failure| failure.reason.clone())
+        .or_else(|| entry.detail.clone())
+        .unwrap_or_default();
+    let why: String = why
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(160)
+        .collect();
+    let line = format!("{} failed: {who}: {why}", entry.id);
+    let cancelled = entry
+        .failure
+        .as_ref()
+        .is_some_and(|failure| failure.kind == FailureKind::Cancelled);
+    if cancelled {
+        line
+    } else {
+        let marker = queue_failed_line(&entry.branch, entry.id.as_str());
+        format!("{line}\n{marker}")
+    }
 }
 
 /// A line for `entry`'s run starting, with its key: `started 1` for its

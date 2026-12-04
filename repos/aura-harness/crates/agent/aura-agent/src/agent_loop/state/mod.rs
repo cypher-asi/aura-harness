@@ -262,9 +262,11 @@ impl LoopState {
 
     /// Close the todos of detached tasks whose reports (see
     /// [`aura_exec_tools::todo::task_report_line`]) came in since the
-    /// last look, as a prompt or a message steered into the turn, and
-    /// prove those whose pushes landed since
-    /// ([`aura_exec_tools::todo::queue_landed_line`]). Returns whether any
+    /// last look, as a prompt or a message steered into the turn, record
+    /// on them the landings of their pushes since
+    /// ([`aura_exec_tools::todo::queue_landed_line`]), and reopen those
+    /// whose merge failed for real
+    /// ([`aura_exec_tools::todo::queue_failed_line`]). Returns whether any
     /// todo changed.
     fn observe_task_reports(&mut self) -> bool {
         use aura_exec_tools::todo::apply_reports;

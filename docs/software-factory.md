@@ -1306,6 +1306,17 @@ todo, `needs the user: …`, `after 3`, or `nobody on it`. The coordinator
 doesn't end a turn with a todo marked `nobody on it`: it assigns it, sets
 its `after` or `needs_user`, or closes it.
 
+**When a todo is done.** A member's ok report closes the todo it was
+handed as done. When the member pushed code for it, the proof is
+`shipped` with those branches: the todo is done on the push, and landing
+the code is the merge queue's own work. A landing records its merge
+commit on the todo (`landed`). A real failure of the merge, not a cancel
+and not one replaced by a later push of the branch, reopens it: the
+coordinator's `failed` line carries `<queue_failed branch=… id=…/>`,
+which sets the todo shipped with that branch back to pending, its proof
+gone, for the coordinator to hand out again. A report saved before this
+that names pushed branches reads as shipped.
+
 **The sweep.** Every minute, with the stall sweep, each channel's
 coordinator is looked at. One that is in a turn, starting, moving, has work
 queued, was stopped by the user, retries, or is held for a sign-in or a

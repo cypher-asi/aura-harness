@@ -10,3 +10,7 @@
 - A coordinator's `queue_status` says where each entry was tested (`tested_on`). Under `testing.live` it gives, for each run under test, its step, percent done and minutes left, test count, newest feed lines, when it last said anything, how long it has been quiet, whether it reads as stuck, and when the cloud runner last answered.
 - When a merge starts testing, the channel's coordinator gets a line in its chat right away, without starting a turn: `Merge queue: q830 started testing: #424 RUS271 aura/live-queue-tab-rus271 on aura-queue-8ca3 (waited 15 h 25 min)`.
 - Each run's whole output is kept in `<work>/logs/<entry>-<attempt>.log` (the newest 30), and the runner's node serves it on `POST /v1/queue/log`.
+
+##### Changed
+
+- A todo handed to a member is done once the member reports it finished and pushed its code to the merge queue. Landing that code is the queue's work, and a landing records its merge commit on the todo. A real failure of the merge (not a cancel, not a merge replaced by a later push) reopens the todo for the coordinator to hand out again. Before this, the todo read as closed until the code landed.

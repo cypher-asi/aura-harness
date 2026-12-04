@@ -18,10 +18,11 @@
 //! ▸  Finished to-dos  5
 //! ```
 //!
-//! A finished item is done only with evidence: a landed queue entry, its
-//! agent's ok report of work that needed no code, or its coordinator
-//! marking it completed in a turn that ended well (`●` in `success`,
-//! `done`). One dropped on purpose stays `○` and `cancelled`. Any other is
+//! A finished item is done only with evidence: its agent's ok report,
+//! naming the code it shipped to the merge queue or saying it needed
+//! none, a landed queue entry, or its coordinator marking it completed in
+//! a turn that ended well (`●` in `success`, `done`). The merge of shipped
+//! code is the queue's; a real failure of it reopens the item. One dropped on purpose stays `○` and `cancelled`. Any other is
 //! only closed: no longer tracked and not claimed done (`○` and `closed`,
 //! both muted).
 //!
