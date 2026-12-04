@@ -10,6 +10,7 @@ use crate::scene::{fill, Layers};
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
 use aura_ui_terminal::animation::SHIMMER_MARK;
+use aura_ui_terminal::components::ICON_MARK;
 use aura_ui_terminal::{ContentRun, ProseRow};
 use glyphs::{sweep_span, tag_shimmer};
 use ratatui::buffer::Cell;
@@ -33,6 +34,9 @@ pub(super) struct Look {
     pub(super) hi: Color,
     /// This cell's index in the shimmer, and how long the shimmer is.
     pub(super) sweep_at: Option<(u16, u16)>,
+    /// A row's one-column icon glyph, centred across the two-cell icon
+    /// column it starts ([`ICON_MARK`]), as the icons there are drawn
+    pub(super) centred: bool,
 }
 
 impl Look {
@@ -72,6 +76,7 @@ impl Look {
             sweep,
             hi,
             sweep_at: None,
+            centred: cell.underline_color == ICON_MARK,
         }
     }
 
@@ -272,6 +277,14 @@ impl Brush<'_> {
             let look = looks[col];
             let symbol = cells[col].symbol();
             if cells[col].skip || look.hidden || is_content(col, content) {
+                col += 1;
+                continue;
+            }
+            if look.centred {
+                // Half a cell on, so it sits in the middle of the icon
+                // column, under and over the two-cell icons.
+                let x = self.x_at(col) + self.metrics.cell.width / 2.0;
+                self.symbol(out, symbol, x, &look.at_sweep(looks, col));
                 col += 1;
                 continue;
             }

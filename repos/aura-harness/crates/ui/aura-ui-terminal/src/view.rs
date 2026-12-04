@@ -16,7 +16,7 @@
 //! the wheel and text selection keep working on its cells.
 
 use crate::app::content_runs_in;
-use crate::components::{mark_drop, CellState, DropLine, InfoDoc, ListHeading};
+use crate::components::{mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading};
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
 use crate::{ContentRun, PaneTab, Theme};
@@ -223,6 +223,18 @@ impl ListRow {
         }
     }
 
+    /// How many lines the row takes ([`Self::lines`]), without drawing
+    /// them.
+    #[must_use]
+    pub fn height(&self) -> usize {
+        match self {
+            Self::Item(item) => item.height(),
+            Self::Heading(heading) => heading_rows(heading),
+            Self::Lines(lines) => lines.len(),
+            Self::Blank | Self::Mail(_) | Self::Record(_) => 1,
+        }
+    }
+
     /// The row's first line `width` columns wide; a heading with its blank
     /// row above starts with that blank.
     #[must_use]
@@ -286,12 +298,44 @@ impl ListView {
         lines
     }
 
+    /// The lines of the first `height` that hold a heading's title, from
+    /// the top of the rows on screen: a front end draws them a single-line
+    /// row tall whatever the items' lines are ([`crate::ListBand::heads`]).
+    #[must_use]
+    pub fn heading_lines(&self, height: usize) -> Vec<u16> {
+        if self.rows.is_empty() {
+            return Vec::new();
+        }
+        let mut heads = Vec::new();
+        let mut line = 0;
+        for row in &self.rows {
+            if line >= height {
+                break;
+            }
+            if let ListRow::Heading(heading) = row {
+                let title = line + usize::from(heading.gap == HeadingGap::Above);
+                if let Ok(title) = u16::try_from(title) {
+                    if usize::from(title) < height {
+                        heads.push(title);
+                    }
+                }
+            }
+            line += row.height();
+        }
+        heads
+    }
+
     /// The pinned item as a row `width` columns wide.
     #[must_use]
     pub fn pinned_line(&self, width: u16, theme: &Theme) -> Option<Line<'static>> {
         let item = self.pinned.as_ref()?;
         Some(item.line(usize::from(width), theme))
     }
+}
+
+/// Lines a heading takes: its title, and its blank row when it has one.
+fn heading_rows(heading: &ListHeading) -> usize {
+    1 + usize::from(heading.gap != HeadingGap::None)
 }
 
 #[cfg(test)]

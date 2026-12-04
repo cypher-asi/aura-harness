@@ -1,5 +1,5 @@
 use super::*;
-use crate::components::StatusIcon;
+use crate::components::{StatusIcon, ICON_MARK};
 use crate::design::NAME_COLUMN;
 use ratatui::style::Modifier;
 
@@ -218,4 +218,64 @@ fn a_drawn_document_starts_at_its_first_line_inside_the_side_padding() {
     assert_eq!(row(1).trim(), "Size      4 vCPU");
     assert!(view.list().is_none());
     assert_eq!(view.document().map(|doc| doc.first), Some(1));
+}
+
+/// An item with a row under its name, as a channel's MEMBERS draws one.
+fn two_line(name: &str) -> ListRow {
+    let mut row = item(name, CellState::Normal);
+    row.second = Some(SecondRow {
+        guides: String::new(),
+        text: "Idle".into(),
+        color: Theme::cyber().colors.muted,
+    });
+    ListRow::Item(row)
+}
+
+#[test]
+fn heading_lines_count_each_rows_lines_and_keep_to_the_rows_on_screen() {
+    let theme = Theme::cyber();
+    let list = ListView {
+        rows: vec![
+            ListRow::Heading(ListHeading::foldable("Active", true)),
+            two_line("coordinator"),
+            ListRow::Blank,
+            ListRow::Heading(ListHeading::plain("Archived").with_gap(HeadingGap::Above)),
+            two_line("reviewer"),
+            ListRow::Heading(ListHeading::foldable("Yesterday", false)),
+        ],
+        total: 6,
+        ..ListView::default()
+    };
+    // ACTIVE, two lines, a blank, a gap row then ARCHIVED, two more lines.
+    assert_eq!(list.heading_lines(20), vec![0, 5, 8]);
+    assert_eq!(list.heading_lines(8), vec![0, 5], "off screen is left out");
+    let lines = list.lines(40, &theme);
+    for k in list.heading_lines(20) {
+        let line = text(&lines[usize::from(k)]);
+        assert!(
+            line.contains("ACTIVE") || line.contains("ARCHIVED") || line.contains("YESTERDAY"),
+            "{line:?}"
+        );
+    }
+    let heights: usize = list.rows.iter().map(ListRow::height).sum();
+    assert_eq!(heights, lines.len(), "heights count the lines drawn");
+}
+
+#[test]
+fn a_hosted_items_one_column_icon_is_marked_and_a_terminals_is_not() {
+    let theme = Theme::cyber();
+    let list = |icons: bool| {
+        ListView {
+            rows: items(&["zode"]),
+            total: 1,
+            ..ListView::default()
+        }
+        .with_icons(icons)
+        .lines(30, &theme)
+    };
+    let icon = |lines: &[Line<'static>]| lines[0].spans[1].clone();
+    let hosted = list(true);
+    assert_eq!(icon(&hosted).content, "✓");
+    assert_eq!(icon(&hosted).style.underline_color, Some(ICON_MARK));
+    assert_ne!(icon(&list(false)).style.underline_color, Some(ICON_MARK));
 }

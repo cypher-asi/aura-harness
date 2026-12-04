@@ -247,3 +247,47 @@ fn the_bars_icon_tabs_are_the_large_icon_box() {
         );
     }
 }
+
+/// The icon column's first cell on CHANNELS' row of `slug`.
+fn channel_icon(app: &mut crate::App, slug: &str) -> ratatui::buffer::Cell {
+    let buffer = show(app, AgentsTab::Channels);
+    let (y, inner, _) = row_named(&buffer, slug);
+    buffer[(inner + column(ROW_INSET), y)].clone()
+}
+
+#[test]
+fn a_one_column_mark_is_centred_only_where_the_front_end_draws_icons() {
+    let mut app = crate::App::new();
+    app.process_command(UiCommand::SetChannels(vec![
+        crate::events::ChannelSummary {
+            id: "c1".into(),
+            slug: "zode".into(),
+            ..crate::events::ChannelSummary::default()
+        },
+    ]));
+    let plain = channel_icon(&mut app, "zode");
+    assert_eq!(plain.symbol(), "#");
+    assert_ne!(
+        plain.underline_color,
+        crate::components::ICON_MARK,
+        "a terminal"
+    );
+
+    app.set_icon_font(true);
+    let font = channel_icon(&mut app, "zode");
+    assert_ne!(
+        font.underline_color,
+        crate::components::ICON_MARK,
+        "a terminal's icon font"
+    );
+
+    app.set_icon_font(false);
+    app.set_host_icons(true);
+    let hosted = channel_icon(&mut app, "zode");
+    assert_eq!(hosted.symbol(), "#");
+    assert_eq!(
+        hosted.underline_color,
+        crate::components::ICON_MARK,
+        "the desktop"
+    );
+}

@@ -196,6 +196,13 @@ impl ListItem {
         lines
     }
 
+    /// How many rows the item takes ([`Self::lines`]), without drawing
+    /// them: its name's, then the row under it when it has one.
+    #[must_use]
+    pub fn height(&self) -> usize {
+        self.titles.len().max(1) + usize::from(self.second.is_some())
+    }
+
     /// The item's name row `width` columns wide.
     #[must_use]
     pub fn line(&self, width: usize, theme: &Theme) -> Line<'static> {
@@ -234,7 +241,7 @@ impl ListItem {
         wrapped_list_row(
             width,
             self.depth,
-            self.icon.clone(),
+            self.icon.clone().hosted(self.icons),
             &self.titles,
             self.cell(theme),
             end,
@@ -316,7 +323,7 @@ impl ListItem {
             }
         };
         end = end.with_cloud(self.cloud.is_some());
-        let icon = self.icon.clone();
+        let icon = self.icon.clone().hosted(self.icons);
         let buttons: Vec<_> = self
             .buttons
             .iter()

@@ -103,6 +103,20 @@ These were open questions, settled here. Change them here first.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
+- Headings, items and the pinned `+  New …` row share one leading
+  column: the desktop centres a one-column mark (an agent's dot, the
+  spinner, `#`, `@`) across the two-cell icon column, where it draws the
+  chevron and the other icons, rather than in the column's first cell.
+  `StatusIcon::hosted` marks such a glyph with `ICON_MARK` (an underline
+  color, never a drawn underline) when the front end draws icons; the
+  terminal UI clears the mark otherwise, so a terminal is unchanged.
+- A heading and the pinned row are a single-line row tall on the
+  desktop in every list, two-line and four-line lists included
+  (`ListBand::single`, `heads`, `pinned`). A list scales its items'
+  lines, its headings and its pinned row by one factor so they fill its
+  panel exactly; the pinned row reaches the bottom border's stroke, or
+  the panel's foot with the borders off. Headings keep their capitals:
+  their label is already the items' size.
 - Plain and foldable headings start their label at `NAME_COLUMN`. Plain
   headings leave the icon column blank.
 - A label with nothing after it may run to the border, as a name does.
