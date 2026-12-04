@@ -219,12 +219,9 @@ impl ChatPainter {
         let placed = place(view, space, scroll, &mut |block| {
             folds.height(block.id, painted(blocks, laid, &mut pen, block), now)
         });
+        let copied = (view.copied, view.copied_row.as_ref());
         let end = draw_placed(
-            (
-                &self.blocks,
-                &self.folds,
-                (view.copied, view.copied_row.as_ref()),
-            ),
+            (&self.blocks, &self.folds, copied),
             (&placed, (top, bottom)),
             (&mut pen, now),
             &mut drawn,
