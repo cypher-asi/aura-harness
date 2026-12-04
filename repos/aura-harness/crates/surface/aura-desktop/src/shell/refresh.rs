@@ -358,5 +358,7 @@ pub(super) fn chat_of<'a>(
         hovered_plan: with.hovered_plan,
         input,
         now: with.now,
+        // The painter sets it from the fold it paints with.
+        edge: None,
     })
 }

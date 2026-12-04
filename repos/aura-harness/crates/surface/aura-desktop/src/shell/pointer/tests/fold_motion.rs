@@ -245,7 +245,7 @@ fn eight_todos() -> Stage {
 
 /// The cell of the `nth` small icon button from the right on the row
 /// of `label`.
-fn header_button(stage: &Stage, label: &str, from_right: usize) -> Position {
+pub(super) fn header_button(stage: &Stage, label: &str, from_right: usize) -> Position {
     let row = row_of(stage, label);
     let chat = pane_area(stage, Pane::Chat);
     let cells = stage.shell.shown_row(row);

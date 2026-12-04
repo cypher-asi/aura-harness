@@ -55,6 +55,8 @@ const fn scroll(slide: f32) -> Scroll {
         top: 0.0,
         bottom: 400.0,
         slide,
+        above: 0.0,
+        below: 0.0,
     }
 }
 
@@ -255,4 +257,73 @@ fn a_held_view_stays_on_its_anchor_as_the_reply_grows_past_the_bottom() {
         let placed = place(&view, space, scroll(0.0), heights);
         assert_eq!(placed[0], (41, space.gap), "a reply {reply} px tall");
     }
+}
+
+/// `scroll(0.0)` reaching `above` over its top and `below` under its
+/// bottom.
+const fn reaching(above: f32, below: f32) -> Scroll {
+    Scroll {
+        above,
+        below,
+        ..scroll(0.0)
+    }
+}
+
+/// Fails unless every block of `plain` is in `reached` at the same top.
+fn assert_kept(plain: &[(u64, f32)], reached: &[(u64, f32)]) {
+    for &(id, top) in plain {
+        assert_eq!(top_of(reached, id), Some(top), "block {id} stays");
+    }
+}
+
+#[test]
+fn reaching_over_the_top_places_the_blocks_above_the_anchor() {
+    let anchor = ChatAnchor {
+        block: 10,
+        rows: 0,
+        of: 4,
+    };
+    let (view, space) = (chat(40, Some(anchor)), space());
+    let plain = place(&view, space, reaching(0.0, 0.0), &mut |_| 50.0);
+    assert_eq!(plain[0].0, 10, "the anchor heads the body");
+    let reached = place(&view, space, reaching(120.0, 0.0), &mut |_| 50.0);
+    assert_kept(&plain, &reached);
+    let over: Vec<u64> = reached.iter().map(|(id, _)| *id).take(3).collect();
+    assert_eq!(over, [7, 8, 9], "the blocks over it, in order");
+    let unit = 50.0 + space.gap;
+    assert!(close(reached[2].1, plain[0].1 - unit), "{reached:?}");
+    assert!(reached[0].1 <= -120.0, "as far up as the reach");
+}
+
+#[test]
+fn reaching_over_the_top_of_a_following_chat_places_the_blocks_above() {
+    let (view, space) = (chat(40, None), space());
+    let plain = place(&view, space, reaching(0.0, 0.0), &mut |_| 50.0);
+    let reached = place(&view, space, reaching(200.0, 0.0), &mut |_| 50.0);
+    assert_kept(&plain, &reached);
+    assert!(reached.len() > plain.len(), "more blocks: {reached:?}");
+    // At most the gap over the first block shows, as at the top.
+    assert!(reached[0].1 <= -200.0 + space.gap, "as far up as the reach");
+}
+
+#[test]
+fn reaching_under_the_bottom_places_the_blocks_below() {
+    let anchor = ChatAnchor {
+        block: 5,
+        rows: 0,
+        of: 4,
+    };
+    let (view, space) = (chat(40, Some(anchor)), space());
+    let plain = place(&view, space, reaching(0.0, 0.0), &mut |_| 50.0);
+    let reached = place(&view, space, reaching(0.0, 150.0), &mut |_| 50.0);
+    assert_kept(&plain, &reached);
+    let end = end_of(&reached, 50.0);
+    assert!(end >= 550.0, "as far down as the reach: {end}");
+}
+
+#[test]
+fn a_short_chat_reaching_over_its_top_stays_on_it() {
+    let space = space();
+    let placed = place(&chat(2, None), space, reaching(300.0, 0.0), &mut |_| 40.0);
+    assert_eq!(placed[0], (1, 0.0));
 }
