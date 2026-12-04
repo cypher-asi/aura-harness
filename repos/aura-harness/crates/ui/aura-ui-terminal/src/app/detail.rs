@@ -26,6 +26,9 @@ pub enum DetailView {
     MergeRunner(Box<RunnerPanel>),
     /// A merge of a channel's queue in full, from its QUEUE row.
     MergeEntry(Box<EntryPanel>),
+    /// A task, an agent, main or the archived agents, clicked on the
+    /// SWARM tab's canvas.
+    Swarm(Box<super::swarm::open::SwarmDetail>),
 }
 
 impl App {
