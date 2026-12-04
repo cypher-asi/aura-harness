@@ -3,6 +3,7 @@
 
 use super::{cloud, fill_origin, host, lock, status, PollJob, RunnerHook, RESTART_AFTER};
 use aura_engine_cloud::github::RepoRef;
+use aura_engine_cloud::hub::node_client::NodeHealth;
 use aura_engine_cloud::hub::queue_runner::StartedRunner;
 use aura_engine_cloud::hub::CloudHub;
 use aura_engine_cloud::BootReporter;
@@ -11,7 +12,7 @@ use aura_exec_merge_queue::Origin;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 impl RunnerHook {
     /// Start the runner on the cloud hub, `tried` now. Without the hub
@@ -97,7 +98,7 @@ impl RunnerHook {
     /// Link the hub's queue to the runner that just `started`. One the
     /// user stopped while it started is stopped again.
     async fn link_to(&self, cloud: &Arc<CloudHub>, started: StartedRunner, job: &PollJob) {
-        info!(machine = %started.machine.name, size = %started.size, outdated = started.outdated, "The merge queue lands on its cloud runner");
+        let build = build_of(&started).await;
         let agents = Arc::clone(&job.agents);
         let fill = Arc::new(move |origin: &Origin| fill_origin(&agents, origin));
         let link = RunnerLink::new(
@@ -124,12 +125,40 @@ impl RunnerHook {
             .clone();
         self.outdated.store(started.outdated, Ordering::SeqCst);
         *lock(&self.drain) = super::update::Drain::default();
-        self.show(|shown| shown.started(machine, started.size, &rates));
+        self.show(|shown| {
+            shown.built(build);
+            shown.started(machine, started.size, &rates);
+        });
         *slot = Some(link);
         drop(slot);
         // Poll at once: a runner on a new machine has none of the hub's
         // queue yet, its hold by hand included.
         self.wake.notify_one();
+    }
+}
+
+/// The build `started`'s node runs, read from its `/health` (logged with
+/// when it started); the commit is unknown when it can't be read.
+async fn build_of(started: &StartedRunner) -> status::RunnerBuild {
+    let health = match started.client.health().await {
+        Ok(health) => health,
+        Err(error) => {
+            debug!(%error, "Could not read the merge queue runner's build");
+            NodeHealth::default()
+        }
+    };
+    info!(
+        machine = %started.machine.name,
+        size = %started.size,
+        outdated = started.outdated,
+        git_sha = health.git_sha.as_deref().unwrap_or("unknown"),
+        started_at = health.started_at.as_deref().unwrap_or("unknown"),
+        machine_booted_at = health.machine_booted_at.as_deref().unwrap_or("unknown"),
+        "The merge queue lands on its cloud runner"
+    );
+    status::RunnerBuild {
+        git_sha: health.git_sha,
+        outdated: started.outdated,
     }
 }
 
