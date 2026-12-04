@@ -15,7 +15,6 @@
 use super::block::Pen;
 use super::fold::Folds;
 use super::hits::{mark_in, ChatHit};
-use super::hover::underline_link;
 use super::input::{InputCanvas, InputPainted, InputPen};
 use super::kept::{painted, Kept, Laid};
 use super::layout::ChatLayouts;
@@ -27,7 +26,7 @@ use super::select::{ink_selected, light, Mark};
 use super::thumbs::Thumbs;
 use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
-use crate::scene::{Layers, Quad};
+use crate::scene::Layers;
 use crate::text::TextSystem;
 use aura_ui_terminal::view::chat::{ChatBlock, HostedChat};
 use ratatui::layout::Rect;
@@ -35,6 +34,7 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
+mod marks;
 #[cfg(test)]
 mod probe;
 
@@ -57,16 +57,14 @@ pub struct ChatCanvas<'a> {
     /// The link under the pointer, by its block's id and its index in
     /// the block: underlined on every line it is on
     pub hovered_link: Option<(u64, usize)>,
+    /// The plan card under the pointer, by its block's id: lit with the
+    /// hover fill
+    pub hovered_plan: Option<u64>,
     /// The input box's text and the strip's thumbnails, when handed over
     pub input: Option<InputCanvas<'a>>,
     /// When the frame is drawn, for a group of steps opening or closing
     pub now: Instant,
 }
-
-/// Pixels the light of a block a jump landed on reaches past it, and how
-/// opaque it is.
-const FLASH_MARGIN: f32 = 6.0;
-const FLASH_ALPHA: u8 = 48;
 
 /// Paints the chat, keeping each block's quads and layouts.
 #[derive(Default)]
@@ -229,6 +227,7 @@ impl ChatPainter {
         self.flash((view, canvas.colors), &placed, &mut drawn);
         self.light((view, canvas), &placed, &mut drawn);
         self.underline(canvas, (&placed, metrics.font_size), &mut drawn);
+        self.light_plan(canvas, &placed, &mut drawn);
         self.body = (top, bottom);
         self.cut((canvas.clip, rims.strips), (origin, &metrics), &drawn, out);
         self.shown = placed;
@@ -329,30 +328,6 @@ impl ChatPainter {
         self.basis = Some(basis);
     }
 
-    /// Light the block a jump just landed on, under its text.
-    fn flash(
-        &self,
-        (view, colors): (&HostedChat, ChatColors),
-        placed: &[(u64, f32)],
-        drawn: &mut Layers,
-    ) {
-        let Some(id) = view.flash else {
-            return;
-        };
-        let Some((kept, top)) = (placed.iter())
-            .find(|(placed, _)| *placed == id)
-            .and_then(|(id, top)| Some((self.blocks.get(id)?, *top)))
-        else {
-            return;
-        };
-        let [r, g, b, _] = colors.accent;
-        let (left, width) = (f32::from_bits(kept.frame.0), f32::from_bits(kept.frame.1));
-        let (x0, x1) = (left - FLASH_MARGIN, left + width + FLASH_MARGIN);
-        let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
-        let band = Quad::solid(x0, y0, x1, y1, [r, g, b, FLASH_ALPHA]);
-        drawn.under.extend(band.map(|quad| quad.rounded(6)));
-    }
-
     /// Cut `drawn` to the cells of `clip` no menu covers and the pixels
     /// of the border rows open to it, `rims`, into `out`, keeping them
     /// for the pointer.
@@ -411,35 +386,6 @@ impl ChatPainter {
         }
         let shades = drawn.under.get(shaded..).unwrap_or_default();
         ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
-    }
-
-    /// Underline the link under the pointer, when its block is on screen
-    /// and no group of steps is folding (the blocks move under it then).
-    fn underline(
-        &self,
-        canvas: &ChatCanvas<'_>,
-        (placed, font_size): (&[(u64, f32)], f32),
-        drawn: &mut Layers,
-    ) {
-        let Some((id, link)) = canvas.hovered_link else {
-            return;
-        };
-        if self.folds.active(canvas.now) {
-            return;
-        }
-        let Some((kept, top)) = (placed.iter())
-            .find(|(placed, _)| *placed == id)
-            .and_then(|(id, top)| Some((self.blocks.get(id)?, top.round())))
-        else {
-            return;
-        };
-        let thickness = crate::theme::underline_thickness(font_size);
-        underline_link(
-            &kept.painted.spots,
-            (top, link),
-            thickness,
-            &mut drawn.under,
-        );
     }
 
     /// Start the fold a click asked for, when the block it is on was

@@ -50,11 +50,6 @@ pub(crate) const fn ship_prompt(offers_ship: bool) -> &'static str {
     }
 }
 
-/// What a member's chat says as its task's planning starts.
-pub(crate) const PLANNING_FIRST: &str = "Planning first: this turn researches the task and \
-    writes a plan, in plan mode. Then the plan is built and shipped to the merge queue without \
-    waiting for approval.";
-
 /// What a cloud member's chat says as the build of the plan it wrote
 /// starts.
 pub(crate) const BUILDING_PLAN: &str = "Plan written: building it now.";
@@ -129,8 +124,9 @@ fn begin(hub: &AgentHub, agent: AgentId, prompt: &Prompt) -> Option<Planning> {
 /// Before a local `prompt` of `session`: a task typed into its chat
 /// ([`typed_task`]) enters the flow, unless it carries on with the plan
 /// still open ([`plan_mode::continue_open_plan`]). When its task plans,
-/// the turn works in plan mode, and its chat says so as the planning
-/// starts. Returns whether this turn plans.
+/// the turn works in plan mode, which its chat shows; the plan it writes
+/// shows as a card of its own, so no note says the planning started.
+/// Returns whether this turn plans.
 pub(in crate::event_loop) async fn plan_first(
     state: &LoopState<'_>,
     session: &AgentSession,
@@ -153,14 +149,8 @@ pub(in crate::event_loop) async fn plan_first(
         }
         return false;
     };
-    if planning == Planning::Starts {
-        if state.hub.mode_of(agent) == PermissionMode::Plan {
-            AgentUi::new(state.commands.clone(), agent)
-                .send(system_message(PLANNING_FIRST.to_string()))
-                .await;
-        } else {
-            modes::enter_plan_mode(state, agent, &session.kernel, PLANNING_FIRST).await;
-        }
+    if planning == Planning::Starts && state.hub.mode_of(agent) != PermissionMode::Plan {
+        modes::enter_plan_mode(state, agent, &session.kernel, "").await;
     }
     true
 }
@@ -202,7 +192,6 @@ pub(in crate::event_loop) async fn plan_first_in_cloud(
     }
     let ui = AgentUi::new(state.commands.clone(), agent);
     ui.send(UiCommand::SetMode(PermissionMode::Plan)).await;
-    ui.send(system_message(PLANNING_FIRST.to_string())).await;
 }
 
 /// `agent`'s factory work was given up (its start failed, it stalled):
