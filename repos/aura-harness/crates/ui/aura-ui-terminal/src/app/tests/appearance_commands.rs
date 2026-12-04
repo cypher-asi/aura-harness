@@ -1,5 +1,5 @@
 use super::*;
-use aura_ui::{Appearance, ThemeMode};
+use aura_ui::{Appearance, PanelBorders, ThemeMode};
 
 // ========================================================================
 // /theme and /borders
@@ -48,26 +48,34 @@ fn borders_toggle_or_set_and_keep_the_mode() {
     let mut app = App::new();
     app.restore_appearance(Appearance {
         mode: ThemeMode::Day,
-        panel_borders: true,
+        borders: PanelBorders::all(true),
         icon_font: false,
     });
     submit(&mut app, "/borders");
-    assert!(!app.appearance().panel_borders);
+    assert_eq!(app.appearance().borders, PanelBorders::all(false));
     assert_eq!(app.appearance().mode, ThemeMode::Day);
     assert_eq!(notice(&app).0, "Panel borders: off");
 
     submit(&mut app, "/borders on");
-    assert!(app.appearance().panel_borders);
+    assert!(app.appearance().borders.all_on());
     submit(&mut app, "/borders off");
-    assert!(!app.appearance().panel_borders);
+    assert_eq!(app.appearance().borders, PanelBorders::all(false));
     assert_eq!(
         app.take_appearance_change(),
         Some(Appearance {
             mode: ThemeMode::Day,
-            panel_borders: false,
+            borders: PanelBorders::all(false),
             icon_font: false,
         })
     );
+}
+
+#[test]
+fn a_bare_borders_turns_every_panel_on_when_some_are_off() {
+    let mut app = App::new();
+    app.set_panel_border(aura_ui::BorderPanel::Side, false);
+    submit(&mut app, "/borders");
+    assert!(app.appearance().borders.all_on());
 }
 
 #[test]

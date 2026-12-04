@@ -41,8 +41,8 @@ pub(crate) enum RowAction {
     AccountDetails,
     /// Day or night mode
     Night,
-    /// The main panel's border lines
-    PanelBorders,
+    /// One top-level panel's border lines
+    PanelBorder(aura_ui::BorderPanel),
     /// Whether the terminal's font draws Carbon's icons
     IconFont,
     /// Open the model selector

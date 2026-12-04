@@ -119,6 +119,8 @@ pub fn cyber_theme() -> Theme {
         },
         border_style: BorderStyle::Rounded,
         panel_borders: true,
+        borders: aura_ui::PanelBorders::all(true),
+        body_bottom_rule: false,
         show_icons: true,
         animate_spinners: true,
         show_timestamps: true,

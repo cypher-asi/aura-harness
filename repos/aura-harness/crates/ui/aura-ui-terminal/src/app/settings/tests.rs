@@ -86,10 +86,35 @@ fn appearance_rows_flip_night_mode_and_border_lines() {
     assert_eq!(app.appearance().mode, aura_ui::ThemeMode::Day);
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Char(' '));
-    assert!(!app.appearance().panel_borders);
+    assert!(!app.appearance().borders.left);
     // The front end takes the change to redraw with and keep.
     assert!(app.take_appearance_change().is_some());
     assert!(screen(&mut app).contains("day"));
+}
+
+#[test]
+fn each_panel_has_a_border_row_that_flips_only_its_panel() {
+    use aura_ui::{BorderPanel, PanelBorders};
+
+    let (mut app, _rx) = settings_on(SettingsArea::Appearance);
+    let drawn = screen(&mut app);
+    for panel in BorderPanel::ALL {
+        assert!(drawn.contains(panel.label()), "{panel:?} in {drawn}");
+    }
+    press(&mut app, KeyCode::Enter);
+    for panel in BorderPanel::ALL {
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(
+            app.appearance().borders,
+            PanelBorders::all(true).with(panel, false),
+            "{panel:?}"
+        );
+        assert!(app.take_appearance_change().is_some(), "{panel:?} is kept");
+        press(&mut app, KeyCode::Char(' '));
+        assert!(app.appearance().borders.all_on(), "{panel:?} back on");
+        assert!(app.take_appearance_change().is_some());
+    }
 }
 
 #[test]
@@ -98,8 +123,10 @@ fn the_icon_font_row_turns_on_carbons_characters_in_a_terminal() {
     assert!(screen(&mut app).contains("Carbon icon font"));
     assert!(!app.host_icons(), "off by default");
     press(&mut app, KeyCode::Enter);
-    press(&mut app, KeyCode::Down);
-    press(&mut app, KeyCode::Down);
+    // Past the four panels' border rows.
+    for _ in 0..5 {
+        press(&mut app, KeyCode::Down);
+    }
     press(&mut app, KeyCode::Char(' '));
     assert!(app.appearance().icon_font);
     assert!(app.host_icons());

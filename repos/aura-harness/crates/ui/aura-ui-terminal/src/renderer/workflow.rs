@@ -10,6 +10,7 @@
 //! ```
 
 use super::chrome::render_body_block;
+use super::panel_themes::PanelThemes;
 use crate::app::workflow::WorkflowPanel;
 use crate::app::{OpenWorkflow, PanelLink};
 use crate::canvas::term::{self, subtitle, title};
@@ -24,13 +25,13 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
 /// Draw the open workflow: the agents panel as ever, its canvas in the
-/// chat column and its panel in the whole right column. Returns where
-/// the canvas was drawn.
+/// chat column and its panel in the whole right column, each with its
+/// panel's theme. Returns where the canvas was drawn.
 pub(super) fn render_workflow_screen(
     frame: &mut Frame,
     (swarm, chat, right): (Option<Rect>, Rect, Option<Rect>),
     app: &mut App,
-    theme: &Theme,
+    themes: &PanelThemes,
 ) -> Rect {
     let areas = crate::app::PanelAreas {
         swarm,
@@ -40,11 +41,11 @@ pub(super) fn render_workflow_screen(
     };
     app.set_panel_areas(areas);
     if let Some(swarm) = swarm {
-        super::agents::render_agents_panel(frame, swarm, app, theme);
+        super::agents::render_agents_panel(frame, swarm, app, &themes.left);
     }
-    render_workflow_canvas(frame, chat, app, theme);
+    render_workflow_canvas(frame, chat, app, &themes.main);
     if let Some(right) = right {
-        render_workflow_panel(frame, right, app, theme);
+        render_workflow_panel(frame, right, app, &themes.side);
     }
     chat
 }
