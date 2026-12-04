@@ -105,6 +105,19 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   button shows the check at once, and the tick reverts it after
   `COPIED_FLASH`. A button something is drawn over is dropped, so a menu
   takes the click.
+- **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
+  the menu a button opens to pick one of a few choices. It is the
+  standard menu, one row a choice, the current one with `  current`
+  beside its label and highlighted; it opens from the button's first
+  cell (`Dropdown::anchor`), below it or above when there is no room,
+  as in the footer. `Dropdown::pick` gives the choice to switch to, and
+  nothing for the current one, which only closes the menu. The app side
+  is `ui/aura-ui-terminal/src/app/dropdown.rs`: `App::open_dropdown`
+  opens one through the app's one context menu, so it closes on a pick,
+  Escape, any other key or a press outside as every menu does, and a
+  pick runs `App::run_dropdown` for its `DropdownKind`. A new dropdown
+  adds a kind and its arm there. The footer's approval level is the
+  first.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these.
@@ -298,6 +311,17 @@ These were open questions, settled here. Change them here first.
   small icon button's square does, so every fill in a mixed row has the
   same gap. Every text button on the grid takes it (drawer `+N more` and
   `less`, QUEUE and HOST actions, labelled copy buttons, `→ Send Now`).
+- The footer's approval level (`YOLO`, `ASK`, `STRICT`) is a text button
+  lit as the placement switch and the context ring: its label and a
+  column either side. A click opens its dropdown, which lists the three
+  approval levels only. The permission mode (agent, plan, read-only,
+  debug) is a footer part of its own and is not in it.
+- The approval dropdown's rows read as the button does, `YOLO`, `ASK`
+  and `STRICT`, with `current` beside the level in force, as the
+  placement menu marks where an agent runs. The levels' descriptions
+  stay in `/approval`, so the menu stays narrow. The button's label
+  changes once the switch is recorded (`UiCommand::SetApproval`), as
+  after `/approval` and Shift+Tab.
 - Stop is an icon alone, `■`, a small icon button of three columns like
   the attach `+`, in the failure red.
 - The chat panel's view header titles (`renderer/detail/`: a process's
@@ -412,6 +436,8 @@ panels are under the other sections.
   `project_info.rs`), `ui/aura-ui-widgets/src/components/modal/`
   (`choice_line`): choice buttons go to `Button` Large, and headings in
   capitals to `heading_text`.
+- Done: a button that picks one of a few choices opens a `Dropdown`
+  (the footer's approval level).
 - `renderer/context_menu.rs`, `renderer/slash_menu.rs`,
   `renderer/mention_menu.rs`, `ui/aura-ui-widgets/src/components/menu/`:
   check the row columns against `NAME_COLUMN`.
