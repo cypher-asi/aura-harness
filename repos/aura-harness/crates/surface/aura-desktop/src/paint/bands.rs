@@ -178,10 +178,13 @@ impl TallRows {
 
 /// Whether `band`'s rows are painted a grid row tall, as a document's
 /// are, so nothing in it is stretched. A document pulled out to a border
-/// stroke is not: its rows share that taller span.
+/// stroke is not: its rows share that taller span. Nor is a led band.
 fn is_flat(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize) -> bool {
     let pitch = pitch::RowPitch::of(metrics, band, cells, cols);
-    (pitch.line - metrics.cell.height).abs() < 0.5 && pitch.rise < 0.5 && pitch.drop < 0.5
+    (pitch.line - metrics.cell.height).abs() < 0.5
+        && pitch.lead < 0.5
+        && pitch.rise < 0.5
+        && pitch.drop < 0.5
 }
 
 /// The cells and content-face columns of `row` that the piece `columns`,

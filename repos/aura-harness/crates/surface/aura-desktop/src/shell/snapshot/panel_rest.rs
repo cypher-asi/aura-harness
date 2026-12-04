@@ -1,6 +1,6 @@
 //! INBOX, REPO, TASKS and QUEUE paint from their views exactly as from
 //! the grid: a mail row, the repo's list under its strip, a task whose
-//! title wraps with its detail under it, and a queue's document over its
+//! title wraps with its detail under it, and a queue's target row leading its
 //! four-row entries. A heading's count shows in the window where the
 //! terminal draws it.
 
@@ -260,4 +260,73 @@ fn heading_counts_show_in_the_window_as_in_the_terminal() {
     let group = shown_from(&h, "COMPANIES");
     assert!(group.ends_with(" 2"), "{group:?}");
     same_both_ways("rest-heading-counts", &mut h);
+}
+
+/// QUEUE open on a queue into `main` with one merge, landed on a
+/// Tuesday.
+fn one_merge_queue() -> Stage {
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    h.apply([UiCommand::Channel(ChannelCommand::SetMergeQueue {
+        channel_id: "c1".into(),
+        queue: MergeQueueView {
+            target: "main".into(),
+            entries: vec![MergeEntryView {
+                id: "q1".into(),
+                branch: "fix-parser".into(),
+                state: aura_ui::events::MergeStateView::Merged,
+                queued_at: "2025-11-11T12:00:00Z".into(),
+                ..MergeEntryView::default()
+            }],
+            ..MergeQueueView::default()
+        },
+    })]);
+    open(&mut h, QUEUE);
+    h
+}
+
+#[test]
+fn queue_target_row_is_a_list_row_tall_with_the_first_day_under_it() {
+    use super::panel_docs::{find_text, point_of};
+    use aura_ui::events::UiEvent;
+    use aura_ui::icon::Icon;
+    use winit::event::MouseButton;
+    let mut h = one_merge_queue();
+    let (x, y) = find_text(&h, "Merges into main").expect("the target's row");
+    let (_, day_y) = find_text(&h, &day(true, "TUESDAY")).expect("the first day");
+    assert_eq!(day_y, y + 1, "the first day on the next row");
+    let (col, row) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    let tui = &h.shell.tabs.front().tui;
+    let band = (tui.list_bands().iter())
+        .find(|band| band.rows.start == row && band.columns.contains(&col))
+        .expect("the target's row leads a band");
+    let lead = h.shell.metrics.list_pitch().tall(1);
+    assert_eq!(band.lead, lead, "a single-line list row's height");
+    let grid = (h.shell.cells.as_slice(), usize::from(h.shell.cols));
+    let (top, bottom) = crate::paint::band_row_span(band, h.shell.metrics, grid, 0);
+    assert!(
+        (bottom - top - f32::from(lead)).abs() < 0.01,
+        "{top}..{bottom}"
+    );
+    let (day_top, _) = crate::paint::band_row_span(band, h.shell.metrics, grid, 1);
+    assert!(
+        (day_top - bottom).abs() < 0.01,
+        "the first day starts at its bottom"
+    );
+    same_both_ways("rest-queue-target", &mut h);
+
+    // Its hold button, an icon at its right end, holds the queue.
+    while h.events.try_recv().is_ok() {}
+    h.shell.pointer_moved(point_of(&h, Icon::Pause.hosted()));
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    let sent: Vec<UiEvent> = std::iter::from_fn(|| h.events.try_recv().ok()).collect();
+    assert!(
+        sent.iter().any(|event| matches!(
+            event,
+            UiEvent::QueueAction { action, id: None, .. } if action == "hold"
+        )),
+        "{sent:?}"
+    );
 }

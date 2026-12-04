@@ -1,13 +1,13 @@
-//! QUEUE's buttons: what can be done to the queue (hold or resume it,
-//! clear its history), to an entry in its detail (queue it again, run it
-//! next, cancel it), and `← QUEUE` back to the list. Each is a small
-//! [`Button`] on a line of its own, its label in the column the
-//! document's facts and items start in, lit while the pointer is on it.
-//! Only the button's own columns take the pointer (see `doc_links`).
+//! The buttons of QUEUE's documents: what can be done to an entry in its
+//! detail (queue it again, run it next, cancel it), and `← QUEUE` back to
+//! the list. Each is a small [`Button`] on a line of its own, its label
+//! in the column the document's facts and items start in, lit while the
+//! pointer is on it. Only the button's own columns take the pointer (see
+//! `doc_links`). The queue's own buttons, hold, resume and clear, are
+//! icons on the target's row (see `target`).
 //!
 //! ```text
-//!   Held by the user
-//!   Resume the queue
+//!   requeue
 //! ```
 
 use super::Marks;

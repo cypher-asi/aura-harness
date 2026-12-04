@@ -5,6 +5,12 @@
 //! lines. A band that starts under a panel's top border and ends on its
 //! bottom border runs from stroke to stroke: the stroke sits in the
 //! middle of its cell, half a cell outside the interior.
+//!
+//! A led band ([`ListBand::lead`]) paints its first row at the lead's own
+//! height, never stretched, and its other drawn rows share what is left:
+//! a list's single-line head row over items of another height, the first
+//! item starting right under it. A band with no lead is placed exactly as
+//! before.
 
 use crate::grid::Metrics;
 use aura_ui_terminal::ListBand;
@@ -19,10 +25,12 @@ use ratatui::buffer::Cell;
 pub(super) struct RowPitch {
     /// A grid row's height
     pub grid: f32,
-    /// A drawn row's height
+    /// A drawn row's height, the lead's aside
     pub line: f32,
-    /// How many of the band's rows are drawn at `line`
+    /// How many of the band's rows are drawn, the lead's included
     pub shown: u16,
+    /// The first drawn row's height in a led band, else `0`
+    pub lead: f32,
     /// How far above the band's first grid row the block starts
     pub rise: f32,
     /// How far below the band's last grid row the block ends
@@ -39,10 +47,12 @@ impl RowPitch {
         let (rise, drop) = inset(band, cells, cols, grid);
         let span = f32::from(rows) * grid + rise + drop;
         let shown = band.shown;
+        let lead = if shown > 0 { f32::from(band.lead) } else { 0.0 };
+        let rest = shown - u16::from(lead > 0.0);
         let nominal = f32::from(band.tall);
-        let drawn = f32::from(shown) * nominal;
-        let line = if shown > 0 && drawn + 0.5 < span {
-            span / f32::from(shown)
+        let drawn = lead + f32::from(rest) * nominal;
+        let line = if rest > 0 && drawn + 0.5 < span {
+            (span - lead) / f32::from(rest)
         } else {
             nominal
         };
@@ -50,6 +60,7 @@ impl RowPitch {
             grid,
             line,
             shown,
+            lead,
             rise,
             drop,
         }
@@ -58,22 +69,38 @@ impl RowPitch {
     /// The top of the band's row `k`, below the band's first grid row.
     /// The first drawn row starts `rise` above that row.
     pub(super) fn top(self, k: u16) -> f32 {
-        if k < self.shown {
-            -self.rise + f32::from(k) * self.line
-        } else {
-            -self.rise + f32::from(self.shown) * self.line + f32::from(k - self.shown) * self.grid
+        let led = self.led();
+        if k < led {
+            return -self.rise;
         }
+        let start = -self.rise + self.lead;
+        let (k, rest) = (k - led, self.shown - led);
+        if k < rest {
+            start + f32::from(k) * self.line
+        } else {
+            start + f32::from(rest) * self.line + f32::from(k - rest) * self.grid
+        }
+    }
+
+    /// Rows the lead takes: one in a led band, else none.
+    fn led(self) -> u16 {
+        u16::from(self.lead > 0.0)
     }
 
     /// The band's row at `into` pixels below the painted block's top.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub(super) fn row_at(self, into: f32) -> u16 {
-        if self.line <= 0.0 {
+        let led = self.led();
+        if led > 0 && into < self.lead {
             return 0;
         }
-        let stretched = f32::from(self.shown) * self.line;
+        let (into, rest) = (into - self.lead, self.shown - led);
+        if self.line <= 0.0 {
+            return led;
+        }
+        let stretched = f32::from(rest) * self.line;
         if into < stretched {
-            (into / self.line).floor() as u16
+            led + (into / self.line).floor() as u16
         } else if self.grid <= 0.0 {
             self.shown
         } else {

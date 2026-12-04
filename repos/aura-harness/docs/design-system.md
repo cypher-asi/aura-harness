@@ -58,6 +58,13 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `fold_chevron` is its chevron for an item row that folds.
 - **`list_row`** and friends (`list_row.rs`): every item row, with the
   icon column and name column above.
+- **Led band** (`aura-ui-terminal` `App::list_items_led`,
+  `ListBand::lead`): a list headed by one single-line row over items of
+  another height, as QUEUE's `Merges into main` over its four-row
+  entries. Head and items are one band; at a taller pitch the head is
+  painted `ListPitch::tall(1)` (27 px at the default font) and the first
+  item starts at its bottom, the other rows sharing the rest. A band
+  without a lead is painted as before.
 - **`IconView`** (`icon_view.rs`): an `Icon` at `IconSize::Small` or
   `Large`, padded to its columns, the hosted private-use character where
   the front end draws icons.

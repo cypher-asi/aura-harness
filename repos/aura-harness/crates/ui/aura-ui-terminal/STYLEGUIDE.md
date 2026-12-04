@@ -738,16 +738,34 @@ What the rows are depends on what the tab shows:
   chevron there, and a subagent the line from the member that spawned
   it.
 - **A channel's QUEUE** lists every merge, the one that changed last
-  (queued, started or finished) first, as `queue_status` does, under a
-  `Merges into main` row, an item of its own one-row list (a list row's
-  height, face and icon column, the name in the entries' title column),
-  then the `BROKEN` section when the target fails its own checks, and the
-  hold (`Held by
-  …`, then `Hold the queue` or `Resume the queue` as a link), then the
-  history (`History cleared by …` after a clear, and `Clear the history`
-  as a link while there are finished merges; it asks `y` to confirm),
-  each on a line of its own. The merges are under day headings (see
-  **Channel panel day headings**). Each merge is one list item of four
+  (queued, started or finished) first, as `queue_status` does, under
+  one `Merges into main` row with the first day's heading right under it
+  (see **Channel panel day headings**); nothing sits between them.
+  Decided: the row is the queue's head and carries its state and actions.
+  - **The row** is a shared `ListItem`, a list row's face, inset and icon
+    column, its name in the entries' title column. Its muted detail says
+    `held by <who>` while the queue is held, then why the target is
+    broken, joined with ` · ` and cut with `…`.
+  - **Broken:** when the queue found the target failing its own checks,
+    the icon column holds `StatusDot::Failed` (red `●`) and `broken` in
+    `error` stands before the buttons. In a panel too narrow for it,
+    `broken` gives way to the name and the red dot alone says so; the
+    entry's detail has `BROKEN` and the reason in full.
+  - **Buttons** at its right end, flush with the border, small icon-only
+    `Button`s (the desktop draws each as the `icon_button_side` square):
+    `Icon::Pause` (`⏸`) holds the queue, `Icon::Play` (`▶`) resumes a
+    held one, and `Icon::TrashCan` (`⌫`), shown only while there are
+    finished merges, clears the history (it asks `y` to confirm). Each
+    is a QUEUE link on its own columns, lit under the pointer.
+  - **Height:** the row leads the entries' band (`App::list_items_led`,
+    `ListBand::lead`): on the desktop it is painted a single-line list
+    row tall (27 px at the default font) and the first day's heading
+    starts at its bottom. A terminal draws it on its own row, the day on
+    the next.
+  - **Empty:** with no merge it leads one plain list, the last clear
+    (`History cleared by …`, shown only here) and where merges come from,
+    muted in the names' column. Without a known target, the note alone.
+  The merges are under day headings. Each merge is one list item of four
   rows (`QUEUE_ROWS`), drawn like MEMBERS:
   - **Row 1** is a `list_row`: the shared `StatusDot` in the icon
     column (`Waiting` queued, `Busy` testing, alone or in a batch,

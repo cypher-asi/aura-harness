@@ -266,6 +266,7 @@ fn same_bands(
                     band.rows.clone(),
                     band.shown,
                     band.tall,
+                    band.lead,
                 )
             })
             .collect::<Vec<_>>()
