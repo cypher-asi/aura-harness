@@ -17,8 +17,15 @@ impl App {
 
     /// Check if the API is active.
     #[must_use]
-    pub const fn api_active(&self) -> bool {
-        self.account.api_active
+    pub fn api_active(&self) -> bool {
+        self.account.api_active == Some(true)
+    }
+
+    /// Whether the API server has reported that it is down: false before
+    /// its first report, so the status line raises no alarm at start.
+    #[must_use]
+    pub fn api_down(&self) -> bool {
+        self.account.api_active == Some(false)
     }
 
     /// The Postgres sync's line while its database is offline.

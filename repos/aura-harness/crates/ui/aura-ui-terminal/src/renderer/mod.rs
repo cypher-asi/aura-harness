@@ -79,7 +79,6 @@ mod members_bench;
 mod tests;
 
 pub(crate) use crate::components::format_ago;
-pub use app_header::header_status_spans;
 pub(crate) use chat_lines::doc::DocBuilder;
 pub(crate) use chat_lines::senders::{Names, YOU};
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
@@ -93,10 +92,9 @@ use columns::{columns, split_right_column};
 use panel_themes::PanelThemes;
 
 use crate::components::syntax;
-use crate::mode_command::ApprovalLevel;
 use crate::{app::PanelAreas, App, Theme};
 use ratatui::{
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span},
     widgets::Paragraph,

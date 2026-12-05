@@ -394,7 +394,7 @@ pub(super) struct WriteSlot<'a> {
     pub(super) hub: &'a AgentHub,
     /// Its claim on the workspace; `None` for a subtask of one that holds
     /// a slot, or when the wait was cancelled
-    pub(super) claim: Option<write_claims::Claim<'a>>,
+    pub(super) claim: Option<write_claims::Claim>,
     /// Agents working in the slot, whose own write subtasks need not wait
     pub(super) holders: Vec<AgentId>,
 }
