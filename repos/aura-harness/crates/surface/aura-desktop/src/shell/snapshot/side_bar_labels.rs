@@ -1,7 +1,7 @@
 //! The side panel's bar shows every label in full at the sizes the
 //! window is commonly opened at: FILES, REPO, TRACE and TASKS, then
 //! PROCESSES' pulse and HOST's computer as icon tabs; with a channel open,
-//! MEMBERS, INFO, QUEUE, TASKS and HISTORY.
+//! MEMBERS, QUEUE, TASKS, INFO and HISTORY.
 
 use super::gaps::WINDOWS;
 use super::panel_rest::open_channel;
@@ -40,7 +40,7 @@ fn a_channels_side_bar_shows_its_labels_in_full_at_common_window_sizes() {
         let mut h = window(size);
         open_channel(&mut h);
         let (labels, icons) = side_bar(&mut h);
-        let wanted = ["MEMBERS", "INFO", "QUEUE", "TASKS", "HISTORY"];
+        let wanted = ["MEMBERS", "QUEUE", "TASKS", "INFO", "HISTORY"];
         assert_eq!(labels, wanted, "{size:?}");
         assert!(icons.is_empty(), "{size:?}: {icons:?}");
     }

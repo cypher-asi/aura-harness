@@ -371,11 +371,21 @@ pub(in crate::renderer) fn spawn_guides_below(
     index: usize,
     top: usize,
 ) -> String {
-    let depth = agents[index].depth;
+    tree_guides(&|at| agents[at].depth, (agents.len(), index), top)
+}
+
+/// [`spawn_guides_below`] for any tree drawn as a list: `depth_of` is how
+/// deep row `at` of the `len` rows is, and `index` the row the guides
+/// lead to.
+pub(in crate::renderer) fn tree_guides(
+    depth_of: &dyn Fn(usize) -> usize,
+    (len, index): (usize, usize),
+    top: usize,
+) -> String {
+    let depth = depth_of(index);
     let continues = |level: usize| {
-        agents[index + 1..]
-            .iter()
-            .map(|agent| agent.depth)
+        (index + 1..len)
+            .map(depth_of)
             .take_while(|&depth| depth >= level)
             .any(|depth| depth == level)
     };

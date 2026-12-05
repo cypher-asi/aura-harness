@@ -99,11 +99,17 @@ fn menu_line<'a>(
 }
 
 /// Render the slash menu across the full width of `chat`, bottom-aligned
-/// with it. Draws nothing while the menu is closed.
-pub(super) fn render_slash_menu(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
+/// with it. Draws nothing while the menu is closed. Returns where it was
+/// drawn.
+pub(super) fn render_slash_menu(
+    frame: &mut Frame,
+    chat: Rect,
+    app: &App,
+    theme: &Theme,
+) -> Option<Rect> {
     let (title, hint, rows) = menu_rows(app);
     if rows.is_empty() || chat.height < 3 {
-        return;
+        return None;
     }
     let height = u16::try_from(rows.len().min(MAX_ROWS))
         .unwrap_or(u16::MAX)
@@ -131,4 +137,5 @@ pub(super) fn render_slash_menu(frame: &mut Frame, chat: Rect, app: &App, theme:
     let block = popup_block(Some(title), Some(hint), theme);
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(lines).block(block), area);
+    Some(area)
 }

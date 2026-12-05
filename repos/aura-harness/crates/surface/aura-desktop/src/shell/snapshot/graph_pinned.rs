@@ -19,7 +19,7 @@ use aura_ui_terminal::{ChatTab, PaneSplits, PaneTab};
 use winit::keyboard::NamedKey;
 
 /// The hash of every state's quads, as the graph drew them on main
-/// before the canvas was shared with the SWARM tab.
+/// before its canvas became a shared component.
 const PINNED: u64 = 18_422_789_586_050_612_263;
 
 /// FNV-1a over the bytes of what each quad draws.
@@ -46,7 +46,7 @@ fn hash_quads(hash: &mut u64, quads: &[Quad]) {
 fn canvas_quads(h: &mut Stage) -> Layers {
     h.shell.frame(h.now);
     let shell = &h.shell;
-    let canvas = canvas_of(shell.tabs.front(), (&shell.tui_theme, shell.palette), h.now)
+    let canvas = canvas_of(shell.tabs.front(), (&shell.tui_theme, shell.palette))
         .expect("the canvas is on screen");
     let mut out = Layers::default();
     crate::text::with(|text| {

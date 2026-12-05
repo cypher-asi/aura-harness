@@ -8,6 +8,7 @@ fn item(kind: HistoryKind, text: &str, at_ms: u64) -> HistoryItem {
         text: text.to_string(),
         summary: None,
         at_ms,
+        landed: None,
     }
 }
 

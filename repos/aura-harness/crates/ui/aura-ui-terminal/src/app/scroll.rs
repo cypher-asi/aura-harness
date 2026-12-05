@@ -116,7 +116,7 @@ impl App {
         if self.flow.is_open() {
             self.scroll_flow(MouseEventKind::ScrollUp, KeyModifiers::NONE, lines);
         } else if self.swarm.is_open() {
-            self.swarm.pan_by(0.0, -super::flow::cells(lines));
+            self.swarm.scroll_by(delta);
         } else if self.bench_draws_center() {
             self.bench.scroll_by(delta);
         } else if self.log.is_open() && self.detail.view.is_none() {
@@ -132,7 +132,7 @@ impl App {
         if self.flow.is_open() {
             self.scroll_flow(MouseEventKind::ScrollDown, KeyModifiers::NONE, lines);
         } else if self.swarm.is_open() {
-            self.swarm.pan_by(0.0, super::flow::cells(lines));
+            self.swarm.scroll_by(delta);
         } else if self.bench_draws_center() {
             self.bench.scroll_by(delta);
         } else if self.log.is_open() && self.detail.view.is_none() {
