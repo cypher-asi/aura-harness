@@ -167,6 +167,8 @@ pub struct PanelAreas {
     pub(crate) scrollbar: Option<scrollbar::ScrollbarArea>,
     /// The rows of the Chat column the input box takes
     pub(crate) input_slot: Option<super::input_slot::InputSlot>,
+    /// The status line under the input, as last drawn
+    pub status_line: Option<Rect>,
 }
 
 /// The tab of the header bar drawn at `bar` under a screen cell, laid out
