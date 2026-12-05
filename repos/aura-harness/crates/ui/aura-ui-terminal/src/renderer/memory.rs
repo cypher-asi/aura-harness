@@ -68,7 +68,8 @@ pub(super) fn render_memory(
             visible: body.visible(),
             first,
         };
-        body.draw(frame, &shown, view, theme);
+        let tab = PaneTab::Records(RecordsTab::Memory);
+        body.draw_tab(frame, app, (tab, &shown), view, theme);
         return;
     }
     if app.memories().is_empty() {

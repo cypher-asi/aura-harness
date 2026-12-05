@@ -93,7 +93,7 @@ impl AuthManager {
             .collect()
     }
 
-    fn plan_links(&self, owner: &Owner) -> Vec<LinkedAccount> {
+    pub(super) fn plan_links(&self, owner: &Owner) -> Vec<LinkedAccount> {
         self.vault
             .links_for(owner)
             .into_iter()
@@ -219,47 +219,6 @@ impl AuthManager {
         self.refresh_early(adapter.as_ref(), link, &tokens).await
     }
 
-    /// The provider refused the access token `owner`'s `provider` link
-    /// holds now, as revoked or invalid (a 401): refresh it on its next
-    /// use instead of sending it again. A refresh that fails for good
-    /// marks the link for a new sign-in, so the user is told plainly.
-    pub fn reject_access_token(&self, owner: &Owner, provider: ProviderKind) {
-        if let Some(link) = self.vault.link(owner, provider) {
-            self.reject_link_token(&link);
-        }
-    }
-
-    /// [`Self::reject_access_token`] for this manager's own user, on every
-    /// plan account they have linked: for a refusal that doesn't say
-    /// whose plan.
-    pub fn reject_access_tokens(&self) {
-        for link in self.links() {
-            if link.provider.allows_several() {
-                self.reject_link_token(&link);
-            }
-        }
-    }
-
-    fn reject_link_token(&self, link: &LinkedAccount) {
-        let Ok(tokens) = self.stored_tokens(link) else {
-            return;
-        };
-        warn!(provider = %link.provider, account = %link.label, "The provider refused the access token; it is refreshed on its next use");
-        self.rejected
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(link.id.clone(), token_hash(&tokens));
-    }
-
-    /// Whether `tokens` hold the access token refused for `link_id`.
-    fn is_rejected(&self, link_id: &str, tokens: &OAuthTokens) -> bool {
-        self.rejected
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(link_id)
-            .is_some_and(|&hash| hash == token_hash(tokens))
-    }
-
     fn may_refresh_early(&self, link_id: &str) -> bool {
         self.early_failed
             .lock()
@@ -358,6 +317,7 @@ impl AuthManager {
         link.plan_enabled = grant.plan_enabled;
         link.token_tail = aura_core_auth::token_tail(&grant.tokens.access_token);
         self.vault.update_link(&link).map_err(ProviderError::from)?;
+        self.note_renewal();
         if !grant.plan_enabled {
             return Err(ProviderError::ReauthRequired(format!(
                 "{} plan usage is no longer enabled",
@@ -393,17 +353,9 @@ impl CredentialResolver for AuthManager {
             .await
     }
 
-    fn refused(&self, account: &str) {
+    fn refused(&self, account: &str, bearer: &str) {
         if let Some(link) = self.vault.link_by_id(&self.owner(), account) {
-            self.reject_link_token(&link);
+            self.reject_bearer(&link, bearer);
         }
     }
-}
-
-/// A hash of `tokens`' access token, to know it again without keeping it.
-fn token_hash(tokens: &OAuthTokens) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    tokens.access_token.hash(&mut hasher);
-    hasher.finish()
 }

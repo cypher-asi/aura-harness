@@ -266,11 +266,11 @@ impl App {
         }
     }
 
-    /// Scroll QUEUE `delta` as the wheel does: the list an entry a notch,
+    /// Scroll QUEUE `delta` entries or day headings, as the wheel does,
     /// leaving the highlight where it is.
     pub(in crate::app) fn wheel_channel_queue(&mut self, delta: isize) {
         let scroll = self.channels.queue.scroll;
-        let scroll = self.wheel_list(WheelList::ChannelQueue, scroll, delta.signum());
+        let scroll = self.wheel_list(WheelList::ChannelQueue, scroll, delta);
         self.channels.queue.scroll = scroll;
     }
 

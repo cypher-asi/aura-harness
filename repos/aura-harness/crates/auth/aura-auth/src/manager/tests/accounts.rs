@@ -116,7 +116,7 @@ async fn a_refused_account_token_is_refreshed_before_it_is_sent_again() {
     let (_dir, manager, sub) = two_accounts();
     link_account(&manager, &sub, "s-a", "a@x.com").await;
     let b = link_account(&manager, &sub, "s-b", "b@x.com").await;
-    manager.refused(&b.id);
+    manager.refused(&b.id, "access-b@x.com");
     let signed = manager
         .account_credential(ProviderKind::Claude, &b.id)
         .await
