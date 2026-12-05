@@ -17,6 +17,8 @@ const GREEN: (u8, u8, u8) = (0, 160, 0);
 const BLUE: (u8, u8, u8) = (0, 0, 200);
 const RED: (u8, u8, u8) = (200, 0, 0);
 
+mod both_sides;
+
 fn with_view<R>(
     buffer: &Buffer,
     bands: &[ListBand],
@@ -92,6 +94,7 @@ fn fold_of<'a>(was: &'a [Option<u16>], gone: &'a [(u16, Quad)], at: f32) -> Fold
         gone,
         was_tops: &[],
         notice: None,
+        opens: true,
         at,
         motion: aura_ui::design::FoldMotion::starting(std::time::Instant::now()),
     }
