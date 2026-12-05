@@ -1,14 +1,18 @@
 //! The agents panel's WORKFLOWS tab: the search row, whose `+` makes a
 //! new workflow, then every workflow whose name holds what is typed in
-//! it, on two rows, as MEMBERS draws its members.
+//! it, on two rows, as MEMBERS draws its members: its name with how many
+//! steps it has at the right, and how its last run went under it.
 //!
 //! ```text
 //! ⌕  Search workflows                             +
-//! ●  nightly-build  schedule · every 1h   next 14:00
-//!    last run ok · 5 minutes ago · 7 nodes
-//! ○  deploy-hook    webhook                        —
-//!    never run · 3 nodes
+//! ●  nightly-build                           7 nodes
+//!    last run ok · 5 minutes ago
+//! ○  deploy-hook                             3 nodes
+//!    never run
 //! ```
+//!
+//! What starts a workflow and when it runs next are the main area's to
+//! say, in its title and opening view, not the list's.
 //!
 //! The dot is the shared [`StatusDot`]: `Busy` while a run is under way,
 //! `Off` (hollow) when disabled, `Failed` when its last run failed, else
@@ -106,8 +110,8 @@ pub(crate) fn workflow_dot(row: &WorkflowView) -> StatusDot {
     }
 }
 
-/// A workflow: its dot, name, what starts it and when it runs next; then,
-/// muted, how its last run went and how many steps it has.
+/// A workflow: its dot, name and how many steps it has at the right end;
+/// then, muted, how its last run went.
 fn workflow_item(
     row: &WorkflowView,
     state: CellState,
@@ -117,14 +121,21 @@ fn workflow_item(
     let dot = workflow_dot(row);
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
     ListItem {
-        detail: Some(ignition_text(row)),
-        end: Some(RowEnd::Text(next_run_text(row, now))),
+        end: Some(RowEnd::Text(nodes_text(row))),
         second: Some(SecondRow {
             guides: String::new(),
             text: last_run_text(row, now),
             color: theme.colors.muted,
         }),
         ..ListItem::new(state, icon, row.name.clone())
+    }
+}
+
+/// `7 nodes`, or `1 node`.
+pub(crate) fn nodes_text(row: &WorkflowView) -> String {
+    match row.nodes {
+        1 => "1 node".to_string(),
+        n => format!("{n} nodes"),
     }
 }
 
@@ -150,12 +161,8 @@ pub(crate) fn next_run_text(row: &WorkflowView, now: &DateTime<Local>) -> String
     }
 }
 
-/// `last run ok · 5 minutes ago · 7 nodes`, or `never run · 7 nodes`.
+/// `last run ok · 5 minutes ago`, or `never run`.
 pub(crate) fn last_run_text(row: &WorkflowView, now: &DateTime<Local>) -> String {
-    let nodes = match row.nodes {
-        1 => "1 node".to_string(),
-        n => format!("{n} nodes"),
-    };
     let last = row.last_run.and_then(|run| {
         let at = local_time(run.at_ms)?;
         Some(format!(
@@ -164,10 +171,7 @@ pub(crate) fn last_run_text(row: &WorkflowView, now: &DateTime<Local>) -> String
             relative_time(&at, now)
         ))
     });
-    match last {
-        Some(last) => format!("{last} · {nodes}"),
-        None => format!("never run · {nodes}"),
-    }
+    last.unwrap_or_else(|| "never run".to_string())
 }
 
 fn local_time(ms: u64) -> Option<DateTime<Local>> {

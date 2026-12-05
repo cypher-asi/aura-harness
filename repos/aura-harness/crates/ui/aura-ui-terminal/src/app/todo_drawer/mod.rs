@@ -14,11 +14,15 @@
 //! opens the drawer.
 //!
 //! The drawer lists only the items still open. The closed ones (done and
-//! cancelled) sit under its "Finished to-dos" row, folded by default: a
-//! click on that row, `Alt+H` or `/todos history` opens or folds it. An
-//! opened history starts the drawer at its row, so the closed items show
-//! however many are still open, and the wheel over the drawer's rows
-//! scrolls them; elsewhere the wheel is the chat's.
+//! cancelled) and the merges that ended sit under its "Finished to-dos"
+//! row, folded by default: a click on that row, `Alt+H` or `/todos
+//! history` opens or folds it, whichever of them it holds. An opened
+//! history starts the drawer at its row, so what it holds shows however
+//! many items and merges are still open.
+//!
+//! Whenever the drawer leaves entries out, the wheel over its rows and
+//! `Alt+PgUp`/`PgDn` scroll them ([`scroll`]); elsewhere the wheel is the
+//! chat's.
 //!
 //! Past its first view, a left press on `+N more` (or `Alt+M`) loads the
 //! next [`paging::TODO_PAGE`] items still open, for the agent on screen,
@@ -90,9 +94,14 @@ pub(crate) struct TodoDrawer {
     history_row: Option<Rect>,
     /// Whether the pointer is on the history row
     history_hovered: bool,
-    /// First entry shown while the history is open: the history row when
-    /// it opens, then wherever the wheel moves it
+    /// First entry shown while the history is open or the drawer was
+    /// scrolled: the history row when it opens, then wherever the wheel
+    /// moves it
     history_scroll: usize,
+    /// The agent whose list the wheel or `Alt+PgUp`/`PgDn` scrolled out
+    /// of the picked default view: its drawer is then a window from
+    /// `history_scroll` until it goes back to that view
+    scrolled: Option<String>,
     /// Where the rows the wheel scrolls were drawn in the last frame;
     /// `None` while they all fit or the history is folded
     scroll_rows: Option<Rect>,
@@ -250,25 +259,48 @@ impl App {
         self.todo_drawer.history_open
     }
 
-    /// Open or fold the history of closed items (`Alt+H`, `/todos
-    /// history`, a click on its row). Returns whether there was one. An
-    /// opened history starts at its own row, so its items show at once.
+    /// Open or fold the history of closed items and ended merges
+    /// (`Alt+H`, `/todos history`, a click on its row). Returns whether
+    /// there was one. An opened history starts at its own row, so what
+    /// it holds shows at once.
     pub(crate) fn toggle_todo_history(&mut self) -> bool {
-        if !self.hud.todos.iter().any(|todo| todo.state.is_closed()) {
+        if !self.has_todo_history() {
             return false;
         }
-        let drawer = &mut self.todo_drawer;
-        drawer.history_open = !drawer.history_open;
-        drawer.history_scroll = if drawer.history_open {
-            self.hud
-                .todos
-                .iter()
-                .filter(|t| !t.state.is_closed())
-                .count()
+        self.todo_drawer.history_open = !self.todo_drawer.history_open;
+        self.todo_drawer.scrolled = None;
+        self.todo_drawer.history_scroll = if self.todo_drawer.history_open {
+            self.todo_history_row_index()
         } else {
             0
         };
         true
+    }
+
+    /// Whether the drawer has a history row: a closed item or an ended
+    /// merge to list under it, as the renderer draws it.
+    fn has_todo_history(&self) -> bool {
+        self.hud.todos.iter().any(|todo| todo.state.is_closed())
+            || self.todo_merges().into_iter().any(|m| !merge_is_open(m))
+    }
+
+    /// Where the history row is among the drawer's entries: after the
+    /// items still open (those loaded, once pages are) and the merges
+    /// still open.
+    pub(in crate::app) fn todo_history_row_index(&self) -> usize {
+        let open = self
+            .hud
+            .todos
+            .iter()
+            .filter(|t| !t.state.is_closed())
+            .count();
+        let listed = self.todo_loaded().map_or(open, |loaded| open.min(loaded));
+        listed
+            + self
+                .todo_merges()
+                .into_iter()
+                .filter(|m| merge_is_open(m))
+                .count()
     }
 
     /// First entry the drawer shows while its history is open.
@@ -431,15 +463,7 @@ impl App {
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
                 if super::contains(self.todo_drawer.scroll_rows, column, row) =>
             {
-                // The selection would sit on rows scrolled under it.
-                self.clear_docked_selection();
-                let scroll = &mut self.todo_drawer.history_scroll;
-                *scroll = if kind == MouseEventKind::ScrollUp {
-                    scroll.saturating_sub(1)
-                } else {
-                    scroll.saturating_add(1)
-                };
-                true
+                self.scroll_todo_drawer(kind == MouseEventKind::ScrollDown, 1)
             }
             MouseEventKind::Moved | MouseEventKind::Up(_) => {
                 self.hover_todo_drawer(on_header, column, row);
@@ -455,3 +479,4 @@ mod maximize;
 mod merges;
 mod paging;
 mod press;
+mod scroll;

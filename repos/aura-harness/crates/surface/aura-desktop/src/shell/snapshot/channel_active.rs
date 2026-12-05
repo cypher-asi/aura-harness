@@ -10,6 +10,7 @@ use crate::geom::Point;
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{AgentSummary, ChannelSummary, UiCommand};
 use aura_ui::icon::Icon;
+use aura_ui::popup::PopupEdge;
 use aura_ui::workspace::WorkspaceView;
 use aura_ui_terminal::view::{ListRow, RowEnd};
 use aura_ui_terminal::{AgentsTab, PaneTab};
@@ -80,11 +81,18 @@ fn grid_has(h: &Stage, symbol: &str) -> bool {
 
 /// Whether the grid holds `text` along a row.
 fn grid_says(h: &Stage, text: &str) -> bool {
+    (0..h.shell.rows).any(|y| row_text(h, y).contains(text))
+}
+
+/// The symbols of grid row `y`, side by side.
+fn row_text(h: &Stage, y: u16) -> String {
     let cols = usize::from(h.shell.cols);
-    h.shell.cells.chunks(cols).any(|row| {
-        let line: String = row.iter().map(|cell| cell.symbol()).collect();
-        line.contains(text)
-    })
+    h.shell
+        .cells
+        .chunks(cols)
+        .nth(usize::from(y))
+        .map(|row| row.iter().map(|cell| cell.symbol()).collect())
+        .unwrap_or_default()
 }
 
 fn card_open(h: &Stage) -> bool {
@@ -124,16 +132,25 @@ fn the_pointer_on_the_count_opens_the_card_and_leaving_closes_it() {
     assert!(card_open(&h), "the card opened");
     // Its icons are the hosted codepoints, drawn as Carbon outlines.
     assert!(grid_has(&h, &Icon::Folder.codepoint().to_string()));
+    // Its frame is the popup's hosted edge, painted as one outer border.
+    assert!(grid_has(&h, PopupEdge::TopLeft.hosted()));
+    assert!(!grid_has(&h, "╭"), "no rounded box characters");
     for text in [
         "VM login token issue",
         "HISTORY flash",
         "cypher-asi/aura-harness",
         "aura/m1-branch",
+        "aura/m3-branch",
         "/srv/code/aura-harness",
         "Local",
+        "2 agents",
     ] {
         assert!(grid_says(&h, text), "no {text:?} in the card");
     }
+    let place = (0..h.shell.rows)
+        .filter(|&y| row_text(&h, y).contains("/srv/code/aura-harness"))
+        .count();
+    assert_eq!(place, 1, "the shared folder is shown once");
     assert!(
         !grid_says(&h, "aura/m2-branch"),
         "an idle member is left out"
