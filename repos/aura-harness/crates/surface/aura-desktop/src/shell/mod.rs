@@ -383,8 +383,11 @@ impl Shell {
             self.paint_frame(now, animation, (started, rendered));
         }
         // The input box or the ATTACHED strip on the move is drawn every
-        // frame too.
-        self.dirty |= self.input_slides.sliding(now) || self.strip_slides.sliding(now);
+        // frame too, and the image viewer's lightbox fading in or out,
+        // which the frame just painted may have started.
+        self.dirty |= self.input_slides.sliding(now)
+            || self.strip_slides.sliding(now)
+            || self.painter.lightbox_moving(now);
     }
 
     /// The loading animation's frame to draw: the tab in front's, but at

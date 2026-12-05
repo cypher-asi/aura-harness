@@ -79,7 +79,7 @@ async fn a_refused_access_token_is_refreshed_on_its_next_use() {
             ..FakeSub::default()
         },
     );
-    link_by_paste(&manager).await;
+    let link = link_by_paste(&manager).await;
     let before = manager
         .inference_credential(ProviderKind::Claude)
         .await
@@ -91,7 +91,7 @@ async fn a_refused_access_token_is_refreshed_on_its_next_use() {
         "an hour left: no refresh"
     );
 
-    manager.reject_access_tokens();
+    manager.refused(&link.id, "access-0");
     let after = manager
         .inference_credential(ProviderKind::Claude)
         .await
@@ -115,10 +115,10 @@ async fn a_refused_token_whose_refresh_is_refused_asks_for_a_sign_in() {
             ..FakeSub::default()
         },
     );
-    link_by_paste(&manager).await;
+    let link = link_by_paste(&manager).await;
     *sub.refresh_outcome.lock().unwrap() =
         Some(ProviderError::ReauthRequired("invalid_grant".into()));
-    manager.reject_access_tokens();
+    manager.refused(&link.id, "access-0");
     let err = manager
         .inference_credential(ProviderKind::Claude)
         .await

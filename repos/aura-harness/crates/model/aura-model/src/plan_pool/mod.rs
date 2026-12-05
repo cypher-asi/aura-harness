@@ -198,6 +198,9 @@ impl PlanPool {
                     continue;
                 }
             };
+            // Kept to name the refused token on a 401: a newer one the
+            // vault holds by then is not thrown away.
+            let bearer = credential.bearer.clone();
             match send(self.inner.as_ref(), sign(request.clone(), credential)).await {
                 Ok(out) => {
                     self.book
@@ -206,18 +209,19 @@ impl PlanPool {
                     self.announce(own.as_deref(), left, &accounts, &account, &model, now);
                     return Ok((out, Some(account)));
                 }
-                Err(e) => self.refused(&account, e, now, &mut refusals)?,
+                Err(e) => self.refused(&account, &bearer, e, now, &mut refusals)?,
             }
         }
         Err(refusals.into_error(self.plan))
     }
 
-    /// Note that `account` refused a call with `error`, so the call goes
-    /// on to the next account; or give `error` back when it is the call's
-    /// own.
+    /// Note that `account` refused a call signed with `bearer` with
+    /// `error`, so the call goes on to the next account; or give `error`
+    /// back when it is the call's own.
     fn refused(
         &self,
         account: &PlanAccount,
+        bearer: &str,
         error: ReasonerError,
         now: u64,
         refusals: &mut Refusals,
@@ -246,7 +250,7 @@ impl PlanPool {
             } => {
                 warn!(plan = self.plan.label(), account = %account.label, error = %e, "Plan account's sign-in was refused; trying the next");
                 if matches!(e, ReasonerError::Api { status: 401, .. }) {
-                    self.resolver.refused(&account.id);
+                    self.resolver.refused(&account.id, bearer);
                 }
                 self.cool(account, e, now, refusals);
                 Ok(())

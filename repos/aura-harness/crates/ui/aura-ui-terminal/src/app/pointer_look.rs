@@ -33,6 +33,8 @@ pub(super) struct PointerLook {
     entry_link: Option<usize>,
     /// The scrollbar held, the chat's scroll and the detail view's
     scroll: (bool, usize, usize),
+    /// How many times a drag moved a side panel's scrollbar
+    scrollbar_moves: u64,
     /// A redraw asked for by what lights itself without a field here,
     /// as the image viewer's buttons and the text menu do
     redraw: bool,
@@ -61,6 +63,7 @@ impl App {
                 self.scroll_offset,
                 self.detail.scroll,
             ),
+            scrollbar_moves: self.panel_scrollbar_moves(),
             redraw: self.ticks.redraw,
         }
     }

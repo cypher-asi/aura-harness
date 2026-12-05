@@ -199,6 +199,10 @@ pub(super) async fn activate_agent(state: &mut LoopState<'_>, agent_id: AgentId,
     let open = !running && !state.idle.contains_key(&agent_id);
     // A cloud turn's chat is live in the UI as a local turn's is.
     let load_chat = chat == Chat::Reload && !running && !state.cloud.is_running(agent_id);
+    if switching && (open || load_chat) {
+        // The Files panel need not wait for the reads below.
+        send_known_sandbox_root(state, agent_id).await;
+    }
     let hub = Arc::clone(&state.hub);
     let (read, lists) = tokio::join!(
         tokio::task::spawn_blocking(move || {
@@ -315,6 +319,50 @@ pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
         .commands
         .send(UiCommand::SetSandboxRoot(workspace))
         .await;
+}
+
+/// Send `agent_id`'s Files root, addressed to it, when it is known
+/// without opening its session: its cloud machine's workspace, its open
+/// kernel's, or its folder when that is on disk (a member worktree only
+/// with its `.git`; one to repair waits for its session). A switch sends
+/// this ahead of its reads, so the panel lists the agent's files while
+/// its chat loads; a UI not showing the agent yet drops it, and
+/// [`send_sandbox_root`] still follows the switch.
+async fn send_known_sandbox_root(state: &LoopState<'_>, agent_id: AgentId) {
+    let Some(command) = known_sandbox_root(state, agent_id).await else {
+        return;
+    };
+    let _ = state
+        .commands
+        .send(UiCommand::ForAgent {
+            agent_id: agent_id.to_hex(),
+            command: Box::new(command),
+        })
+        .await;
+}
+
+async fn known_sandbox_root(state: &LoopState<'_>, agent_id: AgentId) -> Option<UiCommand> {
+    if state.cloud.machine_of(agent_id).is_some() {
+        let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
+        return Some(UiCommand::SetSandboxRemote(root));
+    }
+    if let Some(kernel) = state.kernel_for(agent_id) {
+        let workspace = kernel.agent_workspace();
+        let there = tokio::fs::try_exists(&workspace).await.unwrap_or(false);
+        return there.then_some(UiCommand::SetSandboxRoot(workspace));
+    }
+    let (folder, worktree) = {
+        let registry = lock(&state.hub.registry);
+        let folder = registry.project_folder(agent_id)?;
+        let data_dir = registry.data_dir();
+        let worktree = crate::isolation::member::is_member_worktree(data_dir, &folder)
+            .then(|| crate::isolation::member::member_worktree_root(data_dir, &folder));
+        (folder, worktree)
+    };
+    let checkout = worktree.map_or_else(|| folder.clone(), |root| root.join(".git"));
+    let ready = tokio::fs::try_exists(&checkout).await.unwrap_or(false)
+        && tokio::fs::try_exists(&folder).await.unwrap_or(false);
+    ready.then_some(UiCommand::SetSandboxRoot(folder))
 }
 
 pub(crate) async fn send_agent_list(state: &LoopState<'_>) {

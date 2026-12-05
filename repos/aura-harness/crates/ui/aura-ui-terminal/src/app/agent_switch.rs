@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
-use super::{agent_views, queue_panel, side_scope};
+use super::{agent_views, files_tree, queue_panel, side_scope};
 
 /// Agents most recently on screen whose chats are kept whole off screen,
 /// so going back and forth between a few costs no reload (see
@@ -45,6 +45,9 @@ pub(crate) struct AgentSwitch {
     /// The agent on screen whose chat was shed and shows only the turn
     /// running, to ask for its history when the turn ends
     pub(super) reload_after_turn: Option<String>,
+    /// The Files tree each project last showed, lent to its agents shown
+    /// for the first time (see `files_tree`)
+    pub(super) files: files_tree::FilesTrees,
 }
 
 impl Default for AgentSwitch {
@@ -64,6 +67,7 @@ impl Default for AgentSwitch {
             list_places_due: None,
             recent: VecDeque::new(),
             reload_after_turn: None,
+            files: files_tree::FilesTrees::default(),
         }
     }
 }
