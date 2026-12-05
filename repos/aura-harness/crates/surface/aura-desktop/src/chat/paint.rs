@@ -115,14 +115,15 @@ impl ChatPainter {
         self.folds.clear();
     }
 
-    /// A click asked to open or close the group of steps that is block
-    /// `block`: it folds open or shut in the frames to come.
+    /// A click asked to open or close block `block`, a group of steps, an
+    /// inbox message or a plan card: it folds open or shut in the frames
+    /// to come.
     pub const fn fold(&mut self, block: u64) {
         self.folds.request(block);
     }
 
-    /// Whether a group of steps is opening or closing at `now`, so frames
-    /// are to keep coming.
+    /// Whether a block is opening or closing at `now`, so frames are to
+    /// keep coming.
     pub fn folding(&self, now: Instant) -> bool {
         self.folds.active(now)
     }
