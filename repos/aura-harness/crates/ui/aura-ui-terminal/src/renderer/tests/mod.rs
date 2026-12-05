@@ -124,6 +124,7 @@ mod tab_swipe;
 mod terminal_inline;
 mod terminal_pane;
 mod text_layout;
+mod thinking_preview;
 mod todo_drawer_folded;
 mod todo_drawer_hidden;
 mod todo_drawer_history;
