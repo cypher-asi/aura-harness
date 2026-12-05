@@ -36,6 +36,7 @@ impl App {
             open: &self.chat.group_open,
             expand_all: self.chat.activity_expanded,
             turn_live: self.chat_state == AppState::Processing,
+            plans: &self.chat.plan_open,
         };
         let cache = if self.terminal_mode {
             self.chat.terminal_lines.set_prompt(&self.shell_prompt);
