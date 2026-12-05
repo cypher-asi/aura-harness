@@ -208,3 +208,25 @@ fn test_where_asks_for_the_app_log_and_is_listed() {
         "{events:?}"
     );
 }
+
+#[test]
+fn test_unlock_keyring_asks_the_session_to_unlock_and_is_listed() {
+    for typed in ["/unlock-keyring", "/unlock"] {
+        let (tx, mut rx) = mpsc::channel(10);
+        let mut app = App::new().with_event_sender(tx);
+        type_chars(&mut app, typed);
+        assert!(
+            slash_names(&app).contains(&"unlock-keyring"),
+            "{:?}",
+            slash_names(&app)
+        );
+        app.handle_key(key(KeyCode::Enter));
+        let events: Vec<UiEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, UiEvent::UnlockKeyring)),
+            "{typed}: {events:?}"
+        );
+    }
+}

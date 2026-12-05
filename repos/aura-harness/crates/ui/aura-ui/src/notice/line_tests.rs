@@ -24,6 +24,11 @@ fn each_kind_is_read_from_its_prefix_and_loses_it() {
             "Opened in your browser to sign in to Claude:",
         ),
         (
+            "Keyring: The OS keyring is locked.",
+            NoticeKind::Keyring,
+            "The OS keyring is locked.",
+        ),
+        (
             "policy: write_file allowed by default",
             NoticeKind::Other,
             "policy: write_file allowed by default",
@@ -40,6 +45,7 @@ fn only_known_kinds_have_a_label() {
     assert_eq!(NoticeKind::MergeQueue.label(), Some("Merge queue"));
     assert_eq!(NoticeKind::LocalGit.label(), Some("Local git"));
     assert_eq!(NoticeKind::SignIn.label(), Some("Sign-in"));
+    assert_eq!(NoticeKind::Keyring.label(), Some("Keyring"));
     assert_eq!(NoticeKind::Other.label(), None);
     assert_eq!(NoticeKind::Other.prefix(), None);
 }

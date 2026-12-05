@@ -240,10 +240,24 @@ impl SecretSlot {
             (Ok(Some(secret)), _) => Ok(Some(secret)),
             (Ok(None) | Err(KeyringError::NoStorage(_)), None) => Ok(None),
             (_, Some(file_error)) => Err(file_error),
+            (Err(e @ KeyringError::Locked), None) => Err(AuthError::KeyringLocked(format!(
+                "reading {}: {e}",
+                Self::entry_name(user)
+            ))),
             (Err(e), None) => Err(AuthError::CredentialKeyring(format!(
                 "reading {}: {e}",
                 Self::entry_name(user)
             ))),
+        }
+    }
+
+    /// Unlock the keyring this slot's entry is in, showing the OS unlock
+    /// prompt ([`Keyring::unlock`]). A file-only slot has nothing to
+    /// unlock.
+    pub(crate) fn unlock_keyring(&self) -> Result<(), AuthError> {
+        match &self.keyring {
+            Some((keyring, _)) => unlock(keyring),
+            None => Ok(()),
         }
     }
 
@@ -276,6 +290,21 @@ impl SecretSlot {
         let _ = std::fs::remove_file(tmp_path_for(&self.path));
         let _ = std::fs::remove_file(staged_path(&self.path));
         Ok(())
+    }
+}
+
+/// Unlock `keyring` with its prompt. A machine without a keyring has
+/// nothing to unlock; a dismissed or unanswered prompt leaves it locked.
+pub(crate) fn unlock(keyring: &Keyring) -> Result<(), AuthError> {
+    match keyring.unlock() {
+        Ok(()) | Err(KeyringError::NoStorage(_)) => Ok(()),
+        Err(KeyringError::Locked) => Err(AuthError::KeyringLocked(
+            "the OS keyring is still locked: its unlock prompt was dismissed or not answered"
+                .to_owned(),
+        )),
+        Err(e) => Err(AuthError::CredentialKeyring(format!(
+            "unlocking the OS keyring: {e}"
+        ))),
     }
 }
 

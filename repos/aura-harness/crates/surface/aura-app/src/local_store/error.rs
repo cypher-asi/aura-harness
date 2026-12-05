@@ -33,6 +33,16 @@ pub enum LocalStoreError {
         /// Where the key came from.
         location: String,
     },
+    /// The OS keyring holding the key is locked, so whether it holds a key
+    /// is unknown. Not a missing key: nothing is created, and an unlock
+    /// action ([`super::LockedStore`]) opens the store.
+    #[error("database key in {location}: {detail}")]
+    KeyringLocked {
+        /// Where the key is kept.
+        location: String,
+        /// What the keyring said.
+        detail: String,
+    },
     /// Reading, creating or storing the key failed.
     #[error("database key in {location}: {detail}")]
     Key {
@@ -90,10 +100,18 @@ impl LocalStoreError {
             Self::MissingKey { .. } | Self::WrongKey { .. } => true,
             Self::Migration(e) => e.is_fatal(),
             Self::Key { .. }
+            | Self::KeyringLocked { .. }
             | Self::Locked { .. }
             | Self::NotSealed { .. }
             | Self::Unsettled { .. }
             | Self::Open { .. } => false,
         }
+    }
+
+    /// True when the OS keyring holding the key is locked: an unlock
+    /// action may open the store.
+    #[must_use]
+    pub const fn is_keyring_locked(&self) -> bool {
+        matches!(self, Self::KeyringLocked { .. })
     }
 }

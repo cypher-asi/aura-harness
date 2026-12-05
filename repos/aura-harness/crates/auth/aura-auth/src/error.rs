@@ -40,6 +40,12 @@ pub enum AuthError {
     #[error("keyring error: {0}")]
     CredentialKeyring(String),
 
+    /// The OS keyring is locked, so whether it holds the secret is
+    /// unknown. Only an explicit unlock ([`crate::unlock_keyring`]) may
+    /// open its prompt; never read this as "no secret".
+    #[error("{0}")]
+    KeyringLocked(String),
+
     /// A sealed credentials file can't be opened (its key is missing or
     /// another), or one can't be sealed.
     #[error(
@@ -53,6 +59,15 @@ pub enum AuthError {
         /// What is wrong
         reason: String,
     },
+}
+
+impl AuthError {
+    /// Whether this is the OS keyring being locked, which an unlock
+    /// action may cure.
+    #[must_use]
+    pub const fn is_keyring_locked(&self) -> bool {
+        matches!(self, Self::KeyringLocked(_))
+    }
 }
 
 impl From<AuthError> for aura_core_auth::AuthError {

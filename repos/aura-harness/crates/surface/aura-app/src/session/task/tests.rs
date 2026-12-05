@@ -42,12 +42,12 @@ where
     Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
 {
     let quit = CancellationToken::new();
-    SessionTask {
+    SessionTask::running(Running {
         handle: tokio::spawn(event_loop(quit.clone())),
         stopping_background: stop_background_on_quit(Arc::clone(&background), quit.clone()),
         background,
         quit,
-    }
+    })
 }
 
 /// The bug behind "cancelled a turn, closed the app, and lost the

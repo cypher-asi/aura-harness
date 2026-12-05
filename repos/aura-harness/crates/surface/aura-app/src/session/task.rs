@@ -8,6 +8,9 @@
 //!   and is never cut off: no command an agent started outlives the app.
 //! - A loop still running after [`event_loop::FINISH_GRACE`] is aborted;
 //!   what it had not saved resumes from the last checkpoint.
+//! - A session still waiting for the keyring's unlock has no loop yet:
+//!   [`SessionTask::finish`] ends the wait, and finishes the session the
+//!   wait opened, if it opened one.
 
 use crate::event_loop;
 use crate::shutdown::Steps;
@@ -18,8 +21,26 @@ use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 /// The spawned agent event loop of a [`super::UiSession`], and the
-/// background commands its agents started.
+/// background commands its agents started; or, while the OS keyring
+/// holding the store's key is locked, the task waiting for its unlock
+/// that opens them ([`super::keyring_gate`]).
 pub struct SessionTask {
+    state: State,
+}
+
+enum State {
+    Running(Running),
+    /// Waiting for the keyring's unlock, then opening the session
+    Gated {
+        /// Tells the wait the UI is gone
+        quit: CancellationToken,
+        /// The wait and the open after it; `None` when it ended unopened
+        opening: JoinHandle<anyhow::Result<Option<Running>>>,
+    },
+}
+
+/// The running event loop and the background commands its agents started.
+pub(super) struct Running {
     pub(super) handle: JoinHandle<anyhow::Result<()>>,
     pub(super) background: Arc<dyn BackgroundProcessHook>,
     /// Tells the event loop the UI is gone, so it shuts down
@@ -29,16 +50,70 @@ pub struct SessionTask {
 }
 
 impl SessionTask {
+    /// The task of a session that is running.
+    pub(super) fn running(running: Running) -> Self {
+        Self {
+            state: State::Running(running),
+        }
+    }
+
+    /// The task of a session waiting for the keyring's unlock: `opening`
+    /// ends on `quit`, or opens the session.
+    pub(super) fn gated(
+        quit: CancellationToken,
+        opening: JoinHandle<anyhow::Result<Option<Running>>>,
+    ) -> Self {
+        Self {
+            state: State::Gated { quit, opening },
+        }
+    }
+
     /// Call once the UI has quit. Tells the event loop to shut down and
     /// waits for it while the background commands are killed: the loop
     /// cancels the agents' running turns and gives them time to end and
     /// save their sessions, which an aborted loop would lose. A loop
-    /// still running after [`event_loop::FINISH_GRACE`] is aborted.
+    /// still running after [`event_loop::FINISH_GRACE`] is aborted. A
+    /// session still waiting for the keyring stops waiting; one it opened
+    /// meanwhile finishes as above.
     ///
     /// # Errors
     ///
     /// The event loop's error, or a join error when it panicked.
-    pub async fn finish(mut self) -> anyhow::Result<()> {
+    pub async fn finish(self) -> anyhow::Result<()> {
+        match self.state {
+            State::Running(running) => running.finish().await,
+            State::Gated { quit, opening } => match finish_gate(quit, opening).await? {
+                Some(running) => running.finish().await,
+                None => Ok(()),
+            },
+        }
+    }
+}
+
+/// Stop the keyring wait and take the session it opened, if any. A wait
+/// still busy after [`event_loop::FINISH_GRACE`] (opening the session it
+/// just unlocked) is aborted.
+async fn finish_gate(
+    quit: CancellationToken,
+    mut opening: JoinHandle<anyhow::Result<Option<Running>>>,
+) -> anyhow::Result<Option<Running>> {
+    quit.cancel();
+    match tokio::time::timeout(event_loop::FINISH_GRACE, &mut opening).await {
+        Ok(Ok(opened)) => opened.map_err(|e| e.context("opening the session after the unlock")),
+        Ok(Err(join_err)) if join_err.is_cancelled() => Ok(None),
+        Ok(Err(join_err)) => Err(anyhow::anyhow!(
+            "the task waiting for the keyring did not join cleanly: {join_err}"
+        )),
+        Err(_) => {
+            warn!("The session opening after the keyring unlock did not stop in time; aborting it");
+            opening.abort();
+            Ok(None)
+        }
+    }
+}
+
+impl Running {
+    async fn finish(mut self) -> anyhow::Result<()> {
         let mut steps = Steps::start("session");
         self.quit.cancel();
         let grace = event_loop::FINISH_GRACE;

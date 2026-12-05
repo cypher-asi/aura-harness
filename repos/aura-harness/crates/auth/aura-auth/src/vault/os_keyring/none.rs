@@ -2,6 +2,7 @@
 //! answers that there is no keyring, so secrets live in the fallback file.
 
 use super::{Backend, KeyringError};
+use std::time::Duration;
 
 pub(super) fn backend() -> Box<dyn Backend> {
     Box::new(NoKeyring)
@@ -19,6 +20,10 @@ impl Backend for NoKeyring {
     }
 
     fn delete(&mut self, _user: &str) -> Result<(), KeyringError> {
+        Err(no_keyring())
+    }
+
+    fn unlock(&mut self, _limit: Duration) -> Result<(), KeyringError> {
         Err(no_keyring())
     }
 }
