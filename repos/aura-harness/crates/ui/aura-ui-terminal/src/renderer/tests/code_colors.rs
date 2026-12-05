@@ -11,6 +11,10 @@ fn code_drawn_plain_is_drawn_again_in_color_once_another_thread_highlights_it() 
     }
     code.push_str("```\n");
     let mut app = crate::App::new();
+    // The FILES tab says it is loading 150 ms after the first frame on the
+    // real clock, which draws once more: on a loaded machine that moment
+    // can fall between the two ticks below.
+    app.hold_loading_waits();
     app.add_message(Message::new(MessageRole::Assistant, &code));
     let last = "let colors_199";
     let color_of_last = |buffer: &ratatui::buffer::Buffer| {
