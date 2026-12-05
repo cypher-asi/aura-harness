@@ -170,7 +170,10 @@ fn info_with_project() -> crate::App {
 }
 
 /// Where the copy button on INFO's `section` heading was drawn.
-fn info_button(app: &crate::App, section: crate::app::InfoSection) -> ratatui::layout::Rect {
+pub(super) fn info_button(
+    app: &crate::App,
+    section: crate::app::InfoSection,
+) -> ratatui::layout::Rect {
     let key = crate::app::CopyKey::ChannelInfo(section);
     let spot = app.copy_spots().iter().find(|spot| spot.key == key);
     spot.expect("the heading has a copy button").area
@@ -184,7 +187,7 @@ fn shown(buffer: &ratatui::buffer::Buffer, area: ratatui::layout::Rect) -> Strin
 }
 
 /// A left click at `at`.
-fn click(app: &mut crate::App, at: (u16, u16)) {
+pub(super) fn click(app: &mut crate::App, at: (u16, u16)) {
     use crossterm::event::{MouseButton, MouseEventKind};
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
     mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);

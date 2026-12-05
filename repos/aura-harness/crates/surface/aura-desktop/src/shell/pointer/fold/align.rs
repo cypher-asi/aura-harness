@@ -53,12 +53,12 @@ pub(super) fn row_key(row: &[Cell], columns: &Range<usize>) -> String {
     key.trim_end().to_string()
 }
 
-/// Whether `symbol` is a spinner or a held spinner mark rather than text.
+/// Whether `symbol` is a spinner or a held spinner or aura mark, at any
+/// phase, rather than text.
 pub(in crate::shell::pointer) fn spinner(symbol: &str) -> bool {
-    matches!(symbol, "\u{FDD0}" | "\u{FDD1}" | "\u{FDD2}")
-        || symbol
-            .chars()
-            .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c))
+    symbol
+        .chars()
+        .any(|c| aura_ui_terminal::animation::is_held(c) || ('\u{2800}'..='\u{28FF}').contains(&c))
 }
 
 /// Whether `symbol` is a fold chevron of either face, pointing either way

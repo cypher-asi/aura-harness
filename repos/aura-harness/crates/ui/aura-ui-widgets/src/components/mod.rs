@@ -74,7 +74,8 @@ pub use notice::{
     fits as notice_fits, layout as notice_layout, render_notice_box, NoticeBox, NoticeLayout,
 };
 pub use plan_card::{
-    PlanCard, PlanCardState, CREATED_LABEL, CREATING_LABEL, PLAN_CARD_ROWS, PLAN_TOOL,
+    PlanCard, PlanCardState, CREATED_LABEL, CREATING_LABEL, FOLD_COLUMNS, PLAN_CARD_ROWS,
+    PLAN_TOOL, TODO_MARK,
 };
 pub use progress::ProgressBar;
 pub use relative_time::{

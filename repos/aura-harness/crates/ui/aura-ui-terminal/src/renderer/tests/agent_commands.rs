@@ -320,6 +320,7 @@ fn tasks_tab_rows() -> Vec<String> {
         state,
         assignee: assignee.map(str::to_string),
         task: None,
+        ready: false,
         // A completed item here is a proved one, so it reads as done.
         proof: (state == TodoState::Completed).then_some(crate::events::TodoProof::Marked),
     };
