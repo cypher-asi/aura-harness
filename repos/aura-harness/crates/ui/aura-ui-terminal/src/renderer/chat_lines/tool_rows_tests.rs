@@ -93,8 +93,8 @@ fn tool_rows_that_open_a_message_sit_a_gap_under_the_name() {
             "",
             "CO1 8:30 PM",
             "",
-            "▸ Explored 2 files",
-            "  2 steps",
+            "▸  Explored 2 files",
+            "   2 steps",
             "",
             "Two files.",
         ]
@@ -111,9 +111,9 @@ fn tool_rows_that_open_a_message_sit_a_gap_under_the_name() {
         [
             "CO1 8:30 PM",
             "",
-            "▾ Explored 2 files",
-            "  1 ▸ Read a.rs",
-            "  2 ▸ Read b.rs",
+            "▾  Explored 2 files",
+            "   1 ▸  Read a.rs",
+            "   2 ▸  Read b.rs",
         ]
     );
 }
@@ -137,12 +137,12 @@ fn text_and_tool_rows_alternate_a_gap_apart() {
             "CO1 8:30 PM",
             "Looking.",
             "",
-            "▸ Read a.rs",
+            "▸  Read a.rs",
             "",
             "Now the other.",
             "",
-            "▸ Explored 2 files",
-            "  2 steps",
+            "▸  Explored 2 files",
+            "   2 steps",
             "",
             "Done.",
         ]
@@ -151,9 +151,9 @@ fn text_and_tool_rows_alternate_a_gap_apart() {
     assert_eq!(
         open[11..],
         [
-            "▾ Explored 2 files",
-            "  2 ▸ Read b.rs",
-            "  3 ▸ Read c.rs",
+            "▾  Explored 2 files",
+            "   2 ▸  Read b.rs",
+            "   3 ▸  Read c.rs",
             "",
             "Done.",
         ]
@@ -168,7 +168,7 @@ fn tool_rows_that_close_a_turn_sit_a_gap_over_its_footer() {
     let (folded, _) = rows(&chat, false);
     assert_eq!(
         folded[3..8],
-        ["", "CO1 8:30 PM", "Checking.", "", "▸ Read a.rs"]
+        ["", "CO1 8:30 PM", "Checking.", "", "▸  Read a.rs"]
     );
     assert_eq!(folded[8], "", "a gap over the footer");
     assert!(folded[9].contains("claude-sonnet"), "{folded:?}");
@@ -200,7 +200,7 @@ fn every_tool_row_starts_at_the_texts_left_edge() {
             marked.into_iter().partition(|row| is_tool_row(row));
         assert_eq!(tools.len(), 2, "a lone step and a group: {rows:?}");
         // A group's steps sit under its summary's label, past its chevron.
-        let label = crate::design::ICON_COLUMNS;
+        let label = crate::design::ICON_COLUMNS + crate::design::ICON_GAP;
         for step in &steps {
             assert_eq!(step.find(|c: char| c != ' '), Some(label), "{step:?}");
         }

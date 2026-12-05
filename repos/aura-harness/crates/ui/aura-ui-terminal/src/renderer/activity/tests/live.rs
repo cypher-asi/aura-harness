@@ -21,20 +21,20 @@ fn a_closed_thought_is_its_header_alone_running_or_finished() {
             &Theme::default(),
         ))
     };
-    assert_eq!(draw(&step, false), ["⠹ Thinking…"]);
+    assert_eq!(draw(&step, false), ["⠹  Thinking…"]);
     let open = draw(&step, true);
     assert_eq!(open.len(), 15, "opened, all of it: {open:?}");
     assert!(open[1].ends_with("line 1"), "{open:?}");
 
     step.running = false;
     step.duration_ms = Some(4200);
-    assert_eq!(draw(&step, false), ["▸ Thought 4s"]);
+    assert_eq!(draw(&step, false), ["▸  Thought 4s"]);
 }
 
 #[test]
 fn short_thinking_is_brief() {
     let lines = activity_lines(&thought(800), false, None, "⠹", 80, &Theme::default());
-    assert_eq!(texts(&lines), ["▸ Thought briefly"]);
+    assert_eq!(texts(&lines), ["▸  Thought briefly"]);
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn a_finished_thought_and_command_closed_are_their_headers_alone() {
             &Theme::default(),
         ))
     };
-    assert_eq!(closed(&thought), ["▸ Thought 11s"]);
+    assert_eq!(closed(&thought), ["▸  Thought 11s"]);
     let command_lines = closed(&command);
     assert_eq!(command_lines.len(), 1, "{command_lines:?}");
     assert!(
