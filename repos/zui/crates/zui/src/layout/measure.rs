@@ -44,7 +44,7 @@ pub(super) fn outer(child: &Styled<'_>) -> Size {
 }
 
 fn children_size(styled: &Styled<'_>) -> Size {
-    let sizes: Vec<Size> = styled.children.iter().map(outer).collect();
+    let sizes: Vec<Size> = in_flow(styled).map(outer).collect();
     let gaps = styled.style.gap * gap_count(sizes.len());
     match styled.node.direction {
         Direction::Row => Size::new(
@@ -57,6 +57,14 @@ fn children_size(styled: &Styled<'_>) -> Size {
         ),
         Direction::Stack => sizes.iter().fold(Size::default(), |a, s| a.max_of(*s)),
     }
+}
+
+/// The children of `styled` in its flow: all but those placed.
+pub(super) fn in_flow<'s, 'a>(styled: &'s Styled<'a>) -> impl Iterator<Item = &'s Styled<'a>> {
+    styled
+        .children
+        .iter()
+        .filter(|child| child.node.placed.is_none())
 }
 
 /// How many gaps `children` children have between them.

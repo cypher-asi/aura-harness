@@ -12,8 +12,9 @@
 //!   or the wheel, and dragging the row switch desktops at once, with the
 //!   overview left open; the outline glides to the new one. A click on a
 //!   thumbnail (or a digit) switches and closes.
-//! - Opening, closing and the glide are the design system's
-//!   [`FoldMotion`]: 150 ms, eased out. Opening scales the live desktop
+//! - Opening and closing are a zui [`Presence`] and the glide a zui
+//!   [`Transition`], both on the fold's motion ([`FOLD_MOTION`]): 150 ms,
+//!   eased out. Opening scales the live desktop
 //!   down from the whole area into its slot while the row of the others
 //!   scales in around it and fades in, which is the zoom; closing scales
 //!   the desktop picked back up. Turning round midway goes back from
@@ -31,13 +32,19 @@
 //! zoom is the live desktop's quads as painted and the row's, scaled by
 //! the GPU from two [`Zoom`](crate::scene::Zoom)s of the scene
 //! ([`compose`]): no quad is laid out, shaped or shrunk for it.
+//!
+//! It is a zui component of the app: this module and [`layout`] are its
+//! logic, [`view`] its node trees and [`style`] its look; [`compose`]
+//! puts the scene together from what they paint.
 
 mod cache;
 mod compose;
 mod input;
 mod layout;
 mod shot;
+pub(crate) mod style;
 mod thumb;
+mod view;
 
 #[cfg(test)]
 mod tests;
@@ -45,9 +52,11 @@ mod tests;
 use super::Shell;
 use crate::geom::{Point, Rectangle, Size};
 use crate::scene::{Layers, Scene};
-use aura_ui::design::FoldMotion;
+use aura_ui::design::FOLD_MOTION;
 use layout::{Row, Spot};
 use std::time::{Duration, Instant};
+use zui::motion::{Phase, Presence};
+use zui::Transition;
 
 /// Most often the thumbnail of the desktop in front is shrunk again
 /// while it changes.
@@ -55,38 +64,6 @@ const FRONT_EVERY: Duration = Duration::from_millis(100);
 /// Most often a desktop behind is rendered offscreen again while it
 /// changes.
 const BACK_EVERY: Duration = Duration::from_secs(1);
-
-/// Where the overview is between closed and open.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Phase {
-    #[default]
-    Closed,
-    Opening(FoldMotion),
-    Open,
-    Closing(FoldMotion),
-}
-
-/// The accent outline's slot, gliding from one desktop to another.
-#[derive(Debug, Clone, Copy, Default)]
-struct Glide {
-    from: f32,
-    to: usize,
-    motion: Option<FoldMotion>,
-}
-
-impl Glide {
-    /// The slot the outline is on at `now`, between two while it moves.
-    fn at(&self, now: Instant) -> f32 {
-        #[allow(clippy::cast_precision_loss)]
-        let to = self.to as f32;
-        self.motion
-            .map_or(to, |motion| motion.between(self.from, to, now))
-    }
-
-    fn running(&self, now: Instant) -> bool {
-        self.motion.is_some_and(|motion| motion.running(now))
-    }
-}
 
 /// A press of the left button in the overview.
 #[derive(Debug, Clone, Copy)]
@@ -102,10 +79,15 @@ struct Press {
 }
 
 /// The overview's state, its thumbnails and the scene it draws.
-#[derive(Default)]
 pub struct Overview {
-    phase: Phase,
-    glide: Glide,
+    /// Its opening and closing
+    presence: Presence,
+    /// Whether it is on screen: open, or closing until [`Self::settle`]
+    /// finds the closing over
+    visible: bool,
+    /// The slot the accent outline is on, gliding from one desktop to
+    /// another
+    glide: Transition<f32>,
     row: Row,
     /// The pointer, in the window, while it is under the tab bar
     pointer: Option<Point>,
@@ -129,38 +111,64 @@ pub struct Overview {
     pub(super) moving: bool,
 }
 
+impl Default for Overview {
+    fn default() -> Self {
+        Self {
+            presence: Presence::hidden(FOLD_MOTION),
+            visible: false,
+            glide: Transition::settled(0.0, FOLD_MOTION),
+            row: Row::default(),
+            pointer: None,
+            hover: None,
+            press: None,
+            swiped: 0.0,
+            swipe_spent: None,
+            thumbs: cache::Thumbs::default(),
+            shot: shot::Shot::default(),
+            scene: Scene::default(),
+            ids: Vec::new(),
+            row_layers: Layers::default(),
+            top_layers: Layers::default(),
+            moving: false,
+        }
+    }
+}
+
 impl Overview {
     /// Whether it is open or opening, and takes the keys and the pointer.
-    pub const fn is_open(&self) -> bool {
-        matches!(self.phase, Phase::Opening(_) | Phase::Open)
+    pub fn is_open(&self) -> bool {
+        self.presence.is_wanted()
     }
 
     /// Whether it is on screen, closing included.
     pub const fn shown(&self) -> bool {
-        !matches!(self.phase, Phase::Closed)
+        self.visible
     }
 
     /// How far open it is at `now`, 0 to 1.
     fn openness(&self, now: Instant) -> f32 {
-        match self.phase {
-            Phase::Closed => 0.0,
-            Phase::Opening(motion) => motion.progress(now),
-            Phase::Open => 1.0,
-            Phase::Closing(motion) => 1.0 - motion.progress(now),
-        }
+        self.presence.visibility(now)
     }
 
-    /// Move on to open or closed once the motion is done.
+    /// Whether it is all the way open at `now`.
+    fn is_at_rest_open(&self, now: Instant) -> bool {
+        self.presence.phase(now) == Phase::Shown
+    }
+
+    /// Off the screen once a closing is done.
     fn settle(&mut self, now: Instant) {
-        self.phase = match self.phase {
-            Phase::Opening(motion) if !motion.running(now) => Phase::Open,
-            Phase::Closing(motion) if !motion.running(now) => Phase::Closed,
-            phase => phase,
-        };
+        self.visible = self.presence.is_visible(now);
     }
 
     fn animating(&self, now: Instant) -> bool {
-        matches!(self.phase, Phase::Opening(_) | Phase::Closing(_)) || self.glide.running(now)
+        matches!(self.presence.phase(now), Phase::Entering | Phase::Exiting)
+            || self.glide.running(now)
+    }
+
+    /// The slot the accent outline is on at `now`, between two while it
+    /// glides.
+    fn glide_at(&self, now: Instant) -> f32 {
+        self.glide.value(now)
     }
 }
 
@@ -179,17 +187,10 @@ impl Shell {
     pub(super) fn open_overview(&mut self, now: Instant) {
         let front = self.tabs.front_index();
         let overview = &mut self.overview;
-        overview.phase = match overview.phase {
-            Phase::Closing(motion) => Phase::Opening(motion.reversed(now)),
-            _ => Phase::Opening(FoldMotion::starting(now)),
-        };
+        overview.presence.show(now);
+        overview.visible = true;
         #[allow(clippy::cast_precision_loss)]
-        let from = front as f32;
-        overview.glide = Glide {
-            from,
-            to: front,
-            motion: None,
-        };
+        overview.glide.jump(front as f32);
         overview.press = None;
         overview.swiped = 0.0;
         overview.moving = true;
@@ -201,10 +202,7 @@ impl Shell {
     /// to when it was opening.
     pub(super) fn close_overview(&mut self, now: Instant) {
         if self.overview.is_open() {
-            self.overview.phase = match self.overview.phase {
-                Phase::Opening(motion) => Phase::Closing(motion.reversed(now)),
-                _ => Phase::Closing(FoldMotion::starting(now)),
-            };
+            self.overview.presence.hide(now);
             self.overview.press = None;
             self.overview.hover = None;
             self.overview.moving = true;
@@ -237,17 +235,16 @@ impl Shell {
     /// While closing it moves there at once, so the desktop picked grows
     /// out of its own slot.
     fn follow_front(&mut self, now: Instant) {
-        let front = self.tabs.front_index();
-        let closing = matches!(self.overview.phase, Phase::Closing(_));
+        #[allow(clippy::cast_precision_loss)]
+        let front = self.tabs.front_index() as f32;
+        let closing = !self.overview.is_open();
         let glide = &mut self.overview.glide;
-        if glide.to != front {
-            #[allow(clippy::cast_precision_loss)]
-            let from = if closing { front as f32 } else { glide.at(now) };
-            *glide = Glide {
-                from,
-                to: front,
-                motion: (!closing).then(|| FoldMotion::starting(now)),
-            };
+        if (glide.target() - front).abs() > f32::EPSILON {
+            if closing {
+                glide.jump(front);
+            } else {
+                glide.retarget(front, now);
+            }
         }
     }
 
@@ -256,7 +253,7 @@ impl Shell {
     fn lay_out_overview(&mut self, now: Instant) {
         let area = self.overview_area();
         let label = (crate::tab_bar::box_height(&self.metrics) * 1.2).round();
-        let at = self.overview.glide.at(now);
+        let at = self.overview.glide_at(now);
         let count = self.tabs.iter().count();
         self.overview.row.lay_out(area, count, at, label);
     }
@@ -287,7 +284,7 @@ impl Shell {
         if thumbs.front_due(front, size, now) {
             thumbs.shrink_front(front, self.painter.scene(), (crop, size), now);
         }
-        if self.overview.phase == Phase::Open {
+        if self.overview.is_at_rest_open(now) {
             if let Some(index) = self.next_shot(now) {
                 self.shoot(index, now);
             }
@@ -339,6 +336,6 @@ impl Shell {
         let thumbs = &self.overview.thumbs;
         thumbs.front_due(front, self.overview.row.thumb, now)
             || thumbs.front_stale()
-            || (self.overview.phase == Phase::Open && self.next_shot(now).is_some())
+            || (self.overview.is_at_rest_open(now) && self.next_shot(now).is_some())
     }
 }

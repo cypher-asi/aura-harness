@@ -244,3 +244,31 @@ fn a_lit_icon_box_has_rounded_corners_and_a_lit_tab_square_ones() {
         assert_eq!(fill.radius, radius, "{hit:?}");
     }
 }
+
+#[test]
+fn the_drawn_bar_is_hit_where_the_layout_hits() {
+    let model = model(3, "AURA-HARNESS", 1300.0);
+    let layout = Layout::of(&model);
+    let look = view::Look {
+        model: &model,
+        layout: &layout,
+        hover: None,
+    };
+    let mut out = Layers::default();
+    let frame = crate::text::with(|text| {
+        let colors = (&model.palette, &model.metrics);
+        crate::zui_paint::draw(&look.view(), area(&model), colors, text, &mut out)
+    });
+    let mut points: Vec<Point> = layout.tabs.iter().map(|tab| middle(*tab)).collect();
+    points.extend([layout.overview, layout.plus, layout.side_toggle].map(middle));
+    points.extend(layout.controls.map(middle));
+    points.push(Point::new(
+        end(layout.tabs[0]) + 1.0,
+        layout.plus.center_y(),
+    ));
+    points.push(layout.brand);
+    for at in points {
+        let drawn = frame.hit(zui::Point::new(at.x, at.y)).cloned();
+        assert_eq!(drawn, layout.hit(at).map(view::key), "at {at:?}");
+    }
+}

@@ -1,8 +1,11 @@
 //! zui components drawn as the window's quads, at the window's sizes and
 //! in its palette.
 
+use super::painter::{apply_layer, clip};
 use super::*;
-use crate::scene::Fill;
+use crate::geom::rgba;
+use crate::scene::{fill_round, Fill};
+use aura_ui::design::ICON_BUTTON_RADIUS;
 use std::time::Instant;
 use zui::component::{Cursor, Sizing};
 use zui::layout::TextMeasure;
@@ -53,9 +56,14 @@ fn a_hovered_icon_button_draws_the_rounded_hover_fill_and_its_icon() {
             frame.list.hit(bounds.center()).map(|(_, c)| c),
             Some(Cursor::Pointer)
         );
-        let mut quads = Vec::new();
-        paint(&frame.list, text, &mut quads);
-        quads
+        let mut out = Layers::default();
+        let mut canvas = Canvas {
+            text,
+            images: &mut NoImages,
+            line: 1.0,
+        };
+        paint(&frame.list, &mut canvas, &mut out);
+        out.under
     });
     let fill = quads.first().copied().unwrap_or_else(|| panic!("no quads"));
     assert_eq!(fill.color, rgba(palette().hover));
@@ -79,12 +87,21 @@ fn a_button_label_is_measured_and_written_with_the_windows_fonts() {
         let style = theme.token::<TextStyle>(TYPE_LABEL).unwrap_or_default();
         let width = PixelMeasure::new(text).text("Copy", &style).w;
         let frame = render(&view, &theme, area, &PixelMeasure::new(text));
-        let mut quads = Vec::new();
-        paint(&frame.list, text, &mut quads);
-        (width, quads)
+        let mut out = Layers::default();
+        let mut canvas = Canvas {
+            text,
+            images: &mut NoImages,
+            line: 1.0,
+        };
+        paint(&frame.list, &mut canvas, &mut out);
+        (width, out)
     });
     assert!(width > 0.0);
-    assert!(quads.len() >= 4, "a glyph a letter: {}", quads.len());
+    assert!(
+        quads.over.len() >= 4,
+        "a glyph a letter: {}",
+        quads.over.len()
+    );
 }
 
 #[test]

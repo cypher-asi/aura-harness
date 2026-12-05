@@ -1,7 +1,7 @@
 //! The builder methods of [`Node`].
 
 use super::{Animated, CrossAlign, Cursor, Justify, Key, Node, Sizing};
-use crate::geom::Point;
+use crate::geom::{Point, Rect};
 use crate::style::{State, StateSet};
 
 impl Node {
@@ -108,6 +108,14 @@ impl Node {
     #[must_use]
     pub const fn clip(mut self) -> Self {
         self.clip = true;
+        self
+    }
+
+    /// `self` placed at `rect` from its parent's top left corner, out of
+    /// its parent's flow ([`Node::placed`]).
+    #[must_use]
+    pub const fn place(mut self, rect: Rect) -> Self {
+        self.placed = Some(rect);
         self
     }
 

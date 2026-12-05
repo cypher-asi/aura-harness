@@ -18,6 +18,8 @@ mod chrome;
 mod context;
 mod demo;
 mod geom;
+#[cfg(test)]
+mod golden;
 mod gpu;
 mod grid;
 mod paint;

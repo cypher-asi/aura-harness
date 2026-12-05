@@ -129,6 +129,6 @@ fn the_desktop_brought_forward_elsewhere_is_followed() {
     stage.frames_for(Duration::from_millis(300));
     let overview = &stage.shell.overview;
     assert!(overview.is_open());
-    assert_eq!(overview.glide.to, 2);
-    assert!((overview.glide.at(stage.now) - 2.0).abs() < f32::EPSILON);
+    assert!((overview.glide.target() - 2.0).abs() < f32::EPSILON);
+    assert!((overview.glide_at(stage.now) - 2.0).abs() < f32::EPSILON);
 }

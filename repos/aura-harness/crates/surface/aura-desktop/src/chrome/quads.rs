@@ -6,12 +6,9 @@ use crate::grid::Palette;
 use crate::scene::{fill, fill_round, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in, line_width};
 use crate::shapes::light_stroke;
-use crate::tab_bar::{
-    label_size,
-    quads::{cross, outline},
-    unit,
-};
+use crate::tab_bar::{label_size, unit};
 use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
+use crate::zui_paint::glyphs::{cross, outline};
 use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::{Icon, SideScope, TitleStyle};
 

@@ -5,4 +5,5 @@ mod component;
 mod independence;
 mod layout;
 mod motion;
+mod placed;
 mod style;
