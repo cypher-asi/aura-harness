@@ -102,6 +102,8 @@ pub(super) struct RunnerHook {
     ladder_path: PathBuf,
     /// The hub's cloud build, when its node runs another
     outdated: std::sync::Mutex<Option<String>>,
+    /// The builds it was linked with, once linked ([`update`])
+    linked_build: std::sync::Mutex<Option<update::LinkedBuild>>,
     /// What its drain for an upgrade between entries says ([`update`])
     drain: std::sync::Mutex<update::Drain>,
 }
@@ -169,6 +171,7 @@ impl RunnerHook {
             changed: Notify::new(),
             ladder_path: ladder::path_in(&repo.queue_dir()),
             outdated: std::sync::Mutex::default(),
+            linked_build: std::sync::Mutex::default(),
             drain: std::sync::Mutex::default(),
         }
     }

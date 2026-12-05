@@ -93,6 +93,14 @@ impl Shown {
         self.build = Some(build);
     }
 
+    /// The hub's cloud build changed since it was linked: its node runs
+    /// another now.
+    pub(super) fn fell_behind(&mut self) {
+        if let Some(build) = &mut self.build {
+            build.outdated = true;
+        }
+    }
+
     /// When a poll last reached it, Unix seconds.
     pub(super) const fn heard_at(&self) -> Option<i64> {
         self.heard_at
