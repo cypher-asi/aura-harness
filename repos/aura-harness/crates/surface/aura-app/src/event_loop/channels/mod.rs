@@ -76,6 +76,7 @@ mod prompt;
 pub(crate) mod summaries;
 pub(crate) mod surface;
 mod update;
+mod workspaces;
 
 pub(crate) use chat::{
     drop_unanswered, drop_unanswered_from, is_relayed, post_note, post_plan_request, post_replies,

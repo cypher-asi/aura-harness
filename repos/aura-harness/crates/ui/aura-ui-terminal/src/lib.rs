@@ -47,6 +47,7 @@ pub mod layout;
 pub use aura_ui::mode_command;
 pub mod pace;
 pub use aura_ui::sandbox;
+pub use aura_ui::workspace;
 pub mod view;
 
 mod app;

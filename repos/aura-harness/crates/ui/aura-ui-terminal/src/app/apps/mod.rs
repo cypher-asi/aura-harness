@@ -184,8 +184,12 @@ impl App {
         match self.agents_tab {
             AgentsTab::Projects => self.hovered_project_row(column, row),
             AgentsTab::Channels => self
-                .channel_row_at(column, row)
-                .map(HoverTarget::ChannelRow),
+                .channel_active_at(column, row)
+                .map(HoverTarget::ChannelActive)
+                .or_else(|| {
+                    self.channel_row_at(column, row)
+                        .map(HoverTarget::ChannelRow)
+                }),
             AgentsTab::Roster => self.roster_row_at(column, row).map(|row| match row {
                 RosterRow::Definition(index) => HoverTarget::DefinitionRow(index),
                 RosterRow::Instance(index) => HoverTarget::InstanceRow(index),

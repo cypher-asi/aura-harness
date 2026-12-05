@@ -126,6 +126,21 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   tagged `Motion::Shimmer` while it is written, the chevron centred
   between label and title. A click on any of it opens the plan dialog
   (`Dialog::Plan`, `ChatAction::OpenPlan`).
+- **`WorkspaceBlock`** (`ui/aura-ui/src/workspace.rs`, drawn by
+  `workspace_block_lines` in `components/workspace_block.rs`): where an
+  agent works, as two rows. `Icon::Branch` and the repo (`owner/name`
+  on GitHub, else the main checkout's folder name) with the branch
+  muted under it; `Icon::Folder` and the folder, home shortened to `~`
+  (`workspace::tilde`), with `Local` or `Cloud` muted under it. With no
+  repo the branch takes the repo row's place; with no folder the row
+  reads `No folder`. Icons sit in the `ICON_COLUMNS` column in
+  `icon_color`, texts start after `ICON_GAP` in `list_primary`, notes
+  start under the text, and anything too wide ends in `…`. The model
+  (`WorkspaceView` on `AgentSummary::workspace`, `WorkspaceBlock::new`)
+  is renderer-agnostic, so any place that shows a repo, branch and
+  folder uses it; the desktop shows the terminal's cells with the icons
+  drawn as Carbon outlines. The CHANNELS card of agents at work is its
+  first user.
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
@@ -362,6 +377,26 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   as it was left.
 
 ## Decisions
+- A channel's agents at work are counted at the right end of its
+  CHANNELS row, ` N ` as a row's time is, only while N is above 0. A
+  member counts by the rule the row's spinner follows
+  (`App::agent_thinking`); programmed rows (merge runner, supervisor)
+  never count, archived members are not listed. The pointer on the
+  count (`HoverTarget::ChannelActive`) lights the row as the pointer on
+  the slug does and opens a card right of it, its top on the row, kept
+  on screen: a rounded `card_border` round `card_fill`, one entry per
+  agent (its code muted, then its task title, then its
+  `WorkspaceBlock`), a blank row between entries and a muted `+N more`
+  for entries with no room. It closes when the pointer leaves the count
+  or the window, the count drops to 0, or a modal opens; menus and
+  modals draw over it. Decided by the coordinator (COO2): the
+  repo/branch and folder block is a reusable component of the shared UI
+  crates, not drawn by the card itself.
+- The branch icon is Carbon's `branch` (`Icon::Branch`, `⎇` in a
+  terminal), appended to `Icon::ALL` so no codepoint moves. The hub
+  reads a local member's repo, branch and origin from git's own files
+  (no git process), and a cloud member's from what the cloud hub keeps
+  of it, showing the project's folder here.
 - A plan the agent writes shows as a plan card, not as a `create_plan`
   step in its group of steps, and nothing else says planning started:
   the software factory's "Planning first" note is gone. The label keeps

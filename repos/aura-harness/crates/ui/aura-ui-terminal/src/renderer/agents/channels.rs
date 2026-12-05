@@ -1,13 +1,17 @@
 //! The agents panel's CHANNELS tab: the search row, whose `+` makes a
 //! new channel, then the list of channels, one row per channel, its `#`
-//! in the icon column as a project has its folder, then its slug and
-//! nothing else:
+//! in the icon column as a project has its folder, then its slug, and at
+//! its right end how many of its agents are at work, while any are
+//! (`app::apps::channels::active`):
 //!
 //! ```text
 //!  ⌕  Search channels          +
-//!  #  zode
+//!  ⠹  zode                     2
 //!  #  docs
 //! ```
+//!
+//! The pointer on that count opens the card of those agents
+//! (`renderer::channel_active_card`).
 //!
 //! What is typed in the search row keeps the channels whose slug holds
 //! it (see `app::apps::channels::rows`).
@@ -38,7 +42,7 @@ use crate::app::{AgentsTab, ChannelRow, HoverTarget, PaneTab};
 use crate::components::{CellState, DropLine, ListHeading, StatusIcon};
 use crate::events::ChannelSummary;
 use crate::renderer::chrome::Body;
-use crate::view::{ListItem, ListRow, ListView};
+use crate::view::{ListItem, ListRow, ListView, RowEnd};
 use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
 
@@ -138,13 +142,17 @@ fn list_row(
 /// Whether row `index` is lit, by the keyboard or as the open channel,
 /// or under the pointer or dragged.
 fn row_state(app: &App, index: usize, (selected, dragged): (bool, bool)) -> CellState {
-    let hovered = dragged || app.hover() == Some(HoverTarget::ChannelRow(index));
+    let hovered = dragged
+        || matches!(
+            app.hover(),
+            Some(HoverTarget::ChannelRow(at) | HoverTarget::ChannelActive(at)) if at == index
+        );
     CellState::of(selected, hovered)
 }
 
-/// `#  slug`: a muted `#` in the icon column, then the channel's slug and
-/// nothing else. A channel with a member at work shows the spinner in
-/// place of its `#`.
+/// `#  slug`: a muted `#` in the icon column, then the channel's slug. A
+/// channel with a member at work shows the spinner in place of its `#`,
+/// and ends in how many are at work.
 fn channel_item(app: &App, channel: &ChannelSummary, state: CellState, theme: &Theme) -> ListItem {
     let busy = channel
         .members
@@ -155,5 +163,7 @@ fn channel_item(app: &App, channel: &ChannelSummary, state: CellState, theme: &T
     } else {
         StatusIcon::new("#", theme.colors.muted)
     };
-    ListItem::new(state, icon, channel.slug.clone())
+    let mut item = ListItem::new(state, icon, channel.slug.clone());
+    item.end = app.channel_active_count(channel).map(RowEnd::Text);
+    item
 }
