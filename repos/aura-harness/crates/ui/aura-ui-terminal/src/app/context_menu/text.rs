@@ -11,6 +11,9 @@
 //!   clipboard is known to hold nothing ([`crate::clipboard::peek`],
 //!   asked once as the menu opens). Select all needs text that is not
 //!   all selected already.
+//! - In a single-line field (a list's search, a group being renamed, a
+//!   text field of the channel form): the same four, by the same rules,
+//!   acting on that field.
 //! - In the chat: Copy, of what was selected when the menu opened. The
 //!   selection is kept in the menu's target because every key drops the
 //!   screen's selection before the menu sees it.
@@ -32,6 +35,8 @@ pub(crate) enum TextTarget {
     Input,
     /// The chat: Copy, of what was selected when it opened
     Chat(Option<ChatCopy>),
+    /// A single-line field: Cut, Copy, Paste and Select all
+    Field(crate::app::FieldId),
 }
 
 /// What of the chat a text menu copies.
@@ -57,8 +62,19 @@ pub(super) const fn label(item: MenuItem) -> &'static str {
 impl App {
     /// The items a text menu on `target` shows, and those of them that do
     /// nothing there.
-    fn text_items(&self, target: &TextTarget) -> (Vec<MenuItem>, Vec<MenuItem>) {
+    fn text_items(&mut self, target: &TextTarget) -> (Vec<MenuItem>, Vec<MenuItem>) {
         let offers: Vec<(MenuItem, bool)> = match target {
+            TextTarget::Field(id) => {
+                let copyable = self.field_selection(*id).is_some();
+                let all = self.field_all_selected(*id);
+                let pasteable = self.peek_clipboard() != crate::clipboard::Peek::Empty;
+                vec![
+                    (MenuItem::Cut, copyable),
+                    (MenuItem::Copy, copyable),
+                    (MenuItem::Paste, pasteable),
+                    (MenuItem::SelectAll, !all),
+                ]
+            }
             TextTarget::Input => {
                 let copyable = self.input_selection().is_some() && !self.input_is_masked();
                 let all = self.input.text.is_empty() || self.input_all_selected();
@@ -118,13 +134,51 @@ impl App {
             (TextTarget::Chat(Some(ChatCopy::Text(text))), MenuItem::Copy) => {
                 self.copy_chat_text(text);
             }
+            (TextTarget::Field(id), item) => self.run_field_item(id, item),
             _ => {}
         }
     }
 
+    /// Run `item` of a text menu opened on field `id`.
+    fn run_field_item(&mut self, id: crate::app::FieldId, item: MenuItem) {
+        match item {
+            MenuItem::Cut => {
+                self.cut_field_selection(id);
+            }
+            MenuItem::Copy => {
+                self.copy_field_selection(id);
+            }
+            MenuItem::Paste => {
+                self.focus_field(id);
+                self.request_paste();
+            }
+            MenuItem::SelectAll => {
+                self.focus_field(id);
+                self.select_all_field(id);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the open menu is a text menu on a field of the channel
+    /// form, which is a modal: that menu takes keys and the pointer
+    /// before the form does.
+    pub(crate) fn menu_over_form(&self) -> bool {
+        matches!(
+            self.context_menu.as_ref().map(|menu| &menu.target),
+            Some(MenuTarget::Text(TextTarget::Field(
+                crate::app::FieldId::ChannelForm(_)
+            )))
+        ) && self.channel_form.is_some()
+    }
+
     /// Whether a menu may be open: any while the chat is idle or busy,
-    /// and the input's text menu while a prompt's answer is typed there.
+    /// the input's text menu while a prompt's answer is typed there, and
+    /// a channel form field's while the form is open.
     pub(crate) fn context_menu_allowed(&self) -> bool {
+        if self.menu_over_form() {
+            return true;
+        }
         if matches!(self.state(), AppState::Idle | AppState::Processing) {
             return true;
         }

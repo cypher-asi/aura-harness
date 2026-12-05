@@ -169,6 +169,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.begin_tab_frame();
     app.begin_side_frame();
     app.begin_copy_frame();
+    app.begin_text_fields();
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
@@ -196,6 +197,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         render_below_chat(frame, &layout, app, main);
         popups::render(frame, chat, app, main);
         modals::render_modal_layer(frame, app, main);
+        popups::render_over_modal(frame, app, main);
         drop_covered(frame, app);
         agents::place_search_cursor(frame, app);
     });

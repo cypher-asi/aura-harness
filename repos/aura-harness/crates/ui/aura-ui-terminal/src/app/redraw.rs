@@ -313,6 +313,7 @@ impl App {
         {
             self.scroll_selection();
             self.step_input_drag();
+            self.step_field_drag();
             self.select.selection_scrolled = Some(Instant::now());
         }
     }

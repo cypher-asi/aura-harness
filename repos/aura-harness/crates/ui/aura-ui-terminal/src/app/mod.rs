@@ -52,6 +52,8 @@ mod kernel_link;
 mod keys;
 mod last_selection;
 mod line_edit;
+mod line_field;
+pub(crate) use line_field::{FieldCells, FieldId};
 mod line_select;
 pub use line_select::clicks::{ClickCounter, DOUBLE_CLICK};
 mod list_bands;
@@ -407,6 +409,8 @@ pub struct App {
     pub(super) archived: ListState<AgentSummary>,
     /// The new-channel form, while it is open
     pub(super) channel_form: Option<channel_form::ChannelForm>,
+    /// The single-line fields drawn, and a press dragged on one
+    pub(super) text_fields: line_field::TextFields,
     /// The workflow open on screen, its canvas and its runs
     pub(super) workflow: Option<workflow::OpenWorkflow>,
     /// Menu a right click opened on the projects list

@@ -102,7 +102,7 @@ impl App {
         if let Some(modal) = self.modal() {
             self.modal_mouse(modal, mouse);
             return true;
-        } else if self.mouse_before_panels(mouse) {
+        } else if self.text_field_mouse_first(mouse) || self.mouse_before_panels(mouse) {
             return true;
         }
         if self.context_menu.is_none() && self.context_card_mouse(mouse) {

@@ -20,9 +20,8 @@
 
 use super::button::{Button, ButtonContent};
 use super::icon_view::IconView;
-use super::list_heading::{caret_on_boundary, split_at_caret};
+use super::line_view::{shown_spans, window};
 use super::list_row::{as_content, icon_lead, StatusIcon};
-use super::text_selection::selected_spans;
 use crate::design::{self, ButtonSize, IconSize, NAME_COLUMN};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
@@ -52,6 +51,9 @@ pub struct SearchField {
     /// Icons are the private-use characters a front end that draws icons
     /// draws itself ([`Icon::hosted`])
     pub icons: bool,
+    /// The first byte of `query` shown last, which the shown part keeps
+    /// while the caret is in view ([`super::line_view::window`])
+    pub start: usize,
 }
 
 impl SearchField {
@@ -72,6 +74,23 @@ impl SearchField {
         self.caret = caret;
         self.focused = focused;
         self
+    }
+
+    /// The same field showing its query from byte `start` while the caret
+    /// stays in view.
+    #[must_use]
+    pub const fn with_start(mut self, start: usize) -> Self {
+        self.start = start;
+        self
+    }
+
+    /// The bytes of the query a row `width` wide shows while typed into.
+    #[must_use]
+    pub fn shown(&self, width: usize) -> Range<usize> {
+        if !self.focused {
+            return 0..self.query.len();
+        }
+        window(&self.query, self.caret, self.text_room(width), self.start)
     }
 
     /// The same field with the bytes `selection` of its query selected.
@@ -134,15 +153,17 @@ impl SearchField {
         if !self.focused {
             return None;
         }
-        let caret = caret_on_boundary(&self.query, self.caret);
-        let (before, _, _) = split_at_caret(&self.query, caret, self.text_room(width));
-        let column = NAME_COLUMN + UnicodeWidthStr::width(before.as_str());
+        let shown = self.shown(width);
+        let caret = super::line_view::floor_boundary(&self.query, self.caret);
+        let before = self.query.get(shown.start..caret).unwrap_or_default();
+        let column = NAME_COLUMN + UnicodeWidthStr::width(before);
         (column < width).then_some(column)
     }
 
     /// The columns of a row `width` wide what is typed may take: from the
     /// name column to the `+` and the blank before it, at least one.
-    fn text_room(&self, width: usize) -> usize {
+    #[must_use]
+    pub fn text_room(&self, width: usize) -> usize {
         let button = self.button_columns(width).and(self.add.as_ref());
         let end_room = button.map_or(0, |button| 1 + button.width());
         width.saturating_sub(NAME_COLUMN + end_room).max(1)
@@ -154,18 +175,8 @@ impl SearchField {
     fn text_spans(&self, room: usize, theme: &Theme) -> Vec<Span<'static>> {
         let text = design::item_text(theme);
         if self.focused {
-            let caret = caret_on_boundary(&self.query, self.caret);
-            // The cell under the caret is room kept for it at the end, and
-            // otherwise the query's next character, drawn as the rest is.
-            let (before, under, after) = split_at_caret(&self.query, caret, room);
-            // Where what is shown starts in the query, for the selection.
-            let at = caret - before.len();
-            let shown = if caret < self.query.len() {
-                format!("{before}{under}{after}")
-            } else {
-                before
-            };
-            return selected_spans(&shown, at, self.selection.as_ref(), text, theme);
+            let shown = window(&self.query, self.caret, room, self.start);
+            return shown_spans(&self.query, &shown, self.selection.as_ref(), text, theme);
         }
         if self.query.is_empty() {
             let muted = as_content(theme, Style::default().fg(theme.colors.muted));

@@ -67,6 +67,7 @@ pub(super) fn render_channels(
     app.set_channel_rows_area(rows);
     app.set_new_channel_area(plus);
     app.sync_channels_scroll(visible);
+    app.record_rename_field();
     let list = ListView {
         search: Some(search),
         ..channels_list(app, (app.channels_scroll(), visible), theme)
@@ -133,7 +134,10 @@ fn list_row(
             heading.edit = app
                 .group_rename()
                 .filter(|rename| rename.id == *id)
-                .map(|rename| rename.heading_edit());
+                .map(|rename| crate::components::HeadingEdit {
+                    start: app.field_start(crate::app::FieldId::GroupRename),
+                    ..rename.heading_edit()
+                });
             ListRow::Heading(heading)
         }
     }

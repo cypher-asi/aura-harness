@@ -59,7 +59,7 @@ impl SearchList {
     }
 
     /// Its place among [`Self::ALL`].
-    fn slot(self) -> usize {
+    pub(in crate::app) fn slot(self) -> usize {
         Self::ALL.iter().position(|&list| list == self).unwrap_or(0)
     }
 }
@@ -119,9 +119,9 @@ pub(crate) fn shown_position(shown: &[usize], selected: usize, len: usize) -> us
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
     /// Each list's query, by [`SearchList::slot`]
-    queries: [ListSearch; SearchList::ALL.len()],
+    pub(in crate::app) queries: [ListSearch; SearchList::ALL.len()],
     /// The list whose search keys go to
-    focused: Option<SearchList>,
+    pub(in crate::app) focused: Option<SearchList>,
 }
 
 impl App {
@@ -182,6 +182,7 @@ impl App {
         crate::components::SearchField::new(list.placeholder())
             .with_query(search.text.clone(), search.caret, self.search_focused(list))
             .with_selection(selection)
+            .with_start(self.field_start(crate::app::FieldId::Search(list)))
     }
 
     /// The screen cell of the `+` at the end of the search row drawn last
@@ -241,7 +242,7 @@ impl App {
     }
 
     /// `list`'s query changed: filter it again and show it from its top.
-    fn list_search_changed(&mut self, list: SearchList) {
+    pub(in crate::app) fn list_search_changed(&mut self, list: SearchList) {
         match list {
             SearchList::Channels => {
                 let needle = self.search_needle(list);

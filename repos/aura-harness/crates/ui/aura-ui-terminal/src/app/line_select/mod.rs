@@ -15,6 +15,7 @@
 //! a completion) leaves no stale selection behind.
 
 pub(crate) mod clicks;
+pub(crate) mod drag;
 pub(crate) mod units;
 
 use super::line_edit::atoms::cover;

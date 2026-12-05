@@ -46,6 +46,17 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     app.set_overlay(Overlay::new(&under, areas));
 }
 
+/// A field's text menu over the channel form, the modal it acts in,
+/// drawn over it as the frame's one popup.
+pub(super) fn render_over_modal(frame: &mut Frame, app: &mut App, theme: &Theme) {
+    if !app.menu_over_form() {
+        return;
+    }
+    let under = frame.buffer_mut().clone();
+    let areas = context_menu::render_context_menu(frame, app, theme);
+    app.set_overlay(Overlay::new(&under, areas));
+}
+
 /// The power menu as the frame's one popup, while it shows its menu
 /// rather than a dialog; else no popup. Drawn into the grid as a dialog
 /// is, it would cover the right column's title bar, which a front end

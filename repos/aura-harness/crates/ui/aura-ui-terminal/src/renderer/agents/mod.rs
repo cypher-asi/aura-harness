@@ -223,6 +223,7 @@ fn search_row(
         .and_then(|column| search.x.checked_add(column))
         .map(|x| Position::new(x, search.y));
     app.set_search_area(search, caret);
+    record_search_text(app, list, &field, search);
     let plus = field
         .button_columns(usize::from(search.width))
         .and_then(|columns| {
@@ -232,6 +233,29 @@ fn search_row(
         })
         .unwrap_or_default();
     (field, plus)
+}
+
+/// Record where `field`, `list`'s search row drawn on `search`, set its
+/// text, for the pointer.
+fn record_search_text(app: &mut App, list: SearchList, field: &SearchField, search: Rect) {
+    let width = usize::from(search.width);
+    let room = field.text_room(width);
+    let (Ok(name), Ok(room)) = (
+        u16::try_from(crate::design::NAME_COLUMN),
+        u16::try_from(room),
+    ) else {
+        return;
+    };
+    if name >= search.width {
+        return;
+    }
+    app.record_text_field(crate::app::FieldCells {
+        id: crate::app::FieldId::Search(list),
+        x: search.x + name,
+        y: search.y,
+        room,
+        start: field.shown(width).start,
+    });
 }
 
 /// Put the cursor at the search row's caret while keys go to the search,
