@@ -13,11 +13,13 @@
 //! as inline code is, outside links and table cells. They are styled
 //! here, before the text wraps, as their face changes their width. One
 //! that names a file, or inline code that is all a file's path, is a
-//! link to it (`aura-file:`; see `app::file_links`), in prose only.
+//! link to it (`aura-file:`; see `app::file_links`), in prose only; one
+//! that names a GitHub repo links to it (see `repo_refs`).
 
 use super::identifiers::{file_path, identifier_ranges};
+use super::repo_refs::repo_link;
 use super::urls::bare_url;
-use crate::app::file_links::{file_link_target, file_link_url};
+use crate::app::file_links::{file_link_target, file_link_url, repo_link_target};
 use crate::app::is_openable_url;
 use crate::design::{is_terminal_text, terminal_text};
 use crate::Theme;
@@ -151,7 +153,7 @@ impl Inline<'_> {
         for range in identifier_ranges(text) {
             self.push(&text[at..range.start], style);
             let identifier = &text[range.clone()];
-            let link = self.file_link(identifier);
+            let link = self.identifier_link(identifier);
             let style = terminal_text(self.theme, style);
             self.push_in(link, |parser| parser.push(identifier, style));
             at = range.end;
@@ -160,10 +162,12 @@ impl Inline<'_> {
     }
 
     /// A new link to `url`, when a click may open it (a web or mail
-    /// address, or a file's `aura-file:` link) and it is not inside
-    /// another link.
+    /// address, a file's `aura-file:` link or a repo's `aura-repo:`)
+    /// and it is not inside another link.
     fn new_link(&mut self, url: &str) -> Option<usize> {
-        let openable = is_openable_url(url) || file_link_target(url).is_some();
+        let openable = is_openable_url(url)
+            || file_link_target(url).is_some()
+            || repo_link_target(url).is_some();
         if self.link.is_some() || !openable {
             return None;
         }
@@ -171,12 +175,18 @@ impl Inline<'_> {
         Some(self.urls.len() - 1)
     }
 
-    /// A new link to the file `token` names, when it names one (see
-    /// [`file_path`]) and identifiers are found here: in prose, not in a
-    /// table cell.
-    fn file_link(&mut self, token: &str) -> Option<usize> {
-        let (path, line) = file_path(token).filter(|_| self.identifiers)?;
-        self.new_link(&file_link_url(path, line))
+    /// A new link to the GitHub repo or page `token` names ([`repo_link`]),
+    /// else to the file it names ([`file_path`]), when identifiers are
+    /// found here: in prose, not in a table cell.
+    fn identifier_link(&mut self, token: &str) -> Option<usize> {
+        if !self.identifiers {
+            return None;
+        }
+        let url = repo_link(token).or_else(|| {
+            let (path, line) = file_path(token)?;
+            Some(file_link_url(path, line))
+        })?;
+        self.new_link(&url)
     }
 
     /// Push what `push` does as part of `link`, if there is one.
@@ -233,7 +243,7 @@ impl Inline<'_> {
         match element {
             Element::Literal(c) => self.push(c, style),
             Element::Code(code) => {
-                let link = self.file_link(code);
+                let link = self.identifier_link(code);
                 let style = code_style(style, self.theme);
                 self.push_in(link, |parser| parser.push(code, style));
             }
