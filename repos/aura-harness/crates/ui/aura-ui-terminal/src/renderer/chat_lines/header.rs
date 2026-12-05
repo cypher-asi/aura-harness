@@ -148,10 +148,8 @@ impl ChatLineCache {
         let gap = self.block_gap();
         let mut row = 0;
         let mut due: Option<u64> = None;
-        for (i, block) in self.blocks().enumerate() {
-            if i > 0 {
-                row += gap;
-            }
+        for block in self.blocks() {
+            row += gap;
             let soonest = block.header.as_ref().and_then(|h| h.changes_at_ms);
             if let Some(at) = soonest.filter(|_| rows.contains(&row)) {
                 due = Some(due.map_or(at, |before| before.min(at)));

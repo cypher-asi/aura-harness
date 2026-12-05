@@ -181,10 +181,12 @@ fn only_a_header_on_screen_says_when_it_changes() {
         .last()
         .and_then(|&key| cache.row_of(key, cache.block_gap()))
         .expect("the reply's rows");
-    assert_eq!(cache.time_due(&(1..reply_row)), None, "between the headers");
+    // The user's header is on row 1, under the gap at the chat's top.
+    assert_eq!(cache.time_due(&(2..reply_row)), None, "between the headers");
+    assert_eq!(cache.time_due(&(0..1)), None, "the gap at the top");
     // Today's times take their date at midnight, 3h 29m on.
     assert_eq!(
-        cache.time_due(&(0..1)),
+        cache.time_due(&(1..2)),
         Some(Duration::from_secs(3 * 3600 + 29 * 60))
     );
 }

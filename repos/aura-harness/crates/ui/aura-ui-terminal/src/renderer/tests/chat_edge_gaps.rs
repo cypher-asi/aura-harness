@@ -1,8 +1,9 @@
-//! The chat's scroll bounds: scrolled to the top, its first row is the
-//! body's first; scrolled to the end, its last row is the body's last,
-//! right on the input. No blank band shows at either end, after a long
-//! history, a short one, or a message sent and a reply streaming once
-//! scrolled to the end.
+//! The chat's gap at each end, inside what scrolls: scrolled to the top,
+//! a blank row heads the body over the first message; at the end, the
+//! last line sits a blank row over the body's last. Scrolled partway the
+//! text runs on to the body's edges, under the header and down on the
+//! input, as the gaps scroll away with the rows next to them. The
+//! TERMINAL tab keeps none: its output runs down to its prompt.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -56,7 +57,7 @@ fn inked_rows(app: &crate::App, rows: &[String]) -> ((usize, usize), Option<(usi
 }
 
 #[test]
-fn scrolled_to_the_top_the_first_message_is_on_the_body_first_row() {
+fn scrolled_to_the_top_a_gap_heads_the_first_message() {
     let mut app = notes();
     render_rows_sized(&mut app, 100, 40);
     app.scroll_chat_to_top();
@@ -64,20 +65,68 @@ fn scrolled_to_the_top_the_first_message_is_on_the_body_first_row() {
     let screen = rows.join("\n");
     let ((top, _), inked) = inked_rows(&app, &rows);
     let (first, _) = inked.expect("the chat shows");
-    assert_eq!(first, top, "no blank band above the first note:\n{screen}");
+    assert_eq!(
+        first,
+        top + 1,
+        "one blank row over the first note:\n{screen}"
+    );
     // The agent's header heads the first note.
-    assert_eq!(line_with(&rows, "note 00"), top + 1, "{screen}");
+    assert_eq!(line_with(&rows, "note 00"), top + 2, "{screen}");
+
+    // There is nothing further up to scroll into.
+    app.scroll_up(5);
+    let again = render_rows_sized(&mut app, 100, 40);
+    assert_eq!(again, rows, "scrolling up at the top moves nothing");
 }
 
 #[test]
-fn scrolled_to_the_end_the_last_message_is_on_the_body_last_row() {
+fn scrolled_partway_the_text_runs_up_to_the_header_and_down_to_the_input() {
+    let mut app = notes();
+    render_rows_sized(&mut app, 100, 40);
+    app.scroll_chat_to_top();
+    render_rows_sized(&mut app, 100, 40);
+    // One row down from the top: the gap has scrolled away under the
+    // header, and the first note's header is on the body's first row.
+    app.scroll_down(1);
+    let rows = render_rows_sized(&mut app, 100, 40);
+    let screen = rows.join("\n");
+    let ((top, _), inked) = inked_rows(&app, &rows);
+    assert_eq!(inked.map(|(first, _)| first), Some(top), "{screen}");
+    assert_eq!(line_with(&rows, "note 00"), top + 1, "{screen}");
+
+    // One row up from the end: the gap under the end has scrolled away
+    // under the input, and the last note is on the body's last row.
+    app.scroll_chat_to_bottom();
+    render_rows_sized(&mut app, 100, 40);
+    app.scroll_up(1);
+    let rows = render_rows_sized(&mut app, 100, 40);
+    let screen = rows.join("\n");
+    let ((_, bottom), inked) = inked_rows(&app, &rows);
+    assert_eq!(inked.map(|(_, last)| last), Some(bottom), "{screen}");
+    assert_eq!(line_with(&rows, "note 39"), bottom, "{screen}");
+    assert!(
+        !screen.contains("lines below"),
+        "a blank row is no line below:\n{screen}"
+    );
+
+    // Further up, the text still runs down to the input, and only the
+    // rows of text under it are counted.
+    app.scroll_up(2);
+    let rows = render_rows_sized(&mut app, 100, 40);
+    let screen = rows.join("\n");
+    assert_eq!(line_with(&rows, "note 38"), bottom, "{screen}");
+    assert!(screen.contains("↓ 2 lines below"), "{screen}");
+}
+
+#[test]
+fn scrolled_to_the_end_a_gap_is_under_the_last_message() {
     let mut app = notes();
     let rows = render_rows_sized(&mut app, 100, 40);
     let screen = rows.join("\n");
     let ((_, bottom), inked) = inked_rows(&app, &rows);
     let (_, last) = inked.expect("the chat shows");
-    assert_eq!(last, bottom, "no blank band above the input:\n{screen}");
-    assert_eq!(line_with(&rows, "note 39"), bottom, "{screen}");
+    assert_eq!(last, bottom - 1, "one blank row over the input:\n{screen}");
+    assert_eq!(line_with(&rows, "note 39"), bottom - 1, "{screen}");
     assert!(!screen.contains("lines below"), "{screen}");
 
     // There is nothing further down to scroll into.
@@ -87,7 +136,7 @@ fn scrolled_to_the_end_the_last_message_is_on_the_body_last_row() {
 }
 
 #[test]
-fn a_short_chat_sits_at_the_top() {
+fn a_short_chat_sits_a_gap_under_the_top() {
     let mut app = crate::App::new();
     app.add_message(Message::new(MessageRole::User, SENT));
     app.add_message(Message::new(MessageRole::Assistant, "short reply"));
@@ -95,26 +144,23 @@ fn a_short_chat_sits_at_the_top() {
     let screen = rows.join("\n");
     let ((top, bottom), inked) = inked_rows(&app, &rows);
     let (first, last) = inked.expect("the chat shows");
-    assert_eq!(
-        first, top,
-        "the sent message's frame on the first row:\n{screen}"
-    );
+    assert_eq!(first, top + 1, "the sent message under the gap:\n{screen}");
     assert!(rows[first].contains('╭'), "{screen}");
     assert!(last < bottom, "the rest is blank below the end:\n{screen}");
     assert!(!screen.contains("lines below"), "{screen}");
 }
 
 #[test]
-fn a_sent_message_scrolled_to_the_end_sits_flush_on_the_bottom() {
+fn a_sent_message_scrolled_to_the_end_sits_a_gap_over_the_bottom() {
     let mut app = sent_from_scrolled_up();
     let rows = render_rows_sized(&mut app, 100, 40);
     let screen = rows.join("\n");
     assert_eq!(app.scroll_offset(), 0, "at the end");
     let ((_, bottom), inked) = inked_rows(&app, &rows);
-    assert_eq!(inked.map(|(_, last)| last), Some(bottom), "{screen}");
-    // The working line under it ends the chat, right on the input.
-    assert!(rows[bottom].contains("Thinking"), "{screen}");
-    assert!(line_with(&rows, SENT) < bottom, "{screen}");
+    assert_eq!(inked.map(|(_, last)| last), Some(bottom - 1), "{screen}");
+    // The working line under it ends the chat, a gap over the input.
+    assert!(rows[bottom - 1].contains("Thinking"), "{screen}");
+    assert!(line_with(&rows, SENT) < bottom - 1, "{screen}");
     assert!(
         screen.contains("note 39"),
         "the history above it:\n{screen}"
@@ -123,7 +169,7 @@ fn a_sent_message_scrolled_to_the_end_sits_flush_on_the_bottom() {
 }
 
 #[test]
-fn a_streaming_reply_runs_flush_against_the_bottom() {
+fn a_streaming_reply_runs_a_gap_over_the_bottom() {
     let mut app = sent_from_scrolled_up();
     app.process_command(UiCommand::StartStreaming);
     for i in 0..40 {
@@ -136,11 +182,34 @@ fn a_streaming_reply_runs_flush_against_the_bottom() {
         let rows = render_rows_sized(&mut app, 100, 40);
         let screen = rows.join("\n");
         let ((_, bottom), inked) = inked_rows(&app, &rows);
-        assert_eq!(inked.map(|(_, last)| last), Some(bottom), "{screen}");
+        assert_eq!(inked.map(|(_, last)| last), Some(bottom - 1), "{screen}");
         let line = line_with(&rows, &format!("line {i:02}"));
-        assert!(line <= bottom, "line {i:02} on screen:\n{screen}");
+        assert!(line < bottom, "line {i:02} on screen:\n{screen}");
         assert!(!screen.contains("lines below"), "{screen}");
     }
+}
+
+#[test]
+fn the_terminal_tab_runs_flush_from_its_top_to_its_prompt() {
+    let mut app = app_with_model(None);
+    app.set_shell_prompt("[u@h d]$ ");
+    // `$` opens the TERMINAL tab, where the rest are typed as they are.
+    for command in ["$echo 0", "echo 1", "echo 2"] {
+        submit_message(&mut app, command);
+        app.process_command(UiCommand::Complete);
+    }
+    let rows = render_rows(&mut app, 120);
+    let screen = rows.join("\n");
+    assert_eq!(app.chat_tab(), crate::app::ChatTab::Terminal, "{screen}");
+    let text = app.areas.chat_text.expect("the output is drawn");
+    let first = line_with(&rows, "[u@h d]$ echo 0");
+    assert_eq!(first, usize::from(text.y), "no gap over it:\n{screen}");
+    let last = line_with(&rows, "[u@h d]$ echo 2");
+    let prompt = rows
+        .iter()
+        .rposition(|row| row.contains("[u@h d]$ "))
+        .expect("the prompt");
+    assert_eq!(prompt, last + 1, "the prompt right under it:\n{screen}");
 }
 
 #[test]

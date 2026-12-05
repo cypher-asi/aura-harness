@@ -59,7 +59,7 @@ fn test_cached_chat_lines_follow_message_edits() {
 }
 
 #[test]
-fn test_chat_bottom_puts_the_last_line_on_the_bottom_border() {
+fn test_chat_bottom_puts_the_last_line_a_gap_over_the_bottom_border() {
     use crate::components::{Message, MessageRole};
 
     let mut app = crate::App::new();
@@ -73,7 +73,7 @@ fn test_chat_bottom_puts_the_last_line_on_the_bottom_border() {
     app.add_message(Message::new(MessageRole::Assistant, "short reply"));
     let rows = render_rows(&mut app, 100);
     let screen = rows.join("\n");
-    assert_eq!(rows_under(&rows, "short reply").1, 0, "{screen}");
+    assert_eq!(rows_under(&rows, "short reply").1, 1, "{screen}");
     assert!(screen.contains("latest prompt"), "{screen}");
     assert!(
         screen.contains("note 39"),
@@ -81,7 +81,8 @@ fn test_chat_bottom_puts_the_last_line_on_the_bottom_border() {
     );
     assert!(!screen.contains("lines below"), "{screen}");
 
-    app.scroll_up(3);
+    // The gap under the end is no line below.
+    app.scroll_up(4);
     let screen = render_rows(&mut app, 100).join("\n");
     assert!(screen.contains(" ↓ 3 lines below "), "{screen}");
 }
@@ -112,7 +113,7 @@ pub(super) fn rows_under(rows: &[String], needle: &str) -> (usize, usize) {
 }
 
 #[test]
-fn test_a_streaming_reply_ends_on_the_bottom_border_once_it_fills_the_chat() {
+fn test_a_streaming_reply_ends_a_gap_over_the_bottom_border_once_it_fills_the_chat() {
     use crate::components::{Message, MessageRole};
     use crate::events::UiCommand;
 
@@ -132,15 +133,15 @@ fn test_a_streaming_reply_ends_on_the_bottom_border_once_it_fills_the_chat() {
         let (_, under) = rows_under(&rows, &format!("line {i:02}"));
         assert!(!screen.contains("lines below"), "{screen}");
         if filled {
-            assert_eq!(under, 0, "it follows the end flush:\n{screen}");
+            assert_eq!(under, 1, "it follows the end, a gap under:\n{screen}");
         }
-        filled |= under == 0;
+        filled |= under == 1;
     }
     assert!(filled, "the reply outgrew the chat");
 
-    // The row under the last line is the border: no blank rows to scroll
-    // through before the lines above come back.
-    app.scroll_up(1);
+    // Under the last line is its gap, then the border: no more blank rows
+    // to scroll through before the lines above come back.
+    app.scroll_up(2);
     let screen = render_rows(&mut app, 100).join("\n");
     assert!(screen.contains(" ↓ 1 line below "), "{screen}");
     assert!(!screen.contains("line 39"), "{screen}");
@@ -190,8 +191,12 @@ fn test_chat_runs_from_under_its_top_border_to_the_bottom_border() {
         .count();
     let border = |row: &String| row.chars().nth(column) == Some('─');
     assert!(
-        border(&rows[last + 1]),
-        "last line on the bottom row:\n{screen}"
+        rows[last + 1].chars().nth(column) == Some(' '),
+        "a gap under the last line:\n{screen}"
+    );
+    assert!(
+        border(&rows[last + 2]),
+        "the last line on the body's second-to-last row:\n{screen}"
     );
     assert!(!screen.contains("lines below"), "{screen}");
 
@@ -206,9 +211,10 @@ fn test_chat_runs_from_under_its_top_border_to_the_bottom_border() {
     // body starts on the row under that border.
     assert!(rows[first - 1].contains("You "), "headed:\n{screen}");
     assert!(
-        border(&rows[first - 2]),
-        "first line under the top border:\n{screen}"
+        border(&rows[first - 3]),
+        "a gap between the top border and the header:\n{screen}"
     );
+    assert!(!border(&rows[first - 2]), "{screen}");
 }
 
 #[test]
