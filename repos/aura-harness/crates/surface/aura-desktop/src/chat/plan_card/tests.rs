@@ -131,3 +131,70 @@ fn the_card_under_the_pointer_takes_the_hover_fill() {
     assert_eq!(lit(None), 0);
     assert_eq!(lit(Some(id)), 1);
 }
+
+const FULL: &str = r#"{"name":"Plan NAME","overview":"Why it is worth doing.","todos":[{"id":"a","content":"Shard the store"},{"id":"b","content":"Split the hub"}]}"#;
+
+/// An app whose chat shows two saved plans with overviews and to-dos,
+/// drawn with the chat handed over; and their blocks, oldest first.
+fn planned_twice() -> (App, [u64; 2]) {
+    let mut app = App::new();
+    for (id, name) in [("p1", "One"), ("p2", "Two")] {
+        app.process_command(UiCommand::ShowTool(ToolData {
+            id: id.into(),
+            name: "create_plan".into(),
+            args: FULL.replace("NAME", name),
+        }));
+        app.process_command(UiCommand::CompleteTool {
+            id: id.into(),
+            result: format!("Plan saved: .aura/plans/{id}.plan.md"),
+            success: true,
+        });
+    }
+    hosted(&mut app);
+    let doc = &app.chat_view().expect("handed over").doc;
+    let blocks: Vec<u64> = (doc.blocks.iter())
+        .filter(|block| matches!(block.elements.as_slice(), [.., Element::PlanCard(_)]))
+        .map(|block| block.id)
+        .collect();
+    (app, blocks.try_into().expect("two plan cards"))
+}
+
+#[test]
+fn only_the_newest_card_is_open_and_taller_for_its_overview_and_to_dos() {
+    let (app, [older, newer]) = planned_twice();
+    let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    let height = |id| {
+        let [_, top, _, bottom] = card_rect(&painter, id);
+        bottom - top
+    };
+    assert!(
+        height(newer) > height(older) * 1.5,
+        "{} against {}",
+        height(newer),
+        height(older)
+    );
+}
+
+#[test]
+fn the_chevron_is_a_spot_before_the_card_and_a_click_on_it_folds() {
+    let (app, [older, _]) = planned_twice();
+    let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    let spots = painter.painted_spots();
+    let (_, spots) = spots.iter().find(|(block, _)| *block == older).unwrap();
+    let kinds: Vec<&SpotKind> = spots.iter().map(|spot| &spot.kind).collect();
+    assert!(
+        matches!(kinds.as_slice(), [.., SpotKind::PlanFold, SpotKind::Plan]),
+        "{kinds:?}"
+    );
+    let chevron = painter
+        .find(|hit| matches!(hit, ChatHit::PlanFold { .. }))
+        .unwrap();
+    let action = painter.hit(chevron).and_then(ChatHit::action);
+    assert_eq!(action, Some(ChatAction::TogglePlan { block: older }));
+    let card = card_rect(&painter, older);
+    let body = Point::new(card[0] + 4.0, (card[1] + card[3]) / 2.0);
+    let action = painter.hit(body).and_then(ChatHit::action);
+    assert_eq!(action, Some(ChatAction::OpenPlan { block: older }));
+}

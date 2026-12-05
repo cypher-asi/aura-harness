@@ -48,6 +48,12 @@ pub(crate) struct SelectionState {
     pub(crate) copy_label: Option<String>,
     /// The copy buttons drawn this frame and the last one pressed
     pub(crate) copy_buttons: super::copy_buttons::CopyButtons,
+    /// Whether `selection` is in the rows docked under the chat (the
+    /// to-do drawer, the queue, the status line), which draw it themselves
+    pub(crate) docked: bool,
+    /// What the press that started a docked selection does if it is let
+    /// go without a drag
+    pub(crate) dock_click: Option<super::dock_selection::DockClick>,
 }
 
 impl SelectionState {
@@ -61,5 +67,7 @@ impl SelectionState {
         self.scroll_stuck = None;
         self.scroll_panel = None;
         self.copy_requested = false;
+        self.docked = false;
+        self.dock_click = None;
     }
 }

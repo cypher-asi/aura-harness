@@ -25,7 +25,7 @@ use super::senders::Heading;
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
 use crate::app::CodeCopyHit;
-use crate::components::{Message, MessageRole};
+use crate::components::{Message, MessageRole, PlanCard};
 use crate::renderer::markdown::{Breaks, DocText};
 use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy};
 use crate::Theme;
@@ -53,6 +53,8 @@ pub(crate) struct BlockSource<'a> {
     pub(crate) rows: &'a [Line<'static>],
     /// The copy buttons drawn in `rows`
     pub(crate) copies: &'a [CodeCopyHit],
+    /// Whether it is open, when it is a plan card
+    pub(crate) plan_open: bool,
 }
 
 impl BlockSource<'_> {
@@ -188,7 +190,10 @@ fn build_block(
         })
         .collect();
     let card = match source.members {
-        [message] => plan_card(message),
+        [message] => plan_card(message).map(|card| PlanCard {
+            open: source.plan_open,
+            ..card
+        }),
         _ => None,
     };
     let links = match (role, source.members) {

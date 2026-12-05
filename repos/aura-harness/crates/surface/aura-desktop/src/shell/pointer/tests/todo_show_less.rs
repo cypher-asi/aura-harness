@@ -20,6 +20,7 @@ fn eight_todos(host_chat: bool) -> Stage {
             },
             assignee: None,
             task: None,
+            ready: false,
             proof: None,
         })
         .collect();

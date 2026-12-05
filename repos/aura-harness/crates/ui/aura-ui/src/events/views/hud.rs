@@ -51,6 +51,12 @@ pub struct TodoView {
     /// agent only marked completed
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<TodoProof>,
+    /// Pending, and nothing holds it back: no item it comes after is
+    /// open and none in progress changes its paths. Set only in a list
+    /// that orders its items (one names what it comes after or its
+    /// paths), where such an item could start beside the work under way.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ready: bool,
 }
 
 /// What follows an open item's text while only the user can move it,
@@ -170,6 +176,7 @@ mod tests {
             state,
             assignee: None,
             task: None,
+            ready: false,
             proof: None,
         }
     }

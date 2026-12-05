@@ -6,12 +6,16 @@
 //! or one still being written) is read from the `create_plan` call that
 //! wrote it ([`PlanDoc::from_call`]). While the dialog is open, a change
 //! to the call, such as the plan being saved, reads it again.
+//!
+//! A card's chevron folds and unfolds it instead. The user's choice is
+//! kept by card, so it outlasts a newer plan, which would otherwise fold
+//! it (`renderer::chat_lines::plan_card_open`).
 
 use super::modal::Dialog;
 use super::plan_doc::PlanDoc;
 use super::tool_view::plan_file;
 use super::App;
-use crate::components::{Activity, Message, PlanCard};
+use crate::components::{Activity, Message, PlanCard, FOLD_COLUMNS};
 
 /// The plan the plan dialog shows, and the card it came from.
 #[derive(Debug)]
@@ -37,6 +41,27 @@ impl App {
             doc: Box::new(doc),
         });
         true
+    }
+
+    /// Fold the plan card that is chat message `id` when it shows open,
+    /// else open it, and keep that as the user's choice. Returns whether
+    /// there was such a card.
+    pub(crate) fn toggle_plan_card(&mut self, id: u64) -> bool {
+        let Some(open) = self.chat.chat_lines.plan_open_of(id) else {
+            return false;
+        };
+        self.chat.plan_open.insert(id, !open);
+        self.ticks.redraw = true;
+        true
+    }
+
+    /// Whether screen column `column` is on a plan card's chevron: the
+    /// card's last [`FOLD_COLUMNS`], as wide as the chat's text.
+    pub(super) fn on_plan_fold(&self, column: u16) -> bool {
+        self.areas.chat_text.is_some_and(|area| {
+            let right = area.x.saturating_add(area.width);
+            usize::from(right.saturating_sub(column)) <= FOLD_COLUMNS
+        })
     }
 
     /// The plan of the plan card that is chat message `id`, and the

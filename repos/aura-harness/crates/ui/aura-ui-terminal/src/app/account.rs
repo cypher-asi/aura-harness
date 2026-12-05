@@ -6,8 +6,9 @@ use crate::events::{ModelOptionView, PlanView, ZosAccountView};
 /// The signed-in user, plans and models.
 #[derive(Debug, Default)]
 pub(crate) struct Account {
-    /// Whether the API is currently active
-    pub(crate) api_active: bool,
+    /// Whether the local API server is up, as it last reported; `None`
+    /// until its first report, so a slow start is no outage
+    pub(crate) api_active: Option<bool>,
     /// The Postgres sync's line while its database is offline
     pub(crate) db_sync: Option<String>,
     /// Stored email during login flow (between email and password steps)

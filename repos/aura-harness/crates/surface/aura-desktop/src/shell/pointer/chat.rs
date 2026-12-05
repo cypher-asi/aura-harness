@@ -154,11 +154,12 @@ impl Shell {
         }
     }
 
-    /// The plan card of the chat the window draws under the pointer, by
-    /// its block, which the chat lights with the hover fill.
+    /// The plan card of the chat the window draws under the pointer, on
+    /// its chevron or anywhere else, by its block, which the chat lights
+    /// with the hover fill.
     pub(in crate::shell) fn chat_plan_hover(&self) -> Option<u64> {
         match self.pointer.chat_hover? {
-            ChatHit::Plan { block } => Some(block),
+            ChatHit::Plan { block } | ChatHit::PlanFold { block } => Some(block),
             _ => None,
         }
     }

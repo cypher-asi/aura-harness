@@ -23,6 +23,7 @@ fn code_reply(seed: &str, lines: usize) -> String {
 fn timed(name: &str, cache: &mut ChatLineCache, chat: &VecDeque<Message>, width: usize) {
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: true,
