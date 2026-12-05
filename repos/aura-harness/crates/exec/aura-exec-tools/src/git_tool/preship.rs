@@ -12,8 +12,10 @@
 //! - It runs at the repository's top with [`BASE_ENV`] set to the
 //!   target, so `.aura/queue-check.sh` checks only what the branch
 //!   changes, and stops at the first failing test.
-//! - It runs with a timeout of its own, [`PRESHIP_TIMEOUT`], and dropping
-//!   it kills its process group.
+//! - It runs with a timeout of its own: [`PRESHIP_TIMEOUT`], or what is
+//!   left of the ship's budget after the push's reserve when that is less
+//!   (`ship.rs`, [`super::SHIP_BUDGET`]); dropping it, or running out,
+//!   kills its process group. With no time left it isn't started.
 //! - Only the check's own verdict blocks the ship: a check that ran and
 //!   failed. One that times out, or can't be started or waited for, lets
 //!   the ship go on with a warning in its answer, since the queue still
@@ -32,6 +34,9 @@ use super::GitToolError;
 
 /// Longest a pre-ship check may run.
 pub(super) const PRESHIP_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// The least time a pre-ship check is started with: one given less is
+/// skipped, as it couldn't build anything.
+const MIN_CHECK: Duration = Duration::from_secs(1);
 /// `0` turns the pre-ship check off.
 pub(super) const OFF_ENV: &str = "AURA_PRESHIP";
 /// Where the check's output goes, in the workspace's git dir.
@@ -48,11 +53,13 @@ pub(super) async fn check_preship(
     workspace: &Path,
     target: &str,
     timeout: Duration,
+    left: Duration,
 ) -> Result<Option<String>, GitToolError> {
-    check_preship_within(workspace, target, timeout, PRESHIP_TIMEOUT).await
+    check_preship_within(workspace, target, timeout, PRESHIP_TIMEOUT.min(left)).await
 }
 
-/// [`check_preship`] with the check given `limit` to finish.
+/// [`check_preship`] with the check given `limit` to finish; one given
+/// less than [`MIN_CHECK`] isn't started.
 ///
 /// # Errors
 /// As [`check_preship`].
@@ -73,6 +80,12 @@ pub(super) async fn check_preship_within(
     let Some(command) = preship_in(&String::from_utf8_lossy(&shown.stdout)) else {
         return Ok(None);
     };
+    if limit < MIN_CHECK {
+        warn!(%command, limit_secs = limit.as_secs(), "no time left for the pre-ship check; shipping anyway");
+        return Ok(Some(format!(
+            "`{command}` skipped: the ship had no time left for it; shipped anyway, the merge queue checks it"
+        )));
+    }
     let base = rev_parse(workspace, "FETCH_HEAD", timeout).await?;
     let top = PathBuf::from(rev_parse(workspace, "--show-toplevel", timeout).await?);
     let git_dir = rev_parse(workspace, "--absolute-git-dir", timeout).await?;
@@ -89,7 +102,8 @@ pub(super) async fn check_preship_within(
         Err(failure) if !failure.exited => {
             warn!(%command, secs, timed_out = failure.timed_out, reason = %first_line(&failure.reason), "pre-ship check did not finish; shipping anyway");
             Ok(Some(format!(
-                "`{command}` did not finish ({}); shipped anyway, the merge queue checks it",
+                "`{command}` did not finish within {}s ({}); shipped anyway, the merge queue checks it",
+                limit.as_secs(),
                 first_line(&failure.reason)
             )))
         }
