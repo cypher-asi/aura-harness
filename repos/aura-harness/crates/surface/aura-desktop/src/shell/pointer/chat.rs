@@ -25,12 +25,13 @@ impl Shell {
         Point::new(in_grid.x, in_grid.y + tab_bar::height(&self.metrics))
     }
 
-    /// Whether `in_grid` is over the chat the window draws, where no menu
+    /// Whether `in_grid` is over the chat the window draws, where no popup
     /// covers it and its scrollbar does not take the pointer.
     pub(super) fn over_chat(&self, in_grid: Point) -> bool {
         let tui = &self.tabs.front().tui;
         let cell = self.cell_at(in_grid);
         tui.chat_view().is_some()
+            && self.on_overlay(in_grid).is_none()
             && self.painter.chat().covers(self.chat_point(in_grid))
             && !tui.on_scrollbar(cell.x, cell.y)
     }
@@ -101,19 +102,24 @@ impl Shell {
         self.dirty = true;
     }
 
-    /// Where the chat's link at `in_grid` goes, if one is there.
+    /// Where the chat's link at `in_grid` goes, if one is there, as a
+    /// copy of it reads: a file's link as its path.
     fn chat_link_url(&self, in_grid: Point) -> Option<String> {
         let ChatHit::Link { block, link } = self.chat_hit(in_grid)? else {
             return None;
         };
         let view = self.tabs.front().tui.chat_view()?;
         let block = view.doc.blocks.iter().find(|shown| shown.id == block)?;
-        block.links.get(link).map(ToString::to_string)
+        let url = block.links.get(link)?;
+        Some(aura_ui_terminal::link_copy_text(url))
     }
 
     /// A left press at `in_grid` on the input's text the window draws
     /// puts the cursor there; the UI still hears the press.
     pub(super) fn press_input_text(&mut self, in_grid: Point) {
+        if self.on_overlay(in_grid).is_some() {
+            return;
+        }
         let at = self.chat_point(in_grid);
         if let Some(chars) = self.painter.chat().input().char_at(at) {
             self.tabs.front_mut().tui.set_input_cursor(chars);
@@ -125,6 +131,9 @@ impl Shell {
     /// opens the image, as a press on its thumbnail does, and the cursor
     /// stays where it was. Returns whether one opened.
     pub(super) fn press_input_token(&mut self, in_grid: Point) -> bool {
+        if self.on_overlay(in_grid).is_some() {
+            return false;
+        }
         let at = self.chat_point(in_grid);
         let Some(chars) = self.painter.chat().input().chip_at(at) else {
             return false;
@@ -137,7 +146,11 @@ impl Shell {
     /// Whether the pointer is over an image's token in the input's text,
     /// which a click opens.
     pub(super) fn over_input_token(&self) -> bool {
-        let Some(in_grid) = self.pointer.on_grid else {
+        let Some(in_grid) = self
+            .pointer
+            .on_grid
+            .filter(|&at| self.on_overlay(at).is_none())
+        else {
             return false;
         };
         let at = self.chat_point(in_grid);

@@ -5,6 +5,13 @@
 //! day is over: the line is kept with the block, and only that line is
 //! drawn again when its time reads differently, never the message under
 //! it.
+//!
+//! Text starts on the row under the line. A block that opens on tool rows
+//! (steps, a diff, a boot console) starts [`MESSAGE_GAP_ROWS`] lower, as
+//! far from the name as it would sit from text above it, so the rows are
+//! set off like a paragraph wherever they fall in a message.
+//!
+//! [`MESSAGE_GAP_ROWS`]: crate::design::MESSAGE_GAP_ROWS
 
 use super::senders::Heading;
 use super::stream::Laid;
@@ -34,12 +41,17 @@ pub(crate) struct Header {
     /// The number of the link the sender's name is, opening their agent's
     /// chat, when the app can open that agent
     link: Option<usize>,
+    /// Blank rows under the line, before the block's own: the chat's
+    /// message gap when the block opens on tool rows, none over text
+    gap: usize,
 }
 
 impl Header {
-    /// The header of `heading`, and its line as read at `now`.
+    /// The header of `heading`, `gap` blank rows over the block's own, and
+    /// its line as read at `now`.
     pub(super) fn new(
         heading: Heading,
+        gap: usize,
         now: &DateTime<FixedOffset>,
         theme: &Theme,
     ) -> (Self, Line<'static>) {
@@ -49,9 +61,15 @@ impl Header {
             avatar,
             changes_at_ms: None,
             link: None,
+            gap,
         };
         let line = header.read_at(now, theme);
         (header, line)
+    }
+
+    /// Rows the header takes over the block's own: its line and its gap.
+    pub(crate) const fn rows(&self) -> usize {
+        1 + self.gap
     }
 
     /// The line as read at `now`, noting when it next reads differently.
@@ -120,13 +138,19 @@ pub(super) fn header_line(sender: &str, when: Option<&str>, theme: &Theme) -> Li
     Line::from(spans)
 }
 
-/// Put `line`, a header, above the block's lines, moving the rows of its
-/// toggles, copy buttons, links and prose down to match.
-pub(super) fn put_header(line: Line<'static>, (laid, toggles): (&mut Laid, &mut [ToggleRow])) {
-    laid.lines.insert(0, line);
-    laid.push_down(1);
+/// Put `header`'s `line` above the block's lines, its gap of blank rows
+/// between them, moving the rows of its toggles, copy buttons, links and
+/// prose down to match.
+pub(super) fn put_header(
+    (header, line): (&Header, Line<'static>),
+    (laid, toggles): (&mut Laid, &mut [ToggleRow]),
+) {
+    let rows = header.rows();
+    let head = std::iter::once(line).chain(std::iter::repeat_n(Line::default(), header.gap));
+    laid.lines.splice(0..0, head);
+    laid.push_down(rows);
     for toggle in toggles {
-        toggle.line += 1;
+        toggle.line += rows;
     }
 }
 

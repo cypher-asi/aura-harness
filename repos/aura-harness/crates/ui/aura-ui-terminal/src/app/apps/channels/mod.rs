@@ -1,7 +1,7 @@
 //! Channels, an app of their own beside the agents: the agents panel's
 //! CHANNELS tab lists them, the chat panel holds the open channel's
 //! conversation and nothing else, and the right column is one panel with
-//! the channel's MEMBERS, INFO, QUEUE and TASKS tabs.
+//! the channel's MEMBERS, QUEUE, TASKS, INFO and HISTORY tabs.
 //!
 //! The agents panel's tab picks the app on screen (see `apps`). A channel
 //! is open only while CHANNELS shows:
@@ -33,11 +33,13 @@
 //! app leaves the channel where it was, and the other way round.
 //!
 //! While a channel is open the right column is one tall side panel with
-//! only the channel's MEMBERS, INFO and QUEUE, then TASKS: every plan and
-//! task in the channel's project, by every agent working there (see
-//! [`App::side_maximized`]). The user's own layout flags are left alone,
-//! and the side tab shown before the channel opened comes back when it
-//! closes, so leaving gives back exactly the layout there was. With
+//! only the channel's MEMBERS and QUEUE, then TASKS: every plan and task
+//! in the channel's project, by every agent working there, then its INFO
+//! and HISTORY (see [`App::side_maximized`]). A channel opens on the tab
+//! last picked in one, MEMBERS at first. The user's own layout flags are
+//! left alone, and the side tab shown before the channel opened comes
+//! back when it closes, so leaving gives back exactly the layout there
+//! was. With
 //! CHANNELS showing and no channel open there is nothing to show beside
 //! the list: the right column hides, and the chat asks for a channel to
 //! be picked.
@@ -68,9 +70,9 @@ mod welcome;
 
 pub(crate) use entry_modal::LIVE_RUN_SCHEME;
 pub(crate) use entry_panel::EntryPanel;
-#[cfg(test)]
-pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
+#[cfg(test)]
+pub(crate) use history::{LandedMerge, PLANNER_GONE};
 pub(crate) use member_card::{channel_member_label, MemberCardSpot};
 pub(crate) use output_rows::{OutputRows, RowsKey};
 pub(crate) use queue::{entry_actions, EntryAction, QueueLink, CLEAR_HISTORY, QUEUE_ROWS};
@@ -162,6 +164,9 @@ pub(crate) struct ChannelState {
     /// The side tab shown before the channel opened, shown again when it
     /// closes
     side_tab_before: Option<SidePanelTab>,
+    /// The side tab last picked while a channel was open: every channel
+    /// opens on it (see `side`)
+    side_tab_picked: Option<SidePanelTab>,
     /// Where the chat of each channel not on screen was left scrolled, by
     /// channel id
     chat_places: HashMap<String, ChatPlace>,
@@ -407,7 +412,7 @@ impl App {
             self.channels.selected = row;
         }
         self.channels.forget_areas();
-        self.show_side_tab(SidePanelTab::ChannelMembers);
+        self.show_side_tab(self.channels.side_tab_to_open());
         self.refresh_side_scope();
         self.show_channel_chat();
         // The coordinator comes on screen now, as a listed agent does when

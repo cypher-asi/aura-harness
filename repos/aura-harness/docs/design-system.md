@@ -26,6 +26,7 @@ which re-exports the rest.
 | `BUTTON_GAP` | 1 column | Between two buttons side by side, past the padding each has: a heading's actions and the copy button after them (`ListHeading::action_columns`), a document's buttons (`Info::buttons`). On the desktop it keeps neighbouring hover fills apart. |
 | `NAME_COLUMN` | 4 | Where every heading label and item name starts. |
 | `HEADING_ROWS` | 1 | A heading is one row, with no blank row after its section's content. |
+| `MESSAGE_GAP_ROWS` | 1 row; one prose line on the desktop | Between two blocks of a chat (`ChatLineCache::block_gap`), and between an author's name and tool rows (steps, diffs, a boot console) that open a message (`chat_lines/header.rs`, the doc's `Element::Space` after `Element::Header`). Tool rows are set off like a paragraph wherever they fall; text sits right under the name. |
 | `IconSize::Small` | 2 columns; 16 px at the default font | Rows, headings, small buttons. `IconSize::pixels` is the desktop's `shapes::icon::cell_size`. |
 | `IconSize::Large` | 4 columns, a blank on each side; 16 px with 1 px lines, smaller in a tight box | Bars and large buttons. `IconSize::pixels` is `shapes::icon::boxed_size`. |
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
@@ -340,7 +341,11 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`view::chat::AVATAR_GUTTER`, 6 columns), top-aligned with a header
   line: the author's name in `text`, a blank, then the time in
   `secondary`. The message sits under the name at its left edge, never
-  under the avatar: in the terminal 4 columns by 2 rows, on the desktop
+  under the avatar. Text starts on the line right under the name; tool
+  rows (a group of steps, a step, a diff, a boot console) start
+  `MESSAGE_GAP_ROWS` under it, as far as they sit from text, their
+  chevron at the text's left edge. The avatar is: in the terminal 4
+  columns by 2 rows, on the desktop
   a square two prose lines on a side (36 px at 14 pt) with a 1 px
   `faint` border. The author can be anyone: the user, the chat's
   agent or coordinator, or any member posting in the channel, by
@@ -416,40 +421,50 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
     apps/web and the old Next config was dropped
   ```
 
-- **Swarm view** (`aura-ui-terminal` `app/swarm/`,
-  `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
-  SWARM tab, an open channel's swarm on the shared canvas. `model.rs`
-  builds it from what the app already keeps live (the channel's
-  members and archived members, its merge queue, the project's tasks):
-  four levels, from the bottom up ARCHIVED, ACTIVE, RUNNER and MAIN.
-  `layout.rs` stacks them top-down on the canvas, each level centred
-  across the widest, `GAP_Y` rows between levels for the edges. An
-  object is `OBJECT_W` cells wide: a frame colored by how it stands
-  (`muted` at rest, `primary` working, `error` failing, `faint`
-  archived), a status dot and its title on the first row and what it
-  does in `muted` on the second. Edges are right-angled, from the
-  middle of an object's top up to its parent's bottom, squared off
-  halfway between the levels, in `faint` (`muted` while the object
-  works, `error` while it fails). Level names are in `secondary` at the
-  left, kept on screen while panning.
-  Each object holds its work as slots (`slots.rs`), one row each under
-  its subtitle, at most `SLOTS_SHOWN` and a `+N more` row: an agent's
-  failed merges and open tasks, the runner's running then waiting
-  merges, main's landed commits newest first. A slot is a chip in
-  `muted` mixed toward the background, with its state's glyph (`◐`
-  running, `●` waiting, `✓` landed, `✗` failed) and its label.
-  `motion.rs` moves a slot whose work changed objects with
-  `FoldMotion` (`FOLD`, cubic ease-out), from where it was drawn to
-  where it is laid out; the desktop keeps frames coming while one
-  moves (`App::swarm_animating`).
-  A click (`open.rs`, `SwarmLayout::hit_at`) hits a slot, else its
-  object: a merge opens its queue entry in full (`DetailView::MergeEntry`),
-  the runner its panel (`DetailView::MergeRunner`), and a task, an agent,
-  main or the archived agents the swarm's own view over the chat
-  (`DetailView::Swarm`, `renderer/detail/swarm.rs`): label and value
-  rows with headings in `heading_text`, unfolding row by row over
-  `FoldMotion` as it opens. Esc or the close button brings SWARM back
-  as it was left.
+- **Swarm view** (`aura-ui-terminal` `app/swarm/`, `renderer/swarm/`):
+  the chat panel's SWARM tab, a live tree of an open channel drawn with
+  the shared list rows, so the desktop paints it from its pane view as
+  it paints MEMBERS and a terminal shows the same rows. `tree.rs`
+  builds it from what the app already keeps live: the channel's members
+  (nested by who started them, a `lead` member's children being its
+  members and any other member's its subagents), each member's task,
+  its factory stage (`AgentSummary::factory`, filled by the hub's
+  channels list), its todos and queue (`App::hud_of`) and the merge
+  queue (`merge.rs`). `rows.rs` flattens it with what the user folded.
+
+  ```text
+   ◐  #zode  Zode website
+      1 working · 5 idle · 1 held · 1 testing
+   ▾  coordinator                                    CO
+      Idle
+      ├▾  lead                                       LE
+      │   Idle
+      │   ├⠼  rust-engineer                          R1
+      │   │   Footer · building 2/5 · testing build 75% · 1 queued
+      │   └▸  1 finished
+      └●  rust-engineer                              R3
+          Waiting for sign-in · account unknown
+   ▸  ARCHIVED                                        2
+  ```
+
+  The channel's row, `#slug` and its title, sums up its agents
+  (`N working · N idle · N held · N failed`) and its queue
+  (`N testing · N queued`, `main broken` and `queue held` in red), in
+  `muted`. Each agent takes two rows under the guides from what started
+  it (`tree_guides`): its icon, the spinner while it works or starts, a
+  red dot once it failed, the fold chevron over its children, else a
+  dot (`warning` while held, `Ok` once done, `Off` archived); the
+  permanent agent it is an instance of, its cloud and its code at the
+  right as MEMBERS has them. The second row is its task, its stage and
+  progress (`building 3/5`), its merge (`testing build 42%`,
+  `queued #2`, `parked`, `landed`, `merge failed`) and `N queued`,
+  joined by ` · ` in `muted`; a failed, held, starting or waiting agent
+  shows MEMBERS' status line in its color instead. A click on a row
+  opens that agent's chat as MEMBERS does (the channel's and the
+  coordinator's rows the channel's chat); a click on the icon column of
+  an agent with children, on `N finished` or on ARCHIVED folds or opens
+  it. The wheel scrolls rows. While a merge under test is on screen the
+  tab is drawn again every 2 s (`TESTING_REDRAW`) so its percent moves.
 
 ## Decisions
 - A channel's agents at work are counted at the right end of its
@@ -531,33 +546,29 @@ These were open questions, settled here. Change them here first.
   channel's bar reads CHAT, TERMINAL, SWARM, so the earlier tabs keep
   their places. A project never shows it, and a channel member's own
   chat keeps CHAT and TERMINAL; leaving the channel puts CHAT back.
-- In a terminal SWARM shows a static text fallback rather than being
-  left out, so the channel's tab row, its order and Tab cycling are
-  the same in both front ends. It lists MAIN, RUNNER and each ACTIVE
-  agent with what it does, and counts the ARCHIVED, top-down, with no
-  canvas and no clicks.
-- Every swarm edge joins adjacent levels. An active agent goes to the
-  runner, the runner to main. An archived agent goes to the channel's
-  coordinator, which handed out and gathered its work. System members
-  and subagents are not objects: the runner has a level of its own,
-  and a subagent's work is its parent's.
-- One runner object per channel queue; the layout takes a list of
-  objects per level, so more runners need no change to it.
-- At most 12 archived agents are objects, the newest, after one
-  `+N archived` object counting the rest.
-- Only slots that change objects move; objects reflow at once. A merge
-  seen for the first time starts from the task its agent finished in
-  the last two minutes (`HANDOFF`), else from its agent; a new task
-  appears in place, and nothing moves on the first layout after SWARM
-  opens. A failed merge goes back to its agent; a superseded one is
-  shown nowhere.
-- A click hits where a slot is laid out, not where it is drawn on its
-  way there; a move lasts only `FOLD`.
-- The item opened from SWARM uses the existing view over the chat
-  panel (`DetailView`), the same modal the QUEUE entry, the merge
-  runner and the plan document open in, rather than a second modal
-  component. It is a new `Swarm` variant beside `MergeEntry` and
-  `MergeRunner`, which merges and the runner reuse as they are.
+- SWARM is a list tree, not a canvas (RUS449, for COO2's "live tree of
+  the new structure"): folding, status dots, the spinner, guides and
+  native desktop rows all exist for lists, so it reads like MEMBERS in
+  both front ends. The four-level canvas (archived, active, runner,
+  main), its gliding slots and its own view over the chat were removed;
+  the GRAPH canvas (`Viewport`, `CanvasPen`) stays.
+- A member's merge shows on its own row (the entry under test, else
+  waiting, else the newest finished; a superseded one never), in place
+  of the RUNNER and MAIN levels; the channel's row sums up the queue,
+  and QUEUE remains the queue's own place.
+- The factory stage comes from the hub on the channels list
+  (`AgentSummary::factory`, `event_loop/channels/member_stages.rs`), as
+  the UI can't tell building from shipping; a member in plan mode with
+  none reads `planning`. Progress prefers the member's live todos, as
+  its card does, then the plan the hub follows for a cloud member.
+- Active agents start open. A member whose task is done with nothing
+  under it still working, failed or held folds under its parent's
+  `N finished` row, and archived members under ARCHIVED; both start
+  closed. System members (the merge runner, the supervisor) stay in
+  MEMBERS and QUEUE, not the tree.
+- SWARM rows have no hover card: the second row says what the card
+  would. The tree is rebuilt only while SWARM is drawn, and a redraw is
+  asked for only while a merge under test is on screen.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.
@@ -734,8 +745,14 @@ These were open questions, settled here. Change them here first.
 - A drawer row under the pointer (an item, a merge, a queued message,
   the header, "Finished to-dos", `Show less`) changes only its fill to
   `surface_hover`: every cell keeps its symbol and its content-face run,
-  so no text moves (`renderer/tests/todo_drawer_hover.rs`, and the
-  desktop's `shell/pointer/tests/todo_hover_steady.rs` to the pixel).
+  so no text moves (`renderer/tests/todo_drawer_hover.rs`,
+  `renderer/queue_panel/tests/hover.rs`, and the desktop's
+  `shell/pointer/tests/todo_hover_steady.rs` and `queue_hover_steady.rs`,
+  which compare every glyph's place at display scales 1 to 2). A queued
+  message is cut to the columns beside its actions whether or not they
+  show, so they appear in blank columns and the headline stays put. A
+  row goes back to rest when the pointer leaves it for the desktop's
+  chat or the window (`App::clear_hover`).
 - The to-do drawer scrolls with the wheel and `Alt+PgUp`/`PgDn`
   whenever it leaves entries out, as QUEUE does, in the rows it already
   takes; it has no scrollbar.

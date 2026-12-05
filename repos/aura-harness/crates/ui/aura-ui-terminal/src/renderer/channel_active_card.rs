@@ -40,6 +40,7 @@ use crate::workspace::WorkspaceView;
 use crate::workspace_group::{agents_label, branch_of, group_by_place, WorkspacePlace};
 use crate::{App, Theme};
 use ratatui::{
+    layout::Rect,
     style::Style,
     text::{Line, Span},
     Frame,
@@ -78,19 +79,17 @@ struct CardLook<'a> {
 }
 
 /// Draw the card of the channel whose count the pointer is on, when no
-/// modal hides it.
-pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) {
+/// modal hides it. Returns where it was drawn.
+pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect> {
     if app.modal().is_some() {
-        return;
+        return None;
     }
     let (Some((index, channel)), Some(rows)) =
         (app.hovered_channel_active(), app.channel_rows_area())
     else {
-        return;
+        return None;
     };
-    let Some(offset) = index.checked_sub(app.channels_scroll()) else {
-        return;
-    };
+    let offset = index.checked_sub(app.channels_scroll())?;
     let members = app.channel_active_members(channel);
     let groups = group_by_place(members.into_iter().map(|member| {
         let view = member.workspace.clone().unwrap_or_default();
@@ -120,6 +119,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) {
     let anchor = (rows.x.saturating_add(rows.width).saturating_add(1), row);
     let area = place(screen, anchor, (u16::try_from(width).unwrap_or(0), height));
     hover_card::draw(frame, area, lines, app, theme);
+    Some(area)
 }
 
 /// Each group's head, then each of its agents.

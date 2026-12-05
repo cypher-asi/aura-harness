@@ -1,5 +1,19 @@
 use super::*;
 
+/// Assert the thinking step stays folded and `thought` streams in under
+/// the working line (`thinking_preview.rs`).
+fn assert_thought_previewed(app: &mut crate::App, thought: &str) {
+    let live = render_rows(app, 120);
+    let at = |needle: &str| live.iter().position(|row| row.contains(needle));
+    let screen = live.join("\n");
+    let step = at("Thinking…").expect("the thinking step");
+    let preview = at(thought).expect("previewed");
+    assert!(!live[step].contains(thought), "{screen}");
+    let working = at("⬢ Thinking…").expect("the working line");
+    assert_eq!(preview, working + 1, "under the working line:\n{screen}");
+    assert!(!screen.contains("Thinker"), "{screen}");
+}
+
 #[test]
 fn test_turn_activity_renders_inline_between_prompt_and_reply() {
     use crate::events::{ToolData, UiCommand};
@@ -8,10 +22,7 @@ fn test_turn_activity_renders_inline_between_prompt_and_reply() {
     submit_message(&mut app, "fix it");
     app.process_command(UiCommand::StartThinking);
     app.process_command(UiCommand::AppendThinking("Look at main first.".to_string()));
-    let live = render_rows(&mut app, 120).join("\n");
-    assert!(live.contains("Thinking…"), "{live}");
-    assert!(!live.contains("Look at main first."), "closed: {live}");
-    assert!(!live.contains("Thinker"), "{live}");
+    assert_thought_previewed(&mut app, "Look at main first.");
 
     app.process_command(UiCommand::FinishThinking);
     for (id, path) in [("t1", "src/main.rs"), ("t2", "src/lib.rs")] {

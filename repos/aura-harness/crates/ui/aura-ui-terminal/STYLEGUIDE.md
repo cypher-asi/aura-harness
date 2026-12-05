@@ -866,9 +866,9 @@ What the rows are depends on what the tab shows:
   the pointer, and the item whose menu is open, fill all their rows.
   Tasks list newest first by their last update. A click on any of its
   rows opens the agent the row was given to.
-- **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
-  HISTORY) lists every message the user sent in the channel, newest
-  first: those posted to members, those typed to the coordinator
+- **A channel's HISTORY** (its tabs: MEMBERS, QUEUE, TASKS, INFO,
+  HISTORY) lists every message the user sent in the channel and every
+  merge that landed in its queue, newest first: those posted to members, those typed to the coordinator
   (read from its chat; a message sent to both is listed once) and its
   `/plan` requests, which the channel's chat never shows. It is drawn
   like MEMBERS, under a day heading for each day messages were sent on
@@ -893,7 +893,11 @@ What the rows are depends on what the tab shows:
   at `JUMP_FLASH`. Images keep their colours, and a click while it
   flashes starts it over. A `/plan` request opens its planner's
   own chat instead, jumped and flashed the same way, or says the planner has
-  left. The wheel scrolls the list only.
+  left. A landed merge takes the same two rows with `StatusDot::Ok` (`●`
+  in `success`) in the icon column, `Landed <branch>` on the first and
+  `20:31 · merged into main · RUS3` (its target and the agent that pushed
+  it) on the second, dated by when it finished; a click opens the entry
+  in full, as QUEUE does. The wheel scrolls the list only.
 - **Info bodies** (POLICIES, HOST, a channel's INFO, a QUEUE entry's
   detail, the RECORD and PROCESS views, a project's info box) describe one thing as
   a document built with `components::Info`. The whole document scrolls
@@ -1147,8 +1151,8 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  → fix the login bug                         │
 │                                              │
-│    ▸ Explored 4 files, 2 searches            │
-│      2 steps                                 │
+│  ▸ Explored 4 files, 2 searches              │
+│    2 steps                                   │
 │                                              │
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
@@ -1162,6 +1166,14 @@ under a fold arrow, then the timeline, newest first.
 └──────────────────────────────────────────────┘
  qwen3:4b · 2 calls    ● Ready  💻 local  ◔ 23%
 ```
+
+- **Tool rows**: a group of steps, a lone step, a diff or a boot
+  console is set off like a paragraph: one blank row
+  (`design::MESSAGE_GAP_ROWS`) from the text before and after it and
+  from the turn's footer, and, when it opens a message, from its
+  author's name, where text would sit right under the name. Its
+  chevron starts on the text's left edge; a group's steps and its
+  `5 steps` hang under the summary's label, `ICON_COLUMNS` in.
 
 - **Context ring**: how full the agent's context window is ends the
   footer, two columns past the placement switch: a ring that fills

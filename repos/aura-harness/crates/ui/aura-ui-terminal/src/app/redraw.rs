@@ -215,9 +215,10 @@ impl App {
 
     /// What time moves on its own between frames: a drag held past a
     /// list's edge scrolls it, and a QUEUE time, a chat header's time, a
-    /// merge under test in the to-do drawer, a time of the merge over
-    /// the chat that reads differently by now, or a FILES tab that has
-    /// waited long enough to say it is loading draws the screen again.
+    /// merge under test in the to-do drawer or on SWARM, a time of the
+    /// merge over the chat that reads differently by now, or a FILES tab
+    /// that has waited long enough to say it is loading draws the screen
+    /// again.
     fn timed_steps(&mut self) {
         self.reorder_tick();
         let queue = self.take_channel_queue_time_due();
@@ -225,7 +226,8 @@ impl App {
         let merges = self.take_todo_merge_due();
         let entry = self.take_merge_entry_due();
         let files = self.take_files_loading_due();
-        if queue || chat || merges || entry || files {
+        let swarm = self.take_swarm_due();
+        if queue || chat || merges || entry || files || swarm {
             self.ticks.redraw = true;
         }
     }

@@ -89,7 +89,7 @@ fn steps_before_the_first_reply_carry_the_agents_header() {
     assert_eq!(headers(&doc), ["You true", "AG1 false"]);
     assert!(matches!(
         doc.blocks[1].elements.as_slice(),
-        [Element::Header { .. }, Element::Mono(_)]
+        [Element::Header { .. }, Element::Space, Element::Mono(_)]
     ));
 }
 
@@ -177,6 +177,7 @@ fn a_headed_reply_starts_with_its_sender_and_ends_with_the_turns_meta() {
         id: 1,
         revision: 1,
         members: &members,
+        header_rows: 1,
         header: Some(Heading {
             sender: "CO1".to_string(),
             at_ms: Some(5),
@@ -207,6 +208,7 @@ fn linked_header(message: &Message, sender: &str, user: bool) -> (Option<usize>,
         id: 1,
         revision: 1,
         members: &members,
+        header_rows: 1,
         header: Some(Heading {
             sender: sender.to_string(),
             at_ms: Some(5),

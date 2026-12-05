@@ -138,6 +138,19 @@ impl App {
         }
     }
 
+    /// What the model has thought so far, while the latest step still in
+    /// progress is a thought the user has not opened: the chat previews
+    /// it under the working line. Opened, the step shows it itself.
+    #[must_use]
+    pub(crate) fn running_thinking(&self) -> Option<&str> {
+        let message = (self.messages.iter().rev())
+            .find(|m| m.activity_step().is_some_and(Activity::is_running))?;
+        match message.activity_step() {
+            Some(Activity::Thinking(step)) if !message.is_expanded() => Some(&step.text),
+            _ => None,
+        }
+    }
+
     /// Time since the in-flight turn started.
     #[must_use]
     pub fn processing_elapsed(&self) -> Option<Duration> {

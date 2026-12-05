@@ -1,5 +1,7 @@
 //! The open channel's HISTORY side tab: every message the user sent in
-//! the channel, newest first, each one a jump back to it in the chat.
+//! the channel, each one a jump back to it in the chat, and every merge
+//! that landed in its queue, each one opening the entry (see `merges`),
+//! newest first.
 //!
 //! The items are the open channel's posts by the user, read from the
 //! posts the chat shows, the messages the user typed to the coordinator,
@@ -27,6 +29,8 @@ use ratatui::layout::Rect;
 use std::collections::HashMap;
 use typed::{merge_newest_first, typed_items};
 
+mod merges;
+pub(crate) use merges::LandedMerge;
 mod plan;
 #[cfg(test)]
 pub(crate) use plan::PLANNER_GONE;
@@ -58,6 +62,8 @@ pub(crate) enum HistoryKind {
     Typed,
     /// A `/plan` request, in the chat of the member planning it
     Plan,
+    /// A merge that landed in the channel's queue
+    Merge,
 }
 
 /// One item of the HISTORY tab.
@@ -74,8 +80,10 @@ pub(crate) struct HistoryItem {
     pub text: String,
     /// Its summary, once the session sent one
     pub summary: Option<String>,
-    /// When it was posted, in Unix milliseconds
+    /// When it was posted, or landed, in Unix milliseconds
     pub at_ms: u64,
+    /// For a landed merge, its entry, target and agent
+    pub landed: Option<LandedMerge>,
 }
 
 impl HistoryState {
@@ -93,8 +101,8 @@ impl HistoryState {
 
 impl App {
     /// The HISTORY tab's items: the user's posts in the open channel, the
-    /// messages the user typed to its coordinator and the user's `/plan`
-    /// requests, newest first.
+    /// messages the user typed to its coordinator, the user's `/plan`
+    /// requests and the merges that landed in its queue, newest first.
     #[must_use]
     pub(crate) fn channel_history(&self) -> Vec<HistoryItem> {
         let Some(channel) = self.open_channel() else {
@@ -113,7 +121,11 @@ impl App {
             .chat_messages_of(&channel.coordinator_id)
             .map(|messages| typed_items(messages, summaries))
             .unwrap_or_default();
-        merge_newest_first(posts, typed)
+        let mut items = merge_newest_first(posts, typed);
+        items.extend(self.landed_merges());
+        // Stable, so items at the same moment keep their order.
+        items.sort_by_key(|item| std::cmp::Reverse(item.at_ms));
+        items
     }
 
     /// Highlighted item of the HISTORY tab.
@@ -235,18 +247,19 @@ impl App {
     }
 
     /// Jump the channel's chat to item `index`'s message, from a member's
-    /// chat too.
+    /// chat too, or open item `index`'s landed merge.
     fn jump_to_history_item(&mut self, index: usize) {
         let Some(item) = self.channel_history().get(index).cloned() else {
             return;
         };
-        if item.kind != HistoryKind::Plan {
+        if matches!(item.kind, HistoryKind::Post | HistoryKind::Typed) {
             self.close_member_chat();
         }
         match item.kind {
             HistoryKind::Post => self.request_chat_jump(crate::renderer::post_block_key(item.seq)),
             HistoryKind::Typed => self.request_chat_jump_to_typed(item.seq, item.at_ms),
             HistoryKind::Plan => self.jump_to_plan_request(&item),
+            HistoryKind::Merge => self.open_landed_merge(&item),
         }
     }
 }
@@ -272,5 +285,6 @@ fn item(post: &ChannelPostView, summaries: Option<&HashMap<u64, String>>) -> His
         text: post.text.clone(),
         summary: summaries.and_then(|known| known.get(&post.seq)).cloned(),
         at_ms: post.at_ms,
+        landed: None,
     }
 }

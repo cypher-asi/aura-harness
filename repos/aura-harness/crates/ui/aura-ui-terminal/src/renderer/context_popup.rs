@@ -46,17 +46,15 @@ const FRAME_COLUMNS: u16 = 4;
 
 /// Draw the card over the bottom of the Chat column, above the ring and
 /// within the columns of `chat`, the column's body, while the pointer is
-/// on the ring and no modal hides it.
-pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
+/// on the ring and no modal hides it. Returns where it was drawn.
+pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) -> Option<Rect> {
     if app.host_rings() || app.hover() != Some(HoverTarget::ContextRing) || app.modal().is_some() {
-        return;
+        return None;
     }
     let (Some(ring), Some(usage)) = (app.context_ring_area(), app.context_usage()) else {
-        return;
+        return None;
     };
-    let Some(area) = card_area(chat, ring, parts(&usage).count()) else {
-        return;
-    };
+    let area = card_area(chat, ring, parts(&usage).count())?;
     let width = usize::from(area.width.saturating_sub(FRAME_COLUMNS));
     let rows = usize::from(area.height - BASE_ROWS);
     let mut lines = vec![summary(&usage, width, theme), bar(&usage, width, theme)];
@@ -69,6 +67,7 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
         .padding(Padding::horizontal(1));
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(lines).block(block), area);
+    Some(area)
 }
 
 /// Where the card goes: its bottom border on the row above `ring`, its

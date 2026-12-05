@@ -32,6 +32,34 @@ impl App {
             .find(|member| member.id == self.active_agent_id)
     }
 
+    /// The member MEMBERS lights, by its index among the open channel's
+    /// members: a programmed agent's row whose panel is over the chat
+    /// (the merge runner's panel of this channel, or the instance panel
+    /// of its code), as its click opened it; else the agent in the chat,
+    /// or the folded member it hides under. A programmed row has no chat,
+    /// so the agent in the chat can't say which of them was opened.
+    #[must_use]
+    pub(crate) fn lit_channel_member(&self) -> Option<usize> {
+        let channel = self.open_channel()?;
+        let runner_here = self
+            .runner_panel()
+            .is_some_and(|panel| panel.channel_id == channel.id);
+        let instance = self.instance_panel();
+        let programmed = channel
+            .members
+            .iter()
+            .position(|member| match member.system {
+                Some(ProgrammedAgent::MergeRunner) if runner_here => true,
+                Some(_) => instance.is_some_and(|code| member.code.as_deref() == Some(code)),
+                None => false,
+            });
+        programmed.or_else(|| {
+            (channel.members.iter())
+                .position(|member| member.id == self.active_agent_id)
+                .map(|active| self.shown_channel_member_of(active))
+        })
+    }
+
     /// The chat panel's title over a member's chat, and what it says
     /// beside it: what the member works on (its title, a subagent's
     /// subtask), else its name, then its code, role and the channel's

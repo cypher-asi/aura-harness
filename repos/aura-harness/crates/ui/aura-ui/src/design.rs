@@ -41,6 +41,12 @@ pub const BUTTON_GAP: usize = 1;
 /// Rows a heading takes: one, with no blank row after its content.
 pub const HEADING_ROWS: usize = 1;
 
+/// Blank rows between two blocks of a chat (two messages, a message and
+/// a run of tool rows), and between an author's name and tool rows that
+/// open a message: rows of steps are set off like a paragraph wherever
+/// they fall. A front end that draws pixels makes it one line of prose.
+pub const MESSAGE_GAP_ROWS: usize = 1;
+
 /// How long a fold takes: a chevron turning, and the list under it
 /// opening or closing. Every collapsible uses it.
 pub const FOLD: Duration = Duration::from_millis(150);

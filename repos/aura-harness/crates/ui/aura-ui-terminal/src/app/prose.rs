@@ -103,7 +103,7 @@ pub(crate) fn content_runs_in(buffer: &mut Buffer) -> Vec<ContentRun> {
 
 /// Clear every cell's [`ICON_MARK`] back to an ordinary underline color,
 /// for a terminal, which draws a glyph in its own cell.
-fn clear_icon_marks(buffer: &mut Buffer) {
+pub(crate) fn clear_icon_marks(buffer: &mut Buffer) {
     for cell in &mut buffer.content {
         if cell.underline_color == ICON_MARK {
             cell.underline_color = Color::Reset;

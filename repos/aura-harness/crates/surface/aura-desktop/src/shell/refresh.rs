@@ -2,7 +2,6 @@
 //! bars and the tab bar up to date with it, and painting the frame.
 
 use super::{editor, Effect, Shell};
-use crate::canvas::swarm::SwarmCanvas;
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::{self, Canvas, TabCanvas};
 use crate::chrome;
@@ -72,7 +71,12 @@ impl Shell {
         if let Some(text) = tui.take_copy_text(frame.buffer) {
             self.effects.push(Effect::Copy(text));
         }
-        self.cells.clone_from(&frame.buffer.content);
+        // The grid is painted as with no popup open, the popups over it.
+        let overlay = tui.overlay();
+        let layer = paint::OverlayLayer::new(overlay, &frame.buffer.content, cols);
+        self.painter.set_overlay(layer);
+        let base = paint::without_overlay(frame.buffer, overlay);
+        self.cells.clone_from(&base.content);
         (self.cols, self.rows) = (cols, rows);
         tui.prose_rows().clone_into(&mut self.prose);
         tui.content_runs().clone_into(&mut self.content);
@@ -88,7 +92,7 @@ impl Shell {
             .then(|| tui.context_indicator().cloned())
             .flatten();
         let at = (self.metrics.origin(area, cols), self.metrics, self.palette);
-        let model = chrome::Model::new(tui.pane_chrome(), frame.buffer, at);
+        let model = chrome::Model::new(tui.pane_chrome(), &base, at);
         self.chrome.update(model, self.pointer.on_grid);
         self.cursor = tab.terminal.backend().cursor();
     }
@@ -125,7 +129,7 @@ impl Shell {
             chrome: &self.chrome,
             slide: self.glide.slide(&front.tui),
             slides: front.tui.text_slides(),
-            canvas: canvas_of(front, (&self.tui_theme, self.palette), now),
+            canvas: canvas_of(front, (&self.tui_theme, self.palette)),
             workflow: workflow_of(
                 front,
                 (&self.tui_theme, self.palette),
@@ -148,9 +152,7 @@ impl Shell {
         self.input_slides
             .paint(&mut self.painter, &view, front, now);
         self.strip_slides.after_paint(&mut self.painter, now);
-        if let Some(lift) = front.tui.notice_lift() {
-            self.painter.lift_notice(&view, lift);
-        }
+        self.painter.paint_over(&view, front.tui.notice_lift());
         self.painter.apply_motion(animation);
         let painted = started.elapsed().saturating_sub(rendered);
         self.stats.frame(rendered, painted, self.painter.built());
@@ -295,30 +297,18 @@ pub(super) fn workflow_of<'a>(
     })
 }
 
-/// The GRAPH or SWARM tab's canvas, when `tab` shows one.
+/// The GRAPH tab's canvas, when `tab` shows it.
 pub(super) fn canvas_of<'a>(
     tab: &'a Tab,
     (theme, palette): (&aura_ui_terminal::Theme, Palette),
-    now: Instant,
 ) -> Option<TabCanvas<'a>> {
     let tui = &tab.tui;
-    let colors = canvas::Colors::new(theme, palette);
-    if let Some(area) = tui.flow_canvas() {
-        return Some(TabCanvas::Flow(Canvas {
+    tui.flow_canvas().map(|area| {
+        TabCanvas::Flow(Canvas {
             flow: tui.flow(),
             area,
             clip: tui.flow_canvas_clip(),
-            colors,
-        }));
-    }
-    let swarm = tui.swarm();
-    tui.swarm_canvas().map(|area| {
-        TabCanvas::Swarm(SwarmCanvas {
-            swarm,
-            area,
-            clip: swarm.viewport().clip(),
-            colors,
-            now,
+            colors: canvas::Colors::new(theme, palette),
         })
     })
 }

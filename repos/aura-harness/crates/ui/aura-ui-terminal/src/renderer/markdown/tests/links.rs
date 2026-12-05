@@ -123,3 +123,22 @@ fn links_in_lists_and_quotes_count_their_marker_and_bar() {
         "numbered across the text"
     );
 }
+
+#[test]
+fn file_paths_in_prose_link_to_their_files() {
+    assert_eq!(
+        linked("see `repos/x/a.rs` and src/b.rs:7, not aura/x-rus1 or `cargo test`."),
+        pairs(&[
+            ("repos/x/a.rs", "aura-file:repos/x/a.rs"),
+            ("src/b.rs:7", "aura-file:src/b.rs:7"),
+        ])
+    );
+    // A path inside a link keeps the link's own URL.
+    assert_eq!(
+        linked("[open src/a.rs](https://x.dev/a)"),
+        pairs(&[
+            ("open src/a.rs", "https://x.dev/a"),
+            ("https://x.dev/a", "https://x.dev/a"),
+        ])
+    );
+}

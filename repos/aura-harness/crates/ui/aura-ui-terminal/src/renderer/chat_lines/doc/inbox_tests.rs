@@ -27,6 +27,7 @@ fn built(message: &Message) -> Arc<ChatBlock> {
         revision: 1,
         members: &members,
         header: None,
+        header_rows: 0,
         meta: None,
         rows: &[],
         copies: &[],

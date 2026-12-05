@@ -13,6 +13,7 @@ fn source<'a>(members: &'a [&'a Message], revision: u64) -> BlockSource<'a> {
         revision,
         members,
         header: None,
+        header_rows: 0,
         meta: None,
         rows: &[],
         copies: &[],
@@ -396,10 +397,12 @@ fn the_doc_follows_the_blocks_the_line_cache_laid_out() {
     let roles: Vec<BlockRole> = doc.blocks.iter().map(|block| block.role).collect();
     assert_eq!(roles, [BlockRole::User, BlockRole::Rows, BlockRole::Agent]);
     assert_eq!(outline(&doc.blocks[0]), ["header You true", "p hello"]);
-    // The agent's group opens on its steps, and its reply goes on in it.
-    let [Element::Header { sender, .. }, Element::Mono(rows)] = doc.blocks[1].elements.as_slice()
+    // The agent's group opens on its steps, a gap under its header, and
+    // its reply goes on in it.
+    let [Element::Header { sender, .. }, Element::Space, Element::Mono(rows)] =
+        doc.blocks[1].elements.as_slice()
     else {
-        panic!("the step's header and rows");
+        panic!("the step's header, its gap and rows");
     };
     assert_eq!(sender, "AG1");
     assert!(!rows.is_empty());
@@ -413,8 +416,8 @@ fn the_doc_follows_the_blocks_the_line_cache_laid_out() {
 /// The rows of the first block of `doc`, one that keeps them.
 fn rows(doc: &ChatDoc) -> &[Line<'static>] {
     match doc.blocks[0].elements.as_slice() {
-        [Element::Header { .. }, Element::Mono(rows)] => rows,
-        other => panic!("a header and rows: {other:?}"),
+        [Element::Header { .. }, Element::Space, Element::Mono(rows)] => rows,
+        other => panic!("a header, its gap and rows: {other:?}"),
     }
 }
 
