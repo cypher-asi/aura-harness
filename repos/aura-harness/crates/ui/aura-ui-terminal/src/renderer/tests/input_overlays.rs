@@ -245,3 +245,42 @@ fn test_the_plus_is_drawn_and_attached_files_show_with_a_remove_button() {
         "{screen}"
     );
 }
+
+/// The ATTACHED strip's box is recorded for a front end that slides it:
+/// from the frame an image is attached on, until it is removed, and not
+/// while a view over the chat hides it.
+#[test]
+fn test_the_attached_strips_box_is_recorded_while_it_is_drawn() {
+    let mut app = app_with_model(None);
+    render_rows(&mut app, 120);
+    assert_eq!(app.attached_strip(), None, "nothing attached");
+
+    let png = crate::app::images::viewer_tests::png(40, 30);
+    app.attach_image(&png).unwrap();
+    let rows = render_rows(&mut app, 120);
+    let strip = app.attached_strip().expect("the strip is drawn");
+    let top: Vec<char> = rows[usize::from(strip.y)].chars().collect();
+    let right = usize::from(strip.right() - 1);
+    assert_eq!(top[usize::from(strip.x)], '\u{250c}', "{top:?}");
+    assert_eq!(top[right], '\u{2510}', "{top:?}");
+    assert!(rows[usize::from(strip.y)].contains(" ATTACHED "));
+    // Its bottom border is the input box's rule, over the box.
+    let bottom: Vec<char> = rows[usize::from(strip.bottom() - 1)].chars().collect();
+    assert_eq!(bottom[usize::from(strip.x)], '\u{251c}', "{bottom:?}");
+    assert_eq!(bottom[right], '\u{2524}', "{bottom:?}");
+    assert_eq!(
+        app.input_slot().and_then(|slot| slot.rule),
+        Some(strip.bottom() - 1)
+    );
+
+    app.open_detail(crate::app::DetailView::Record);
+    render_rows(&mut app, 120);
+    assert_eq!(app.attached_strip(), None, "hidden under the view");
+    app.close_detail();
+    render_rows(&mut app, 120);
+    assert_eq!(app.attached_strip(), Some(strip), "back as it was");
+
+    assert!(app.remove_attachment(crate::events::AttachmentKind::Image, 1));
+    render_rows(&mut app, 120);
+    assert_eq!(app.attached_strip(), None, "gone with the image");
+}

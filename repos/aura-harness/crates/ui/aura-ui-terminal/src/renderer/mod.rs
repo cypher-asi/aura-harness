@@ -314,12 +314,14 @@ fn shell_column_rows(column: Rect) -> [Rect; 7] {
 /// Images, the detail view and the selection over the Chat panel's body.
 fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
     if !app.shell_app().is_home() {
+        app.set_attached_strip(None);
         return;
     }
     images::render_pending_images(frame, chat, app, theme);
     detail::render_detail_view(frame, chat, app, theme);
     app.track_selection(frame.buffer_mut());
-    if let Some(selection) = app.selection() {
+    // The rows docked under the chat draw their own selection.
+    if let Some(selection) = app.selection().filter(|_| !app.selection_docked()) {
         selection.highlight(frame.buffer_mut(), theme);
     }
 }
@@ -335,6 +337,14 @@ fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, the
     let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[6]));
     let footer_gap = hud::render_footer(frame, footer, app, theme);
     app.set_footer_area(footer);
+    let status_line = (footer.height > 0).then_some(Rect {
+        height: 1,
+        ..footer
+    });
+    app.set_status_line(status_line);
+    if let Some(line) = status_line {
+        app.highlight_docked_selection(frame.buffer_mut(), line, theme);
+    }
     if app.modal().is_some() {
         return;
     }

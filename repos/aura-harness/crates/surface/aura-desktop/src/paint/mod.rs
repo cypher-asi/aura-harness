@@ -34,6 +34,7 @@ mod motion;
 mod notice;
 pub mod panels;
 mod slide;
+mod strip_slide;
 mod text_slide;
 
 #[cfg(test)]
@@ -45,6 +46,7 @@ pub(crate) use fold::{row_tops, rows_of, Fold};
 pub use input_slide::{InputBand, InputPlace};
 pub use panels::PanelList;
 pub use slide::Slide;
+pub use strip_slide::{StripBand, StripBands, StripPlace};
 
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::TabCanvas;
