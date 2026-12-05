@@ -59,6 +59,7 @@ mod cloud_badges;
 mod code_colors;
 mod context_panel;
 mod copy_buttons;
+mod copy_buttons_hosted;
 mod day_colors;
 mod dock_lane;
 mod drag_scroll;
