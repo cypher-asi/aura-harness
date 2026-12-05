@@ -75,3 +75,30 @@ fn a_hovered_zui_button_paints_its_label_on_the_hover_fill() {
     assert_eq!(buf[(2, 1)].bg, aura.colors.surface_hover);
     assert_eq!(buf[(3, 1)].fg, aura.colors.list_primary);
 }
+
+#[test]
+fn centred_and_end_aligned_text_sits_across_its_cells() {
+    use zui::paint::{DisplayList, Item};
+    use zui::style::{TextAlign, TextStyle};
+    let aura = AuraTheme::default();
+    let text = |align| Item::Text {
+        rect: Rect::new(0.0, 0.0, 8.0, 1.0),
+        text: "ab".to_string(),
+        style: TextStyle::default(),
+        align,
+        color: zui::Color::rgb(200, 200, 200),
+    };
+    for (align, want) in [
+        (TextAlign::Start, "ab      "),
+        (TextAlign::Center, "   ab   "),
+        (TextAlign::End, "      ab"),
+    ] {
+        let list = DisplayList {
+            items: vec![text(align)],
+        };
+        let mut buf = Buffer::empty(Area::new(0, 0, 8, 1));
+        cells::paint(&list, &mut buf, &TermColors::of(&aura));
+        let row: String = (0..8).map(|x| buf[(x, 0)].symbol().to_string()).collect();
+        assert_eq!(row, want, "{align:?}");
+    }
+}

@@ -25,7 +25,7 @@ mod worker;
 
 #[cfg(test)]
 pub use lightbox::{fit, room};
-pub use lightbox::{Frame, Lightbox};
+pub use lightbox::{style, Frame, Lightbox};
 
 use crate::geom::Rectangle;
 use crate::scene::{Fill, Motion, Picture, Quad};

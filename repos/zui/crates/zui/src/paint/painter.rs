@@ -92,6 +92,7 @@ fn paint_box(laid: &LaidOut<'_>, list: &mut DisplayList) {
             rect: inner,
             text: shown_text(text, &style.type_style),
             style: style.type_style,
+            align: style.text_align,
             color: style.text,
         }),
         Content::Icon(name) => list.items.push(Item::Icon {

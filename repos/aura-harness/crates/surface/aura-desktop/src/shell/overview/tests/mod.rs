@@ -8,6 +8,7 @@
 )]
 
 mod golden;
+mod hits;
 mod picture;
 mod switching;
 mod zoom;
@@ -109,7 +110,7 @@ fn the_box_opens_the_overview_and_closes_it_again() {
     let mut stage = three_desktops();
     assert!(!stage.shell.overview.shown());
     stage.open_overview();
-    assert_eq!(stage.shell.overview.phase, super::Phase::Open);
+    assert!(stage.shell.overview.is_at_rest_open(stage.now));
     assert_eq!(stage.shell.overview.row.slots.len(), 3);
     assert!(
         !stage.shell.dirty(),

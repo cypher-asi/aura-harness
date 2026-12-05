@@ -45,7 +45,8 @@ impl Painted {
 
     /// Whether a picture quad is drawn.
     fn has_picture_quad(&self) -> bool {
-        self.out.over.iter().any(|quad| quad.fill == Fill::Picture)
+        let quads = self.out.under.iter().chain(&self.out.over);
+        quads.into_iter().any(|quad| quad.fill == Fill::Picture)
     }
 
     /// Whether the image icon (and its caption) is drawn instead.

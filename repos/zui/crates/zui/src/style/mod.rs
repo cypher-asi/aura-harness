@@ -20,7 +20,7 @@ mod theme;
 pub mod token;
 mod value;
 
-pub use computed::{Border, ComputedStyle};
+pub use computed::{Border, ComputedStyle, TextAlign};
 pub use decl::{BorderValue, Declarations, TransitionValue};
 pub use selector::{Selector, State, StateSet};
 pub use sheet::{Rule, StyleSheet};

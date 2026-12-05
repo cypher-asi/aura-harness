@@ -66,11 +66,15 @@ fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
             buf.set_style(area_of(cut), Style::default().bg(colors.term(*fill)));
         }
         Item::Text {
-            rect, text, color, ..
+            rect,
+            text,
+            color,
+            align,
+            ..
         } => write(
             buf,
             cx,
-            (*rect, text),
+            (aligned(*rect, text, *align), text),
             Style::default().fg(colors.term(*color)),
         ),
         Item::Icon { rect, name, color } => {
@@ -83,6 +87,23 @@ fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
             );
         }
         _ => {}
+    }
+}
+
+/// Where `text` starts in `rect` when it sits there by `align`: whole
+/// cells in from the left, never left of it.
+#[allow(clippy::cast_precision_loss)]
+fn aligned(rect: Rect, text: &str, align: zui::style::TextAlign) -> Rect {
+    let spare = (rect.w - unicode_width::UnicodeWidthStr::width(text) as f32).max(0.0);
+    let shift = match align {
+        zui::style::TextAlign::Start => 0.0,
+        zui::style::TextAlign::Center => (spare / 2.0).floor(),
+        zui::style::TextAlign::End => spare,
+    };
+    Rect {
+        x: rect.x + shift,
+        w: rect.w - shift,
+        ..rect
     }
 }
 

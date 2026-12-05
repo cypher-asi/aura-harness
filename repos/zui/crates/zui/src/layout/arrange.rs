@@ -1,7 +1,7 @@
 //! Arranging, top down: each node's rectangle, then its children's in
 //! its inside.
 
-use super::measure::{gap_count, outer};
+use super::measure::{gap_count, in_flow, outer};
 use super::{LaidOut, Styled};
 use crate::component::{CrossAlign, Direction, Justify, Sizing};
 use crate::geom::{Rect, Size};
@@ -22,17 +22,23 @@ pub(super) fn arrange(styled: Styled<'_>, rect: Rect) -> LaidOut<'_> {
     let rects = match styled.node.direction {
         Direction::Row => flow(&styled, inner, true),
         Direction::Column => flow(&styled, inner, false),
-        Direction::Stack => styled
-            .children
-            .iter()
+        Direction::Stack => in_flow(&styled)
             .map(|c| stacked(&styled, c, inner))
             .collect(),
     };
+    // The children in the flow take its rectangles in turn; a placed one
+    // goes where it is placed, from the box's corner.
+    let mut flowed = rects.into_iter();
     let children = styled
         .children
         .into_iter()
-        .zip(rects)
-        .map(|(child, at)| arrange(child, at))
+        .map(|child| {
+            let at = match child.node.placed {
+                Some(placed) => placed.translate(rect.origin()),
+                None => flowed.next().unwrap_or_default(),
+            };
+            arrange(child, at)
+        })
         .collect();
     LaidOut {
         node: styled.node,
@@ -98,9 +104,7 @@ fn across(child: &Styled<'_>, align: CrossAlign, inner: (f32, f32), row: bool) -
 /// The lengths along the axis of `styled`'s children: fixed ones as
 /// they are, `Fill` ones sharing what is left by weight.
 fn lengths_along(styled: &Styled<'_>, inner_along: f32, row: bool) -> Vec<f32> {
-    let fixed: Vec<Option<f32>> = styled
-        .children
-        .iter()
+    let fixed: Vec<Option<f32>> = in_flow(styled)
         .map(|c| fixed_along(c, inner_along, row))
         .collect();
     let gaps = styled.style.gap * gap_count(fixed.len());
@@ -110,10 +114,8 @@ fn lengths_along(styled: &Styled<'_>, inner_along: f32, row: bool) -> Vec<f32> {
         Sizing::Fill(w) => f32::from(w.max(1)),
         _ => 0.0,
     };
-    let total: f32 = styled.children.iter().map(weight).sum();
-    styled
-        .children
-        .iter()
+    let total: f32 = in_flow(styled).map(weight).sum();
+    in_flow(styled)
         .zip(fixed)
         .map(|(c, len)| len.unwrap_or_else(|| free * weight(c) / total.max(1.0)))
         .collect()
@@ -141,7 +143,7 @@ fn flow(styled: &Styled<'_>, inner: Rect, row: bool) -> Vec<Rect> {
         Justify::SpaceBetween => (start_along, 0.0),
     };
     let mut rects = Vec::with_capacity(lengths.len());
-    for (child, len) in styled.children.iter().zip(lengths) {
+    for (child, len) in in_flow(styled).zip(lengths) {
         let (cross_at, cross_len) =
             across(child, styled.node.align, (start_across, across_len), row);
         rects.push(if row {

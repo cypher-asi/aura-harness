@@ -33,6 +33,7 @@ mod ime;
 mod input_slide;
 mod keys;
 mod overview;
+pub(crate) use overview::style as overview_style;
 mod pacing;
 mod pointer;
 mod power;

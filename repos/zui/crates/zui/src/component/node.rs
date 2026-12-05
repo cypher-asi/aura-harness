@@ -3,7 +3,7 @@
 //! interaction states and layout intent. A node has no field for a
 //! colour, a size or a duration: its look comes from the theme.
 
-use crate::geom::Point;
+use crate::geom::{Point, Rect};
 use crate::style::{State, StateSet};
 use std::fmt;
 
@@ -164,6 +164,10 @@ pub struct Node {
     pub align: CrossAlign,
     /// Whether children are cut to the box
     pub clip: bool,
+    /// Where it goes, from its parent's top left corner, when its logic
+    /// worked that out: out of its parent's flow, taking no room there,
+    /// as CSS's absolute position. A dynamic value, as `offset` is.
+    pub placed: Option<Rect>,
     pub animated: Animated,
     /// The pointer's look when the node is a hit region; `None` is no
     /// region. A region needs a key.
