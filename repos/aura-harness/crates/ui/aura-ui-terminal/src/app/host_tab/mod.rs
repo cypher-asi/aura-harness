@@ -87,6 +87,12 @@ impl App {
             .map_or(PlacementView::Local, |state| state.placement)
     }
 
+    /// Where `agent_id` runs, as the app last said, when it said.
+    #[must_use]
+    pub fn placement_state_of(&self, agent_id: &str) -> Option<&PlacementState> {
+        self.host.cloud.placements.get(agent_id)
+    }
+
     /// The HOST tab of the agent on screen, when the app sent one.
     #[must_use]
     pub fn host_view(&self) -> Option<&HostView> {

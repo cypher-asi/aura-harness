@@ -171,6 +171,7 @@ impl App {
         if self.drag_project(mouse.row)
             || self.drag_channel(mouse.row)
             || self.drag_flow(mouse.column, mouse.row)
+            || self.drag_swarm(mouse.column, mouse.row)
         {
             return;
         }
@@ -194,7 +195,7 @@ impl App {
             self.hover = self.hover_target(mouse.column, mouse.row);
             return;
         }
-        if self.release_flow() {
+        if self.release_flow() || self.release_swarm() {
             return;
         }
         if self.select.selecting.take().is_some() {
@@ -278,16 +279,10 @@ impl App {
                 self.clear_selection();
                 self.scroll_flow(mouse.kind, mouse.modifiers, step);
             }
-            // SWARM's rows scroll a row a notch.
-            MouseEventKind::ScrollUp if panel == Pane::Chat && self.swarm.is_open() => {
-                self.swarm.scroll_by(-WHEEL_DELTA);
-                self.ticks.redraw = true;
+            // SWARM's rows scroll, and its graph pans.
+            _ if panel == Pane::Chat && self.swarm.is_open() => {
+                self.wheel_swarm(mouse.kind, mouse.modifiers);
             }
-            MouseEventKind::ScrollDown if panel == Pane::Chat && self.swarm.is_open() => {
-                self.swarm.scroll_by(WHEEL_DELTA);
-                self.ticks.redraw = true;
-            }
-            _ if panel == Pane::Chat && self.swarm.is_open() => {}
             // Lists scroll their rows and keep their highlight.
             MouseEventKind::ScrollUp => self.wheel_panel_rows(panel, -WHEEL_DELTA),
             MouseEventKind::ScrollDown => self.wheel_panel_rows(panel, WHEEL_DELTA),
@@ -413,8 +408,8 @@ impl App {
         if let Some(index) = self.member_row_at(column, row) {
             return Some(HoverTarget::MemberRow(index));
         }
-        if let Some(index) = self.swarm_row_at(column, row) {
-            return Some(HoverTarget::SwarmRow(index));
+        if let Some(target) = self.hovered_swarm(column, row) {
+            return Some(target);
         }
         if let Some(target) = self.hovered_inbox_or_memory(column, row) {
             return Some(target);

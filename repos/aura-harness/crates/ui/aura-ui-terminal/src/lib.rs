@@ -78,7 +78,7 @@ pub use app::{
     FoldRow, HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection,
     ListBand, ListPitch, MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome,
     PaneSplits, PaneTab, PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab,
-    Selection, SettingsArea, ShellApp, SidePanelTab, SideScope, TextSlide, TitleStyle,
+    Selection, SettingsArea, ShellApp, SidePanelTab, SideScope, SwarmView, TextSlide, TitleStyle,
     WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, DOUBLE_CLICK,
     SELECTION_FILE,
 };

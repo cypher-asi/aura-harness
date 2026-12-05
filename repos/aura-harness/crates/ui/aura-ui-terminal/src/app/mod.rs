@@ -182,8 +182,9 @@ pub(crate) use apps::HistoryKind;
 pub(crate) use apps::LandedMerge;
 pub(crate) use apps::{
     channel_member_label, entry_actions, queue_line_of, queue_row_lines, ChannelRow,
-    ChannelWelcome, DayList, EntryAction, HistoryItem, InfoSection, MemberCardSpot, QueueLink,
-    BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
+    ChannelWelcome, DayList, EntryAction, HistoryItem, InfoRepoSpot, InfoSection, MemberCardSpot,
+    QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME,
+    QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
@@ -248,6 +249,7 @@ pub use side_scope::SideScope;
 pub use smooth::ChatScroll;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+pub use swarm::view::SwarmView;
 use ticks::Ticks;
 use tokio::sync::mpsc;
 
