@@ -35,6 +35,7 @@ fn queue_notice(changes: &[&str]) -> String {
 fn drawn(chat: &VecDeque<Message>) -> Vec<(bool, Vec<String>)> {
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: false,
