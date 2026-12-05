@@ -9,6 +9,7 @@
 
 use super::project_drag::ProjectDragHit;
 use super::queue_panel::{QueueDrag, QueueSpot};
+use super::reorder::ReorderHit;
 use super::selection::{Point, Selection};
 use super::shell::ShellHover;
 use super::{App, HoverTarget};
@@ -23,6 +24,8 @@ pub(super) struct PointerLook {
     menu: Option<(usize, Option<usize>)>,
     project_moves: usize,
     project_drag: Option<ProjectDragHit>,
+    /// A channel or channel group dragged in CHANNELS
+    channel_drag: Option<ReorderHit>,
     queue: (Option<QueueSpot>, Option<QueueDrag>),
     /// The to-do drawer's lit buttons and rows, and its lit item
     todo_drawer: ([bool; 5], Option<usize>),
@@ -53,6 +56,7 @@ impl App {
             menu,
             project_moves: self.project_list.project_moves,
             project_drag: self.project_drag_hit(),
+            channel_drag: self.channel_drag_hit(),
             queue: self.queue_pointer_state(),
             todo_drawer: self.todo_drawer_pointer_state(),
             plan_bar: self.plan_bar_pointer_state(),

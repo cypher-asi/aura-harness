@@ -40,14 +40,14 @@ fn twelve_agents(stage: &mut Stage) {
 }
 
 /// The first list band of the tab in front.
-fn first_band(stage: &Stage) -> aura_ui_terminal::ListBand {
+pub(super) fn first_band(stage: &Stage) -> aura_ui_terminal::ListBand {
     let tui = &stage.shell.tabs.front().tui;
     let band = tui.list_bands().first().cloned();
     band.expect("the list is a band")
 }
 
 /// The window point low on row `k` of `band`, as it is painted.
-fn low_on(stage: &Stage, band: &aura_ui_terminal::ListBand, k: u16) -> Point {
+pub(super) fn low_on(stage: &Stage, band: &aura_ui_terminal::ListBand, k: u16) -> Point {
     let shell = &stage.shell;
     let (cell, origin) = (
         shell.metrics.cell,

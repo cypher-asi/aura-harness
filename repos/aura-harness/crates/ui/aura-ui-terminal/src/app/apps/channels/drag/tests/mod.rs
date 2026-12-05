@@ -1,5 +1,8 @@
 //! Dragging a channel in CHANNELS: the order under the pointer, a click
 //! below the threshold, Esc, the edge auto-scroll, and the saved order.
+//! Dragging across groups and dragging groups are in `groups`.
+
+mod groups;
 
 use crate::app::{AgentsTab, App, LastSelection, PaneTab};
 use crate::events::{ChannelSummary, UiCommand};

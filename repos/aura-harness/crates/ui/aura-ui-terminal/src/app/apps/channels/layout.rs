@@ -8,7 +8,7 @@ use crate::app::last_selection::normalized_groups;
 use crate::app::{App, ChannelGroup, NotificationType};
 
 impl App {
-    /// The user's channel groups, in the order they were made.
+    /// The user's channel groups, in the user's order.
     #[must_use]
     pub fn channel_groups(&self) -> &[ChannelGroup] {
         self.channels.groups.as_slice()

@@ -1,117 +1,183 @@
-//! Dragging a channel up or down CHANNELS, on the shared reorder pieces
-//! (see `app::reorder`).
+//! Dragging in CHANNELS, on the shared reorder pieces (see
+//! `app::reorder`): a channel up or down the list, into, between and out
+//! of groups, and a group, with its channels, up or down among the
+//! groups.
 //!
-//! A press on a channel's row does not open it at once: it waits to see
-//! whether the pointer moves. Let go on the row it went down on, it is a
-//! click and opens the channel as before. Moved to another row, it is a
-//! drag: the channel takes the place of the one under the pointer, the
-//! list is drawn again at every step, and held past the list's top or
-//! bottom it scrolls the list. A group's heading is no handle, and while
-//! the search filters the list no channel moves. A channel moves only within its section (ungrouped,
-//! or its group); "Move to group" in its menu moves it between them.
+//! A press on a channel's row or a group's heading does not act at once:
+//! it waits to see whether the pointer moves. Let go on the row it went
+//! down on, it is a click: a channel opens, a heading folds or opens its
+//! group. Moved to another row, it is a drag, and the list is drawn again
+//! at every step (see `moves` for where each lands). Held past the
+//! list's top or bottom it scrolls the list, and while the search
+//! filters the list nothing moves.
 //!
-//! A drag changes neither the open channel nor the highlighted one, only
-//! where they are listed. On release the order is kept on the App and
-//! written with the rest of the saved selection (`LastSelection`), so it
-//! is the user's own and survives a restart; the channels themselves and
-//! their ids are left alone, and nothing goes to the session. Esc puts
-//! the order back as it was when the press began.
+//! A drag changes neither the open channel nor the highlighted row, only
+//! where they are listed and which group a channel is in. On release the
+//! order is kept on the App and written with the rest of the saved
+//! selection (`LastSelection`), with the groups as the drag left them, so
+//! both are the user's own and survive a restart; the channels themselves
+//! and their ids are left alone, and nothing goes to the session. Esc
+//! puts the order and the groups back as they were when the press began.
 
+mod moves;
+#[cfg(test)]
+mod tests;
+
+use super::groups::ChannelGroups;
+use super::ChannelRow;
 use crate::app::reorder::{order_by, ReorderHit, ReorderPress};
 use crate::app::wheel_views::WheelList;
 use crate::app::{AgentsTab, App};
 use ratatui::layout::Rect;
 
+/// What the left button went down on in CHANNELS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Pressed {
+    /// A channel's row, by channel id
+    Channel(String),
+    /// A group's heading, by group id
+    Group(String),
+}
+
+/// A press in CHANNELS, and the groups as they were when it began: Esc
+/// puts them back with the order.
+#[derive(Debug, Clone)]
+pub(super) struct ChannelDrag {
+    press: ReorderPress<Pressed>,
+    groups: ChannelGroups,
+}
+
 impl App {
-    /// Take a press on a channel's row of CHANNELS, leaving what a click
-    /// does for the release. Returns whether it was on one.
+    /// Take a press on a channel's row or a group's heading in CHANNELS,
+    /// leaving what a click does for the release. Returns whether it was
+    /// on one.
     pub(in crate::app) fn press_channel(&mut self, column: u16, row: u16) -> bool {
         if self.agents_tab != AgentsTab::Channels {
             return false;
         }
-        let Some(id) = self
+        let Some(pressed) = self
             .channel_row_at(column, row)
-            .and_then(|index| self.channels.channel_on_row(index))
-            .map(|channel| channel.id.clone())
+            .and_then(|index| self.pressed_on(index))
         else {
             return false;
         };
         let before = self.channel_ids();
-        self.channels.drag = Some(ReorderPress::new(id, row, before));
+        self.channels.drag = Some(ChannelDrag {
+            press: ReorderPress::new(pressed, row, before),
+            groups: self.channels.groups.clone(),
+        });
         true
     }
 
-    /// The pointer moved to `row` with the button down on a channel.
-    /// Returns whether one is pressed, which keeps the drag from
+    /// What a press on list row `index` takes hold of; the search row's
+    /// "+" is no handle.
+    fn pressed_on(&self, index: usize) -> Option<Pressed> {
+        let state = &self.channels;
+        match state.rows.get(index)? {
+            ChannelRow::Channel(at) => {
+                (state.list.get(*at)).map(|channel| Pressed::Channel(channel.id.clone()))
+            }
+            ChannelRow::Group(id) => Some(Pressed::Group(id.clone())),
+        }
+    }
+
+    /// The pointer moved to `row` with the button down on a channel or a
+    /// heading. Returns whether one is pressed, which keeps the drag from
     /// selecting text. While the search filters the list nothing moves:
-    /// the rows it hides would leave where a channel lands unclear.
+    /// the rows it hides would leave where a row lands unclear.
     pub(in crate::app) fn drag_channel(&mut self, row: u16) -> bool {
         let filtered = self.channels.is_filtered();
-        let Some(press) = self.channels.drag.as_mut() else {
+        let Some(drag) = self.channels.drag.as_mut() else {
             return false;
         };
-        if !filtered && press.step(row) {
-            let id = press.key.clone();
-            let swapped = self.move_channel_under(&id, row);
-            if let Some(press) = self.channels.drag.as_mut() {
-                press.swapped(swapped);
+        if !filtered && drag.press.step(row) {
+            let swapped = match drag.press.key.clone() {
+                Pressed::Channel(id) => self.move_channel_under(&id, row),
+                Pressed::Group(id) => self.move_group_under(&id, row),
+            };
+            if let Some(drag) = self.channels.drag.as_mut() {
+                drag.press.swapped(swapped);
             }
         }
         true
     }
 
-    /// The button came up. A press that never left its row opens the
-    /// channel, as a click does; a drag keeps the new order. Returns
-    /// whether a channel was pressed.
+    /// The button came up. A press that never left its row acts as a
+    /// click: a channel opens, a heading folds or opens its group. A drag
+    /// keeps the new order; the groups already are as it left them.
+    /// Returns whether anything was pressed.
     pub(in crate::app) fn release_channel(&mut self) -> bool {
-        let Some(press) = self.channels.drag.take() else {
+        let Some(drag) = self.channels.drag.take() else {
             return false;
         };
-        if press.moved {
+        if drag.press.moved {
             self.channels.saved_order = self.channel_ids();
-        } else if let Some(row) = self.channels.row_of_channel(&press.key) {
+            return true;
+        }
+        let row = match &drag.press.key {
+            Pressed::Channel(id) => self.channels.row_of_channel(id),
+            Pressed::Group(id) => self.channels.row_of_group(id),
+        };
+        if let Some(row) = row {
             self.channels.set_selected(row);
             self.activate_channel_row();
         }
         true
     }
 
-    /// Esc mid-drag: the list goes back to the order it had at the press.
-    /// Returns whether a channel was pressed.
+    /// Esc mid-drag: the list goes back to the order and the groups it had
+    /// at the press. Returns whether anything was pressed.
     pub(crate) fn cancel_channel_drag(&mut self) -> bool {
-        let Some(press) = self.channels.drag.take() else {
+        let Some(ChannelDrag { press, groups }) = self.channels.drag.take() else {
             return false;
         };
-        let lit = self.lit_channel_id();
-        order_by(&mut self.channels.list, &press.before, |channel| {
-            &channel.id
+        self.channels.rearrange(|state| {
+            order_by(&mut state.list, &press.before, |channel| &channel.id);
+            state.groups = groups;
         });
-        self.channels.arrange();
-        self.relight_channel(lit);
         true
     }
 
-    /// Whether a channel is being dragged, not just pressed.
+    /// Whether a channel or group is being dragged, not just pressed.
     #[must_use]
     pub(crate) fn channel_dragging(&self) -> bool {
-        self.channels.drag.as_ref().is_some_and(|press| press.moved)
+        self.channel_press().is_some()
+    }
+
+    /// The press of a drag under way; `None` for a mere press.
+    fn channel_press(&self) -> Option<&ReorderPress<Pressed>> {
+        (self.channels.drag.as_ref())
+            .map(|drag| &drag.press)
+            .filter(|press| press.moved)
     }
 
     /// The rows the list is drawn in and the pointer's screen row, while a
-    /// channel is dragged.
+    /// channel or group is dragged.
     pub(crate) fn channel_drag_view(&self) -> Option<(Rect, u16)> {
-        let press = self.channels.drag.as_ref().filter(|press| press.moved)?;
+        let press = self.channel_press()?;
         Some((self.channels.rows_area?, press.pointer))
     }
 
-    /// Where a channel drag stands, for drawing it: the dragged row and
-    /// the row under the pointer, as list rows.
+    /// Where a drag stands, for drawing it, as list rows: the dragged
+    /// channel's row or group's block, and the row or block under the
+    /// pointer it goes to.
     #[must_use]
     pub(crate) fn channel_drag_hit(&self) -> Option<ReorderHit> {
-        let press = self.channels.drag.as_ref().filter(|press| press.moved)?;
-        let from = self.channels.row_of_channel(&press.key)?;
-        let target = self.channel_row_under(press.pointer).map(|at| at..at + 1);
-        Some(ReorderHit::new(from..from + 1, target, press.swapped_down))
+        let press = self.channel_press()?;
+        let state = &self.channels;
+        let under = self.channel_row_under(press.pointer);
+        let (dragged, target) = match &press.key {
+            Pressed::Channel(id) => {
+                let from = state.row_of_channel(id)?;
+                (from..from + 1, under.map(|at| at..at + 1))
+            }
+            Pressed::Group(id) => {
+                let target = (under.and_then(|at| state.group_at_row(at)))
+                    .and_then(|group| state.group_rows(group));
+                (state.group_rows(id)?, target)
+            }
+        };
+        Some(ReorderHit::new(dragged, target, press.swapped_down))
     }
 
     /// Scroll the list `delta` rows under a held drag, as the wheel does.
@@ -135,32 +201,9 @@ impl App {
     /// selection says, and the list shown now.
     pub fn set_channel_order(&mut self, order: Vec<String>) {
         self.channels.saved_order = order;
-        let lit = self.lit_channel_id();
-        let order = &self.channels.saved_order;
-        order_by(&mut self.channels.list, order, |channel| &channel.id);
-        self.channels.arrange();
-        self.relight_channel(lit);
-    }
-
-    /// Move channel `id` into the place of the channel drawn at screen
-    /// `row`, the highlight staying on the channel it was on. A channel
-    /// stays in its section: over a heading, a gap or a channel of another
-    /// section it does not move. Returns `Some(true)` when it moved down,
-    /// `Some(false)` up.
-    fn move_channel_under(&mut self, id: &str, row: u16) -> Option<bool> {
-        let under = self.channel_row_under(row)?;
-        let target = self.channels.channel_on_row(under)?.id.clone();
-        if target == id || !self.channels.same_section(id, &target) {
-            return None;
-        }
-        let at = self.channel_index(&target)?;
-        let from = self.channel_index(id)?;
-        let lit = self.lit_channel_id();
-        let channel = self.channels.list.remove(from);
-        self.channels.list.insert(at, channel);
-        self.channels.arrange();
-        self.relight_channel(lit);
-        Some(from < at)
+        self.channels.rearrange(|state| {
+            order_by(&mut state.list, &state.saved_order, |channel| &channel.id);
+        });
     }
 
     /// The row under screen `row`, clamped to the list's rows: a pointer
@@ -175,28 +218,4 @@ impl App {
     fn channel_ids(&self) -> Vec<String> {
         self.channels.list.iter().map(|c| c.id.clone()).collect()
     }
-
-    fn channel_index(&self, id: &str) -> Option<usize> {
-        self.channels
-            .list
-            .iter()
-            .position(|channel| channel.id == id)
-    }
-
-    /// The channel the highlight is on, by id; `None` on the search row's "+"
-    /// or a group's heading.
-    fn lit_channel_id(&self) -> Option<String> {
-        let state = &self.channels;
-        state.channel_on_row(state.selected).map(|c| c.id.clone())
-    }
-
-    /// Put the highlight back on channel `id` wherever it is listed now.
-    fn relight_channel(&mut self, id: Option<String>) {
-        if let Some(row) = id.and_then(|id| self.channels.row_of_channel(&id)) {
-            self.channels.selected = row;
-        }
-    }
 }
-
-#[cfg(test)]
-mod tests;
