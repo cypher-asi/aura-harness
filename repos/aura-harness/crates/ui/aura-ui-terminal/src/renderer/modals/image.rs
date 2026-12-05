@@ -11,12 +11,12 @@
 //! ```
 //!
 //! The terminal draws the image as cells (or Kitty pixels over them).
-//! With the chat hosted it leaves the body blank and hands the image to
-//! the front end ([`App::hosted_image`]), which draws the original at the
-//! screen's pixels.
+//! With the chat hosted it draws nothing at all and hands the image, and
+//! the whole screen, to the front end ([`App::hosted_image`]), which
+//! shows the original at the screen's pixels over the app, dimmed.
 
 use super::with_notice;
-use crate::app::images::{Gallery, ViewerButton};
+use crate::app::images::{Gallery, ViewerButton, ViewerButtons};
 use crate::components::{truncate_record_info, Button, ButtonContent, Modal, ModalArea};
 use crate::design::ButtonSize;
 use crate::view::chat::{GalleryImage, HostedImage};
@@ -56,11 +56,16 @@ impl Shown {
 }
 
 /// Draw the viewer over the screen, recording where its buttons and its
-/// image went.
+/// image went. With the chat hosted nothing is drawn on the grid: the
+/// front end shows the image over the whole window, the app dimmed under
+/// it, and closes it on a press off the image ([`hand_over`]).
 pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<ModalArea> {
     let shown = Shown::of(app.gallery()?)?;
     let screen = frame.area();
-    let hosted = app.host_chat();
+    if app.host_chat() {
+        hand_over(app, screen, shown);
+        return None;
+    }
     let (at, count) = shown.position;
     let title_width = usize::from(screen.width).saturating_sub(TITLE_ROOM).max(8);
     let mut modal = Modal::new(truncate_record_info(&shown.image.name, title_width), theme)
@@ -77,17 +82,25 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
     gallery.buttons.close = area.close;
     gallery.buttons.previous = previous;
     gallery.buttons.next = next;
-    gallery.drawn = if hosted {
-        None
-    } else {
-        draw_image(frame.buffer_mut(), area.body, gallery, theme)
+    gallery.drawn = draw_image(frame.buffer_mut(), area.body, gallery, theme);
+    Some(area)
+}
+
+/// Hand the image shown to the front end that draws it, with the whole
+/// `screen` to draw it in. The grid under it is left as it is, the
+/// conversation handed over too, so the front end dims it rather than
+/// an emptied screen. The viewer has no buttons on the grid then.
+fn hand_over(app: &mut App, screen: Rect, shown: Shown) {
+    let Some(gallery) = app.gallery_mut() else {
+        return;
     };
-    gallery.hosted = hosted.then_some(HostedImage {
-        body: area.body,
+    gallery.buttons = ViewerButtons::default();
+    gallery.hover = None;
+    gallery.hosted = Some(HostedImage {
+        body: screen,
         image: shown.image,
         position: shown.position,
     });
-    Some(area)
 }
 
 /// The arrows around the image's type and size, centered on the bottom

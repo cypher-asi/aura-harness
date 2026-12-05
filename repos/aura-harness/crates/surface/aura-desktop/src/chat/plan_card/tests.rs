@@ -116,6 +116,7 @@ fn the_card_under_the_pointer_takes_the_hover_fill() {
             selection: None,
             hovered_link: None,
             hovered_plan: hovered,
+            hovered_image: None,
             input: None,
             now: std::time::Instant::now(),
             edge: None,

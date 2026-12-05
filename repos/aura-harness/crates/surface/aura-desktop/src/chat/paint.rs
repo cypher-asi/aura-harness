@@ -66,6 +66,9 @@ pub struct ChatCanvas<'a> {
     /// The plan card under the pointer, by its block's id: lit with the
     /// hover fill
     pub hovered_plan: Option<u64>,
+    /// The attachment under the pointer, by its block's id and its index
+    /// there: an image's is lit ([`super::attach::light_image`])
+    pub hovered_image: Option<(u64, usize)>,
     /// The input box's text and the strip's thumbnails, when handed over
     pub input: Option<InputCanvas<'a>>,
     /// When the frame is drawn, for a group of steps opening or closing
@@ -269,6 +272,7 @@ impl ChatPainter {
         self.light((view, canvas), placed, drawn);
         self.underline(canvas, (placed, font_size), drawn);
         self.light_plan(canvas, placed, drawn);
+        self.light_hovered_image((view, canvas), placed, drawn);
     }
 
     /// The conversation as painted this frame while it rides on a drawer

@@ -261,17 +261,43 @@ fn the_terminal_draws_the_image_and_places_it_for_kitty_only_while_on_top() {
 }
 
 #[test]
-fn a_hosted_chat_hands_the_image_over_while_it_is_on_top() {
+fn a_hosted_chat_hands_the_image_and_the_whole_screen_over_while_it_is_on_top() {
     let mut app = App::new();
     app.set_host_chat(true);
     open_viewer(&mut app, 2, 1);
-    draw(&mut app);
+    let theme = crate::Theme::by_name("cyber");
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    terminal
+        .draw(|frame| crate::renderer::render(frame, &mut app, &theme))
+        .unwrap();
     let hosted = app.hosted_image().expect("handed over").clone();
-    assert_eq!(hosted.body, app.modal_area().unwrap().body);
+    assert_eq!(hosted.body, Rect::new(0, 0, 100, 30), "the whole screen");
     assert_eq!(hosted.position, (1, 2));
     assert_eq!(hosted.image.name, "1.png");
     assert!(hosted.image.source.bytes.is_some());
-    assert_eq!(app.gallery().unwrap().drawn, None, "nothing decoded");
+    let gallery = app.gallery().unwrap();
+    assert_eq!(gallery.drawn, None, "nothing decoded");
+    assert_eq!(
+        gallery.buttons,
+        super::ViewerButtons::default(),
+        "no buttons"
+    );
+    assert_eq!(app.modal_area(), None, "no modal on the grid");
+    let buffer = terminal.backend().buffer();
+    let screen: String = (0..30)
+        .flat_map(|y| (0..100).map(move |x| (x, y)))
+        .map(|at| buffer[at].symbol())
+        .collect();
+    assert!(!screen.contains("1.png"), "no title drawn");
+    assert!(!screen.contains("2 of 2"), "no place drawn");
+    assert!(
+        !app.chat_view()
+            .expect("still handed over")
+            .doc
+            .blocks
+            .is_empty(),
+        "the conversation stays under it, to be dimmed"
+    );
 
     key(&mut app, KeyCode::Left);
     draw(&mut app);
@@ -279,6 +305,18 @@ fn a_hosted_chat_hands_the_image_over_while_it_is_on_top() {
     key(&mut app, KeyCode::Esc);
     draw(&mut app);
     assert_eq!(app.hosted_image(), None);
+}
+
+#[test]
+fn close_image_viewer_closes_only_the_viewer() {
+    let mut app = App::new();
+    assert!(!app.close_image_viewer(), "nothing open");
+    open_viewer(&mut app, 1, 0);
+    assert!(app.close_image_viewer());
+    assert_eq!(app.dialog(), None);
+    app.open_dialog(Dialog::Help);
+    assert!(!app.close_image_viewer());
+    assert_eq!(app.dialog(), Some(Dialog::Help), "another dialog stays");
 }
 
 #[test]

@@ -11,6 +11,7 @@ mod chat;
 mod chat_select;
 mod cursor;
 mod fold;
+mod lightbox;
 mod press;
 #[cfg(test)]
 mod tests;
@@ -89,6 +90,8 @@ pub struct Pointer {
     chat_press: bool,
     /// The chat's text selected
     chat_select: chat_select::ChatSelect,
+    /// Where it is in the window while the image viewer's lightbox is up
+    lightbox_at: Option<Point>,
 }
 
 impl Shell {
@@ -98,6 +101,9 @@ impl Shell {
         let hovers = (self.bar.hover(), self.chrome.hover());
         if let Some(id) = self.pointer.tab_drag {
             self.drag_tab_to(id, at);
+            return;
+        }
+        if self.point_lightbox(at) {
             return;
         }
         let pointer = &mut self.pointer;
@@ -252,7 +258,7 @@ impl Shell {
     /// A mouse button went down (`pressed`) or came up.
     pub fn button(&mut self, button: MouseButton, pressed: bool, now: Instant) {
         let started = Instant::now();
-        if self.overview_button(button, pressed, now) {
+        if self.button_lightbox(button, pressed) || self.overview_button(button, pressed, now) {
             return;
         }
         let kind = if pressed {
@@ -359,7 +365,7 @@ impl Shell {
 
     /// The wheel turned, or two fingers moved on a touchpad.
     pub fn wheel(&mut self, delta: MouseScrollDelta, now: Instant) {
-        let overview = self.overview_wheel(delta, now);
+        let overview = self.lightbox_up() || self.overview_wheel(delta, now);
         if overview || self.pointer.on_bar.is_some() || self.glide_wheel(delta, now) {
             return;
         }
