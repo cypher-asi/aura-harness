@@ -20,7 +20,7 @@ use super::overlays::{record_detail_lines, record_status};
 use super::processes::{process_detail_lines, status_glyph};
 use crate::app::file_view::{FileBody, FileView};
 use crate::app::scrollbar::ScrollTarget;
-use crate::app::DetailView;
+use crate::app::{least_runway, DetailView};
 use crate::components::truncate_record_info;
 use crate::{App, Theme};
 use file::draw_file;
@@ -262,16 +262,37 @@ fn record_lines<'a>(app: &'a App, rows: Rect, theme: &'a Theme) -> Option<Record
 }
 
 /// `lines` to draw: the runner panel's run output wraps at words, under
-/// each line's text; records, processes and threads keep their wrapping.
-fn record_source<'a>(app: &App, lines: Vec<Line<'a>>) -> Source<'a> {
+/// each line's text, and ends on the runway; records, processes and
+/// threads keep their wrapping.
+fn record_source<'a>(app: &App, lines: Vec<Line<'a>>, height: u16) -> Source<'a> {
     if app.runner_panel().is_some() {
         Source::Run(RunSource {
             head: lines,
             body: None,
+            runway: least_runway(usize::from(height)),
         })
     } else {
         Source::Styled(lines)
     }
+}
+
+/// The footer: which of `content` lines of text are shown, `shown` from
+/// `first` (a run's runway is no text), and how many are `below` while a
+/// panel over a run doesn't follow it.
+fn footer(
+    (first, shown, content): (usize, usize, usize),
+    below: Option<usize>,
+    theme: &Theme,
+) -> Line<'static> {
+    let paused = below.map_or_else(String::new, |below| {
+        format!("· {below} more below, End follows ")
+    });
+    let last = (first + shown).min(content);
+    let range = format!("{}-{last}/{content}", (first + 1).min(content));
+    Line::from(Span::styled(
+        format!(" {range} {paused}"),
+        Style::default().fg(theme.colors.muted),
+    ))
 }
 
 /// Draw the highlighted record.
@@ -282,7 +303,7 @@ fn draw_record(
     theme: &Theme,
 ) -> Option<Drawn> {
     let (lines, headers, focus) = record_lines(app, rows, theme)?;
-    let source = record_source(app, lines);
+    let source = record_source(app, lines, rows.height);
     let width = usize::from(rows.width).max(1);
     let thread_headers = headers
         .into_iter()
@@ -298,20 +319,10 @@ fn draw_record(
     };
     let (lines, shown) = source.visible(first, width, visible, theme, None);
 
-    let below = total.saturating_sub(first + shown);
-    let paused = if app.runner_panel().is_some() && !app.detail_follows() && below > 0 {
-        format!("· {below} more below, End follows ")
-    } else {
-        String::new()
-    };
-    let footer = Line::from(Span::styled(
-        format!(
-            " {}-{}/{total} {paused}",
-            (first + 1).min(total),
-            first + shown
-        ),
-        Style::default().fg(theme.colors.muted),
-    ));
+    let content = source.content_len();
+    let below = content.saturating_sub(first + shown);
+    let paused = app.runner_panel().is_some() && !app.detail_follows() && below > 0;
+    let footer = footer((first, shown, content), paused.then_some(below), theme);
     let view = ScrollView {
         total,
         visible: shown,
