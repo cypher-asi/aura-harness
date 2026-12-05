@@ -1155,10 +1155,10 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  → fix the login bug                         │
 │                                              │
-│  ▸ Explored 4 files, 2 searches              │
-│    2 steps                                   │
+│  ▸  Explored 4 files, 2 searches             │
+│     2 steps                                  │
 │                                              │
-│  ⬢ Thinking… 12s                             │
+│  ⬢  Thinking… 12s                            │
 ├──────────────────────────────────────────────┤
 │  ⬢ Working on 1 active · 1 closed         —  │
 │ ◐ Fix the redirect                           │
@@ -1176,8 +1176,12 @@ under a fold arrow, then the timeline, newest first.
   (`design::MESSAGE_GAP_ROWS`) from the text before and after it and
   from the turn's footer, and, when it opens a message, from its
   author's name, where text would sit right under the name. Its
-  chevron starts on the text's left edge; a group's steps and its
-  `5 steps` hang under the summary's label, `ICON_COLUMNS` in.
+  chevron starts on the text's left edge and its label one blank past
+  the chevron, `ICON_COLUMNS` plus `ICON_GAP` in, as a list row's name
+  sits past its icon: `▸  Used 2 tools`. A running step's spinner takes
+  the same columns, so the label stays put when it finishes. A group's
+  steps, its `5 steps` and an open step's `│` rule hang under the
+  summary's label.
 
 - **Context ring**: how full the agent's context window is ends the
   footer, two columns past the placement switch: a ring that fills
