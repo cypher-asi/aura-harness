@@ -13,7 +13,12 @@
 //!
 //! Every git step runs with a timeout: the local ones with
 //! [`ShipRequest::timeout`], the fetch with the push policy's
-//! per-attempt timeout, the push with the push policy.
+//! per-attempt timeout, the push with the push policy. The whole ship
+//! runs within [`SHIP_BUDGET`], below the agent loop's limit on one tool
+//! call: the pre-ship check gets what is left of it after the time the
+//! push needs ([`super::preship`]), so a long check is cut off with the
+//! push still to come, instead of the tool call being dropped with
+//! nothing pushed (ENG25's two 10-minute hangs on 2026-12-05).
 //!
 //! [`PROTECTED_BRANCHES`]: super::PROTECTED_BRANCHES
 
@@ -21,6 +26,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use aura_exec_merge_queue::{QueuedPush, MERGE_QUEUE_KEY};
+use tokio::time::Instant;
 use tracing::{info, instrument};
 
 use super::commit::git_commit_credited;
@@ -32,6 +38,12 @@ use super::{GitToolError, PushPolicy, PushTarget, Pushed};
 
 /// How [`Shipped::pulled`] starts when nothing was pulled.
 const SKIPPED: &str = "skipped:";
+/// The longest one `git_ship` takes, end to end. Below the agent loop's
+/// limit on a tool call (`MAX_TOOL_RUN`, 10 minutes, in `aura-app`),
+/// which drops the call, push and all, when it runs out.
+pub const SHIP_BUDGET: Duration = Duration::from_secs(9 * 60);
+/// The most of the budget kept back for the push, whatever its policy.
+const PUSH_RESERVE_MAX: Duration = Duration::from_secs(2 * 60);
 
 /// What a `git_ship` call asks for.
 #[derive(Debug, Clone, Copy)]
@@ -118,6 +130,19 @@ pub async fn git_ship_impl(
     workspace: &Path,
     request: ShipRequest<'_>,
 ) -> Result<Shipped, GitToolError> {
+    git_ship_within(workspace, request, SHIP_BUDGET).await
+}
+
+/// [`git_ship_impl`] within `budget` instead of [`SHIP_BUDGET`].
+///
+/// # Errors
+/// As [`git_ship_impl`].
+pub(super) async fn git_ship_within(
+    workspace: &Path,
+    request: ShipRequest<'_>,
+    budget: Duration,
+) -> Result<Shipped, GitToolError> {
+    let deadline = Instant::now() + budget;
     check_target_name(request.target)?;
     let current = current_branch(workspace, request.timeout).await?;
     let branch = resolve_branch(request.push, current.as_deref())?;
@@ -153,7 +178,7 @@ pub async fn git_ship_impl(
 
     let own = pull_branch(workspace, &branch, &request).await?;
     let pulled = pull_branch(workspace, request.target, &request).await?;
-    let preship = check_before_push(workspace, &branch, &pulled, &request).await?;
+    let preship = check_before_push(workspace, &branch, &pulled, &request, deadline).await?;
     let pulled = if own.starts_with("merged") {
         format!("{own}; {pulled}")
     } else {
@@ -173,19 +198,33 @@ pub async fn git_ship_impl(
 
 /// What must hold before `branch`, merged with the target as `pulled`
 /// says, is pushed: its changelog kept in fragments, and the target's
-/// pre-ship check passing; returns how the check went. Nothing is checked
-/// when the target wasn't pulled.
+/// pre-ship check passing within what is left until `deadline` after the
+/// push's reserve; returns how the check went. Nothing is checked when
+/// the target wasn't pulled.
 async fn check_before_push(
     workspace: &Path,
     branch: &str,
     pulled: &str,
     request: &ShipRequest<'_>,
+    deadline: Instant,
 ) -> Result<Option<String>, GitToolError> {
     if pulled.starts_with(SKIPPED) {
         return Ok(None);
     }
     super::fragments::check_changelog(workspace, branch, request.timeout).await?;
-    super::preship::check_preship(workspace, request.target, request.timeout).await
+    let left = deadline
+        .saturating_duration_since(Instant::now())
+        .saturating_sub(push_reserve(request.push_policy));
+    super::preship::check_preship(workspace, request.target, request.timeout, left).await
+}
+
+/// The time kept back for the push: every attempt at its timeout, at
+/// most [`PUSH_RESERVE_MAX`].
+pub(super) fn push_reserve(policy: PushPolicy) -> Duration {
+    policy
+        .per_attempt_timeout
+        .saturating_mul(policy.attempts.max(1))
+        .min(PUSH_RESERVE_MAX)
 }
 
 /// The new branch a ship of follow-up work on a merged `branch` moves

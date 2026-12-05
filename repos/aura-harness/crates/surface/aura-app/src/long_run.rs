@@ -82,7 +82,8 @@ const DEFAULT_COMPACTION_TRIGGER: f64 = aura_config::COMPACTION_TRIGGER_DEFAULT;
 pub(crate) const COMMAND_TIMEOUT_MS: u64 = 2 * 60 * 1000;
 
 /// Longest any single tool call may run, including a foreground command
-/// that asks for a long `timeout_ms`.
+/// that asks for a long `timeout_ms`. `git_ship` keeps within
+/// `aura_exec_tools::git_tool::SHIP_BUDGET`, below this (tested).
 const MAX_TOOL_RUN: Duration = Duration::from_secs(10 * 60);
 
 /// Limits for one turn, read from the environment once at startup.
@@ -233,5 +234,13 @@ mod tests {
         assert_eq!(config.auto_build_cooldown, 0);
         assert!(config.per_tool_timeout >= MAX_TOOL_RUN);
         assert_eq!(config.compaction_trigger, Some(DEFAULT_COMPACTION_TRIGGER));
+    }
+
+    #[test]
+    fn a_ship_ends_before_the_tool_call_it_runs_in_is_dropped() {
+        // git_ship keeps its push for the end of its budget; a budget past
+        // the call's limit drops the call with nothing pushed (2026-12-05).
+        let margin = Duration::from_secs(30);
+        assert!(aura_exec_tools::git_tool::SHIP_BUDGET + margin <= MAX_TOOL_RUN);
     }
 }

@@ -56,6 +56,7 @@ impl RunnerHook {
         } else {
             Reach::Silent
         };
+        self.recheck_build().await;
         facts.outdated = super::lock(&self.outdated).clone();
         let drain = *super::lock(&self.drain);
         facts.drained = drain.drained;

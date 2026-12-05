@@ -105,6 +105,7 @@ impl Shell {
     ) {
         self.cursor_shown = self.cursor_on(now);
         self.drawn = now;
+        self.show_lightbox(now);
         let front = self.tabs.front();
         let chat = self.chat_inputs(self.ime.preedit.is_some());
         let view = View {
@@ -142,8 +143,6 @@ impl Shell {
                 },
             ),
         };
-        // The image viewer's image, drawn at the screen's pixels.
-        self.painter.show_image(front.tui.hosted_image().cloned());
         // After the UI is rendered: it measures prose with these fonts.
         (self.strip_slides).before_paint(&view, front, &self.painter, now);
         self.input_slides
@@ -157,6 +156,13 @@ impl Shell {
         self.stats.frame(rendered, painted, self.painter.built());
     }
 
+    /// Hand the image viewer's image, if the App shows one, to the
+    /// painter's lightbox for the frame at `now`.
+    fn show_lightbox(&mut self, now: Instant) {
+        let image = self.tabs.front().tui.hosted_image().cloned();
+        self.painter.show_image(image, now);
+    }
+
     /// What the native chat of the frame last drawn is painted with
     /// besides the App's view of it, `composing` saying whether an input
     /// method composes (the App wraps its text into the input's rows).
@@ -165,6 +171,7 @@ impl Shell {
             selection: self.chat_selection(),
             hovered_link: self.chat_link_hover(),
             hovered_plan: self.chat_plan_hover(),
+            hovered_image: self.chat_image_hover(),
             composing,
             colors: crate::chat::ChatColors::of(&self.tui_theme, self.palette),
             slide: self.glide.by(),
@@ -322,6 +329,7 @@ pub(super) struct ChatInputs {
     selection: Option<(crate::chat::select::Mark, crate::chat::select::Mark)>,
     hovered_link: Option<(u64, usize)>,
     hovered_plan: Option<u64>,
+    hovered_image: Option<(u64, usize)>,
     composing: bool,
     colors: crate::chat::ChatColors,
     slide: f32,
@@ -337,6 +345,7 @@ impl ChatInputs {
             selection: None,
             hovered_link: None,
             hovered_plan: None,
+            hovered_image: None,
             composing: false,
             colors,
             slide: 0.0,
@@ -375,6 +384,7 @@ pub(super) fn chat_of<'a>(
         selection: with.selection,
         hovered_link: with.hovered_link,
         hovered_plan: with.hovered_plan,
+        hovered_image: with.hovered_image,
         input,
         now: with.now,
         // The painter sets it from the fold it paints with.

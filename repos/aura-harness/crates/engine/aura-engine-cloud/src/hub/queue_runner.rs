@@ -17,7 +17,9 @@
 //! the hub's cloud build gets the hub's before it starts: the runner lands
 //! with the merge queue the user runs. One found running may be landing,
 //! so it keeps its build, and says so ([`StartedRunner::outdated`]): the
-//! hub recycles it once it is idle or stuck.
+//! hub recycles it once it is idle or stuck. A runner on the hub's build
+//! when linked becomes outdated when the hub rebuilds its own after: the
+//! app asks every poll ([`CloudHub::runner_outdated_now`]).
 //!
 //! A runner is recycled ([`CloudHub::recycle_queue_runner`]) by putting
 //! its machine to sleep and starting it again, never by asking its node:
@@ -32,7 +34,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use aura_config::{BoxdToken, MachineSize, QueueRunnerConfig};
+use aura_config::{MachineSize, QueueRunnerConfig};
 use aura_core_protocol::cloud::GitClaim;
 use aura_exec_merge_queue::runner::{RunnerApi, RunnerSpec};
 
@@ -45,6 +47,11 @@ use crate::machine_up::await_up;
 use crate::provider::{MachineInfo, MachineOrigin};
 use crate::queue_runner::boot::{install_unit_script, NODE_UNIT, NO_SYSTEMD};
 use crate::queue_runner::{choose_size, ensure_runner, runner_spec, Provisioned, RunnerPlan};
+
+mod build;
+
+pub use build::other_build;
+use build::RunnerClaim;
 
 /// Longest the runner's first clone may take.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
@@ -72,6 +79,12 @@ pub struct StartedRunner {
     /// The hub's cloud build, when its node runs another: it was found
     /// running, or the install failed
     pub outdated: Option<String>,
+    /// The build its node said it runs at its claim
+    pub build: Option<String>,
+    /// The hub's cloud build then: one that differs later was rebuilt
+    /// since, and the runner is outdated against it
+    /// ([`CloudHub::runner_outdated_now`])
+    pub hub_build: Option<String>,
 }
 
 impl CloudHub {
@@ -117,11 +130,11 @@ impl CloudHub {
             Some(status.secret),
             identity.as_ref(),
         );
-        let (token, outdated) = self.claim_runner(&machine, git, quiet, boot).await?;
+        let claim = self.claim_runner(&machine, git, quiet, boot).await?;
         let spec = runner_spec(&machine.name, &repo.full_name());
         self.clone_on(&machine.name, &repo.https_url(), &spec)
             .await?;
-        let client = NodeClient::new(machine.name.clone(), machine.url(), token);
+        let client = NodeClient::new(machine.name.clone(), machine.url(), claim.token);
         client
             .start(&spec)
             .await
@@ -129,13 +142,15 @@ impl CloudHub {
                 op: "queue runner start",
                 message: e.to_string(),
             })?;
-        tracing::info!(machine = %machine.name, %size, outdated = outdated.is_some(), "The merge queue runner is up");
+        tracing::info!(machine = %machine.name, %size, outdated = claim.outdated.is_some(), "The merge queue runner is up");
         Ok(StartedRunner {
             machine,
             client,
             spec,
             size,
-            outdated,
+            outdated: claim.outdated,
+            build: claim.build,
+            hub_build: claim.hub,
         })
     }
 
@@ -215,9 +230,9 @@ impl CloudHub {
         Ok((machine, quiet))
     }
 
-    /// Claim the runner's `machine` with `git`; the token the hub calls
-    /// it with, and the hub's cloud build when its node runs another
-    /// ([`Self::runs_other_build`]). A `quiet` machine (nothing runs on it yet) whose node
+    /// Claim the runner's `machine` with `git`: the token the hub calls
+    /// it with, the build its node runs, and the hub's cloud build when
+    /// its node runs another ([`other_build`]). A `quiet` machine (nothing runs on it yet) whose node
     /// runs another aura than the hub's cloud build is given the hub's
     /// first and claimed again. When that install fails, it keeps its own.
     async fn claim_runner(
@@ -226,14 +241,15 @@ impl CloudHub {
         git: Option<GitClaim>,
         quiet: bool,
         boot: &BootReporter,
-    ) -> CloudResult<(BoxdToken, Option<String>)> {
+    ) -> CloudResult<RunnerClaim> {
         let (claimed, token) = self.fleet.claim_machine(machine, git.clone()).await?;
         if !quiet {
-            let outdated = self.runs_other_build(claimed.build.as_deref()).await;
-            return Ok((token, outdated));
+            return Ok(self.claimed(token, claimed.build).await);
         }
         let Some(binary) = self.build_to_install(claimed.build.as_deref()).await else {
-            return Ok((token, None));
+            let mut claim = self.claimed(token, claimed.build).await;
+            claim.outdated = None;
+            return Ok(claim);
         };
         let installed = self
             .fleet
@@ -243,16 +259,7 @@ impl CloudHub {
             tracing::warn!(machine = %machine.name, %error, "Could not give the merge queue runner the hub's aura build; it keeps its own");
         }
         let (claimed, token) = self.fleet.claim_machine(machine, git).await?;
-        let outdated = self.runs_other_build(claimed.build.as_deref()).await;
-        Ok((token, outdated))
-    }
-
-    /// The hub's cloud build, when a node that says it runs `build` runs
-    /// another; `None` when the hub has none.
-    async fn runs_other_build(&self, build: Option<&str>) -> Option<String> {
-        self.hub_build()
-            .await
-            .filter(|hub| build != Some(hub.as_str()))
+        Ok(self.claimed(token, claimed.build).await)
     }
 
     /// The plan of `repo`'s runner: the size the org's quota allows, the
