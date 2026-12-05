@@ -57,6 +57,7 @@ mod notices;
 mod pasted_images;
 mod plan_card;
 mod plan_folds;
+mod plan_step;
 mod programmed_roster;
 mod projects_and_agent_buttons;
 mod reply_interrupted;
