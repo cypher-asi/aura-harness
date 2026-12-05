@@ -268,6 +268,10 @@ pub struct HostedChat {
     /// sent is held at the top with its reply below, or blank rows kept
     /// for one are still on screen
     pub held: bool,
+    /// The message just sent, while it heads the view or the chat follows
+    /// its reply: the front end keeps it at the top until the reply runs
+    /// past the bottom in its own pixels, then follows the end
+    pub sent: Option<u64>,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
     /// The block a jump from HISTORY just landed on, lit while it flashes
@@ -287,7 +291,8 @@ pub struct ChatAnchor {
     /// The block's id
     pub block: u64,
     /// The grid rows of it above the top of the body, the gap above it
-    /// (between it and the block before) counted as its own
+    /// (between it and the block before, or the chat's top) counted as
+    /// its own
     pub rows: usize,
     /// The grid rows the block takes, with the gap above it, so a front
     /// end that lays it out at another height scrolls through it in step

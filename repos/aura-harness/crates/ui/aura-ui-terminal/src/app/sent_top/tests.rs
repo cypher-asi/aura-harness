@@ -120,3 +120,25 @@ fn another_chat_on_screen_forgets_the_hold_and_its_blank_rows() {
     assert_eq!(app.take_sent_pad(), 10);
     assert!(!app.chat_held());
 }
+
+#[test]
+fn a_followed_reply_follows_the_end_until_the_user_scrolls() {
+    let mut app = App::new();
+    app.chat.sent.hold = Hold::Followed(7);
+    assert_eq!(app.fit_chat_scroll(fit(100, 20)), (100, 80), "at the end");
+    assert_eq!(app.fit_chat_scroll(fit(104, 20)), (104, 84), "following");
+    assert!(!app.chat_held(), "the front end follows too");
+    assert_eq!(app.sent_message(), Some(7), "the message is still known");
+    app.scroll_chat_rows(3);
+    assert_eq!(app.fit_chat_scroll(fit(104, 20)), (104, 81));
+    assert_eq!(app.sent_message(), None, "the user scrolled away");
+}
+
+#[test]
+fn the_next_send_starts_a_new_hold_after_a_followed_one() {
+    let mut app = App::new();
+    app.chat.sent.hold = Hold::Followed(7);
+    app.pin_sent_message();
+    assert_eq!(app.chat.sent.hold, Hold::Waiting(None));
+    assert_eq!(app.sent_message(), None);
+}
