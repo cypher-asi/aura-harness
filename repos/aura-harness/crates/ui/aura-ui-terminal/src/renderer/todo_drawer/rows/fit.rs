@@ -69,9 +69,11 @@ pub(in crate::renderer::todo_drawer) struct Fitted {
 /// to-dos loaded ([`App::todo_loaded`]) it is a window of at most
 /// [`MAX_LOADED_ROWS`] rows' height from where it was scrolled, and the
 /// items not loaded yet are counted for the header. Else it is the
-/// default view ([`fit`]) in [`MAX_TODO_ROWS`] rows' height, and every
-/// active entry it leaves out is counted, the history open or folded, so
-/// no row goes missing without the header saying so.
+/// default view ([`fit`]) in [`MAX_TODO_ROWS`] rows' height, a window
+/// from where the wheel left it once the history is open or the wheel
+/// scrolled it, and every active entry it leaves out is counted, so no
+/// row goes missing without the header saying so. Whatever it leaves
+/// out, it scrolls.
 ///
 /// [`MAX_TODO_ROWS`]: crate::renderer::hud::MAX_TODO_ROWS
 pub(in crate::renderer::todo_drawer) fn fit_drawer(
@@ -85,7 +87,9 @@ pub(in crate::renderer::todo_drawer) fn fit_drawer(
     let start = history_start(app, entries);
     let room = room.min(measure.pitch.cap(crate::renderer::hud::MAX_TODO_ROWS));
     let (shown, more) = fit(entries, room, start, measure);
-    let scrolls = start.is_some() && more;
+    // Whatever is left out, the wheel brings into view; the drawer keeps
+    // all of its room meanwhile, so scrolling never changes its height.
+    let scrolls = more;
     let units = if scrolls {
         room
     } else {
@@ -205,11 +209,13 @@ fn scrolled(entries: &[Entry<'_>], start: usize, (room, measure): (usize, Measur
     (start..end).collect()
 }
 
-/// Where the drawer starts its entries while the history is open: the
-/// entry the wheel left first. `None` while the history is folded.
+/// Where the drawer starts its entries once they are a window: while the
+/// history is open, or once the wheel or the keys scrolled the picked
+/// view ([`App::todo_scrolled`]), the entry they left first. `None` for
+/// the picked view.
 fn history_start(app: &App, entries: &[Entry<'_>]) -> Option<usize> {
-    entries
+    let history_open = entries
         .iter()
-        .any(|e| matches!(e, Entry::History { open: true, .. }))
-        .then(|| app.todo_history_scroll())
+        .any(|e| matches!(e, Entry::History { open: true, .. }));
+    (history_open || app.todo_scrolled()).then(|| app.todo_history_scroll())
 }
