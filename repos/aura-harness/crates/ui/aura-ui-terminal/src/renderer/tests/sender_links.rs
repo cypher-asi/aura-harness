@@ -90,7 +90,7 @@ fn clicking_either_row_of_an_avatar_opens_its_senders_chat() {
         let buffer = render_buffer(&mut app, WIDTH);
         let (x, y) = header_of(&buffer, "the parser is fixed");
         let avatar = (x - AVATAR_GUTTER + 1, y + below);
-        assert!(matches!(buffer[avatar].symbol(), "─"), "on the box");
+        assert_eq!(buffer[avatar].symbol(), "\u{2580}", "on the avatar");
         click(&mut app, avatar);
         assert_eq!(app.active_agent_id(), "wk", "row {below} of the box");
     }

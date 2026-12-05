@@ -445,7 +445,7 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     paint(&app, &mut painter);
     let view = app.chat_view().unwrap();
     let cell = Metrics::new(14.0).cell.width;
-    // The grid's chat keeps the same gutter for its avatar boxes.
+    // The grid's chat keeps the same gutter for its avatars.
     let x = |column: u16| f32::from(column) * cell;
     let spots = painter.painted_spots();
     let left_of = |block: usize, want: &dyn Fn(&SpotKind) -> bool| {

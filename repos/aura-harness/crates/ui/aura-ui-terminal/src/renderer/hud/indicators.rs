@@ -36,20 +36,33 @@ pub(super) fn approval_indicator_spans<'a>(app: &App, theme: &Theme) -> Vec<Span
 /// kernel reports it. A Claude model's label drops its `Claude `
 /// ([`short_model_label`]).
 pub(super) fn model_indicator_spans<'a>(app: &'a App, theme: &Theme) -> Vec<Span<'a>> {
-    if app.current_model().is_empty() {
+    let Some(label) = model_label(app) else {
         return Vec::new();
-    }
-    if app.current_model() == "gate" {
-        return vec![Span::styled(
-            "GATE",
-            Style::default().fg(theme.colors.foreground),
-        )];
-    }
-    let label = app
-        .current_model_option()
-        .map_or_else(|| app.current_model(), |m| short_model_label(&m.label));
-    vec![Span::styled(label, Style::default().fg(theme.colors.muted))]
+    };
+    let color = if label == GATE {
+        theme.colors.foreground
+    } else {
+        theme.colors.muted
+    };
+    vec![Span::styled(label, Style::default().fg(color))]
 }
+
+/// What the model's part reads, the label of the footer's model button:
+/// `GATE`, or the model's short label. `None` until the kernel reports
+/// the model.
+pub(super) fn model_label(app: &App) -> Option<&str> {
+    match app.current_model() {
+        "" => None,
+        "gate" => Some(GATE),
+        id => Some(
+            app.current_model_option()
+                .map_or(id, |m| short_model_label(&m.label)),
+        ),
+    }
+}
+
+/// What the model's part reads while Gate picks the model.
+const GATE: &str = "GATE";
 
 /// `high`: the thinking level pinned for every turn, brighter than
 /// `auto`, when each model picks its own. Empty until the kernel reports

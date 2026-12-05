@@ -10,25 +10,22 @@
 //! opens the agent's chat. The avatar beside it is a spot of its own
 //! ([`SpotKind::Avatar`]) that reaches the same link.
 //!
-//! There are no profile pictures yet, so an avatar is a placeholder: an
-//! empty square with a rounded, faint border, the same for every author.
+//! There are no profile pictures yet, so an avatar is the author's rule
+//! trace ([`avatar`], `docs/generative-avatars.md`).
+
+mod avatar;
 
 use super::block::{Cursor, Pen};
 use super::hits::{Spot, SpotKind};
 use super::look::{plain, SANS};
-use crate::scene::Quad;
 use crate::text::{RichMetrics, RichSpan};
 use aura_ui_terminal::components::clock_time;
 use chrono::{DateTime, FixedOffset, Local};
 
 /// The time's size against the prose's.
 const TIME_EM: f32 = 0.8;
-/// The avatar's corner radius against its side.
-const RADIUS_SHARE: f32 = 0.22;
 /// The avatar's side in lines of prose.
 const AVATAR_LINES: f32 = 2.0;
-/// The avatar's border, in pixels.
-const AVATAR_BORDER: f32 = 1.0;
 
 impl Pen<'_> {
     /// The side of an avatar, in pixels: two lines of prose, kept a cell
@@ -44,9 +41,16 @@ impl Pen<'_> {
 
 impl Cursor<'_, '_> {
     /// The header naming `sender`, who sent the block at `at_ms`, with
-    /// their avatar: the name is part 0 and the time part 1. The name,
-    /// and the avatar, are link `link` of the block when it has one.
-    pub(super) fn header(&mut self, sender: &str, at_ms: Option<u64>, link: Option<usize>) {
+    /// their avatar (the human's when `user`): the name is part 0 and the
+    /// time part 1. The name, and the avatar, are link `link` of the
+    /// block when it has one.
+    pub(super) fn header(
+        &mut self,
+        sender: &str,
+        at_ms: Option<u64>,
+        user: bool,
+        link: Option<usize>,
+    ) {
         let top = self.y;
         let colors = self.pen.colors;
         let unwrapped = self.pen.space.prose(f32::INFINITY);
@@ -67,7 +71,7 @@ impl Cursor<'_, '_> {
             self.write(&time, name.width + self.pen.space.cell_w, Some(1));
             self.trim_last_spot(time.width);
         }
-        self.avatar(top);
+        self.avatar(top, sender, user);
         if let Some(link) = link {
             self.avatar_spot(top, link);
         }
@@ -95,36 +99,19 @@ impl Cursor<'_, '_> {
         }
     }
 
-    /// The placeholder avatar in the gutter, its top at `top`: an empty
-    /// rounded square, its border in the chat's faint gray, drawn as the
-    /// border's color with the background's a border's width inside it.
-    fn avatar(&mut self, top: f32) {
+    /// The avatar of `sender` (the human's when `user`) in the gutter,
+    /// its top at `top`: their rule trace as quads under the text.
+    fn avatar(&mut self, top: f32, sender: &str, user: bool) {
         let side = self.pen.avatar_side();
-        if side <= 0.0 {
+        if side < 1.0 {
             return;
         }
-        let colors = self.pen.colors;
-        let x0 = self.pen.left - self.pen.gutter;
-        let radius = |side: f32| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let radius = (side * RADIUS_SHARE).round().clamp(0.0, 255.0) as u8;
-            radius
-        };
-        let outer = Quad::solid(x0, top, x0 + side, top + side, colors.faint);
-        self.out
-            .under
-            .extend(outer.map(|quad| quad.rounded(radius(side))));
-        let (inset, inner_side) = (AVATAR_BORDER, side - 2.0 * AVATAR_BORDER);
-        let inner = Quad::solid(
-            x0 + inset,
-            top + inset,
-            x0 + side - inset,
-            top + side - inset,
-            colors.background,
-        );
-        self.out
-            .under
-            .extend(inner.map(|quad| quad.rounded(radius(inner_side))));
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let side = side.min(f32::from(u16::MAX)) as u32;
+        let origin = (self.pen.left - self.pen.gutter, top);
+        let avatar = aura_ui::avatar::Avatar::of(sender, user);
+        let quads = avatar::quads(&avatar, origin, side, &self.pen.colors);
+        self.out.under.extend(quads);
     }
 }
 

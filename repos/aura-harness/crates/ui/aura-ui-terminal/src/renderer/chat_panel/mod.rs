@@ -2,7 +2,7 @@
 //! tabs under its header bar.
 
 mod avatar_links;
-mod avatars;
+pub(super) mod avatars;
 mod below;
 mod copies;
 mod links;

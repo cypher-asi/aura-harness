@@ -205,9 +205,9 @@ impl Cursor<'_, '_> {
             Element::Header {
                 sender,
                 at_ms,
+                user,
                 link,
-                ..
-            } => self.header(sender, *at_ms, *link),
+            } => self.header(sender, *at_ms, *user, *link),
             Element::Paragraph(spans) => self.prose(0, &rich_spans(spans, default), 0.0),
             Element::Heading { spans, .. } => {
                 let mut rich = rich_spans(spans, colors.text);

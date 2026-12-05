@@ -159,20 +159,42 @@ fn every_author_gets_an_avatar_a_name_and_time_and_the_text_under_the_name() {
 }
 
 #[test]
-fn the_avatar_is_an_empty_square_with_a_faint_rounded_border() {
+fn each_avatar_is_its_authors_rule_trace_as_the_docs_vectors_draw_it() {
+    use super::avatar::tests::{colors_of, drawn_grid};
+    use aura_ui::avatar::{vectors::Vector, Avatar};
     let mut app = channel_chat();
     hosted(&mut app);
     let (out, _) = paint(&app, &mut ChatPainter::default());
-    let theme = aura_ui_terminal::Theme::by_name("cyber");
-    let colors = crate::chat::ChatColors::of(&theme, crate::grid::Palette::from_theme(&theme));
-    let outer = (out.under.iter())
-        .position(|quad| quad.radius > 0 && quad.w == 36)
-        .expect("an avatar");
-    let (border, inside) = (&out.under[outer], &out.under[outer + 1]);
-    assert_eq!(border.color, colors.faint);
-    assert_eq!(inside.color, colors.background, "empty inside");
-    assert_eq!((inside.x - border.x, inside.w), (1, 34), "a 1 px border");
-    assert!(inside.radius > 0);
+    let colors = colors_of("cyber");
+    let borders: Vec<usize> = (out.under.iter().enumerate())
+        .filter(|(_, quad)| quad.radius > 0 && quad.w == 36)
+        .map(|(at, _)| at)
+        .collect();
+    let authors = [("You", true), ("CO1", false), ("WK1", false)];
+    assert_eq!(borders.len(), authors.len(), "one avatar an author");
+    for (&at, (sender, user)) in borders.iter().zip(authors) {
+        let border = &out.under[at];
+        let avatar = Avatar::of(sender, user);
+        #[allow(clippy::cast_precision_loss)]
+        let origin = (border.x as f32, border.y as f32);
+        let want = avatar::quads(&avatar, origin, 36, &colors);
+        let drawn = &out.under[at..at + want.len()];
+        assert_eq!(drawn, want.as_slice(), "{sender}'s trace");
+        assert_eq!(border.color, colors.faint, "{sender}: a faint border");
+        let ground = if user { colors.text } else { colors.surface };
+        assert_eq!(drawn[1].color, ground, "{sender}: the ground");
+    }
+    // The user's tile, read back from the quads, is the doc's vector.
+    let you = Vector::of("You").unwrap();
+    let border = &out.under[borders[0]];
+    let drawn = &out.under[borders[0]..];
+    let grid = drawn_grid(
+        &drawn[..avatar::quads(&you.avatar(), (0.0, 0.0), 36, &colors).len()],
+        (&you.avatar(), 36),
+        (border.x, border.y),
+        &colors,
+    );
+    assert_eq!(grid, you.grid.map(String::from).to_vec());
 }
 
 /// The middle of `spot`, from its block's top.

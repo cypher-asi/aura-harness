@@ -114,7 +114,7 @@ fn test_a_hosted_member_chat_bar_is_closable() {
 
 /// Click the worker's row on the side panel's MEMBERS tab, which names
 /// it by its role.
-fn click_worker_row(app: &mut crate::App) {
+pub(super) fn click_worker_row(app: &mut crate::App) {
     let rows = render_rows(app, 140);
     let side = usize::from(app.areas.sandbox.expect("the side panel").x);
     let (x, y) = rows

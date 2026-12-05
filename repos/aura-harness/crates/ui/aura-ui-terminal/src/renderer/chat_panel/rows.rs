@@ -140,7 +140,8 @@ fn draw_visible(
     app.set_prose_rows(prose);
     paint_avatars(frame.buffer_mut(), (padded, gutter), &avatar_rows, theme);
     let column = (padded, gutter);
-    let avatars = avatar_links(&layout.senders, &avatar_rows, column, layout.start);
+    let edges = avatar_rows.iter().map(|&(row, (edge, _))| (row, edge));
+    let avatars = avatar_links(&layout.senders, edges, column, layout.start);
     app.set_avatar_links(avatars, frame.buffer_mut());
     // A chat that waited for its history fades in from the background.
     // Only colours change, so the prose rows read above stay valid, and

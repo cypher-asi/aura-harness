@@ -45,6 +45,7 @@ mod commands_and_shell;
 mod ctrl_g_editor;
 mod dock_selection;
 mod drag_and_click;
+mod files_tree;
 mod folding;
 mod image_tokens;
 mod input_selection;

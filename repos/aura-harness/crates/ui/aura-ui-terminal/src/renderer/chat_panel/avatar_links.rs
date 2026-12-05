@@ -14,15 +14,15 @@ use ratatui::layout::Rect;
 /// the `gutter` is too narrow to draw a box in.
 pub(super) fn avatar_links(
     senders: &[LinkHit],
-    rows: &[(usize, AvatarRow)],
+    rows: impl IntoIterator<Item = (usize, AvatarRow)>,
     (column, gutter): (Rect, u16),
     start: usize,
 ) -> Vec<(Rect, LinkHit)> {
     if gutter <= AVATAR_COLUMNS || column.x < gutter {
         return Vec::new();
     }
-    rows.iter()
-        .filter_map(|&(row, edge)| {
+    rows.into_iter()
+        .filter_map(|(row, edge)| {
             let header = (start + row).checked_sub(usize::from(edge == AvatarRow::Bottom))?;
             let hit = senders.iter().find(|hit| hit.line == header)?;
             let cells = Rect {
@@ -59,7 +59,7 @@ mod tests {
             (3, AvatarRow::Top),
             (4, AvatarRow::Bottom),
         ];
-        let links = avatar_links(&[sender(7), sender(11)], &rows, (column, 6), 8);
+        let links = avatar_links(&[sender(7), sender(11)], rows, (column, 6), 8);
         let got: Vec<(Rect, usize)> = links
             .iter()
             .map(|(cells, hit)| (*cells, hit.line))
@@ -78,7 +78,7 @@ mod tests {
     fn a_box_beside_a_plain_name_or_in_a_narrow_gutter_links_nowhere() {
         let column = Rect::new(10, 0, 40, 20);
         let rows = [(0, AvatarRow::Top), (1, AvatarRow::Bottom)];
-        assert!(avatar_links(&[sender(5)], &rows, (column, 6), 0).is_empty());
-        assert!(avatar_links(&[sender(0)], &rows, (column, 4), 0).is_empty());
+        assert!(avatar_links(&[sender(5)], rows, (column, 6), 0).is_empty());
+        assert!(avatar_links(&[sender(0)], rows, (column, 4), 0).is_empty());
     }
 }
