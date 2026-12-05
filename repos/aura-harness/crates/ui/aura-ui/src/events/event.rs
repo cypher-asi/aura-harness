@@ -192,8 +192,7 @@ pub enum UiEvent {
     /// User brought the agent with this hex id back from the Archive
     RestoreAgent(String),
 
-    /// User confirmed removing the project with this id from the projects
-    /// list
+    /// User confirmed taking the project with this id off the projects list
     RemoveProject(String),
     /// User set a project's target branch, or cleared it to detect it
     SetProjectTarget(crate::events::ProjectTargetEdit),
