@@ -1,0 +1,1 @@
+- The aura-app test that checks a thread's CPU clock no longer fails under a busy parallel test run: it now spins until the thread has run 1 ms on a CPU, not for a fixed 5 ms of wall time.

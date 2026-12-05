@@ -128,20 +128,45 @@ fn a_cpu_list_reads_as_the_kernel_writes_it() {
     assert_eq!(cpu_list(""), Vec::<usize>::new());
 }
 
+/// Spins until this thread's own CPU clock has moved `at_least` past
+/// `before`, or `give_up_after` of wall time has gone by, and returns the
+/// clock's move with the spins it took.
+///
+/// It waits on the CPU clock, not on wall time: a fixed wall-time window
+/// buys no fixed CPU time, since a thread among many busy ones can wait
+/// out the whole window for a CPU (a full parallel `cargo test` run did).
+fn spin_until_ran(
+    before: ThreadClock,
+    at_least: Duration,
+    give_up_after: Duration,
+) -> (ThreadClock, u64) {
+    let give_up = std::time::Instant::now() + give_up_after;
+    let mut spins = 0u64;
+    loop {
+        // A burst of work between reads, so most of the time goes to
+        // running rather than to reading `/proc`.
+        for _ in 0..10_000 {
+            spins = std::hint::black_box(spins.wrapping_add(1));
+        }
+        let moved = ThreadClock::now().unwrap().since(before);
+        if moved.ran >= at_least || std::time::Instant::now() >= give_up {
+            return (moved, spins);
+        }
+    }
+}
+
 #[test]
 fn this_thread_is_seen_on_a_cpu_and_its_clock_moves() {
     let Some(before) = ThreadClock::now() else {
         return;
     };
-    let mut spin = 0u64;
-    let until = std::time::Instant::now() + Duration::from_millis(5);
-    while std::time::Instant::now() < until {
-        spin = spin.wrapping_add(1);
-    }
-    let ran = ThreadClock::now().unwrap().since(before).ran;
+    let at_least = Duration::from_millis(1);
+    let (moved, spins) = spin_until_ran(before, at_least, Duration::from_secs(30));
     assert!(
-        ran >= Duration::from_millis(1),
-        "{ran:?} after {spin} spins"
+        moved.ran >= at_least,
+        "ran {:?} and waited {:?} for a CPU after {spins} spins",
+        moved.ran,
+        moved.waited,
     );
     let cpu = this_cpu().unwrap();
     assert!(cpu < 4096);
