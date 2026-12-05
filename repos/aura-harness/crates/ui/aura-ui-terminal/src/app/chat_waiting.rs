@@ -42,10 +42,24 @@ pub(crate) enum ChatWaiting {
 
 impl App {
     /// How long the chat on screen has waited for its history, while it
-    /// does.
+    /// does: no time at all while waits are held
+    /// ([`Self::hold_loading_waits`]).
     #[must_use]
     pub(crate) fn chat_loading_elapsed(&self) -> Option<Duration> {
-        self.switching.chat_loading_since.map(|at| at.elapsed())
+        let held = self.switching.waits_held;
+        (self.switching.chat_loading_since)
+            .map(|at| if held { Duration::ZERO } else { at.elapsed() })
+    }
+
+    /// Hold the waits for the chat's history and the FILES tab's tree
+    /// still on the real clock: however long they really take, the chat
+    /// never says it is loading nor fades in, and the tree stays blank,
+    /// until what they wait for comes. For a front end's tests, which
+    /// draw frames on a clock of their own: on a loaded machine the real
+    /// time between two frames would otherwise put "Loading…" in one.
+    #[doc(hidden)]
+    pub fn hold_loading_waits(&mut self) {
+        self.switching.waits_held = true;
     }
 
     /// What the chat body shows of the chat's wait for its history: nothing

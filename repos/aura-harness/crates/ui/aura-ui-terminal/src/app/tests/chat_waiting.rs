@@ -153,3 +153,18 @@ fn frames_keep_coming_while_the_chat_loads_and_stop_once_it_has() {
     drawn_text(&mut app);
     assert!(!app.animating(), "an idle chat costs nothing");
 }
+
+#[test]
+fn a_held_wait_shows_nothing_however_long_and_its_chat_comes_without_a_fade() {
+    let mut app = switching();
+    app.hold_loading_waits();
+    let text = waited(&mut app, 3_000);
+    assert!(
+        !text.contains(LOADING) && !text.contains(LOADING_HISTORY),
+        "{text}"
+    );
+    assert!(!app.chat_loading_shown());
+    load_chat_of(&mut app, "bb", "bb's history");
+    assert!(app.chat_fading().is_none(), "shown as it is");
+    assert!(drawn_text(&mut app).contains("bb's history"));
+}

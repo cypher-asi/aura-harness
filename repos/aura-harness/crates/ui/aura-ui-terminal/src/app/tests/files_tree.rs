@@ -158,3 +158,23 @@ fn a_new_switch_starts_its_wait_anew() {
     app.process_command(UiCommand::SetActiveAgent("dd".to_string()));
     assert_eq!(app.files_empty_text(), None, "blank again for dd");
 }
+
+#[test]
+fn a_held_wait_stays_blank_however_long_it_waits_until_it_is_read() {
+    let mut app = app_with_projects();
+    app.hold_loading_waits();
+    app.process_command(UiCommand::SetActiveAgent("cc".to_string()));
+    assert_eq!(app.files_empty_text(), None);
+
+    app.backdate_files_wait(LOADING_DELAY * 10);
+    assert!(!app.take_files_loading_due(), "no frame to say it loads");
+    assert_eq!(app.files_empty_text(), None, "still blank");
+
+    let empty = tempfile::tempdir().unwrap();
+    app.process_command(UiCommand::SetSandboxRoot(empty.path().to_path_buf()));
+    assert_eq!(
+        app.files_empty_text().as_deref(),
+        Some("The workspace is empty."),
+        "read, it says what it found"
+    );
+}
