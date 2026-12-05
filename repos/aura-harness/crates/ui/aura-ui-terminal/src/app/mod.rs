@@ -15,6 +15,7 @@ pub(crate) mod channel_form;
 mod chat_tabs;
 mod chat_waiting;
 mod commands;
+pub(crate) mod form_modal;
 mod slash;
 pub(crate) use slash::plan_ranges;
 mod context_menu;
@@ -317,8 +318,9 @@ pub enum AppState {
     ShowingContext,
     /// The image viewer is open over the screen
     ShowingImage,
-    /// The channel form is open, making or editing a channel
-    ChannelForm,
+    /// A dialog that makes or changes something is open: a channel, a
+    /// project, a permanent agent, a workflow or a vault secret
+    Form,
     /// A plan the chat's plan card opened is shown over the screen
     ShowingPlan,
     /// A QUEUE entry's details are shown over the screen
@@ -412,8 +414,8 @@ pub struct App {
     /// Archived agents, each followed by the agents under it; the
     /// highlighted one, and the first visible row of the Archive
     pub(super) archived: ListState<AgentSummary>,
-    /// The new-channel form, while it is open
-    pub(super) channel_form: Option<channel_form::ChannelForm>,
+    /// The dialog that makes or changes something, while it is open
+    pub(super) form: Option<form_modal::OpenForm>,
     /// The single-line fields drawn, and a press dragged on one
     pub(super) text_fields: line_field::TextFields,
     /// The workflow open on screen, its canvas and its runs

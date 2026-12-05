@@ -17,7 +17,7 @@ fn open_new_channel_form(app: &mut App) {
     app.set_new_channel_area(Rect::new(1, 20, 18, 1));
     app.click_channel_row(5, 20);
     assert_eq!(app.selected_channel(), app.channels().len());
-    assert_eq!(app.state(), AppState::ChannelForm);
+    assert_eq!(app.state(), AppState::Form);
 }
 
 /// `app_with_channel_form` with projects `alpha` and `beta` listed.
@@ -29,8 +29,12 @@ fn app_with_channel_form_and_projects() -> (App, mpsc::Receiver<UiEvent>) {
 }
 
 pub(super) fn form_focus(app: &App) -> Option<super::super::channel_form::ChannelField> {
-    app.channel_form()
-        .map(super::super::channel_form::ChannelForm::focus)
+    match app.form_focus()? {
+        zui_kit::ModalFocus::Field(index) => {
+            super::super::channel_form::ChannelField::from_index(index)
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn form_project(app: &App) -> Option<String> {
@@ -39,10 +43,12 @@ pub(super) fn form_project(app: &App) -> Option<String> {
         .map(|project| project.id.clone())
 }
 
-/// From the form's first field, go back past "Agents run" to the project.
+/// From the form's first field, go on past the title and description to
+/// the project.
 fn focus_project(app: &mut App) {
-    app.handle_key(key(KeyCode::BackTab));
-    app.handle_key(key(KeyCode::BackTab));
+    for _ in 0..3 {
+        app.handle_key(key(KeyCode::Tab));
+    }
     assert_eq!(
         form_focus(app),
         Some(super::super::channel_form::ChannelField::Project)
@@ -52,7 +58,7 @@ fn focus_project(app: &mut App) {
 #[test]
 fn test_new_channel_row_opens_the_form() {
     let (mut app, mut rx) = app_with_channel_form();
-    assert_eq!(app.state(), AppState::ChannelForm);
+    assert_eq!(app.state(), AppState::Form);
     assert_eq!(
         form_focus(&app),
         Some(super::super::channel_form::ChannelField::Slug)
@@ -93,7 +99,7 @@ fn test_a_folder_picked_for_the_form_selects_the_project_the_session_names() {
     focus_project(&mut app);
     app.handle_key(key(KeyCode::Left));
     let folder = std::path::PathBuf::from("/src/beta/repos/inner");
-    app.return_to_channel_form_with_folder(folder.clone());
+    app.return_to_form_with_folder(folder.clone());
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::CreateProject { switch: false, .. })
@@ -118,17 +124,20 @@ fn test_an_invalid_slug_shows_the_hint_and_blocks_submit() {
     );
 
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
-    assert_eq!(app.state(), AppState::ChannelForm, "still open");
+    assert_eq!(app.state(), AppState::Form, "still open");
     assert!(rx.try_recv().is_err(), "nothing sent");
 
-    // Enter on the last field submits, but not this slug either.
-    app.handle_key(key(KeyCode::BackTab));
+    // Enter on the last field submits, but not this slug either. Up from
+    // the slug goes back past Confirm and Cancel.
+    for _ in 0..3 {
+        app.handle_key(key(KeyCode::Up));
+    }
     assert_eq!(
         form_focus(&app),
         Some(super::super::channel_form::ChannelField::Placement)
     );
     app.handle_key(key(KeyCode::Enter));
-    assert_eq!(app.state(), AppState::ChannelForm);
+    assert_eq!(app.state(), AppState::Form);
     assert_eq!(
         form_focus(&app),
         Some(super::super::channel_form::ChannelField::Slug),
@@ -185,14 +194,16 @@ fn test_agents_run_in_the_cloud_only_once_the_form_has_a_project() {
     use super::super::channel_form::ChannelField;
     let (mut app, mut rx) = app_with_channel_form_and_projects();
     type_keys(&mut app, "zode");
-    app.handle_key(key(KeyCode::BackTab));
+    for _ in 0..4 {
+        app.handle_key(key(KeyCode::Tab));
+    }
     app.handle_key(key(KeyCode::Right));
     let text = drawn_text(&mut app);
     assert!(text.contains("‹ In the cloud ›"), "{text}");
     assert!(text.contains("Needs a project"), "{text}");
 
     app.handle_key(key(KeyCode::Enter));
-    assert_eq!(app.state(), AppState::ChannelForm, "still open");
+    assert_eq!(app.state(), AppState::Form, "still open");
     assert_eq!(form_focus(&app), Some(ChannelField::Project));
     assert!(rx.try_recv().is_err(), "nothing sent");
 
@@ -212,26 +223,30 @@ fn test_agents_run_in_the_cloud_only_once_the_form_has_a_project() {
 }
 
 #[test]
-fn test_tab_in_the_form_walks_every_field_through_the_project_and_wraps() {
+fn test_tab_in_the_form_walks_every_field_and_the_buttons_and_wraps() {
     use super::super::channel_form::ChannelField;
+    use zui_kit::ModalFocus;
     let (mut app, _rx) = app_with_channel_form();
     let mut forward = Vec::new();
-    for _ in 0..ChannelField::ALL.len() {
+    for _ in 0..ChannelField::ALL.len() + 2 {
         app.handle_key(key(KeyCode::Tab));
-        forward.extend(form_focus(&app));
+        forward.extend(app.form_focus());
     }
+    let field = |field: ChannelField| ModalFocus::Field(field.index());
     assert_eq!(
         forward,
         [
-            ChannelField::Title,
-            ChannelField::Description,
-            ChannelField::Project,
-            ChannelField::Placement,
-            ChannelField::Slug
+            field(ChannelField::Title),
+            field(ChannelField::Description),
+            field(ChannelField::Project),
+            field(ChannelField::Placement),
+            ModalFocus::Cancel,
+            ModalFocus::Confirm,
+            field(ChannelField::Slug),
         ]
     );
     app.handle_key(key(KeyCode::Up));
-    assert_eq!(form_focus(&app), Some(ChannelField::Placement), "Up wraps");
+    assert_eq!(app.form_focus(), Some(ModalFocus::Confirm), "Up wraps");
 }
 
 #[test]
@@ -275,7 +290,7 @@ fn test_new_project_picks_a_folder_and_the_form_selects_it() {
     assert!(new_project(&app));
 
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
-    assert_eq!(app.state(), AppState::ChannelForm, "no project yet");
+    assert_eq!(app.state(), AppState::Form, "no project yet");
     assert!(rx.try_recv().is_err());
 
     app.handle_key(key(KeyCode::Enter));
@@ -285,7 +300,7 @@ fn test_new_project_picks_a_folder_and_the_form_selects_it() {
         "the form stays under the browser"
     );
     app.handle_key(key(KeyCode::Esc));
-    assert_eq!(app.state(), AppState::ChannelForm);
+    assert_eq!(app.state(), AppState::Form);
     assert!(new_project(&app));
     assert!(app.folder_picker().is_none());
     assert!(rx.try_recv().is_err(), "Esc picks nothing");
@@ -294,7 +309,7 @@ fn test_new_project_picks_a_folder_and_the_form_selects_it() {
     assert_eq!(app.state(), AppState::SelectingFolder);
     // The first row is "Use this folder", the directory the browser opened.
     app.handle_key(key(KeyCode::Enter));
-    assert_eq!(app.state(), AppState::ChannelForm, "the form is back");
+    assert_eq!(app.state(), AppState::Form, "the form is back");
     assert!(new_project(&app), "until the project is listed");
     let folder = match rx.try_recv() {
         Ok(UiEvent::CreateProject {
@@ -332,7 +347,7 @@ fn test_enter_on_agents_run_submits_the_chosen_project() {
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Enter));
-    assert_eq!(app.state(), AppState::ChannelForm, "Enter goes on");
+    assert_eq!(app.state(), AppState::Form, "Enter goes on");
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Idle);
     assert!(matches!(
@@ -384,7 +399,7 @@ fn test_a_chosen_project_that_leaves_the_projects_list_falls_back_to_none() {
     assert_eq!(form_project(&app), Some("p1".to_string()), "still listed");
     app.process_command(UiCommand::SetProjects(vec![project_summary("p2", "beta")]));
     assert_eq!(form_project(&app), None);
-    assert_eq!(app.state(), AppState::ChannelForm, "the form stays open");
+    assert_eq!(app.state(), AppState::Form, "the form stays open");
 }
 
 #[test]

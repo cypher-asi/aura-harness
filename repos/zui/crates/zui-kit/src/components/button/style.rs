@@ -8,6 +8,13 @@ use zui::style::{Declarations as D, Selector as S, State, StyleSheet};
 /// The `button` rules.
 #[must_use]
 pub fn rules() -> StyleSheet {
+    let mut sheet = state_rules();
+    sheet.extend(&dialog_rules());
+    sheet
+}
+
+/// The button at rest and in each state.
+fn state_rules() -> StyleSheet {
     StyleSheet::new()
         .rule(
             S::class("button"),
@@ -47,5 +54,23 @@ pub fn rules() -> StyleSheet {
         .rule(
             S::class("button").on(State::Disabled),
             D::new().text(COLOR_TEXT_FAINT),
+        )
+}
+
+/// A dialog's buttons ([`crate::Modal`]): the focused one on the selection
+/// fill, the primary one in the accent, filled with it while focused.
+fn dialog_rules() -> StyleSheet {
+    StyleSheet::new()
+        .rule(
+            S::class("button").variant("primary"),
+            D::new().text(COLOR_ACCENT),
+        )
+        .rule(
+            S::class("button").variant("dialog").on(State::Focused),
+            D::new().fill(COLOR_SELECTION).text(COLOR_ON_SELECTION),
+        )
+        .rule(
+            S::class("button").variant("primary").on(State::Focused),
+            D::new().fill(COLOR_ACCENT).text(COLOR_ON_ACCENT),
         )
 }

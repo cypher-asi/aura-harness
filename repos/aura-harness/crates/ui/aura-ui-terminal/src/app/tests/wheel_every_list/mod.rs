@@ -340,7 +340,7 @@ fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
             app.process_command(alpha_and_beta());
             app.show_project_info("p1");
         }
-        Dialog::ChannelForm => app.start_new_channel(),
+        Dialog::Form => app.start_new_channel(),
         Dialog::Context => drop(app.handle_command("/context")),
         Dialog::Plan => super::plan_card::open_long_plan(app),
         Dialog::MergeEntry => fill_entry_modal(app),
@@ -352,7 +352,7 @@ fn fill_dialog(app: &mut App, dialog: Dialog, dir: &std::path::Path) -> List {
         // A document that scrolls, a page of facts, a form.
         Dialog::Help
         | Dialog::ProjectInfo
-        | Dialog::ChannelForm
+        | Dialog::Form
         | Dialog::Context
         | Dialog::Plan
         | Dialog::MergeEntry

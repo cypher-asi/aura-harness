@@ -26,7 +26,7 @@ impl ChannelForm {
 
     /// Offer `projects` (and, while editing, the channel's own project),
     /// dropping a chosen project that is no longer among them.
-    pub(super) fn set_projects(&mut self, projects: &[ProjectSummary]) {
+    pub(crate) fn set_projects(&mut self, projects: &[ProjectSummary]) {
         let mut choices = listed_choices(projects);
         if let FormMode::Edit {
             project: Some(own), ..

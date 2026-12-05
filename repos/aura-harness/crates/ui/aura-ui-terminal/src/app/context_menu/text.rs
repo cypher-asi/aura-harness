@@ -169,21 +169,21 @@ impl App {
         }
     }
 
-    /// Whether the open menu is a text menu on a field of the channel
-    /// form, which is a modal: that menu takes keys and the pointer
-    /// before the form does.
+    /// Whether the open menu is a text menu on a field of a dialog
+    /// (`form_modal`), which is a modal: that menu takes keys and the
+    /// pointer before the dialog does.
     pub(crate) fn menu_over_form(&self) -> bool {
         matches!(
             self.context_menu.as_ref().map(|menu| &menu.target),
             Some(MenuTarget::Text(TextTarget::Field(
-                crate::app::FieldId::ChannelForm(_)
+                crate::app::FieldId::Form(_)
             )))
-        ) && self.channel_form.is_some()
+        ) && self.form.is_some()
     }
 
     /// Whether a menu may be open: any while the chat is idle or busy,
     /// the input's text menu while a prompt's answer is typed there, and
-    /// a channel form field's while the form is open.
+    /// a dialog field's while the dialog is open.
     pub(crate) fn context_menu_allowed(&self) -> bool {
         if self.menu_over_form() {
             return true;

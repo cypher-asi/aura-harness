@@ -1,6 +1,7 @@
-//! What the WORKFLOWS app asks for on the input line: a new workflow's
-//! name, a new name, whether to really delete one, or a new value for a
-//! setting of the open workflow's selected node.
+//! What the WORKFLOWS app asks for on the input line: a new name, whether
+//! to really delete one, or a new value for a setting of the open
+//! workflow's selected node. A new workflow is named in NEW WORKFLOW
+//! (`form_modal`).
 
 use super::super::super::{App, AppState};
 use super::workflow_id;
@@ -12,8 +13,6 @@ use crossterm::event::{KeyCode, KeyEvent};
 /// What the input is asking for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Asking {
-    /// A name for a new workflow
-    NewName,
     /// A new name for workflow `id`
     Rename { id: String, prompt: String },
     /// Whether to delete workflow `id`
@@ -26,24 +25,15 @@ pub(super) enum Asking {
     },
 }
 
-/// The new workflow's prompt.
-const NEW_PROMPT: &str = "New workflow name: ";
-
 impl App {
-    /// Ask for a name: a new workflow's, or `row`'s new one.
-    pub(super) fn ask_workflow_name(&mut self, row: Option<&WorkflowView>) {
-        let asking = match row {
-            None => Asking::NewName,
-            Some(row) => Asking::Rename {
-                id: row.id.clone(),
-                prompt: format!("Rename \"{}\" to: ", row.name),
-            },
-        };
-        self.ask_workflow(asking);
-        if let Some(row) = row {
-            self.input.text.clone_from(&row.name);
-            self.input.cursor_pos = self.input.text.len();
-        }
+    /// Ask for `row`'s new name.
+    pub(super) fn ask_workflow_name(&mut self, row: &WorkflowView) {
+        self.ask_workflow(Asking::Rename {
+            id: row.id.clone(),
+            prompt: format!("Rename \"{}\" to: ", row.name),
+        });
+        self.input.text.clone_from(&row.name);
+        self.input.cursor_pos = self.input.text.len();
     }
 
     /// Ask whether to delete `row`'s workflow.
@@ -106,10 +96,6 @@ impl App {
         let answer = std::mem::take(&mut self.input.text);
         let answer = answer.trim();
         match self.end_workflow_input() {
-            Some(Asking::NewName) if !answer.is_empty() => {
-                let name = answer.to_string();
-                self.send_workflow_request(WorkflowRequest::Create { name });
-            }
             Some(Asking::Rename { id, .. }) if !answer.is_empty() => {
                 if let Some(id) = workflow_id(&id) {
                     let name = answer.to_string();
@@ -141,7 +127,6 @@ impl App {
     #[must_use]
     pub fn workflow_prompt(&self) -> &str {
         match &self.workflows.asking {
-            Some(Asking::NewName) => NEW_PROMPT,
             Some(
                 Asking::Rename { prompt, .. }
                 | Asking::ConfirmDelete { prompt, .. }

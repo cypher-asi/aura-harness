@@ -78,7 +78,7 @@ fn an_approval_stands_over_the_channel_form_which_is_back_once_answered() {
 
     app.handle_key(key(KeyCode::Char('y')));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::Approve(id)) if id == "req-1"));
-    assert_eq!(app.state(), AppState::ChannelForm);
+    assert_eq!(app.state(), AppState::Form);
     assert_eq!(form_slug(&app).as_deref(), Some("zode"), "as it was left");
 }
 
@@ -127,11 +127,7 @@ fn a_press_off_the_modals_closes_one_at_a_time() {
     press(&mut app, 0, 0);
     release(&mut app, 0, 0);
     assert!(matches!(rx.try_recv(), Ok(UiEvent::Deny(id)) if id == "req-1"));
-    assert_eq!(
-        app.state(),
-        AppState::ChannelForm,
-        "the form under it stays"
-    );
+    assert_eq!(app.state(), AppState::Form, "the form under it stays");
     assert_eq!(form_slug(&app).as_deref(), Some("zode"));
 
     app.set_modal_area(Some(box_in_the_middle()));
