@@ -3,6 +3,7 @@
 //! workspace is `ws` in its folder.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use aura_config::BoxdToken;
@@ -14,6 +15,7 @@ use aura_model::{MockProvider, ModelProvider};
 use aura_node::test_support::{create_router, RouterState, RouterStateConfig, Scheduler};
 use aura_node::NodeConfig;
 use aura_store_db::{RocksStore, Store};
+use axum::response::IntoResponse;
 
 use super::node_client::NodeClient;
 
@@ -29,6 +31,8 @@ pub(crate) struct TestNode {
     pub(crate) base: String,
     /// Its skills, when it takes them ([`Self::serve_skilled`])
     pub(crate) skills: Option<Arc<std::sync::RwLock<aura_context_skills::SkillManager>>>,
+    /// How many sockets asking to attach to a run it still refuses
+    pub(crate) refused_attaches: Arc<AtomicUsize>,
 }
 
 impl TestNode {
@@ -50,20 +54,31 @@ impl TestNode {
         dir: &Path,
         provider: Arc<dyn ModelProvider + Send + Sync>,
     ) -> Self {
-        Self::serve_on(dir, provider, false).await
+        Self::serve_on(dir, provider, false, true).await
+    }
+
+    /// [`Self::serve_with`], as a node from before the replay marker:
+    /// a socket attached to a run never hears where its replay ends
+    /// ([`aura_core_protocol::PROGRESS_REPLAYED`]).
+    pub(crate) async fn serve_unmarked(
+        dir: &Path,
+        provider: Arc<dyn ModelProvider + Send + Sync>,
+    ) -> Self {
+        Self::serve_on(dir, provider, false, false).await
     }
 
     /// [`Self::serve`] with skills: it takes the skills its hub sends, in
     /// `hub-skills` in its folder, as a node from this build does.
     pub(crate) async fn serve_skilled(dir: &Path, reply: &str) -> Self {
         let model = MockProvider::simple_response(reply);
-        Self::serve_on(dir, Arc::new(model), true).await
+        Self::serve_on(dir, Arc::new(model), true, true).await
     }
 
     async fn serve_on(
         dir: &Path,
         provider: Arc<dyn ModelProvider + Send + Sync>,
         skilled: bool,
+        marks_replay: bool,
     ) -> Self {
         let rocks = Arc::new(RocksStore::open(dir.join("db"), false).expect("store"));
         let skill_manager = skilled.then(|| skill_manager(&rocks, dir));
@@ -98,20 +113,15 @@ impl TestNode {
             trigger_registrar: None,
             router_url: None,
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let base = format!("http://{}", listener.local_addr().expect("address"));
-        let app = create_router(state.clone())
-            .into_make_service_with_connect_info::<std::net::SocketAddr>();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
+        let refused_attaches = Arc::new(AtomicUsize::new(0));
+        let router = node_router(&state, marks_replay, Arc::clone(&refused_attaches));
+        let base = serve_router(router).await;
         Self {
             state,
             store,
             base,
             skills: skill_manager,
+            refused_attaches,
         }
     }
 
@@ -178,6 +188,77 @@ impl TestNode {
             output
         })
     }
+}
+
+/// The router of a node served from `state`: it refuses as many sockets
+/// asking to attach to a run as `refusing` counts, and marks where a
+/// replay ends only when it `marks_replay`.
+fn node_router(
+    state: &RouterState,
+    marks_replay: bool,
+    refusing: Arc<AtomicUsize>,
+) -> axum::Router {
+    let router = create_router(state.clone()).layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            let refusing = Arc::clone(&refusing);
+            async move { refuse_attach(&refusing, request, next).await }
+        },
+    ));
+    if marks_replay {
+        router
+    } else {
+        router.layer(axum::middleware::map_request(unmark_replay))
+    }
+}
+
+/// Serve `router` on a port of its own. Returns `http://127.0.0.1:<port>`.
+async fn serve_router(router: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("address"));
+    let app = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    base
+}
+
+/// Refuse `request`, a socket asking to attach to a run, while
+/// `refusing` counts more to refuse; pass anything else to `next`.
+async fn refuse_attach(
+    refusing: &AtomicUsize,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let attaches = request.uri().path().starts_with("/stream/");
+    let refused = attaches
+        && refusing
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+    if refused {
+        return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    next.run(request).await
+}
+
+/// `request` without the query asking for the replay marker, as a node
+/// from before it ignores it.
+async fn unmark_replay(mut request: axum::extract::Request) -> axum::extract::Request {
+    let marker = aura_core_protocol::MARK_REPLAY_QUERY;
+    let asks = request
+        .uri()
+        .query()
+        .is_some_and(|query| query.contains(marker));
+    if asks {
+        let path = request.uri().path().to_string();
+        if let Ok(uri) = path.parse() {
+            *request.uri_mut() = uri;
+        }
+    }
+    request
 }
 
 /// A node's skill manager, finding only the skills its hub sends.

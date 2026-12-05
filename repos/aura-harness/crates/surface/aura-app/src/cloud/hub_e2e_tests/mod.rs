@@ -31,6 +31,7 @@ mod machine;
 mod memories;
 mod record;
 mod restart;
+mod restart_live;
 mod session;
 mod skills;
 mod turn_input;
