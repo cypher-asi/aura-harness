@@ -165,3 +165,63 @@ async fn an_account_that_needs_a_new_sign_in_is_left_out() {
         "the sign-in suggests the account that needs it"
     );
 }
+
+#[tokio::test]
+async fn the_summary_lists_every_plan_with_its_details_and_no_token() {
+    let (_dir, manager, sub) = two_accounts();
+    let a = link_account(&manager, &sub, "s-a", "ada@lovelace.org").await;
+    let b = link_account(&manager, &sub, "s-b", "bo@x.com").await;
+
+    let links = manager.summary().links;
+    let shown: Vec<(&str, Option<&str>)> = links
+        .iter()
+        .map(|l| (l.label.as_str(), l.token_tail.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("ada@lovelace.org", Some(".org")),
+            ("bo@x.com", Some(".com"))
+        ],
+        "both accounts, in link order, each with its own tail"
+    );
+    assert_eq!(links[0].id, a.id);
+    assert_eq!(links[1].id, b.id);
+    assert!(links.iter().all(|l| l.created_at <= chrono::Utc::now()));
+    let printed = format!("{links:?}");
+    assert!(
+        !printed.contains("access-ada") && !printed.contains("access-bo"),
+        "no access token in the summary: {printed}"
+    );
+}
+
+#[tokio::test]
+async fn a_plan_that_needs_a_new_sign_in_stays_in_the_summarys_links() {
+    let (_dir, manager, sub) = two_accounts();
+    let mut a = link_account(&manager, &sub, "s-a", "a@x.com").await;
+    a.status = aura_core_auth::LinkStatus::ReauthRequired {
+        reason: "revoked".into(),
+    };
+    manager.vault().update_link(&a).unwrap();
+    let summary = manager.summary();
+    assert!(summary.plan_names.is_empty(), "not usable");
+    assert_eq!(summary.links.len(), 1, "still shown, to sign in again");
+}
+
+#[tokio::test]
+async fn a_refresh_updates_the_token_tail() {
+    let (_dir, manager, sub) = two_accounts();
+    let a = link_account(&manager, &sub, "s-a", "a@example.com").await;
+    assert_eq!(a.token_tail.as_deref(), Some(".com"));
+    manager.refused(&a.id);
+    let signed = manager
+        .account_credential(ProviderKind::Claude, &a.id)
+        .await
+        .unwrap();
+    assert_eq!(signed.bearer, "access-1", "refreshed");
+    let kept = manager.vault().link_by_id(&Owner::Local, &a.id).unwrap();
+    assert_eq!(
+        kept.token_tail, None,
+        "the tail follows the new token, too short to keep one"
+    );
+}

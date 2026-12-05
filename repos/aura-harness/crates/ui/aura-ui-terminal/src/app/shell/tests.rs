@@ -183,6 +183,7 @@ fn signed_in(user: &str, account: Option<crate::events::ZosAccountView>) -> UiCo
         route: None,
         user: Some(user.to_string()),
         account,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     }
@@ -245,6 +246,7 @@ fn a_guest_sees_no_identity_rows_and_signing_out_clears_them() {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });

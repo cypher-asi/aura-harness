@@ -77,6 +77,7 @@ fn linked(client_id: &str) -> LinkedAccount {
         created_at: Utc::now(),
         status: aura_core_auth::LinkStatus::Active,
         plan: None,
+        token_tail: None,
     }
 }
 

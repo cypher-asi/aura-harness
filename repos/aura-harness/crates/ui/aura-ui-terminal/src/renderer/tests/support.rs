@@ -79,6 +79,7 @@ pub(super) fn app_with_auth(user: Option<&str>, plans: &[&str]) -> crate::App {
         route: None,
         user: user.map(str::to_string),
         account: None,
+        linked: Vec::new(),
         plans: plans.iter().map(|p| (*p).to_string()).collect(),
         thinking: None,
     });

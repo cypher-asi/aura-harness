@@ -179,6 +179,7 @@ fn the_bar_ends_in_the_model_its_thinking_and_the_accounts_slug() {
         route: None,
         user: Some("alice".into()),
         account: None,
+        linked: Vec::new(),
         plans: vec!["Claude Max 20x".into(), "OpenRouter".into()],
         thinking: None,
     }]);

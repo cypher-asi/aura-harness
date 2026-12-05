@@ -201,6 +201,7 @@ pub(super) fn app_with_models(user: Option<&str>) -> (App, mpsc::Receiver<UiEven
         route: None,
         user: user.map(str::to_string),
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });

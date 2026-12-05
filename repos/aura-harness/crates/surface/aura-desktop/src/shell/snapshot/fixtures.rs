@@ -4,8 +4,9 @@ use crate::demo::{DIFF, LISTING, REPLY, TEST_OUTPUT};
 use crate::shell::keys::Press;
 use crate::shell::tests::Stage;
 use aura_ui::events::{
-    AgentDefinitionSummary, AgentSummary, CallUsage, MessageData, MessageRole, ModelOptionView,
-    ProcessKind, ProcessStatus, ProcessSummary, SourceUsage, ToolData, UiCommand, ZosAccountView,
+    AgentDefinitionSummary, AgentSummary, CallUsage, LinkedPlanStatus, LinkedPlanView, MessageData,
+    MessageRole, ModelOptionView, ProcessKind, ProcessStatus, ProcessSummary, SourceUsage,
+    ToolData, UiCommand, ZosAccountView,
 };
 use winit::keyboard::NamedKey;
 
@@ -134,6 +135,19 @@ fn models() -> UiCommand {
             user_id: "demo-user".into(),
             signed_in_at_ms: 1_750_000_000_000,
         }),
+        // The Claude models above wait on a sign-in, so its plan does too.
+        linked: vec![LinkedPlanView {
+            id: "link-1".into(),
+            provider_id: "claude".into(),
+            provider: "Claude".into(),
+            email: Some("demo@aura.dev".into()),
+            tier: Some("Max 20x".into()),
+            token_tail: Some("x7Qa".into()),
+            linked_at_ms: 1_750_000_000_000,
+            status: LinkedPlanStatus::NeedsSignIn {
+                reason: "the sign-in expired".into(),
+            },
+        }],
         plans: vec![],
         thinking: None,
     }

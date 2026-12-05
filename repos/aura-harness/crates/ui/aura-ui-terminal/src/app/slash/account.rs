@@ -79,7 +79,7 @@ impl App {
     }
 
     /// Ask the event loop to link a personal plan.
-    fn start_link(&mut self, provider: &str, paste: bool) {
+    pub(in crate::app) fn start_link(&mut self, provider: &str, paste: bool) {
         self.close_dialog();
         self.status = format!("Linking {provider}...");
         if let Some(tx) = &self.link.event_tx {

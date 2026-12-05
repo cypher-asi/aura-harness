@@ -356,6 +356,7 @@ impl AuthManager {
             .map_err(ProviderError::from)?;
         link.expires_at = grant.tokens.expires_at;
         link.plan_enabled = grant.plan_enabled;
+        link.token_tail = aura_core_auth::token_tail(&grant.tokens.access_token);
         self.vault.update_link(&link).map_err(ProviderError::from)?;
         if !grant.plan_enabled {
             return Err(ProviderError::ReauthRequired(format!(

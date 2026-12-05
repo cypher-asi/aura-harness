@@ -91,6 +91,7 @@ fn link_two_claude_accounts(dir: &Path, owner: &Owner) {
             created_at: Utc::now(),
             status: LinkStatus::Active,
             plan: None,
+            token_tail: None,
         };
         let tokens = OAuthTokens {
             access_token: "t".into(),

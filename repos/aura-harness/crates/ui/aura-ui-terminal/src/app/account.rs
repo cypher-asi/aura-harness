@@ -1,7 +1,7 @@
 //! The signed-in user, their plans and the models they can pick from.
 
 use super::model_picker::{ModelPicker, PickerLayout};
-use crate::events::{ModelOptionView, PlanView, ZosAccountView};
+use crate::events::{LinkedPlanView, ModelOptionView, PlanView, ZosAccountView};
 
 /// The signed-in user, plans and models.
 #[derive(Debug, Default)]
@@ -27,6 +27,8 @@ pub(crate) struct Account {
     pub(crate) zos: Option<ZosAccountView>,
     /// Labels of the usable linked plans
     pub(crate) plans: Vec<String>,
+    /// Every linked plan with its details, usable or not, in link order
+    pub(crate) linked: Vec<LinkedPlanView>,
     /// The active agent's current plan
     pub(crate) active_plan: Option<PlanView>,
     /// Model selector state: tab, filter and highlighted row

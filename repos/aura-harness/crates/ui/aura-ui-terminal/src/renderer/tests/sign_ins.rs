@@ -57,6 +57,7 @@ fn select_model(app: &mut crate::App, id: &str, provider: Option<&str>, route: O
         route: route.map(str::to_string),
         user: app.user().map(str::to_string),
         account: None,
+        linked: Vec::new(),
         plans: app.plans().to_vec(),
         thinking: None,
     });
@@ -150,6 +151,7 @@ fn app_on_a_claude_plan() -> crate::App {
         route: None,
         user: Some("alice".to_string()),
         account: None,
+        linked: Vec::new(),
         plans: vec!["Claude Max 20x".to_string()],
         thinking: Some("high".to_string()),
     });
@@ -209,6 +211,7 @@ fn test_input_shows_gate_instead_of_its_pick() {
         route: Some("claude-sonnet-4-6 (claude plan)".to_string()),
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
@@ -239,6 +242,7 @@ fn test_status_line_under_gate_counts_models_instead_of_context() {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
@@ -283,6 +287,7 @@ fn test_on_one_model_the_ring_measures_context_against_its_window() {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
