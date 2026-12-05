@@ -1,18 +1,17 @@
 //! The context ring at the right end of the footer, past the placement
 //! switch: how full the window of the agent on screen is. A click opens
 //! the CONTEXT panel. The pointer on it opens the card above it
-//! (`context_popup`), unless a front end draws the ring and the card
-//! itself, in which case these cells stay blank.
+//! (`context_popup`). A front end that draws the ring itself gets these
+//! cells blank and [`ContextIndicator`] to paint over them.
 //!
 //! ```text
 //! qwen3:4b · auto · 2 calls      ● Ready  💻 local  ◔ 25%
 //! ```
 
 use super::input::{render_ring, Indicator};
-use super::modals::cell;
 use crate::app::format::format_tokens;
-use crate::app::hud::context_usage::{ContextPart, ContextSource, ContextUsage};
-use crate::app::{ContextIndicator, ContextShare, HoverTarget};
+use crate::app::hud::context_usage::{ContextSource, ContextUsage};
+use crate::app::{ContextIndicator, HoverTarget};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -43,9 +42,8 @@ pub(super) fn place(frame: &mut Frame, app: &mut App, theme: &Theme, footer: Rec
     } else {
         render_ring(frame, area, indicator, app, theme);
     }
-    let usage = app.context_usage();
     app.set_context_ring_area(Some(area));
-    app.set_context_indicator(Some(snapshot(area, &indicator, usage.as_ref(), app, theme)));
+    app.set_context_indicator(Some(snapshot(area, &indicator, app, theme)));
     Rect {
         width: footer.width.saturating_sub(area.width + GAP),
         ..footer
@@ -77,98 +75,35 @@ fn clear(frame: &mut Frame, area: Rect) {
 }
 
 /// What the front end draws for `indicator`.
-fn snapshot(
-    area: Rect,
-    indicator: &Indicator,
-    usage: Option<&ContextUsage>,
-    app: &App,
-    theme: &Theme,
-) -> ContextIndicator {
-    let color = rgba(indicator.color(theme));
-    let (share, summary_left, summary_right, parts) = match usage {
-        Some(usage) => {
-            let (share, left, right) = summaries(usage);
-            let parts = usage
-                .parts
-                .iter()
-                .copied()
-                .filter(|&(_, tokens)| tokens > 0)
-                .map(|(part, tokens)| share_of(part, tokens, theme))
-                .collect();
-            (share, left, right, parts)
-        }
-        None => (
-            indicator_share(indicator),
-            String::new(),
-            String::new(),
-            Vec::new(),
-        ),
-    };
+fn snapshot(area: Rect, indicator: &Indicator, app: &App, theme: &Theme) -> ContextIndicator {
     ContextIndicator {
         area,
         percent: indicator
             .percent()
             .and_then(|percent| u8::try_from(percent).ok()),
-        color,
-        share,
-        summary_left,
-        summary_right,
-        parts,
+        color: rgba(indicator.color(theme)),
+        share: share(indicator, app.context_usage().as_ref()),
         hovered: app.hover() == Some(HoverTarget::ContextRing) && app.modal().is_none(),
     }
 }
 
-/// `25%`, `25% full` and `50.0k / 200k tokens`. Without a window the share
-/// and the right-hand summary are the tokens alone.
-fn summaries(usage: &ContextUsage) -> (String, String, String) {
+/// The share beside the ring: `25%`, or the tokens alone (`~50.0k` for
+/// an estimate) without a window.
+fn share(indicator: &Indicator, usage: Option<&ContextUsage>) -> String {
+    let Some(usage) = usage else {
+        return match indicator.percent() {
+            Some(percent) => format!("{percent}%"),
+            None => format_tokens(indicator.tokens()),
+        };
+    };
+    if let Some((percent, _)) = usage.percent().zip(usage.window) {
+        return format!("{percent}%");
+    }
     let estimate = match usage.source {
         ContextSource::Reported => "",
         ContextSource::Estimated => "~",
     };
-    let used = format!("{estimate}{}", format_tokens(usage.used));
-    let Some((percent, window)) = usage.percent().zip(usage.window) else {
-        return (used.clone(), String::new(), format!("{used} tokens"));
-    };
-    (
-        format!("{percent}%"),
-        format!("{percent}% full"),
-        format!("{used} / {} tokens", format_tokens(window)),
-    )
-}
-
-/// The share beside the ring when the parts are not known yet.
-fn indicator_share(indicator: &Indicator) -> String {
-    match indicator.percent() {
-        Some(percent) => format!("{percent}%"),
-        None => format_tokens(indicator.tokens()),
-    }
-}
-
-fn share_of(part: ContextPart, tokens: u64, theme: &Theme) -> ContextShare {
-    let (glyph, color) = cell(part, theme);
-    ContextShare {
-        label: part.label(),
-        tokens: format_tokens(tokens),
-        weight: tokens,
-        color: shaded(rgba(color), rgba(theme.colors.background), glyph),
-        row: part != ContextPart::Free,
-    }
-}
-
-/// `color` taken toward `ground` as far as `glyph` is a lighter shade
-/// than `█`, so parts of one colour that the bar tells apart by glyph
-/// differ on the ring too.
-fn shaded(color: [u8; 4], ground: [u8; 4], glyph: &str) -> [u8; 4] {
-    let keep: u16 = match glyph {
-        "▓" => 70,
-        "▒" => 45,
-        _ => 100,
-    };
-    let mix = |at: usize| {
-        let mixed = (u16::from(color[at]) * keep + u16::from(ground[at]) * (100 - keep)) / 100;
-        u8::try_from(mixed).unwrap_or(u8::MAX)
-    };
-    [mix(0), mix(1), mix(2), color[3]]
+    format!("{estimate}{}", format_tokens(usage.used))
 }
 
 /// `color` as opaque RGBA. Named colours take the usual ANSI bytes.
@@ -213,26 +148,5 @@ mod tests {
         );
         assert_eq!(anchor(footer(14, 1), 5), None);
         assert_eq!(anchor(footer(80, 0), 5), None);
-    }
-
-    #[test]
-    fn no_two_parts_look_alike_in_the_bar_or_on_the_ring() {
-        let theme = Theme::cyber();
-        let mut bar: Vec<(&str, Color)> = Vec::new();
-        let mut ring: Vec<[u8; 4]> = Vec::new();
-        for part in ContextPart::ALL {
-            let look = cell(part, &theme);
-            let color = share_of(part, 1, &theme).color;
-            assert!(
-                !bar.contains(&look),
-                "{part:?} looks like another in the bar"
-            );
-            assert!(
-                !ring.contains(&color),
-                "{part:?} looks like another on the ring"
-            );
-            bar.push(look);
-            ring.push(color);
-        }
     }
 }

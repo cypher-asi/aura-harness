@@ -197,7 +197,7 @@ pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
 pub(crate) use context_menu::{ContextMenu, MenuTarget, SubmenuEntry};
 pub use context_menu::{WorkspaceMove, WorkspaceTarget};
-pub use context_panel::{ContextIndicator, ContextShare};
+pub use context_panel::ContextIndicator;
 pub use detail::DetailView;
 use detail_state::DetailState;
 pub(crate) use dropdown::approval_label;
@@ -419,6 +419,8 @@ pub struct App {
     /// The context ring at the right end of the footer, when a front end
     /// draws it itself
     context_indicator: Option<context_panel::ContextIndicator>,
+    /// The card of what fills the context, above the ring
+    context_card: context_panel::ContextCard,
     /// The queued-messages panel above the input
     pub(super) queue_panel: queue_panel::QueuePanel,
     /// The benchmark progress panel above the input
