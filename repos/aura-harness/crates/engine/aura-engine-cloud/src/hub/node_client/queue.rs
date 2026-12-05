@@ -3,8 +3,8 @@
 
 use super::NodeClient;
 use aura_exec_merge_queue::runner::{
-    ActAnswer, ActRequest, DrainRequest, EnqueueAnswer, EnqueueRequest, Handoff, RunnerApi,
-    RunnerError, RunnerPage, RunnerSpec,
+    ActAnswer, ActRequest, DrainRequest, EnqueueAnswer, EnqueueRequest, Handoff, PreshipJob,
+    PreshipRequest, RunnerApi, RunnerError, RunnerPage, RunnerSpec,
 };
 use aura_exec_merge_queue::{LiveEvent, LogChunk, LogQuery, MergeEntry};
 use futures_util::StreamExt;
@@ -22,6 +22,8 @@ const START_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// What a node answers a read of a log it doesn't have.
 pub const NO_RUN_LOG: &str = "no such run log";
+/// What a node answers a read of a pre-ship job it doesn't have.
+pub const NO_PRESHIP_JOB: &str = "no such pre-ship job";
 
 fn runner_error(error: &crate::CloudError) -> RunnerError {
     RunnerError(error.to_string())
@@ -119,6 +121,26 @@ impl RunnerApi for NodeClient {
         self.read("queue drain", self.http.post(url).json(&body))
             .await
             .map_err(|e| runner_error(&e))
+    }
+
+    /// A node from before `/v1/queue/preship` answers `404`: an error, and
+    /// the ship checks on its own machine.
+    async fn preship_start(&self, request: &PreshipRequest) -> Result<PreshipJob, RunnerError> {
+        let url = format!("{}/v1/queue/preship", self.base);
+        self.read("queue preship", self.http.post(url).json(request))
+            .await
+            .map_err(|e| runner_error(&e))
+    }
+
+    /// A job the node doesn't have answers `404` with
+    /// [`NO_PRESHIP_JOB`]: `None`, and the hub asks again.
+    async fn preship_status(&self, id: &str) -> Result<Option<PreshipJob>, RunnerError> {
+        let url = format!("{}/v1/queue/preship/{id}", self.base);
+        match self.read("queue preship job", self.http.get(url)).await {
+            Ok(job) => Ok(Some(job)),
+            Err(error) if error.to_string().contains(NO_PRESHIP_JOB) => Ok(None),
+            Err(error) => Err(runner_error(&error)),
+        }
     }
 
     /// A node from before `/v1/queue/restart` answers `404`: an error, and

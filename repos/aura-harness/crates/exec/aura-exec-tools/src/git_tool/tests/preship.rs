@@ -211,6 +211,163 @@ async fn a_ship_with_no_time_left_skips_the_check_and_still_pushes() {
     assert!(origin_has_work(&origin).await);
 }
 
+/// A merge runner that answers `said` and notes what it was asked and
+/// whether the scratch ref was on origin while it was asked.
+struct FakeRunner {
+    said: Option<aura_exec_merge_queue::runner::PreshipState>,
+    origin: std::path::PathBuf,
+    asked: std::sync::Mutex<Vec<(aura_exec_merge_queue::runner::PreshipRequest, bool)>>,
+}
+
+impl FakeRunner {
+    fn new(said: Option<aura_exec_merge_queue::runner::PreshipState>, origin: &Path) -> Self {
+        Self {
+            said,
+            origin: origin.to_path_buf(),
+            asked: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn asked(&self) -> Vec<(aura_exec_merge_queue::runner::PreshipRequest, bool)> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::git_tool::PreshipHook for FakeRunner {
+    async fn check(
+        &self,
+        _workspace: &Path,
+        request: &aura_exec_merge_queue::runner::PreshipRequest,
+        _limit: Duration,
+    ) -> aura_exec_merge_queue::runner::PreshipAsk {
+        let pushed = Command::new("git")
+            .args(["rev-parse", "--verify", "--quiet", &request.reference])
+            .current_dir(&self.origin)
+            .output()
+            .await
+            .unwrap();
+        let pushed = String::from_utf8_lossy(&pushed.stdout).trim() == request.head;
+        self.asked.lock().unwrap().push((request.clone(), pushed));
+        match &self.said {
+            Some(state) => aura_exec_merge_queue::runner::PreshipAsk::Done(state.clone()),
+            None => aura_exec_merge_queue::runner::PreshipAsk::Unavailable(
+                "the merge runner is not running".into(),
+            ),
+        }
+    }
+}
+
+async fn origin_has(origin: &Path, reference: &str) -> bool {
+    Command::new("git")
+        .args(["rev-parse", "--verify", "--quiet", reference])
+        .current_dir(origin)
+        .output()
+        .await
+        .unwrap()
+        .status
+        .success()
+}
+
+#[tokio::test]
+async fn a_runner_that_passes_the_check_ships_without_running_it_here() {
+    use aura_exec_merge_queue::runner::PreshipState;
+    if !git_available() {
+        return;
+    }
+    let (parent, repo, origin) = repo_with_preship().await;
+    // The local check would fail; the runner's verdict is the one that counts.
+    std::fs::write(repo.join("bad.txt"), "x").unwrap();
+    let runner = FakeRunner::new(
+        Some(PreshipState::Passed {
+            command: "cargo test".into(),
+            secs: 3,
+        }),
+        &origin,
+    );
+
+    let shipped = crate::git_tool::git_ship_with(&repo, request("remote"), Some(&runner))
+        .await
+        .unwrap();
+
+    let said = shipped.preship.clone().unwrap();
+    assert!(said.contains("passed on the merge runner"), "{said}");
+    assert!(origin_has_work(&origin).await);
+    assert!(
+        !parent.path().join("preship-base").exists(),
+        "nothing ran here"
+    );
+    let asked = runner.asked();
+    assert_eq!(asked.len(), 1);
+    let (request, pushed) = &asked[0];
+    assert!(
+        pushed,
+        "the merged head was on origin while the runner checked it"
+    );
+    assert_eq!(request.branch, "work");
+    assert_eq!(request.reference, "refs/aura-preship/work");
+    assert_eq!(request.base, origin_main(&origin).await);
+    assert!(request.limit_secs.is_some());
+    assert!(
+        !origin_has(&origin, "refs/aura-preship/work").await,
+        "the scratch ref is gone after the ship"
+    );
+}
+
+#[tokio::test]
+async fn a_runner_that_fails_the_check_pushes_nothing() {
+    use aura_exec_merge_queue::runner::PreshipState;
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, origin) = repo_with_preship().await;
+    std::fs::write(repo.join("good.txt"), "x").unwrap();
+    let runner = FakeRunner::new(
+        Some(PreshipState::Failed {
+            command: "cargo test".into(),
+            output: "test it_works ... FAILED".into(),
+            secs: 4,
+        }),
+        &origin,
+    );
+
+    let err = crate::git_tool::git_ship_with(&repo, request("remote"), Some(&runner))
+        .await
+        .unwrap_err();
+
+    assert!(
+        matches!(err, GitToolError::PreshipFailed { ref output, .. } if output.contains("FAILED")),
+        "{err:?}"
+    );
+    assert!(!origin_has_work(&origin).await, "nothing is pushed");
+    assert!(!origin_has(&origin, "refs/aura-preship/work").await);
+}
+
+#[tokio::test]
+async fn an_unavailable_runner_falls_back_to_checking_here() {
+    if !git_available() {
+        return;
+    }
+    let (parent, repo, origin) = repo_with_preship().await;
+    std::fs::write(repo.join("good.txt"), "x").unwrap();
+    let runner = FakeRunner::new(None, &origin);
+
+    let shipped = crate::git_tool::git_ship_with(&repo, request("fallback"), Some(&runner))
+        .await
+        .unwrap();
+
+    let said = shipped.preship.clone().unwrap();
+    assert!(said.contains("passed"), "{said}");
+    assert!(
+        said.contains("checked on this computer: the merge runner is not running"),
+        "{said}"
+    );
+    assert!(parent.path().join("preship-base").exists(), "it ran here");
+    assert_eq!(runner.asked().len(), 1);
+    assert!(origin_has_work(&origin).await);
+    assert!(!origin_has(&origin, "refs/aura-preship/work").await);
+}
+
 #[test]
 fn the_push_keeps_its_attempts_back_up_to_two_minutes() {
     use crate::git_tool::ship::push_reserve;

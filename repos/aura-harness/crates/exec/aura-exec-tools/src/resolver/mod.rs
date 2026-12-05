@@ -155,6 +155,13 @@ impl ToolResolver {
         self
     }
 
+    /// Have `git_ship` run its pre-ship check on the repo's merge runner.
+    #[must_use]
+    pub fn with_preship_hook(mut self, hook: Arc<dyn crate::git_tool::PreshipHook>) -> Self {
+        self.inner = self.inner.with_preship_hook(hook);
+        self
+    }
+
     /// Attach foreground subagent dispatch wiring.
     #[must_use]
     pub fn with_subagent_dispatch_hook(mut self, hook: Arc<dyn SubagentDispatchHook>) -> Self {

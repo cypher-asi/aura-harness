@@ -170,7 +170,8 @@ impl KernelParts {
             .with_subagent_dispatch_hook(Arc::clone(dispatcher))
             .with_background_process_hook(Arc::clone(&self.background))
             .with_file_change_hook(file_hook)
-            .with_command_output_hook(Arc::new(command_output));
+            .with_command_output_hook(Arc::new(command_output))
+            .with_preship_hook(Arc::new(event_loop::factory::runner::RunnerPreship));
         let host_hooks = self
             .agents
             .as_ref()

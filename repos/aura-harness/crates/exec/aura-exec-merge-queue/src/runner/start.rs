@@ -89,6 +89,10 @@ impl QueueRunner {
             times,
             cancel,
             task: Mutex::new(Some(task)),
+            preship: Arc::new(super::preship::PreshipJobs::new(
+                super::PRESHIP_SLOTS,
+                super::PRESHIP_LIMIT,
+            )),
         })
     }
 }

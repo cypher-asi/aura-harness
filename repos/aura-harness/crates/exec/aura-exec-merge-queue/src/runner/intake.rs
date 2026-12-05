@@ -33,6 +33,8 @@ use std::time::Duration;
 /// How often the runner lists the remote's branches while it holds the
 /// lease: one `ls-remote`, cheap enough to run often.
 pub const BRANCH_INTAKE_EVERY: Duration = Duration::from_secs(30);
+/// Branch intake looks between two prunes of the pre-ship scratch refs.
+const PRUNE_EVERY: u64 = 10;
 
 /// The heads branch intake judged for good, by branch: a later poll that
 /// lists the same head skips it without a read.
@@ -180,12 +182,25 @@ impl QueueRunner {
     }
 
     /// Look at the remote's branches every [`BRANCH_INTAKE_EVERY`] until
-    /// the runner stops.
+    /// the runner stops, and every [`PRUNE_EVERY`] looks delete the
+    /// pre-ship scratch refs a ship left behind
+    /// ([`super::SCRATCH_TTL`]).
     pub fn watch_pushes(self: &Arc<Self>) {
         let runner = Arc::clone(self);
         tokio::spawn(async move {
             let mut intake = BranchIntake::default();
-            loop {
+            let mut scratch = super::preship::ScratchRefs::default();
+            for look in 0_u64.. {
+                if look.is_multiple_of(PRUNE_EVERY) && runner.lease.holds().await {
+                    let top = runner.queue.repo().top.clone();
+                    match scratch.prune(&top, &runner.spec.remote).await {
+                        Ok(0) => {}
+                        Ok(gone) => tracing::info!(gone, "The runner deleted stale pre-ship refs"),
+                        Err(error) => {
+                            tracing::debug!(%error, "The runner could not list pre-ship refs");
+                        }
+                    }
+                }
                 match runner.intake_once(&mut intake).await {
                     Ok(Some(report)) if !report.queued.is_empty() => {
                         let branches: Vec<&str> =

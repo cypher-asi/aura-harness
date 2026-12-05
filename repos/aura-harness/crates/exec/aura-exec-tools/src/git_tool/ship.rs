@@ -31,6 +31,7 @@ use tracing::{info, instrument};
 
 use super::commit::git_commit_credited;
 use super::executor::{head_commit, spawn_git};
+use super::preship::PreshipHook;
 use super::push::{
     check_branch_name, current_branch, git_push_impl, remote_url, resolve_branch, REMOTE,
 };
@@ -134,6 +135,19 @@ pub async fn git_ship_impl(
     git_ship_within(workspace, request, SHIP_BUDGET).await
 }
 
+/// [`git_ship_impl`], with the pre-ship check run on the merge runner
+/// through `hook` when there is one ([`super::preship`]).
+///
+/// # Errors
+/// As [`git_ship_impl`].
+pub async fn git_ship_with(
+    workspace: &Path,
+    request: ShipRequest<'_>,
+    hook: Option<&dyn PreshipHook>,
+) -> Result<Shipped, GitToolError> {
+    git_ship_hooked(workspace, request, SHIP_BUDGET, hook).await
+}
+
 /// [`git_ship_impl`] within `budget` instead of [`SHIP_BUDGET`].
 ///
 /// # Errors
@@ -142,6 +156,19 @@ pub(super) async fn git_ship_within(
     workspace: &Path,
     request: ShipRequest<'_>,
     budget: Duration,
+) -> Result<Shipped, GitToolError> {
+    git_ship_hooked(workspace, request, budget, None).await
+}
+
+/// [`git_ship_with`] within `budget`.
+///
+/// # Errors
+/// As [`git_ship_impl`].
+pub(super) async fn git_ship_hooked(
+    workspace: &Path,
+    request: ShipRequest<'_>,
+    budget: Duration,
+    hook: Option<&dyn PreshipHook>,
 ) -> Result<Shipped, GitToolError> {
     let deadline = Instant::now() + budget;
     check_target_name(request.target)?;
@@ -179,7 +206,7 @@ pub(super) async fn git_ship_within(
 
     let own = pull_branch(workspace, &branch, &request).await?;
     let pulled = pull_branch(workspace, request.target, &request).await?;
-    let preship = check_before_push(workspace, &branch, &pulled, &request, deadline).await?;
+    let preship = check_before_push(workspace, &branch, &pulled, &request, deadline, hook).await?;
     let pulled = if own.starts_with("merged") {
         format!("{own}; {pulled}")
     } else {
@@ -208,6 +235,7 @@ async fn check_before_push(
     pulled: &str,
     request: &ShipRequest<'_>,
     deadline: Instant,
+    hook: Option<&dyn PreshipHook>,
 ) -> Result<Option<String>, GitToolError> {
     if pulled.starts_with(SKIPPED) {
         return Ok(None);
@@ -216,7 +244,15 @@ async fn check_before_push(
     let left = deadline
         .saturating_duration_since(Instant::now())
         .saturating_sub(push_reserve(request.push_policy));
-    super::preship::check_preship(workspace, request.target, request.timeout, left).await
+    super::preship::check_preship(
+        workspace,
+        branch,
+        request.target,
+        request.timeout,
+        left,
+        hook,
+    )
+    .await
 }
 
 /// The time kept back for the push: every attempt at its timeout, at

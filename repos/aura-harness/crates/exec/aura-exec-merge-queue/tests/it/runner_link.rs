@@ -63,6 +63,20 @@ impl RunnerApi for Remote {
         self.up()?;
         RunnerApi::act(self.runner.read().await.as_ref(), request).await
     }
+    async fn preship_start(
+        &self,
+        request: &aura_exec_merge_queue::runner::PreshipRequest,
+    ) -> Result<aura_exec_merge_queue::runner::PreshipJob, RunnerError> {
+        self.up()?;
+        RunnerApi::preship_start(self.runner.read().await.as_ref(), request).await
+    }
+    async fn preship_status(
+        &self,
+        id: &str,
+    ) -> Result<Option<aura_exec_merge_queue::runner::PreshipJob>, RunnerError> {
+        self.up()?;
+        RunnerApi::preship_status(self.runner.read().await.as_ref(), id).await
+    }
 }
 
 pub(crate) fn runner_spec(world: &World) -> RunnerSpec {
