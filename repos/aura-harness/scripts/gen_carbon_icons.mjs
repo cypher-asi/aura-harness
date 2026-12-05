@@ -60,6 +60,7 @@ const ICONS = [
   ["CHECKMARK", "checkmark"],
   ["ACTIVITY", "activity"],
   ["ARROW_UP_RIGHT", "arrow--up-right"],
+  ["BRANCH", "branch"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -78,7 +79,10 @@ function paths(name, svg) {
   const body = svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
   const elements = body.match(/<[^>]+>/g) ?? [];
   const out = [];
-  for (const element of elements) {
+  for (const raw of elements) {
+    // `stroke-width="0"` (Carbon's `branch`) draws nothing more than the
+    // fill, so it is dropped.
+    const element = raw.replace(/ stroke-width="0"/, "");
     if (/^<title/.test(element) || /^<\/title/.test(element)) {
       continue;
     }

@@ -146,6 +146,10 @@ pub struct AgentSummary {
     /// [`ProgrammedAgent::row_id`]: crate::events::ProgrammedAgent::row_id
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<crate::events::ProgrammedAgent>,
+    /// Where it works: its repo and branch and its folder, filled for
+    /// channel members by the channels list
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::workspace::WorkspaceView>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

@@ -655,6 +655,27 @@ archived, so an archived channel leaves its group's rows. A terminal and
 a desktop run on one data directory at once write the file in turn, the
 last write winning.
 
+A channel with agents at work ends its row in how many, ` 2 ` at the
+right edge as a row's time is, and nothing while none is. The pointer
+on the count lights the row and opens a card right of it, its top on
+the row: a rounded border in `faint` round `surface`, one entry per
+agent at work. An entry is the agent's code in `muted` and its task
+title in `text`, then its repo with its branch muted under it, then its
+folder (home as `~`) with `Local` or `Cloud` muted under it. Leaving
+the count or the window closes it, and so does the count dropping to
+0. The desktop draws the same cells with the branch and folder as
+Carbon icons.
+
+```text
+ ⠹  zode                     2 ╭────────────────────────────╮
+ #  docs                       │ RUS431 VM login token issue  │
+                               │ ⎇  cypher-asi/aura-harness   │
+                               │    aura/vm-login-rus431      │
+                               │ 🗀  ~/code/aura-harness       │
+                               │    Local                     │
+                               ╰────────────────────────────╯
+```
+
 ### Integrations
 
 INTEGRATIONS lists every integration (`docs/integrations.md`), one row

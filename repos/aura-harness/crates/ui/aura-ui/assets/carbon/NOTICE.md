@@ -20,7 +20,7 @@ strings in `src/icon/carbon.rs`:
 `minimize`, `cloud`, `home`, `attachment`, `document`, `image`,
 `settings`, `search`, `bot`, `password`, `power`, `user`, `subtract`,
 `chevron--right`, `chevron--down`, `laptop`, `pause`, `play`,
-`trash-can`, `checkmark`, `activity` and `arrow--up-right`.
+`trash-can`, `checkmark`, `activity`, `arrow--up-right` and `branch`.
 
 ## Changes (Apache-2.0 section 4(b))
 

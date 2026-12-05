@@ -28,6 +28,7 @@ pub mod notice;
 pub mod repo;
 pub mod run_log;
 pub mod sandbox;
+pub mod workspace;
 
 pub use appearance::{
     Appearance, AppearanceFile, BorderPanel, PanelBorders, TabStyle, ThemeMode, APPEARANCE_FILE,
