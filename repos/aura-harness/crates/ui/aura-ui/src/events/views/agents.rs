@@ -177,6 +177,8 @@ pub enum FactoryStage {
     Assigned,
     /// It writes a plan
     Planning,
+    /// Its plan waits for the user's review (`/plan`)
+    Reviewing,
     /// It builds the plan it wrote
     Building,
     /// It ships what it built
@@ -190,6 +192,7 @@ impl FactoryStage {
         match self {
             Self::Assigned => "assigned",
             Self::Planning => "planning",
+            Self::Reviewing => "reviewing",
             Self::Building => "building",
             Self::Shipping => "shipping",
         }

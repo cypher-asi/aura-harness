@@ -1,10 +1,11 @@
 //! `.aura/queue-check.sh`: the merge queue runs the build and test of
 //! each project an entry changes, the harness in `repos/aura-harness`, the
-//! gateway in `repos/aura-gateway` and aura-db in `repos/aura-db`, and all
-//! of them when it can't tell (docs/monorepo.md).
+//! gateway in `repos/aura-gateway`, aura-db in `repos/aura-db` and zui in
+//! `repos/zui`, and all of them when it can't tell (docs/monorepo.md).
 //!
-//! A case names files as before the `repos/` move, `gateway/...` and
-//! `aura-db/...` for those projects and the rest for the harness, and
+//! A case names files as before the `repos/` move, `gateway/...`,
+//! `aura-db/...` and `zui/...` for those projects and the rest for the
+//! harness, and
 //! [`at`] puts them where they are now; `top:` names a file at the top.
 //!
 //! Within the harness, only the crates an entry changes and those that
@@ -58,8 +59,8 @@ const HARNESS_TEST: &str = "test --workspace";
 /// Where the harness is, from the top.
 const HARNESS: &str = "repos/aura-harness";
 
-/// Where `file`, named as before the `repos/` move, is now: `gateway/`
-/// and `aura-db/` under `repos/`, `top:` and `.aura/` at the top, the rest
+/// Where `file`, named as before the `repos/` move, is now: `gateway/`,
+/// `aura-db/` and `zui/` under `repos/`, `top:` and `.aura/` at the top, the rest
 /// in the harness.
 fn at(file: &str) -> String {
     if let Some(rest) = file.strip_prefix("top:") {
@@ -70,6 +71,8 @@ fn at(file: &str) -> String {
         format!("repos/aura-gateway/{rest}")
     } else if let Some(rest) = file.strip_prefix("aura-db/") {
         format!("repos/aura-db/{rest}")
+    } else if let Some(rest) = file.strip_prefix("zui/") {
+        format!("repos/zui/{rest}")
     } else {
         format!("{HARNESS}/{file}")
     }
@@ -487,3 +490,4 @@ mod format;
 mod fragments;
 mod projects;
 mod scripts;
+mod zui;

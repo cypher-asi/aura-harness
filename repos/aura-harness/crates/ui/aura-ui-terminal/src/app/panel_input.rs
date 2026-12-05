@@ -232,6 +232,8 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::ChannelQueueRow(_)
         | HoverTarget::ChannelQueueDay(_)
         | HoverTarget::ChannelInfoHeading(_)
+        | HoverTarget::ChannelInfoRepoLink
+        | HoverTarget::ChannelInfoRepoArrow
         | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
         | HoverTarget::ChannelQueueTime(_) => Some(Pane::Side),
         _ => None,
@@ -276,6 +278,9 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
             part: ItemPart::Button,
         },
         HoverTarget::HostLink(index) => TargetKind::Link { index },
+        HoverTarget::ChannelInfoRepoLink | HoverTarget::ChannelInfoRepoArrow => {
+            TargetKind::Link { index: 0 }
+        }
         HoverTarget::ChannelQueueLink(link) => TargetKind::Link {
             index: link_index(link),
         },

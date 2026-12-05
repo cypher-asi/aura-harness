@@ -34,6 +34,7 @@ async fn plain_member_mid_turn(
         fresh: None,
         placement: None,
         delivery: None,
+        plan_only: false,
     };
     assign(&state.hub, coordinator, args).await.unwrap();
     notices::handle_notice(state, notices.try_recv().unwrap()).await;

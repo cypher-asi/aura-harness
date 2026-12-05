@@ -74,7 +74,7 @@ fn assert_folded(app: &mut crate::App) {
 /// The running group with its numbered steps, each its header row alone.
 fn assert_open(app: &mut crate::App) {
     let (text, rows) = shown(app);
-    assert!(text.contains("1 ▸ Thought"), "{text}");
+    assert!(text.contains("1 ▸  Thought"), "{text}");
     assert!(text.contains("Ran rg claim"), "{text}");
     for hidden in [THOUGHT, PRINTED] {
         assert!(
@@ -86,7 +86,7 @@ fn assert_open(app: &mut crate::App) {
         .iter()
         .position(|r| r.contains(" · step 3"))
         .unwrap_or_default();
-    for (below, step) in ["1 ▸ ", "2 ▸ ", "3 ▸ "].iter().enumerate() {
+    for (below, step) in ["1 ▸  ", "2 ▸  ", "3 ▸  "].iter().enumerate() {
         let row = rows.get(summary + 1 + below).map_or("", String::as_str);
         assert!(
             row.contains(step),
@@ -114,7 +114,7 @@ fn click_summary(app: &mut crate::App) {
     }
 }
 
-/// Click the header row of step `label` (`"3 ▸ Ran rg claim"`).
+/// Click the header row of step `label` (`"3 ▸  Ran rg claim"`).
 fn click_step(app: &mut crate::App, label: &str) {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     let buffer = render_buffer(app, 120);
@@ -158,7 +158,7 @@ fn test_ctrl_o_opens_and_folds_a_running_group() {
     ctrl_o(&mut app);
     let (text, _) = shown(&mut app);
     assert!(
-        text.contains("3 ▾ Ran rg claim"),
+        text.contains("3 ▾  Ran rg claim"),
         "every step opens:\n{text}"
     );
     assert!(text.contains(PRINTED), "{text}");
@@ -233,9 +233,9 @@ fn test_opening_one_step_of_a_running_group_shows_only_its_lines() {
     stream_steps(&mut app, None);
     click_summary(&mut app);
     assert_open(&mut app);
-    click_step(&mut app, "3 ▸ Ran rg claim");
+    click_step(&mut app, "3 ▸  Ran rg claim");
     let (text, _) = shown(&mut app);
-    assert!(text.contains("3 ▾ Ran rg claim"), "{text}");
+    assert!(text.contains("3 ▾  Ran rg claim"), "{text}");
     assert_eq!(
         text.matches(PRINTED).count(),
         1,

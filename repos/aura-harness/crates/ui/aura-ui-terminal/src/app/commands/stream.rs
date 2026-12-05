@@ -17,7 +17,7 @@ impl App {
                 usage,
                 sources,
             } => self.cmd_set_reply_model(&model, usage, &sources),
-            UiCommand::StartThinking => self.add_activity(Activity::thinking()),
+            UiCommand::StartThinking => self.add_thought(),
             UiCommand::AppendThinking(thinking) => self.cmd_append_thinking(&thinking),
             UiCommand::FinishThinking => self.cmd_finish_thinking(),
             UiCommand::ShowMessage(data) => self.cmd_show_message(&data),
@@ -137,6 +137,14 @@ impl App {
         self.add_message(Message::activity(activity, self.chat.activity_expanded));
     }
 
+    /// Start a thought: open when every step starts open (`Ctrl+O`), or
+    /// when the thoughts of the run of steps it joins were opened from
+    /// the preview (`app/running_thought.rs`).
+    fn add_thought(&mut self) {
+        let open = self.chat.activity_expanded || self.previous_thought_open();
+        self.add_message(Message::activity(Activity::thinking(), open));
+    }
+
     /// The last thinking block still streaming.
     fn live_thinking(&mut self) -> Option<&mut Message> {
         self.messages
@@ -147,7 +155,7 @@ impl App {
 
     fn cmd_append_thinking(&mut self, text: &str) {
         if self.live_thinking().is_none() {
-            self.add_activity(Activity::thinking());
+            self.add_thought();
         }
         if let Some(message) = self.live_thinking() {
             message.update_activity(|activity| {

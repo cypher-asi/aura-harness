@@ -39,6 +39,10 @@ pub(crate) enum MemberAction {
     /// back (`assign` with `withdraw`): the app's own, never a call's
     #[serde(skip_deserializing)]
     CancelStart,
+    /// Cancel the review of a member's plan-only work its coordinator
+    /// took back (`assign` with `withdraw`): the app's own, never a call's
+    #[serde(skip_deserializing)]
+    CancelReview,
 }
 
 impl MemberAction {
@@ -62,6 +66,7 @@ impl MemberAction {
             Self::FallbackZos => Self::NAMES[4],
             Self::FallbackOff => Self::NAMES[5],
             Self::CancelStart => "cancel_start",
+            Self::CancelReview => "cancel_review",
         }
     }
 }

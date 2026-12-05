@@ -11,6 +11,8 @@
 //!
 //! * An agent the user stopped to carry on (PR #60's parked reports) is
 //!   left alone until its next work starts ([`super::inbox::Inbox::park`]).
+//! * A member whose plan waits for the user's review (`/plan`) is left
+//!   alone: it waits on the user, not on itself.
 //! * A sweep never starts work for an agent that is working or moving.
 
 use super::agent_events::AgentUi;
@@ -45,7 +47,7 @@ pub(super) async fn sweep(state: &mut LoopState<'_>) {
     let ids: HashSet<AgentId> = owing.iter().map(|(agent, _)| *agent).collect();
     state.hub.standing.keep_strikes(&ids);
     for (agent, asks) in owing {
-        if !is_idle(state, agent) {
+        if !is_idle(state, agent) || awaits_review(state, agent) {
             state.hub.standing.unstrike(agent);
             continue;
         }
@@ -125,6 +127,11 @@ fn stuck_command_notice(to: AgentId, name: &str) -> Notice {
         topic: None,
         urgent: false,
     }
+}
+
+/// Whether `agent`'s plan waits for the user's review.
+fn awaits_review(state: &LoopState<'_>, agent: AgentId) -> bool {
+    state.hub.factory_flows.stage(agent) == Some(super::factory::Stage::Reviewing)
 }
 
 /// Whether `agent` has nothing running, moving or starting, and is an

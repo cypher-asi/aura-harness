@@ -52,22 +52,32 @@ impl App {
         }
     }
 
-    /// `/plan [message]` in a channel's chat: a new member of the channel
-    /// writes the plan, in plan mode, in its own chat, which the session
-    /// puts on screen. `message`, if any, is its first request; the
-    /// coordinator's chat shows nothing of it. The planner's chat shows
-    /// it, with its images, once its turn starts.
+    /// `/plan [message]` in a channel's chat. A message goes to the
+    /// coordinator as `/plan <message>`, which shows in this chat, with its
+    /// images, once its turn starts: the plan comes back here for the
+    /// user's review before anything is built. None starts a planner, a
+    /// new member waiting in plan mode in its own chat, which the session
+    /// puts on screen.
     pub(in crate::app) fn request_channel_plan(&mut self, message: String) {
         let (images, previews) = self.take_images(&message);
+        let planner = message.trim().is_empty();
+        let shown = if planner {
+            message.clone()
+        } else {
+            crate::events::plan_request(&message)
+        };
         self.queue_attachments(crate::app::images::QueuedAttachments {
-            text: message.clone(),
+            text: shown,
             previews,
             views: crate::app::images::sent_views(&images),
         });
-        self.notifications.show(Some((
-            "Starting a planner for the channel".to_string(),
-            NotificationType::Success,
-        )));
+        let notice = if planner {
+            "Starting a planner for the channel"
+        } else {
+            "Sent to the coordinator: the plan comes back here for your review"
+        };
+        self.notifications
+            .show(Some((notice.to_string(), NotificationType::Success)));
         self.try_send_event(UiEvent::PlanInChannel {
             agent_id: self.active_agent_id.clone(),
             text: message,

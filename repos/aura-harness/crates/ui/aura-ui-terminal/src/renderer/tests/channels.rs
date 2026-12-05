@@ -220,6 +220,7 @@ fn test_the_edit_form_is_titled_by_the_slug_and_shows_the_channels_project() {
         id: "p9".to_string(),
         name: "zodeproj".to_string(),
         folder: "/src/zodeproj".to_string(),
+        github: None,
     }));
     app.start_edit_channel("c1");
     let rows = render_rows(&mut app, 140);

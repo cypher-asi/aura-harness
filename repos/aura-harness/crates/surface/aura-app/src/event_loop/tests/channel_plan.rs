@@ -1,7 +1,8 @@
-//! `/plan` in a channel's chat: a new member of the channel plans, in plan
-//! mode, in a chat of its own the session puts on screen, then builds and
-//! ships the plan without being asked, and the coordinator never enters
-//! plan mode.
+//! `/plan` in a channel's chat. With a request it goes to the coordinator
+//! (its review is `plan_review.rs`'s); bare, a new member of the channel
+//! plans, in plan mode, in a chat of its own the session puts on screen,
+//! then builds and ships the plan without being asked. The coordinator
+//! never enters plan mode.
 
 use super::*;
 use crate::event_loop::factory::flow::Stage;
@@ -90,8 +91,58 @@ async fn finish(state: &mut LoopState<'_>, done: &mut mpsc::Receiver<WorkDone>, 
     handle_work_done(state, finished).await;
 }
 
+/// A planner started with `text` as its request, as `/plan` used to and as
+/// [`channels::start_planner`] still can.
+async fn planner_asked(state: &mut LoopState<'_>, coordinator: AgentId, text: &str) {
+    channels::start_planner(state, coordinator, text.to_string(), Vec::new()).await;
+}
+
 #[tokio::test]
-async fn plan_in_a_channel_plans_in_a_new_member_whose_chat_comes_on_screen() {
+async fn plan_with_a_request_goes_to_the_coordinator_and_starts_no_planner() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    let coordinator = open_site(&fixture, &mut state, &links, PlacementView::Local).await;
+    let _ = drain(&mut commands);
+
+    handle_ui_event(
+        &mut state,
+        plan_in(coordinator, "Design the login flow"),
+        &links,
+    )
+    .await;
+    assert_eq!(state.active, coordinator, "no planner comes on screen");
+    let channel = (fixture.hub.channels.as_ref().unwrap().by_slug("site"))
+        .unwrap()
+        .unwrap();
+    let members = fixture
+        .hub
+        .channels
+        .as_ref()
+        .unwrap()
+        .members(&channel.id)
+        .unwrap();
+    assert!(
+        members.iter().all(|m| m.agent_id == coordinator),
+        "no member was added: {members:?}"
+    );
+    finish(&mut state, &mut done, coordinator).await;
+    let asked = "/plan Design the login flow";
+    let texts = user_texts(&state, coordinator);
+    assert!(texts.iter().any(|text| text.contains(asked)), "{texts:?}");
+    let sent = drain(&mut commands);
+    let shown = sent.iter().any(|(to, command)| {
+        to.as_deref() == Some(coordinator.to_hex().as_str())
+            && matches!(command, UiCommand::TurnStarted { prompt: Some(text) } if text == asked)
+    });
+    assert!(shown, "the coordinator's chat shows the request");
+    assert_eq!(state.hub.mode_of(coordinator), PermissionMode::Agent);
+}
+
+#[tokio::test]
+async fn a_planner_asked_for_a_plan_plans_in_its_own_chat() {
     let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
@@ -101,7 +152,7 @@ async fn plan_in_a_channel_plans_in_a_new_member_whose_chat_comes_on_screen() {
     let _ = drain(&mut commands);
 
     let asked = "Design the login flow";
-    handle_ui_event(&mut state, plan_in(coordinator, asked), &links).await;
+    planner_asked(&mut state, coordinator, asked).await;
     let planner = planner_on_screen(&fixture, &state, coordinator);
     finish(&mut state, &mut done, planner).await;
 
@@ -110,18 +161,12 @@ async fn plan_in_a_channel_plans_in_a_new_member_whose_chat_comes_on_screen() {
         fixture.sent_by(coordinator).is_empty(),
         "no coordinator turn"
     );
-    // The request is a task like any member's: the model asked a question
-    // instead of planning, so it is still being planned.
     assert_eq!(
         state.hub.factory_flows.stage(planner),
         Some(Stage::Planning)
     );
     let sent = drain(&mut commands);
     let notes = notes_to(&sent, planner);
-    assert!(
-        !notes.iter().any(|note| note.starts_with("Planning first")),
-        "no planning note: the plan shows as a card, {notes:?}"
-    );
     assert!(!ask_to_build(&notes), "{notes:?}");
     let hex = planner.to_hex();
     let listed = sent.iter().position(|(_, command)| {
@@ -134,11 +179,6 @@ async fn plan_in_a_channel_plans_in_a_new_member_whose_chat_comes_on_screen() {
         listed.expect("the planner listed") < shown.expect("the planner shown"),
         "the UI keeps the channel open only for its members"
     );
-    let prompted = sent.iter().any(|(to, command)| {
-        to.as_deref() == Some(hex.as_str())
-            && matches!(command, UiCommand::TurnStarted { prompt: Some(text) } if text == asked)
-    });
-    assert!(prompted, "the planner's chat shows the request");
 }
 
 #[tokio::test]
@@ -267,8 +307,7 @@ async fn a_planner_in_a_cloud_channel_plans_here_and_says_why() {
     let coordinator = open_site(&fixture, &mut state, &links, PlacementView::Cloud).await;
     let _ = drain(&mut commands);
 
-    let asked = plan_in(coordinator, "Design the login flow");
-    handle_ui_event(&mut state, asked, &links).await;
+    planner_asked(&mut state, coordinator, "Design the login flow").await;
     let planner = planner_on_screen(&fixture, &state, coordinator);
     assert!(subagents::lock(&state.hub.cloud_starts).is_empty());
     finish(&mut state, &mut done, planner).await;
@@ -298,7 +337,7 @@ async fn a_plan_request_is_kept_for_history_but_left_out_of_the_digest() {
     let _ = drain(&mut commands);
 
     let asked = "Design the login flow";
-    handle_ui_event(&mut state, plan_in(coordinator, asked), &links).await;
+    planner_asked(&mut state, coordinator, asked).await;
     let planner = planner_on_screen(&fixture, &state, coordinator);
 
     let posts = site_posts(&fixture);

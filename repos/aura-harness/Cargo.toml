@@ -318,12 +318,16 @@ regex = "1.11"
 # Config parsing (skills, workflows)
 toml = "0.8"
 
-# Cross-platform credential storage (DPAPI / Keychain / libsecret)
+# Credential storage on macOS (Keychain) and Windows (DPAPI).
 keyring = { version = "3", default-features = false, features = [
     "apple-native",
     "windows-native",
-    "sync-secret-service",
 ] }
+# The Secret Service on Linux (gnome-keyring / KWallet), called directly
+# rather than through `keyring` so aura can keep one session, never open
+# an unlock prompt and bound every call. `crypto-rust` makes the session
+# DH-encrypted instead of plain.
+dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 # Sealed state-at-rest (Swarm TEE upgrade phase 5)
 aes-gcm = "0.10"
 zeroize = "1"

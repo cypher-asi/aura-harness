@@ -197,3 +197,37 @@ fn a_programmed_agent_with_no_instance_says_how_one_starts() {
     let screen = render_rows(&mut app, 140).join("\n");
     assert!(screen.contains("No supervisor runs."), "{screen}");
 }
+
+#[test]
+fn a_runner_only_up_shows_its_dot_name_and_code_alone() {
+    let (mut app, _rx) = programmed_app();
+    let mut idle =
+        ProgrammedInstance::new(ProgrammedAgent::MergeRunner, "MRU1", "/r", "aura-harness");
+    idle.place = InstancePlace::Cloud {
+        machine: "aura-queue-8ca3".to_string(),
+    };
+    let watching =
+        ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP1", "app", "desktop app");
+    app.process_command(UiCommand::SetProgrammedInstances(vec![idle, watching]));
+    let theme = test_theme();
+    let list = super::super::agents::roster::roster_list(&app, (0, usize::MAX), &theme);
+    let lines: Vec<String> = list
+        .lines(100, &theme)
+        .iter()
+        .map(|line| {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        })
+        .collect();
+    let runner = &lines[row_of(&lines, "aura-harness")];
+    assert!(runner.contains("MRU1") && runner.contains('●'), "{runner}");
+    assert!(
+        !runner.contains('☁') && !runner.contains("Ready on"),
+        "{runner}"
+    );
+    let supervisor = &lines[row_of(&lines, "desktop app")];
+    assert!(supervisor.contains("SUP1"), "{supervisor}");
+    assert!(!supervisor.contains("Watching"), "{supervisor}");
+}

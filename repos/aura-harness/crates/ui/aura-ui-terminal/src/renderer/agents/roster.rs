@@ -124,7 +124,8 @@ fn definition_item(
 /// state's dot (running in the success color, idle muted, stuck in red
 /// with its name, stopped hollow), what it serves, what it does now (or
 /// what is wrong) after its cloud when it runs on a machine of its own,
-/// and its code.
+/// and its code. An instance with nothing to say (a runner only up or
+/// starting) shows no detail and no cloud.
 fn instance_item(
     app: &App,
     (j, instance): (usize, &ProgrammedInstance),
@@ -148,20 +149,23 @@ fn instance_item(
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
     let said = instance.error.as_ref().unwrap_or(&instance.title);
     // A one-line row with a detail has no cloud column (that is a tree
-    // row's), so a cloud instance's detail starts with the cloud; with
-    // nothing said, the cloud is all of it.
+    // row's), so a cloud instance's detail starts with the cloud. With
+    // nothing said (a runner only up or starting) the row is its dot,
+    // name and code alone: a lone cloud is noise.
+    let said = said.trim();
     let detail = match &instance.place {
+        _ if said.is_empty() => None,
         InstancePlace::Cloud { .. } => {
             let cloud = PlacementView::Cloud.mark(app.host_icons());
-            format!("{cloud} {said}").trim_end().to_string()
+            Some(format!("{cloud} {said}"))
         }
-        InstancePlace::Local => said.clone(),
+        InstancePlace::Local => Some(said.to_string()),
     };
     ListItem {
         depth: 1,
         name_color: (instance.state == InstanceState::Stuck)
             .then(|| crate::renderer::failure_color(theme)),
-        detail: (!detail.trim().is_empty()).then_some(detail),
+        detail,
         end: Some(RowEnd::Code {
             code: Some(instance.code.clone()),
             column,

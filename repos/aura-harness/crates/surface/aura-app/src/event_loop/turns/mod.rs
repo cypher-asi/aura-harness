@@ -323,6 +323,9 @@ async fn finish(session: &mut AgentSession, ran: Ran, turn: &TurnParts<'_>) -> O
         refused,
     } = ran;
     keep(session, &forwarded);
+    // The session's totals as kept, with its start: the member's card
+    // shows them without its chat ever being opened.
+    super::hud::send_totals(turn.ui, session).await;
     let messages = result
         .as_ref()
         .map_or(&[][..], |result| result.messages.as_slice());

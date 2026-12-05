@@ -1,7 +1,9 @@
 //! The open channel's INFO side tab: its sections, each under a heading
 //! that folds it, as MEMBERS' ACTIVE and ARCHIVED fold. The wheel scrolls
 //! it a row a notch; a click on a heading folds or opens its section, and
-//! each channel remembers which are folded (see `folds`).
+//! each channel remembers which are folded (see `folds`). A click on the
+//! project's repo link, or the arrow at its right end, opens the repo on
+//! GitHub in the browser.
 
 use super::folds::{DayList, InfoSection};
 use crate::app::scroll::InfoScroll;
@@ -16,6 +18,21 @@ pub(crate) struct InfoState {
     scroll: InfoScroll,
     /// Each heading on screen this frame, with the rows it took
     headings: Vec<(InfoSection, Rect)>,
+    /// The project's repo link on screen this frame, if any
+    repo: Option<InfoRepoSpot>,
+}
+
+/// Where INFO drew the link to the project's repo on GitHub: its
+/// `owner/name`, the arrow at the row's right end when it fit, and the
+/// page both open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InfoRepoSpot {
+    /// The cells of the link's text
+    pub link: Rect,
+    /// The cells of the arrow button
+    pub arrow: Option<Rect>,
+    /// `https://github.com/owner/name`
+    pub url: String,
 }
 
 impl InfoState {
@@ -23,6 +40,7 @@ impl InfoState {
     pub(super) fn reset(&mut self) {
         self.scroll = InfoScroll::default();
         self.headings.clear();
+        self.repo = None;
     }
 }
 
@@ -41,6 +59,12 @@ impl App {
     /// Record where INFO drew each heading this frame.
     pub(crate) fn set_channel_info_headings(&mut self, headings: Vec<(InfoSection, Rect)>) {
         self.channels.info.headings = headings;
+    }
+
+    /// Record where INFO drew the link to the project's repo this frame;
+    /// none while it is not on screen.
+    pub(crate) fn set_channel_info_repo(&mut self, repo: Option<InfoRepoSpot>) {
+        self.channels.info.repo = repo;
     }
 
     /// Whether the open channel's INFO section `section` is open. It is,
@@ -87,20 +111,43 @@ impl App {
             .map(|(section, _)| *section)
     }
 
-    /// A click on INFO: on a heading, fold or open its section.
+    /// The part of the repo link drawn at a screen cell: its arrow, then
+    /// its text.
+    fn channel_info_repo_at(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        let spot = self.channels.info.repo.as_ref()?;
+        if contains(spot.arrow, column, row) {
+            Some(HoverTarget::ChannelInfoRepoArrow)
+        } else if contains(Some(spot.link), column, row) {
+            Some(HoverTarget::ChannelInfoRepoLink)
+        } else {
+            None
+        }
+    }
+
+    /// A click on INFO: on the repo link or its arrow, open the repo's
+    /// page in the browser; on a heading, fold or open its section.
     pub(in crate::app) fn click_channel_info(&mut self, column: u16, row: u16) {
+        if self.channel_info_repo_at(column, row).is_some() {
+            if let Some(url) = self.channels.info.repo.as_ref().map(|s| s.url.clone()) {
+                self.open_link(&url);
+            }
+            return;
+        }
         if let Some(section) = self.channel_info_heading_at(column, row) {
             self.toggle_channel_info(section);
         }
     }
 
-    /// What the pointer lights on INFO at a screen cell: a heading.
+    /// What the pointer lights on INFO at a screen cell: the repo link's
+    /// arrow or text, or a heading.
     pub(in crate::app) fn hovered_channel_info(
         &self,
         column: u16,
         row: u16,
     ) -> Option<HoverTarget> {
-        self.channel_info_heading_at(column, row)
-            .map(HoverTarget::ChannelInfoHeading)
+        self.channel_info_repo_at(column, row).or_else(|| {
+            self.channel_info_heading_at(column, row)
+                .map(HoverTarget::ChannelInfoHeading)
+        })
     }
 }

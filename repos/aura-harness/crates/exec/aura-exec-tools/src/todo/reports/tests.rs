@@ -182,3 +182,29 @@ fn a_real_failure_of_its_merge_reopens_a_shipped_todo() {
         [("aura/x".to_string(), "q1".to_string())]
     );
 }
+
+#[test]
+fn a_cancel_line_cancels_its_open_todo_only() {
+    let list = [
+        item("plan", TodoStatus::InProgress),
+        item("other", TodoStatus::Pending),
+        item("done", TodoStatus::Completed),
+    ];
+    let line = task_cancelled_line("plan");
+    assert_eq!(line, "<task_cancelled todo_id=\"plan\"/>");
+    let text = format!("The user cancelled the plan.\n\n{line}");
+    let after = apply_reports(&list, &text).unwrap();
+    assert_eq!(after[0].status, TodoStatus::Cancelled);
+    assert_eq!(after[1], list[1]);
+    assert!(apply_reports(&after, &text).is_none(), "once");
+    assert!(
+        apply_reports(&list, &task_cancelled_line("done")).is_none(),
+        "a closed todo stays as it is"
+    );
+    assert!(apply_reports(&list, &task_cancelled_line("")).is_none());
+    assert_eq!(
+        task_cancelled_line("a\"b"),
+        "<task_cancelled todo_id=\"ab\"/>",
+        "quotes can't end the id"
+    );
+}

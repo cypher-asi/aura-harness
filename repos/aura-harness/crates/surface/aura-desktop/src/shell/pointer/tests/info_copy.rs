@@ -20,6 +20,7 @@ fn info_stage() -> Stage {
             id: "p1".into(),
             name: "zodeproj".into(),
             folder: "/src/zodeproj".into(),
+            github: None,
         }),
         ..ChannelSummary::default()
     };

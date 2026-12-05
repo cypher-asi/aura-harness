@@ -147,8 +147,8 @@ impl App {
         }
 
         if let Some(message) = slash::strip_plan(&text) {
-            // In a channel's chat the coordinator doesn't plan: a new
-            // member does, in a chat of its own.
+            // In a channel's chat the coordinator hands the request out
+            // for a plan the user reviews; bare, a planner member starts.
             if self.coordinated_channel().is_some() {
                 self.request_channel_plan(message);
                 return KeyResult::continue_running();

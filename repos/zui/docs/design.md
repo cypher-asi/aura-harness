@@ -1,0 +1,259 @@
+# zui design
+
+zui is a component framework for UIs drawn by a GPU or in a terminal. It
+gives components whose logic is apart from their look, a style system of
+its own (tokens, classes, variants, states and themes), one motion model
+every component moves by, shared behaviors components attach instead of
+writing again, a small layout engine and a display list any renderer can
+draw. The AURA desktop app (`repos/aura-harness/crates/surface/aura-desktop`)
+and the terminal UI it shares its state with are its first users; nothing
+in zui knows about them.
+
+## 1. Where the app's UI is today
+
+- `aura_ui_terminal::App` (about 186k lines) holds the UI's state and draws
+  every panel into a ratatui cell grid with the widgets of
+  `aura-ui-widgets` (Button, ListHeading, list_row, CopyButton, Dropdown,
+  Modal, PlanCard, menus).
+- `aura-desktop` (about 65k lines) turns those cells into quads
+  (`paint/`, `scene.rs`) and draws some pieces itself in pixels: the title
+  bar (`tab_bar/`), the panel bars and tabs (`chrome/`), the native chat
+  (`chat/`), popups (`shapes/popup`), the overview (`shell/overview/`), the
+  lightbox (`viewer/`) and the canvas (`canvas/`).
+- Tokens are spread over `aura_ui::design` (sizes, `FOLD`,
+  `fold_progress`, `FoldMotion`, `icon_button_side`), the colour roles of
+  `aura_ui_widgets::design` and the palettes of `aura_ui_widgets::themes`.
+- Every animation (fold, input slide, strip slide, overview zoom,
+  lightbox fade, tab swipe) is a small state type of its own over
+  `FoldMotion`. Pixel components learn about cell components through cell
+  "marks" (`Button::mark`, `text_button_mark`).
+- Nothing separates a component's logic from how it looks.
+
+## 2. Where zui lives
+
+zui is **a project of its own at `repos/zui/`**: its own Cargo workspace,
+`Cargo.lock`, `clippy.toml` (the harness's lint set), `CHANGELOG.md` and
+`changelog.d/`, as `repos/aura-db` is. Harness crates depend on it by
+path (`../../../../zui/crates/zui`); zui never depends on them.
+
+A crate in the harness workspace would inherit `workspace-hack` and the
+harness's workspace fields, so another project could not take it alone.
+zui uses only the standard library; `crates/zui/tests/it/independence.rs`
+fails if a manifest names an aura crate or any dependency outside the
+project.
+
+| Crate | What it holds |
+|---|---|
+| `zui` (`crates/zui`) | The core: `geom`, `style`, `motion`, `behavior`, `component`, `layout`, `paint`, `event` |
+| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme |
+
+The merge queue (`.aura/queue-check.sh`) checks a change under
+`repos/zui/` with `cargo fmt --check` and zui's own build or test, and,
+once the harness's `Cargo.lock` lists `zui`, the harness crates that
+depend on it. zui's changelog fragments are filed under
+`Project::ZUI` (`aura changelog --project zui`).
+
+## 3. The component model
+
+```mermaid
+flowchart LR
+  E[Event + Cx now, bounds] --> U[update: props, state] --> M[Message]
+  U --> S[(State)]
+  S --> V[view: props, state] --> N[Node tree: classes, variants, states]
+  N --> R[resolve against Theme] --> L[layout with TextMeasure] --> P[paint] --> D[DisplayList]
+  D --> G[GPU quads] & C[terminal cells]
+```
+
+A component is a type implementing `zui::Component`:
+
+```rust
+pub trait Component {
+    type Props;
+    type State: Default;
+    type Message;
+    fn update(props: &Self::Props, state: &mut Self::State, event: &Event, cx: &Cx)
+        -> Option<Self::Message>;
+    fn view(props: &Self::Props, state: &Self::State, cx: &ViewCx) -> Node;
+}
+```
+
+Its three parts are kept apart, each in a file of the component's folder
+(`components/<name>/`):
+
+- **Logic** (`mod.rs`): props, state, messages and `update`. It is pure
+  and is told the time (`Cx::now`) and its last laid-out bounds, so it is
+  tested with no renderer and no clock.
+- **Presentation** (`view.rs`): `view` returns a `Node` tree of boxes,
+  text, icons and images. A node carries a key, style classes, variants,
+  its interaction states and layout intent (row, column or stack; hug or
+  fill). It cannot carry a colour, size or duration: the types have no
+  field for one. The only numbers it holds are dynamic ones, such as a
+  progress fraction, and the animated values behaviors produce (opacity,
+  offset, scale, reveal).
+- **Look** (`style.rs`): the component's default rules, a `StyleSheet`.
+  The kit's default theme is the union of every component's rules; an
+  app's theme overrides any of them.
+- **Tests** (`tests.rs`): its logic, driven by events, with no renderer.
+
+Components combine two ways:
+
+- **Composition.** A parent's view embeds its children's views; its
+  update forwards events to them, each with its own bounds from the last
+  frame's layout (`Frame::bounds(key)`).
+- **Extension** (the "inheritance"). `Specialize` makes a component out
+  of a base one without copying it: it maps its props to the base's, adds
+  state of its own (`Extra`), turns the base's messages into its own and
+  may decorate the base's node (add classes or variants, wrap it).
+  `Specialized<S>` is then a `Component` like any other, and can itself be
+  specialised. `IconButton` is `Button` with the `icon` variant;
+  `CopyButton` is `Button` with a `Flash`; `Tooltip` is `Popup` with the
+  `tooltip` class.
+
+Rendering a tree takes three steps, `zui::render`: resolve each node's
+style against the theme, lay the tree out, and paint it into a
+`DisplayList`. The `Frame` it returns holds the list and the laid-out
+rectangle of every keyed node, for hit-testing and the next update.
+
+## 4. The style language
+
+CSS-like, written as typed Rust; there is no text parser.
+
+- **Tokens** are named values, as CSS custom properties are: colours,
+  lengths (spacing, radii, sizes), type styles, shadows, durations and
+  easings. Well-known names are constants in `zui::style::token`
+  (`COLOR_ACCENT` is `color.accent`, `RADIUS_BUTTON`, `DURATION_FOLD`,
+  `EASING_STANDARD`...). An app adds its own the same way
+  (`Token::new("aura.color.plan")`).
+- **Values.** A declaration's value is `Value::Token(token)` or a
+  literal. A token the theme lacks, or of the wrong kind, resolves to the
+  property's fallback, and `Theme::check` lists every such reference, so
+  a test can require that a sheet references only tokens that exist.
+- **Selectors.** `Selector::class("button").variant("large").on(State::Hover)`.
+  The states are `Hover`, `Pressed`, `Focused`, `Disabled`, `Selected`,
+  `Open` and `Done`. A rule matches a node with the class, every variant
+  and every state it names.
+- **Cascade.** Specificity is (states named, variants named), compared in
+  that order: class < class+variant < class+state < all three. Rules of
+  equal specificity apply in sheet order, so a later rule wins a tie. A
+  rule sets any subset of: fill, text colour, border, radius, padding,
+  gap, width, height, type style, opacity, shadow and transition.
+- **Themes.** A `Theme` is a token map and a sheet. `Theme::extend`
+  overrides tokens or appends rules, so day, night and the palettes are
+  token swaps over one sheet, and an app's look is rules over the kit's.
+
+## 5. Behaviors and the one way to animate
+
+Components attach behaviors as fields of their state and call them from
+`update` and `view`; none reimplements one.
+
+**Motion** (`zui::motion`), the one way anything moves:
+
+- `Easing`: `Linear`, `CubicOut`, `CubicIn`, `CubicInOut`, each with its
+  inverse.
+- `Lerp`: how a value goes between two (`f32`, `Point`, `Size`, `Rect`,
+  `Color`).
+- `Transition<T: Lerp>`: from, to, a start instant, a duration and an
+  easing. `value(now)`, `progress(now)`, `running(now)` and
+  `retarget(to, now)`. Turned back to where it came from, a transition
+  runs the same curve backwards from where it got to, through the
+  easing's inverse, so it neither jumps nor restarts: with the standard
+  curve that is exactly `FoldMotion::reversed` (RUS481's collapsible fix,
+  RUS469's overview zoom). Sent to a new target, it starts from its
+  current value.
+- `MotionSpec`: a duration and an easing read from tokens
+  (`MotionSpec::from_theme(theme, DURATION_FOLD, EASING_STANDARD)`); the
+  standard one is 150 ms, cubic ease-out, today's `FOLD`.
+- `Presence`: enter and exit (`Hidden`, `Entering`, `Shown`, `Exiting`),
+  reversible mid-flight; popups, the lightbox, the overview.
+- `Expand`: collapse and expand; its `fraction` is the node's `reveal`,
+  and the chevron's turn comes from the same value.
+- `Flash`: hold, then fade (`strength(now)`): the copy check and the jump
+  flash.
+
+**Behaviors** (`zui::behavior`):
+
+- `Interaction`: hover, press, focus, disabled and selected, fed pointer
+  and key events against the component's bounds; it yields the style
+  `StateSet` and `Activated` on a release inside or Enter/Space.
+- `Drag`: a press, a threshold, deltas and an optional axis lock
+  (dividers, canvas panning, the overview row).
+- `Scroll`: offset, viewport and content, wheel steps, clamping,
+  scroll-into-view, the scrollbar thumb, and optional smooth motion on a
+  `Transition`.
+- `anchor::place`: where a popup goes for an anchor rectangle, a
+  preferred side and alignment and the viewport, flipped and shifted to
+  stay on screen.
+- `Focus`: focus order, next and previous, wrapping.
+
+## 6. Layout and painting
+
+Layout works in abstract units, so one engine serves pixels (desktop) and
+cells (terminal). It is a small flex model: `Row`, `Column` and `Stack`;
+`Hug` or `Fill(weight)` sizes, with width and height from style when a
+rule sets them; padding and gap from style; main-axis `Justify` and
+cross-axis `Align`; `reveal` scales a node's height and clips it. Text is
+measured through `TextMeasure`, which the backend provides;
+`MonoMeasure` measures a monospace grid and is what the tests use.
+
+`paint` walks the laid-out tree into a `DisplayList` of: rectangles (fill,
+border, radius, shadow), text runs (style and colour), icons by name,
+images by id, clip and layer (opacity, offset, scale) pushes and pops,
+and hit regions (key and cursor). `DisplayList::hit(point)` finds the
+topmost region. A backend draws the list: the desktop turns it into its
+quads, the terminal into cells.
+
+## 7. Migration plan
+
+Each batch is its own branch from the latest main, shipped through the
+merge queue and merged before the next starts. Unless a batch says
+otherwise, the app looks and behaves the same: the desktop's pixel and
+quad tests (`shell/snapshot/*`, `fold_motion.rs`, `fold_samples.rs`,
+`input_slide.rs`, `strip_slide.rs`) pass unchanged.
+
+| Batch | What moves onto zui | Members working there |
+|---|---|---|
+| 0 Plumbing | This doc, the project, the queue's zui check, `Project::ZUI` | none |
+| 1 Core | `zui` and `zui-kit` with their tests | none |
+| 2 Bridge | `aura_ui::design`'s motion and sizes as zui tokens and `Transition`; the aura theme from `ThemeColors`; the display list painted as desktop quads and as terminal cells | none |
+| 3 Window chrome | Title bar tabs and boxes, the desktop overview, the lightbox | none |
+| 4 Panel chrome | Panel bars, the tab strip's swipe as `Tabs`, icon boxes as `IconButton`, dividers on `Drag` | none |
+| 5 Primitives | Button, IconView, CopyButton, StatusDot, RowBadge, Progress, RelativeTime, DropMark, SearchField, Status; the button marks go | low |
+| 6 Side views | Canvas and graph, flow minimap, workflow editor, BENCH, HOST, PROCESSES, settings, account, profile, FILES, REPO, TRACE | low |
+| 7 Lists | ListHeading, list_row, agent_row, detail_row, list drawer, list bands, scrollbar, todo drawer, queue panel | RUS475, RUS478 |
+| 8 Menus and modals | Menu, Dropdown, context menu, Modal, slash menu, model picker, folder picker, channel form, power menu | low |
+| 9 Popups and cards | `shapes/popup`, hover card, member card, context popup, channel active card, tooltips, channel info, swarm view, gallery | RUS471, RUS474, RUS480, RUS482, RUS483 |
+| 10 Chat | Header and avatar, notice, inbox, plan card, attachments, code blocks, tool rows, thinking, folds, scroll, hover and selection, input with IME, slides | RUS472, RUS476, RUS477, RUS479, RUS481 |
+| 11 Close-out | The superseded design and motion code and the cell marks removed; `docs/design-system.md` rewritten around zui; a test that lists UI modules painting without zui, with an empty allowlist | none |
+
+Every batch has one shape: the area's logic and state become a zui
+component (a kit one, or an app one in a `components/<name>/` folder of
+the aura crate that owns it), its look becomes rules of the aura theme,
+its motion moves onto zui's, and the old drawing code is deleted. Each
+batch rebases onto main first and keeps the other members' changes;
+batches 9 and 10 go last because most members are working there.
+
+## 8. Decisions
+
+These were open; each is the conventional choice, and can be changed.
+
+- **zui is a standalone project under `repos/`** using only the standard
+  library, not a crate of the harness workspace.
+- **The style language is typed Rust.** No CSS text parser for now; one
+  can be added over the same `StyleSheet` later.
+- **One display list for every backend; layout in abstract units.** zui
+  has no wgpu dependency. The desktop keeps its quad renderer through a
+  painter adapter; a reference wgpu renderer for other projects is a
+  later, optional crate (`zui-wgpu`).
+- **Time is always passed in.** zui never reads a clock, so every motion
+  is testable and replayable.
+- **Components are types with associated functions, not objects.** State
+  lives with the app (in its model), so the terminal UI's existing state
+  can hold zui component states without a retained widget tree.
+- **Extension is by `Specialize`, not trait objects or macros.** A
+  specialised component is a distinct type with the base's logic and
+  view reused, checked at compile time.
+- **The terminal keeps working throughout.** Components get a cell
+  presentation through the same display list, so the CLI and the desktop
+  share each component's logic and look.
+- **Keys are strings.** Easy to read in tests and logs; a frame's
+  hundreds of keys cost little next to text shaping.
