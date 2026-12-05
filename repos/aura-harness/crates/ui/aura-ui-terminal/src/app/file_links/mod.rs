@@ -8,16 +8,41 @@
 //! file over the chat ([`App::open_file_link`]), as a `read_file` step
 //! does, and a plan as a plan document.
 //!
+//! Agents often write a path short: from a project of the monorepo's
+//! `repos/`, or from a crate's folder. So a path is looked up in tiers,
+//! and the first that finds any file decides (`resolve`):
+//! 1. the path as written, from the workspace's root;
+//! 2. the path under each project folder of `repos/`;
+//! 3. a file whose path ends with it, on whole segments, from the list
+//!    of the workspace's files made on a thread of its own (`index`).
+//!
+//! One file found opens; several open a menu of them to pick from
+//! (`choose`); none says so. A path that is absolute or has a `..` only
+//! ever means itself. A cloud agent's link is looked up in its project's
+//! folder on this computer, and what it finds is asked of the machine;
+//! with no such folder, or nothing found there, the machine is asked for
+//! the path as written.
+//!
 //! Invariants:
 //! - A path opens only inside the workspace of the agent on screen
 //!   (`sandbox.root()`): a relative one is read from there, and one that
 //!   leaves it, by `..` or, on this computer, through a symlink, opens
-//!   nothing and says so. So does a file that is not there.
+//!   nothing and says so. So does a file that is not there. A file a
+//!   lookup finds is opened through the same check.
 //! - The chat checks no file while it draws: whether a path is a link is
 //!   its shape alone, so a frame never waits on the disk or a machine.
+//! - A click never walks the workspace on the UI thread: the first two
+//!   tiers ask the disk a few times, the third waits for its list.
+
+mod choose;
+mod index;
+mod resolve;
 
 use super::plan_doc::is_plan_file;
 use super::{App, DetailView, FileView, NotificationType};
+use choose::Ask;
+pub(crate) use choose::FileLinkState;
+use resolve::{link_segments, quick, Found};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -66,20 +91,44 @@ pub fn link_copy_text(url: &str) -> String {
 }
 
 impl App {
-    /// Open the file `target` names over the chat: a plan as a plan
-    /// document, any other file in the file view at its line. Read here,
-    /// or asked of the machine when the agent on screen works on one. A
-    /// path outside the agent's workspace, or no file, opens nothing and
-    /// shows a notice saying so.
+    /// Open the file `target` names over the chat, looked up in tiers
+    /// (see the module's docs): one file found opens, several are offered
+    /// in a menu, none opens nothing and shows a notice saying so.
     pub(in crate::app) fn open_file_link(&mut self, target: &FileTarget) {
-        let Some(file) = self.workspace_file(&target.path) else {
+        self.forget_file_wait();
+        let Some(root) = self.link_search_root() else {
+            self.open_resolved(&target.path, target.line);
+            return;
+        };
+        let ask = Ask {
+            root,
+            target: target.clone(),
+            anchor: self.pending.file_link.anchor,
+        };
+        match quick(&ask.root, &target.path) {
+            Found::Nothing => match link_segments(&target.path) {
+                Some(segments) => self.find_file(ask, segments),
+                None => self.settle_file_link(ask, Found::Nothing),
+            },
+            found => self.settle_file_link(ask, found),
+        }
+    }
+
+    /// Open `path`, relative to the workspace of the agent on screen, at
+    /// 1-based `line` when given: a plan as a plan document, any other
+    /// file in the file view at its line. Read here, or asked of the
+    /// machine when the agent on screen works on one. A path outside the
+    /// agent's workspace, or no file, opens nothing and shows a notice
+    /// saying so.
+    fn open_resolved(&mut self, path: &str, line: Option<usize>) {
+        let Some(file) = self.workspace_file(path) else {
             self.notifications.show(Some((
-                format!("No file {} in this agent's workspace", target.path),
+                format!("No file {path} in this agent's workspace"),
                 NotificationType::Warning,
             )));
             return;
         };
-        let line = target.line.map(|line| line.saturating_sub(1));
+        let line = line.map(|line| line.saturating_sub(1));
         if is_plan_file(&file) {
             self.open_plan_doc(&file, None);
         } else if self.sandbox.is_remote() {

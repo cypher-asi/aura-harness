@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
+use super::file_links::FileLinkState;
 use super::remote_files::PendingFile;
 use super::{PendingApproval, WorkspaceMove};
 
@@ -43,4 +44,7 @@ pub(crate) struct Pending {
     pub(crate) graph_node: Option<String>,
     /// A file asked of the active agent's machine, shown once read
     pub(crate) file: Option<PendingFile>,
+    /// File links looked up past their plain reading: the list of files,
+    /// a link waiting on it and the files a menu offers
+    pub(crate) file_link: FileLinkState,
 }
