@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use aura_agent::helpers::is_write_tool;
 use aura_agent::AgentLoopEvent;
 use aura_agent_kernel::PolicyConfig;
 use aura_agent_subagent::{
@@ -10,18 +11,20 @@ use aura_agent_subagent::{
     SubagentDerivation, SubagentSpec,
 };
 use aura_core_types::{
-    AgentId, AgentPermissions, AgentToolPermissions, SpawnMode, SubagentDispatchRequest,
+    AgentId, AgentMode, AgentPermissions, AgentToolPermissions, SpawnMode, SubagentDispatchRequest,
     SubagentKindSpec, SubagentResult,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
+use tracing::{info, warn};
 
 use crate::agents::inbox::MessageKind;
 use crate::agents::setup;
+use crate::agents::write_claims::{Claim, Scope};
 
 use super::outcome::cancelled;
 use super::spawn::{ChildPlan, ParentSnapshot};
-use super::{AgentEnv, HostInner, ThreadChoice};
+use super::{AgentEnv, Envelope, HostInner, ThreadChoice};
 
 /// A validated `task` request, ready to create its child.
 struct TaskPlan {
@@ -61,6 +64,7 @@ impl HostInner {
             Err(reason) => return SubagentResult::rejected(reason),
         };
         let child_id = plan.child_id;
+        let claim = self.queue_claim(&request, &plan, &parent_entry.env);
         if let Err(err) = self
             .create_child(
                 plan,
@@ -72,7 +76,59 @@ impl HostInner {
         {
             return SubagentResult::rejected(format!("spawn failed: {err}"));
         }
-        self.start_task(request, child_id, events, cancel).await
+        let start = TaskStart {
+            child_id,
+            claim,
+            events,
+            cancel,
+        };
+        self.start_task(request, start).await
+    }
+
+    /// The claim a `task` child planned as `plan` queues on the
+    /// workspace its tree shares (`env`): the paths the call names, else
+    /// all of it. None when the child changes no files, the tree's agents
+    /// each get their own directory, or an ancestor already holds a claim
+    /// (the child works inside it while its caller waits).
+    fn queue_claim(
+        &self,
+        request: &SubagentDispatchRequest,
+        plan: &ChildPlan,
+        env: &AgentEnv,
+    ) -> Option<Claim> {
+        let Some((workspace, true)) = &env.workspace else {
+            return None;
+        };
+        if !changes_files(plan) {
+            return None;
+        }
+        let mut ancestors = vec![request.parent_agent_id];
+        ancestors.extend(&request.parent_chain);
+        if self.write_claims.held_by_any(&ancestors) {
+            return None;
+        }
+        let scope = Scope::of(&request.paths);
+        Some(
+            self.write_claims
+                .queue(workspace.clone(), plan.child_id, &plan.name, scope),
+        )
+    }
+
+    /// Wait until `claim` is held; `false` when `stop` or `cancel` ends
+    /// the wait first.
+    async fn hold(claim: &Claim, stop: &CancellationToken, cancel: &CancellationToken) -> bool {
+        loop {
+            let Err(mut busy) = claim.take() else {
+                return true;
+            };
+            info!(holder = %busy.holder, whole = busy.whole, "a task child waits for its files");
+            tokio::select! {
+                biased;
+                () = stop.cancelled() => return false,
+                () = cancel.cancelled() => return false,
+                _ = busy.released.changed() => {}
+            }
+        }
     }
 
     /// Check a `task` request against the host and its parent, and plan
@@ -141,15 +197,20 @@ impl HostInner {
         Ok((spec, manifest))
     }
 
-    /// Give a created `task` child its prompt: return at once when the
-    /// request is detached, otherwise wait for the child's result.
+    /// Give a created `task` child its prompt once it holds its claim:
+    /// return at once when the request is detached, otherwise wait for
+    /// the child's result.
     async fn start_task(
         self: &Arc<Self>,
         request: SubagentDispatchRequest,
-        child_id: AgentId,
-        events: Option<mpsc::Sender<AgentLoopEvent>>,
-        cancel: Option<CancellationToken>,
+        start: TaskStart,
     ) -> SubagentResult {
+        let TaskStart {
+            child_id,
+            claim,
+            events,
+            cancel,
+        } = start;
         let parent = request.parent_agent_id;
         let detached = matches!(request.spawn_mode, Some(SpawnMode::Detached));
         let mut envelope = self.envelope(
@@ -160,9 +221,19 @@ impl HostInner {
             ThreadChoice::New,
         );
         envelope.events = events;
+        envelope.claim = claim;
         if detached {
-            if let Err(err) = self.enqueue(child_id, envelope) {
-                return SubagentResult::rejected(err);
+            if envelope.claim.is_none() {
+                if let Err(err) = self.enqueue(child_id, envelope) {
+                    return SubagentResult::rejected(err);
+                }
+            } else {
+                let host = Arc::clone(self);
+                tokio::spawn(async move {
+                    if let Err(err) = host.enqueue_when_held(child_id, envelope, None).await {
+                        warn!(child = %child_id, %err, "could not start a background task");
+                    }
+                });
             }
             return SubagentResult::completed(
                 child_id,
@@ -175,12 +246,62 @@ impl HostInner {
 
         let (tx, rx) = oneshot::channel();
         envelope.waiter = Some(tx);
-        envelope.cancel = cancel;
-        if let Err(err) = self.enqueue(child_id, envelope) {
-            return SubagentResult::rejected(err);
+        envelope.cancel.clone_from(&cancel);
+        match self.enqueue_when_held(child_id, envelope, cancel).await {
+            Ok(true) => rx.await.unwrap_or_else(|_| cancelled(child_id)),
+            Ok(false) => cancelled(child_id),
+            Err(err) => SubagentResult::rejected(err),
         }
-        rx.await.unwrap_or_else(|_| cancelled(child_id))
     }
+
+    /// Queue `envelope` for the `task` child `child_id` once the claim it
+    /// carries is held. `Ok(false)` when the child was stopped, or
+    /// `cancel` cancelled, before then: the child is removed unrun.
+    async fn enqueue_when_held(
+        self: &Arc<Self>,
+        child_id: AgentId,
+        envelope: Envelope,
+        cancel: Option<CancellationToken>,
+    ) -> Result<bool, String> {
+        let Some(claim) = &envelope.claim else {
+            return self.enqueue(child_id, envelope).map(|()| true);
+        };
+        let stop = self.agents.lock().get(&child_id).map(|e| e.stop.clone());
+        let Some(stop) = stop else {
+            return Ok(false);
+        };
+        let held = Self::hold(claim, &stop, &cancel.unwrap_or_default()).await;
+        if !held || stop.is_cancelled() {
+            drop(envelope);
+            self.retire_if_done(child_id);
+            return Ok(false);
+        }
+        match self.enqueue(child_id, envelope) {
+            Ok(()) => Ok(true),
+            Err(_) if stop.is_cancelled() => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+}
+
+/// What starting a created `task` child takes besides its request.
+struct TaskStart {
+    child_id: AgentId,
+    /// Its queued claim on the workspace, when it changes files there
+    claim: Option<Claim>,
+    events: Option<mpsc::Sender<AgentLoopEvent>>,
+    cancel: Option<CancellationToken>,
+}
+
+/// Whether the `task` child planned as `plan` may change files: its kind
+/// is not read-only, its mode lets it write, and it has a write tool.
+fn changes_files(plan: &ChildPlan) -> bool {
+    plan.kind.as_ref().is_some_and(|kind| !kind.readonly)
+        && plan.mode == AgentMode::Agent
+        && plan
+            .allowed_tools
+            .as_ref()
+            .is_some_and(|tools| tools.iter().any(|tool| is_write_tool(tool)))
 }
 
 /// The spec's reasoning effort, if it names one. `Err` is the reason

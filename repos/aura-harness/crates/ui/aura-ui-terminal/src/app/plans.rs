@@ -164,6 +164,7 @@ mod tests {
                     state,
                     assignee: None,
                     task: None,
+                    ready: false,
                     proof: None,
                 })
                 .collect(),

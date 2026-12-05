@@ -13,6 +13,7 @@ fn item(content: &str, assignee: Option<&str>) -> TodoView {
         state: TodoState::Pending,
         assignee: assignee.map(str::to_string),
         task: None,
+        ready: false,
         proof: None,
     }
 }

@@ -404,6 +404,7 @@ fn agent_working() {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: None,
     };
     h.apply([

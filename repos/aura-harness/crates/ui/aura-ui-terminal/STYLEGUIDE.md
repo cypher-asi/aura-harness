@@ -1173,7 +1173,11 @@ under a fold arrow, then the timeline, newest first.
   `You`), the agent or coordinator, and any member's post. A group runs
   on while the author stays the same with no quiet over 10 minutes;
   notices never head or break one (**Message row** in
-  `docs/design-system.md`).
+  `docs/design-system.md`). The box is to hold the member's **rule
+  trace** once it is built: the pooled 4 by 4 grid as `▀` half blocks,
+  the upper pixel the foreground and the lower the background, in the
+  chat's grays (`docs/generative-avatars.md`). Until then it stays
+  empty.
 
 ```text
 │  ╭──╮  You 12:58 PM                                │

@@ -20,7 +20,7 @@ use crate::scheduler::ScheduleOverrides;
 use super::outcome::{
     cancelled, ended, failed, observe_end, observe_start, reply_text, RELAY_DRAIN,
 };
-use super::{Body, Envelope, HostInner, RunSetup, ThreadChoice};
+use super::{Body, Claim, Envelope, HostInner, RunSetup, ThreadChoice};
 
 impl HostInner {
     /// Start the next queued turn if the agent is free to run one.
@@ -98,6 +98,7 @@ impl HostInner {
             stop: &stop,
         };
         let (result, messages) = self.observed_execute(&hosted, input).await;
+        drop(handles.claim);
         let replier = self.record_turn_end(agent_id, &result, messages);
         match handles.waiter {
             Some(waiter) => self.answer_waiter(agent_id, answer, waiter, result),
@@ -221,7 +222,7 @@ impl HostInner {
 
     /// Remove a `task` child, and everything it started, once it has
     /// nothing left to do. Returns whether it was removed.
-    fn retire_if_done(&self, agent_id: AgentId) -> bool {
+    pub(super) fn retire_if_done(&self, agent_id: AgentId) -> bool {
         let dropped = {
             let mut agents = self.agents.lock();
             let done = agents.get(&agent_id).is_some_and(|entry| {
@@ -324,6 +325,7 @@ struct TurnHandles {
     waiter: Option<oneshot::Sender<SubagentResult>>,
     events: Option<mpsc::Sender<AgentLoopEvent>>,
     cancel: Option<CancellationToken>,
+    claim: Option<Claim>,
 }
 
 impl TurnAnswer {
@@ -338,6 +340,7 @@ impl TurnAnswer {
             waiter,
             events,
             cancel,
+            claim,
             ..
         } = envelope;
         let answer = Self {
@@ -351,6 +354,7 @@ impl TurnAnswer {
             waiter,
             events,
             cancel,
+            claim,
         };
         (answer, handles)
     }
