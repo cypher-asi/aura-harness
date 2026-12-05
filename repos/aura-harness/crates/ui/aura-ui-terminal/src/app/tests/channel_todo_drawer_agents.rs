@@ -170,3 +170,31 @@ fn test_the_drawers_controls_open_no_agent() {
     assert_eq!(app.active_agent_id(), "co");
     assert!(app.member_chat().is_none());
 }
+
+/// The desktop asks for a frame only when a move changed how the screen
+/// looks, so a move that lights another item, or none, must say so; one
+/// that stays on the item lit must not.
+#[test]
+fn test_a_move_that_changes_the_lit_item_asks_for_a_redraw() {
+    let todos = vec![
+        item("Review the parser", Some("RE36")),
+        item("Fix the build", Some("RE37")),
+    ];
+    let (_dir, mut app, _rx) = channel_with_todos("co", todos);
+    let first = cell_below(&mut app, "Review the parser", 0);
+    let second = cell_below(&mut app, "Fix the build", 0);
+    let moved = |app: &mut App, (column, row): (u16, u16)| {
+        app.handle_mouse(mouse(MouseEventKind::Moved, column, row))
+    };
+
+    assert!(moved(&mut app, first), "onto the first item");
+    assert_eq!(app.todo_hovered_item(), Some(0));
+    assert!(
+        !moved(&mut app, (first.0 + 1, first.1)),
+        "along the same item"
+    );
+    assert!(moved(&mut app, second), "on to the second item");
+    assert_eq!(app.todo_hovered_item(), Some(1));
+    assert!(moved(&mut app, (0, 0)), "off the drawer");
+    assert_eq!(app.todo_hovered_item(), None);
+}
