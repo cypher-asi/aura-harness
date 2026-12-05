@@ -47,6 +47,8 @@ pub(crate) struct AgentView {
     processing_since: Option<Instant>,
     scroll: ChatPlace,
     group_open: HashMap<u64, bool>,
+    /// Its plan cards the user opened or folded, as `ChatView::plan_open`
+    plan_open: HashMap<u64, bool>,
     chat_lines: ChatLineCache,
     pending_approvals: VecDeque<PendingApproval>,
     hud: Hud,
@@ -85,6 +87,7 @@ impl Default for AgentView {
             processing_since: None,
             scroll: ChatPlace::default(),
             group_open: HashMap::new(),
+            plan_open: HashMap::new(),
             chat_lines: ChatLineCache::default(),
             pending_approvals: VecDeque::new(),
             hud: Hud::default(),
@@ -164,6 +167,7 @@ impl App {
         mem::swap(&mut self.ticks.processing_since, &mut view.processing_since);
         view.scroll = self.replace_chat_place(view.scroll);
         mem::swap(&mut self.chat.group_open, &mut view.group_open);
+        mem::swap(&mut self.chat.plan_open, &mut view.plan_open);
         mem::swap(&mut self.chat.chat_lines, &mut view.chat_lines);
         mem::swap(&mut self.pending.approvals, &mut view.pending_approvals);
         mem::swap(&mut self.hud, &mut view.hud);

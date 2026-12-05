@@ -143,6 +143,9 @@ impl App {
                 };
                 message.show_more(section);
             }
+            ToggleTarget::Plan(id) if self.on_plan_fold(column) => {
+                return self.toggle_plan_card(id)
+            }
             ToggleTarget::Plan(id) => return self.open_plan_card(id),
         }
         true
