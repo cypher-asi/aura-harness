@@ -37,6 +37,8 @@ which re-exports the rest.
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. |
 | `FoldMotion` | `FOLD` eased by `fold_progress`, from the instant it starts | The one fold motion every collapsible runs on: `starting(now)`, `progress`, `running`, `between(from, to, now)`. The desktop's chevron turn, list fold (`shell/pointer/turn.rs`) and native chat fold (`chat/fold.rs`) each hold one. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
+| `JUMP_FLASH` | 2 × `FOLD` (300 ms) | How long the message a HISTORY jump lands on flashes: the accent behind it with its text in dark ink (the `text_selection` colours), images left in theirs. A click while it flashes starts it over. A terminal shows it whole and clears it after this long. |
+| `jump_flash_strength(since)` | 1 for one `FOLD`, then `1 - fold_progress` down to 0 at `JUMP_FLASH` | How strong the flash is. The desktop fades the band's alpha and the glyphs' ink by it (`chat/paint/marks.rs`), through `ChatFlash::strength`. |
 
 | Color role | Theme field | Used for |
 |---|---|---|

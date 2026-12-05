@@ -438,9 +438,12 @@ the reason is given.
     blocks below the anchor are shorter in pixels than in rows, the chat
     sits on its end rather than leave a gap. Neither end keeps a blank
     band: the first block starts on the body's top, the last ends on its
-    bottom. A jump lights its block
-    with an accent band under its text while `App::chat_flash` lasts
-    (`HostedChat::flash`). The grid's row that slides in under the body
+    bottom. A jump flashes its block while `App::chat_flash` lasts
+    (`HostedChat::flash`, a `ChatFlash`, for `design::JUMP_FLASH`): the
+    accent across its text column over the block's fills and under its
+    text, the glyphs on it inked in the selected text's colour, both
+    faded by `ChatFlash::strength` (`design::jump_flash_strength`).
+    Images and color glyphs keep their colors. The grid's row that slides in under the body
     is not drawn while the window draws the chat.
 15. **Pointer and thumbnails (phase 6).** Painting a block notes where
     its text, copy buttons, step rows and attachments went

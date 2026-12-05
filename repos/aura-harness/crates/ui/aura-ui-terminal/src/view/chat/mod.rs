@@ -270,8 +270,8 @@ pub struct HostedChat {
     pub held: bool,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
-    /// The block a jump from HISTORY just landed on, lit while it flashes
-    pub flash: Option<u64>,
+    /// The block a jump from HISTORY just landed on, while it flashes
+    pub flash: Option<ChatFlash>,
     /// The code block whose copy button shows it copied, for
     /// `design::COPIED_FLASH` after the click: its block and the element
     /// in it
@@ -279,6 +279,25 @@ pub struct HostedChat {
     /// The row copy button that shows it copied, for
     /// `design::COPIED_FLASH` after the click
     pub copied_row: Option<RowCopied>,
+}
+
+/// The block a jump landed on, flashing in the accent for
+/// `design::JUMP_FLASH` from when it landed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatFlash {
+    /// The block's id
+    pub block: u64,
+    /// When the jump landed on it
+    pub started: std::time::Instant,
+}
+
+impl ChatFlash {
+    /// How strong the flash is at `now`, 1 to 0
+    /// (`design::jump_flash_strength`).
+    #[must_use]
+    pub fn strength(self, now: std::time::Instant) -> f32 {
+        crate::design::jump_flash_strength(now.saturating_duration_since(self.started))
+    }
 }
 
 /// Where the chat is scrolled to: a block and a distance into it.

@@ -3,9 +3,11 @@
 //!
 //! A jump is asked for by the block's key ([`App::request_chat_jump`]).
 //! The next frame that has the block laid out scrolls the chat so it
-//! starts a row below the top, as far back as it is, and lights its rows
-//! for [`FLASH`] ([`App::land_chat_jump`]). A jump whose block isn't in
-//! the chat (still loading) waits up to [`JUMP_WAIT`], then is dropped.
+//! starts a row below the top, as far back as it is, and flashes it in
+//! the accent for [`JUMP_FLASH`] ([`App::land_chat_jump`]). Asking for a
+//! jump again drops a flash still running, so a repeat click flashes the
+//! block afresh. A jump whose block isn't in the chat (still loading)
+//! waits up to [`JUMP_WAIT`], then is dropped.
 //!
 //! A message the user typed to a channel's coordinator is asked for by
 //! its text's key and when it was sent ([`App::request_chat_jump_to_typed`]):
@@ -14,12 +16,12 @@
 //! take a moment to load.
 
 use super::{App, ChatTab};
+use crate::design::JUMP_FLASH;
+use crate::view::chat::ChatFlash;
 use std::time::{Duration, Instant};
 
 /// How long a jump waits for its block to be in the chat.
 pub(crate) const JUMP_WAIT: Duration = Duration::from_secs(3);
-/// How long a block the chat jumped to stays lit.
-pub(crate) const FLASH: Duration = Duration::from_millis(1_200);
 
 /// A jump to a message the user typed, waiting for its block: its text's
 /// key, when it was sent, the chat it is in, and when it was asked.
@@ -38,7 +40,7 @@ pub(crate) struct ChatJump {
     /// The block to jump to, and when that was asked
     pending: Option<(u64, Instant)>,
     /// The block jumped to, and when it was reached
-    flash: Option<(u64, Instant)>,
+    flash: Option<ChatFlash>,
     /// A typed message to jump to once its block is known
     typed: Option<TypedJump>,
 }
@@ -51,6 +53,7 @@ impl App {
             self.show_chat_tab(ChatTab::Chat);
         }
         self.chat.jump.typed = None;
+        self.chat.jump.flash = None;
         self.chat.jump.pending = Some((key, Instant::now()));
         self.request_redraw();
     }
@@ -74,6 +77,7 @@ impl App {
             self.show_chat_tab(ChatTab::Chat);
         }
         self.chat.jump.pending = None;
+        self.chat.jump.flash = None;
         self.chat.jump.typed = Some(TypedJump {
             key,
             at_ms,
@@ -124,18 +128,35 @@ impl App {
         // The chat's length as of this offset, so the next fit keeps it.
         self.chat.line_count = total;
         self.chat.jump.pending = None;
-        self.chat.jump.flash = Some((key, Instant::now()));
+        self.chat.jump.flash = Some(ChatFlash {
+            block: key,
+            started: Instant::now(),
+        });
         self.drop_sent_hold();
     }
 
-    /// The block lit after a jump, while it is.
+    /// The block flashing after a jump, while it is.
     #[must_use]
-    pub(crate) fn chat_flash(&self) -> Option<u64> {
+    pub(crate) fn chat_flash(&self) -> Option<ChatFlash> {
+        self.chat_flash_at(Instant::now())
+    }
+
+    /// The block flashing after a jump at `now`, while it is.
+    #[must_use]
+    pub(crate) fn chat_flash_at(&self, now: Instant) -> Option<ChatFlash> {
         self.chat
             .jump
             .flash
-            .filter(|(_, at)| at.elapsed() < FLASH)
-            .map(|(key, _)| key)
+            .filter(|flash| now.saturating_duration_since(flash.started) < JUMP_FLASH)
+    }
+
+    /// Start the flash of a landed jump `ago` earlier, for tests that
+    /// age it.
+    #[doc(hidden)]
+    pub fn age_chat_flash(&mut self, ago: Duration) {
+        if let Some(flash) = self.chat.jump.flash.as_mut() {
+            flash.started = flash.started.checked_sub(ago).unwrap_or(flash.started);
+        }
     }
 
     /// Whether a jump waits or a block is lit: the chat redraws each tick.
@@ -156,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn a_landed_jump_lights_its_block_until_the_flash_ends() {
+    fn a_landed_jump_flashes_its_block_until_jump_flash_ends() {
         let mut app = App::new();
         app.request_chat_jump(7);
         assert_eq!(app.pending_chat_jump(), Some(7));
@@ -165,11 +186,35 @@ mod tests {
         // above the block.
         assert_eq!(app.scroll_offset, 41);
         assert_eq!(app.pending_chat_jump(), None);
-        assert_eq!(app.chat_flash(), Some(7));
+        let flash = app.chat_flash().expect("lit");
+        assert_eq!(flash.block, 7);
+        let start = flash.started;
+        assert!((flash.strength(start) - 1.0).abs() < f32::EPSILON);
         assert!(app.chat_jumping(), "the chat redraws while lit");
-        app.chat.jump.flash = Some((7, ago(FLASH + Duration::from_millis(1))));
+        assert!(app.chat_flash_at(start + JUMP_FLASH / 2).is_some());
+        assert_eq!(app.chat_flash_at(start + JUMP_FLASH), None);
+        app.age_chat_flash(JUMP_FLASH);
         assert_eq!(app.chat_flash(), None);
-        assert!(!app.chat_jumping());
+        assert!(!app.chat_jumping(), "it clears on its own");
+    }
+
+    #[test]
+    fn a_repeat_jump_to_the_same_block_flashes_it_afresh() {
+        let mut app = App::new();
+        app.request_chat_jump(7);
+        app.land_chat_jump(7, 40, (100, 20));
+        app.age_chat_flash(JUMP_FLASH * 3 / 4);
+        let now = Instant::now();
+        let fading = app.chat_flash_at(now).expect("still lit");
+        assert!(fading.strength(now) < 1.0, "fading part way");
+
+        app.request_chat_jump(7);
+        assert_eq!(app.chat_flash(), None, "the old flash is dropped");
+        app.land_chat_jump(7, 40, (100, 20));
+        let again = app.chat_flash().expect("lit again");
+        assert_eq!(again.block, 7);
+        assert!((again.strength(again.started) - 1.0).abs() < f32::EPSILON);
+        assert!(again.started > fading.started);
     }
 
     #[test]

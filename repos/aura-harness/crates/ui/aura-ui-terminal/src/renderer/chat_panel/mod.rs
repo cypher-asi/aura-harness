@@ -4,6 +4,7 @@
 mod avatars;
 mod below;
 mod copies;
+mod jump_light;
 mod links;
 mod live_tail;
 mod prose;

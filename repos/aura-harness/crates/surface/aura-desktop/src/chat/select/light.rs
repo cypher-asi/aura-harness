@@ -75,6 +75,13 @@ pub fn light(
 /// is on a shade when its centre is; its coverage (alpha) is kept. Color
 /// glyphs (emoji, images) keep their own colors.
 pub fn ink_selected(over: &mut [Quad], shades: &[Quad], ink: [u8; 4]) {
+    ink_toward(over, shades, (ink, 1.0));
+}
+
+/// [`ink_selected`] part way: the glyphs on `shades` move from their own
+/// color toward `ink` by `amount`, 0 to 1, as a fading jump flash takes
+/// them.
+pub fn ink_toward(over: &mut [Quad], shades: &[Quad], (ink, amount): ([u8; 4], f32)) {
     let Some(bounds) = shades.iter().map(edges).reduce(|a, b| {
         [
             a[0].min(b[0]),
@@ -87,11 +94,18 @@ pub fn ink_selected(over: &mut [Quad], shades: &[Quad], ink: [u8; 4]) {
     };
     let inside =
         |[x0, y0, x1, y1]: [i64; 4], (x, y): (i64, i64)| x0 <= x && x < x1 && y0 <= y && y < y1;
+    let amount = amount.clamp(0.0, 1.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let mix = |from: u8, to: u8| {
+        let (from, to) = (f32::from(from), f32::from(to));
+        (from + (to - from) * amount).round().clamp(0.0, 255.0) as u8
+    };
     for glyph in over.iter_mut().filter(|quad| quad.fill == Fill::Mask) {
         let [x0, y0, x1, y1] = edges(glyph);
         let centre = ((x0 + x1) / 2, (y0 + y1) / 2);
         if inside(bounds, centre) && shades.iter().any(|shade| inside(edges(shade), centre)) {
-            glyph.color = [ink[0], ink[1], ink[2], glyph.color[3]];
+            let [r, g, b, a] = glyph.color;
+            glyph.color = [mix(r, ink[0]), mix(g, ink[1]), mix(b, ink[2]), a];
         }
     }
 }
