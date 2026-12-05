@@ -293,6 +293,7 @@ async fn a_queued_assignment_edited_with_its_marker_kept_survives_a_restart() {
         agent_id: member.to_hex(),
         id: only_queued_id(&state, member),
         text: edited.clone(),
+        attachments: Vec::new(),
     };
     handle_ui_event(&mut state, edit, &links).await;
     assert!(notices.try_recv().is_err(), "nobody is told");

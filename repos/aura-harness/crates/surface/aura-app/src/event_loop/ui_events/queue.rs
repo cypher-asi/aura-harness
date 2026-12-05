@@ -4,8 +4,9 @@ use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::delivery::send_queued_now;
 use crate::event_loop::inbox::{self, REMOVED_BY_USER};
 use crate::event_loop::turns::Work;
-use crate::event_loop::{hud, queue, LoopState};
+use crate::event_loop::{hud, queue, uploads, LoopState};
 use aura_core_types::AgentId;
+use aura_ui::events::Attachment;
 use aura_ui::{UiCommand, UiEvent};
 use tracing::debug;
 
@@ -24,9 +25,14 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             let agent_id = state.agent_or_active(&agent_id);
             remove(state, agent_id, id).await;
         }
-        UiEvent::EditQueued { agent_id, id, text } => {
+        UiEvent::EditQueued {
+            agent_id,
+            id,
+            text,
+            attachments,
+        } => {
             let agent_id = state.agent_or_active(&agent_id);
-            edit(state, agent_id, id, text).await;
+            edit(state, agent_id, id, (text, attachments)).await;
         }
         UiEvent::MoveQueued { agent_id, id, to } => {
             let agent_id = state.agent_or_active(&agent_id);
@@ -58,12 +64,20 @@ async fn remove(state: &mut LoopState<'_>, agent_id: AgentId, id: u64) {
     hud::send_queued(state, agent_id).await;
 }
 
-/// Give queued message `id` of `agent_id` the text `text`. An edit that
-/// drops a request's marker drops the request, as a removal does.
-async fn edit(state: &mut LoopState<'_>, agent_id: AgentId, id: u64, text: String) {
+/// Give queued message `id` of `agent_id` the text `text` and the
+/// `attachments` added in the edit, staged first as a sent message's are.
+/// An edit that drops a request's marker drops the request, as a removal
+/// does.
+async fn edit(
+    state: &mut LoopState<'_>,
+    agent_id: AgentId,
+    id: u64,
+    (text, attachments): (String, Vec<Attachment>),
+) {
     let before = state.queued.text_of(agent_id, id).unwrap_or_default();
     let after = text.clone();
-    let outcome = state.queued.edit(agent_id, id, text);
+    let added = uploads::stage(state, agent_id, &attachments).await;
+    let outcome = state.queued.edit(agent_id, id, (text, added));
     if outcome == queue::EditOutcome::Applied {
         inbox::settle_dropped(&state.hub, agent_id, (&before, &after), EDITED_BY_USER);
     } else {

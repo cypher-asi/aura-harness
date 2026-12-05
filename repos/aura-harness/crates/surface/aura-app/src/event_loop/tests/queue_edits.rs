@@ -168,6 +168,7 @@ async fn editing_or_sending_now_a_gone_entry_warns_the_agents_ui() {
         agent_id: first.to_hex(),
         id: 9_999,
         text: "x".to_string(),
+        attachments: Vec::new(),
     };
     handle_ui_event(&mut state, edit, &links).await;
     assert_eq!(
@@ -239,6 +240,7 @@ async fn edit_queued_changes_a_message_and_leaves_commands_alone() {
         agent_id: first.to_hex(),
         id,
         text: "fixed".to_string(),
+        attachments: Vec::new(),
     };
     handle_ui_event(&mut state, edit, &links).await;
     let id = id_of(&state, first, "! true");
@@ -246,6 +248,7 @@ async fn edit_queued_changes_a_message_and_leaves_commands_alone() {
         agent_id: first.to_hex(),
         id,
         text: "rm -rf /".to_string(),
+        attachments: Vec::new(),
     };
     handle_ui_event(&mut state, edit, &links).await;
     assert_eq!(queue_texts(&state, first), ["fixed", "! true"]);

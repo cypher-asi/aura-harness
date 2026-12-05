@@ -114,6 +114,8 @@ pub enum UiEvent {
         id: u64,
         /// The message's new text
         text: String,
+        /// Images and files attached in the edit, each chipped in `text`
+        attachments: Vec<Attachment>,
     },
 
     /// User moved a queued entry to another place in the queue

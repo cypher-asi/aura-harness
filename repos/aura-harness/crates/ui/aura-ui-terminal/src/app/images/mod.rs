@@ -12,7 +12,9 @@ use crate::clipboard::Clipboard;
 use crate::events::{Attachment, AttachmentKind};
 use aura_core_types::attachments::format_size;
 use paths::pasted_image_path;
-pub(crate) use sent::{file_captions, sent_views, with_attachment_views, QueuedAttachments};
+pub(crate) use sent::{
+    caption_of, file_captions, sent_views, with_attachment_views, QueuedAttachments,
+};
 use std::sync::Arc;
 
 /// Largest image accepted, in bytes: 3.75 MiB is 5 MiB once
@@ -56,20 +58,22 @@ impl App {
             .count()
     }
 
-    /// Images and files whose chip is still in the input.
+    /// Images and files whose chip is still in the input, those a queued
+    /// message being edited carries included.
     #[must_use]
     pub fn attached_count(&self) -> usize {
-        self.input
-            .images
-            .iter()
+        let waiting = (self.input.images.iter())
             .filter(|p| self.input.text.contains(&p.chip()))
-            .count()
+            .count();
+        waiting + self.kept_attachments().len()
     }
 
-    /// Forget images whose chip was deleted from the input.
+    /// Forget images whose chip was deleted from the input, and the
+    /// attachments of a queued message being edited likewise.
     fn prune_images(&mut self) {
         let input = &self.input.text;
         self.input.images.retain(|p| input.contains(&p.chip()));
+        self.prune_kept();
     }
 
     /// The attachments to send with `text`, and the images' previews for
@@ -90,12 +94,13 @@ impl App {
     /// labels, for the thumbnails above it.
     #[must_use]
     pub(crate) fn pending_previews(&self) -> Vec<(usize, Arc<ImagePreview>)> {
-        self.input
-            .images
-            .iter()
+        let kept = (self.kept_attachments().iter())
+            .filter(|kept| kept.kind == AttachmentKind::Image)
+            .filter_map(|kept| Some((kept.label, Arc::clone(kept.preview.as_ref()?))));
+        let waiting = (self.input.images.iter())
             .filter(|p| p.is_image() && self.input.text.contains(&p.chip()))
-            .filter_map(|p| Some((p.label, Arc::clone(p.preview.as_ref()?))))
-            .collect()
+            .filter_map(|p| Some((p.label, Arc::clone(p.preview.as_ref()?))));
+        kept.chain(waiting).collect()
     }
 
     /// The chat thumbnail at a screen cell, using the last frame.

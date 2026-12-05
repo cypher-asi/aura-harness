@@ -1,9 +1,13 @@
 //! Editing a queued message in the input, and keeping its image previews
 //! under the text that will run.
 
+use super::kept::{kept_of, KeptAttachment};
 use super::{Draft, PendingRename, QueueEdit, MAX_PENDING_RENAMES};
+use crate::app::image_preview::ImagePreview;
+use crate::app::images::{sent_views, QueuedAttachments};
 use crate::app::{App, NotificationType};
-use crate::events::UiEvent;
+use crate::events::{Attachment, UiEvent};
+use std::sync::Arc;
 
 impl App {
     /// Load the text of queued message `id` into the input for editing,
@@ -21,8 +25,11 @@ impl App {
         }
         let text = item.text.clone();
         self.cancel_queue_edit();
+        let key = self.queued_previews_key(id, &text);
+        let queued = self.chat.queued_images.iter().find(|q| q.text == key);
+        let kept = kept_of(&text, queued);
         let draft = self.take_draft(text);
-        self.queue_panel.editing = Some(QueueEdit { id, draft });
+        self.queue_panel.editing = Some(QueueEdit { id, draft, kept });
         self.queue_panel.selected = None;
         self.input.slash_dismissed = true;
     }
@@ -82,7 +89,7 @@ impl App {
         let Some(edit) = self.queue_panel.editing.take() else {
             return;
         };
-        let Some(item) = self.hud.queue.iter_mut().find(|item| item.id == edit.id) else {
+        if !self.queue().iter().any(|item| item.id == edit.id) {
             self.queue_panel.parked = Some(edit.draft);
             self.notifications.show(Some((
                 "That message already left the queue; Enter sends this as a new one, \
@@ -93,14 +100,65 @@ impl App {
             return;
         };
         let text = std::mem::take(&mut self.input.text);
-        let old = std::mem::replace(&mut item.text, text.clone());
-        self.note_queued_rename(edit.id, old, &text);
+        let (attachments, previews) = self.take_images(&text);
+        if let Some(item) = self.hud.queue.iter_mut().find(|item| item.id == edit.id) {
+            let old = std::mem::replace(&mut item.text, text.clone());
+            self.note_queued_rename(edit.id, old, &text);
+        }
+        let added = (&attachments[..], previews);
+        self.keep_edited_attachments(edit.id, (&text, &edit.kept), added);
         self.restore_draft(edit.draft);
         self.send_queue_event(UiEvent::EditQueued {
             agent_id: self.active_agent_id.clone(),
             id: edit.id,
             text,
+            attachments,
         });
+    }
+
+    /// The text the previews of queued message `id`, reading `text`, are
+    /// kept under: the text before an edit the event loop has not
+    /// confirmed yet, else `text`.
+    fn queued_previews_key(&self, id: u64, text: &str) -> String {
+        let agent_id = &self.active_agent_id;
+        (self.queue_panel.renames.iter())
+            .find(|r| r.id == id && &r.agent_id == agent_id)
+            .map_or_else(|| text.to_string(), |rename| rename.old.clone())
+    }
+
+    /// What queued message `id` shows once it runs, after an edit to
+    /// `text`: the attachments it `kept` whose chip `text` still names,
+    /// then those `added`, with their previews, still sending.
+    fn keep_edited_attachments(
+        &mut self,
+        id: u64,
+        (text, kept): (&str, &[KeptAttachment]),
+        (added, previews): (&[Attachment], Vec<Arc<ImagePreview>>),
+    ) {
+        let key = self.queued_previews_key(id, text);
+        let views = sent_views(added);
+        let found = (self.chat.queued_images.iter_mut()).find(|queued| queued.text == key);
+        let Some(queued) = found else {
+            // Nothing was kept for it: only what the edit added shows.
+            self.queue_attachments(QueuedAttachments {
+                text: key,
+                previews,
+                views,
+            });
+            return;
+        };
+        queued
+            .views
+            .retain(|view| view.label == 0 || text.contains(&view.kind.chip(view.label)));
+        queued.views.extend(views);
+        let kept = (kept.iter())
+            .filter(|kept| text.contains(&kept.chip()))
+            .filter_map(|kept| kept.preview.clone());
+        let kept: Vec<_> = kept.collect();
+        // Previews the message had with no chip read from its views stay.
+        if !kept.is_empty() || !previews.is_empty() {
+            queued.previews = kept.into_iter().chain(previews).collect();
+        }
     }
 
     /// Remember that entry `id` was edited from `old` to `new`, for when
