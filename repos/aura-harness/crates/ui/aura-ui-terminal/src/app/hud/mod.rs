@@ -36,6 +36,9 @@ pub struct SessionStats {
     pub compactions: u32,
     /// Models the calls went to, first use first
     pub models: Vec<String>,
+    /// When the session started, in Unix milliseconds, once the event
+    /// loop's totals said
+    pub started_ms: Option<u64>,
 }
 
 impl SessionStats {
@@ -63,8 +66,11 @@ impl SessionStats {
     }
 
     /// Take the totals of a session opened or resumed, keeping what is
-    /// known about the model's context window.
+    /// known about the model's context window. Totals of the session
+    /// already shown (the same start) keep its count of compactions; a
+    /// new session's start at none.
     pub fn restore(&mut self, totals: &SessionTotals) {
+        let same_session = totals.started_ms.is_some() && totals.started_ms == self.started_ms;
         *self = Self {
             calls: totals.calls,
             input_tokens: totals.input_tokens,
@@ -76,8 +82,9 @@ impl SessionStats {
             unpriced_calls: totals.unpriced_calls,
             context_tokens: totals.context_tokens,
             context_limit: self.context_limit,
-            compactions: 0,
+            compactions: if same_session { self.compactions } else { 0 },
             models: totals.models.clone(),
+            started_ms: totals.started_ms,
         };
     }
 

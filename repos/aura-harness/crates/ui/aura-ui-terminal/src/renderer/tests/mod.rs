@@ -81,6 +81,7 @@ mod list_padding;
 mod list_rows;
 mod low_disk;
 mod member_card;
+mod member_card_facts;
 mod member_code_column;
 mod member_live_state;
 mod member_rotation;

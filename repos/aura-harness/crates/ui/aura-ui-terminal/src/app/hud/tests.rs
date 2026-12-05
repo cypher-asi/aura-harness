@@ -90,6 +90,30 @@ fn models_are_counted_once_and_kept_on_restore() {
 }
 
 #[test]
+fn restore_keeps_the_start_and_counts_compactions_only_within_one_session() {
+    let mut stats = SessionStats::default();
+    let session = |started_ms| SessionTotals {
+        calls: 2,
+        started_ms,
+        ..SessionTotals::default()
+    };
+    stats.restore(&session(Some(1_000)));
+    assert_eq!(stats.started_ms, Some(1_000));
+    stats.compactions = 2;
+    stats.restore(&session(Some(1_000)));
+    assert_eq!(stats.compactions, 2, "the same session, synced again");
+    stats.restore(&session(Some(2_000)));
+    assert_eq!((stats.started_ms, stats.compactions), (Some(2_000), 0));
+    stats.compactions = 1;
+    stats.restore(&session(None));
+    assert_eq!(
+        (stats.started_ms, stats.compactions),
+        (None, 0),
+        "start unknown"
+    );
+}
+
+#[test]
 fn totals_and_rates() {
     let mut stats = SessionStats::default();
     stats.add(&call(1_000, 0, 9_000, Some(0.05)));

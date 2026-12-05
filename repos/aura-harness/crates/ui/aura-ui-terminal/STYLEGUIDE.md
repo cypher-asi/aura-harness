@@ -784,6 +784,19 @@ member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
 its name and its second row light it without the card.
 
+Its last block is the member's session and workspace, a fact a line,
+the label in `muted` padded to 9 columns and the value in `text`: the
+models its session's calls went to (`Model`, or `Models` for more than
+one), its tokens (`12.4k in · 3.1k out`) and cache (`1.2M read · 84.0k
+write`), written as the status line writes them, its cost as `/cost`
+writes it, how long its session has run (`Session  1h 12m`), and its
+repo and branch from its row. Before the UI knows of a model call the
+usage lines are one muted `No model calls yet`; a cost no call had a
+price for reads `Not priced` in `muted`; with neither repo nor branch
+known one muted `No repo or branch` stands for both, and a value alone
+unknown leaves its line out. The branch is text, not a link: the card
+closes as the pointer leaves the code, so nothing on it can be clicked.
+
 ```text
 ╭──────────────────────────────────────────────╮
 │ RUS433 rust-engineer                         │ ●  rust-engineer  RUS433
@@ -798,6 +811,14 @@ its name and its second row light it without the card.
 │ ☐ Ship it                                    │
 │                                              │
 │ 2 messages queued                            │
+│                                              │
+│ Model    claude-opus-4-1                     │
+│ Tokens   12.4k in · 3.1k out                 │
+│ Cache    1.2M read · 84.0k write             │
+│ Cost     $1.24                               │
+│ Session  1h 12m                              │
+│ Repo     cypher-asi/aura-harness             │
+│ Branch   aura/member-card                    │
 ╰──────────────────────────────────────────────╯
 ```
 
