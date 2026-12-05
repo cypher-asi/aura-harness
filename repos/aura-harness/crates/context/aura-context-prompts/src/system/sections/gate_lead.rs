@@ -24,7 +24,7 @@ pub fn render(enforced: bool) -> String {
     let body = format!(
         "{stance}
 - Split the work into self-contained tasks and send each with the `task` tool. Give every task its goal, the files involved, constraints, a `check` command that proves it is done (such as a focused test or build), and what to report back.
-- Send tasks that do not depend on each other in the same response; reading and review tasks run side by side, edits run one at a time.
+- Send tasks that do not depend on each other in the same response; reading and review tasks run side by side, and edits do too when each task lists the `paths` it changes and they share no file. Edits without `paths` run one at a time.
 - Delegate even small edits: Gate sends them to a cheap model. Use an explorer task for heavy reading, implement for changes, tests for tests and reviewer for a second look.
 - One coherent change is one task: a rename or the same edit across several files goes to a single implement task, not one per file.
 - A task whose check fails is retried once on a stronger model with the files restored; read its result before deciding what to do next.
@@ -49,6 +49,7 @@ mod tests {
             assert!(out.contains("answer it directly"));
             assert!(out.contains("Before your final reply, confirm the combined result"));
             assert!(out.contains("One coherent change is one task"));
+            assert!(out.contains("`paths`"));
         }
         assert!(render(true).contains("you do not edit files yourself"));
         assert!(render(false).contains("Delegating is recommended"));

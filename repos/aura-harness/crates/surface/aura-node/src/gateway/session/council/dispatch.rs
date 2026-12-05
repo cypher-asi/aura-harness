@@ -139,6 +139,7 @@ fn member_request(
         check: None,
         todo_id: None,
         description: None,
+        paths: Vec::new(),
     }
 }
 

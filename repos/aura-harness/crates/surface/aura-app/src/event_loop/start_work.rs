@@ -350,6 +350,7 @@ async fn prepare_turn(
         .hub
         .register_root(agent_id, &session.identity.name, workspace, &config);
     config.initial_todos.clone_from(&session.todos);
+    state.hub.note_todos(agent_id, &session.todos);
     let memories = aura_engine::memory::push_memory_index(
         state.hub.factory.store.as_ref(),
         agent_id,

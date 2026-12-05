@@ -170,6 +170,11 @@ pub struct SubagentDispatchRequest {
     /// list and task record follow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todo_id: Option<String>,
+    /// Files or folders inside the workspace the child changes (globs
+    /// stand for their folder). Write children whose paths share no file
+    /// may run side by side; empty claims the whole workspace.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
     /// A few words naming what the child works on ("Merge queue store
     /// tests"), shown as its title in the agents list. `None` leaves the
     /// host to name it from its prompt.

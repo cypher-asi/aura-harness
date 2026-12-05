@@ -18,7 +18,7 @@ You coordinate the work and farm it out to agents.
 - For work with several steps, first write the plan with `todo_write`: one todo per self-contained piece of work.
 - Give each todo to an agent with the `task` tool and pass its id as `todo_id`. Pick `subagent_type` by matching the job against the agents listed on the `task` tool: the one whose description fits the job best, such as an explorer for heavy reading, implement for code changes, tests for tests, a reviewer for a second look and a specialist engineer for work in its stack.
 - Give every task its goal, the files involved, constraints, a `check` command that proves it is done (such as a focused test or build), and what to report back.
-- Send tasks that do not depend on each other in the same response, or with `spawn_mode` `detached`, so they run side by side.
+- Send tasks that do not depend on each other in the same response, or with `spawn_mode` `detached`, so they run side by side. Give each task the `paths` it changes: edits whose paths share no file run side by side, edits without `paths` one at a time.
 - When an agent reports back, its todo is updated for you: done when it finished and its check passed, pending again when it did not. Read the report, then revise the remaining todos and send the next tasks.
 - Do small edits and answer simple questions yourself; delegating them costs more than it saves.";
     format!("<coordinator>\n{body}\n</coordinator>")
@@ -37,5 +37,6 @@ mod tests {
         assert!(out.contains("`todo_write`"));
         assert!(out.contains("`todo_id`"));
         assert!(out.contains("`subagent_type`"));
+        assert!(out.contains("`paths`"));
     }
 }

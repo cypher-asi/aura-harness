@@ -15,5 +15,6 @@ mod prompts;
 mod skills;
 mod spawn;
 mod support;
+mod write_claims;
 
 pub(in crate::event_loop) use support::{fixture, request, Fixture};

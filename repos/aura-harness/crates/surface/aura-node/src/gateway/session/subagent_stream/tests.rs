@@ -59,6 +59,7 @@ fn request() -> SubagentDispatchRequest {
         check: None,
         todo_id: None,
         description: None,
+        paths: Vec::new(),
     }
 }
 

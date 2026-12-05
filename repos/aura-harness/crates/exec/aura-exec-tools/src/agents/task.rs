@@ -21,6 +21,11 @@ pub const TASK_TOOL_NAME: &str = "task";
 pub const TASK_DESCRIPTION_HELP: &str = "A few words naming what the subagent works on, \
      shown as its title in the agents list, such as `Merge queue store tests` or \
      `Queue tab layout`.";
+/// What the `task` tools' `paths` field asks for.
+pub const TASK_PATHS_HELP: &str = "Files or folders inside the project the subagent changes, \
+     such as `crates/server/**` or `src/app.rs`. Subagents that edit files run side by side \
+     when their paths share no file; without paths (or a todo listing them) one that edits \
+     has the workspace to itself.";
 /// Maximum subagent nesting depth enforced at the tool boundary.
 ///
 /// Kept in lockstep with the authoritative derivation cap
@@ -92,6 +97,10 @@ pub struct TaskInput {
     /// title in the agents list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Optional files or folders the subtask changes, so write subtasks
+    /// that share none can run side by side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
 }
 
 pub struct TaskTool;
@@ -155,8 +164,18 @@ impl TaskTool {
             check: trimmed_non_empty(input.check.as_deref()),
             todo_id: trimmed_non_empty(input.todo_id.as_deref()),
             description: trimmed_non_empty(input.description.as_deref()),
+            paths: listed_paths(input.paths.as_deref()),
         })
     }
+}
+
+/// `paths` trimmed, without the blank ones.
+fn listed_paths(paths: Option<&[String]>) -> Vec<String> {
+    paths
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|path| trimmed_non_empty(Some(path)))
+        .collect()
 }
 
 /// Reject an empty `subagent_type` or `prompt`, and a call already at
@@ -313,6 +332,11 @@ fn dispatch_properties() -> serde_json::Map<String, serde_json::Value> {
         "todo_id": {
             "type": "string",
             "description": "Optional id of the caller's todo the subtask does; it is marked done when the subagent finishes."
+        },
+        "paths": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": TASK_PATHS_HELP
         }
     }))
 }

@@ -242,6 +242,7 @@ fn task_request(root: AgentId, prompt: &str) -> SubagentDispatchRequest {
         check: None,
         todo_id: None,
         description: None,
+        paths: Vec::new(),
     }
 }
 

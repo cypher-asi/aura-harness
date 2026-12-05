@@ -201,6 +201,10 @@ async fn channel_prompt_tells_a_member_how_members_work_together() {
         "{prompt}"
     );
     assert!(prompt.contains("whether to hand parts of it to subagents with `task`"));
+    assert!(
+        prompt.contains("each `task` with its `todo_id` and `paths`, so they run side by side"),
+        "{prompt}"
+    );
     assert!(prompt.contains("with `send_to_agent`, by code, only what it alone knows"));
     assert!(prompt.contains(&format!("or ask {lead} to assign it.")));
     assert!(prompt.contains(&format!("Keep {lead} to results, blockers and decisions.")));

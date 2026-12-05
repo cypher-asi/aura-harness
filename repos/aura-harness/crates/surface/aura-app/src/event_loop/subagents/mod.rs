@@ -15,8 +15,10 @@
 //! it and keep talking to it.
 //!
 //! Instances of permanent agents that only read (their tools change no
-//! file) run side by side; the others run one at a time per workspace,
-//! so their edits never collide. Under Gate the user's own agent leads
+//! file) run side by side. The others claim the paths their call or its
+//! todo names, or else the whole workspace, and wait while another claim
+//! there shares some of them (see [`write_claims`]), so their edits never
+//! collide. Under Gate the user's own agent leads
 //! the turns that ask for a change across several files or for planning:
 //! [`LeadProfile::apply`] gives such a turn the lead's prompt and, while
 //! delegation is enforced, the lead's tools (see [`aura_gate::lead`]). It
@@ -105,6 +107,7 @@ mod subtask;
 mod task_run;
 mod task_tool;
 mod task_turn;
+mod write_claims;
 
 use task_run::*;
 use task_tool::*;
@@ -383,8 +386,8 @@ pub struct AgentHub {
     /// How the subtasks of each running `/compare` run are routed, and
     /// the arm's own view of Gate they are routed on.
     compare_arms: Mutex<HashMap<AgentId, CompareArmRun>>,
-    /// Per workspace, the lock that runs write subtasks one at a time
-    write_locks: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    /// Which write subtasks hold which paths of each workspace
+    write_claims: write_claims::WriteClaims,
     /// Agents doing a write subtask while holding their workspace's lock
     writing: Mutex<HashSet<AgentId>>,
     /// When each agent was last active, for the agent lists

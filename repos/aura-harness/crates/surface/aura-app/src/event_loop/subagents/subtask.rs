@@ -1,24 +1,48 @@
 use super::*;
 
 impl AgentHub {
-    /// Run `subtask` to its end: wait for its workspace when it writes
-    /// there, run its first attempt and, when Gate routed it and the
-    /// attempt failed, put back the files it changed and retry it once on
-    /// a stronger model.
+    /// Run `subtask` to its end ([`Self::run_attempts`]), and note the
+    /// files it changed outside the paths it claimed.
+    pub(super) async fn run_subtask(self: &Arc<Self>, subtask: Subtask) -> TaskReport {
+        let workspace = subtask.first.session.kernel.agent_workspace();
+        let scope = self.write_scope(&subtask.request);
+        let (first, retry) = self.run_attempts(subtask, &scope).await;
+        let last = retry.as_ref().map_or(&first, |(retry, _)| retry);
+        let outside = scope.outside(&last.files, &workspace);
+        if !outside.is_empty() {
+            warn!(child = %last.name, files = ?outside, "A subtask changed files outside its paths");
+        }
+        TaskReport {
+            first,
+            retry,
+            outside,
+        }
+    }
+
+    /// Wait for the part of its workspace `subtask` claims (`scope`) when
+    /// it writes there, run its first attempt and, when Gate routed it
+    /// and the attempt failed, put back the files it changed and retry it
+    /// once on a stronger model. Returns the first attempt and the retry,
+    /// with why the first one failed.
     ///
     /// The files its file tools changed are always put back. Changes by
     /// its shell commands are too when the workspace is in a git
-    /// repository and the attempt had the workspace to itself: it took
-    /// the write lock (so it is no read-only or nested subtask) and its
-    /// caller waits for it rather than working on beside it.
-    pub(super) async fn run_subtask(self: &Arc<Self>, subtask: Subtask) -> TaskReport {
+    /// repository and the attempt had the workspace to itself: it claimed
+    /// the whole workspace (so it is no read-only, nested or path-scoped
+    /// subtask) and its caller waits for it rather than working on beside
+    /// it.
+    async fn run_attempts(
+        self: &Arc<Self>,
+        subtask: Subtask,
+        scope: &write_claims::Scope,
+    ) -> (TaskDone, Option<(TaskDone, String)>) {
         let Subtask {
             request,
             definition,
             first,
         } = subtask;
         let workspace = first.session.kernel.agent_workspace();
-        let mut slot = self.first_slot(&request, &definition, &first).await;
+        let mut slot = self.first_slot(&request, &definition, &first, scope).await;
         let candidates = first.gate.candidates.clone();
         // The view Gate routed the first attempt on: its `/compare` arm's
         // own under a run, so the retry escalates on the same one.
@@ -33,10 +57,10 @@ impl AgentHub {
         let deadline = first.deadline;
         let first = self.finish_task(first).await;
         let Some((why, candidates, category)) = retry_reason(&first, candidates, deadline) else {
-            return TaskReport { first, retry: None };
+            return (first, None);
         };
         let Some(decision) = escalate_subtask(&live, &first, category, &candidates) else {
-            return TaskReport { first, retry: None };
+            return (first, None);
         };
         undo_attempt(&first, snapshot).await;
         let prompt = followup::retry_prompt(&request.prompt, &first.model, &why);
@@ -47,53 +71,47 @@ impl AgentHub {
             Ok(retry) => TaskRun { deadline, ..retry },
             Err(problem) => {
                 warn!(%problem, "Could not retry the subtask");
-                return TaskReport { first, retry: None };
+                return (first, None);
             }
         };
         if let Some(slot) = &mut slot {
             slot.hold(retry.session.agent_id());
         }
         let retry = self.finish_task(retry).await;
-        TaskReport {
-            first,
-            retry: Some((retry, why)),
-        }
+        (first, Some((retry, why)))
     }
 
-    /// The write slot `first`, the first attempt at `request`, holds, or
-    /// `None` when `definition` only reads.
+    /// The write slot `first`, the first attempt at `request`, holds on
+    /// `scope`, or `None` when `definition` only reads.
     async fn first_slot(
         &self,
         request: &SubagentDispatchRequest,
         definition: &AgentDefinition,
         first: &TaskRun,
+        scope: &write_claims::Scope,
     ) -> Option<WriteSlot<'_>> {
-        let mut slot = if reads_only(definition) {
-            None
-        } else {
-            Some(
-                self.write_slot(
-                    request,
-                    first.session.kernel.agent_workspace(),
-                    &first.cancel,
-                    &AgentUi::new(self.commands.clone(), first.session.agent_id()),
-                )
-                .await,
-            )
-        };
-        if let Some(slot) = &mut slot {
-            slot.hold(first.session.agent_id());
+        if reads_only(definition) {
+            return None;
         }
-        slot
+        let claim = WriteClaim {
+            workspace: first.session.kernel.agent_workspace(),
+            scope: scope.clone(),
+            holder: &first.name,
+        };
+        let ui = AgentUi::new(self.commands.clone(), first.session.agent_id());
+        let mut slot = self.write_slot(request, claim, &first.cancel, &ui).await;
+        slot.hold(first.session.agent_id());
+        Some(slot)
     }
 
-    /// The turn of a write subtask for `request` in `workspace`: write
-    /// subtasks in one workspace run one at a time, except those
-    /// dispatched by one that holds it. Cancelling stops the wait.
+    /// The turn of a write subtask for `request` making `claim`: it
+    /// waits while another claim in the workspace, held or queued before
+    /// it, shares some of its paths, except when one that holds a slot
+    /// dispatched it. Cancelling stops the wait.
     pub(super) async fn write_slot(
         &self,
         request: &SubagentDispatchRequest,
-        workspace: PathBuf,
+        claim: WriteClaim<'_>,
         cancel: &CancellationToken,
         ui: &AgentUi,
     ) -> WriteSlot<'_> {
@@ -103,32 +121,46 @@ impl AgentHub {
                 .chain(&request.parent_chain)
                 .any(|agent| writing.contains(agent))
         };
-        let guard = if nested {
+        let claim = if nested {
             None
         } else {
-            let mutex = Arc::clone(lock(&self.write_locks).entry(workspace).or_default());
-            if let Ok(guard) = Arc::clone(&mutex).try_lock_owned() {
-                Some(guard)
-            } else {
-                // The agent is listed as working from here on, but its turn
-                // (and so its chat and record) starts only once it has the
-                // workspace. Say so rather than show an empty chat.
-                ui.send(system_message(
-                    "Queued: another agent is editing this workspace. \
-                     This agent starts when it finishes."
-                        .to_string(),
-                ))
-                .await;
-                tokio::select! {
-                    guard = mutex.lock_owned() => Some(guard),
-                    () = cancel.cancelled() => None,
-                }
-            }
+            self.take_claim(claim, cancel, ui).await
         };
         WriteSlot {
             hub: self,
-            guard,
+            claim,
             holders: Vec::new(),
+        }
+    }
+
+    /// Queue `claim` and wait until it is held; `None` when `cancel`
+    /// stops the wait first.
+    async fn take_claim(
+        &self,
+        claim: WriteClaim<'_>,
+        cancel: &CancellationToken,
+        ui: &AgentUi,
+    ) -> Option<write_claims::Claim<'_>> {
+        let queued = self
+            .write_claims
+            .queue(claim.workspace, claim.holder, claim.scope);
+        let mut told = false;
+        loop {
+            let Err(mut busy) = queued.take() else {
+                return Some(queued);
+            };
+            if !told {
+                told = true;
+                // The agent is listed as working from here on, but its
+                // turn (and so its chat and record) starts only once it
+                // holds its claim. Say so rather than show an empty chat.
+                let note = write_claims::queued_note(&busy, queued.scope());
+                ui.send(system_message(note)).await;
+            }
+            tokio::select! {
+                _ = busy.released.changed() => {}
+                () = cancel.cancelled() => return None,
+            }
         }
     }
 
@@ -193,6 +225,14 @@ impl AgentHub {
             table,
         }
     }
+}
+
+/// What a write subtask asks for: `scope` of `workspace`, shown as
+/// `holder`'s to the subtasks that wait on it.
+pub(super) struct WriteClaim<'a> {
+    pub(super) workspace: PathBuf,
+    pub(super) scope: write_claims::Scope,
+    pub(super) holder: &'a str,
 }
 
 /// Why `first` is retried, with the `candidates` and prompt category to

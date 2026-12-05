@@ -47,8 +47,8 @@ impl Drop for WriteSlot<'_> {
 }
 
 /// Whether subtasks of `definition` only read: it lists its tools and
-/// none of them changes files. They run side by side; the others run one
-/// at a time per workspace.
+/// none of them changes files. They run side by side; the others claim
+/// part of their workspace ([`super::write_claims`]).
 pub(super) fn reads_only(definition: &AgentDefinition) -> bool {
     definition
         .tools
@@ -136,7 +136,9 @@ fn task_tool_description(catalog: &[String]) -> String {
          spawn_mode `detached` the call returns at once and the agent's \
          reply arrives later as a message, so you can keep working or \
          start several agents side by side. Agents that only read run side by \
-         side; agents that edit files run one at a time. Give `check` a command \
+         side. Agents that edit files run side by side when each call lists the \
+         `paths` it changes (or does a todo that lists them) and those share no \
+         file; otherwise they run one at a time. Give `check` a command \
          (such as a focused test) to run when the agent finishes: its exit status \
          says whether the task passed, and you get the agent's summary, the files \
          it changed and the check's result back.\n\
@@ -175,6 +177,11 @@ fn task_tool_schema(names: &[&str]) -> serde_json::Value {
             "todo_id": {
                 "type": "string",
                 "description": "Id of the todo this task does. The todo shows the agent and goes in progress now; when the agent reports back it is marked done, or pending again when the task failed."
+            },
+            "paths": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": aura_exec_tools::agents::task::TASK_PATHS_HELP
             }
         },
         "required": ["subagent_type", "prompt"]

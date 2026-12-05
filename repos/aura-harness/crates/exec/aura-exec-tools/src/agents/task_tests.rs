@@ -31,6 +31,7 @@ fn minimal_input() -> TaskInput {
         check: None,
         todo_id: None,
         description: None,
+        paths: None,
     }
 }
 
@@ -117,6 +118,31 @@ fn task_passes_its_description_to_the_dispatcher() {
     assert_eq!(
         schema["properties"]["description"]["description"],
         TASK_DESCRIPTION_HELP
+    );
+}
+
+#[test]
+fn task_passes_its_paths_to_the_dispatcher_without_blank_ones() {
+    let ctx = ctx(AgentPermissions {
+        scope: AgentScope::default(),
+        capabilities: vec![Capability::SpawnAgent],
+    });
+    let mut input = minimal_input();
+    input.paths = Some(vec![
+        " crates/server/** ".into(),
+        "  ".into(),
+        "src/app.rs".into(),
+    ]);
+    let request = TaskTool::build_request(&ctx, &input).unwrap();
+    assert_eq!(request.paths, ["crates/server/**", "src/app.rs"]);
+
+    input.paths = None;
+    let request = TaskTool::build_request(&ctx, &input).unwrap();
+    assert!(request.paths.is_empty(), "no paths claim the workspace");
+    let schema = TaskTool::definition().input_schema;
+    assert_eq!(
+        schema["properties"]["paths"]["description"],
+        TASK_PATHS_HELP
     );
 }
 

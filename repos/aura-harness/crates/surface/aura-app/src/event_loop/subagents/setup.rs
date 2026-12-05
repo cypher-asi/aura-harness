@@ -91,7 +91,7 @@ impl AgentHub {
             traces: parts.traces,
             gate: parts.gate,
             compare_arms: Mutex::new(HashMap::new()),
-            write_locks: Mutex::new(HashMap::new()),
+            write_claims: write_claims::WriteClaims::default(),
             writing: Mutex::new(HashSet::new()),
             last_active: Mutex::default(),
             channel_members: Mutex::new(channel_sets.members),

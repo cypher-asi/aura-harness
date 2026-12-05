@@ -72,6 +72,13 @@ paths` instead of `nobody on it`, so the coordinator doesn't start two members o
 files and leave the merge queue a conflict. The coordinator's and leads' rules ask for
 `paths` on every todo.
 
+A member splits its own todo list the same way, across subagents. A `task` call takes the
+`paths` it lists, or else those of the todo its `todo_id` names, and subagents that edit
+files run side by side when their paths share no file; one without paths has the workspace to
+itself. The member's `<channel>` block tells it to send such pieces out in one response with
+narrow checks, and to keep the piece that sets a shared type, the full checks and `git_ship`
+for itself.
+
 ## What members post in the channel
 
 A channel's main chat is its coordinator's chat. Members post there too, under their own

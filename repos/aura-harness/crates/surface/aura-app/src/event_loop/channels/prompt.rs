@@ -323,6 +323,7 @@ fn render_member(
         out,
         "- How you do your work is your call, including whether to hand parts of it to \
          subagents with `task`.\n\
+         {MEMBER_SUBAGENTS}\
          - Ask another member with `send_to_agent`, by code, only what it alone knows; its \
          answer comes back on its own. Make a change you need in another member's code on \
          your own branch, or ask {coordinator} to assign it.\n\
@@ -339,6 +340,16 @@ fn render_member(
     out.push_str(crate::event_loop::factory::FACTORY_RULES);
     out
 }
+
+/// How a member splits its own work across subagents, in its `<channel>`
+/// block: pieces that change different files run side by side when their
+/// `task` calls name their paths.
+pub(super) const MEMBER_SUBAGENTS: &str = "- When your todo list has pieces that change \
+different files and don't wait on each other, give each todo its `paths` (and `after` where one \
+must wait) and send those pieces to subagents in one response, each `task` with its `todo_id` and \
+`paths`, so they run side by side. Do the piece that sets a shared type or signature yourself \
+first. Give each subagent a narrow `check` (one package's build or a focused test); the full \
+checks and shipping stay yours.\n";
 
 /// The description and project lines of `channel`'s block.
 pub(super) fn write_about(out: &mut String, registry: &AgentRegistry, channel: &ChannelRecord) {

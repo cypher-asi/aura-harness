@@ -299,6 +299,8 @@ impl TaskDone {
 pub(super) struct TaskReport {
     pub(super) first: TaskDone,
     pub(super) retry: Option<(TaskDone, String)>,
+    /// Files the last attempt changed outside the paths it claimed
+    pub(super) outside: Vec<String>,
 }
 
 impl TaskReport {
@@ -313,7 +315,14 @@ impl TaskReport {
             .retry
             .as_ref()
             .map(|(_, why)| (self.first.model.as_str(), why.as_str()));
-        task_check::compact(&self.last().attempted(), retried)
+        let mut text = task_check::compact(&self.last().attempted(), retried);
+        if !self.outside.is_empty() {
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(&outside_note(&self.outside));
+        }
+        text
     }
 
     /// What the subtask pushed, for its report: nothing when its file
@@ -369,13 +378,23 @@ impl TaskReport {
     }
 }
 
-/// A write subtask's turn at its workspace; the next one there starts
-/// when it is dropped.
+/// What the caller is told of `files` a subtask changed outside the paths
+/// it claimed: other subtasks may have been editing them meanwhile.
+pub(super) fn outside_note(files: &[String]) -> String {
+    format!(
+        "Changed outside the paths it claimed: {}. Another agent may have been editing them \
+         at the same time; check them before you build on them.",
+        files.join(", ")
+    )
+}
+
+/// A write subtask's turn at its workspace; the subtasks waiting on its
+/// claim look again when it is dropped.
 pub(super) struct WriteSlot<'a> {
     pub(super) hub: &'a AgentHub,
-    /// The workspace's lock; `None` for a subtask of one that holds it,
-    /// or when the wait was cancelled
-    pub(super) guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    /// Its claim on the workspace; `None` for a subtask of one that holds
+    /// a slot, or when the wait was cancelled
+    pub(super) claim: Option<write_claims::Claim<'a>>,
     /// Agents working in the slot, whose own write subtasks need not wait
     pub(super) holders: Vec<AgentId>,
 }
@@ -386,8 +405,10 @@ impl WriteSlot<'_> {
         self.holders.push(agent);
     }
 
-    /// Whether this slot took the workspace's lock itself.
+    /// Whether this slot claimed the whole workspace itself.
     pub(super) fn exclusive(&self) -> bool {
-        self.guard.is_some()
+        self.claim
+            .as_ref()
+            .is_some_and(|claim| *claim.scope() == write_claims::Scope::Whole)
     }
 }

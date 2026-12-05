@@ -374,6 +374,9 @@ impl TurnEventSink for UiCommandSink {
             (PROGRESS_TODOS_UPDATED, Some(message)) => {
                 match serde_json::from_str::<Vec<TodoItem>>(&message) {
                     Ok(todos) => {
+                        if let Some(hub) = self.plan.hub.hub() {
+                            hub.note_todos(self.plan.agent, &todos);
+                        }
                         let views = todo_views(&todos);
                         let items = todos
                             .iter()
