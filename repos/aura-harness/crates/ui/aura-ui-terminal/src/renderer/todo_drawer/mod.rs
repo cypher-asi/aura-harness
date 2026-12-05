@@ -57,7 +57,9 @@
 //! header and the history row fill under the pointer.
 //!
 //! The drawer records where it drew its header, its history row, each
-//! item and the rows the wheel scrolls on the [`App`] for the mouse.
+//! item and the rows the wheel scrolls on the [`App`] for the mouse, and
+//! the header and the history row as collapsibles for a front end that
+//! animates them.
 
 mod rows;
 
@@ -275,6 +277,11 @@ fn draw_rows(
     app.set_todo_item_hits(drawn.hits);
     app.note_todo_merge_running(drawn.running);
     app.set_todo_history_row(drawn.history);
+    // A front end opens and closes what it holds as it does the drawer.
+    if let Some(row) = drawn.history {
+        let extent = FoldExtent::of(drawn.history_open);
+        list_drawer::note_drawer_hit(app, rows::HISTORY, (row, row), extent);
+    }
     load_while_expanded(app, at_end);
     Lines {
         count: drawn.y - (header.y + 1),
@@ -336,6 +343,8 @@ struct Drawn {
     /// The next row to draw on
     y: u16,
     history: Option<Rect>,
+    /// Whether the history row drawn is open
+    history_open: bool,
     hits: Vec<(Rect, TodoHit)>,
     /// Whether a merge under test is on screen, whose time moves
     running: bool,
@@ -347,6 +356,7 @@ impl Drawn {
             header,
             y: header.y + 1,
             history: None,
+            history_open: false,
             hits: Vec::new(),
             running: false,
         }
@@ -356,8 +366,9 @@ impl Drawn {
     /// blank row above it, or an item.
     fn note(&mut self, entry: rows::Entry<'_>, area: Option<Rect>) {
         match entry {
-            rows::Entry::History { gap, .. } => {
+            rows::Entry::History { open, gap } => {
                 let skip = u16::from(gap);
+                self.history_open = open;
                 self.history = area.filter(|area| area.height > skip).map(|area| Rect {
                     y: area.y + skip,
                     height: 1,

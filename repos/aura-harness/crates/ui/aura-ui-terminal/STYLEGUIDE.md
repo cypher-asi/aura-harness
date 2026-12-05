@@ -20,7 +20,9 @@ the click with the icon and the label.
 `aura_ui::design::FoldMotion`: 150 ms (`FOLD`), cubic ease-out
 (`fold_progress`), the same opening and closing, its chevron turning and
 the rows around it sliding together. The desktop draws it; the terminal
-switches at once, as do folds done from the keyboard or a menu. Every
+switches at once, as do folds done from the keyboard or a menu. A click
+on a collapsible still opening or closing turns it back from where it
+is, on the same curve, instead of jumping to its other end. Every
 collapsible and how it moves is listed in
 [`COLLAPSIBLES.md`](COLLAPSIBLES.md). The ATTACHED strip over the input
 slides up out of the input box's rule and back down on the same motion

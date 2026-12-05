@@ -33,6 +33,21 @@ fn with_no_block_in_common_only_a_following_chat_goes_with_the_border() {
     assert_eq!(travel_of(&mut None, &shown, half, (&placed, false)), 0.0);
 }
 
+#[test]
+fn a_fold_turned_back_part_way_starts_the_chat_where_it_was_painted() {
+    // Painted 12 px back from its place, with a quarter of the way still
+    // ahead: the whole way is four times that, and on this first frame
+    // the chat is drawn exactly where it was.
+    let (shown, placed) = ([(5, 32.0)], [(5, 20.0)]);
+    let quarter = edge(-9, 0.25);
+    let moved = travel_of(&mut None, &shown, quarter, (&placed, true));
+    assert!((moved - 48.0).abs() < 1e-4, "{moved}");
+    assert!((moved * quarter.ahead - 12.0).abs() < 1e-4);
+    let done = edge(0, 0.0);
+    let moved = travel_of(&mut None, &shown, done, (&placed, true));
+    assert!((moved - 12.0).abs() < 1e-4, "none ahead: as measured");
+}
+
 fn rims(strips: Vec<[i32; 4]>, first_below: usize) -> Rims {
     Rims {
         top: 0.0,
