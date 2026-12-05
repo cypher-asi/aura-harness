@@ -1,6 +1,9 @@
 //! The modal on top: the approval waiting for an answer, or the dialog
 //! open under it. Only the one on top is drawn, through a [`Modal`],
 //! which empties the whole screen around it so nothing underneath shows.
+//! The power menu is the one modal that is no dialog: it empties nothing
+//! and is drawn as a popup (`popups`), so a front end keeps the panels'
+//! title bars under it.
 //!
 //! The HUD's notice is under the backdrop too, so a notification raised
 //! while a modal is open, such as a folder that cannot be opened, is the
@@ -20,6 +23,7 @@ mod project_info;
 
 pub(super) use channel_form::placement_name;
 pub(super) use context::{bar, cell};
+pub(super) use power::render_menu as render_power_menu;
 
 use super::hud::notice_icon;
 use crate::app::{Dialog, ModalKind};

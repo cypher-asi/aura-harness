@@ -46,6 +46,7 @@ mod native_tokens;
 mod notice_folds;
 mod plan_bar_columns;
 mod popups;
+mod power_menu;
 mod queue_details;
 mod queue_hover_steady;
 mod queue_menu;
