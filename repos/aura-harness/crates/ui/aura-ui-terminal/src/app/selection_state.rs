@@ -28,9 +28,11 @@ pub(crate) struct SelectionState {
     pub(crate) panel_scrollbars: Vec<PanelBar>,
     /// How many times a drag moved one of `panel_scrollbars`
     pub(crate) scrollbar_moves: u64,
-    /// The panel whose scroll view `selection` is in, whose rows scroll
-    /// under it (see `drag_scroll`)
-    pub(crate) scroll_panel: Option<super::Pane>,
+    /// What `selection`'s scroll view belongs to, a panel or a docked
+    /// list, whose rows scroll under it (see `drag_scroll`)
+    pub(crate) scroll_view: Option<super::dock_scroll::ViewOwner>,
+    /// Where the docked lists drew their entries last frame
+    pub(crate) dock_views: super::dock_scroll::DockViews,
     /// When the view last scrolled for a selection dragged past its edge
     pub(crate) selection_scrolled: Option<Instant>,
     /// The last step the view scrolled the selection, up or down, and the
@@ -65,7 +67,7 @@ impl SelectionState {
         self.selection_scrolled = None;
         self.scroll_step = None;
         self.scroll_stuck = None;
-        self.scroll_panel = None;
+        self.scroll_view = None;
         self.copy_requested = false;
         self.docked = false;
         self.held_click = None;

@@ -51,6 +51,7 @@
 
 mod actions;
 mod rows;
+mod view;
 
 use super::agents::projects::DROP_RAIL;
 use super::chrome::stacked_block;
@@ -60,6 +61,7 @@ use super::list_drawer::{self, DockPitch, ITEM_ROWS};
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
 use crate::app::queue_panel::{QueueAreas, QueuePart, QueueRowArea, QueueSpot, MAX_VISIBLE_ROWS};
+use crate::app::DockList;
 use crate::components::{detail_row, icon_lead, list_primary, StatusDot, StatusIcon, ROW_INSET};
 use crate::{App, FoldExtent, Theme};
 use actions::{action_rects, action_spans, ACTIONS_WIDTH};
@@ -149,6 +151,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let len = app.queue().len();
     if len == 0 || app.no_agent_on_screen() || area.height < BORDER_ROWS + 1 || area.width < 6 {
         app.set_queue_areas(QueueAreas::default());
+        app.set_dock_view(DockList::Queue, None);
         return;
     }
     let block = stacked_block(theme);
@@ -185,7 +188,10 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         .max(header.bottom());
     let rows = render_entries(frame, app, (header, entries_bottom, shown), theme);
     let less = render_less(frame, app, (header, &rows, inner.bottom()), theme);
+    let first = app.queue_first_visible(shown);
+    app.set_dock_view(DockList::Queue, view::dock_view(&rows, first));
     // Before the band copies the rows, so it holds the selection too.
+    app.track_docked_selection(DockList::Queue, frame.buffer_mut());
     app.highlight_docked_selection(frame.buffer_mut(), inner, theme);
     dock(frame, app, (area, inner), (&rows, less));
     let areas = QueueAreas {

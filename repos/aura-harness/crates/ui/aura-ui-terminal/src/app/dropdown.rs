@@ -26,6 +26,8 @@ use ratatui::layout::Rect;
 pub(crate) enum DropdownKind {
     /// The approval level of the agent on screen
     Approval,
+    /// The file a chat link means, of the several its path matches
+    FileMatch,
 }
 
 /// Every approval level, in the order the approval dropdown lists them.
@@ -85,6 +87,7 @@ impl App {
                     self.request_approval(level);
                 }
             }
+            DropdownKind::FileMatch => self.open_file_choice(index),
         }
     }
 

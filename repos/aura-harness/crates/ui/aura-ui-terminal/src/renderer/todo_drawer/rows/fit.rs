@@ -61,8 +61,12 @@ pub(in crate::renderer::todo_drawer) struct Fitted {
     pub(in crate::renderer::todo_drawer) scrolls: bool,
     /// Units the drawer takes for them: all of `room` while they scroll,
     /// so scrolling never changes its height, however many the entries
-    /// in view take
+    /// in view take; only what they take in a picked view that leaves
+    /// room nothing can fill, so it pads nothing
     pub(in crate::renderer::todo_drawer) units: usize,
+    /// The entry shown cut short to fill the room the others leave, and
+    /// how many of its lines show; the wheel brings the rest into view
+    pub(in crate::renderer::todo_drawer) cut: Option<(usize, usize)>,
 }
 
 /// What the drawer shows of `entries` in at most `room` units. With more
@@ -86,14 +90,19 @@ pub(in crate::renderer::todo_drawer) fn fit_drawer(
     }
     let start = history_start(app, entries);
     let room = room.min(measure.pitch.cap(crate::renderer::hud::MAX_TODO_ROWS));
-    let (shown, more) = fit(entries, room, start, measure);
-    // Whatever is left out, the wheel brings into view; the drawer keeps
-    // all of its room meanwhile, so scrolling never changes its height.
+    let (mut shown, more) = fit(entries, room, start, measure);
+    // Whatever is left out, the wheel brings into view, the room left
+    // under the entries filled with the next one cut short; a window
+    // keeps all of its room meanwhile, so scrolling never changes its
+    // height. A picked view with nothing to fill it pads nothing.
     let scrolls = more;
-    let units = if scrolls {
+    let cut = scrolls
+        .then(|| fill(entries, &mut shown, (room, measure)))
+        .flatten();
+    let units = if scrolls && (start.is_some() || cut.is_some()) {
         room
     } else {
-        units_of(entries, &shown, measure)
+        units_of(entries, &shown, measure).min(room)
     };
     let left_out = left_out(entries, &shown);
     Fitted {
@@ -102,7 +111,31 @@ pub(in crate::renderer::todo_drawer) fn fit_drawer(
         shown,
         scrolls,
         units,
+        cut,
     }
+}
+
+/// Fill the room `shown` leaves in `room` units with the entry that comes
+/// after the last item or merge shown, cut to the lines that fit: under
+/// it, or above the history row when that is shown last. Returns that
+/// entry and its lines; `None` when no line is left, or no item or merge
+/// comes next.
+pub(in crate::renderer::todo_drawer) fn fill(
+    entries: &[Entry<'_>],
+    shown: &mut Vec<usize>,
+    (room, measure): (usize, Measure),
+) -> Option<(usize, usize)> {
+    let left = room.checked_sub(units_of(entries, shown, measure))?;
+    let lines = left / measure.pitch.line().max(1);
+    let is_history = |at: usize| matches!(entries.get(at), Some(Entry::History { .. }));
+    let last = shown.iter().copied().filter(|&at| !is_history(at)).max()?;
+    let next = (last + 1..entries.len()).find(|at| !shown.contains(at))?;
+    if lines == 0 || is_history(next) {
+        return None;
+    }
+    let lines = lines.min(entries[next].rows(measure.columns));
+    shown.insert(shown.partition_point(|&at| at < next), next);
+    Some((next, lines))
 }
 
 /// The active entries of `entries` not in `shown`, in list order.
@@ -146,14 +179,18 @@ fn fit_loaded(
             first_hidden: None,
             scrolls: false,
             units: total,
+            cut: None,
         };
     }
+    let mut shown = scrolled(entries, app.todo_history_scroll(), (room, measure));
+    let cut = fill(entries, &mut shown, (room, measure));
     Fitted {
-        shown: scrolled(entries, app.todo_history_scroll(), (room, measure)),
+        shown,
         hidden,
         first_hidden: None,
         scrolls: true,
         units: room,
+        cut,
     }
 }
 

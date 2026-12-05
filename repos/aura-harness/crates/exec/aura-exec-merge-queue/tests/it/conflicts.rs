@@ -228,6 +228,102 @@ async fn a_code_conflict_goes_back_with_its_files_listed() {
     assert_eq!(next.status, MergeStatus::Merged, "{:?}", next.detail);
 }
 
+/// Names long enough that rustfmt packs their list into several lines.
+const NAMES: [&str; 12] = [
+    "AgentsTab",
+    "ArchiveRow",
+    "ChannelGroup",
+    "ContextIndicator",
+    "ContextShare",
+    "FoldControl",
+    "HostedWorkflow",
+    "LastSelection",
+    "PaneChrome",
+    "ProseMeasure",
+    "SettingsArea",
+    "WorkspaceTarget",
+];
+
+/// A crate root re-exporting `names` as rustfmt formats it, then `body`.
+fn packed(names: &[&str], body: &str) -> String {
+    let source = format!(
+        "pub use app::{{{}}};\n\nmod app {{}}\n{body}",
+        names.join(", ")
+    );
+    let mut rustfmt = Command::new("rustfmt")
+        .args(["--emit", "stdout", "--edition", "2021"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut rustfmt.stdin.take().unwrap(), source.as_bytes()).unwrap();
+    let out = rustfmt.wait_with_output().unwrap();
+    assert!(out.status.success(), "rustfmt: {source}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn names_with(drop: &str, add: &str) -> Vec<&'static str> {
+    let mut names: Vec<&str> = NAMES.iter().copied().filter(|name| *name != drop).collect();
+    if let Some(&name) = ["ClickCounter", "SwarmView"]
+        .iter()
+        .find(|name| **name == add)
+    {
+        names.push(name);
+        names.sort_unstable();
+    }
+    names
+}
+
+#[tokio::test]
+async fn names_two_entries_add_to_one_packed_use_list_both_land() {
+    if !has("git") || !has("rustfmt") {
+        return;
+    }
+    let seed = packed(&NAMES, "");
+    let world = world(&[("src/lib.rs", &seed)]);
+    let config = QueueConfig {
+        build: Some("rustfmt --check --edition 2021 src/lib.rs".to_string()),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, config).await;
+    let ours = packed(&names_with("", "SwarmView"), "");
+    let theirs = packed(&names_with("ContextShare", "ClickCounter"), "");
+    let first = agent_pushes(&world, "aura/a", &[("src/lib.rs", &ours)]);
+    let second = agent_pushes(&world, "aura/b", &[("src/lib.rs", &theirs)]);
+    let done = land_both(&queue, &processor, first, second).await;
+    assert_eq!(done.status, MergeStatus::Merged, "{:?}", done.detail);
+    let detail = done.detail.unwrap_or_default();
+    assert!(
+        detail.contains("resolved src/lib.rs mechanically") && detail.contains("build passed"),
+        "{detail}"
+    );
+    let mut both = names_with("ContextShare", "ClickCounter");
+    both.push("SwarmView");
+    both.sort_unstable();
+    assert_eq!(on_main(&world, "src/lib.rs"), packed(&both, "").trim_end());
+}
+
+#[tokio::test]
+async fn a_code_conflict_beside_a_use_list_goes_back() {
+    if !has("git") || !has("rustfmt") {
+        return;
+    }
+    let seed = packed(&NAMES, "\nfn f() {}\n");
+    let world = world(&[("src/lib.rs", &seed)]);
+    let (queue, processor) = queue(&world, QueueConfig::unchecked("main")).await;
+    let ours = packed(&names_with("", "SwarmView"), "\nfn f() { 1 }\n");
+    let theirs = packed(
+        &names_with("ContextShare", "ClickCounter"),
+        "\nfn f() { 2 }\n",
+    );
+    let first = agent_pushes(&world, "aura/a", &[("src/lib.rs", &ours)]);
+    let second = agent_pushes(&world, "aura/b", &[("src/lib.rs", &theirs)]);
+    let done = land_both(&queue, &processor, first, second).await;
+    assert_eq!(done.status, MergeStatus::Failed);
+    let detail = done.detail.unwrap_or_default();
+    assert!(detail.contains("in src/lib.rs;"), "{detail}");
+}
+
 /// A crate with room for a dependency of `a` and one of `b` far enough
 /// apart in its manifest that they merge cleanly.
 const MANIFEST: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\

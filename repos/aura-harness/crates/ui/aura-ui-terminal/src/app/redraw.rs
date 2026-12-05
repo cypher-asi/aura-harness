@@ -108,6 +108,7 @@ impl App {
         self.timed_steps();
         self.expire_copied();
         self.ask_sandbox_listings();
+        self.poll_file_lookup();
         self.refresh_live_log();
         self.refresh_repo_tab();
         if !self.is_busy() {

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 impl App {
     /// Open queued entry `id` in full.
-    pub(super) fn open_queued(&mut self, id: u64) {
+    pub(in crate::app) fn open_queued(&mut self, id: u64) {
         let Some(item) = self.queue().iter().find(|item| item.id == id) else {
             return;
         };

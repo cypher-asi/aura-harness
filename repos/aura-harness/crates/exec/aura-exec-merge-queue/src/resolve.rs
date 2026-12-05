@@ -1,4 +1,5 @@
-//! Settling a merge that conflicted only in generated or union files.
+//! Settling a merge that conflicted only in generated or union files,
+//! or in Rust `use` lists.
 //!
 //! Parallel branches conflict most often in files no one writes by hand
 //! line by line: the changelog every change adds an entry to, the
@@ -17,6 +18,11 @@
 //! | `Cargo.lock` | The target's side, then `cargo metadata` updates it |
 //! | `package-lock.json` | The target's side, then `npm install --package-lock-only` |
 //! | A union file ([`UnionFiles`], from the target's commit) | Union of both sides over their base, as `CHANGELOG.md` |
+//! | A `.rs` file conflicting only in its `use` lists | Both sides' names merged ([`uses`]), then `rustfmt` |
+//!
+//! A `.rs` file is otherwise a real file: it is settled only when every
+//! conflict in it is inside a `use` list, and only when every other
+//! conflicted file can be settled too.
 //!
 //! ## Invariants
 //!
@@ -41,6 +47,8 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
+
+pub mod uses;
 
 /// The empty base of a file both sides added, in the worktree's top.
 const EMPTY_BASE: &str = ".aura-queue-empty-base";
@@ -101,8 +109,9 @@ impl Generated {
 /// How a conflicted merge was settled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settled {
-    /// Every conflict was in a generated file; they were resolved and the
-    /// merge committed. The files, in the order given.
+    /// Every conflict was in a generated file or a Rust file's `use`
+    /// lists; they were resolved and the merge committed. The files, in
+    /// the order given.
     Resolved(Vec<String>),
     /// A real conflict: the files someone must resolve, and why any
     /// generated file couldn't be.
@@ -124,9 +133,16 @@ pub fn split(conflicted: &[String], union: &UnionFiles) -> (Vec<String>, Vec<Str
         .partition(|path| Generated::classify(path, union).is_none())
 }
 
+/// Whether `path` is a Rust file, whose `use` lists [`uses`] can settle.
+#[must_use]
+pub fn is_rust(path: &str) -> bool {
+    path.ends_with(".rs")
+}
+
 /// Settle the merge in progress in `worktree`, which conflicted in
-/// `conflicted`: resolve and commit when every file is generated or a
-/// union file of the target (`HEAD` of the merge in progress).
+/// `conflicted`: resolve and commit when every file is generated, a
+/// union file of the target (`HEAD` of the merge in progress), or a Rust
+/// file conflicting only in its `use` lists.
 /// Leaves the merge in progress on [`Settled::Conflict`]; the caller
 /// aborts it.
 ///
@@ -139,8 +155,28 @@ pub async fn settle(
 ) -> Result<Settled, QueueError> {
     let union_files = UnionFiles::at(worktree, "HEAD", config.git_timeout).await?;
     let (real, generated) = split(conflicted, &union_files);
-    if !real.is_empty() || generated.is_empty() {
+    if conflicted.is_empty() || !real.iter().all(|path| is_rust(path)) {
         return Ok(Settled::Conflict { real, generated });
+    }
+    for path in &real {
+        match settle_uses(worktree, path, config).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(Settled::Conflict { real, generated }),
+            Err(why) => {
+                tracing::info!(%path, %why, "A use-list conflict could not be settled");
+                let real = real
+                    .iter()
+                    .map(|p| {
+                        if p == path {
+                            format!("{p} ({why})")
+                        } else {
+                            p.clone()
+                        }
+                    })
+                    .collect();
+                return Ok(Settled::Conflict { real, generated });
+            }
+        }
     }
     for path in &generated {
         if let Err(why) = resolve_one(worktree, path, &union_files, config).await {
@@ -157,7 +193,77 @@ pub async fn settle(
         config.git_timeout,
     )
     .await?;
-    Ok(Settled::Resolved(generated))
+    Ok(Settled::Resolved(conflicted.to_vec()))
+}
+
+/// Settle Rust file `path` when its conflicts are all in `use` lists
+/// ([`uses::merge`]): write the merge, format it with `rustfmt` and
+/// stage it. `Ok(false)` when a conflict is anywhere else; `Err` says
+/// why a use-only conflict couldn't be settled.
+async fn settle_uses(worktree: &Path, path: &str, config: &QueueConfig) -> Result<bool, String> {
+    let timeout = config.git_timeout;
+    let Some((base, ours, theirs)) = read_stages(worktree, path, timeout).await? else {
+        return Ok(false);
+    };
+    let sides = [base.as_deref().unwrap_or_default(), &ours, &theirs];
+    let merged = uses::merge(worktree, sides, timeout)
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(merged) = merged else {
+        return Ok(false);
+    };
+    tokio::fs::write(worktree.join(path), merged)
+        .await
+        .map_err(|e| format!("writing it: {e}"))?;
+    let edition = uses::edition(worktree, path).await;
+    let mut args = Vec::new();
+    if let Some(edition) = &edition {
+        args.extend(["--edition", edition.as_str()]);
+    }
+    args.push(path);
+    regenerate(worktree, "rustfmt", &args, config.check_timeout).await?;
+    let added = git::run(worktree, &["add", "--", path], timeout)
+        .await
+        .map_err(|e| e.to_string())?;
+    if added.ok {
+        Ok(true)
+    } else {
+        Err(format!("git add: {}", added.stderr))
+    }
+}
+
+/// The base (when there is one), ours and theirs of conflicted `path`;
+/// `None` when it was deleted on one side.
+async fn read_stages(
+    worktree: &Path,
+    path: &str,
+    timeout: Duration,
+) -> Result<Option<(Option<String>, String, String)>, String> {
+    let stages = git::run(
+        worktree,
+        &["checkout-index", "--stage=all", "--temp", "--", path],
+        timeout,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    if !stages.ok {
+        return Err(format!("reading its versions: {}", stages.stderr));
+    }
+    let temps = temp_names(&stages.stdout);
+    let mut read = [None, None, None];
+    for (side, temp) in read.iter_mut().zip(&temps) {
+        if let Some(temp) = temp {
+            *side = tokio::fs::read_to_string(worktree.join(temp)).await.ok();
+        }
+    }
+    for temp in temps.iter().flatten() {
+        // A leftover temp file is cleaned with the worktree next time.
+        let _ = tokio::fs::remove_file(worktree.join(temp)).await;
+    }
+    let [base, Some(ours), Some(theirs)] = read else {
+        return Ok(None);
+    };
+    Ok(Some((base, ours, theirs)))
 }
 
 /// Resolve one generated file in the worktree and stage it. `Err` says

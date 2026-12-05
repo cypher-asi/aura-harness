@@ -60,7 +60,7 @@ impl FilesTrees {
 impl App {
     /// Id of the project `agent_id` works in: its row's, listed or
     /// archived, else its channel's. `None` for an agent of no project.
-    fn project_of_agent(&self, agent_id: &str) -> Option<String> {
+    pub(super) fn project_of_agent(&self, agent_id: &str) -> Option<String> {
         self.agents
             .iter()
             .chain(self.archived.items.iter())

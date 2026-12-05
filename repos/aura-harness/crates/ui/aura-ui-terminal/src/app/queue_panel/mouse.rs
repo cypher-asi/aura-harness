@@ -1,13 +1,20 @@
 //! Mouse handling for the queued-messages panel: presses, drags and hover.
 //!
-//! A press on an entry's text starts selecting it ([`App::start_dock_selection`])
-//! and records the press. While the pointer stays on the entry's rows a
-//! drag carries the selection; once it leaves them the selection goes and
-//! the drag moves the entry. The release copies what was selected, drops
-//! the moved entry, or, after a plain click, opens the entry.
+//! A press on an entry's text starts selecting it
+//! ([`App::start_dock_selection`]), in the rows of every entry drawn, and
+//! keeps the click ([`HeldClick::QueueEntry`]): a drag only selects, and
+//! the shared selection takes it from there (scrolling the entries when
+//! held past them, copying on release, opening the entry after a plain
+//! click). A text drag never moves an entry.
+//!
+//! A press on an entry's icon column, its drag handle, records the press
+//! instead. Dragged off the entry's rows it moves the entry, the drop rail
+//! showing where it lands; the release drops it there, or, after a plain
+//! click, opens the entry.
 
 use super::{QueuePart, QueuePress, QueueSpot};
-use crate::app::{contains, App};
+use crate::app::dock_selection::HeldClick;
+use crate::app::{contains, App, DockList};
 use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::layout::Position;
 
@@ -36,14 +43,18 @@ impl App {
                 self.queue_panel.hover = self.queue_spot_at(column, row);
                 true
             }
-            MouseEventKind::Drag(MouseButton::Left) => self.drag_queue_press(column, row),
+            MouseEventKind::Drag(MouseButton::Left) => self.drag_queue_press(row),
             MouseEventKind::Up(button) => {
                 let press = self.queue_panel.press.take();
                 let press = press.filter(|_| button == MouseButton::Left);
                 if let Some(press) = &press {
-                    self.release_queue_row(press, Position::new(column, row));
+                    self.release_queue_row(press);
                 }
-                self.queue_panel.hover = self.queue_spot_at(column, row);
+                // What a text selection lit as it was pressed stays lit
+                // for the frame its copy is taken from.
+                if !self.selection_docked() || self.select.selecting.is_none() {
+                    self.queue_panel.hover = self.queue_spot_at(column, row);
+                }
                 press.is_some()
             }
             MouseEventKind::Moved => {
@@ -63,32 +74,18 @@ impl App {
         }
     }
 
-    /// The pointer dragged to `column`, `row` with the button down after
-    /// a press on an entry: within the entry's rows it carries the
-    /// selection of its text, the entry staying lit; off them it moves
-    /// the entry. Returns whether there was such a press.
-    fn drag_queue_press(&mut self, column: u16, row: u16) -> bool {
+    /// The pointer dragged to `row` with the button down after a press on
+    /// an entry's handle: off the entry's rows it moves the entry. Returns
+    /// whether there was such a press.
+    fn drag_queue_press(&mut self, row: u16) -> bool {
         let Some(press) = self.queue_panel.press.as_mut() else {
             return false;
         };
-        let inside = (press.rows.y..press.rows.bottom()).contains(&row);
-        press.moved |= !inside;
+        press.moved |= !(press.rows.y..press.rows.bottom()).contains(&row);
         press.pointer = row;
-        let (id, moved) = (press.id, press.moved);
-        if moved {
-            self.clear_selection();
+        if press.moved {
             self.queue_panel.hover = None;
-            return true;
         }
-        let at = Position::new(column, row);
-        if let Some(selection) = self.select.selection.as_mut() {
-            selection.extend_to(at);
-            self.select.selecting = Some(at);
-        }
-        // The entry keeps its actions while its text is selected, so its
-        // row doesn't change under the drag.
-        let part = QueuePart::Body;
-        self.queue_panel.hover = Some(QueueSpot::Row { id, part });
         true
     }
 
@@ -98,8 +95,9 @@ impl App {
         if !contains(self.queue_scroll_rows(), column, row) {
             return false;
         }
-        // The selection would sit on entries scrolled under it.
-        self.clear_docked_selection();
+        // A selection in the entries scrolls with them; any other docked
+        // one would sit on entries scrolled under it.
+        self.keep_or_clear_docked_selection(DockList::Queue);
         self.scroll_queue(if kind == MouseEventKind::ScrollUp {
             -1
         } else {
@@ -124,46 +122,44 @@ impl App {
     }
 
     /// A left press on `part` of entry `id`, at screen cell `column`,
-    /// `row`: an action runs, and the entry's text starts a selection and
-    /// waits for the release.
-    pub(super) fn press_queue_row(&mut self, id: u64, part: QueuePart, column: u16, row: u16) {
+    /// `row`: an action runs, the text starts a selection that opens the
+    /// entry if it is let go as a click, and the handle waits for the
+    /// release.
+    fn press_queue_row(&mut self, id: u64, part: QueuePart, column: u16, row: u16) {
+        let areas = &self.queue_panel.areas.rows;
+        let Some(rows) = areas.iter().find(|area| area.id == id).map(|area| area.row) else {
+            return;
+        };
         match part {
             QueuePart::SendNow => self.send_queued_item_now(id),
             QueuePart::Edit => self.start_queue_edit(id),
             QueuePart::Remove => self.remove_queued(id),
             QueuePart::Body => {
-                let areas = &self.queue_panel.areas.rows;
-                let Some(rows) = areas.iter().find(|area| area.id == id).map(|area| area.row)
-                else {
-                    return;
-                };
+                let at = Position::new(column, row);
+                let click = Some(HeldClick::QueueEntry(id));
+                self.start_dock_selection((Some(DockList::Queue), rows), at, click);
+            }
+            QueuePart::Handle => {
                 self.queue_panel.press = Some(QueuePress {
                     id,
                     rows,
                     pointer: row,
                     moved: false,
                 });
-                self.start_dock_selection(rows, Position::new(column, row), None);
             }
         }
     }
 
-    /// The button came up at `at` after a press on an entry: a drag off
-    /// it drops it at the row under the pointer, a drag within it copies
-    /// the text it selected, and a click opens the entry in full
-    /// ([`App::open_queued`]); the keyboard stays with the input.
-    pub(super) fn release_queue_row(&mut self, press: &QueuePress, at: Position) {
-        let selecting = self.select.selecting.take().is_some();
-        if press.moved {
-            if let Some(to) = self.queue_index_at_row(press.pointer) {
-                self.move_queued(press.id, to);
-            }
-            return;
+    /// The button came up after a press on an entry's handle: a drag off
+    /// the entry drops it at the row under the pointer, and a click opens
+    /// the entry in full ([`App::open_queued`]); the keyboard stays with
+    /// the input.
+    fn release_queue_row(&mut self, press: &QueuePress) {
+        if !press.moved {
+            self.open_queued(press.id);
+        } else if let Some(to) = self.queue_index_at_row(press.pointer) {
+            self.move_queued(press.id, to);
         }
-        if selecting && self.end_selection_at(at) {
-            return;
-        }
-        self.open_queued(press.id);
     }
 
     /// Whether a screen cell is on the panel's text: its header, an

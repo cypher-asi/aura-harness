@@ -17,6 +17,13 @@
 //! one, and nothing opens over the chat while the text is dragged.
 //! Tabs, buttons and fold headings still act on the press.
 //!
+//! The to-do drawer's and the queue's entries scroll under a selection
+//! started in them, by the wheel or by a drag held past their top or
+//! bottom (`dock_scroll`, `drag_scroll`), and the selection stays on its
+//! text. In the queue a drag on an entry's text only selects, across
+//! entries too; an entry is moved by its icon column, its drag handle
+//! (`queue_panel::mouse`).
+//!
 //! Invariants:
 //! - A docked selection is held with `SelectionState::docked` set, so the
 //!   chat's overlay never draws it; each drawer draws it over its own rows
@@ -26,6 +33,7 @@
 //!   click (`App::new_selection`, `SelectionState::clear`), before a
 //!   panel's press holds its own.
 
+use super::dock_scroll::{DockList, ViewOwner};
 use super::panel_input::{ItemPart, TargetKind};
 use super::selection::Selection;
 use super::{contains, App, Pane, TodoHit};
@@ -41,6 +49,8 @@ pub(crate) enum HeldClick {
     /// Open what a to-do drawer row opens: the item's agent, or the merge
     /// runner at a merge
     TodoItem(TodoHit),
+    /// Open the queued entry with this id in full ([`App::open_queued`])
+    QueueEntry(u64),
     /// Press a side or Record panel's row or link at `at`
     /// ([`App::panel_press_at`])
     Panel { pane: Pane, at: Position },
@@ -73,29 +83,34 @@ impl App {
         }
     }
 
-    /// Start a selection of the docked rows in `bounds` at `at`, with
-    /// `click` to run if the press turns out to be a plain click. The
-    /// input's selection goes, so a copy takes what was selected last.
+    /// Start a selection of the docked rows at `at`, with `click` to run
+    /// if the press turns out to be a plain click. In the entries `list`
+    /// drew last frame it is held in their rows and scrolls with them;
+    /// anywhere else it is held in `bounds` as they stand. The input's
+    /// selection goes, so a copy takes what was selected last.
     pub(super) fn start_dock_selection(
         &mut self,
-        bounds: Rect,
+        (list, bounds): (Option<DockList>, Rect),
         at: Position,
         click: Option<HeldClick>,
     ) {
         self.clear_selection();
         self.clear_input_selection();
-        self.select.selection = Some(Selection::new(bounds, 0, at));
+        let view = list.and_then(|list| {
+            let view = self.dock_view(list).filter(|view| view.rows.contains(at))?;
+            Some((list, view.rows, view.top()))
+        });
+        let selection = match view {
+            Some((list, rows, top)) => {
+                self.select.scroll_view = Some(ViewOwner::Dock(list));
+                Selection::new(rows, top, at)
+            }
+            None => Selection::new(bounds, 0, at),
+        };
+        self.select.selection = Some(selection);
         self.select.selecting = Some(at);
         self.select.docked = true;
         self.select.held_click = click;
-    }
-
-    /// Drop the selection when it is in the docked rows, as when rows
-    /// scroll under it.
-    pub(super) fn clear_docked_selection(&mut self) {
-        if self.select.docked {
-            self.clear_selection();
-        }
     }
 
     /// End the selection at `at`: when it took any text it is copied
@@ -129,6 +144,7 @@ impl App {
         }
         match click {
             Some(HeldClick::TodoItem(hit)) => self.open_todo_hit(hit),
+            Some(HeldClick::QueueEntry(id)) => self.open_queued(id),
             Some(HeldClick::Panel { pane, at }) => self.panel_press_at(pane, at.x, at.y),
             None if docked => {}
             None => {
@@ -183,7 +199,7 @@ impl App {
         let Some(line) = line else {
             return false;
         };
-        self.start_dock_selection(line, Position::new(column, row), None);
+        self.start_dock_selection((None, line), Position::new(column, row), None);
         true
     }
 
