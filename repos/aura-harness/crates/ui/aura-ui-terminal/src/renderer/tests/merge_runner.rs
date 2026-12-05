@@ -80,6 +80,10 @@ fn the_panel_is_headed_with_its_runner_instances_code() {
 #[test]
 fn test_the_panel_says_what_runs_where_what_waits_and_what_happened() {
     let mut app = panel_app();
+    // It opens at its bottom, its runway under its end: read it from its
+    // top.
+    render_rows_sized(&mut app, 140, 60);
+    app.scroll_detail_up(usize::MAX);
     let rows = render_rows_sized(&mut app, 140, 60);
     find(&rows, "MERGE RUNNER");
     find(&rows, "MRU · PROGRAMMED · #ZODE");
@@ -161,4 +165,20 @@ fn test_the_panel_follows_new_output_until_scrolled_up() {
     output(&mut app, "q3", "out 302\n");
     let rows = render_rows_sized(&mut app, 140, 40);
     find(&rows, "out 302");
+}
+
+#[test]
+fn test_the_followed_panel_ends_on_the_chats_runway() {
+    let mut app = panel_app();
+    let many: String = (1..=300).map(|n| format!("out {n}\n")).collect();
+    output(&mut app, "q3", &many);
+    let body = render_detail_body(&mut app, 140, 40);
+    let runway = crate::app::least_runway(body.len());
+    let shown = body.join("\n");
+    assert!(runway > 0);
+    assert_eq!(blank_rows_under(&body), runway, "{shown}");
+    assert!(
+        body[body.len() - 1 - runway].ends_with("out 300"),
+        "{shown}"
+    );
 }
