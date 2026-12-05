@@ -9,7 +9,7 @@
 //! it holds stays out of the clipboard.
 
 use super::line_edit::atoms::cover;
-use super::line_select::{replace, selected, LineSelection};
+use super::line_select::{anchor_of, replace, selected, LineSelection};
 use super::{App, AppState};
 use std::ops::Range;
 
@@ -17,7 +17,7 @@ impl App {
     /// The selected bytes of the input's text, if any, grown to take in
     /// every attachment token they cut.
     #[must_use]
-    pub(crate) fn input_selection(&self) -> Option<Range<usize>> {
+    pub fn input_selection(&self) -> Option<Range<usize>> {
         let input = &self.input;
         let range = selected(&input.text, input.cursor_pos, input.selection.as_ref())?;
         Some(cover(range, &self.input_token_atoms()))
@@ -34,6 +34,21 @@ impl App {
         let input = &mut self.input;
         input.cursor_pos = input.text.len();
         input.selection = (!input.text.is_empty()).then(|| LineSelection::all(&input.text));
+        self.ticks.redraw = true;
+    }
+
+    /// Move the cursor a row up or down (to the start or end from the
+    /// first or last row), the selection's other end staying: Shift+Up
+    /// and Shift+Down.
+    pub(crate) fn select_input_row(&mut self, up: bool) {
+        let input = &self.input;
+        let anchor = anchor_of(&input.text, input.cursor_pos, input.selection.as_ref());
+        if !self.move_cursor_line(up) {
+            self.input.cursor_pos = if up { 0 } else { self.input.text.len() };
+        }
+        let input = &mut self.input;
+        input.selection = (anchor != input.cursor_pos)
+            .then(|| LineSelection::new(anchor, input.cursor_pos, &input.text));
         self.ticks.redraw = true;
     }
 
@@ -58,6 +73,19 @@ impl App {
         input.reset_slash_menu();
         self.prune_deleted_tokens();
         true
+    }
+
+    /// Whether the clipboard holds anything to paste, as far as can be
+    /// told.
+    pub(crate) fn peek_clipboard(&self) -> crate::clipboard::Peek {
+        (self.input.peek.0)()
+    }
+
+    /// Answer the text menu's question whether the clipboard holds
+    /// anything with `peek`, for tests.
+    #[doc(hidden)]
+    pub fn set_clipboard_peek(&mut self, peek: fn() -> crate::clipboard::Peek) {
+        self.input.peek = super::input_state::PeekClipboard(peek);
     }
 
     /// Whether the input shows a dot per character: a password, a

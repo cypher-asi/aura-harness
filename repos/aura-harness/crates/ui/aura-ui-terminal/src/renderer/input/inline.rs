@@ -27,6 +27,7 @@ pub(in crate::renderer) fn show_input(
     app.set_input_wrap_width(drawn.wrap_width);
     app.set_input_rows(drawn.rows);
     app.set_hosted_input(drawn.hosted);
+    app.set_input_cells(drawn.cells);
     app.set_input_token_areas(drawn.tokens);
 }
 

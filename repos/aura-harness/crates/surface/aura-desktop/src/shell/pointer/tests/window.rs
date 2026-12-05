@@ -1,4 +1,5 @@
 use super::*;
+use crate::geom::Size;
 
 #[test]
 fn the_window_edges_resize_it() {

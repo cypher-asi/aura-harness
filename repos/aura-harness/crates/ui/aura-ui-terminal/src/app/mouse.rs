@@ -72,7 +72,7 @@ impl App {
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
-        if self.mouse_taken_first(mouse) {
+        if self.mouse_taken_first(mouse) || self.input_drag_mouse(mouse) {
             return;
         }
         let Some(mouse) = self.route_wheel(mouse) else {
@@ -204,18 +204,26 @@ impl App {
         self.hover = self.hover_target(mouse.column, mouse.row);
     }
 
-    /// A left press on the input box clears the selection; keys go to the
-    /// input wherever the pointer is. Returns whether the press was on
-    /// the box.
-    fn press_input(&mut self, mouse: MouseEvent) -> bool {
+    /// A left press on the input box clears the screen's selection; keys
+    /// go to the input wherever the pointer is. On the text it puts the
+    /// cursor there or selects (`input_pointer`), on an image's token it
+    /// opens the image, and elsewhere in the box it drops the input's
+    /// selection. A front end that draws the text placed the cursor or
+    /// selected before it passed the press on, so that stays. Returns
+    /// whether the press was on the box.
+    pub(in crate::app) fn press_input(&mut self, mouse: MouseEvent) -> bool {
         let pressed = mouse.kind == MouseEventKind::Down(MouseButton::Left)
             && contains(self.areas.input, mouse.column, mouse.row);
         if !pressed {
             return false;
         }
         self.clear_selection();
-        self.input.selection = None;
-        self.click_input_token(mouse.column, mouse.row);
+        let hosted = self.hosted_input().is_some();
+        let placed = !self.click_input_token(mouse.column, mouse.row)
+            && (hosted || self.press_input_cells(mouse));
+        if !placed {
+            self.input.selection = None;
+        }
         true
     }
 

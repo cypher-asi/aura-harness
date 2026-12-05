@@ -73,13 +73,14 @@ pub use app::flow::{
 /// ([`App::set_host_rings`]).
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
-    AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ContentRun,
-    ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
-    HostedCanvas, HostedWorkflow, InboxRow, InputSlot, LastSelection, ListBand, ListPitch,
-    MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink,
-    PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, Selection, SettingsArea, ShellApp,
-    SidePanelTab, SideScope, SwarmView, TextSlide, TitleStyle, WebhookSecret, WorkflowGraph,
-    WorkflowPanel, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ClickCounter,
+    ContentRun, ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey,
+    FoldRow, HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection,
+    ListBand, ListPitch, MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome,
+    PaneSplits, PaneTab, PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab,
+    Selection, SettingsArea, ShellApp, SidePanelTab, SideScope, SwarmView, TextSlide, TitleStyle,
+    WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, DOUBLE_CLICK,
+    SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};
@@ -88,6 +89,10 @@ pub use app::{FrameNotes, LayoutNotes};
 pub use aura_ui::{
     Appearance, AppearanceFile, BorderPanel, PanelBorders, TabStyle, ThemeMode, APPEARANCE_FILE,
 };
+/// What the clipboard was seen to hold, for a test that answers the text
+/// menu's question ([`App::set_clipboard_peek`]).
+#[doc(hidden)]
+pub use aura_ui_widgets::clipboard::Peek as ClipboardPeek;
 pub use events::{UiCommand, UiEvent};
 pub use icon::Icon;
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};
