@@ -316,6 +316,7 @@ fn shell_column_rows(column: Rect) -> [Rect; 7] {
 /// Images, the detail view and the selection over the Chat panel's body.
 fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
     if !app.shell_app().is_home() {
+        app.set_attached_strip(None);
         return;
     }
     images::render_pending_images(frame, chat, app, theme);

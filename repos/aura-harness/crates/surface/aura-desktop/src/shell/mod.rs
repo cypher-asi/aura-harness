@@ -46,6 +46,7 @@ mod signals;
 mod snapshot;
 mod startup;
 mod stats;
+mod strip_slide;
 mod window;
 
 pub use window::run;
@@ -190,6 +191,8 @@ pub struct Shell {
     glide: glide::Glide,
     /// The input box sliding out and back as the chat switches tabs
     input_slides: input_slide::InputSlides,
+    /// The ATTACHED strip sliding up and down as attachments come and go
+    strip_slides: strip_slide::StripSlides,
     /// The row of every desktop, zoomed out, while it is open
     overview: overview::Overview,
     focused: bool,
@@ -254,6 +257,7 @@ impl Shell {
             ime: ime::Ime::default(),
             glide: glide::Glide::default(),
             input_slides: input_slide::InputSlides::default(),
+            strip_slides: strip_slide::StripSlides::default(),
             overview: overview::Overview::default(),
             focused: true,
             blink_from: now,
@@ -378,8 +382,9 @@ impl Shell {
         } else {
             self.paint_frame(now, animation, (started, rendered));
         }
-        // The input box on the move is drawn every frame too.
-        self.dirty |= self.input_slides.sliding(now);
+        // The input box or the ATTACHED strip on the move is drawn every
+        // frame too.
+        self.dirty |= self.input_slides.sliding(now) || self.strip_slides.sliding(now);
     }
 
     /// The loading animation's frame to draw: the tab in front's, but at

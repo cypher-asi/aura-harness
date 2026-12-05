@@ -15,7 +15,9 @@ buttons, the copy button, tabs, the fold) are in the design system:
 the rows around it sliding together. The desktop draws it; the terminal
 switches at once, as do folds done from the keyboard or a menu. Every
 collapsible and how it moves is listed in
-[`COLLAPSIBLES.md`](COLLAPSIBLES.md).
+[`COLLAPSIBLES.md`](COLLAPSIBLES.md). The ATTACHED strip over the input
+slides up out of the input box's rule and back down on the same motion
+as attachments come and go.
 
 ## Palette
 
