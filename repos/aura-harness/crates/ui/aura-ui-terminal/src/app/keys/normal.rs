@@ -3,6 +3,7 @@
 //! chat input. No panel holds the keys: the other panels work with the
 //! mouse.
 
+use super::hidden_input::HiddenKey;
 use crate::app::line_edit::is_newline_key;
 use crate::app::{AgentsTab, App, ChatTab};
 use crate::{events::UiEvent, terminal::KeyResult};
@@ -18,6 +19,9 @@ impl App {
         {
             return KeyResult::continue_running();
         }
+        if self.drops_hidden_input_key(key) {
+            return KeyResult::continue_running();
+        }
         self.handle_chat_key(key)
     }
 
@@ -30,6 +34,11 @@ impl App {
             || self.handle_pending_clear_queue_history(key)
             || self.handle_pending_kill(key)
         {
+            return Some(KeyResult::continue_running());
+        }
+        // Before the menus and the queue: keys bound for an input
+        // minimized on SWARM bring the box back first.
+        if self.hidden_input_key(key) == HiddenKey::Restored {
             return Some(KeyResult::continue_running());
         }
         // Before the menus, which take Enter to pick a row: a line break

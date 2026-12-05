@@ -1,6 +1,7 @@
 //! Key event handling for the App.
 
 mod chat;
+mod hidden_input;
 mod modal;
 mod normal;
 

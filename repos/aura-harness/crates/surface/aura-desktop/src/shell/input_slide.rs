@@ -1,11 +1,16 @@
 //! The input box sliding out of the Chat column and back when the chat
-//! panel switches between CHAT and TERMINAL ([`crate::paint::InputPlace`]).
+//! panel switches between CHAT and a tab that keeps the box away, TERMINAL
+//! or SWARM ([`ChatTab::minimizes_input`], [`crate::paint::InputPlace`]).
 //!
 //! The terminal UI draws the new layout in the frame the switch happens
 //! in. Here a switch is told from the frame before: the same window tab,
 //! the same agent or channel, the same column in the same place, and the
-//! chat tab flipping between CHAT and TERMINAL as the box comes or goes.
-//! That is the tab clicked, `$` typed or Esc out of the terminal.
+//! chat tab flipping between CHAT and TERMINAL or SWARM as the box comes
+//! or goes. That is the tab clicked, `$` typed, Esc out of the terminal or
+//! SWARM, or a key that brings the box back on SWARM. A programmed
+//! agent's panel (the merge runner's, the supervisor's) opening over the
+//! chat slides the box away too, and closing slides it back, by Esc, its
+//! close button or another agent coming on screen.
 //! Anything else that brings the box or takes it away (another agent, a
 //! resize, a view opened over the chat) shows the new layout at once.
 //!
@@ -36,6 +41,9 @@ struct Showing<'a> {
     /// The agent or channel on screen
     agent: &'a str,
     chat_tab: ChatTab,
+    /// Whether a programmed agent's panel (the merge runner's, the
+    /// supervisor's) is over the chat, the box away under it
+    programmed: bool,
     /// Where the Chat column is painted; `None` without one
     place: Option<InputPlace>,
 }
@@ -46,6 +54,7 @@ struct Seen {
     tab: u64,
     agent: String,
     chat_tab: ChatTab,
+    programmed: bool,
     place: InputPlace,
 }
 
@@ -103,6 +112,7 @@ impl InputSlides {
             tab: front.id,
             agent: tui.active_agent_id(),
             chat_tab: tui.chat_tab(),
+            programmed: tui.programmed_panel_open(),
             place: tui.input_slot().and_then(|slot| InputPlace::of(view, slot)),
         };
         self.before_paint(showing, painter, now);
@@ -118,14 +128,16 @@ impl InputSlides {
         let Some(place) = showing.place else {
             return;
         };
-        let same = last.as_ref().filter(|last| {
-            last.tab == showing.tab && last.agent == showing.agent && last.place.same_column(&place)
-        });
+        let same = last
+            .as_ref()
+            .filter(|last| last.tab == showing.tab && last.place.same_column(&place));
         self.slide = match same {
-            Some(last) if last.place.shows_box() == place.shows_box() => {
-                slide.filter(|slide| slide.motion.running(now))
-            }
-            Some(last) if is_switch(last.chat_tab, showing.chat_tab) => {
+            Some(last) if last.place.shows_box() == place.shows_box() => slide
+                .filter(|slide| slide.motion.running(now))
+                .filter(|_| last.agent == showing.agent),
+            Some(last)
+                if is_switch(last, (showing.agent, showing.chat_tab, showing.programmed)) =>
+            {
                 Some(start(slide, last, &place, painter, now))
             }
             _ => None,
@@ -136,6 +148,7 @@ impl InputSlides {
             tab: showing.tab,
             agent,
             chat_tab: showing.chat_tab,
+            programmed: showing.programmed,
             place,
         });
     }
@@ -153,13 +166,23 @@ impl InputSlides {
     }
 }
 
+/// Whether a frame showing `agent` on `chat_tab`, a programmed agent's
+/// panel over it or not, after the `last` one is a switch that slides the
+/// box: a programmed agent's panel opening or closing (by Esc, its close
+/// button or another agent coming on screen), or, for the same agent, the
+/// chat tab switching ([`is_tab_switch`]).
+fn is_switch(last: &Seen, (agent, chat_tab, programmed): (&str, ChatTab, bool)) -> bool {
+    last.programmed != programmed || (last.agent == agent && is_tab_switch(last.chat_tab, chat_tab))
+}
+
 /// Whether the chat tab going `from` one `to` another is a switch
-/// between the conversation and the terminal.
-const fn is_switch(from: ChatTab, to: ChatTab) -> bool {
-    matches!(
-        (from, to),
-        (ChatTab::Chat, ChatTab::Terminal) | (ChatTab::Terminal, ChatTab::Chat)
-    )
+/// between the conversation and a tab that keeps the box away
+/// ([`ChatTab::minimizes_input`]): TERMINAL or SWARM.
+const fn is_tab_switch(from: ChatTab, to: ChatTab) -> bool {
+    match (from, to) {
+        (ChatTab::Chat, other) | (other, ChatTab::Chat) => other.minimizes_input(),
+        _ => false,
+    }
 }
 
 /// The slide a switch to `place` starts at `now`, from the `last` frame:

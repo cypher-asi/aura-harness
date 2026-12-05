@@ -36,7 +36,9 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
         .flatten();
     app.set_context_card(card);
     areas.extend(card.map(|(area, _)| area));
-    if home {
+    // The menus open over the input box; with the box minimized on SWARM
+    // there is nothing under them to type into.
+    if home && !app.input_hidden() {
         areas.extend(slash_menu::render_slash_menu(frame, chat, app, theme));
         areas.extend(mention_menu::render_mention_menu(frame, chat, app, theme));
     }

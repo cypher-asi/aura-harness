@@ -14,7 +14,7 @@ pub(super) fn input_slot(app: &App, column: &[Rect; 7], body: Rect) -> Option<In
     }
     let [chat, .., input, footer] = *column;
     let bottom = footer.y.checked_sub(1)?;
-    let rule = if app.terminal_inline() || input.height == 0 {
+    let rule = if app.input_minimized() || input.height == 0 {
         None
     } else {
         input.y.checked_sub(1)
