@@ -37,6 +37,11 @@
 //!   at a time. [`super::MergeQueue::renewal_waited`] reads it, so the
 //!   machine's watchdog restarts a node whose renewal stalls (the node's
 //!   `queue_watchdog`) well before this cut-off.
+//! - A queue that doesn't hold the lease claims it once per [`POLL`] and
+//!   starts no step. It logs the holder, with its repo, once per holder:
+//!   a renewal moves only the holder's expiry, and logging each one,
+//!   unlabelled, made two repos' queues read as one lease changing hands
+//!   (2026-12-05).
 //!
 //! [`Integrator::own_landing`]: crate::Integrator::own_landing
 //! [`Limits::stall`]: super::Limits::stall
@@ -60,19 +65,25 @@ impl Processor {
     /// Wait until this queue holds the landing lease. `false` when
     /// cancelled first.
     pub(super) async fn wait_for_landing(&self, cancel: &CancellationToken) -> bool {
-        let mut said = None;
+        let repo = self.queue.inner.repo.top.display();
+        let mut said: Option<Ownership> = None;
         loop {
             let renewing = Renewing::start(&self.queue.inner.renewals);
             let ownership = self.queue.inner.integrator.own_landing().await;
             drop(renewing);
             if ownership == Ownership::Owned {
                 if said.is_some() {
-                    tracing::info!("This merge queue holds the landing lease now");
+                    tracing::info!(%repo, "This merge queue holds the landing lease now");
                 }
                 return true;
             }
-            if said.as_ref() != Some(&ownership) {
+            if said
+                .as_ref()
+                .is_none_or(|said| !same_holder(said, &ownership))
+            {
                 tracing::info!(
+                    %repo,
+                    holder = holder_of(&ownership),
                     ?ownership,
                     "Another merge queue lands for this repo; waiting"
                 );
@@ -136,6 +147,7 @@ impl Processor {
             drop(renewing);
             if ownership != Ownership::Owned {
                 tracing::warn!(
+                    repo = %self.queue.inner.repo.top.display(),
                     ?ownership,
                     "Could not renew the landing lease; this run lands nothing"
                 );
@@ -173,6 +185,28 @@ impl Processor {
                 for_how_long.as_secs() / 60
             );
         }
+    }
+}
+
+/// Whether `a` and `b` name the same holder of the lease: a renewal moves
+/// [`Ownership::HeldBy`]'s `until` once a minute, which is not news, so
+/// the waiting line is logged once per holder, not once per renewal (the
+/// "flapping" of 2026-12-05 was two repos' renewals logged unlabelled).
+fn same_holder(a: &Ownership, b: &Ownership) -> bool {
+    match (a, b) {
+        (Ownership::HeldBy { owner: a, .. }, Ownership::HeldBy { owner: b, .. }) => a == b,
+        (Ownership::Unknown(_), Ownership::Unknown(_)) => true,
+        _ => a == b,
+    }
+}
+
+/// Who holds the lease, as the waiting line names it.
+fn holder_of(ownership: &Ownership) -> &str {
+    match ownership {
+        Ownership::HeldBy { owner, .. } => owner,
+        Ownership::Owned => "this queue",
+        Ownership::Unknown(_) => "unknown",
+        Ownership::Standby => "nobody",
     }
 }
 
