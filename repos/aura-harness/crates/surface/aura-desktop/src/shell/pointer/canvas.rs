@@ -1,5 +1,4 @@
-//! The hosted canvas under the pointer, whichever tab's it is (the GRAPH
-//! tab's flow, the SWARM tab's swarm): zooming around it, panning with
+//! The hosted canvas under the pointer (the GRAPH tab's flow): zooming around it, panning with
 //! the wheel and clicking what it shows (`App::hosted_canvas`).
 
 use super::super::Shell;

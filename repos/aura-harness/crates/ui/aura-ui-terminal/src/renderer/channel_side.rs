@@ -304,7 +304,11 @@ pub(super) fn member_name(member: &AgentSummary) -> &str {
 /// it is on, or in its turn its task ([`rotated`]); else its title, else the subtask it was spawned for, else
 /// whether it is working, in gray. Only the step and the title or idle
 /// line slide when they change.
-fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine, Color) {
+pub(super) fn member_status(
+    app: &App,
+    member: &AgentSummary,
+    theme: &Theme,
+) -> (MemberLine, Color) {
     let fixed = |text: String, color: Color| (MemberLine::fixed(text), color);
     if member.system.is_some() {
         return system_status(member, theme);

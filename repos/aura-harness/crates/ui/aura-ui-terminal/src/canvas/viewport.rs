@@ -1,5 +1,5 @@
 //! Where a canvas of cells is looked at, for any tab that shows one (the
-//! GRAPH tab's flow, the SWARM tab's swarm): the pan, the zoom, the
+//! GRAPH tab's flow): the pan, the zoom, the
 //! screen cells it was drawn in, whether a front end draws it there, the
 //! parts of those cells no overlay covers, and a drag of the view.
 //!

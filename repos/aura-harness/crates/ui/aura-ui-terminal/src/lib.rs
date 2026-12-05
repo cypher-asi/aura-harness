@@ -69,9 +69,6 @@ pub use app::flow::{
 /// stands for, for a front end that draws rings itself
 /// ([`App::set_host_rings`]).
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
-/// The SWARM tab's model, layout and state, for a front end that draws
-/// its canvas.
-pub use app::swarm;
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ContentRun,
     ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
