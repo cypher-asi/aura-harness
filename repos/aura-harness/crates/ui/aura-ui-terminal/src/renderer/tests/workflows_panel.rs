@@ -1,9 +1,11 @@
-//! The WORKFLOWS tab: its search row, two rows per workflow, the
-//! open workflow in the main area, and the wheel.
+//! The WORKFLOWS tab: its search row, two rows per workflow, the first
+//! one open in the main area, kept while another app is in front, and
+//! the wheel.
 
 use super::*;
 use crate::app::AgentsTab;
 use crate::events::{WorkflowIgnition, WorkflowRun, WorkflowRunStatus, WorkflowView};
+use crate::PaneTab;
 use aura_core_types::time::now_ms;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
 
@@ -51,57 +53,104 @@ pub(super) fn workflows_app(rows: Vec<WorkflowView>) -> crate::App {
     app
 }
 
-#[test]
-fn each_workflow_is_a_name_row_and_a_detail_row() {
-    let mut app = workflows_app(views());
-    let rows = render_rows(&mut app, 200);
-    let nightly = line_with(&rows, "nightly");
-    assert!(
-        rows[nightly].contains("schedule · every 1h"),
-        "{}",
-        rows[nightly]
-    );
-    assert!(
-        rows[nightly].contains('—'),
-        "no next run: {}",
-        rows[nightly]
-    );
-    let detail = &rows[nightly + 1];
-    assert!(
-        detail.contains("last run ok · 5 minutes ago · 7 nodes"),
-        "{detail}"
-    );
-    let deploy = line_with(&rows, "deploy");
-    assert_eq!(deploy, nightly + 2, "two rows each");
-    assert!(rows[deploy].contains("webhook"));
-    assert!(
-        rows[deploy + 1].contains("never run · 1 node"),
-        "{}",
-        rows[deploy + 1]
-    );
-    let broken = line_with(&rows, "broken");
-    assert!(
-        rows[broken + 1].contains("last run failed · 3 h ago"),
-        "{}",
-        rows[broken + 1]
-    );
-    assert!(line_with(&rows, "Search workflows") < nightly);
+/// Draw the screen; the agents panel's rows as drawn, each with the
+/// screen row it is on, and the whole buffer.
+fn list_lines(app: &mut crate::App) -> (Vec<(u16, String)>, ratatui::buffer::Buffer) {
+    let buffer = render_buffer(app, 200);
+    let area = app.areas.swarm.expect("the agents panel is drawn");
+    let rows = (area.top()..area.bottom())
+        .map(|y| {
+            let text = (area.left()..area.right())
+                .map(|x| buffer[(x, y)].symbol())
+                .collect();
+            (y, text)
+        })
+        .collect();
+    (rows, buffer)
+}
 
-    // The dots: enabled, disabled (hollow) and failed.
-    let buffer = render_buffer(&mut app, 200);
-    let colors = test_theme().colors;
-    let dot = |name: &str, glyph: &str| {
-        let row = row_of(&buffer, name);
-        let (column, _) = find_cell(&buffer, row, glyph).expect(glyph);
-        buffer[(column, row)].fg
+/// The agents panel's row holding `needle`: its index among the
+/// panel's rows, its screen row and its text.
+fn list_line(rows: &[(u16, String)], needle: &str) -> (usize, u16, String) {
+    let found = rows
+        .iter()
+        .enumerate()
+        .find(|(_, (_, text))| text.contains(needle));
+    let Some((i, (y, text))) = found else {
+        panic!("{needle:?} not in the list");
     };
-    assert_eq!(dot("nightly", "●"), colors.success);
-    assert_eq!(dot("deploy", "○"), colors.muted);
-    assert_eq!(dot("broken", "●"), colors.error);
+    (i, *y, text.clone())
 }
 
 #[test]
-fn a_scheduled_run_today_shows_its_time() {
+fn each_workflow_is_its_name_and_node_count_then_its_last_run() {
+    let mut app = workflows_app(views());
+    let (rows, buffer) = list_lines(&mut app);
+    let (nightly, _, line) = list_line(&rows, "nightly");
+    assert!(
+        line.trim_end_matches(['│', ' ']).ends_with("7 nodes"),
+        "at the right: {line}"
+    );
+    assert!(!line.contains("schedule"), "no ignition: {line}");
+    let detail = &rows[nightly + 1].1;
+    assert!(detail.contains("last run ok · 5 minutes ago"), "{detail}");
+    assert!(!detail.contains("nodes"), "{detail}");
+    let (deploy, _, line) = list_line(&rows, "deploy");
+    assert_eq!(deploy, nightly + 2, "two rows each");
+    assert!(
+        line.trim_end_matches(['│', ' ']).ends_with("1 node"),
+        "{line}"
+    );
+    assert!(!line.contains("webhook"), "{line}");
+    let never = rows[deploy + 1].1.trim_end_matches(['│', ' ']);
+    assert!(never.ends_with("never run"), "{never}");
+    let (broken, _, line) = list_line(&rows, "broken");
+    assert!(
+        line.trim_end_matches(['│', ' ']).ends_with("0 nodes"),
+        "{line}"
+    );
+    let failed = &rows[broken + 1].1;
+    assert!(failed.contains("last run failed · 3 h ago"), "{failed}");
+    assert!(list_line(&rows, "Search workflows").0 < nightly);
+
+    // The dots: enabled, disabled (hollow) and failed, on rows not lit.
+    let colors = test_theme().colors;
+    let dot = |(rows, buffer): &(Vec<(u16, String)>, ratatui::buffer::Buffer),
+               name: &str,
+               glyph: &str| {
+        let (_, row, _) = list_line(rows, name);
+        let (column, _) = find_cell(buffer, row, glyph).expect(glyph);
+        buffer[(column, row)].fg
+    };
+    let drawn = (rows, buffer);
+    assert_eq!(dot(&drawn, "deploy", "○"), colors.muted);
+    assert_eq!(dot(&drawn, "broken", "●"), colors.error);
+    app.open_workflow("wf-2");
+    assert_eq!(dot(&list_lines(&mut app), "nightly", "●"), colors.success);
+}
+
+#[test]
+fn the_first_workflow_opens_with_the_app_and_its_row_is_lit() {
+    let mut app = workflows_app(views());
+    assert_eq!(app.open_workflow_id(), Some("wf-1"));
+    let (rows, buffer) = list_lines(&mut app);
+    let bg = |name: &str| {
+        let (_, row, _) = list_line(&rows, name);
+        let (column, _) = find_cell(&buffer, row, name).expect(name);
+        buffer[(column, row)].bg
+    };
+    assert_ne!(bg("nightly"), bg("deploy"), "the open one is lit");
+    let screen = render_rows(&mut app, 200);
+    assert!(
+        screen.iter().all(|r| !r.contains("Pick a workflow")),
+        "nothing to pick: {}",
+        screen.join("\n")
+    );
+    assert!(screen.iter().any(|row| row.contains("Opening its canvas…")));
+}
+
+#[test]
+fn the_main_area_says_what_starts_it_and_when_it_runs_next() {
     let mut rows = views();
     rows[0].next_run_ms = Some(now_ms() + 60_000);
     let next = chrono::DateTime::from_timestamp_millis(i64::try_from(now_ms() + 60_000).unwrap())
@@ -109,34 +158,64 @@ fn a_scheduled_run_today_shows_its_time() {
         .with_timezone(&chrono::Local);
     let mut app = workflows_app(rows);
     let rows = render_rows(&mut app, 200);
-    let line = &rows[line_with(&rows, "nightly")];
+    let line = &rows[line_with(&rows, "schedule · every 1h")];
     if next.date_naive() == chrono::Local::now().date_naive() {
         let shown = format!("next {}", next.format("%H:%M"));
         assert!(line.contains(&shown), "{line}");
     } else {
         assert!(line.contains("next "), "{line}");
     }
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("last run ok · 5 minutes ago · 7 nodes")),
+        "{}",
+        rows.join("\n")
+    );
 }
 
 #[test]
-fn an_open_workflow_takes_the_main_area() {
+fn a_click_on_another_workflow_takes_the_main_area() {
     use crossterm::event::MouseButton;
 
     let mut app = workflows_app(views());
-    let rows = render_rows(&mut app, 200);
-    assert!(rows
-        .iter()
-        .any(|row| row.contains("Pick a workflow on the left")));
-    let buffer = render_buffer(&mut app, 200);
-    let row = row_of(&buffer, "nightly");
+    let (rows, _) = list_lines(&mut app);
+    let (_, row, _) = list_line(&rows, "deploy");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (5, row));
+    assert_eq!(app.open_workflow_id(), Some("wf-2"));
     let rows = render_rows(&mut app, 200);
     assert!(rows.iter().any(|row| row.contains("Opening its canvas…")));
-    assert!(rows.iter().any(|row| row.contains("nightly")), "its row");
     assert!(
-        rows.iter().any(|row| row.contains("│ NIGHTLY ")),
+        rows.iter().any(|row| row.contains("│ DEPLOY ")),
         "the main area's title"
     );
+}
+
+#[test]
+fn another_app_hides_the_open_workflow_until_workflows_comes_back() {
+    let mut app = workflows_app(views());
+    app.open_workflow_graph(crate::app::workflow::WorkflowGraph {
+        id: "wf-1".to_string(),
+        name: "nightly".to_string(),
+        graph: crate::canvas::Graph::new(crate::canvas::Trigger::Schedule {
+            cron: "0 9 * * *".to_string(),
+        }),
+        runs: Vec::new(),
+    });
+    let runs = |rows: &[String]| rows.iter().any(|row| row.contains("RUNS · nightly"));
+    assert!(runs(&render_rows(&mut app, 200)), "its runs beside it");
+
+    app.select_pane_tab(PaneTab::Agents(AgentsTab::Channels));
+    let rows = render_rows(&mut app, 200);
+    assert!(!runs(&rows), "CHANNELS in front: {}", rows.join("\n"));
+    assert!(
+        rows.iter().any(|row| row.contains("No channels yet")),
+        "{}",
+        rows.join("\n")
+    );
+
+    app.select_pane_tab(PaneTab::Agents(AgentsTab::Workflows));
+    assert!(runs(&render_rows(&mut app, 200)), "as it was left");
+    assert_eq!(app.open_workflow_graph_id(), Some("wf-1"));
 }
 
 #[test]
@@ -149,18 +228,18 @@ fn the_wheel_scrolls_workflows_without_moving_the_highlight() {
         })
         .collect();
     let mut app = workflows_app(rows);
-    let buffer = render_buffer(&mut app, 200);
-    let row = row_of(&buffer, "flow 00");
+    let (rows, _) = list_lines(&mut app);
+    let (_, row, _) = list_line(&rows, "flow 00");
     for _ in 0..5 {
         mouse_at(&mut app, MouseEventKind::ScrollDown, (5, row));
     }
-    let rows = render_rows(&mut app, 200);
-    assert!(rows.iter().all(|r| !r.contains("flow 00")), "scrolled");
+    let (rows, _) = list_lines(&mut app);
+    assert!(rows.iter().all(|(_, r)| !r.contains("flow 00")), "scrolled");
     assert_eq!(app.selected_workflow(), 0, "the highlight stays");
     app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::empty()));
-    let rows = render_rows(&mut app, 200);
+    let (rows, _) = list_lines(&mut app);
     assert!(
-        rows.iter().all(|r| !r.contains("flow 00")),
+        rows.iter().all(|(_, r)| !r.contains("flow 00")),
         "a key leaves it where the wheel put it"
     );
     assert_eq!(app.selected_workflow(), 0);

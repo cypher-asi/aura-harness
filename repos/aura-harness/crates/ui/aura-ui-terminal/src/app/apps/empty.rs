@@ -5,6 +5,10 @@
 use super::AgentsTab;
 use crate::app::{App, NotificationType};
 
+/// What the empty input says while a workflow is open, as BENCH's does:
+/// the app has no keys of its own to list there.
+const WORKFLOW_NO_CHAT_PLACEHOLDER: &str = "A workflow has no chat; / runs a command";
+
 impl App {
     /// Whether the app in front has nothing to show: no channel open, no
     /// instance of the permanent agent picked, no benchmark or form, no
@@ -104,9 +108,7 @@ impl App {
             AgentsTab::Workflows if self.workflows().is_empty() => {
                 "No workflows yet. Make one with the + in the search row on the left.".to_string()
             }
-            AgentsTab::Workflows => "Pick a workflow on the left to open it: n new, r rename, \
-                                     c duplicate, x delete, e on/off, g run now."
-                .to_string(),
+            AgentsTab::Workflows => "Pick a workflow on the left to open it.".to_string(),
         }
     }
 
@@ -135,9 +137,7 @@ impl App {
             return Some(self.bench_placeholder());
         }
         if self.workflow_draws_center() {
-            return Some(
-                "n new · r rename · c duplicate · x delete · e on/off · g run".to_string(),
-            );
+            return Some(WORKFLOW_NO_CHAT_PLACEHOLDER.to_string());
         }
         self.app_empty()
             .then(|| format!("Pick {}", self.app_pick()))
@@ -151,7 +151,7 @@ impl App {
                 .to_string();
         }
         if self.workflow_draws_center() {
-            return "A workflow has no chat; its keys are in the input's placeholder".to_string();
+            return "A workflow has no chat".to_string();
         }
         format!("Pick {} to send a message", self.app_pick())
     }

@@ -17,12 +17,16 @@
 //!   its highlight.
 //! - CHANNELS opens the channel it was left on, else the highlighted or
 //!   first one (see `channels`).
+//! - WORKFLOWS shows the workflow it was left on, its canvas as it was,
+//!   else opens the highlighted one, else the last listed, once its list
+//!   is in (see `workflows`). Only while it is in front does the canvas
+//!   take keys, the pointer or the front end's drawing.
 //!
 //! An app with nothing to show says so in the chat, and the right column
 //! hides ([`App::app_empty`]). The session putting on screen an agent the
 //! app in front does not show (a notification jumping to it, say) is the
 //! user going to that agent: PROJECTS comes to the front with it, or
-//! ARCHIVE for an archived one.
+//! ARCHIVE for an archived one; from BENCH and WORKFLOWS too.
 //!
 //! What CHANNELS and PROJECTS were on outlives the run: a front end saves
 //! [`App::last_selection`] on closing and hands it to the next run's

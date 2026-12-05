@@ -250,7 +250,7 @@ impl App {
         let shown = self.channel_open() || self.panels.sandbox_visible;
         // An open workflow's runs and settings take the right column, though
         // no agent is on screen with it.
-        let something = !self.no_agent_on_screen() || self.workflow.is_some();
+        let something = !self.no_agent_on_screen() || self.workflow_on_screen();
         self.shell.app.is_home() && shown && !self.panels.chat_expanded && something
     }
 
