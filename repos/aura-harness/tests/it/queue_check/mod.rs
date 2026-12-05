@@ -15,7 +15,10 @@
 //! it was called. The stub answers `cargo tree` from files the case
 //! writes (`.members`, `.dependents`) and fails it without them, has
 //! nextest only when `QUEUE_CHECK_STUB_NEXTEST` is set, and fails one
-//! build with the text of the file `QUEUE_CHECK_FAIL_ONCE` names.
+//! build with the text of the file `QUEUE_CHECK_FAIL_ONCE` names. Its
+//! `cargo fmt` passes unrecorded, fails as a cargo without rustfmt does
+//! under `QUEUE_CHECK_NO_RUSTFMT`, and is the real one under
+//! `QUEUE_CHECK_REAL_FMT`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -38,6 +41,10 @@ case "$1" in
     done
     exit 0 ;;
   nextest) if [ "$2" = --version ]; then [ -n "$QUEUE_CHECK_STUB_NEXTEST" ]; exit $?; fi ;;
+  fmt)
+    [ -n "$QUEUE_CHECK_NO_RUSTFMT" ] && { echo "error: no such command: \`fmt\`" >&2; exit 101; }
+    [ -n "$QUEUE_CHECK_REAL_FMT" ] && { export PATH="${PATH#*:}"; exec cargo "$@"; }
+    exit 0 ;;
   build)
     if [ -n "$QUEUE_CHECK_FAIL_ONCE" ] && [ -f "$QUEUE_CHECK_FAIL_ONCE" ]; then
       echo "$@" >> "$CARGO_CALLS"; cat "$QUEUE_CHECK_FAIL_ONCE"; rm -f "$QUEUE_CHECK_FAIL_ONCE"; exit 101
@@ -102,7 +109,7 @@ impl Repo {
         self.dir.path()
     }
 
-    fn git(&self, args: &[&str]) {
+    pub(crate) fn git(&self, args: &[&str]) {
         let out = Command::new("git")
             .args([
                 "-c",
@@ -209,6 +216,16 @@ impl Repo {
         check: &str,
         env: &[(&str, &str)],
     ) -> (bool, Vec<String>, String) {
+        let (code, calls, stdout) = self.check_status(check, env);
+        (code == Some(0), calls, stdout)
+    }
+
+    /// [`Self::check_output`] with the script's exit code.
+    pub(crate) fn check_status(
+        &self,
+        check: &str,
+        env: &[(&str, &str)],
+    ) -> (Option<i32>, Vec<String>, String) {
         let bin = self.path().join(".stub-bin");
         fs::create_dir_all(&bin).unwrap();
         let cargo = bin.join("cargo");
@@ -233,7 +250,12 @@ impl Repo {
             .env_remove("AURA_QUEUE_SELECT")
             .env_remove("AURA_QUEUE_BATCH")
             .env_remove("AURA_QUEUE_NEXTEST")
+            .env_remove("AURA_QUEUE_FMT")
+            .env_remove("AURA_QUEUE_TESTS")
+            .env_remove("AURA_QUEUE_TIP")
             .env_remove("QUEUE_CHECK_STUB_NEXTEST")
+            .env_remove("QUEUE_CHECK_NO_RUSTFMT")
+            .env_remove("QUEUE_CHECK_REAL_FMT")
             .env_remove("QUEUE_CHECK_FAIL_ONCE")
             .env_remove("CARGO_DB_URLS")
             .env_remove("AURA_DB_TEST_URL")
@@ -245,7 +267,7 @@ impl Repo {
             .unwrap();
         let calls = fs::read_to_string(&calls).unwrap_or_default();
         (
-            out.status.success(),
+            out.status.code(),
             calls.lines().map(str::to_string).collect(),
             String::from_utf8_lossy(&out.stdout).into_owned(),
         )
@@ -461,6 +483,7 @@ fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
 }
 
 mod build;
+mod format;
 mod fragments;
 mod projects;
 mod scripts;

@@ -898,6 +898,45 @@ is checked with. `AURA_PRESHIP=0` in the agent's environment skips it.
 Each run is logged with its outcome and time, and its output kept in
 `aura-preship.log` in the checkout's git directory.
 
+### Formatting first
+
+`.aura/queue-check.sh` runs `cargo fmt --all -- --check` in
+`repos/aura-harness` before anything else, in the build and the test
+check alike (the pre-ship check runs only `test`), whenever the entry
+gets harness crates checked. It takes seconds, where the build it saves
+takes minutes. Entries that only change docs, plans or changelog
+fragments skip it, as do the diagnosis's reruns of named tests
+(`AURA_QUEUE_TESTS`) and `AURA_QUEUE_FMT=0`.
+
+- **The entry's files fail it.** These are the harness `.rs` files the
+  entry (or the batch) changes, or every file when it changes
+  `rustfmt.toml` or the toolchain pin, or when the script can't tell
+  what changed. The check prints rustfmt's diff and ends with the files
+  and the fix, inside the lines the queue quotes as the reason:
+
+  ```text
+  queue-check: harness: formatting check failed: rustfmt would change 1 file(s) this change brings:
+    repos/aura-harness/crates/ui/aura-ui-terminal/src/app/mod.rs
+  queue-check: harness: run `cargo fmt --all` in repos/aura-harness, commit and ship again
+  ```
+
+- **The target's own files are noted.** A misformatted file the entry
+  doesn't touch gives a `queue-check: note: fmt:` line in the entry's
+  result, not a failure. Otherwise one bad file on `main` would fail every
+  unrelated entry, and the entry that fixes it changes that file.
+- **rustfmt that won't parse a file** fails without naming one; that is
+  noted and the build, whose compiler error says more, decides.
+- **Without rustfmt** the check exits 127 with
+  `rustup component add rustfmt` as the fix. The queue reads exit 127 as
+  its runner's trouble (`trouble::check_symptom`) and holds instead of
+  charging the entry. Runner machines get rustfmt with rustup
+  (`aura-engine-cloud` snapshots), and `rust-toolchain.toml` lists it.
+
+Clippy is left out on purpose: `cargo clippy --all-targets -- -D
+warnings` would add a full compile to every run. CI keeps that gate. If
+lint failures start landing through the queue, it can go in the build
+check, sharing that build's cache.
+
 Hubs and runners from before 2026-12-04 evening read
 `.aura/merge-queue.toml` strictly and refuse a file with keys they don't
 know, which stops their queue; and since the file is read from the
