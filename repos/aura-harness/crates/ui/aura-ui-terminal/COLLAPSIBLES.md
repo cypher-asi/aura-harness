@@ -91,6 +91,13 @@ motion or none:
 - A panel's maximize and restore, and `/expand`: the layout switches.
 - The hamburger's right-column slide: sideways, over `TAB_SWIPE`
   (150 ms, the same cubic ease-out), in `app/side_column.rs`.
+- The ATTACHED strip over the input: it slides up out of the input
+  box's rule as the first attachment comes and back down as the last
+  goes, on `FoldMotion` (`FOLD`, the same both ways), in an agent's
+  chat, a channel's and a member's. The terminal UI records it
+  (`App::attached_strip`) and switches at once; the desktop slides it in
+  `surface/aura-desktop/src/shell/strip_slide.rs` and
+  `paint/strip_slide.rs`.
 
 ## Tests
 
@@ -112,3 +119,9 @@ motion or none:
 - `aura-desktop` `shell/pointer/tests/drawer_push.rs`: the native chat
   riding on the to-do drawer as it closes and opens, at its end and
   scrolled up.
+- `aura-desktop` `shell/pointer/tests/strip_slide.rs` and
+  `paint/strip_slide_tests.rs`: the ATTACHED strip rising and sinking on
+  the fold motion in an agent's chat, a channel's and a member's, turning
+  round part way, and showing at once for another agent or a view over
+  the chat; `aura-ui-terminal` `renderer/tests/input_overlays.rs`: where
+  the strip is recorded.

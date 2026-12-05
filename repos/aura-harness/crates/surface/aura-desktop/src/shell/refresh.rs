@@ -145,8 +145,10 @@ impl Shell {
         // The image viewer's image, drawn at the screen's pixels.
         self.painter.show_image(front.tui.hosted_image().cloned());
         // After the UI is rendered: it measures prose with these fonts.
+        (self.strip_slides).before_paint(&view, front, &self.painter, now);
         self.input_slides
             .paint(&mut self.painter, &view, front, now);
+        self.strip_slides.after_paint(&mut self.painter, now);
         if let Some(lift) = front.tui.notice_lift() {
             self.painter.lift_notice(&view, lift);
         }

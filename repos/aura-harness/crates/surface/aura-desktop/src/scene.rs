@@ -48,7 +48,9 @@ pub enum Motion {
 /// Which animated glyph a [`Motion::Glyph`] stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GlyphKind {
-    Spinner,
+    /// A spinner at its phase: how many glyphs ahead of the shared frame
+    /// it turns.
+    Spinner(u8),
     /// Cell `0` or `1` of the two-cell ring.
     Aura(u8),
 }

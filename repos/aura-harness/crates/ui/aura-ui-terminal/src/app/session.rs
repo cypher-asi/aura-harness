@@ -170,6 +170,25 @@ impl App {
         crate::animation::braille_frame_str(self.ticks.animation_frame)
     }
 
+    /// The spinner of the item `key` names, such as an agent's id: the
+    /// shared spinner shifted by the item's own phase
+    /// ([`crate::animation::spinner_phase`]), so busy items side by side
+    /// don't turn in lockstep while each keeps its phase on every frame.
+    #[must_use]
+    pub fn spinner_char_for(&self, key: &str) -> &'static str {
+        let phase = crate::animation::spinner_phase(key);
+        if self.ticks.instanced {
+            return crate::animation::held_spinner_mark(phase);
+        }
+        crate::animation::braille_frame_str(self.ticks.animation_frame.wrapping_add(phase))
+    }
+
+    /// Pin the animation to frame `frame`, as a fixed clock for tests.
+    #[cfg(test)]
+    pub(crate) const fn set_animation_frame(&mut self, frame: usize) {
+        self.ticks.animation_frame = frame;
+    }
+
     /// Frames drawn so far, to step animations by.
     #[must_use]
     pub const fn animation_frame(&self) -> usize {

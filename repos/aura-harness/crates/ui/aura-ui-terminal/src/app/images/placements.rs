@@ -21,6 +21,21 @@ impl App {
         self.chat.pending_image_areas = areas;
     }
 
+    /// The ATTACHED strip's box over the bottom of the chat, borders
+    /// included, as the last frame drew it; `None` when it was not drawn.
+    /// Its bottom row is the border under the chat it sits on, the input
+    /// box's rule. A front end slides it up as it comes and down as it
+    /// goes.
+    #[must_use]
+    pub const fn attached_strip(&self) -> Option<Rect> {
+        self.chat.attached_strip
+    }
+
+    /// Record where the ATTACHED strip was drawn this frame.
+    pub(crate) fn set_attached_strip(&mut self, strip: Option<Rect>) {
+        self.chat.attached_strip = strip;
+    }
+
     /// All image placements visible this frame, for the Kitty graphics
     /// protocol layer.
     ///

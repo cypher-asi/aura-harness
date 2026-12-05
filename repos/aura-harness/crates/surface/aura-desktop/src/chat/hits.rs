@@ -1,6 +1,6 @@
 //! What is under the pointer in the native chat: a link, a code block's
 //! copy button, a group of steps to open or close, an attachment, a plan
-//! card, or text, by the block and element it is in.
+//! card or its chevron, or text, by the block and element it is in.
 //!
 //! Painting a block notes where each of these went, from the block's
 //! top ([`Spot`]); the painter keeps where each block went on screen
@@ -50,6 +50,8 @@ pub enum SpotKind {
     Attachment { index: usize },
     /// The plan card the block is, which opens its plan
     Plan,
+    /// The chevron of the plan card the block is, which folds or opens it
+    PlanFold,
 }
 
 /// What the pointer is over in the chat.
@@ -78,6 +80,10 @@ pub enum ChatHit {
     Plan {
         block: u64,
     },
+    /// The chevron of the plan card that is block `block`
+    PlanFold {
+        block: u64,
+    },
     /// Text that links nowhere: byte `byte` of text `part` of element
     /// `element`
     Text {
@@ -99,6 +105,7 @@ impl ChatHit {
             Self::Toggle { block } => Some(ChatAction::ToggleGroup { block }),
             Self::Attachment { block, index } => Some(ChatAction::OpenAttachment { block, index }),
             Self::Plan { block } => Some(ChatAction::OpenPlan { block }),
+            Self::PlanFold { block } => Some(ChatAction::TogglePlan { block }),
             Self::Text { .. } => None,
         }
     }
@@ -134,6 +141,7 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
             SpotKind::Toggle => Some(ChatHit::Toggle { block }),
             SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
             SpotKind::Plan => Some(ChatHit::Plan { block }),
+            SpotKind::PlanFold => Some(ChatHit::PlanFold { block }),
             SpotKind::Text { .. } | SpotKind::Cells { .. } => None,
         };
     }

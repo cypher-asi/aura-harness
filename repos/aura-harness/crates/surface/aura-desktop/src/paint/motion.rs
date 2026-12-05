@@ -72,7 +72,7 @@ fn restamp(quad: &mut Quad, atlas: &mut Atlas, frame: usize) {
 /// the middle of the line, where the text beside it is centred.
 fn drawn_in(kind: GlyphKind, cell: Rectangle) -> Rectangle {
     match kind {
-        GlyphKind::Spinner => Rectangle {
+        GlyphKind::Spinner(_) => Rectangle {
             y: cell.y + cell.height / 8.0,
             ..cell
         },
@@ -80,13 +80,48 @@ fn drawn_in(kind: GlyphKind, cell: Rectangle) -> Rectangle {
     }
 }
 
-/// The character `kind` shows on `frame`.
+/// The character `kind` shows on `frame`. A spinner is its phase ahead of
+/// the shared frame, so it turns at the same pace from its own start.
 fn glyph_char(kind: GlyphKind, frame: usize) -> char {
     match kind {
-        GlyphKind::Spinner => braille_frame(frame),
+        GlyphKind::Spinner(phase) => braille_frame(frame.wrapping_add(usize::from(phase))),
         GlyphKind::Aura(slot) => aura_ring(frame)
             .chars()
             .nth(usize::from(slot))
             .unwrap_or('\u{2800}'),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::glyph_char;
+    use crate::scene::GlyphKind;
+    use aura_ui_terminal::animation::{braille_frame, SPINNER_PHASES};
+
+    #[test]
+    fn spinners_of_different_phases_show_different_glyphs_at_once() {
+        let frame = 41;
+        let glyphs: Vec<char> = (0..SPINNER_PHASES)
+            .map(|phase| glyph_char(GlyphKind::Spinner(u8::try_from(phase).unwrap()), frame))
+            .collect();
+        for (a, ga) in glyphs.iter().enumerate() {
+            for (b, gb) in glyphs.iter().enumerate().skip(a + 1) {
+                assert_ne!(ga, gb, "phases {a} and {b} on frame {frame}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_phase_shows_the_same_glyph_for_the_same_frame() {
+        for frame in [0, 7, 1_000] {
+            let kind = GlyphKind::Spinner(4);
+            assert_eq!(glyph_char(kind, frame), glyph_char(kind, frame));
+            assert_eq!(glyph_char(kind, frame), braille_frame(frame + 4));
+        }
+        assert_eq!(
+            glyph_char(GlyphKind::Spinner(0), 3),
+            braille_frame(3),
+            "phase 0 is the shared spinner"
+        );
     }
 }
