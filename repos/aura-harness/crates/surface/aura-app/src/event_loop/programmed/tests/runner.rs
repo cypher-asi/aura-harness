@@ -1,6 +1,6 @@
 //! The merge runner's status and its state as an instance.
 
-use super::super::runner::{runner_state, runner_status};
+use super::super::runner::{instance_title, runner_state, runner_status};
 use super::*;
 use aura_ui::events::{MergeLiveView, StageView, QUIET_AFTER};
 
@@ -157,4 +157,63 @@ fn a_queue_on_this_computer_runs_while_merges_do_and_sticks_on_a_silent_run() {
         runner_state(None, &testing(started, started), started + 12 * 60),
         (InstanceState::Stuck, local)
     );
+}
+
+/// Facts of a runner in `state` whose hook says `title`.
+fn saying(state: RunnerState, title: &str) -> RunnerFacts {
+    let mut facts = facts(state);
+    facts.says.title = title.to_string();
+    facts
+}
+
+#[test]
+fn an_instance_leaves_out_a_runner_that_is_only_up_or_starting() {
+    use RunnerState::{Hibernated, Idle, Landing, Starting};
+    let asleep = "aura-queue-1 asleep until the next push";
+    let cases = [
+        ("idle", Some((Idle, "Ready on aura-queue-1")), 0, ""),
+        (
+            "starting",
+            Some((Starting, "Starting its cloud runner")),
+            0,
+            "",
+        ),
+        (
+            "idle, waiting",
+            Some((Idle, "Ready on aura-queue-1")),
+            1,
+            "1 queued",
+        ),
+        (
+            "landing",
+            Some((Landing, "Landing on aura-queue-1")),
+            0,
+            "Landing on aura-queue-1",
+        ),
+        ("asleep", Some((Hibernated, asleep)), 0, asleep),
+        ("this computer", None, 2, "On this computer · 2 queued"),
+    ];
+    for (name, says, queued, title) in cases {
+        let queue = view(&vec![MergeStateView::Queued; queued]);
+        let facts = says.map(|(state, says)| saying(state, says));
+        assert_eq!(instance_title(&queue, facts.as_ref()), title, "{name}");
+    }
+}
+
+#[test]
+fn an_instance_still_says_trouble_a_hold_and_merges_under_test() {
+    let idle = facts(RunnerState::Idle);
+    let troubled = RunnerFacts {
+        trouble: true,
+        ..saying(RunnerState::Idle, "Starting aura-queue-1 afresh")
+    };
+    let title = instance_title(&view(&[]), Some(&troubled));
+    assert_eq!(title, "Starting aura-queue-1 afresh");
+    let mut held = view(&[MergeStateView::Queued]);
+    held.paused = Some("by you".to_string());
+    let title = instance_title(&held, Some(&idle));
+    assert_eq!(title, "Held: by you · 1 queued");
+    let started = 1_700_000_000;
+    let title = instance_title(&testing(started, started), Some(&idle));
+    assert!(title.starts_with("q830 · RUS271 #424 · test"), "{title}");
 }

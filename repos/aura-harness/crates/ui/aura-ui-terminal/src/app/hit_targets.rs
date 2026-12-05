@@ -60,10 +60,11 @@ pub(crate) enum HoverTarget {
     SwarmView(SwarmView),
     /// A slot of SWARM's graph, by its index in the layout's slots
     SwarmSlot(usize),
-    /// The name of a listed member on its MEMBERS row, by the member's
-    /// index: the card of that member shows while the pointer is on it,
-    /// and the row lights as under the pointer.
-    ChannelMemberName(usize),
+    /// The code of a listed member at the right end of its first MEMBERS
+    /// row, by the member's index: the card of that member shows and the
+    /// code is underlined while the pointer is on it, and the row lights
+    /// as under the pointer.
+    ChannelMemberCode(usize),
     /// A row of a channel's HISTORY side tab, a day heading or an item,
     /// by its row in the list
     ChannelHistoryRow(usize),

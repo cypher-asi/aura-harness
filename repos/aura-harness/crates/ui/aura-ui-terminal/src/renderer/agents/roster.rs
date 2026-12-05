@@ -148,10 +148,12 @@ fn instance_item(
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
     let said = instance.error.as_ref().unwrap_or(&instance.title);
     // A one-line row with a detail has no cloud column (that is a tree
-    // row's), so a cloud instance's detail starts with the cloud.
+    // row's), so a cloud instance's detail starts with the cloud; with
+    // nothing said, the cloud is all of it.
     let detail = match &instance.place {
         InstancePlace::Cloud { .. } => {
-            format!("{} {said}", PlacementView::Cloud.mark(app.host_icons()))
+            let cloud = PlacementView::Cloud.mark(app.host_icons());
+            format!("{cloud} {said}").trim_end().to_string()
         }
         InstancePlace::Local => said.clone(),
     };

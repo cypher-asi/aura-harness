@@ -23,7 +23,6 @@
 
 use super::channel_side::{member_code, member_name};
 use super::day_heading::day_heading;
-use super::text::display_width;
 use crate::app::{DayList, HoverTarget};
 use crate::components::{CellState, ListHeading, StatusDot, StatusIcon};
 use crate::events::{AgentSummary, ChannelSummary};
@@ -35,14 +34,11 @@ use crate::{App, Theme};
 const DONE: &str = "Done";
 
 /// How wide the code column at the right of MEMBERS is: the widest code
-/// of `channel`'s members, those in ARCHIVED too, so the codes line up.
+/// of `channel`'s members, those in ARCHIVED too, so the codes line up
+/// ([`App::channel_member_code_width`], which the hover over a code
+/// reads too).
 pub(super) fn code_width(app: &App, channel: &ChannelSummary) -> usize {
-    (channel.members.iter())
-        .chain(&channel.archived_members)
-        .filter_map(|member| member_code(app, member))
-        .map(display_width)
-        .max()
-        .unwrap_or(0)
+    app.channel_member_code_width(channel)
 }
 
 /// MEMBERS row `index` when it is a section header, the heading of an

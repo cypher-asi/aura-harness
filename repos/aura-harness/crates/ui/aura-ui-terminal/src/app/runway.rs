@@ -24,6 +24,10 @@
 //! the user put it ([`App::sync_chat_scroll`]).
 //!
 //! The TERMINAL tab keeps no runway: its output runs down to its prompt.
+//! A merge's run output over the chat (a merge of QUEUE in full, and the
+//! merge runner's panel) ends on the least runway, [`least_runway`], so
+//! following it the newest line sits as far above the bottom as the
+//! chat's does.
 
 use super::App;
 use crate::view::chat::RUNWAY_SHARE;
@@ -44,12 +48,19 @@ pub(crate) struct ChatFit {
     pub(crate) gap: usize,
 }
 
+/// The fewest blank rows a view `height` rows tall ends on: its
+/// [`RUNWAY_SHARE`]. The merge panels' run output ends on just this
+/// (`renderer::detail::source`), the chat on at least this.
+pub(crate) const fn least_runway(height: usize) -> usize {
+    height / RUNWAY_SHARE
+}
+
 /// The runway's rows under a conversation `content` rows long shown
 /// `height` at a time, the user's latest message's gap on row `latest`
 /// when there is one: at least [`RUNWAY_SHARE`] of the body, and as many
 /// as put that row on the body's first at the end.
 pub(crate) const fn runway_rows(content: usize, height: usize, latest: Option<usize>) -> usize {
-    let least = height / RUNWAY_SHARE;
+    let least = least_runway(height);
     let to_top = match latest {
         Some(top) => (top + height).saturating_sub(content),
         None => 0,
