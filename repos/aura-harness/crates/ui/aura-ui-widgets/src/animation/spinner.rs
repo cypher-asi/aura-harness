@@ -19,12 +19,44 @@ pub fn braille_frame_str(frame: usize) -> &'static str {
     BRAILLE_FRAMES[frame % BRAILLE_FRAMES.len()]
 }
 
-/// The mark standing in for a spinner the desktop retouches: a Unicode
-/// noncharacter, which no text holds, where a private-use mark could be
-/// a Nerd Font icon.
-pub const HELD_SPINNER: char = '\u{FDD0}';
+/// How many starting points a spinner can have: one per braille glyph, so
+/// spinners of different phases never show the same glyph at once.
+pub const SPINNER_PHASES: usize = BRAILLE_FRAMES.len();
+
+/// The marks standing in for a spinner the desktop retouches, one per
+/// phase: Unicode noncharacters, which no text holds, where a private-use
+/// mark could be a Nerd Font icon. `U+FDD1` and `U+FDD2` are the aura
+/// ring's, so phases 1 on start at `U+FDD3`.
+pub const HELD_SPINNERS: [char; SPINNER_PHASES] = [
+    '\u{FDD0}', '\u{FDD3}', '\u{FDD4}', '\u{FDD5}', '\u{FDD6}', '\u{FDD7}', '\u{FDD8}', '\u{FDD9}',
+    '\u{FDDA}', '\u{FDDB}',
+];
+/// The mark of a spinner at phase 0.
+pub const HELD_SPINNER: char = HELD_SPINNERS[0];
 /// The two noncharacters standing in for an aura ring's cells.
 pub const HELD_AURA: [char; 2] = ['\u{FDD1}', '\u{FDD2}'];
+
+/// The phase of the spinner shown for `key`, such as an agent's id: where
+/// in its lap it starts, so a column of busy items doesn't turn in
+/// lockstep. A hash of the key, so the same item keeps its phase across
+/// redraws, reorders and restarts.
+#[must_use]
+pub fn spinner_phase(key: &str) -> usize {
+    // FNV-1a: a few operations a byte, and the same on every platform.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in key.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    // The remainder is below `SPINNER_PHASES`, so it fits.
+    usize::try_from(hash % SPINNER_PHASES as u64).unwrap_or(0)
+}
+
+/// The phase `c` holds a spinner at, when it is a held spinner mark.
+#[must_use]
+pub fn held_spinner_phase(c: char) -> Option<usize> {
+    HELD_SPINNERS.iter().position(|&held| held == c)
+}
 const WAVE_FRAMES: &[&str] = &[
     "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▇", "▆", "▅", "▄", "▃", "▂",
 ];
@@ -155,6 +187,33 @@ mod tests {
             let frame = spinner.tick();
             assert!(!frame.is_empty());
         }
+    }
+
+    #[test]
+    fn a_key_keeps_its_phase() {
+        for key in ["", "aa", "agent-0123456789abcdef", "website"] {
+            assert_eq!(spinner_phase(key), spinner_phase(key), "{key:?}");
+            assert!(spinner_phase(key) < SPINNER_PHASES);
+        }
+    }
+
+    #[test]
+    fn ids_spread_over_every_phase() {
+        let mut seen = [false; SPINNER_PHASES];
+        for n in 0..200 {
+            seen[spinner_phase(&format!("agent-{n}"))] = true;
+        }
+        assert!(seen.iter().all(|&s| s), "{seen:?}");
+    }
+
+    #[test]
+    fn each_phase_has_its_own_mark() {
+        for (phase, &mark) in HELD_SPINNERS.iter().enumerate() {
+            assert_eq!(held_spinner_phase(mark), Some(phase));
+            assert!(!HELD_AURA.contains(&mark));
+        }
+        assert_eq!(held_spinner_phase(HELD_SPINNER), Some(0));
+        assert_eq!(held_spinner_phase('⠋'), None);
     }
 
     #[test]

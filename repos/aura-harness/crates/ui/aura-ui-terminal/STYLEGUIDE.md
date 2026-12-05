@@ -15,7 +15,9 @@ buttons, the copy button, tabs, the fold) are in the design system:
 the rows around it sliding together. The desktop draws it; the terminal
 switches at once, as do folds done from the keyboard or a menu. Every
 collapsible and how it moves is listed in
-[`COLLAPSIBLES.md`](COLLAPSIBLES.md).
+[`COLLAPSIBLES.md`](COLLAPSIBLES.md). The ATTACHED strip over the input
+slides up out of the input box's rule and back down on the same motion
+as attachments come and go.
 
 ## Palette
 
@@ -848,7 +850,8 @@ What the rows are depends on what the tab shows:
     (underlined under the pointer, a click opens the PR) with `on
     GitHub` for one the scan found and `overlaps 2`.
   - **The arrow** (RUS387): a small square icon button, `Icon::Launch`
-    (Carbon's `launch`, `↗` in a terminal), at the right end of row 2
+    (Carbon's `arrow--up-right`, a bare arrow with no box around it,
+    `↗` in a terminal), at the right end of row 2
     against the row's inset. It opens the entry's PR in the browser, else
     its branch on GitHub (`https://github.com/owner/repo/tree/<branch>`),
     and is left out with neither. It takes the button hover. A row too
@@ -1300,13 +1303,16 @@ under a fold arrow, then the timeline, newest first.
   or `command`/`work`; a message or notice that waits ahead of the rest
   adds ` · urgent`. `Send Now ⏎`, `✎` and `✕` show on the first row of
   the entry under the pointer or the keyboard; dragging either row
-  moves the entry, and a drop rail runs down both rows. Up to five
+  onto another entry moves the entry, and a drop rail runs down both
+  rows, while a drag that stays on the entry's two rows selects their
+  text and copies it (**Selecting text**). Up to five
   entries show; a click on `+N more` in the header expands the panel to
   nine, with `Show less` under the last, which brings the five back with
   `+N more` again. Expanded, `+N more` shows the next entries, and the
   wheel over them scrolls whenever some are off screen. Folding the
   panel, another agent's queue, or a queue of five or fewer also brings
-  back the first view. A click on an entry's text opens it in full: its thread
+  back the first view. A click on an entry's text opens it in full, when
+  the button comes up where it went down: its thread
   when the inbox holds it, else its text as a document (Esc closes it).
 - **To-do drawer**: while the agent on screen has a to-do item open, in
   a turn and between turns, a drawer sits under the Chat body (under the
@@ -1335,7 +1341,8 @@ under a fold arrow, then the timeline, newest first.
   merges that member pushed. One still waiting or under test counts
   `active` and sits with the open items; one that ended in the last day
   sits under the history, a landing counted `done`, any other end
-  `closed`. A click on one opens the merge runner's panel with that run
+  `closed`. A click on one (on the release, as an item's) opens the
+  merge runner's panel with that run
   on top. Finished items sit under a
   `muted` `▸ Finished to-dos  N` row, a blank row under the items (or
   the plan) so the finished read apart from the open, folded by
@@ -1381,7 +1388,9 @@ under a fold arrow, then the timeline, newest first.
   starts the rows at its own row instead, so its items show however
   many are still open, and the wheel over the drawer's rows scrolls
   them; elsewhere on the chat the wheel scrolls the chat. A click on an item opens the
-  agent it was given to, as its MEMBERS row would; an item given to no
+  agent it was given to, as its MEMBERS row would, when the button comes
+  up where it went down; a drag over the drawer's rows selects their
+  text instead and opens nothing (**Selecting text**). An item given to no
   agent opens nothing. No key opens an item; on TASKS, a click opens the
   agent a row was given to (a todo's task's agent, else its assignee),
   never the request's. It gives up rows before the queue, the benchmark panel and
@@ -1403,11 +1412,20 @@ under a fold arrow, then the timeline, newest first.
   (history is for a single-row draft). Ctrl+↑/↓ jump to the input's start
   or end. A paste goes in whole, up to 4 MB, with a short notice past
   2,000 characters; a bigger one is refused whole and says so.
-- **Footer**: the mode outside agent mode, the approval level, the model
-  and what the agent has used in `muted`, separated by `faint` dots,
-  with the status, the placement switch and the context ring at the
-  right, on the screen's last row. Parts that don't fit drop from the
-  right.
+- **Footer**: the mode outside agent mode, the approval level, the model,
+  its thinking level and the two-letter slug of the account serving the
+  model (`CM` for Claude Max, `aura_ui::account_slug`) in `muted`, then
+  any alert, then what the agent has used in `muted`, separated by
+  `faint` dots: `YOLO · Opus 5.5 · high · CM · 96% cached`. The alerts
+  are `API offline` in `error`, once the local API server has reported
+  that it is down, and the database's offline line in `warning`; a
+  healthy app shows neither. This is the one place the model, thinking
+  level and account show: neither the header row nor the desktop's top
+  bar repeats them. The status, the placement switch and the context
+  ring sit at the right, on the screen's last row. Parts that don't fit
+  drop from the right, so the stats go first, then the slug. A drag over
+  it selects its text and copies it; a click on its text does nothing,
+  and its buttons act on the press.
 - **Placement switch**: the footer's right end, two columns before the
   context ring, `💻 local` in `muted` or `☁  cloud` in `primary`, with
   the machine's state when it isn't ready and the owner for another
@@ -1588,6 +1606,19 @@ column with its panel; the agents panel stays.
   to 8, every 40 ms. It stops when the pointer comes back inside, the
   button is let go, or the rows can't scroll further; rows that fit
   never scroll.
+- **Selecting text**: a drag selects text, drawn in the text-selection
+  colors (`select_cell`), and letting go copies it with the "Copied N
+  characters" notice; Ctrl+C or the right-click menu's Copy copies it
+  again. It works over the chat, the side and Record panels' text, a
+  QUEUE entry's details modal, the to-do drawer's rows, a queued
+  message's two rows and the status line under the input. The agents
+  panel on the left is navigation and is never selected, and the input's
+  own text keeps its editing selection (Ctrl+A, Shift with the arrows).
+  Where a row also acts on a click (a to-do item, a merge, a queued
+  message, a link), it acts when the button comes up on the cell it went
+  down on: a press that moves to another cell is a drag, selects, and
+  never fires the click. Buttons and fold rows (a header's toggle, `+N
+  more`, `less`, `Show less`, an entry's actions) still act on the press.
 - **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves
@@ -1762,12 +1793,10 @@ strip keeps the grid's own row height (`App::flat_band`).
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)
 and `+`, the name of what the front tab shows in the middle, and at the
-right end what the header row shows there in a terminal (the API dot,
-the model, its thinking level and the two-letter slug of the account
-serving the model, `● Sonnet 4.6 · auto · CM`, the slug `muted` like
-the model and the account's full label left to Profile and Settings),
-the hamburger that hides or shows the right column, and the minimize,
-maximize and power boxes. The box under the pointer fills with
+right end the hamburger that hides or shows the right column, and the
+minimize, maximize and power boxes. The model, its thinking level and
+the account's slug are not in the bar: the footer under the input shows
+them (see **Footer**). The box under the pointer fills with
 `surface_hover`, and a window tab whose agent works has a bar of the
 status accent along its bottom. The grid has no header row then
 (`App::set_host_chrome`) and sits centered down the room under the bar:

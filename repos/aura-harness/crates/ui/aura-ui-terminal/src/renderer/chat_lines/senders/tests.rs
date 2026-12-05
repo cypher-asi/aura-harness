@@ -24,6 +24,7 @@ fn doc_with(chat: &VecDeque<Message>, names: Names) -> ChatDoc {
     let theme = Theme::default();
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -184,6 +185,7 @@ fn a_headed_reply_starts_with_its_sender_and_ends_with_the_turns_meta() {
         meta: Some("claude \u{b7} 2k tok".to_string()),
         rows: &[],
         copies: &[],
+        plan_open: false,
     };
     let doc = DocBuilder::default().build([source], &Theme::default(), &AgentCodes::default());
     let elements = doc.blocks[0].elements.as_slice();
