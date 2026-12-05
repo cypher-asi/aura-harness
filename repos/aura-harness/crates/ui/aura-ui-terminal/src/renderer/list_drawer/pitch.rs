@@ -88,6 +88,15 @@ impl DockPitch {
         self.rows_reaching(units, self.rise)
     }
 
+    /// Rows inside its borders a strip of `lines` items' lines with no
+    /// header takes, the plan bar's: its lines at the two-line pitch,
+    /// reaching into both border strokes, at least one row.
+    pub(crate) fn rows_for_lines(self, lines: usize) -> u16 {
+        let need = (lines * self.line).saturating_sub(2 * self.rise);
+        let rows = need.div_ceil(self.cell.max(1)).max(1);
+        u16::try_from(rows).unwrap_or(u16::MAX)
+    }
+
     /// The units under the header a cap of `rows` grid rows under it
     /// stands for: what a drawer as tall on screen as its header and
     /// those rows holds, whatever the lines in it.
@@ -144,6 +153,21 @@ mod tests {
         assert_eq!(pitch.lines_in(pitch.room(4)), 2);
         // A cap of ten rows under the header keeps the drawer eleven tall.
         assert_eq!(pitch.rows_for(pitch.cap(10)), 11);
+    }
+
+    #[test]
+    fn a_strip_of_lines_takes_the_rows_its_lines_reach() {
+        let grid = DockPitch::GRID;
+        for lines in 1..8 {
+            assert_eq!(usize::from(grid.rows_for_lines(lines)), lines);
+        }
+        let desktop = DockPitch::of(DESKTOP);
+        let rows: Vec<u16> = (1..=5).map(|n| desktop.rows_for_lines(n)).collect();
+        assert_eq!(rows, [1, 2, 3, 5, 6]);
+        for lines in 1..20 {
+            let rows = usize::from(desktop.rows_for_lines(lines));
+            assert!(rows * 18 + 18 >= lines * desktop.line(), "{lines} fit");
+        }
     }
 
     #[test]

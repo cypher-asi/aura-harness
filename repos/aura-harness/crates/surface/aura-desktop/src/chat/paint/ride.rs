@@ -46,6 +46,10 @@ pub(super) type Travel = Option<(FoldMotion, f32)>;
 /// Blocks on screen with the top of each, in order.
 type Placed = Vec<(u64, f32)>;
 
+/// The least of the way still ahead a fold's first frame divides the
+/// chat's travel by: under it the chat was painted all but where it rests.
+const MIN_AHEAD: f32 = 0.01;
+
 /// Where the blocks of `canvas` are placed, between `top` and
 /// `bottom` with `runway` pixels kept over the bottom at the chat's end,
 /// and the edge the chat rides on, which never goes over the top.
@@ -122,6 +126,16 @@ fn travel_of(
     }
     let was = |id: u64| shown.iter().find(|(shown, _)| *shown == id);
     let measured = (placed.iter().rev()).find_map(|(id, top)| Some(was(*id)?.1 - top));
+    // The chat is drawn `moved * ahead` back from its place, and where it
+    // was painted is that far back on this fold's first frame: a fold
+    // turned back part way starts with only part of the way still ahead.
+    let measured = measured.map(|moved| {
+        if edge.ahead > MIN_AHEAD {
+            moved / edge.ahead
+        } else {
+            moved
+        }
+    });
     #[allow(clippy::cast_precision_loss)]
     let moved = measured.unwrap_or(if following && edge.ahead > 0.0 {
         edge.by as f32 / edge.ahead

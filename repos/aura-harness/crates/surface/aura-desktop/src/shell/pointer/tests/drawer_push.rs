@@ -39,7 +39,7 @@ fn column(stage: &Stage) -> i32 {
 /// The top of the first horizontal stroke painted under the top of the
 /// chat's body: the line between the chat and the drawer.
 #[allow(clippy::cast_possible_truncation)]
-fn border(stage: &Stage) -> i32 {
+pub(super) fn border(stage: &Stage) -> i32 {
     let x = column(stage);
     let below = cell_point(stage, 0, body(stage).y).y as i32;
     let quads = stage.shell.painter.scene().quads.iter();

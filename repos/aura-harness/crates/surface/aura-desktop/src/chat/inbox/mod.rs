@@ -1,12 +1,12 @@
 //! A message another agent sent through the inbox, in the native chat
-//! ([`Element::Inbox`]): Carbon's fold chevron in the icon gray at the
-//! left, then its headline as prose, the sender's code in the terminal
-//! face, wrapped under its first word rather than cut short. A click
-//! anywhere on the headline opens or closes the message
+//! ([`Element::Inbox`]): the fold chevron (`chat/chevron.rs`) in the icon
+//! gray at the left, then its headline as prose, the sender's code in the
+//! terminal face, wrapped under its first word rather than cut short. A
+//! click anywhere on the headline opens or closes the message
 //! ([`SpotKind::Toggle`], so `ChatAction::ToggleGroup`), and the block
-//! grows or shrinks with the one fold motion (`chat/fold.rs`). Open, its
-//! body follows as the block's next elements, painted as the agent's
-//! text.
+//! grows or shrinks with the one fold motion (`chat/fold.rs`) while the
+//! chevron turns. Open, its body follows as the block's next elements,
+//! painted as the agent's text.
 //!
 //! [`Element::Inbox`]: aura_ui_terminal::view::chat::Element::Inbox
 
@@ -14,7 +14,6 @@ use super::block::Cursor;
 use super::hits::{Spot, SpotKind};
 use super::look::rich_spans;
 use crate::geom::Point;
-use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::Span;
 
 #[cfg(test)]
@@ -29,12 +28,7 @@ impl Cursor<'_, '_> {
     pub(super) fn inbox_row(&mut self, open: bool, spans: &[Span]) {
         let (left, top) = (self.pen.left, self.y);
         let side = self.pen.space.cell_h;
-        let icon = if open {
-            Icon::FoldOpen
-        } else {
-            Icon::FoldClosed
-        };
-        self.chevron(Point::new(left, top), icon);
+        self.chevron(Point::new(left, top), open);
         let indent = side + self.pen.space.cell_w * GAP;
         self.prose(0, &rich_spans(spans, self.pen.colors.text), indent);
         self.spots.push(Spot {

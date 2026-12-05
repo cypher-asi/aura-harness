@@ -1,11 +1,13 @@
 //! What tests ask of the painter about the last frame: where blocks and
 //! their spots went, and where to point to reach something.
 
+use super::super::chevron::FoldChevron;
 use super::super::hits::{columns_of, ChatHit, Spot, SpotKind};
 use super::super::select::{part_text, Mark};
 use super::ChatPainter;
 use crate::geom::Point;
 use aura_ui_terminal::view::chat::ChatDoc;
+use std::time::Instant;
 
 impl ChatPainter {
     /// The texts of `doc` painted last frame that show in the body, at
@@ -80,6 +82,19 @@ impl ChatPainter {
     /// The bottom of block `id` as last painted, in the window.
     pub fn bottom_of(&self, id: u64) -> Option<f32> {
         Some(self.top_of(id)? + self.blocks.get(&id)?.painted.height)
+    }
+
+    /// The pixel-drawn fold chevron of block `id` as last painted, and
+    /// the block's top in the window.
+    pub fn chevron_of(&self, id: u64) -> Option<(FoldChevron, f32)> {
+        Some((self.blocks.get(&id)?.painted.chevron?, self.top_of(id)?))
+    }
+
+    /// The bottom of block `id` as drawn at `now`, part way through a
+    /// fold of it.
+    pub fn drawn_bottom_of(&self, id: u64, now: Instant) -> Option<f32> {
+        let painted = &self.blocks.get(&id)?.painted;
+        Some(self.top_of(id)? + self.folds.height(id, painted.height, now))
     }
 
     /// A point of the window where `want` is under the pointer, scanning

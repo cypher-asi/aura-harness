@@ -8,6 +8,8 @@ use crate::{App, Theme};
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 
+mod columns;
+
 fn todo(content: &str, state: TodoState) -> TodoView {
     TodoView {
         content: content.to_string(),
