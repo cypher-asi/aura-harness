@@ -4,6 +4,7 @@ mod codes;
 pub(crate) mod doc;
 mod group;
 mod header;
+mod inbox;
 mod layout;
 mod message;
 mod notes;

@@ -1196,6 +1196,20 @@ under a fold arrow, then the timeline, newest first.
   identifiers as secondary terminal text (see **Identifiers**); each
   line of text is a paragraph, a blank row above it even where the reply
   put no empty line before it
+- **Inbox messages**: a message another agent sent (a reply, an
+  assignment or a message) is one headline under its sender's header:
+  the fold chevron in the icon gray, the sender's code as secondary
+  terminal text, the verb and colon `muted` (`replied`, `assigned`,
+  `wrote`) and the subject in `text`, wrapped under its first word and
+  never cut short. A click opens it: the chevron turns down and the
+  body follows as a reply reads, without the lines written for the
+  model (**Inbox row** in `docs/design-system.md`)
+
+```text
+▸ ENG19 replied: Check the Vercel deploy after the website moved to
+  apps/web and the old Next config was dropped
+```
+
 - **Identifiers**: inline code, agent codes and names, file paths,
   branch names, commit hashes (short and full), queue ids (`q1061`) and
   PR numbers (`#424`) in flowing text are secondary terminal text

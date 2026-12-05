@@ -338,7 +338,11 @@ fn a_message_from_another_agents_inbox_folds_to_one_line_until_opened() {
 
     assert_eq!(
         drawn(&chat),
-        vec![(false, vec!["✉ PRC1: Fix the tokenizer".to_string()], true)]
+        vec![(
+            false,
+            vec!["▸ PRC1 assigned: Fix the tokenizer".to_string()],
+            true
+        )]
     );
 
     if let Some(message) = chat.front_mut() {
@@ -348,12 +352,16 @@ fn a_message_from_another_agents_inbox_folds_to_one_line_until_opened() {
     let [(user, lines, opens)] = opened.as_slice() else {
         panic!("one block: {opened:#?}");
     };
-    assert!(*user, "the user's once open");
+    assert!(!*user, "another agent's, open or not");
     assert!(*opens, "it closes again");
     assert!(
         lines
             .iter()
             .any(|line| line.contains("Done is a passing test.")),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("(inbox")),
         "{lines:#?}"
     );
 }
