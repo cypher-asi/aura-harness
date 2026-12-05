@@ -1,9 +1,12 @@
+use super::view::place_accent;
 use super::*;
-use crate::animation::{TabSwipe, TAB_SWIPE};
+use crate::animation::{TabsAccent, ACCENT_SWIPE};
+use crate::renderer::chrome::Scene;
 use crate::{TabStyle, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 use std::time::{Duration, Instant};
+use zui::style::token::COLOR_ACCENT;
 
 const LABELS: [&str; 3] = ["CHAT", "TERMINAL", "PLANNER"];
 const ACCENT: Color = Color::Cyan;
@@ -24,7 +27,9 @@ fn draw_styled(tabs: &Tabs<usize>, accent: AccentSpan, (height, style): (u16, Ta
     let mut buf = Buffer::empty(bar);
     let theme = Theme::cyber().with_tab_style(style);
     draw_tabs(&mut buf, bar, 39, tabs, &theme);
-    draw_accent(&mut buf, bar, 39, (tabs, accent), (ACCENT, style));
+    let mut scene = Scene::new(bar, &theme).with_color(COLOR_ACCENT, ACCENT);
+    place_accent(&mut scene, (bar, 39), (tabs, accent), style);
+    scene.draw(&mut buf);
     buf
 }
 
@@ -63,7 +68,7 @@ fn at_rest_the_accent_outlines_the_shown_tab_from_divider_to_divider() {
 fn a_swipe_drains_the_old_tab_toward_the_new_one_as_it_fills() {
     let tabs = tabs(1);
     let t0 = Instant::now();
-    let mut swipe = TabSwipe::rest(0, t0);
+    let mut swipe = TabsAccent::rest(0);
     swipe.retarget(1, t0);
     let (old, new) = (slot(&tabs, 0), slot(&tabs, 1));
 
@@ -92,7 +97,7 @@ fn a_swipe_drains_the_old_tab_toward_the_new_one_as_it_fills() {
     assert_eq!(lit(&middle, 2), top, "the bottom keeps up with the top");
     assert_eq!(lit(&middle, 1), [old.1], "only the divider it spans");
 
-    let end = draw(&tabs, swipe.span(t0 + TAB_SWIPE), 3);
+    let end = draw(&tabs, swipe.span(t0 + ACCENT_SWIPE), 3);
     assert_eq!(lit(&end, 0), span(new), "the end: on the new tab alone");
     assert_eq!(lit(&end, 1), [new.0, new.1]);
 }
@@ -101,7 +106,7 @@ fn a_swipe_drains_the_old_tab_toward_the_new_one_as_it_fills() {
 fn every_frame_of_a_swipe_lights_about_one_tab_and_never_two() {
     let tabs = tabs(2);
     let t0 = Instant::now();
-    let mut swipe = TabSwipe::rest(0, t0);
+    let mut swipe = TabsAccent::rest(0);
     swipe.retarget(2, t0);
     let longest = (0..3)
         .map(|i| slot(&tabs, i).1 - slot(&tabs, i).0 + 1)
@@ -122,14 +127,14 @@ fn every_frame_of_a_swipe_lights_about_one_tab_and_never_two() {
 fn an_interrupted_swipe_goes_on_from_where_it_is_drawn() {
     let tabs = tabs(1);
     let t0 = Instant::now();
-    let mut swipe = TabSwipe::rest(0, t0);
+    let mut swipe = TabsAccent::rest(0);
     swipe.retarget(2, t0);
     let midway = t0 + ms(30);
     let before = lit(&draw(&tabs, swipe.span(midway), 3), 0);
     swipe.retarget(1, midway);
     let after = lit(&draw(&tabs, swipe.span(midway), 3), 0);
     assert_eq!(before, after, "the second click does not jump");
-    let settled = lit(&draw(&tabs, swipe.span(midway + TAB_SWIPE), 3), 0);
+    let settled = lit(&draw(&tabs, swipe.span(midway + ACCENT_SWIPE), 3), 0);
     assert_eq!(settled, span(slot(&tabs, 1)));
 }
 

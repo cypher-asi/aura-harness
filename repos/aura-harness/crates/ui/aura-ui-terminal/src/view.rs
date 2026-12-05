@@ -26,7 +26,6 @@ use aura_ui::icon::Icon;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ratatui::widgets::{Paragraph, Widget};
 
 pub mod chat;
 mod item;
@@ -86,7 +85,7 @@ impl PaneView {
             }
             BodyView::Document(doc) => {
                 let text = pad_sides(rows);
-                Paragraph::new(doc.lines(text, theme)).render(text, &mut buffer);
+                draw_lines(&mut buffer, text, &doc.lines(text, theme));
             }
         }
         let runs = content_runs_in(&mut buffer);
@@ -114,20 +113,12 @@ impl PaneView {
 }
 
 /// Draw `lines` into `area` of `buf` from its top, one a row, cut to its
-/// width, as a `Paragraph` with no wrapping draws them, without laying
-/// them out first: lists draw every row on every frame while agents
-/// work. A line aligned other than left is drawn as a paragraph does.
+/// width, as a `Paragraph` with no wrapping draws them, through zui's
+/// line bridge (`aura_ui_widgets::zui_look::lines`), which places them
+/// on their rows without laying a tree out: lists draw every row on
+/// every frame while agents work.
 pub(crate) fn draw_lines(buf: &mut ratatui::buffer::Buffer, area: Rect, lines: &[Line<'_>]) {
-    let area = area.intersection(buf.area);
-    for (line, y) in lines.iter().zip(area.top()..area.bottom()) {
-        let row = Rect::new(area.x, y, area.width, 1);
-        match line.alignment {
-            None | Some(ratatui::layout::Alignment::Left) => {
-                buf.set_line(area.x, y, line, area.width);
-            }
-            Some(_) => Paragraph::new(line.clone()).render(row, buf),
-        }
-    }
+    aura_ui_widgets::zui_look::lines::draw(buf, area, lines);
 }
 
 impl DocView {

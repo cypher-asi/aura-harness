@@ -89,7 +89,7 @@ pub struct PaneChrome {
     pub active: Option<PaneTab>,
     /// Where the accent border is this frame, in tab-index space over
     /// `tabs`, then `lead_icon_tabs`, then `icon_tab`: on the active tab,
-    /// or swiping to it (see [`crate::animation::TabSwipe`]). `None` on a
+    /// or swiping to it (see [`crate::animation::TabsAccent`]). `None` on a
     /// bar showing none of its tabs; [`Self::accent_span`] rests it on the
     /// active tab then.
     pub accent: Option<AccentSpan>,

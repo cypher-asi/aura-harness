@@ -112,7 +112,7 @@ fn draw_border(frame: &mut Frame, area: Rect, theme: &Theme) -> Rect {
     let block = stacked_block(theme);
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     join_divider(frame, area, theme);
     inner
 }

@@ -3,6 +3,7 @@
 //! interaction states and layout intent. A node has no field for a
 //! colour, a size or a duration: its look comes from the theme.
 
+use super::run::Run;
 use crate::geom::{Color, Point, Rect};
 use crate::style::{State, StateSet};
 use std::fmt;
@@ -121,6 +122,8 @@ pub enum Content {
     Icon(&'static str),
     /// An image the backend knows by id
     Image(u64),
+    /// A line of runs, each with the look its data gives it
+    Rich(Vec<Run>),
 }
 
 /// Values behaviors animate, which the painter applies: the only numbers
@@ -209,6 +212,15 @@ impl Node {
     pub fn text(text: impl Into<String>) -> Self {
         Self {
             content: Content::Text(text.into()),
+            ..Self::default()
+        }
+    }
+
+    /// A line of rich text: `runs` one after another.
+    #[must_use]
+    pub fn rich(runs: Vec<Run>) -> Self {
+        Self {
+            content: Content::Rich(runs),
             ..Self::default()
         }
     }

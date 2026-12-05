@@ -5,6 +5,10 @@
 //! before batch 4b of the zui migration (`repos/zui/docs/design.md`),
 //! so the chrome drawn through zui must give the same cells.
 //!
+//! A blank cell's foreground colour shows nowhere, so it is left out of
+//! the comparison: the old chrome styled the blank cells of a border
+//! with no lines, the chrome on zui leaves them be.
+//!
 //! A missing golden is written; `AURA_UPDATE_GOLDENS=1` writes them all
 //! again.
 
@@ -61,7 +65,10 @@ fn dump(buf: &Buffer) -> String {
 
 fn look(buf: &Buffer, x: u16, y: u16) -> String {
     let cell = &buf[(x, y)];
-    format!("{:?} {:?} {:?}", cell.fg, cell.bg, cell.modifier)
+    format!(
+        "{:?} {:?} {:?} {:?}",
+        cell.fg, cell.bg, cell.modifier, cell.underline_color
+    )
 }
 
 /// Compare `buf` with the golden `name`, writing it when it is missing
@@ -76,7 +83,8 @@ fn check(name: &str, buf: &Buffer) {
         std::fs::write(&path, &got).expect("the golden written");
         return;
     }
-    let want = std::fs::read_to_string(&path).expect("the golden read");
+    let want = shown(&std::fs::read_to_string(&path).expect("the golden read"));
+    let got = shown(&got);
     if want != got {
         let first = want
             .lines()
@@ -89,6 +97,41 @@ fn check(name: &str, buf: &Buffer) {
             got.lines().nth(first).unwrap_or_default()
         );
     }
+}
+
+/// `dump` with the foreground colour of its blank cells left out, each
+/// cell's look on a line of its own.
+fn shown(dump: &str) -> String {
+    let (rows, runs) = dump.split_once("--\n").unwrap_or((dump, ""));
+    let rows: Vec<Vec<char>> = rows.lines().map(|row| row.chars().collect()).collect();
+    let mut out = rows
+        .iter()
+        .map(|row| row.iter().collect::<String>() + "\n")
+        .collect::<String>();
+    for run in runs.lines() {
+        let mut parts = run.splitn(3, ' ');
+        let (Some(y), Some(span), Some(look)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let y: usize = y.parse().unwrap_or_default();
+        let (from, to) = span.split_once("..").unwrap_or_default();
+        let (from, to): (usize, usize) = (from.parse().unwrap_or(0), to.parse().unwrap_or(0));
+        for x in from..to {
+            let blank = rows.get(y).and_then(|row| row.get(x)) == Some(&' ');
+            let rest = match look.strip_prefix("Rgb(") {
+                Some(rgb) => rgb.split_once(") ").map(|(_, rest)| rest),
+                None => look.split_once(' ').map(|(_, rest)| rest),
+            };
+            let look = match rest {
+                Some(rest) if blank => format!("_ {rest}"),
+                _ => look.to_string(),
+            };
+            if look != "_ Reset NONE Reset" {
+                let _ = writeln!(out, "{y} {x} {look}");
+            }
+        }
+    }
+    out
 }
 
 fn todo(content: &str, state: TodoState) -> TodoView {
@@ -140,7 +183,10 @@ fn busy_app() -> App {
 /// The themes and tab styles every screen is drawn in.
 fn themes() -> Vec<(&'static str, Theme)> {
     let mut out = vec![("cyber", Theme::cyber()), ("day", Theme::day())];
-    for (name, style) in [("bottom", TabStyle::Bottom), ("borderless", TabStyle::Borderless)] {
+    for (name, style) in [
+        ("bottom", TabStyle::Bottom),
+        ("borderless", TabStyle::Borderless),
+    ] {
         out.push((name, Theme::cyber().with_tab_style(style)));
     }
     out.push((

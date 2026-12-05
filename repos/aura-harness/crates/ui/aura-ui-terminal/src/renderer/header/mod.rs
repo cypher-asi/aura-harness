@@ -7,7 +7,7 @@
 //! └──────────┴──────────┴───────────┘
 //! ```
 
-mod draw;
+mod view;
 
 use super::tabs::Tabs;
 use crate::animation::AccentSpan;
@@ -21,9 +21,8 @@ use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
 use crate::renderer::text::display_width;
 use crate::{App, Icon, Theme};
-pub(in crate::renderer) use draw::draw_centered;
-pub(super) use draw::render_panel_header;
 use ratatui::{layout::Rect, style::Color, Frame};
+pub(super) use view::render_panel_header;
 
 /// Rows of a framed header bar.
 const FRAMED_HEIGHT: u16 = 3;

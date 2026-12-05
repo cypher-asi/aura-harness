@@ -4,13 +4,19 @@
 //! selection changes again. A click selects a tab; Left and Right move
 //! the selection while the strip has focus. Its look comes from the
 //! `tabs` rules.
+//!
+//! Besides its indicator's place on screen, a strip keeps its accent in
+//! tab-index space ([`TabsAccent`]), for a backend that lights each tab
+//! over the share of it the accent covers, as a terminal's cells do.
 
+mod accent;
 mod style;
 mod view;
 
 #[cfg(test)]
 mod tests;
 
+pub use accent::{AccentSpan, TabsAccent, ACCENT_MOTION, ACCENT_SWIPE};
 pub use style::rules;
 
 use zui::behavior::Interaction;
@@ -72,6 +78,9 @@ pub struct TabsState {
     /// The indicator's place on screen, sliding between tabs; `None`
     /// until a frame has shown the selected tab
     pub indicator: Option<Transition<Rect>>,
+    /// The accent in tab-index space, swiping to the shown tab; `None`
+    /// until the first update
+    pub accent: Option<TabsAccent>,
 }
 
 impl TabsState {
@@ -163,7 +172,12 @@ fn clicked(props: &TabsProps, state: &mut TabsState, event: &Event, cx: &Cx<'_>)
 /// selection `changed`, moved there at once when the strip was laid out
 /// anew while it rested.
 fn follow(props: &TabsProps, state: &mut TabsState, cx: &Cx<'_>, changed: bool) {
-    let key = props.tab_key(state.shown(props.selected));
+    let shown = state.shown(props.selected);
+    state
+        .accent
+        .get_or_insert_with(|| TabsAccent::rest(shown))
+        .retarget(shown, cx.now);
+    let key = props.tab_key(shown);
     if !cx.frame.is_some_and(|frame| frame.has(&key)) {
         return;
     }

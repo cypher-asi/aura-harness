@@ -152,7 +152,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let inner = block.inner(area);
     app.set_todo_drawer_body(Some(inner));
     frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     join_divider(frame, area, theme);
 
     let header = Rect { height: 1, ..inner };

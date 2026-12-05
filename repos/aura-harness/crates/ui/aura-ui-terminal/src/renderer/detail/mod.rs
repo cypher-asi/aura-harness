@@ -351,7 +351,7 @@ fn draw_frame(
 ) {
     let block = body_block(hosted, theme).title_bottom(footer);
     frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     frame.render_widget(Paragraph::new(lines), rows);
     render_scrollbar(frame, area, rows, view, theme);
 }
