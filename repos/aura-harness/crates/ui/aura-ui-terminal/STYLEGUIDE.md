@@ -1430,9 +1430,14 @@ under a fold arrow, then the timeline, newest first.
   level and account show: neither the header row nor the desktop's top
   bar repeats them. The status, the placement switch and the context
   ring sit at the right, on the screen's last row. Parts that don't fit
-  drop from the right, so the stats go first, then the slug. A drag over
-  it selects its text and copies it; a click on its text does nothing,
-  and its buttons act on the press.
+  drop from the right, so the stats go first, then the slug. The model
+  is the line's clickable text: under the pointer it lights as the
+  placement switch does, a `surface_hover` fill one column past each
+  side of the name, which reads in `list_primary` (the button hover),
+  and a click opens the model selector, as `/model` does. The approval
+  level opens its dropdown; the rest of the line takes no hover. A drag
+  over the line selects its text and copies it; a click on its text
+  does nothing, and its buttons act on the press.
 - **Placement switch**: the footer's right end, two columns before the
   context ring, `💻 local` in `muted` or `☁  cloud` in `primary`, with
   the machine's state when it isn't ready and the owner for another
