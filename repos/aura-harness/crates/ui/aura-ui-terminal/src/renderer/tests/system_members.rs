@@ -215,3 +215,57 @@ fn another_channels_runner_panel_lights_no_row_here() {
     assert_eq!(app.lit_channel_member(), in_chat);
     assert_eq!(in_chat, Some(0), "the coordinator, in the chat");
 }
+
+/// Whether the input box is drawn under the chat: its rule recorded and
+/// its `+` prompt on the input's row.
+fn box_shown(app: &mut crate::App) -> bool {
+    let rows = render_rows(app, 140);
+    let input = rows.len() - INPUT_FROM_BOTTOM;
+    let rule = app.input_slot().and_then(|slot| slot.rule).is_some();
+    let drawn = app.areas.input.is_some_and(|area| area.height > 0);
+    assert_eq!(rule, drawn, "the slot and the input agree");
+    assert_eq!(rule, rows[input].contains("+  "), "{}", rows.join("\n"));
+    rule
+}
+
+/// Open `name`'s panel from MEMBERS, check the box goes, then switch to
+/// the worker and check it comes back.
+fn panel_puts_the_box_away(name: &str) {
+    let (tx, _rx) = tokio::sync::mpsc::channel(64);
+    let mut app = system_app().with_event_sender(tx);
+    app.process_command(UiCommand::SetActiveAgent("co".to_string()));
+    let supervisor =
+        ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP1", "app", "desktop app");
+    app.process_command(UiCommand::SetProgrammedInstances(vec![supervisor]));
+    assert!(box_shown(&mut app), "the coordinator's chat has the box");
+
+    click_member(&mut app, name);
+    assert!(app.programmed_panel_open(), "{name}'s panel");
+    assert!(!box_shown(&mut app), "no box under {name}'s panel");
+
+    click_member(&mut app, "subagent");
+    assert!(!app.programmed_panel_open(), "the worker's chat");
+    assert!(box_shown(&mut app), "the box is back for the worker");
+}
+
+#[test]
+fn the_merge_runner_puts_the_input_box_away_until_another_agent() {
+    panel_puts_the_box_away("merge-runner");
+}
+
+#[test]
+fn the_supervisor_puts_the_input_box_away_until_another_agent() {
+    panel_puts_the_box_away("supervisor");
+}
+
+#[test]
+fn esc_out_of_a_programmed_panel_brings_the_box_back() {
+    let mut app = system_app();
+    app.process_command(UiCommand::SetActiveAgent("co".to_string()));
+    click_member(&mut app, "merge-runner");
+    assert!(!box_shown(&mut app));
+    let _ = app.handle_key(crossterm::event::KeyEvent::from(
+        crossterm::event::KeyCode::Esc,
+    ));
+    assert!(box_shown(&mut app), "back on the coordinator's chat");
+}

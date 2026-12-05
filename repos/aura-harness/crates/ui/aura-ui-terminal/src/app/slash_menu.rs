@@ -214,11 +214,12 @@ fn prefix_first<'a, T>(
 
 impl App {
     /// The menu was not dismissed with Esc, the line is not at the terminal
-    /// prompt (where `/` starts a path), and no modal state owns the
-    /// keyboard.
+    /// prompt (where `/` starts a path), the input is not minimized on
+    /// SWARM, and no modal state owns the keyboard.
     fn slash_menu_allowed(&self) -> bool {
         !self.input.slash_dismissed
             && !self.terminal_mode
+            && !self.input_hidden()
             && matches!(self.state(), AppState::Idle | AppState::Processing)
     }
 

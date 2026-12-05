@@ -67,6 +67,7 @@ mod status_model;
 mod strip_slide;
 mod support;
 mod taller_rows;
+mod terminal_paste;
 mod todo_hover;
 mod todo_hover_steady;
 mod todo_rows_open_agent;

@@ -7,28 +7,24 @@
 //! "New project", and where the members it starts run
 //! ("Agents run": locally or in the cloud).
 //!
-//! Keys:
-//!
-//! - Tab or Down goes to the next field, Shift+Tab or Up to the one
-//!   before; both wrap.
-//! - On the project and on where agents run, Left goes to the choice
-//!   before and Right or Space to the next one, wrapping; other typing is
-//!   ignored there.
-//! - Enter on "New project" opens the folder browser the projects list
-//!   uses. Esc there, or a press off it, returns to the form. A picked
-//!   folder opens its project without leaving the form, which selects the
-//!   project the session names for it (the folder's own, or one whose
-//!   folder holds it) once it is listed. Enter otherwise goes to the next
-//!   field, and on the last one (Agents run) submits. Ctrl+Enter submits
-//!   from any field. On "New project", before that project exists, it
-//!   stays there and sends nothing.
-//! - Esc closes the form and sends nothing, as does a press off it.
+//! It opens through the dialog host (`form_modal`), so its keys, focus
+//! order, buttons and checks are those of every dialog (`zui_kit::modal`):
+//! Tab, Down or Enter go on through the fields, Cancel and Confirm, and
+//! Left, Right or Space cycle the project and where agents run. Enter on
+//! "New project" opens the folder browser the projects list uses. Esc
+//! there, or a press off it, returns to the form. A picked folder opens
+//! its project without leaving the form, which selects the project the
+//! session names for it (the folder's own, or one whose folder holds it)
+//! once it is listed. Enter on the last field (Agents run) confirms, and
+//! so does Ctrl+Enter from any field; on "New project", before that
+//! project exists, the form stays and sends nothing. Esc closes it and
+//! sends nothing, as does a press off it.
 //!
 //! The slug must match `[a-z0-9-]{1,40}`. Uppercase letters typed into it
 //! are lowercased as they are typed, so `Release` becomes `release`; any
 //! other character is kept, so the form can say why the slug is refused.
-//! A submit with a bad slug sends nothing and puts the cursor back in the
-//! slug. An empty title becomes the slug.
+//! A refused slug says so under it, and a submit with one sends nothing
+//! and puts the cursor back in the slug. An empty title becomes the slug.
 //!
 //! Agents run in the cloud only in a project, whose folder their machines
 //! start from: a submit with "In the cloud" and no project sends nothing
@@ -43,20 +39,19 @@
 //! Submitting a new channel sends [`UiEvent::CreateChannel`] and closes
 //! the form; the session opens the channel once it has made it.
 //!
-//! Editing shows the slug but does not let it change: Tab skips it and
-//! the cursor starts on the title. The channel's own project stays a
+//! Editing shows the slug but does not let it change: it is disabled, so
+//! Tab skips it and the cursor starts on the title. The channel's own project stays a
 //! choice even when the projects list leaves it out, so saving without
 //! touching it keeps it. An empty title keeps the one the channel has.
 //! Submitting sends [`UiEvent::UpdateChannel`] with every field, so
 //! "None" clears the project. Where agents run applies to the members the
 //! channel starts from then on; the ones it has stay where they are.
 
-use super::line_edit::edit_line;
-use super::line_select::{replace, selected, LineSelection};
+use super::form_modal::FieldText;
 use crate::events::{ChannelProjectView, ChannelSummary, ProjectSummary, UiEvent};
 use crate::host::PlacementView;
-use crossterm::event::{KeyCode, KeyEvent};
 pub(crate) use field::ChannelField;
+pub(crate) use modal::placement_name;
 use std::path::{Path, PathBuf};
 
 /// Longest slug, in characters.
@@ -100,25 +95,6 @@ pub(crate) enum FormMode {
     },
 }
 
-/// A field's text and its cursor, a byte offset on a char boundary.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct FieldText {
-    text: String,
-    cursor: usize,
-    selection: Option<LineSelection>,
-}
-
-impl FieldText {
-    /// `text` with the cursor at its end.
-    fn at_end(text: &str) -> Self {
-        Self {
-            text: text.to_string(),
-            cursor: text.len(),
-            selection: None,
-        }
-    }
-}
-
 /// The channel form's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ChannelForm {
@@ -137,8 +113,6 @@ pub(crate) struct ChannelForm {
     pending_project: Option<String>,
     /// Where the members the channel starts run
     placement: PlacementView,
-    /// Field the keys go to
-    focus: ChannelField,
 }
 
 /// The projects list as the form offers it.
@@ -155,7 +129,7 @@ fn listed_choices(projects: &[ProjectSummary]) -> Vec<ChannelProjectView> {
 }
 
 impl ChannelForm {
-    /// An empty form for a new channel, on its slug, with `project`
+    /// An empty form for a new channel, with `project`
     /// chosen when it is one of `projects`.
     fn create(projects: &[ProjectSummary], project: Option<String>) -> Self {
         let mut form = Self::default();
@@ -165,7 +139,7 @@ impl ChannelForm {
         form
     }
 
-    /// A form filled from `channel`, to change it, on its title.
+    /// A form filled from `channel`, to change it.
     fn edit(channel: &ChannelSummary, projects: &[ProjectSummary]) -> Self {
         let mut form = Self {
             mode: FormMode::Edit {
@@ -186,7 +160,6 @@ impl ChannelForm {
                     ProjectPick::Listed(project.id.clone())
                 }),
             placement: channel.placement,
-            focus: ChannelField::Title,
             ..Self::default()
         };
         form.set_projects(projects);
@@ -209,19 +182,10 @@ impl ChannelForm {
     }
 
     /// What of `field`'s text is selected, as bytes of [`Self::text`].
+    #[cfg(test)]
     pub(crate) fn selection(&self, field: ChannelField) -> Option<std::ops::Range<usize>> {
         let field = self.field(field)?;
-        selected(&field.text, field.cursor, field.selection.as_ref())
-    }
-
-    /// Cursor of `field`, a byte offset into [`Self::text`].
-    pub(crate) fn cursor(&self, field: ChannelField) -> usize {
-        self.field(field).map_or(0, |field| field.cursor)
-    }
-
-    /// Field the keys go to.
-    pub(crate) const fn focus(&self) -> ChannelField {
-        self.focus
+        super::line_select::selected(&field.text, field.cursor, field.selection.as_ref())
     }
 
     /// The chosen project; `None` for "None" and for "New project".
@@ -275,110 +239,19 @@ impl ChannelForm {
         is_valid_slug(self.text(ChannelField::Slug))
     }
 
-    /// `field`'s text, cursor and selection, to edit them; `None` for a
-    /// chooser.
-    pub(crate) fn line_parts(
-        &mut self,
-        field: ChannelField,
-    ) -> Option<crate::app::line_select::drag::LineParts<'_>> {
-        let field = self.field_mut(field)?;
-        Some(crate::app::line_select::drag::LineParts {
-            text: &mut field.text,
-            cursor: &mut field.cursor,
-            selection: &mut field.selection,
-        })
-    }
-
-    /// Give the keys to `field`, when it takes them.
-    pub(crate) fn set_focus(&mut self, field: ChannelField) {
-        if self.is_focusable(field) {
-            self.focus = field;
-        }
-    }
-
-    fn field(&self, field: ChannelField) -> Option<&FieldText> {
+    pub(super) fn field(&self, field: ChannelField) -> Option<&FieldText> {
         self.fields.get(field.text_index()?)
     }
 
-    fn field_mut(&mut self, field: ChannelField) -> Option<&mut FieldText> {
+    pub(super) fn field_mut(&mut self, field: ChannelField) -> Option<&mut FieldText> {
         self.fields.get_mut(field.text_index()?)
-    }
-
-    /// Move the cursor to the next focusable field, or the one before.
-    fn move_focus(&mut self, forward: bool) {
-        let step = |field: ChannelField| {
-            if forward {
-                field.next()
-            } else {
-                field.previous()
-            }
-        };
-        let mut focus = step(self.focus);
-        while !self.is_focusable(focus) {
-            focus = step(focus);
-        }
-        self.focus = focus;
-    }
-
-    /// Apply a key to the focused field: an editing key to a text field,
-    /// Left, Right or Space to a chooser. Returns whether it was one.
-    fn edit_key(&mut self, key: KeyEvent) -> bool {
-        if matches!(self.focus, ChannelField::Project | ChannelField::Placement) {
-            let forward = match key.code {
-                KeyCode::Left => false,
-                KeyCode::Right | KeyCode::Char(' ') => true,
-                _ => return false,
-            };
-            if self.focus == ChannelField::Project {
-                self.cycle_project(forward);
-            } else {
-                // Two choices: either way is the other one.
-                self.placement = self.placement.flipped();
-            }
-            return true;
-        }
-        let key = match (self.focus, key.code) {
-            (ChannelField::Slug, KeyCode::Char(c)) if c.is_ascii_uppercase() => {
-                KeyEvent::new(KeyCode::Char(c.to_ascii_lowercase()), key.modifiers)
-            }
-            _ => key,
-        };
-        let Some(field) = self.field_mut(self.focus) else {
-            return false;
-        };
-        edit_line(
-            &mut field.text,
-            &mut field.cursor,
-            &mut field.selection,
-            key,
-        )
-        .is_some()
-    }
-
-    /// Type `text` into the focused field at its cursor, as a paste does.
-    /// Line breaks are dropped: every field is one line. Nothing goes
-    /// into the choosers.
-    fn insert(&mut self, text: &str) {
-        let slug = self.focus == ChannelField::Slug;
-        let Some(field) = self.field_mut(self.focus) else {
-            return;
-        };
-        if let Some(range) = selected(&field.text, field.cursor, field.selection.take().as_ref()) {
-            replace(&mut field.text, &mut field.cursor, range, "");
-        }
-        for c in text.chars().filter(|c| !matches!(c, '\r' | '\n')) {
-            let c = if slug { c.to_ascii_lowercase() } else { c };
-            let pos = field.cursor.min(field.text.len());
-            field.text.insert(pos, c);
-            field.cursor = pos + c.len_utf8();
-        }
     }
 
     /// The event the form sends, or the field to fix first: the slug of a
     /// new channel while it is refused, the project while "New project"
     /// has no project yet, or the project while agents are to run in the
     /// cloud without one.
-    fn submission(&self) -> Result<UiEvent, ChannelField> {
+    pub(super) fn submission(&self) -> Result<UiEvent, ChannelField> {
         if !self.is_edit() && !self.slug_is_valid() {
             return Err(ChannelField::Slug);
         }
@@ -452,5 +325,6 @@ pub(crate) fn is_valid_slug(slug: &str) -> bool {
 mod app;
 mod chooser;
 mod field;
+mod modal;
 #[cfg(test)]
 mod tests;

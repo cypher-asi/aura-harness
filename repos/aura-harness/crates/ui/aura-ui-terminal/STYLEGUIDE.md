@@ -1337,6 +1337,19 @@ under a fold arrow, then the timeline, newest first.
   whole row, Ctrl+T stops the command and Ctrl+C cancels. The stop
   button is the CHAT tab's only. A view over the chat brings the input
   box back for as long as it covers the terminal.
+- **Minimized input**: SWARM and the panels of the programmed agents
+  (the merge runner's, the supervisor's) keep the input box away as the
+  TERMINAL tab does, with no prompt in its place: the chat panel runs
+  down to the footer, and the footer with its status line stays. The
+  desktop slides the box down behind the bottom border and back on the
+  fold motion, as for TERMINAL. On SWARM, Esc goes back to CHAT and the
+  box; a typed character or a paste brings the box back and goes into
+  it; Enter, Backspace and Delete bring it back and leave the draft as
+  it was; the other input keys do nothing, and PageUp/PageDown scroll
+  the tree. SWARM opens minimized every time, as TERMINAL does. A
+  programmed agent's panel takes the keys as any view over the chat;
+  Esc, its close button or another agent on screen brings the box back.
+  A prompt waiting for an answer (a login, a key) keeps the box.
 
 ```text
 │  [u@h aura]$ echo hi                         │
@@ -1651,7 +1664,9 @@ under a fold arrow, then the timeline, newest first.
   as the stop button lights. A click asks for files: the desktop's
   picker, or `Attach file: ` on the input line in a terminal or when the
   picker fails. Login prompts replace the `+`. The terminal
-  has none: its prompt follows its output (see **Terminal**). It grows to
+  has none: its prompt follows its output (see **Terminal**); SWARM and
+  the programmed agents' panels have none either (see **Minimized
+  input**). It grows to
   8 rows, then scrolls: the wheel moves the view and leaves the cursor
   where it is, and a key that moves the cursor brings the view back to
   it. ↑/↓ walk the rows; ↑ on a draft's first row only goes to its start

@@ -18,6 +18,17 @@
 //! A strip at the tab's top ([`view`]) switches to the graph instead
 //! ([`graph`]): the same tree grouped into the machines its agents run
 //! on, with wires from the machines of the agents that run others.
+//!
+//! SWARM keeps the input box away as TERMINAL does
+//! (`ChatTab::minimizes_input`, `App::input_minimized`): the chat panel
+//! runs down to the footer, whose status line stays, and the desktop
+//! slides the box out and back on the same motion. As TERMINAL opens
+//! without its box every time, so does SWARM; there is no minimized state
+//! to remember. Esc goes back to CHAT and the box, as it leaves TERMINAL;
+//! a typed character or a paste brings the box back and goes into it;
+//! Enter, Backspace and Delete bring it back without touching the draft;
+//! other keys bound for the hidden input do nothing, but PageUp and
+//! PageDown, which scroll the tree (`app::keys::hidden_input`).
 
 pub mod graph;
 pub mod merge;

@@ -308,7 +308,7 @@ pub(crate) enum MenuItem {
     GoToTask,
     OpenInGraph,
     OpenChat,
-    /// Opens the submenu of the kinds of secret to add
+    /// Opens NEW SECRET, as the vault's "+" does
     VaultAdd,
     /// Asks for an entry's new value
     VaultRotate,
@@ -351,7 +351,6 @@ impl MenuItem {
                 | Self::AddNode
                 | Self::Settings
                 | Self::MoveToGroup
-                | Self::VaultAdd
                 | Self::VaultAccess
                 | Self::VaultCloud
         )

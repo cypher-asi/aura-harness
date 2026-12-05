@@ -305,7 +305,11 @@ fn test_click_agent_row_switches_and_new_row_creates() {
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(4)));
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 14));
     app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 14));
-    assert_eq!(app.state(), AppState::SelectingFolder);
+    assert_eq!(
+        app.state(),
+        AppState::Form,
+        "NEW PROJECT asks for its folder"
+    );
     assert!(rx.try_recv().is_err());
 }
 

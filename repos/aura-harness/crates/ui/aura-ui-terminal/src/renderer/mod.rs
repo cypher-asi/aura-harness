@@ -280,9 +280,10 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     let bench_rows = take(bench_panel::height(app));
     // The plans waiting for review share the plan bar's rows, above it.
     let plan_rows = take(plan_bar::height(app, column.width) + review_bar::height(app));
-    // The terminal's prompt follows its output inside the chat, so it
-    // takes no rows of its own under it.
-    let input_rows = if app.terminal_inline() {
+    // The terminal's prompt follows its output inside the chat, and SWARM
+    // keeps the box away as the terminal does, so neither takes rows of
+    // its own under it.
+    let input_rows = if app.input_minimized() {
         0
     } else {
         // The input's first row was kept for it above; `take` holds the
@@ -396,7 +397,9 @@ fn render_input_stack(frame: &mut Frame, chat_column: &[Rect; 7], app: &mut App,
     todo_drawer::render(frame, chat_column[2], app, theme);
     bench_panel::render(frame, chat_column[3], app, theme);
     queue_panel::render(frame, chat_column[4], app, theme);
-    // The terminal's prompt was drawn in the chat panel's body.
+    // The terminal's prompt was drawn in the chat panel's body. A box
+    // minimized on SWARM gets no rows, so it is drawn nowhere and leaves
+    // no area, cursor or button behind.
     if !app.terminal_inline() {
         input::show_input(frame, chat_column[5], app, theme, false);
     }

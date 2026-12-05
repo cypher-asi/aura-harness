@@ -214,11 +214,20 @@ impl App {
     }
 
     /// Paste what the clipboard held: an image is attached, text is typed.
-    /// A prompt's answer only takes text.
-    pub(crate) fn paste_clipboard(&mut self, clipboard: std::io::Result<Clipboard>) {
+    /// A prompt's answer only takes text, and so does the terminal's
+    /// prompt. For a front end that reads the clipboard itself after
+    /// [`Self::take_paste_request`].
+    pub fn paste_clipboard(&mut self, clipboard: std::io::Result<Clipboard>) {
         self.ticks.redraw = true;
         match clipboard {
             Ok(Clipboard::Image(_)) if self.modal().is_some() => {}
+            Ok(Clipboard::Image(_)) if self.terminal_pane() => {
+                self.notifications.show(Some((
+                    "The clipboard holds an image; only text can be pasted at the terminal prompt"
+                        .to_string(),
+                    NotificationType::Warning,
+                )));
+            }
             Ok(Clipboard::Image(_)) if input_is_prompt_answer(self.chat_state) => {
                 self.notifications.show(Some((
                     "The clipboard holds an image; only text can be pasted here".to_string(),
@@ -249,14 +258,15 @@ impl App {
     }
 
     /// Handle text pasted into the terminal. A path to an image file
-    /// attaches the image; other text is inserted at the cursor, newlines
-    /// included, instead of sending the message at the first one.
+    /// attaches the image, except at the TERMINAL tab's prompt, where it
+    /// is typed; other text is inserted at the cursor, newlines included,
+    /// instead of sending the message at the first one.
     pub fn handle_paste(&mut self, text: &str) {
         if let Some(modal) = self.modal() {
-            // Of the modals, only the channel form has a field to paste into.
-            if modal == ModalKind::Dialog(Dialog::ChannelForm) {
+            // Of the modals, only the forms have fields to paste into.
+            if modal == ModalKind::Dialog(Dialog::Form) {
                 self.notifications.show(None);
-                self.paste_into_channel_form(text);
+                self.paste_into_form(text);
             }
             return;
         }
@@ -270,7 +280,10 @@ impl App {
         self.clear_selection();
         if input_is_prompt_answer(self.chat_state) {
             self.insert_text(text.trim().replace(['\r', '\n'], "").as_str());
-        } else if let Some(path) = pasted_image_path(text) {
+        } else if let Some(path) = (!self.terminal_pane())
+            .then(|| pasted_image_path(text))
+            .flatten()
+        {
             self.attach_image_file(&path);
         } else {
             let text = if text.contains('\r') {

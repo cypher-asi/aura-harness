@@ -45,7 +45,7 @@ project.
 | Crate | What it holds |
 |---|---|
 | `zui` (`crates/zui`) | The core: `geom`, `style`, `motion`, `behavior`, `component`, `layout`, `paint`, `event` |
-| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input` |
+| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input`, `modal` |
 
 The merge queue (`.aura/queue-check.sh`) checks a change under
 `repos/zui/` with `cargo fmt --check` and zui's own build or test, and,
@@ -319,6 +319,14 @@ Batch 4a landed (q1190). Batch 5, primitives, is split too:
 - **5b, left**: Button, IconView, CopyButton, StatusDot, RowBadge,
   Progress, RelativeTime, DropMark, SearchField and Status rendered
   through zui into cells, and the button marks replaced by hit regions.
+
+Batch 8 has begun with the dialogs that make or change something:
+zui-kit's `modal` is the one form dialog (title, field rows, error lines,
+Cancel and Confirm, focus order, keys and validation; a field's text
+stays its owner's). In the terminal app every search row's `+` (new
+channel, project, permanent agent, workflow and vault secret) and the
+channel form's edit open through it (`app/form_modal`), its body painted
+by the cell painter inside the ratatui frame, which batch 8 still swaps.
 
 ## 8. Decisions
 
