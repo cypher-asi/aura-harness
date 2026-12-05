@@ -1,10 +1,12 @@
 //! What the mouse selected and holds: the text selection and the pointer
-//! dragging it, the chat scrollbar's grab, and what waits to be copied.
+//! dragging it, the panels' scrollbars and their grab, and what waits to
+//! be copied.
 
 use ratatui::{buffer::Cell, layout::Position};
 use std::time::Instant;
 
-use super::{scrollbar::ScrollbarGrab, Selection};
+use super::scrollbar::{PanelBar, ScrollbarGrab};
+use super::Selection;
 
 /// The mouse selection, the scrollbar grab and the pending copy.
 #[derive(Debug, Default)]
@@ -17,11 +19,15 @@ pub(crate) struct SelectionState {
     /// Where the pointer is while the left button is still held for
     /// `selection`
     pub(crate) selecting: Option<Position>,
-    /// The chat panel's scrollbar while the left button holds it
+    /// A panel's scrollbar while the left button holds it
     pub(crate) scrollbar_grab: Option<ScrollbarGrab>,
     /// The cells of the chat panel's scrollbar track as it was drawn this
     /// frame, to tell what was drawn over it after
     pub(crate) scrollbar_cells: Vec<Cell>,
+    /// The other panels' scrollbars drawn this frame
+    pub(crate) panel_scrollbars: Vec<PanelBar>,
+    /// How many times a drag moved one of `panel_scrollbars`
+    pub(crate) scrollbar_moves: u64,
     /// The panel whose scroll view `selection` is in, whose rows scroll
     /// under it (see `drag_scroll`)
     pub(crate) scroll_panel: Option<super::Pane>,

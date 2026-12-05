@@ -17,6 +17,7 @@ use crossterm::event::MouseEventKind;
 mod agents;
 mod entry_modal;
 mod models;
+mod scrollbar;
 use agents::fill_agents;
 use entry_modal::fill_entry_modal;
 use models::fill_models;

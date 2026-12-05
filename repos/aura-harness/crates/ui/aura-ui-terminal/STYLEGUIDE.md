@@ -684,7 +684,12 @@ run instead. What an action said shows once as a notice.
 
 Below its header bar every panel draws its tab in the same body
 (`chrome::Body`): the tab's rows, padded as above, and a scrollbar on
-the right border when they overflow. No body spells out its keys or
+the right border when they overflow. That scrollbar drags in every
+panel as it does in the chat (`app::scrollbar`): a press on its thumb,
+or on the blank column every row leaves beside it, takes hold of it
+rather than the row under it, and dragging scrolls the tab by its own
+rows, a day heading or a merge on QUEUE, the wheel's way, so no
+highlight moves. No body spells out its keys or
 what a click does; its text names things and gives their state.
 What the rows are depends on what the tab shows:
 

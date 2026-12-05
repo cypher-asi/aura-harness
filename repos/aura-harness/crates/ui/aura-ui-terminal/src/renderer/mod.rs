@@ -172,6 +172,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.start_status_frame();
         app.clear_chat_scroll();
         app.clear_list_bands();
+        app.clear_panel_scrollbars();
         app.clear_fold_controls();
         app.set_context_ring_area(None);
         app.set_context_indicator(None);
