@@ -900,6 +900,7 @@ dependencies = [
  "rustix 1.1.3",
  "serde_json",
  "softbuffer",
+ "tempfile",
  "tiny-skia",
  "tokio",
  "tracing",

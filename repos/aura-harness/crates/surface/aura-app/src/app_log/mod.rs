@@ -30,6 +30,7 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter, Layer};
 pub(crate) mod journal;
 mod mask;
 pub(crate) mod stderr;
+pub mod supervision;
 pub mod swarm;
 pub mod watchdog;
 

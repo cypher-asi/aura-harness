@@ -19,8 +19,6 @@ fn padded(total: usize, pad: usize, offset: usize) -> App {
         hold: Hold::Off,
         pad,
         offset,
-        view_end: total - offset,
-        stay: false,
     };
     app
 }
@@ -45,42 +43,61 @@ fn blank_rows_fill_as_the_chat_grows_and_then_it_follows_the_end() {
 }
 
 #[test]
-fn blank_rows_below_a_view_scrolled_up_go_with_the_view_still() {
+fn blank_rows_stay_while_the_user_scrolls_and_fill_with_the_view_still() {
     // 90 rows and 10 blank, 20 on screen at the end; the user scrolls up 3.
     let mut app = padded(100, 10, 0);
     app.scroll_chat_rows(3);
     assert_eq!(app.fit_chat_scroll(fit(90, 20)), (100, 77));
-    assert_eq!(app.fit_chat_scroll(fit(90, 20)), (98, 77), "the view still");
     assert_eq!(
-        app.scroll_offset, 1,
-        "a blank row below keeps it off the end"
-    );
-    app.fit_chat_scroll(fit(97, 20));
-    assert_eq!(
-        app.fit_chat_scroll(fit(100, 20)),
+        app.fit_chat_scroll(fit(90, 20)),
         (100, 77),
-        "filled, still"
+        "the blank kept"
+    );
+    assert!(app.chat_held(), "blank rows under the view");
+    app.scroll_chat_rows(-3);
+    assert_eq!(
+        app.fit_chat_scroll(fit(90, 20)),
+        (100, 80),
+        "back down as far as it went up"
+    );
+    app.scroll_chat_rows(3);
+    app.fit_chat_scroll(fit(90, 20));
+    assert_eq!(
+        app.fit_chat_scroll(fit(97, 20)),
+        (100, 77),
+        "filling, still"
     );
     assert_eq!(app.scroll_offset, 3, "what came in is below the view");
-    app.scroll_chat_rows(10);
-    assert_eq!(app.fit_chat_scroll(fit(100, 20)), (100, 67));
-    app.scroll_chat_rows(-13);
     assert_eq!(
-        app.fit_chat_scroll(fit(100, 20)),
-        (100, 80),
-        "back at the end, the last row is the body's last"
+        app.fit_chat_scroll(fit(104, 20)),
+        (104, 77),
+        "past the blank, held still as ever"
     );
+    assert_eq!(app.scroll_offset, 7);
     assert!(!app.chat_held());
+    app.scroll_chat_rows(-7);
+    assert_eq!(
+        app.fit_chat_scroll(fit(104, 20)),
+        (104, 84),
+        "back at the end, the last row is the view's last"
+    );
 }
 
 #[test]
-fn scrolled_to_the_top_and_back_no_blank_rows_are_left() {
+fn scrolled_to_the_top_and_back_the_blank_rows_are_still_there() {
     let mut app = padded(100, 10, 0);
     app.scroll_chat_to_top();
     assert_eq!(app.fit_chat_scroll(fit(90, 20)), (100, 0));
-    assert_eq!(app.fit_chat_scroll(fit(90, 20)), (90, 0), "none below");
+    assert_eq!(app.fit_chat_scroll(fit(90, 20)), (100, 0), "none dropped");
     app.scroll_chat_rows(-10_000);
-    assert_eq!(app.fit_chat_scroll(fit(90, 20)), (90, 70));
+    assert_eq!(
+        app.fit_chat_scroll(fit(90, 20)),
+        (100, 80),
+        "back as it was"
+    );
+    app.scroll_chat_to_bottom();
+    assert_eq!(app.fit_chat_scroll(fit(90, 20)), (90, 70), "End drops them");
+    assert!(!app.chat_held());
 }
 
 #[test]

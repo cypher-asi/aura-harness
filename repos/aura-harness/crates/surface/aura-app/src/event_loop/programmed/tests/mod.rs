@@ -124,14 +124,14 @@ fn a_change_of_state_goes_into_the_runners_recent() {
 #[test]
 fn the_supervisor_is_an_instance_only_when_one_started_this_run() {
     assert_eq!(
-        supervisor_instance(&Supervisor::default(), "SUP1", &[]),
+        supervisor_instance(&Supervisor::default(), "SUP1", &[], Liveness::Watching),
         None
     );
     let recent = [InstanceEvent {
         at_ms: 7,
         text: "Started the app again after it froze".to_string(),
     }];
-    let instance = supervisor_instance(&watching(), "SUP1", &recent).unwrap();
+    let instance = supervisor_instance(&watching(), "SUP1", &recent, Liveness::Watching).unwrap();
     assert_eq!(instance.agent, ProgrammedAgent::Supervisor);
     assert_eq!(instance.code, "SUP1");
     assert_eq!(instance.state, InstanceState::Running);
@@ -140,6 +140,30 @@ fn the_supervisor_is_an_instance_only_when_one_started_this_run() {
     assert_eq!(instance.title, "Watching the app");
     assert_eq!(instance.recent, recent);
     assert!(!instance.stoppable);
+    assert_eq!(instance.error, None);
+    assert!(instance
+        .log
+        .as_deref()
+        .is_some_and(|log| log.ends_with("supervisor.jsonl")));
+}
+
+#[test]
+fn a_dead_or_stale_supervisor_is_never_shown_running() {
+    let dead = supervisor_instance(&watching(), "SUP1", &[], Liveness::Dead { pid: 77 }).unwrap();
+    assert_eq!(dead.state, InstanceState::Stopped);
+    assert!(
+        dead.title.starts_with("Dead: the supervisor (pid 77)"),
+        "{}",
+        dead.title
+    );
+    assert!(dead.error.is_some());
+    let stale = Liveness::Stale {
+        silent_s: Some(150),
+    };
+    let stale = supervisor_instance(&watching(), "SUP1", &[], stale).unwrap();
+    assert_eq!(stale.state, InstanceState::Stuck);
+    assert_eq!(stale.title, "Stale: last checked on the app 2 min ago");
+    assert!(stale.error.unwrap().contains("may not be restarted"));
 }
 
 #[test]
