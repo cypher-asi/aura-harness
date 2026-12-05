@@ -6,7 +6,7 @@
 #
 # The repo holds one Cargo workspace per project under `repos/`
 # (docs/monorepo.md): the harness in `repos/aura-harness`, the gateway in
-# `repos/aura-gateway`, aura-db in `repos/aura-db`. The queue checks an
+# `repos/aura-gateway`, aura-db in `repos/aura-db`, zui in `repos/zui`. The queue checks an
 # entry on its trial merge, made with `--no-ff`, so `HEAD^1` is the target
 # and `HEAD^1..HEAD` is what the entry brings:
 #
@@ -38,7 +38,7 @@
 # docs or plans checks nothing in the harness.
 #
 # An entry that changes a changelog fragment (`changelog.d/`) or
-# `CHANGELOG.md` of the harness or of aura-db runs the fragment check, the
+# `CHANGELOG.md` of the harness, of aura-db or of zui runs the fragment check, the
 # root package's `changelog_fragments` tests (`aura changelog --check` in
 # a test, which reads every project's changelog), unless the crates
 # picked already include the root package: a fragment without its `### `
@@ -95,6 +95,14 @@
 #
 # The gateway's check is skipped while `repos/aura-gateway/Cargo.toml` doesn't exist.
 #
+# `repos/zui/`, the UI component framework, is a project of its own too
+# (its own workspace, `repos/zui/docs/design.md`), checked as aura-db is:
+# a change there runs `cargo fmt --check` and its own build or test,
+# skipped while `repos/zui/Cargo.toml` doesn't exist, and, once the
+# harness depends on it (its `Cargo.lock` lists `zui`), the harness's
+# check for the crates that depend on zui, directly or not. zui's
+# `changelog.d/` and `CHANGELOG.md` run the fragment check alone.
+#
 # `aura-db/`, the Postgres data layer, is a project of its own too (its own
 # workspace, docs/monorepo.md section 10.7): a change there runs its own
 # check, skipped while `aura-db/Cargo.toml` doesn't exist, and, once the
@@ -121,6 +129,7 @@ cd "$(dirname "$0")/.."
 HARNESS_DIR=repos/aura-harness
 GATEWAY_DIR=repos/aura-gateway
 DB_DIR=repos/aura-db
+ZUI_DIR=repos/zui
 # Files at the top every project builds or is checked with.
 TOP_EVERY='^(\.aura/merge-queue\.toml|\.aura/queue-check\.sh|\.aura/queue-postgres\.sh|rust-toolchain(\.toml)?)$'
 # Files at the top no project builds or tests with.
@@ -140,6 +149,8 @@ ROOT_CRATE=aura
 FRAGMENT_FILES='^(changelog\.d/|CHANGELOG\.md$)'
 # aura-db's files the same check reads; aura-db's own check doesn't.
 DB_FRAGMENT_FILES="^${DB_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
+# zui's, likewise.
+ZUI_FRAGMENT_FILES="^${ZUI_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # Files that change how rustfmt formats the harness: a change to one makes
 # every misformatted harness file the change's own.
 FMT_CONFIG="(^|/)\\.?rustfmt\\.toml\$|^(${HARNESS_DIR}/)?rust-toolchain(\\.toml)?\$"
@@ -419,9 +430,15 @@ run() {
     "$@"
 }
 
-# Whether the harness depends on aura-db, so a change there can break it.
+# Whether the harness depends on the crate `$1` of another project
+# (aura-db, zui), so a change there can break it.
+harness_uses() {
+    [[ -f "$HARNESS_DIR/Cargo.lock" ]] && grep -qx "name = \"$1\"" "$HARNESS_DIR/Cargo.lock"
+}
+
+# Whether the harness depends on aura-db.
 harness_uses_db() {
-    [[ -f "$HARNESS_DIR/Cargo.lock" ]] && grep -qx 'name = "aura-db"' "$HARNESS_DIR/Cargo.lock"
+    harness_uses aura-db
 }
 
 # Whether the harness crates `$1` picks (`--workspace` or `-p` lines)
@@ -445,10 +462,10 @@ selection_uses_db() {
     [[ -n "$users" ]] && grep -qFxf <(printf '%s\n' "$users") <<<"$picked"
 }
 
-# The harness crates a change to aura-db can break: those that depend on
-# it, directly or not, as `-p` lines; `--workspace` when it can't tell or
-# selection is off.
-db_dependents() {
+# The harness crates a change to the crate `$1` of another project
+# (aura-db, zui) can break: those that depend on it, directly or not, as
+# `-p` lines; `--workspace` when it can't tell or selection is off.
+dependents_of() {
     if [[ "${AURA_QUEUE_SELECT:-1}" == 0 ]]; then
         echo --workspace
         return
@@ -458,7 +475,7 @@ db_dependents() {
         echo --workspace
         return
     fi
-    if ! users=$(cargo tree --locked --workspace -e normal,build,dev -i aura-db \
+    if ! users=$(cargo tree --locked --workspace -e normal,build,dev -i "$1" \
         --prefix none --format '{p}' 2>/dev/null); then
         echo --workspace
         return
@@ -469,6 +486,11 @@ db_dependents() {
         return
     fi
     awk '{ print "-p"; print }' <<<"$picked"
+}
+
+# The harness crates a change to aura-db can break.
+db_dependents() {
+    dependents_of aura-db
 }
 
 # Two selections (`--workspace`, `-p` lines, or nothing) as one.
@@ -630,6 +652,7 @@ needs_postgres() {
 harness=false
 gateway=false
 db=false
+zui=false
 fragments=false
 # The harness files the change brings, for the format check; `all` when
 # it can't tell or changes how rustfmt formats.
@@ -645,6 +668,10 @@ if files=$(changed_files); then
     db_code=$(grep "^${DB_DIR}/" <<<"$files" | grep -vE "$DB_FRAGMENT_FILES" || true)
     [[ -n "$db_code" ]] && db=true
     grep -qE "$DB_FRAGMENT_FILES" <<<"$files" && fragments=true
+    # zui's changelog, likewise.
+    zui_code=$(grep "^${ZUI_DIR}/" <<<"$files" | grep -vE "$ZUI_FRAGMENT_FILES" || true)
+    [[ -n "$zui_code" ]] && zui=true
+    grep -qE "$ZUI_FRAGMENT_FILES" <<<"$files" && fragments=true
     # The harness's files relative to its own root, as its checks see them.
     harness_files=$(sed -n "s|^${HARNESS_DIR}/||p" <<<"$files")
     grep -qE "$FMT_CONFIG" <<<"$files" || fmt_files=$harness_files
@@ -656,6 +683,7 @@ if files=$(changed_files); then
         harness=true
         gateway=true
         db=true
+        zui=true
         selection=--workspace
     elif [[ -n "$top_code" ]]; then
         harness=true
@@ -669,6 +697,11 @@ if files=$(changed_files); then
         db_users=$(cd "$HARNESS_DIR" && db_dependents)
         selection=$(union_selection "$selection" "$db_users")
     fi
+    if $zui && harness_uses zui; then
+        harness=true
+        zui_users=$(cd "$HARNESS_DIR" && dependents_of zui)
+        selection=$(union_selection "$selection" "$zui_users")
+    fi
     # The fragment check lives in the harness, whichever project's
     # fragment changed.
     if $fragments; then
@@ -678,6 +711,7 @@ else
     harness=true
     gateway=true
     db=true
+    zui=true
     selection=--workspace
 fi
 
@@ -738,5 +772,25 @@ if $db; then
         fi
     else
         echo "queue-check: aura-db: no ${DB_DIR}/Cargo.toml yet; skipped"
+    fi
+fi
+
+if $zui; then
+    if [[ -f "$ZUI_DIR/Cargo.toml" ]]; then
+        if [[ "${AURA_QUEUE_FMT:-1}" != 0 && -z "${AURA_QUEUE_TESTS:-}" ]]; then
+            echo "queue-check: zui: cargo fmt --all --manifest-path $ZUI_DIR/Cargo.toml -- --check"
+            cargo fmt --all --manifest-path "$ZUI_DIR/Cargo.toml" -- --check
+        fi
+        all=()
+        [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
+        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
+        echo "queue-check: zui: cargo $check ${all[*]:+${all[*]} }--manifest-path $ZUI_DIR/Cargo.toml --workspace"
+        if [[ "$check" == build ]]; then
+            cargo_build cargo build "${all[@]}" --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
+        else
+            cargo test "${all[@]}" --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
+        fi
+    else
+        echo "queue-check: zui: no ${ZUI_DIR}/Cargo.toml yet; skipped"
     fi
 fi

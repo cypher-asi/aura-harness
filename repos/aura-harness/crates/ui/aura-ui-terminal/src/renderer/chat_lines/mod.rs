@@ -6,6 +6,7 @@ mod group;
 mod header;
 mod inbox;
 mod layout;
+mod live_groups;
 mod message;
 mod notes;
 mod plan_card;

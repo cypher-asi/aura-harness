@@ -1,6 +1,6 @@
 //! While the model thinks, the chat previews its thought under the
-//! `⬢ Thinking…` working line: the last rows of it, muted, as it
-//! streams. The step itself stays folded, as does a running group it is
+//! `⬢ Thinking…` working line: the last six rows of it, muted, as it
+//! streams, then a `▸ show all thinking` row (`thinking_fold.rs`). The step itself stays folded, as does a running group it is
 //! in. Once the thought ends, a tool runs or the reply streams, the
 //! preview goes; opened, the step shows the thought itself and the
 //! preview steps aside. It shows in an agent's chat and a channel's, and
@@ -55,17 +55,23 @@ fn the_last_rows_of_the_thought_stream_in_under_the_working_line() {
     let mut app = crate::App::new();
     submit_message(&mut app, "where is claim");
     app.process_command(UiCommand::StartThinking);
-    think(&mut app, "first idea\nsecond idea\n\nthird idea\n");
-    assert_preview(&mut app, &["first idea", "second idea", "third idea"]);
-    think(&mut app, "fourth idea\nfifth idea\nsixth idea");
-    assert_preview(&mut app, &["fourth idea", "fifth idea", "sixth idea"]);
-    let (_, screen, _) = drawn(&mut app);
-    assert!(
-        !screen.contains("first idea"),
-        "only the last rows:\n{screen}"
+    think(&mut app, "idea 1\nidea 2\n\nidea 3\n");
+    assert_preview(
+        &mut app,
+        &["idea 1", "idea 2", "idea 3", "show all thinking"],
     );
+    think(&mut app, "idea 4\nidea 5\nidea 6\nidea 7\nidea 8");
+    assert_preview(
+        &mut app,
+        &["idea 3", "idea 4", "idea 5", "idea 6", "idea 7", "idea 8"],
+    );
+    let (rows, screen, working) = drawn(&mut app);
+    assert!(!screen.contains("idea 1"), "only the last rows:\n{screen}");
+    assert!(!screen.contains("idea 2"), "only the last rows:\n{screen}");
+    let toggle = &rows[working.expect("the working line") + 7];
+    assert!(toggle.contains("▸ show all thinking"), "{screen}");
     // The step itself stays folded: the thought shows once.
-    assert_eq!(screen.matches("sixth idea").count(), 1, "{screen}");
+    assert_eq!(screen.matches("idea 8").count(), 1, "{screen}");
 }
 
 #[test]
@@ -79,7 +85,7 @@ fn a_long_line_wraps_inside_the_chat_and_shows_its_last_rows() {
     let working = working.expect("the working line");
     let text = app.areas.chat_text.expect("the chat is drawn");
     let columns = usize::from(text.x)..usize::from(text.right());
-    for row in &rows[working + 1..=working + 3] {
+    for row in &rows[working + 1..=working + 6] {
         let outside: String = (row.chars().enumerate())
             .filter(|(x, _)| !columns.contains(x))
             .map(|(_, c)| c)
@@ -87,7 +93,7 @@ fn a_long_line_wraps_inside_the_chat_and_shows_its_last_rows() {
         assert!(!outside.contains("word"), "wrapped in:\n{screen}");
         assert!(row.contains("word"), "{screen}");
     }
-    assert!(rows[working + 3].contains("word119"), "{screen}");
+    assert!(rows[working + 6].contains("word119"), "{screen}");
     assert!(!screen.contains("word000"), "{screen}");
 }
 
@@ -177,9 +183,10 @@ fn the_front_end_gets_the_preview_with_the_working_line() {
     app.set_host_chat(true);
     submit_message(&mut app, "where is claim");
     app.process_command(UiCommand::StartThinking);
-    think(&mut app, "one\ntwo\nthree\nfour");
+    think(&mut app, "one\ntwo\nthree\nfour\nfive\nsix\nseven");
     render_rows_sized(&mut app, 120, 40);
-    let tail: Vec<String> = (app.chat_view().expect("handed over").tail.iter())
+    let view = app.chat_view().expect("handed over");
+    let tail: Vec<String> = (view.tail.iter())
         .map(|line| {
             line.spans
                 .iter()
@@ -187,9 +194,12 @@ fn the_front_end_gets_the_preview_with_the_working_line() {
                 .collect()
         })
         .collect();
-    assert_eq!(tail.len(), 4, "{tail:?}");
+    assert_eq!(tail.len(), 8, "the line, six rows, the toggle: {tail:?}");
     assert!(tail[0].contains("Thinking…"), "{tail:?}");
-    for (row, want) in tail[1..].iter().zip(["two", "three", "four"]) {
+    let want = ["two", "three", "four", "five", "six", "seven"];
+    for (row, want) in tail[1..7].iter().zip(want) {
         assert_eq!(row.trim(), want, "{tail:?}");
     }
+    assert!(tail[7].ends_with("show all thinking"), "{tail:?}");
+    assert_eq!(view.thought.map(|thought| thought.row), Some(7));
 }

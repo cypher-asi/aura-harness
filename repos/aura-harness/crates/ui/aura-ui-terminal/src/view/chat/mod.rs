@@ -299,6 +299,9 @@ pub struct HostedChat {
     pub following: bool,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
+    /// The row of `tail` that opens or folds the running thought, while
+    /// the model thinks
+    pub thought: Option<ThoughtRow>,
     /// The block a jump from HISTORY just landed on, while it flashes
     pub flash: Option<ChatFlash>,
     /// The code block whose copy button shows it copied, for
@@ -308,6 +311,17 @@ pub struct HostedChat {
     /// The row copy button that shows it copied, for
     /// `design::COPIED_FLASH` after the click
     pub copied_row: Option<RowCopied>,
+}
+
+/// The `show all thinking` / `hide thinking` row under the working line
+/// ([`HostedChat::tail`]): a click on it asks for
+/// [`ChatAction::ToggleThought`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThoughtRow {
+    /// Its row in the tail
+    pub row: usize,
+    /// The block the running thought is in, which opens or folds with it
+    pub block: u64,
 }
 
 /// The block a jump landed on, flashing in the accent for
@@ -378,6 +392,10 @@ pub enum ChatAction {
     /// Fold the plan card that is block `block` when it is open, else
     /// open it ([`Element::PlanCard`]'s `open`)
     TogglePlan { block: u64 },
+    /// Open the running thought, the other thoughts of its run of steps
+    /// and their group (block `block`) in the conversation, or fold them
+    /// when open ([`HostedChat::thought`])
+    ToggleThought { block: u64 },
     /// Scroll the chat
     Scroll(ChatScrollRequest),
 }

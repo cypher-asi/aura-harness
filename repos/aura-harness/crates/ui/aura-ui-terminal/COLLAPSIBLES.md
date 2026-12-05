@@ -14,6 +14,14 @@ rows under the collapsible open or close between their neighbours while
 the rows around it slide, all on the same clock. The desktop runs it in
 `surface/aura-desktop/src/shell/pointer/turn.rs` (grid and hosted lists,
 drawers) and `surface/aura-desktop/src/chat/fold.rs` (the native chat).
+A list longer than its panel folds the same way: when both the frame
+before the click and the frame after it have rows of their own under
+the collapsible, as a section running to the panel's bottom has, both
+are drawn, stacked. Opening, the section's rows grow in under its
+header and push what came after them down out of the panel; closing,
+they shrink and what comes after them rises from below. Which way the
+fold goes comes from the recorded `FoldExtent` or the arrow that
+flipped.
 The rows a fold moves stop above the notice under the lowest right panel
 (`App::notice_area`): the notice's raised border and box stay exactly
 where they are while the list folds or unfolds above them.
@@ -86,6 +94,7 @@ draws it with the same code.
 | Chat column | Messages from other agents' inboxes | `renderer/chat_lines/inbox.rs`; desktop `chat/inbox/`, `chat/chevron.rs` | Chevron in the grid; native chat block on the desktop, its chevron turning | **Partly: the desktop's chevron snapped** | Rows and headline yes, motion desktop |
 | Chat column | Plan cards | `renderer/chat_lines/plan_card.rs`; desktop `chat/plan_card/`, `chat/chevron.rs` | Native chat block on the desktop, its chevron turning | **No: snapped** | Rows yes, motion desktop |
 | Chat column | Step groups, tool calls, thinking and boot consoles (desktop native chat) | `surface/aura-desktop/src/chat/fold.rs` | Native chat block | Yes | Rows yes, motion desktop |
+| Chat column | The running thought under the working line: `▸ show all thinking` / `▾ hide thinking` | `renderer/chat_panel/live_tail.rs`, `app/running_thought.rs`; desktop `chat/paint/tail.rs` | Opens the turn's thoughts and their group in the conversation; native chat block on the desktop (`ChatAction::ToggleThought`) | New (RUS476) | Rows yes, motion desktop |
 | Chat column | LOG's run, turn and step panels | `renderer/run_log/` | Chevron | Yes, untested | Yes |
 | Chat column | GRAPH's run tree | `renderer/graph.rs` | Keyboard only: switches at once | No | Yes |
 | Chat column | Time tab's agents | `renderer/flow_timeline.rs` | Chevron | Yes, untested | Yes |
@@ -135,8 +144,14 @@ motion or none:
   card on the same motion.
 - `aura-desktop` `shell/pointer/tests/notice_folds.rs`: a notice under
   MEMBERS is painted the same before, during and after ARCHIVED opens
-  and closes; `paint/fold_tests.rs`: nothing moving is painted past the
+  and closes; `paint/fold/tests/mod.rs`: nothing moving is painted past the
   notice's top.
+- `aura-desktop` `shell/pointer/tests/overflow_folds.rs`: MEMBERS' ACTIVE
+  with more members than the panel shows folds and opens smoothly, after
+  a member joins too, and turned back part way goes back from where it
+  was; `paint/fold/tests/both_sides.rs`: a gap both frames paint rows in
+  draws both, the section's and what comes after it, from the click to
+  the end.
 - `aura-desktop` `shell/pointer/tests/drawer_push.rs`: the native chat
   riding on the to-do drawer as it closes and opens, at its end and
   scrolled up.

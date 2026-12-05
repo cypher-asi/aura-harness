@@ -231,7 +231,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   closes it (`App::close_image_viewer`). The original is painted at the
   screen's pixels as one `Fill::Picture` quad from a texture of its own
   (`scene::Picture`, `gpu/picture.rs`), as the atlas is too narrow for
-  it.
+  it. A step to another image keeps the image on screen, caption and
+  all, until the next one's picture is made, and the last three are
+  kept so a step back is instant; only a picture not made 300 ms after
+  the step (`LOADING_DELAY`) shows the `muted` image icon, and an image
+  that can't be read shows it `faint` at once. Quick steps land on the
+  last image picked, never one stepped past.
 - **Image thumbnail** (`surface/aura-desktop/src/chat/attach/`): an
   image under a sent message is its own shape, at most 6 rows tall and
   twice that wide (and the text's width), never enlarged, sized from
