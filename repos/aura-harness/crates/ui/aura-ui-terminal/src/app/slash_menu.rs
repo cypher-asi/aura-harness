@@ -144,7 +144,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         name: "plan",
         args: "[message]",
-        description: "Enter or leave plan mode; anywhere in a message, send it in plan mode",
+        description: "Plan mode; in a channel's chat, a plan you review before it is built",
         needs_args: false,
     },
     SlashCommand {

@@ -26,6 +26,11 @@ pub(super) fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme
         block.title_bottom(crate::renderer::queue_panel::editing_title(
             theme.colors.warning,
         ))
+    } else if let Some(code) = app.review_edit_code() {
+        block.title_bottom(crate::renderer::review_bar::editing_title(
+            code,
+            theme.colors.warning,
+        ))
     } else {
         block
     };

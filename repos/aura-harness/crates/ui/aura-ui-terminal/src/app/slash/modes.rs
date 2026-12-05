@@ -7,6 +7,10 @@ use crate::{
     mode_command::{parse_approval_command, ApprovalLevel, PermissionMode, SlashModeCommand},
 };
 
+/// What a bare `/plan` in a channel's chat says.
+pub(in crate::app) const PLAN_HINT: &str =
+    "Type what to plan: its plan comes back here for your review before anything is built";
+
 impl App {
     /// Run `cmd` when it is a mode command; whether it was one.
     pub(super) fn mode_command(&mut self, cmd: &str, arg: &str) -> bool {
@@ -31,12 +35,22 @@ impl App {
     /// ([`Self::request_channel_plan`]).
     pub(in crate::app) fn request_plan_toggle(&mut self) {
         if self.coordinated_channel().is_some() {
-            self.request_channel_plan(String::new());
+            self.plan_hint();
             return;
         }
         if let Some(tx) = &self.link.event_tx {
             let _ = tx.try_send(UiEvent::TogglePlan(self.active_agent_id.clone()));
         }
+    }
+
+    /// A bare `/plan` in a channel's chat: put `/plan ` in the input and
+    /// say what it does, which is easy to miss.
+    pub(in crate::app) fn plan_hint(&mut self) {
+        self.input.text = "/plan ".to_string();
+        self.input.cursor_pos = self.input.text.len();
+        self.input.slash_dismissed = true;
+        self.notifications
+            .show(Some((PLAN_HINT.to_string(), NotificationType::Success)));
     }
 
     /// `/plan <message>`: put the active agent in plan mode, staying there
@@ -133,32 +147,10 @@ impl App {
     /// way `/build` does: a bare "implement", "build it", "go ahead"...
     /// Anything longer is feedback on the plan and goes to the agent.
     pub(in crate::app) fn wants_build(&self, text: &str) -> bool {
-        const PHRASES: &[&str] = &[
-            "implement",
-            "implement it",
-            "implement this",
-            "implement plan",
-            "implement the plan",
-            "build",
-            "build it",
-            "build the plan",
-            "go ahead",
-            "go ahead and implement",
-            "go ahead and implement it",
-            "do it",
-            "proceed",
-        ];
         if self.hud.mode != Some(PermissionMode::Plan) || self.account.active_plan.is_none() {
             return false;
         }
-        let text = text
-            .trim()
-            .trim_end_matches(['.', '!'])
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
-        PHRASES.contains(&text.as_str())
+        super::is_go_phrase(text)
     }
 
     /// `/mode`: show the agent's work mode and the others; `/mode
