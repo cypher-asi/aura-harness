@@ -7,7 +7,9 @@
 //! whatever handles it, so any other link is drawn as one but is not
 //! clickable. Agent codes and file paths are the app's own links: they
 //! open an agent's chat, or a file of the workspace over the chat (see
-//! `agent_links` and `file_links`), and never reach the opener.
+//! `agent_links` and `file_links`), and never reach the opener. A GitHub
+//! repo's `owner/repo` link reaches it only as the repo's `https` page,
+//! when the workspace holds nothing of it (`file_links::repo`).
 
 use super::{contains, App, HoverTarget, LinkHit, NotificationType};
 use ratatui::buffer::{Buffer, Cell};
@@ -183,13 +185,16 @@ impl App {
     }
 
     /// Follow a link of the chat: an agent code opens its agent, a file
-    /// path its file over the chat, a web or mail link the system's
+    /// path its file over the chat, a GitHub repo its file or folder of
+    /// the workspace or else its page, a web or mail link the system's
     /// opener.
     pub(in crate::app) fn follow_link(&mut self, url: &str) {
         if let Some(agent_id) = super::agent_links::agent_link_id(url) {
             self.open_agent_link(agent_id);
         } else if let Some(target) = super::file_links::file_link_target(url) {
             self.open_file_link(&target);
+        } else if let Some(slug) = super::file_links::repo_link_target(url) {
+            self.open_repo_link(slug);
         } else {
             self.open_link(url);
         }

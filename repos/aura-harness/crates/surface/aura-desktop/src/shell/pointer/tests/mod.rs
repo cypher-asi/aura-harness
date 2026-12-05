@@ -58,6 +58,7 @@ mod queue_hover_steady;
 mod queue_menu;
 mod queue_scrollbar;
 mod queue_show_less;
+mod repo_links;
 mod search_caret;
 mod sender_links;
 mod side_folds;
