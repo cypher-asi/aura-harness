@@ -481,8 +481,11 @@ These were open questions, settled here. Change them here first.
   no keys and letters go to the input; without a mouse an entry's detail
   still has its actions as buttons.
 - A QUEUE entry's branch opens its details in a modal (RUS387,
-  `Dialog::MergeEntry`, `renderer/modals/merge_entry.rs`), the plan
-  dialog's frame: centred, closable, Esc closes it. It is the first
+  `Dialog::MergeEntry`, `renderer/modals/merge_entry.rs`), the app's
+  standard dialog (RUS423): the model picker's `Modal` at
+  `STANDARD_WIDTH`, centred, with a close button; Esc, the button and a
+  press off it close it, as every dialog, in the terminal and on the
+  desktop's grid. Long values wrap. It is the first
   modal with links in it: it records their places when drawn and
   `modal_mouse` lights and follows them, and a drag over its body
   selects its text. A testing entry's `Live run` opens the entry panel

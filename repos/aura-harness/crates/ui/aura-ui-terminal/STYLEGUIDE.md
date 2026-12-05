@@ -857,9 +857,10 @@ What the rows are depends on what the tab shows:
     and is left out with neither. It takes the button hover. A row too
     narrow to keep the branch eight columns drops it.
   - **Entry details** (RUS387): the modal a click on the branch opens,
-    the app's dialog (`Dialog::MergeEntry`, drawn like the plan dialog):
-    wide, centred, titled `MERGE Q1023`, a close button on its border,
-    closed by Esc, the button or a press off it, scrolling by the wheel
+    the app's standard dialog (`Dialog::MergeEntry`, the model picker's
+    box): `STANDARD_WIDTH`, centred, titled `MERGE Q1023`, a close
+    button on its border, closed by Esc, the button or a press off it,
+    as every dialog, scrolling by the wheel
     and the arrows. It shows as wrapped text, nothing cut: the full
     branch, the agent's code (the chat's agent link: a click closes the
     modal and opens the agent), the state and id, when it was queued,
