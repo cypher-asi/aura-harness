@@ -1,6 +1,6 @@
 //! The image viewer in the window: a click on a chat image opens the
-//! App's viewer modal, the window paints the original at the screen's
-//! pixels in its body, never enlarged, and the arrows and Esc reach it.
+//! App's viewer, the window paints the original at the screen's pixels
+//! in its lightbox, never enlarged, and the arrows and Esc reach it.
 
 use super::native_chat::{click, native, spot};
 use super::*;
@@ -49,14 +49,10 @@ fn painted(stage: &mut Stage) -> Scene {
     stage.shell.frame(stage.now).clone()
 }
 
-/// The viewer body's size in the window's pixels.
+/// The room the lightbox gives the image, in the window's pixels.
 fn body_pixels(stage: &Stage) -> (f32, f32) {
-    let body = stage.shell.tabs.front().tui.hosted_image().unwrap().body;
-    let cell = stage.shell.metrics.cell;
-    (
-        f32::from(body.width) * cell.width,
-        f32::from(body.height) * cell.height,
-    )
+    let room = crate::viewer::room(stage.shell.window, stage.shell.metrics);
+    (room.width, room.height)
 }
 
 fn press(stage: &mut Stage, key: NamedKey) {
@@ -117,6 +113,9 @@ fn a_clicked_image_shows_sharp_the_arrows_step_and_esc_closes() {
     assert_eq!(position(&stage), Some((1, 2)), "the last image: it stops");
     press(&mut stage, NamedKey::Escape);
     assert_eq!(position(&stage), None);
+    stage.shell.dirty = true;
+    stage.shell.frame(stage.now);
+    stage.now += aura_ui::design::FOLD + std::time::Duration::from_millis(1);
     stage.shell.dirty = true;
     assert!(
         stage.shell.frame(stage.now).picture.is_none(),

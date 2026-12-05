@@ -10,7 +10,8 @@
 //! ([`ROW_INSET`](crate::components::ROW_INSET)), as do the heads over
 //! the columns of a list.
 
-use crate::components::InfoDoc;
+use crate::app::scrollbar::{ScrollTarget, ScrollbarArea};
+use crate::components::{InfoDoc, ROW_INSET};
 use crate::view::{BodyView, DocView, ListView, PaneView};
 use crate::{App, PaneTab, Theme};
 use ratatui::{
@@ -253,6 +254,20 @@ impl Body {
         render_scrollbar(frame, self.panel, self.rows, view, theme);
     }
 
+    /// [`Self::draw`] for the list `tab` shows, whose scrollbar the
+    /// pointer drags (see [`Self::note_scrollbar`]).
+    pub(super) fn draw_tab(
+        &self,
+        frame: &mut Frame,
+        app: &mut App,
+        (tab, lines): (PaneTab, &[Line<'_>]),
+        view: ScrollView,
+        theme: &Theme,
+    ) {
+        self.draw(frame, lines, view, theme);
+        self.note_scrollbar(frame, app, tab, view);
+    }
+
     /// Draw `list`, what `tab` shows, then the scrollbar and the pinned
     /// item on its row, and hand the list to a front end that draws the
     /// panels' lists. The scrollbar counts the list's rows.
@@ -288,6 +303,7 @@ impl Body {
         let lines = list.lines(self.rows.width, theme);
         crate::view::draw_lines(frame.buffer_mut(), area, &lines);
         render_scrollbar(frame, self.panel, self.rows, scroll, theme);
+        self.note_scrollbar(frame, app, tab, scroll);
         let heads = list.heading_lines(usize::from(area.height));
         app.shape_list_band(area, heads, self.pinned);
         // Every collapsible of every list, so a front end animates it: its
@@ -322,7 +338,14 @@ impl Body {
         (lines, doc): (Vec<Line<'_>>, InfoDoc),
         theme: &Theme,
     ) {
+        let lines_len = lines.len();
         self.draw_document(frame, lines, first, theme);
+        let view = ScrollView {
+            total: lines_len,
+            visible: self.visible(),
+            first,
+        };
+        self.note_scrollbar(frame, app, tab, view);
         app.show_pane_view(PaneView {
             tab,
             panel: self.panel,
@@ -330,6 +353,33 @@ impl Body {
             pinned: None,
             body: BodyView::Document(DocView { doc, first }),
         });
+    }
+
+    /// Hand the pointer the scrollbar [`render_scrollbar`] drew for
+    /// `view`, if it drew one, to drag `tab`'s rows by (see
+    /// `app::scrollbar`). Its track is the panel's right border, and the
+    /// blank column every row leaves before it takes hold of it too.
+    pub(super) fn note_scrollbar(
+        &self,
+        frame: &mut Frame,
+        app: &mut App,
+        tab: PaneTab,
+        view: ScrollView,
+    ) {
+        let Some(track) = scrollbar_track(self.panel, self.rows, view) else {
+            return;
+        };
+        let bar = ScrollbarArea {
+            target: ScrollTarget::Panel(tab),
+            track,
+            total: view.total,
+            visible: view.visible,
+            first: view.first,
+            last: view.total.saturating_sub(view.visible),
+            open: track.height,
+            margin: u16::try_from(ROW_INSET).unwrap_or(1),
+        };
+        app.note_panel_scrollbar(bar, frame.buffer_mut());
     }
 
     /// Draw a whole info document, `lines` [`Body::text_width`] columns
@@ -406,65 +456,4 @@ pub(super) fn scrollbar_track(panel: Rect, rows: Rect, view: ScrollView) -> Opti
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ratatui::{backend::TestBackend, Terminal};
-
-    #[test]
-    fn a_body_fills_its_rows_and_keeps_blank_columns_for_text() {
-        let inner = Rect::new(1, 1, 20, 6);
-        assert_eq!(pad_sides(inner), Rect::new(3, 1, 16, 6));
-        let narrow = Rect::new(1, 1, 4, 6);
-        assert_eq!(pad_sides(narrow), narrow, "no columns to spare");
-
-        let body = Body::new(Rect::new(0, 0, 22, 8), inner);
-        assert_eq!(body.rows(), inner, "rows meet the borders");
-        assert_eq!(body.visible(), 6);
-        assert_eq!(body.width(), 20);
-        assert_eq!(body.text_width(), 16);
-    }
-
-    /// The rows of a 30x6 panel with a document `lines` long drawn from
-    /// line `first`.
-    fn document(lines: usize, first: usize) -> Vec<String> {
-        let theme = Theme::cyber();
-        let mut terminal = Terminal::new(TestBackend::new(30, 6)).expect("test terminal");
-        terminal
-            .draw(|frame| {
-                let panel = frame.area();
-                let inner = render_body_block(frame, panel, false, &theme).unwrap();
-                let body = Body::new(panel, inner);
-                let lines = (0..lines)
-                    .map(|n| Line::from(format!("line {n}")))
-                    .collect();
-                body.draw_document(frame, lines, first, &theme);
-            })
-            .expect("draw");
-        let buffer = terminal.backend().buffer();
-        (0..6)
-            .map(|y| (0..30).map(|x| buffer[(x, y)].symbol()).collect())
-            .collect()
-    }
-
-    fn right_border(rows: &[String]) -> String {
-        rows[1..5]
-            .iter()
-            .filter_map(|row| row.chars().last())
-            .collect()
-    }
-
-    #[test]
-    fn a_document_sits_inside_the_side_padding_and_scrolls_when_longer_than_its_body() {
-        let rows = document(10, 2);
-        assert!(rows[1].starts_with("│  line 2"), "{rows:?}");
-        assert!(rows[4].starts_with("│  line 5"), "no hint row: {rows:?}");
-        assert!(right_border(&rows).contains('┃'), "{rows:?}");
-
-        let rows = document(2, 0);
-        assert_eq!(
-            right_border(&rows),
-            "││││",
-            "a document that fits: {rows:?}"
-        );
-    }
-}
+mod tests;

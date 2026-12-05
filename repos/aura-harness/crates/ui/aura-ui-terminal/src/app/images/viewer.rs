@@ -297,6 +297,18 @@ impl App {
         self.show_image(at + 1)
     }
 
+    /// Close the viewer, as Esc does, for a front end that draws it and
+    /// takes the pointer over it: a press off the image. Whether it was
+    /// open; any other dialog is left as it is.
+    pub fn close_image_viewer(&mut self) -> bool {
+        if self.dialog() != Some(Dialog::Image) {
+            return false;
+        }
+        self.close_dialog();
+        self.ticks.redraw = true;
+        true
+    }
+
     /// A key while the viewer is on top: Left and Right step, Home and
     /// End jump, Esc, `q` and Enter close, `o` opens the image in the
     /// system's viewer.
