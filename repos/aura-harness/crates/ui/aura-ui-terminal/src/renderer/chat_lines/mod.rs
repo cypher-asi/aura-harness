@@ -466,6 +466,8 @@ mod codes_tests;
 #[cfg(test)]
 mod header_tests;
 #[cfg(test)]
+mod inbox_fold_tests;
+#[cfg(test)]
 mod notes_tests;
 #[cfg(test)]
 mod notice_tests;

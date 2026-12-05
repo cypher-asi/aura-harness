@@ -1,6 +1,6 @@
 use super::*;
-use crate::app::ToggleTarget;
 use crate::components::MessageRole;
+use chrono::{DateTime, FixedOffset, TimeZone};
 use std::fmt::Write as _;
 
 /// `turns` prompts, each answered with a tool call, a notice and a
@@ -293,79 +293,6 @@ fn a_replys_lines_of_text_are_paragraphs_and_a_prompts_stay_rows() {
     );
 }
 
-/// Each block of `chat` laid out: whether it is the user's, its lines
-/// under its sender's header, and whether a row of it opens a step.
-fn inbox_blocks(chat: &VecDeque<Message>) -> Vec<(bool, Vec<String>, bool)> {
-    let open = HashMap::new();
-    let groups = GroupState {
-        plans: &std::collections::HashMap::new(),
-        open: &open,
-        expand_all: false,
-        turn_live: false,
-    };
-    let mut cache = ChatLineCache::default();
-    cache.update(
-        (chat, &[]),
-        (60, Measure::GRID),
-        &Theme::cyber(),
-        "*",
-        &groups,
-    );
-    (cache.blocks())
-        .map(|block| {
-            let header = block.lines[0].to_string();
-            assert!(header.starts_with("PRC1 "), "its sender: {header}");
-            let lines = block.lines[1..].iter().map(ToString::to_string).collect();
-            let opens =
-                (block.toggles.iter()).any(|toggle| matches!(toggle.target, ToggleTarget::Step(_)));
-            (block.user, lines, opens)
-        })
-        .collect()
-}
-
-#[test]
-fn a_message_from_another_agents_inbox_folds_to_one_line_until_opened() {
-    let header = crate::inbox::header(
-        crate::inbox::InboxKind::Assignment,
-        "3f9a",
-        "PRC1",
-        "#site coordinator",
-        "Fix the tokenizer",
-    );
-    let text = format!("{header}\n\nThe last token is dropped.\nDone is a passing test.");
-    let mut chat = VecDeque::from([Message::new(MessageRole::User, &text)]);
-    let drawn = inbox_blocks;
-
-    assert_eq!(
-        drawn(&chat),
-        vec![(
-            false,
-            vec!["▸ PRC1 assigned: Fix the tokenizer".to_string()],
-            true
-        )]
-    );
-
-    if let Some(message) = chat.front_mut() {
-        message.set_expanded(true);
-    }
-    let opened = drawn(&chat);
-    let [(user, lines, opens)] = opened.as_slice() else {
-        panic!("one block: {opened:#?}");
-    };
-    assert!(!*user, "another agent's, open or not");
-    assert!(*opens, "it closes again");
-    assert!(
-        lines
-            .iter()
-            .any(|line| line.contains("Done is a passing test.")),
-        "{lines:#?}"
-    );
-    assert!(
-        !lines.iter().any(|line| line.contains("(inbox")),
-        "{lines:#?}"
-    );
-}
-
 /// This thread highlights later until dropped, as the hosts' frame loops
 /// have the thread they draw on do.
 struct Later;
@@ -394,6 +321,29 @@ fn code_reply(seed: &str, lines: usize) -> String {
     text
 }
 
+/// When the highlighting tests' messages are sent and their headers
+/// read: 27 Nov 2024, 20:31:00, one hour east. A header shows its
+/// message's time to the minute, so a test comparing chats laid out
+/// apart, with a wait for highlighting between them, reads them all at
+/// one time, however long that wait takes.
+fn clock() -> DateTime<FixedOffset> {
+    FixedOffset::east_opt(3600)
+        .and_then(|zone| zone.with_ymd_and_hms(2024, 11, 27, 20, 31, 0).single())
+        .expect("a valid time")
+}
+
+/// A message of `role` saying `text`, sent at [`clock`].
+fn sent(role: MessageRole, text: &str) -> Message {
+    Message::new(role, text).with_timestamp(clock().to_utc())
+}
+
+/// A cache whose headers read at [`clock`].
+fn pinned_cache() -> ChatLineCache {
+    let mut cache = ChatLineCache::default();
+    cache.set_clock(clock());
+    cache
+}
+
 /// Update `cache` with `chat` until no block has code drawn plain, at
 /// most a few times.
 fn update_until_highlighted(cache: &mut ChatLineCache, chat: &VecDeque<Message>, live: bool) {
@@ -418,7 +368,7 @@ fn update_until_highlighted(cache: &mut ChatLineCache, chat: &VecDeque<Message>,
 /// The lines of `chat` laid out on a thread that highlights before
 /// drawing.
 fn at_once(chat: &VecDeque<Message>) -> Vec<Vec<Line<'static>>> {
-    let mut cache = ChatLineCache::default();
+    let mut cache = pinned_cache();
     update_until_highlighted(&mut cache, chat, false);
     cache.blocks().map(|block| block.lines.clone()).collect()
 }
@@ -426,12 +376,12 @@ fn at_once(chat: &VecDeque<Message>) -> Vec<Vec<Line<'static>>> {
 #[test]
 fn long_code_is_drawn_plain_then_again_once_another_thread_highlights_it() {
     let chat: VecDeque<Message> = [
-        Message::new(MessageRole::User, "show me"),
-        Message::new(MessageRole::Assistant, &code_reply("finished", 200)),
+        sent(MessageRole::User, "show me"),
+        sent(MessageRole::Assistant, &code_reply("finished", 200)),
     ]
     .into();
     let later = Later::on();
-    let mut cache = ChatLineCache::default();
+    let mut cache = pinned_cache();
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
@@ -454,11 +404,11 @@ fn long_code_is_drawn_plain_then_again_once_another_thread_highlights_it() {
 fn a_reply_shown_mid_block_is_highlighted_on_another_thread_as_it_goes_on() {
     let text = code_reply("streamed", 300);
     let cut = text.find("let streamed_250").expect("the 250th line");
-    let mut reply = Message::new(MessageRole::Assistant, &text[..cut]);
+    let mut reply = sent(MessageRole::Assistant, &text[..cut]);
     reply.set_streaming(true);
-    let mut chat: VecDeque<Message> = [Message::new(MessageRole::User, "show me"), reply].into();
+    let mut chat: VecDeque<Message> = [sent(MessageRole::User, "show me"), reply].into();
     let later = Later::on();
-    let mut cache = ChatLineCache::default();
+    let mut cache = pinned_cache();
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
@@ -476,8 +426,8 @@ fn a_reply_shown_mid_block_is_highlighted_on_another_thread_as_it_goes_on() {
     drop(later);
     let streamed: Vec<_> = cache.blocks().map(|block| block.lines.clone()).collect();
     let done: VecDeque<Message> = [
-        Message::new(MessageRole::User, "show me"),
-        Message::new(MessageRole::Assistant, &text),
+        sent(MessageRole::User, "show me"),
+        sent(MessageRole::Assistant, &text),
     ]
     .into();
     assert_eq!(streamed, at_once(&done));
