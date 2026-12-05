@@ -11,10 +11,6 @@ fn model(tabs: usize, title: &str, width: f32) -> Model {
             .collect(),
         front: 0,
         title: title.to_string(),
-        status: vec![
-            ("● ".to_string(), palette.accent),
-            ("CHATGPT PRO".to_string(), palette.muted),
-        ],
         x: 9.0,
         width,
         metrics: Metrics::new(14.0),
@@ -44,9 +40,10 @@ fn boxes_follow_each_other_and_the_title_takes_the_rest() {
     assert!(layout.plus.x > end(last));
     let title = layout.title.clone().expect("room for a title");
     assert!(title.rect.x > end(layout.plus));
-    let status = layout.status.clone().expect("room for the status");
-    assert!(end(title.rect) < status.at.x);
-    assert!(status.at.x < layout.side_toggle.x);
+    assert!(
+        end(title.rect) < layout.side_toggle.x,
+        "the title's room runs to the hamburger"
+    );
     assert!(end(layout.side_toggle) < layout.controls[0].x);
     for pair in layout.controls.windows(2) {
         assert!(pair[1].x > end(pair[0]));
@@ -77,15 +74,12 @@ fn aura_comes_first_on_the_grids_left_edge_and_the_tabs_after_it() {
 }
 
 #[test]
-fn the_status_ends_just_before_the_hamburger_and_reads_as_given() {
+fn the_title_room_ends_just_before_the_hamburger() {
     let model = model(3, "AURA-HARNESS", 1300.0);
     let layout = Layout::of(&model);
-    let status = layout.status.expect("room for the status");
-    assert_eq!(status.runs, model.status);
-    let width = "● CHATGPT PRO".width() as f32 * unit(&model.metrics);
-    let gap = layout.side_toggle.x - (status.at.x + width);
+    let title = layout.title.expect("room for the title");
+    let gap = layout.side_toggle.x - end(title.rect);
     assert!((0.0..=8.0).contains(&gap), "{gap}");
-    assert!((status.at.y - layout.side_toggle.center_y()).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -100,8 +94,6 @@ fn the_pointer_hits_what_is_drawn() {
     assert_eq!(layout.hit(layout.brand), None, "AURA is no button");
     let title = layout.title.clone().expect("room for a title").rect;
     assert_eq!(layout.hit(middle(title)), None, "the title is no button");
-    let status = layout.status.clone().expect("room for the status").at;
-    assert_eq!(layout.hit(status), None, "the status is no button");
     let toggle = middle(layout.side_toggle);
     assert_eq!(layout.hit(toggle), Some(Hit::SideToggle));
     assert_eq!(layout.hit(middle(layout.controls[0])), Some(Hit::Minimize));
@@ -126,7 +118,6 @@ fn a_dragged_tab_takes_the_place_of_the_box_under_it() {
 fn the_window_boxes_stay_reachable_when_tabs_crowd_the_bar() {
     let layout = Layout::of(&model(20, "AURA-HARNESS", 300.0));
     assert_eq!(layout.title, None);
-    assert_eq!(layout.status, None);
     assert_eq!(layout.hit(middle(layout.controls[1])), Some(Hit::Maximize));
     assert_eq!(layout.hit(middle(layout.controls[2])), Some(Hit::Power));
     let toggle = middle(layout.side_toggle);
@@ -134,27 +125,12 @@ fn the_window_boxes_stay_reachable_when_tabs_crowd_the_bar() {
 }
 
 #[test]
-fn the_title_gives_way_to_the_status_and_both_are_cut_to_their_room() {
+fn the_title_is_cut_to_its_room() {
     let model_ = model(2, "A RATHER LONG PROJECT NAME / AGENT", 480.0);
     let layout = Layout::of(&model_);
     let text = layout.title.expect("room for a short title").text;
     assert!(text.ends_with(".."), "{text:?}");
     assert!(text.starts_with("A RATHER"), "{text:?}");
-    let status = layout.status.expect("room for the status");
-    assert_eq!(status.runs, model_.status, "the status stays whole");
-
-    let mut crowded = model(9, "AURA-HARNESS", 600.0);
-    let offline = "Database offline, 3 changes waiting to sync · ".to_string();
-    crowded.status.insert(0, (offline, crowded.palette.muted));
-    let layout = Layout::of(&crowded);
-    assert_eq!(layout.title, None);
-    let status = layout.status.expect("room for a cut status");
-    let text: String = status.runs.iter().map(|(text, _)| text.as_str()).collect();
-    assert!(
-        text.starts_with("Database") && text.ends_with(".."),
-        "{text:?}"
-    );
-    assert_eq!(layout.tabs.len(), 9);
 }
 
 #[test]
@@ -188,29 +164,13 @@ fn labels_are_cut_by_columns() {
 }
 
 #[test]
-fn runs_are_cut_by_columns_in_all() {
-    let ink = Color::from_rgb8(1, 2, 3);
-    let runs = |texts: &[&str]| -> Vec<(String, Color)> {
-        texts
-            .iter()
-            .map(|text| ((*text).to_string(), ink))
-            .collect()
-    };
-    let status = runs(&["● ", "CHATGPT PRO"]);
-    assert_eq!(fit_runs(&status, 13), status);
-    assert_eq!(fit_runs(&status, 9), runs(&["● ", "CHATG.."]));
-    assert_eq!(fit_runs(&status, 4), runs(&["● ", ".."]));
-    assert_eq!(fit_runs(&status, 1), runs(&[]));
-}
-
-#[test]
 fn the_bar_notices_what_the_pointer_is_over() {
     let mut bar = Bar::default();
     let model = model(2, "AURA-HARNESS", 1300.0);
     bar.update(model.clone(), None);
     assert_eq!(bar.hover(), None);
     assert_eq!(bar.title(), Some("AURA-HARNESS"));
-    assert_eq!(bar.status().as_deref(), Some("● CHATGPT PRO"));
+    assert_eq!(bar.labels(), ["AURA", "1", "2", "AURA-HARNESS"]);
     let at = bar.spot(Hit::Tab(1)).expect("drawn");
     bar.update(model.clone(), Some(at));
     assert_eq!(bar.hover(), Some(Hit::Tab(1)));

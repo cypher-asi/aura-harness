@@ -1,6 +1,6 @@
 //! The tab bar as quads.
 
-use super::{label_size, unit, Bar, Hit, Status, Title, BRAND, CONTROLS};
+use super::{label_size, unit, Bar, Hit, Title, BRAND, CONTROLS};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::grid::Palette;
 use crate::scene::{fill, fill_round, Layers, Quad};
@@ -9,7 +9,6 @@ use crate::shapes::{self, LineCap, LineJoin, Outline};
 use crate::text::{Align, Face, Label, ShapeKey, Shaping, TextSystem, LABEL_LINE_EM};
 use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui_terminal::Icon;
-use unicode_width::UnicodeWidthStr;
 
 /// The panels' close box cross among the shapes in the atlas: past the
 /// last character.
@@ -21,8 +20,6 @@ struct Pen {
     /// Stroke thickness, and the front tab's accent border's
     /// ([`line_width`], shared with the panel bars' channel tabs)
     line: f32,
-    /// Advance of one label character
-    unit: f32,
     /// How far the glyphs in the boxes reach from their middles
     arm: f32,
     plain: Label<'static>,
@@ -69,7 +66,6 @@ impl Bar {
         let pen = Pen {
             palette: model.palette,
             line: line_width(&model.metrics),
-            unit,
             arm: (unit * 0.55).round(),
             plain: Label {
                 text: "",
@@ -95,9 +91,6 @@ impl Bar {
         self.plus_quads(&pen, text, out);
         if let Some(title) = &self.layout.title {
             title_quads(&pen, title, text, out);
-        }
-        if let Some(status) = &self.layout.status {
-            status_quads(&pen, status, text, out);
         }
         self.side_toggle_quads(&pen, text, out);
         self.controls_quads(&pen, text, out);
@@ -240,21 +233,6 @@ fn title_quads(pen: &Pen, title: &Title, text: &mut TextSystem, out: &mut Layers
             ..pen.plain
         };
         text.write(&mut out.over, &label, at);
-    }
-}
-
-/// The status's runs, each in its color, one after another.
-fn status_quads(pen: &Pen, status: &Status, text: &mut TextSystem, out: &mut Layers) {
-    let mut at = status.at;
-    for (run, color) in &status.runs {
-        let label = Label {
-            text: run,
-            align: Align::Left,
-            color: rgba(*color),
-            ..pen.plain
-        };
-        text.write(&mut out.over, &label, at);
-        at.x += run.width() as f32 * pen.unit;
     }
 }
 
