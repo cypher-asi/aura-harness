@@ -339,6 +339,35 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pins a hash of the graph's quads so the graph draws exactly as
   before. The workflow editor's canvas (`canvas::View`) is a separate
   editor with node dragging and keeps its own view.
+- **Workflow canvas** (`aura-ui-terminal` `canvas/`, `app/workflow/`,
+  `renderer/workflow_run_bar.rs`; desktop `canvas/workflow/`): the
+  workflow editor's nodes, pins, wires, menus and run bar, built from the
+  shared parts rather than drawn its own way.
+  - A node is a card: `card_fill` inside a border of one line
+    (`shapes::icon::line_width`, a pixel at the default font, at every
+    zoom) in `card_border`, `muted` under the pointer and the accent
+    when selected. The ignition is an ordinary card marked by its icon.
+  - Every mark is a kit icon, stamped by the desktop and written as its
+    fallback in a terminal: `Icon::Ignition` and `Icon::Agent` for the
+    node, `Icon::Cloud` or `Icon::Laptop` for where it runs, its run
+    status (`RunStatus::icon`: `Pending`, `InProgress`, `Succeeded`,
+    `Failed`, `Idle`), `Icon::Pin` for its pins and `Icon::WireEnd` for
+    a wire's head. No glyph, emoji or hand-drawn shape stands in for one.
+  - A node has an out-pin on its right border's middle row and, but for
+    the ignition, an in-pin on its left. A wire is dragged from an
+    out-pin, in the accent, and is made only on a release over an in-pin
+    the graph takes (it snaps to it on the way); any other drop does
+    nothing and says nothing.
+  - A right click opens the app's one context menu (`MenuTarget::Canvas`,
+    `CanvasNode`, `CanvasEdge`, `app/workflow/menu.rs`): "Add agent"
+    with a submenu of agents on the empty canvas, Edit, Duplicate,
+    Disconnect and Delete on a node (greyed where they don't apply),
+    Delete on a wire.
+  - The run bar is the right end of the canvas's top row: the newest
+    run's status as an `IconView` and a word in its color, then a Small
+    `Button` (`IconLabel(Play, "Run")`, or `Stop` while a run goes). It
+    is drawn on the background, so the desktop leaves its cells to the
+    grid and it sits over the canvas as the menus do.
 - **Message row** (`aura-ui-terminal` `renderer/chat_lines/senders.rs`,
   `header.rs`, `chat_panel/avatars.rs`; desktop `chat/header.rs`):
   the row every group of chat messages from one author opens with, in

@@ -96,12 +96,30 @@ fn a_node_dragged_by_the_pointer_lands_where_it_is_let_go() {
 #[test]
 fn an_edge_is_drawn_from_a_port_and_deleted_by_selecting_it() {
     let mut editor = editor();
-    // `a`'s port: its right border's middle row.
+    // `a`'s out-pin: its right border's middle row; `b`'s in-pin: its left.
     let port = (40 + NODE_W - 1, 2 + NODE_H / 2);
     assert_eq!(editor.index().hit(port), Some(Hit::Port(1)));
+    assert_eq!(editor.index().hit((80, 4)), Some(Hit::InPort(2)));
+    assert_eq!(
+        editor.index().pins(2),
+        Some(((80 + NODE_W - 1, 4), (80, 4)))
+    );
     editor.press(port.0, port.1);
     editor.drag(70, 10);
-    editor.release(85, 4);
+    assert!(matches!(
+        editor.gesture(),
+        Some(Gesture::Connect { target: None, .. })
+    ));
+    editor.drag(80, 4);
+    assert!(matches!(
+        editor.gesture(),
+        Some(Gesture::Connect {
+            from: 1,
+            to: (80, 4),
+            target: Some(2)
+        })
+    ));
+    editor.release(80, 4);
     assert_eq!(editor.graph().edges, [edge("a", "b")]);
 
     // Press on its route, then delete it.

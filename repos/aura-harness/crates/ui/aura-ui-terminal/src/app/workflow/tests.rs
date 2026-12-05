@@ -126,7 +126,7 @@ fn the_canvas_shows_the_ignition_and_each_agent_and_the_runs_beside_it() {
     let screen = text(&draw(&mut app));
     assert!(screen.contains("\u{26a1} schedule"), "{screen}");
     assert!(screen.contains("0 9 * * *"), "{screen}");
-    assert!(screen.contains("\u{25c6} rust-engineer"), "{screen}");
+    assert!(screen.contains("@ rust-engineer"), "{screen}");
     assert!(
         screen.contains("\u{2601}") && screen.contains("cloud"),
         "{screen}"
@@ -271,7 +271,7 @@ fn the_wheel_over_the_canvas_pans_and_zooms_and_never_selects() {
     assert_eq!(editor.hover(), before, "the hover waits for the pointer");
     // Compact: a row per node.
     let screen = text(&draw(&mut app));
-    assert!(screen.contains("\u{25c6} rust-eng"), "{screen}");
+    assert!(screen.contains("@ rust-eng"), "{screen}");
     assert!(
         !screen.contains("\u{2554}"),
         "no cards at this level: {screen}"

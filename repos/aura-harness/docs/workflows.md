@@ -549,18 +549,47 @@ pub struct RunSummary {
   or it is rejected, so two editors can't silently overwrite each other.
   A rejection carries the current version and is followed by a
   `SetWorkflow` of the stored graph, so the editor can reload and re-apply.
-- The canvas mints the ids of the nodes and edges it adds (short random
-  strings such as `n-3f9a`, `e-71c2`); validation refuses duplicates.
+- The canvas mints the ids of the nodes and edges it adds: a node is
+  named after its permanent agent (`reviewer`, then `reviewer-2`), an
+  edge `e1`, `e2`, … ; validation refuses duplicates.
 - v1 graphs are a single chain from the ignition: at most one edge into
   and one out of each node. The canvas refuses a second one before it
   saves.
-- On the canvas a node shows its latest `RunStep.status`: Running → busy,
-  Succeeded → ok, Failed / TimedOut / Interrupted → failed, Pending →
-  waiting, Cancelled / Skipped → off.
+- On the canvas a node shows its latest `RunStep.status` as a kit icon
+  and a word: Running → `InProgress`, Succeeded → `Succeeded`, Failed /
+  TimedOut / Interrupted → `Failed`, Pending → `Pending`, Cancelled /
+  Skipped → `Idle`.
 - Every type is `serde` with `#[serde(rename_all = "snake_case")]`, so
   the desktop front end and a later HTTP API use the same shapes.
 - The canvas owns `Position`s and sends them in `SaveGraph`; moving a node
   bumps the version like any edit (cheap, and keeps versions exact).
+
+## Editing and running on the canvas
+
+The canvas (`aura-ui-terminal` `canvas/` and `app/workflow/`, drawn by
+the desktop in `aura-desktop` `canvas/workflow/`) edits the graph like a
+node editor; every edit is saved with `SaveGraph` as it is made.
+
+- **Pins.** A node has an out-pin on its right border and, but for the
+  ignition, an in-pin on its left. Dragging from an out-pin draws a wire
+  that follows the pointer and snaps to an in-pin it may end on; letting
+  go there makes the edge. A drop anywhere else, onto the same node,
+  into the ignition, onto an edge already there or one closing a loop
+  does nothing.
+- **Right-click menus.** On the empty canvas, "Add agent" lists the
+  permanent agents a node can be (`WorkflowDetail::definitions`, else
+  the app's own, programmed agents left out) and puts the one picked at
+  the cell clicked, running in the cloud. On a node: Edit (its settings
+  in the right column), Duplicate (an agent node, below it, unjoined),
+  Disconnect (every edge in or out) and Delete (not the ignition). On a
+  wire: Delete. Delete and Backspace still remove what is selected.
+- **Run.** The bar on the canvas's top row has Run, which sends
+  `RunNow`: it says "Starting…" until `RunChanged` brings the run, then
+  "Running" with a Stop button that sends `CancelRun`, then how the run
+  ended (Succeeded, Failed or Cancelled). The nodes show their step's
+  status live as `StepChanged` arrives. A run the core refuses
+  (`ActionFailed`, such as a graph that can't run yet) says "Failed",
+  with the core's reason on the canvas.
 
 ## Defaults chosen (safe)
 
