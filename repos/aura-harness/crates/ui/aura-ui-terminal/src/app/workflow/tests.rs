@@ -78,10 +78,11 @@ pub(crate) fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
     }
 }
 
-/// The app with the workflow open, drawn 160 by 40.
+/// The app with WORKFLOWS in front and the workflow open, drawn 160 by 40.
 pub(crate) fn opened() -> (App, tokio::sync::mpsc::Receiver<UiEvent>) {
     let (tx, rx) = tokio::sync::mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
+    app.select_pane_tab(crate::PaneTab::Agents(AgentsTab::Workflows));
     app.open_workflow_graph(workflow());
     draw(&mut app);
     (app, rx)

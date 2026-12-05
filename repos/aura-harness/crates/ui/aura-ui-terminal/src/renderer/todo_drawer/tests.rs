@@ -438,6 +438,7 @@ mod icon_column;
 mod maximize;
 mod paging;
 mod pitch;
+mod scrolling;
 mod show_less;
 
 #[test]

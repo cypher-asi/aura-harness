@@ -43,7 +43,7 @@ mod drop_marks;
 mod integrations;
 mod workflows;
 
-pub(super) use workflows::{ignition_text, last_run_text, next_run_text};
+pub(super) use workflows::{ignition_text, last_run_text, next_run_text, nodes_text};
 pub(super) mod projects;
 pub(super) mod roster;
 
