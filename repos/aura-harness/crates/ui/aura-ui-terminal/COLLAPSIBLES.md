@@ -18,6 +18,12 @@ The rows a fold moves stop above the notice under the lowest right panel
 (`App::notice_area`): the notice's raised border and box stay exactly
 where they are while the list folds or unfolds above them.
 
+A click that undoes a fold still running, as a second click on the same
+chevron does, turns it back from where it got to: the rows and the
+chevron go back on the same curve (`FoldMotion::reversed`), never
+jumping, and are done within `FOLD`. The chat riding on a drawer starts
+back from where it was painted too.
+
 The desktop starts it in one of three ways, by how the collapsible is
 found:
 
@@ -25,7 +31,9 @@ found:
   `FoldControl` (`src/app/fold_controls.rs`). A click that changes its
   `FoldExtent` starts the motion: a foldable `ListHeading`, an item with
   the fold chevron, a heading item (a project), an item with a `▸`/`▾`
-  badge (a benchmark), or a drawer header (`list_drawer::Header`).
+  badge (a benchmark), a drawer header (`list_drawer::Header`), or the
+  to-do drawer's "Finished to-dos" row. The chevron that turns is the
+  one on the row the control moved to.
 - **Chevron**: nothing records it, and a click flips a `▸`/`▾` (or
   Carbon's fold icons) on the row it lands on. The rows around that
   chevron move with the same motion.
@@ -71,6 +79,7 @@ draws it with the same code.
 | Right panel | INBOX's thread messages (over the chat) | `renderer/inbox/mod.rs` | Chevron | Yes, untested | Yes |
 | Right panel | INBOX's threads | `renderer/inbox/mod.rs` | Menu only: switches at once | No | Yes |
 | Chat column | To-do drawer: fold, `+N more`, `less`, maximize | `renderer/todo_drawer/`, `renderer/list_drawer/` | Recorded, drawer | Yes | Yes |
+| Chat column | To-do drawer: "Finished to-dos" | `renderer/todo_drawer/` | Recorded, drawer | **Opening only: closing a long list snapped** | Yes |
 | Chat column | Queued messages panel: fold, `+N more`, `Show less` | `renderer/queue_panel/`, `renderer/list_drawer/` | Recorded, drawer | Yes | Yes |
 | Chat column | The chat's lists (finished to-dos, queued, active) | `renderer/chat_panel/` | Chevron | Yes | Yes |
 | Chat column | Steps, tool calls, thinking, `… more lines`, turn records (grid chat) | `renderer/chat_lines/group.rs` | Chevron | Yes | Yes |
@@ -131,6 +140,13 @@ motion or none:
 - `aura-desktop` `shell/pointer/tests/drawer_push.rs`: the native chat
   riding on the to-do drawer as it closes and opens, at its end and
   scrolled up.
+- `aura-desktop` `shell/pointer/tests/history_folds.rs`: "Finished
+  to-dos" closes as the mirror of opening, frame by frame, for a short
+  list and a channel's long one, and a second click part way turns it
+  back from where it is, rows, chevron and the chat riding on it;
+  `aura-ui-terminal` `renderer/todo_drawer/tests/folds.rs`: the row is
+  recorded, folded or open, wherever it moves; `aura-ui` `design.rs`: a
+  fold turned back goes on from where it got to.
 - `aura-desktop` `shell/pointer/tests/strip_slide.rs` and
   `paint/strip_slide_tests.rs`: the ATTACHED strip rising and sinking on
   the fold motion in an agent's chat, a channel's and a member's, turning

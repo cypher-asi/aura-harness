@@ -155,21 +155,12 @@ impl Shell {
     /// What the watched `press` did by the draw at `now`: the collapsible
     /// it landed on opened, closed, expanded or shrank, or an arrow on its
     /// row flipped. Either moves the rows around it from where `prior` had
-    /// them; a flipped arrow turns. A press that did neither yet is
-    /// watched a while longer.
+    /// them; a flipped arrow turns. A press that undoes the fold still
+    /// running turns it back from where it got to, rows and chevron. A
+    /// press that did neither yet is watched a while longer.
     fn follow_press(&mut self, press: Press, now: Instant, prior: Option<&Prior>) {
-        let flipped = self.flipped(&press, prior);
-        if let Some((cell, opens)) = flipped {
-            let under_way = self.pointer.turning.turn.filter(|turn| turn.cell == cell);
-            let from = under_way.map_or(if opens { 0.0 } else { 90.0 }, |turn| turn.degrees(now));
-            self.pointer.turning.turn = Some(Turn {
-                cell,
-                from,
-                to: if opens { 90.0 } else { 0.0 },
-                motion: FoldMotion::starting(now),
-            });
-        }
         let changed = self.changed_control(&press);
+        let flipped = self.flipped(&press, prior, changed.map(|(at, _)| at.y));
         let (marker, from) = match changed {
             Some((at, from)) => (Some(at), from),
             None => {
@@ -182,11 +173,55 @@ impl Shell {
         let fold = marker
             .zip(prior)
             .and_then(|(at, prior)| ListFold::build(self, prior, at, from));
+        let back = self.turned_back(fold.as_ref(), now);
+        if let Some(flipped) = flipped {
+            self.start_turn(flipped, back, now);
+        }
         if flipped.is_some() || changed.is_some() || fold.is_some() {
-            self.pointer.turning.fold = fold.map(|fold| (fold, FoldMotion::starting(now)));
+            let motion = back.unwrap_or_else(|| FoldMotion::starting(now));
+            self.pointer.turning.fold = fold.map(|fold| (fold, motion));
         } else if now.saturating_duration_since(press.at) < WATCH {
             self.pointer.turning.press = Some(press);
         }
+    }
+
+    /// The motion back of the fold still running at `now` that `fold`
+    /// undoes, from where it got to.
+    fn turned_back(&self, fold: Option<&ListFold>, now: Instant) -> Option<FoldMotion> {
+        let (running, motion) = self.pointer.turning.fold.as_ref()?;
+        let undoes = motion.running(now) && fold?.reverses(running);
+        undoes.then(|| motion.reversed(now))
+    }
+
+    /// Turn the chevron at `cell`, which now points down when `opens`. On
+    /// the motion `back`, turning a fold back, it goes round from its
+    /// rest on that motion, which starts it where the turn undone had got
+    /// to; otherwise from where a turn still under way in the cell is.
+    fn start_turn(
+        &mut self,
+        (cell, opens): (Position, bool),
+        back: Option<FoldMotion>,
+        now: Instant,
+    ) {
+        let (rest, to) = if opens { (0.0, 90.0) } else { (90.0, 0.0) };
+        let turn = match back {
+            Some(motion) => Turn {
+                cell,
+                from: rest,
+                to,
+                motion,
+            },
+            None => {
+                let under_way = self.pointer.turning.turn.filter(|turn| turn.cell == cell);
+                Turn {
+                    cell,
+                    from: under_way.map_or(rest, |turn| turn.degrees(now)),
+                    to,
+                    motion: FoldMotion::starting(now),
+                }
+            }
+        };
+        self.pointer.turning.turn = Some(turn);
     }
 
     /// Where the collapsible `press` landed on is now, and the row it was
@@ -224,20 +259,25 @@ impl Shell {
         }
     }
 
-    /// The arrow `press` flipped. Usually it is still on that row. A chat
+    /// The arrow `press` flipped. Usually it is still on that row, or on
+    /// the row the collapsible it landed on moved to (`moved`). A chat
     /// list grows upward into the column, so the header can leave the row
     /// the press was on; then it is an arrow in the same column that points
     /// the other way and did not already: the one on the row that starts
     /// most like the pressed row did, the nearest of those.
-    fn flipped(&self, press: &Press, prior: Option<&Prior>) -> Option<(Position, bool)> {
+    fn flipped(
+        &self,
+        press: &Press,
+        prior: Option<&Prior>,
+        moved: Option<u16>,
+    ) -> Option<(Position, bool)> {
         let row = press.cell.y;
-        let cells = self.row_cells(row);
-        if let Some((col, opens)) = press.arrows.iter().find_map(|&(col, down)| {
-            let now_down = arrow(cells.get(usize::from(col))?.symbol())?;
-            (now_down != down).then_some((col, now_down))
-        }) {
-            return Some((Position::new(col, row), opens));
+        if let Some(found) =
+            (moved.into_iter().chain([row])).find_map(|y| self.flipped_on(press, y))
+        {
+            return Some(found);
         }
+        let cells = self.row_cells(row);
         let prior = prior?;
         let mut best: Option<((Reverse<usize>, u16), Position, bool)> = None;
         for &(col, down) in &press.arrows {
@@ -269,6 +309,16 @@ impl Shell {
             }
         }
         best.map(|(_, at, opens)| (at, opens))
+    }
+
+    /// An arrow on grid row `row`, in a column the press found one in,
+    /// that points the other way than that one did.
+    fn flipped_on(&self, press: &Press, row: u16) -> Option<(Position, bool)> {
+        let cells = self.row_cells(row);
+        press.arrows.iter().find_map(|&(col, down)| {
+            let now_down = arrow(cells.get(usize::from(col))?.symbol())?;
+            (now_down != down).then_some((Position::new(col, row), now_down))
+        })
     }
 
     /// The cells of grid row `row`, as last shown: a hosted panel's arrows
