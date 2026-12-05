@@ -8,7 +8,7 @@
 use aura_core_protocol::cloud::{PlanTemplate, VaultEnv};
 
 use super::claim::ClaimTarget;
-use super::VmFleet;
+use super::{VmFleet, VmState};
 use crate::error::CloudResult;
 use crate::names;
 
@@ -51,6 +51,33 @@ impl VmFleet {
             entry.plans_sent = false;
             entry.attached.clear();
         }
+    }
+
+    /// Send `agent`'s node its plan routes now, its machine's secrets
+    /// read again first, when the machine is awake, claimed and idle and
+    /// its node lacks them. Returns whether they were sent; a machine
+    /// asleep, at work or being claimed gets them before its next work,
+    /// as ever: this never waits behind a wake or an update.
+    ///
+    /// # Errors
+    ///
+    /// When the claim command fails.
+    pub async fn resend_plans_if_idle(&self, agent: &str) -> CloudResult<bool> {
+        let gate = self.claim_gate(agent);
+        let Ok(_one) = gate.try_lock() else {
+            return Ok(false);
+        };
+        let ready = self.machines.lock().get(agent).is_some_and(|entry| {
+            entry.state == VmState::Ready
+                && entry.busy == 0
+                && entry.node_token.is_some()
+                && !entry.plans_sent
+        });
+        if !ready {
+            return Ok(false);
+        }
+        self.resend_plans(agent).await?;
+        Ok(true)
     }
 
     /// Have `target`'s machine list each of its owner's plan secrets that

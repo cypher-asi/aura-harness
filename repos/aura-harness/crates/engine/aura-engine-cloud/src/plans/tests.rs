@@ -203,6 +203,31 @@ async fn ticks_rotate_only_changed_tokens_of_that_owner() {
 }
 
 #[tokio::test]
+async fn a_forced_sync_sets_every_secret_again_but_keeps_a_failing_ones_value() {
+    let (sync, fake, creds) = sync();
+    creds.link(&alice(), ProviderKind::Claude, "a1");
+    creds.link(&alice(), ProviderKind::Chatgpt, "c1");
+    let names = sync.ensure_owner(&alice()).await.expect("alice");
+    let before = fake.calls_matching("SetSecret(").len();
+    creds.tokens.lock().insert(
+        (alice(), ProviderKind::Chatgpt),
+        Err("sign in again".into()),
+    );
+    sync.force_sync(&alice()).await.expect("force");
+    let sets = fake.calls_matching("SetSecret(");
+    assert!(
+        sets[before..].iter().any(|c| c.contains(&names[0])),
+        "an unchanged token is set again"
+    );
+    assert_eq!(fake.secret_value(&names[0]).as_deref(), Some("a1"));
+    assert_eq!(
+        fake.secret_value(&names[1]).as_deref(),
+        Some("c1"),
+        "a failing credential keeps the value it had"
+    );
+}
+
+#[tokio::test]
 async fn revoking_and_removing_touch_one_owner() {
     let (sync, fake, creds) = sync();
     creds.link(&alice(), ProviderKind::OpenRouter, "sk-or-a");

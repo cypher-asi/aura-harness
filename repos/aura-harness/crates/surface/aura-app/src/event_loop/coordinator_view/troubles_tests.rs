@@ -21,6 +21,7 @@ fn held(trouble: &Trouble, cloud: bool, room: bool) -> Option<(bool, String)> {
         cloud,
         plan,
         retried: false,
+        refused: None,
     })
 }
 
@@ -62,6 +63,7 @@ fn held_again_after_a_retry_its_machine_is_replaced() {
         cloud: true,
         plan: Some((ProviderKind::Claude, true)),
         retried: true,
+        refused: None,
     };
     let (fixable, text) = diagnose(&held).unwrap();
     assert!(fixable);
@@ -113,12 +115,39 @@ fn credits_and_sign_ins_are_the_users_and_a_retried_error_is_nobodys() {
     assert!(text.contains("usage or credit limit"), "{text}");
 
     let sign_in = Trouble::SignIn("OAuth access token has been revoked".to_string());
-    let (fixable, text) = held(&sign_in, true, true).unwrap();
+    let (fixable, text) = held(&sign_in, false, true).unwrap();
     assert!(!fixable);
     assert!(text.contains("signs in again"), "{text}");
 
     let timeout = Trouble::Transient("Request timed out".to_string());
     assert_eq!(held(&timeout, true, true), None);
+}
+
+#[test]
+fn a_cloud_sign_in_is_the_coordinators_to_fix_until_a_fix_names_an_account() {
+    let sign_in = Trouble::SignIn("OAuth access token has been revoked".to_string());
+    let (fixable, text) = held(&sign_in, true, false).unwrap();
+    assert!(fixable);
+    assert!(text.contains("`refresh_sign_in`"), "{text}");
+
+    let refused = ["Claude (work)".to_string()];
+    let after_fix = |refused| {
+        diagnose(&Held {
+            trouble: &sign_in,
+            cloud: true,
+            plan: None,
+            retried: false,
+            refused: Some(refused),
+        })
+        .unwrap()
+    };
+    let (fixable, text) = after_fix(&refused);
+    assert!(!fixable);
+    assert!(text.contains("Claude (work) refused"), "{text}");
+    assert!(text.contains("`/login`"), "{text}");
+    let (fixable, text) = after_fix(&[]);
+    assert!(!fixable);
+    assert!(text.contains("every account signed in"), "{text}");
 }
 
 #[test]
@@ -248,11 +277,11 @@ fn members_held_alike_share_a_line_and_the_notice_stays_short() {
 const REVOKED: &str = "API error (status 401): 401 Unauthorized - {\"type\":\"error\",\"error\":\
     {\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"}}";
 
-/// A member's line as [`note_hold`] makes it for a sign-in refused with
-/// `why`.
+/// A local member's line as [`note_hold`] makes it for a sign-in refused
+/// with `why`.
 fn signed_out(n: u8, why: &str) -> Line {
     let trouble = Trouble::SignIn(why.to_string());
-    let (_, text) = held(&trouble, true, false).unwrap();
+    let (_, text) = held(&trouble, false, false).unwrap();
     Line {
         member: AgentId::new([n; 32]),
         name: format!("RUS{n}"),

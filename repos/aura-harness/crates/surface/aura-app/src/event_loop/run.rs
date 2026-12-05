@@ -30,6 +30,10 @@ enum Arrived {
     Machine(coordinator_view::machines::MachineAsk),
     /// A coordinator's ask of its members
     Member(coordinator_view::members::MemberAsk),
+    /// A sign-in fix asked for, or done checking and pushing
+    SignIn(coordinator_view::sign_in::SignInMsg),
+    /// The next wave of held members is due
+    WaveDue,
     /// The agent lists asked for within their interval are due
     ListsDue,
     /// The loop's paced inbox save is due
@@ -58,6 +62,8 @@ impl Arrived {
             Self::Ui(_) => "ui event",
             Self::Machine(_) => "machine ask",
             Self::Member(_) => "member ask",
+            Self::SignIn(_) => "sign-in fix",
+            Self::WaveDue => "held members wave",
             Self::ListsDue => "agent lists",
             Self::SaveDue => "inbox save",
             Self::GatherDue => "gathered messages",
@@ -73,7 +79,26 @@ struct Waits {
     cloud_ended: mpsc::UnboundedReceiver<cloud::Ended>,
     machine_asks: mpsc::UnboundedReceiver<coordinator_view::machines::MachineAsk>,
     member_asks: mpsc::UnboundedReceiver<coordinator_view::members::MemberAsk>,
+    sign_in: mpsc::UnboundedReceiver<coordinator_view::sign_in::SignInMsg>,
     sweeps: tokio::time::Interval,
+}
+
+impl Waits {
+    fn new(state: &mut LoopState<'_>) -> Self {
+        let hub = Arc::clone(&state.hub);
+        // Taken once; a loop run again hears none (none runs twice).
+        fn none<T>() -> mpsc::UnboundedReceiver<T> {
+            mpsc::unbounded_channel().1
+        }
+        Self {
+            cloud_ended: state.cloud.take_ended(),
+            machine_asks: hub.coordinated.machines.take_asks().unwrap_or_else(none),
+            member_asks: hub.coordinated.members.take_asks().unwrap_or_else(none),
+            sign_in: hub.coordinated.sign_in.take().unwrap_or_else(none),
+            sweeps: sweep_timer(),
+            hub,
+        }
+    }
 }
 
 /// What reaches the loop next; `None` when the UI quit or went away. A
@@ -98,6 +123,8 @@ async fn next_arrival(
         Some(ended) = waits.cloud_ended.recv() => Arrived::CloudEnded(ended),
         Some(ask) = waits.machine_asks.recv() => Arrived::Machine(ask),
         Some(ask) = waits.member_asks.recv() => Arrived::Member(ask),
+        Some(msg) = waits.sign_in.recv() => Arrived::SignIn(msg),
+        () = hub.recovery.wave_due() => Arrived::WaveDue,
         () = hub.spawn_finished.notified() => Arrived::SpawnFinished,
         Some(tx) = inbox.process_completions.recv() => Arrived::Completion(tx),
         Some(notice) = inbox.notice_rx.recv() => Arrived::Notice(notice),
@@ -124,22 +151,7 @@ pub(super) async fn run_loop(
 ) -> LoopEnd {
     let hub = Arc::clone(&state.hub);
     super::workflows::start_scheduler(state);
-    let mut waits = Waits {
-        hub: Arc::clone(&hub),
-        cloud_ended: state.cloud.take_ended(),
-        // Taken once; a loop run again hears none (none runs twice).
-        machine_asks: hub
-            .coordinated
-            .machines
-            .take_asks()
-            .unwrap_or_else(|| mpsc::unbounded_channel().1),
-        member_asks: hub
-            .coordinated
-            .members
-            .take_asks()
-            .unwrap_or_else(|| mpsc::unbounded_channel().1),
-        sweeps: sweep_timer(),
-    };
+    let mut waits = Waits::new(state);
     loop {
         let Some(arrived) = next_arrival(state, inbox, &mut waits, startup).await else {
             return LoopEnd::Quit;
@@ -188,6 +200,8 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> O
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
         Arrived::Machine(ask) => cloud::handle_machine_ask(state, ask).await,
         Arrived::Member(ask) => agents::handle_member_ask(state, ask).await,
+        Arrived::SignIn(msg) => recover::resync::handle(state, msg).await,
+        Arrived::WaveDue => recover::wave_due(state).await,
         Arrived::SpawnFinished => {
             state.park_finished_spawns().await;
             agents::send_agent_list(state).await;
