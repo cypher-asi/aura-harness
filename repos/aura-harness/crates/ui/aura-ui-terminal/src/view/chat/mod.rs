@@ -108,6 +108,11 @@ pub enum Element {
         /// It is the user, whose avatar a front end may set apart (such as
         /// with a profile picture, once there are any)
         user: bool,
+        /// The link, by its number in [`ChatBlock::links`], the sender's
+        /// name is, to their agent's chat: `None` for the user and a
+        /// label no one agent the app can open has. The avatar beside it
+        /// opens the same.
+        link: Option<usize>,
     },
     /// A line of flowing text, wrapped to the chat's width
     Paragraph(Vec<Span>),

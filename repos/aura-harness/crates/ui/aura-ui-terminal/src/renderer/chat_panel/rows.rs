@@ -1,6 +1,7 @@
 //! The conversation's rows: where everything falls in the whole chat,
 //! which rows are on screen, and what is drawn over them.
 
+use super::avatar_links::avatar_links;
 use super::avatars::paint_avatars;
 use super::below::{hand_over_scroll, BelowRow};
 use super::links;
@@ -61,7 +62,7 @@ pub(super) fn render_chat_lines(
         frame,
         app,
         (body, padded, gutter),
-        visible,
+        (visible, &layout),
         (measure, theme),
     );
     mark_rows(
@@ -113,13 +114,15 @@ fn visible_rows(
 }
 
 /// Draw the `visible` rows into `padded` with their prose packed and the
-/// avatars beside the headers in the `gutter`, then fade the chat in while it waits; returns
-/// how far it has faded in, and where each packed row's columns went.
+/// avatars beside the headers in the `gutter`, those that link handed to
+/// `app` with their sender's link from `layout`, then fade the chat in
+/// while it waits; returns how far it has faded in, and where each packed
+/// row's columns went.
 fn draw_visible(
     frame: &mut Frame,
     app: &mut App,
     (body, padded, gutter): (Rect, Rect, u16),
-    visible: VisibleRows,
+    (visible, layout): (VisibleRows, &RowLayout),
     (measure, theme): (Measure, &Theme),
 ) -> (Option<(usize, usize)>, PackedRows) {
     let VisibleRows {
@@ -131,6 +134,10 @@ fn draw_visible(
     let (prose, packed) = draw_rows(frame, padded, (lines, prose), measure);
     app.set_prose_rows(prose);
     paint_avatars(frame.buffer_mut(), (padded, gutter), &avatar_rows, theme);
+    let column = (padded, gutter);
+    let edges = avatar_rows.iter().map(|&(row, (edge, _))| (row, edge));
+    let avatars = avatar_links(&layout.senders, edges, column, layout.start);
+    app.set_avatar_links(avatars, frame.buffer_mut());
     // A chat that waited for its history fades in from the background.
     // Only colours change, so the prose rows read above stay valid, and
     // it comes before the smooth scroll takes its print of the body.
@@ -180,6 +187,8 @@ struct RowLayout {
     code_hits: Vec<CodeCopyHit>,
     /// Rows of links, `line` counted from the first row, on the grid
     link_hits: Vec<LinkHit>,
+    /// The links of the senders' names on the headers, among `link_hits`
+    senders: Vec<LinkHit>,
     /// The working line's row, which opens the turn's records
     tail_toggle: Option<ToggleRow>,
     /// Blank rows between the conversation and the live tail
@@ -234,18 +243,12 @@ fn layout_rows(
         .map(|(key, _)| key)
         .or(lit)
         .and_then(|key| cache.row_of(key, gap));
-    let BlockHits {
-        mut toggle_rows,
-        image_hits,
-        code_hits,
-        link_hits,
-        message_rows,
-    } = BlockHits::collect(cache, gap);
+    let mut hits = BlockHits::collect(cache, gap);
     // The working line has its gap above it as a block does, at the
     // chat's top too when no block is shown.
     let tail_gap = if tail.lines.is_empty() { 0 } else { gap };
-    let tail_start = message_rows + tail_gap;
-    let tail_toggle = push_tail_toggles(&mut toggle_rows, app, tail, tail_start);
+    let tail_start = hits.message_rows + tail_gap;
+    let tail_toggle = push_tail_toggles(&mut hits.toggle_rows, app, tail, tail_start);
     // The conversation ends a gap under its last row: scrolled to the
     // bottom, that row is a gap over the body's last, and scrolled up,
     // the gap scrolls away as any row does (`app/sent_top.rs` adds blank
@@ -264,12 +267,13 @@ fn layout_rows(
     });
     app.note_chat_times(&(start..start + height));
     let blank = total.saturating_sub(last);
-    app.set_chat_layout(toggle_rows, start);
+    app.set_chat_layout(hits.toggle_rows, start);
     app.set_chat_rows(Some((padded, start)));
     RowLayout {
-        image_hits,
-        code_hits,
-        link_hits,
+        image_hits: hits.image_hits,
+        code_hits: hits.code_hits,
+        link_hits: hits.link_hits,
+        senders: hits.senders,
         tail_toggle,
         tail_gap,
         gap,
@@ -299,6 +303,7 @@ struct BlockHits {
     image_hits: Vec<ImageHit>,
     code_hits: Vec<CodeCopyHit>,
     link_hits: Vec<LinkHit>,
+    senders: Vec<LinkHit>,
     /// Rows the blocks take, the gap above each included
     message_rows: usize,
 }
@@ -309,6 +314,7 @@ impl BlockHits {
         let mut image_hits = Vec::new();
         let mut code_hits = Vec::new();
         let mut link_hits: Vec<LinkHit> = Vec::new();
+        let mut senders = Vec::new();
         let mut message_rows = 0;
         for block in cache.blocks() {
             message_rows += gap;
@@ -327,6 +333,7 @@ impl BlockHits {
             // Numbered across the chat, so hovering one link lights up
             // its rows and not another block's link of the same number.
             let shift = (message_rows, 0, LinkHit::numbers(&link_hits));
+            senders.extend(block.sender_link().map(|hit| hit.clone().moved(shift)));
             link_hits.extend(block.links.iter().map(|hit| hit.clone().moved(shift)));
             message_rows += block.lines.len();
         }
@@ -335,6 +342,7 @@ impl BlockHits {
             image_hits,
             code_hits,
             link_hits,
+            senders,
             message_rows,
         }
     }

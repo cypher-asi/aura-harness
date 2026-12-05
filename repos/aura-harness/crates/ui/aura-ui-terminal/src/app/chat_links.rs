@@ -80,11 +80,13 @@ impl App {
     /// Forget the chat's links, as nothing drawn this frame has any.
     pub(crate) fn clear_chat_links(&mut self) {
         self.chat.link_hits.clear();
+        self.chat.avatar_links.clear();
     }
 
     /// Forget the links a menu or overlay was drawn over, so a click on
     /// what covers one does not open it.
     pub(crate) fn drop_covered_links(&mut self, buffer: &Buffer) {
+        self.drop_covered_avatars(buffer);
         let Some(area) = self.areas.chat_text else {
             self.chat.link_hits.clear();
             return;
@@ -100,6 +102,9 @@ impl App {
     fn link_at(&self, column: u16, row: u16) -> Option<&LinkHit> {
         if self.detail.view.is_some() {
             return None;
+        }
+        if let Some(hit) = self.avatar_link_at(column, row) {
+            return Some(hit);
         }
         let area = self
             .areas
@@ -237,5 +242,8 @@ fn drawn(buffer: &Buffer, (area, first): (Rect, usize), hit: &LinkHit) -> Option
     )
 }
 
+mod avatars;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use avatars::ShownAvatar;
