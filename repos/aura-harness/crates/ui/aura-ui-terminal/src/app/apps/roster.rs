@@ -8,6 +8,7 @@
 //! making a channel starts, so its menu has no Start.
 
 use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
+use crate::app::form_modal::{FormKind, NameForm, NameTarget};
 use crate::app::list_search::{shown_indices, shown_position, SearchList};
 use crate::app::wheel_views::WheelList;
 use crate::app::{contains, AgentsTab, App, NotificationType, RosterRow};
@@ -266,6 +267,13 @@ impl App {
         self.send(UiEvent::EditDefinition(name));
     }
 
+    /// Open NEW AGENT, which names a new permanent agent and opens it in
+    /// the editor.
+    pub(in crate::app) fn start_new_definition(&mut self) {
+        let form = NameForm::new(NameTarget::Agent);
+        self.open_form_dialog(FormKind::Name(form));
+    }
+
     /// Ask to confirm deleting the highlighted permanent agent.
     pub(in crate::app) fn request_delete_selected(&mut self) {
         let Some(name) = self.selected_definition_name() else {
@@ -291,7 +299,8 @@ impl App {
     }
 
     /// Clicking a row highlights it and shows its latest instance's chat;
-    /// clicking the search row's "+" creates one.
+    /// clicking the search row's "+" asks for a new one's name (NEW
+    /// AGENT).
     pub(in crate::app) fn click_definition_row(&mut self, column: u16, row: u16) {
         let index = match self.roster_row_at(column, row) {
             Some(RosterRow::Definition(index)) => index,
@@ -301,7 +310,7 @@ impl App {
         self.definitions.selected = index;
         match self.selected_definition_name() {
             Some(name) => self.open_definition(&name),
-            None => self.edit_definition(None),
+            None => self.start_new_definition(),
         }
     }
 

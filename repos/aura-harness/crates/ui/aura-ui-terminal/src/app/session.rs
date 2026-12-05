@@ -127,7 +127,7 @@ impl App {
                     | AppState::WorkflowInput
                     | AppState::AttachPath
                     | AppState::SelectingFolder
-                    | AppState::ChannelForm
+                    | AppState::Form
             )
     }
 

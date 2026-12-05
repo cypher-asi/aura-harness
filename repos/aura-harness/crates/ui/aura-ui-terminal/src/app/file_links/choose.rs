@@ -23,7 +23,7 @@ pub(crate) const MAX_CHOICES: usize = 12;
 #[derive(Debug, Default)]
 pub(crate) struct FileLinkState {
     /// The files of the last folder looked in
-    index: FileIndex,
+    pub(super) index: FileIndex,
     /// A link waiting for the list of files
     waiting: Option<Wait>,
     /// The files the menu on screen offers
@@ -47,8 +47,17 @@ pub(super) struct Ask {
 #[derive(Debug)]
 struct Wait {
     ask: Ask,
-    /// The segments of its path, matched against the list's
-    segments: Vec<String>,
+    seek: Seek,
+}
+
+/// What a link waiting for the list of files looks for in it.
+#[derive(Debug)]
+pub(super) enum Seek {
+    /// A file's path, as its segments, matched against the list's
+    File(Vec<String>),
+    /// What the workspace holds of a GitHub repo's `owner/repo`
+    /// (`super::repo`)
+    Repo,
 }
 
 /// The files a menu offers for a link, relative to the folder.
@@ -78,8 +87,13 @@ impl App {
     pub(super) fn find_file(&mut self, ask: Ask, segments: Vec<String>) {
         match (self.pending.file_link.index).lookup(&ask.root, &segments) {
             Lookup::Ready(found) => self.settle_file_link(ask, Found::of(found)),
-            Lookup::Waiting => self.pending.file_link.waiting = Some(Wait { ask, segments }),
+            Lookup::Waiting => self.wait_for_files(ask, Seek::File(segments)),
         }
+    }
+
+    /// Have the link `ask` wait for the list of files, to `seek` in it.
+    pub(super) fn wait_for_files(&mut self, ask: Ask, seek: Seek) {
+        self.pending.file_link.waiting = Some(Wait { ask, seek });
     }
 
     /// Do what `found` says of the link `ask` looked up: open the one
@@ -106,8 +120,12 @@ impl App {
             return;
         };
         self.ticks.redraw = true;
-        if self.link_search_root().as_ref() == Some(&wait.ask.root) {
-            self.find_file(wait.ask, wait.segments);
+        if self.link_search_root().as_ref() != Some(&wait.ask.root) {
+            return;
+        }
+        match wait.seek {
+            Seek::File(segments) => self.find_file(wait.ask, segments),
+            Seek::Repo => self.find_repo(wait.ask),
         }
     }
 

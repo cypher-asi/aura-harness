@@ -45,7 +45,7 @@ project.
 | Crate | What it holds |
 |---|---|
 | `zui` (`crates/zui`) | The core: `geom`, `style`, `motion`, `behavior`, `component`, `layout`, `paint`, `event` |
-| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input` |
+| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input`, `modal` |
 
 The merge queue (`.aura/queue-check.sh`) checks a change under
 `repos/zui/` with `cargo fmt --check` and zui's own build or test, and,
@@ -288,6 +288,31 @@ desktop overview onto zui:
   GPU, the text system, the shape primitives and the image sources) is
   exempt by name, each with its reason.
 
+Batch 3 landed (q1189). Batch 4, panel chrome, is split in two, as
+large batches may be:
+
+- **4a, the desktop's panel bars** (`aura-desktop/src/chrome`): titles,
+  labelled tabs with the accent swiping over them in each tab style, the
+  icon tabs, the close, `*`, expand and PLAN boxes, and an agent's header
+  on its accent fill. `chrome/view.rs` and `chrome/style.rs` replace the
+  bars' quads (`chrome/quads.rs` now only paints the views, and
+  `chrome/tabs/draw.rs` is gone); goldens recorded first pass after. An
+  agent's header bar is drawn in the theme of the palette on its accent
+  (`zui_paint::themed` keeps a few themes), as it was drawn with that
+  palette. The close box's cross is a window glyph (`aura.close`).
+- **4b, left**: the terminal's panel chrome (`renderer/chrome`, `tabs`,
+  `header`, `app_header`, `plan_bar`, `review_bar`, still on the
+  allowlist as batch 4), the tab strip's swipe and slide as kit `Tabs`,
+  and the dividers on `Drag`.
+
+Batch 8 has begun with the dialogs that make or change something:
+zui-kit's `modal` is the one form dialog (title, field rows, error lines,
+Cancel and Confirm, focus order, keys and validation; a field's text
+stays its owner's). In the terminal app every search row's `+` (new
+channel, project, permanent agent, workflow and vault secret) and the
+channel form's edit open through it (`app/form_modal`), its body painted
+by the cell painter inside the ratatui frame, which batch 8 still swaps.
+
 ## 8. Decisions
 
 These were open; each is the conventional choice, and can be changed.
@@ -334,3 +359,8 @@ These were open; each is the conventional choice, and can be changed.
 - **A lightbox closed while it opens turns round** from where it got
   to, as every zui `Presence` does, instead of jumping to open and
   fading from there. It is the one change of look batch 3 makes.
+- **A node may carry a colour its data gives it** (`Node::tint`), for
+  text whose colour is the app's report rather than the design: a
+  panel's info in the colour of what it counts. Every design colour
+  still comes from the theme; a tint is to colour what a placed
+  rectangle is to size.

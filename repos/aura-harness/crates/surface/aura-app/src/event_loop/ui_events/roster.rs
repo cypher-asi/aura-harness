@@ -33,6 +33,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             agents::handle_add_definition_to_project(state, &name).await;
         }
         UiEvent::EditDefinition(name) => agents::handle_edit_definition(state, name).await,
+        UiEvent::CreateDefinition(name) => agents::handle_create_definition(state, &name).await,
         UiEvent::DeleteDefinition(name) => agents::handle_delete_definition(state, &name).await,
         UiEvent::DefinitionEdited(path) => agents::handle_definition_edited(state, &path).await,
         // `domain_of` routes no other event here.

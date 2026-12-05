@@ -156,6 +156,7 @@ impl App {
             || self.todo_drawer_mouse(mouse.kind, column, row)
             || self.bench_panel_mouse(mouse.kind, column, row)
             || self.status_line_mouse(mouse.kind, column, row)
+            || self.middle_click_paste(mouse)
         {
             self.hover = None;
             return true;

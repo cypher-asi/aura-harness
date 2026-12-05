@@ -10,6 +10,7 @@ use ratatui::buffer::Buffer;
 use ratatui::Terminal;
 use tokio::sync::mpsc;
 
+mod repos;
 mod resolution;
 
 #[test]

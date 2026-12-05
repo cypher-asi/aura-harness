@@ -35,6 +35,7 @@ mod keys;
 mod overview;
 pub(crate) use overview::style as overview_style;
 mod pacing;
+mod paste;
 mod pointer;
 mod power;
 mod present;
@@ -189,6 +190,8 @@ pub struct Shell {
     modifiers: ModifiersState,
     pointer: Pointer,
     ime: ime::Ime,
+    /// What every paste reads the clipboard with
+    paste_reader: paste::Reader,
     glide: glide::Glide,
     /// The input box sliding out and back as the chat switches tabs
     input_slides: input_slide::InputSlides,
@@ -222,6 +225,9 @@ pub struct Shell {
 impl Shell {
     /// The window's contents at its opening size, talking to the session
     /// through `events`.
+    // One line per field of the struct literal; splitting it would only
+    // scatter the defaults.
+    #[allow(clippy::too_many_lines)]
     pub fn new(events: mpsc::Sender<UiEvent>, options: &Options, launched: Instant) -> Self {
         let looks = appearance::Looks::open(options);
         let settings = tab_settings(options, looks.appearance());
@@ -256,6 +262,7 @@ impl Shell {
             modifiers: ModifiersState::empty(),
             pointer: Pointer::default(),
             ime: ime::Ime::default(),
+            paste_reader: paste::system_read,
             glide: glide::Glide::default(),
             input_slides: input_slide::InputSlides::default(),
             strip_slides: strip_slide::StripSlides::default(),

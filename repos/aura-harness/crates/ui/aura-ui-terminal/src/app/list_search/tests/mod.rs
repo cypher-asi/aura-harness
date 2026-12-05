@@ -355,13 +355,18 @@ fn each_tab_keeps_its_own_query_and_switching_tabs_leaves_the_row() {
     assert_eq!(channel_slugs(&app), ["zode"]);
 }
 
+/// The open dialog's title.
+fn dialog_title(app: &App) -> Option<String> {
+    app.open_form().map(|open| open.kind.form().title())
+}
+
 #[test]
-fn the_plus_does_what_each_tabs_new_row_did() {
+fn every_plus_opens_its_tabs_new_dialog() {
     let (mut app, mut rx) = stocked();
     app.show_agents_tab(AgentsTab::Channels);
     let at = plus_cell(&mut app);
     press(&mut app, at);
-    assert_eq!(app.modal(), Some(ModalKind::Dialog(Dialog::ChannelForm)));
+    assert_eq!(app.modal(), Some(ModalKind::Dialog(Dialog::Form)));
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.modal(), None);
 
@@ -369,14 +374,14 @@ fn the_plus_does_what_each_tabs_new_row_did() {
     while rx.try_recv().is_ok() {}
     let at = plus_cell(&mut app);
     press(&mut app, at);
-    let edits = std::iter::from_fn(|| rx.try_recv().ok())
-        .any(|event| matches!(event, UiEvent::EditDefinition(None)));
-    assert!(edits, "a new permanent agent in the editor");
+    assert_eq!(dialog_title(&app).as_deref(), Some("NEW AGENT"));
+    app.handle_key(key(KeyCode::Esc));
+    assert!(rx.try_recv().is_err(), "Esc sends nothing");
 
     app.show_agents_tab(AgentsTab::Workflows);
     let at = plus_cell(&mut app);
     press(&mut app, at);
-    assert_eq!(app.state(), AppState::WorkflowInput, "asks the new name");
+    assert_eq!(dialog_title(&app).as_deref(), Some("NEW WORKFLOW"));
     app.handle_key(key(KeyCode::Esc));
 
     app.show_agents_tab(AgentsTab::Bench);
@@ -391,7 +396,14 @@ fn the_projects_plus_asks_for_a_new_projects_folder() {
     app.show_agents_tab(AgentsTab::Projects);
     let at = plus_cell(&mut app);
     press(&mut app, at);
+    assert_eq!(app.state(), AppState::Form);
+    assert_eq!(dialog_title(&app).as_deref(), Some("NEW PROJECT"));
+    // "Browse folders…" opens the browser over it.
+    app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::SelectingFolder);
+    app.handle_key(key(KeyCode::Esc));
+    assert_eq!(app.state(), AppState::Form, "back to NEW PROJECT");
 }
 
 #[test]

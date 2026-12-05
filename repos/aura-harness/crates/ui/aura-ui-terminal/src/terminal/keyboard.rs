@@ -67,3 +67,15 @@ pub(super) fn legacy_control_key(key: KeyEvent) -> KeyEvent {
         ..key
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bracketed_paste_is_asked_of_the_host_terminal() {
+        let mut out = Vec::new();
+        enable_bracketed_paste(&mut out);
+        assert_eq!(out, b"\x1b[?2004h");
+    }
+}

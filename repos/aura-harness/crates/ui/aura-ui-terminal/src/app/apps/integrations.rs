@@ -198,13 +198,13 @@ impl App {
         self.integrations.selected = index.min(self.integrations.rows.len().saturating_sub(1));
     }
 
-    /// A click or a right click on the list: the menu of the row under
-    /// the pointer, there. Returns whether a menu opened.
+    /// A click or a right click (`menu`) on the list: the menu of the row
+    /// under the pointer, there. Returns whether a menu opened.
     /// The pinned "Vault ›" opens the vault; while it is open, the click
     /// is the vault's.
-    pub(super) fn open_integration_menu_at(&mut self, column: u16, row: u16) -> bool {
+    pub(super) fn open_integration_menu_at(&mut self, column: u16, row: u16, menu: bool) -> bool {
         if self.vault_open() {
-            return self.click_vault(column, row);
+            return self.click_vault(column, row, menu);
         }
         match self.integration_row_at(column, row) {
             Some(index) if index == self.integrations.rows.len() => {

@@ -201,11 +201,13 @@ fn test_the_form_shows_a_chosen_project_and_its_folder() {
     use crossterm::event::{KeyCode, KeyEvent};
     let mut app = channels_app_with_projects();
     app.start_new_channel();
-    app.handle_key(KeyEvent::from(KeyCode::BackTab));
-    app.handle_key(KeyEvent::from(KeyCode::BackTab));
+    for _ in 0..3 {
+        app.handle_key(KeyEvent::from(KeyCode::Tab));
+    }
     app.handle_key(KeyEvent::from(KeyCode::Right));
     let rows = render_rows(&mut app, 140);
     let chooser = info_row(&rows, "‹ alpha ›");
+    assert!(rows[chooser - 1].contains("› Project"), "focused");
     assert!(
         rows[chooser + 1].contains("/src/alpha"),
         "{}",

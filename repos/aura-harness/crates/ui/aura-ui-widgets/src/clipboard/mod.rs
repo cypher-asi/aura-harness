@@ -33,22 +33,53 @@ pub enum Clipboard {
     Empty,
 }
 
+/// Which of the system's selections a paste reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Selection {
+    /// The clipboard: what a Copy put there
+    Clipboard,
+    /// The primary selection of X11 and Wayland: the text selected last,
+    /// which a middle click pastes. Only Linux and the BSDs have one;
+    /// elsewhere it reads as [`Clipboard::Empty`].
+    Primary,
+}
+
 /// Read the clipboard, preferring an image over text.
 ///
 /// # Errors
 /// Returns an error when no clipboard tool is available or it fails.
 pub fn read() -> io::Result<Clipboard> {
-    if let Some(image) = read_image()? {
-        return Ok(Clipboard::Image(image));
-    }
-    Ok(match read_text()? {
+    read_selection(Selection::Clipboard)
+}
+
+/// Read `selection`: the clipboard preferring an image over text, the
+/// primary selection as text only.
+///
+/// # Errors
+/// Returns an error when no clipboard tool is available or it fails.
+pub fn read_selection(selection: Selection) -> io::Result<Clipboard> {
+    let text = match selection {
+        Selection::Clipboard => {
+            if let Some(image) = read_image()? {
+                return Ok(Clipboard::Image(image));
+            }
+            read_text()?
+        }
+        Selection::Primary => read_primary_text()?,
+    };
+    Ok(match text {
         Some(text) if !text.is_empty() => Clipboard::Text(text),
         _ => Clipboard::Empty,
     })
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn read_image() -> io::Result<Option<Vec<u8>>> {
+/// An image on the clipboard, if it holds one, for a reader that gets
+/// the clipboard's text another way.
+///
+/// # Errors
+/// Returns an error when no clipboard tool is available or it fails.
+pub fn read_image() -> io::Result<Option<Vec<u8>>> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let x11 = std::env::var_os("DISPLAY").is_some();
     let mut tool_ran = false;
@@ -99,7 +130,12 @@ fn read_text() -> io::Result<Option<String>> {
 }
 
 #[cfg(target_os = "macos")]
-fn read_image() -> io::Result<Option<Vec<u8>>> {
+/// An image on the clipboard, if it holds one, for a reader that gets
+/// the clipboard's text another way.
+///
+/// # Errors
+/// Returns an error when no clipboard tool is available or it fails.
+pub fn read_image() -> io::Result<Option<Vec<u8>>> {
     // AppleScript prints PNG data as `«data PNGf89504E47…»`.
     let script = "the clipboard as «class PNGf»";
     match capture("osascript", &["-e", script]) {
@@ -114,7 +150,12 @@ fn read_text() -> io::Result<Option<String>> {
 }
 
 #[cfg(windows)]
-fn read_image() -> io::Result<Option<Vec<u8>>> {
+/// An image on the clipboard, if it holds one, for a reader that gets
+/// the clipboard's text another way.
+///
+/// # Errors
+/// Returns an error when no clipboard tool is available or it fails.
+pub fn read_image() -> io::Result<Option<Vec<u8>>> {
     let script = "Add-Type -AssemblyName System.Windows.Forms; \
         $img = [Windows.Forms.Clipboard]::GetImage(); \
         if ($img) { $ms = New-Object IO.MemoryStream; \
@@ -138,6 +179,25 @@ fn read_text() -> io::Result<Option<String>> {
         "powershell",
         &["-NoProfile", "-Command", "Get-Clipboard -Raw"],
     )])
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn read_primary_text() -> io::Result<Option<String>> {
+    let mut tools: Vec<(&str, &[&str])> = Vec::new();
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        tools.push(("wl-paste", &["--primary", "--no-newline"]));
+    }
+    if std::env::var_os("DISPLAY").is_some() {
+        tools.push(("xclip", &["-selection", "primary", "-o"]));
+    }
+    first_text(&tools)
+}
+
+/// macOS and Windows have no primary selection.
+#[cfg(any(target_os = "macos", windows))]
+#[allow(clippy::unnecessary_wraps)]
+fn read_primary_text() -> io::Result<Option<String>> {
+    Ok(None)
 }
 
 /// Text from the first of `tools` that answers.

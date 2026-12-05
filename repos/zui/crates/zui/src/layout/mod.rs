@@ -71,7 +71,10 @@ pub struct Styled<'a> {
 /// `node`'s tree styled by `theme`, under a parent of look `parent`.
 #[must_use]
 pub fn style_tree<'a>(node: &'a Node, theme: &Theme, parent: &ComputedStyle) -> Styled<'a> {
-    let style = theme.resolve(&node.classes, &node.variants, node.states, parent);
+    let mut style = theme.resolve(&node.classes, &node.variants, node.states, parent);
+    if let Some(tint) = node.tint {
+        style.text = tint;
+    }
     let children = node
         .children
         .iter()

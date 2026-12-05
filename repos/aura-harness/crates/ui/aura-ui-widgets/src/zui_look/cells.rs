@@ -17,6 +17,8 @@ use zui::{Point, Rect};
 /// Where painting is: what shows, the clip and the offset.
 #[derive(Debug, Clone, Copy)]
 struct Context {
+    /// Where the list's origin and its room are on the buffer
+    area: Area,
     clip: Rect,
     offset: Point,
     hidden: bool,
@@ -25,8 +27,15 @@ struct Context {
 /// Draw `list` into `buf`, its origin at the buffer area's top-left,
 /// with `colors`' terminal colours.
 pub fn paint(list: &DisplayList, buf: &mut Buffer, colors: &TermColors) {
-    let area = buf.area;
+    paint_in(list, buf, buf.area, colors);
+}
+
+/// Draw `list` into the cells of `area` of `buf`, its origin at the
+/// area's top-left and cut to it: a body inside a frame drawn otherwise.
+pub fn paint_in(list: &DisplayList, buf: &mut Buffer, area: Area, colors: &TermColors) {
+    let area = area.intersection(buf.area);
     let mut cx = Context {
+        area,
         clip: rect_of(area),
         offset: Point::default(),
         hidden: false,
@@ -53,7 +62,7 @@ pub fn paint(list: &DisplayList, buf: &mut Buffer, colors: &TermColors) {
 
 /// Draw one box, text or icon.
 fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
-    let area = buf.area;
+    let area = cx.area;
     match item {
         Item::Rect {
             rect,
@@ -110,7 +119,7 @@ fn aligned(rect: Rect, text: &str, align: zui::style::TextAlign) -> Rect {
 /// Write `text` from the left of `rect`, on its middle row, inside the
 /// clip.
 fn write(buf: &mut Buffer, cx: Context, (rect, text): (Rect, &str), style: Style) {
-    let at = to_area(rect, cx.offset, buf.area);
+    let at = to_area(rect, cx.offset, cx.area);
     let row = (at.y + (at.h - 1.0).max(0.0) / 2.0).floor();
     if row < cx.clip.y || row >= cx.clip.bottom() {
         return;

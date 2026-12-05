@@ -59,15 +59,56 @@ impl App {
 
     /// Whether the terminal runs inline in the chat panel, as a terminal
     /// does: the prompt and what is typed follow the output in the
-    /// panel's body, and no input box sits under the panel. A view over
-    /// the body, a benchmark in its place, or an app with nothing to
-    /// show keeps the box, so the prompt is never hidden under them.
+    /// panel's body, and no input box sits under the panel.
     #[must_use]
     pub(crate) fn terminal_inline(&self) -> bool {
-        self.chat_tab() == super::ChatTab::Terminal
+        self.chat_tab() == super::ChatTab::Terminal && self.tab_minimizes_input()
+    }
+
+    /// Whether the input box is kept away under the chat panel, which
+    /// then runs down to the footer: on a tab that minimizes it, or under
+    /// a programmed agent's panel (the merge runner's, the supervisor's),
+    /// which takes no messages. A prompt waiting for an answer (a login,
+    /// a key) keeps the box outside TERMINAL, so it is never asked unseen.
+    #[must_use]
+    pub(crate) fn input_minimized(&self) -> bool {
+        let answering = super::agent_views::input_is_prompt_answer(self.chat_state);
+        self.tab_minimizes_input() || (self.programmed_panel_open() && !answering)
+    }
+
+    /// Whether the chat tab keeps the input box away
+    /// ([`super::ChatTab::minimizes_input`]). A view over the body, a
+    /// benchmark in its place, or an app with nothing to show keeps the
+    /// box, so the prompt is never hidden under them; on SWARM so does a
+    /// prompt waiting for an answer.
+    fn tab_minimizes_input(&self) -> bool {
+        let tab = self.chat_tab();
+        let answering = tab == super::ChatTab::Swarm
+            && super::agent_views::input_is_prompt_answer(self.chat_state);
+        tab.minimizes_input()
+            && !answering
             && self.detail_view().is_none()
             && !self.bench_draws_center()
             && !self.app_empty()
+    }
+
+    /// Whether a programmed agent's panel is over the chat: the merge
+    /// runner's or the supervisor's. Neither agent takes messages, so the
+    /// input box goes as it does on TERMINAL, and comes back when the
+    /// panel closes or another agent comes on screen.
+    #[must_use]
+    pub fn programmed_panel_open(&self) -> bool {
+        matches!(
+            self.detail_view(),
+            Some(super::DetailView::MergeRunner(_) | super::DetailView::Instance(_))
+        )
+    }
+
+    /// Whether the input is minimized with no prompt in its place: SWARM,
+    /// or under a programmed agent's panel.
+    #[must_use]
+    pub(crate) fn input_hidden(&self) -> bool {
+        self.input_minimized() && !self.terminal_inline()
     }
 
     /// Whether the open pane has nothing to show.
