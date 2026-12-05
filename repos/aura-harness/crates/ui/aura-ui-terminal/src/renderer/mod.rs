@@ -430,7 +430,7 @@ fn render_content_panels(
     if !app.shell_app().is_home() {
         return shell::render_shell_screen(frame, (swarm, chat), app, themes);
     }
-    if app.open_workflow_state().is_some() {
+    if app.workflow_on_screen() {
         return workflow::render_workflow_screen(frame, (swarm, chat, right), app, themes);
     }
     let (records, sandbox) = split_right_column(right, app);

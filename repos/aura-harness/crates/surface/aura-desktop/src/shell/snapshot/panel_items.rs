@@ -144,6 +144,23 @@ fn workflows_paint_from_their_view_under_the_pointer() {
             ..WorkflowView::default()
         }]);
     h.shell.frame(h.now);
+    let list = super::panels::list_of(&h, WORKFLOWS);
+    let item = list.rows.iter().find_map(|row| row.item()).expect("a row");
+    assert_eq!(item.name, "nightly");
+    assert_eq!(
+        item.end,
+        Some(aura_ui_terminal::view::RowEnd::Text("7 nodes".into())),
+        "its node count at the right"
+    );
+    assert_eq!(
+        item.second.as_ref().map(|s| s.text.as_str()),
+        Some("never run")
+    );
+    assert!(item.detail.is_none(), "nothing more on its first line");
+    assert!(
+        super::panel_docs::find_text(&h, "never run").is_some(),
+        "painted"
+    );
     same_both_ways("items-workflows", &mut h);
     hover(&mut h, WORKFLOWS, 0);
     same_both_ways("items-workflows-hovered", &mut h);

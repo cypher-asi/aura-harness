@@ -10,6 +10,9 @@ impl App {
     /// The pointer over an open workflow's canvas or panel. Returns
     /// whether it took the event.
     pub(crate) fn workflow_mouse(&mut self, mouse: MouseEvent) -> bool {
+        if !self.workflow_on_screen() {
+            return false;
+        }
         let (column, row) = (mouse.column, mouse.row);
         let over_panel = contains(self.areas.sandbox, column, row);
         // The terminal zooms through its levels; a front end that draws
@@ -89,13 +92,16 @@ impl App {
         true
     }
 
-    /// A key while a workflow is open: Esc goes back from the panel's log
-    /// or settings, then closes the workflow; with nothing typed, the
-    /// canvas takes Delete and Backspace, the arrows and the zoom keys.
-    /// A prompt on the input line (a name to type, a delete to confirm)
-    /// takes every key first. Returns whether it took the key.
+    /// A key while a workflow is on screen: Esc goes back from the panel's
+    /// log or settings to the runs; with nothing typed, the canvas takes
+    /// Delete and Backspace, the arrows and the zoom keys. The app has no
+    /// keys of its own: Esc never closes the workflow. A prompt on the
+    /// input line (a name to type, a delete to confirm) takes every key
+    /// first. Returns whether it took the key.
     pub(crate) fn workflow_key(&mut self, key: KeyEvent) -> bool {
-        if !matches!(self.state(), AppState::Idle | AppState::Processing) {
+        if !self.workflow_on_screen()
+            || !matches!(self.state(), AppState::Idle | AppState::Processing)
+        {
             return false;
         }
         let typing = !self.input.text.is_empty();
@@ -109,7 +115,6 @@ impl App {
                 workflow.panel = WorkflowPanel::History;
                 workflow.panel_scroll = 0;
             }
-            KeyCode::Esc => self.close_workflow_graph(),
             _ if typing => return false,
             KeyCode::Delete | KeyCode::Backspace => {
                 let _ = editor.remove_selected();
