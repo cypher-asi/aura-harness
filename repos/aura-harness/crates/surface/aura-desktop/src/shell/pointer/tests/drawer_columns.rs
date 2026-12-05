@@ -18,14 +18,14 @@ const SLACK: f32 = 1.0;
 
 /// The window's pixels as painted, a row `width` pixels long, and the
 /// screen's background.
-struct Shot {
+pub(super) struct Shot {
     pixels: Vec<u8>,
     width: usize,
-    background: [u8; 4],
+    pub(super) background: [u8; 4],
 }
 
 impl Shot {
-    fn of(stage: &mut Stage) -> Self {
+    pub(super) fn of(stage: &mut Stage) -> Self {
         let pixels = stage.pixels();
         let scene = stage.shell.frame(stage.now);
         Self {
@@ -36,7 +36,7 @@ impl Shot {
     }
 
     /// The colour of the window's pixel `(x, y)`.
-    fn at(&self, x: usize, y: usize) -> [u8; 3] {
+    pub(super) fn at(&self, x: usize, y: usize) -> [u8; 3] {
         let index = (y * self.width + x) * 4;
         let mut pixel = [0; 3];
         pixel.copy_from_slice(&self.pixels[index..index + 3]);
@@ -63,7 +63,7 @@ impl Shot {
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )]
-fn icon_centre(stage: &Stage, shot: &Shot, (column, row): (u16, u16)) -> f32 {
+pub(super) fn icon_centre(stage: &Stage, shot: &Shot, (column, row): (u16, u16)) -> f32 {
     let cell = stage.shell.metrics.cell.width;
     let middle = cell_point(stage, column, row);
     let left = (middle.x - cell / 2.0).round() as usize;
@@ -80,7 +80,7 @@ fn icon_centre(stage: &Stage, shot: &Shot, (column, row): (u16, u16)) -> f32 {
 
 /// The column of the icon column on the row where `label` starts: three
 /// before its text, ` ◐  text`.
-fn icon_cell(stage: &Stage, label: &str) -> Position {
+pub(super) fn icon_cell(stage: &Stage, label: &str) -> Position {
     let at = cell_of(stage, label).unwrap_or_else(|| panic!("{label} is drawn"));
     Position::new(at.x - 3, at.y)
 }
@@ -172,7 +172,7 @@ fn the_queue_panels_dots_are_centred_under_its_chevron() {
 }
 
 /// The columns of the borders on either side of `cell`'s row.
-fn borders_beside(stage: &Stage, cell: Position) -> (u16, u16) {
+pub(super) fn borders_beside(stage: &Stage, cell: Position) -> (u16, u16) {
     let row = stage.shell.shown_row(cell.y);
     let is_line = |x: &usize| row[*x].symbol() == "│";
     let left = (0..usize::from(cell.x)).rev().find(is_line).expect("left");
