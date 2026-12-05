@@ -69,3 +69,4 @@ mod todo_hover_steady;
 mod todo_rows_open_agent;
 mod todo_show_less;
 mod window;
+mod workflow_menus;

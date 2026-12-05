@@ -45,6 +45,10 @@ pub struct Colors {
     pub(crate) pending: Color,
     pub(crate) selection: Color,
     pub(crate) on_selection: Color,
+    /// A card's inside and its border, the design system's
+    /// (`design::card_fill`, `design::card_border`)
+    pub(crate) card_fill: Color,
+    pub(crate) card_border: Color,
 }
 
 impl Colors {
@@ -65,6 +69,8 @@ impl Colors {
             pending: color(c.pending),
             selection: color(c.selection),
             on_selection: grid::color(c.on_selection, palette.bg),
+            card_fill: grid::color(aura_ui_terminal::design::card_fill(theme), palette.bg),
+            card_border: color(aura_ui_terminal::design::card_border(theme)),
         }
     }
 }
