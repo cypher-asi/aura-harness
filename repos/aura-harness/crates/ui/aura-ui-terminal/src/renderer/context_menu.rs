@@ -14,7 +14,7 @@
 
 use super::hud::truncate;
 use crate::app::{ContextMenu, MenuTarget, SubmenuEntry, WorkspaceTarget};
-use crate::components::menu::{place_menu, place_submenu, render_menu, row_y};
+use crate::components::menu::{place_menu, place_submenu, render_menu, row_y, MenuHosting};
 use crate::components::MenuRow;
 use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
@@ -37,7 +37,7 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
     // A submenu is only open beside the highlighted item.
     let parent = menu.submenu.is_some().then_some(menu.selected);
     let area = place_menu(anchor, frame.area(), &rows);
-    render_menu(frame, area, &rows, (selected, app.host_icons()), theme);
+    render_menu(frame, area, &rows, (selected, menu_hosting(app)), theme);
     app.set_context_menu_area(area);
     let submenu =
         parent.and_then(|parent| render_submenu(frame, app, theme, area, row_y(area, parent)));
@@ -86,7 +86,7 @@ fn render_submenu(
         .collect();
     let selected = submenu.selected;
     let area = place_submenu(menu, row, frame.area(), &entries);
-    render_menu(frame, area, &entries, (selected, app.host_icons()), theme);
+    render_menu(frame, area, &entries, (selected, menu_hosting(app)), theme);
     app.set_context_submenu_area(area);
     Some(area)
 }
@@ -143,6 +143,16 @@ fn setting_label(app: &App, target: &MenuTarget, key: &str) -> (String, String) 
         .filter(|v| !v.is_empty())
         .map(|value| format!("  {}", truncate(value, MAX_TITLE)));
     (field.label.clone(), value.unwrap_or_default())
+}
+
+/// What of a menu the front end draws: the submenu mark wherever icons
+/// are the front end's or the font's, the frame only where the front end
+/// paints shapes itself.
+pub(super) const fn menu_hosting(app: &App) -> MenuHosting {
+    MenuHosting {
+        icons: app.host_icons(),
+        frame: app.front_end_draws_icons(),
+    }
 }
 
 #[cfg(test)]

@@ -30,6 +30,7 @@ mod columns;
 mod cursor;
 mod fold;
 mod input_slide;
+mod menu_card;
 mod motion;
 mod notice;
 mod overlay;

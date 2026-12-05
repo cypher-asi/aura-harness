@@ -218,9 +218,9 @@ impl App {
         }
         self.clear_selection();
         let hosted = self.hosted_input().is_some();
-        if self.click_input_token(mouse.column, mouse.row) {
-            self.input.selection = None;
-        } else if !hosted && !self.press_input_cells(mouse) {
+        let placed = !self.click_input_token(mouse.column, mouse.row)
+            && (hosted || self.press_input_cells(mouse));
+        if !placed {
             self.input.selection = None;
         }
         true

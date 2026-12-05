@@ -168,6 +168,12 @@ fn other_control_keys_are_not_typed() {
     assert!(app.input.text.is_empty());
 }
 
+/// A key and the modifiers held with it.
+type Chord = (KeyCode, KeyModifiers);
+/// Where the cursor starts, the keys, then what is selected and where
+/// the cursor ends.
+type ShiftCase = (usize, &'static [Chord], Option<Range<usize>>, usize);
+
 #[test]
 fn shift_moves_select_from_where_the_cursor_was() {
     const S: KeyModifiers = KeyModifiers::SHIFT;
@@ -176,12 +182,7 @@ fn shift_moves_select_from_where_the_cursor_was() {
     const NONE: KeyModifiers = KeyModifiers::NONE;
     use KeyCode::{End, Home, Left, Right};
     // (cursor, keys, selected after, cursor after) in `one two three`
-    let cases: [(
-        usize,
-        &[(KeyCode, KeyModifiers)],
-        Option<Range<usize>>,
-        usize,
-    ); 11] = [
+    let cases: [ShiftCase; 11] = [
         (13, &[(Left, S)], Some(12..13), 12),
         (13, &[(Left, S), (Left, S)], Some(11..13), 11),
         (13, &[(Left, CS)], Some(8..13), 8),

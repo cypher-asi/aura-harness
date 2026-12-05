@@ -116,7 +116,13 @@ fn a_drag_held_below_the_box_keeps_selecting_on_ticks() {
     let input = stage.shell.painter.chat().input();
     let rows = input.rows();
     let [_, _, _, bottom] = input.row(rows - 1).expect("rows painted");
-    let shown = stage.shell.tabs.front().tui.hosted_input().expect("handed over");
+    let shown = stage
+        .shell
+        .tabs
+        .front()
+        .tui
+        .hosted_input()
+        .expect("handed over");
     let first = shown.rows[0].start;
     assert!(first > 0, "the box shows the draft's end");
     let from = before(&stage, 0, first);

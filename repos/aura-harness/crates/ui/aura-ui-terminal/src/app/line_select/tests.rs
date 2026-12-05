@@ -105,6 +105,8 @@ mod units_and_clicks {
     use std::time::{Duration, Instant};
 
     const TEXT: &str = "hello, wörld  foo_bar";
+    /// The chip of `say [image 1] more`.
+    const CHIP: Range<usize> = 4..13;
 
     /// `TEXT`'s word under each byte a press lands on.
     #[test]
@@ -146,10 +148,10 @@ mod units_and_clicks {
     #[test]
     fn a_word_on_a_chip_takes_the_whole_chip() {
         let text = "say [image 1] more";
-        let atoms = [4..13];
-        assert_eq!(unit_at(text, 6, SelectUnit::Word, &atoms), 4..13);
-        assert_eq!(unit_at(text, 7, SelectUnit::Char, &atoms), 4..13);
-        assert_eq!(unit_at(text, 15, SelectUnit::Word, &atoms), 14..18);
+        let atoms = std::slice::from_ref(&CHIP);
+        assert_eq!(unit_at(text, 6, SelectUnit::Word, atoms), 4..13);
+        assert_eq!(unit_at(text, 7, SelectUnit::Char, atoms), 4..13);
+        assert_eq!(unit_at(text, 15, SelectUnit::Word, atoms), 14..18);
     }
 
     #[test]
@@ -212,12 +214,9 @@ mod units_and_clicks {
     #[test]
     fn a_drag_into_a_chip_takes_all_of_it() {
         let text = "say [image 1] more";
-        let atoms = [4..13];
-        assert_eq!(extend(text, &(0..0), 7, SelectUnit::Char, &atoms), (0, 13));
-        assert_eq!(
-            extend(text, &(18..18), 7, SelectUnit::Char, &atoms),
-            (18, 4)
-        );
+        let atoms = std::slice::from_ref(&CHIP);
+        assert_eq!(extend(text, &(0..0), 7, SelectUnit::Char, atoms), (0, 13));
+        assert_eq!(extend(text, &(18..18), 7, SelectUnit::Char, atoms), (18, 4));
     }
 
     #[test]

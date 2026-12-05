@@ -3,11 +3,18 @@
 //! same. A front end hands it the rows to show and where the pointer was;
 //! what each row does stays the caller's.
 //!
-//! The menu is a bordered box just below and right of the cell clicked,
-//! moved up or left to stay on screen ([`place_menu`]). Its rows are drawn
-//! like list rows in the two list grays: a label in the first tier, what
-//! it says beside it in the second, and the highlighted row, under the
-//! pointer or the keyboard cursor, lit across. A row that opens a submenu
+//! The component is self-contained: [`look`] holds how it looks,
+//! [`layout`] where it goes and what is under the pointer, and this
+//! module its rows, keys and drawing. Anything can open one: hand
+//! [`place_menu`] the rows and the cell clicked, [`render_menu`] the area
+//! it gave, and find the row under the pointer with [`row_at`].
+//!
+//! The menu is a card just below and right of the cell clicked, moved up
+//! or left to stay on screen ([`place_menu`]), framed and filled as the
+//! popup cards are ([`look`]). Its rows are drawn like list rows in the
+//! two list grays: a label in the first tier, what it says beside it in
+//! the second, and the highlighted row, under the pointer or the
+//! keyboard cursor, lit full bleed, across the frame's sides too. A row that opens a submenu
 //! ends in [`Icon::Submenu`] (`›` in a terminal, Carbon's chevron where the
 //! front end draws icons itself, in the same cell); its submenu is a second
 //! box with its first entry on that row, right of the menu or left of it
@@ -20,19 +27,18 @@
 //! a menu shows every action it has, and which of them apply.
 //!
 //! ```text
-//!  ┌──────────────────────┐
+//!  ╭──────────────────────╮
 //!  │ Rename…              │
 //!  │ Move to group      › │
 //!  │ Remove group         │
-//!  └──────────────────────┘
+//!  ╰──────────────────────╯
 //! ```
 
-use super::{fill_style, popup_block, CellState};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
+use look::{GUTTER, MARK_GAP};
 use ratatui::{
-    layout::{Position, Rect},
-    style::Style,
+    layout::Rect,
     text::{Line, Span},
     widgets::{Clear, Paragraph},
     Frame,
@@ -40,15 +46,24 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 mod dropdown;
+pub mod layout;
+pub mod look;
 #[cfg(test)]
 mod tests;
 
 pub use dropdown::Dropdown;
+use layout::inner_width;
+pub use layout::{place_menu, place_submenu, row_at, row_y};
 
-/// Blank space on each side of a label.
-const GUTTER: &str = " ";
-/// Least space between a label and the submenu mark ([`Icon::Submenu`]).
-const MARK_GAP: usize = 2;
+/// What of a menu the front end draws itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MenuHosting {
+    /// The submenu mark: the icon's private-use character
+    pub icons: bool,
+    /// The frame: the popup edges' private-use characters, which the
+    /// front end paints as a thin border with rounded corners
+    pub frame: bool,
+}
 
 /// One row of a menu or submenu.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -156,86 +171,6 @@ pub fn step_over(
     first
 }
 
-/// The row of a menu drawn in `area` at a screen cell, inside the
-/// border, when one of its `len` rows is there.
-#[must_use]
-pub fn row_at(area: Option<Rect>, len: usize, column: u16, row: u16) -> Option<usize> {
-    let area = area?;
-    let inner = Rect {
-        x: area.x + 1,
-        y: area.y + 1,
-        width: area.width.saturating_sub(2),
-        height: area.height.saturating_sub(2),
-    };
-    if !inner.contains(Position::new(column, row)) {
-        return None;
-    }
-    let index = usize::from(row - inner.y);
-    (index < len).then_some(index)
-}
-
-/// Columns inside the border of a box holding `rows`.
-fn inner_width(rows: &[MenuRow]) -> usize {
-    rows.iter().map(MenuRow::width).max().unwrap_or(0) + 2 * GUTTER.len()
-}
-
-/// The width and height of a box holding `rows`, kept within `screen`.
-fn box_size(screen: Rect, rows: &[MenuRow]) -> (u16, u16) {
-    let width = u16::try_from(inner_width(rows) + 2)
-        .unwrap_or(u16::MAX)
-        .min(screen.width);
-    let height = u16::try_from(rows.len() + 2)
-        .unwrap_or(u16::MAX)
-        .min(screen.height);
-    (width, height)
-}
-
-/// Where a menu of `rows` opened at `anchor` goes on `screen`: below and
-/// right of the cell, moved left to stay on screen, and above the cell
-/// when there is no room below.
-#[must_use]
-pub fn place_menu(anchor: Position, screen: Rect, rows: &[MenuRow]) -> Rect {
-    let (width, height) = box_size(screen, rows);
-    let x = anchor.x.min(screen.right().saturating_sub(width));
-    let below = anchor.y.saturating_add(1);
-    let y = if below.saturating_add(height) <= screen.bottom() {
-        below
-    } else {
-        anchor.y.saturating_sub(height).max(screen.y)
-    };
-    Rect::new(x, y, width, height)
-}
-
-/// Where the submenu of `rows` goes beside the menu drawn in `menu`, its
-/// first entry on screen row `row`: right of the menu, else left of it,
-/// else as far right as it fits, over the menu; moved up to stay on
-/// screen.
-#[must_use]
-pub fn place_submenu(menu: Rect, row: u16, screen: Rect, rows: &[MenuRow]) -> Rect {
-    let (width, height) = box_size(screen, rows);
-    let x = if menu.right().saturating_add(width) <= screen.right() {
-        menu.right()
-    } else if menu.x.saturating_sub(screen.x) >= width {
-        menu.x - width
-    } else {
-        screen.right().saturating_sub(width)
-    };
-    let y = row
-        .saturating_sub(1)
-        .min(screen.bottom().saturating_sub(height))
-        .max(screen.y);
-    Rect::new(x, y, width, height)
-}
-
-/// The screen row of row `index` of a menu drawn in `area`, for its
-/// submenu to start on.
-#[must_use]
-pub fn row_y(area: Rect, index: usize) -> u16 {
-    area.y
-        .saturating_add(1)
-        .saturating_add(u16::try_from(index).unwrap_or(u16::MAX))
-}
-
 /// The lines of a menu of `rows` with row `selected` lit across, the
 /// submenu mark the icon's private-use character when the front end draws
 /// `icons` ([`Icon::hosted`]).
@@ -264,39 +199,44 @@ pub fn menu_lines(
         .collect()
 }
 
-/// A row of a menu, lit across when it is the highlighted one: its label
-/// in the list's first tier, then `rest` in the second; both in `faint`
-/// when it is disabled.
-fn row_line(
-    theme: &Theme,
-    (label, rest): (String, String),
-    (selected, disabled): (bool, bool),
-) -> Line<'static> {
-    let state = CellState::of(false, selected);
-    let style = |fg| {
-        let fg = if disabled { theme.colors.faint } else { fg };
-        let cell = fill_style(theme, state, Style::default().fg(fg));
-        cell.bg.map_or(cell.text, |bg| cell.text.bg(bg))
-    };
+/// A row of a menu, lit when it is the highlighted one: its label in the
+/// list's first tier, then `rest` in the second; both in `faint` when it
+/// is disabled.
+fn row_line(theme: &Theme, (label, rest): (String, String), state: (bool, bool)) -> Line<'static> {
     Line::from(vec![
-        Span::styled(label, style(theme.colors.list_primary)),
-        Span::styled(rest, style(theme.colors.list_secondary)),
+        Span::styled(
+            label,
+            look::row_style(theme, theme.colors.list_primary, state),
+        ),
+        Span::styled(
+            rest,
+            look::row_style(theme, theme.colors.list_secondary, state),
+        ),
     ])
 }
 
 /// Draw a menu of `rows` in `area`, row `selected` lit, over whatever
-/// was drawn there; its submenu marks are the front end's when `icons`.
+/// was drawn there; what `hosting` says the front end draws, its own.
 pub fn render_menu(
     frame: &mut Frame,
     area: Rect,
     rows: &[MenuRow],
-    (selected, icons): (usize, bool),
+    (selected, hosting): (usize, MenuHosting),
     theme: &Theme,
 ) {
-    let block = popup_block(None, None, theme);
     frame.render_widget(Clear, area);
-    frame.render_widget(
-        Paragraph::new(menu_lines(rows, (selected, icons), theme)).block(block),
-        area,
-    );
+    let lines = menu_lines(rows, (selected, hosting.icons), theme);
+    let block = look::frame(hosting.frame, theme);
+    frame.render_widget(Paragraph::new(lines).block(block), area);
+    // Full bleed: the highlight runs over the frame's sides.
+    let lit = rows.get(selected).is_some_and(|row| !row.disabled);
+    let y = row_y(area, selected);
+    if lit && y + 1 < area.bottom() {
+        let buffer = frame.buffer_mut();
+        for x in [area.x, area.right().saturating_sub(1)] {
+            if let Some(cell) = buffer.cell_mut((x, y)) {
+                cell.set_bg(look::highlight(theme));
+            }
+        }
+    }
 }
