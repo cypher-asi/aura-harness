@@ -145,7 +145,7 @@ fn a_short_chat_sits_a_gap_under_the_top() {
     let ((top, bottom), inked) = inked_rows(&app, &rows);
     let (first, last) = inked.expect("the chat shows");
     assert_eq!(first, top + 1, "the sent message under the gap:\n{screen}");
-    assert!(rows[first].contains('╭'), "{screen}");
+    assert!(rows[first].contains("▀▀▀▀"), "{screen}");
     assert!(last < bottom, "the rest is blank below the end:\n{screen}");
     assert!(!screen.contains("lines below"), "{screen}");
 }

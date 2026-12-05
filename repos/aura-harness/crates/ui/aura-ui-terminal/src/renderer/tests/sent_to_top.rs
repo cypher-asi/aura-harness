@@ -1,4 +1,4 @@
-//! A message the user sends comes to the top of the chat: its frame on
+//! A message the user sends comes to the top of the chat: its header on
 //! the body's second row, under the gap a HISTORY jump leaves and the
 //! chat's first message has scrolled to the top. The reply streams in
 //! below it into the blank held open under it, the view still, until the
@@ -89,7 +89,7 @@ fn stream(
     }
 }
 
-/// Assert the sent message's frame is on the body's second row, the
+/// Assert the sent message's header is on the body's second row, the
 /// body's first blank over it: the gap the chat's top has.
 fn assert_sent_on_top(app: &crate::App, rows: &[String]) {
     let screen = rows.join("\n");
@@ -102,7 +102,10 @@ fn assert_sent_on_top(app: &crate::App, rows: &[String]) {
         top + 1,
         "the sent message a gap under the top:\n{screen}"
     );
-    assert!(rows[frame].contains('╭'), "its frame first:\n{screen}");
+    assert!(
+        rows[frame].contains("▀▀▀▀"),
+        "its header and avatar first:\n{screen}"
+    );
     assert!(line_with(rows, SENT) > frame, "{screen}");
 }
 

@@ -26,9 +26,13 @@
 //! `+N more` it expands the panel (expanded, it shows the next entries);
 //! on the `Show less` row under an expanded panel's entries it goes back
 //! to the first view; on an
-//! action shown on screen it runs the action; on a row it waits to see
-//! whether the pointer moves. Moved to another row, it is a drag, and the
-//! release drops the entry at the row under the pointer. A click never
+//! action shown on screen it runs the action; on an entry's text it
+//! starts selecting that text (`app::dock_selection`) and waits to see
+//! where the pointer goes. Dragged within the entry's rows, the release
+//! copies the text selected. Dragged off them, it is a move: the
+//! selection goes and the release drops the entry at the row under the
+//! pointer. Let go where it went down, it is a click, which opens the
+//! entry. A click never
 //! gives the panel the keyboard, so typing after a click still goes to the
 //! input. Any other press, a pointer move with no button, or a release
 //! anywhere ends a press, so a lost release can't turn into a move later.
@@ -137,11 +141,12 @@ pub(crate) struct QueueAreas {
 struct QueuePress {
     /// Entry pressed
     id: u64,
-    /// Screen row it went down on
-    row: u16,
+    /// The entry's rows on screen when it was pressed: a drag inside them
+    /// selects its text
+    rows: Rect,
     /// Screen row the pointer is on now
     pointer: u16,
-    /// The pointer has left that row
+    /// The pointer has left the entry's rows: the drag moves the entry
     moved: bool,
 }
 

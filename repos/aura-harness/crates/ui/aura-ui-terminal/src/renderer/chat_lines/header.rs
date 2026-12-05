@@ -12,6 +12,7 @@ use super::ChatLineCache;
 use crate::app::ToggleRow;
 use crate::components::{clock_time, clock_time_changes};
 use crate::Theme;
+use aura_ui::avatar::Avatar;
 use chrono::{DateTime, FixedOffset, Utc};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -23,6 +24,8 @@ use std::time::Duration;
 pub(crate) struct Header {
     /// Who sent the message, whether it is the user, and when
     heading: Heading,
+    /// The sender's avatar, worked out once with the header
+    avatar: Avatar,
     /// When the line's time next reads differently, in Unix milliseconds;
     /// `None` when it won't
     changes_at_ms: Option<u64>,
@@ -35,8 +38,10 @@ impl Header {
         now: &DateTime<FixedOffset>,
         theme: &Theme,
     ) -> (Self, Line<'static>) {
+        let avatar = Avatar::of(&heading.sender, heading.user);
         let mut header = Self {
             heading,
+            avatar,
             changes_at_ms: None,
         };
         let line = header.read_at(now, theme);
@@ -61,6 +66,11 @@ impl Header {
     /// Who sent the message, whether it is the user, and when.
     pub(crate) const fn heading(&self) -> &Heading {
         &self.heading
+    }
+
+    /// The sender's avatar.
+    pub(crate) const fn avatar(&self) -> &Avatar {
+        &self.avatar
     }
 
     /// Whether the line's time reads differently by `now_ms`.
