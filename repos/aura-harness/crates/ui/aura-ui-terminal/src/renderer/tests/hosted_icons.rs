@@ -108,7 +108,10 @@ fn an_inbox_message_and_a_code_blocks_copy_button_are_hosted_in_place() {
             "Run this:\n\n```bash\nls\n```",
         ));
     });
-    assert_has(&icons_in_place(&plain, &hosted), &[Icon::Inbox, Icon::Copy]);
+    assert_has(
+        &icons_in_place(&plain, &hosted),
+        &[Icon::FoldClosed, Icon::Copy],
+    );
 }
 
 #[test]

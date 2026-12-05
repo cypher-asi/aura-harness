@@ -8,8 +8,9 @@
 //! [`tick`], once a minute and whenever a sign-in works again, lets go
 //! of the holds that are due:
 //!
-//! - a sign-in pause, once any model call works again or the user signs
-//!   in, and its cooldown is over: the agent is asked to carry on; with
+//! - a sign-in pause, once any model call works again, the user signs
+//!   in or the plan's tokens are renewed ([`renewal`]), and its cooldown
+//!   is over: the agent is asked to carry on; with
 //!   nothing to clear it, one paused agent at a time is tried every
 //!   15 minutes or so;
 //! - a plan or credit limit, at the reset its error names, else once any
@@ -29,9 +30,11 @@
 //! fixes ([`Trouble`] is `None`) fails at once. Work the user sends a
 //! held agent lets it go at once ([`release`]).
 
+mod renewal;
 mod state;
 mod trouble;
 
+pub(crate) use renewal::Renewal;
 pub(crate) use state::{reset_in, Recovery};
 pub(crate) use trouble::{names_a_spent_limit, Trouble};
 
@@ -78,12 +81,10 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
     let note = match trouble {
         Trouble::SignIn(why) => {
             warn!(%agent, %why, "The model refused the sign-in; waiting for one that works");
-            // A revoked access token is never accepted again: refresh it
-            // on its next use (and so the cloud machines' plan secret on
-            // the hub's next sync) rather than resend it after the pause.
-            if refused_token(why) {
-                state.auth.reject_access_tokens();
-            }
+            // Find which token was refused, refresh only that, and pass
+            // the tokens to the cloud machines: refreshing a working token
+            // would revoke the one every other machine holds.
+            renewal::refused(state, refused_token(why));
             hub.recovery.pause_for_sign_in(agent, why, now);
             sign_in_note(why)
         }
@@ -192,6 +193,7 @@ pub(crate) async fn tick(state: &mut LoopState<'_>) {
 /// start each held cloud start again, those waiting for the cloud build
 /// once it changed.
 pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
+    renewal::check(state).await;
     if state.hub.recovery.waits_for_cloud_binary() {
         if let Some(hub) = state.cloud.hub() {
             if hub.cloud_binary_changed().await {

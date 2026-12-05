@@ -1,9 +1,10 @@
 //! The native chat's top and bottom edges, on the real painter: the
 //! conversation runs from the line under the chat's bar down to the
 //! line on the input or the to-do drawer, stopping on each stroke, and
-//! across the blank border rows of a theme without borders. No band of
-//! the body's border rows stays empty above the first line or under the
-//! last one.
+//! across the blank border rows of a theme without borders. The chat's
+//! gap at each end is part of what scrolls: scrolled to the top a gap
+//! heads it, at the end a gap ends it, and scrolled partway the
+//! conversation runs right up to each edge and is cut there.
 
 use super::native_chat::native;
 use super::support::{cell_of, cell_point};
@@ -131,22 +132,80 @@ fn the_chat_runs_down_to_the_to_do_drawers_rule() {
     assert_on_the_lines(&mut stage);
 }
 
+/// Whether any pixel of the text column on the window's row `y` is drawn
+/// on.
+#[allow(clippy::cast_precision_loss)]
+fn row_inked(stage: &mut Stage, y: f32) -> bool {
+    let text = view(stage).text;
+    let (left, right) = (
+        cell_point(stage, text.x, text.y).x,
+        cell_point(stage, text.right() - 1, text.y).x,
+    );
+    let mut x = left;
+    while x <= right {
+        if inked(stage, Point::new(x, y)) {
+            return true;
+        }
+        x += 2.0;
+    }
+    false
+}
+
 #[test]
-fn the_first_and_last_blocks_sit_on_the_edges() {
+fn a_gap_heads_the_chat_at_its_top_and_ends_it_at_its_end() {
     let mut stage = with_notes(true);
+    let gap = stage.shell.metrics.cell.height;
     assert!(view(&stage).following, "at the end");
     assert!(view(&stage).tail.is_empty(), "no working line");
     let (top, bottom) = edges(&stage);
     let last = view(&stage).doc.blocks.last().expect("a block").id;
     let end = stage.shell.painter.chat().bottom_of(last).expect("shown");
-    assert!((end - bottom).abs() < ON, "the end at {end}, not {bottom}");
+    assert!(
+        (end + gap - bottom).abs() < ON,
+        "the end at {end}, not a gap over {bottom}"
+    );
+    for y in [end + 2.0, bottom - 2.0] {
+        assert!(!row_inked(&mut stage, y), "blank under the end at {y}");
+    }
 
     stage.shell.tabs.front_mut().tui.scroll_up(10_000);
     stage.draw();
     stage.draw();
     let first = view(&stage).doc.blocks[0].id;
     let start = stage.shell.painter.chat().top_of(first).expect("shown");
-    assert!((start - top).abs() < ON, "the start at {start}, not {top}");
+    assert!(
+        (start - top - gap).abs() < ON,
+        "the start at {start}, not a gap under {top}"
+    );
+    for y in [top + 1.0, start - 2.0] {
+        assert!(!row_inked(&mut stage, y), "blank over the start at {y}");
+    }
+    assert_on_the_lines(&mut stage);
+}
+
+#[test]
+fn scrolled_partway_the_chat_runs_up_to_the_header_and_down_to_the_drawer() {
+    let mut stage = with_notes(true);
+    // A reply far taller than the chat, its code drawn on a fill.
+    let code: Vec<String> = (0..120).map(|i| format!("line {i:03}")).collect();
+    let text = format!("```\n{}\n```", code.join("\n"));
+    let reply = MessageData::new(MessageRole::Assistant, text);
+    stage.shell.commands([UiCommand::ShowMessage(reply)]);
+    stage.draw();
+    stage.shell.tabs.front_mut().tui.scroll_up(40);
+    stage.draw();
+    stage.draw();
+    assert!(!view(&stage).following, "scrolled partway");
+    let (top, bottom) = edges(&stage);
+    let last = view(&stage).doc.blocks.last().expect("the reply").id;
+    let chat = stage.shell.painter.chat();
+    let (from, to) = (chat.top_of(last), chat.bottom_of(last));
+    assert!(from.is_some_and(|y| y < top), "over the top: {from:?}");
+    assert!(to.is_some_and(|y| y > bottom), "under the bottom: {to:?}");
+    // Drawn right up to each edge, the gaps scrolled away past them.
+    assert!(row_inked(&mut stage, top + 1.0), "drawn under the header");
+    assert!(row_inked(&mut stage, bottom - 1.0), "drawn over the drawer");
+    assert_on_the_lines(&mut stage);
 }
 
 #[test]

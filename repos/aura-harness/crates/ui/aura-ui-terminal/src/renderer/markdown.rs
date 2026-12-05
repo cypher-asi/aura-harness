@@ -23,7 +23,7 @@ mod wrap;
 
 use super::text::Measure;
 use crate::Theme;
-pub(crate) use doc::DocText;
+pub(crate) use doc::{style_of, DocText};
 use inline::{parse_linked, Linked};
 use ratatui::{
     style::{Modifier, Style},

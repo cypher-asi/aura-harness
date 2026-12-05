@@ -45,9 +45,13 @@ fn token_route(log: Seen) -> axum::routing::MethodRouter {
     })
 }
 
-/// The profile endpoint: a Max plan for the fixture's access token.
+/// The profile endpoint: a Max plan for the fixture's access token, a
+/// 403 for `no-profile`.
 fn profile_route() -> axum::routing::MethodRouter {
     get(|headers: axum::http::HeaderMap| async move {
+        if headers["authorization"] == "Bearer no-profile" {
+            return (axum::http::StatusCode::FORBIDDEN, Json(json!({})));
+        }
         if headers["authorization"] != "Bearer sk-ant-oat-1" {
             return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({})));
         }
@@ -167,4 +171,43 @@ async fn exchange_and_refresh() {
         .await
         .unwrap_err();
     assert!(matches!(err, AuthError::ReauthRequired(_)), "{err:?}");
+}
+
+fn holding(access_token: &str) -> OAuthTokens {
+    OAuthTokens {
+        access_token: access_token.into(),
+        refresh_token: None,
+        id_token: None,
+        scope: SCOPE.into(),
+        expires_at: Utc::now() + Duration::hours(1),
+        issued_at: Some(Utc::now()),
+    }
+}
+
+#[tokio::test]
+async fn token_works_says_what_the_profile_answered() {
+    let (provider, _) = serve().await;
+    assert_eq!(
+        provider.token_works(&holding("sk-ant-oat-1")).await,
+        Some(true)
+    );
+    assert_eq!(
+        provider.token_works(&holding("sk-ant-oat-revoked")).await,
+        Some(false),
+        "a 401 is a refused token"
+    );
+    assert_eq!(
+        provider.token_works(&holding("no-profile")).await,
+        None,
+        "a 403 says nothing of the token"
+    );
+}
+
+#[tokio::test]
+async fn token_works_without_an_answer_is_unknown() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let provider = ClaudeProvider::fixture(&base).unwrap();
+    assert_eq!(provider.token_works(&holding("sk-ant-oat-1")).await, None);
 }

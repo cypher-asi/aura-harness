@@ -1,8 +1,12 @@
-//! A message the user sends comes to the top of the chat: its frame on
-//! the body's first row, the gap above it there as a HISTORY jump leaves,
-//! and the reply streams in below it with the view still, past the
-//! bottom too. A chat too short for that keeps blank rows under its end
-//! while they are needed, and none once the user scrolls away from them.
+//! A message the user sends comes to the top of the chat: its header on
+//! the body's second row, under the gap a HISTORY jump leaves and the
+//! chat's first message has scrolled to the top. The reply streams in
+//! below it into the blank held open under it, the view still, until the
+//! reply and the gap under it run past the bottom; then the chat follows
+//! its end, the last line a gap over the input, moved on by only the
+//! rows that ran over. A chat too short for the message to reach the top
+//! keeps blank rows under its end while they are needed, and none once
+//! the user scrolls away from them.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -85,23 +89,73 @@ fn stream(
     }
 }
 
-/// Assert the sent message's header is on the body's first row after its
-/// gap: the row above it is the body's first.
+/// Assert the sent message's header is on the body's second row, the
+/// body's first blank over it: the gap the chat's top has.
 fn assert_sent_on_top(app: &crate::App, rows: &[String]) {
     let screen = rows.join("\n");
     let (top, _) = body_rows(app);
     let frame = (top..rows.len())
         .find(|y| inked(app, &rows[*y]))
         .expect("the chat shows");
-    assert!(
-        frame <= top + 1,
-        "the sent message heads the view:\n{screen}"
+    assert_eq!(
+        frame,
+        top + 1,
+        "the sent message a gap under the top:\n{screen}"
     );
     assert!(
         rows[frame].contains("▀▀▀▀"),
         "its header and avatar first:\n{screen}"
     );
     assert!(line_with(rows, SENT) > frame, "{screen}");
+}
+
+/// Stream a reply of 40 lines under a message just sent, a blank row
+/// between each, asserting each frame: first the message stays a gap
+/// under the top with the reply filling the blank under it, then, once
+/// the reply runs past the bottom, the chat follows the end, the last
+/// line a gap over the input, and the message moves up by no more than
+/// the rows each line adds.
+fn stream_then_follow(app: &mut crate::App) {
+    let at = line_with(&draw(app), SENT);
+    app.process_command(UiCommand::StartStreaming);
+    let (mut was, mut followed, mut held) = (Some(at), false, 0);
+    stream(app, 0..40, &mut |app, i, rows| {
+        let screen = rows.join("\n");
+        let (_, bottom) = body_rows(app);
+        let sent = rows.iter().position(|row| row.contains(SENT));
+        let line = line_with(&rows, &format!("line {i:02}"));
+        followed |= app.scroll_offset() == 0 && sent != Some(at);
+        if followed {
+            let last = (0..=bottom).rev().find(|y| inked(app, &rows[*y]));
+            assert_eq!(
+                last,
+                Some(bottom - 1),
+                "line {i:02}, the gap under:\n{screen}"
+            );
+            assert!(!inked(app, &rows[bottom]), "line {i:02}:\n{screen}");
+            assert!(!screen.contains("lines below"), "line {i:02}:\n{screen}");
+            let moved = was.zip(sent).map_or(0, |(was, now)| was - now);
+            assert!(moved <= 2, "line {i:02} moved it {moved} rows:\n{screen}");
+        } else {
+            held += 1;
+            assert_eq!(sent, Some(at), "line {i:02}, held:\n{screen}");
+            assert_sent_on_top(app, &rows);
+            // The reply fills in under the message; below it is blank.
+            let blank =
+                (line + 1..=bottom).all(|y| !inked(app, &rows[y]) || rows[y].contains("Thinking"));
+            assert!(blank, "line {i:02}, blank below:\n{screen}");
+        }
+        was = sent;
+    });
+    assert!(
+        followed,
+        "the chat follows once the reply runs past the bottom"
+    );
+    assert_eq!(app.scroll_offset(), 0);
+    assert!(
+        held >= 5,
+        "the reply filled in under the message first: {held}"
+    );
 }
 
 #[test]
@@ -122,36 +176,43 @@ fn in_a_short_chat_the_sent_message_goes_to_the_top_with_blank_below() {
         !screen.contains("lines below"),
         "nothing past the blank:\n{screen}"
     );
+    stream_then_follow(&mut app);
 }
 
 #[test]
-fn a_brand_new_chat_puts_the_sent_message_on_the_first_row() {
+fn a_brand_new_chat_puts_the_sent_message_a_gap_under_the_top() {
     let mut app = crate::App::new();
     submit_message(&mut app, SENT);
     let rows = draw(&mut app);
-    let (top, _) = body_rows(&app);
-    assert!(rows[top].contains("▀▀▀▀"), "{}", rows.join("\n"));
+    assert_sent_on_top(&app, &rows);
+    stream_then_follow(&mut app);
 }
 
 #[test]
-fn in_a_long_chat_the_reply_streams_below_the_message_without_moving_it() {
+fn in_a_long_chat_the_reply_fills_in_below_the_message_then_the_chat_follows_it() {
     let mut app = notes();
-    draw(&mut app);
-    app.scroll_up(12);
     draw(&mut app);
     submit_message(&mut app, SENT);
     let rows = draw(&mut app);
     assert_sent_on_top(&app, &rows);
-    let at = line_with(&rows, SENT);
-    app.process_command(UiCommand::StartStreaming);
-    let mut passed = false;
-    stream(&mut app, 0..40, &mut |app, i, rows| {
-        let screen = rows.join("\n");
-        assert_eq!(line_with(&rows, SENT), at, "line {i:02}:\n{screen}");
-        assert_sent_on_top(app, &rows);
-        passed |= screen.contains("lines below");
-    });
-    assert!(passed, "the reply ran on past the bottom");
+    assert!(
+        !rows.join("\n").contains("note 39"),
+        "the history above the top"
+    );
+    stream_then_follow(&mut app);
+}
+
+#[test]
+fn sent_while_scrolled_up_the_message_still_comes_into_view_on_top() {
+    let mut app = notes();
+    draw(&mut app);
+    app.scroll_up(12);
+    let rows = draw(&mut app);
+    assert!(rows.join("\n").contains("lines below"), "scrolled up");
+    submit_message(&mut app, SENT);
+    let rows = draw(&mut app);
+    assert_sent_on_top(&app, &rows);
+    stream_then_follow(&mut app);
 }
 
 #[test]
@@ -190,9 +251,10 @@ fn scrolled_away_and_back_to_the_end_no_blank_is_left() {
     let rows = draw(&mut app);
     let screen = rows.join("\n");
     let (_, bottom) = body_rows(&app);
-    // The working line under the reply ends the chat, on the input.
-    assert!(inked(&app, &rows[bottom]), "no blank band:\n{screen}");
-    assert!(rows[bottom].contains("Thinking"), "{screen}");
+    // The working line under the reply ends the chat, a gap over the
+    // input, and no blank band more.
+    assert!(!inked(&app, &rows[bottom]), "the gap:\n{screen}");
+    assert!(rows[bottom - 1].contains("Thinking"), "{screen}");
     assert!(
         screen.contains("done") && screen.contains("note 39"),
         "{screen}"
@@ -204,8 +266,9 @@ fn opening_a_chat_and_new_messages_still_follow_the_end() {
     let mut app = notes();
     let rows = draw(&mut app);
     let (_, bottom) = body_rows(&app);
-    assert_eq!(line_with(&rows, "note 39"), bottom);
+    assert_eq!(line_with(&rows, "note 39"), bottom - 1);
     app.add_message(Message::new(MessageRole::Assistant, "note 40"));
     let rows = draw(&mut app);
-    assert_eq!(line_with(&rows, "note 40"), bottom, "{}", rows.join("\n"));
+    let screen = rows.join("\n");
+    assert_eq!(line_with(&rows, "note 40"), bottom - 1, "{screen}");
 }

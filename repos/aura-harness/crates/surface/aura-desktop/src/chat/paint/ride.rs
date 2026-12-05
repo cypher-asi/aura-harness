@@ -47,10 +47,10 @@ pub(super) type Travel = Option<(FoldMotion, f32)>;
 type Placed = Vec<(u64, f32)>;
 
 /// Where the blocks of `canvas` are placed, between `top` and
-/// `bottom`, and the edge the chat rides on, which never goes over the
-/// top.
+/// `bottom`, `end_gap` kept blank over the bottom at the chat's end, and
+/// the edge the chat rides on, which never goes over the top.
 pub(super) fn window(
-    (top, bottom): (f32, f32),
+    (top, bottom, end_gap): (f32, f32, f32),
     canvas: &ChatCanvas<'_>,
 ) -> (Scroll, Option<BodyEdge>) {
     let scroll = Scroll {
@@ -59,6 +59,7 @@ pub(super) fn window(
         slide: canvas.slide,
         above: 0.0,
         below: 0.0,
+        end_gap,
     };
     #[allow(clippy::cast_possible_truncation)]
     let edge = (canvas.edge).map(|edge| BodyEdge {
