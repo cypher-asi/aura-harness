@@ -758,8 +758,8 @@ folder as Carbon icons.
                                ╰──────────────────────────────╯
 ```
 
-The hover cards (this one and the member card below) share one popup
-component (`components::render_popup`, in `aura-ui-widgets`): a rounded
+The hover cards (this one, the member card below and the context card
+above the context ring) share one popup component (`components::render_popup`, in `aura-ui-widgets`): a rounded
 border in `faint` round `surface` with a blank column inside each side.
 The desktop gets the popup's edge characters (`aura_ui::popup::
 PopupEdge`) instead and paints one border 1 px thick (at the default
@@ -1242,20 +1242,26 @@ under a fold arrow, then the timeline, newest first.
   goes without it; the placement switch gives way first.
 - **Context card**: the pointer on the ring opens a card above it,
   right-aligned with it and standing on the row above the footer, over
-  the input box: the CONTEXT panel itself, every line of its body from
-  the panel's own code, so the two never differ. Like the `/` menu it
-  has a `CONTEXT` title, with the panel's meta (`◔ 25% of 200k`) at the
-  right of the top border, and a hint, `click to open`, in its bottom
-  border. It is as wide as the panel's body where the Chat column has
-  room, narrower in a narrow one, and as tall as its lines where the
-  column above the ring has room; past that its lines scroll under the
-  wheel, with a dialog's scrollbar on its right border. With no room for
-  a line there is no card. It stays open while the pointer is on the
-  ring or the card; a press on the card opens the panel, and nothing
-  under it hears the pointer. The menus and modals draw over it.
+  the input box, in the hover cards' popup (the member and channel
+  cards' frame, `components::render_popup`). Its first line is the
+  heading, `CONTEXT` in `text` and the panel's meta (`◔ 25% of 200k`)
+  in `muted`; then, after a blank line, every line of the CONTEXT
+  panel's body from the panel's own code, so the two never differ;
+  then, after a blank line, `Click to open` in `muted`, as the popup
+  has no border title or hint. It is as wide as the panel's body where
+  the Chat column has room, narrower in a narrow one, and as tall as its
+  lines where the column above the ring has room; past that its lines,
+  heading and hint included, scroll under the wheel, with the popup's
+  `┃` thumb in `muted` in the blank column inside its right border
+  (`components::render_popup_scrolled`). With no room for a line there
+  is no card. It stays open while the pointer is on the ring or the
+  card; a press on the card opens the panel, and nothing under it hears
+  the pointer. The menus and modals draw over it.
 
 ```text
-         ┌ CONTEXT ──────────────────────────────── ◔ 25% of 200k ┐
+         ╭────────────────────────────────────────────────────────╮
+         │ CONTEXT  ◔ 25% of 200k                                 │
+         │                                                        │
          │ USED  50.0k of 200k tokens, as the model counted them  │
          │   ██▓██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
          │                                                        │
@@ -1263,7 +1269,9 @@ under a fold arrow, then the timeline, newest first.
          │   █ System prompt      3.0k    1.5%                    │
          │   █ Messages          37.5k   18.7%                    │
          │   ░ Free space         150k   75.0%                    │
-         └─────────────────────────────────────── click to open ┘
+         │                                                        │
+         │ Click to open                                          │
+         ╰────────────────────────────────────────────────────────╯
                                     ● Ready  💻 local  ◔ 25%
 ```
 

@@ -83,10 +83,6 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-terminal/src/renderer/context_indicator.rs",
         9,
     ),
-    (
-        "crates/ui/aura-ui-terminal/src/renderer/context_popup.rs",
-        9,
-    ),
     ("crates/ui/aura-ui-terminal/src/renderer/detail/mod.rs", 7),
     ("crates/ui/aura-ui-terminal/src/renderer/flow/mod.rs", 6),
     ("crates/ui/aura-ui-terminal/src/renderer/flow_minimap.rs", 6),
