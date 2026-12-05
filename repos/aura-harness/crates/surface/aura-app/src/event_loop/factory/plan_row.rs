@@ -234,6 +234,30 @@ pub(crate) fn with_progress(
     plans
 }
 
+/// A cloud agent's plans as read on its machine (`plans`, path and text),
+/// each with its steps as the todo list `lists` holds for its path left
+/// them: its record's ([`recorded_plan_lists`]). Nothing on the machine
+/// moves a plan file's steps, so without this every plan there reads 0/N
+/// however far the agent got.
+///
+/// [`recorded_plan_lists`]: crate::record_loader::recorded_plan_lists
+pub(crate) fn with_recorded(
+    mut plans: Vec<(String, String)>,
+    lists: &HashMap<String, Vec<TodoItem>>,
+) -> Vec<(String, String)> {
+    for (path, text) in &mut plans {
+        let Some(list) = lists.get(path.as_str()) else {
+            continue;
+        };
+        if let Ok(mut plan) = PlanFile::parse(text) {
+            if plan.follow_todos(list) {
+                *text = plan.render();
+            }
+        }
+    }
+    plans
+}
+
 /// Keep the plan the flow says `agent` builds, read from `plans`.
 fn adopt(flows: &Flows, agent: AgentId, plans: &[(String, String)]) {
     let Some(path) = flows.plan_of(agent) else {

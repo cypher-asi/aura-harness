@@ -221,6 +221,7 @@ async fn run_prompt(
     };
     crate::event_loop::factory::hooks::plan_first_in_cloud(state, agent, &prompt).await;
     state.hub.factory_flows.note_prompt(agent, &prompt.text);
+    super::board::begin(&state.hub, agent, &prompt).await;
     crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
     let attachments = node_attachments(state, agent, &prompt).await;
     let ask = TurnAsk {

@@ -12,6 +12,7 @@
 
 mod attach;
 mod block;
+mod chevron;
 mod code;
 #[cfg(test)]
 mod flash_tests;

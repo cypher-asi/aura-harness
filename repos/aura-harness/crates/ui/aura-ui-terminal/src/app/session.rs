@@ -205,6 +205,18 @@ impl App {
         self.ticks.clock = Some(secs);
     }
 
+    /// Pin every clock the chat reads to `secs` (Unix seconds), for
+    /// tests that draw it frame after frame: the wall clock, the chat's
+    /// waits for its history, and the headers' times.
+    #[cfg(test)]
+    pub(crate) fn pin_chat_clocks(&mut self, secs: i64) {
+        self.pin_clock(secs);
+        self.hold_loading_waits();
+        if let Some(now) = chrono::DateTime::from_timestamp(secs, 0) {
+            self.chat.chat_lines.set_clock(now.fixed_offset());
+        }
+    }
+
     /// Frames drawn so far, to step animations by.
     #[must_use]
     pub const fn animation_frame(&self) -> usize {

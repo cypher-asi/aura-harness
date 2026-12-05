@@ -20,7 +20,9 @@ the click with the icon and the label.
 `aura_ui::design::FoldMotion`: 150 ms (`FOLD`), cubic ease-out
 (`fold_progress`), the same opening and closing, its chevron turning and
 the rows around it sliding together. The desktop draws it; the terminal
-switches at once, as do folds done from the keyboard or a menu. Every
+switches at once, as do folds done from the keyboard or a menu. A click
+on a collapsible still opening or closing turns it back from where it
+is, on the same curve, instead of jumping to its other end. Every
 collapsible and how it moves is listed in
 [`COLLAPSIBLES.md`](COLLAPSIBLES.md). The ATTACHED strip over the input
 slides up out of the input box's rule and back down on the same motion
@@ -292,8 +294,9 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   border to border, and the heads over a list's columns, such as LOG's
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
-  gap. The chat keeps its bottom margin instead: a blank row between its
-  text and the input or the to-do drawer, wherever it is scrolled.
+  gap. The chat runs down to the line over the input or the to-do
+  drawer too, full bleed: the blank under its end is its runway, part of
+  what scrolls.
 
 ### The Dock
 
@@ -759,9 +762,10 @@ The hover cards (this one and the member card below) share one popup
 component (`components::render_popup`, in `aura-ui-widgets`): a rounded
 border in `faint` round `surface` with a blank column inside each side.
 The desktop gets the popup's edge characters (`aura_ui::popup::
-PopupEdge`) instead and paints one border 3 px thick (at the default
-size, scaled with the panel lines) on the card's outside, square at the
-corners, the fill running up to it, with no line inside.
+PopupEdge`) instead and paints one border 1 px thick (at the default
+size, scaled with the panel lines) on the card's outside, its corners
+rounded to a 3 px radius, the fill running up to it and following the
+curve, with no line inside.
 
 The pointer on a member's name in a channel's MEMBERS lights its row
 and opens the member's card left of the panel, its top on the row, in
@@ -1238,34 +1242,34 @@ under a fold arrow, then the timeline, newest first.
   column's first cell; prose, list markers and a code box's
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
-- **Edge gaps**: a gap at each end, the same blank row that parts two
-  messages. The top's is part of what scrolls: scrolled to the top, a
-  blank row heads the body and the first message starts on its second
-  row; scrolled down, text runs right up to the header's edge and is
-  cut there. The bottom's is a margin that never scrolls: the body's
-  last row stays blank on the input or the to-do drawer wherever the
-  chat is scrolled, so the layout does not change as it scrolls. At the
-  end the last line (or the working line under it) sits on the row over
-  it; scrolled up, text is cut there. `↓ N lines below` counts the rows
-  of text under the view. A conversation shorter than the body starts
-  a gap under its top, the blank below its end. The TERMINAL tab keeps no gap: its
-  output runs flush from its top down to its prompt, as a shell's.
-- **Sending**: sending a message brings it to the top of the chat, even
-  when it was scrolled up: its frame on the body's second row, under
-  the top's gap, where the first message sits scrolled to the top and
-  a HISTORY jump puts a message. The reply streams in below it into
-  the blank held open under it, with the view still. Once the reply
-  runs into the bottom margin, the chat follows its end as it always
-  does, the margin under the last line: the view moves on by only
-  the rows that ran over, so nothing jumps. A chat too short for the
-  message to reach the top keeps the blank rows that takes under its
-  end, no more. A message waiting for a busy
-  agent, or routed to channel members, comes to the top once it shows.
-  A scroll, End, a jump or another chat lets it go. A scroll keeps the
-  blank rows, which only shrink as text fills them, so the chat scrolls
-  back down as far as it went up and the view never jumps; End, a jump
-  or another chat drops them (`app/sent_top.rs`). Opening or switching chats and messages
-  that come in without a send follow the end as before.
+- **Edge gaps**: the top keeps a gap, the same blank row that parts two
+  messages, as part of what scrolls: scrolled to the top, a blank row
+  heads the body and the first message starts on its second row;
+  scrolled down, text runs right up to the header's edge and is cut
+  there. The bottom is full bleed: no margin is kept over the input or
+  the to-do drawer, so scrolled up the text runs right down to the line
+  and is cut there.
+- **Runway**: the chat's end has a runway of blank rows under it, part
+  of what scrolls: half the body (`RUNWAY_SHARE`), or more when that
+  puts the user's latest message at the top of the view, its frame on
+  the body's second row. Scrolled all the way down, then, a large gap
+  shows under the last line, and in a short exchange the latest message
+  heads the view. `↓ N lines below` counts only the rows of text under
+  the view, never the runway. A conversation shorter than the body
+  starts a gap under its top. The TERMINAL tab keeps no runway: its
+  output runs flush from its top down to its prompt, as a shell's
+  (`app/runway.rs`).
+- **Sending**: sending a message scrolls the chat to its end, even when
+  it was scrolled up, so the runway brings the message to the top once
+  it shows, where the first message sits scrolled to the top and a
+  HISTORY jump puts a message; a message waiting for a busy agent, or
+  routed to channel members, comes to the top the same way. The reply
+  streams in below it into the runway, which shrinks row for row, so
+  the view stays still. Once the reply's end reaches half the body, the
+  chat follows its end there as it always does, moved on by only the
+  rows that came in, so nothing jumps. Scrolled up, the view stays where
+  it was put. Opening or switching chats and messages that come in
+  without a send follow the end as before.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
   prompt and the command, its output under it, then the prompt where the
@@ -1931,15 +1935,15 @@ group's avatar sits in the gutter left of the column, the author's
 rule trace in a rounded `faint` border two prose lines on a side,
 beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
-first cell, as the grid's. It keeps the **Edge gaps** rule above in
+first cell, as the grid's. It keeps the **Edge gaps** and **Runway** rules above in
 pixels, a gap a cell tall: scrolled to the top its first block's top is
-a gap under the body's top, and a gap over the body's bottom is kept
-blank at every scroll position, its blocks cut over it; on the end its
-last block (the working line a gap under it) ends on that margin, while
-a reply streams and after the window is resized. A message just sent
-heads the body, a gap under its top, until its reply runs into the
-margin in pixels; the desktop makes that switch itself (`HostedChat::sent`), as
-its blocks are taller or shorter than their rows.
+a gap under the body's top, and its blocks run down to the body's
+bottom, cut there; on the end its last block (the working line a gap
+under it) ends half the body over the bottom, while a reply streams and
+after the window is resized, lifted until the user's latest message is
+a gap under the top. The desktop measures that runway itself
+(`chat/scroll/mod.rs`), as its blocks are taller or shorter than their
+rows.
 
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen

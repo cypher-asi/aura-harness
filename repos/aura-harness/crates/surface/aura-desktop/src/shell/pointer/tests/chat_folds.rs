@@ -60,7 +60,7 @@ fn folding(symbol: &str) -> bool {
 /// The cell of the chevron just before `needle`, and the chevron. The
 /// chat column shares its grid rows with the side panels, so it is the
 /// last one before the words.
-fn chevron_before(stage: &Stage, needle: &str) -> (Position, String) {
+pub(super) fn chevron_before(stage: &Stage, needle: &str) -> (Position, String) {
     let row = row_of(stage, needle);
     let cells = stage.shell.shown_row(row);
     let mut text = String::new();
@@ -135,7 +135,7 @@ fn fold(stage: &mut Stage, needle: &str) -> ([Vec<i32>; 4], [String; 4]) {
 
 /// How a fold chevron shown as `first` is drawn: sketched where the grid
 /// draws `▸`, Carbon's where it hands the front end the fold icons.
-fn face(first: &str) -> ChevronFace {
+pub(super) fn face(first: &str) -> ChevronFace {
     if first == "▸" || first == "▾" {
         ChevronFace::Sketched
     } else {
@@ -144,12 +144,12 @@ fn face(first: &str) -> ChevronFace {
 }
 
 /// A chevron of `face` turned `degrees` toward pointing down.
-fn turned(face: ChevronFace, degrees: f32) -> String {
+pub(super) fn turned(face: ChevronFace, degrees: f32) -> String {
     chevron_in(face, degrees).to_string()
 }
 
 /// A chevron of `face` at rest, open or folded.
-fn rest(face: ChevronFace, open: bool) -> String {
+pub(super) fn rest(face: ChevronFace, open: bool) -> String {
     match (face, open) {
         (ChevronFace::Sketched, true) => "▾".to_string(),
         (ChevronFace::Sketched, false) => "▸".to_string(),

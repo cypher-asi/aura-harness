@@ -10,6 +10,7 @@ use ratatui::style::{Color as TermColor, Style};
 mod caret;
 mod content;
 mod icon_column;
+mod popup_corner;
 mod prose;
 mod selection;
 

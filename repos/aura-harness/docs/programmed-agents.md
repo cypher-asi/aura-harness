@@ -106,7 +106,9 @@ back; a queue without a cloud runner runs on this computer.
   and Stop while it may be stopped.
 - **MEMBERS**: each channel lists, after its agents, its repo's merge
   runner and the supervisor, coded as their instances (`MRU1`, `SUP1`).
-  The runner's row opens its runner panel, the supervisor's its panel.
+  A runner on its cloud machine has the cloud in the cloud column, as a
+  cloud agent does, lit while merges run. The runner's row opens its
+  runner panel, the supervisor's its panel.
 - **HOST**: the MERGE QUEUE RUNNER rows stay, for the machine and its
   costs, each named by its instance's code (`MRU1 aura-harness`).
 

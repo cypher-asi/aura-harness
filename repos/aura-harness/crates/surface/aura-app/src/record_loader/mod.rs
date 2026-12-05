@@ -54,6 +54,7 @@ mod failed_call;
 mod format;
 mod history;
 mod lists;
+mod plan_progress;
 mod policy;
 mod spawned;
 mod summary;
@@ -63,6 +64,7 @@ pub(crate) use failed_call::*;
 pub use format::*;
 pub use history::*;
 pub use lists::*;
+pub use plan_progress::*;
 pub use policy::*;
 pub use summary::*;
 

@@ -6,6 +6,7 @@ mod chat;
 mod columns;
 mod history;
 mod lists;
+mod plan_progress;
 mod summaries;
 mod support;
 

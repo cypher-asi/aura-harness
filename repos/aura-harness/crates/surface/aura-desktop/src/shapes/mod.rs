@@ -20,6 +20,7 @@ mod cells;
 pub(crate) mod icon;
 mod outline;
 mod pen;
+mod popup;
 mod sketch;
 
 use crate::geom::Rectangle;
@@ -27,11 +28,13 @@ use crate::scene::Quad;
 use crate::text::{Atlas, ShapeKey};
 use aura_ui::icon::Icon;
 use aura_ui::popup::PopupEdge;
-use cells::{bars, block, box_edges, double, lines, octant, octant_bits, popup_edge};
+use cells::{bars, block, box_edges, double, lines, octant, octant_bits};
+use popup::popup_edge;
 use sketch::sketch;
 
 pub use outline::Outline;
 pub use pen::stamp;
+pub use popup::{popup_corner, popup_corner_fill};
 pub use tiny_skia::{LineCap, LineJoin};
 
 /// Draw `c` into `cell`; `false` when it isn't one of the built-in shapes
@@ -47,7 +50,7 @@ pub fn draw(
         return true;
     }
     if let Some(edge) = PopupEdge::from_char(c) {
-        popup_edge(out, edge, cell, color);
+        popup_edge(out, atlas, (edge, c), cell, color);
         return true;
     }
     if let Some(edges) = box_edges(c) {
