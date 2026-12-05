@@ -34,9 +34,11 @@
 //! with its branch, else after the items.
 //!
 //! Mouse: a left press on the header row folds or opens the drawer, one
-//! on the history row its history, one on an item opens the agent it was
-//! given to (nothing for an item given to no agent), one on a merge the
-//! merge runner's panel at its run. The drawer has no
+//! on the history row its history. A press on the drawer's rows starts
+//! selecting their text (`app::dock_selection`): dragged, the text is
+//! copied when the button comes up; let go where it went down, on an item
+//! it opens the agent it was given to (nothing for an item given to no
+//! agent), on a merge the merge runner's panel at its run. The drawer has no
 //! highlight, so no key opens an item and the wheel moves none. A pointer move over the header
 //! lights its toggle and is never used up, so the rest of the screen
 //! still sees where the pointer went.
@@ -97,6 +99,9 @@ pub(crate) struct TodoDrawer {
     /// Each item's and merge's rows in the last frame, with what a click
     /// on them opens
     item_hits: Vec<(Rect, TodoHit)>,
+    /// Its rows inside its borders in the last frame, which a drag
+    /// selects text in
+    body: Option<Rect>,
     /// Where the header's `+N more` was drawn in the last frame
     more_row: Option<Rect>,
     /// Whether the pointer is on `+N more`
@@ -422,10 +427,12 @@ impl App {
                 self.todo_drawer.header_hovered = true;
                 true
             }
-            MouseEventKind::Down(MouseButton::Left) => self.click_todo_item(column, row),
+            MouseEventKind::Down(MouseButton::Left) => self.press_todo_body(column, row),
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
                 if super::contains(self.todo_drawer.scroll_rows, column, row) =>
             {
+                // The selection would sit on rows scrolled under it.
+                self.clear_docked_selection();
                 let scroll = &mut self.todo_drawer.history_scroll;
                 *scroll = if kind == MouseEventKind::ScrollUp {
                     scroll.saturating_sub(1)
@@ -441,35 +448,10 @@ impl App {
             _ => false,
         }
     }
-
-    /// A left press on an item opens the agent it was given to, one on a
-    /// merge the merge runner's panel at its run. An item given to no
-    /// agent, or to one not listed, opens nothing, but the press is still
-    /// the drawer's.
-    fn click_todo_item(&mut self, column: u16, row: u16) -> bool {
-        let Some(hit) = self
-            .todo_drawer
-            .item_hits
-            .iter()
-            .find(|(area, _)| super::contains(Some(*area), column, row))
-            .map(|(_, hit)| hit.clone())
-        else {
-            return false;
-        };
-        self.clear_selection();
-        match hit {
-            TodoHit::Item(assignee) => {
-                if let Some((id, name)) = assignee.as_deref().and_then(|a| self.assignee_agent(a)) {
-                    self.open_assigned_agent(&id, &name);
-                }
-            }
-            TodoHit::Merge(entry_id) => self.open_merge_runner_at(&entry_id),
-        }
-        true
-    }
 }
 
 mod assignee;
 mod maximize;
 mod merges;
 mod paging;
+mod press;

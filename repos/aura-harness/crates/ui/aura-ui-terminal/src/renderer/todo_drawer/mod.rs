@@ -140,12 +140,14 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     if !app.todo_drawer_shown() || area.height < BORDER_ROWS + 1 || area.width < 6 {
         forget_rows(app);
         app.set_todo_drawer_header(None);
+        app.set_todo_drawer_body(None);
         app.note_todo_drawer_height(0);
         return;
     }
     app.note_todo_drawer_height(area.height);
     let block = stacked_block(theme);
     let inner = block.inner(area);
+    app.set_todo_drawer_body(Some(inner));
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     join_divider(frame, area, theme);
@@ -168,11 +170,14 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     if app.todo_drawer_folded() || measure.pitch.lines_in(room) == 0 {
         forget_rows(app);
         app.note_todo_more(None);
+        app.highlight_docked_selection(frame.buffer_mut(), inner, theme);
         dock(frame, app, (area, inner), Lines::default());
         return;
     }
     let lines = draw_rows(frame, app, (header, inner.bottom(), room), theme);
     app.note_todo_more(more);
+    // Before the band copies the rows, so it holds the selection too.
+    app.highlight_docked_selection(frame.buffer_mut(), inner, theme);
     dock(frame, app, (area, inner), lines);
 }
 

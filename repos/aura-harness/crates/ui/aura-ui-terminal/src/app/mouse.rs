@@ -142,6 +142,7 @@ impl App {
             || self.plan_bar_mouse(mouse.kind, column, row)
             || self.todo_drawer_mouse(mouse.kind, column, row)
             || self.bench_panel_mouse(mouse.kind, column, row)
+            || self.status_line_mouse(mouse.kind, column, row)
         {
             self.hover = None;
             return true;
@@ -193,28 +194,6 @@ impl App {
             self.finish_selection(mouse.column, mouse.row);
         }
         self.hover = self.hover_target(mouse.column, mouse.row);
-    }
-
-    /// End the selection at the pointer: copy it, or treat an empty one
-    /// as a click on a link or an activity row. A link opens on release
-    /// rather than press, so a drag that starts on one selects its text.
-    fn finish_selection(&mut self, column: u16, row: u16) {
-        if let Some(selection) = self.select.selection.as_mut() {
-            selection.extend_to(Position::new(column, row));
-        }
-        if self
-            .select
-            .selection
-            .as_ref()
-            .is_some_and(|s| !s.is_empty())
-        {
-            self.select.copy_requested = true;
-        } else {
-            self.select.selection = None;
-            if self.detail.view.is_none() && !self.open_link_at(column, row) {
-                self.toggle_activity_at(column, row);
-            }
-        }
     }
 
     /// A left press on the input box clears the selection; keys go to the
