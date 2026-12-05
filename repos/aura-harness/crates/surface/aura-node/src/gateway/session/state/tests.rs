@@ -1,4 +1,4 @@
-use super::context_window_for_model;
+use super::{context_window_for_model, NODE_TOOL_RUN};
 
 #[test]
 fn context_window_reexport_resolves_via_engine() {
@@ -8,4 +8,17 @@ fn context_window_reexport_resolves_via_engine() {
     // breaks loudly here.
     assert_eq!(context_window_for_model("claude-opus-4-7"), 1_000_000);
     assert_eq!(context_window_for_model("unknown-model-xyz"), 200_000);
+}
+
+#[test]
+fn a_ship_ends_before_the_nodes_tool_call_is_dropped() {
+    let margin = std::time::Duration::from_secs(30);
+    assert!(aura_exec_tools::git_tool::SHIP_BUDGET + margin <= NODE_TOOL_RUN);
+}
+
+#[test]
+fn a_sessions_tool_calls_get_the_nodes_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let session = crate::gateway::session::Session::new(directory.path().to_path_buf());
+    assert_eq!(session.agent_loop_config().per_tool_timeout, NODE_TOOL_RUN);
 }
