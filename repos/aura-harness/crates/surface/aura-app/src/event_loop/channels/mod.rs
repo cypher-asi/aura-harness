@@ -64,6 +64,7 @@ use tracing::{info, warn};
 
 mod chat;
 mod create;
+mod git_files;
 mod handlers;
 mod join;
 mod leads;
