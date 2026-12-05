@@ -9,15 +9,16 @@ pub enum SidePanelTab {
     /// The open channel's members: its coordinator and the agents it
     /// spawned. Listed only while a channel is open, first.
     ChannelMembers,
-    /// The open channel's description, coordinator and project.
-    /// Listed only while a channel is open.
+    /// The open channel's description, coordinator, project and branch.
+    /// Listed only while a channel is open, after TASKS.
     ChannelInfo,
     /// The merges of the open channel's merge queue, newest first.
-    /// Listed only while a channel is open, after INFO.
+    /// Listed only while a channel is open, right after MEMBERS.
     ChannelQueue,
-    /// Every message the user posted in the open channel, newest first;
-    /// each one jumps the chat to it. Listed only while a channel is
-    /// open, last, after TASKS.
+    /// What happened in the open channel, newest first: every message
+    /// the user posted, each one a jump back to it in the chat, and the
+    /// merges that landed. Listed only while a channel is open, last,
+    /// after INFO.
     ChannelHistory,
     /// File tree of the active agent's workspace: the FILES tab.
     #[default]
@@ -38,8 +39,8 @@ pub enum SidePanelTab {
     Trace,
     /// Work agents did or are doing, grouped under the plans they work
     /// on, each plan with its todos and each task with what is done and
-    /// left. Listed in a channel too, last, where it lists the whole
-    /// project's work.
+    /// left. Listed in a channel too, after QUEUE, where it lists the
+    /// whole project's work.
     Tasks,
 }
 
@@ -65,14 +66,15 @@ impl SidePanelTab {
     /// channel is open, from left to right.
     pub const LEAD_ICONS: [Self; 1] = [Self::Processes];
 
-    /// The tabs listed while a channel is open: the channel's own, then
-    /// TASKS, then the user's messages, and none of the agent app's
-    /// others.
+    /// The tabs listed while a channel is open, in the order the bar
+    /// draws them: who is in it, what lands, what is being done, what it
+    /// is, then what happened. TASKS is the agent app's tab too; none of
+    /// its others is listed.
     const IN_CHANNEL: [Self; 5] = [
         Self::ChannelMembers,
-        Self::ChannelInfo,
         Self::ChannelQueue,
         Self::Tasks,
+        Self::ChannelInfo,
         Self::ChannelHistory,
     ];
 

@@ -115,21 +115,24 @@ pub(super) fn sent(rx: &mut tokio::sync::mpsc::Receiver<UiEvent>) -> Vec<UiEvent
 }
 
 #[test]
-fn test_an_open_channel_lists_queue_right_after_info() {
+fn test_an_open_channel_lists_members_queue_tasks_info_history() {
     let mut app = channels_app();
     app.open_channel_by_id("c1");
     let rows = render_rows(&mut app, 140);
     // Five tabs: at this width MEMBERS and HISTORY take their short labels.
     let (bar, widths) = header_bar(&rows, "MBR");
     let row = &rows[bar];
-    let members = char_column(row, "MBR");
-    let info = char_column(row, "INFO");
-    let queue = char_column(row, "QUEUE");
-    assert!(members < info && info < queue, "{row}");
-    // QUEUE is the cell right after INFO's: only a divider between them.
-    let between: String = row.chars().skip(info + 4).take(queue - info - 4).collect();
+    let columns = ["MBR", "QUEUE", "TASKS", "INFO", "HIS"].map(|tab| char_column(row, tab));
+    assert!(columns.windows(2).all(|pair| pair[0] < pair[1]), "{row}");
+    // QUEUE is the cell right after MEMBERS': only a divider between them.
+    let (members, queue) = (columns[0], columns[1]);
+    let between: String = row
+        .chars()
+        .skip(members + 3)
+        .take(queue - members - 3)
+        .collect();
     assert_eq!(between.trim(), "│", "{row}");
-    assert!(widths.len() >= 3, "{widths:?}");
+    assert_eq!(widths.len(), 5, "{widths:?}");
 }
 
 #[test]

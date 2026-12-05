@@ -68,7 +68,7 @@
 //! work on or whose todos they do. The plan being worked on is always
 //! listed.
 //!
-//! While a channel is open TASKS is the channel's last tab, after QUEUE,
+//! While a channel is open TASKS is the channel's third tab, after QUEUE,
 //! and lists every plan and task in the channel's folder, whatever the
 //! side panel's scope.
 

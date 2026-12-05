@@ -1,4 +1,4 @@
-//! The channel's TASKS tab, its last, after QUEUE: every plan and task in
+//! The channel's TASKS tab, its third, after QUEUE: every plan and task in
 //! the channel's folder.
 
 use super::channel_member_chat::{app_in_channel_with_events, switch_request};
