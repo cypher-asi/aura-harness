@@ -1,5 +1,7 @@
-use super::frame::{changed_runs, encode};
-use super::{Offscreen, INSTANCE};
+mod encoding;
+mod zoom;
+
+use super::Offscreen;
 use crate::chrome::Chrome;
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::{Metrics, Palette};
@@ -20,6 +22,12 @@ const CLOSE: u8 = 1;
 
 /// Check the GPU paints `scene` as the CPU does.
 fn same(gpu: &mut Offscreen, scene: &Scene, atlas: &mut Atlas, what: &str) {
+    same_within(gpu, scene, atlas, what, CLOSE);
+}
+
+/// Check the GPU paints `scene` as the CPU does, each channel at most
+/// `close` levels apart.
+fn same_within(gpu: &mut Offscreen, scene: &Scene, atlas: &mut Atlas, what: &str, close: u8) {
     let mut cpu = Vec::new();
     raster::paint(scene, atlas, &mut cpu);
     let drawn = gpu.read(scene, atlas);
@@ -29,7 +37,7 @@ fn same(gpu: &mut Offscreen, scene: &Scene, atlas: &mut Atlas, what: &str) {
     let worst = pixels().filter_map(gap).max().unwrap_or(0);
     // A software rasterizer blends in eight bits, and stacked
     // translucent quads can add up to one level more.
-    let close = CLOSE + u8::from(gpu.is_software());
+    let close = close + u8::from(gpu.is_software());
     let apart = pixels().filter(|pair| gap(*pair) > Some(close)).count();
     let off = pixels().filter(|pair| gap(*pair) > Some(0)).count();
     println!(
@@ -423,66 +431,4 @@ fn the_gpu_paints_the_grid_at_every_zoom() {
         512,
         "one size's glyphs fit the first atlas"
     );
-}
-
-#[test]
-fn a_quad_is_encoded_as_the_shader_reads_it() {
-    let quad = Quad {
-        x: -3,
-        y: 7,
-        w: 20,
-        h: 18,
-        color: [1, 2, 3, 4],
-        fill: Fill::Mask,
-        u: 512,
-        v: 96,
-        radius: 0,
-        motion: Motion::Still,
-    };
-    let mut bytes = Vec::new();
-    encode(&mut bytes, &quad);
-    encode(&mut bytes, &quad.lowered(1));
-    assert_eq!(bytes.len(), 2 * INSTANCE);
-    let word =
-        |at: usize| u32::from_ne_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-    assert_eq!(word(0), (-3i32).cast_unsigned());
-    assert_eq!([word(4), word(8), word(12)], [7, 20, 18]);
-    assert_eq!([word(16), word(20)], [512, 96]);
-    assert_eq!(&bytes[24..28], &[1, 2, 3, 4]);
-    assert_eq!(word(28), 1);
-    assert_eq!(word(INSTANCE + 4), 8, "the next quad, one row lower");
-}
-
-#[test]
-fn only_the_quads_that_changed_go_up() {
-    let at = |quad: usize| quad * INSTANCE;
-    let frame = |quads: usize, changed: &[usize]| -> Vec<u8> {
-        (0..quads)
-            .flat_map(|quad| [u8::from(changed.contains(&quad)); INSTANCE])
-            .collect()
-    };
-    let last = frame(100, &[]);
-    let mut runs = Vec::new();
-    changed_runs(&last, &last, &mut runs);
-    assert!(runs.is_empty(), "a frame like the last uploads nothing");
-
-    changed_runs(&last, &frame(100, &[3, 5, 60]), &mut runs);
-    assert_eq!(
-        runs,
-        [at(3)..at(6), at(60)..at(61)],
-        "changes close together go up as one"
-    );
-    changed_runs(&last, &frame(104, &[60]), &mut runs);
-    assert_eq!(
-        runs,
-        [at(60)..at(61), at(100)..at(104)],
-        "and quads past the last frame's"
-    );
-
-    let everywhere: Vec<usize> = (0..1000).step_by(20).collect();
-    changed_runs(&frame(1000, &[]), &frame(1000, &everywhere), &mut runs);
-    let [run] = runs.as_slice() else {
-        panic!("changes all over go up as one: {runs:?}");
-    };
-    assert_eq!(*run, at(0)..at(981));
 }

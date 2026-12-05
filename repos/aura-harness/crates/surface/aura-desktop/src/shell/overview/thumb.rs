@@ -234,6 +234,7 @@ mod tests {
             background: BG,
             quads,
             picture: None,
+            zooms: Default::default(),
         }
     }
 

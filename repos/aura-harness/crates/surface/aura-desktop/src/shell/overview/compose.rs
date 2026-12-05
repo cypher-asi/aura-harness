@@ -1,8 +1,14 @@
 //! The overview's frame, back to front: while it opens or closes, the
-//! desktop in front as last painted under a backdrop fading in; then a
-//! thumbnail (or a numbered placeholder until there is one) per
-//! desktop with its number under it, the `+` card, the accent outline
-//! on the desktop in front, and the tab bar on top.
+//! desktop in front as last painted, scaled from the whole area down to
+//! its slot (zoom 0), and the row scaled with it so the slot it shrinks
+//! into is where the desktop is (zoom 1); at rest a thumbnail (or a
+//! numbered placeholder until there is one) per desktop with its number
+//! under it, and the `+` card. Then, never scaled, the accent outline on
+//! the desktop in front and the tab bar on top.
+//!
+//! The zooms are numbers of the scene ([`Zoom`]), not quads: a frame of
+//! the motion copies the live desktop's quads as they are, and the GPU
+//! scales them.
 
 // Pixel positions become quad corners and alphas.
 #![allow(
@@ -16,7 +22,7 @@ use super::layout::{Row, Spot};
 use super::Overview;
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::{Metrics, Palette};
-use crate::scene::{fill, fill_round, Layers, Scene};
+use crate::scene::{fill, fill_round, Layers, Quad, Scene, Zoom};
 use crate::shapes::icon::{boxed_size, icon_in, line_width};
 use crate::tab_bar::{self, quads::outline, Bar};
 use crate::text::{self, Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
@@ -39,10 +45,19 @@ struct Look<'a> {
     at: f32,
 }
 
+impl Look<'_> {
+    /// Whether the desktops are drawn scaled: while opening or closing.
+    fn zoomed(&self) -> bool {
+        self.open < 1.0
+    }
+}
+
 impl Shell {
     /// Draw the overview's frame at `now` into its scene.
     pub(super) fn compose_overview(&mut self, now: Instant) {
-        let ids: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+        let mut ids = std::mem::take(&mut self.overview.ids);
+        ids.clear();
+        ids.extend(self.tabs.iter().map(|tab| tab.id));
         let look = Look {
             metrics: self.metrics,
             palette: self.palette,
@@ -54,6 +69,7 @@ impl Shell {
         };
         let (overview, bar, live) = (&mut self.overview, &self.bar, self.painter.scene());
         let started_over = text::with(|text| overview.draw(&look, live, bar, text));
+        self.overview.ids = ids;
         // The frame in front points at glyphs the atlas no longer has.
         self.dirty |= started_over;
     }
@@ -65,62 +81,98 @@ impl Overview {
     /// as the thumbnails went in.
     fn draw(&mut self, look: &Look<'_>, live: &Scene, bar: &Bar, text: &mut TextSystem) -> bool {
         let started_over = self.thumbs.upload(text.atlas_mut(), self.row.thumb);
-        let mut out = Layers::default();
-        let backdrop = backdrop(look.palette);
-        let scene = &mut self.scene;
-        scene.begin(live.width, live.height, rgba(backdrop));
-        let fading = look.open < 1.0;
-        if fading {
-            scene.background = live.background;
-            scene.picture.clone_from(&live.picture);
-            scene.quads.extend_from_slice(&live.quads);
-            let mut veil = backdrop;
-            veil.a = look.open;
-            let area = look.area;
-            fill(
-                &mut scene.quads,
-                area.x,
-                area.y,
-                area.width,
-                area.height,
-                veil,
-            );
+        let mut row = std::mem::take(&mut self.row_layers);
+        let mut top = std::mem::take(&mut self.top_layers);
+        row.clear();
+        top.clear();
+        self.scene
+            .begin(live.width, live.height, rgba(backdrop(look.palette)));
+        let zoom = self.zoom_of(look);
+        if let Some(to) = zoom {
+            self.live_zoom(look.area, to, live);
         }
-        self.thumbnails(&mut out, look, text);
+        self.thumbnails(&mut row, look, text);
         new_card(
-            &mut out,
+            &mut row,
             &self.row,
             self.hover == Some(Spot::New),
             look,
             text,
         );
-        self.outlines(&mut out, look);
+        // At rest every quad is in one list, as it always was.
+        let over_row = if zoom.is_some() { &mut top } else { &mut row };
+        self.outlines(over_row, look);
         // The tab bar, on the page as ever, over the live frame's.
         let bar_height = tab_bar::height(&look.metrics);
         fill(
-            &mut out.under,
+            &mut over_row.under,
             0.0,
             0.0,
             live.width as f32,
             bar_height,
             look.palette.bg,
         );
-        bar.quads(text, &mut out);
+        bar.quads(text, over_row);
+        let row_zoom = zoom.zip(self.anchor(look));
         let scene = &mut self.scene;
-        scene.quads.extend_from_slice(&out.under);
-        scene.quads.extend_from_slice(&out.over);
+        let first = scene.quads.len();
+        scene.quads.extend_from_slice(&row.under);
+        scene.quads.extend_from_slice(&row.over);
+        if let Some((to, anchor)) = row_zoom {
+            let run = first..scene.quads.len();
+            scene.zooms[1] = Some(Zoom::new(run, anchor, to, look.area));
+        }
+        scene.quads.extend_from_slice(&top.under);
+        scene.quads.extend_from_slice(&top.over);
+        (self.row_layers, self.top_layers) = (row, top);
         started_over
     }
 
-    /// A thumbnail per desktop, or its placeholder, and its number.
+    /// The front desktop's slot at the outline's place in the row.
+    fn anchor(&self, look: &Look<'_>) -> Option<Rectangle> {
+        let first = self.row.slots.first()?;
+        Some(Rectangle {
+            x: first.x + look.at * self.row.pitch,
+            ..*first
+        })
+    }
+
+    /// While opening or closing, where the desktop in front is drawn:
+    /// `open` of the way from the whole area to its slot, on fractions
+    /// of a pixel so it moves smoothly.
+    fn zoom_of(&self, look: &Look<'_>) -> Option<Rectangle> {
+        let anchor = self.anchor(look)?;
+        look.zoomed()
+            .then(|| mix_rect(look.area, anchor, look.open.clamp(0.0, 1.0)))
+    }
+
+    /// The desktop in front as last painted, its page and its quads,
+    /// drawn from `area` into `to` and cut to it.
+    fn live_zoom(&mut self, area: Rectangle, to: Rectangle, live: &Scene) {
+        let scene = &mut self.scene;
+        scene.picture.clone_from(&live.picture);
+        let first = scene.quads.len();
+        let (width, height) = (live.width as f32, live.height as f32);
+        // The page is the live frame's clear color, not a quad.
+        scene
+            .quads
+            .extend(Quad::solid(0.0, 0.0, width, height, live.background));
+        scene.quads.extend_from_slice(&live.quads);
+        scene.zooms[0] = Some(Zoom::new(first..scene.quads.len(), area, to, to));
+    }
+
+    /// A thumbnail per desktop, or its placeholder, and its number. While
+    /// zoomed the desktop in front is the live one instead.
     fn thumbnails(&self, out: &mut Layers, look: &Look<'_>, text: &mut TextSystem) {
         let alpha = (look.open * 255.0).round() as u8;
         let generation = text.atlas().generation();
         for (index, (slot, id)) in self.row.slots.iter().zip(look.ids).enumerate() {
-            let at = (slot.x.round() as i32, slot.y.round() as i32);
-            match self.thumbs.quad(*id, self.row.thumb, at, alpha, generation) {
-                Some(quad) => out.under.push(quad),
-                None => placeholder(out, *slot, (index, look), text),
+            if !(look.zoomed() && index == look.front) {
+                let at = (slot.x.round() as i32, slot.y.round() as i32);
+                match self.thumbs.quad(*id, self.row.thumb, at, alpha, generation) {
+                    Some(quad) => out.under.push(quad),
+                    None => placeholder(out, *slot, (index, look), text),
+                }
             }
             number(out, *slot, &self.row, (index, look), text);
         }
@@ -142,12 +194,8 @@ impl Overview {
                 );
             }
         }
-        let Some(first) = self.row.slots.first() else {
+        let Some(slot) = self.anchor(look) else {
             return;
-        };
-        let slot = Rectangle {
-            x: first.x + look.at * self.row.pitch,
-            ..*first
         };
         let target = grow(slot, ring + line);
         let rect = mix_rect(look.area, target, look.open);
@@ -179,12 +227,13 @@ fn placeholder(
         faded(palette.bg, look.open),
         ICON_BUTTON_RADIUS,
     );
-    let label = (index + 1).to_string();
+    let mut digits = [0; 20];
+    let label = decimal(index + 1, &mut digits);
     let size = (tab_bar::label_size(&look.metrics) * 2.0).round();
     write(
         out,
         text,
-        (&label, size),
+        (label, size),
         Point::new(slot.center_x(), slot.center_y()),
         faded(palette.muted, look.open),
     );
@@ -205,13 +254,14 @@ fn number(
     } else {
         palette.muted
     };
-    let label = (index + 1).to_string();
+    let mut digits = [0; 20];
+    let label = decimal(index + 1, &mut digits);
     let at = Point::new(
         slot.center_x(),
         slot.y + slot.height + row.label / 2.0 + 2.0,
     );
     let size = tab_bar::label_size(&look.metrics);
-    write(out, text, (&label, size), at, faded(ink, look.open));
+    write(out, text, (label, size), at, faded(ink, look.open));
 }
 
 /// The `+` card that adds a desktop, lit while the pointer is over it.
@@ -297,5 +347,35 @@ fn snap(rect: Rectangle) -> Rectangle {
         y: top,
         width: (rect.x + rect.width).round() - left,
         height: (rect.y + rect.height).round() - top,
+    }
+}
+
+/// `n` in decimal, written into the end of `digits`, which a `usize`
+/// always fits.
+fn decimal(n: usize, digits: &mut [u8; 20]) -> &str {
+    let mut at = digits.len();
+    let mut left = n;
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (left % 10) as u8;
+        left /= 10;
+        if left == 0 {
+            break;
+        }
+    }
+    std::str::from_utf8(&digits[at..]).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decimal;
+
+    #[test]
+    fn numbers_are_written_in_decimal_without_allocating() {
+        let mut digits = [0; 20];
+        assert_eq!(decimal(0, &mut digits), "0");
+        assert_eq!(decimal(7, &mut digits), "7");
+        assert_eq!(decimal(10, &mut digits), "10");
+        assert_eq!(decimal(usize::MAX, &mut digits), usize::MAX.to_string());
     }
 }

@@ -13,9 +13,11 @@
 //!   overview left open; the outline glides to the new one. A click on a
 //!   thumbnail (or a digit) switches and closes.
 //! - Opening, closing and the glide are the design system's
-//!   [`FoldMotion`]: 150 ms, eased out. Opening fades a backdrop and the
-//!   thumbnails in over the live desktop while the accent outline shrinks
-//!   from the whole desktop to its slot, which is the zoom.
+//!   [`FoldMotion`]: 150 ms, eased out. Opening scales the live desktop
+//!   down from the whole area into its slot while the row of the others
+//!   scales in around it and fades in, which is the zoom; closing scales
+//!   the desktop picked back up. Turning round midway goes back from
+//!   where it got to.
 //!
 //! It is cheap because nothing is drawn at full size per frame. Each
 //! thumbnail is a small picture kept in the atlas ([`cache`]), shrunk
@@ -25,7 +27,10 @@
 //! painted offscreen ([`shot`]), one a frame, once the overview has
 //! opened, and again only when its UI changed, at most every
 //! [`BACK_EVERY`]. A frame of the open overview is the backdrop, a quad
-//! per thumbnail, the outlines, labels and the tab bar.
+//! per thumbnail, the outlines, labels and the tab bar. A frame of the
+//! zoom is the live desktop's quads as painted and the row's, scaled by
+//! the GPU from two [`Zoom`](crate::scene::Zoom)s of the scene
+//! ([`compose`]): no quad is laid out, shaped or shrunk for it.
 
 mod cache;
 mod compose;
@@ -39,7 +44,7 @@ mod tests;
 
 use super::Shell;
 use crate::geom::{Point, Rectangle, Size};
-use crate::scene::Scene;
+use crate::scene::{Layers, Scene};
 use aura_ui::design::FoldMotion;
 use layout::{Row, Spot};
 use std::time::{Duration, Instant};
@@ -113,6 +118,12 @@ pub struct Overview {
     thumbs: cache::Thumbs,
     shot: shot::Shot,
     scene: Scene,
+    /// The desktops' ids, gathered again each frame into the same room
+    ids: Vec<u64>,
+    /// The row's quads and those over it, built each frame into the
+    /// same room
+    row_layers: Layers,
+    top_layers: Layers,
     /// Whether the overview wants a frame though the window is not
     /// dirty: it moves, or a thumbnail is due
     pub(super) moving: bool,
@@ -163,11 +174,15 @@ impl Shell {
         }
     }
 
-    /// Zoom out to every desktop.
+    /// Zoom out to every desktop; back out from where it got to when it
+    /// was closing.
     pub(super) fn open_overview(&mut self, now: Instant) {
         let front = self.tabs.front_index();
         let overview = &mut self.overview;
-        overview.phase = Phase::Opening(FoldMotion::starting(now));
+        overview.phase = match overview.phase {
+            Phase::Closing(motion) => Phase::Opening(motion.reversed(now)),
+            _ => Phase::Opening(FoldMotion::starting(now)),
+        };
         #[allow(clippy::cast_precision_loss)]
         let from = front as f32;
         overview.glide = Glide {
@@ -182,10 +197,14 @@ impl Shell {
         self.dirty = true;
     }
 
-    /// Zoom back in to the desktop in front.
+    /// Zoom back in to the desktop in front; back in from where it got
+    /// to when it was opening.
     pub(super) fn close_overview(&mut self, now: Instant) {
         if self.overview.is_open() {
-            self.overview.phase = Phase::Closing(FoldMotion::starting(now));
+            self.overview.phase = match self.overview.phase {
+                Phase::Opening(motion) => Phase::Closing(motion.reversed(now)),
+                _ => Phase::Closing(FoldMotion::starting(now)),
+            };
             self.overview.press = None;
             self.overview.hover = None;
             self.overview.moving = true;
@@ -215,24 +234,31 @@ impl Shell {
 
     /// Glide the outline to the tab in front when it changed, however it
     /// was brought forward: here, from the tab bar or by a shortcut.
+    /// While closing it moves there at once, so the desktop picked grows
+    /// out of its own slot.
     fn follow_front(&mut self, now: Instant) {
         let front = self.tabs.front_index();
+        let closing = matches!(self.overview.phase, Phase::Closing(_));
         let glide = &mut self.overview.glide;
         if glide.to != front {
+            #[allow(clippy::cast_precision_loss)]
+            let from = if closing { front as f32 } else { glide.at(now) };
             *glide = Glide {
-                from: glide.at(now),
+                from,
                 to: front,
-                motion: Some(FoldMotion::starting(now)),
+                motion: (!closing).then(|| FoldMotion::starting(now)),
             };
         }
     }
 
-    /// The row for the window as it is, scrolled to the outline.
+    /// The row for the window as it is, scrolled to the outline; laid
+    /// out again only when that changed.
     fn lay_out_overview(&mut self, now: Instant) {
         let area = self.overview_area();
         let label = (crate::tab_bar::box_height(&self.metrics) * 1.2).round();
         let at = self.overview.glide.at(now);
-        self.overview.row = Row::of(area, self.tabs.iter().count(), at, label);
+        let count = self.tabs.iter().count();
+        self.overview.row.lay_out(area, count, at, label);
     }
 
     /// The part of the window under the tab bar, where the row is.
@@ -246,8 +272,11 @@ impl Shell {
     /// painted when that was `repainted` and it is due, and one behind
     /// it once the overview is open.
     fn take_thumbnails(&mut self, now: Instant, repainted: bool) {
-        let ids: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+        let mut ids = std::mem::take(&mut self.overview.ids);
+        ids.clear();
+        ids.extend(self.tabs.iter().map(|tab| tab.id));
         self.overview.thumbs.retain(&ids);
+        self.overview.ids = ids;
         let size = self.overview.row.thumb;
         let crop = self.overview_crop();
         let front = self.tabs.front().id;

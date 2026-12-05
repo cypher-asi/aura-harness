@@ -46,13 +46,30 @@ pub struct Row {
     pub pitch: f32,
     /// Room under the slots, for each desktop's number
     pub label: f32,
+    /// What it was laid out for: the area, the count, the front and the
+    /// label's height
+    laid_for: Option<(Rectangle, usize, f32, f32)>,
 }
 
 impl Row {
     /// The row of `count` desktops in `area`, a `label` tall line under
     /// each, scrolled so the desktop at `front` (fractional while the
     /// highlight glides) is in view when the row is wider than `area`.
+    #[cfg(test)]
     pub fn of(area: Rectangle, count: usize, front: f32, label: f32) -> Self {
+        let mut row = Self::default();
+        row.lay_out(area, count, front, label);
+        row
+    }
+
+    /// Lay the row out as [`Row::of`] does, in the room it has, unless it
+    /// is laid out for these already.
+    pub fn lay_out(&mut self, area: Rectangle, count: usize, front: f32, label: f32) {
+        let key = (area, count, front, label);
+        if self.laid_for == Some(key) {
+            return;
+        }
+        self.laid_for = Some(key);
         let n = count.max(1) as f32;
         let gap = (area.width * GAP_SHARE).max(LEAST_GAP).round();
         let room = (area.width - 2.0 * gap).max(1.0);
@@ -75,15 +92,13 @@ impl Row {
         let top = (area.y + (area.height - height - label) / 2.0).round();
         let slot =
             |x: f32, w: f32| Rectangle::new(Point::new(x.round(), top), Size::new(w, height));
-        Self {
-            slots: (0..count)
-                .map(|index| slot(left + index as f32 * pitch, width))
-                .collect(),
-            new: slot(left + n * pitch, new_width),
-            thumb: (width as u32, height as u32),
-            pitch,
-            label,
-        }
+        self.slots.clear();
+        self.slots
+            .extend((0..count).map(|index| slot(left + index as f32 * pitch, width)));
+        self.new = slot(left + n * pitch, new_width);
+        self.thumb = (width as u32, height as u32);
+        self.pitch = pitch;
+        self.label = label;
     }
 
     /// What `at` is over: a desktop's thumbnail or its number under it,
@@ -174,5 +189,19 @@ mod tests {
 
     fn end_y(rect: Rectangle) -> f32 {
         rect.y + rect.height
+    }
+
+    #[test]
+    fn laying_out_again_keeps_the_room_and_follows_what_changed() {
+        let area = area(1000.0, 700.0);
+        let mut row = Row::of(area, 12, 0.0, 20.0);
+        let room = row.slots.as_ptr();
+        row.lay_out(area, 12, 0.0, 20.0);
+        assert_eq!(row, Row::of(area, 12, 0.0, 20.0), "the same for the same");
+        row.lay_out(area, 12, 6.0, 20.0);
+        assert_eq!(row, Row::of(area, 12, 6.0, 20.0), "scrolled with the front");
+        row.lay_out(area, 3, 1.0, 20.0);
+        assert_eq!(row, Row::of(area, 3, 1.0, 20.0), "fewer desktops");
+        assert_eq!(row.slots.as_ptr(), room, "in the same room");
     }
 }

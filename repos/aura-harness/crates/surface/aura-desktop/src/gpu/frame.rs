@@ -2,8 +2,8 @@
 //! and one pass draws them.
 
 use super::setup::instance_buffer;
-use super::{Renderer, Texture, INSTANCE};
-use crate::scene::{Fill, Quad, Scene};
+use super::{Renderer, Texture, FRAME_BYTES, FRAME_HEAD, INSTANCE, ZOOM_BYTES};
+use crate::scene::{Fill, Quad, Scene, Zoom, MOST_ZOOMS};
 use crate::text::AtlasRows;
 use std::ops::Range;
 
@@ -22,7 +22,7 @@ impl Renderer {
         let count = u32::try_from(scene.quads.len()).unwrap_or(u32::MAX);
         self.sync_picture(scene.picture.as_deref());
         let used = self.upload_instances(scene, count);
-        self.upload_frame_size(size);
+        self.upload_frame(size, &scene.zooms);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -55,12 +55,10 @@ impl Renderer {
         used
     }
 
-    #[allow(clippy::cast_precision_loss)] // window sizes
-    fn upload_frame_size(&self, size: (u32, u32)) {
-        let mut frame = [0; 16];
-        frame[..4].copy_from_slice(&(size.0 as f32).to_ne_bytes());
-        frame[4..8].copy_from_slice(&(size.1 as f32).to_ne_bytes());
-        self.queue.write_buffer(&self.frame, 0, &frame);
+    /// The target's size and the scene's zooms, for the vertex shader.
+    fn upload_frame(&self, size: (u32, u32), zooms: &[Option<Zoom>; MOST_ZOOMS]) {
+        self.queue
+            .write_buffer(&self.frame, 0, &frame_uniform(size, zooms));
     }
 
     /// Clear `target` to the background and draw the `count` instances.
@@ -208,6 +206,37 @@ fn write_rows(queue: &wgpu::Queue, kept: &Texture, atlas: &AtlasRows) {
             },
         );
     }
+}
+
+/// The shader's `Frame`: the target's size, then a `Zoom` per zoom,
+/// each its run of instances, scale, offset and clip; a run of none
+/// for a zoom the scene doesn't have.
+#[allow(clippy::cast_precision_loss)] // window sizes
+pub(super) fn frame_uniform(
+    (width, height): (u32, u32),
+    zooms: &[Option<Zoom>; MOST_ZOOMS],
+) -> [u8; FRAME_BYTES] {
+    let mut out = [0; FRAME_BYTES];
+    let mut put = |at: usize, bytes: [u8; 4]| out[at..at + 4].copy_from_slice(&bytes);
+    put(0, (width as f32).to_ne_bytes());
+    put(4, (height as f32).to_ne_bytes());
+    for (index, zoom) in zooms.iter().enumerate() {
+        let Some(zoom) = zoom else {
+            continue;
+        };
+        let at = FRAME_HEAD + index * ZOOM_BYTES;
+        let t = zoom.transform();
+        put(at, zoom.first.to_ne_bytes());
+        put(at + 4, zoom.end.to_ne_bytes());
+        let floats = [t.scale[0], t.scale[1], t.offset[0], t.offset[1]];
+        for (i, value) in floats.into_iter().enumerate() {
+            put(at + 8 + 4 * i, value.to_ne_bytes());
+        }
+        for (i, edge) in t.clip.into_iter().enumerate() {
+            put(at + 32 + 4 * i, edge.to_ne_bytes());
+        }
+    }
+    out
 }
 
 /// `quad` as the shader's `Quad`: its corner, its size, its corner in

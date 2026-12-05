@@ -22,6 +22,13 @@ pub use window::Gpu;
 /// Bytes of one quad in the instance buffer.
 const INSTANCE: usize = 32;
 
+/// Bytes of the shader's `Frame` before its zooms: the target's size.
+const FRAME_HEAD: usize = 16;
+/// Bytes of one `Zoom` of the shader's `Frame`.
+const ZOOM_BYTES: usize = 48;
+/// Bytes of the shader's `Frame` uniform.
+const FRAME_BYTES: usize = FRAME_HEAD + crate::scene::MOST_ZOOMS * ZOOM_BYTES;
+
 /// Quads the instance buffer starts with room for.
 const ROOM: u64 = 4096;
 

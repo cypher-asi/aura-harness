@@ -10,11 +10,12 @@ hit-tested with the rest of the bar in `tab_bar.rs` and
 
 ## What it does
 
-- **Opening.** Press the overview box. Over 150 ms a backdrop fades in
-  over the desktop, the thumbnails fade in, and the accent outline
-  shrinks from the whole desktop to the front desktop's slot. That
-  shrinking outline is the zoom. While the overview is open the box is
-  filled, as the front tab is.
+- **Opening.** Press the overview box. Over 150 ms the desktop shrinks
+  from the whole window into its slot in the row, and the other
+  desktops come in from the sides, shrinking with it and fading in,
+  over the backdrop. That is the zoom. The accent outline shrinks with
+  the desktop. While the overview is open the box is filled, as the
+  front tab is.
 - **The row.** One thumbnail per desktop, in tab order, centred under
   the tab bar, each with its number under it, then a narrower `+` card.
   The desktop in front is outlined in the theme's accent and its number
@@ -38,7 +39,10 @@ hit-tested with the rest of the bar in `tab_bar.rs` and
 - **Leaving.** A click on a thumbnail, or a digit 1 to 9, switches to
   that desktop and closes the overview. Esc, Enter, the box again, or a
   click on the backdrop close it on the desktop in front. Closing runs
-  the opening in reverse.
+  the opening in reverse: the desktop picked grows out of its own slot
+  back to the whole window. Closing while it still opens, or opening
+  while it still closes, turns round from where it got to rather than
+  jumping.
 - **Adding.** The `+` card closes the overview and opens the folder
   picker in the desktop, as `+` in the bar does. The bar's `+` also
   closes the overview first.
@@ -49,10 +53,32 @@ hit-tested with the rest of the bar in `tab_bar.rs` and
 ## How it stays fast
 
 The window draws one list of quads a frame (`scene.rs`), and the GPU
-reads the atlas texel for pixel, never filtered (`quad.wgsl`). A live
-desktop can't just be drawn scaled down. Instead, each thumbnail is a
-small picture kept in the atlas and drawn as one `Fill::Image` quad.
+reads the atlas texel for pixel, never filtered (`quad.wgsl`). At rest,
+each thumbnail is a small picture kept in the atlas and drawn as one
+`Fill::Image` quad. While the overview opens or closes, the desktops are
+scaled by the GPU instead (see **The zoom** below).
 
+- **The zoom** (`scene/zoom.rs`, `quad.wgsl`, `raster/zoom.rs`,
+  `shell/overview/compose.rs`). A scene can mark up to two runs of its
+  quads as zooms: laid out in one rectangle, drawn into another, cut to
+  a clip. The quads aren't changed. The zoom is 48 bytes of the frame's
+  uniform, so the GPU still draws the frame in one instanced call.
+  - Zoom 0 is the desktop in front as last painted: its page and its
+    quads, scaled from the whole area to where it is now and cut there.
+  - Zoom 1 is the row (thumbnails, placeholders, numbers, the `+` card),
+    scaled around the front slot so the slot is exactly where the
+    desktop is. The front desktop's own thumbnail is left out.
+  - The outline and the tab bar are drawn unscaled on top.
+  - A zoomed quad covers each pixel by how much of it the scaled quad
+    overlaps, so lines thinner than a pixel fade rather than flicker.
+    Its texels are averaged over the pixel's footprint when shrunk (up
+    to 4 × 4 reads) and read between the four nearest when grown.
+  - The CPU rasterizer paints zooms the same way, so drawing without a
+    GPU and the tests' snapshots agree with the GPU (within 2 levels).
+  - A frame of the zoom only copies the live desktop's quads, as before,
+    and moves two rectangles. Nothing is laid out, shaped or shrunk.
+    About 23 of 2,371 quads differ from the frame before (the faded
+    row), so the GPU is sent only those instances.
 - **Making a thumbnail** (`thumb.rs`). A frame's quads are shrunk on the
   CPU, never rasterized at full size.
   - A solid quad blends by how much of each thumbnail pixel it covers.
@@ -88,9 +114,11 @@ small picture kept in the atlas and drawn as one `Fill::Image` quad.
     changes, as without the overview.
   - An overview at rest asks for no frames.
   - The cursor's blink is off while it shows.
-  - Frames of the motion itself only compose quads: the backdrop, a
-    quad per thumbnail, outlines, labels and the tab bar, plus the live
-    desktop's quads under the veil while it opens or closes.
+  - Frames of the motion itself only compose quads: the live desktop's
+    quads as painted, the row's, the outline and the tab bar, with the
+    two zooms moved. The row is laid out again only when the window,
+    the desktops or the outline's place change, and its ids, layers
+    and labels reuse the room of the frame before.
 
 ## Measured frame cost
 
@@ -99,25 +127,45 @@ small picture kept in the atlas and drawn as one `Fill::Image` quad.
 calls and a reply. It measures, on the CPU side of a frame (the quads;
 the GPU draws them in one instanced call):
 
-| Frame | Mean | Worst |
-|---|---|---|
-| Opening (live desktop under the veil; the first frame repaints and shrinks the front) | 0.59 ms | 3.5 ms |
-| Settling (one desktop behind rendered offscreen and shrunk) | 0.77 ms | 1.8 ms |
-| At rest (thumbnails, outlines, labels, bar) | 0.007 ms | 0.03 ms |
-| Switching (the desktop brought forward rendered and shrunk, the outline gliding) | 0.41 ms | 1.8 ms |
-| Closing | 0.47 ms | 1.0 ms |
+Before (the veil) and after (the zoom), each the range of three runs:
 
-These were measured on the build machine, a cloud VM with no GPU. Every
-frame stays far inside a 60 Hz frame's 16.7 ms, and the GPU work is one
-instanced draw. A thumbnail that changed uploads only its rows of the
-atlas, about 0.9 MB for a 340 × 212 thumbnail.
+| Frame | Mean before | Worst before | Mean after | Worst after |
+|---|---|---|---|---|
+| Opening (the first frame repaints and shrinks the front) | 0.55–0.67 ms | 2.9–3.1 ms | 0.60–0.72 ms | 3.0–3.2 ms |
+| Settling (one desktop behind rendered offscreen and shrunk) | 0.71–0.92 ms | 1.5–1.6 ms | 0.88–0.94 ms | 1.5–1.6 ms |
+| At rest (thumbnails, outlines, labels, bar) | 0.006–0.008 ms | 0.007–0.022 ms | 0.006 ms | 0.006–0.013 ms |
+| Switching (the desktop brought forward rendered and shrunk, the outline gliding) | 0.40–0.42 ms | 1.3–1.8 ms | 0.39–0.42 ms | 1.3–1.6 ms |
+| Closing | 0.39–0.63 ms | 0.9–1.3 ms | 0.43–0.50 ms | 1.2–1.5 ms |
+| Any frame of opening or closing | 0.50–0.54 ms | 2.9–3.1 ms | 0.53–0.61 ms | 3.0–3.2 ms |
+| A frame of opening or closing painted on the CPU (no GPU) | 1.7–2.4 ms | 4.3–6.9 ms | 3.2–3.8 ms | 9.0–11 ms |
+
+These were measured on the build machine, a cloud VM with four cores
+and no GPU. Every frame stays inside a 60 Hz frame's 16.7 ms, and the
+GPU work is one instanced draw. In the middle of the zoom, 23 of 2,371
+quads differ from the frame before (the row fading in), so only those
+instances go up. The frames it starts and stops on swap the whole list,
+as they did before. A thumbnail that changed uploads only its rows of
+the atlas, about 0.9 MB for a 340 × 212 thumbnail.
+
+Painting on the CPU costs more than it did, because each pixel of a
+scaled desktop is covered and averaged rather than copied. That only
+applies to frames drawn without a GPU. On the GPU the same work is a
+few texel reads per pixel in the fragment shader.
 
 ## Decisions
 
 - **One centred row, no large desktop under it.** A big live preview
   would need a picture wider than the 1024-pixel atlas on a HiDPI
-  display, or a filtered texture path the renderer doesn't have. The
-  row reads like the screenshot's strip and is cheap.
+  display. The row reads like the screenshot's strip and is cheap.
+- **Scaling in the shader, only while it moves.** The zoom scales the
+  quads already painted with two rectangles in the frame's uniform,
+  rather than drawing the desktop into a texture and scaling that. It
+  needs no texture the size of the window and no extra pass, and the
+  instance buffer stays as it was from frame to frame. At rest the
+  thumbnails take over, so an open overview costs what it did.
+- **Fractions of a pixel.** The desktop's rectangle while zooming isn't
+  snapped to whole pixels. Its edges are covered partly instead, so it
+  shrinks smoothly rather than in steps of a pixel.
 - **Selecting is switching.** Moving through the row brings each
   desktop forward at once, as GNOME does, so the bar, the session's
   focus and the thumbnails agree. The only cost is a render of each

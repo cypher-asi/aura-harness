@@ -1,6 +1,6 @@
 //! Setting up the device and the quad pipeline, once.
 
-use super::{Renderer, INSTANCE, ROOM};
+use super::{Renderer, FRAME_BYTES, INSTANCE, ROOM};
 use anyhow::Context;
 
 impl Renderer {
@@ -137,11 +137,11 @@ fn pipeline(
     })
 }
 
-/// The target's size, for the shader.
+/// The target's size and the zooms, for the shader.
 fn frame_buffer(device: &wgpu::Device) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("aura frame"),
-        size: 16,
+        size: FRAME_BYTES as u64,
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
