@@ -354,10 +354,7 @@ fn end_spans<'a>(
     ));
     // The code keeps the time's color on the row's fill, so it stays on
     // selected and hovered rows. No span at all without a code column.
-    let code = end.code_cell();
-    if !code.is_empty() {
-        spans.push(Span::styled(code, fill.fg(cell.time)));
-    }
+    spans.extend(end.code_spans(fill.fg(cell.time)));
     spans
 }
 

@@ -49,6 +49,9 @@ pub struct ListItem {
     pub badge: Option<ItemBadge>,
     /// At the row's right end
     pub end: Option<RowEnd>,
+    /// The pointer is on the code at the row's end ([`RowEnd::Code`]),
+    /// which underlines it as a link
+    pub code_underlined: bool,
     /// Buttons drawn left of the end while the pointer is on the row,
     /// as PROJECTS' archive button
     pub buttons: Vec<ItemButton>,
@@ -172,6 +175,7 @@ impl ListItem {
             detail: None,
             badge: None,
             end: None,
+            code_underlined: false,
             buttons: Vec::new(),
             icons: false,
             cloud: None,
@@ -322,7 +326,9 @@ impl ListItem {
                 AgentRowEnd::definition(width, (code.as_deref(), *column))
             }
         };
-        end = end.with_cloud(self.cloud.is_some());
+        end = end
+            .with_cloud(self.cloud.is_some())
+            .with_code_underlined(self.code_underlined);
         let icon = self.icon.clone().hosted(self.icons);
         let buttons: Vec<_> = self
             .buttons

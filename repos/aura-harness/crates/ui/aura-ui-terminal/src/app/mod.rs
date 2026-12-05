@@ -109,7 +109,7 @@ mod input_slot;
 mod panel_areas;
 mod redraw;
 mod runway;
-pub(crate) use runway::ChatFit;
+pub(crate) use runway::{least_runway, ChatFit};
 mod scroll;
 pub(crate) mod scrollbar;
 mod selection;

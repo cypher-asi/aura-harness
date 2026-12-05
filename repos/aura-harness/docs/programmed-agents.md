@@ -45,7 +45,7 @@ Each is a `ProgrammedInstance`:
 | `state` | see below | `running`, `stuck` (stale) or `stopped` (dead): see below |
 | `place` | `cloud { machine }` or `local` | `local` |
 | `started_ms` | when its machine came up, else when its queue was first published | when the supervisor started (`AURA_SUPERVISOR_STARTED_AT`) |
-| `title`, `error` | what its MEMBERS row says: the merge under test, where merges land, why they wait | `Watching the app`, with its restarts; `Stale: ...` or `Dead: ...` with what to do |
+| `title`, `error` | what its AGENTS row says: the merge under test, a hold, what waits, where merges land, why they wait; nothing while its cloud runner is only up or starting (`Ready on ...`, `Starting its cloud runner` stay in MEMBERS) | nothing while it watches (`Watching the app`, with its restarts, stays in MEMBERS); `Stale: ...` or `Dead: ...` with what to do |
 | `channels` | the channels on its repo | none (every channel lists it) |
 | `stoppable` | while its cloud runner runs, or the app stopped it | never |
 | `recent` | its last 10 changes of state | its last 10 records in its own journal, read across its rotations: restarts, apps it ended, giving up, its start and end |
@@ -72,7 +72,7 @@ off the runtime's threads (`programmed/supervisor.rs`, `liveness`):
 
 | State | Title | When |
 |---|---|---|
-| `running` | `Watching the app` | this app's parent is still the supervisor, and its status file (`supervisor.json`, written every 5 s) changed in the last 30 s |
+| `running` | `Watching the app` (MEMBERS only; AGENTS' row shows the dot alone) | this app's parent is still the supervisor, and its status file (`supervisor.json`, written every 5 s) changed in the last 30 s |
 | `stuck` | `Stale: last checked on the app N min ago` | its status stopped changing, or there is none: it may be stopped or stuck, and a crash may not be restarted |
 | `stopped` | `Dead: the supervisor (pid N) ended; this app is not watched` | this app's parent is no longer the supervisor (it was given to init): certain, as an orphan is always re-parented |
 

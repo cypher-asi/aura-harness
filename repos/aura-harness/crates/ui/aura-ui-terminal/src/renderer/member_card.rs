@@ -1,4 +1,4 @@
-//! The card of a channel member, open while the pointer is on its name in
+//! The card of a channel member, open while the pointer is on its code in
 //! MEMBERS (`app::apps::channels::member_card`). It stands left of the
 //! panel, its right edge a column short of the rows and its top on the
 //! member's row, inside the screen, in the hover card frame
@@ -43,7 +43,7 @@ use ratatui::{
 /// Most rows a task's description takes; the last ends in `…` when cut.
 const DESCRIPTION_ROWS: usize = 4;
 
-/// Draw the card of the member whose name the pointer is on, when no
+/// Draw the card of the member whose code the pointer is on, when no
 /// modal hides it. Returns where it was drawn.
 pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect> {
     if app.modal().is_some() {
