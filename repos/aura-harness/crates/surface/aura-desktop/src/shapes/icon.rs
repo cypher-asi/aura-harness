@@ -397,6 +397,39 @@ mod tests {
     }
 
     #[test]
+    fn the_external_link_icon_draws_an_arrow_and_no_box() {
+        // At 32 px a grid unit is a pixel. Carbon's `launch` drew a box
+        // from 4 to 28 with an arrow out of its corner; the external-link
+        // icon is now only the arrow, inside 6..26.
+        let mut text = TextSystem::new();
+        let mut quads = Vec::new();
+        let rect = Rectangle {
+            x: 0.0,
+            y: 0.0,
+            width: 32.0,
+            height: 32.0,
+        };
+        icon_in(
+            &mut quads,
+            text.atlas_mut(),
+            Icon::Launch,
+            rect,
+            32.0,
+            WHITE,
+        );
+        let pixels = coverage(&quads, text.atlas());
+        let at = |x: i32, y: i32| {
+            let found = pixels.iter().find(|(p, _)| *p == (x, y));
+            found.map_or(0, |(_, alpha)| *alpha)
+        };
+        assert!(at(25, 7) > 200, "the arrowhead's corner is inked");
+        assert!(at(15, 16).max(at(16, 16)) > 200, "the shaft is inked");
+        for (x, y) in [(4, 16), (16, 27), (27, 22)] {
+            assert_eq!(at(x, y), 0, "no box side at ({x}, {y})");
+        }
+    }
+
+    #[test]
     fn an_icon_sits_in_the_middle_of_its_box() {
         let mut text = TextSystem::new();
         let rect = Rectangle {

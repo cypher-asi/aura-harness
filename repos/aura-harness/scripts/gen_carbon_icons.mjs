@@ -59,7 +59,7 @@ const ICONS = [
   ["TRASH_CAN", "trash-can"],
   ["CHECKMARK", "checkmark"],
   ["ACTIVITY", "activity"],
-  ["LAUNCH", "launch"],
+  ["ARROW_UP_RIGHT", "arrow--up-right"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));

@@ -848,7 +848,8 @@ What the rows are depends on what the tab shows:
     (underlined under the pointer, a click opens the PR) with `on
     GitHub` for one the scan found and `overlaps 2`.
   - **The arrow** (RUS387): a small square icon button, `Icon::Launch`
-    (Carbon's `launch`, `↗` in a terminal), at the right end of row 2
+    (Carbon's `arrow--up-right`, a bare arrow with no box around it,
+    `↗` in a terminal), at the right end of row 2
     against the row's inset. It opens the entry's PR in the browser, else
     its branch on GitHub (`https://github.com/owner/repo/tree/<branch>`),
     and is left out with neither. It takes the button hover. A row too
