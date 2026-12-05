@@ -6,6 +6,7 @@ use crate::scene::{Layers, Quad};
 use crate::text::TextSystem;
 use aura_core_types::attachments::AttachmentKind;
 use aura_ui::events::{AttachmentView, UiCommand};
+use aura_ui_terminal::design::{ICON_COLUMNS, ICON_GAP};
 use aura_ui_terminal::{App, Message, MessageRole, Theme};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
@@ -478,11 +479,13 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     };
     let text = |element| move |kind: &SpotKind| matches!(kind, SpotKind::Text { element: e, .. } if *e == element);
     // The user's text under its header (no prompt), the step's name
-    // after its arrow and mark (the arrow on the text's edge), prose, code.
+    // after its arrow, the blank past it and its mark (the arrow on the
+    // text's edge), prose, code.
     let steps = left_of(1, &|kind| matches!(kind, SpotKind::Cells { .. }));
+    let label = u16::try_from(ICON_COLUMNS + ICON_GAP).unwrap();
     let placed = [
         left_of(0, &text(1)),
-        steps + cell * 4.0,
+        steps + cell * (f32::from(label) + 2.0),
         left_of(2, &text(0)),
         left_of(2, &text(3)),
     ];
