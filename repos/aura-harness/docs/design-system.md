@@ -470,7 +470,8 @@ These were open questions, settled here. Change them here first.
   run_order`). The coordinator's `queue_status` stays by last change.
   QUEUE's row dots are hosted (`StatusIcon::hosted`), centred under the
   day headings' chevrons on the desktop.
-- `Icon::Launch` (Carbon's `launch`, `↗` in a terminal) is the
+- `Icon::Launch` (Carbon's `arrow--up-right`, a bare arrow with no box
+  around it, `↗` in a terminal) is the
   external-link arrow: a square Small button that opens a page outside
   the app, as QUEUE's arrow opens an entry's PR or branch on GitHub.
 - KERNEL's kind, what and group columns (`renderer/record_panel.rs`,
