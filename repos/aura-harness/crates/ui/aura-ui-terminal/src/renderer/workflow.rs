@@ -59,6 +59,7 @@ pub(super) fn render_workflow_canvas(
     theme: &Theme,
 ) -> bool {
     let hosted = app.host_canvas();
+    let icons = app.host_icons();
     let Some(workflow) = app.open_workflow_mut() else {
         return false;
     };
@@ -86,15 +87,18 @@ pub(super) fn render_workflow_canvas(
         let status = move |node: &Node| run.as_ref().and_then(|run| run.status_of(&node.id));
         term::draw(frame.buffer_mut(), &workflow.editor, &status, theme);
     }
+    let bar =
+        super::workflow_run_bar::render_run_bar(frame.buffer_mut(), body, workflow, theme, icons);
     if let Some(notice) = &workflow.notice {
-        // On the canvas's top row, over whatever is there: it matters more.
+        // On the canvas's top row, over whatever is there but the run
+        // bar: it matters more.
         let style = Style::default()
             .fg(theme.colors.warning)
             .bg(theme.colors.background);
         let text = format!(" {notice} ");
         frame
             .buffer_mut()
-            .set_stringn(body.x, body.y, &text, usize::from(body.width), style);
+            .set_stringn(body.x, body.y, &text, usize::from(bar - body.x), style);
     }
     true
 }

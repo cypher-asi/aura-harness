@@ -2,7 +2,8 @@
 //! ([`crate::App::set_host_icons`]), in the chat column, the lists'
 //! headings and buttons and the menus: each takes the cell its plain glyph
 //! takes, holding the icon's private-use character instead, and nothing
-//! else on screen moves.
+//! else on screen moves. A menu's frame edges are hosted in place the
+//! same way.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -34,6 +35,14 @@ fn icons_in_place(plain: &Buffer, hosted: &Buffer) -> Vec<Icon> {
         for x in 0..plain.area.width {
             let (was, is) = (plain[(x, y)].symbol(), hosted[(x, y)].symbol());
             if was == is {
+                continue;
+            }
+            // A menu's frame is the popup card's, hosted in place too.
+            let edge = is
+                .chars()
+                .next()
+                .and_then(aura_ui::popup::PopupEdge::from_char);
+            if edge.is_some_and(|edge| edge.fallback() == was) {
                 continue;
             }
             let icon = is.chars().next().and_then(Icon::from_char);

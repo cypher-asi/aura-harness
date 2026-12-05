@@ -20,6 +20,7 @@ fn take_back_from(code: &str) -> AssignArgs {
         fresh: None,
         placement: None,
         delivery: None,
+        plan_only: false,
     }
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use ratatui::layout::Position;
 use ratatui::style::Color;
 
 fn screen() -> Rect {
@@ -57,7 +58,13 @@ fn the_pointer_finds_the_row_inside_the_border() {
     let area = Some(Rect::new(10, 6, 11, 4));
     assert_eq!(row_at(area, 2, 11, 7), Some(0));
     assert_eq!(row_at(area, 2, 19, 8), Some(1));
-    assert_eq!(row_at(area, 2, 10, 7), None, "the border");
+    assert_eq!(
+        row_at(area, 2, 10, 7),
+        Some(0),
+        "the frame's side, full bleed"
+    );
+    assert_eq!(row_at(area, 2, 20, 8), Some(1), "the right side");
+    assert_eq!(row_at(area, 2, 21, 8), None, "past the frame");
     assert_eq!(row_at(area, 2, 11, 6), None, "the top border");
     assert_eq!(row_at(area, 1, 11, 8), None, "past the last row");
     assert_eq!(row_at(None, 2, 11, 7), None);
@@ -160,4 +167,53 @@ fn a_disabled_row_reads_faint_and_is_never_lit() {
         .spans
         .iter()
         .all(|span| span.style.fg != Some(colors.faint)));
+}
+
+/// `rows` drawn in a menu at the top left of a 20 × 6 screen, row
+/// `selected` lit, the frame hosted or not.
+fn drawn(rows: &[MenuRow], selected: usize, frame: bool) -> (ratatui::buffer::Buffer, Rect) {
+    let theme = Theme::cyber();
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 6)).unwrap();
+    let area = place_menu(Position::new(0, 0), Rect::new(0, 0, 20, 6), rows);
+    let hosting = MenuHosting {
+        icons: false,
+        frame,
+    };
+    terminal
+        .draw(|f| render_menu(f, area, rows, (selected, hosting), &theme))
+        .unwrap();
+    (terminal.backend().buffer().clone(), area)
+}
+
+#[test]
+fn the_menu_is_a_card_with_rounded_corners_and_its_highlight_is_full_bleed() {
+    let theme = Theme::cyber();
+    let items = rows(&["Cut", "Paste"]);
+    let (buffer, area) = drawn(&items, 1, false);
+    assert_eq!(buffer[(area.x, area.y)].symbol(), "╭");
+    assert_eq!(buffer[(area.right() - 1, area.bottom() - 1)].symbol(), "╯");
+    assert_eq!(
+        buffer[(area.x, area.y)].fg,
+        crate::design::card_border(&theme)
+    );
+    let lit = look::highlight(&theme);
+    for x in area.x..area.right() {
+        assert_eq!(buffer[(x, area.y + 2)].bg, lit, "lit edge to edge at {x}");
+        assert_eq!(
+            buffer[(x, area.y + 1)].bg,
+            look::fill(&theme),
+            "the card at {x}"
+        );
+    }
+}
+
+#[test]
+fn a_hosted_frame_is_the_popup_edges_and_a_disabled_row_is_never_lit() {
+    let theme = Theme::cyber();
+    let items = vec![MenuRow::new("Cut").disabled(true), MenuRow::new("Paste")];
+    let (buffer, area) = drawn(&items, 0, true);
+    let edge = aura_ui::popup::PopupEdge::TopLeft.hosted();
+    assert_eq!(buffer[(area.x, area.y)].symbol(), edge);
+    let row = area.y + 1;
+    assert_ne!(buffer[(area.x, row)].bg, look::highlight(&theme));
 }

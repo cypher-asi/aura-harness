@@ -9,7 +9,9 @@
 //! dot of how it stands (see `channel_side::member_dot`) and its code at
 //! the right. The CHANNEL heading ends in a copy button that copies the
 //! `#slug`, and PROJECT, when the project has a folder, one that copies
-//! the folder; a click on either copies without folding the section. No
+//! the folder; a click on either copies without folding the section. A
+//! project on GitHub ends PROJECT with a link to its repo and an arrow
+//! that opens it too (`channel_info_repo`). No
 //! blank row sits between one section's content and the next heading.
 //! Nothing is bold. A right click anywhere in it opens the
 //! channel's menu, whose "Edit channel…" changes the project and where
@@ -22,7 +24,9 @@
 //!     Ship the zode crate and its docs.
 //!  ▾  COORDINATOR
 //!  ●  Coordinator                       CO
-//!  ▸  PROJECT                           ⧉
+//!  ▾  PROJECT                           ⧉
+//!     zodeproj  /src/zodeproj
+//!     cypher-asi/zode                   ↗
 //!  ▾  AGENTS RUN
 //!     In the cloud
 //! ```
@@ -35,6 +39,7 @@
 //! ```
 
 use super::channel_archive::code_width;
+use super::channel_info_repo::{repo_row, repo_spot, RepoRow};
 use super::channel_side::{member_code, member_dot, member_name};
 use super::chrome::Body;
 use super::modals::placement_name;
@@ -53,11 +58,11 @@ use ratatui::{
 
 /// The blank before a detail line, which brings it under the heading's
 /// label: the side padding a document has.
-const DETAIL_LEAD: &str = "  ";
+pub(super) const DETAIL_LEAD: &str = "  ";
 
 /// Draw what the open channel is into `inner`, the body below the tab bar
-/// of the panel bordered by `area`, and record where its headings went.
-/// Without an open channel there is nothing to draw.
+/// of the panel bordered by `area`, and record where its headings and
+/// its repo link went. Without an open channel there is nothing to draw.
 pub(super) fn render_channel_info(
     frame: &mut Frame,
     area: Rect,
@@ -66,16 +71,19 @@ pub(super) fn render_channel_info(
     theme: &Theme,
 ) {
     app.set_channel_info_headings(Vec::new());
+    app.set_channel_info_repo(None);
     let Some(channel) = app.open_channel().cloned() else {
         return;
     };
     // A list of single-line rows, as every side panel's: at a taller
     // pitch its headings and lines are as tall as the other lists' rows.
     let body = Body::list(app, area, inner);
-    let rows = info_rows(app, &channel, body.text_width(), theme);
+    let (rows, repo) = info_rows(app, &channel, (body.width(), body.text_width()), theme);
     let total = rows.len();
     let first = app.sync_channel_info_scroll(total, body.visible());
     app.set_document_rows(Pane::Side, body.rows(), first);
+    let repo = repo.and_then(|(index, repo)| repo_spot((index, &repo), body.rows(), first));
+    app.set_channel_info_repo(repo);
     let shown: Vec<(Option<InfoSection>, ListRow)> =
         rows.into_iter().skip(first).take(body.visible()).collect();
     let headings: Vec<(InfoSection, Rect)> = shown
@@ -102,17 +110,22 @@ pub(super) fn render_channel_info(
     body.draw_list(frame, app, (tab, list), theme);
 }
 
+/// INFO's rows, each marked with its section when it is a heading.
+type InfoRows = Vec<(Option<InfoSection>, ListRow)>;
+
 /// INFO's rows, each one screen row: every section's heading (marked
 /// with its section), then its details while it is open, and no blank
-/// row before the next heading. A detail line's text is `text` columns
-/// wide.
+/// row before the next heading. A row is `width` columns wide, a detail
+/// line's text `text`. With PROJECT open on a project on GitHub, its last
+/// line is the repo's link, returned too with its row's index.
 fn info_rows(
     app: &App,
     channel: &ChannelSummary,
-    text: usize,
+    (width, text): (usize, usize),
     theme: &Theme,
-) -> Vec<(Option<InfoSection>, ListRow)> {
+) -> (InfoRows, Option<(usize, RepoRow)>) {
     let mut rows = Vec::new();
+    let mut repo = None;
     for section in InfoSection::ALL {
         let open = app.channel_info_open(section);
         let hovered = app.hover() == Some(HoverTarget::ChannelInfoHeading(section));
@@ -125,8 +138,15 @@ fn info_rows(
             let details = section_rows(app, channel, section, text, theme);
             rows.extend(details.into_iter().map(|row| (None, row)));
         }
+        if open && section == InfoSection::Project {
+            if let Some(mut row) = repo_row(app, channel, width, theme) {
+                let line = std::mem::take(&mut row.line);
+                repo = Some((rows.len(), row));
+                rows.push((None, ListRow::Lines(vec![line])));
+            }
+        }
     }
-    rows
+    (rows, repo)
 }
 
 /// What the copy button on `section`'s heading copies, and what that is:
@@ -235,7 +255,7 @@ fn section_rows(
 
 /// `line` of an [`Info`] moved right by its side padding, so its text
 /// starts under a heading's label.
-fn detail_line(line: Line<'static>) -> Line<'static> {
+pub(super) fn detail_line(line: Line<'static>) -> Line<'static> {
     let mut spans = vec![Span::raw(DETAIL_LEAD)];
     spans.extend(line.spans);
     Line::from(spans)

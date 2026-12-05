@@ -14,6 +14,7 @@ fn view(id: &str, name: &str) -> ChannelProjectView {
         id: id.into(),
         name: name.into(),
         folder: format!("/src/{name}"),
+        github: None,
     }
 }
 

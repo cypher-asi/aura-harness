@@ -46,6 +46,7 @@ pub(super) fn plan_ready_note(name: &str, path: &str, build: Build) -> String {
             "Keep chatting to revise it, or say \"implement\" (or run /build) to build it."
         }
         Build::RightAway => "It is built next, without waiting for approval.",
+        Build::AfterReview => "It waits for the user's review in the channel.",
     };
     format!("Plan ready: {name} ({path}). {then}")
 }

@@ -13,6 +13,7 @@
 //! | assigned | none: the task is the inbox's queued or undelivered message |
 //! | planning, turn under way | the prompt that turn started with, in plan mode |
 //! | planning, waiting for a reply | none: the reply comes back to a planning turn |
+//! | reviewing | none: its plan waits for the user's review, in plan mode |
 //! | building | the build of its plan |
 //! | shipping | the ship prompt |
 //!
@@ -45,6 +46,7 @@ const MAX_PROMPT_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) enum SavedStage {
     Assigned,
     Planning,
+    Reviewing,
     Building,
     Shipping,
 }
@@ -70,11 +72,14 @@ pub(crate) struct SavedFlow {
     /// Its task was handed out to it (see `FlowRecord`)
     #[serde(default)]
     pub handed_out: bool,
+    /// Its plan-only task's review (see `FlowRecord`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<super::saved_review::SavedReview>,
 }
 
 /// What the file keeps of `state`'s flows. A prompt is kept only where a
-/// restore needs it, for a planning turn under way, and within
-/// [`MAX_PROMPT_BYTES`].
+/// restore needs it, for a planning turn under way, and, with the texts of
+/// plans under review, within [`MAX_PROMPT_BYTES`].
 pub(in crate::event_loop) fn saved_flows(state: &LoopState<'_>) -> Vec<SavedFlow> {
     let running = |agent| state.hub.is_working(agent) || state.cloud.is_running(agent);
     let mut budget = MAX_PROMPT_BYTES;
@@ -93,6 +98,8 @@ pub(in crate::event_loop) fn saved_flows(state: &LoopState<'_>) -> Vec<SavedFlow
                 pending: record.pending,
                 running: running(record.agent),
                 handed_out: record.handed_out,
+                review: (record.review)
+                    .map(|mark| super::saved_review::saved_review(mark, &mut budget)),
             }
         })
         .collect()
@@ -116,6 +123,7 @@ pub(in crate::event_loop) fn put_back(
                 prompt: flow.prompt,
                 pending: flow.pending,
                 handed_out: flow.handed_out,
+                review: flow.review.and_then(super::saved_review::review_of),
             };
             Some((record, flow.running))
         })
@@ -130,7 +138,7 @@ pub(in crate::event_loop) fn put_back(
             dropped += 1;
             continue;
         }
-        if record.stage == Stage::Planning {
+        if matches!(record.stage, Stage::Planning | Stage::Reviewing) {
             plan_mode(state, record.agent);
         }
         let work = continuing_work(state, record, *running);
@@ -191,7 +199,7 @@ fn continuing_work(state: &LoopState<'_>, record: &FlowRecord, running: bool) ->
         return None;
     }
     match record.stage {
-        Stage::Assigned => None,
+        Stage::Assigned | Stage::Reviewing => None,
         Stage::Planning => replan(state, record),
         Stage::Building => Some(match record.plan.as_deref() {
             Some(plan) => hooks::build_work(cloud, plan, &[]),
@@ -231,6 +239,7 @@ const fn saved_stage(stage: Stage) -> SavedStage {
     match stage {
         Stage::Assigned => SavedStage::Assigned,
         Stage::Planning => SavedStage::Planning,
+        Stage::Reviewing => SavedStage::Reviewing,
         Stage::Building => SavedStage::Building,
         Stage::Shipping => SavedStage::Shipping,
     }
@@ -240,6 +249,7 @@ const fn stage_of(stage: SavedStage) -> Stage {
     match stage {
         SavedStage::Assigned => Stage::Assigned,
         SavedStage::Planning => Stage::Planning,
+        SavedStage::Reviewing => Stage::Reviewing,
         SavedStage::Building => Stage::Building,
         SavedStage::Shipping => Stage::Shipping,
     }

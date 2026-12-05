@@ -133,6 +133,15 @@ pub struct SessionListing {
     pub title: String,
 }
 
+/// An agent's current session without its conversation: when it started,
+/// its todo list and what it used ([`Checkpoints::load_current_at_rest`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionAtRest {
+    pub started_ms: u64,
+    pub todos: Vec<TodoItem>,
+    pub usage: SessionUsage,
+}
+
 /// Where an agent surface keeps session checkpoints.
 #[derive(Debug, Clone)]
 pub struct Checkpoints {
@@ -205,26 +214,33 @@ impl Checkpoints {
         self.load(agent_id, current.trim().parse().ok()?)
     }
 
-    /// The todo list of the agent's current session, read without the
-    /// conversation (the file's other fields are skipped, not kept), for
-    /// a surface that shows the list before the session is opened. `None`
+    /// What the agent's current session holds besides its conversation
+    /// (the file's other fields are skipped, not kept), for a surface that
+    /// shows its todos and usage before the session is opened. `None`
     /// when there is no readable checkpoint of a known version.
     #[must_use]
-    pub fn load_current_todos(&self, agent_id: AgentId) -> Option<Vec<TodoItem>> {
-        /// The fields of a checkpoint file a todo list needs.
+    pub fn load_current_at_rest(&self, agent_id: AgentId) -> Option<SessionAtRest> {
+        /// The fields of a checkpoint file a session at rest needs.
         #[derive(Deserialize)]
-        struct TodosOnly {
+        struct AtRest {
             version: u32,
+            started_ms: u64,
             #[serde(default)]
             todos: Vec<TodoItem>,
+            #[serde(default)]
+            usage: SessionUsage,
         }
         let dir = self.agent_dir(agent_id);
         let current = std::fs::read_to_string(dir.join(CURRENT)).ok()?;
         let started_ms: u64 = current.trim().parse().ok()?;
         let path = self.file(agent_id, started_ms);
         let bytes = std::fs::read(&path).ok()?;
-        match serde_json::from_slice::<TodosOnly>(&bytes) {
-            Ok(saved) if saved.version == CHECKPOINT_VERSION => Some(saved.todos),
+        match serde_json::from_slice::<AtRest>(&bytes) {
+            Ok(saved) if saved.version == CHECKPOINT_VERSION => Some(SessionAtRest {
+                started_ms: saved.started_ms,
+                todos: saved.todos,
+                usage: saved.usage,
+            }),
             Ok(saved) => {
                 warn!(path = %path.display(), version = saved.version, "Unknown checkpoint version");
                 None
@@ -293,150 +309,4 @@ pub fn is_resumable(messages: &[Message]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use aura_exec_tools::todo::TodoStatus;
-
-    fn checkpoint(started_ms: u64, prompt: &str) -> SessionCheckpoint {
-        SessionCheckpoint::new(
-            started_ms,
-            7,
-            vec![Message::user(prompt), Message::assistant("done")],
-            vec![TodoItem {
-                id: "1".to_string(),
-                content: "ship it".to_string(),
-                status: TodoStatus::InProgress,
-                assignee: None,
-                proof: None,
-                needs_user: None,
-                after: None,
-                paths: Vec::new(),
-            }],
-            SessionUsage {
-                calls: 3,
-                ..SessionUsage::default()
-            },
-        )
-    }
-
-    #[tokio::test]
-    async fn save_then_load_current() {
-        let dir = tempfile::tempdir().unwrap();
-        let checkpoints = Checkpoints::new(dir.path());
-        let agent = AgentId::generate();
-
-        assert!(checkpoints.load_current(agent).is_none());
-        checkpoints
-            .save(agent, &checkpoint(100, "first"))
-            .await
-            .unwrap();
-        checkpoints
-            .save(agent, &checkpoint(200, "second"))
-            .await
-            .unwrap();
-
-        let current = checkpoints.load_current(agent).unwrap();
-        assert_eq!(current.started_ms, 200);
-        assert_eq!(current.record_seq, 7);
-        assert_eq!(current.todos.len(), 1);
-        assert_eq!(current.usage.calls, 3);
-
-        let others = checkpoints.list(agent, Some(200));
-        assert_eq!(others.len(), 1);
-        assert_eq!(others[0].title, "first");
-        assert_eq!(others[0].messages, 2);
-    }
-
-    #[tokio::test]
-    async fn the_current_todos_read_alone_and_none_without_a_checkpoint() {
-        let dir = tempfile::tempdir().unwrap();
-        let checkpoints = Checkpoints::new(dir.path());
-        let agent = AgentId::generate();
-        assert!(checkpoints.load_current_todos(agent).is_none());
-
-        checkpoints
-            .save(agent, &checkpoint(100, "first"))
-            .await
-            .unwrap();
-        let todos = checkpoints.load_current_todos(agent).unwrap();
-        assert_eq!(todos.len(), 1);
-        assert_eq!(todos[0].content, "ship it");
-        assert_eq!(todos[0].status, TodoStatus::InProgress);
-
-        let file = dir
-            .path()
-            .join("sessions")
-            .join(agent.to_hex())
-            .join("100.json");
-        std::fs::write(&file, br#"{"version":99,"todos":[]}"#).unwrap();
-        assert!(
-            checkpoints.load_current_todos(agent).is_none(),
-            "unknown version"
-        );
-        std::fs::write(&file, b"{not json").unwrap();
-        assert!(
-            checkpoints.load_current_todos(agent).is_none(),
-            "unreadable"
-        );
-    }
-
-    #[tokio::test]
-    async fn unreadable_checkpoint_is_ignored() {
-        let dir = tempfile::tempdir().unwrap();
-        let checkpoints = Checkpoints::new(dir.path());
-        let agent = AgentId::generate();
-        let agent_dir = dir.path().join("sessions").join(agent.to_hex());
-        std::fs::create_dir_all(&agent_dir).unwrap();
-        std::fs::write(agent_dir.join("5.json"), b"{not json").unwrap();
-        std::fs::write(agent_dir.join(CURRENT), b"5").unwrap();
-
-        assert!(checkpoints.load_current(agent).is_none());
-        assert!(checkpoints.list(agent, None).is_empty());
-    }
-
-    #[test]
-    fn usage_counts_unpriced_calls_and_loads_without_them() {
-        let mut usage = SessionUsage::default();
-        usage.add(&SessionUsage {
-            calls: 1,
-            cost_usd: 0.1,
-            priced: true,
-            ..SessionUsage::default()
-        });
-        usage.add(&SessionUsage {
-            calls: 1,
-            unpriced_calls: 1,
-            ..SessionUsage::default()
-        });
-        assert!(usage.priced);
-        assert_eq!(usage.unpriced_calls, 1, "a part priced total says so");
-
-        let old = r#"{"calls":2,"input_tokens":1,"cache_read_tokens":0,
-            "cache_write_tokens":0,"output_tokens":1,"cost_usd":0.1,"priced":true}"#;
-        let loaded: SessionUsage = serde_json::from_str(old).unwrap();
-        assert_eq!(loaded.unpriced_calls, 0);
-        assert!(loaded.priced);
-    }
-
-    #[test]
-    fn title_is_the_first_prompt_line() {
-        let long = format!("{}\nsecond line", "a".repeat(100));
-        let title = checkpoint(1, &long).title();
-        assert_eq!(title.chars().count(), TITLE_CHARS + 1);
-        assert!(title.ends_with('…'));
-    }
-
-    #[test]
-    fn a_dangling_tool_call_is_not_resumable() {
-        let call = Message::new(
-            Role::Assistant,
-            vec![ContentBlock::ToolUse {
-                id: "t1".to_string(),
-                name: "read_file".to_string(),
-                input: serde_json::json!({}),
-            }],
-        );
-        assert!(!is_resumable(&[Message::user("hi"), call]));
-        assert!(is_resumable(&[Message::user("hi")]));
-    }
-}
+mod tests;

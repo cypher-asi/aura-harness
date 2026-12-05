@@ -10,6 +10,7 @@ mod channel_active_card;
 mod channel_archive;
 mod channel_history;
 mod channel_info;
+mod channel_info_repo;
 mod channel_queue;
 mod channel_side;
 mod channel_welcome;
@@ -75,6 +76,7 @@ mod todo_drawer;
 mod trace_feed;
 mod workflow;
 mod workflow_canvas;
+mod workflow_run_bar;
 
 #[cfg(test)]
 mod bench;

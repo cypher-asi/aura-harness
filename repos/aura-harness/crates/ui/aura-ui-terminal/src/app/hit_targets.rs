@@ -56,6 +56,10 @@ pub(crate) enum HoverTarget {
     ChannelMemberRow(usize),
     /// A row of an open channel's SWARM tab, by its index in its rows
     SwarmRow(usize),
+    /// A chip of SWARM's strip: the view it shows
+    SwarmView(SwarmView),
+    /// A slot of SWARM's graph, by its index in the layout's slots
+    SwarmSlot(usize),
     /// The code of a listed member at the right end of its first MEMBERS
     /// row, by the member's index: the card of that member shows and the
     /// code is underlined while the pointer is on it, and the row lights
@@ -72,6 +76,10 @@ pub(crate) enum HoverTarget {
     ChannelQueueDay(usize),
     /// A section heading of a channel's INFO tab
     ChannelInfoHeading(InfoSection),
+    /// The link to the project's repo on a channel's INFO tab
+    ChannelInfoRepoLink,
+    /// The arrow at the right end of that link's row, which opens it too
+    ChannelInfoRepoArrow,
     /// A time of a channel's QUEUE tab, by its place among them
     ChannelQueueTime(usize),
     /// A link of the merge over the chat, by its place among them

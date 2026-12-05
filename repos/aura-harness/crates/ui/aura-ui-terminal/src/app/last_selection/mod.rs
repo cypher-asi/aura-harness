@@ -1,7 +1,8 @@
 //! What the agents panel had selected when the app last closed, kept in
 //! a file between runs so the next run opens on it: the channel CHANNELS
-//! had open, the agent PROJECTS was on in each project, and how the user
-//! laid CHANNELS out (its order and its groups).
+//! had open, the agent PROJECTS was on in each project, how the user
+//! laid CHANNELS out (its order and its groups), and whether SWARM shows
+//! its list or its graph.
 //!
 //! ## File
 //!
@@ -22,6 +23,7 @@
 //! The terminal and the desktop run on one data directory at once each
 //! write the whole file, so the last to write wins, groups included.
 
+use super::swarm::view::SwarmView;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -63,6 +65,9 @@ pub struct LastSelection {
     /// The user's channel groups, in the order they were made; empty
     /// until a group is made, and in files from before groups were kept
     pub channel_groups: Vec<ChannelGroup>,
+    /// What SWARM shows, List or Graph; List in files from before it was
+    /// kept
+    pub swarm_view: SwarmView,
 }
 
 /// The agent PROJECTS was last on in one project.

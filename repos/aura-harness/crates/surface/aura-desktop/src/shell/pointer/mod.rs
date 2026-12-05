@@ -10,7 +10,9 @@ mod canvas;
 mod chat;
 mod chat_select;
 mod cursor;
+mod edge;
 mod fold;
+mod input_select;
 mod lightbox;
 mod overlay;
 mod press;
@@ -20,9 +22,10 @@ mod turn;
 
 use super::{glide, Effect, Shell};
 use crate::chrome::{self, Divider};
-use crate::geom::{Point, Size};
+use crate::geom::Point;
 use crate::tab_bar::{self, Hit};
 use crossterm::event::{MouseButton as Button, MouseEvent, MouseEventKind};
+use edge::{edge, mouse_button};
 use ratatui::layout::Position;
 use std::time::{Duration, Instant};
 use winit::event::{MouseButton, MouseScrollDelta};
@@ -31,10 +34,6 @@ use winit::window::ResizeDirection;
 /// Rows one notch of the wheel scrolls a side panel, as the terminal does.
 const PANEL_NOTCH: f32 = 3.0;
 
-/// Width of the band along the window's sides that resizes it.
-const EDGE: f32 = 6.0;
-/// How far along a side from a corner the band resizes both ways.
-const CORNER: f32 = 16.0;
 /// Two presses on empty tab bar space this close together maximize.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// Most lines one turn of the wheel scrolls, whatever the device says.
@@ -91,6 +90,8 @@ pub struct Pointer {
     chat_press: bool,
     /// The chat's text selected
     chat_select: chat_select::ChatSelect,
+    /// The input's text being selected
+    input_select: input_select::InputSelect,
     /// Where it is in the window while the image viewer's lightbox is up
     lightbox_at: Option<Point>,
 }
@@ -210,6 +211,9 @@ impl Shell {
         if self.pointer.chat_press {
             return self.drag_chat_selection(in_grid);
         }
+        if self.input_pressed() {
+            return self.drag_input_selection(in_grid);
+        }
         if !self.pointer.left_down && self.point_chat(in_grid) {
             return;
         }
@@ -317,7 +321,7 @@ impl Shell {
                     self.settle(started);
                     return None;
                 }
-                self.press_input_text(at);
+                self.press_input_text(at, now);
             }
         }
         let button = mouse_button(button)?;
@@ -357,6 +361,9 @@ impl Shell {
         if button == MouseButton::Left && self.release_chat() {
             self.settle(started);
             return None;
+        }
+        if button == MouseButton::Left {
+            self.release_input_selection();
         }
         let button = mouse_button(button)?;
         if button == Button::Left {
@@ -451,43 +458,5 @@ impl Shell {
         });
         self.tabs.adopt_project_order();
         changed
-    }
-}
-
-/// The side or corner of a `window`-sized window that `at` resizes, on
-/// a display of `scale` pixels to a plain one's.
-fn edge(window: Size, at: Point, scale: f32) -> Option<ResizeDirection> {
-    use ResizeDirection::{East, North, NorthEast, NorthWest, South, SouthEast, SouthWest, West};
-    let within = |band: f32| {
-        let band = band * scale;
-        (
-            at.x < band,
-            at.x >= window.width - band,
-            at.y < band,
-            at.y >= window.height - band,
-        )
-    };
-    let (west, east, north, south) = within(EDGE);
-    let (near_west, near_east, near_north, near_south) = within(CORNER);
-    let direction = match () {
-        () if (north && near_west) || (west && near_north) => NorthWest,
-        () if (north && near_east) || (east && near_north) => NorthEast,
-        () if (south && near_west) || (west && near_south) => SouthWest,
-        () if (south && near_east) || (east && near_south) => SouthEast,
-        () if north => North,
-        () if south => South,
-        () if west => West,
-        () if east => East,
-        () => return None,
-    };
-    Some(direction)
-}
-
-const fn mouse_button(button: MouseButton) -> Option<Button> {
-    match button {
-        MouseButton::Left => Some(Button::Left),
-        MouseButton::Right => Some(Button::Right),
-        MouseButton::Middle => Some(Button::Middle),
-        _ => None,
     }
 }

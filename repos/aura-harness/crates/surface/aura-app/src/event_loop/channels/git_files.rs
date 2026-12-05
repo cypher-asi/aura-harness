@@ -1,5 +1,6 @@
 //! A local channel member's repo, branch and folder, read from git's own
-//! files, for the CHANNELS card of agents at work (`workspaces`).
+//! files, for the CHANNELS card of agents at work (`workspaces`), and a
+//! channel project's GitHub repo for its INFO (`project_repos`).
 //!
 //! No git process runs: this is a display read, done for every member
 //! each time the channels list is sent, so it stays off invariant §1's
@@ -38,6 +39,14 @@ pub(super) fn local_workspace(folder: &Path) -> WorkspaceView {
         branch: branch(&git_dir),
         folder: folder_text,
     }
+}
+
+/// The GitHub repo `folder` is a checkout of, as `owner/name`, from its
+/// `origin` remote; none when it is in no repo, the repo has no
+/// `origin`, or that is not on github.com.
+pub(super) fn github_repo(folder: &Path) -> Option<String> {
+    let (_, git_dir) = find_git_dir(folder)?;
+    origin_slug(&common_dir(&git_dir))
 }
 
 /// The top of the checkout `folder` is in, and its git dir.
@@ -222,6 +231,34 @@ mod tests {
         assert_eq!(view.repo, None);
         assert_eq!(view.branch, None);
         assert_eq!(view.folder, Some(root.path().display().to_string()));
+    }
+
+    #[test]
+    fn a_projects_github_repo_comes_from_its_origin_in_any_form() {
+        let cases = [
+            (Some("https://github.com/o/r.git"), Some("o/r")),
+            (Some("git@github.com:o/r.git"), Some("o/r")),
+            (Some("ssh://git@github.com/o/r"), Some("o/r")),
+            (Some("https://token@github.com/o/r"), Some("o/r")),
+            (Some("https://gitlab.com/o/r.git"), None),
+            (Some("git@bitbucket.org:o/r.git"), None),
+            (None, None),
+        ];
+        for (url, slug) in cases {
+            let root = tempfile::tempdir().unwrap();
+            let top = checkout(root.path(), "main", url);
+            let sub = top.join("crates/x");
+            fs::create_dir_all(&sub).unwrap();
+            assert_eq!(github_repo(&top).as_deref(), slug, "{url:?}");
+            assert_eq!(github_repo(&sub).as_deref(), slug, "{url:?} below the top");
+        }
+    }
+
+    #[test]
+    fn a_folder_in_no_repo_has_no_github_repo() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(github_repo(root.path()), None);
+        assert_eq!(github_repo(&root.path().join("missing")), None);
     }
 
     #[test]

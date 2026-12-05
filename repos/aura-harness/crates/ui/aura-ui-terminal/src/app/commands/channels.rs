@@ -42,6 +42,10 @@ impl App {
                 entry_id,
                 output,
             } => self.merge_runner_output(channel_id, &entry_id, output),
+            ChannelCommand::PlanReviews {
+                channel_id,
+                reviews,
+            } => self.set_plan_reviews(channel_id, reviews),
         }
     }
 }

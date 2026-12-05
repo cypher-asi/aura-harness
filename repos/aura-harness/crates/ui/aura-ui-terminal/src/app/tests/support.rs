@@ -410,6 +410,7 @@ pub(super) fn project_view(id: &str, name: &str) -> crate::events::ChannelProjec
         id: id.to_string(),
         name: name.to_string(),
         folder: format!("/src/{name}"),
+        github: None,
     }
 }
 

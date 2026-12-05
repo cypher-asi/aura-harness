@@ -53,6 +53,7 @@ const fn stage_view(stage: Stage) -> FactoryStage {
     match stage {
         Stage::Assigned => FactoryStage::Assigned,
         Stage::Planning => FactoryStage::Planning,
+        Stage::Reviewing => FactoryStage::Reviewing,
         Stage::Building => FactoryStage::Building,
         Stage::Shipping => FactoryStage::Shipping,
     }
@@ -103,10 +104,14 @@ mod tests {
         let names = [
             Stage::Assigned,
             Stage::Planning,
+            Stage::Reviewing,
             Stage::Building,
             Stage::Shipping,
         ]
         .map(|stage| stage_view(stage).label());
-        assert_eq!(names, ["assigned", "planning", "building", "shipping"]);
+        assert_eq!(
+            names,
+            ["assigned", "planning", "reviewing", "building", "shipping"]
+        );
     }
 }

@@ -73,7 +73,8 @@ impl Shell {
         }
         // The grid is painted as with no popup open, the popups over it.
         let overlay = tui.overlay();
-        let layer = paint::OverlayLayer::new(overlay, &frame.buffer.content, cols);
+        let layer = paint::OverlayLayer::new(overlay, &frame.buffer.content, cols)
+            .with_menus(tui.context_menu_areas());
         self.painter.set_overlay(layer);
         let base = paint::without_overlay(frame.buffer, overlay);
         self.cells.clone_from(&base.content);
