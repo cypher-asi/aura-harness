@@ -1146,8 +1146,8 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  → fix the login bug                         │
 │                                              │
-│    ▸ Explored 4 files, 2 searches            │
-│      2 steps                                 │
+│  ▸ Explored 4 files, 2 searches              │
+│    2 steps                                   │
 │                                              │
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
@@ -1161,6 +1161,14 @@ under a fold arrow, then the timeline, newest first.
 └──────────────────────────────────────────────┘
  qwen3:4b · 2 calls    ● Ready  💻 local  ◔ 23%
 ```
+
+- **Tool rows**: a group of steps, a lone step, a diff or a boot
+  console is set off like a paragraph: one blank row
+  (`design::MESSAGE_GAP_ROWS`) from the text before and after it and
+  from the turn's footer, and, when it opens a message, from its
+  author's name, where text would sit right under the name. Its
+  chevron starts on the text's left edge; a group's steps and its
+  `5 steps` hang under the summary's label, `ICON_COLUMNS` in.
 
 - **Context ring**: how full the agent's context window is ends the
   footer, two columns past the placement switch: a ring that fills

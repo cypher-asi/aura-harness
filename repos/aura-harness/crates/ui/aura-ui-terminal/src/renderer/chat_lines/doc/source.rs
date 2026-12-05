@@ -38,6 +38,10 @@ impl ChatLineCache {
                 revision: laid.revision,
                 members,
                 header: laid.header.as_ref().map(|header| header.heading().clone()),
+                header_rows: laid
+                    .header
+                    .as_ref()
+                    .map_or(0, super::super::header::Header::rows),
                 meta: place.meta.and_then(meta_text),
                 rows: &laid.lines,
                 copies: &laid.codes,
