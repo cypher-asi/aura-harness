@@ -57,7 +57,10 @@ mod input_wrap;
 mod renderer;
 mod terminal;
 
-use aura_ui_widgets::{clipboard, graphics};
+/// Reading the clipboard and the primary selection, for a front end that
+/// reads them its own way and hands the result to [`App::paste_clipboard`].
+pub use aura_ui_widgets::clipboard;
+use aura_ui_widgets::graphics;
 
 // Re-exports for convenience
 pub use alerts::AlertSettings;

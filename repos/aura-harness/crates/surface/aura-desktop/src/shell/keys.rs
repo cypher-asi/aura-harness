@@ -183,7 +183,7 @@ impl Shell {
         }
         if !chord {
             if m.shift_key() && press.key == Key::Named(NamedKey::Insert) {
-                self.tabs.front_mut().tui.paste_from_clipboard();
+                self.paste(aura_ui_terminal::clipboard::Selection::Clipboard);
                 return true;
             }
             return false;
@@ -205,7 +205,7 @@ impl Shell {
             Key::Character("-" | "_") => zoom(size - 1.0),
             Key::Character("0" | ")") => theme::DEFAULT_FONT_SIZE,
             Key::Character("v" | "V") if shifted => {
-                self.tabs.front_mut().tui.paste_from_clipboard();
+                self.paste(aura_ui_terminal::clipboard::Selection::Clipboard);
                 return true;
             }
             Key::Character("c" | "C") if shifted => {

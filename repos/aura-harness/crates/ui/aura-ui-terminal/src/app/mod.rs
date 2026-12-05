@@ -73,6 +73,7 @@ mod panel_input;
 mod panel_layout;
 mod panes;
 pub(crate) mod paste;
+mod paste_routes;
 mod pending;
 mod plan_bar;
 mod plan_card;
