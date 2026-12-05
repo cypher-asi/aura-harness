@@ -50,6 +50,7 @@ pub(crate) mod policies;
 mod power_stop;
 pub(crate) mod processes;
 pub(crate) mod programmed;
+pub(crate) mod project_target;
 mod queue;
 pub(crate) mod record_ui;
 pub(crate) mod recover;
@@ -307,6 +308,7 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
     let restored = inbox::restore_saved(&mut state).await;
     cloud::mark_saved_agents(&state).await;
     local_git::refresh(&state).await;
+    project_target::refresh(&state.hub);
     let mut startup = startup::Startup::new(restored);
 
     let end = run::run_loop(&mut state, &mut inbox, &mut startup).await;

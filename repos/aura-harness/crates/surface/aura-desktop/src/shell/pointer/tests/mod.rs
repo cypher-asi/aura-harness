@@ -14,6 +14,7 @@ mod archived_holds_still;
 mod attach_button;
 mod bench_rows;
 mod canvas;
+mod channel_drag;
 mod chat;
 mod chat_folds;
 mod chat_images;

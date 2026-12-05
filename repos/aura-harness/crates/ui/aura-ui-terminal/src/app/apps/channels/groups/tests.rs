@@ -111,6 +111,40 @@ fn folding_flips_the_group_only() {
 }
 
 #[test]
+fn a_group_moves_into_the_place_of_another_with_its_channels() {
+    let mut groups = groups(&["a", "b", "c"]);
+    groups.move_channel("c1", Some("g1"));
+    assert_eq!(groups.move_group("g1", "g3"), Some(true), "down, after c");
+    assert_eq!(names(&groups), ["b", "c", "a"]);
+    assert_eq!(groups.group_of("c1"), Some("g1"), "its channel goes along");
+    assert_eq!(groups.move_group("g1", "g2"), Some(false), "up, before b");
+    assert_eq!(names(&groups), ["a", "b", "c"]);
+    assert_eq!(groups.move_group("g1", "g1"), None, "onto itself");
+    assert_eq!(groups.move_group("g9", "g1"), None, "unknown");
+    assert_eq!(groups.move_group("g1", "g9"), None, "unknown target");
+    assert_eq!(names(&groups), ["a", "b", "c"]);
+}
+
+#[test]
+fn opening_unfolds_and_the_previous_and_first_groups_are_found() {
+    let mut groups = groups(&["a", "b"]);
+    groups.toggle_fold("g2");
+    groups.open("g2");
+    assert_eq!(groups.get("g2").map(|g| g.folded), Some(false));
+    groups.open("g2");
+    assert_eq!(
+        groups.get("g2").map(|g| g.folded),
+        Some(false),
+        "stays open"
+    );
+    assert_eq!(groups.previous("g2"), Some("g1"));
+    assert_eq!(groups.previous("g1"), None, "the first has none");
+    assert_eq!(groups.previous("g9"), None);
+    assert_eq!(groups.first(), Some("g1"));
+    assert_eq!(ChannelGroups::default().first(), None);
+}
+
+#[test]
 fn there_are_at_most_sixty_four_groups() {
     let mut groups = ChannelGroups::default();
     for n in 0..MAX_GROUPS {

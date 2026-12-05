@@ -48,6 +48,8 @@ pub(crate) struct Coordinated {
     pub(crate) sign_in: sign_in::SignInDesk,
     pub(crate) local_git: super::local_git::LocalGitDesk,
     pub(crate) keep_going: super::keep_going::KeepGoing,
+    /// The projects' target branches, for the projects list
+    pub(crate) project_targets: super::project_target::ProjectTargets,
 }
 
 use super::subagents::{lock, AgentHub};

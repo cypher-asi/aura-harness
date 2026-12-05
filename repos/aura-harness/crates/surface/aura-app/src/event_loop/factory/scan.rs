@@ -32,7 +32,8 @@ pub(super) struct ScanJob {
     pub(super) hub: Arc<AgentHub>,
     pub(super) queue: MergeQueue,
     pub(super) forge: Arc<dyn Forge>,
-    pub(super) target: String,
+    /// The repo's target, as it is at each scan
+    pub(super) target: Arc<aura_exec_merge_queue::TargetFollower>,
     /// The repo's cloud runner: with one, the hub scans only while it
     /// holds the landing lease, and the runner scans otherwise
     pub(super) runner: Option<Arc<super::runner::RunnerHook>>,
@@ -61,7 +62,8 @@ impl ScanJob {
             }
         }
         let owner = |code: &str| owner_of(&self.hub, code);
-        match scan(&self.queue, self.forge.as_ref(), &self.target, &owner).await {
+        let target = self.target.target();
+        match scan(&self.queue, self.forge.as_ref(), &target, &owner).await {
             Ok(report) => {
                 *refused = false;
                 for (pr, enqueued) in &report.queued {
@@ -69,13 +71,12 @@ impl ScanJob {
                     // As for a shipped push: record its files and warn
                     // the owners of work it overlaps.
                     if !matches!(enqueued, Enqueued::Duplicate(_)) {
-                        super::overlap::scan(&self.hub, &self.queue, &self.target, enqueued.id())
-                            .await;
+                        super::overlap::scan(&self.hub, &self.queue, &target, enqueued.id()).await;
                     }
                 }
                 // And whether their merges would conflict, before their turn.
                 if !report.queued.is_empty() {
-                    super::conflicts::probe_queued(&self.hub, &self.queue, &self.target).await;
+                    super::conflicts::probe_queued(&self.hub, &self.queue, &target).await;
                 }
                 for (pr, why) in &report.skipped {
                     if why.starts_with("no agent has code") || why.ends_with("names no agent code")

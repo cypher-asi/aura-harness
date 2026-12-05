@@ -692,20 +692,28 @@ WORKFLOWS behaves like the other apps:
 CHANNELS can sort its channels into the user's groups, such as
 `companies` or `personal`. The ungrouped channels come first, with no
 heading, so a list with no groups looks as it always did. Each group
-follows in the order it was made, under a blank row (none above the
-first row of the list) and its heading, the standard list heading
-(`components::ListHeading`): its chevron in the icon column, its name
-in capitals where channel names start, and how many channels it holds
-at its right end, in `muted`, folded or not. A click on a heading folds
-or opens its group, which keeps the fold. Inside a group, channels keep the
-user's dragged order; a drag moves a channel only within its section.
+follows in the user's order, right under the row before it, under its
+heading, the standard list heading (`components::ListHeading`): its
+chevron in the icon column, its name in capitals where channel names
+start, and how many channels it holds at its right end, in `muted`,
+folded or not. A click on a heading folds or opens its group, which
+keeps the fold. Inside a group, channels keep the user's dragged order.
+
+A channel's row and a group's heading are both handles, dragged as
+PROJECTS' rows are: lit while they go, with the edge they go to
+underlined in the accent. A channel dragged onto another takes its
+place and joins its group, or leaves its group for the ungrouped
+channels; over a heading from above it goes first in that group (a
+folded one opens), and from below it goes last in the section above.
+A group's heading drags the whole group, its channels with it, among
+the other groups; the ungrouped channels always stay on top. The new
+order and groups are kept with the saved selection, and Esc puts both
+back mid-drag.
 
 ```text
  #  zode
-
  ▾  COMPANIES              1
  #  acme
-
  ▸  PERSONAL               3
 ```
 

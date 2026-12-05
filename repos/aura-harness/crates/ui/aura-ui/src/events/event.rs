@@ -192,9 +192,10 @@ pub enum UiEvent {
     /// User brought the agent with this hex id back from the Archive
     RestoreAgent(String),
 
-    /// User confirmed removing the project with this id from the projects
-    /// list
+    /// User confirmed taking the project with this id off the projects list
     RemoveProject(String),
+    /// User set a project's target branch, or cleared it to detect it
+    SetProjectTarget(crate::events::ProjectTargetEdit),
 
     /// User started an instance of the named permanent agent
     InstantiateDefinition(String),
@@ -472,7 +473,6 @@ pub enum UiEvent {
 
     /// User archived a channel (channel id)
     ArchiveChannel(String),
-
     /// `/plan` in a channel's chat: `text` goes to the coordinator for a
     /// plan the user reviews; empty starts a planner member instead.
     PlanInChannel {

@@ -78,6 +78,7 @@ pub use views::programmed::{
     InstanceEvent, InstancePlace, InstanceState, ProgrammedAction, ProgrammedAgent,
     ProgrammedInstance, SYSTEM_ID_PREFIX,
 };
+pub use views::project_target::{ProjectTargetEdit, ProjectTargetSource, ProjectTargetView};
 pub use views::records::{MemoryLog, PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};

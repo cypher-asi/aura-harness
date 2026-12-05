@@ -470,6 +470,7 @@ mod clear;
 mod import;
 mod mirror;
 mod naming;
+mod retarget;
 mod seed;
 mod stop;
 mod throttle;

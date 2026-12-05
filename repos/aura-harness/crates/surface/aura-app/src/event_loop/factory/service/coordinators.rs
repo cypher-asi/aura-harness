@@ -48,7 +48,7 @@ pub(crate) async fn channel_queue(
     let page = repo_queue.queue.page(finished).await;
     let live = live_views(&page, repo_queue.queue.feed(), chrono::Utc::now());
     Some(ChannelQueue {
-        target: repo_queue.target.clone(),
+        target: repo_queue.target(),
         repo,
         page,
         live,

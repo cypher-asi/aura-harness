@@ -368,6 +368,7 @@ fn test_a_project_with_every_agent_archived_keeps_its_header() {
         [
             super::super::context_menu::MenuItem::AddAgent,
             super::super::context_menu::MenuItem::Info,
+            super::super::context_menu::MenuItem::TargetBranch,
             super::super::context_menu::MenuItem::RemoveProject,
         ]
     );

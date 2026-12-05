@@ -58,6 +58,7 @@ impl App {
             MenuItem::Edit if menu.target.is_canvas() => "Edit",
             MenuItem::Delete if menu.target.is_canvas() => "Delete",
             MenuItem::Info => "Project info",
+            MenuItem::TargetBranch => "Target branch…",
             MenuItem::Fold if self.menu_target_folded(&menu.target) => "Expand",
             MenuItem::Fold => "Collapse",
             MenuItem::Open => "Open",
@@ -149,6 +150,7 @@ impl App {
                 vec![
                     MenuItem::AddAgent,
                     MenuItem::Info,
+                    MenuItem::TargetBranch,
                     MenuItem::Fold,
                     MenuItem::RemoveProject,
                 ],
@@ -159,7 +161,12 @@ impl App {
                 };
                 (
                     MenuTarget::Project(key),
-                    vec![MenuItem::AddAgent, MenuItem::Info, MenuItem::RemoveProject],
+                    vec![
+                        MenuItem::AddAgent,
+                        MenuItem::Info,
+                        MenuItem::TargetBranch,
+                        MenuItem::RemoveProject,
+                    ],
                 )
             }
             Some(ProjectListRow::Agent { index }) => {

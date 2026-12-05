@@ -203,7 +203,8 @@ pub enum GitToolError {
          (repos/<project>/changelog.d/), and your branch edits a CHANGELOG.md, which makes every \
          parallel branch conflict. Move your entry into a new file {fragment} (a `### Title`, \
          then `##### Fixed`/`Added`/`Changed` and bullets), restore the changelog you edited \
-         as main has it (`git checkout origin/main -- repos/<project>/CHANGELOG.md`), and call \
+         as the target branch has it (`git checkout origin/<target> -- \
+         repos/<project>/CHANGELOG.md`), and call \
          git_ship again"
     )]
     ChangelogEdited { fragment: String },
@@ -426,9 +427,9 @@ pub(crate) fn check_not_protected(branch: &str) -> Result<(), GitToolError> {
 }
 
 /// Refuse `branch` when it is the merge queue's target for the repo of
-/// `workspace` ([`aura_exec_merge_queue::resolve_target`], as committed on
-/// main), or the target the workspace's own `.aura/merge-queue.toml`
-/// names: like the [`PROTECTED_BRANCHES`], it only changes through the
+/// `workspace` ([`aura_exec_merge_queue::resolve_target`]: the project's
+/// setting, the committed config or origin's default branch), or the
+/// target the workspace's own `.aura/merge-queue.toml` names: like the [`PROTECTED_BRANCHES`], it only changes through the
 /// queue. Refusing both can only refuse more, never let a push through.
 pub(crate) async fn check_not_queue_target(
     workspace: &std::path::Path,

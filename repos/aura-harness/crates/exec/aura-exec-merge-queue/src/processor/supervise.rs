@@ -119,11 +119,13 @@ impl MergeQueue {
         }
     }
 
-    /// One turn of the loop once the lease is held: expire, end a hold
+    /// One turn of the loop once the lease is held: expire, follow a
+    /// changed target branch ([`MergeQueue::follow_target`]), end a hold
     /// whose target moved, then run a step, unless the login is refused
     /// or the queue is drained ([`MergeQueue::drain_for`]).
     async fn next_step(&self, processor: &Processor, cancel: &CancellationToken) -> Next {
         processor.expire().await;
+        self.follow_target().await;
         processor.release_hold().await;
         if !processor.access_for_step().await {
             return Next::Sleep(POLL);

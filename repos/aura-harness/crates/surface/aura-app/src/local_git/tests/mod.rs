@@ -17,6 +17,8 @@ pub(crate) struct World {
     _dir: TempDir,
     pub(crate) clone: PathBuf,
     pub(crate) seed: PathBuf,
+    /// Origin's only branch, the target
+    pub(crate) target: String,
 }
 
 impl World {
@@ -24,16 +26,16 @@ impl World {
     pub(crate) fn repo(&self) -> Repo {
         Repo {
             top: self.clone.clone(),
-            target: "main".to_string(),
+            target: self.target.clone(),
         }
     }
 
-    /// Land a commit writing `text` to `file` on origin's main.
+    /// Land a commit writing `text` to `file` on origin's target.
     pub(crate) fn land(&self, file: &str, text: &str) -> String {
         write(&self.seed, file, text);
         git(&self.seed, &["add", "-A"]);
         git(&self.seed, &["commit", "-qm", &format!("land {file}")]);
-        git(&self.seed, &["push", "-q", "origin", "main"]);
+        git(&self.seed, &["push", "-q", "origin", &self.target]);
         git(&self.seed, &["rev-parse", "HEAD"])
     }
 
@@ -46,7 +48,7 @@ impl World {
         git(&self.seed, &["commit", "-qm", &format!("work on {name}")]);
         git(&self.seed, &["push", "-q", "origin", name]);
         let tip = git(&self.seed, &["rev-parse", "HEAD"]);
-        git(&self.seed, &["switch", "-q", "main"]);
+        git(&self.seed, &["switch", "-q", &self.target]);
         tip
     }
 
@@ -71,25 +73,31 @@ impl World {
 
 /// A fresh world: origin with one commit on main (`a.txt`), cloned.
 pub(crate) fn world() -> World {
+    world_on("main")
+}
+
+/// [`world`] with `target` as origin's only branch.
+pub(crate) fn world_on(target: &str) -> World {
     let dir = tempfile::tempdir().unwrap();
     let origin = dir.path().join("origin.git");
     let seed = dir.path().join("seed");
     let clone = dir.path().join("clone");
     git(
         dir.path(),
-        &["init", "-q", "--bare", "-b", "main", path(&origin)],
+        &["init", "-q", "--bare", "-b", target, path(&origin)],
     );
     git(dir.path(), &["clone", "-q", path(&origin), path(&seed)]);
-    git(&seed, &["switch", "-q", "-c", "main"]);
+    git(&seed, &["switch", "-q", "-c", target]);
     write(&seed, "a.txt", "one\n");
     git(&seed, &["add", "-A"]);
     git(&seed, &["commit", "-qm", "first"]);
-    git(&seed, &["push", "-q", "-u", "origin", "main"]);
+    git(&seed, &["push", "-q", "-u", "origin", target]);
     git(dir.path(), &["clone", "-q", path(&origin), path(&clone)]);
     World {
         _dir: dir,
         clone,
         seed,
+        target: target.to_string(),
     }
 }
 
