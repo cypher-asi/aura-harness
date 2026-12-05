@@ -11,14 +11,14 @@ use crate::events::{
 };
 
 /// A time a minute ago, as the queue writes it.
-fn just_now() -> String {
+pub(super) fn just_now() -> String {
     (chrono::Utc::now() - chrono::Duration::minutes(1))
         .format("%Y-%m-%dT%H:%M:%SZ")
         .to_string()
 }
 
 /// `id` of `branch` in `state`, pushed from `#zode`.
-fn ours(id: &str, branch: &str, state: MergeStateView) -> MergeEntryView {
+pub(super) fn ours(id: &str, branch: &str, state: MergeStateView) -> MergeEntryView {
     MergeEntryView {
         channel: Some("c1".to_string()),
         ..entry(id, branch, state)
@@ -79,7 +79,7 @@ fn shipped(content: &str, branch: &str) -> TodoView {
 
 /// `#zode`'s coordinator chat with its queue and its items: one still to
 /// do, and two shipped, the readme before the lexer.
-fn drawer_app() -> crate::App {
+pub(super) fn drawer_app() -> crate::App {
     let mut app = channels_app();
     app.process_command(UiCommand::SetActiveAgent("co".to_string()));
     app.process_command(UiCommand::ForAgent {

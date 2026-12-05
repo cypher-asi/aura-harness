@@ -87,32 +87,13 @@ impl App {
         true
     }
 
-    /// Scroll the drawer's rows a page up or `down`, as the wheel does,
-    /// while they scroll (`Alt+PgUp`, `Alt+PgDn`). Returns whether they do.
-    pub(crate) fn page_todo_drawer(&mut self, down: bool) -> bool {
-        if self.todo_drawer.scroll_rows.is_none() {
-            return false;
-        }
-        let step = self.todo_drawer.drawn.page.max(1);
-        let scroll = &mut self.todo_drawer.history_scroll;
-        *scroll = if down {
-            scroll.saturating_add(step)
-        } else {
-            scroll.saturating_sub(step)
-        };
-        true
-    }
-
     /// Back to the default view: the window around the item in progress,
     /// or the opened history from its row.
     pub(in crate::app) fn reset_todo_paging(&mut self) {
         self.todo_drawer.paging = None;
+        self.todo_drawer.scrolled = None;
         self.todo_drawer.history_scroll = if self.todo_drawer.history_open {
-            self.hud
-                .todos
-                .iter()
-                .filter(|t| !t.state.is_closed())
-                .count()
+            self.todo_history_row_index()
         } else {
             0
         };

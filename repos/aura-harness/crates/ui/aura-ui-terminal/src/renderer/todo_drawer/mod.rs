@@ -29,7 +29,11 @@
 //! or past the rows the screen leaves it, the entries on screen are
 //! picked by what matters most (`rows::pick`): the item in progress so
 //! it stays in view, the history row, the items waiting on the user,
-//! then the rest, shown in list order. A `+N more` in the header counts
+//! then the rest, shown in list order. The wheel and `Alt+PgUp`/`PgDn`
+//! over a drawer that leaves entries out scroll it: the first notch turns
+//! the picked entries into a window from the first of them, in the same
+//! rows, so the drawer keeps its height (`App::scroll_todo_drawer`). A
+//! `+N more` in the header counts
 //! every active entry left out, open merges included, so the rows on
 //! screen and `N` always add up to the header's `N active`. A click on
 //! it (or `Alt+M`) loads the next page of items still open
