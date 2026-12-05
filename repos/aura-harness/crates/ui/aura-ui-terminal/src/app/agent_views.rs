@@ -143,6 +143,17 @@ impl App {
             .map(|view| (&view.messages, view.streaming_content.as_str()))
     }
 
+    /// `agent_id`'s todos and queue: the agent on screen's, else the ones
+    /// kept for it, which outlive its chat being shed. `None` for an
+    /// agent the UI has heard nothing of.
+    #[must_use]
+    pub(crate) fn hud_of(&self, agent_id: &str) -> Option<&Hud> {
+        if agent_id == self.active_agent_id {
+            return Some(&self.hud);
+        }
+        self.switching.views.get(agent_id).map(|view| &view.hud)
+    }
+
     /// [`Self::agent_chat`]'s messages, to change in a test.
     #[cfg(test)]
     pub(crate) fn agent_messages_mut(&mut self, agent_id: &str) -> Option<&mut VecDeque<Message>> {

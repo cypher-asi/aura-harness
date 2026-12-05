@@ -55,6 +55,7 @@ mod history;
 mod info;
 mod layout;
 mod list;
+mod member_card;
 pub(crate) mod output_rows;
 mod queue;
 mod queue_menu;
@@ -70,6 +71,7 @@ pub(crate) use entry_panel::EntryPanel;
 #[cfg(test)]
 pub(crate) use history::PLANNER_GONE;
 pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
+pub(crate) use member_card::{channel_member_label, MemberCardSpot};
 pub(crate) use output_rows::{OutputRows, RowsKey};
 pub(crate) use queue::{entry_actions, EntryAction, QueueLink, CLEAR_HISTORY, QUEUE_ROWS};
 pub(crate) use rows::ChannelRow;
