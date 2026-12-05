@@ -48,6 +48,9 @@ pub(crate) struct AgentSwitch {
     /// The Files tree each project last showed, lent to its agents shown
     /// for the first time (see `files_tree`)
     pub(super) files: files_tree::FilesTrees,
+    /// Whether the waits for a chat's history and a tree's files stand
+    /// still on the real clock (`App::hold_loading_waits`)
+    pub(super) waits_held: bool,
 }
 
 impl Default for AgentSwitch {
@@ -68,6 +71,7 @@ impl Default for AgentSwitch {
             recent: VecDeque::new(),
             reload_after_turn: None,
             files: files_tree::FilesTrees::default(),
+            waits_held: false,
         }
     }
 }

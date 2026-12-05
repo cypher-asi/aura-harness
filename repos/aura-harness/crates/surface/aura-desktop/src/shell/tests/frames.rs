@@ -86,3 +86,21 @@ fn a_denser_display_draws_the_same_grid_with_more_pixels() {
     let (cols, rows) = (stage.shell.cols, stage.shell.rows);
     assert!(cols.abs_diff(grid.0) <= 1 && rows.abs_diff(grid.1) <= 1);
 }
+
+#[test]
+fn frames_on_the_stage_clock_ignore_the_real_time_the_test_takes() {
+    let mut stage = stage();
+    stage.seed(false);
+    let first = stage.pixels();
+    // A loaded machine, a second of real time later: the FILES tab has
+    // waited for its tree long past saying it loads, on the real clock.
+    for tab in stage.shell.tabs.iter_mut() {
+        tab.tui.backdate_files_wait(Duration::from_secs(1));
+    }
+    stage.shell.advance(stage.now);
+    stage.shell.dirty = true;
+    assert!(
+        first == stage.pixels(),
+        "the same instant on the stage's clock draws the same frame"
+    );
+}
