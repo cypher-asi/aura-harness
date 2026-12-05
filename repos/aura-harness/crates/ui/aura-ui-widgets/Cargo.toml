@@ -11,6 +11,9 @@ doctest = false
 
 [dependencies]
 aura-ui = { path = "../aura-ui" }
+# The UI component framework (repos/zui) and its standard components.
+zui = { path = "../../../../zui/crates/zui" }
+zui-kit = { path = "../../../../zui/crates/zui-kit" }
 
 # TUI Framework
 ratatui = { workspace = true }

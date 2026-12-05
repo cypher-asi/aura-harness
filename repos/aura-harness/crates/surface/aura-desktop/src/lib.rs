@@ -32,6 +32,7 @@ mod tab_bar;
 mod text;
 mod theme;
 mod viewer;
+pub mod zui_paint;
 
 use anyhow::Context;
 use aura_app::session::SessionOptions;
