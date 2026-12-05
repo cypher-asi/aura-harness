@@ -1,5 +1,8 @@
-//! The chat panel's SWARM tab: the open channel's live tree
-//! (`app::swarm`), drawn with the shared list rows, so the desktop paints
+//! The chat panel's SWARM tab: under a strip that switches between them
+//! ([`strip`]), the open channel's live tree (`app::swarm`) as list rows,
+//! or its machines as a graph ([`graph`]).
+//!
+//! The list is drawn with the shared list rows, so the desktop paints
 //! it as it paints MEMBERS and a terminal shows the same rows:
 //!
 //! ```text
@@ -25,12 +28,15 @@
 //! merge queue. Finished members fold under `N finished`, archived ones
 //! under ARCHIVED.
 
+mod graph;
 mod node;
+mod pen;
+mod strip;
 
 use super::chrome::{body_block, Body, ScrollView};
 use super::side_list::render_empty;
 use crate::app::swarm::rows::SwarmRow;
-use crate::app::{ChatTab, HoverTarget};
+use crate::app::{ChatTab, HoverTarget, SwarmView};
 use crate::components::{CellState, ListHeading};
 use crate::view::{ListRow, ListView};
 use crate::{App, PaneTab, Theme};
@@ -45,6 +51,8 @@ pub(super) fn render_swarm(frame: &mut Frame, area: Rect, app: &mut App, theme: 
     frame.render_widget(block, area);
     clear_chat_layout(app, inner);
     app.swarm_mut().set_drawn(Vec::new());
+    app.swarm_graph_mut().set_drawn(Vec::new());
+    app.set_swarm_strip(Vec::new());
     // A view over the chat covers the tree.
     if app.detail_view().is_some() {
         return;
@@ -54,7 +62,26 @@ pub(super) fn render_swarm(frame: &mut Frame, area: Rect, app: &mut App, theme: 
         return;
     }
     app.refresh_swarm();
-    let body = Body::items(app, (area, inner), 2);
+    let strip = Rect {
+        height: inner.height.min(1),
+        ..inner
+    };
+    let below = Rect {
+        y: inner.y + strip.height,
+        height: inner.height - strip.height,
+        ..inner
+    };
+    match app.swarm_view() {
+        SwarmView::List => render_list(frame, (area, below), app, theme),
+        SwarmView::Graph => graph::render_graph(frame, below, app, theme),
+    }
+    strip::render_strip(frame, area, strip, app, theme);
+}
+
+/// Draw the tree's rows in `below`, the body under the strip of the
+/// panel bordered by `area`.
+fn render_list(frame: &mut Frame, (area, below): (Rect, Rect), app: &mut App, theme: &Theme) {
+    let body = Body::items(app, (area, below), 2);
     let visible = body.visible();
     let first = app.swarm_mut().sync_scroll(visible);
     let (rows, drawn) = rows_on_screen(app, (body.rows(), first), theme);

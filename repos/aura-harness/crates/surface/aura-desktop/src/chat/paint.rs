@@ -41,6 +41,7 @@ mod marks;
 #[cfg(test)]
 mod probe;
 mod ride;
+mod tail;
 
 pub use ride::BodyEdge;
 
@@ -106,6 +107,8 @@ pub struct ChatPainter {
     /// The conversation as painted this frame while it rides on a fold,
     /// drawn over the rows the fold moves rather than moved with them
     riding: Layers,
+    /// The tail's row that opens or folds the running thought
+    thought: tail::ThoughtSpot,
 }
 
 impl ChatPainter {
@@ -192,6 +195,7 @@ impl ChatPainter {
     fn forget_view(&mut self) {
         self.riding.clear();
         self.travel = None;
+        self.thought = tail::ThoughtSpot::default();
         self.shown.clear();
         self.open.clear();
         self.body = (0.0, 0.0);
@@ -248,7 +252,7 @@ impl ChatPainter {
             &mut drawn,
         );
         let tail_top = working_top(end, (top, bottom), tail, space.gap);
-        pen.mono(&view.tail, tail_top, &mut drawn);
+        self.thought = tail::paint(&mut pen, view, tail_top, &mut drawn);
         self.mark((view, canvas), (&placed, metrics.font_size), &mut drawn);
         self.body = (top, bottom);
         let into = if edge.is_some() { None } else { Some(out) };
@@ -291,6 +295,9 @@ impl ChatPainter {
             .any(|[x0, y0, x1, y1]| (*x0..*x1).contains(&x) && (*y0..*y1).contains(&y));
         if !open {
             return None;
+        }
+        if let Some(hit) = self.thought.hit(at) {
+            return Some(hit);
         }
         let (id, top) = self.shown.iter().rev().find(|(_, top)| *top <= at.y)?;
         let kept = self.blocks.get(id)?;

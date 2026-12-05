@@ -27,12 +27,13 @@ use ratatui::{
     text::{Line, Span},
 };
 
-/// Columns before a block's label: the marker's icon column. A step's or
-/// a group's marker starts at the text's left edge, as a paragraph does,
-/// so its label lines up two columns in. Steps inside a group, and the
-/// hint under a collapsed one, start at the label, so they sit under the
+/// Columns before a block's label: the marker's icon column, then one
+/// blank, as a list row's icon and name have. A step's or a group's
+/// marker starts at the text's left edge, as a paragraph does, so its
+/// label lines up three columns in. Steps inside a group, and the hint
+/// under a collapsed one, start at the label, so they sit under the
 /// group's summary rather than beside its marker.
-const LABEL_COLUMN: usize = crate::design::ICON_COLUMNS;
+const LABEL_COLUMN: usize = crate::design::ICON_COLUMNS + crate::design::ICON_GAP;
 
 /// A step's number inside a group. Numbers are right-aligned to the
 /// widest one in the group, so every marker in it shares one column.
@@ -175,14 +176,17 @@ pub(super) fn running_tool_lines(
     parts.lines(step, marker, width, theme)
 }
 
-/// `marks.spinner` and a space while something runs, else its fold
-/// chevron, open or not, in the same two columns.
+/// `marks.spinner` while something runs, else its fold chevron, open or
+/// not, padded to [`LABEL_COLUMN`] so the label after it starts in the
+/// same column either way, one blank past the icon column.
 fn marker_text(running: bool, open: bool, marks: Marks<'_>, theme: &Theme) -> String {
-    if running {
-        format!("{} ", marks.spinner)
+    let icon = if running {
+        marks.spinner.to_string()
     } else {
         IconView::chevron(open, theme.colors.faint).text(marks.hosted)
-    }
+    };
+    let pad = LABEL_COLUMN.saturating_sub(display_width(&icon));
+    format!("{icon}{}", " ".repeat(pad))
 }
 
 /// The marker before a step's label: the spinner while it runs, else a
@@ -244,16 +248,16 @@ pub(super) fn collapsed_steps(steps: usize, theme: &Theme) -> Line<'static> {
     ))
 }
 
-/// Where a block's body lines go: the `│` rule under its marker.
+/// Where a block's body lines go: the `│` rule under its label.
 struct Body {
     prefix: String,
     width: usize,
 }
 
 impl Body {
-    /// The rule under a marker `indent` columns in.
+    /// The rule under the label of a marker `indent` columns in.
     fn new(indent: usize, width: usize) -> Self {
-        let prefix = format!("{}  │ ", " ".repeat(indent));
+        let prefix = format!("{}│ ", " ".repeat(indent + LABEL_COLUMN));
         let width = width.saturating_sub(display_width(&prefix));
         Self { prefix, width }
     }

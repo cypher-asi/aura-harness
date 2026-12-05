@@ -47,7 +47,7 @@ fn test_turn_activity_renders_inline_between_prompt_and_reply() {
             .position(|row| row.contains(needle))
             .unwrap_or_else(|| panic!("{needle:?} not in:\n{}", rows.join("\n")))
     };
-    let summary = find("▸ Explored 2 files");
+    let summary = find("▸  Explored 2 files");
     let reply = find("Fixed.");
     assert!(find("fix it") < summary);
     assert!(summary < reply);
@@ -62,7 +62,7 @@ fn test_turn_activity_renders_inline_between_prompt_and_reply() {
     app.scroll_chat_to_top();
     let rows = render_rows(&mut app, 120);
     let text = rows.join("\n");
-    assert!(text.contains("▾ Explored 2 files"), "{text}");
+    assert!(text.contains("▾  Explored 2 files"), "{text}");
     assert!(text.contains("Thought briefly"), "{text}");
     assert!(text.contains("│ Look at main first."), "{text}");
     assert!(text.contains("Read main.rs"), "{text}");
@@ -94,12 +94,12 @@ fn test_step_group_runs_folded_then_collapses_and_clicks_open() {
 
     app.process_command(UiCommand::Complete);
     let done = render_rows(&mut app, 120).join("\n");
-    assert!(done.contains("▸ Explored 2 files"), "{done}");
+    assert!(done.contains("▸  Explored 2 files"), "{done}");
     assert!(!done.contains("Read main.rs"), "{done}");
 
     click_text(&mut app, "Explored");
     let open = render_rows(&mut app, 120).join("\n");
-    assert!(open.contains("▾ Explored 2 files"), "{open}");
+    assert!(open.contains("▾  Explored 2 files"), "{open}");
     assert!(open.contains("Read lib.rs"), "{open}");
     assert!(!open.contains("│ fn main() {}"), "{open}");
 
@@ -245,22 +245,22 @@ fn test_live_steps_are_numbered_in_order_then_condense() {
     let live = render_rows(&mut app, 120).join("\n");
     assert!(live.contains("Exploring 6 files · step 6"), "{live}");
     for i in 1..=6 {
-        assert!(live.contains(&format!("{i} ▸ Read f{i}.rs")), "{live}");
+        assert!(live.contains(&format!("{i} ▸  Read f{i}.rs")), "{live}");
     }
 
     // Folded again, it stays folded once the turn is done.
     click_text(&mut app, "Exploring 6 files");
     app.process_command(UiCommand::Complete);
     let done = render_rows(&mut app, 120).join("\n");
-    assert!(done.contains("▸ Explored 6 files"), "{done}");
+    assert!(done.contains("▸  Explored 6 files"), "{done}");
     assert!(done.contains("6 steps"), "{done}");
     assert!(!done.contains("click to"), "{done}");
     assert!(!done.contains("Read f1.rs"), "{done}");
 
     click_text(&mut app, "6 steps");
     let open = render_rows(&mut app, 120).join("\n");
-    assert!(open.contains("▾ Explored 6 files"), "{open}");
-    assert!(open.contains("1 ▸ Read f1.rs"), "{open}");
+    assert!(open.contains("▾  Explored 6 files"), "{open}");
+    assert!(open.contains("1 ▸  Read f1.rs"), "{open}");
     assert!(!open.contains("6 steps"), "{open}");
 }
 
@@ -357,7 +357,7 @@ fn test_policy_decisions_fold_into_their_tool_calls() {
     app.process_command(UiCommand::Complete);
 
     let done = render_rows(&mut app, 120).join("\n");
-    assert!(done.contains("▸ Ran 3 commands · 1 failed"), "{done}");
+    assert!(done.contains("▸  Ran 3 commands · 1 failed"), "{done}");
     assert!(!done.contains("policy:"), "{done}");
 
     app.handle_key(crossterm::event::KeyEvent::new(
@@ -365,7 +365,7 @@ fn test_policy_decisions_fold_into_their_tool_calls() {
         crossterm::event::KeyModifiers::CONTROL,
     ));
     let open = render_rows(&mut app, 120).join("\n");
-    assert!(open.contains("▾ Ran node -e 1"), "{open}");
+    assert!(open.contains("▾  Ran node -e 1"), "{open}");
     assert!(open.contains("│ policy: allowed by"), "{open}");
     assert!(!open.contains("policy: run_command"), "{open}");
 
