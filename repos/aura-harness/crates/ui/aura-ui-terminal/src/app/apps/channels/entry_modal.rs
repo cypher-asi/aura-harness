@@ -1,7 +1,8 @@
-//! A QUEUE entry's details in a modal over the screen
-//! ([`Dialog::MergeEntry`]): a click on an entry's branch opens it,
-//! centred, with a close button; Esc, the close button or a press off
-//! the box close it, as the plan dialog. It is drawn by
+//! A QUEUE entry's details in the app's standard dialog
+//! ([`Dialog::MergeEntry`]): a click on an entry's branch, on QUEUE or on
+//! a queue link anywhere, opens it in the model picker's box, centred,
+//! with a close button; Esc, the close button or a press off the box
+//! close it, as they close every dialog. It is drawn by
 //! `renderer::modals::merge_entry` from QUEUE's own facts.
 //!
 //! Its links work inside the modal: the agent's code closes it and opens

@@ -215,15 +215,17 @@ impl App {
 
     /// What time moves on its own between frames: a drag held past a
     /// list's edge scrolls it, and a QUEUE time, a chat header's time, a
-    /// merge under test in the to-do drawer or a time of the merge over
-    /// the chat that reads differently by now draws the screen again.
+    /// merge under test in the to-do drawer, a time of the merge over
+    /// the chat that reads differently by now, or a FILES tab that has
+    /// waited long enough to say it is loading draws the screen again.
     fn timed_steps(&mut self) {
         self.reorder_tick();
         let queue = self.take_channel_queue_time_due();
         let chat = self.take_chat_time_due();
         let merges = self.take_todo_merge_due();
         let entry = self.take_merge_entry_due();
-        if queue || chat || merges || entry {
+        let files = self.take_files_loading_due();
+        if queue || chat || merges || entry || files {
             self.ticks.redraw = true;
         }
     }

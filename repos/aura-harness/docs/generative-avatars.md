@@ -20,8 +20,9 @@ mirror-symmetric.
   this page and the script disagree, the script is right and this page
   is a bug.
 
-State: designed, not built. Both UIs still draw the empty placeholder
-box (`design-system.md`, **Message row**). Building it is the next step
+State: built. The generator is `aura_ui::avatar` (`crates/ui/aura-ui/src/avatar/`),
+with these vectors in `avatar/vectors.rs`; the desktop draws it in
+`chat/header/avatar.rs` and the terminal in `chat_panel/avatars.rs`
 (see [Building it](#building-it)).
 
 ## Where an avatar is drawn
@@ -175,7 +176,10 @@ rest are the `ChatColors` fields of the same names.
 ## Size ladder
 
 `side` is the avatar's side in whole pixels, as `avatar_side` gives it.
-`round` rounds half away from zero (`f32::round`).
+`round` rounds half away from zero on the exact value, as the script's
+`f64` does. Not `f32::round`: in `f32`, `25 × 0.22` is 5.4999… and
+rounds to 5 where the script gives 6 (and so at 75 px), so the Rust
+rounds in integers: radius `(22·side + 50) / 100`, and the like.
 
 | Side | Kind | Grid | Pitch | Bit | Border |
 |---|---|---|---|---|---|
@@ -229,13 +233,12 @@ side, left edge and radius:
    its tier's color, at the cell's rectangle above.
 
 That is at most 2 + 60 quads, in `out.under`, like the rest of the
-header. The grid depends only on the key and `user`; keep it in a small
-map by key (it is 8 bytes of tiers a member) and only the quads are
-laid out per block. `ChatColors` already carries every token named.
+header. The grid depends only on the key and `user`; the desktop keeps
+each painted block, so it is worked out once a header and kept in no
+map of its own. `ChatColors` already carries every token named.
 
-`chat/header/tests.rs` asserts today that the avatar is empty
-(`the_avatar_is_an_empty_square_with_a_faint_rounded_border`); it
-becomes a test that the bits match the vectors.
+`chat/header/tests.rs` checks the painted avatars against the vectors,
+and `chat/header/avatar/tests.rs` every size step.
 
 ### Terminal half blocks
 

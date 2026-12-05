@@ -84,11 +84,13 @@ impl GalleryImage {
     }
 }
 
-/// The image the viewer shows, for a front end that draws it: the cells
-/// to draw it in, centered and fitted, never enlarged past its pixels.
+/// The image the viewer shows, for a front end that draws it: the area
+/// it may use, the whole screen, to show it fitted and centered, never
+/// enlarged past its pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostedImage {
-    /// The modal's body: the cells left blank for the image
+    /// The cells the front end may draw it over: the whole screen, which
+    /// the grid leaves as it is under the image
     pub body: Rect,
     pub image: GalleryImage,
     /// Its place in the gallery, from 0, and how many there are

@@ -63,6 +63,7 @@ fn paint_at(
         selection: None,
         hovered_link: None,
         hovered_plan: None,
+        hovered_image: None,
         input: None,
         now,
         edge: None,

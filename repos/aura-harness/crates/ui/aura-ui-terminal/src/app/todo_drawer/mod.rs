@@ -211,16 +211,18 @@ impl App {
     }
 
     /// Pointer state that changes how the drawer looks, so a move that
-    /// leaves it as it was skips a redraw.
-    pub(super) const fn todo_drawer_pointer_state(&self) -> [bool; 5] {
+    /// leaves it as it was skips a redraw: its lit buttons and rows, and
+    /// the item lit under the pointer.
+    pub(super) const fn todo_drawer_pointer_state(&self) -> ([bool; 5], Option<usize>) {
         let drawer = &self.todo_drawer;
-        [
+        let lit = [
             drawer.hovered,
             drawer.header_hovered,
             drawer.history_hovered,
             drawer.maximize_hovered,
             drawer.more_hovered,
-        ]
+        ];
+        (lit, drawer.hovered_item)
     }
 
     /// Forget the pointer over the drawer, as when the mouse went

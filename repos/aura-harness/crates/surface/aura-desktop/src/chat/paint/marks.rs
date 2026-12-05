@@ -1,14 +1,15 @@
 //! What the painter lays over the blocks on screen: the light of a block
 //! a jump landed on, the text selected, the underline of the link under
-//! the pointer, and the hover fill of the plan card under it.
+//! the pointer, and the hover of the plan card or the image under it.
 
 use super::{ChatCanvas, ChatPainter};
+use crate::chat::attach::light_image;
 use crate::chat::hits::SpotKind;
 use crate::chat::hover::underline_link;
 use crate::chat::plan_card::light_card;
 use crate::chat::select::{ink_selected, ink_toward, light};
 use crate::scene::{Layers, Quad};
-use aura_ui_terminal::view::chat::HostedChat;
+use aura_ui_terminal::view::chat::{AttachmentItem, HostedChat};
 
 /// Pixels the flash on a block a jump landed on reaches past its text.
 const FLASH_MARGIN: f32 = 6.0;
@@ -109,6 +110,39 @@ impl ChatPainter {
             drawn
                 .under
                 .extend(light_card([x0, top + y0, x1, top + y1], canvas.colors));
+        }
+    }
+
+    /// Light the image under the pointer, its border and a veil over its
+    /// pixels, when its block is on screen and no group of steps is
+    /// folding. A file's card is not lit.
+    pub(super) fn light_hovered_image(
+        &self,
+        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
+        placed: &[(u64, f32)],
+        drawn: &mut Layers,
+    ) {
+        let Some((id, index)) = canvas.hovered_image else {
+            return;
+        };
+        let is_image = (view.doc.blocks.iter())
+            .find(|block| block.id == id)
+            .and_then(|block| block.attachments().iter().find(|item| item.index == index))
+            .is_some_and(AttachmentItem::has_thumbnail);
+        if !is_image || self.folds.active(canvas.now) {
+            return;
+        }
+        let Some((kept, top)) = (placed.iter())
+            .find(|(placed, _)| *placed == id)
+            .and_then(|(id, top)| Some((self.blocks.get(id)?, top.round())))
+        else {
+            return;
+        };
+        let spot = (kept.painted.spots.iter())
+            .find(|spot| matches!(spot.kind, SpotKind::Attachment { index: at } if at == index));
+        if let Some(spot) = spot {
+            let [x0, y0, x1, y1] = spot.rect;
+            light_image([x0, top + y0, x1, top + y1], canvas.colors, drawn);
         }
     }
 

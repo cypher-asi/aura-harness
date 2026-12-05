@@ -253,7 +253,7 @@ fn the_handed_over_column_leaves_a_gutter_for_the_avatars() {
     let view = app.chat_view().expect("handed over");
     let gutter = crate::view::chat::AVATAR_GUTTER;
     assert_eq!(view.gutter, gutter);
-    // The grid's chat keeps the same gutter for its avatar boxes, so
+    // The grid's chat keeps the same gutter for its avatars, so
     // both lay the rows out in one column.
     assert_eq!(view.text, grid);
     assert_eq!(app.areas.chat_text, Some(view.text), "rows laid out there");
