@@ -115,7 +115,8 @@ pub(super) struct RunnerHook {
 pub(super) struct PollJob {
     pub(super) agents: Arc<AgentHub>,
     pub(super) queue: MergeQueue,
-    pub(super) target: String,
+    /// The repo's target, as it is when the runner starts
+    pub(super) target: Arc<aura_exec_merge_queue::TargetFollower>,
     pub(super) top: PathBuf,
     pub(super) quit: CancellationToken,
 }
@@ -364,7 +365,7 @@ impl RunnerHook {
         let poll = link.poll(POLL_PAGE).await;
         self.show(|shown| shown.heard(link.last_error()));
         for id in &poll.added {
-            super::overlap::scan(&job.agents, &job.queue, &job.target, id).await;
+            super::overlap::scan(&job.agents, &job.queue, &job.target.target(), id).await;
         }
         poll.state
     }

@@ -409,6 +409,7 @@ pub(super) fn project_summary(
             .to_string(),
         listed_agents,
         archived_agents,
+        target: None, // the hub fills it in (`event_loop::project_target`)
     }
 }
 

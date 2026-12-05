@@ -23,7 +23,9 @@
 //! - [`history`]: every finished entry the queue file no longer keeps.
 //! - [`lock`]: the operating system's file locks both are held with.
 //! - [`config`]: the checks, and the config file's target.
-//! - [`target`]: the target branch, as committed on `main`.
+//! - [`target`]: the target branch: the project's setting, the committed
+//!   config, or the remote's default branch.
+//! - [`follow`]: a queue that follows its target as it changes.
 //! - [`integrate`]: landing one entry with git, through its PR when the
 //!   repo is on a [`forge`].
 //! - [`forge`]: the PRs of a repo on GitHub.
@@ -59,6 +61,7 @@ mod entry;
 mod error;
 pub mod estimate;
 pub mod failure;
+mod follow;
 pub mod forge;
 mod git;
 pub mod moved_roots;
@@ -103,6 +106,7 @@ pub use entry::{
     short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,
 };
 pub use error::QueueError;
+pub use follow::{BuildIntegrator, TargetFollower};
 pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths, LOGIN_EXPIRED};
 pub use live::{Feed, LiveEvent, LiveKind, LogChunk, LogQuery, RunLogs, Stage, StageMark, Tone};
 pub use lock::FileLock;
@@ -114,6 +118,9 @@ pub use state::{
     QueueState, Refused, RunOutcome, RETRY_BASE, RETRY_CAP,
 };
 pub use store::{QueueStore, QUEUE_FILE};
-pub use target::resolve_target;
+pub use target::{
+    describe_target, learn_remote_default, resolve_target, resolve_target_blocking,
+    set_target_setting, ResolvedTarget, TargetSource, SETTING_KEY,
+};
 pub use union_files::UnionFiles;
 pub use waiting::{run_order, waits};

@@ -157,6 +157,13 @@ pub trait Integrator: Send + Sync {
     fn take_facts(&self) -> crate::runs::RunFacts {
         crate::runs::RunFacts::default()
     }
+
+    /// Resolve the repo's target again ([`crate::resolve_target`]) and
+    /// follow it; the new target when it changed. One fixed to a target
+    /// never changes: `None`, the default.
+    async fn refresh_target(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Why landing stopped.
@@ -262,6 +269,15 @@ impl GitIntegrator {
     #[must_use]
     pub fn with_check_env(mut self, env: Vec<(String, String)>) -> Self {
         self.check_env = env;
+        self
+    }
+
+    /// This integrator, reporting its runs into `feed`: the feed of the
+    /// one it replaces, so a queue that follows a new target
+    /// ([`crate::TargetFollower`]) keeps showing its runs live.
+    #[must_use]
+    pub fn with_feed(mut self, feed: crate::live::Feed) -> Self {
+        self.feed = feed;
         self
     }
 

@@ -30,8 +30,10 @@
 use super::{branch, BASE_IDENT};
 use crate::error::CloudResult;
 
-/// Branch a new machine pulls from `origin` when its project's merge
-/// queue names no other target.
+/// The last fallback of the branch a new machine pulls from `origin`;
+/// the hub passes the target it resolved for the project
+/// (`aura_exec_merge_queue::resolve_target`), which names it only when
+/// nothing else names one.
 pub const PULL_BRANCH: &str = "main";
 /// Prefix of the line [`pull_latest`] prints.
 pub const PULLED: &str = "aura-pull: ";
@@ -145,6 +147,18 @@ pub fn parse_pulled(stdout: &str) -> Option<&str> {
         .rev()
         .find_map(|line| line.strip_prefix(PULLED))
         .map(str::trim)
+}
+
+/// Shell, run in a clone, that makes `target` its merge queue target:
+/// the project's setting (`aura_exec_merge_queue::SETTING_KEY`), which
+/// wins over anything the clone would detect.
+///
+/// # Errors
+///
+/// When `target` is not a safe branch name.
+pub fn set_target(target: &str) -> CloudResult<String> {
+    let target = branch(target)?;
+    Ok(format!("git config aura.target '{target}'"))
 }
 
 #[cfg(test)]

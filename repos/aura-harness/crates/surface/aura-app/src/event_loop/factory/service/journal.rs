@@ -35,7 +35,7 @@ pub(super) fn opened(repo_queue: &RepoQueue) {
     let fields = json!({
         "repo": repo_of(repo_queue),
         "folder": repo_queue.queue.repo().top.display().to_string(),
-        "target": repo_queue.target,
+        "target": repo_queue.target(),
         "runner": repo_queue.runner.is_some(),
     });
     record("queue_opened", fields);

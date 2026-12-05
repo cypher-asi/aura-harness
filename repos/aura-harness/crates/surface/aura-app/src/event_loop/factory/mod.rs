@@ -53,7 +53,8 @@ change later, and end your report with the next step to build, not a question.
 your own fresh branch (`aura/<task>-<your code>`) off the latest target. Every task gets a new \
 branch; never reuse an earlier task's branch.
 - When the work is done, call `git_ship`: it commits every change, pulls the merge queue's target \
-branch (main unless the repo's committed `.aura/merge-queue.toml` names another) into your \
+branch (the project's target branch, set in its Project info, else the repo's committed \
+`.aura/merge-queue.toml`, else origin's default branch) into your \
 branch, pushes your branch and puts it in the merge queue. The queue opens or updates the \
 branch's PR, tests it merged with the target and merges it, one at a time. Never push the \
 target and never merge a PR yourself. If it fails, the PR stays open with a comment and you are \
