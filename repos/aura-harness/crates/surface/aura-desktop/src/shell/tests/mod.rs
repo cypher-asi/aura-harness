@@ -65,11 +65,13 @@ pub(super) fn stage() -> Stage {
     shell.blink_from = now;
     // Frames take real time and the clock here is made up.
     shell.stats.load = Load::fixed(AnimationPace::Twice);
-    Stage {
+    let mut stage = Stage {
         shell,
         events: events_rx,
         now,
-    }
+    };
+    stage.hold_real_time();
+    stage
 }
 
 fn agent(id: &str, name: &str, running: bool) -> AgentSummary {
@@ -83,8 +85,20 @@ fn agent(id: &str, name: &str, running: bool) -> AgentSummary {
 }
 
 impl Stage {
+    /// Keep what the terminal UIs time on the real clock still, so frames
+    /// drawn on the made-up clock show the same however long the test
+    /// really takes: on a loaded machine a FILES tab or a chat waiting
+    /// for what it shows would otherwise say it is loading between two
+    /// frames. Tabs opened later are held when [`Self::pixels`] draws.
+    pub fn hold_real_time(&mut self) {
+        for tab in self.shell.tabs.iter_mut() {
+            tab.tui.hold_loading_waits();
+        }
+    }
+
     /// The frame at `self.now`, as pixels.
     pub fn pixels(&mut self) -> Vec<u8> {
+        self.hold_real_time();
         let scene = self.shell.frame(self.now).clone();
         let mut pixels = Vec::new();
         text::with(|text| raster::paint(&scene, text.atlas(), &mut pixels));

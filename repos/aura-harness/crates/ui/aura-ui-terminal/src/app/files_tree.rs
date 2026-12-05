@@ -46,6 +46,15 @@ impl FilesTrees {
         self.waiting_since = None;
         self.said_loading = false;
     }
+
+    /// Whether the tree on screen has waited long enough to say it is
+    /// loading. A `held` wait never has.
+    fn waited_long(&self, held: bool) -> bool {
+        !held
+            && self
+                .waiting_since
+                .is_some_and(|since| since.elapsed() >= LOADING_DELAY)
+    }
 }
 
 impl App {
@@ -116,12 +125,10 @@ impl App {
             self.switching.files.restart_wait();
             return Some(self.files_settled_text());
         }
-        let since = *self
-            .switching
-            .files
-            .waiting_since
-            .get_or_insert_with(Instant::now);
-        if since.elapsed() < LOADING_DELAY {
+        let held = self.switching.waits_held;
+        let files = &mut self.switching.files;
+        files.waiting_since.get_or_insert_with(Instant::now);
+        if !files.waited_long(held) {
             return None;
         }
         let text = if self.sandbox.is_remote() {
@@ -149,19 +156,18 @@ impl App {
     /// Whether the FILES tab, blank while its files are read, is due to
     /// say it is loading: once, so the screen is drawn again for it.
     pub(super) fn take_files_loading_due(&mut self) -> bool {
+        let held = self.switching.waits_held;
         let files = &mut self.switching.files;
-        let due = !files.said_loading
-            && files
-                .waiting_since
-                .is_some_and(|since| since.elapsed() >= LOADING_DELAY);
+        let due = !files.said_loading && files.waited_long(held);
         files.said_loading |= due;
         due
     }
 
     /// Have the tree on screen have waited `by` already, as if its first
-    /// frame waiting were that long ago.
-    #[cfg(test)]
-    pub(crate) fn backdate_files_wait(&mut self, by: std::time::Duration) {
+    /// frame waiting were that long ago: for tests that mean to see what a
+    /// wait that long shows without sleeping.
+    #[doc(hidden)]
+    pub fn backdate_files_wait(&mut self, by: std::time::Duration) {
         let files = &mut self.switching.files;
         let since = files.waiting_since.unwrap_or_else(Instant::now);
         files.waiting_since = Some(since.checked_sub(by).unwrap_or(since));

@@ -114,8 +114,8 @@ fn at_rest(stage: &mut Stage) -> bool {
 fn rested(stage: &mut Stage) -> (Rect, i32, i32) {
     attach(stage);
     settle(stage);
-    // Decoded now, its thumbnail is painted from the first frame on
-    // when it is attached again.
+    // Its thumbnail decoded and painted, so the rest found is the
+    // strip's as it shows the image.
     stage.land_thumbnails();
     let strip = strip(stage);
     let top = top_border(stage, strip).expect("the strip in place");
@@ -149,6 +149,10 @@ fn opens_and_closes(stage: &mut Stage) {
     assert_eq!(rule_line(stage, strip), rule, "the rule stays");
     stage.now += FOLD;
     stage.draw();
+    // An image attached again is a preview of its own, whose thumbnail is
+    // decoded anew off the window's thread: it lands on this frame, not
+    // between the two `at_rest` compares, however busy the machine is.
+    stage.land_thumbnails();
     assert_eq!(top_border(stage, strip), Some(rest), "in place");
     assert!(!stage.shell.strip_slides.sliding(stage.now), "at rest");
     assert!(at_rest(stage), "the plain frame");

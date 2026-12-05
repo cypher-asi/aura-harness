@@ -189,6 +189,22 @@ impl App {
         self.ticks.animation_frame = frame;
     }
 
+    /// The wall clock in Unix seconds that times on screen are drawn at,
+    /// such as when a waiting merge should start.
+    #[must_use]
+    pub(crate) fn unix_now(&self) -> i64 {
+        self.ticks
+            .clock
+            .unwrap_or_else(|| chrono::Utc::now().timestamp())
+    }
+
+    /// Pin the wall clock to `secs` (Unix seconds), as a fixed clock for
+    /// tests: frames drawn a second apart then read the same times.
+    #[cfg(test)]
+    pub(crate) const fn pin_clock(&mut self, secs: i64) {
+        self.ticks.clock = Some(secs);
+    }
+
     /// Frames drawn so far, to step animations by.
     #[must_use]
     pub const fn animation_frame(&self) -> usize {

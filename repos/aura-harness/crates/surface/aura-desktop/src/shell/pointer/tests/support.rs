@@ -3,6 +3,7 @@ use super::*;
 impl Stage {
     /// Draw a frame, so what is pointed at is where it was drawn.
     pub(super) fn draw(&mut self) {
+        self.hold_real_time();
         self.shell.frame(self.now);
     }
 

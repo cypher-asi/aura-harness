@@ -211,12 +211,9 @@ impl App {
     /// too short to see only holds it back.
     pub(super) fn reveal_chat(&mut self) {
         self.switching.chat_loaded = true;
-        if self
-            .switching
-            .chat_loading_since
-            .take()
-            .is_some_and(|at| at.elapsed() >= LOADING_DELAY)
-        {
+        let waited = self.chat_loading_shown();
+        self.switching.chat_loading_since = None;
+        if waited {
             self.switching.chat_revealed_at = Some(Instant::now());
         }
     }
@@ -231,9 +228,8 @@ impl App {
     /// quick load shows no message at all.
     #[must_use]
     pub fn chat_loading_shown(&self) -> bool {
-        self.switching
-            .chat_loading_since
-            .is_some_and(|at| at.elapsed() >= LOADING_DELAY)
+        self.chat_loading_elapsed()
+            .is_some_and(|waited| waited >= LOADING_DELAY)
     }
 
     /// How far the chat on screen has faded in since its history arrived,

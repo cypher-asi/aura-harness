@@ -1,5 +1,6 @@
 use super::super::turns::Prompt;
 use super::*;
+use aura_core_types::attachments::AttachmentRef;
 
 fn agent() -> AgentId {
     AgentId::from_hex(&"ab".repeat(32)).unwrap()
@@ -213,7 +214,7 @@ fn edit_replaces_a_message_and_keeps_its_images() {
     );
     let id = id_at(&queues, 0);
     assert_eq!(
-        queues.edit(agent(), id, "new [image 1]".to_string()),
+        queues.edit(agent(), id, ("new [image 1]".to_string(), Vec::new())),
         EditOutcome::Applied
     );
     assert_eq!(texts(&queues), ["new [image 1]"]);
@@ -222,6 +223,46 @@ fn edit_replaces_a_message_and_keeps_its_images() {
     };
     assert_eq!(prompt.attachments.len(), 1);
     assert!(prompt.mentions);
+}
+
+/// An upload of `kind` numbered `label` in its message.
+fn upload(kind: aura_core_types::attachments::AttachmentKind, label: usize) -> AttachmentRef {
+    AttachmentRef {
+        upload_id: aura_core_types::attachments::UploadId::parse(&format!("{label}-abcdef"))
+            .unwrap(),
+        name: format!("{label}.bin"),
+        media_type: "application/octet-stream".to_string(),
+        kind,
+        bytes: 3,
+        label,
+    }
+}
+
+#[test]
+fn edit_keeps_the_attachments_named_drops_the_rest_and_adds_new_ones() {
+    use aura_core_types::attachments::AttachmentKind::{File, Image};
+    let mut queues = WorkQueues::default();
+    let had = vec![upload(Image, 1), upload(Image, 2), upload(File, 1)];
+    queues.push_back(
+        agent(),
+        Work::Prompt {
+            prompt: Prompt::typed("see [image 1] [image 2] [file 1]".to_string(), had),
+            shown: false,
+        },
+    );
+    let id = id_at(&queues, 0);
+    let text = "see [image 2] [file 1] and [image 3]".to_string();
+    let outcome = queues.edit(agent(), id, (text, vec![upload(Image, 3)]));
+    assert_eq!(outcome, EditOutcome::Applied);
+    let Some(Work::Prompt { prompt, .. }) = queues.pop_front(agent()) else {
+        panic!("the message is still queued");
+    };
+    let chips: Vec<String> = prompt
+        .attachments
+        .iter()
+        .filter_map(AttachmentRef::chip)
+        .collect();
+    assert_eq!(chips, ["[image 2]", "[file 1]", "[image 3]"]);
 }
 
 #[test]
@@ -236,12 +277,12 @@ fn edit_of_work_that_is_not_a_message_is_ignored() {
     );
     let id = id_at(&queues, 0);
     assert_eq!(
-        queues.edit(agent(), id, "rm -rf /".to_string()),
+        queues.edit(agent(), id, ("rm -rf /".to_string(), Vec::new())),
         EditOutcome::NotAMessage
     );
     assert_eq!(texts(&queues), ["! make"]);
     assert_eq!(
-        queues.edit(agent(), id + 1, "x".to_string()),
+        queues.edit(agent(), id + 1, ("x".to_string(), Vec::new())),
         EditOutcome::Gone
     );
 }
