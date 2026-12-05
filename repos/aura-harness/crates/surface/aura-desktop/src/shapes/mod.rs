@@ -26,7 +26,8 @@ use crate::geom::Rectangle;
 use crate::scene::Quad;
 use crate::text::{Atlas, ShapeKey};
 use aura_ui::icon::Icon;
-use cells::{bars, block, box_edges, double, lines, octant, octant_bits};
+use aura_ui::popup::PopupEdge;
+use cells::{bars, block, box_edges, double, lines, octant, octant_bits, popup_edge};
 use sketch::sketch;
 
 pub use outline::Outline;
@@ -43,6 +44,10 @@ pub fn draw(
     color: [u8; 4],
 ) -> bool {
     if icon::draw_char(out, atlas, c, cell, color) {
+        return true;
+    }
+    if let Some(edge) = PopupEdge::from_char(c) {
+        popup_edge(out, edge, cell, color);
         return true;
     }
     if let Some(edges) = box_edges(c) {

@@ -186,11 +186,41 @@ fn the_pointer_on_the_count_opens_the_card_of_the_agents_at_work() {
         !screen.contains("aura/a2-branch"),
         "an idle member is left out"
     );
+    // a1 works here and a3 in the cloud: a group for each place.
+    assert_eq!(screen.matches("~/code/aura-harness").count(), 2, "{screen}");
+    assert_eq!(screen.matches("1 agent").count(), 2, "{screen}");
     // The card stands right of the count, its top on the row.
     let top = rows.iter().position(|row| row.contains('╭')).unwrap();
     assert_eq!(top, usize::from(cell.1), "{screen}");
     let left = rows[top].chars().position(|c| c == '╭').unwrap();
     assert!(left > usize::from(cell.0), "{screen}");
+}
+
+#[test]
+fn agents_in_one_place_show_it_once_and_each_their_own_branch() {
+    let mut app = app([true, true, true]);
+    let rows = render_rows(&mut app, WIDTH);
+    let cell = count_cell(&app, &rows, "zode");
+    mouse_at(&mut app, MouseEventKind::Moved, cell);
+    let screen = render_rows(&mut app, WIDTH).join("\n");
+    for (text, times) in [
+        ("cypher-asi/aura-harness", 1),
+        ("~/code/aura-harness", 1),
+        ("Local", 1),
+        ("3 agents", 1),
+        ("aura/a1-branch", 1),
+        ("aura/a2-branch", 1),
+        ("aura/a3-branch", 1),
+    ] {
+        assert_eq!(
+            screen.matches(text).count(),
+            times,
+            "{text:?} in:\n{screen}"
+        );
+    }
+    let place = screen.find("~/code/aura-harness").unwrap();
+    let first = screen.find("RUS431 VM login token issue").unwrap();
+    assert!(place < first, "the place heads the card:\n{screen}");
 }
 
 #[test]

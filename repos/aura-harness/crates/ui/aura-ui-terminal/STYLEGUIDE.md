@@ -706,23 +706,41 @@ last write winning.
 A channel with agents at work ends its row in how many, ` 2 ` at the
 right edge as a row's time is, and nothing while none is. The pointer
 on the count lights the row and opens a card right of it, its top on
-the row: a rounded border in `faint` round `surface`, one entry per
-agent at work. An entry is the agent's code in `muted` and its task
-title in `text`, then its repo with its branch muted under it, then its
-folder (home as `~`) with `Local` or `Cloud` muted under it. Leaving
-the count or the window closes it, and so does the count dropping to
-0. The desktop draws the same cells with the branch and folder as
-Carbon icons.
+the row, in the popup frame. The agents are grouped by where they work,
+branch aside: the repo, the folder and `Local` or `Cloud`. Each group
+shows its repo, then its folder (home as `~`) with `Local` or `Cloud`
+muted under it, once, then how many agents work there (`1 agent`,
+`3 agents`) in `muted`, a blank line, and each agent: its code in
+`muted` and its task title in `text`, then its own branch, muted, after
+the branch icon. An agent with no branch shows its heading alone.
+Agents in one place, the usual case, make one group; agents in several
+make one group each, a blank line between them, in the order they
+first appear. Agents the screen has no room for give way to `+N more`.
+Leaving the count or the window closes it, and so does the count
+dropping to 0. The desktop draws the same cells with the branch and
+folder as Carbon icons.
 
 ```text
- ⠹  zode                     2 ╭────────────────────────────╮
- #  docs                       │ RUS431 VM login token issue  │
-                               │ ⎇  cypher-asi/aura-harness   │
-                               │    aura/vm-login-rus431      │
+ ⠹  zode                     2 ╭──────────────────────────────╮
+ #  docs                       │ ⎇  cypher-asi/aura-harness   │
                                │ 🗀  ~/code/aura-harness       │
-                               │    Local                     │
-                               ╰────────────────────────────╯
+                               │    Cloud                     │
+                               │ 2 agents                     │
+                               │                              │
+                               │ RUS431 VM login token issue  │
+                               │ ⎇  aura/vm-login-rus431      │
+                               │ RUS429 Open chats by name    │
+                               │ ⎇  aura/open-chats-rus429    │
+                               ╰──────────────────────────────╯
 ```
+
+The hover cards (this one and the member card below) share one popup
+component (`components::render_popup`, in `aura-ui-widgets`): a rounded
+border in `faint` round `surface` with a blank column inside each side.
+The desktop gets the popup's edge characters (`aura_ui::popup::
+PopupEdge`) instead and paints one border 3 px thick (at the default
+size, scaled with the panel lines) on the card's outside, square at the
+corners, the fill running up to it, with no line inside.
 
 The pointer on a member's name in a channel's MEMBERS lights its row
 and opens the member's card left of the panel, its top on the row, in

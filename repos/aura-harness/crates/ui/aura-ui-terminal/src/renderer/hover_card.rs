@@ -1,27 +1,24 @@
-//! The frame every hover card in the terminal shares: a rounded
-//! `card_border` round `card_fill`, a blank column inside each border,
-//! cleared over what is under it and kept on screen. The card of a
-//! channel's agents at work (`channel_active_card`) and the card of a
-//! channel member (`member_card`) draw their lines in it.
+//! Where the hover cards of the terminal go and how they are drawn: in
+//! the popup frame (`components::render_popup`), a rounded `card_border`
+//! round `card_fill` with a blank column inside each border, cleared over
+//! what is under it and kept on screen. The card of a channel's agents at
+//! work (`channel_active_card`) and the card of a channel member
+//! (`member_card`) draw their lines in it. Where the desktop draws the
+//! frame, its edges are the hosted characters it paints as one border on
+//! the card's outside.
 
-use crate::design::{card_border, card_fill};
-use crate::Theme;
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    text::Line,
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
-    Frame,
-};
+use crate::components::{render_popup, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS};
+use crate::{App, Theme};
+use ratatui::{layout::Rect, text::Line, Frame};
 
 /// Fewest columns a card takes, borders included.
 pub(super) const MIN_WIDTH: usize = 28;
 /// Most columns a card takes, borders included.
 pub(super) const MAX_WIDTH: usize = 48;
 /// Columns of the borders and the blank inside each.
-pub(super) const FRAME_COLUMNS: usize = 4;
+pub(super) const FRAME_COLUMNS: usize = POPUP_FRAME_COLUMNS;
 /// Rows of the borders.
-pub(super) const FRAME_ROWS: usize = 2;
+pub(super) const FRAME_ROWS: usize = POPUP_FRAME_ROWS;
 
 /// The card's area: `size` at `anchor`, moved left and up as far as it
 /// needs to stay on `screen`.
@@ -43,16 +40,17 @@ pub(super) fn height_of(lines: usize) -> u16 {
     u16::try_from(lines + FRAME_ROWS).unwrap_or(u16::MAX)
 }
 
-/// Draw `lines` in a card over `area`, clearing what is under it.
-pub(super) fn draw(frame: &mut Frame, area: Rect, lines: Vec<Line<'static>>, theme: &Theme) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(card_border(theme)))
-        .style(Style::default().bg(card_fill(theme)))
-        .padding(Padding::horizontal(1));
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+/// Draw `lines` in a card over `area`, clearing what is under it. Its
+/// edges are the hosted characters while the front end draws shapes
+/// itself; a terminal with the icon font has no glyphs for them.
+pub(super) fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    lines: Vec<Line<'static>>,
+    app: &App,
+    theme: &Theme,
+) {
+    render_popup(frame, area, lines, app.front_end_draws_icons(), theme);
 }
 
 #[cfg(test)]

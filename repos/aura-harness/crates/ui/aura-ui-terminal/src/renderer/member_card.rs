@@ -64,7 +64,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) {
         u16::try_from(width).unwrap_or(u16::MAX),
         hover_card::height_of(lines.len()),
     );
-    hover_card::draw(frame, area_of(screen, &spot, size), lines, theme);
+    hover_card::draw(frame, area_of(screen, &spot, size), lines, app, theme);
 }
 
 /// The card's columns, borders included: [`MAX_WIDTH`], or the room left
