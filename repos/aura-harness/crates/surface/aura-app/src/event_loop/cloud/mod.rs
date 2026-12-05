@@ -56,6 +56,7 @@ use crate::cloud::hub::zns_agent;
 use crate::cloud::{CloudHub, PlaceRequest, RemoteEvent};
 
 mod blocked_starts;
+pub(in crate::event_loop) mod board;
 mod boot;
 mod cancel_start;
 pub(in crate::event_loop) mod canceller;
@@ -106,6 +107,8 @@ use boot::{BootConsoleUi, BootKind};
 pub(in crate::event_loop) use cancel_start::{cancel_start, is_letting_go, start_under_way};
 use cancel_start::{settled_cancelled, until_cancelled, Starts, CANCELLED_NOTE};
 pub(super) use ended::handle_ended;
+#[cfg(test)]
+pub(in crate::event_loop) use machine::machine_views;
 pub(in crate::event_loop) use machine::node_offers_ship;
 use machine::MachineRows;
 pub(super) use machine::{list_sandbox, read_sandbox_file, refresh_machine_plans, MachinePlans};

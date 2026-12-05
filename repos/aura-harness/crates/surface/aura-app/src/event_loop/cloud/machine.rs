@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::event_loop::factory::plan_row;
+use aura_ui::events::PlanView;
 
 /// List `dir` of the on-screen cloud agent's machine for its Sandbox
 /// panel. A sleeping machine is not read, so looking never wakes it.
@@ -82,21 +83,22 @@ impl MachinePlans {
         &self.workspace
     }
 
-    /// Read them and show them. Its plan in the strip is the one its
-    /// copied record last wrote, or, while the factory builds one, that
-    /// one with its stage; the plan it builds shows its steps as the hub
-    /// follows them ([`plan_row::with_progress`]).
-    ///
-    /// [`plan_row::with_progress`]: crate::event_loop::factory::plan_row::with_progress
+    /// Read them and show them ([`machine_views`]). Its plan in the strip
+    /// is the one its copied record last wrote, or, while the factory
+    /// builds one, that one with its stage. Its record is read for every
+    /// plan's steps too, as nothing on its machine moves them.
     pub(in crate::event_loop) async fn send(&self, ui: &AgentUi) {
         let (store, agent) = (Arc::clone(&self.store), self.agent);
-        let active = tokio::task::spawn_blocking(move || {
-            crate::record_loader::latest_plan_path(store.as_ref(), agent)
+        let recorded = tokio::task::spawn_blocking(move || {
+            crate::record_loader::recorded_plans_of(store.as_ref(), agent)
         })
         .await
-        .ok()
-        .flatten();
-        let plans = match self.hub.machine_plans(agent, active.as_deref()).await {
+        .unwrap_or_default();
+        let plans = match self
+            .hub
+            .machine_plans(agent, recorded.latest.as_deref())
+            .await
+        {
             Ok(plans) => {
                 self.shared.plans.lock().insert(agent, plans.clone());
                 plans
@@ -111,10 +113,9 @@ impl MachinePlans {
                     .unwrap_or_default()
             }
         };
-        let plans = plan_row::with_progress(&self.agents.factory_flows, agent, plans);
-        let workspace = self.workspace.clone();
+        let (agents, workspace) = (Arc::clone(&self.agents), self.workspace.clone());
         let views = tokio::task::spawn_blocking(move || {
-            crate::event_loop::plan_mode::machine_plan_views(&workspace, &plans, active.as_deref())
+            machine_views(&agents.factory_flows, agent, &workspace, plans, &recorded)
         })
         .await;
         let Ok((views, strip)) = views else {
@@ -124,6 +125,24 @@ impl MachinePlans {
         ui.send(UiCommand::SetPlans(views)).await;
         ui.send(UiCommand::SetPlan(strip)).await;
     }
+}
+
+/// Cloud agent `agent`'s Plans tab and plan strip from `plans`, read on
+/// its machine (path and text), with the tasks its board in `workspace`
+/// links to them. Each plan's steps are as its `recorded` todo list left
+/// them ([`plan_row::with_recorded`]), with the plan the factory builds
+/// laid over them as the hub follows it ([`plan_row::with_progress`]);
+/// the strip shows the plan the record last wrote.
+pub(in crate::event_loop) fn machine_views(
+    flows: &crate::event_loop::factory::Flows,
+    agent: AgentId,
+    workspace: &Path,
+    plans: Vec<(String, String)>,
+    recorded: &crate::record_loader::RecordedPlans,
+) -> (Vec<PlanView>, Option<PlanView>) {
+    let plans = plan_row::with_recorded(plans, &recorded.lists);
+    let plans = plan_row::with_progress(flows, agent, plans);
+    crate::event_loop::plan_mode::machine_plan_views(workspace, &plans, recorded.latest.as_deref())
 }
 
 /// Show cloud agent `agent`'s plans as its machine holds them now, in the

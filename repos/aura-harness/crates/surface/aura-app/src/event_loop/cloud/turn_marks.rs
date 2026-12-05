@@ -38,6 +38,8 @@ impl WaitingMark {
         self.note(says_waiting(event), says_reconnecting(event))
             .await;
         if let RemoteEvent::ToolStart { name, .. } = event {
+            // The turn did something: it is a task now.
+            super::board::touch(&self.hub, self.agent).await;
             if crate::event_loop::modes::implements(name) {
                 // Its task builds now, whether or not a plan was written.
                 let built = self.hub.factory_flows.build_unplanned(self.agent);
@@ -96,6 +98,7 @@ pub(super) async fn follows_todos(
     )))
     .await;
     if let Some(mark) = &extras.waiting {
+        super::board::set_items(&mark.hub, mark.agent, items).await;
         crate::event_loop::factory::plan_row::todos_updated(&mark.hub, ui, mark.agent, items).await;
     }
     true

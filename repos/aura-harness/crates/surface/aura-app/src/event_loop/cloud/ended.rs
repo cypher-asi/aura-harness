@@ -12,11 +12,7 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
     let turn_ended = matches!(ended, Ended::Turn(..));
     let (agent, outcome) = state.cloud.free(ended);
     if turn_ended {
-        let messages = outcome
-            .as_ref()
-            .and_then(|outcome| outcome.messages.as_deref());
-        super::steer::requeue_unseen(state, agent, messages);
-        inbox::turn_ended(&state.hub, agent);
+        requeue_unseen(state, agent, outcome.as_ref());
     }
     // A new member whose machine didn't start fails: nothing it was sent
     // runs here instead.
@@ -32,6 +28,7 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
             return;
         }
         swarm_log::cloud_turn_ended(&state.hub, agent, outcome.failure.as_deref(), interrupted);
+        super::board::end(&state.hub, agent, Some(&outcome)).await;
         if ok {
             crate::event_loop::recover::model_worked(state, agent).await;
         }
@@ -54,12 +51,21 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
         agents::send_agent_list(state).await;
     } else if turn_ended {
         swarm_log::turn_ended(&state.hub, agent, "lost", Some("no outcome came back"));
+        super::board::end(&state.hub, agent, None).await;
     }
     // The turn may have written or worked through a plan.
     if agent == state.active {
         refresh_machine_plans(state, agent);
     }
     crate::event_loop::start_next(state, agent).await;
+}
+
+/// Queue again the notices sent into `agent`'s turn, which ended as
+/// `outcome`, that it didn't take, and tell the inbox it ended.
+fn requeue_unseen(state: &mut LoopState<'_>, agent: AgentId, outcome: Option<&TurnOutcome>) {
+    let messages = outcome.and_then(|outcome| outcome.messages.as_deref());
+    super::steer::requeue_unseen(state, agent, messages);
+    inbox::turn_ended(&state.hub, agent);
 }
 
 /// Whether `agent`'s cloud turn, which failed because of `failure` if at
