@@ -27,10 +27,12 @@ pub mod inbox;
 pub mod member_card;
 pub mod mode_command;
 pub mod notice;
+pub mod popup;
 pub mod repo;
 pub mod run_log;
 pub mod sandbox;
 pub mod workspace;
+pub mod workspace_group;
 
 pub use appearance::{
     Appearance, AppearanceFile, BorderPanel, PanelBorders, TabStyle, ThemeMode, APPEARANCE_FILE,

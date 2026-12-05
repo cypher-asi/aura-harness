@@ -15,7 +15,9 @@
 //!
 //! The terminal draws it with `aura_ui_widgets::components::
 //! workspace_block_lines`; the desktop shows those cells with the icons
-//! drawn as Carbon outlines.
+//! drawn as Carbon outlines. A card of several agents shows the place
+//! they share once and each agent's branch under its own heading
+//! ([`crate::workspace_group`]).
 
 use crate::host::PlacementView;
 use crate::icon::Icon;
