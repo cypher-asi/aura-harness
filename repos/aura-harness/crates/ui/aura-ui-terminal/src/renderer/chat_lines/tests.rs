@@ -321,11 +321,11 @@ fn code_reply(seed: &str, lines: usize) -> String {
     text
 }
 
-/// When the highlighting tests' messages are sent and their headers
-/// read: 27 Nov 2024, 20:31:00, one hour east. A header shows its
-/// message's time to the minute, so a test comparing chats laid out
-/// apart, with a wait for highlighting between them, reads them all at
-/// one time, however long that wait takes.
+/// When the messages of tests comparing chats laid out apart are sent
+/// and their headers read: 27 Nov 2024, 20:31:00, one hour east. A
+/// header shows its message's time to the minute, so such a test (with
+/// a wait for highlighting between the chats, or a reply streamed into
+/// one) reads them all at one time, however long it takes.
 fn clock() -> DateTime<FixedOffset> {
     FixedOffset::east_opt(3600)
         .and_then(|zone| zone.with_ymd_and_hms(2024, 11, 27, 20, 31, 0).single())
@@ -333,12 +333,12 @@ fn clock() -> DateTime<FixedOffset> {
 }
 
 /// A message of `role` saying `text`, sent at [`clock`].
-fn sent(role: MessageRole, text: &str) -> Message {
+pub(super) fn sent(role: MessageRole, text: &str) -> Message {
     Message::new(role, text).with_timestamp(clock().to_utc())
 }
 
 /// A cache whose headers read at [`clock`].
-fn pinned_cache() -> ChatLineCache {
+pub(super) fn pinned_cache() -> ChatLineCache {
     let mut cache = ChatLineCache::default();
     cache.set_clock(clock());
     cache

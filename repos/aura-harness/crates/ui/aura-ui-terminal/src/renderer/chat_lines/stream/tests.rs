@@ -1,4 +1,5 @@
-use super::super::{content_lines, ChatLineCache, GroupState};
+use super::super::tests::{pinned_cache, sent};
+use super::super::{content_lines, GroupState};
 use super::*;
 use crate::renderer::text::Measure;
 use crate::Theme;
@@ -371,19 +372,20 @@ fn the_chat_shows_a_streaming_reply_as_it_will_once_it_is_done() {
         turn_live: true,
     };
     let size = (60, Measure::GRID);
-    let mut reply = Message::new(MessageRole::Assistant, "");
+    // Sent and read at one fixed time: the reply's header shows its time
+    // to the minute, and each `done` is a new message.
+    let mut reply = sent(MessageRole::Assistant, "");
     reply.set_streaming(true);
-    let mut messages: VecDeque<Message> =
-        [Message::new(MessageRole::User, "what is here?"), reply].into();
-    let mut cache = ChatLineCache::default();
+    let mut messages: VecDeque<Message> = [sent(MessageRole::User, "what is here?"), reply].into();
+    let mut cache = pinned_cache();
     let chars: Vec<char> = REPLY.chars().collect();
     for chunk in chars.chunks(5) {
         messages[1].append(&chunk.iter().collect::<String>());
         cache.update((&messages, &[]), size, &theme, "*", &groups);
         let shown = cache.blocks().nth(1).expect("the reply's block");
 
-        let done = Message::new(MessageRole::Assistant, messages[1].content());
-        let mut fresh = ChatLineCache::default();
+        let done = sent(MessageRole::Assistant, messages[1].content());
+        let mut fresh = pinned_cache();
         fresh.update((&[done].into(), &[]), size, &theme, "*", &groups);
         let whole = fresh.blocks().next().expect("the reply's block");
         assert_eq!(
