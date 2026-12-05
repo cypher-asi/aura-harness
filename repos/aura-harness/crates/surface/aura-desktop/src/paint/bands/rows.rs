@@ -65,7 +65,7 @@ fn drawn_end(band: &ListBand, metrics: Metrics, (cells, cols): (&[Cell], usize))
     let pitch = RowPitch::of(metrics, band, cells, cols);
     let grid = metrics.cell.height;
     let band_top = (f32::from(band.rows.start) * grid).round() as i32;
-    let end = band_top + pitch.top(band.shown).round() as i32;
+    let end = band_top + pitch.drawn_bottom().round() as i32;
     if pitch.drop < 1.0 || band.pinned {
         return end;
     }

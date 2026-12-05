@@ -10,6 +10,7 @@ use aura_ui::events::{
     AgentSummary, ChannelSummary, QueuedItemView, TodoState, TodoView, UiCommand,
 };
 use aura_ui::member_card::MemberTaskView;
+use aura_ui::popup::PopupEdge;
 use aura_ui_terminal::{AgentsTab, PaneTab, SidePanelTab};
 use winit::event::MouseButton;
 
@@ -146,6 +147,9 @@ fn the_pointer_on_a_members_name_opens_its_card_and_leaving_closes_it() {
     ] {
         assert!(grid_says(&h, text), "no {text:?} in the card");
     }
+    // Its frame is the popup's hosted edge, painted as one outer border.
+    assert!(grid_says(&h, PopupEdge::TopLeft.hosted()));
+    assert!(!grid_says(&h, "╭"), "no rounded box characters");
     same_both_ways("channel-member-card", &mut h);
 
     // Onto its code: the card closes.

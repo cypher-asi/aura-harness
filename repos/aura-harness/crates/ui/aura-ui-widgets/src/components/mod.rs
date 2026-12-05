@@ -25,6 +25,7 @@ mod message;
 mod modal;
 mod notice;
 mod plan_card;
+mod popup;
 mod progress;
 mod relative_time;
 mod row_badge;
@@ -78,6 +79,7 @@ pub use plan_card::{
     PlanCard, PlanCardState, CREATED_LABEL, CREATING_LABEL, FOLD_COLUMNS, PLAN_CARD_ROWS,
     PLAN_TOOL, TODO_MARK,
 };
+pub use popup::{popup_border, render_popup, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS};
 pub use progress::ProgressBar;
 pub use relative_time::{
     clock_time, clock_time_changes, exact_time, parse_time, relative_time, relative_time_changes,

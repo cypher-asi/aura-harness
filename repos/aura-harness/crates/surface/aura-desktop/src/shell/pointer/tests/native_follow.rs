@@ -1,10 +1,10 @@
 //! The native chat's scroll bounds, on the real painter: scrolled to the
 //! top, the first block sits a gap under the body's top; following the
 //! end, the last block (the working line under it, when there is one)
-//! ends a gap over the body's bottom, the input. The gaps are part of
-//! what scrolls (`native_edges.rs`). A message just sent heads the view
-//! instead (`native_sent.rs`), until its reply runs past the bottom or
-//! the chat is scrolled to its end.
+//! ends a gap over the body's bottom, the input: the margin kept there
+//! at every scroll position (`native_edges.rs`). A message just sent
+//! heads the view instead (`native_sent.rs`), until its reply runs past
+//! the bottom or the chat is scrolled to its end.
 
 use super::native_chat::native;
 use super::*;

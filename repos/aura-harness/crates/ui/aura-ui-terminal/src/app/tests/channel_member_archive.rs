@@ -152,3 +152,37 @@ fn test_a_member_archived_with_its_chat_on_screen_keeps_it_there() {
         "the highlight follows it"
     );
 }
+
+#[test]
+fn test_a_click_on_archived_leaves_the_rows_above_it_where_they_were() {
+    let (_dir, mut app, _rx) = app_in_channel_with_events("co");
+    let mut channels = app.channels().to_vec();
+    channels[0].archived_members = (0..12)
+        .map(|n| archived(&format!("a{n}"), &format!("RE{n}")))
+        .collect();
+    app.process_command(UiCommand::SetChannels(channels));
+    // The last archived member is highlighted, its chat seen before, with
+    // ARCHIVED folded over it: MEMBERS shows from its top.
+    app.select_channel_member(15);
+    assert_eq!(app.selected_channel_member(), 15);
+    let header = app.channel_archive_header().expect("an ARCHIVED header");
+    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 8));
+    assert_eq!(app.sync_channel_members_scroll(4), 0);
+
+    // ACTIVE on row 5, `co`, `re`, `sb` two rows each, ARCHIVED on 12.
+    app.click_channel_member(85, 12);
+    assert!(app.channel_archive_open());
+    assert_eq!(app.sync_channel_members_scroll(4), 0, "opening scrolled");
+    assert_eq!(app.channel_member_row_at(85, 12), Some(header));
+    app.click_channel_member(85, 12);
+    assert!(!app.channel_archive_open());
+    assert_eq!(app.sync_channel_members_scroll(4), 0, "closing scrolled");
+
+    // Moving the highlight follows it again.
+    app.toggle_members_section(true);
+    app.select_channel_member(14);
+    assert!(
+        app.sync_channel_members_scroll(4) > 0,
+        "the highlight shows"
+    );
+}

@@ -6,7 +6,7 @@
 //! [`render_workflow`]. Until the canvas lands, it shows the workflow's
 //! name, what starts it and how many steps it has.
 
-use super::agents::{ignition_text, last_run_text, next_run_text};
+use super::agents::{ignition_text, last_run_text, next_run_text, nodes_text};
 use super::chrome::{body_block, pad_sides};
 use crate::{App, Theme};
 use chrono::Local;
@@ -43,7 +43,10 @@ pub(super) fn render_workflow(frame: &mut Frame, area: Rect, app: &mut App, them
             format!("{} · {}", ignition_text(row), next_run_text(row, &now)),
             muted,
         ),
-        Line::styled(last_run_text(row, &now), muted),
+        Line::styled(
+            format!("{} · {}", last_run_text(row, &now), nodes_text(row)),
+            muted,
+        ),
         Line::default(),
         Line::styled("Opening its canvas…", muted),
     ];

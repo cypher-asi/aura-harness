@@ -19,13 +19,12 @@
 //! The hold ends when the user scrolls (any change to the offset this
 //! module did not make: the wheel, keys, the scrollbar, the front end's
 //! glide, a jump) or the chat on screen changes; End drops the blank rows
-//! with it, so the end sits on the input. From then on the blank
-//! rows only shrink: those below the view go at once, and those on
-//! screen as what comes in fills them, so the view never moves and no
-//! blank band is left once the user scrolls away from it. While the user
-//! is scrolled up, a blank row stays below the view as long as there are
-//! any, so the view never reaches the end, and starts following, by
-//! their going. With nothing sent the chat scrolls as it always did
+//! with it, so the end sits on the input's margin. Otherwise the blank
+//! rows stay where they are, wherever the user scrolls, and only shrink
+//! as what comes in fills them: the chat's end never moves under the
+//! view, so the user scrolls back down as far as they scrolled up, to the
+//! message with the blank under it, and the view stays still while the
+//! reply fills it. With nothing sent the chat scrolls as it always did
 //! ([`App::sync_chat_scroll`]).
 
 use super::App;
@@ -57,12 +56,6 @@ pub(crate) struct SentTop {
     pad: usize,
     /// The scroll offset the last fit left, so a change is the user's
     offset: usize,
-    /// The row after the last one on screen in the last fit
-    view_end: usize,
-    /// Whether the user scrolled up from the end: a blank row is kept
-    /// below the view while there are any, so trimming the blank rows
-    /// never brings the view to the end, where it would follow
-    stay: bool,
 }
 
 /// How the chat's rows fall this frame, for [`App::fit_chat_scroll`].
@@ -96,7 +89,6 @@ impl App {
     pub(crate) fn fit_chat_scroll(&mut self, fit: ChatFit) -> (usize, usize) {
         if self.scroll_offset != self.chat.sent.offset {
             self.chat.sent.hold = Hold::Off;
-            self.chat.sent.stay = self.scroll_offset > 0;
         }
         if self.terminal_mode {
             self.chat.sent.hold = Hold::Off;
@@ -108,7 +100,6 @@ impl App {
             None => self.let_go(fit),
         };
         self.chat.sent.offset = self.scroll_offset;
-        self.chat.sent.view_end = start + fit.height;
         (total, start)
     }
 
@@ -196,16 +187,15 @@ impl App {
         (fit.content, start)
     }
 
-    /// Scroll as the chat always does, keeping only the blank rows that
-    /// were on screen and are not filled yet (and one below them while
-    /// the user is scrolled up).
+    /// Scroll as the chat always does, keeping the blank rows that are
+    /// not filled yet: the chat ends where it did, whatever came in.
     fn let_go(&mut self, fit: ChatFit) -> (usize, usize) {
+        let end = self.chat.line_count;
         let sent = &mut self.chat.sent;
-        let kept_end = sent.view_end + usize::from(sent.stay);
         sent.pad = if fit.reflowed || self.terminal_mode {
             0
         } else {
-            sent.pad.min(kept_end.saturating_sub(fit.content))
+            sent.pad.min(end.saturating_sub(fit.content))
         };
         let total = fit.content + sent.pad;
         let start = self.sync_chat_scroll(total, fit.height, fit.reflowed);

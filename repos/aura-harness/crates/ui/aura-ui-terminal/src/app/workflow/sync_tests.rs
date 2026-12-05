@@ -88,14 +88,13 @@ pub(super) fn requests(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<WorkflowRequest>
         .collect()
 }
 
-/// WORKFLOWS listing `wf-1` and opening it: the canvas comes from its
-/// detail at version 4.
+/// WORKFLOWS listing `wf-1`, which opens with it: the canvas comes from
+/// its detail at version 4.
 pub(super) fn opened() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, mut rx) = mpsc::channel(64);
     let mut app = App::new().with_event_sender(tx);
     app.show_agents_tab(AgentsTab::Workflows);
     app.show_workflow_rows(views());
-    app.open_workflow("wf-1");
     let asked = requests(&mut rx);
     assert!(
         matches!(&asked[..], [WorkflowRequest::List, WorkflowRequest::Open(open), WorkflowRequest::History { .. }] if open.as_str() == "wf-1"),

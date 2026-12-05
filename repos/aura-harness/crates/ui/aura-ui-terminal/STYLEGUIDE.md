@@ -292,7 +292,8 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   border to border, and the heads over a list's columns, such as LOG's
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
-  gap. The chat runs flush too: its last line sits on the input.
+  gap. The chat keeps its bottom margin instead: a blank row between its
+  text and the input or the to-do drawer, wherever it is scrolled.
 
 ### The Dock
 
@@ -633,28 +634,48 @@ WORKFLOWS lists every workflow on two rows, as MEMBERS draws a member:
 the first a `list_row` with the shared `StatusDot` in the icon column
 (`◐` `success` while a run is under way, hollow `○` `muted` disabled,
 `●` `error` enabled with a failed last run, else `●` `success`), the
-name, what starts it as a muted detail (`schedule · every 1h`, `webhook`,
-`event · push to main`), and at the right end when it runs next
-(`next 14:00`, `next Nov 29`, `—`); the second a muted `detail_row` with
-how its last run went, through the shared `relative_time`, and how many
-steps it has. The search row on top ends in the `+` that makes a new
-workflow. Only the visible
-workflows' rows are built.
+name, and at the right end how many steps it has (`7 nodes`, `1 node`);
+the second a muted `detail_row` with how its last run went, through the
+shared `relative_time` (`last run ok · 5 minutes ago`, `never run`).
+What starts it (`schedule · every 1h`, `webhook`) and when it runs next
+(`next 14:00`, `next Nov 29`, `—`) are not on the list: the main area
+says them, in its title and the view shown while its canvas opens. The
+search row on top ends in the `+` that makes a new workflow. Only the
+visible workflows' rows are built.
 
 ```text
-●  nightly-build  schedule · every 1h   next 14:00
-   last run ok · 5 minutes ago · 7 nodes
-○  deploy-hook    webhook                        —
-   never run · 3 nodes
-+  New workflow
+●  nightly-build                           7 nodes
+   last run ok · 5 minutes ago
+○  deploy-hook                             3 nodes
+   never run
 ```
 
-A click opens the workflow in the main area, where its canvas is drawn,
-and a click on `+ New workflow` makes one, asking for its name on the
-input line. A row's right-click menu holds `Open`, `Rename…` (asking for
-the name the same way), `Duplicate`, `Turn on` or `Turn off`, `Run now`
-and `Delete…`, which asks `Delete "name"? y/N` on the input line and
-deletes only on `y`.
+WORKFLOWS behaves like the other apps:
+
+- **Something is always open.** Coming to WORKFLOWS, or its list
+  arriving while it is in front, opens the highlighted workflow, else
+  the last one listed, as CHANNELS opens its channel. The lit row is
+  the open workflow. A workflow just made (`+` or `Duplicate`) opens
+  once listed. One deleted, here or elsewhere, closes with its canvas
+  and the highlighted one opens in its place.
+- **It keeps its place.** Leaving for another app keeps the open
+  workflow, its canvas, view, panel and runs, out of sight: it takes no
+  keys or pointer there and the desktop draws no canvas over the other
+  app. Coming back shows it as it was left. It is remembered for the
+  run only, as BENCH's view is; only CHANNELS and PROJECTS are saved
+  for the next run. An agent the session puts on screen (a run log's
+  `open chat`, a notification) brings PROJECTS, or ARCHIVE, forward
+  with it, as from BENCH, and the workflow waits there.
+- **No keys or hints of its own.** A click opens a workflow, a click
+  on `+` makes one, asking for its name on the input line. A row's
+  right-click menu holds `Open`, `Rename…` (asking for the name the
+  same way), `Duplicate`, `Turn on` or `Turn off`, `Run now` and
+  `Delete…`, which asks `Delete "name"? y/N` on the input line and
+  deletes only on `y`. The chat says `Pick a workflow on the left to
+  open it.` with nothing open, and the input's placeholder `A workflow
+  has no chat; / runs a command` with one open, as BENCH's does. The
+  canvas keeps its own editing keys (see Workflow Canvas), as GRAPH
+  keeps the flow's; Esc never closes the workflow.
 
 ### Channel Groups
 
@@ -706,23 +727,41 @@ last write winning.
 A channel with agents at work ends its row in how many, ` 2 ` at the
 right edge as a row's time is, and nothing while none is. The pointer
 on the count lights the row and opens a card right of it, its top on
-the row: a rounded border in `faint` round `surface`, one entry per
-agent at work. An entry is the agent's code in `muted` and its task
-title in `text`, then its repo with its branch muted under it, then its
-folder (home as `~`) with `Local` or `Cloud` muted under it. Leaving
-the count or the window closes it, and so does the count dropping to
-0. The desktop draws the same cells with the branch and folder as
-Carbon icons.
+the row, in the popup frame. The agents are grouped by where they work,
+branch aside: the repo, the folder and `Local` or `Cloud`. Each group
+shows its repo, then its folder (home as `~`) with `Local` or `Cloud`
+muted under it, once, then how many agents work there (`1 agent`,
+`3 agents`) in `muted`, a blank line, and each agent: its code in
+`muted` and its task title in `text`, then its own branch, muted, after
+the branch icon. An agent with no branch shows its heading alone.
+Agents in one place, the usual case, make one group; agents in several
+make one group each, a blank line between them, in the order they
+first appear. Agents the screen has no room for give way to `+N more`.
+Leaving the count or the window closes it, and so does the count
+dropping to 0. The desktop draws the same cells with the branch and
+folder as Carbon icons.
 
 ```text
- ⠹  zode                     2 ╭────────────────────────────╮
- #  docs                       │ RUS431 VM login token issue  │
-                               │ ⎇  cypher-asi/aura-harness   │
-                               │    aura/vm-login-rus431      │
+ ⠹  zode                     2 ╭──────────────────────────────╮
+ #  docs                       │ ⎇  cypher-asi/aura-harness   │
                                │ 🗀  ~/code/aura-harness       │
-                               │    Local                     │
-                               ╰────────────────────────────╯
+                               │    Cloud                     │
+                               │ 2 agents                     │
+                               │                              │
+                               │ RUS431 VM login token issue  │
+                               │ ⎇  aura/vm-login-rus431      │
+                               │ RUS429 Open chats by name    │
+                               │ ⎇  aura/open-chats-rus429    │
+                               ╰──────────────────────────────╯
 ```
+
+The hover cards (this one and the member card below) share one popup
+component (`components::render_popup`, in `aura-ui-widgets`): a rounded
+border in `faint` round `surface` with a blank column inside each side.
+The desktop gets the popup's edge characters (`aura_ui::popup::
+PopupEdge`) instead and paints one border 3 px thick (at the default
+size, scaled with the panel lines) on the card's outside, square at the
+corners, the fill running up to it, with no line inside.
 
 The pointer on a member's name in a channel's MEMBERS lights its row
 and opens the member's card left of the panel, its top on the row, in
@@ -1188,31 +1227,32 @@ under a fold arrow, then the timeline, newest first.
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
 - **Edge gaps**: a gap at each end, the same blank row that parts two
-  messages, as part of what scrolls and not a margin around it.
-  Scrolled to the top, a blank row heads the body and the first
-  message starts on its second row; scrolled to the end, the last line
-  (or the working line under it) is a row over the body's last, a
-  blank row on the input or the to-do drawer. Scrolled partway, text
-  runs right up to the header's edge and down to the input's, and is
-  cut there. `↓ N lines below` leaves the blank row at the end out of
-  its count. A conversation shorter than the body starts a gap under
-  its top, the blank below its end. The TERMINAL tab keeps no gap: its
+  messages. The top's is part of what scrolls: scrolled to the top, a
+  blank row heads the body and the first message starts on its second
+  row; scrolled down, text runs right up to the header's edge and is
+  cut there. The bottom's is a margin that never scrolls: the body's
+  last row stays blank on the input or the to-do drawer wherever the
+  chat is scrolled, so the layout does not change as it scrolls. At the
+  end the last line (or the working line under it) sits on the row over
+  it; scrolled up, text is cut there. `↓ N lines below` counts the rows
+  of text under the view. A conversation shorter than the body starts
+  a gap under its top, the blank below its end. The TERMINAL tab keeps no gap: its
   output runs flush from its top down to its prompt, as a shell's.
 - **Sending**: sending a message brings it to the top of the chat, even
   when it was scrolled up: its frame on the body's second row, under
   the top's gap, where the first message sits scrolled to the top and
   a HISTORY jump puts a message. The reply streams in below it into
-  the blank held open under it, with the view still. Once the reply and
-  the gap under it run past the bottom, the chat follows its end as it
-  always does, the gap under the last line: the view moves on by only
+  the blank held open under it, with the view still. Once the reply
+  runs into the bottom margin, the chat follows its end as it always
+  does, the margin under the last line: the view moves on by only
   the rows that ran over, so nothing jumps. A chat too short for the
   message to reach the top keeps the blank rows that takes under its
   end, no more. A message waiting for a busy
   agent, or routed to channel members, comes to the top once it shows.
-  A scroll, End, a jump or another chat lets it go; from then on the
-  blank rows only shrink, those below the view at once and those on
-  screen as text fills them, so the view never jumps and no blank band
-  is left (`app/sent_top.rs`). Opening or switching chats and messages
+  A scroll, End, a jump or another chat lets it go. A scroll keeps the
+  blank rows, which only shrink as text fills them, so the chat scrolls
+  back down as far as it went up and the view never jumps; End, a jump
+  or another chat drops them (`app/sent_top.rs`). Opening or switching chats and messages
   that come in without a send follow the end as before.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
@@ -1637,7 +1677,9 @@ under a fold arrow, then the timeline, newest first.
 ### Workflow Canvas
 
 An open workflow fills the chat column with its canvas and the right
-column with its panel; the agents panel stays.
+column with its panel while WORKFLOWS is in front; the agents panel
+stays. Another app in front hides it, as it was, until WORKFLOWS comes
+back.
 
 ```text
  ╔═ ⚡ schedule ═════════╗        ╭─ ◆ rust-engineer ────╮
@@ -1679,7 +1721,8 @@ column with its panel; the agents panel stays.
   secret is made: the secret in `text`, `Shown once: only its hash is
   kept` under it in `warning`, and a `[ copy secret ]` button. After
   that only `[ regenerate secret ]`, which makes a new one.
-  Esc goes back to the runs, then closes the workflow.
+  Esc goes back to the runs; it never closes the workflow, which stays
+  open until another is picked or it is deleted.
 
 ### Interactive Elements
 
@@ -1878,11 +1921,12 @@ beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
 first cell, as the grid's. It keeps the **Edge gaps** rule above in
 pixels, a gap a cell tall: scrolled to the top its first block's top is
-a gap under the body's top, and on the end its last block (the working
-line a gap under it) ends a gap over the body's bottom, while a reply
-streams and after the window is resized. A message just sent heads the
-body, a gap under its top, until its reply runs past the bottom in
-pixels; the desktop makes that switch itself (`HostedChat::sent`), as
+a gap under the body's top, and a gap over the body's bottom is kept
+blank at every scroll position, its blocks cut over it; on the end its
+last block (the working line a gap under it) ends on that margin, while
+a reply streams and after the window is resized. A message just sent
+heads the body, a gap under its top, until its reply runs into the
+margin in pixels; the desktop makes that switch itself (`HostedChat::sent`), as
 its blocks are taller or shorter than their rows.
 
 A side panel's list can be handed to the window as what it shows rather

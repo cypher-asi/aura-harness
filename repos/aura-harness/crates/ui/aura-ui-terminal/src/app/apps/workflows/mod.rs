@@ -1,5 +1,7 @@
-//! The WORKFLOWS app: every workflow, two rows each, and create, rename,
-//! duplicate, delete, enable or disable and run now.
+//! The WORKFLOWS app: every workflow, two rows each (its name and node
+//! count, then its last run), and create, rename, duplicate, delete,
+//! enable or disable and run now, from the search row's `+` and each
+//! row's menu. It has no keys of its own.
 //!
 //! The list comes from the workflows store (`WorkflowUpdate::SetList`),
 //! asked for each time the tab is shown; the session sends it again after
@@ -7,9 +9,13 @@
 //! `UiEvent::WorkflowRequest`; names are asked for on the input line
 //! ([`prompt`]), and a delete goes only once the user answers `y` there.
 //!
-//! A click on a workflow opens it in the main area
+//! A workflow is always open in the main area while there is one
 //! ([`App::workflow_draws_center`]), where its canvas is drawn
-//! (`renderer::workflow_canvas`); its menu (a right click) does the rest.
+//! (`renderer::workflow_canvas`): a click opens one, and coming to the
+//! app or its list arriving opens the highlighted one, else the last
+//! listed. A workflow just made opens once listed; one gone from the list
+//! closes, canvas and all. Leaving for another app keeps it open for
+//! coming back.
 
 mod prompt;
 #[cfg(test)]
@@ -140,15 +146,43 @@ impl App {
         self.workflows.rows = rows;
         self.workflows.loaded = true;
         // Keep the highlight on its workflow, wherever the list put it.
-        let wanted = self.workflows.created.take().or(selected_id);
+        let created = self.workflows.created.take();
+        let wanted = created.clone().or(selected_id);
         let at = wanted.and_then(|id| self.workflows.rows.iter().position(|r| r.id == id));
         self.workflows.selected = at
             .unwrap_or(self.workflows.selected)
             .min(self.workflows.rows.len());
-        if let Some(open) = &self.workflows.open {
-            if !self.workflows.rows.iter().any(|row| &row.id == open) {
-                self.workflows.open = None;
-            }
+        self.close_unlisted_workflow();
+        match created.filter(|id| self.workflow(id).is_some()) {
+            // A workflow just made opens, as a click on it would.
+            Some(id) => self.open_workflow(&id),
+            None => self.open_shown_workflow(),
+        }
+    }
+
+    /// Close the open workflow, its canvas too, once the list no longer
+    /// has it: deleted, here or elsewhere.
+    fn close_unlisted_workflow(&mut self) {
+        let listed = |id: &str| self.workflow(id).is_some();
+        let open_gone = self.workflows.open.as_deref().is_some_and(|id| !listed(id));
+        let canvas_gone = self.open_workflow_graph_id().is_some_and(|id| !listed(id));
+        if open_gone || canvas_gone {
+            self.close_workflow_graph();
+        }
+    }
+
+    /// With WORKFLOWS in front and its list in but nothing open, open the
+    /// highlighted workflow, else the last one listed (the highlight is
+    /// on the search row's "+", or past the end after a delete), as
+    /// CHANNELS opens its channel on coming to it.
+    fn open_shown_workflow(&mut self) {
+        let state = &self.workflows;
+        if self.agents_tab != super::AgentsTab::Workflows || !state.loaded || state.open.is_some() {
+            return;
+        }
+        let row = state.rows.get(state.selected).or_else(|| state.rows.last());
+        if let Some(id) = row.map(|row| row.id.clone()) {
+            self.open_workflow(&id);
         }
     }
 
@@ -196,9 +230,11 @@ impl App {
         self.workflows.new_row_area = Some(new_row);
     }
 
-    /// The tab came to the front: ask for the list again.
+    /// The tab came to the front: ask for the list again, and show the
+    /// workflow it was left on, else open the highlighted one.
     pub(super) fn show_workflows_app(&mut self) {
         self.send_workflow_request(WorkflowRequest::List);
+        self.open_shown_workflow();
     }
 
     /// The workflow at a screen cell, its two rows either, by its index;

@@ -63,7 +63,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect
         hover_card::height_of(lines.len()),
     );
     let area = area_of(screen, &spot, size);
-    hover_card::draw(frame, area, lines, theme);
+    hover_card::draw(frame, area, lines, app, theme);
     Some(area)
 }
 

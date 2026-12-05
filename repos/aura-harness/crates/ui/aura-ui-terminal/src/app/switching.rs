@@ -126,18 +126,20 @@ impl App {
 
     /// Put `agent_id` on screen: its chat, the tab it was left on, and
     /// fresh LOG and GRAPH content for it when those are open. BENCH,
-    /// unless it shows the agent for a benchmark, gives way to the app
-    /// that lists it.
+    /// unless it shows the agent for a benchmark, and WORKFLOWS, which
+    /// shows no agent, give way to the app that lists it.
     pub(super) fn apply_active_agent(&mut self, agent_id: &str) {
         let switched = agent_id != self.active_agent_id;
+        let had_agent = !self.active_agent_id.is_empty();
         // The LOG tab shows the agent coming on screen, never the one
         // leaving: its last log comes back at once, or none.
         self.log.show_agent(agent_id);
         let left_on = self.show_agent_chat(agent_id);
         self.sync_channel_chat_place();
-        if switched && self.bench_app() && self.bench.shown_agent() != Some(agent_id) {
+        if switched && self.app_hides_agent(agent_id, had_agent) {
             // Before its tab comes back, which BENCH would refuse; the
-            // agent that left gets its own back as BENCH goes.
+            // agent that left gets its own back as BENCH goes. WORKFLOWS
+            // keeps its open workflow for the user's return.
             self.follow_into_agent_app();
         }
         self.refresh_side_scope();
@@ -175,5 +177,18 @@ impl App {
             .release(crate::app::wheel_views::WheelList::Projects);
         self.select_visible_active();
         self.follow_active_agent(switched);
+    }
+
+    /// Whether the app in front does not show `agent_id`, just put on
+    /// screen: BENCH but for an agent of its benchmark, and WORKFLOWS,
+    /// which shows no agent, unless `agent_id` is the session's first
+    /// (no agent was on screen before it), which is no one the user went
+    /// to.
+    fn app_hides_agent(&self, agent_id: &str, had_agent: bool) -> bool {
+        match self.agents_tab {
+            super::AgentsTab::Bench => self.bench.shown_agent() != Some(agent_id),
+            super::AgentsTab::Workflows => had_agent,
+            _ => false,
+        }
     }
 }

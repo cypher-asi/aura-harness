@@ -49,6 +49,7 @@ pub mod pace;
 pub use aura_ui::member_card;
 pub use aura_ui::sandbox;
 pub use aura_ui::workspace;
+pub use aura_ui::workspace_group;
 pub mod view;
 
 mod app;

@@ -72,9 +72,18 @@
 # it. Clippy is not run here: it would add a full compile to every run;
 # CI keeps that gate.
 #
+# The 500-line file limit comes next, for every entry and both checks:
+# `repos/aura-harness/scripts/check_file_size.sh`, which covers every
+# project and takes a second. Like the format check, it fails on the
+# over-limit files the change brings (every one when the script can't
+# tell what changed) and notes those the target already has, so the
+# change that pushes a file past the limit is the one that fails. Its
+# output ends with each such file and its line count. The queue's
+# diagnosis reruns skip it.
+#
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`; `AURA_QUEUE_FMT=0` skips
-# the format check.
+# the format check; `AURA_QUEUE_SIZE=0` skips the file-size check.
 #
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
 # failing tests again on the plain target, over the crates the entry's
@@ -136,6 +145,8 @@ DB_FRAGMENT_FILES="^${DB_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 FMT_CONFIG="(^|/)\\.?rustfmt\\.toml\$|^(${HARNESS_DIR}/)?rust-toolchain(\\.toml)?\$"
 # Most misformatted files the format check's failure names.
 FMT_LISTED=20
+# The 500-line limit on every project's Rust files (.cursor/rules.md 2.5).
+SIZE_CHECK=repos/aura-harness/scripts/check_file_size.sh
 
 usage() {
     echo "usage: $0 build|test" >&2
@@ -564,6 +575,49 @@ check_format() {
     echo "queue-check: note: fmt: the target already has $(wc -l <<<"$off") misformatted file(s) this change doesn't touch: ${theirs}"
 }
 
+# Whether the file-size check runs: it isn't switched off, and this isn't
+# the queue's diagnosis rerunning named tests. It runs for every entry,
+# whichever projects it changes: the limit covers them all.
+needs_size_check() {
+    [[ "${AURA_QUEUE_SIZE:-1}" != 0 ]] || return 1
+    [[ -z "${AURA_QUEUE_TESTS:-}" ]]
+}
+
+# The size check: no Rust file over 500 lines ($SIZE_CHECK, which CI runs
+# too). Fails on the over-limit files the change brings (`$size_files`,
+# or all of them when it can't tell); notes those the target already
+# has. A failure that names no file is noted and left to CI.
+check_size() {
+    if [[ ! -f "$SIZE_CHECK" ]]; then
+        echo "queue-check: note: size: no ${SIZE_CHECK}; skipped"
+        return 0
+    fi
+    echo "queue-check: bash ${SIZE_CHECK}"
+    local out status=0 over ours theirs
+    out=$(bash "$SIZE_CHECK" 2>&1) || status=$?
+    ((status != 0)) || return 0
+    over=$(sed -nE 's/^::error file=([^:]+)::.* has ([0-9]+) lines .*$/\1\t\2/p' <<<"$out")
+    if [[ -z "$over" ]]; then
+        tail -n 20 <<<"$out"
+        echo "queue-check: note: size: the file size check failed without naming a file; CI decides"
+        return 0
+    fi
+    if [[ "$size_files" == all ]]; then
+        ours=$over
+    else
+        ours=$(awk -F'\t' 'NR == FNR { brought[$0] = 1; next } $1 in brought' \
+            <(printf '%s\n' "$size_files") <(printf '%s\n' "$over"))
+    fi
+    if [[ -n "$ours" ]]; then
+        echo "queue-check: size: file size check failed: $(wc -l <<<"$ours") file(s) this change brings are over 500 lines:"
+        awk -F'\t' '{ print "  " $1 " (" $2 " lines)" }' <<<"$ours"
+        echo "queue-check: size: split each into submodules (foo/mod.rs or foo.rs plus foo/, one file per concern), commit and ship again"
+        return 1
+    fi
+    theirs=$(head -n 5 <<<"$over" | cut -f1 | paste -sd ' ' -)
+    echo "queue-check: note: size: the target already has $(wc -l <<<"$over") file(s) over 500 lines this change doesn't touch: ${theirs}"
+}
+
 # Whether this check runs tests that use aura-db.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
@@ -580,7 +634,11 @@ fragments=false
 # The harness files the change brings, for the format check; `all` when
 # it can't tell or changes how rustfmt formats.
 fmt_files=all
+# The files the change brings, relative to the top, for the size check;
+# `all` when it can't tell.
+size_files=all
 if files=$(changed_files); then
+    size_files=$files
     grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
     # aura-db's changelog is read by the fragment check alone, not by
     # any aura-db crate.
@@ -626,6 +684,11 @@ fi
 # Formatting first: it fails in seconds, before Postgres or a build.
 if needs_format_check; then
     (cd "$HARNESS_DIR" && check_format)
+fi
+
+# The file-size limit next: a second at most.
+if needs_size_check; then
+    check_size
 fi
 
 if needs_postgres && [[ -f "$QUEUE_POSTGRES" ]]; then
