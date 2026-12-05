@@ -167,7 +167,10 @@ impl App {
     /// Dragging with the left button moves a project or the flow view, or
     /// extends the selection.
     pub(super) fn drag_left(&mut self, mouse: MouseEvent) {
-        self.hover = None;
+        // What a selection is dragged over stays lit as it was pressed.
+        if self.select.selecting.is_none() {
+            self.hover = None;
+        }
         if self.drag_project(mouse.row)
             || self.drag_channel(mouse.row)
             || self.drag_flow(mouse.column, mouse.row)
@@ -292,8 +295,9 @@ impl App {
     }
 
     /// A left press opens an image or copies code in the chat panel, or
-    /// starts a selection and clicks what is under it in `panel`. The keys
-    /// stay with the input.
+    /// starts a selection and clicks what is under it in `panel`; a side
+    /// or Record panel's row or link clicks on the release instead
+    /// (`App::press_or_hold`). The keys stay with the input.
     fn press_panel(&mut self, panel: Pane, mouse: MouseEvent) {
         let (column, row) = (mouse.column, mouse.row);
         // A copy button takes the press before what it is drawn on, so a
@@ -323,7 +327,7 @@ impl App {
                     self.panel_press_at(panel, column, row);
                 }
             }
-            Pane::Side | Pane::Records => self.panel_press_at(panel, column, row),
+            Pane::Side | Pane::Records => self.press_or_hold(panel, column, row),
             Pane::Chat => self.click_chat_panel(column, row),
         }
         self.hover = self.hover_target(column, row);

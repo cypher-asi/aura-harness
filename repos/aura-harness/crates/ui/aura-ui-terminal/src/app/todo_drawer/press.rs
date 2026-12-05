@@ -3,7 +3,7 @@
 //! comes up (`app::dock_selection`). A drag selects; a click opens.
 
 use super::TodoHit;
-use crate::app::dock_selection::DockClick;
+use crate::app::dock_selection::HeldClick;
 use crate::app::{contains, App};
 use ratatui::layout::{Position, Rect};
 
@@ -33,7 +33,7 @@ impl App {
             .item_hits
             .iter()
             .find(|(area, _)| contains(Some(*area), column, row))
-            .map(|(_, hit)| DockClick::TodoItem(hit.clone()));
+            .map(|(_, hit)| HeldClick::TodoItem(hit.clone()));
         self.start_dock_selection(body, at, hit);
         true
     }

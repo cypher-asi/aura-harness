@@ -51,9 +51,9 @@ pub(crate) struct SelectionState {
     /// Whether `selection` is in the rows docked under the chat (the
     /// to-do drawer, the queue, the status line), which draw it themselves
     pub(crate) docked: bool,
-    /// What the press that started a docked selection does if it is let
-    /// go without a drag
-    pub(crate) dock_click: Option<super::dock_selection::DockClick>,
+    /// What the press that started a selection, in the docked rows or a
+    /// side or Record panel's row, does if it is let go without a drag
+    pub(crate) held_click: Option<super::dock_selection::HeldClick>,
 }
 
 impl SelectionState {
@@ -68,6 +68,6 @@ impl SelectionState {
         self.scroll_panel = None;
         self.copy_requested = false;
         self.docked = false;
-        self.dock_click = None;
+        self.held_click = None;
     }
 }
