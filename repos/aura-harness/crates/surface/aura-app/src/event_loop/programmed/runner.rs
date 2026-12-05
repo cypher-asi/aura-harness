@@ -58,26 +58,14 @@ pub(crate) fn runner_status(
     says: Option<&RunnerSays>,
     now: i64,
 ) -> RunnerStatus {
-    let count = |state| view.entries.iter().filter(|e| e.state == state).count();
-    let (queued, landing) = (
-        count(MergeStateView::Queued),
-        count(MergeStateView::Running),
-    );
+    let landing = view
+        .entries
+        .iter()
+        .filter(|e| e.state == MergeStateView::Running)
+        .count();
     let running = view.running();
-    let queued = match queued {
-        0 => String::new(),
-        queued => format!(" · {queued} queued"),
-    };
-    let title = if running.is_empty() {
-        let place = says.map_or("On this computer", |says| says.title.as_str());
-        let place = match &view.paused {
-            Some(held) => format!("Held: {held}"),
-            None => place.to_string(),
-        };
-        format!("{place}{queued}")
-    } else {
-        format!("{}{queued}", running_title(view, &running))
-    };
+    let place = says.map_or(LOCAL_PLACE, |says| says.title.as_str());
+    let title = title_with(view, &running, place);
     let error = view
         .broken
         .as_ref()
@@ -89,6 +77,55 @@ pub(crate) fn runner_status(
         error,
         busy: landing > 0 || says.is_some_and(|says| says.busy),
     }
+}
+
+/// Where merges land while no cloud runner does.
+const LOCAL_PLACE: &str = "On this computer";
+
+/// What the runner's instance in AGENTS says it does now, for its
+/// queue's `view` and its hook's `facts`: [`runner_status`]'s title, but
+/// without the routine words of a cloud runner that is only up or
+/// starting (`Ready on aura-queue-1`, `Starting its cloud runner`).
+/// Merges under test, a hold, what waits, landing, sleep, this computer
+/// and trouble are still said; empty when nothing is.
+pub(crate) fn instance_title(view: &MergeQueueView, facts: Option<&RunnerFacts>) -> String {
+    let routine = facts.is_some_and(|facts| {
+        !facts.trouble && matches!(facts.state, RunnerState::Idle | RunnerState::Starting)
+    });
+    let place = match facts {
+        _ if routine => "",
+        Some(facts) => facts.says.title.as_str(),
+        None => LOCAL_PLACE,
+    };
+    title_with(view, &view.running(), place)
+}
+
+/// The title of a queue's runner: the merges under test, else a hold or
+/// `place`, then how many wait, the parts joined with ` · ` and empty
+/// ones left out.
+fn title_with(view: &MergeQueueView, running: &[&MergeEntryView], place: &str) -> String {
+    let queued = view
+        .entries
+        .iter()
+        .filter(|e| e.state == MergeStateView::Queued)
+        .count();
+    let queued = match queued {
+        0 => String::new(),
+        queued => format!("{queued} queued"),
+    };
+    let what = if running.is_empty() {
+        match &view.paused {
+            Some(held) => format!("Held: {held}"),
+            None => place.to_string(),
+        }
+    } else {
+        running_title(view, running)
+    };
+    [what, queued]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// How the runner stands and where it runs, from its hook's `facts`
