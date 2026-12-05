@@ -785,9 +785,15 @@ What the rows are depends on what the tab shows:
   one-line model summary once it comes, until then the message cut at a
   word with `…`. The pointer lights the item as a `list_row` does. A
   click jumps the chat back to the message: it scrolls so the message
-  starts a row below the top and lights its rows in `selection` on
-  `on_selection` for 1.2 seconds. A `/plan` request opens its planner's
-  own chat instead, jumped and lit the same way, or says the planner has
+  starts a row below the top and flashes it: the whole message (its
+  name, time, text and step lines) on the accent with dark ink, the
+  text selection's colours (`colors.text_selection()`), for
+  `JUMP_FLASH`, a split second. The desktop holds the flash for one
+  `FOLD` and fades it back to the message's own look over another; a
+  terminal can't fade cells, so it shows the flash whole and clears it
+  at `JUMP_FLASH`. Images keep their colours, and a click while it
+  flashes starts it over. A `/plan` request opens its planner's
+  own chat instead, jumped and flashed the same way, or says the planner has
   left. The wheel scrolls the list only.
 - **Info bodies** (POLICIES, HOST, a channel's INFO, a QUEUE entry's
   detail, the RECORD and PROCESS views, a project's info box) describe one thing as

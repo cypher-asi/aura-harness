@@ -48,6 +48,26 @@ pub const FOLD: Duration = Duration::from_millis(150);
 /// How long a copy button shows that it copied before it reverts.
 pub const COPIED_FLASH: Duration = Duration::from_secs(2);
 
+/// How long the block a jump lands on (a HISTORY click) flashes in the
+/// accent: it holds for one [`FOLD`], then fades back over one more, so
+/// the flash is built from the fold motion rather than a timing of its
+/// own. A front end that cannot fade (a terminal) shows it whole for
+/// this long.
+pub const JUMP_FLASH: Duration = FOLD.saturating_mul(2);
+
+/// How strong a jump's flash is `since` it started, 1 to 0: whole for
+/// one [`FOLD`], then fading out on the fold's curve, gone from
+/// [`JUMP_FLASH`] on.
+#[must_use]
+pub fn jump_flash_strength(since: Duration) -> f32 {
+    if since >= JUMP_FLASH {
+        return 0.0;
+    }
+    since
+        .checked_sub(FOLD)
+        .map_or(1.0, |fading| 1.0 - fold_progress(fading))
+}
+
 /// How far along a fold is `since` it started, 0 to 1, easing out
 /// (cubic): quick at first, settling into place.
 #[must_use]
@@ -227,6 +247,25 @@ mod tests {
         assert!((motion.between(90.0, 0.0, t0 + FOLD)).abs() < f32::EPSILON);
         assert!((motion.between(0.0, 90.0, t0 + FOLD) - 90.0).abs() < f32::EPSILON);
         assert!(motion.between(0.0, 90.0, t0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_jump_flash_holds_one_fold_then_fades_out_over_one_more() {
+        assert_eq!(JUMP_FLASH, FOLD * 2);
+        assert!((jump_flash_strength(Duration::ZERO) - 1.0).abs() < f32::EPSILON);
+        let held = FOLD - Duration::from_millis(1);
+        assert!((jump_flash_strength(held) - 1.0).abs() < f32::EPSILON);
+        let mut last = 1.0;
+        for ms in (0..=150).step_by(10) {
+            let strength = jump_flash_strength(FOLD + Duration::from_millis(ms));
+            assert!(strength <= last, "only fades: {ms} ms");
+            assert!((0.0..=1.0).contains(&strength));
+            last = strength;
+        }
+        let midway = jump_flash_strength(FOLD + FOLD / 2);
+        assert!(midway > 0.0 && midway < 1.0, "{midway}");
+        assert!(jump_flash_strength(JUMP_FLASH).abs() < f32::EPSILON);
+        assert!(jump_flash_strength(JUMP_FLASH * 4).abs() < f32::EPSILON);
     }
 
     #[test]

@@ -13,6 +13,8 @@
 mod attach;
 mod block;
 mod code;
+#[cfg(test)]
+mod flash_tests;
 mod fold;
 mod header;
 pub mod hits;
