@@ -249,7 +249,7 @@ impl App {
             self.toggle_channel_member(index);
         } else if let Some(index) = self.channel_member_row_at(column, row) {
             if self.channels.section_header(index) {
-                self.channels.toggle_section(index);
+                self.toggle_channel_section(index);
             } else {
                 self.open_channel_member(index);
             }

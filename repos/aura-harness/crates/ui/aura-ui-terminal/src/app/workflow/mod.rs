@@ -3,9 +3,11 @@
 //! settings.
 //!
 //! The WORKFLOWS tab opens one with [`App::open_workflow`] and closes it
-//! with [`App::close_workflow`]. While one is open it takes the pointer
-//! over its canvas and its panel, and the canvas's keys while nothing is
-//! typed in the input line. Each edit made on the canvas waits in
+//! with [`App::close_workflow_graph`]. While it is on screen (WORKFLOWS in
+//! front, [`App::workflow_on_screen`]) it takes the pointer over its canvas
+//! and its panel, and the canvas's keys while nothing is typed in the
+//! input line. Another app in front keeps it as it was, out of sight, for
+//! when WORKFLOWS comes back. Each edit made on the canvas waits in
 //! [`App::take_workflow_edits`] for the workflows core to validate and
 //! save it.
 
@@ -14,7 +16,7 @@ mod input;
 mod secret;
 pub use secret::webhook_selected;
 
-use super::App;
+use super::{AgentsTab, App};
 use crate::canvas::{Edit, Editor, Graph, Run, View};
 use crate::events::UiEvent;
 use ratatui::layout::Rect;
@@ -140,6 +142,15 @@ impl App {
         self.ticks.redraw = true;
     }
 
+    /// Whether the open workflow is on screen: WORKFLOWS is in front with
+    /// one open. Another app in front keeps it, out of sight and taking no
+    /// keys, pointer or canvas of the front end's, until WORKFLOWS comes
+    /// back to it.
+    #[must_use]
+    pub(crate) fn workflow_on_screen(&self) -> bool {
+        self.agents_tab == AgentsTab::Workflows && self.workflow.is_some()
+    }
+
     /// The open workflow's id.
     #[must_use]
     pub fn open_workflow_graph_id(&self) -> Option<&str> {
@@ -158,9 +169,13 @@ impl App {
     }
 
     /// The open workflow's canvas, when the front end draws it
-    /// ([`App::set_host_canvas`]) and it is on screen.
+    /// ([`App::set_host_canvas`]) and it is on screen: `None` while
+    /// another app is in front.
     #[must_use]
     pub fn hosted_workflow(&self) -> Option<HostedWorkflow<'_>> {
+        if !self.workflow_on_screen() {
+            return None;
+        }
         let workflow = self.workflow.as_ref()?;
         Some(HostedWorkflow {
             editor: &workflow.editor,
@@ -173,9 +188,14 @@ impl App {
     /// Once the frame is drawn: where a hosted canvas is still blank, for
     /// the front end to draw it in.
     pub(crate) fn take_workflow_canvas_marks(&mut self, buffer: &mut ratatui::buffer::Buffer) {
+        let on_screen = self.workflow_on_screen();
         let Some(workflow) = self.workflow.as_mut() else {
             return;
         };
+        if !on_screen {
+            // Not drawn this frame: the cells it had are another app's.
+            workflow.hosted = None;
+        }
         workflow.clip = match workflow.hosted {
             Some(area) => crate::app::flow::take_marks(buffer, area),
             None => Vec::new(),

@@ -171,7 +171,7 @@ impl App {
     /// Whether the screen has a right column to slide, its panels shown:
     /// Home, with an agent, a channel or a workflow on screen.
     fn side_column_place(&self) -> bool {
-        self.shell.app.is_home() && (!self.no_agent_on_screen() || self.workflow.is_some())
+        self.shell.app.is_home() && (!self.no_agent_on_screen() || self.workflow_on_screen())
     }
 
     /// Show both of the agent's panels when the user hid both. A channel's

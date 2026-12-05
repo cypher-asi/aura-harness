@@ -5,7 +5,7 @@ use super::*;
 use crate::grid::Palette;
 use crate::scene::Quad;
 use aura_ui_terminal::canvas::{AgentStep, Graph, NodeKind, Trigger};
-use aura_ui_terminal::{App, Theme, WorkflowGraph};
+use aura_ui_terminal::{AgentsTab, App, PaneTab, Theme, WorkflowGraph};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
@@ -33,6 +33,7 @@ fn app() -> App {
     });
     let mut app = App::new();
     app.set_host_canvas(true);
+    app.select_pane_tab(PaneTab::Agents(AgentsTab::Workflows));
     app.open_workflow_graph(WorkflowGraph {
         id: "wf".to_string(),
         name: "nightly".to_string(),
@@ -91,6 +92,21 @@ fn the_terminal_leaves_a_hosted_canvas_blank_for_the_window() {
         .sum();
     let area = u32::from(hosted.area.width) * u32::from(hosted.area.height);
     assert_eq!(clipped, area, "nothing covers it");
+}
+
+#[test]
+fn another_app_in_front_has_no_canvas_until_workflows_comes_back() {
+    let mut app = app();
+    app.select_pane_tab(PaneTab::Agents(AgentsTab::Channels));
+    draw(&mut app);
+    assert!(
+        app.hosted_workflow().is_none(),
+        "the window draws no canvas over CHANNELS"
+    );
+    app.select_pane_tab(PaneTab::Agents(AgentsTab::Workflows));
+    draw(&mut app);
+    let hosted = app.hosted_workflow().expect("back as it was left");
+    assert!(!hosted.clip.is_empty());
 }
 
 #[test]

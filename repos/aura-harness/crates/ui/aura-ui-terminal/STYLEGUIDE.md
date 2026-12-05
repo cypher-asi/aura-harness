@@ -633,28 +633,48 @@ WORKFLOWS lists every workflow on two rows, as MEMBERS draws a member:
 the first a `list_row` with the shared `StatusDot` in the icon column
 (`◐` `success` while a run is under way, hollow `○` `muted` disabled,
 `●` `error` enabled with a failed last run, else `●` `success`), the
-name, what starts it as a muted detail (`schedule · every 1h`, `webhook`,
-`event · push to main`), and at the right end when it runs next
-(`next 14:00`, `next Nov 29`, `—`); the second a muted `detail_row` with
-how its last run went, through the shared `relative_time`, and how many
-steps it has. The search row on top ends in the `+` that makes a new
-workflow. Only the visible
-workflows' rows are built.
+name, and at the right end how many steps it has (`7 nodes`, `1 node`);
+the second a muted `detail_row` with how its last run went, through the
+shared `relative_time` (`last run ok · 5 minutes ago`, `never run`).
+What starts it (`schedule · every 1h`, `webhook`) and when it runs next
+(`next 14:00`, `next Nov 29`, `—`) are not on the list: the main area
+says them, in its title and the view shown while its canvas opens. The
+search row on top ends in the `+` that makes a new workflow. Only the
+visible workflows' rows are built.
 
 ```text
-●  nightly-build  schedule · every 1h   next 14:00
-   last run ok · 5 minutes ago · 7 nodes
-○  deploy-hook    webhook                        —
-   never run · 3 nodes
-+  New workflow
+●  nightly-build                           7 nodes
+   last run ok · 5 minutes ago
+○  deploy-hook                             3 nodes
+   never run
 ```
 
-A click opens the workflow in the main area, where its canvas is drawn,
-and a click on `+ New workflow` makes one, asking for its name on the
-input line. A row's right-click menu holds `Open`, `Rename…` (asking for
-the name the same way), `Duplicate`, `Turn on` or `Turn off`, `Run now`
-and `Delete…`, which asks `Delete "name"? y/N` on the input line and
-deletes only on `y`.
+WORKFLOWS behaves like the other apps:
+
+- **Something is always open.** Coming to WORKFLOWS, or its list
+  arriving while it is in front, opens the highlighted workflow, else
+  the last one listed, as CHANNELS opens its channel. The lit row is
+  the open workflow. A workflow just made (`+` or `Duplicate`) opens
+  once listed. One deleted, here or elsewhere, closes with its canvas
+  and the highlighted one opens in its place.
+- **It keeps its place.** Leaving for another app keeps the open
+  workflow, its canvas, view, panel and runs, out of sight: it takes no
+  keys or pointer there and the desktop draws no canvas over the other
+  app. Coming back shows it as it was left. It is remembered for the
+  run only, as BENCH's view is; only CHANNELS and PROJECTS are saved
+  for the next run. An agent the session puts on screen (a run log's
+  `open chat`, a notification) brings PROJECTS, or ARCHIVE, forward
+  with it, as from BENCH, and the workflow waits there.
+- **No keys or hints of its own.** A click opens a workflow, a click
+  on `+` makes one, asking for its name on the input line. A row's
+  right-click menu holds `Open`, `Rename…` (asking for the name the
+  same way), `Duplicate`, `Turn on` or `Turn off`, `Run now` and
+  `Delete…`, which asks `Delete "name"? y/N` on the input line and
+  deletes only on `y`. The chat says `Pick a workflow on the left to
+  open it.` with nothing open, and the input's placeholder `A workflow
+  has no chat; / runs a command` with one open, as BENCH's does. The
+  canvas keeps its own editing keys (see Workflow Canvas), as GRAPH
+  keeps the flow's; Esc never closes the workflow.
 
 ### Channel Groups
 
@@ -1659,7 +1679,9 @@ under a fold arrow, then the timeline, newest first.
 ### Workflow Canvas
 
 An open workflow fills the chat column with its canvas and the right
-column with its panel; the agents panel stays.
+column with its panel while WORKFLOWS is in front; the agents panel
+stays. Another app in front hides it, as it was, until WORKFLOWS comes
+back.
 
 ```text
  ╔═ ⚡ schedule ═════════╗        ╭─ ◆ rust-engineer ────╮
@@ -1701,7 +1723,8 @@ column with its panel; the agents panel stays.
   secret is made: the secret in `text`, `Shown once: only its hash is
   kept` under it in `warning`, and a `[ copy secret ]` button. After
   that only `[ regenerate secret ]`, which makes a new one.
-  Esc goes back to the runs, then closes the workflow.
+  Esc goes back to the runs; it never closes the workflow, which stays
+  open until another is picked or it is deleted.
 
 ### Interactive Elements
 
