@@ -185,6 +185,8 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         .max(header.bottom());
     let rows = render_entries(frame, app, (header, entries_bottom, shown), theme);
     let less = render_less(frame, app, (header, &rows, inner.bottom()), theme);
+    // Before the band copies the rows, so it holds the selection too.
+    app.highlight_docked_selection(frame.buffer_mut(), inner, theme);
     dock(frame, app, (area, inner), (&rows, less));
     let areas = QueueAreas {
         header: Some(header),
