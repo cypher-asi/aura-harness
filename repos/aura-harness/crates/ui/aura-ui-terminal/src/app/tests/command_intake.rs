@@ -30,12 +30,15 @@ fn commands_left_for_want_of_time_are_applied_next_in_order() {
     let contents: Vec<&str> = app.messages().iter().map(Message::content).collect();
     assert_eq!(contents, ["go", "one two three"]);
 
-    // A frame's worth of time takes a few at once.
+    // With time to spare, all that wait are applied at once, in order.
+    // (`receive_commands` stops after its few milliseconds of real time,
+    // which a busy machine can spend on one; the budget is not tested
+    // here.)
     for text in [" four", " five"] {
         tx.try_send(UiCommand::AppendText(text.to_string()))
             .unwrap();
     }
-    app.receive_commands();
+    app.receive_commands_for(Duration::MAX);
     assert_eq!(app.commands_waiting(), 0);
     assert!(!app.commands_behind());
     let contents: Vec<&str> = app.messages().iter().map(Message::content).collect();

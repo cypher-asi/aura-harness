@@ -148,6 +148,7 @@ mod tests {
     use super::*;
     use crate::components::MessageRole;
     use crate::events::{AgentSummary, MessageData};
+    use std::time::Duration;
     use tokio::sync::mpsc;
 
     fn for_agent(agent_id: &str, command: UiCommand) -> UiCommand {
@@ -184,7 +185,9 @@ mod tests {
             .try_send(for_agent("bb", UiCommand::FinishStreaming))
             .unwrap();
         commands.try_send(UiCommand::FinishStreaming).unwrap();
-        app.receive_commands();
+        // All three, however long they take: `receive_commands` stops
+        // after a few milliseconds of real time.
+        app.receive_commands_for(Duration::MAX);
         let notes = app.take_frame_notes();
         assert!(notes.switched);
         assert_eq!(notes.history, Some(1));
