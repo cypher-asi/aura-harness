@@ -118,3 +118,43 @@ fn an_older_plan_is_folded_and_its_chevron_opens_it_while_its_body_opens_the_pla
     stage.draw();
     assert_eq!(stage.shell.tabs.front().tui.state(), AppState::ShowingPlan);
 }
+
+/// The stage's chat painter.
+fn chat_of(stage: &Stage) -> &crate::chat::ChatPainter {
+    stage.shell.painter.chat()
+}
+
+#[test]
+fn a_plan_card_folds_with_the_motion_as_its_chevron_turns() {
+    use aura_ui::design::FOLD;
+    let mut stage = planned();
+    assert_eq!(cards_open(&stage), [true], "the newest plan is open");
+    let chevron = spot(&stage, |hit| matches!(hit, ChatHit::PlanFold { .. }));
+    let Some(ChatHit::PlanFold { block }) = stage.shell.painter.chat().hit(chevron) else {
+        panic!("the chevron");
+    };
+    assert!(
+        chat_of(&stage).chevron_of(block).is_some(),
+        "drawn in pixels"
+    );
+    let open = chat_of(&stage).bottom_of(block).unwrap();
+
+    click(&mut stage, chevron);
+    stage.draw();
+    assert_eq!(cards_open(&stage), [false], "the card folded");
+    assert!(chat_of(&stage).folding(stage.now), "with the fold motion");
+    let closed = chat_of(&stage).bottom_of(block).unwrap();
+    assert!(closed < open, "{closed} against {open}");
+    let drawn = |stage: &Stage| chat_of(stage).drawn_bottom_of(block, stage.now).unwrap();
+    assert!((drawn(&stage) - open).abs() < 0.5, "it starts open");
+
+    stage.now += FOLD / 3;
+    stage.draw();
+    let part = drawn(&stage);
+    assert!(closed < part && part < open, "part way: {part}");
+
+    stage.now += FOLD;
+    stage.draw();
+    assert!(!chat_of(&stage).folding(stage.now), "over at FOLD");
+    assert!((drawn(&stage) - closed).abs() < 0.5, "it ends folded");
+}
