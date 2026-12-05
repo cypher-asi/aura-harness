@@ -126,11 +126,7 @@ impl App {
             ));
         }
         rows.push(PageRow::heading("Connection"));
-        let api = if self.account.api_active {
-            "active"
-        } else {
-            "off"
-        };
+        let api = if self.api_active() { "active" } else { "off" };
         rows.push(PageRow::info("API", api));
         if let Some(sync) = &self.account.db_sync {
             rows.push(PageRow::info("Database sync", sync.as_str()).tone(Value::Error));

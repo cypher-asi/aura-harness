@@ -220,6 +220,31 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   side borders stay put. `shell/pointer/tests/input_slide.rs` checks
   the rule's pixel row at the switch, a third of the way and at rest,
   both ways, in an agent's chat and a channel's.
+- **Attached strip slide**: the ATTACHED strip, the images and files
+  waiting in the input over the bottom of the chat, slides up out of the
+  input box's rule as the first attachment comes (a paste, a drop, the
+  `+`, `/attach`) and back down behind it as the last one goes (removed,
+  or sent with the message), in an agent's chat, a channel's or a
+  member's. The terminal UI records the strip's box
+  (`aura-ui-terminal` `App::attached_strip`, its bottom row the rule it
+  sits on) and switches at once. The desktop
+  (`surface/aura-desktop/src/shell/strip_slide.rs` and
+  `paint/strip_slide.rs`) runs `FoldMotion` (`FOLD`, eased by
+  `fold_progress`, the same both ways) over the quads it painted: the
+  strip's rows move down with a line between their top and the rule's
+  stroke and are cut there, and the chat under the strip stays put,
+  shown above the line. A frame draws the strip or the chat under it, so
+  the other is kept from the last frame that drew it. The rule, the
+  input box and the side borders stay put. The strip coming while it
+  goes, or going while it comes, turns round from where it is drawn.
+  Another window tab, agent or channel, a CHAT/TERMINAL switch, a
+  resize, a view over the chat hiding or showing it while attachments
+  wait, or the strip changing size while it moves show the new layout
+  at once. `paint/strip_slide_tests.rs` checks the quads at rest, a
+  third of the way and slid away; `shell/pointer/tests/strip_slide.rs`
+  the strip's top border's pixel row as it comes and goes in an agent's
+  chat, a channel's and a member's, turning round part way, and the
+  cases that show at once.
 - **Canvas**: every pannable, zoomable canvas of cells in the chat
   panel is one component in two halves. The app half is
   `aura-ui-terminal` `canvas/viewport.rs` (`Viewport`): the pan, the
@@ -456,8 +481,11 @@ These were open questions, settled here. Change them here first.
   no keys and letters go to the input; without a mouse an entry's detail
   still has its actions as buttons.
 - A QUEUE entry's branch opens its details in a modal (RUS387,
-  `Dialog::MergeEntry`, `renderer/modals/merge_entry.rs`), the plan
-  dialog's frame: centred, closable, Esc closes it. It is the first
+  `Dialog::MergeEntry`, `renderer/modals/merge_entry.rs`), the app's
+  standard dialog (RUS423): the model picker's `Modal` at
+  `STANDARD_WIDTH`, centred, with a close button; Esc, the button and a
+  press off it close it, as every dialog, in the terminal and on the
+  desktop's grid. Long values wrap. It is the first
   modal with links in it: it records their places when drawn and
   `modal_mouse` lights and follows them, and a drag over its body
   selects its text. A testing entry's `Live run` opens the entry panel
