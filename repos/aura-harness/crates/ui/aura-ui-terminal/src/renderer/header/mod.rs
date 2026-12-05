@@ -35,6 +35,15 @@ const HOSTED_HEIGHT: u16 = 2;
 /// Shortest panel given a framed bar; shorter ones get its middle row.
 const FRAMED_MIN_PANEL_HEIGHT: u16 = 6;
 
+/// Rows of a panel's whole header bar, `hosted` or framed.
+pub(super) const fn full_height(hosted: bool) -> u16 {
+    if hosted {
+        HOSTED_HEIGHT
+    } else {
+        FRAMED_HEIGHT
+    }
+}
+
 /// Narrowest bar with room for a close button.
 const CLOSE_MIN_WIDTH: u16 = 8;
 
@@ -75,10 +84,10 @@ const BUTTON_PADDING: u16 = 2;
 /// Split a panel's area into its header bar and the body below it.
 /// `hosted` bars are the front end's to draw.
 pub(super) fn split(area: Rect, hosted: bool) -> (Rect, Rect) {
-    let height = match (area.height >= FRAMED_MIN_PANEL_HEIGHT, hosted) {
-        (true, true) => HOSTED_HEIGHT,
-        (true, false) => FRAMED_HEIGHT,
-        (false, _) => area.height.min(1),
+    let height = if area.height >= FRAMED_MIN_PANEL_HEIGHT {
+        full_height(hosted)
+    } else {
+        area.height.min(1)
     };
     let bar = Rect { height, ..area };
     let body = Rect {
