@@ -65,6 +65,7 @@ mod search_caret;
 mod sender_links;
 mod side_folds;
 mod side_slide;
+mod small_window;
 mod status_model;
 mod strip_slide;
 mod support;

@@ -1,7 +1,7 @@
 //! The input grows with what is typed in it whether the to-do drawer
 //! under the chat is closed, open or maximized: the drawer gives up its
 //! rows to the input, never the other way round. The chat keeps its rows
-//! all the while, its text running down to the line over the input or the
+//! all the while, even on a short screen, its text running down to the line over the input or the
 //! drawer when scrolled up from its runway.
 
 use super::*;
@@ -71,10 +71,8 @@ fn the_input_grows_as_far_with_the_drawer_open_as_closed() {
         let (input, bleed) = input_and_bleed(&mut open, height);
         assert!(open.todo_drawer_shown(), "{case}: the drawer");
         assert_eq!(input, closed, "{case}: drawer open");
-        // A short screen may leave the chat no body under the drawer;
-        // any body it has runs down to the drawer.
-        let kept = bleed == Some(true) || (height < 40 && bleed.is_none());
-        assert!(kept, "{case}: full bleed, drawer open: {bleed:?}");
+        // The drawer gives up rows before the chat's body does.
+        assert_eq!(bleed, Some(true), "{case}: full bleed, drawer open");
 
         // `+N more` loads a longer window of the list into the drawer.
         assert!(open.load_more_todos(), "{case}: more to load");

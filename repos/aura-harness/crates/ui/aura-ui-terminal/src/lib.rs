@@ -151,7 +151,7 @@ pub use pace::{AnimationPace, Load};
 pub use renderer::render;
 /// Rows under the panels' bottom borders, for a front end that places
 /// the grid in a window of its own.
-pub use renderer::ROWS_UNDER_PANELS;
+pub use renderer::{MIN_CHAT_ROWS, ROWS_UNDER_PANELS};
 #[doc(hidden)]
 pub use terminal::frames;
 pub use terminal::Terminal;

@@ -297,6 +297,13 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   gap. The chat runs down to the line over the input or the to-do
   drawer too, full bleed: the blank under its end is its runway, part of
   what scrolls.
+- **Short screens**: the chat keeps `MIN_CHAT_ROWS` (4) rows of text
+  under its full header bar, so it can still be read and scrolled. The
+  panels docked under it give up rows first, shrinking in the order the
+  to-do drawer, the input's extra rows, the plan bar, the benchmark
+  panel, then the queue: fewer rows behind `+N more`, then the header
+  alone. A maximized drawer still covers all but the chat's least
+  (`renderer/column_rows.rs`).
 
 ### The Dock
 
