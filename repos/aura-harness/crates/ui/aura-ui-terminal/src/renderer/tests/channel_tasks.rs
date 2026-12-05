@@ -70,9 +70,9 @@ fn test_a_hosted_channel_hands_its_five_tabs_to_the_front_end() {
         bar.tabs,
         [
             PaneTab::Side(SidePanelTab::ChannelMembers),
-            PaneTab::Side(SidePanelTab::ChannelInfo),
             PaneTab::Side(SidePanelTab::ChannelQueue),
             PaneTab::Side(SidePanelTab::Tasks),
+            PaneTab::Side(SidePanelTab::ChannelInfo),
             PaneTab::Side(SidePanelTab::ChannelHistory),
         ]
     );

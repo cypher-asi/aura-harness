@@ -1,19 +1,35 @@
-//! The open channel's side panel: the MEMBERS tab. INFO is `info`'s, QUEUE
-//! `queue`'s.
+//! The open channel's side panel: the MEMBERS tab, and which tab a
+//! channel opens on. QUEUE is `queue`'s, INFO `info`'s, HISTORY
+//! `history`'s.
 //! MEMBERS folds each member over its subagents (see `fold`), and lists
 //! the members archived once their task was done below them (see
 //! `archive`).
 
-use super::fold;
+use super::{fold, ChannelState};
 use crate::animation::AURA_WIDTH;
 use crate::app::wheel_views::WheelList;
-use crate::app::{contains, App};
+use crate::app::{contains, App, SidePanelTab};
 use crate::components::ROW_INSET;
 use ratatui::layout::Rect;
 
 /// Rows each member takes on the MEMBERS side tab: its name, then what it
 /// works on.
 pub(crate) const CHANNEL_MEMBER_ROWS: usize = 2;
+
+impl ChannelState {
+    /// Keep `tab`, just shown in an open channel, as the one channels
+    /// open on. It lasts while the app runs: leaving CHANNELS and coming
+    /// back, or switching channels, shows it again.
+    pub(in crate::app) fn pick_side_tab(&mut self, tab: SidePanelTab) {
+        self.side_tab_picked = Some(tab);
+    }
+
+    /// The side tab a channel opens on: the one last picked in a channel,
+    /// else MEMBERS.
+    pub(in crate::app) fn side_tab_to_open(&self) -> SidePanelTab {
+        self.side_tab_picked.unwrap_or(SidePanelTab::ChannelMembers)
+    }
+}
 
 impl App {
     /// Highlighted member of the MEMBERS side tab: an index into the open

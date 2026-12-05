@@ -172,6 +172,8 @@ use agent_switch::AgentSwitch;
 pub use approval::PendingApproval;
 pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
+#[cfg(test)]
+pub(crate) use apps::LandedMerge;
 pub(crate) use apps::{
     channel_member_label, entry_actions, queue_line_of, queue_row_lines, ChannelRow,
     ChannelWelcome, DayList, EntryAction, HistoryItem, InfoSection, MemberCardSpot, QueueLink,

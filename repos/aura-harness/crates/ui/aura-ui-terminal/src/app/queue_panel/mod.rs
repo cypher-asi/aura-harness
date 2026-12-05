@@ -350,6 +350,12 @@ impl App {
         self.queue_panel.press = None;
     }
 
+    /// Forget the entry or button under the pointer, as when the pointer
+    /// left the panel for what the front end handles itself.
+    pub(super) fn drop_queue_hover(&mut self) {
+        self.queue_panel.hover = None;
+    }
+
     /// Take the event loop's queue for the agent on screen.
     pub(super) fn set_queue(&mut self, queue: Vec<QueuedItemView>) {
         let agent_id = self.active_agent_id.clone();
