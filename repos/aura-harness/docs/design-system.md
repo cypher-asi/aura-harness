@@ -147,17 +147,35 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   first.
 - **Image viewer** (`ui/aura-ui-terminal/src/app/images/viewer.rs`,
   `renderer/modals/image.rs`; the desktop's `surface/aura-desktop/src/viewer/`):
-  `Dialog::Image`, one image of the chat in a `Modal` as wide and tall
-  as the screen's margins allow. The top border has the image's name,
-  `n of N` and the close button; the bottom border has `‹`, the
-  type and size, and `›`, the arrows lone-mark small buttons. Left and
-  Right (or the arrows) step, Home and End jump, Esc, `q`, the `✕` or
-  a press outside close it, `o` opens a copy in the system's viewer. The
-  terminal draws the image as cells, or Kitty pixels over them. With the
-  chat hosted the App hands the image over (`App::hosted_image`) and
-  the desktop paints the original at the screen's pixels as one
-  `Fill::Picture` quad from a texture of its own (`scene::Picture`,
-  `gpu/picture.rs`), as the atlas is too narrow for it.
+  `Dialog::Image`, one image of the chat. Left and Right step, Home and
+  End jump, Esc, `q` or a press off it close it, `o` opens a copy in the
+  system's viewer. The terminal shows it in a `Modal` as wide and tall
+  as the screen's margins allow: the top border has the image's name,
+  `n of N` and the close button; the bottom border has `‹`, the type and
+  size, and `›`, the arrows lone-mark small buttons; the image is cells,
+  or Kitty pixels over them. With the chat hosted the App draws nothing
+  of it on the grid and hands the image over with the whole screen
+  (`App::hosted_image`), and the desktop shows it as a **lightbox**
+  (`viewer/lightbox.rs`): the whole window, tab bar included, under
+  black at 72%, the image as large as the window less two rows on each
+  side allows, its shape kept and never enlarged, centered, and one
+  `muted` line under it: name, `n of N`, type and size. It fades in and
+  out on `FoldMotion`, backdrop and image together, as the overview
+  does. The lightbox takes the pointer: the arrow cursor, the wheel
+  does nothing, a press on the image nothing, a press anywhere else
+  closes it (`App::close_image_viewer`). The original is painted at the
+  screen's pixels as one `Fill::Picture` quad from a texture of its own
+  (`scene::Picture`, `gpu/picture.rs`), as the atlas is too narrow for
+  it.
+- **Image thumbnail** (`surface/aura-desktop/src/chat/attach/`): an
+  image under a sent message is its own shape, at most 6 rows tall and
+  twice that wide (and the text's width), never enlarged, sized from
+  its header before it is decoded. No fill behind it: a 1 px `faint`
+  border hugs the pixels drawn. Under the pointer the border turns
+  `muted`, a veil of the text colour at 10% lies over the image and the
+  cursor is the hand; a click opens it in the viewer and starts no
+  selection. Until its pixels come it shows the border and the image
+  icon. A file stays a `card_fill` card.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these. A tab is exactly as tall as
@@ -636,6 +654,14 @@ These were open questions, settled here. Change them here first.
 - The viewer's box fills the modal's room (`Modal::width(u16::MAX)`,
   a body `body_room` lines tall) and the image is centered in it, fitted
   with its aspect ratio kept.
+- On the desktop the viewer is a lightbox over the app dimmed, not a
+  modal over an emptied screen: the image stays in the context it was
+  clicked in. It has no close button or arrows on screen; Esc, a press
+  off the image and the keys do it. It fades rather than zooms from the
+  thumbnail, as the picture is drawn texel for pixel.
+- A thumbnail has no box of its own: a gray box larger than the image
+  letterboxed it in bands. Its border hugs the image instead, and its
+  box is the image's shape.
 - The viewer never enlarges an image past its own pixels on the
   desktop: a small image is shown 1:1, centered, and a large one is
   shrunk with Lanczos3 to the body's physical pixels. It reads the
