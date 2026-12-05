@@ -27,6 +27,9 @@
 //! ([`node::second_row`]). The channel's row sums up its agents and its
 //! merge queue. Finished members fold under `N finished`, archived ones
 //! under ARCHIVED.
+//!
+//! No input box sits under the tab: SWARM minimizes it as TERMINAL does,
+//! so the body runs down to the footer (see `app::swarm`).
 
 mod graph;
 mod node;

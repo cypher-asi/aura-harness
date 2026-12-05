@@ -72,6 +72,15 @@ impl ChatTab {
         }
     }
 
+    /// Whether the tab keeps the input box away under the chat panel, so
+    /// the panel runs down to the footer: TERMINAL, whose prompt follows
+    /// its output in the body, and SWARM, which has nothing to type into.
+    /// The one place both front ends ask, so the two minimize alike.
+    #[must_use]
+    pub const fn minimizes_input(self) -> bool {
+        matches!(self, Self::Terminal | Self::Swarm)
+    }
+
     /// The tabs' cells in a header bar `width` columns wide, as drawn and
     /// as clicks are mapped back.
     #[must_use]

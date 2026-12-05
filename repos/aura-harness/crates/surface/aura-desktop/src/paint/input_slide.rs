@@ -2,11 +2,11 @@
 #![allow(clippy::cast_possible_truncation)]
 
 //! The input box sliding down out of the Chat column when the chat panel
-//! switches to TERMINAL, and back up when it switches to CHAT.
+//! switches to TERMINAL or SWARM, and back up when it switches to CHAT.
 //!
 //! The terminal UI switches at once: on CHAT the box sits under the chat
-//! body and the sections, the rule `├──┤` on its top; on TERMINAL the
-//! column ends on the row the box's bottom border was on
+//! body and the sections, the rule `├──┤` on its top; on TERMINAL and
+//! SWARM the column ends on the row the box's bottom border was on
 //! ([`aura_ui_terminal::InputSlot`]). While the switch runs, the quads
 //! already painted for the frame are moved by whole pixels instead. One
 //! value says how far the box is hidden, 0 in place and 1 slid away, and
@@ -39,6 +39,10 @@ use aura_ui_terminal::InputSlot;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputPlace {
     columns: PanelColumns,
+    /// The grid rows of the body's first row and of the bottom row: what
+    /// stays the same between the two ends of a switch, where the pixel
+    /// rows may not (SWARM's list stretches its rows on the desktop)
+    rows: (u16, u16),
     /// The top of the body's first row
     body: i32,
     /// The top of the rule's row, while the frame draws the box
@@ -72,6 +76,7 @@ impl InputPlace {
         let stroke = shapes::horizontal_line('─', cell).map_or(0.0, |(y, _)| y.floor());
         Some(Self {
             columns: PanelColumns::of(view, &columns),
+            rows: (slot.body, slot.bottom),
             body: top(slot.body),
             rule: slot.rule.map(top),
             bottom,
@@ -86,13 +91,13 @@ impl InputPlace {
     }
 
     /// Whether `other` is the same column in the same place, the box
-    /// drawn in it or not: the two ends of a switch.
+    /// drawn in it or not: the two ends of a switch. The column's pixel
+    /// columns and its grid rows are compared, not its pixel rows: a list
+    /// the desktop paints in the body (SWARM's) stretches the rows it
+    /// holds, the body's first and the bottom one included.
     #[must_use]
     pub fn same_column(&self, other: &Self) -> bool {
-        self.columns == other.columns
-            && self.body == other.body
-            && self.bottom == other.bottom
-            && self.stroke == other.stroke
+        self.columns == other.columns && self.rows == other.rows
     }
 
     /// The band of `quads`, painted for this place; `None` when the frame

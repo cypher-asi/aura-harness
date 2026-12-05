@@ -179,6 +179,18 @@ fn a_merge_under_test_on_screen_asks_to_be_drawn_again() {
 }
 
 #[test]
+fn page_down_scrolls_the_tree_while_the_input_is_minimized() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let (mut app, _rx) = on_swarm();
+    draw_at(&mut app, 16);
+    assert_eq!(app.swarm().first, 0);
+    app.handle_key(KeyEvent::from(KeyCode::PageDown));
+    draw_at(&mut app, 16);
+    assert_eq!(app.chat_tab(), ChatTab::Swarm, "the box stays away");
+    assert!(app.swarm().first > 0, "the tree scrolled");
+}
+
+#[test]
 fn leaving_the_channel_closes_swarm() {
     let mut app = channel_app();
     app.show_chat_tab(ChatTab::Swarm);

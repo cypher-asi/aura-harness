@@ -122,6 +122,7 @@ mod status_and_columns;
 mod status_line;
 mod status_line_alerts;
 mod swarm_graph;
+mod swarm_input;
 mod swarm_tab;
 mod system_members;
 mod tab_swipe;

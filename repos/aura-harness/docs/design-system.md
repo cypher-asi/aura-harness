@@ -320,12 +320,16 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   message and a Time row, both ways. A fold done from the keyboard or a
   menu switches at once. Every collapsible, how it moves and whether it
   animated before is listed in `ui/aura-ui-terminal/COLLAPSIBLES.md`.
-- **Input slide**: the chat panel switching between CHAT and TERMINAL,
-  in an agent's chat, a channel's or a member's. The terminal UI
-  records where the input box sits in the Chat column
+- **Input slide**: the chat panel switching between CHAT and a tab that
+  keeps the input box away (`ChatTab::minimizes_input`: TERMINAL, and a
+  channel's SWARM), in an agent's chat, a channel's or a member's, and a
+  programmed agent's panel (the merge runner's, the supervisor's,
+  `App::programmed_panel_open`) opening over the chat or closing, Esc or
+  another agent on screen included. The
+  terminal UI records where the input box sits in the Chat column
   (`aura-ui-terminal` `app/input_slot.rs`, `InputSlot`: the column, the
   body's first row, the rule `├──┤` on the box's top, `None` on
-  TERMINAL, and the bottom row `└──┘`) and switches at once. The
+  TERMINAL and SWARM, and the bottom row `└──┘`) and switches at once. The
   desktop (`surface/aura-desktop/src/shell/input_slide.rs` and
   `paint/input_slide.rs`) runs `FoldMotion` (`FOLD`, eased by
   `fold_progress`, the same both ways) over the quads it painted: the
@@ -335,7 +339,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   rise into place. The bottom row, the footer, the title bar and the
   side borders stay put. `shell/pointer/tests/input_slide.rs` checks
   the rule's pixel row at the switch, a third of the way and at rest,
-  both ways, in an agent's chat and a channel's.
+  both ways, in an agent's chat and a channel's, to SWARM and back, and
+  for the merge runner's and the supervisor's panels.
 - **Attached strip slide**: the ATTACHED strip, the images and files
   waiting in the input over the bottom of the chat, slides up out of the
   input box's rule as the first attachment comes (a paste, a drop, the
