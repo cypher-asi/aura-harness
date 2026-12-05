@@ -14,6 +14,14 @@ rows under the collapsible open or close between their neighbours while
 the rows around it slide, all on the same clock. The desktop runs it in
 `surface/aura-desktop/src/shell/pointer/turn.rs` (grid and hosted lists,
 drawers) and `surface/aura-desktop/src/chat/fold.rs` (the native chat).
+A list longer than its panel folds the same way: when both the frame
+before the click and the frame after it have rows of their own under
+the collapsible, as a section running to the panel's bottom has, both
+are drawn, stacked. Opening, the section's rows grow in under its
+header and push what came after them down out of the panel; closing,
+they shrink and what comes after them rises from below. Which way the
+fold goes comes from the recorded `FoldExtent` or the arrow that
+flipped.
 The rows a fold moves stop above the notice under the lowest right panel
 (`App::notice_area`): the notice's raised border and box stay exactly
 where they are while the list folds or unfolds above them.
@@ -136,8 +144,14 @@ motion or none:
   card on the same motion.
 - `aura-desktop` `shell/pointer/tests/notice_folds.rs`: a notice under
   MEMBERS is painted the same before, during and after ARCHIVED opens
-  and closes; `paint/fold_tests.rs`: nothing moving is painted past the
+  and closes; `paint/fold/tests/mod.rs`: nothing moving is painted past the
   notice's top.
+- `aura-desktop` `shell/pointer/tests/overflow_folds.rs`: MEMBERS' ACTIVE
+  with more members than the panel shows folds and opens smoothly, after
+  a member joins too, and turned back part way goes back from where it
+  was; `paint/fold/tests/both_sides.rs`: a gap both frames paint rows in
+  draws both, the section's and what comes after it, from the click to
+  the end.
 - `aura-desktop` `shell/pointer/tests/drawer_push.rs`: the native chat
   riding on the to-do drawer as it closes and opens, at its end and
   scrolled up.

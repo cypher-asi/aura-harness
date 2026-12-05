@@ -16,7 +16,7 @@ use crate::paint::Fold;
 use crate::shapes;
 use crate::shell::Shell;
 use aura_ui::design::FoldMotion;
-use aura_ui_terminal::FoldControl;
+use aura_ui_terminal::{FoldControl, FoldExtent};
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
 use std::cmp::Reverse;
@@ -95,6 +95,18 @@ impl Turning {
     }
 }
 
+/// How far `extent` is open, to tell a press that opens a collapsible
+/// further (`+N more`, maximize) from one that closes it (`less`,
+/// restore).
+const fn openness(extent: FoldExtent) -> u8 {
+    match extent {
+        FoldExtent::Folded => 0,
+        FoldExtent::Open => 1,
+        FoldExtent::Expanded => 2,
+        FoldExtent::Maximized => 3,
+    }
+}
+
 /// Whether `symbol` is a fold arrow of either face, and whether it
 /// points down.
 fn arrow(symbol: &str) -> Option<bool> {
@@ -160,9 +172,12 @@ impl Shell {
     /// press that did neither yet is watched a while longer.
     fn follow_press(&mut self, press: Press, now: Instant, prior: Option<&Prior>) {
         let changed = self.changed_control(&press);
-        let flipped = self.flipped(&press, prior, changed.map(|(at, _)| at.y));
+        let flipped = self.flipped(&press, prior, changed.map(|(at, ..)| at.y));
+        let opens = changed
+            .map(|(.., opens)| opens)
+            .or(flipped.map(|(_, opens)| opens));
         let (marker, from) = match changed {
-            Some((at, from)) => (Some(at), from),
+            Some((at, from, _)) => (Some(at), from),
             None => {
                 let marker = flipped
                     .map(|(cell, _)| cell)
@@ -172,7 +187,7 @@ impl Shell {
         };
         let fold = marker
             .zip(prior)
-            .and_then(|(at, prior)| ListFold::build(self, prior, at, from));
+            .and_then(|(at, prior)| ListFold::build(self, prior, at, (from, opens)));
         let back = self.turned_back(fold.as_ref(), now);
         if let Some(flipped) = flipped {
             self.start_turn(flipped, back, now);
@@ -224,13 +239,15 @@ impl Shell {
         self.pointer.turning.turn = Some(turn);
     }
 
-    /// Where the collapsible `press` landed on is now, and the row it was
-    /// on, when the press changed how far it is open: the component that
-    /// draws it says so ([`FoldControl`]), whatever its chevron did.
-    fn changed_control(&self, press: &Press) -> Option<(Position, u16)> {
+    /// Where the collapsible `press` landed on is now, the row it was on,
+    /// and whether it opened further, when the press changed how far it is
+    /// open: the component that draws it says so ([`FoldControl`]),
+    /// whatever its chevron did.
+    fn changed_control(&self, press: &Press) -> Option<(Position, u16, bool)> {
         let was = press.control?;
         let now = self.tabs.front().tui.fold_control(was.key)?;
-        (now.extent != was.extent).then_some((now.anchor, was.anchor.y))
+        let opens = openness(now.extent) > openness(was.extent);
+        (now.extent != was.extent).then_some((now.anchor, was.anchor.y, opens))
     }
 
     /// Draw `turn`'s chevron part way round at `now`, in the face of the

@@ -45,6 +45,7 @@ mod native_sent_scroll;
 mod native_thought;
 mod native_tokens;
 mod notice_folds;
+mod overflow_folds;
 mod plan_bar_columns;
 mod popups;
 mod queue_details;
