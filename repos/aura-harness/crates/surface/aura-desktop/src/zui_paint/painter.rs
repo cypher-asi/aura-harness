@@ -160,7 +160,8 @@ fn draw_icon(canvas: &mut Canvas<'_>, out: &mut Vec<Quad>, (rect, name): (Rect, 
         let atlas = canvas.text.atlas_mut();
         icon_in(out, atlas, icon, rectangle(rect), size, ink.to_array());
     } else {
-        glyphs::draw(out, name, rectangle(rect), (win_color(ink), canvas.line));
+        let pen = (win_color(ink), canvas.line);
+        glyphs::draw((&mut *canvas.text, out), name, rectangle(rect), pen);
     }
 }
 
