@@ -76,6 +76,7 @@ mod plan_bar;
 mod plan_card;
 mod plan_doc;
 mod plan_review;
+pub(crate) use plan_review::ReviewAction;
 pub mod plans;
 mod pointer_look;
 mod policies;

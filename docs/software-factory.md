@@ -197,6 +197,51 @@ flowchart LR
 - Proceed and cancel act only on a plan waiting at `Reviewing` in the
   coordinator's own channel; while the member revises, they are refused.
 
+#### In the chat (`aura-ui-terminal` `app/plan_review/`, `renderer/review_bar.rs`)
+
+A **review bar** sits right above the plan bar under the coordinator's
+chat, one entry per plan waiting there (newest first, three shown, a
+"+N more waiting" row for the rest):
+
+```text
+●  Plan for review · RUS478 · Login form — proceed?
+   Open plan   Edit   Proceed   Cancel
+```
+
+- **Open plan** shows the plan as the plan document over the chat, read
+  from the text the hub sent, so it works for a cloud member's plan too.
+- **Edit** puts the plan, as a person reads it (title, overview, todos,
+  body, no frontmatter), in the chat input, setting the typed draft
+  aside as editing a queued message does. The input's title reads
+  "Editing RUS478's plan: Enter proceeds with your edits · Esc stops
+  editing". Enter proceeds with the edits (unchanged text proceeds as
+  written); Esc puts the draft back.
+- **Proceed** builds it as written. A message that is only "proceed",
+  "go ahead", "implement" and the like, or `/build [code]`, typed in the
+  coordinator's chat while a plan waits does the same; with several
+  waiting, `/build` takes the newest or the one whose code it names.
+- **Cancel** asks first: the button turns to a red `Cancel?`, and only a
+  second press cancels.
+- While the member revises, the entry reads "RUS478 is revising its
+  plan…" and only Open plan works.
+- A bare `/plan` in a coordinator's chat sends nothing: it leaves
+  `/plan ` in the input and says what it does. The slash menu describes
+  `/plan` as a plan you review in a channel's chat.
+
+#### Decisions
+
+- **A bar above the input, not a card in the chat.** It stays in view
+  however far the chat scrolls and keeps out of the chat's own drawing.
+  The member's "Plan ready for your review" post still marks the moment
+  in the chat.
+- **Editing in the input, not in a panel.** The input already edits long
+  text, and editing a queued message works the same way.
+- **Only the user proceeds.** The coordinator can pass changes on or
+  cancel, never start a reviewed plan's build.
+- **Cancel asks twice**, since it archives the member.
+- **A bare `/plan` in a channel shows a hint**; `/mode plan` still starts
+  a planner member.
+
 ## 2. Ship: commit, pull main, push
 
 When a task is done, the agent ships it with the `git_ship` tool
