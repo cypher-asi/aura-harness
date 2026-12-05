@@ -69,6 +69,7 @@ mod join;
 mod leads;
 mod list;
 mod load;
+mod member_tasks;
 mod model_context;
 mod open_todos;
 mod plan;
@@ -76,6 +77,7 @@ mod prompt;
 pub(crate) mod summaries;
 pub(crate) mod surface;
 mod update;
+mod workspace_git;
 mod workspaces;
 
 pub(crate) use chat::{

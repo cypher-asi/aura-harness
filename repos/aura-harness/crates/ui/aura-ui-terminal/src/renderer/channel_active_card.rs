@@ -22,28 +22,17 @@
 //! (`components::workspace_block_lines`). Entries the screen has no room
 //! for give way to a muted `+N more`.
 
+use super::hover_card::{self, place, FRAME_COLUMNS, FRAME_ROWS, MAX_WIDTH, MIN_WIDTH};
 use super::text::display_width;
 use crate::components::{truncate_line, workspace_block_lines};
-use crate::design::{card_border, card_fill};
 use crate::events::AgentSummary;
 use crate::workspace::WorkspaceBlock;
 use crate::{App, Theme};
 use ratatui::{
-    layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
     Frame,
 };
-
-/// Fewest columns the card takes, borders included.
-const MIN_WIDTH: usize = 28;
-/// Most columns the card takes, borders included.
-const MAX_WIDTH: usize = 48;
-/// Columns of the borders and the blank inside each.
-const FRAME_COLUMNS: usize = 4;
-/// Rows of the borders.
-const FRAME_ROWS: usize = 2;
 
 /// Draw the card of the channel whose count the pointer is on, when no
 /// modal hides it.
@@ -71,20 +60,13 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) {
         usize::from(screen.height).saturating_sub(FRAME_ROWS),
         theme,
     );
-    let height = u16::try_from(lines.len() + FRAME_ROWS).unwrap_or(u16::MAX);
+    let height = hover_card::height_of(lines.len());
     let row = rows
         .y
         .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
     let anchor = (rows.x.saturating_add(rows.width).saturating_add(1), row);
     let area = place(screen, anchor, (u16::try_from(width).unwrap_or(0), height));
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(card_border(theme)))
-        .style(Style::default().bg(card_fill(theme)))
-        .padding(Padding::horizontal(1));
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    hover_card::draw(frame, area, lines, theme);
 }
 
 /// One agent's entry, `width` columns at most: its heading, then where
@@ -159,32 +141,9 @@ fn fit(entries: Vec<Vec<Line<'static>>>, rows: usize, theme: &Theme) -> Vec<Line
     lines
 }
 
-/// The card's area: `size` at `anchor`, moved left and up as far as it
-/// needs to stay on `screen`.
-fn place(screen: Rect, (x, y): (u16, u16), (width, height): (u16, u16)) -> Rect {
-    let width = width.min(screen.width);
-    let height = height.min(screen.height);
-    let right = screen.x + screen.width;
-    let bottom = screen.y + screen.height;
-    Rect::new(
-        x.min(right - width).max(screen.x),
-        y.min(bottom - height).max(screen.y),
-        width,
-        height,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_card_moves_left_and_up_to_stay_on_screen() {
-        let screen = Rect::new(0, 0, 100, 30);
-        assert_eq!(place(screen, (40, 5), (30, 8)), Rect::new(40, 5, 30, 8));
-        assert_eq!(place(screen, (90, 28), (30, 8)), Rect::new(70, 22, 30, 8));
-        assert_eq!(place(screen, (0, 0), (120, 40)), Rect::new(0, 0, 100, 30));
-    }
 
     #[test]
     fn entries_that_do_not_fit_give_way_to_a_count_of_them() {

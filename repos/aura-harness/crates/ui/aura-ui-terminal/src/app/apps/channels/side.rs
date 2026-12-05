@@ -155,7 +155,7 @@ impl App {
 
     /// Which line of the member at grid offset `offset` that is: `0` is
     /// its name, or the heading.
-    fn member_line_within(&self, offset: u16) -> Option<usize> {
+    pub(super) fn member_line_within(&self, offset: u16) -> Option<usize> {
         let state = &self.channels;
         let offset = usize::from(offset);
         let mut line = 0;

@@ -141,6 +141,27 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   folder uses it; the desktop shows the terminal's cells with the icons
   drawn as Carbon outlines. The CHANNELS card of agents at work is its
   first user.
+- **Hover card** (`aura-ui-terminal` `renderer/hover_card.rs`): the frame
+  every card the pointer opens shares, so there is one: a rounded
+  `card_border` round `card_fill`, a blank column inside each border,
+  `MIN_WIDTH` to `MAX_WIDTH` columns, cleared over what is under it and
+  moved left and up as far as it must to stay on screen (`place`). It is
+  drawn after the panels and before the menus and modals, so they draw
+  over it, and not at all while a modal is open. The CHANNELS card of
+  agents at work and the MEMBERS card of a member use it; the desktop
+  shows its cells over the chat.
+- **`MemberCard`** (`ui/aura-ui/src/member_card.rs`, drawn by
+  `renderer/member_card.rs`): what a channel member is doing. Its code
+  in `muted` and its permanent agent (else its name) in `text`; its task
+  title in bold `text` with what was asked in `muted` under it, at most
+  4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
+  marker in its state's color (`plans::marker`, `marker_color`) and its
+  text in `todo_style`, at most `MAX_TODOS` and a muted `+N more`; then
+  how many messages wait in its queue. A blank row parts each section.
+  With nothing to show it says `No task`, `No todos` and `Nothing
+  queued`, in `muted`. The task comes from the member's row
+  (`MemberTaskView` on `AgentSummary::task`; a subagent with none shows
+  its subtask), the todos and queue from the HUD the UI keeps per agent.
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
@@ -396,7 +417,25 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   terminal), appended to `Icon::ALL` so no codepoint moves. The hub
   reads a local member's repo, branch and origin from git's own files
   (no git process), and a cloud member's from what the cloud hub keeps
-  of it, showing the project's folder here.
+  of it, showing the project's folder here. Its reader sits in
+  `channels/workspace_git.rs`, outside a `workspaces/` folder, which the
+  repo's `.gitignore` leaves out.
+- A channel member's name in MEMBERS (`HoverTarget::ChannelMemberName`,
+  only the name's cells on its first row) opens its `MemberCard`, its
+  right edge a column left of the panel's rows and its top on the
+  member's row, kept on screen; the rest of the row is the row's target,
+  and both light the row. Only listed members have one: not the section
+  headings, archived members or programmed rows. It closes when the
+  pointer leaves the name or the window, the member leaves the list or
+  scrolls off, or a modal opens. Only the channel's MEMBERS tab has it;
+  the Kernel panel's MEMBERS is left as it is. The task is the
+  assignment the member owes a report for (the one a turn took up, else
+  its oldest not taken back), its subject and its text cut to 600
+  characters, kept with what it owes across restarts; once the member
+  reports, it has no task though its row may still show the title. The
+  todos and queue are the ones each agent's chat keeps, sent as they
+  change: after a restart a member's todos show once its list changes
+  or its chat is opened.
 - A plan the agent writes shows as a plan card, not as a `create_plan`
   step in its group of steps, and nothing else says planning started:
   the software factory's "Planning first" note is gone. The label keeps

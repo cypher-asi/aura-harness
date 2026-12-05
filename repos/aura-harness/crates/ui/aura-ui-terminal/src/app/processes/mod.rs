@@ -369,8 +369,12 @@ impl App {
             SidePanelTab::Trace => self.trace_row_at(column, row).map(HoverTarget::TraceRow),
             SidePanelTab::Tasks => self.task_row_at(column, row).map(HoverTarget::TaskRow),
             SidePanelTab::ChannelMembers => self
-                .channel_member_row_at(column, row)
-                .map(HoverTarget::ChannelMemberRow),
+                .channel_member_name_at(column, row)
+                .map(HoverTarget::ChannelMemberName)
+                .or_else(|| {
+                    self.channel_member_row_at(column, row)
+                        .map(HoverTarget::ChannelMemberRow)
+                }),
             SidePanelTab::ChannelHistory => self
                 .channel_history_row_at(column, row)
                 .map(HoverTarget::ChannelHistoryRow),

@@ -81,7 +81,10 @@ fn the_hover_over_members_stays_on_its_member_until_the_pointer_moves() {
     at(&mut app, MouseEventKind::Moved, middle);
     let hovered = app.hover();
     assert!(
-        matches!(hovered, Some(HoverTarget::ChannelMemberRow(_))),
+        matches!(
+            hovered,
+            Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberName(_))
+        ),
         "{hovered:?}"
     );
     let selected = app.selected_channel_member();
@@ -90,7 +93,10 @@ fn the_hover_over_members_stays_on_its_member_until_the_pointer_moves() {
     assert_eq!(app.selected_channel_member(), selected);
     at(&mut app, MouseEventKind::Moved, middle);
     assert!(
-        matches!(app.hover(), Some(HoverTarget::ChannelMemberRow(_))),
+        matches!(
+            app.hover(),
+            Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberName(_))
+        ),
         "{:?}",
         app.hover()
     );

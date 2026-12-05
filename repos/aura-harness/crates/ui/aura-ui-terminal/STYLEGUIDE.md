@@ -676,6 +676,33 @@ Carbon icons.
                                ╰────────────────────────────╯
 ```
 
+The pointer on a member's name in a channel's MEMBERS lights its row
+and opens the member's card left of the panel, its top on the row, in
+the same frame: its code in `muted` and its permanent agent, its task's
+title in bold with what was asked in `muted` under it (4 rows at most),
+its todos under `Todos · 1 of 3 done`, each with its marker, and how
+many messages wait for it. A member with none says `No task`, `No
+todos` and `Nothing queued`. Leaving the name or the window closes it,
+and so do a modal and the member leaving the list. The rest of the row,
+its code and its second row light it without the card.
+
+```text
+╭──────────────────────────────────────────────╮
+│ RUS433 rust-engineer                         │ ●  rust-engineer  RUS433
+│                                              │    Member hover card
+│ Member hover card                            │
+│ Hovering a member's name in the Members      │
+│ panel shows a card…                          │
+│                                              │
+│ Todos · 1 of 3 done                          │
+│ ✓ Read the channel card                      │
+│ ◐ Draw the member card                       │
+│ ☐ Ship it                                    │
+│                                              │
+│ 2 messages queued                            │
+╰──────────────────────────────────────────────╯
+```
+
 ### Integrations
 
 INTEGRATIONS lists every integration (`docs/integrations.md`), one row

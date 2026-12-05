@@ -12,8 +12,7 @@
 //! The registry lock is taken only to read the folders, and the file
 //! reads run on a blocking thread, never on the event loop.
 
-mod git_files;
-
+use super::workspace_git as git_files;
 use super::*;
 use aura_engine_cloud::hub::PlacedAgent;
 use aura_ui::workspace::WorkspaceView;

@@ -86,6 +86,10 @@ pub(super) struct SavedOwed {
     /// not known, as in files written before it was kept
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pushes: Option<Vec<String>>,
+    /// What an assignment asked, cut short, for its member's card; absent
+    /// for other kinds and in files written before it was kept
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub brief: String,
 }
 
 /// What kind of work a queued item is.

@@ -54,6 +54,10 @@ pub(crate) enum HoverTarget {
     BenchRow(usize),
     /// A member row of an open channel's MEMBERS side tab.
     ChannelMemberRow(usize),
+    /// The name of a listed member on its MEMBERS row, by the member's
+    /// index: the card of that member shows while the pointer is on it,
+    /// and the row lights as under the pointer.
+    ChannelMemberName(usize),
     /// A row of a channel's HISTORY side tab, a day heading or an item,
     /// by its row in the list
     ChannelHistoryRow(usize),
