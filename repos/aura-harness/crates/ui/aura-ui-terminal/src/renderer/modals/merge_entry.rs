@@ -1,12 +1,14 @@
-//! A QUEUE entry's details over the screen ([`crate::app::Dialog::MergeEntry`]),
-//! opened by a click on its branch: wide, centred, a close button on its
-//! border, scrolling when it is longer than the screen. Its lines are
-//! QUEUE's (`channel_queue::entry_modal_doc`); its links and buttons go to
-//! the app by where they are on screen, and a selection over its text is
-//! lit over it.
+//! A QUEUE entry's details ([`crate::app::Dialog::MergeEntry`]), opened by
+//! a click on its branch, in the app's standard dialog: the model
+//! picker's box, [`crate::components::STANDARD_WIDTH`] wide and centred,
+//! a close button on its border, scrolling when it is longer than the
+//! screen. Its lines are QUEUE's (`channel_queue::entry_modal_doc`),
+//! long values wrapped rather than cut; its links and buttons go to the
+//! app by where they are on screen, and a selection over its text is lit
+//! over it.
 
 use super::with_notice;
-use crate::components::{ListScroll, Modal, ModalArea, WIDE_WIDTH};
+use crate::components::{ListScroll, Modal, ModalArea};
 use crate::renderer::channel_queue::{entry_modal_doc, link_areas};
 use crate::{App, Theme};
 use ratatui::layout::Rect;
@@ -20,9 +22,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> ModalAr
         || "MERGE".to_string(),
         |id| format!("MERGE {}", id.to_uppercase()),
     );
-    let modal = Modal::new(title, theme)
-        .width(WIDE_WIDTH)
-        .closable(app.modal_close_lit(), app.host_icons());
+    let modal = Modal::new(title, theme).closable(app.modal_close_lit(), app.host_icons());
     let modal = with_notice(modal, app, theme);
     let width = modal.body_width(screen).max(1);
     let doc = entry_modal_doc(app, width, theme);

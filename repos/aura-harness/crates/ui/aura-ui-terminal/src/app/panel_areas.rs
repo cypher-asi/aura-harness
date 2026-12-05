@@ -43,6 +43,9 @@ pub struct PanelAreas {
     /// The approval level's button at the left of the footer, its label
     /// and a column either side, as last drawn
     pub approval_button: Option<Rect>,
+    /// The model's button in the footer, its name and a column either
+    /// side, as last drawn
+    pub model_button: Option<Rect>,
     /// Agents panel (including border)
     pub swarm: Option<Rect>,
     /// Rows of the agents list inside the panel
@@ -164,6 +167,8 @@ pub struct PanelAreas {
     pub(crate) scrollbar: Option<scrollbar::ScrollbarArea>,
     /// The rows of the Chat column the input box takes
     pub(crate) input_slot: Option<super::input_slot::InputSlot>,
+    /// The status line under the input, as last drawn
+    pub status_line: Option<Rect>,
 }
 
 /// The tab of the header bar drawn at `bar` under a screen cell, laid out

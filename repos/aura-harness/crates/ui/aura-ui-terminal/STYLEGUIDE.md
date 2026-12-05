@@ -857,9 +857,10 @@ What the rows are depends on what the tab shows:
     and is left out with neither. It takes the button hover. A row too
     narrow to keep the branch eight columns drops it.
   - **Entry details** (RUS387): the modal a click on the branch opens,
-    the app's dialog (`Dialog::MergeEntry`, drawn like the plan dialog):
-    wide, centred, titled `MERGE Q1023`, a close button on its border,
-    closed by Esc, the button or a press off it, scrolling by the wheel
+    the app's standard dialog (`Dialog::MergeEntry`, the model picker's
+    box): `STANDARD_WIDTH`, centred, titled `MERGE Q1023`, a close
+    button on its border, closed by Esc, the button or a press off it,
+    as every dialog, scrolling by the wheel
     and the arrows. It shows as wrapped text, nothing cut: the full
     branch, the agent's code (the chat's agent link: a click closes the
     modal and opens the agent), the state and id, when it was queued,
@@ -1168,26 +1169,25 @@ under a fold arrow, then the timeline, newest first.
   not posted: the first message replaces it, and a member's own chat
   never shows it.
 - **Message rows**: each group of messages from one author opens with
-  a header row: an avatar box in the gutter left of the text column, 4
-  columns by 2 rows in `faint` border glyphs, empty for now, then the
+  a header row: an avatar in the gutter left of the text column, 4
+  columns by 2 rows, then the
   author's name in `text` and the time in `secondary` (`12:58 PM`,
   dated another day). The messages sit under the name at its left
   edge. Every author gets the row: the user (by the signed-in name, or
   `You`), the agent or coordinator, and any member's post. A group runs
   on while the author stays the same with no quiet over 10 minutes;
   notices never head or break one (**Message row** in
-  `docs/design-system.md`). The box is to hold the member's **rule
-  trace** once it is built: the pooled 4 by 4 grid as `▀` half blocks,
-  the upper pixel the foreground and the lower the background, in the
-  chat's grays (`docs/generative-avatars.md`). Until then it stays
-  empty.
+  `docs/design-system.md`). The avatar is the member's **rule trace**:
+  the pooled 4 by 4 grid as `▀` half blocks, the upper pixel the
+  foreground and the lower the background, in the chat's grays
+  (`docs/generative-avatars.md`).
 
 ```text
-│  ╭──╮  You 12:58 PM                                │
-│  ╰──╯  where are we?                               │
+│  ▀▀▀▀  You 12:58 PM                                │
+│  ▀▀▀▀  where are we?                               │
 │                                                    │
-│  ╭──╮  COO2 12:58 PM                               │
-│  ╰──╯  Halfway through the release.                │
+│  ▀▀▀▀  COO2 12:58 PM                               │
+│  ▀▀▀▀  Halfway through the release.                │
 ```
 
 - **User messages**: `foreground` text under the user's header, with
@@ -1318,13 +1318,16 @@ under a fold arrow, then the timeline, newest first.
   or `command`/`work`; a message or notice that waits ahead of the rest
   adds ` · urgent`. `Send Now ⏎`, `✎` and `✕` show on the first row of
   the entry under the pointer or the keyboard; dragging either row
-  moves the entry, and a drop rail runs down both rows. Up to five
+  onto another entry moves the entry, and a drop rail runs down both
+  rows, while a drag that stays on the entry's two rows selects their
+  text and copies it (**Selecting text**). Up to five
   entries show; a click on `+N more` in the header expands the panel to
   nine, with `Show less` under the last, which brings the five back with
   `+N more` again. Expanded, `+N more` shows the next entries, and the
   wheel over them scrolls whenever some are off screen. Folding the
   panel, another agent's queue, or a queue of five or fewer also brings
-  back the first view. A click on an entry's text opens it in full: its thread
+  back the first view. A click on an entry's text opens it in full, when
+  the button comes up where it went down: its thread
   when the inbox holds it, else its text as a document (Esc closes it).
 - **To-do drawer**: while the agent on screen has a to-do item open, in
   a turn and between turns, a drawer sits under the Chat body (under the
@@ -1353,7 +1356,8 @@ under a fold arrow, then the timeline, newest first.
   merges that member pushed. One still waiting or under test counts
   `active` and sits with the open items; one that ended in the last day
   sits under the history, a landing counted `done`, any other end
-  `closed`. A click on one opens the merge runner's panel with that run
+  `closed`. A click on one (on the release, as an item's) opens the
+  merge runner's panel with that run
   on top. Finished items sit under a
   `muted` `▸ Finished to-dos  N` row, a blank row under the items (or
   the plan) so the finished read apart from the open, folded by
@@ -1399,7 +1403,9 @@ under a fold arrow, then the timeline, newest first.
   starts the rows at its own row instead, so its items show however
   many are still open, and the wheel over the drawer's rows scrolls
   them; elsewhere on the chat the wheel scrolls the chat. A click on an item opens the
-  agent it was given to, as its MEMBERS row would; an item given to no
+  agent it was given to, as its MEMBERS row would, when the button comes
+  up where it went down; a drag over the drawer's rows selects their
+  text instead and opens nothing (**Selecting text**). An item given to no
   agent opens nothing. No key opens an item; on TASKS, a click opens the
   agent a row was given to (a todo's task's agent, else its assignee),
   never the request's. It gives up rows before the queue, the benchmark panel and
@@ -1432,7 +1438,14 @@ under a fold arrow, then the timeline, newest first.
   level and account show: neither the header row nor the desktop's top
   bar repeats them. The status, the placement switch and the context
   ring sit at the right, on the screen's last row. Parts that don't fit
-  drop from the right, so the stats go first, then the slug.
+  drop from the right, so the stats go first, then the slug. The model
+  is the line's clickable text: under the pointer it lights as the
+  placement switch does, a `surface_hover` fill one column past each
+  side of the name, which reads in `list_primary` (the button hover),
+  and a click opens the model selector, as `/model` does. The approval
+  level opens its dropdown; the rest of the line takes no hover. A drag
+  over the line selects its text and copies it; a click on its text
+  does nothing, and its buttons act on the press.
 - **Placement switch**: the footer's right end, two columns before the
   context ring, `💻 local` in `muted` or `☁  cloud` in `primary`, with
   the machine's state when it isn't ready and the owner for another
@@ -1613,6 +1626,19 @@ column with its panel; the agents panel stays.
   to 8, every 40 ms. It stops when the pointer comes back inside, the
   button is let go, or the rows can't scroll further; rows that fit
   never scroll.
+- **Selecting text**: a drag selects text, drawn in the text-selection
+  colors (`select_cell`), and letting go copies it with the "Copied N
+  characters" notice; Ctrl+C or the right-click menu's Copy copies it
+  again. It works over the chat, the side and Record panels' text, a
+  QUEUE entry's details modal, the to-do drawer's rows, a queued
+  message's two rows and the status line under the input. The agents
+  panel on the left is navigation and is never selected, and the input's
+  own text keeps its editing selection (Ctrl+A, Shift with the arrows).
+  Where a row also acts on a click (a to-do item, a merge, a queued
+  message, a link), it acts when the button comes up on the cell it went
+  down on: a press that moves to another cell is a drag, selects, and
+  never fires the click. Buttons and fold rows (a header's toggle, `+N
+  more`, `less`, `Show less`, an entry's actions) still act on the press.
 - **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves
@@ -1725,9 +1751,9 @@ chat's column as the grid lays it out (`HostedChat::text`): the same
 side padding, width limit and centering, so its lines wrap where the
 grid's do: in pixels, the column's left edge is its first cell's
 (column times the cell width) and its right edge its last cell's. A
-group's avatar sits in the gutter left of the column, an empty square
-with a rounded `faint` border two prose lines on a side, beside its
-header; a code box spans the column with its text and
+group's avatar sits in the gutter left of the column, the author's
+rule trace in a rounded `faint` border two prose lines on a side,
+beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
 first cell, as the grid's. It keeps the **Flush ends** rule above in
 pixels: scrolled to the top its first block's top is the body's top, and

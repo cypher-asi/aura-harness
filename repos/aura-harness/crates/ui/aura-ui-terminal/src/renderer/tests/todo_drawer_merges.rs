@@ -186,18 +186,17 @@ fn test_a_silent_run_and_a_parked_merge_say_why() {
 
 #[test]
 fn test_clicking_a_merge_opens_the_runner_panel_at_its_run() {
+    use crossterm::event::{MouseButton, MouseEventKind};
     let mut app = drawer_app();
     let rows = render_rows_sized(&mut app, 160, 40);
     let y = find(&rows, "Land lexer (q3)");
     let x = rows[y]
         .find("Land lexer")
         .map_or(0, |at| rows[y][..at].chars().count());
-    let click = crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left);
-    mouse_at(
-        &mut app,
-        click,
-        (u16::try_from(x).unwrap_or(0), u16::try_from(y).unwrap_or(0)),
-    );
+    let at = (u16::try_from(x).unwrap_or(0), u16::try_from(y).unwrap_or(0));
+    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    assert!(app.runner_panel().is_none(), "a drag may still follow");
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     let panel = app.runner_panel().map(|panel| panel.focus.clone());
     assert_eq!(panel, Some(Some("q3".to_string())));
     let rows = render_rows_sized(&mut app, 160, 40);
