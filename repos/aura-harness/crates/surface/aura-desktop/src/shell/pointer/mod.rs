@@ -12,6 +12,7 @@ mod chat_select;
 mod cursor;
 mod fold;
 mod lightbox;
+mod overlay;
 mod press;
 #[cfg(test)]
 mod tests;
@@ -200,7 +201,8 @@ impl Shell {
         started: Instant,
     ) {
         if !self.pointer.left_down {
-            self.chrome.point(Some(in_grid));
+            self.chrome
+                .point(self.on_overlay(in_grid).is_none().then_some(in_grid));
         }
         self.dirty |= hovers != (self.bar.hover(), self.chrome.hover());
         let over = self.canvas_point(in_grid);

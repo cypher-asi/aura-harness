@@ -172,11 +172,7 @@ pub(super) fn afresh_from(shell: &Shell, (cells, lists): (&[Cell], &[PanelList])
         chrome: &shell.chrome,
         slide: shell.glide.slide(&shell.tabs.front().tui),
         slides: shell.tabs.front().tui.text_slides(),
-        canvas: super::refresh::canvas_of(
-            shell.tabs.front(),
-            (&shell.tui_theme, shell.palette),
-            std::time::Instant::now(),
-        ),
+        canvas: super::refresh::canvas_of(shell.tabs.front(), (&shell.tui_theme, shell.palette)),
         workflow: None,
         context: shell.context.as_ref(),
         fold: None,

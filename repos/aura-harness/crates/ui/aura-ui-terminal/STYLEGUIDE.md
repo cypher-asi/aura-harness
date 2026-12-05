@@ -292,7 +292,8 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   border to border, and the heads over a list's columns, such as LOG's
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
-  gap. The chat runs flush too: its last line sits on the input.
+  gap. The chat keeps its bottom margin instead: a blank row between its
+  text and the input or the to-do drawer, wherever it is scrolled.
 
 ### The Dock
 
@@ -865,9 +866,9 @@ What the rows are depends on what the tab shows:
   the pointer, and the item whose menu is open, fill all their rows.
   Tasks list newest first by their last update. A click on any of its
   rows opens the agent the row was given to.
-- **A channel's HISTORY** (its tabs: MEMBERS, INFO, QUEUE, TASKS,
-  HISTORY) lists every message the user sent in the channel, newest
-  first: those posted to members, those typed to the coordinator
+- **A channel's HISTORY** (its tabs: MEMBERS, QUEUE, TASKS, INFO,
+  HISTORY) lists every message the user sent in the channel and every
+  merge that landed in its queue, newest first: those posted to members, those typed to the coordinator
   (read from its chat; a message sent to both is listed once) and its
   `/plan` requests, which the channel's chat never shows. It is drawn
   like MEMBERS, under a day heading for each day messages were sent on
@@ -892,7 +893,11 @@ What the rows are depends on what the tab shows:
   at `JUMP_FLASH`. Images keep their colours, and a click while it
   flashes starts it over. A `/plan` request opens its planner's
   own chat instead, jumped and flashed the same way, or says the planner has
-  left. The wheel scrolls the list only.
+  left. A landed merge takes the same two rows with `StatusDot::Ok` (`●`
+  in `success`) in the icon column, `Landed <branch>` on the first and
+  `20:31 · merged into main · RUS3` (its target and the agent that pushed
+  it) on the second, dated by when it finished; a click opens the entry
+  in full, as QUEUE does. The wheel scrolls the list only.
 - **Info bodies** (POLICIES, HOST, a channel's INFO, a QUEUE entry's
   detail, the RECORD and PROCESS views, a project's info box) describe one thing as
   a document built with `components::Info`. The whole document scrolls
@@ -1146,8 +1151,8 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  → fix the login bug                         │
 │                                              │
-│    ▸ Explored 4 files, 2 searches            │
-│      2 steps                                 │
+│  ▸ Explored 4 files, 2 searches              │
+│    2 steps                                   │
 │                                              │
 │  ⬢ Thinking… 12s                             │
 ├──────────────────────────────────────────────┤
@@ -1161,6 +1166,14 @@ under a fold arrow, then the timeline, newest first.
 └──────────────────────────────────────────────┘
  qwen3:4b · 2 calls    ● Ready  💻 local  ◔ 23%
 ```
+
+- **Tool rows**: a group of steps, a lone step, a diff or a boot
+  console is set off like a paragraph: one blank row
+  (`design::MESSAGE_GAP_ROWS`) from the text before and after it and
+  from the turn's footer, and, when it opens a message, from its
+  author's name, where text would sit right under the name. Its
+  chevron starts on the text's left edge; a group's steps and its
+  `5 steps` hang under the summary's label, `ICON_COLUMNS` in.
 
 - **Context ring**: how full the agent's context window is ends the
   footer, two columns past the placement switch: a ring that fills
@@ -1226,31 +1239,32 @@ under a fold arrow, then the timeline, newest first.
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
 - **Edge gaps**: a gap at each end, the same blank row that parts two
-  messages, as part of what scrolls and not a margin around it.
-  Scrolled to the top, a blank row heads the body and the first
-  message starts on its second row; scrolled to the end, the last line
-  (or the working line under it) is a row over the body's last, a
-  blank row on the input or the to-do drawer. Scrolled partway, text
-  runs right up to the header's edge and down to the input's, and is
-  cut there. `↓ N lines below` leaves the blank row at the end out of
-  its count. A conversation shorter than the body starts a gap under
-  its top, the blank below its end. The TERMINAL tab keeps no gap: its
+  messages. The top's is part of what scrolls: scrolled to the top, a
+  blank row heads the body and the first message starts on its second
+  row; scrolled down, text runs right up to the header's edge and is
+  cut there. The bottom's is a margin that never scrolls: the body's
+  last row stays blank on the input or the to-do drawer wherever the
+  chat is scrolled, so the layout does not change as it scrolls. At the
+  end the last line (or the working line under it) sits on the row over
+  it; scrolled up, text is cut there. `↓ N lines below` counts the rows
+  of text under the view. A conversation shorter than the body starts
+  a gap under its top, the blank below its end. The TERMINAL tab keeps no gap: its
   output runs flush from its top down to its prompt, as a shell's.
 - **Sending**: sending a message brings it to the top of the chat, even
   when it was scrolled up: its frame on the body's second row, under
   the top's gap, where the first message sits scrolled to the top and
   a HISTORY jump puts a message. The reply streams in below it into
-  the blank held open under it, with the view still. Once the reply and
-  the gap under it run past the bottom, the chat follows its end as it
-  always does, the gap under the last line: the view moves on by only
+  the blank held open under it, with the view still. Once the reply
+  runs into the bottom margin, the chat follows its end as it always
+  does, the margin under the last line: the view moves on by only
   the rows that ran over, so nothing jumps. A chat too short for the
   message to reach the top keeps the blank rows that takes under its
   end, no more. A message waiting for a busy
   agent, or routed to channel members, comes to the top once it shows.
-  A scroll, End, a jump or another chat lets it go; from then on the
-  blank rows only shrink, those below the view at once and those on
-  screen as text fills them, so the view never jumps and no blank band
-  is left (`app/sent_top.rs`). Opening or switching chats and messages
+  A scroll, End, a jump or another chat lets it go. A scroll keeps the
+  blank rows, which only shrink as text fills them, so the chat scrolls
+  back down as far as it went up and the view never jumps; End, a jump
+  or another chat drops them (`app/sent_top.rs`). Opening or switching chats and messages
   that come in without a send follow the end as before.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
@@ -1919,11 +1933,12 @@ beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
 first cell, as the grid's. It keeps the **Edge gaps** rule above in
 pixels, a gap a cell tall: scrolled to the top its first block's top is
-a gap under the body's top, and on the end its last block (the working
-line a gap under it) ends a gap over the body's bottom, while a reply
-streams and after the window is resized. A message just sent heads the
-body, a gap under its top, until its reply runs past the bottom in
-pixels; the desktop makes that switch itself (`HostedChat::sent`), as
+a gap under the body's top, and a gap over the body's bottom is kept
+blank at every scroll position, its blocks cut over it; on the end its
+last block (the working line a gap under it) ends on that margin, while
+a reply streams and after the window is resized. A message just sent
+heads the body, a gap under its top, until its reply runs into the
+margin in pixels; the desktop makes that switch itself (`HostedChat::sent`), as
 its blocks are taller or shorter than their rows.
 
 A side panel's list can be handed to the window as what it shows rather

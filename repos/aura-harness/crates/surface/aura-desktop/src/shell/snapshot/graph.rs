@@ -51,14 +51,16 @@ fn zoomed_out(h: &mut Stage) {
     h.shell.tabs.front_mut().tui.zoom_flow(4.0, None);
 }
 
-/// A menu over the canvas stays over it.
+/// A menu over the canvas stays over it, a layer of its own: the canvas
+/// is drawn whole under it.
 fn menu_over_canvas(h: &mut Stage, canvas: Rect) {
     h.type_text("/");
     h.shell.frame(h.now);
     let tui = &h.shell.tabs.front().tui;
     let clip = tui.flow_canvas_clip();
     let drawn: u32 = clip.iter().map(|rect| rect.area()).sum();
-    assert!(drawn > 0 && drawn < canvas.area(), "{clip:?}");
+    assert_eq!(drawn, canvas.area(), "{clip:?}");
+    assert!(tui.overlay().areas().any(|menu| menu.intersects(canvas)));
     snapshot("graph-menu", h);
 }
 

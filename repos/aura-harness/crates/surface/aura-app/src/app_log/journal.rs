@@ -40,7 +40,13 @@ impl Journal {
     /// The journal at `path`, opened to append, keeping `keep` rotated
     /// files of [`MAX_BYTES`] each.
     pub(super) fn open_keeping(path: PathBuf, keep: usize) -> io::Result<Self> {
-        Ok(Self(Mutex::new(Rotating::open(path, MAX_BYTES, keep)?)))
+        Self::open_limited(path, MAX_BYTES, keep)
+    }
+
+    /// The journal at `path`, opened to append, keeping `keep` rotated
+    /// files of `limit` bytes each.
+    pub(super) fn open_limited(path: PathBuf, limit: u64, keep: usize) -> io::Result<Self> {
+        Ok(Self(Mutex::new(Rotating::open(path, limit, keep)?)))
     }
 
     /// Append `line`, a record, masked; one that can't be written is

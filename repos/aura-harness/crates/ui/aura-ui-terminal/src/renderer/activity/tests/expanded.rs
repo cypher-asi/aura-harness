@@ -12,7 +12,7 @@ fn expanded_tool_shows_args_and_result() {
     );
     let text = texts(&lines).join("\n");
     assert!(
-        text.starts_with("  ▾ ✗ Read main.rs · no such file"),
+        text.starts_with("▾ ✗ Read main.rs · no such file"),
         "{text}"
     );
     assert!(text.contains("│ path: src/main.rs"), "{text}");
@@ -34,11 +34,11 @@ fn expanded_task_shows_its_prompt_as_text_and_its_reply_as_markdown() {
     let lines = activity_lines(&step, true, None, "⠋", 80, &Theme::default());
     let text = texts(&lines).join("\n");
     assert!(
-        text.starts_with("  ▾ Delegated to @explore: Read-only."),
+        text.starts_with("▾ Delegated to @explore: Read-only."),
         "{text}"
     );
     assert!(
-        text.contains("│ prompt:\n    │   Read-only.\n    │ \n    │   Do two things."),
+        text.contains("│ prompt:\n  │   Read-only.\n  │ \n  │   Do two things."),
         "{text}"
     );
     assert!(text.contains("│ subagent_type: explore"), "{text}");
@@ -71,16 +71,16 @@ fn expanded_command_shows_a_prompt_one_statement_to_a_row() {
     assert_eq!(
         texts(&lines)[1..],
         [
-            "    │ $ cargo fmt --all -- --check &&",
-            "    │   echo FMT_OK",
-            "    │   cargo clippy --all-targets 2>&1 | grep -E ",
-            "    │     '^(error|warning)' | head -40",
-            "    │   echo DONE",
-            "    │ in .worktrees/channels-merge · background",
-            "    │ ",
-            "    │ Started in the background · pid 42",
-            "    │ job 7697e889",
-            "    │ log ./aura_data/processes/7697e889.log",
+            "  │ $ cargo fmt --all -- --check &&",
+            "  │   echo FMT_OK",
+            "  │   cargo clippy --all-targets 2>&1 | grep -E ",
+            "  │     '^(error|warning)' | head -40",
+            "  │   echo DONE",
+            "  │ in .worktrees/channels-merge · background",
+            "  │ ",
+            "  │ Started in the background · pid 42",
+            "  │ job 7697e889",
+            "  │ log ./aura_data/processes/7697e889.log",
         ]
     );
 }
@@ -98,9 +98,9 @@ fn expanded_program_call_quotes_its_args_and_keeps_other_keys() {
     assert_eq!(
         texts(&lines)[1..],
         [
-            r"    │ $ git commit -m 'fix it'\''s done'",
-            "    │ timeout 1m 30s",
-            "    │ extra: 1",
+            r"  │ $ git commit -m 'fix it'\''s done'",
+            "  │ timeout 1m 30s",
+            "  │ extra: 1",
         ]
     );
 }
@@ -113,9 +113,9 @@ fn policy_shows_only_when_expanded() {
     }
     let theme = Theme::default();
     let collapsed = activity_lines(&step, false, None, "⠋", 80, &theme);
-    assert_eq!(texts(&collapsed), ["  ▸ Read main.rs"]);
+    assert_eq!(texts(&collapsed), ["▸ Read main.rs"]);
     let expanded = activity_lines(&step, true, None, "⠋", 80, &theme);
-    assert_eq!(texts(&expanded)[1], "    │ policy: allowed by user.on");
+    assert_eq!(texts(&expanded)[1], "  │ policy: allowed by user.on");
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn expanded_result_is_capped() {
         80,
         &Theme::default(),
     );
-    assert_eq!(texts(&lines).last().unwrap(), "    │ … 50 more lines");
+    assert_eq!(texts(&lines).last().unwrap(), "  │ … 50 more lines");
 }
 
 #[test]
@@ -147,13 +147,13 @@ fn each_page_moves_the_cut_of_a_result_until_it_is_all_shown() {
     };
     let (lines, more) = draw(0);
     assert_eq!(more, [(lines.len() - 1, MoreSection::Result)]);
-    assert_eq!(text(&lines[more[0].0]), "    │ … 450 more lines");
+    assert_eq!(text(&lines[more[0].0]), "  │ … 450 more lines");
 
     let (lines, more) = draw(MORE_PAGE_LINES);
-    assert_eq!(text(&lines[more[0].0]), "    │ … 250 more lines");
-    assert_eq!(text(&lines[more[0].0 - 1]), "    │ line 399");
+    assert_eq!(text(&lines[more[0].0]), "  │ … 250 more lines");
+    assert_eq!(text(&lines[more[0].0 - 1]), "  │ line 399");
 
     let (lines, more) = draw(3 * MORE_PAGE_LINES);
     assert!(more.is_empty());
-    assert_eq!(texts(&lines).last().unwrap(), "    │ line 649");
+    assert_eq!(texts(&lines).last().unwrap(), "  │ line 649");
 }

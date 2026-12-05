@@ -387,7 +387,11 @@ fn render_entry(
         first[0] = Span::styled(DROP_RAIL, base.fg(colors.success));
     }
     let lead_width = ROW_INSET + AURA_WIDTH + 1;
-    let tail = if show_actions {
+    // The headline is cut to the columns it has beside the actions,
+    // drawn or not, so the pointer coming onto the row moves none of it:
+    // at rest the actions' columns stay blank. A row too narrow for them
+    // keeps only its inset.
+    let tail = if has_actions {
         usize::from(ACTIONS_WIDTH + 1)
     } else {
         ROW_INSET
@@ -401,6 +405,8 @@ fn render_entry(
     ]);
     if show_actions {
         first.extend(action_spans(look, base, item.editable, theme));
+    } else if has_actions {
+        first.push(Span::styled(" ".repeat(usize::from(ACTIONS_WIDTH)), base));
     }
     first.push(Span::styled(" ", base));
 

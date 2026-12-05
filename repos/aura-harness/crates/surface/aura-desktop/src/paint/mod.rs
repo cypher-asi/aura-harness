@@ -32,6 +32,7 @@ mod fold;
 mod input_slide;
 mod motion;
 mod notice;
+mod overlay;
 pub mod panels;
 mod slide;
 mod strip_slide;
@@ -44,6 +45,7 @@ pub use cells::paint_cells;
 pub use cursor::Cursor;
 pub(crate) use fold::{row_tops, rows_of, Fold};
 pub use input_slide::{InputBand, InputPlace};
+pub use overlay::{without_overlay, OverlayLayer};
 pub use panels::PanelList;
 pub use slide::Slide;
 pub use strip_slide::{StripBand, StripBands, StripPlace};
@@ -98,7 +100,7 @@ pub struct View<'a> {
     pub slide: Option<Slide<'a>>,
     /// Status lines sliding up into a new phrase
     pub slides: &'a [TextSlide],
-    /// The GRAPH or SWARM tab's canvas, over the blank cells left for it
+    /// The GRAPH tab's canvas, over the blank cells left for it
     pub canvas: Option<TabCanvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
     pub workflow: Option<WorkflowCanvas<'a>>,
@@ -136,6 +138,8 @@ pub struct Painter {
     viewer: crate::viewer::ImageViewer,
     picture: Option<std::sync::Arc<crate::scene::Picture>>,
     veil: Layers,
+    /// The popups, painted over everything but the lightbox
+    overlay: OverlayLayer,
 }
 
 impl Painter {

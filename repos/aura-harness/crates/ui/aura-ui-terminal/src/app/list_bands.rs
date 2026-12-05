@@ -31,9 +31,11 @@
 //!   where a row is painted depends only on the rows above it; the few
 //!   pixels its other headings add run off its foot, which cuts them.
 //! - A band keeps a copy of its cells as the panels drew them. Whatever is
-//!   drawn over them later (a menu, a notice, a dialog) is recorded as
-//!   covered, and a front end paints covered cells where the grid has
-//!   them, unstretched, on top.
+//!   drawn over them later (a notice, a dialog) is recorded as covered,
+//!   and a front end paints covered cells where the grid has them,
+//!   unstretched, on top. Popups (menus, hover cards) are not: they are
+//!   lifted off while the bands are covered and painted as a layer of
+//!   their own (`app::overlay`).
 
 mod dock;
 

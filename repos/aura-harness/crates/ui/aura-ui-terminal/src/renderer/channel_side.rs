@@ -138,11 +138,8 @@ fn rows_on_screen(
         return (lines, notes);
     };
     let code_width = channel_archive::code_width(app, channel);
-    // The member lit as the agent in the chat, or the one it is folded
-    // under: found once, not on every row.
-    let lit = (channel.members.iter())
-        .position(|member| member.id == app.active_agent_id())
-        .map(|active| app.shown_channel_member_of(active));
+    // Found once, not on every row.
+    let lit = app.lit_channel_member();
     let (mut y, mut drawn) = (rows.y, 0);
     for &index in shown.iter().skip(first) {
         if drawn >= visible {
@@ -186,7 +183,8 @@ struct MemberNote {
 /// ([`member_icon`]) and its plan mode ([`agent_badge`]), with its cloud
 /// ([`agent_cloud`]) and its code at the right, the code in a column
 /// `code_width` wide; then, under the name, what it works on. Lit when
-/// `selected`: it is the agent in the chat, or the folded member that
+/// `selected` ([`App::lit_channel_member`]): the programmed row whose
+/// panel is open, or the agent in the chat, or the folded member that
 /// agent is hidden under. `width` places the sliding status line.
 fn member_item(
     app: &App,
@@ -307,7 +305,11 @@ pub(super) fn member_name(member: &AgentSummary) -> &str {
 /// it is on, or in its turn its task ([`rotated`]); else its title, else the subtask it was spawned for, else
 /// whether it is working, in gray. Only the step and the title or idle
 /// line slide when they change.
-fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine, Color) {
+pub(super) fn member_status(
+    app: &App,
+    member: &AgentSummary,
+    theme: &Theme,
+) -> (MemberLine, Color) {
     let fixed = |text: String, color: Color| (MemberLine::fixed(text), color);
     if member.system.is_some() {
         return system_status(member, theme);

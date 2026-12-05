@@ -74,25 +74,28 @@ fn on_count(h: &Stage, k: u16) -> Point {
     Point::new(x, row.y)
 }
 
-/// Whether the grid holds `symbol` in a cell.
+/// Whether the window shows `symbol` in a cell of the grid.
 fn grid_has(h: &Stage, symbol: &str) -> bool {
-    h.shell.cells.iter().any(|cell| cell.symbol() == symbol)
+    (0..h.shell.rows).any(|y| {
+        h.shell
+            .shown_row(y)
+            .iter()
+            .any(|cell| cell.symbol() == symbol)
+    })
 }
 
-/// Whether the grid holds `text` along a row.
+/// Whether the window shows `text` along a row of the grid.
 fn grid_says(h: &Stage, text: &str) -> bool {
     (0..h.shell.rows).any(|y| row_text(h, y).contains(text))
 }
 
-/// The symbols of grid row `y`, side by side.
+/// The symbols of grid row `y` as the window shows it, side by side.
 fn row_text(h: &Stage, y: u16) -> String {
-    let cols = usize::from(h.shell.cols);
     h.shell
-        .cells
-        .chunks(cols)
-        .nth(usize::from(y))
-        .map(|row| row.iter().map(|cell| cell.symbol()).collect())
-        .unwrap_or_default()
+        .shown_row(y)
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect()
 }
 
 fn card_open(h: &Stage) -> bool {

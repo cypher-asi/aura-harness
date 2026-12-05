@@ -17,11 +17,17 @@ use ratatui::{
 const MAX_ROWS: usize = 8;
 
 /// Render the `@` picker across the full width of `chat`, bottom-aligned
-/// with it. Draws nothing while the picker is closed.
-pub(super) fn render_mention_menu(frame: &mut Frame, chat: Rect, app: &App, theme: &Theme) {
+/// with it. Draws nothing while the picker is closed. Returns where it
+/// was drawn.
+pub(super) fn render_mention_menu(
+    frame: &mut Frame,
+    chat: Rect,
+    app: &App,
+    theme: &Theme,
+) -> Option<Rect> {
     let matches = app.mention_matches();
     if matches.is_empty() || chat.height < 3 {
-        return;
+        return None;
     }
     let height = u16::try_from(matches.len().min(MAX_ROWS))
         .unwrap_or(u16::MAX)
@@ -54,6 +60,7 @@ pub(super) fn render_mention_menu(frame: &mut Frame, chat: Rect, app: &App, them
     let block = popup_block(Some(title), Some(hint), theme);
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(lines).block(block), area);
+    Some(area)
 }
 
 /// One match, `width` columns: `@path` (a folder's `secondary`), and a

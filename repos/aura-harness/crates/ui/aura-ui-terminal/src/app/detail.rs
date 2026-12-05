@@ -26,9 +26,6 @@ pub enum DetailView {
     MergeEntry(Box<EntryPanel>),
     /// A programmed agent's instance, by its code, from AGENTS or MEMBERS.
     Instance(String),
-    /// A task, an agent, main or the archived agents, clicked on the
-    /// SWARM tab's canvas.
-    Swarm(Box<super::swarm::open::SwarmDetail>),
 }
 
 impl App {

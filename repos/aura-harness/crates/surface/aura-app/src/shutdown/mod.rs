@@ -11,7 +11,9 @@
 //!   awaited by its caller outside [`stop_together`], not handed to it.
 //! - [`QuitLimit`] exits the process with status 0 when it fires, which
 //!   the desktop's supervisor reads as a quit, not a crash, so an app the
-//!   user quit is not started again.
+//!   user quit is not started again. Its caller marks the quit first
+//!   (`app_log::watchdog::quitting`), which stops freeze restarts and
+//!   tells the supervisor the same however the process ends.
 
 use std::future::Future;
 use std::pin::Pin;

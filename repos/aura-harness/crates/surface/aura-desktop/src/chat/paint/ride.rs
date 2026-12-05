@@ -47,10 +47,10 @@ pub(super) type Travel = Option<(FoldMotion, f32)>;
 type Placed = Vec<(u64, f32)>;
 
 /// Where the blocks of `canvas` are placed, between `top` and
-/// `bottom`, `end_gap` kept blank over the bottom at the chat's end, and
-/// the edge the chat rides on, which never goes over the top.
+/// `bottom`, and the edge the chat rides on, which never goes over the
+/// top.
 pub(super) fn window(
-    (top, bottom, end_gap): (f32, f32, f32),
+    (top, bottom): (f32, f32),
     canvas: &ChatCanvas<'_>,
 ) -> (Scroll, Option<BodyEdge>) {
     let scroll = Scroll {
@@ -59,7 +59,6 @@ pub(super) fn window(
         slide: canvas.slide,
         above: 0.0,
         below: 0.0,
-        end_gap,
     };
     #[allow(clippy::cast_possible_truncation)]
     let edge = (canvas.edge).map(|edge| BodyEdge {
@@ -137,12 +136,13 @@ fn travel_of(
 /// `rims`, with its bottom edge `by` pixels lower than the body's,
 /// `body` its `[left, top, right, bottom]` pixels. The cells and the row
 /// above are cut at the edge, and the strips of the row below go with
-/// it; a lower edge opens the body's columns down to it.
+/// it; a lower edge opens the body's columns down to it. Nothing is open
+/// under `floor`, as low again: the margin over the bottom stays blank.
 pub(super) fn open_area(
     cells: impl Iterator<Item = [i32; 4]>,
     rims: &Rims,
     body: [i32; 4],
-    by: i32,
+    (by, floor): (i32, i32),
 ) -> Vec<[i32; 4]> {
     let [left, _, right, bottom] = body;
     let cut = bottom + by;
@@ -161,7 +161,10 @@ pub(super) fn open_area(
             .iter()
             .map(|&[x0, y0, x1, y1]| [x0, y0 + by, x1, y1 + by]),
     );
-    open
+    let floor = floor + by;
+    open.into_iter()
+        .filter_map(|[x0, y0, x1, y1]| (y0 < y1.min(floor)).then_some([x0, y0, x1, y1.min(floor)]))
+        .collect()
 }
 
 #[cfg(test)]

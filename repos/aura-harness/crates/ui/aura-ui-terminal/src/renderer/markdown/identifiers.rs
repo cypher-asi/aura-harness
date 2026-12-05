@@ -92,6 +92,33 @@ fn is_scientific(token: &str) -> bool {
         .is_some_and(|(mantissa, exponent)| all_digits(mantissa) && all_digits(exponent))
 }
 
+/// File names with no extension that still name a file.
+const FILE_NAMES: &[&str] = &["Makefile", "Dockerfile", "Justfile", "LICENSE"];
+
+/// The file `token` names, its punctuation trimmed, and the line after
+/// it (`src/lib.rs:42`, `src/lib.rs:42:7`): a path as [`is_path`] reads
+/// one whose last segment is a file's name, with an extension, a known
+/// name or a dotfile's. A directory (`docs/`), a branch name
+/// (`aura/x-rus401`) or a path from the home folder (`~/x.rs`, which no
+/// workspace holds) names no file.
+pub(crate) fn file_path(token: &str) -> Option<(&str, Option<usize>)> {
+    if !is_path(token) || token.starts_with('~') {
+        return None;
+    }
+    let (path, position) = token.split_once(':').unwrap_or((token, ""));
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let is_file = !name.is_empty()
+        && (extension(name).is_some() || is_dotfile(name) || FILE_NAMES.contains(&name));
+    if !is_file || is_library(name) {
+        return None;
+    }
+    let line = position
+        .split(':')
+        .next()
+        .and_then(|line| line.parse().ok());
+    Some((path, line))
+}
+
 /// A file path or branch name, with an optional `:line[:col]` after it.
 fn is_path(token: &str) -> bool {
     let (path, position) = token.split_once(':').unwrap_or((token, ""));
@@ -151,8 +178,12 @@ fn is_file_name(name: &str) -> bool {
     let Some(ext) = extension(name) else {
         return false;
     };
-    let library = ext == "js" && name.starts_with(|c: char| c.is_ascii_uppercase());
-    EXTENSIONS.contains(&ext) && !library
+    EXTENSIONS.contains(&ext) && !is_library(name)
+}
+
+/// `Node.js`: a capitalised `.js` name, a library's rather than a file.
+fn is_library(name: &str) -> bool {
+    extension(name) == Some("js") && name.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
 /// `.gitignore`: a dot and a lowercase name.

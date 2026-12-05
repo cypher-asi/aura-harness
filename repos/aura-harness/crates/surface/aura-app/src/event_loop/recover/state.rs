@@ -34,9 +34,16 @@
 
 use aura_core_types::AgentId;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicUsize;
 use std::sync::Mutex;
 use std::time::Duration;
+
+mod hold;
+mod reset;
+mod wave;
+
+pub(crate) use hold::Hold;
+pub(crate) use reset::reset_in;
 
 /// Most automatic retries of turns that failed on transient trouble while
 /// the agent owes a report, before it fails.
@@ -70,99 +77,6 @@ pub(crate) const RELEASE_GAP: Duration = Duration::from_secs(5);
 /// How long the others wait on a canary let go, before one of them may
 /// be the next: its turn may end on something else than its sign-in.
 const CANARY_WINDOW_MS: u64 = 5 * MINUTE_MS;
-
-/// Why an agent is held, and when it goes on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Hold {
-    /// The model refused its sign-in: it waits for one to work again
-    SignIn {
-        why: String,
-        /// Not resumed before this time
-        not_before: u64,
-        /// The pause's cooldown, which the next pause doubles
-        cooldown: u64,
-        /// A model call worked, or the user signed in, since it paused
-        cleared: bool,
-        /// When it is tried anyway, uncleared
-        probe_at: u64,
-        /// When it paused
-        since: u64,
-    },
-    /// Its turn failed on transient trouble; retry `attempt` is due at `due`
-    Turn { why: String, attempt: u32, due: u64 },
-    /// A plan or credit limit ran out. It goes on at `until`, when its
-    /// error named the reset, or once `cleared`, or is tried at
-    /// `probe_at` when it named none
-    PlanLimit {
-        why: String,
-        until: Option<u64>,
-        cleared: bool,
-        probe_at: Option<u64>,
-    },
-    /// Its cloud start failed; retry `attempt` is due at `due`
-    Start {
-        why: String,
-        attempt: u32,
-        due: u64,
-        /// Its project failed the start, not its machine
-        blocked: bool,
-    },
-    /// The cloud build failed its start, as it fails every start: it
-    /// starts again once that build `changed`
-    CloudBinary { why: String, changed: bool },
-}
-
-impl Hold {
-    /// Whether it goes on at `now`.
-    fn is_due(&self, now: u64) -> bool {
-        match self {
-            Self::SignIn {
-                not_before,
-                cleared,
-                ..
-            } => *cleared && now >= *not_before,
-            Self::PlanLimit { until, cleared, .. } => {
-                *cleared || until.is_some_and(|until| now >= until)
-            }
-            Self::Turn { due, .. } | Self::Start { due, .. } => now >= *due,
-            Self::CloudBinary { changed, .. } => *changed,
-        }
-    }
-
-    /// When it is probed, if it is a pause nothing has ended by `now` and
-    /// its probe is due.
-    fn probe_due(&self, now: u64) -> Option<u64> {
-        let at = match self {
-            Self::SignIn { probe_at, .. } => Some(*probe_at),
-            Self::PlanLimit { probe_at, .. } => *probe_at,
-            _ => None,
-        }?;
-        (!self.is_due(now) && now >= at).then_some(at)
-    }
-
-    /// When it came or comes due, to let the longest due go first.
-    fn due_at(&self) -> u64 {
-        match self {
-            Self::SignIn { not_before, .. } => *not_before,
-            Self::PlanLimit { until, .. } => until.unwrap_or(0),
-            Self::Turn { due, .. } | Self::Start { due, .. } => *due,
-            Self::CloudBinary { .. } => 0,
-        }
-    }
-
-    /// Whether it is let go as a probe: a pause nothing cleared.
-    pub(crate) const fn is_probe(&self) -> bool {
-        matches!(
-            self,
-            Self::SignIn { cleared: false, .. }
-                | Self::PlanLimit {
-                    cleared: false,
-                    until: None,
-                    ..
-                }
-        )
-    }
-}
 
 /// Retry `attempt`'s wait, its first `quick` ones `quick_wait`, the
 /// [`SLOW_RETRIES`] after them [`SLOW_RETRY_MS`]; `None` past those.
@@ -208,28 +122,6 @@ fn backoff(attempt: u32) -> u64 {
 }
 
 impl Recovery {
-    /// Recovery as the app runs it: holds let go in waves of
-    /// [`RELEASE_WAVE`]. Tests, which expect every due hold let go at
-    /// once, use [`Recovery::default`].
-    pub(crate) fn paced() -> Self {
-        let recovery = Self::default();
-        recovery.set_wave(RELEASE_WAVE);
-        recovery
-    }
-
-    /// Let go of at most `wave` holds at once (0: every due one).
-    pub(crate) fn set_wave(&self, wave: usize) {
-        self.wave.store(wave, Ordering::Relaxed);
-    }
-
-    /// Most holds let go at once.
-    pub(crate) fn wave(&self) -> usize {
-        match self.wave.load(Ordering::Relaxed) {
-            0 => usize::MAX,
-            wave => wave,
-        }
-    }
-
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state
             .lock()
@@ -476,90 +368,6 @@ impl Recovery {
         self.state().start_retries.get(&agent).copied().unwrap_or(0)
     }
 
-    /// Take the holds due at `now`, in no particular order, and the pause
-    /// whose probe has been due longest, if any. A sign-in pause taken
-    /// leaves its cooldown for the next one.
-    #[cfg(test)]
-    pub(crate) fn take_due(&self, now: u64) -> Vec<(AgentId, Hold)> {
-        self.take_wave(now, usize::MAX).0
-    }
-
-    /// [`Self::take_due`], at most `wave` of them, longest due first; and
-    /// whether more are due, for the next wave.
-    pub(crate) fn take_wave(&self, now: u64, wave: usize) -> (Vec<(AgentId, Hold)>, bool) {
-        let mut state = self.state();
-        let mut due: Vec<(u64, String, AgentId)> = state
-            .held
-            .iter()
-            .filter(|(_, hold)| hold.is_due(now))
-            .map(|(agent, hold)| (hold.due_at(), agent.to_hex(), *agent))
-            .collect();
-        due.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-        let probe = state
-            .held
-            .iter()
-            .filter_map(|(agent, hold)| Some((hold.probe_due(now)?, *agent)))
-            .min_by_key(|(at, agent)| (*at, agent.to_hex()));
-        let mut due: Vec<AgentId> = due.into_iter().map(|(_, _, agent)| agent).collect();
-        due.extend(probe.map(|(_, agent)| agent));
-        let more = due.len() > wave;
-        due.truncate(wave);
-        let mut taken = Vec::with_capacity(due.len());
-        for agent in due {
-            if let Some(hold) = state.held.remove(&agent) {
-                if let Hold::SignIn { cooldown, .. } = &hold {
-                    state.resumed.insert(agent, *cooldown);
-                }
-                taken.push((agent, hold));
-            }
-        }
-        (taken, more)
-    }
-
-    /// Have the next wave come due after `gap`.
-    pub(crate) fn wave_after(&self, gap: Duration) {
-        let at = tokio::time::Instant::now() + gap;
-        let mut next = self
-            .next_wave
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if next.is_none_or(|next| at < next) {
-            *next = Some(at);
-            self.wave_set.notify_one();
-        }
-    }
-
-    /// Resolves once the next wave is due. The loop then calls
-    /// [`Self::take_wave_due`] and lets go of it.
-    pub(crate) async fn wave_due(&self) {
-        loop {
-            let next = *self
-                .next_wave
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match next {
-                Some(at) => {
-                    tokio::time::sleep_until(at).await;
-                    return;
-                }
-                None => self.wave_set.notified().await,
-            }
-        }
-    }
-
-    /// Whether the next wave is due now; when it is, it counts as taken.
-    pub(crate) fn take_wave_due(&self) -> bool {
-        let mut next = self
-            .next_wave
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let due = next.is_some_and(|at| tokio::time::Instant::now() >= at);
-        if due {
-            *next = None;
-        }
-        due
-    }
-
     /// Let `agent` go at once, as when the user sends it work: whatever
     /// held it, if anything.
     pub(crate) fn release(&self, agent: AgentId) -> Option<Hold> {
@@ -645,38 +453,6 @@ fn clear_plan_limits(state: &mut State, all: bool) {
         if let Hold::PlanLimit { until, cleared, .. } = hold {
             *cleared |= all || until.is_none();
         }
-    }
-}
-
-/// How long until the limit `why` names resets, in milliseconds, from
-/// its `resets in 1d 3h`. That wording rounds down
-/// ([`aura_core_types::time::format_duration`]), so this adds one of its
-/// smallest unit: a hold never ends before the reset.
-pub(crate) fn reset_in(why: &str) -> Option<u64> {
-    let (_, rest) = why.split_once("resets in ")?;
-    let (mut total, mut smallest) = (0u64, None);
-    for word in rest.split_whitespace() {
-        let word = word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
-        let Some(unit) = word.chars().next_back().and_then(unit_ms) else {
-            break;
-        };
-        let Ok(count) = word[..word.len() - 1].parse::<u64>() else {
-            break;
-        };
-        total = total.saturating_add(count.saturating_mul(unit));
-        smallest = Some(unit);
-    }
-    smallest.map(|unit| total.saturating_add(unit))
-}
-
-/// Milliseconds in a `format_duration` unit.
-fn unit_ms(unit: char) -> Option<u64> {
-    match unit {
-        'd' => Some(24 * 60 * MINUTE_MS),
-        'h' => Some(60 * MINUTE_MS),
-        'm' => Some(MINUTE_MS),
-        's' => Some(1_000),
-        _ => None,
     }
 }
 

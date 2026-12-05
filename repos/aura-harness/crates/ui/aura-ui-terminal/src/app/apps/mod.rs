@@ -66,13 +66,13 @@ pub use bench::{
 pub(crate) use channels::folds::{DayList, InfoSection};
 pub(crate) use channels::queue_rows::{queue_line_of, queue_row_lines};
 pub(super) use channels::ChannelState;
-#[cfg(test)]
-pub(crate) use channels::PLANNER_GONE;
 pub(crate) use channels::{
     channel_member_label, entry_actions, ChannelRow, ChannelWelcome, EntryAction, EntryPanel,
     HistoryItem, HistoryKind, MemberCardSpot, OutputRows, QueueLink, RowsKey, RunnerPanel,
     CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
 };
+#[cfg(test)]
+pub(crate) use channels::{LandedMerge, PLANNER_GONE};
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
 use ratatui::layout::Rect;

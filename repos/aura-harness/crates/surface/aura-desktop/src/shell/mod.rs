@@ -165,7 +165,7 @@ pub struct Shell {
     metrics: Metrics,
     /// The window, in the display's pixels
     window: Size,
-    /// The grid of the tab in front, as last drawn
+    /// The grid of the tab in front, as last drawn with no popup open
     cells: Vec<Cell>,
     cols: u16,
     rows: u16,
@@ -469,12 +469,14 @@ impl Shell {
     }
 
     /// Grid row `y` as the window shows it: a hosted panel's rows, which
-    /// the grid leaves blank, from the panel's view.
+    /// the grid leaves blank, from the panel's view, and the popups over
+    /// it.
     fn shown_row(&self, y: u16) -> std::borrow::Cow<'_, [ratatui::buffer::Cell]> {
         let cols = usize::from(self.cols);
         let start = usize::from(y) * cols;
         let cells = self.cells.get(start..start + cols).unwrap_or_default();
-        crate::paint::panels::shown_row(&self.lists, y, cells)
+        let row = crate::paint::panels::shown_row(&self.lists, y, cells);
+        self.painter.overlay().over(y, row)
     }
 }
 

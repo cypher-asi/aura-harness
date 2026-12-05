@@ -56,5 +56,9 @@ serde_json = { workspace = true }
 # The supervisor passes the signals it gets on to the app it started.
 rustix = { version = "1", features = ["process"] }
 
+[dev-dependencies]
+# Homes of their own for the supervisor's process tests.
+tempfile = { workspace = true }
+
 [lints]
 workspace = true
