@@ -190,6 +190,45 @@ fn nest_members_keeps_members_without_a_coordinator_or_in_a_cycle() {
 }
 
 #[test]
+fn a_channel_project_links_its_github_repo_only_when_plain() {
+    let page = |github: Option<&str>| {
+        ChannelProjectView {
+            github: github.map(Into::into),
+            ..ChannelProjectView::default()
+        }
+        .github_page()
+    };
+    assert_eq!(page(Some("o/r")).as_deref(), Some("https://github.com/o/r"));
+    assert_eq!(
+        page(Some(" cypher-asi/aura_harness.rs ")).as_deref(),
+        Some("https://github.com/cypher-asi/aura_harness.rs")
+    );
+    for bad in [
+        None,
+        Some(""),
+        Some("o"),
+        Some("o/"),
+        Some("/r"),
+        Some("o/r/x"),
+        Some("../r"),
+        Some("o/.."),
+        Some("o/r?x"),
+        Some("o r/x"),
+        Some("https://gitlab.com/o/r"),
+    ] {
+        assert_eq!(page(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_channel_project_without_a_repo_reads_and_writes_none() {
+    let json = r#"{"id":"p1","name":"aura","folder":"/code/aura"}"#;
+    let project: ChannelProjectView = serde_json::from_str(json).unwrap();
+    assert_eq!(project.github, None);
+    assert!(!serde_json::to_string(&project).unwrap().contains("github"));
+}
+
+#[test]
 fn channel_views_round_trip_through_json() {
     let channel = ChannelSummary {
         id: "ch1".into(),
@@ -201,6 +240,7 @@ fn channel_views_round_trip_through_json() {
             id: "p1".into(),
             name: "aura".into(),
             folder: "/code/aura".into(),
+            github: Some("cypher-asi/aura".into()),
         }),
         members: nest_members("co", vec![member("co", None), member("a", Some("co"))]),
         archived_members: vec![member("b", None).0],

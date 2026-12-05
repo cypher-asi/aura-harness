@@ -920,6 +920,21 @@ What the rows are depends on what the tab shows:
   and its code at the right. A click on a heading folds its section or
   opens it; each channel remembers which are folded, and all start
   open. Nothing on it is bold.
+  - **The repo link** (RUS482): a project whose checkout's `origin` is
+    on GitHub ends PROJECT with a line holding the repo's `owner/name`
+    (`ChannelProjectView::github`, read by the app from git's own files)
+    as a link: `list_primary`, underlined under the pointer, as HOST's
+    links. At the row's right end is a small icon-only button,
+    `Icon::Launch` (`↗` in a terminal), the size of the headings' copy
+    buttons and in their column, so its glyph sits under the `⧉`; it
+    takes the button hover. A click on the link or the arrow opens
+    `https://github.com/owner/name` in the browser, and both show a
+    hand. The row is left out, never shown broken, when there is no
+    project, the project has no folder, the folder is in no repo, the
+    repo has no `origin`, `origin` is not on github.com, or the slug is
+    not a plain `owner/name`; only the slug reaches the UI, so a token
+    in a remote URL never shows. A row too narrow to keep 8 columns of
+    the name drops the arrow and keeps the link.
 - **Channel panel day headings**: QUEUE, HISTORY and MEMBERS' ARCHIVED
   list their items under a heading for the local day each was queued
   on (QUEUE), was sent on or was archived on, newest first, read as `Today`, `Yesterday`, then

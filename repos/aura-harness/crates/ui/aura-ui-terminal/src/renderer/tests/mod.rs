@@ -33,6 +33,7 @@ mod channel_archive;
 mod channel_history;
 mod channel_history_typed;
 mod channel_info;
+mod channel_info_repo;
 mod channel_member_chat;
 mod channel_member_folds;
 mod channel_members;

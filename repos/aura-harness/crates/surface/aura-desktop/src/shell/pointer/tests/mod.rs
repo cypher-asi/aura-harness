@@ -28,6 +28,7 @@ mod history_folds;
 mod hover_glyphs;
 mod image_viewer;
 mod info_copy;
+mod info_repo;
 mod input_slide;
 mod list_folds;
 mod lists;
