@@ -250,7 +250,7 @@ fn status_room(guides: &str, width: usize) -> (usize, usize) {
 fn member_icon(app: &App, (member, index): (&AgentSummary, usize), theme: &Theme) -> StatusIcon {
     let starting = (member.starting || member.start_step.is_some()) && member.error.is_none();
     if app.agent_thinking(member) || app.channel_member_hides_working(index) || starting {
-        working_icon(app, theme)
+        working_icon(app, &member.id, theme)
     } else if member.error.is_some() {
         member_dot(app, member, theme)
     } else if let Some(folded) = app.channel_member_fold(index) {

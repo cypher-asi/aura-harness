@@ -27,7 +27,6 @@ fn model(front: usize, font_size: f32) -> Model {
             .collect(),
         front,
         title: "AURA-HARNESS".to_string(),
-        status: Vec::new(),
         x: 9.0,
         width: 1300.0,
         metrics: Metrics::new(font_size),

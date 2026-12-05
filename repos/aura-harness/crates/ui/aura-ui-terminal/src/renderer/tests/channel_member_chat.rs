@@ -114,7 +114,7 @@ fn test_a_hosted_member_chat_bar_is_closable() {
 
 /// Click the worker's row on the side panel's MEMBERS tab, which names
 /// it by its role.
-fn click_worker_row(app: &mut crate::App) {
+pub(super) fn click_worker_row(app: &mut crate::App) {
     let rows = render_rows(app, 140);
     let side = usize::from(app.areas.sandbox.expect("the side panel").x);
     let (x, y) = rows
@@ -234,4 +234,57 @@ fn test_hosted_chat_bars_name_no_channel_and_offer_the_plan() {
     let bar = chat_bar(&app);
     assert!(bar.plan, "a plan gets the button while the chat is open");
     assert_eq!(bar.title_style, TitleStyle::AgentHeader);
+}
+
+/// Put the chat on Claude Sonnet 4.6, served by a Claude Max plan.
+fn on_a_claude_max_plan(app: &mut crate::App) {
+    use crate::events::{ModelOptionView, UiCommand};
+    app.process_command(UiCommand::SetModels {
+        options: vec![ModelOptionView {
+            id: "claude/claude-sonnet-4-6".to_string(),
+            label: "Claude Sonnet 4.6".to_string(),
+            local: false,
+            installed: true,
+            group: "Claude plan".to_string(),
+            provider: Some("claude".to_string()),
+            available: true,
+            context_window: None,
+        }],
+        current: "claude/claude-sonnet-4-6".to_string(),
+        route: None,
+        user: None,
+        account: None,
+        plans: vec!["Claude Max 20x".to_string()],
+        thinking: Some("high".to_string()),
+    });
+}
+
+/// The status line under the input, and that the header row has none of
+/// it, on whatever chat `app` shows.
+fn assert_cm_in_the_status_line_only(app: &mut crate::App, view: &str) {
+    let rows = render_rows(app, 140);
+    let footer = rows.last().expect("a status line");
+    assert!(
+        footer.contains("Sonnet 4.6 · high · CM"),
+        "{view}: {footer:?}"
+    );
+    for gone in ["CM", "Sonnet", "●"] {
+        assert!(!rows[0].contains(gone), "{view}: {gone} in {:?}", rows[0]);
+    }
+}
+
+#[test]
+fn test_the_channel_chat_and_a_member_chat_show_cm_in_the_status_line() {
+    let (mut app, _rx) = channels_app_with_events();
+    on_a_claude_max_plan(&mut app);
+    assert!(app.channel_open());
+    assert_cm_in_the_status_line_only(&mut app, "the channel's chat");
+
+    let (mut app, _rx) = worker_chat_app();
+    on_a_claude_max_plan(&mut app);
+    assert!(
+        app.member_chat().is_some(),
+        "the worker's chat is on screen"
+    );
+    assert_cm_in_the_status_line_only(&mut app, "a member's chat");
 }

@@ -24,7 +24,8 @@ use crate::Theme;
 use group::KeptSteps;
 use layout::{Layout, Stale, PARALLEL_BLOCKS};
 use message::content_lines;
-pub(crate) use plan_card::plan_card;
+use plan_card::newest_plan_card;
+pub(crate) use plan_card::{is_plan_card, plan_card, plan_card_open};
 use ratatui::text::Line;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -42,6 +43,9 @@ pub(crate) struct GroupState<'a> {
     pub expand_all: bool,
     /// Whether a turn is in flight, so the last group may still grow
     pub turn_live: bool,
+    /// Plan cards the user opened (`true`) or folded, by the id of their
+    /// `create_plan` message; the rest follow [`plan_card_open`]
+    pub plans: &'a HashMap<u64, bool>,
 }
 
 /// Where a block falls in its turn: everything from one prompt to the next.
@@ -145,13 +149,15 @@ pub(crate) struct BlockLines {
     /// The steps of a group still running, by the id of each step's
     /// message, so its next frame lays out only the steps that changed
     steps: HashMap<u64, StepLines>,
+    /// Whether the block, when it is a plan card, was laid out open
+    plan_open: Option<bool>,
 }
 
 impl BlockLines {
-    /// Whether the block opens a group of one author's messages, so its
-    /// first line is the group's header and an avatar goes beside it.
-    pub(crate) const fn is_headed(&self) -> bool {
-        self.header.is_some()
+    /// The avatar beside the block's header, when it opens a group of one
+    /// author's messages: its first line is then the group's header.
+    pub(crate) fn avatar(&self) -> Option<&aura_ui::avatar::Avatar> {
+        self.header.as_ref().map(header::Header::avatar)
     }
 }
 
@@ -306,9 +312,11 @@ impl ChatLineCache {
         let mut stale = Vec::new();
         self.order.clear();
         let mut senders = senders::Senders::new(&self.names);
+        let newest_plan = newest_plan_card(&shown);
         for (i, (run, place)) in runs.iter().zip(&places).enumerate() {
             let members = &shown[run.clone()];
             let heading = senders.next(members).filter(|_| !self.terminal);
+            let groups = (groups, newest_plan);
             let block = Stale::of((members, heading), *place, groups, i + 1 == runs.len());
             self.order.push(block.key);
             if !block.live && self.is_current(&block) {

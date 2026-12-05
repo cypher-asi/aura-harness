@@ -1,7 +1,6 @@
 //! The mouse: clicks, the wheel and hover, each sent to the panel under
 //! the pointer.
 
-use super::selection::Selection;
 use super::{contains, tab_at, App, AppState, DetailView, HoverTarget, Pane, RecordsTab};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -60,29 +59,9 @@ impl App {
     /// a drag that left the highlight and the selection as they were.
     pub fn handle_mouse(&mut self, mouse: MouseEvent) -> bool {
         let pointing = matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
-        let menu = |app: &Self| {
-            app.context_menu.as_ref().map(|menu| {
-                let submenu = menu.submenu.as_ref().map(|submenu| submenu.selected);
-                (menu.selected, submenu)
-            })
-        };
-        let ends = |app: &Self| app.select.selection.as_ref().map(Selection::ends);
-        let state = |app: &Self| {
-            (
-                app.hover,
-                ends(app),
-                menu(app),
-                app.project_list.project_moves,
-                app.project_drag_hit(),
-                app.queue_pointer_state(),
-                app.todo_drawer_pointer_state(),
-                app.plan_bar_pointer_state(),
-                (app.scrollbar_held(), app.scroll_offset, app.detail.scroll),
-            )
-        };
-        let before = state(self);
+        let before = self.pointer_look();
         self.mouse(mouse);
-        !pointing || before != state(self)
+        !pointing || before != self.pointer_look()
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
@@ -124,7 +103,7 @@ impl App {
             return true;
         }
         if self.context_menu.is_none()
-            && (self.click_placement_switch(mouse) || self.click_approval_button(mouse))
+            && (self.click_placement_switch(mouse) || self.click_footer_button(mouse))
         {
             return true;
         }
@@ -163,6 +142,7 @@ impl App {
             || self.plan_bar_mouse(mouse.kind, column, row)
             || self.todo_drawer_mouse(mouse.kind, column, row)
             || self.bench_panel_mouse(mouse.kind, column, row)
+            || self.status_line_mouse(mouse.kind, column, row)
         {
             self.hover = None;
             return true;
@@ -214,28 +194,6 @@ impl App {
             self.finish_selection(mouse.column, mouse.row);
         }
         self.hover = self.hover_target(mouse.column, mouse.row);
-    }
-
-    /// End the selection at the pointer: copy it, or treat an empty one
-    /// as a click on a link or an activity row. A link opens on release
-    /// rather than press, so a drag that starts on one selects its text.
-    fn finish_selection(&mut self, column: u16, row: u16) {
-        if let Some(selection) = self.select.selection.as_mut() {
-            selection.extend_to(Position::new(column, row));
-        }
-        if self
-            .select
-            .selection
-            .as_ref()
-            .is_some_and(|s| !s.is_empty())
-        {
-            self.select.copy_requested = true;
-        } else {
-            self.select.selection = None;
-            if self.detail.view.is_none() && !self.open_link_at(column, row) {
-                self.toggle_activity_at(column, row);
-            }
-        }
     }
 
     /// A left press on the input box clears the selection; keys go to the
@@ -466,8 +424,8 @@ impl App {
         if self.on_placement_switch(column, row) {
             return Some(HoverTarget::PlacementSwitch);
         }
-        if self.on_approval_button(column, row) {
-            return Some(HoverTarget::ApprovalButton);
+        if let Some(target) = self.footer_button_at(column, row) {
+            return Some(target);
         }
         contains(self.areas.side_toggle, column, row).then_some(HoverTarget::SideToggle)
     }

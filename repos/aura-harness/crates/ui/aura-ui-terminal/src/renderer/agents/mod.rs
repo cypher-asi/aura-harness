@@ -334,9 +334,11 @@ pub(super) fn aura_icon(app: &App, theme: &Theme) -> StatusIcon {
 }
 
 /// The braille spinner the chat shows beside work in flight, for a
-/// working agent or folded project in the projects list.
-pub(super) fn working_icon(app: &App, theme: &Theme) -> StatusIcon {
-    StatusIcon::new(app.spinner_char(), theme.colors.muted)
+/// working agent or folded project in the projects list. `key` names the
+/// item (an agent's or channel's id, a project's name) and sets where in
+/// its lap the spinner is, so a column of busy items doesn't turn in step.
+pub(super) fn working_icon(app: &App, key: &str, theme: &Theme) -> StatusIcon {
+    StatusIcon::new(app.spinner_char_for(key), theme.colors.muted)
 }
 
 /// `icon` in a row's icon column: the design system's small icon, two
