@@ -400,7 +400,17 @@ fn test_pinned_new_agent_row_creates_agent() {
     assert_eq!(app.hover(), Some(HoverTarget::DefinitionRow(2)));
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 3, 13));
     assert_eq!(app.selected_definition(), 2);
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::EditDefinition(None))));
+    assert_eq!(app.state(), AppState::Form, "NEW AGENT asks for a name");
+    assert!(rx.try_recv().is_err());
+    for c in "Linter".chars() {
+        app.handle_key(key(KeyCode::Char(c)));
+    }
+    app.handle_key(key(KeyCode::Enter));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::CreateDefinition(name)) if name == "linter"
+    ));
+    assert_eq!(app.state(), AppState::Idle);
 }
 
 #[test]

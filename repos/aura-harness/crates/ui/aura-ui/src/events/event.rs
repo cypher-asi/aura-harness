@@ -160,14 +160,13 @@ pub enum UiEvent {
 
     /// User picked a folder for a project. A new project, named after the
     /// folder, gets a default agent working in it; a folder that is a
-    /// project already opens that project. With `switch`, the screen moves
-    /// to that agent. The channel form leaves it false, stays open and
+    /// project already opens that project. With `switch` (NEW PROJECT),
+    /// the screen moves to that agent; the channel form stays open and
     /// selects the project once it is listed.
     CreateProject {
         /// Folder the project's agents work in
         folder: PathBuf,
-        /// Whether to show the project's agent. The projects list does;
-        /// the channel form does not.
+        /// Whether to show the project's agent
         switch: bool,
     },
 
@@ -206,6 +205,8 @@ pub enum UiEvent {
 
     /// User asked to edit the named permanent agent, or to create one (`None`)
     EditDefinition(Option<String>),
+    /// User named a new permanent agent in NEW AGENT: make it and edit it
+    CreateDefinition(String),
 
     /// User confirmed deleting the named permanent agent
     DeleteDefinition(String),

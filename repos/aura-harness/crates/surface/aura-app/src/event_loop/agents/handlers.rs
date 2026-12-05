@@ -427,6 +427,22 @@ pub(crate) async fn handle_edit_definition(state: &LoopState<'_>, name: Option<S
                 .map_err(|e| format!("Could not create a permanent agent: {e:#}")),
         }
     };
+    open_definition(state, path).await;
+}
+
+/// Make the permanent agent `name` typed in NEW AGENT and open it in the
+/// editor, or say why it can't be made (a bad or taken name).
+pub(crate) async fn handle_create_definition(state: &LoopState<'_>, name: &str) {
+    let path = lock(&state.hub.definitions)
+        .create(Some(name))
+        .map_err(anyhow::Error::from)
+        .map_err(|e| format!("Could not create permanent agent {name}: {e:#}"));
+    open_definition(state, path).await;
+}
+
+/// List the permanent agents again and open `path` in the editor, or
+/// show what went wrong.
+async fn open_definition(state: &LoopState<'_>, path: Result<std::path::PathBuf, String>) {
     match path {
         Ok(path) => {
             state.hub.send_definitions().await;

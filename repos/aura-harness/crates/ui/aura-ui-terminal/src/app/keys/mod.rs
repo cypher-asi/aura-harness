@@ -136,7 +136,7 @@ impl App {
             ModalKind::Dialog(Dialog::ProjectInfo | Dialog::Context) => self.close_dialog(),
             ModalKind::Dialog(Dialog::ModelSelector) => self.handle_model_selector_key(key),
             ModalKind::Dialog(Dialog::FolderPicker) => self.handle_folder_picker_key(key),
-            ModalKind::Dialog(Dialog::ChannelForm) => self.handle_channel_form_key(key),
+            ModalKind::Dialog(Dialog::Form) => self.handle_form_key(key),
             ModalKind::Dialog(Dialog::Image) => self.image_viewer_key(key),
         }
         self.sync_mentions();

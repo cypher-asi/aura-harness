@@ -41,8 +41,8 @@ pub enum Dialog {
     FolderPicker,
     /// A project's details
     ProjectInfo,
-    /// Making or editing a channel
-    ChannelForm,
+    /// Making or changing something (`form_modal`)
+    Form,
     /// What fills the context window, `/context` or the footer's ring
     Context,
     /// A plan the chat's plan card opened
@@ -63,7 +63,7 @@ impl Dialog {
         Self::ModelSelector,
         Self::FolderPicker,
         Self::ProjectInfo,
-        Self::ChannelForm,
+        Self::Form,
         Self::Context,
         Self::Plan,
         Self::MergeEntry,
@@ -79,7 +79,7 @@ impl Dialog {
             Self::ModelSelector => AppState::SelectingModel,
             Self::FolderPicker => AppState::SelectingFolder,
             Self::ProjectInfo => AppState::ShowingProjectInfo,
-            Self::ChannelForm => AppState::ChannelForm,
+            Self::Form => AppState::Form,
             Self::Context => AppState::ShowingContext,
             Self::Plan => AppState::ShowingPlan,
             Self::MergeEntry => AppState::ShowingMergeEntry,
@@ -160,6 +160,11 @@ impl App {
         self.modals.area
     }
 
+    /// The box of the modal on top, as last drawn.
+    pub(crate) fn modal_frame(&self) -> Option<ratatui::layout::Rect> {
+        self.modals.area.map(|area| area.frame)
+    }
+
     /// Whether the pointer is on the close button of the dialog on top.
     pub(crate) const fn modal_close_lit(&self) -> bool {
         self.modals.close_lit
@@ -224,7 +229,7 @@ impl App {
             }
             Dialog::Help
             | Dialog::ProjectInfo
-            | Dialog::ChannelForm
+            | Dialog::Form
             | Dialog::Context
             | Dialog::Plan
             | Dialog::MergeEntry
@@ -239,7 +244,7 @@ impl App {
         match self.modals.dialog.take() {
             Some(Dialog::FolderPicker) => self.project_list.folder_picker = None,
             Some(Dialog::ProjectInfo) => self.project_list.project_info = None,
-            Some(Dialog::ChannelForm) => self.channel_form = None,
+            Some(Dialog::Form) => self.form = None,
             Some(Dialog::Plan) => self.modals.plan = None,
             Some(Dialog::MergeEntry) => self.drop_entry_modal(),
             Some(Dialog::Image) => self.modals.gallery = None,
@@ -322,7 +327,7 @@ impl App {
             }
             return;
         }
-        if modal == ModalKind::Dialog(Dialog::ChannelForm) && self.text_field_mouse(mouse) {
+        if modal == ModalKind::Dialog(Dialog::Form) && self.form_dialog_mouse(mouse) {
             return;
         }
         let inside = area.is_some_and(|area| contains(Some(area.frame), mouse.column, mouse.row));
@@ -370,7 +375,7 @@ impl App {
                 };
             }
             Dialog::ModelSelector | Dialog::FolderPicker => self.wheel_picker(dialog, down),
-            Dialog::ProjectInfo | Dialog::ChannelForm | Dialog::Context | Dialog::Image => {}
+            Dialog::ProjectInfo | Dialog::Form | Dialog::Context | Dialog::Image => {}
         }
     }
 }

@@ -11,6 +11,10 @@ aura-core-types = { path = "../../core/aura-core-types" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
 aura-ui = { path = "../aura-ui" }
 aura-ui-widgets = { path = "../aura-ui-widgets" }
+# The UI component framework (repos/zui): the standard modal of every
+# create and edit dialog.
+zui = { path = "../../../../zui/crates/zui" }
+zui-kit = { path = "../../../../zui/crates/zui-kit" }
 
 # TUI Framework
 ratatui = { workspace = true }

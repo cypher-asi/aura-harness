@@ -45,7 +45,7 @@ project.
 | Crate | What it holds |
 |---|---|
 | `zui` (`crates/zui`) | The core: `geom`, `style`, `motion`, `behavior`, `component`, `layout`, `paint`, `event` |
-| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input` |
+| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input`, `modal` |
 
 The merge queue (`.aura/queue-check.sh`) checks a change under
 `repos/zui/` with `cargo fmt --check` and zui's own build or test, and,
@@ -252,6 +252,14 @@ bridge in place:
   measured with the window's fonts, and the painter that turns a display
   list into the window's quads (boxes, borders, text, icons, clips,
   layers).
+
+Batch 8 has begun with the dialogs that make or change something:
+zui-kit's `modal` is the one form dialog (title, field rows, error lines,
+Cancel and Confirm, focus order, keys and validation; a field's text
+stays its owner's). In the terminal app every search row's `+` (new
+channel, project, permanent agent, workflow and vault secret) and the
+channel form's edit open through it (`app/form_modal`), its body painted
+by the cell painter inside the ratatui frame, which batch 8 still swaps.
 
 ## 8. Decisions
 

@@ -240,10 +240,11 @@ impl App {
         !self.vault_open() && contains(self.integrations.vault.entry_area, column, row)
     }
 
-    /// A click or a right click on the vault: an entry's menu, the vault's
-    /// menu on the search row's "+", or back to the list from the audit.
-    /// Returns whether something happened.
-    pub(in crate::app) fn click_vault(&mut self, column: u16, row: u16) -> bool {
+    /// A click or a right click (`menu`) on the vault: an entry's menu,
+    /// NEW SECRET on the search row's "+" (the vault's menu on a right
+    /// click), or back to the list from the audit. Returns whether
+    /// something happened.
+    pub(in crate::app) fn click_vault(&mut self, column: u16, row: u16, menu: bool) -> bool {
         let Some(index) = self.vault_row_at(column, row) else {
             return false;
         };
@@ -255,11 +256,27 @@ impl App {
             }
             return false;
         }
-        if index == self.vault_len() {
+        if index == self.vault_len() && menu {
             return self.open_vault_menu(at);
+        }
+        if index == self.vault_len() {
+            self.start_new_secret();
+            return true;
         }
         self.integrations.vault.selected = index;
         self.open_vault_entry_menu(index, at)
+    }
+
+    /// Open NEW SECRET, which adds an entry to the vault.
+    pub(in crate::app) fn start_new_secret(&mut self) {
+        let form = crate::app::form_modal::SecretForm::default();
+        self.open_form_dialog(crate::app::form_modal::FormKind::Secret(form));
+    }
+
+    /// A new entry was sent from NEW SECRET: its note shows once the
+    /// screen comes back with it.
+    pub(in crate::app) fn vault_entry_sent(&mut self) {
+        self.integrations.vault.acted = true;
     }
 
     /// Send `action`, its note shown once the screen comes back with it.

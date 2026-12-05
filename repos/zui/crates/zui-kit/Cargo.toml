@@ -1,6 +1,6 @@
 [package]
 name = "zui-kit"
-description = "The standard zui components: buttons, folds, lists, tabs, popups, menus, panels and inputs"
+description = "The standard zui components: buttons, folds, lists, tabs, popups, menus, modals, panels and inputs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

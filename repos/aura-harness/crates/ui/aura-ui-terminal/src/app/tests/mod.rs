@@ -52,6 +52,7 @@ mod drag_and_click;
 mod field_pointer;
 mod files_tree;
 mod folding;
+mod form_modal;
 mod image_tokens;
 mod input_pointer;
 mod input_selection;

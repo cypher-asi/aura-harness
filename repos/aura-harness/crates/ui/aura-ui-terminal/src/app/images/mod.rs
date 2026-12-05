@@ -253,10 +253,10 @@ impl App {
     /// included, instead of sending the message at the first one.
     pub fn handle_paste(&mut self, text: &str) {
         if let Some(modal) = self.modal() {
-            // Of the modals, only the channel form has a field to paste into.
-            if modal == ModalKind::Dialog(Dialog::ChannelForm) {
+            // Of the modals, only the forms have fields to paste into.
+            if modal == ModalKind::Dialog(Dialog::Form) {
                 self.notifications.show(None);
-                self.paste_into_channel_form(text);
+                self.paste_into_form(text);
             }
             return;
         }
