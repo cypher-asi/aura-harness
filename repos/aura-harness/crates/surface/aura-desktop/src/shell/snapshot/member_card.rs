@@ -108,11 +108,15 @@ fn on_code(h: &Stage) -> Point {
     Point::new(x, name.y)
 }
 
-/// Whether the grid holds `text` along a row.
+/// Whether the window shows `text` along a row of the grid.
 fn grid_says(h: &Stage, text: &str) -> bool {
-    let cols = usize::from(h.shell.cols);
-    h.shell.cells.chunks(cols).any(|row| {
-        let line: String = row.iter().map(|cell| cell.symbol()).collect();
+    (0..h.shell.rows).any(|y| {
+        let line: String = h
+            .shell
+            .shown_row(y)
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
         line.contains(text)
     })
 }

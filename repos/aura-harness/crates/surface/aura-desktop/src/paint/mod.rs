@@ -32,6 +32,7 @@ mod fold;
 mod input_slide;
 mod motion;
 mod notice;
+mod overlay;
 pub mod panels;
 mod slide;
 mod strip_slide;
@@ -44,6 +45,7 @@ pub use cells::paint_cells;
 pub use cursor::Cursor;
 pub(crate) use fold::{row_tops, rows_of, Fold};
 pub use input_slide::{InputBand, InputPlace};
+pub use overlay::{without_overlay, OverlayLayer};
 pub use panels::PanelList;
 pub use slide::Slide;
 pub use strip_slide::{StripBand, StripBands, StripPlace};
@@ -136,6 +138,8 @@ pub struct Painter {
     viewer: crate::viewer::ImageViewer,
     picture: Option<std::sync::Arc<crate::scene::Picture>>,
     veil: Layers,
+    /// The popups, painted over everything but the lightbox
+    overlay: OverlayLayer,
 }
 
 impl Painter {

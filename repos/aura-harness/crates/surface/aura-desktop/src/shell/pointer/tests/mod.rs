@@ -40,6 +40,7 @@ mod native_plan;
 mod native_sent;
 mod native_tokens;
 mod notice_folds;
+mod popups;
 mod queue_details;
 mod queue_menu;
 mod queue_scrollbar;

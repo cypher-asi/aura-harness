@@ -75,7 +75,7 @@ pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ContentRun,
     ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
     HostedCanvas, HostedWorkflow, InboxRow, InputSlot, LastSelection, ListBand, ListPitch,
-    MemberRow, NoticeLift, OpenWorkflow, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink,
+    MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink,
     PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, Selection, SettingsArea, ShellApp,
     SidePanelTab, SideScope, TextSlide, TitleStyle, WebhookSecret, WorkflowGraph, WorkflowPanel,
     WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
