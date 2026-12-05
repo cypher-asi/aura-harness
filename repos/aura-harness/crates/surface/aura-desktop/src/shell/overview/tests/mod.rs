@@ -9,6 +9,7 @@
 
 mod picture;
 mod switching;
+mod zoom;
 
 use super::super::keys::Press;
 use super::super::tests::{stage, Stage};

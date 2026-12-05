@@ -20,6 +20,9 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
+mod zoom;
+pub use zoom::{overlap, taps, Transform, Zoom, MOST_ZOOMS};
+
 /// A glyph the desktop moves by rewriting the quad, instead of painting
 /// the row again. Positions of a [`Motion::Glyph`] cell are in 256ths of
 /// a pixel so the quad stays [`Eq`].
@@ -272,6 +275,9 @@ pub struct Scene {
     pub quads: Vec<Quad>,
     /// What [`Fill::Picture`] quads draw from
     pub picture: Option<Arc<Picture>>,
+    /// Runs of `quads` drawn scaled, each its own; quads of no zoom are
+    /// drawn as they are
+    pub zooms: [Option<Zoom>; MOST_ZOOMS],
 }
 
 impl Scene {
@@ -283,6 +289,7 @@ impl Scene {
         self.background = background;
         self.quads.clear();
         self.picture = None;
+        self.zooms = [None; MOST_ZOOMS];
     }
 }
 

@@ -3,8 +3,11 @@
 
 use super::super::keys::Press;
 use super::{report, seed, stage, steps, Stage};
+use crate::raster;
+use crate::scene::Quad;
 use crate::shell::snapshot::agent;
 use crate::tab_bar::Hit;
+use crate::text;
 use aura_ui::events::UiCommand;
 use std::time::{Duration, Instant};
 use winit::event::MouseButton;
@@ -54,6 +57,44 @@ fn frames_for(stage: &mut Stage, time: Duration) -> Vec<Duration> {
     frames
 }
 
+/// What the frames of a zoom cost beyond their own time.
+#[derive(Default)]
+struct Zooming {
+    /// Each frame painted on the CPU, as where there is no GPU
+    rasters: Vec<Duration>,
+    /// Per frame, the quads that differ from the frame before's, which
+    /// the GPU is sent again, and the frame's quads
+    changed: Vec<(usize, usize)>,
+}
+
+/// The frames of opening or closing, timed, each also painted on the
+/// CPU and compared with the frame before.
+fn zoom_frames(stage: &mut Stage, zooming: &mut Zooming) -> Vec<Duration> {
+    let mut frames = Vec::new();
+    let mut last: Vec<Quad> = stage.shell.frame(stage.now).quads.clone();
+    let mut pixels = Vec::new();
+    for _ in 0..10 {
+        stage.now += FRAME;
+        stage.shell.advance(stage.now);
+        let t = Instant::now();
+        let scene = stage.shell.frame(stage.now);
+        frames.push(t.elapsed());
+        let t = Instant::now();
+        text::with(|text| raster::paint(scene, text.atlas(), &mut pixels));
+        zooming.rasters.push(t.elapsed());
+        let changed = scene
+            .quads
+            .iter()
+            .zip(&last)
+            .filter(|(is, was)| is != was)
+            .count();
+        let added = scene.quads.len().saturating_sub(last.len());
+        zooming.changed.push((changed + added, scene.quads.len()));
+        last.clone_from(&scene.quads);
+    }
+    frames
+}
+
 /// Opening, settling (the desktops behind rendered offscreen, one a
 /// frame), a frame of the overview at rest, switching with the arrows
 /// (the desktop brought forward rendered and shrunk, the outline
@@ -65,8 +106,9 @@ fn timings_overview() {
     four_desktops(&mut stage);
     assert_eq!(stage.shell.tabs.len(), 4);
 
+    let mut zooming = Zooming::default();
     stage.click(Hit::Overview, MouseButton::Left);
-    let mut opening = frames_for(&mut stage, Duration::from_millis(150));
+    let mut opening = zoom_frames(&mut stage, &mut zooming);
     let mut settling = frames_for(&mut stage, FRAME * 6);
     let mut resting: Vec<Duration> = (0..60)
         .map(|_| {
@@ -84,15 +126,30 @@ fn timings_overview() {
         switching.extend(frames_for(&mut stage, Duration::from_millis(160)));
     }
     stage.key(ModifiersState::empty(), Press::of(NamedKey::Escape));
-    let mut closing = frames_for(&mut stage, Duration::from_millis(160));
+    let mut closing = zoom_frames(&mut stage, &mut zooming);
     assert!(!stage.shell.overview.shown());
 
+    let mut transition: Vec<Duration> = opening.iter().chain(&closing).copied().collect();
     report(
-        "overview: opening frame (live desktop under a veil)",
+        "overview: opening frame (live desktop scaled)",
         &mut opening,
     );
     report("overview: settling frame (offscreen shots)", &mut settling);
     report("overview: frame at rest (thumbnails only)", &mut resting);
     report("overview: frame while switching", &mut switching);
     report("overview: closing frame", &mut closing);
+    report("overview: any frame of the zoom", &mut transition);
+    report(
+        "overview: zoom frame painted on the CPU",
+        &mut zooming.rasters,
+    );
+    zooming.changed.sort_unstable();
+    let middle = zooming.changed[zooming.changed.len() / 2];
+    println!(
+        "overview: quads sent again per zoom frame: median {} of {}, most {:?} \
+         (the frames it starts and stops on change the whole list)",
+        middle.0,
+        middle.1,
+        zooming.changed.last()
+    );
 }
