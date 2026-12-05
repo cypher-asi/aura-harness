@@ -1,4 +1,5 @@
 mod folds;
+mod hover;
 mod icon_column;
 mod pitch;
 mod show_less;

@@ -1,222 +1,240 @@
-//! A hovered row of the drawers under the chat takes the hover fill and
-//! nothing else: its text is painted where it was before the pointer
-//! came, to the pixel.
+//! A hovered row of the to-do drawer takes the hover fill and nothing
+//! else: not one glyph of it moves, at any display scale
+//! ([`super::hover_glyphs`]). Every kind of row: an item whose member
+//! opens, a wrapped one, a merge under test and one waiting, the header
+//! at rest and during a turn, "Finished to-dos" folded and open with what
+//! it holds, and the drawer maximized and scrolled.
 
-use super::support::{cell_of, cell_point};
+use super::fold_motion::header_button;
+use super::hover_glyphs::{assert_steady, at_scale, painted, pixels_of, Off, Row, SCALES};
+use super::support::{cell_of, cell_point, click_at};
 use super::todo_rows_open_agent::channel_with_todos;
 use super::*;
-use std::collections::{BTreeMap, HashMap};
+use aura_ui::events::{
+    ChannelCommand, MergeEntryView, MergeQueueView, MergeStateView, TodoProof, TodoState, TodoView,
+};
 
-/// A half-open span of pixels.
-type Span = (usize, usize);
+/// A time a minute ago, as the queue writes it.
+fn just_now() -> String {
+    (chrono::Utc::now() - chrono::Duration::minutes(1))
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
 
-/// The pixels of the window's rows `ys` across `xs` that are inked: far
-/// off the most common colour of their pixel row, the row's ground.
-fn ink(pixels: &[u8], width: usize, (xs, ys): (Span, Span)) -> Vec<(usize, usize)> {
-    let at = |x: usize, y: usize| {
-        let i = (y * width + x) * 4;
-        [pixels[i], pixels[i + 1], pixels[i + 2]]
-    };
-    let mut inked = Vec::new();
-    for y in ys.0..ys.1 {
-        let mut counts: HashMap<[u8; 3], usize> = HashMap::new();
-        for x in xs.0..xs.1 {
-            *counts.entry(at(x, y)).or_default() += 1;
-        }
-        let ground = counts
-            .into_iter()
-            .max_by_key(|(_, n)| *n)
-            .map(|(colour, _)| colour)
-            .unwrap_or_default();
-        for x in xs.0..xs.1 {
-            let off: u32 = at(x, y)
-                .iter()
-                .zip(ground)
-                .map(|(a, b)| u32::from(a.abs_diff(b)))
-                .sum();
-            if off > 150 {
-                inked.push((x, y));
-            }
-        }
+/// `#zode`'s merge `id` of `branch`, pushed from the channel.
+fn merge(id: &str, branch: &str, state: MergeStateView) -> MergeEntryView {
+    let ended = matches!(state, MergeStateView::Merged);
+    MergeEntryView {
+        id: id.into(),
+        branch: branch.into(),
+        head: format!("{id}abc1"),
+        agent: Some("RE37".into()),
+        channel: Some("c1".into()),
+        state,
+        queued_at: "2026-12-05T01:00:00Z".into(),
+        finished_at: ended.then(just_now),
+        merged: ended.then(|| "9f8e7d6".into()),
+        ..MergeEntryView::default()
     }
-    inked
 }
 
-/// Where the ink of each pixel row is: its leftmost and rightmost
-/// inked pixel, by row.
-fn profile(ink: &[(usize, usize)]) -> BTreeMap<usize, Span> {
-    let mut rows: BTreeMap<usize, Span> = BTreeMap::new();
-    for &(x, y) in ink {
-        let row = rows.entry(y).or_insert((x, x));
-        row.0 = row.0.min(x);
-        row.1 = row.1.max(x);
-    }
-    rows
-}
-
-/// The pixels the `rows` grid rows from where `needle` starts are
-/// painted in: from its icon column to a column past the `len` after it, from
-/// halfway to the row above to halfway to the row under the last.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn text_span(stage: &Stage, needle: &str, (rows, len): (u16, u16)) -> (Span, Span) {
-    let text = cell_of(stage, needle).expect("the text is drawn");
-    let left = cell_point(stage, text.x - 3, text.y).x as usize;
-    let right = cell_point(stage, text.x + len + 1, text.y).x as usize;
-    let centre = |row: u16| cell_point(stage, text.x, row).y;
-    let top = (centre(text.y - 1) + centre(text.y)) / 2.0;
-    let last = text.y + rows - 1;
-    let bottom = (centre(last) + centre(last + 1)) / 2.0;
-    ((left, right), (top as usize, bottom as usize))
-}
-
-/// A pixel row whose ink moved: where it was, and where it is now.
-type Moved = (usize, Span, Option<Span>);
-
-/// Paint `needle`'s `rows` with the pointer at `off`, then at `on`
-/// (in cells from where `needle` starts), and assert its text is
-/// painted in the same place both times: each pixel row's ink starts
-/// and ends where it did. The fill may change the ink's contrast, so a
-/// faint end may lose a pixel.
-fn assert_steady(stage: &mut Stage, needle: &str, rows: u16, (off, on): ((i32, i32), (i32, i32))) {
-    let len = u16::try_from(needle.chars().count()).expect("short");
-    assert_steady_in(stage, needle, (rows, len), (off, on));
-}
-
-/// [`assert_steady`] over `len` columns from where `needle` starts.
-fn assert_steady_in(
-    stage: &mut Stage,
-    needle: &str,
-    (rows, len): (u16, u16),
-    (off, on): ((i32, i32), (i32, i32)),
-) {
-    let span = text_span(stage, needle, (rows, len));
-    let width = stage.shell.frame(stage.now).width as usize;
-    let text = cell_of(stage, needle).expect("drawn");
-    let point = |stage: &Stage, (dx, dy): (i32, i32)| {
-        let col = u16::try_from(i32::from(text.x) + dx).expect("on screen");
-        let row = u16::try_from(i32::from(text.y) + dy).expect("on screen");
-        cell_point(stage, col, row)
-    };
-    stage.shell.pointer_moved(point(stage, off));
-    stage.draw();
-    let before = stage.pixels();
-    let still = profile(&ink(&before, width, span));
-    stage.shell.pointer_moved(point(stage, on));
-    stage.draw();
-    let after = stage.pixels();
-    let lit = profile(&ink(&after, width, span));
-    assert!(!still.is_empty(), "{needle}: its text is inked");
-    assert_ne!(before, after, "{needle}: the pointer lights it");
-    let shifted: Vec<Moved> = still
-        .iter()
-        .filter_map(|(&y, &was)| {
-            let now = lit.get(&y).copied();
-            let moved =
-                now.is_none_or(|now| now.0.abs_diff(was.0) > 1 || now.1.abs_diff(was.1) > 2);
-            moved.then_some((y, was, now))
-        })
-        .collect();
-    let new: Vec<&usize> = lit.keys().filter(|y| !still.contains_key(y)).collect();
-    assert!(
-        shifted.len() <= 1 && new.len() <= 1,
-        "{needle}: hovering moved its text: {shifted:?}, new rows {new:?}\nbefore {still:?}\nafter  {lit:?}"
-    );
-}
-
-#[test]
-fn hovering_a_todo_item_moves_none_of_its_text() {
-    let mut stage = channel_with_todos();
-    // From the item under it, which lights nothing, onto each of its rows.
-    let below = (0, 2);
-    assert_steady(&mut stage, "Chore 0 ", 2, (below, (2, 0)));
-    assert_steady(&mut stage, "Chore 0 ", 2, (below, (1, 1)));
-}
-
-/// A chat with a to-do under way, one waiting and one done, so
-/// "Finished to-dos" shows under them, and two queued messages.
-fn drawers() -> Stage {
-    use aura_ui::events::{QueuedItemView, TodoProof, TodoState, TodoView};
-    let todo = |content: &str, state: TodoState| TodoView {
+/// An item given to `RE37`, whose row lights, in `state`.
+fn item(content: &str, state: TodoState) -> TodoView {
+    TodoView {
         content: content.into(),
         state,
-        assignee: None,
+        assignee: Some("RE37".into()),
         task: None,
         ready: false,
         proof: (state == TodoState::Completed).then(|| TodoProof::Reported {
             pushed: Some(Vec::new()),
         }),
-    };
-    let queued = |id: u64, text: &str| QueuedItemView {
-        id,
-        text: text.into(),
-        editable: true,
-        urgent: false,
-    };
-    let mut stage = stage();
-    stage.seed(false);
+    }
+}
+
+/// The long item, which wraps onto three rows.
+const LONG: &str = "Chore L wraps onto a second row because its words run on well past \
+                    the width the drawer gives a line of text, then on again a bit";
+
+/// `#zode` with an item under way, a long one waiting, one done, a merge
+/// under test, one waiting and one landed.
+fn busy() -> Stage {
+    let mut stage = channel_with_todos();
     stage.shell.commands([
         UiCommand::SetTodos(vec![
-            todo("Write the lexer", TodoState::InProgress),
-            todo("Run the tests", TodoState::Pending),
-            todo("Read the spec", TodoState::Completed),
+            item("Chore 0 ", TodoState::InProgress),
+            item(LONG, TodoState::Pending),
+            item("Chore 2 ", TodoState::Pending),
+            item("Chore 3 ", TodoState::Completed),
         ]),
-        UiCommand::SetQueue(vec![
-            queued(1, "first message"),
-            queued(2, "second message"),
-        ]),
+        UiCommand::Channel(ChannelCommand::SetMergeQueue {
+            channel_id: "c1".into(),
+            queue: MergeQueueView {
+                target: "main".into(),
+                entries: vec![
+                    merge("q9", "feat/tokens", MergeStateView::Queued),
+                    merge("q3", "feat/lexer", MergeStateView::Running),
+                    merge("q1", "docs/readme", MergeStateView::Merged),
+                ],
+                ..MergeQueueView::default()
+            },
+        }),
     ]);
     stage.draw();
     stage
 }
 
-#[test]
-fn hovering_a_drawers_heading_or_fold_row_moves_none_of_its_text() {
-    let mut stage = drawers();
-    // From an item that lights nothing onto the heading's row.
-    assert_steady(&mut stage, "TO-DO", 1, ((0, 1), (1, 0)));
-    assert_steady(&mut stage, "Finished to-dos", 1, ((0, -2), (2, 0)));
-    assert_steady(&mut stage, "QUEUE", 1, ((0, -2), (1, 0)));
-}
-
-#[test]
-fn hovering_a_queued_message_moves_none_of_its_text() {
-    let mut stage = drawers();
-    assert_steady(&mut stage, "first message", 2, ((0, -1), (2, 0)));
-    assert_steady(&mut stage, "second message", 2, ((0, -2), (1, 1)));
-}
-
-#[test]
-fn hovering_a_wrapped_todo_item_moves_none_of_its_text() {
-    use aura_ui::events::{TodoState, TodoView};
-    let mut stage = channel_with_todos();
-    let long = "Chore 0 wraps onto a second row because its words run on well past \
-                the width the drawer gives a line of text, then on again a bit";
-    let todos = (0..3)
-        .map(|i| TodoView {
-            content: if i == 0 {
-                long.into()
-            } else {
-                format!("Chore {i} ")
-            },
-            state: if i == 0 {
-                TodoState::InProgress
-            } else {
-                TodoState::Pending
-            },
-            assignee: (i == 0).then(|| "RE37".to_string()),
-            task: None,
-            ready: false,
-            proof: None,
-        })
-        .collect();
-    stage.shell.commands([UiCommand::SetTodos(todos)]);
+/// Maximize the drawer, or restore it, with its header's button.
+fn maximize(stage: &mut Stage) {
     stage.draw();
-    let first = cell_of(&stage, "Chore 0 wraps").expect("drawn");
-    let next = cell_of(&stage, "Chore 1 ").expect("drawn");
-    let rows = next.y - first.y;
-    assert!(rows >= 3, "it wraps: {rows} rows");
-    let below = (0, i32::from(rows));
-    for row in 0..i32::from(rows) {
-        assert_steady_in(&mut stage, "Chore 0 wraps", (rows, 60), (below, (4, row)));
+    let button = header_button(stage, "TO-DO", 1);
+    click_at(stage, button);
+    stage.pass(Duration::from_secs(2));
+    stage.draw();
+}
+
+/// Rows from where `needle` starts to where `next` starts.
+fn rows_between(stage: &Stage, needle: &str, next: &str) -> u16 {
+    let at = cell_of(stage, needle).expect(needle).y;
+    cell_of(stage, next).expect(next).y - at
+}
+
+/// Check `rows` at every scale, `prepare` setting the drawer up anew at
+/// each.
+fn check_all(stage: &mut Stage, rows: &[Row<'_>]) {
+    for scale in SCALES {
+        at_scale(stage, scale);
+        for &row in rows {
+            assert_steady(stage, row, &format!("at {scale}x"));
+        }
+    }
+}
+
+/// An entry `rows` tall, its pointer coming from the chat above the
+/// drawer.
+fn entry(needle: &str, rows: u16) -> Row<'_> {
+    Row {
+        needle,
+        rows,
+        cols: 40,
+        off: Off::Above("TO-DO"),
+        on: &[(2, 0), (20, 0), (1, 1), (-2, 0), (30, 1)],
+    }
+}
+
+#[test]
+fn hovering_an_item_moves_no_glyph_at_any_scale() {
+    let mut stage = busy();
+    for scale in SCALES {
+        at_scale(&mut stage, scale);
+        let what = format!("at {scale}x");
+        assert_steady(&mut stage, entry("Chore 0 ", 2), &what);
+        let long = rows_between(&stage, "Chore L wraps", "Finished to-dos") - 1;
+        assert!(long >= 3, "{what}: it wraps over {long} rows");
+        let row = Row {
+            on: &[(4, 0), (4, 1), (4, 2), (50, 1)],
+            cols: 60,
+            ..entry("Chore L wraps", long)
+        };
+        assert_steady(&mut stage, row, &what);
+    }
+}
+
+/// The header's row, from the chat.
+const HEADER: Row<'static> = Row {
+    needle: "TO-DO",
+    rows: 1,
+    cols: 30,
+    off: Off::Above("TO-DO"),
+    on: &[(1, 0), (12, 0), (-2, 0)],
+};
+
+/// "Finished to-dos", from the chat.
+const HISTORY: Row<'static> = Row {
+    needle: "Finished to-dos",
+    rows: 1,
+    cols: 25,
+    off: Off::Above("TO-DO"),
+    on: &[(2, 0), (20, 0)],
+};
+
+#[test]
+fn hovering_the_header_or_the_history_row_moves_no_glyph_at_any_scale() {
+    let mut stage = busy();
+    check_all(&mut stage, &[HEADER, HISTORY]);
+    // Open, maximized so all it holds shows: the closed item and the
+    // landed merge under it.
+    stage.key(ModifiersState::ALT, Press::chord("h", "h", "h"));
+    maximize(&mut stage);
+    let rows = [
+        HEADER,
+        HISTORY,
+        entry("Chore 3 ", 2),
+        entry("Land readme (q1)", 2),
+    ];
+    check_all(&mut stage, &rows);
+}
+
+#[test]
+fn hovering_the_header_during_a_turn_moves_no_glyph_at_any_scale() {
+    let mut stage = busy();
+    stage
+        .shell
+        .commands([UiCommand::TurnStarted { prompt: None }]);
+    stage.draw();
+    // The shimmering "Working" turns on its own; the rest stays still.
+    let header = Row {
+        needle: "TO-DO",
+        cols: 40,
+        on: &[(1, 0), (6, 0), (30, 0)],
+        ..HEADER
+    };
+    check_all(&mut stage, &[header]);
+}
+
+#[test]
+fn hovering_a_maximized_or_scrolled_drawers_items_and_merges_moves_no_glyph_at_any_scale() {
+    let mut stage = busy();
+    maximize(&mut stage);
+    let merges = [
+        entry("Chore 2 ", 2),
+        entry("Land lexer (q3)", 2),
+        entry("Land tokens (q9)", 2),
+    ];
+    check_all(&mut stage, &merges);
+
+    maximize(&mut stage);
+    at_scale(&mut stage, 1.0);
+    stage.key(ModifiersState::ALT, Press::of(NamedKey::PageDown));
+    stage.draw();
+    check_all(&mut stage, &[entry("Land lexer (q3)", 2)]);
+}
+
+/// The window's chat takes the pointer straight from a drawer row, as
+/// the pointer moves up off it; the row it lit goes back to rest, rather
+/// than staying lit until the pointer comes back to the drawer.
+#[test]
+fn a_lit_row_goes_out_when_the_pointer_moves_on_into_the_chat() {
+    let mut stage = busy();
+    stage
+        .shell
+        .commands([UiCommand::TurnStarted { prompt: None }]);
+    stage.draw();
+    let item = cell_of(&stage, "Chore 0 ").expect("drawn");
+    let header = cell_of(&stage, "TO-DO").expect("drawn");
+    let pixels = pixels_of(&stage, (item.x - 3, item.x + 40), (header.y, item.y + 2));
+    let chat = cell_point(&stage, item.x, header.y - 3);
+    stage.shell.pointer_moved(chat);
+    stage.draw();
+    let (_, rest) = painted(&mut stage, pixels);
+    for on in [header, item] {
+        stage
+            .shell
+            .pointer_moved(cell_point(&stage, on.x + 1, on.y));
+        stage.draw();
+        assert_ne!(painted(&mut stage, pixels).1, rest, "{on:?} lights");
+        stage.shell.pointer_moved(chat);
+        stage.draw();
+        assert_eq!(painted(&mut stage, pixels).1, rest, "{on:?} goes out");
     }
 }

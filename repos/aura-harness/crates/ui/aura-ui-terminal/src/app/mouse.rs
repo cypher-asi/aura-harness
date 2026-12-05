@@ -33,11 +33,18 @@ impl App {
         self.hover
     }
 
-    /// Forget what the pointer was over, as when it left the window: what
-    /// it lit goes back to rest, and the context card closes. Returns
-    /// whether it was over anything.
+    /// Forget what the pointer was over, as when it left the window or
+    /// went on to what the front end handles itself (the desktop's chat):
+    /// what it lit goes back to rest, the drawers under the chat and the
+    /// plan bar included, and the context card closes. Returns whether
+    /// anything was lit.
     pub fn clear_hover(&mut self) -> bool {
-        self.hover.take().is_some()
+        let before = self.pointer_look();
+        self.hover = None;
+        self.drop_todo_drawer_hover();
+        self.drop_queue_hover();
+        self.drop_plan_bar_hover();
+        before != self.pointer_look()
     }
 
     /// Handle a mouse event: the wheel scrolls the panel under the pointer,

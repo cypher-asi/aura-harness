@@ -734,8 +734,14 @@ These were open questions, settled here. Change them here first.
 - A drawer row under the pointer (an item, a merge, a queued message,
   the header, "Finished to-dos", `Show less`) changes only its fill to
   `surface_hover`: every cell keeps its symbol and its content-face run,
-  so no text moves (`renderer/tests/todo_drawer_hover.rs`, and the
-  desktop's `shell/pointer/tests/todo_hover_steady.rs` to the pixel).
+  so no text moves (`renderer/tests/todo_drawer_hover.rs`,
+  `renderer/queue_panel/tests/hover.rs`, and the desktop's
+  `shell/pointer/tests/todo_hover_steady.rs` and `queue_hover_steady.rs`,
+  which compare every glyph's place at display scales 1 to 2). A queued
+  message is cut to the columns beside its actions whether or not they
+  show, so they appear in blank columns and the headline stays put. A
+  row goes back to rest when the pointer leaves it for the desktop's
+  chat or the window (`App::clear_hover`).
 - The to-do drawer scrolls with the wheel and `Alt+PgUp`/`PgDn`
   whenever it leaves entries out, as QUEUE does, in the rows it already
   takes; it has no scrollbar.
