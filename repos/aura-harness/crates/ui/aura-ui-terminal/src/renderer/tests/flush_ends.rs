@@ -97,9 +97,9 @@ fn a_short_chat_sits_at_the_top() {
     let (first, last) = inked.expect("the chat shows");
     assert_eq!(
         first, top,
-        "the sent message's frame on the first row:\n{screen}"
+        "the sent message's header and avatar on the first row:\n{screen}"
     );
-    assert!(rows[first].contains('╭'), "{screen}");
+    assert!(rows[first].contains("▀▀▀▀"), "{screen}");
     assert!(last < bottom, "the rest is blank below the end:\n{screen}");
     assert!(!screen.contains("lines below"), "{screen}");
 }

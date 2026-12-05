@@ -7,6 +7,13 @@
 //! A cloud agent's sandbox is on its machine: the tree is then remote
 //! ([`SandboxTree::set_remote_root`]) and shows the listings the app sends
 //! for the directories it asks about ([`SandboxTree::wanted`]).
+//!
+//! An agent shown for the first time can borrow a tree of its project's
+//! ([`SandboxTree::to_stand_in`]): it shows at once, and its root, when it
+//! comes, takes the open folders and highlight over to the agent's own
+//! checkout instead of starting collapsed. A local stand-in reads the new
+//! root at once; a remote one keeps its rows until the root and its open
+//! folders are listed there.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -52,7 +59,7 @@ pub struct RemoteEntry {
 }
 
 /// What a remote tree knows of the other machine's directories.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Remote {
     /// Each listed directory's entries, by its path there
     listings: HashMap<PathBuf, Vec<RemoteEntry>>,
@@ -65,7 +72,7 @@ struct Remote {
 }
 
 /// Expandable file tree rooted at the agent's sandbox directory.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct SandboxTree {
     root: Option<PathBuf>,
     expanded: HashSet<PathBuf>,
@@ -73,13 +80,38 @@ pub struct SandboxTree {
     selected: usize,
     /// Set while the tree shows another machine's files
     remote: Option<Remote>,
+    /// Set while the tree is another agent's, shown until this agent's
+    /// own root is read (see the module docs)
+    stand_in: bool,
 }
 
 impl SandboxTree {
+    /// A copy of this tree to show for another agent of its project until
+    /// that agent's root comes.
+    #[must_use]
+    pub fn to_stand_in(&self) -> Self {
+        Self {
+            stand_in: true,
+            ..self.clone()
+        }
+    }
+
+    /// Whether the tree is another agent's, shown until this one's root
+    /// is read.
+    #[must_use]
+    pub const fn is_stand_in(&self) -> bool {
+        self.stand_in
+    }
+
     /// Point the tree at `root`. Switching to a different root collapses
-    /// everything and moves the selection to the top.
+    /// everything and moves the selection to the top, unless the tree is
+    /// a stand-in, whose open folders and highlight move to `root`.
     pub fn set_root(&mut self, root: PathBuf) {
-        if self.root.as_ref() != Some(&root) || self.remote.is_some() {
+        if self.stand_in {
+            self.carry_to(root);
+            self.remote = None;
+            self.stand_in = false;
+        } else if self.root.as_ref() != Some(&root) || self.remote.is_some() {
             self.reset(root);
         }
         self.refresh();
@@ -88,13 +120,47 @@ impl SandboxTree {
     /// Point the tree at `root` on another machine, whose directories are
     /// listed by asking ([`Self::wanted`]) rather than read here.
     /// Switching to a different root collapses everything and moves the
-    /// selection to the top.
+    /// selection to the top, unless the tree is a stand-in: that one
+    /// keeps showing its rows, moved to `root`, until they are listed.
     pub fn set_remote_root(&mut self, root: PathBuf) {
-        if self.root.as_ref() != Some(&root) || self.remote.is_none() {
+        if self.stand_in {
+            let same = self.root.as_ref() == Some(&root);
+            self.carry_to(root);
+            if !same || self.remote.is_none() {
+                self.remote = Some(Remote::default());
+            }
+        } else if self.root.as_ref() != Some(&root) || self.remote.is_none() {
             self.reset(root);
             self.remote = Some(Remote::default());
         }
         self.refresh();
+    }
+
+    /// Move the tree's open folders and rows from its root to `root`,
+    /// each at the same place under it; open folders outside the old
+    /// root are closed.
+    fn carry_to(&mut self, root: PathBuf) {
+        if let Some(old) = self.root.take().filter(|old| *old != root) {
+            let moved = |path: &Path| path.strip_prefix(&old).ok().map(|rest| root.join(rest));
+            self.expanded = self.expanded.iter().filter_map(|p| moved(p)).collect();
+            for row in &mut self.rows {
+                if let Some(path) = moved(&row.path) {
+                    row.path = path;
+                }
+            }
+        }
+        self.root = Some(root);
+    }
+
+    /// Whether a remote stand-in still waits for the root or an open
+    /// folder to be listed, and keeps its rows meanwhile.
+    fn awaits_listings(&self) -> bool {
+        let (true, Some(remote), Some(root)) = (self.stand_in, &self.remote, &self.root) else {
+            return false;
+        };
+        std::iter::once(root)
+            .chain(&self.expanded)
+            .any(|dir| !remote.fresh.contains(dir))
     }
 
     fn reset(&mut self, root: PathBuf) {
@@ -103,6 +169,7 @@ impl SandboxTree {
         self.rows.clear();
         self.root = Some(root);
         self.remote = None;
+        self.stand_in = false;
     }
 
     /// Sandbox root, once the backend has reported it.
@@ -159,20 +226,30 @@ impl SandboxTree {
         remote.asked.remove(&dir);
         remote.fresh.insert(dir.clone());
         remote.listings.insert(dir, entries);
+        if !self.awaits_listings() {
+            self.stand_in = false;
+        }
         self.rebuild();
     }
 
     /// `dir` could not be listed, for `reason`: what shows of it stays,
-    /// and it is asked about again on the next [`Self::refresh`].
+    /// and it is asked about again on the next [`Self::refresh`]. A
+    /// stand-in whose root could not be listed lets its rows go, so the
+    /// failure shows.
     pub fn listing_failed(&mut self, dir: PathBuf, reason: String) {
         let Some(remote) = &mut self.remote else {
             return;
         };
-        if self.root.as_ref() == Some(&dir) {
+        let at_root = self.root.as_ref() == Some(&dir);
+        if at_root {
             remote.failed = Some(reason);
         }
         remote.asked.remove(&dir);
         remote.fresh.insert(dir);
+        if self.stand_in && (at_root || !self.awaits_listings()) {
+            self.stand_in = false;
+            self.rebuild();
+        }
     }
 
     /// Visible rows, in display order.
@@ -199,7 +276,11 @@ impl SandboxTree {
     }
 
     /// Lay the rows out again from the disk, or a remote tree's listings.
+    /// A remote stand-in keeps its rows until it is listed.
     fn rebuild(&mut self) {
+        if self.awaits_listings() {
+            return;
+        }
         let selected_path = self.rows.get(self.selected).map(|r| r.path.clone());
         self.rows.clear();
         if let Some(root) = self.root.clone() {

@@ -76,6 +76,7 @@ mod new_session;
 mod offline;
 mod owners;
 mod placement;
+mod plan_push;
 mod publish;
 mod replace;
 #[cfg(test)]
@@ -119,6 +120,7 @@ use owners::refusal_for;
 pub(super) use placement::{
     handle_host_action, handle_set_placement, handle_setup, on_archive, refresh_reach,
 };
+pub(super) use plan_push::on_auth_change;
 use publish::start_publisher;
 pub(super) use publish::{mark_saved_agents, start};
 pub(super) use replace::handle_machine_ask;
@@ -433,9 +435,7 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     hub.set_app_tools(Arc::new(super::channels::surface::ChannelHubTools::new(
         &state.hub,
     )));
-    hub.set_plan_credentials(Arc::new(crate::cloud::plans::VaultPlans(Arc::clone(
-        &state.auth,
-    ))));
+    plan_push::attach(&state.auth, hub);
 }
 
 /// The hub, started if need be. With a `console`, it shows at once, the
@@ -475,17 +475,6 @@ fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> S
     format!(
         "{name} runs on {root}'s cloud machine: ask {root} to continue it, or bring {root} back (/local) to continue it here."
     )
-}
-
-/// The user signed in here or their plans changed: local agents act as
-/// them, and their plan tokens go to their machines now.
-pub(super) fn on_auth_change(state: &LoopState<'_>) {
-    let Some(hub) = state.cloud.hub() else {
-        return;
-    };
-    let owner = state.auth.owner();
-    hub.set_current_owner(owner.clone());
-    tokio::spawn(async move { hub.sync_plans(&owner).await });
 }
 
 impl Drop for CloudState {

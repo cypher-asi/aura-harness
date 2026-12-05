@@ -296,7 +296,7 @@ pub(crate) mod attach;
 mod paths;
 mod placements;
 mod viewer;
-pub(crate) use viewer::{Gallery, GalleryOrigin, ViewerButton};
+pub(crate) use viewer::{Gallery, GalleryOrigin, ViewerButton, ViewerButtons};
 mod sent;
 #[cfg(test)]
 mod tests;

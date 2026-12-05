@@ -160,7 +160,11 @@ fn render_tab(frame: &mut Frame, area: Rect, body: Rect, app: &mut App, theme: &
 /// panel bordered by `area`. The file shown over the chat is lit.
 fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme: &Theme) {
     if app.sandbox().rows().is_empty() {
-        render_empty(frame, inner, &empty_message(app), theme);
+        // Blank while its files are read, until that takes long enough
+        // to say so: never "empty" before it is.
+        if let Some(text) = app.files_empty_text() {
+            render_empty(frame, inner, &text, theme);
+        }
         return;
     }
 
@@ -197,27 +201,6 @@ fn render_tree(frame: &mut Frame, area: Rect, inner: Rect, app: &mut App, theme:
     app.set_sandbox_rows_area(body.rows(), scroll);
     let tab = PaneTab::Side(SidePanelTab::Files);
     body.draw_list(frame, app, (tab, list), theme);
-}
-
-/// What a tree with no rows says; a cloud machine's tree says why it has
-/// none yet.
-fn empty_message(app: &App) -> String {
-    let tree = app.sandbox();
-    if tree.is_remote() {
-        if app.machine_asleep() {
-            return "The machine is asleep; its files show when it wakes.".to_string();
-        }
-        return match tree.unlisted() {
-            Some(None) => "Reading the machine's files…".to_string(),
-            Some(Some(reason)) => format!("Could not read the machine's files: {reason}"),
-            None => "The workspace is empty.".to_string(),
-        };
-    }
-    if tree.root().is_some() {
-        "The workspace is empty.".to_string()
-    } else {
-        "No workspace yet.".to_string()
-    }
 }
 
 /// A tree item: the shared fold chevron of a directory ([`fold_chevron`],
@@ -329,15 +312,20 @@ mod tests {
         use crate::host::{PlacementState, PlacementView};
         let mut app = App::new();
         app.process_command(UiCommand::SetSandboxRemote("/workspace".into()));
-        assert_eq!(empty_message(&app), "Reading the machine's files…");
+        assert_eq!(app.files_empty_text(), None, "blank while it is read");
+        app.backdate_files_wait(crate::app::run_log::LOADING_DELAY);
+        assert_eq!(
+            app.files_empty_text().as_deref(),
+            Some("Reading the machine's files…")
+        );
 
         app.process_command(UiCommand::SandboxListing {
             dir: "/workspace".into(),
             entries: Err("refused".into()),
         });
         assert_eq!(
-            empty_message(&app),
-            "Could not read the machine's files: refused"
+            app.files_empty_text().as_deref(),
+            Some("Could not read the machine's files: refused")
         );
 
         let agent_id = app.active_agent_id().to_string();
@@ -350,8 +338,8 @@ mod tests {
             },
         });
         assert_eq!(
-            empty_message(&app),
-            "The machine is asleep; its files show when it wakes."
+            app.files_empty_text().as_deref(),
+            Some("The machine is asleep; its files show when it wakes.")
         );
     }
 }

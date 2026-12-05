@@ -72,6 +72,7 @@ pub(super) fn paint_hovering(
         selection: None,
         hovered_link: hovered,
         hovered_plan: None,
+        hovered_image: None,
         input: None,
         now: std::time::Instant::now(),
         edge: None,
@@ -116,9 +117,9 @@ fn a_hosted_chat_paints_its_text_boxes_and_attachments_inside_the_body() {
     assert_eq!(painter.laid(), 2);
     assert!(out.over.len() > 40, "glyphs: {}", out.over.len());
     let rounded = out.under.iter().filter(|quad| quad.radius > 0).count();
-    // The avatar's two quads, the image placeholder, the file card, inline code
-    // and the code box.
-    assert!(rounded >= 5, "rounded quads: {rounded}");
+    // The avatar's two quads, the file card, inline code and the code
+    // box; an image has no fill, only its border.
+    assert!(rounded >= 4, "rounded quads: {rounded}");
     assert!(out
         .under
         .iter()
@@ -242,6 +243,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         selection: None,
         hovered_link: None,
         hovered_plan: None,
+        hovered_image: None,
         input: None,
         now: std::time::Instant::now(),
         edge: None,
@@ -445,7 +447,7 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     paint(&app, &mut painter);
     let view = app.chat_view().unwrap();
     let cell = Metrics::new(14.0).cell.width;
-    // The grid's chat keeps the same gutter for its avatar boxes.
+    // The grid's chat keeps the same gutter for its avatars.
     let x = |column: u16| f32::from(column) * cell;
     let spots = painter.painted_spots();
     let left_of = |block: usize, want: &dyn Fn(&SpotKind) -> bool| {

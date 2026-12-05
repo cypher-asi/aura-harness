@@ -239,3 +239,20 @@ fn the_row_shows_the_build_once_the_runner_is_linked() {
         shown.row().build
     );
 }
+
+#[test]
+fn a_runner_the_hub_rebuilt_past_shows_it_is_behind() {
+    let mut shown = Shown::new("aura-harness".to_string());
+    shown.fell_behind();
+    assert_eq!(shown.row().build, "", "nothing linked: nothing to show");
+    shown.built(RunnerBuild {
+        git_sha: Some("37271e947176".to_string()),
+        outdated: false,
+    });
+    shown.fell_behind();
+    assert!(
+        shown.row().build.starts_with("build 37271e947176, "),
+        "{}",
+        shown.row().build
+    );
+}

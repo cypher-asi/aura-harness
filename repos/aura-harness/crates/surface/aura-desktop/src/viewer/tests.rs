@@ -1,5 +1,6 @@
 use super::worker::{decode, fit_within, picture_of};
 use super::*;
+use crate::geom::{Point, Size};
 use aura_ui_terminal::view::chat::{GalleryImage, ImageSource};
 use ratatui::layout::Rect;
 

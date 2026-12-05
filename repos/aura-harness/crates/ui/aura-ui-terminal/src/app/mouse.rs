@@ -1,7 +1,6 @@
 //! The mouse: clicks, the wheel and hover, each sent to the panel under
 //! the pointer.
 
-use super::selection::Selection;
 use super::{contains, tab_at, App, AppState, DetailView, HoverTarget, Pane, RecordsTab};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -51,38 +50,18 @@ impl App {
     /// drag started in and copies it when the button is released; in the
     /// chat panel, unless it shows the graph or an image, holding the
     /// pointer past its top or bottom scrolls it (see [`Self::tick`]), and
-    /// the wheel scrolls it under the selection. A press on the chat
-    /// panel's scrollbar takes hold of it instead, and dragging then
-    /// scrolls what the panel shows.
+    /// the wheel scrolls it under the selection. A press on a panel's
+    /// scrollbar, the chat's or any other's, takes hold of it instead, and
+    /// dragging then scrolls what the panel shows.
     /// Moving over a clickable item highlights it until the pointer leaves.
     ///
     /// Returns whether the screen may look different: false for a move or
     /// a drag that left the highlight and the selection as they were.
     pub fn handle_mouse(&mut self, mouse: MouseEvent) -> bool {
         let pointing = matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
-        let menu = |app: &Self| {
-            app.context_menu.as_ref().map(|menu| {
-                let submenu = menu.submenu.as_ref().map(|submenu| submenu.selected);
-                (menu.selected, submenu)
-            })
-        };
-        let ends = |app: &Self| app.select.selection.as_ref().map(Selection::ends);
-        let state = |app: &Self| {
-            (
-                app.hover,
-                ends(app),
-                menu(app),
-                app.project_list.project_moves,
-                app.project_drag_hit(),
-                app.queue_pointer_state(),
-                app.todo_drawer_pointer_state(),
-                app.plan_bar_pointer_state(),
-                (app.scrollbar_held(), app.scroll_offset, app.detail.scroll),
-            )
-        };
-        let before = state(self);
+        let before = self.pointer_look();
         self.mouse(mouse);
-        !pointing || before != state(self)
+        !pointing || before != self.pointer_look()
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
@@ -124,7 +103,7 @@ impl App {
             return true;
         }
         if self.context_menu.is_none()
-            && (self.click_placement_switch(mouse) || self.click_approval_button(mouse))
+            && (self.click_placement_switch(mouse) || self.click_footer_button(mouse))
         {
             return true;
         }
@@ -142,8 +121,8 @@ impl App {
     }
 
     /// The side column's toggle, the queue, the plan bar, the to-do
-    /// drawer, the bench panel, right clicks and the chat panel's
-    /// scrollbar. Returns whether one took the event.
+    /// drawer, the bench panel, right clicks and the panels' scrollbars.
+    /// Returns whether one took the event.
     fn mouse_on_chrome(&mut self, mouse: MouseEvent) -> bool {
         let (column, row) = (mouse.column, mouse.row);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left)
@@ -445,8 +424,8 @@ impl App {
         if self.on_placement_switch(column, row) {
             return Some(HoverTarget::PlacementSwitch);
         }
-        if self.on_approval_button(column, row) {
-            return Some(HoverTarget::ApprovalButton);
+        if let Some(target) = self.footer_button_at(column, row) {
+            return Some(target);
         }
         contains(self.areas.side_toggle, column, row).then_some(HoverTarget::SideToggle)
     }

@@ -248,10 +248,11 @@ fn a_click_on_the_header_folds_the_drawer_to_one_row() {
     let (at, header_row) = header(&rows).expect("header");
     assert!(header_row.contains(" +  │"), "{header_row:?}");
     assert!(
-        header_row.contains("1 done  Write the lexer"),
-        "the item in progress follows the count: {header_row:?}"
+        header_row.contains("1 done") && !header_row.contains("Write the lexer"),
+        "no item's text follows the count: {header_row:?}"
     );
     assert!(rows[at + 1].contains('├'), "{:?}", rows[at + 1]);
+    assert!(row_with(&rows, "Write the lexer").is_none(), "no preview");
     assert!(row_with(&rows, "Finished to-dos").is_none());
 
     // A new empty list opens the drawer for the next one.

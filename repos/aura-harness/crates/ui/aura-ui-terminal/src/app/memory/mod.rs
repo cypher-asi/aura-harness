@@ -194,8 +194,8 @@ impl App {
         self.memory.open.is_some() && contains(self.memory.back_area, column, row)
     }
 
-    /// The wheel scrolls the list `delta` items, or the open history
-    /// `delta` rows, leaving the highlight where it is.
+    /// The list scrolls `delta` items, or the open history `delta` rows,
+    /// leaving the highlight where it is.
     pub(in crate::app) fn wheel_memory(&mut self, delta: isize) {
         if self.memory.open.is_some() {
             let tab = &mut self.memory;
@@ -203,7 +203,7 @@ impl App {
             return;
         }
         let scroll = self.memory.scroll;
-        self.memory.scroll = self.wheel_list(WheelList::Memory, scroll, delta.signum());
+        self.memory.scroll = self.wheel_list(WheelList::Memory, scroll, delta);
     }
 
     /// Highlight memory `index` (kept inside the list when drawn).

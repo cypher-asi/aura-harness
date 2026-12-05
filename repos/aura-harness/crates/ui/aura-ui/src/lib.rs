@@ -14,6 +14,7 @@
 pub mod account_slug;
 pub mod ansi;
 pub mod appearance;
+pub mod avatar;
 pub mod benchmarks;
 pub mod design;
 pub mod events;

@@ -162,17 +162,35 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   first.
 - **Image viewer** (`ui/aura-ui-terminal/src/app/images/viewer.rs`,
   `renderer/modals/image.rs`; the desktop's `surface/aura-desktop/src/viewer/`):
-  `Dialog::Image`, one image of the chat in a `Modal` as wide and tall
-  as the screen's margins allow. The top border has the image's name,
-  `n of N` and the close button; the bottom border has `‹`, the
-  type and size, and `›`, the arrows lone-mark small buttons. Left and
-  Right (or the arrows) step, Home and End jump, Esc, `q`, the `✕` or
-  a press outside close it, `o` opens a copy in the system's viewer. The
-  terminal draws the image as cells, or Kitty pixels over them. With the
-  chat hosted the App hands the image over (`App::hosted_image`) and
-  the desktop paints the original at the screen's pixels as one
-  `Fill::Picture` quad from a texture of its own (`scene::Picture`,
-  `gpu/picture.rs`), as the atlas is too narrow for it.
+  `Dialog::Image`, one image of the chat. Left and Right step, Home and
+  End jump, Esc, `q` or a press off it close it, `o` opens a copy in the
+  system's viewer. The terminal shows it in a `Modal` as wide and tall
+  as the screen's margins allow: the top border has the image's name,
+  `n of N` and the close button; the bottom border has `‹`, the type and
+  size, and `›`, the arrows lone-mark small buttons; the image is cells,
+  or Kitty pixels over them. With the chat hosted the App draws nothing
+  of it on the grid and hands the image over with the whole screen
+  (`App::hosted_image`), and the desktop shows it as a **lightbox**
+  (`viewer/lightbox.rs`): the whole window, tab bar included, under
+  black at 72%, the image as large as the window less two rows on each
+  side allows, its shape kept and never enlarged, centered, and one
+  `muted` line under it: name, `n of N`, type and size. It fades in and
+  out on `FoldMotion`, backdrop and image together, as the overview
+  does. The lightbox takes the pointer: the arrow cursor, the wheel
+  does nothing, a press on the image nothing, a press anywhere else
+  closes it (`App::close_image_viewer`). The original is painted at the
+  screen's pixels as one `Fill::Picture` quad from a texture of its own
+  (`scene::Picture`, `gpu/picture.rs`), as the atlas is too narrow for
+  it.
+- **Image thumbnail** (`surface/aura-desktop/src/chat/attach/`): an
+  image under a sent message is its own shape, at most 6 rows tall and
+  twice that wide (and the text's width), never enlarged, sized from
+  its header before it is decoded. No fill behind it: a 1 px `faint`
+  border hugs the pixels drawn. Under the pointer the border turns
+  `muted`, a veil of the text colour at 10% lies over the image and the
+  cursor is the hand; a click opens it in the viewer and starts no
+  selection. Until its pixels come it shows the border and the image
+  icon. A file stays a `card_fill` card.
 - **Tabs**: `ui/aura-ui-terminal/src/renderer/tabs/` in the terminal UI
   and `surface/aura-desktop/src/chrome/tabs/` in the desktop. Every
   tabbed panel bar draws its tabs with these. A tab is exactly as tall as
@@ -288,14 +306,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`view::chat::AVATAR_GUTTER`, 6 columns), top-aligned with a header
   line: the author's name in `text`, a blank, then the time in
   `secondary`. The message sits under the name at its left edge, never
-  under the avatar. The avatar is a placeholder for now, an empty
-  square with a rounded `faint` border: in the terminal a 4 by 2 box in
-  the theme's border glyphs (`╭──╮` over `╰──╯` with rounded borders),
-  on the desktop a square two prose lines on a side (36 px at 14 pt)
-  with a 1 px border. The author can be anyone: the user, the chat's
+  under the avatar: in the terminal 4 columns by 2 rows, on the desktop
+  a square two prose lines on a side (36 px at 14 pt) with a 1 px
+  `faint` border. The author can be anyone: the user, the chat's
   agent or coordinator, or any member posting in the channel, by
-  code or name. A member with no profile picture is to get a **rule
-  trace** in that box, designed but not built yet: a one-row cellular
+  code or name. A member with no profile picture gets a **rule
+  trace** there (`aura_ui::avatar`): a one-row cellular
   automaton run from a hash of their code, on an 8 by 8 grid of bits in
   the five chat grays, the human's tile inverted and mirror-symmetric.
   The generator, its size ladder (8 by 8 from 28 px, pooled 4 by 4
@@ -634,6 +650,16 @@ These were open questions, settled here. Change them here first.
   column either side. A click opens its dropdown, which lists the three
   approval levels only. The permission mode (agent, plan, read-only,
   debug) is a footer part of its own and is not in it.
+- The footer's model name (`Opus 5.5`, or `GATE`) is a text button too:
+  its label and a column either side, marked as a small `Button`, lit
+  with `button_hover` under the pointer and showing the hand cursor on
+  the desktop (`App::hovers_model_button`). A click opens the model
+  picker (`Dialog::ModelSelector`, as `/model` does) for the chat on
+  screen, the channel's or a member's; a pick sets the model as the
+  picker always has, and the name follows once it is recorded
+  (`app/model_button.rs`, `renderer/hud/buttons.rs`). The thinking
+  level, the account slug, the alerts and the stats stay text: no
+  hover, no cursor change, no click.
 - The approval dropdown's rows read as the button does, `YOLO`, `ASK`
   and `STRICT`, with `current` beside the level in force, as the
   placement menu marks where an agent runs. The levels' descriptions
@@ -653,6 +679,14 @@ These were open questions, settled here. Change them here first.
 - The viewer's box fills the modal's room (`Modal::width(u16::MAX)`,
   a body `body_room` lines tall) and the image is centered in it, fitted
   with its aspect ratio kept.
+- On the desktop the viewer is a lightbox over the app dimmed, not a
+  modal over an emptied screen: the image stays in the context it was
+  clicked in. It has no close button or arrows on screen; Esc, a press
+  off the image and the keys do it. It fades rather than zooms from the
+  thumbnail, as the picture is drawn texel for pixel.
+- A thumbnail has no box of its own: a gray box larger than the image
+  letterboxed it in bands. Its border hugs the image instead, and its
+  box is the image's shape.
 - The viewer never enlarges an image past its own pixels on the
   desktop: a small image is shown 1:1, centered, and a large one is
   shrunk with Lanczos3 to the body's physical pixels. It reads the

@@ -707,7 +707,12 @@ run instead. What an action said shows once as a notice.
 
 Below its header bar every panel draws its tab in the same body
 (`chrome::Body`): the tab's rows, padded as above, and a scrollbar on
-the right border when they overflow. No body spells out its keys or
+the right border when they overflow. That scrollbar drags in every
+panel as it does in the chat (`app::scrollbar`): a press on its thumb,
+or on the blank column every row leaves beside it, takes hold of it
+rather than the row under it, and dragging scrolls the tab by its own
+rows, a day heading or a merge on QUEUE, the wheel's way, so no
+highlight moves. No body spells out its keys or
 what a click does; its text names things and gives their state.
 What the rows are depends on what the tab shows:
 
@@ -1190,26 +1195,25 @@ under a fold arrow, then the timeline, newest first.
   not posted: the first message replaces it, and a member's own chat
   never shows it.
 - **Message rows**: each group of messages from one author opens with
-  a header row: an avatar box in the gutter left of the text column, 4
-  columns by 2 rows in `faint` border glyphs, empty for now, then the
+  a header row: an avatar in the gutter left of the text column, 4
+  columns by 2 rows, then the
   author's name in `text` and the time in `secondary` (`12:58 PM`,
   dated another day). The messages sit under the name at its left
   edge. Every author gets the row: the user (by the signed-in name, or
   `You`), the agent or coordinator, and any member's post. A group runs
   on while the author stays the same with no quiet over 10 minutes;
   notices never head or break one (**Message row** in
-  `docs/design-system.md`). The box is to hold the member's **rule
-  trace** once it is built: the pooled 4 by 4 grid as `▀` half blocks,
-  the upper pixel the foreground and the lower the background, in the
-  chat's grays (`docs/generative-avatars.md`). Until then it stays
-  empty.
+  `docs/design-system.md`). The avatar is the member's **rule trace**:
+  the pooled 4 by 4 grid as `▀` half blocks, the upper pixel the
+  foreground and the lower the background, in the chat's grays
+  (`docs/generative-avatars.md`).
 
 ```text
-│  ╭──╮  You 12:58 PM                                │
-│  ╰──╯  where are we?                               │
+│  ▀▀▀▀  You 12:58 PM                                │
+│  ▀▀▀▀  where are we?                               │
 │                                                    │
-│  ╭──╮  COO2 12:58 PM                               │
-│  ╰──╯  Halfway through the release.                │
+│  ▀▀▀▀  COO2 12:58 PM                               │
+│  ▀▀▀▀  Halfway through the release.                │
 ```
 
 - **User messages**: `foreground` text under the user's header, with
@@ -1446,9 +1450,14 @@ under a fold arrow, then the timeline, newest first.
   level and account show: neither the header row nor the desktop's top
   bar repeats them. The status, the placement switch and the context
   ring sit at the right, on the screen's last row. Parts that don't fit
-  drop from the right, so the stats go first, then the slug. A drag over
-  it selects its text and copies it; a click on its text does nothing,
-  and its buttons act on the press.
+  drop from the right, so the stats go first, then the slug. The model
+  is the line's clickable text: under the pointer it lights as the
+  placement switch does, a `surface_hover` fill one column past each
+  side of the name, which reads in `list_primary` (the button hover),
+  and a click opens the model selector, as `/model` does. The approval
+  level opens its dropdown; the rest of the line takes no hover. A drag
+  over the line selects its text and copies it; a click on its text
+  does nothing, and its buttons act on the press.
 - **Placement switch**: the footer's right end, two columns before the
   context ring, `💻 local` in `muted` or `☁  cloud` in `primary`, with
   the machine's state when it isn't ready and the owner for another
@@ -1754,9 +1763,9 @@ chat's column as the grid lays it out (`HostedChat::text`): the same
 side padding, width limit and centering, so its lines wrap where the
 grid's do: in pixels, the column's left edge is its first cell's
 (column times the cell width) and its right edge its last cell's. A
-group's avatar sits in the gutter left of the column, an empty square
-with a rounded `faint` border two prose lines on a side, beside its
-header; a code box spans the column with its text and
+group's avatar sits in the gutter left of the column, the author's
+rule trace in a rounded `faint` border two prose lines on a side,
+beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
 first cell, as the grid's. It keeps the **Flush ends** rule above in
 pixels: scrolled to the top its first block's top is the body's top, and

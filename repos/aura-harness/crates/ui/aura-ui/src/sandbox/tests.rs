@@ -193,3 +193,83 @@ fn caps_large_directories() {
     assert_eq!(tree.rows().len(), MAX_ENTRIES_PER_DIR + 1);
     assert_eq!(tree.rows().last().unwrap().kind, SandboxEntryKind::More(3));
 }
+
+/// A second checkout of [`sample`]'s files, with `extra.rs` in its `src`.
+fn sibling() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("src/nested")).unwrap();
+    fs::write(dir.path().join("src/main.rs"), "").unwrap();
+    fs::write(dir.path().join("src/extra.rs"), "").unwrap();
+    fs::write(dir.path().join("README.md"), "").unwrap();
+    dir
+}
+
+#[test]
+fn a_stand_in_carries_its_open_folders_and_highlight_to_its_own_root() {
+    let (_dir, mut tree) = sample();
+    tree.move_by(1);
+    tree.toggle_selected();
+    tree.move_by(2);
+    assert_eq!(tree.rows()[tree.selected()].name, "main.rs");
+    let mut stand_in = tree.to_stand_in();
+    assert!(stand_in.is_stand_in() && !tree.is_stand_in());
+    assert_eq!(names(&stand_in), names(&tree), "shown at once");
+
+    let own = sibling();
+    stand_in.set_root(own.path().to_path_buf());
+    assert!(!stand_in.is_stand_in());
+    assert_eq!(
+        names(&stand_in),
+        ["src", "  nested", "  extra.rs", "  main.rs", "README.md"],
+        "its own files, src still open"
+    );
+    let selected = &stand_in.rows()[stand_in.selected()];
+    assert_eq!(selected.path, own.path().join("src/main.rs"));
+}
+
+#[test]
+fn a_stand_in_drops_open_folders_its_own_root_lacks() {
+    let (_dir, mut tree) = sample();
+    tree.toggle_selected();
+    assert!(tree.rows()[0].expanded, "Docs is open");
+    let mut stand_in = tree.to_stand_in();
+    let own = sibling();
+    stand_in.set_root(own.path().to_path_buf());
+    assert_eq!(names(&stand_in), ["src", "README.md"]);
+    assert_eq!(stand_in.selected(), 0);
+}
+
+#[test]
+fn a_remote_stand_in_keeps_its_rows_until_its_root_and_open_folders_are_listed() {
+    let (_dir, mut tree) = sample();
+    tree.move_by(1);
+    tree.toggle_selected();
+    let shown = names(&tree);
+    let mut stand_in = tree.to_stand_in();
+    let root = PathBuf::from("/workspace");
+    stand_in.set_remote_root(root.clone());
+    assert!(stand_in.is_remote());
+    assert_eq!(names(&stand_in), shown, "no empty frame while it is asked");
+    let mut wanted = stand_in.wanted();
+    wanted.sort();
+    assert_eq!(wanted, [root.clone(), root.join("src")]);
+
+    stand_in.set_listing(root.clone(), vec![entry("src", true), entry("a.md", false)]);
+    assert!(stand_in.is_stand_in());
+    assert_eq!(names(&stand_in), shown, "src is not listed yet");
+    stand_in.set_listing(root.join("src"), vec![entry("lib.rs", false)]);
+    assert!(!stand_in.is_stand_in());
+    assert_eq!(names(&stand_in), ["src", "  lib.rs", "a.md"]);
+}
+
+#[test]
+fn a_remote_stand_in_whose_root_fails_lets_its_rows_go() {
+    let (_dir, tree) = sample();
+    let mut stand_in = tree.to_stand_in();
+    let root = PathBuf::from("/workspace");
+    stand_in.set_remote_root(root.clone());
+    stand_in.listing_failed(root, "asleep".to_string());
+    assert!(!stand_in.is_stand_in());
+    assert!(stand_in.rows().is_empty());
+    assert_eq!(stand_in.unlisted(), Some(Some("asleep")));
+}
