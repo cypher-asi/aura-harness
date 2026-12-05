@@ -3,6 +3,7 @@
 //! of in its place (q824 on 2026-12-03). A run stuck outside its checks
 //! is cut off and its entry goes back, so the queue never hangs on it.
 
+mod backoff;
 mod stall;
 mod waited;
 
