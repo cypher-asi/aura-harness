@@ -9,8 +9,10 @@
 //!
 //! Steps the agent took, diffs, shell runs and boot consoles stay as the
 //! terminal draws them, in [`Element::Mono`] rows, so tool output keeps
-//! its columns. Colors are the theme's `ratatui` colors, which the
-//! desktop already maps to pixels.
+//! its columns. A message another agent sent through the inbox is an
+//! [`Element::Inbox`] headline the front end wraps itself, its body
+//! after it as the agent's text once it is open. Colors are the theme's
+//! `ratatui` colors, which the desktop already maps to pixels.
 //!
 //! The App builds the doc from the chat's messages with the parsers the
 //! terminal's chat uses (`renderer::chat_lines::doc`), so the two front
@@ -146,6 +148,16 @@ pub enum Element {
     /// A plan the agent wrote or is writing, as a card that opens it
     /// ([`ChatAction::OpenPlan`]): its label, title and a chevron
     PlanCard(PlanCard),
+    /// The headline of a message another agent sent through the inbox:
+    /// the fold chevron, then the sender's code (terminal text), the
+    /// verb in muted and the subject, wrapped to the chat's width. A
+    /// click on it opens or closes the message
+    /// ([`ChatAction::ToggleGroup`]); `open`, its body follows as the
+    /// block's next elements.
+    Inbox {
+        open: bool,
+        spans: Vec<Span>,
+    },
 }
 
 /// A fenced code block.
@@ -268,6 +280,10 @@ pub struct HostedChat {
     /// sent is held at the top with its reply below, or blank rows kept
     /// for one are still on screen
     pub held: bool,
+    /// The message just sent, while it heads the view or the chat follows
+    /// its reply: the front end keeps it at the top until the reply runs
+    /// past the bottom in its own pixels, then follows the end
+    pub sent: Option<u64>,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
     /// The block a jump from HISTORY just landed on, lit while it flashes
@@ -287,7 +303,8 @@ pub struct ChatAnchor {
     /// The block's id
     pub block: u64,
     /// The grid rows of it above the top of the body, the gap above it
-    /// (between it and the block before) counted as its own
+    /// (between it and the block before, or the chat's top) counted as
+    /// its own
     pub rows: usize,
     /// The grid rows the block takes, with the gap above it, so a front
     /// end that lays it out at another height scrolls through it in step
@@ -317,7 +334,8 @@ pub enum ChatAction {
     /// Copy what copy button `index` of block `block`'s
     /// [`ChatBlock::copies`] copies, as the grid's button there does
     CopyRow { block: u64, index: usize },
-    /// Open or close the steps of block `block`
+    /// Open or close the steps of block `block`, or the inbox message
+    /// it is ([`Element::Inbox`])
     ToggleGroup { block: u64 },
     /// Open attachment `index` of block `block`: an image in the app's
     /// viewer, a file shown in the system's file manager, never run

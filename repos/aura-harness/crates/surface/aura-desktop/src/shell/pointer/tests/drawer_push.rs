@@ -124,15 +124,17 @@ fn a_chat_at_its_end_rides_on_the_drawer_closing_and_opening() {
             .map(|(s, ())| s)
             .collect();
         assert_border_moves(&seen, round);
+        // The newest block keeps the chat's end gap over the border.
+        let row = stage.shell.metrics.cell.height;
         for (k, sample) in seen.iter().enumerate() {
             let label = format!("{round} sample {k}");
             assert_on_the_border(sample, &label);
             let end = sample.end.expect("the newest block shows");
             #[allow(clippy::cast_precision_loss)]
-            let gap = end - sample.border as f32;
+            let off = end + row - sample.border as f32;
             assert!(
-                gap.abs() <= 1.0,
-                "{label}: the newest block {gap} px off the border"
+                off.abs() <= 1.0,
+                "{label}: the newest block {off} px off a gap over the border"
             );
         }
         assert!(view(&stage).following, "{round}: still at the end");
