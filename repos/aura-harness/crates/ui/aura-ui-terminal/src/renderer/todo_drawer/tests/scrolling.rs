@@ -141,3 +141,55 @@ fn a_list_that_fits_does_not_scroll() {
     assert!(app.todo_scroll_rows().is_none());
     assert_eq!(notch(&mut app, true), rows, "the wheel is the chat's");
 }
+
+/// Twelve items, every third short and the others wrapped over the most
+/// rows an item's text takes, the first in progress.
+fn mixed_list() -> UiCommand {
+    let words = "and then some more words ".repeat(12);
+    UiCommand::SetTodos(
+        (0..12)
+            .map(|i| {
+                let text = if i % 3 == 0 {
+                    format!("Item {i} ")
+                } else {
+                    format!("Item {i} {words}")
+                };
+                let state = if i == 0 {
+                    TodoState::InProgress
+                } else {
+                    TodoState::Pending
+                };
+                todo(&text, state)
+            })
+            .collect(),
+    )
+}
+
+/// The drawer's rows under its header, as far as its text reaches.
+fn drawer_rows(rows: &[String]) -> Vec<String> {
+    let (at, header) = header(rows).expect("header");
+    let from = header.chars().position(|c| c == '▾').expect("the chevron");
+    let (input, _) = row_with(rows, "│ +  ").expect("the input");
+    rows[at + 1..input - 1]
+        .iter()
+        .map(|row| row.chars().skip(from).take(40).collect())
+        .collect()
+}
+
+#[test]
+fn entries_that_leave_room_fill_it_with_the_next_cut_short_not_a_blank_gap() {
+    let mut app = App::new();
+    app.process_command(mixed_list());
+    let mut rows = tall(&mut app);
+    for notches in 0..4 {
+        let drawer = drawer_rows(&rows);
+        let last = drawer.last().expect("rows under the header");
+        assert!(
+            !last.trim().is_empty(),
+            "after {notches} notches the last row is blank:\n{}",
+            drawer.join("\n")
+        );
+        assert!(app.todo_scroll_rows().is_some(), "the rest scrolls");
+        rows = notch(&mut app, true);
+    }
+}

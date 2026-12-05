@@ -8,8 +8,11 @@
 //! it is, until the drawer goes back to its default view
 //! (`App::reset_todo_paging`): folded, `less`, the history opened or
 //! folded, or another agent's list on screen.
+//!
+//! A selection in the drawer's rows stays on its text as they scroll
+//! (`app::dock_scroll`); one held past their top or bottom scrolls them.
 
-use super::super::App;
+use super::super::{App, DockList};
 
 impl App {
     /// Scroll the drawer's rows `by` entries, `down` or up, while they
@@ -18,8 +21,12 @@ impl App {
         if self.todo_drawer.scroll_rows.is_none() {
             return false;
         }
-        // The selection would sit on rows scrolled under it.
-        self.clear_docked_selection();
+        // A selection in the rows scrolls with them; any other docked one
+        // would sit on rows scrolled under it.
+        self.keep_or_clear_docked_selection(DockList::TodoDrawer);
+        if !self.todo_scrolled() {
+            self.rebase_docked_selection(DockList::TodoDrawer);
+        }
         let agent = self.active_agent_id().to_string();
         let drawer = &mut self.todo_drawer;
         drawer.scrolled = Some(agent);

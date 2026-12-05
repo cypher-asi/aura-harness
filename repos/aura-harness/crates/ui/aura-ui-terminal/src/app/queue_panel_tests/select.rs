@@ -1,5 +1,6 @@
-//! Selecting a queued entry's text: a drag within the entry copies it and
-//! neither opens nor moves it; a drag onto another entry still moves it.
+//! Selecting a queued entry's text: a drag copies it and neither opens
+//! nor moves anything, within the entry or onto another; a drag from the
+//! entry's handle, its icon column, moves it and selects nothing.
 
 use super::*;
 use ratatui::buffer::Buffer;
@@ -69,18 +70,37 @@ fn a_drag_from_the_headline_to_the_detail_row_copies_both() {
 }
 
 #[test]
-fn a_drag_onto_another_entry_moves_it_and_copies_nothing() {
+fn a_drag_from_one_entrys_text_onto_another_copies_both_and_moves_nothing() {
     let (mut app, mut rx) = app_with_queue(three());
     let buffer = drawn(&mut app);
     let from = row_area(&app, 2).row;
     let onto = row_area(&app, 1).row;
-    drag(&mut app, (from.x + 4, from.y), (from.x + 4, onto.y));
+    let x = column_of(&buffer, from.y, "second");
+    drag(&mut app, (x + 5, from.y), (x, onto.y));
+
+    assert_eq!(texts(&app), ["first", "second", "/compact"]);
+    assert!(events(&mut rx).is_empty(), "no queue action ran");
+    assert!(app.queue_drag().is_none(), "nothing was dragged");
+    assert!(app.detail_view().is_none(), "the entry is not opened");
+    let buffer = drawn(&mut app);
+    let copied = app.take_copy_text(&buffer).expect("copied");
+    let lines: Vec<&str> = copied.lines().map(str::trim).collect();
+    assert_eq!(lines, ["first", "your message", "●  second"], "{copied:?}");
+}
+
+#[test]
+fn a_drag_from_an_entrys_handle_onto_another_moves_it_and_copies_nothing() {
+    let (mut app, mut rx) = app_with_queue(three());
+    let buffer = drawn(&mut app);
+    let from = row_area(&app, 2).row;
+    let onto = row_area(&app, 1).row;
+    drag(&mut app, (from.x + 1, from.y + 1), (from.x + 4, onto.y));
 
     assert_eq!(texts(&app), ["second", "first", "/compact"]);
     assert!(matches!(
         events(&mut rx).as_slice(),
         [UiEvent::MoveQueued { id: 2, to: 0, .. }]
     ));
-    assert!(app.selection().is_none(), "the move dropped the selection");
+    assert!(app.selection().is_none(), "the handle selects nothing");
     assert!(app.take_copy_text(&buffer).is_none());
 }

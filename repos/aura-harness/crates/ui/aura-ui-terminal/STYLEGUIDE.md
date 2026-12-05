@@ -1915,7 +1915,18 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
   the text: while a drag selects, what was lit under the press stays lit
   and nothing on the rows moves, reflows or changes its face. Held past
   the top or bottom of a panel's rows that overflow, the selection
-  scrolls them and keeps scrolling while the pointer stays there.
+  scrolls them and keeps scrolling while the pointer stays there; the
+  lists docked under the chat (the to-do drawer, the queued messages)
+  scroll an entry a step. The wheel over a list scrolls it under its
+  selection, which stays on its text. In the queued messages a drag on
+  an entry's text only selects, across entries too; an entry moves by
+  its drag handle, its icon column (the inset, the dot and the gap after
+  it), dragged off its rows.
+- **Docked lists fill their rows**: a to-do drawer whose entries don't
+  all fit never pads a blank gap under the last one. The next entry
+  fills the room left, cut short, and the wheel brings the rest into
+  view; a picked view nothing can fill takes only the rows its entries
+  do.
 - **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves

@@ -25,17 +25,18 @@
 //! Mouse: a left press on the header folds or opens the panel; on its
 //! `+N more` it expands the panel (expanded, it shows the next entries);
 //! on the `Show less` row under an expanded panel's entries it goes back
-//! to the first view; on an
-//! action shown on screen it runs the action; on an entry's text it
-//! starts selecting that text (`app::dock_selection`) and waits to see
-//! where the pointer goes. Dragged within the entry's rows, the release
-//! copies the text selected. Dragged off them, it is a move: the
-//! selection goes and the release drops the entry at the row under the
-//! pointer. Let go where it went down, it is a click, which opens the
-//! entry. A click never
-//! gives the panel the keyboard, so typing after a click still goes to the
-//! input. Any other press, a pointer move with no button, or a release
-//! anywhere ends a press, so a lost release can't turn into a move later.
+//! to the first view; on an action shown on screen it runs the action.
+//! On an entry's text it starts selecting text (`app::dock_selection`):
+//! a drag only selects, across entries too, and held past the entries'
+//! top or bottom it scrolls them (`app::dock_scroll`); the release copies
+//! what was selected. On an entry's icon column, its drag handle, a
+//! press waits to see where the pointer goes: dragged off the entry's
+//! rows it is a move, and the release drops the entry at the row under
+//! the pointer. Let go where it went down, on the text or the handle, it
+//! is a click, which opens the entry. A click never gives the panel the
+//! keyboard, so typing after a click still goes to the input. Any other
+//! press, a pointer move with no button, or a release anywhere ends a
+//! press on the handle, so a lost release can't turn into a move later.
 //!
 //! Keyboard: Shift+Up in the input selects the newest entry and gives the
 //! panel the keys. Up/Down select, Alt+Up/Down move the entry, Delete
@@ -54,6 +55,8 @@
 //! the new text; until then they stay under the text that will run.
 
 mod actions;
+mod areas;
+pub(crate) use areas::{QueueAreas, QueuePart, QueueRowArea, QueueSpot};
 mod edit;
 mod kept;
 pub(crate) use kept::KeptAttachment;
@@ -76,75 +79,13 @@ pub(crate) const MAX_VISIBLE_ROWS: usize = 5;
 /// are dropped, leaving their previews under the old text.
 const MAX_PENDING_RENAMES: usize = 32;
 
-/// A clickable part of the panel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QueueSpot {
-    /// The header row, which folds or opens the panel
-    Header,
-    /// The header's `+N more`, which expands the panel, or once expanded
-    /// shows the entries after those shown
-    More,
-    /// `Show less`, under an expanded panel's entries: back to the first
-    /// view
-    Less,
-    /// The entry with id `id`, or one of its actions
-    Row {
-        /// Id of the entry
-        id: u64,
-        /// Which part of the row
-        part: QueuePart,
-    },
-}
-
-/// A part of an entry's row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QueuePart {
-    /// The text: a handle to drag the entry by
-    Body,
-    /// `Send Now →`
-    SendNow,
-    /// `✎`, on messages only
-    Edit,
-    /// `✕`
-    Remove,
-}
-
-/// Where the renderer drew one entry and its actions in the last frame.
-/// An action has a rect only when it was drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct QueueRowArea {
-    /// Id of the entry
-    pub(crate) id: u64,
-    /// The whole row
-    pub(crate) row: Rect,
-    /// `Send Now →`
-    pub(crate) send_now: Option<Rect>,
-    /// `✎`
-    pub(crate) edit: Option<Rect>,
-    /// `✕`
-    pub(crate) remove: Option<Rect>,
-}
-
-/// Where the renderer drew the panel in the last frame.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct QueueAreas {
-    /// The header row
-    pub(crate) header: Option<Rect>,
-    /// The header's `+N more`, while entries are off screen
-    pub(crate) more: Option<Rect>,
-    /// `Show less`, while the panel is expanded
-    pub(crate) less: Option<Rect>,
-    /// The entries on screen, top to bottom
-    pub(crate) rows: Vec<QueueRowArea>,
-}
-
-/// The left button is down on an entry's row.
+/// The left button is down on an entry's drag handle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct QueuePress {
     /// Entry pressed
     id: u64,
-    /// The entry's rows on screen when it was pressed: a drag inside them
-    /// selects its text
+    /// The entry's rows on screen when it was pressed: a drag off them
+    /// moves it
     rows: Rect,
     /// Screen row the pointer is on now
     pointer: u16,
@@ -473,6 +414,8 @@ impl App {
             QueuePart::Edit
         } else if super::contains(area.remove, column, row) {
             QueuePart::Remove
+        } else if area.on_handle(column, row) {
+            QueuePart::Handle
         } else {
             QueuePart::Body
         };
