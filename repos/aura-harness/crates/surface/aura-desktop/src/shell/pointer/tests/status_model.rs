@@ -27,6 +27,7 @@ fn the_model_in_the_status_line_shows_a_hand_and_opens_the_picker() {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: vec!["Claude Max 20x".into()],
         thinking: None,
     }]);
