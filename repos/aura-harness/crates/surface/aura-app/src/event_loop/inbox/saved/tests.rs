@@ -169,6 +169,7 @@ fn the_factory_stages_round_trip_and_a_file_from_before_them_has_none() {
         pending: true,
         running: false,
         handed_out: n.is_multiple_of(2),
+        review: None,
     };
     let snapshot = Snapshot {
         flows: (0..MAX_FLOWS + 5).map(flow).collect(),

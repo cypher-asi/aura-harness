@@ -5,7 +5,7 @@ work, build it and ship it, each task on its own branch, and a merge
 queue lands every push on `main` one at a time **through the branch's
 GitHub PR**: it opens or updates the PR, tests it merged with the latest
 `main`, and merges it pinned to the tested head. Nobody has to approve a
-plan or press merge, and nobody merges a PR by hand. Merging straight
+plan (unless the user asks to, with `/plan`) or press merge, and nobody merges a PR by hand. Merging straight
 into `main` without a PR is an opt-in (`land = "push"`, below), and is
 how a repo that isn't on GitHub lands. Agents ask a
 question only when a wrong guess could cause harm, lose data or leave
@@ -35,9 +35,10 @@ them).
   moves to `Planning` when the assignment's work starts, not when the
   message arrives, so a turn still running for an earlier task is not
   taken for the new one.
-- **`/plan`'s planner** enters the flow at `Assigned` as it joins the
-  channel (`channels::start_planner`). The request it is given, with
-  `/plan` or typed into its chat after a bare `/plan`, is its task.
+- **A bare `/plan`'s planner** enters the flow at `Assigned` as it joins
+  the channel (`channels::start_planner`). The request typed into its
+  chat is its task. `/plan <request>` goes to the coordinator instead, for
+  a plan the user reviews ("Plan review with `/plan`", below).
 - A **task typed** straight into a member's chat enters the flow too, as
   its turn starts (`hooks::typed_task`). These messages are not tasks and
   run as before:
@@ -125,6 +126,7 @@ start, each member continues where it was (`factory/saved.rs`):
 | planning, waiting for a reply | Plan mode; the reply comes back to a planning turn. |
 | building | The build of its plan runs again. |
 | shipping | It is asked to ship again. |
+| reviewing | Plan mode; its plan still waits for the user's review (`factory/saved_review.rs` keeps it). |
 
 The report its build held back is still owed, and goes out when the flow
 ends. A cloud member whose turn was under way gets nothing re-queued,
@@ -134,6 +136,66 @@ dropped. A saved stage whose member owes no report, has nothing queued
 and no turn under way is dropped as stale too (`saved::is_settled`): its
 task is over even though the stage was saved before the flow saw it end. `Flows::resumes_after_restart` tells a turn resumed on reopen
 that the factory has queued that member's work already.
+
+### Plan review with `/plan`
+
+Code: `factory/flow/review.rs` (the stage, pure and unit-tested),
+`factory/review/` (the event loop's side), `inbox/plan_only.rs` (`assign`)
+and `tests/plan_review.rs`.
+
+The one stop in the flow is the user's own: `/plan <request>` typed in a
+coordinator's chat, for complicated or risky work the user wants to see
+before anything is built. A plain message works as above, with no stop.
+
+```mermaid
+flowchart LR
+    U["/plan request"] --> C[coordinator: assign, plan_only]
+    C --> P[member plans, plan mode]
+    P -- plan written --> R[Reviewing: plan waits in the channel]
+    R -- "revise (assign to, a reply)" --> P
+    R -- Proceed --> B[build, ship]
+    R -- Proceed with edits --> W[member rewrites its plan] --> B
+    R -- Cancel --> X[member archived, todo cancelled]
+```
+
+- The UI sends the request to the coordinator as the user's message,
+  `/plan` first (`channels::plan_in_channel`); no planner member starts.
+  The coordinator hands it out with `assign` as any work. Work assigned
+  in a coordinator turn that started from `/plan` is **plan only**
+  whatever the call says (`plan_only` is the explicit flag), and its
+  brief says so. The member is marked before its letter goes out
+  (`Flows::request_review`).
+- Its planning turn runs with the `<plan_mode>` section for a plan the
+  user reviews (`plan_mode::Build::AfterReview`). When it writes a plan,
+  the member moves to `Reviewing` (`Next::AwaitReview`) instead of
+  `Building`: it stays in plan mode, nothing is queued, and its report to
+  the coordinator is held back, as during a build. The plan (read from
+  the turn's `create_plan` call) is kept with the channel it waits in,
+  and the channel's chat says "Plan ready for your review: <name>" under
+  the member's name. The coordinator's `<members_now>` says "plan waits
+  for the user's review", and the stall sweep leaves the member alone.
+- After each loop event the channels whose reviews changed get their list
+  (`ChannelCommand::PlanReviews`); the chat shows it above the input.
+- **Proceed** (`UiEvent::ReviewPlan`, `PlanDecision::Proceed`): as
+  written, the build starts exactly as a factory build does. Edited, the
+  member is asked to rewrite its plan at the same path to the user's
+  version and end its turn; that turn's plan is built right after (if it
+  wrote none, the approved plan is built as it was). Only the user
+  proceeds: the coordinator has no way to start the build. "implement"
+  typed in the member's own chat also counts as the user's go.
+- **Revise**: any turn of the member while its plan waits (the
+  coordinator passing the user's changes on with `assign` `to`, a
+  message) goes back to planning, and the plan it writes goes back to
+  review. A turn that writes none leaves the plan waiting. Its reply
+  answers what it was asked, but never the plan-only assignment itself.
+- **Cancel** (`PlanDecision::Cancel`, or the coordinator taking the
+  work back with `assign` `withdraw`): the flow ends and the member leaves
+  plan mode, the coordinator gets a reply saying the user cancelled with
+  a `<task_cancelled todo_id="…"/>` line that cancels its todo, the
+  channel says "Plan cancelled; nothing was built.", and the member is
+  archived. No member, stage, owed report or open todo is left behind.
+- Proceed and cancel act only on a plan waiting at `Reviewing` in the
+  coordinator's own channel; while the member revises, they are refused.
 
 ## 2. Ship: commit, pull main, push
 

@@ -1,10 +1,16 @@
-//! `/plan` in a channel's chat. A coordinator can't read the code or write
-//! a plan, so a new member of its channel plans instead, with its own chat
-//! on screen. Its request is a task like any member's (see
-//! [`crate::event_loop::factory`]): it plans it in plan mode, then builds
-//! the plan and ships it to the merge queue on its own. Nobody has to say
-//! "implement". The request is also kept as a plan post of the channel,
-//! for its HISTORY ([`post_plan_request`]).
+//! `/plan` in a channel's chat.
+//!
+//! `/plan <request>` goes to the coordinator as the user's message,
+//! `/plan` first ([`plan_in_channel`]): it hands the request out with
+//! `assign` as any work, but plan-only, so the member's plan waits in the
+//! channel's chat for the user's review before anything is built
+//! ([`crate::event_loop::factory::review`]).
+//!
+//! A bare `/plan`, or `/mode plan`, starts a planner instead: a coordinator
+//! can't read the code or write a plan, so a new member of its channel
+//! waits in plan mode, with its own chat on screen, for what to plan. Its
+//! request is a task like any member's (see [`crate::event_loop::factory`]):
+//! it plans it, then builds the plan and ships it on its own.
 
 use super::*;
 use crate::event_loop::agent_events::AgentUi;
@@ -32,6 +38,32 @@ pub(crate) fn is_coordinator_agent(hub: &AgentHub, agent_id: AgentId) -> bool {
     lock(&hub.registry)
         .find(agent_id)
         .is_some_and(|agent| is_coordinator(agent.definition.as_deref()))
+}
+
+/// The user's `/plan` in the chat of the channel `coordinator` runs, with
+/// `text` and `attachments`: a request goes to the coordinator for a plan
+/// the user reviews; none starts a planner ([`start_planner`]).
+pub(crate) async fn plan_in_channel(
+    state: &mut LoopState<'_>,
+    coordinator: AgentId,
+    text: String,
+    attachments: Vec<Attachment>,
+) {
+    if text.trim().is_empty() {
+        start_planner(state, coordinator, text, attachments).await;
+        return;
+    }
+    info!(coordinator = %coordinator.to_hex(), "A /plan request goes to the coordinator");
+    let request = aura_ui::events::plan_request(&text);
+    deliver_with_attachments(
+        state,
+        coordinator,
+        SteerSource::User,
+        request,
+        attachments,
+        false,
+    )
+    .await;
 }
 
 /// Plan `text` in a new member of the channel `coordinator` runs: add the

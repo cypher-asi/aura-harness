@@ -472,18 +472,17 @@ pub enum UiEvent {
     /// User archived a channel (channel id)
     ArchiveChannel(String),
 
-    /// User ran `/plan` in a channel's chat. The coordinator doesn't plan:
-    /// a new member of the channel writes the plan in plan mode, in a chat
-    /// of its own that the session puts on screen.
+    /// `/plan` in a channel's chat: `text` goes to the coordinator for a
+    /// plan the user reviews; empty starts a planner member instead.
     PlanInChannel {
         /// Coordinator whose chat it was typed in (hex id)
         agent_id: String,
-        /// What to plan; empty leaves the planner waiting for it
         text: String,
-        /// Images and files attached to the message; `text` holds an
-        /// `[image N]` or `[file N]` chip for each
+        /// Attachments; `text` holds an `[image N]` or `[file N]` chip each
         attachments: Vec<Attachment>,
     },
+    /// The user's answer to a plan waiting for review in a channel
+    ReviewPlan(crate::events::PlanReviewAnswer),
     /// Something about workflows; see [`crate::events::WorkflowRequest`]
     WorkflowRequest(crate::events::WorkflowRequest),
 

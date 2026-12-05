@@ -106,6 +106,8 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
         "with a blank line between them",
         "You decide.",
         "Never wait for an approval, a pick or a go-ahead.",
+        "starts with `/plan` asks for a plan the user reviews",
+        "only the user starts its build",
         "Run independent work side by side",
         "Set `after` on a todo",
         "Set that todo's `needs_user`",

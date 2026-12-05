@@ -107,7 +107,7 @@ pub(crate) use load::{load_channels, ChannelSets};
 use load::{move_placements, stage_rows};
 pub(crate) use model_context::{join_preamble, prepare_model_context};
 pub(crate) use open_todos::{members_on_todos, open_todos_block};
-pub(crate) use plan::{is_coordinator_agent, start_planner};
+pub(crate) use plan::{is_coordinator_agent, plan_in_channel, start_planner};
 #[cfg(test)]
 pub(crate) use plan::{PLANNER_DEFINITION, PLANNER_WAITS, PLANS_HERE};
 pub(crate) use project_repos::fill as fill_project_repos;

@@ -14,6 +14,9 @@
 //!   the queue's merge of a branch really failed (not cancelled, not
 //!   replaced by a later push): a todo shipped with it is pending again,
 //!   its proof gone, for the lead to hand out anew.
+//! - A cancel (`<task_cancelled todo_id="t1"/>`) arrives when the user
+//!   cancelled the work handed out for a todo before any of it was built
+//!   (a `/plan` plan they declined): the todo is cancelled.
 //!
 //! Both are plain lines of a prompt, so a list rebuilt from the
 //! conversation ([`apply_reports`] over each message) ends as the live
@@ -24,6 +27,7 @@ use super::{TodoItem, TodoProof, TodoStatus};
 const TASK_REPORT_OPEN: &str = "<task_report todo_id=\"";
 const QUEUE_LANDED_OPEN: &str = "<queue_landed";
 const QUEUE_FAILED_OPEN: &str = "<queue_failed";
+const TASK_CANCELLED_OPEN: &str = "<task_cancelled todo_id=\"";
 
 /// What a report line says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +137,8 @@ pub fn apply_reports(current: &[TodoItem], text: &str) -> Option<Vec<TodoItem>> 
             land_branch(list, &branch, &merge)
         } else if let Some((branch, _)) = failure_in(line) {
             fail_branch(list, &branch)
+        } else if let Some(id) = cancel_in(line) {
+            cancel_task(list, &id)
         } else {
             None
         };
@@ -211,6 +217,32 @@ pub fn queue_failed_line(branch: &str, id: &str) -> String {
 #[must_use]
 pub fn queue_failures(text: &str) -> Vec<(String, String)> {
     text.lines().filter_map(failure_in).collect()
+}
+
+/// The line that tells an agent the user cancelled the work for its todo
+/// `id` before any of it was built: `<task_cancelled todo_id="t1"/>`.
+#[must_use]
+pub fn task_cancelled_line(id: &str) -> String {
+    format!("{TASK_CANCELLED_OPEN}{}\"/>", unquoted(id))
+}
+
+/// `current` with todo `id` cancelled, when it is still open; `None` when
+/// nothing changes.
+#[must_use]
+pub fn cancel_task(current: &[TodoItem], id: &str) -> Option<Vec<TodoItem>> {
+    let mut next = current.to_vec();
+    let item = next
+        .iter_mut()
+        .find(|item| item.id == id && item.status.is_open())?;
+    item.status = TodoStatus::Cancelled;
+    item.proof = None;
+    Some(next)
+}
+
+fn cancel_in(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix(TASK_CANCELLED_OPEN)?;
+    let (id, _) = rest.split_once('"')?;
+    Some(id.to_string()).filter(|id| !id.is_empty())
 }
 
 fn failure_in(line: &str) -> Option<(String, String)> {
