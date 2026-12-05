@@ -105,6 +105,19 @@ fn with_the_hub_down_saved_cloud_agents_and_their_spawns_are_marked_cloud() {
 }
 
 #[test]
+fn a_saved_spawn_names_the_placed_agent_whose_machine_it_runs_on() {
+    let s = saved();
+    let shared = Shared::default();
+    *shared.saved.lock() = aura_engine_cloud::hub::saved_placements(s.home.path());
+    let me = Owner::Local;
+    let spawn = placement_state(None, &shared, s.spawn, &me);
+    assert_eq!(spawn.runs_on, Some(s.placed.to_hex()));
+    let placed = placement_state(None, &shared, s.placed, &me);
+    assert_eq!(placed.runs_on, None, "its own machine");
+    assert_eq!(placed.machine, None, "nothing known while the hub is down");
+}
+
+#[test]
 fn without_saved_placements_nothing_but_the_agent_on_screen_is_marked() {
     let shared = Shared::default();
     let agent = AgentId::new([9; 32]);

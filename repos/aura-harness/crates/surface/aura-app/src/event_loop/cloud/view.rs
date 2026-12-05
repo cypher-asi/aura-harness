@@ -41,9 +41,10 @@ pub(super) fn placement_state(
 ) -> PlacementState {
     if cloud.is_none() {
         if let Some(saved) = shared.saved.lock().get(&agent).cloned() {
-            return saved_state(&saved, shared, current);
+            return saved_state(&saved, agent, shared, current);
         }
     }
+    let spawned = agent;
     let agent = placed_for(cloud, agent);
     let moving = shared.moving.lock().contains(&agent);
     let placement = match cloud.map_or(Placement::Local, |hub| hub.placement_of(agent)) {
@@ -51,22 +52,29 @@ pub(super) fn placement_state(
         Placement::Cloud => PlacementView::Cloud,
     };
     let machine = cloud.and_then(|hub| hub.fleet().view(&agent.to_hex()));
+    let in_cloud = placement == PlacementView::Cloud;
     PlacementState {
         placement,
         moving: moving.then(|| placement.moving_label().to_string()),
-        asleep: placement == PlacementView::Cloud
-            && machine.as_ref().is_some_and(|view| !view.state.is_awake()),
+        asleep: in_cloud && machine.as_ref().is_some_and(|view| !view.state.is_awake()),
+        machine: machine
+            .as_ref()
+            .map(|view| view.machine.name.clone())
+            .filter(|name| in_cloud && !name.is_empty()),
         machine_state: machine.map(|view| view.state.label().to_string()),
         cloud_ready: cloud.is_some() || crate::integrations::cloud::cloud_configured(),
         owner: foreign_label(cloud, agent, current),
+        runs_on: (agent != spawned).then(|| agent.to_hex()),
     }
 }
 
 /// Where an agent the hub's saved placements name runs, while the hub
-/// is down: in the cloud, as the hub would say once it is up. Nothing is
-/// known of its machine meanwhile.
+/// is down: in the cloud, as the hub would say once it is up, on the
+/// machine of `saved.root` when that is another agent than `agent`.
+/// Nothing is known of its machine meanwhile.
 fn saved_state(
     saved: &aura_engine_cloud::hub::SavedPlacement,
+    agent: AgentId,
     shared: &Shared,
     current: &aura_core_auth::Owner,
 ) -> PlacementState {
@@ -80,6 +88,8 @@ fn saved_state(
         cloud_ready: crate::integrations::cloud::cloud_configured(),
         owner: (!current.manages(&saved.owner))
             .then(|| owner_text(Some(&saved.owner), saved.owner_name.clone())),
+        machine: None,
+        runs_on: (saved.root != agent).then(|| saved.root.to_hex()),
     }
 }
 

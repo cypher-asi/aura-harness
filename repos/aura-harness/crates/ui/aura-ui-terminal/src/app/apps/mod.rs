@@ -68,8 +68,8 @@ pub(crate) use channels::queue_rows::{queue_line_of, queue_row_lines};
 pub(super) use channels::ChannelState;
 pub(crate) use channels::{
     channel_member_label, entry_actions, ChannelRow, ChannelWelcome, EntryAction, EntryPanel,
-    HistoryItem, HistoryKind, MemberCardSpot, OutputRows, QueueLink, RowsKey, RunnerPanel,
-    CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
+    HistoryItem, HistoryKind, InfoRepoSpot, MemberCardSpot, OutputRows, QueueLink, RowsKey,
+    RunnerPanel, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
 };
 #[cfg(test)]
 pub(crate) use channels::{LandedMerge, PLANNER_GONE};

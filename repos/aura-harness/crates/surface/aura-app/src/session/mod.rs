@@ -448,7 +448,8 @@ async fn show_opening(
     }
     match event_loop::channels::channel_summaries(hub).await {
         Ok(channels) if channels.is_empty() => {}
-        Ok(channels) => {
+        Ok(mut channels) => {
+            event_loop::channels::fill_project_repos(&mut channels).await;
             let _ = commands.try_send(UiCommand::SetChannels(channels));
         }
         Err(error) => tracing::warn!(error = %format!("{error:#}"), "Could not list the channels"),

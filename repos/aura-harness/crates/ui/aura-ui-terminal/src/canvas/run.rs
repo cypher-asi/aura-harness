@@ -88,12 +88,9 @@ pub struct RunStep {
     pub outputs: String,
 }
 
-/// `seconds` as a short duration: `45s`, `3m 05s`, `2h 10m`.
+/// `seconds` as a short duration: `45s`, `3m 05s`, `2h 10m`, as every
+/// duration the app shows ([`aura_ui::format::format_duration`]).
 #[must_use]
 pub fn duration(seconds: u64) -> String {
-    match seconds {
-        s if s < 60 => format!("{s}s"),
-        s if s < 3600 => format!("{}m {:02}s", s / 60, s % 60),
-        s => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
-    }
+    aura_ui::format::format_duration(seconds)
 }

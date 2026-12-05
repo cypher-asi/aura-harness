@@ -18,20 +18,33 @@
 //! │ ☐ Ship it                                    │
 //! │                                              │
 //! │ 2 messages queued                            │
+//! │                                              │
+//! │ Model    claude-opus-4-1                     │
+//! │ Tokens   12.4k in · 3.1k out                 │
+//! │ Cache    1.2M read · 84.0k write             │
+//! │ Cost     $1.24                               │
+//! │ Session  1h 12m                              │
+//! │ Repo     cypher-asi/aura-harness             │
+//! │ Branch   aura/member-card                    │
 //! ╰──────────────────────────────────────────────╯
 //! ```
 //!
-//! The model is `aura_ui::member_card::MemberCard`: the todos and queue
-//! come from the HUD the UI keeps for each agent (`App::hud_of`), the
-//! task from the member's row. With none of them the card says so:
-//! `No task`, `No todos`, `Nothing queued`.
+//! The model is `aura_ui::member_card::MemberCard`: the todos, queue and
+//! usage come from the HUD the UI keeps for each agent (`App::hud_of`),
+//! the usage once the member made a model call; the task, repo and branch
+//! from the member's row. With none of them the card says so: `No task`,
+//! `No todos`, `Nothing queued`, `No model calls yet`, `No repo or
+//! branch`. The session's time is counted to the clock of the frame.
 
 use super::hover_card::{self, place, FRAME_COLUMNS, FRAME_ROWS, MAX_WIDTH, MIN_WIDTH};
 use super::plans::{marker, marker_color, todo_style};
+use crate::app::hud::SessionStats;
 use crate::app::MemberCardSpot;
 use crate::components::{truncate_line, wrap_title};
 use crate::events::TodoState;
-use crate::member_card::{MemberCard, MemberTaskView, DONE_MARK, NO_TASK};
+use crate::member_card::{
+    MemberCard, MemberFact, MemberTaskView, MemberUsage, DONE_MARK, FACT_LABEL_COLUMNS, NO_TASK,
+};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -53,10 +66,12 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect
     let hud = app.hud_of(&spot.member.id);
     let todos = hud.map_or(&[][..], |hud| hud.todos.as_slice());
     let queued = hud.map_or(0, |hud| hud.queue.len());
-    let card = MemberCard::new(spot.member, todos, queued);
+    let usage = hud.and_then(|hud| usage_of(&hud.stats));
+    let card = MemberCard::new(spot.member, todos, queued).with_usage(usage);
     let screen = frame.area();
     let width = card_width(screen, spot.rows);
-    let mut lines = card_lines(&card, width - FRAME_COLUMNS, theme);
+    let now_ms = aura_core_types::time::now_ms();
+    let mut lines = card_lines(&card, (width - FRAME_COLUMNS, now_ms), theme);
     lines.truncate(usize::from(screen.height).saturating_sub(FRAME_ROWS));
     let size = (
         u16::try_from(width).unwrap_or(u16::MAX),
@@ -86,9 +101,28 @@ fn area_of(screen: Rect, spot: &MemberCardSpot<'_>, size: (u16, u16)) -> Rect {
     place(screen, (x, spot.row), size)
 }
 
+/// What the member's session used as its HUD keeps it, once it made a
+/// model call.
+fn usage_of(stats: &SessionStats) -> Option<MemberUsage> {
+    (stats.calls > 0).then(|| MemberUsage {
+        models: stats.models.clone(),
+        input_tokens: stats.input_tokens,
+        output_tokens: stats.output_tokens,
+        cache_read_tokens: stats.cache_read_tokens,
+        cache_write_tokens: stats.cache_write_tokens,
+        cost: stats.cost_label(),
+        started_ms: stats.started_ms,
+    })
+}
+
 /// Every line of `card`, `width` columns at most: who, the task, the
-/// todos and the queue, a blank line between each.
-pub(super) fn card_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+/// todos, the queue and the facts as of `now_ms`, a blank line between
+/// each.
+pub(super) fn card_lines(
+    card: &MemberCard,
+    (width, now_ms): (usize, u64),
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let mut lines = vec![heading(card, width, theme), Line::default()];
     lines.extend(task_lines(card, width, theme));
     lines.push(Line::default());
@@ -100,7 +134,36 @@ pub(super) fn card_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<
         theme.colors.muted
     });
     lines.push(Line::from(Span::styled(card.queued_text(), queued)));
+    lines.push(Line::default());
+    lines.extend(
+        card.facts(now_ms)
+            .iter()
+            .map(|fact| fact_line(fact, width, theme)),
+    );
     lines
+}
+
+/// `Tokens   12.4k in · 3.1k out`: the label in `muted` padded to
+/// [`FACT_LABEL_COLUMNS`], the value in `text`, or `muted` for a
+/// placeholder; a placeholder without a label stands alone.
+fn fact_line(fact: &MemberFact, width: usize, theme: &Theme) -> Line<'static> {
+    let muted = Style::default().fg(theme.colors.muted);
+    let value = if fact.muted {
+        muted
+    } else {
+        Style::default().fg(theme.colors.text)
+    };
+    let Some(label) = fact.label else {
+        return Line::from(Span::styled(truncate_line(&fact.value, width), value));
+    };
+    let label = truncate_line(label, width);
+    let gap = FACT_LABEL_COLUMNS.saturating_sub(super::display_width(&label));
+    let room = width.saturating_sub(FACT_LABEL_COLUMNS);
+    Line::from(vec![
+        Span::styled(label, muted),
+        Span::raw(" ".repeat(gap)),
+        Span::styled(truncate_line(&fact.value, room), value),
+    ])
 }
 
 /// `RUS433 rust-engineer`: the code in `muted`, then the permanent agent
@@ -189,6 +252,40 @@ fn todo_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'stati
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fact_s_label_is_muted_and_padded_and_a_placeholder_is_muted() {
+        let theme = Theme::cyber();
+        let fact = MemberFact {
+            label: Some("Cost"),
+            value: "$1.24".into(),
+            muted: false,
+        };
+        let line = fact_line(&fact, 40, &theme);
+        let text: String = line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        assert_eq!(text, "Cost     $1.24");
+        assert_eq!(line.spans[0].style.fg, Some(theme.colors.muted));
+        assert_eq!(line.spans[2].style.fg, Some(theme.colors.text));
+
+        let unpriced = MemberFact {
+            value: "Not priced".into(),
+            muted: true,
+            ..fact
+        };
+        let line = fact_line(&unpriced, 40, &theme);
+        assert_eq!(line.spans[2].style.fg, Some(theme.colors.muted));
+        let alone = MemberFact {
+            label: None,
+            ..unpriced
+        };
+        let line = fact_line(&alone, 40, &theme);
+        assert_eq!(line.spans.len(), 1);
+        assert_eq!(line.spans[0].style.fg, Some(theme.colors.muted));
+    }
 
     #[test]
     fn the_card_stands_left_of_the_rows_and_stays_on_screen() {
