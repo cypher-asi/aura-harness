@@ -25,7 +25,7 @@ fn ask() -> TurnAsk {
 
 /// Start a turn on `p`'s machine and stop the hub once the prompt went
 /// out, as Aura quitting does. Returns the turn's mark.
-async fn left_running(p: &Placed) -> TurnMark {
+pub(super) async fn left_running(p: &Placed) -> TurnMark {
     let mut events = p.hub.run_turn(p.agent, ask(), CancellationToken::new());
     loop {
         match events.recv().await.expect("the turn runs") {
@@ -247,7 +247,7 @@ fn position(said: &[RemoteEvent], is: impl Fn(&RemoteEvent) -> bool) -> Option<u
 }
 
 /// `said`, short enough to read in a failure: an end's usage left out.
-fn brief(said: &[RemoteEvent]) -> Vec<String> {
+pub(super) fn brief(said: &[RemoteEvent]) -> Vec<String> {
     said.iter()
         .map(|event| match event {
             RemoteEvent::Done(_) => "Done".to_string(),
@@ -258,7 +258,7 @@ fn brief(said: &[RemoteEvent]) -> Vec<String> {
 
 /// Follow `mark` on `hub` through the app's chat for a followed turn.
 /// Returns what the hub said and what the chat was sent.
-async fn follow_in_chat(
+pub(super) async fn follow_in_chat(
     hub: &Arc<CloudHub>,
     agent: AgentId,
     mark: TurnMark,
