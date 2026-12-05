@@ -1,8 +1,14 @@
 //! The popup card: one frame for every card that opens over the screen
 //! while the pointer is on something (a channel's agents at work, a
-//! channel member), so they all look the same. Its border is the
-//! [`PopupEdge`] characters in `card_border` round `card_fill`, a blank
-//! column inside each side, cleared over what is under it.
+//! channel member, what fills the context), so they all look the same.
+//! Its border is the [`PopupEdge`] characters in `card_border` round
+//! `card_fill`, a blank column inside each side, cleared over what is
+//! under it.
+//!
+//! A card with more lines than rows shows them from a first line
+//! ([`render_popup_scrolled`]) and a `┃` thumb in `muted` in the blank
+//! column inside its right border, where the thumb's share of the column
+//! is the share of the lines shown. The border stays the popup's own.
 //!
 //! A terminal shows the rounded box characters. A front end that draws
 //! shapes itself (`hosted`) gets [`PopupEdge::hosted`] in the same cells
@@ -25,7 +31,10 @@ use ratatui::{
     style::Style,
     symbols::border,
     text::Line,
-    widgets::{Block, Borders, Clear, Padding, Paragraph},
+    widgets::{
+        Block, Borders, Clear, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
+        StatefulWidget,
+    },
     Frame,
 };
 
@@ -58,14 +67,51 @@ pub fn render_popup(
     hosted: bool,
     theme: &Theme,
 ) {
+    render_popup_scrolled(frame, area, lines, 0, hosted, theme);
+}
+
+/// Draw `lines` from line `first` in a popup card over `area`, as
+/// [`render_popup`] does, with a thumb inside the right border when they
+/// are more than its rows.
+pub fn render_popup_scrolled(
+    frame: &mut Frame,
+    area: Rect,
+    lines: Vec<Line<'static>>,
+    first: usize,
+    hosted: bool,
+    theme: &Theme,
+) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_set(popup_border(hosted))
         .border_style(Style::default().fg(card_border(theme)))
         .style(Style::default().bg(card_fill(theme)))
         .padding(Padding::horizontal(1));
+    let total = lines.len();
+    let offset = u16::try_from(first).unwrap_or(u16::MAX);
     frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    frame.render_widget(Paragraph::new(lines).block(block).scroll((offset, 0)), area);
+    thumb(frame, area, (total, first), theme);
+}
+
+/// The thumb of `total` lines shown from `first` in the blank column
+/// inside `area`'s right border; none when every line fits.
+fn thumb(frame: &mut Frame, area: Rect, (total, first): (usize, usize), theme: &Theme) {
+    let rows = usize::from(area.height).saturating_sub(POPUP_FRAME_ROWS);
+    if total <= rows || rows == 0 || area.width < 3 {
+        return;
+    }
+    let column = Rect::new(area.right() - 2, area.y + 1, 1, area.height - 2);
+    let mut state = ScrollbarState::new(total - rows + 1)
+        .position(first.min(total - rows))
+        .viewport_content_length(rows);
+    Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .track_symbol(None)
+        .thumb_symbol("┃")
+        .thumb_style(Style::default().fg(theme.colors.muted))
+        .render(column, frame.buffer_mut(), &mut state);
 }
 
 #[cfg(test)]
@@ -113,6 +159,47 @@ mod tests {
         assert_eq!(at(5, 3), PopupEdge::Bottom.hosted());
         assert_eq!(at(9, 3), PopupEdge::BottomRight.hosted());
         assert_eq!(at(2, 1), "o", "the lines stay where they were");
+    }
+
+    /// `lines` numbered lines in a popup 10 by 6, from line `first`.
+    fn scrolled(lines: usize, first: usize) -> Buffer {
+        let theme = Theme::default();
+        let mut terminal = Terminal::new(TestBackend::new(10, 6)).unwrap();
+        terminal
+            .draw(|frame| {
+                let lines = (0..lines).map(|n| Line::from(format!("l{n}"))).collect();
+                let area = Rect::new(0, 0, 10, 6);
+                render_popup_scrolled(frame, area, lines, first, false, &theme);
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    /// The rows of the blank column inside the right border that hold the
+    /// thumb.
+    fn thumb_rows(buffer: &Buffer) -> Vec<u16> {
+        (1..5).filter(|&y| buffer[(8, y)].symbol() == "┃").collect()
+    }
+
+    #[test]
+    fn a_scrolled_popup_shows_its_lines_from_the_first_with_a_thumb_inside_the_border() {
+        let top = scrolled(8, 0);
+        assert_eq!(row(&top, 1), "│ l0    ┃│");
+        assert_eq!(row(&top, 4), "│ l3     │");
+        assert_eq!(thumb_rows(&top), vec![1, 2]);
+
+        let end = scrolled(8, 4);
+        assert_eq!(row(&end, 1), "│ l4     │");
+        assert_eq!(row(&end, 4), "│ l7    ┃│");
+        assert_eq!(thumb_rows(&end), vec![3, 4]);
+        assert_eq!(row(&end, 0), "╭────────╮", "the border stays the popup's");
+    }
+
+    #[test]
+    fn a_popup_whose_lines_fit_has_no_thumb() {
+        let buffer = scrolled(4, 0);
+        assert!(thumb_rows(&buffer).is_empty());
+        assert_eq!(row(&buffer, 4), "│ l3     │");
     }
 
     #[test]

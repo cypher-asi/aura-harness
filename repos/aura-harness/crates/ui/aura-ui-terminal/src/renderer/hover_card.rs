@@ -2,12 +2,16 @@
 //! the popup frame (`components::render_popup`), a rounded `card_border`
 //! round `card_fill` with a blank column inside each border, cleared over
 //! what is under it and kept on screen. The card of a channel's agents at
-//! work (`channel_active_card`) and the card of a channel member
-//! (`member_card`) draw their lines in it. Where the desktop draws the
-//! frame, its edges are the hosted characters it paints as one border on
-//! the card's outside.
+//! work (`channel_active_card`), the card of a channel member
+//! (`member_card`) and the card of what fills the context
+//! (`context_popup`) draw their lines in it; the context card, which can
+//! be taller than its room, draws them scrolled ([`draw_scrolled`]).
+//! Where the desktop draws the frame, its edges are the hosted characters
+//! it paints as one border on the card's outside.
 
-use crate::components::{render_popup, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS};
+use crate::components::{
+    render_popup, render_popup_scrolled, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS,
+};
 use crate::{App, Theme};
 use ratatui::{layout::Rect, text::Line, Frame};
 
@@ -51,6 +55,20 @@ pub(super) fn draw(
     theme: &Theme,
 ) {
     render_popup(frame, area, lines, app.front_end_draws_icons(), theme);
+}
+
+/// Draw `lines` from line `first` in a card over `area`, as [`draw`]
+/// does, with the popup's thumb when they are more than its rows.
+pub(super) fn draw_scrolled(
+    frame: &mut Frame,
+    area: Rect,
+    lines: Vec<Line<'static>>,
+    first: usize,
+    app: &App,
+    theme: &Theme,
+) {
+    let hosted = app.front_end_draws_icons();
+    render_popup_scrolled(frame, area, lines, first, hosted, theme);
 }
 
 #[cfg(test)]
