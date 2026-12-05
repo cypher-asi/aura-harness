@@ -356,3 +356,6 @@ mod border_tests;
 
 #[cfg(test)]
 mod overview_tests;
+
+#[cfg(test)]
+mod golden_tests;

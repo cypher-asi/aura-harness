@@ -7,6 +7,7 @@
     clippy::cast_sign_loss
 )]
 
+mod golden;
 mod picture;
 mod switching;
 mod zoom;

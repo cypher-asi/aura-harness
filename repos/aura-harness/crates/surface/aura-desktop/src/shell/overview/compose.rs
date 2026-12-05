@@ -31,18 +31,18 @@ use aura_ui_terminal::Icon;
 use std::time::Instant;
 
 /// What a frame of the overview is drawn from, besides the overview.
-struct Look<'a> {
-    metrics: Metrics,
-    palette: Palette,
+pub(super) struct Look<'a> {
+    pub metrics: Metrics,
+    pub palette: Palette,
     /// The part of the window under the tab bar
-    area: Rectangle,
+    pub area: Rectangle,
     /// The desktops' ids, left to right
-    ids: &'a [u64],
-    front: usize,
+    pub ids: &'a [u64],
+    pub front: usize,
     /// How far open, 0 to 1
-    open: f32,
+    pub open: f32,
     /// The slot the accent outline is on, between two while it glides
-    at: f32,
+    pub at: f32,
 }
 
 impl Look<'_> {
@@ -79,7 +79,7 @@ impl Overview {
     /// Draw the frame `look` describes over `live`, the desktop in front
     /// as last painted, with `bar` on top. Whether the atlas started over
     /// as the thumbnails went in.
-    fn draw(&mut self, look: &Look<'_>, live: &Scene, bar: &Bar, text: &mut TextSystem) -> bool {
+    pub(super) fn draw(&mut self, look: &Look<'_>, live: &Scene, bar: &Bar, text: &mut TextSystem) -> bool {
         let started_over = self.thumbs.upload(text.atlas_mut(), self.row.thumb);
         let mut row = std::mem::take(&mut self.row_layers);
         let mut top = std::mem::take(&mut self.top_layers);

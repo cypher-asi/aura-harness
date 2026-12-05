@@ -14,6 +14,8 @@
 //! than [`lightbox::LOADING_DELAY`] shows the image icon, and an image
 //! that can't be read shows it faint at once.
 
+#[cfg(test)]
+mod golden_tests;
 mod lightbox;
 #[cfg(test)]
 mod stepping_tests;
