@@ -76,7 +76,7 @@ fn a_long_title_is_cut_and_the_chevron_keeps_its_place() {
     let theme = Theme::default();
     let card = PlanCard {
         title: "word ".repeat(40),
-        state: PlanCardState::Created,
+        ..PlanCard::of(&step(ARGS, ToolStatus::Success)).unwrap()
     };
     let row = text(&card.lines(30, &theme, (None, false))[2]);
     assert_eq!(row.width(), 30);
@@ -134,4 +134,98 @@ fn a_hosted_chevron_is_the_front_ends_icon_in_the_same_columns() {
     let card = PlanCard::of(&step(ARGS, ToolStatus::Success)).unwrap();
     let row = text(&card.lines(40, &theme, (None, true))[2]);
     assert!(row.contains(Icon::Submenu.glyph(true)), "{row:?}");
+    let open = PlanCard { open: true, ..card };
+    let row = text(&open.lines(40, &theme, (None, true))[2]);
+    assert!(row.contains(Icon::FoldOpen.glyph(true)), "{row:?}");
+}
+
+const FULL: &str = r#"{"name":"Scale","overview":"Many agents\nat once.","todos":[{"id":"a","content":"Shard the store"},{"id":"b","content":"Split  the hub"}]}"#;
+
+#[test]
+fn a_card_reads_its_overview_and_to_dos_and_starts_folded() {
+    let card = PlanCard::of(&step(FULL, ToolStatus::Success)).unwrap();
+    assert_eq!(card.overview, "Many agents at once.");
+    assert_eq!(card.todos, ["Shard the store", "Split the hub"]);
+    assert!(!card.open, "the chat opens it");
+    assert!(PlanCard::is_card(&step(FULL, ToolStatus::Running)));
+    assert!(!PlanCard::is_card(&step(FULL, ToolStatus::Error)));
+}
+
+#[test]
+fn a_folded_card_keeps_its_four_rows_and_points_right() {
+    let theme = Theme::default();
+    let card = PlanCard::of(&step(FULL, ToolStatus::Success)).unwrap();
+    let rows: Vec<String> = card
+        .lines(40, &theme, (None, false))
+        .iter()
+        .map(text)
+        .collect();
+    assert_eq!(rows.len(), PLAN_CARD_ROWS);
+    assert!(rows[2].ends_with("› │"), "{:?}", rows[2]);
+    assert!(!rows.iter().any(|row| row.contains("Shard")));
+}
+
+#[test]
+fn an_open_card_shows_its_overview_and_to_dos_inside_its_box_and_points_down() {
+    let theme = Theme::default();
+    let card = PlanCard {
+        open: true,
+        ..PlanCard::of(&step(FULL, ToolStatus::Success)).unwrap()
+    };
+    let lines = card.lines(24, &theme, (None, false));
+    let rows: Vec<String> = lines.iter().map(text).collect();
+    assert_eq!(
+        rows[3..rows.len() - 1],
+        [
+            "│                      │",
+            "│ Many agents at once. │",
+            "│                      │",
+            "│ ○ Shard the store    │",
+            "│ ○ Split the hub      │",
+        ],
+        "{rows:#?}"
+    );
+    assert!(rows[2].ends_with("▾ │"), "{:?}", rows[2]);
+    assert!(rows.last().unwrap().starts_with('╰'));
+    for row in &rows {
+        assert_eq!(row.width(), 24, "{row:?}");
+    }
+    let inside = &lines[4].spans[1..lines[4].spans.len() - 1];
+    assert!(inside
+        .iter()
+        .all(|span| span.style.bg == Some(card_fill(&theme))));
+}
+
+#[test]
+fn an_open_card_wraps_its_overview_and_cuts_its_to_dos_to_the_width() {
+    let theme = Theme::default();
+    let card = PlanCard {
+        overview: "word ".repeat(12),
+        todos: vec!["todo ".repeat(12)],
+        open: true,
+        ..PlanCard::of(&step(FULL, ToolStatus::Success)).unwrap()
+    };
+    let rows: Vec<String> = card
+        .lines(20, &theme, (None, false))
+        .iter()
+        .map(text)
+        .collect();
+    assert!(rows.len() > PLAN_CARD_ROWS + 4, "{rows:#?}");
+    for row in &rows {
+        assert_eq!(row.width(), 20, "{row:?}");
+    }
+    assert!(rows.iter().any(|row| row.contains('…')), "{rows:#?}");
+}
+
+#[test]
+fn a_lit_open_card_lights_its_down_chevron() {
+    let theme = Theme::default();
+    let card = PlanCard {
+        open: true,
+        ..PlanCard::of(&step(FULL, ToolStatus::Success)).unwrap()
+    };
+    let mut row = card.lines(40, &theme, (None, false))[2].clone();
+    PlanCard::light(&mut row, &theme);
+    let chevron = (row.spans.iter()).find(|span| span.content.starts_with('▾'));
+    assert_eq!(chevron.unwrap().style.fg, Some(theme.colors.list_primary));
 }

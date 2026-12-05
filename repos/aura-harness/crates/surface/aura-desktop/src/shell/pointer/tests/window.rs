@@ -143,14 +143,21 @@ fn the_hamburger_box_left_of_the_window_boxes_hides_and_shows_the_right_column()
 }
 
 #[test]
-fn the_bar_shows_aura_and_the_sign_in_status_and_the_grid_has_no_header_row() {
+fn the_bar_shows_aura_and_no_status_and_the_grid_has_no_header_row() {
     let mut stage = stage();
     stage.seed(false);
     stage.draw();
-    let status = stage.shell.bar.status().expect("room for the status");
+    let labels = stage.shell.bar.labels();
+    assert_eq!(
+        labels.first().map(String::as_str),
+        Some("AURA"),
+        "{labels:?}"
+    );
     assert!(
-        status.starts_with("● ") || status.starts_with("○ "),
-        "{status:?}"
+        labels
+            .iter()
+            .all(|label| !label.contains('●') && !label.contains('○')),
+        "no API dot in the bar: {labels:?}"
     );
     let screen = stage.shell.text();
     assert!(!screen.contains("AURA CLI"), "{screen}");
@@ -159,7 +166,7 @@ fn the_bar_shows_aura_and_the_sign_in_status_and_the_grid_has_no_header_row() {
 }
 
 #[test]
-fn the_bar_ends_in_the_model_its_thinking_and_the_accounts_slug() {
+fn the_model_its_thinking_and_the_accounts_slug_show_in_the_status_line_only() {
     use aura_ui::events::{ModelOptionView, UiCommand};
 
     let mut stage = stage();
@@ -184,13 +191,20 @@ fn the_bar_ends_in_the_model_its_thinking_and_the_accounts_slug() {
         thinking: None,
     }]);
     stage.draw();
-    let status = stage.shell.bar.status().expect("room for the status");
-    let dot = status.chars().next().unwrap_or_default();
-    assert!(dot == '●' || dot == '○', "{status:?}");
-    assert!(status.ends_with(" Sonnet 4.6 · auto · CM"), "{status:?}");
-    let lower = status.to_lowercase();
-    for label in ["claude max", "openrouter", "alice", "zos"] {
-        assert!(!lower.contains(label), "{label} in {status:?}");
+    let labels = stage.shell.bar.labels().join(" ");
+    for gone in ["Sonnet", "auto", "CM", "●"] {
+        assert!(!labels.contains(gone), "{gone} in the bar: {labels:?}");
+    }
+    let screen = stage.shell.text();
+    let footer = screen
+        .lines()
+        .rev()
+        .find(|row| row.contains("Sonnet 4.6"))
+        .unwrap_or_else(|| panic!("no status line in:\n{screen}"));
+    assert!(footer.contains("Sonnet 4.6 · auto · CM"), "{footer:?}");
+    let lower = footer.to_lowercase();
+    for label in ["claude max", "openrouter", "alice"] {
+        assert!(!lower.contains(label), "{label} in {footer:?}");
     }
 }
 

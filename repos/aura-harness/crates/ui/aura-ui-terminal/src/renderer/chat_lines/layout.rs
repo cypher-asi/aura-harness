@@ -56,15 +56,18 @@ pub(super) struct Stale<'a> {
     view: Option<GroupView>,
     pub(super) live: bool,
     place: TurnPlace<'a>,
+    /// Whether it is open, when it is a plan card
+    plan_open: Option<bool>,
 }
 
 impl<'a> Stale<'a> {
     /// The block of `members`, at `place` in its turn, and what it is drawn
-    /// from; `last` when it is the chat's last block.
+    /// from; `last` when it is the chat's last block, and `newest_plan`
+    /// the chat's newest plan card.
     pub(super) fn of(
         (members, heading): (&'a [&'a Message], Option<Heading>),
         place: TurnPlace<'a>,
-        groups: &GroupState<'_>,
+        (groups, newest_plan): (&GroupState<'_>, Option<u64>),
         last: bool,
     ) -> Self {
         let key = members[0].version().0;
@@ -74,13 +77,16 @@ impl<'a> Stale<'a> {
             .any(|m| m.is_live_activity() || m.is_live_boot())
             || (is_group && groups.turn_live && last);
         let view = is_group.then(|| group_view(groups.open.get(&key).copied(), groups.expand_all));
+        let plan_open = (members.len() == 1 && super::is_plan_card(members[0]))
+            .then(|| super::plan_card_open(groups.plans, newest_plan, key));
 
         let mut hasher = std::hash::DefaultHasher::new();
         for member in members {
             member.version().hash(&mut hasher);
         }
-        // A header that comes, goes or changes lays the block out again.
-        (view, live, &place, &heading).hash(&mut hasher);
+        // A header that comes, goes or changes lays the block out again,
+        // as does a plan card folding or opening.
+        (view, live, &place, &heading, plan_open).hash(&mut hasher);
         let revision = hasher.finish();
         Self {
             key,
@@ -90,6 +96,7 @@ impl<'a> Stale<'a> {
             view,
             live,
             place,
+            plan_open,
         }
     }
 }
@@ -191,6 +198,7 @@ impl Layout<'_> {
             settled,
             header,
             steps,
+            plan_open: block.plan_open,
         }
     }
 
@@ -207,7 +215,8 @@ impl Layout<'_> {
     /// and frame.
     fn body(self, block: &Stale<'_>, before: Option<BlockLines>) -> Body {
         let members = block.members;
-        if let (1, Some(card)) = (members.len(), super::plan_card(members[0])) {
+        if let (1, Some(mut card)) = (members.len(), super::plan_card(members[0])) {
+            card.open = block.plan_open.unwrap_or(false);
             let marks = (self.frame, self.measure.icons());
             let card = card_lines((members[0], &card), self.width, self.theme, marks);
             return Body::of(card);

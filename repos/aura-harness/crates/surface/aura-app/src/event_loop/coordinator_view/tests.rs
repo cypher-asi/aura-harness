@@ -241,6 +241,7 @@ fn channel_tasks_lists_the_drawer_and_each_members_stage() {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: None,
     };
     let tasks = vec![TaskView {

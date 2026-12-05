@@ -52,3 +52,69 @@ fn a_click_on_a_plan_card_opens_the_plan_and_esc_closes_it() {
     stage.key(NONE, Press::of(NamedKey::Escape));
     assert_ne!(stage.shell.tabs.front().tui.state(), AppState::ShowingPlan);
 }
+
+/// Whether each plan card of the stage's chat is open, oldest first.
+fn cards_open(stage: &Stage) -> Vec<bool> {
+    use aura_ui_terminal::view::chat::Element;
+    let view = stage
+        .shell
+        .tabs
+        .front()
+        .tui
+        .chat_view()
+        .expect("handed over");
+    (view.doc.blocks.iter())
+        .flat_map(|block| block.elements.iter())
+        .filter_map(|element| match element {
+            Element::PlanCard(card) => Some(card.open),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_older_plan_is_folded_and_its_chevron_opens_it_while_its_body_opens_the_plan() {
+    let mut stage = planned();
+    stage.shell.commands([
+        UiCommand::ShowTool(ToolData {
+            id: "p2".into(),
+            name: "create_plan".into(),
+            args: r#"{"name":"Shard the store","overview":"Why.","todos":[{"id":"a","content":"Split"}]}"#
+                .into(),
+        }),
+        UiCommand::CompleteTool {
+            id: "p2".into(),
+            result: "Plan saved: .aura/plans/shard.plan.md".into(),
+            success: true,
+        },
+    ]);
+    stage.draw();
+    stage.draw();
+    assert_eq!(cards_open(&stage), [false, true], "only the newest is open");
+
+    let chevron = spot(&stage, |hit| matches!(hit, ChatHit::PlanFold { .. }));
+    let hit = stage.shell.painter.chat().hit(chevron);
+    let Some(ChatHit::PlanFold { block }) = hit else {
+        panic!("the chevron: {hit:?}")
+    };
+    stage.shell.pointer_moved(chevron);
+    assert_eq!(
+        stage.shell.chat_plan_hover(),
+        Some(block),
+        "it lights the card"
+    );
+    assert_eq!(stage.shell.cursor_icon(), CursorIcon::Pointer);
+    click(&mut stage, chevron);
+    stage.draw();
+    stage.draw();
+    assert_eq!(cards_open(&stage), [true, true], "the older one opened");
+    assert_ne!(stage.shell.tabs.front().tui.state(), AppState::ShowingPlan);
+
+    let card = spot(
+        &stage,
+        |hit| matches!(hit, ChatHit::Plan { block: b } if *b == block),
+    );
+    click(&mut stage, card);
+    stage.draw();
+    assert_eq!(stage.shell.tabs.front().tui.state(), AppState::ShowingPlan);
+}

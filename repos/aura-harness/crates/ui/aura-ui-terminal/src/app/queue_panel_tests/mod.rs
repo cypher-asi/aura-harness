@@ -18,3 +18,4 @@ mod editing;
 mod keyboard;
 mod mouse;
 mod queue_sync;
+mod select;

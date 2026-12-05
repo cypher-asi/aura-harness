@@ -32,6 +32,7 @@ fn a_chat_laid_out_across_threads_is_laid_out_as_it_is_a_message_at_a_time() {
     let theme = Theme::cyber();
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -86,6 +87,7 @@ fn a_live_group_drawn_from_its_kept_steps_matches_one_laid_out_afresh() {
     let theme = Theme::cyber();
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         // Open (as `Ctrl+O` opens it): a running group is folded otherwise.
         expand_all: true,
@@ -139,11 +141,30 @@ fn a_live_group_drawn_from_its_kept_steps_matches_one_laid_out_afresh() {
     );
 }
 
+/// The steps of the agent's first block `cache` keeps, by id, and
+/// whether each keeps its lines.
+fn kept_steps(cache: &ChatLineCache) -> Vec<(u64, bool)> {
+    cache
+        .blocks()
+        .find(|block| !block.user)
+        .map(|block| {
+            let mut steps: Vec<(u64, bool)> = block
+                .steps
+                .iter()
+                .map(|(id, step)| (*id, step.lines.is_some()))
+                .collect();
+            steps.sort_unstable();
+            steps
+        })
+        .unwrap_or_default()
+}
+
 #[test]
 fn a_live_group_keeps_its_finished_steps_but_not_running_ones() {
     let theme = Theme::cyber();
     let open = HashMap::new();
     let live = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         // Open (as `Ctrl+O` opens it): a running group is folded otherwise.
         expand_all: true,
@@ -158,21 +179,7 @@ fn a_live_group_keeps_its_finished_steps_but_not_running_ones() {
     ]);
     let mut cache = ChatLineCache::default();
     cache.update((&chat, &[]), size, &theme, "*", &live);
-    let group = |cache: &ChatLineCache| {
-        cache
-            .blocks()
-            .find(|block| !block.user)
-            .map(|block| {
-                let mut steps: Vec<(u64, bool)> = block
-                    .steps
-                    .iter()
-                    .map(|(id, step)| (*id, step.lines.is_some()))
-                    .collect();
-                steps.sort_unstable();
-                steps
-            })
-            .unwrap_or_default()
-    };
+    let group = kept_steps;
     let ids: Vec<u64> = chat.iter().skip(1).map(|m| m.version().0).collect();
     let mut expected = vec![(ids[0], true), (ids[1], true), (ids[2], false)];
     expected.sort_unstable();
@@ -218,6 +225,7 @@ fn a_running_tool_drawn_from_its_kept_parts_matches_one_laid_out_afresh() {
     let theme = Theme::cyber();
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         // Open (as `Ctrl+O` opens it): a running group is folded otherwise.
         expand_all: true,
@@ -290,6 +298,7 @@ fn a_replys_lines_of_text_are_paragraphs_and_a_prompts_stay_rows() {
 fn inbox_blocks(chat: &VecDeque<Message>) -> Vec<(bool, Vec<String>, bool)> {
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -382,6 +391,7 @@ fn code_reply(seed: &str, lines: usize) -> String {
 fn update_until_highlighted(cache: &mut ChatLineCache, chat: &VecDeque<Message>, live: bool) {
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: live,
@@ -416,6 +426,7 @@ fn long_code_is_drawn_plain_then_again_once_another_thread_highlights_it() {
     let mut cache = ChatLineCache::default();
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -442,6 +453,7 @@ fn a_reply_shown_mid_block_is_highlighted_on_another_thread_as_it_goes_on() {
     let mut cache = ChatLineCache::default();
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: true,
