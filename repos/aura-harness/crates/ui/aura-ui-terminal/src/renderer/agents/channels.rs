@@ -16,14 +16,17 @@
 //! What is typed in the search row keeps the channels whose slug holds
 //! it (see `app::apps::channels::rows`).
 //!
-//! A channel's row is its handle: pressed and moved to another row it is
-//! dragged there (see `app::apps::channels::drag`), lit while it goes,
+//! A channel's row and a group's heading are handles: pressed and moved
+//! to another row, the channel is dragged there, into, between or out of
+//! groups, and the group with its channels among the groups (see
+//! `app::apps::channels::drag`). What is dragged is lit while it goes,
 //! with the edge it goes to underlined in the accent, as PROJECTS draws
-//! its drags; let go where it went down, it opens the channel.
+//! its drags; let go where it went down, it opens the channel or folds
+//! the group.
 //!
 //! Once the user has groups, the ungrouped channels come first and each
-//! group follows under its heading, the standard list heading with its
-//! fold chevron, with no blank row above it (see
+//! group follows under its heading, in the user's order, the standard
+//! list heading with its fold chevron, with no blank row above it (see
 //! `app::apps::channels::rows`):
 //!
 //! ```text
@@ -79,8 +82,9 @@ pub(super) fn render_channels(
 }
 
 /// The rows from `first`, `visible` of them: each channel, the open
-/// channel's row lit, and each group's gap and heading. While a channel is dragged its row stays lit and the
-/// edge it goes to is underlined, as PROJECTS draws its drags.
+/// channel's row lit, and each group's heading. While a channel or group
+/// is dragged its rows stay lit and the edge they go to is underlined, as
+/// PROJECTS draws its drags.
 fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
     let lit = app.open_channel_row();
     let drag = app.channel_drag_hit();
@@ -93,7 +97,7 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
         .map(|(index, row)| {
             let dragged = drag.as_ref().is_some_and(|d| d.dragged.contains(&index));
             let state = row_state(app, index, (lit == Some(index), dragged));
-            list_row(app, row, (index, state), theme)
+            list_row(app, row, state, theme)
         })
         .collect();
     let total = app.channel_rows().len();
@@ -110,15 +114,10 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
     }
 }
 
-/// Row `row` of the list, row `index` drawn in `state`: a channel's item,
-/// a blank gap, or a group's heading with its fold chevron and how many
-/// channels it holds, lit while the pointer is on it.
-fn list_row(
-    app: &App,
-    row: &ChannelRow,
-    (index, state): (usize, CellState),
-    theme: &Theme,
-) -> ListRow {
+/// Row `row` of the list, drawn in `state`: a channel's item or a group's
+/// heading with its fold chevron and how many channels it holds, lit
+/// while the pointer is on it or it is dragged.
+fn list_row(app: &App, row: &ChannelRow, state: CellState, theme: &Theme) -> ListRow {
     match row {
         ChannelRow::Channel(at) => app.channels().get(*at).map_or(ListRow::Blank, |channel| {
             ListRow::Item(channel_item(app, channel, state, theme))
@@ -127,10 +126,9 @@ fn list_row(
             let Some(group) = app.channel_group(id) else {
                 return ListRow::Blank;
             };
-            let hovered = app.hover() == Some(HoverTarget::ChannelRow(index));
             let mut heading = ListHeading::foldable(group.name.clone(), !group.folded)
                 .with_count(app.channel_group_count(id))
-                .with_hover(hovered || state == CellState::Selected);
+                .with_hover(state != CellState::Normal);
             heading.edit = app
                 .group_rename()
                 .filter(|rename| rename.id == *id)
