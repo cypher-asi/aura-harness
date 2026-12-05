@@ -39,7 +39,7 @@ pub(crate) const COMMANDS: [(&str, &str); 33] = [
     ("/thinking [level]", "Thinking level"),
     ("/mode [name]", "How the agent works"),
     ("/approval [level]", "What asks for approval"),
-    ("/plan /build [path]", "Plan mode, implement plan"),
+    ("/plan /build [path]", "Plan mode; channel: review"),
     ("/login /whoami", "Login for cloud models, status"),
     ("/login <plan> [paste]", "Link a claude or chatgpt plan"),
     ("/logout [plan]", "Sign out / unlink"),

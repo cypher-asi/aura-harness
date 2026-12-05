@@ -147,6 +147,7 @@ impl App {
         }
         if self.queue_mouse(mouse.kind, column, row)
             || self.plan_bar_mouse(mouse.kind, column, row)
+            || self.review_bar_mouse(mouse.kind, column, row)
             || self.todo_drawer_mouse(mouse.kind, column, row)
             || self.bench_panel_mouse(mouse.kind, column, row)
             || self.status_line_mouse(mouse.kind, column, row)
