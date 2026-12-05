@@ -72,16 +72,60 @@ pub use app::flow::{
 /// stands for, for a front end that draws rings itself
 /// ([`App::set_host_rings`]).
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
-pub use app::{
-    AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ClickCounter,
-    ContentRun, ContextIndicator, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
-    HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection, ListBand,
-    ListPitch, MemberRow, NodeField, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome,
-    PaneSplits, PaneTab, PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab,
-    Selection, SettingsArea, ShellApp, SidePanelTab, SideScope, SwarmView, TextSlide, TitleStyle,
-    WebhookSecret, WorkflowGraph, WorkflowPanel, WorkflowTab, WorkspaceMove, WorkspaceTarget,
-    DOUBLE_CLICK, SELECTION_FILE,
-};
+pub use app::AgentsTab;
+pub use app::App;
+pub use app::AppState;
+pub use app::ArchiveRow;
+pub use app::ChannelGroup;
+pub use app::ChatScroll;
+pub use app::ChatTab;
+pub use app::ClickCounter;
+pub use app::ContentRun;
+pub use app::ContextIndicator;
+pub use app::DockCell;
+pub use app::FoldControl;
+pub use app::FoldExtent;
+pub use app::FoldKey;
+pub use app::FoldRow;
+pub use app::HostedCanvas;
+pub use app::HostedWorkflow;
+pub use app::InboxRow;
+pub use app::InputDragPoint;
+pub use app::InputSlot;
+pub use app::LastSelection;
+pub use app::ListBand;
+pub use app::ListPitch;
+pub use app::MemberRow;
+pub use app::NodeField;
+pub use app::NoticeLift;
+pub use app::OpenWorkflow;
+pub use app::Overlay;
+pub use app::Pane;
+pub use app::PaneChrome;
+pub use app::PaneSplits;
+pub use app::PaneTab;
+pub use app::PanelLink;
+pub use app::PowerExit;
+pub use app::ProjectPick;
+pub use app::ProseMeasure;
+pub use app::ProseRow;
+pub use app::RecordsTab;
+pub use app::Selection;
+pub use app::SettingsArea;
+pub use app::ShellApp;
+pub use app::SidePanelTab;
+pub use app::SideScope;
+pub use app::SwarmView;
+pub use app::TextSlide;
+pub use app::TitleStyle;
+pub use app::WebhookSecret;
+pub use app::WorkflowGraph;
+pub use app::WorkflowPanel;
+pub use app::WorkflowTab;
+pub use app::WorkspaceMove;
+pub use app::WorkspaceTarget;
+pub use app::DOUBLE_CLICK;
+pub use app::SELECTION_FILE;
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};
 /// What the user chose about how the app looks, and the file it is kept
