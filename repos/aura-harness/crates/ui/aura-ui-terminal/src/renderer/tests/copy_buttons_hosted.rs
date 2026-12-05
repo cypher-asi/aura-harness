@@ -17,6 +17,7 @@ fn hosted_info() -> crate::App {
         id: "p1".to_string(),
         name: "zodeproj".to_string(),
         folder: "/src/zodeproj".to_string(),
+        github: None,
     }));
     app.set_host_panels(true);
     app.set_host_icons(true);

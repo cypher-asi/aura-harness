@@ -97,8 +97,8 @@ fn test_a_channel_panel_the_hamburger_hid_leaves_no_member_rows_to_hover() {
     app.handle_mouse(moved(column, row));
     assert_eq!(
         app.hover(),
-        Some(HoverTarget::ChannelMemberName(1)),
-        "its name opens its card"
+        Some(HoverTarget::ChannelMemberRow(1)),
+        "its name lights its row; only its code opens its card"
     );
     app.handle_mouse(moved(column, row + 1));
     assert_eq!(
@@ -119,7 +119,7 @@ fn test_a_channel_panel_the_hamburger_hid_leaves_no_member_rows_to_hover() {
     assert!(
         !matches!(
             app.hover(),
-            Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberName(_))
+            Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberCode(_))
         ),
         "{:?}",
         app.hover()

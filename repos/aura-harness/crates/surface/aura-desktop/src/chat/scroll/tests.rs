@@ -26,6 +26,7 @@ fn chat_of(roles: &[BlockRole], anchor: Option<ChatAnchor>) -> HostedChat {
         following: anchor.is_none(),
         anchor,
         tail: Vec::new(),
+        thought: None,
         flash: None,
         copied: None,
         copied_row: None,

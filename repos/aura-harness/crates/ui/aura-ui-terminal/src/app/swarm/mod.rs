@@ -14,11 +14,17 @@
 //! queue and [`rows`] what shows with what the user folded. The rows are
 //! the shared list rows, so the desktop draws them as it draws MEMBERS.
 //! A click on a row opens that agent's chat ([`pointer`]).
+//!
+//! A strip at the tab's top ([`view`]) switches to the graph instead
+//! ([`graph`]): the same tree grouped into the machines its agents run
+//! on, with wires from the machines of the agents that run others.
 
+pub mod graph;
 pub mod merge;
 pub(crate) mod pointer;
 pub mod rows;
 pub mod tree;
+pub mod view;
 
 use super::App;
 use crate::events::AgentSummary;
@@ -26,18 +32,25 @@ use ratatui::layout::Rect;
 use rows::{visible_rows, SwarmFolds, SwarmRow};
 use std::time::{Duration, Instant};
 use tree::{AgentLive, SwarmTree, TreeSources};
+use view::SwarmView;
 
 /// How often SWARM is drawn again while a merge under test shows on it,
 /// so its percent moves.
 pub const TESTING_REDRAW: Duration = Duration::from_secs(2);
 
 /// The SWARM tab: whether it is open, the tree as last built, what the
-/// user folded, and where its rows were drawn.
+/// user folded, and where its rows were drawn; which view it shows, the
+/// graph, and the strip that switches views.
 #[derive(Debug, Default)]
 pub struct SwarmState {
     /// Whether SWARM is the chat panel's open tab
     open: bool,
+    /// List or Graph
+    view: SwarmView,
     tree: SwarmTree,
+    graph: graph::GraphState,
+    /// Where the strip drew each view's chip last frame
+    strip: Vec<(Rect, SwarmView)>,
     /// The rows the tree shows, from the top
     rows: Vec<SwarmRow>,
     folds: SwarmFolds,
@@ -65,6 +78,8 @@ impl SwarmState {
         self.open = open;
         if !open {
             self.drawn.clear();
+            self.strip.clear();
+            self.graph.forget_drawn();
             self.due = None;
         }
     }
@@ -108,8 +123,14 @@ impl SwarmState {
         self.first = self.first.min(self.rows.len().saturating_sub(1));
     }
 
-    /// Scroll `delta` rows, down for a positive one, inside the rows.
+    /// Scroll `delta` rows, down for a positive one, inside the rows; in
+    /// the graph, pan as far.
     pub(crate) fn scroll_by(&mut self, delta: isize) {
+        if self.view == SwarmView::Graph {
+            #[allow(clippy::cast_precision_loss)] // a few rows a notch
+            self.graph.pan_by(0.0, delta as f32);
+            return;
+        }
         let last = self.rows.len().saturating_sub(1);
         self.first = self.first.saturating_add_signed(delta).min(last);
     }

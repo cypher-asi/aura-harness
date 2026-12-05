@@ -19,7 +19,7 @@ fn long_label_is_cut_to_width() {
     let lines = activity_lines(&activity, false, None, "⠋", 40, &Theme::default());
     let header = &texts(&lines)[0];
     assert_eq!(display_width(header), 40, "{header}");
-    assert!(header.starts_with("⠋ Ran xxx"), "{header}");
+    assert!(header.starts_with("⠋  Ran xxx"), "{header}");
     assert!(header.ends_with("… · retrying (2/3)"), "{header}");
 }
 
@@ -31,7 +31,7 @@ fn streaming_write_shows_its_file_and_size() {
     );
     let step = tool_step("write_file", &args, ToolStatus::Running, None);
     let lines = activity_lines(&step, false, None, "⠋", 80, &Theme::default());
-    assert_eq!(texts(&lines), ["⠋ Wrote index.html · 2 KB"]);
+    assert_eq!(texts(&lines), ["⠋  Wrote index.html · 2 KB"]);
 
     let done = tool_step(
         "write_file",
@@ -40,7 +40,7 @@ fn streaming_write_shows_its_file_and_size() {
         None,
     );
     let lines = activity_lines(&done, false, None, "⠋", 80, &Theme::default());
-    assert_eq!(texts(&lines), ["⠋ Wrote index.html"]);
+    assert_eq!(texts(&lines), ["⠋  Wrote index.html"]);
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn finished_tool_keeps_how_long_it_took() {
         80,
         &Theme::default(),
     );
-    assert_eq!(texts(&lines), ["  2 ▸ Wrote types.ts · 28s"]);
+    assert_eq!(texts(&lines), ["   2 ▸  Wrote types.ts · 28s"]);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn group_header_counts_what_the_steps_did() {
     let done = group_header(&steps, GroupView::Collapsed, false, "", spin, 80, &theme);
     assert_eq!(
         text(&done),
-        "▸ Explored 2 files, 2 searches, ran 1 command · 1 failed"
+        "▸  Explored 2 files, 2 searches, ran 1 command · 1 failed"
     );
     let live = group_header(
         &steps[..2],
@@ -114,9 +114,9 @@ fn group_header_counts_what_the_steps_did() {
         80,
         &theme,
     );
-    assert_eq!(text(&live), "⠹ Exploring a.rs · step 2 · 9s");
+    assert_eq!(text(&live), "⠹  Exploring a.rs · step 2 · 9s");
     let open = group_header(&steps[..2], GroupView::Full, false, "", spin, 80, &theme);
-    assert_eq!(text(&open), "▾ Explored a.rs");
+    assert_eq!(text(&open), "▾  Explored a.rs");
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn what_a_step_or_group_is_reads_in_the_first_tier_and_its_progress_in_the_secon
 #[test]
 fn collapsed_steps_counts_the_steps() {
     let theme = Theme::default();
-    assert_eq!(text(&collapsed_steps(5, &theme)), "  5 steps");
+    assert_eq!(text(&collapsed_steps(5, &theme)), "   5 steps");
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn group_of_thinking_sums_its_time() {
         80,
         &Theme::default(),
     );
-    assert_eq!(text(&header), "▸ Thought 12s");
+    assert_eq!(text(&header), "▸  Thought 12s");
 }
 
 #[test]

@@ -87,6 +87,11 @@ pub enum ChatHit {
     PlanFold {
         block: u64,
     },
+    /// The tail's `show all thinking` / `hide thinking` row, for the
+    /// running thought in block `block`
+    Thought {
+        block: u64,
+    },
     /// Text that links nowhere: byte `byte` of text `part` of element
     /// `element`
     Text {
@@ -109,6 +114,7 @@ impl ChatHit {
             Self::Attachment { block, index } => Some(ChatAction::OpenAttachment { block, index }),
             Self::Plan { block } => Some(ChatAction::OpenPlan { block }),
             Self::PlanFold { block } => Some(ChatAction::TogglePlan { block }),
+            Self::Thought { block } => Some(ChatAction::ToggleThought { block }),
             Self::Text { .. } => None,
         }
     }

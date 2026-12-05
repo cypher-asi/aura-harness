@@ -216,7 +216,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   closes it (`App::close_image_viewer`). The original is painted at the
   screen's pixels as one `Fill::Picture` quad from a texture of its own
   (`scene::Picture`, `gpu/picture.rs`), as the atlas is too narrow for
-  it.
+  it. A step to another image keeps the image on screen, caption and
+  all, until the next one's picture is made, and the last three are
+  kept so a step back is instant; only a picture not made 300 ms after
+  the step (`LOADING_DELAY`) shows the `muted` image icon, and an image
+  that can't be read shows it `faint` at once. Quick steps land on the
+  last image picked, never one stepped past.
 - **Image thumbnail** (`surface/aura-desktop/src/chat/attach/`): an
   image under a sent message is its own shape, at most 6 rows tall and
   twice that wide (and the text's width), never enlarged, sized from
@@ -487,14 +492,18 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   reads a local member's repo, branch and origin from git's own files
   (no git process), and a cloud member's from what the cloud hub keeps
   of it, showing the project's folder here.
-- A channel member's name in MEMBERS (`HoverTarget::ChannelMemberName`,
-  only the name's cells on its first row) opens its `MemberCard`, its
-  right edge a column left of the panel's rows and its top on the
-  member's row, kept on screen; the rest of the row is the row's target,
-  and both light the row. Only listed members have one: not the section
-  headings, archived members or programmed rows. It closes when the
-  pointer leaves the name or the window, the member leaves the list or
-  scrolls off, or a modal opens. Only the channel's MEMBERS tab has it;
+- A channel member's code in MEMBERS (`HoverTarget::ChannelMemberCode`,
+  only the code's cells at the right end of its first row,
+  `AgentRowEnd::code_columns`) opens its `MemberCard` and is underlined
+  by `link_style` in its own gray while the pointer is on it
+  (`AgentRowEnd::code_spans`), as an agent code in the chat is. The
+  card's right edge is a column left of the panel's rows and its top on
+  the member's row, kept on screen; the rest of the row, its name
+  included, is the row's target, and both light the row. Only listed
+  members have one: not the section headings, archived members or
+  programmed rows. It closes when the pointer leaves the code or the
+  window, the member leaves the list or scrolls off, or a modal opens.
+  Only the channel's MEMBERS tab has it;
   the Kernel panel's MEMBERS is left as it is. The task is the
   assignment the member owes a report for (the one a turn took up, else
   its oldest not taken back), its subject and its text cut to 600
@@ -569,6 +578,42 @@ These were open questions, settled here. Change them here first.
 - SWARM rows have no hover card: the second row says what the card
   would. The tree is rebuilt only while SWARM is drawn, and a redraw is
   asked for only while a merge under test is on screen.
+- SWARM shows its list or its graph (RUS471, for COO2's "list and graph
+  modes"), switched by a `List | Graph` strip at the top of the tab's
+  body, drawn with the shared tabs component as REPO's filters are. Not
+  in the panel's header bar: the desktop draws that bar itself, and a
+  body strip looks the same in both front ends. List is the tree above,
+  unchanged.
+- Graph draws each machine as a rounded box: this computer (always
+  first, even with no one on it), each cloud machine (its name from the
+  fleet, else `cloud · CODE` until the fleet names it), and the merge
+  queue's cloud runner. The box's title is its placement mark, name and
+  state; each slot inside is two rows, the agent's icon, code, agent and
+  state word (working, starting, held, failed, idle, empty), then the
+  list's second row. Waiting reads as starting, done as idle with its
+  task's `✓`. A runner on this computer is a slot in its box.
+- A slot is an agent on a machine: a placed member, and the subagents it
+  spawned there, nested under it. The data has no machine capacity, so
+  `empty` shows only on a machine with no one on it (this computer at
+  rest, a stopped runner). Archived members are left out, their
+  machines gone, and so is the supervisor, which watches the app.
+- Who runs whom is drawn as wires from a machine to the machines of the
+  agents its agents run, layered top down by a breadth-first walk, each
+  parent with a lane of its own under its layer; a relationship no wire
+  shows (same layer or backwards) is `← CODE` on the slot. Placement
+  comes from the app: `PlacementState` carries the machine's name
+  (`machine`) and the placed agent whose machine a spawned agent runs
+  on (`runs_on`), so nothing is guessed in the UI.
+- Graph is drawn on the cell grid in box characters, not on a hosted
+  canvas, so the terminal and the desktop match and GRAPH's canvas is
+  untouched. Boxes share the panel's width between 24 and 40 columns;
+  what overflows pans at zoom 1 by the wheel (sideways with Shift or a
+  tilting wheel) or a drag, and the strip then says `drag or scroll to
+  pan`. A click on an agent's slot opens its chat, on the runner's its
+  panel.
+- The choice is the user's: kept in `ui_selection.json` with CHANNELS'
+  order and groups (`LastSelection::swarm_view`, List in older files)
+  and shared by every desktop tab.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.

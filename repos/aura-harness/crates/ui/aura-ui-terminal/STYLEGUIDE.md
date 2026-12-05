@@ -767,8 +767,10 @@ size, scaled with the panel lines) on the card's outside, its corners
 rounded to a 3 px radius, the fill running up to it and following the
 curve, with no line inside.
 
-The pointer on a member's name in a channel's MEMBERS lights its row
-and opens the member's card left of the panel, its top on the row, in
+The pointer on a member's code in a channel's MEMBERS lights its row,
+underlines the code (in its own gray, as an agent code in the chat
+underlines) and opens the member's card left of the panel, its top on
+the row, in
 the same frame: its code in `muted` and its permanent agent, its task's
 title in bold with what was asked in `muted` under it (4 rows at most),
 its todos under `Todos · 1 of 3 done`, each with its marker, and how
@@ -778,9 +780,9 @@ second line shows, by one rule (`aura_ui::member_card::shown_title`):
 once the member reported it finished, both keep it after a `✓`
 (`✓ Footer` on the row, a green `✓` before the bold title on the card)
 until new work comes. Its todos show from startup on, sent for every
-member at rest. Leaving the name or the window closes it,
+member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
-its code and its second row light it without the card.
+its name and its second row light it without the card.
 
 ```text
 ╭──────────────────────────────────────────────╮
@@ -920,6 +922,21 @@ What the rows are depends on what the tab shows:
   and its code at the right. A click on a heading folds its section or
   opens it; each channel remembers which are folded, and all start
   open. Nothing on it is bold.
+  - **The repo link** (RUS482): a project whose checkout's `origin` is
+    on GitHub ends PROJECT with a line holding the repo's `owner/name`
+    (`ChannelProjectView::github`, read by the app from git's own files)
+    as a link: `list_primary`, underlined under the pointer, as HOST's
+    links. At the row's right end is a small icon-only button,
+    `Icon::Launch` (`↗` in a terminal), the size of the headings' copy
+    buttons and in their column, so its glyph sits under the `⧉`; it
+    takes the button hover. A click on the link or the arrow opens
+    `https://github.com/owner/name` in the browser, and both show a
+    hand. The row is left out, never shown broken, when there is no
+    project, the project has no folder, the folder is in no repo, the
+    repo has no `origin`, `origin` is not on github.com, or the slug is
+    not a plain `owner/name`; only the slug reaches the UI, so a token
+    in a remote URL never shows. A row too narrow to keep 8 columns of
+    the name drops the arrow and keeps the link.
 - **Channel panel day headings**: QUEUE, HISTORY and MEMBERS' ARCHIVED
   list their items under a heading for the local day each was queued
   on (QUEUE), was sent on or was archived on, newest first, read as `Today`, `Yesterday`, then
@@ -1155,10 +1172,10 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  → fix the login bug                         │
 │                                              │
-│  ▸ Explored 4 files, 2 searches              │
-│    2 steps                                   │
+│  ▸  Explored 4 files, 2 searches             │
+│     2 steps                                  │
 │                                              │
-│  ⬢ Thinking… 12s                             │
+│  ⬢  Thinking… 12s                            │
 ├──────────────────────────────────────────────┤
 │  ⬢ Working on 1 active · 1 closed         —  │
 │ ◐ Fix the redirect                           │
@@ -1171,13 +1188,25 @@ under a fold arrow, then the timeline, newest first.
  qwen3:4b · 2 calls    ● Ready  💻 local  ◔ 23%
 ```
 
+- **Thinking preview**: while the model thinks, the last six rows of
+  its thought stream in, muted, under `⬢ Thinking…`, and under them a
+  `▸ show all thinking` row (faint chevron, muted label). A click opens
+  the running thought, the other thoughts of its run of steps and their
+  group in the conversation, where they scroll and stream like any
+  block, and the row turns into `▾ hide thinking`, which folds them
+  back to the preview. While open, the run's next thought starts open.
+
 - **Tool rows**: a group of steps, a lone step, a diff or a boot
   console is set off like a paragraph: one blank row
   (`design::MESSAGE_GAP_ROWS`) from the text before and after it and
   from the turn's footer, and, when it opens a message, from its
   author's name, where text would sit right under the name. Its
-  chevron starts on the text's left edge; a group's steps and its
-  `5 steps` hang under the summary's label, `ICON_COLUMNS` in.
+  chevron starts on the text's left edge and its label one blank past
+  the chevron, `ICON_COLUMNS` plus `ICON_GAP` in, as a list row's name
+  sits past its icon: `▸  Used 2 tools`. A running step's spinner takes
+  the same columns, so the label stays put when it finishes. A group's
+  steps, its `5 steps` and an open step's `│` rule hang under the
+  summary's label.
 
 - **Context ring**: how full the agent's context window is ends the
   footer, two columns past the placement switch: a ring that fills
@@ -1258,7 +1287,10 @@ under a fold arrow, then the timeline, newest first.
   the view, never the runway. A conversation shorter than the body
   starts a gap under its top. The TERMINAL tab keeps no runway: its
   output runs flush from its top down to its prompt, as a shell's
-  (`app/runway.rs`).
+  (`app/runway.rs`). A merge's run output over the chat (a QUEUE merge
+  in full, the merge runner's panel) ends on the same runway, half its
+  body, so following it the newest line sits where the chat's does;
+  its footer counts only lines of text.
 - **Sending**: sending a message scrolls the chat to its end, even when
   it was scrolled up, so the runway brings the message to the top once
   it shows, where the first message sits scrolled to the top and a

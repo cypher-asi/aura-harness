@@ -56,10 +56,15 @@ pub(crate) enum HoverTarget {
     ChannelMemberRow(usize),
     /// A row of an open channel's SWARM tab, by its index in its rows
     SwarmRow(usize),
-    /// The name of a listed member on its MEMBERS row, by the member's
-    /// index: the card of that member shows while the pointer is on it,
-    /// and the row lights as under the pointer.
-    ChannelMemberName(usize),
+    /// A chip of SWARM's strip: the view it shows
+    SwarmView(SwarmView),
+    /// A slot of SWARM's graph, by its index in the layout's slots
+    SwarmSlot(usize),
+    /// The code of a listed member at the right end of its first MEMBERS
+    /// row, by the member's index: the card of that member shows and the
+    /// code is underlined while the pointer is on it, and the row lights
+    /// as under the pointer.
+    ChannelMemberCode(usize),
     /// A row of a channel's HISTORY side tab, a day heading or an item,
     /// by its row in the list
     ChannelHistoryRow(usize),
@@ -71,6 +76,10 @@ pub(crate) enum HoverTarget {
     ChannelQueueDay(usize),
     /// A section heading of a channel's INFO tab
     ChannelInfoHeading(InfoSection),
+    /// The link to the project's repo on a channel's INFO tab
+    ChannelInfoRepoLink,
+    /// The arrow at the right end of that link's row, which opens it too
+    ChannelInfoRepoArrow,
     /// A time of a channel's QUEUE tab, by its place among them
     ChannelQueueTime(usize),
     /// A link of the merge over the chat, by its place among them
@@ -153,6 +162,9 @@ pub(crate) enum ToggleTarget {
     Step(u64),
     /// The kernel records of a turn, by when its prompt was sent (Unix ms)
     TurnRecords(u64),
+    /// The `show all thinking` / `hide thinking` row under the working
+    /// line, by the running thought's block (`App::running_thought`)
+    Thought(u64),
     /// The `… more lines` row of a part of a message cut short, by
     /// message id
     More(u64, MoreSection),

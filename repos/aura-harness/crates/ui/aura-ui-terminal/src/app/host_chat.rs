@@ -19,7 +19,9 @@
 use super::flow::take_marks;
 use super::{App, CopyKey, NotificationType, ToggleTarget};
 use crate::renderer::DocBuilder;
-use crate::view::chat::{ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat};
+use crate::view::chat::{
+    ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat, ThoughtRow,
+};
 use crate::Theme;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -95,12 +97,13 @@ impl App {
 
     /// Hand the conversation drawn at `place` to the front end: build
     /// its doc, note where it is scrolled to and leave its cells blank.
-    /// `tail` is the rows under the last block.
+    /// `tail` is the rows under the last block, and `thought` the one of
+    /// them that opens or folds the running thought.
     pub(crate) fn hand_over_chat(
         &mut self,
         buffer: &mut Buffer,
         place: HandOver,
-        tail: &[Line<'static>],
+        (tail, thought): (&[Line<'static>], Option<ThoughtRow>),
         theme: &Theme,
     ) {
         let doc = self.build_chat_doc(theme);
@@ -121,6 +124,7 @@ impl App {
             anchor,
             following: self.scroll_offset == 0,
             tail: tail.to_vec(),
+            thought,
             flash: self.chat_flash(),
             copied: self.copied_native_code(),
             copied_row: self.copied_native_row(theme),
@@ -175,6 +179,7 @@ impl App {
             ChatAction::OpenAttachment { block, index } => self.open_attachment(block, index),
             ChatAction::OpenPlan { block } => self.open_plan_card(block),
             ChatAction::TogglePlan { block } => self.toggle_plan_card(block),
+            ChatAction::ToggleThought { block } => self.toggle_running_thought(block),
             ChatAction::Scroll(request) => {
                 self.scroll_chat(request);
                 true

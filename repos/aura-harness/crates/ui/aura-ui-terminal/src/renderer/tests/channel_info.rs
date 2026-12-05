@@ -8,6 +8,7 @@ fn test_channel_info_tab_shows_what_the_channel_is() {
         id: "p1".to_string(),
         name: "zodeproj".to_string(),
         folder: "/src/zodeproj".to_string(),
+        github: None,
     }));
     let rows = render_rows(&mut app, 140);
     let description = info_row(&rows, "Ship it");
@@ -31,6 +32,7 @@ fn test_channel_info_says_a_cloud_channel_needs_a_project_to_run_agents_there() 
         id: "p1".to_string(),
         name: "zodeproj".to_string(),
         folder: "/src/zodeproj".to_string(),
+        github: None,
     };
     let missing = ChannelProjectView {
         folder: String::new(),
@@ -81,6 +83,7 @@ fn test_channel_info_shows_a_missing_project_by_name_without_a_folder() {
         id: "gone".to_string(),
         name: "(missing project)".to_string(),
         folder: String::new(),
+        github: None,
     }));
     let rows = render_rows(&mut app, 140);
     let heading = info_row(&rows, "PROJECT");
@@ -243,6 +246,7 @@ fn test_no_blank_row_sits_between_a_sections_content_and_the_next_heading() {
         id: "p1".to_string(),
         name: "zodeproj".to_string(),
         folder: "/src/zodeproj".to_string(),
+        github: None,
     }));
     let rows = render_rows(&mut app, 140);
     let info = |row: usize| -> String {

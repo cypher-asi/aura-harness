@@ -343,6 +343,7 @@ impl SubscriptionProvider for CountingOpenRouter {
 
 mod account_checks;
 mod accounts;
+mod keyring_timeout;
 mod linking;
 mod margins;
 mod openrouter;

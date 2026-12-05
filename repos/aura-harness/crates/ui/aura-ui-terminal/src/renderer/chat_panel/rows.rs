@@ -109,7 +109,7 @@ fn visible_rows(
     let (_, cache, _) = app.chat_line_cache();
     let mut visible = VisibleRows::new(layout.start, rows);
     visible.push_blocks(cache, layout.gap, hovered_activity, theme);
-    let tail_hover = (layout.tail_gap, layout.tail_toggle, hovered_activity);
+    let tail_hover = (layout.tail_gap, &layout.tail_toggles[..], hovered_activity);
     visible.push_tail(tail, tail_hover, theme);
     let next = visible.take_next(padded.height as usize, padded.width);
     (visible, next)
@@ -191,8 +191,10 @@ struct RowLayout {
     link_hits: Vec<LinkHit>,
     /// The links of the senders' names on the headers, among `link_hits`
     senders: Vec<LinkHit>,
-    /// The working line's row, which opens the turn's records
-    tail_toggle: Option<ToggleRow>,
+    /// The rows of the live tail that do something when clicked, by
+    /// their row in it: the working line, which opens the turn's
+    /// records, and the row that opens or folds the running thought
+    tail_toggles: Vec<(usize, ToggleTarget)>,
     /// Blank rows between the conversation and the live tail
     tail_gap: usize,
     /// Blank rows between two blocks
@@ -250,7 +252,7 @@ fn layout_rows(
     // chat's top too when no block is shown.
     let tail_gap = if tail.lines.is_empty() { 0 } else { gap };
     let tail_start = hits.message_rows + tail_gap;
-    let tail_toggle = push_tail_toggles(&mut hits.toggle_rows, app, tail, tail_start);
+    let tail_toggles = push_tail_toggles(&mut hits.toggle_rows, app, tail, tail_start);
     // The conversation ends on its last row, and the runway under it is
     // part of what scrolls (`app/runway.rs`): `padded` runs down to the
     // line under the body, with no margin over it.
@@ -276,7 +278,7 @@ fn layout_rows(
         code_hits: hits.code_hits,
         link_hits: hits.link_hits,
         senders: hits.senders,
-        tail_toggle,
+        tail_toggles,
         tail_gap,
         gap,
         total,
@@ -351,24 +353,28 @@ impl BlockHits {
     }
 }
 
-/// Add the row of `tail` starting at `tail_start` that toggles something,
-/// the working line's, and return it.
+/// Add the rows of `tail` starting at `tail_start` that toggle
+/// something: the working line's, which opens the turn's records, and
+/// the running thought's. Returns them by their row in `tail`.
 fn push_tail_toggles(
     toggle_rows: &mut Vec<ToggleRow>,
     app: &App,
     tail: &LiveTail,
     tail_start: usize,
-) -> Option<ToggleRow> {
-    let tail_toggle = app
-        .turn_started_ms()
-        .zip(tail.status_row)
-        .map(|(started, row)| ToggleRow {
-            line: tail_start + row,
-            target: ToggleTarget::TurnRecords(started),
-            open: false,
-        });
-    toggle_rows.extend(tail_toggle);
-    tail_toggle
+) -> Vec<(usize, ToggleTarget)> {
+    let records = (app.turn_started_ms().zip(tail.status_row))
+        .map(|(started, row)| (row, ToggleTarget::TurnRecords(started), false));
+    let thought = (tail.thought_row)
+        .map(|toggle| (toggle.row, ToggleTarget::Thought(toggle.block), toggle.open));
+    let rows: Vec<(usize, ToggleTarget, bool)> = records.into_iter().chain(thought).collect();
+    toggle_rows.extend(rows.iter().map(|&(row, target, open)| ToggleRow {
+        line: tail_start + row,
+        target,
+        open,
+    }));
+    rows.into_iter()
+        .map(|(row, target, _)| (row, target))
+        .collect()
 }
 
 /// Draw `lines` into `padded`, then pack its `prose` rows; returns what
