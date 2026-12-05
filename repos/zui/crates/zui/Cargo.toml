@@ -1,0 +1,13 @@
+[package]
+name = "zui"
+description = "Renderer-agnostic UI components: a style system with tokens and themes, one motion model, shared behaviors, layout and a display list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true

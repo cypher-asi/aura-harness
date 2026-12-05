@@ -116,6 +116,31 @@ pub(super) fn render_rows_sized(app: &mut crate::App, width: u16, height: u16) -
         .collect()
 }
 
+/// Draw `app` on a screen `width` by `height` and return each row of the
+/// view over the chat's body (`areas.chat_rows`), trimmed at its end.
+pub(super) fn render_detail_body(app: &mut crate::App, width: u16, height: u16) -> Vec<String> {
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+    terminal
+        .draw(|frame| super::super::render(frame, app, &test_theme()))
+        .unwrap();
+    let body = app.areas.chat_rows.expect("a view over the chat is drawn");
+    let buffer = terminal.backend().buffer();
+    (body.top()..body.bottom())
+        .map(|y| {
+            let row: String = (body.left()..body.right())
+                .map(|x| buffer[(x, y)].symbol())
+                .collect();
+            row.trim_end().to_string()
+        })
+        .collect()
+}
+
+/// Blank rows under the last of `body`'s rows with text on it.
+pub(super) fn blank_rows_under(body: &[String]) -> usize {
+    body.iter().rev().take_while(|row| row.is_empty()).count()
+}
+
 /// The chat panel's header tab row and its left and right border columns,
 /// found from its CHAT | TERMINAL header bar (TRM when the bar is narrow).
 pub(super) fn chat_panel(rows: &[String]) -> (usize, usize, usize) {

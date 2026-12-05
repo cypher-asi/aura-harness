@@ -56,10 +56,11 @@ pub(crate) enum HoverTarget {
     ChannelMemberRow(usize),
     /// A row of an open channel's SWARM tab, by its index in its rows
     SwarmRow(usize),
-    /// The name of a listed member on its MEMBERS row, by the member's
-    /// index: the card of that member shows while the pointer is on it,
-    /// and the row lights as under the pointer.
-    ChannelMemberName(usize),
+    /// The code of a listed member at the right end of its first MEMBERS
+    /// row, by the member's index: the card of that member shows and the
+    /// code is underlined while the pointer is on it, and the row lights
+    /// as under the pointer.
+    ChannelMemberCode(usize),
     /// A row of a channel's HISTORY side tab, a day heading or an item,
     /// by its row in the list
     ChannelHistoryRow(usize),
@@ -153,6 +154,9 @@ pub(crate) enum ToggleTarget {
     Step(u64),
     /// The kernel records of a turn, by when its prompt was sent (Unix ms)
     TurnRecords(u64),
+    /// The `show all thinking` / `hide thinking` row under the working
+    /// line, by the running thought's block (`App::running_thought`)
+    Thought(u64),
     /// The `… more lines` row of a part of a message cut short, by
     /// message id
     More(u64, MoreSection),

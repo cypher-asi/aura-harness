@@ -140,7 +140,11 @@ fn render_conversation(
             gutter,
             first: rows.first,
         };
-        app.hand_over_chat(frame.buffer_mut(), place, &tail.lines, theme);
+        let thought = (tail.thought_row).map(|toggle| crate::view::chat::ThoughtRow {
+            row: toggle.row,
+            block: toggle.block,
+        });
+        app.hand_over_chat(frame.buffer_mut(), place, (&tail.lines, thought), theme);
     }
     render_chat_scroll(frame, app, (area, padded), &rows, theme);
 }

@@ -69,6 +69,13 @@ fn text_column(row: &str, from: usize) -> usize {
     from + row.chars().skip(from).take_while(|c| *c == ' ').count()
 }
 
+/// The blank rows the panel's output ends on, as the chat's end does,
+/// for its body as last drawn.
+fn least_runway(app: &crate::App) -> usize {
+    let body = app.areas.chat_rows.expect("the panel is drawn");
+    crate::app::least_runway(usize::from(body.height))
+}
+
 #[test]
 fn test_long_output_lines_wrap_under_their_own_text() {
     let mut app = running_app();
@@ -136,9 +143,11 @@ fn test_the_panel_follows_output_at_its_bottom_and_stays_put_scrolled_up() {
     let rows = render_rows_sized(&mut app, 140, TALL);
     line_with(&rows, "line 249");
     let (_, last, total) = counter(&rows);
-    assert_eq!(last, total, "at its bottom");
+    assert_eq!(last, total, "at its bottom, the runway not counted");
 
-    app.scroll_detail_up(5);
+    // Up past the runway, 5 lines of output under the view.
+    let runway = least_runway(&app);
+    app.scroll_detail_up(runway + 5);
     render_rows_sized(&mut app, 140, TALL);
     send(&mut app, &numbered(250, 10), false);
     let rows = render_rows_sized(&mut app, 140, TALL);
@@ -152,6 +161,47 @@ fn test_the_panel_follows_output_at_its_bottom_and_stays_put_scrolled_up() {
     send(&mut app, &numbered(260, 1), false);
     let rows = render_rows_sized(&mut app, 140, TALL);
     line_with(&rows, "line 260");
+}
+
+#[test]
+fn test_following_ends_on_the_chats_runway_and_scrolled_up_runs_to_the_edge() {
+    let mut app = running_app();
+    send(&mut app, &numbered(0, 200), true);
+    render_rows_sized(&mut app, 140, TALL);
+    app.scroll_detail_down(usize::MAX);
+    let body = render_detail_body(&mut app, 140, TALL);
+    let runway = least_runway(&app);
+    assert!(runway > 0);
+    let shown = body.join("\n");
+    assert_eq!(
+        blank_rows_under(&body),
+        runway,
+        "a gap as the chat's:\n{shown}"
+    );
+    assert!(
+        body[body.len() - 1 - runway].ends_with("line 199"),
+        "{shown}"
+    );
+
+    send(&mut app, &numbered(200, 7), false);
+    let body = render_detail_body(&mut app, 140, TALL);
+    let shown = body.join("\n");
+    assert_eq!(
+        blank_rows_under(&body),
+        runway,
+        "follows to the end:\n{shown}"
+    );
+    assert!(
+        body[body.len() - 1 - runway].ends_with("line 206"),
+        "{shown}"
+    );
+
+    app.scroll_detail_up(runway + 3);
+    let body = render_detail_body(&mut app, 140, TALL);
+    let shown = body.join("\n");
+    assert_eq!(blank_rows_under(&body), 0, "full bleed:\n{shown}");
+    assert!(body.iter().all(|row| !row.is_empty()), "{shown}");
+    assert!(body[body.len() - 1].ends_with("line 203"), "{shown}");
 }
 
 #[test]

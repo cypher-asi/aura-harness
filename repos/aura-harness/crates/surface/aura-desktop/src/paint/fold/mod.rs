@@ -11,19 +11,25 @@
 //! one of them has fill the gap that opens or closes between their
 //! neighbours: a row coming in is cut to the gap as it opens, and a row
 //! going out, kept from the frame before the click, to the gap as it
-//! closes. Rows move from where the frame before the click painted them
-//! ([`Fold::was_tops`]), not from where this frame would put them: a list
-//! whose rows change height with it, as a band does when headings come
-//! or go, starts from exactly what was on screen.
+//! closes. A gap both frames paint rows in, as a section of a list longer
+//! than its panel leaves, draws both, stacked: the collapsible's rows,
+//! then what comes after them, so neither appears or goes in one frame
+//! (`morph`, [`Fold::opens`]). Rows move from where the frame before the
+//! click painted them ([`Fold::was_tops`]), not from where this frame
+//! would put them: a list whose rows change height with it, as a band
+//! does when headings come or go, starts from exactly what was on screen.
 //!
 //! The native chat is painted by the window, not in these rows: its
 //! bottom edge rides on the row under its body instead, as far as
 //! [`row_shift`] says that row is drawn from where it is now
 //! (`chat::paint::ride`).
 
+mod morph;
+
 use super::columns::{grid_origin, row_top, PanelColumns};
 use super::View;
 use crate::scene::Quad;
+use morph::{Morph, Place, Shifts};
 use std::ops::Range;
 
 /// A list part way between its length before the click and its length now.
@@ -46,6 +52,11 @@ pub struct Fold<'a> {
     /// The grid row a notice under `rows` starts on: nothing moving is
     /// painted from its top down, so it stays as it is
     pub notice: Option<u16>,
+    /// Whether the list opens: the rows only this frame has under a row
+    /// both frames have are what the collapsible shows, and the rows only
+    /// the frame before the click has there are what came after it.
+    /// Closing, the other way round.
+    pub opens: bool,
     /// How far along it is: 0 as before the click, 1 as now
     pub at: f32,
     /// The motion it runs on, which tells one fold from the next
@@ -119,6 +130,17 @@ impl Ink {
         }
     }
 
+    /// The pixels from the top of `range` to the bottom of its last inked
+    /// row, its rows' tops given by `top`; 0 when none is inked.
+    fn reach(inked: &[bool], range: &Range<usize>, top: impl Fn(usize) -> i32) -> i32 {
+        let ink = |index: &usize| inked.get(*index).copied().unwrap_or(false);
+        range
+            .clone()
+            .rev()
+            .find(ink)
+            .map_or(0, |last| top(last + 1) - top(range.start))
+    }
+
     fn any(inked: &[bool], range: &Range<usize>) -> bool {
         range
             .clone()
@@ -175,163 +197,6 @@ pub(crate) fn rows_of(
             keep(row).then_some((row, quad))
         })
         .collect()
-}
-
-/// Where a row is drawn this frame: `dy` pixels lower, or higher when it
-/// is negative, and cut to the pixel rows `clip` when it fills a gap.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Place {
-    dy: i32,
-    clip: Option<(i32, i32)>,
-}
-
-impl Place {
-    /// Cut to above pixel row `floor`, when there is one.
-    fn above(self, floor: Option<i32>) -> Self {
-        let Some(floor) = floor else {
-            return self;
-        };
-        let (top, bottom) = self.clip.unwrap_or((i32::MIN, floor));
-        Self {
-            clip: Some((top, bottom.min(floor))),
-            ..self
-        }
-    }
-
-    fn put(self, quad: Quad) -> Option<Quad> {
-        let moved = if self.dy == 0 {
-            quad
-        } else {
-            quad.lowered(self.dy)
-        };
-        match self.clip {
-            Some((top, bottom)) => moved.clipped(top, bottom),
-            None => Some(moved),
-        }
-    }
-}
-
-/// A row both frames have, as (before, now) indices into the moving rows,
-/// when there is one.
-type Pair = Option<(usize, usize)>;
-
-/// How far a row both frames have is moved: by its middle, since what is
-/// painted in it is centred in it and the row may be another height than
-/// it was, `ahead` of the way back to where it was.
-struct Shifts<'a> {
-    lines: &'a Lines,
-    old: &'a Before<'a>,
-    ahead: f32,
-}
-
-impl Shifts<'_> {
-    fn of(&self, (was, is): (usize, usize)) -> i32 {
-        ((self.old.middle(was) - self.lines.middle(is)) * self.ahead).round() as i32
-    }
-
-    /// A row's edge `ahead` of the way back from `now` to `was`.
-    fn edge(&self, was: i32, now: i32) -> i32 {
-        now + ((was - now) as f32 * self.ahead).round() as i32
-    }
-}
-
-/// Where each row is drawn this frame, `None` for one that is not.
-struct Morph {
-    start: u16,
-    /// The rows of this frame
-    now: Vec<Option<Place>>,
-    /// The rows of the frame before the click; one this frame has too is
-    /// drawn from this frame
-    before: Vec<Option<Place>>,
-}
-
-impl Morph {
-    fn new(lines: &Lines, fold: &Fold<'_>, ink: &Ink) -> Self {
-        let old = Before::new(fold.was_tops, lines);
-        let ahead = 1.0 - fold.at.clamp(0.0, 1.0);
-        let pairs = pairs(fold, lines, &old);
-        let mut morph = Self {
-            start: lines.start,
-            now: vec![None; lines.len()],
-            before: vec![None; lines.len()],
-        };
-        let shifts = Shifts {
-            lines,
-            old: &old,
-            ahead,
-        };
-        for &pair in &pairs {
-            morph.now[pair.1] = Some(Place {
-                dy: shifts.of(pair),
-                clip: None,
-            });
-        }
-        let mut upper: Option<(usize, usize)> = None;
-        for lower in pairs.iter().copied().map(Some).chain([None]) {
-            morph.fill_gap(&shifts, ink, (upper, lower));
-            upper = lower;
-        }
-        morph
-    }
-
-    /// Place the rows between the paired rows `upper` and `lower`, the
-    /// ones of this frame or the ones of the frame before the click, in
-    /// the gap between those two as they are drawn now. With nothing paired
-    /// on one side, the gap grows or shrinks between the heights of what
-    /// is painted in it before the click and now.
-    fn fill_gap(&mut self, shifts: &Shifts<'_>, ink: &Ink, (upper, lower): (Pair, Pair)) {
-        let (lines, old) = (shifts.lines, shifts.old);
-        let len = lines.len();
-        let rows_now = upper.map_or(0, |(_, is)| is + 1)..lower.map_or(len, |(_, is)| is);
-        let rows_then = upper.map_or(0, |(was, _)| was + 1)..lower.map_or(len, |(was, _)| was);
-        let h_now = Ink::span(&ink.now, &rows_now, |index| lines.top(index));
-        let h_then = Ink::span(&ink.then, &rows_then, |index| old.top(index));
-        let height = (h_now as f32 + (h_then - h_now) as f32 * shifts.ahead).round() as i32;
-        // Where the paired row over the gap ends, and the one under it
-        // starts, part way from where they were painted to where they are.
-        let below = |(was, is): (usize, usize)| shifts.edge(old.top(was + 1), lines.top(is + 1));
-        let above = |(was, is): (usize, usize)| shifts.edge(old.top(was), lines.top(is));
-        let (top, bottom) = match (upper, lower) {
-            (Some(up), Some(low)) => (below(up), above(low)),
-            (Some(up), None) => (below(up), (below(up) + height).min(lines.top(len))),
-            (None, Some(low)) => ((above(low) - height).max(lines.top(0)), above(low)),
-            (None, None) => (lines.top(0), lines.top(len)),
-        };
-        let bottom = bottom.max(top);
-        let clip = Some((top, bottom));
-        let (ink_now, ink_then) = (
-            Ink::any(&ink.now, &rows_now),
-            Ink::any(&ink.then, &rows_then),
-        );
-        // The rows with something painted fill the gap; of two that both
-        // have, the one with more rows.
-        let draw_now = !ink_then || (ink_now && rows_now.len() >= rows_then.len());
-        if draw_now {
-            let dy = upper.or(lower).map_or(0, |pair| shifts.of(pair));
-            for is in rows_now {
-                self.now[is] = Some(Place { dy, clip });
-            }
-        } else {
-            let dy = match (upper, lower) {
-                (Some((was, _)), _) => top - old.top(was + 1),
-                (None, Some((was, _))) => bottom - old.top(was),
-                (None, None) => 0,
-            };
-            for was in rows_then {
-                self.before[was] = Some(Place { dy, clip });
-            }
-        }
-    }
-
-    /// Where this frame's row `row` is drawn.
-    fn now(&self, row: u16) -> Option<Place> {
-        *self.now.get(usize::from(row.checked_sub(self.start)?))?
-    }
-
-    /// Where the row `row` of the frame before the click is drawn.
-    fn before(&self, row: u16) -> Option<Place> {
-        *self.before.get(usize::from(row.checked_sub(self.start)?))?
-    }
 }
 
 /// The rows both frames have, as (before, now) indices into the moving
@@ -472,5 +337,4 @@ impl Lines {
 }
 
 #[cfg(test)]
-#[path = "fold_tests.rs"]
 mod tests;

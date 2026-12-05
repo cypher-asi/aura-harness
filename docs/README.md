@@ -15,3 +15,5 @@ Each project's docs:
   merge queue runner, and the rest of the harness's.
 - [`repos/aura-gateway/docs/`](../repos/aura-gateway/docs/): the gateway's.
 - [`repos/aura-db/README.md`](../repos/aura-db/README.md): aura-db's.
+- [`repos/zui/docs/design.md`](../repos/zui/docs/design.md): zui's, the
+  UI component framework.
