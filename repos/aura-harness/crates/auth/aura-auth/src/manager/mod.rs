@@ -139,6 +139,12 @@ pub struct AuthManager {
     /// The access token a provider refused (as revoked) for each link, by
     /// hash: refreshed on its next use rather than sent again.
     rejected: Mutex<HashMap<String, u64>>,
+    /// Counts the tokens this manager got (refreshes and sign-ins), for
+    /// whoever passes them on ([`Self::renewals`]).
+    renewals: tokio::sync::watch::Sender<u64>,
+    /// The last recheck of the plan tokens and when it ran; held while
+    /// one runs, so a burst of refusals costs one.
+    last_recheck: tokio::sync::Mutex<Option<(Instant, Recheck)>>,
 }
 
 impl AuthManager {
@@ -169,6 +175,8 @@ impl AuthManager {
             refresh_locks: Mutex::new(HashMap::new()),
             early_failed: Mutex::new(HashMap::new()),
             rejected: Mutex::new(HashMap::new()),
+            renewals: tokio::sync::watch::Sender::new(0),
+            last_recheck: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -306,7 +314,11 @@ impl AuthManager {
 
 mod credentials;
 mod linking;
+mod recheck;
 mod refresh_lock;
+mod renewal;
+
+pub use recheck::Recheck;
 
 #[cfg(test)]
 mod tests;
