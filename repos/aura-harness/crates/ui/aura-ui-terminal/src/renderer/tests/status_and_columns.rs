@@ -76,7 +76,7 @@ fn test_thinking_level_outlasts_the_stats_after_a_turn() {
     // Wide enough for the cache hits, not for the calls after them.
     let wider = footer(&mut app, 152);
     assert!(
-        wider.contains("ASK · qwen3:4b · auto · 96% cached"),
+        wider.contains("ASK · qwen3:4b · auto · LO · 96% cached"),
         "{wider:?}"
     );
     assert!(

@@ -14,6 +14,7 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: None,
     }
 }

@@ -43,6 +43,7 @@ pub(super) fn with_notes(todos: bool) -> Stage {
             state: TodoState::Pending,
             assignee: None,
             task: None,
+            ready: false,
             proof: None,
         });
         stage.shell.commands([UiCommand::SetTodos(todos.collect())]);

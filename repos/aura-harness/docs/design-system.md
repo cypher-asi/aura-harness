@@ -220,6 +220,31 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   side borders stay put. `shell/pointer/tests/input_slide.rs` checks
   the rule's pixel row at the switch, a third of the way and at rest,
   both ways, in an agent's chat and a channel's.
+- **Attached strip slide**: the ATTACHED strip, the images and files
+  waiting in the input over the bottom of the chat, slides up out of the
+  input box's rule as the first attachment comes (a paste, a drop, the
+  `+`, `/attach`) and back down behind it as the last one goes (removed,
+  or sent with the message), in an agent's chat, a channel's or a
+  member's. The terminal UI records the strip's box
+  (`aura-ui-terminal` `App::attached_strip`, its bottom row the rule it
+  sits on) and switches at once. The desktop
+  (`surface/aura-desktop/src/shell/strip_slide.rs` and
+  `paint/strip_slide.rs`) runs `FoldMotion` (`FOLD`, eased by
+  `fold_progress`, the same both ways) over the quads it painted: the
+  strip's rows move down with a line between their top and the rule's
+  stroke and are cut there, and the chat under the strip stays put,
+  shown above the line. A frame draws the strip or the chat under it, so
+  the other is kept from the last frame that drew it. The rule, the
+  input box and the side borders stay put. The strip coming while it
+  goes, or going while it comes, turns round from where it is drawn.
+  Another window tab, agent or channel, a CHAT/TERMINAL switch, a
+  resize, a view over the chat hiding or showing it while attachments
+  wait, or the strip changing size while it moves show the new layout
+  at once. `paint/strip_slide_tests.rs` checks the quads at rest, a
+  third of the way and slid away; `shell/pointer/tests/strip_slide.rs`
+  the strip's top border's pixel row as it comes and goes in an agent's
+  chat, a channel's and a member's, turning round part way, and the
+  cases that show at once.
 - **Canvas**: every pannable, zoomable canvas of cells in the chat
   panel is one component in two halves. The app half is
   `aura-ui-terminal` `canvas/viewport.rs` (`Viewport`): the pan, the
@@ -254,7 +279,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   on the desktop a square two prose lines on a side (36 px at 14 pt)
   with a 1 px border. The author can be anyone: the user, the chat's
   agent or coordinator, or any member posting in the channel, by
-  code or name.
+  code or name. A member with no profile picture is to get a **rule
+  trace** in that box, designed but not built yet: a one-row cellular
+  automaton run from a hash of their code, on an 8 by 8 grid of bits in
+  the five chat grays, the human's tile inverted and mirror-symmetric.
+  The generator, its size ladder (8 by 8 from 28 px, pooled 4 by 4
+  below, `▀` half blocks in the terminal) and the quads to draw it are
+  in [generative-avatars.md](generative-avatars.md); the sample sheet
+  is `docs/avatars/sheet.svg`.
 
 - **Swarm view** (`aura-ui-terminal` `app/swarm/`,
   `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
@@ -309,6 +341,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   when the call changes while it is open. It scrolls as help does, and
   closes on Esc or any other key, a press off its box, or its close
   button.
+- An avatar with no profile picture is a rule trace, a cellular
+  automaton run seeded by the member's code, not an identicon, dither,
+  glyphs or strokes: it is squares only, which is all the desktop's
+  quads and the terminal's half blocks draw, it holds from 104 px to 4
+  by 2 cells, and it reads as computation. It uses the five chat grays
+  and never the accent; the human's tile is inverted and symmetric. The
+  rule, the alternatives and their reasons are in
+  [generative-avatars.md](generative-avatars.md).
 
 These were open questions, settled here. Change them here first.
 
@@ -455,7 +495,8 @@ These were open questions, settled here. Change them here first.
   run_order`). The coordinator's `queue_status` stays by last change.
   QUEUE's row dots are hosted (`StatusIcon::hosted`), centred under the
   day headings' chevrons on the desktop.
-- `Icon::Launch` (Carbon's `launch`, `↗` in a terminal) is the
+- `Icon::Launch` (Carbon's `arrow--up-right`, a bare arrow with no box
+  around it, `↗` in a terminal) is the
   external-link arrow: a square Small button that opens a page outside
   the app, as QUEUE's arrow opens an entry's PR or branch on GitHub.
 - KERNEL's kind, what and group columns (`renderer/record_panel.rs`,

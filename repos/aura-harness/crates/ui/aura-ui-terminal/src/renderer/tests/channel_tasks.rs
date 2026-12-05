@@ -11,6 +11,7 @@ pub(super) fn channel_tasks_app() -> crate::App {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: None,
     };
     let mut app = channels_app();

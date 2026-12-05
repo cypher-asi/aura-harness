@@ -36,6 +36,7 @@ fn lay_out_in(
 ) {
     let open = HashMap::new();
     let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
         open: &open,
         expand_all: false,
         turn_live: false,

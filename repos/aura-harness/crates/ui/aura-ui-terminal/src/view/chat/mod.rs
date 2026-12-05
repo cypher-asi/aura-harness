@@ -329,6 +329,9 @@ pub enum ChatAction {
     OpenAttachment { block: u64, index: usize },
     /// Open the plan card that is block `block` in the plan dialog
     OpenPlan { block: u64 },
+    /// Fold the plan card that is block `block` when it is open, else
+    /// open it ([`Element::PlanCard`]'s `open`)
+    TogglePlan { block: u64 },
     /// Scroll the chat
     Scroll(ChatScrollRequest),
 }

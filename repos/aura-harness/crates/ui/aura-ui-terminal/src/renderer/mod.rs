@@ -79,7 +79,6 @@ mod members_bench;
 mod tests;
 
 pub(crate) use crate::components::format_ago;
-pub use app_header::header_status_spans;
 pub(crate) use chat_lines::doc::DocBuilder;
 pub(crate) use chat_lines::senders::{Names, YOU};
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
@@ -93,10 +92,9 @@ use columns::{columns, split_right_column};
 use panel_themes::PanelThemes;
 
 use crate::components::syntax;
-use crate::mode_command::ApprovalLevel;
 use crate::{app::PanelAreas, App, Theme};
 use ratatui::{
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span},
     widgets::Paragraph,
@@ -316,6 +314,7 @@ fn shell_column_rows(column: Rect) -> [Rect; 7] {
 /// Images, the detail view and the selection over the Chat panel's body.
 fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
     if !app.shell_app().is_home() {
+        app.set_attached_strip(None);
         return;
     }
     images::render_pending_images(frame, chat, app, theme);

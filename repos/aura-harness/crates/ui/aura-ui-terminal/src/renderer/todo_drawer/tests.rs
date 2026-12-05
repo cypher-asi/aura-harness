@@ -8,6 +8,7 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        ready: false,
         // A completed item here is a proved one; a test of a closed one clears it.
         proof: (state == TodoState::Completed).then(|| crate::events::TodoProof::Reported {
             pushed: Some(Vec::new()),

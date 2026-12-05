@@ -41,6 +41,7 @@ impl ChatLineCache {
                 meta: place.meta.and_then(meta_text),
                 rows: &laid.lines,
                 copies: &laid.codes,
+                plan_open: laid.plan_open.unwrap_or(false),
             })
         });
         builder.build(sources, theme, &self.codes)
@@ -50,6 +51,12 @@ impl ChatLineCache {
     /// counted from its first row.
     pub(crate) fn copies_of(&self, key: u64) -> &[CodeCopyHit] {
         self.entries.get(&key).map_or(&[], |block| &block.codes)
+    }
+
+    /// Whether block `key` is a plan card laid out open last time, `None`
+    /// when it is no plan card or was not laid out.
+    pub(crate) fn plan_open_of(&self, key: u64) -> Option<bool> {
+        self.entries.get(&key)?.plan_open
     }
 
     /// The block at `row` of the chat as last laid out, how many of its
