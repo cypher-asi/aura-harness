@@ -766,8 +766,8 @@ folder as Carbon icons.
                                ╰──────────────────────────────╯
 ```
 
-The hover cards (this one and the member card below) share one popup
-component (`components::render_popup`, in `aura-ui-widgets`): a rounded
+The hover cards (this one, the member card below and the context card
+above the context ring) share one popup component (`components::render_popup`, in `aura-ui-widgets`): a rounded
 border in `faint` round `surface` with a blank column inside each side.
 The desktop gets the popup's edge characters (`aura_ui::popup::
 PopupEdge`) instead and paints one border 1 px thick (at the default
@@ -1250,20 +1250,26 @@ under a fold arrow, then the timeline, newest first.
   goes without it; the placement switch gives way first.
 - **Context card**: the pointer on the ring opens a card above it,
   right-aligned with it and standing on the row above the footer, over
-  the input box: the CONTEXT panel itself, every line of its body from
-  the panel's own code, so the two never differ. Like the `/` menu it
-  has a `CONTEXT` title, with the panel's meta (`◔ 25% of 200k`) at the
-  right of the top border, and a hint, `click to open`, in its bottom
-  border. It is as wide as the panel's body where the Chat column has
-  room, narrower in a narrow one, and as tall as its lines where the
-  column above the ring has room; past that its lines scroll under the
-  wheel, with a dialog's scrollbar on its right border. With no room for
-  a line there is no card. It stays open while the pointer is on the
-  ring or the card; a press on the card opens the panel, and nothing
-  under it hears the pointer. The menus and modals draw over it.
+  the input box, in the hover cards' popup (the member and channel
+  cards' frame, `components::render_popup`). Its first line is the
+  heading, `CONTEXT` in `text` and the panel's meta (`◔ 25% of 200k`)
+  in `muted`; then, after a blank line, every line of the CONTEXT
+  panel's body from the panel's own code, so the two never differ;
+  then, after a blank line, `Click to open` in `muted`, as the popup
+  has no border title or hint. It is as wide as the panel's body where
+  the Chat column has room, narrower in a narrow one, and as tall as its
+  lines where the column above the ring has room; past that its lines,
+  heading and hint included, scroll under the wheel, with the popup's
+  `┃` thumb in `muted` in the blank column inside its right border
+  (`components::render_popup_scrolled`). With no room for a line there
+  is no card. It stays open while the pointer is on the ring or the
+  card; a press on the card opens the panel, and nothing under it hears
+  the pointer. The menus and modals draw over it.
 
 ```text
-         ┌ CONTEXT ──────────────────────────────── ◔ 25% of 200k ┐
+         ╭────────────────────────────────────────────────────────╮
+         │ CONTEXT  ◔ 25% of 200k                                 │
+         │                                                        │
          │ USED  50.0k of 200k tokens, as the model counted them  │
          │   ██▓██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
          │                                                        │
@@ -1271,7 +1277,9 @@ under a fold arrow, then the timeline, newest first.
          │   █ System prompt      3.0k    1.5%                    │
          │   █ Messages          37.5k   18.7%                    │
          │   ░ Free space         150k   75.0%                    │
-         └─────────────────────────────────────── click to open ┘
+         │                                                        │
+         │ Click to open                                          │
+         ╰────────────────────────────────────────────────────────╯
                                     ● Ready  💻 local  ◔ 25%
 ```
 
@@ -1317,7 +1325,13 @@ under a fold arrow, then the timeline, newest first.
   the body's second row. Scrolled all the way down, then, a large gap
   shows under the last line, and in a short exchange the latest message
   heads the view. `↓ N lines below` counts only the rows of text under
-  the view, never the runway. A conversation shorter than the body
+  the view, never the runway. It sits at the right end of the chat's
+  bottom line, and a list docked under the chat (the to-do drawer, the
+  queue) keeps its header, `+N more` and its buttons on the row under
+  it, never on the line: a front end painting the list at a taller
+  pitch starts it under that row while the label shows, rather than on
+  the stroke, so a clear gap parts the label from the header. A
+  conversation shorter than the body
   starts a gap under its top. The TERMINAL tab keeps no runway: its
   output runs flush from its top down to its prompt, as a shell's
   (`app/runway.rs`). A merge's run output over the chat (a QUEUE merge
@@ -1345,6 +1359,19 @@ under a fold arrow, then the timeline, newest first.
   whole row, Ctrl+T stops the command and Ctrl+C cancels. The stop
   button is the CHAT tab's only. A view over the chat brings the input
   box back for as long as it covers the terminal.
+- **Minimized input**: SWARM and the panels of the programmed agents
+  (the merge runner's, the supervisor's) keep the input box away as the
+  TERMINAL tab does, with no prompt in its place: the chat panel runs
+  down to the footer, and the footer with its status line stays. The
+  desktop slides the box down behind the bottom border and back on the
+  fold motion, as for TERMINAL. On SWARM, Esc goes back to CHAT and the
+  box; a typed character or a paste brings the box back and goes into
+  it; Enter, Backspace and Delete bring it back and leave the draft as
+  it was; the other input keys do nothing, and PageUp/PageDown scroll
+  the tree. SWARM opens minimized every time, as TERMINAL does. A
+  programmed agent's panel takes the keys as any view over the chat;
+  Esc, its close button or another agent on screen brings the box back.
+  A prompt waiting for an answer (a login, a key) keeps the box.
 
 ```text
 │  [u@h aura]$ echo hi                         │
@@ -1659,7 +1686,9 @@ under a fold arrow, then the timeline, newest first.
   as the stop button lights. A click asks for files: the desktop's
   picker, or `Attach file: ` on the input line in a terminal or when the
   picker fails. Login prompts replace the `+`. The terminal
-  has none: its prompt follows its output (see **Terminal**). It grows to
+  has none: its prompt follows its output (see **Terminal**); SWARM and
+  the programmed agents' panels have none either (see **Minimized
+  input**). It grows to
   8 rows, then scrolls: the wheel moves the view and leaves the cursor
   where it is, and a key that moves the cursor brings the view back to
   it. ↑/↓ walk the rows; ↑ on a draft's first row only goes to its start

@@ -91,6 +91,25 @@ pub(super) fn suffix_matches(files: &[String], segments: &[String]) -> Vec<Strin
         .collect()
 }
 
+/// The folders `files` lie in whose paths end with `segments`, whole
+/// segment by whole segment, once each: `ui/x` ends `crates/ui/x`, the
+/// folder of `crates/ui/x/a.rs`.
+pub(super) fn folder_matches(files: &[String], segments: &[String]) -> Vec<String> {
+    let tail = segments.join("/");
+    let (inner, leading) = (format!("/{tail}/"), format!("{tail}/"));
+    let mut folders = Vec::new();
+    for file in files {
+        if file.starts_with(&leading) {
+            folders.push(tail.clone());
+        }
+        let ends = file
+            .match_indices(&inner)
+            .map(|(at, _)| at + inner.len() - 1);
+        folders.extend(ends.map(|end| file[..end].to_string()));
+    }
+    rank(folders)
+}
+
 /// `paths` best first, once each: the fewest segments, as the nearest
 /// the root is likeliest meant, then by name.
 pub(super) fn rank(mut paths: Vec<String>) -> Vec<String> {
@@ -150,6 +169,20 @@ mod tests {
                 "lib.rs",
             ])
         );
+    }
+
+    #[test]
+    fn a_folder_matches_on_whole_segments_wherever_files_lie_in_it() {
+        let files = strings(&[
+            "repos/h/crates/ui/x/src/a.rs",
+            "repos/h/crates/ui/x/b.rs",
+            "ui/x/c.rs",
+            "repos/h/crates/aura-ui/x/d.rs",
+        ]);
+        let found = |path: &str| folder_matches(&files, &link_segments(path).unwrap());
+        assert_eq!(found("ui/x"), strings(&["ui/x", "repos/h/crates/ui/x"]));
+        assert!(found("i/x").is_empty());
+        assert!(found("x/c.rs").is_empty(), "a file is no folder");
     }
 
     #[test]

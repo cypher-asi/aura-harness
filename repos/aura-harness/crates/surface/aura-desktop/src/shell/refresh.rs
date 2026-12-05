@@ -40,10 +40,9 @@ impl Shell {
     /// `rows` cells filling `area`, and keep what the frame shows.
     fn render_front(&mut self, area: Size, cols: u16, rows: u16) {
         let cell = self.metrics.cell;
+        // Ctrl+V, the text menu's Paste and a middle click.
+        self.take_pastes();
         let tab = self.tabs.front_mut();
-        if tab.tui.take_paste_request() {
-            tab.tui.paste_from_clipboard();
-        }
         // The `+`, Alt+A or `/attach`: the system's file picker, on a
         // thread of its own. The terminal asks for a path instead.
         if tab.tui.take_attach_request() {

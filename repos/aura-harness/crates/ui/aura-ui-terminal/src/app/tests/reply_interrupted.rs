@@ -71,3 +71,45 @@ fn an_error_or_notice_mid_reply_never_cuts_it() {
     let contents: Vec<&str> = app.messages().iter().map(Message::content).collect();
     assert_eq!(contents, ["Background command ended"]);
 }
+
+/// The chat as its record has it, loaded again mid-turn, as a cloud
+/// turn's is when Aura reconnects to it.
+fn reloaded() -> UiCommand {
+    UiCommand::LoadConversation(vec![
+        MessageData::new(Role::User, "start"),
+        MessageData::new(Role::Assistant, "An earlier step."),
+    ])
+}
+
+#[test]
+fn a_reply_streaming_on_after_its_chat_was_loaded_again_is_shown() {
+    let (mut app, _rx) = app_with_agents();
+    for command in [
+        UiCommand::StartStreaming,
+        UiCommand::AppendText("Half a re".into()),
+        reloaded(),
+        UiCommand::AppendText("st of the reply.".into()),
+        UiCommand::FinishStreaming,
+    ] {
+        app.process_command(command);
+    }
+    let contents: Vec<&str> = app.messages().iter().map(Message::content).collect();
+    assert_eq!(contents, ["start", "An earlier step.", "st of the reply."]);
+}
+
+#[test]
+fn a_thought_streaming_on_after_its_chat_was_loaded_again_is_shown() {
+    let (mut app, _rx) = app_with_agents();
+    for command in [
+        UiCommand::StartThinking,
+        UiCommand::AppendThinking("weighing ".into()),
+        reloaded(),
+        UiCommand::AppendThinking("the build".into()),
+    ] {
+        app.process_command(command);
+    }
+    let thought = app
+        .running_thought()
+        .map(|thought| thought.text.to_string());
+    assert_eq!(thought.as_deref(), Some("the build"));
+}

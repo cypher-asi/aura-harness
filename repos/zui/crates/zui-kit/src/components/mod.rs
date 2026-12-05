@@ -9,6 +9,7 @@ pub mod list;
 pub mod list_heading;
 pub mod list_row;
 pub mod menu;
+pub mod modal;
 pub mod panel;
 pub mod popup;
 pub mod tabs;
@@ -24,6 +25,7 @@ pub use list::{List, ListMessage, ListProps, ListState};
 pub use list_heading::{ListHeading, ListHeadingMessage, ListHeadingProps, ListHeadingState};
 pub use list_row::{ListRow, ListRowMessage, ListRowProps};
 pub use menu::{Menu, MenuItem, MenuMessage, MenuProps, MenuState};
+pub use modal::{FieldKind, Modal, ModalField, ModalFocus, ModalMessage, ModalProps, ModalState};
 pub use panel::{Panel, PanelMessage, PanelProps, PanelState};
 pub use popup::{Popup, PopupMessage, PopupProps, PopupState};
 pub use tabs::{Tabs, TabsMessage, TabsProps, TabsState};
@@ -50,4 +52,5 @@ pub const RULES: &[fn() -> StyleSheet] = &[
     popup::rules,
     tooltip::rules,
     text_input::rules,
+    modal::rules,
 ];

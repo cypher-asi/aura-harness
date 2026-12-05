@@ -47,6 +47,9 @@ pub(crate) struct InputState {
     pub(crate) attach_draft: Option<AttachDraft>,
     /// Whether Ctrl+V asked for the clipboard before the next frame
     pub(crate) paste_requested: bool,
+    /// Whether a middle click asked for the primary selection before the
+    /// next frame
+    pub(crate) primary_paste_requested: bool,
     /// Where the wheel scrolled the input box's text, if it did
     pub(crate) input_view: Option<InputView>,
     /// How the text menu asks whether the clipboard holds anything

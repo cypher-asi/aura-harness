@@ -118,6 +118,12 @@ fn test_an_entrys_menu_and_the_vaults_menu() {
     drawn_text(&mut app);
     let at = app.list_search_add_cell().expect("the search row's +");
     click_at(&mut app, at);
+    assert_eq!(app.state(), AppState::Form, "a click opens NEW SECRET");
+    assert!(drawn_text(&mut app).contains("NEW SECRET"));
+    app.handle_key(key(KeyCode::Esc));
+    drawn_text(&mut app);
+    use crossterm::event::{MouseButton, MouseEventKind};
+    app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Right), at.0, at.1));
     let vault = [
         MenuItem::VaultAdd,
         MenuItem::VaultAudit,
@@ -130,21 +136,25 @@ fn test_an_entrys_menu_and_the_vaults_menu() {
 }
 
 #[test]
-fn test_adding_a_login_asks_three_times_and_masks_only_the_password() {
+fn test_new_secret_asks_a_logins_username_and_masks_only_its_value() {
     let (mut app, mut rx) = vault_app();
-    app.run_vault_pick(VaultPick::Kind(VaultKind::Login), &MenuTarget::Vault);
-    assert!(app
-        .integration_prompt()
-        .contains("Username and password name"));
-    answer(&mut app, "otoy.main");
-    assert_eq!(app.integration_prompt(), "otoy.main username: ");
-    assert!(!app.integration_input_is_secret());
-    answer(&mut app, "alice");
-    assert_eq!(app.integration_prompt(), "otoy.main value: ");
-    assert!(app.integration_input_is_secret());
+    app.run_vault_item(MenuItem::VaultAdd, MenuTarget::Vault);
+    assert_eq!(app.state(), AppState::Form);
+    // Kind is first: API key, Token, then a login.
+    app.handle_key(key(KeyCode::Right));
+    app.handle_key(key(KeyCode::Right));
+    let drawn = drawn_text(&mut app);
+    assert!(drawn.contains("‹ Username and password ›"), "{drawn}");
+    assert!(drawn.contains("Username"), "a login asks for one:\n{drawn}");
+    app.handle_key(key(KeyCode::Tab));
+    type_keys(&mut app, "Otoy.Main");
+    app.handle_key(key(KeyCode::Tab));
+    type_keys(&mut app, "alice");
+    app.handle_key(key(KeyCode::Tab));
     type_keys(&mut app, "hunter2");
     let drawn = drawn_text(&mut app);
     assert!(!drawn.contains("hunter2"), "the value is masked:\n{drawn}");
+    assert!(drawn.contains("alice"), "the username is not:\n{drawn}");
     app.handle_key(key(KeyCode::Enter));
     let expected = VaultAction::Add {
         name: "otoy.main".to_string(),

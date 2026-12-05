@@ -1,19 +1,17 @@
-//! The VAULT screen's menus: the vault's, on the search row's "+", and an
-//! entry's. They go through the app's one right-click menu
+//! The VAULT screen's menus: the vault's, on a right click on the search
+//! row's "+" (a click opens NEW SECRET), and an entry's. They go through the app's one right-click menu
 //! (`context_menu`), their submenus' entries as [`VaultPick`]s.
 
 use super::VaultAsk;
 use crate::app::context_menu::{ContextMenu, MenuItem, MenuTarget};
 use crate::app::App;
-use crate::events::{VaultAction, VaultCloud, VaultKind};
+use crate::events::{VaultAction, VaultCloud};
 use aura_core_types::Access;
 use ratatui::layout::Position;
 
 /// An entry of a vault submenu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum VaultPick {
-    /// Add an entry of this kind
-    Kind(VaultKind),
     /// Ask for the integrations that may use the entry
     Integrations,
     /// Every agent may use it
@@ -68,6 +66,7 @@ impl App {
             _ => None,
         };
         match (item, name) {
+            (MenuItem::VaultAdd, None) => self.start_new_secret(),
             (MenuItem::VaultAudit, name) => self.send_vault(VaultAction::Audit { name }),
             (MenuItem::VaultRekey, None) => self.ask_vault(VaultAsk::ConfirmRekey),
             (MenuItem::VaultBack, None) => self.close_vault(),
@@ -82,7 +81,6 @@ impl App {
     /// What a vault submenu lists for `item`.
     pub(crate) fn vault_submenu(&self, item: MenuItem) -> Vec<VaultPick> {
         match item {
-            MenuItem::VaultAdd => VaultKind::ALL.into_iter().map(VaultPick::Kind).collect(),
             MenuItem::VaultAccess => [
                 VaultPick::Integrations,
                 VaultPick::AllAgents,
@@ -108,12 +106,7 @@ impl App {
     pub(in crate::app) fn run_vault_pick(&mut self, pick: VaultPick, target: &MenuTarget) {
         let name = match target {
             MenuTarget::VaultEntry(name) => name.clone(),
-            _ => {
-                if let VaultPick::Kind(kind) = pick {
-                    self.ask_vault(VaultAsk::AddName { kind });
-                }
-                return;
-            }
+            _ => return,
         };
         let access = |access| VaultAction::SetAccess {
             name: name.clone(),
@@ -124,7 +117,6 @@ impl App {
             cloud,
         };
         match pick {
-            VaultPick::Kind(_) => {}
             VaultPick::Integrations => self.ask_vault_integrations(name),
             VaultPick::AllAgents => self.act_on_vault(access(Access::AllAgents)),
             VaultPick::NoAgents => self.act_on_vault(access(Access::Only {
@@ -181,7 +173,6 @@ impl App {
         let access = entry.map(|entry| &entry.access);
         let cloud = entry.map(|entry| &entry.cloud);
         let (label, on) = match pick {
-            VaultPick::Kind(kind) => (kind.label().to_string(), false),
             VaultPick::Integrations => {
                 let named = entry.map(|entry| entry.integrations.join(", "));
                 return ("Integrations…".to_string(), mark_text(named));

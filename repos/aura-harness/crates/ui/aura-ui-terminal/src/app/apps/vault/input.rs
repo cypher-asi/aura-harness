@@ -1,5 +1,5 @@
-//! What the VAULT screen asks for in the input: a new entry's name,
-//! username and value, a rotation's, the integrations or host-bound
+//! What the VAULT screen asks for in the input: a rotation's username and
+//! value, the integrations or host-bound
 //! delivery of an entry, the name typed to copy a value, and `y` before
 //! a delete or a rekey. Values are masked as they are typed; they go only
 //! into the [`VaultAction`] sent.
@@ -10,16 +10,6 @@ use crate::events::{VaultAction, VaultCloud, VaultKind};
 /// A question of the VAULT screen, asked in the input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum VaultAsk {
-    /// A new entry's name
-    AddName { kind: VaultKind },
-    /// A new login's username
-    AddUsername { kind: VaultKind, name: String },
-    /// A new entry's value; masked
-    AddSecret {
-        kind: VaultKind,
-        name: String,
-        username: Option<String>,
-    },
     /// A login's new username, before its password
     RotateUsername { name: String },
     /// An entry's new value; masked
@@ -43,11 +33,10 @@ impl VaultAsk {
     /// The input's prompt.
     pub(crate) fn prompt(&self) -> String {
         match self {
-            Self::AddName { kind } => format!("New {} name (a-z 0-9 . _ -): ", kind.label()),
-            Self::AddUsername { name, .. } | Self::RotateUsername { name } => {
+            Self::RotateUsername { name } => {
                 format!("{name} username: ")
             }
-            Self::AddSecret { name, .. } | Self::RotateSecret { name, .. } => {
+            Self::RotateSecret { name, .. } => {
                 format!("{name} value: ")
             }
             Self::Integrations { name } => {
@@ -65,7 +54,7 @@ impl VaultAsk {
 
     /// Whether the input holds a value, drawn masked.
     pub(crate) const fn is_secret(&self) -> bool {
-        matches!(self, Self::AddSecret { .. } | Self::RotateSecret { .. })
+        matches!(self, Self::RotateSecret { .. })
     }
 }
 
@@ -121,25 +110,6 @@ impl App {
     pub(in crate::app) fn submit_vault_input(&mut self, ask: VaultAsk, value: String) {
         let trimmed = value.trim().to_string();
         match ask {
-            VaultAsk::AddName { kind } if !trimmed.is_empty() => {
-                let name = trimmed;
-                self.ask_vault(if kind == VaultKind::Login {
-                    VaultAsk::AddUsername { kind, name }
-                } else {
-                    VaultAsk::AddSecret {
-                        kind,
-                        name,
-                        username: None,
-                    }
-                });
-            }
-            VaultAsk::AddUsername { kind, name } if !trimmed.is_empty() => {
-                self.ask_vault(VaultAsk::AddSecret {
-                    kind,
-                    name,
-                    username: Some(trimmed),
-                });
-            }
             VaultAsk::RotateUsername { name } if !trimmed.is_empty() => {
                 self.ask_vault(VaultAsk::RotateSecret {
                     name,
@@ -154,16 +124,6 @@ impl App {
     fn answer_vault(&mut self, ask: VaultAsk, value: String, trimmed: String) {
         let yes = trimmed.eq_ignore_ascii_case("y");
         let action = match ask {
-            VaultAsk::AddSecret {
-                kind,
-                name,
-                username,
-            } if !value.is_empty() => VaultAction::Add {
-                name,
-                kind,
-                username,
-                secret: value,
-            },
             VaultAsk::RotateSecret { name, username } if !value.is_empty() => VaultAction::Rotate {
                 name,
                 username,

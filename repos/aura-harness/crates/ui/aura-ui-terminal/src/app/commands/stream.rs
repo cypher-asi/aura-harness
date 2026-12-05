@@ -49,7 +49,13 @@ impl App {
         self.messages.iter().rposition(Message::is_streaming)
     }
 
+    /// Stream `text` into the live reply. With none (the chat was loaded
+    /// again mid-reply, as a cloud turn's is from its record), it starts
+    /// one, as a thought starts on its first text: what comes is shown.
     fn cmd_append_text(&mut self, text: &str) {
+        if self.live_reply().is_none() {
+            self.cmd_start_streaming();
+        }
         let before = self.chat.streaming_content.len();
         self.chat.streaming_content.push_str(text);
         let Some(at) = self.live_reply() else {

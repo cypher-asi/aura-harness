@@ -169,7 +169,7 @@ impl App {
             AgentsTab::Bench => self.click_bench_row(column, row),
             AgentsTab::Archive => self.click_archived_row(column, row),
             AgentsTab::Integrations => {
-                self.open_integration_menu_at(column, row);
+                self.open_integration_menu_at(column, row, false);
             }
             AgentsTab::Workflows => self.click_workflow_row(column, row),
         }
@@ -221,7 +221,7 @@ impl App {
             AgentsTab::Projects => self.open_project_menu(column, row),
             AgentsTab::Archive => self.open_archive_menu(column, row),
             AgentsTab::Channels => self.open_channel_menu(column, row),
-            AgentsTab::Integrations => self.open_integration_menu_at(column, row),
+            AgentsTab::Integrations => self.open_integration_menu_at(column, row, true),
             AgentsTab::Roster | AgentsTab::Bench | AgentsTab::Workflows => {
                 self.open_row_menu(Pane::Agents, column, row)
             }

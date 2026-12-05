@@ -16,7 +16,7 @@ fn right_click_on_channel_row(app: &mut App) {
 fn open_edit_form(app: &mut App) {
     right_click_on_channel_row(app);
     app.handle_key(key(KeyCode::Enter));
-    assert_eq!(app.state(), AppState::ChannelForm);
+    assert_eq!(app.state(), AppState::Form);
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn test_edit_channel_opens_the_form_filled_in_on_the_title() {
     assert_eq!(form.text(ChannelField::Slug), "zode");
     assert_eq!(form.text(ChannelField::Title), "Zode release");
     assert_eq!(form.text(ChannelField::Description), "Ship the zode crate");
-    assert_eq!(form.focus(), ChannelField::Title);
+    assert_eq!(form_focus(&app), Some(ChannelField::Title));
     assert_eq!(form_project(&app), Some("p2".to_string()));
     let text = drawn_text(&mut app);
     assert!(text.contains(" EDIT #zode "), "{text}");
@@ -112,8 +112,9 @@ fn test_the_edit_form_submits_update_channel_with_the_new_project() {
 fn test_choosing_none_in_the_edit_form_clears_the_project() {
     let (mut app, mut rx) = app_with_projects_channel();
     open_edit_form(&mut app);
-    app.handle_key(key(KeyCode::BackTab));
-    app.handle_key(key(KeyCode::BackTab));
+    // From the title, past the description to the project.
+    app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Tab));
     app.handle_key(key(KeyCode::Right));
     assert!(new_project(&app), "after the last project is New project");
     app.handle_key(key(KeyCode::Right));

@@ -28,8 +28,9 @@
 //! 5. **Decide once.** It asks the node whether the turn's run is still
 //!    there. Gone: the turn ended while no app watched, done when the
 //!    record has its reply and cut short otherwise. There: it attaches,
-//!    the socket replays what the run sent, then the chat is shown from
-//!    the record and the turn streams live ([`RemoteEvent::CaughtUp`]).
+//!    the socket replays what the run sent, then (at the node's marker,
+//!    or once the replay goes quiet) the chat is shown from the record
+//!    and the turn streams live ([`RemoteEvent::CaughtUp`]).
 //! 6. **Settle.** When the turn ends, its record, session and runs are
 //!    copied, its mark goes and the stream ends. The app then settles
 //!    what the turn was asked and starts the agent's queued work; a turn

@@ -23,6 +23,7 @@ pub(crate) mod tests;
 
 use super::super::{contains, App, NotificationType};
 use crate::app::context_menu::{MenuItem, MenuTarget, RowMenu};
+use crate::app::form_modal::{FormKind, NameForm, NameTarget};
 use crate::app::list_search::{shown_indices, shown_position, SearchList};
 use crate::app::wheel_views::WheelList;
 use crate::events::{UiEvent, WorkflowRequest, WorkflowSummary, WorkflowView};
@@ -251,8 +252,8 @@ impl App {
         self.shown_workflows().get(at).copied()
     }
 
-    /// A click highlights the row and opens its workflow, or makes one on
-    /// the search row's "+".
+    /// A click highlights the row and opens its workflow, or asks for a
+    /// new one's name (NEW WORKFLOW) on the search row's "+".
     pub(in crate::app) fn click_workflow_row(&mut self, column: u16, row: u16) {
         let Some(index) = self.workflow_row_at(column, row) else {
             return;
@@ -263,7 +264,10 @@ impl App {
                 let id = row.id.clone();
                 self.open_workflow(&id);
             }
-            None => self.ask_workflow_name(None),
+            None => {
+                let form = NameForm::new(NameTarget::Workflow);
+                self.open_form_dialog(FormKind::Name(form));
+            }
         }
     }
 
@@ -300,7 +304,7 @@ impl App {
         };
         match item {
             MenuItem::Open => self.open_workflow(id),
-            MenuItem::Rename => self.ask_workflow_name(Some(&row)),
+            MenuItem::Rename => self.ask_workflow_name(&row),
             MenuItem::Delete => self.ask_delete_workflow(&row),
             _ => {
                 if let Some(request) = workflow_id(id).and_then(request) {

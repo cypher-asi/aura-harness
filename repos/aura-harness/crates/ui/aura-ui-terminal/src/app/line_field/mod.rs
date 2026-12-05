@@ -1,6 +1,6 @@
 //! The single-line fields on the shared line editor, named and placed
 //! for the pointer and the text menu: a list's search row, the heading
-//! of a group being renamed, and the channel form's text fields.
+//! of a group being renamed, and the text fields of a dialog.
 //!
 //! Each renderer records where it drew its field's text this frame
 //! ([`FieldCells`]): the first column, the row, the columns it has and
@@ -14,7 +14,6 @@
 
 mod pointer;
 
-use super::channel_form::ChannelField;
 use super::line_select::drag::{LineDrag, LineParts};
 use super::line_select::{replace, selected, LineSelection};
 use super::list_search::SearchList;
@@ -28,8 +27,8 @@ pub(crate) enum FieldId {
     Search(SearchList),
     /// The heading of the channel group being renamed
     GroupRename,
-    /// A text field of the channel form
-    ChannelForm(ChannelField),
+    /// A text field of the open dialog (`form_modal`), by its row
+    Form(usize),
 }
 
 /// Where a field's text was drawn this frame.
@@ -138,7 +137,7 @@ impl App {
                 })
             }
             FieldId::GroupRename => self.group_rename_parts(),
-            FieldId::ChannelForm(field) => self.channel_form.as_mut()?.line_parts(field),
+            FieldId::Form(field) => self.form_line_parts(field),
         }
     }
 
@@ -150,11 +149,7 @@ impl App {
                 self.searches.focused = Some(list);
             }
             FieldId::GroupRename => self.leave_list_search(),
-            FieldId::ChannelForm(field) => {
-                if let Some(form) = self.channel_form.as_mut() {
-                    form.set_focus(field);
-                }
-            }
+            FieldId::Form(field) => self.focus_form_field(field),
         }
         self.clear_selection();
         // Ctrl+C copies what was selected last.
@@ -165,9 +160,8 @@ impl App {
     /// The field the keys go to, if one does: the group being renamed,
     /// the channel form's field while it is the modal, else a search.
     pub(crate) fn focused_field(&self) -> Option<FieldId> {
-        if self.modal() == Some(super::ModalKind::Dialog(super::Dialog::ChannelForm)) {
-            let focus = self.channel_form.as_ref()?.focus();
-            return focus.text_index().map(|_| FieldId::ChannelForm(focus));
+        if self.modal() == Some(super::ModalKind::Dialog(super::Dialog::Form)) {
+            return self.focused_form_field().map(FieldId::Form);
         }
         if self.modal().is_some() {
             return None;
@@ -181,8 +175,10 @@ impl App {
 
     /// `id`'s text changed: a search filters its list again.
     pub(crate) fn field_changed(&mut self, id: FieldId) {
-        if let FieldId::Search(list) = id {
-            self.list_search_changed(list);
+        match id {
+            FieldId::Search(list) => self.list_search_changed(list),
+            FieldId::Form(field) => self.form_field_edited(field),
+            FieldId::GroupRename => {}
         }
         self.ticks.redraw = true;
     }

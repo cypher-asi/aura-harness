@@ -32,7 +32,7 @@ use super::outbound::map_outbound;
 use super::turn::{connect_run, NodeSocket, RemoteEvent};
 use super::turn_input::input_frame;
 use super::{CloudHub, MIRROR_EVERY, TURN_TIMEOUT};
-use replay::Showing;
+use replay::{CaughtUpBy, Showing};
 
 mod replay;
 
@@ -42,6 +42,8 @@ const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LONGEST_RETRY: Duration = Duration::from_secs(30);
 /// How long a node may go unanswering before the turn counts as lost.
 const GIVE_UP_AFTER: Duration = Duration::from_secs(15 * 60);
+/// Failed tries at attaching to a run before its chat is told.
+const WARN_AFTER: u32 = 2;
 /// Entries read at a time looking for a turn's reply.
 const SCAN_BATCH: usize = 500;
 
@@ -63,8 +65,8 @@ pub(super) enum Shown {
     Live,
     /// How it ends and its title, and [`RemoteEvent::Copied`] as its
     /// entries come in: an attached socket replays what may have been
-    /// shown already. Live from the end of its replay, for a node that
-    /// marks it ([`replay`]).
+    /// shown already. Live from the end of its replay, at the node's
+    /// marker or once the replay goes quiet ([`replay`]).
     Quiet,
 }
 
@@ -73,6 +75,20 @@ enum Relayed {
     Ended(StreamEnd),
     /// It closed or broke first; the run may well go on.
     Dropped(CloudError),
+}
+
+/// One try at attaching to a run.
+enum Attempt {
+    Attached(Box<NodeSocket>),
+    /// The run is gone: its turn ended as this says.
+    Gone(StreamEnd),
+    /// The node didn't answer or refused the socket; the run may go on.
+    Failed(CloudError),
+}
+
+/// What a turn's chat says while its stream can't be attached to.
+fn attach_warning(err: &CloudError) -> String {
+    format!("Could not attach to the turn's stream on its cloud machine yet ({err}); trying again.")
 }
 
 /// A chat run on a node carrying `agent`'s marked turn.
@@ -170,27 +186,18 @@ impl RunWatch<'_> {
         deadline: Instant,
     ) -> Result<NodeSocket, StreamEnd> {
         let mut wait = FIRST_RETRY;
+        let mut attempt = 0;
         let give_up = Instant::now() + GIVE_UP_AFTER;
         loop {
             if cancel.is_cancelled() {
                 // No socket to say it on.
                 return Err(self.stop_or_keep(self.stopped()).await);
             }
-            match self.node.run_alive(self.run_id).await {
-                Ok(false) => return Err(self.ended_unseen(tx).await),
-                Ok(true) => match connect_run(self.node, self.run_id).await {
-                    Ok(socket) => {
-                        let status = RemoteEvent::Status(super::turn::WORKING.into());
-                        let _ = tx.send(status).await;
-                        return Ok(socket);
-                    }
-                    Err(err) => {
-                        tracing::debug!(run = self.run_id, error = %err, "could not attach to a cloud run");
-                    }
-                },
-                Err(err) => {
-                    tracing::debug!(run = self.run_id, error = %err, "could not ask after a cloud run");
-                }
+            attempt += 1;
+            match self.attach_once(tx).await {
+                Attempt::Attached(socket) => return Ok(*socket),
+                Attempt::Gone(end) => return Err(end),
+                Attempt::Failed(err) => self.attach_failed(tx, attempt, wait, &err).await,
             }
             let next = Instant::now() + wait;
             if next >= deadline {
@@ -206,6 +213,39 @@ impl RunWatch<'_> {
                 () = tokio::time::sleep_until(next) => {}
             }
             wait = (wait * 2).min(LONGEST_RETRY);
+        }
+    }
+
+    /// One try at attaching to the run.
+    async fn attach_once(&self, tx: &mpsc::Sender<RemoteEvent>) -> Attempt {
+        match self.node.run_alive(self.run_id).await {
+            Ok(false) => Attempt::Gone(self.ended_unseen(tx).await),
+            Ok(true) => match connect_run(self.node, self.run_id).await {
+                Ok(socket) => {
+                    let status = RemoteEvent::Status(super::turn::WORKING.into());
+                    let _ = tx.send(status).await;
+                    Attempt::Attached(Box::new(socket))
+                }
+                Err(err) => Attempt::Failed(err),
+            },
+            Err(err) => Attempt::Failed(err),
+        }
+    }
+
+    /// Note that try `attempt` at attaching failed as `err` says, tried
+    /// again after `wait`. The chat hears of it once, when it fails
+    /// [`WARN_AFTER`] times running: a turn that only shows its working
+    /// line meanwhile would look silent.
+    async fn attach_failed(
+        &self,
+        tx: &mpsc::Sender<RemoteEvent>,
+        attempt: u32,
+        wait: Duration,
+        err: &CloudError,
+    ) {
+        tracing::info!(agent = %self.agent, run = self.run_id, attempt, retry_in = ?wait, error = %err, "could not attach to a cloud turn's stream yet");
+        if attempt == WARN_AFTER {
+            let _ = tx.send(RemoteEvent::Warning(attach_warning(err))).await;
         }
     }
 
@@ -273,6 +313,11 @@ impl RunWatch<'_> {
         let mut showing = Showing::new(shown);
         let mut mirror = tokio::time::interval(MIRROR_EVERY);
         mirror.tick().await;
+        // From a node that never marks the end of its replay, the replay
+        // is over once the socket goes quiet, or has had its time.
+        let opened = Instant::now();
+        let settle = tokio::time::sleep_until(replay::settles_at(opened, opened));
+        tokio::pin!(settle);
         loop {
             tokio::select! {
                 () = cancel.cancelled() => {
@@ -286,21 +331,44 @@ impl RunWatch<'_> {
                         return Relayed::Ended(StreamEnd::Left);
                     }
                 }
+                () = &mut settle, if showing.shown() == Shown::Quiet => {
+                    if let Some(end) = self.catch_up(&mut showing, CaughtUpBy::Quiet, tx).await {
+                        return Relayed::Ended(end);
+                    }
+                }
                 Some(text) = input.recv() => {
                     // Text a failed write loses is missing from the
                     // conversation the turn's end copies.
                     let _ = sink.send(input_frame(text)).await;
                 }
-                frame = stream.next() => match frame {
-                    None => return Relayed::Dropped(self.closed()),
-                    Some(Err(err)) => return Relayed::Dropped(CloudError::Transport { endpoint: self.node.base().to_string(), message: err.to_string() }),
-                    Some(Ok(frame)) => {
-                        if let Some(end) = self.take_frame(frame, &mut showing, tx).await {
-                            return Relayed::Ended(end);
-                        }
+                frame = stream.next() => {
+                    settle.as_mut().reset(replay::settles_at(opened, Instant::now()));
+                    if let Some(relayed) = self.on_frame(frame, &mut showing, tx).await {
+                        return relayed;
                     }
-                },
+                }
             }
+        }
+    }
+
+    /// What the socket's next `frame` makes of the relay: `Some` once the
+    /// socket dropped or the turn is over.
+    async fn on_frame(
+        &self,
+        frame: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+        showing: &mut Showing,
+        tx: &mpsc::Sender<RemoteEvent>,
+    ) -> Option<Relayed> {
+        match frame {
+            None => Some(Relayed::Dropped(self.closed())),
+            Some(Err(err)) => Some(Relayed::Dropped(CloudError::Transport {
+                endpoint: self.node.base().to_string(),
+                message: err.to_string(),
+            })),
+            Some(Ok(frame)) => self
+                .take_frame(frame, showing, tx)
+                .await
+                .map(Relayed::Ended),
         }
     }
 
@@ -318,7 +386,7 @@ impl RunWatch<'_> {
         };
         let message = serde_json::from_str::<OutboundMessage>(&text).ok()?;
         if replay::ends_replay(&message) {
-            return self.catch_up(showing, tx).await;
+            return self.catch_up(showing, CaughtUpBy::Marker, tx).await;
         }
         match map_outbound(message)? {
             RemoteEvent::Failed(err) => Some(StreamEnd::Seen(Err(CloudError::Node {
@@ -345,12 +413,13 @@ impl RunWatch<'_> {
         }
     }
 
-    /// The socket replayed what the run sent before: copy the record, show
-    /// the chat from it, then the step under way, and the rest live. A
-    /// socket live already has nothing to catch up on.
+    /// The socket replayed what the run sent before, as `by` tells: copy
+    /// the record, show the chat from it, then the step under way, and
+    /// the rest live. A socket live already has nothing to catch up on.
     async fn catch_up(
         &self,
         showing: &mut Showing,
+        by: CaughtUpBy,
         tx: &mpsc::Sender<RemoteEvent>,
     ) -> Option<StreamEnd> {
         if showing.shown() == Shown::Live {
@@ -361,7 +430,7 @@ impl RunWatch<'_> {
             return Some(StreamEnd::Left);
         }
         let under_way = showing.go_live();
-        tracing::info!(agent = %self.agent, run = self.run_id, replayed = under_way.len(), "caught up on a cloud turn; following it live");
+        tracing::info!(agent = %self.agent, run = self.run_id, replayed = under_way.len(), by = by.as_str(), "caught up on a cloud turn; following it live");
         for event in std::iter::once(RemoteEvent::CaughtUp).chain(under_way) {
             if tx.send(event).await.is_err() {
                 return Some(StreamEnd::Left);

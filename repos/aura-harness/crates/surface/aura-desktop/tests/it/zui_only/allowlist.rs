@@ -16,8 +16,6 @@ pub const LEFT: &[(&str, u8)] = &[
     ("crates/surface/aura-desktop/src/chat/input.rs", 10),
     ("crates/surface/aura-desktop/src/chat/paint/marks.rs", 10),
     ("crates/surface/aura-desktop/src/chat/select/light.rs", 10),
-    ("crates/surface/aura-desktop/src/chrome/quads.rs", 4),
-    ("crates/surface/aura-desktop/src/chrome/tabs/draw.rs", 4),
     ("crates/surface/aura-desktop/src/context.rs", 9),
     ("crates/surface/aura-desktop/src/paint/bands.rs", 7),
     ("crates/surface/aura-desktop/src/paint/bands/pinned.rs", 7),
@@ -81,10 +79,6 @@ pub const LEFT: &[(&str, u8)] = &[
     ("crates/ui/aura-ui-terminal/src/renderer/chrome/mod.rs", 4),
     (
         "crates/ui/aura-ui-terminal/src/renderer/context_indicator.rs",
-        9,
-    ),
-    (
-        "crates/ui/aura-ui-terminal/src/renderer/context_popup.rs",
         9,
     ),
     ("crates/ui/aura-ui-terminal/src/renderer/detail/mod.rs", 7),

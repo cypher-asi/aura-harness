@@ -14,10 +14,11 @@
 //! └────────────────────────────────────────────────────────┘
 //! ```
 //!
-//! The card the pointer on the ring opens (`context_popup`) shows the
-//! same: its title, meta and lines come from [`TITLE`], [`meta`] and
-//! [`lines`] here, laid out [`body_width`] wide where the Chat column has
-//! room, so the two cannot drift apart.
+//! The card the pointer on the ring opens (`context_popup`), in the
+//! hover cards' popup, shows the same: its heading is [`TITLE`] and
+//! [`meta`], and its lines under it come from [`lines`] here, laid out
+//! [`body_width`] wide where the Chat column has room, so the two cannot
+//! drift apart.
 //!
 //! Each part has its own glyph and colour, no two parts both, the same
 //! in the bar and its row; free space is `░` in `faint`. Parts with no

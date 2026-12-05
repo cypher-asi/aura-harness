@@ -183,9 +183,10 @@ fn a_channel_form_field_selects_and_its_menu_works_over_the_form() {
     at(&mut app, DOWN, (x + 3, y));
     at(&mut app, DRAG, (x + 7, y));
     at(&mut app, UP, (x + 7, y));
-    let form = app.channel_form().expect("the form stays open");
     let slug = crate::app::channel_form::ChannelField::Slug;
-    assert_eq!(form.focus(), slug, "the press focused the slug");
+    let focus = super::channel_form::form_focus(&app);
+    assert_eq!(focus, Some(slug), "the press focused the slug");
+    let form = app.channel_form().expect("the form stays open");
     assert_eq!(form.selection(slug), Some(3..7));
     at(&mut app, RIGHT, (x + 4, y));
     assert!(app.context_menu().is_some(), "the text menu over the form");

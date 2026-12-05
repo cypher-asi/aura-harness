@@ -1,23 +1,32 @@
-//! The folder browser for a new project, dropped folders, and a project's
+//! NEW PROJECT and the folder browser, dropped folders, and a project's
 //! details.
 
 use crate::app::folder_picker::FolderPicker;
+use crate::app::form_modal::{FormKind, ProjectForm};
 use crate::app::{App, Dialog, NotificationType};
 use crate::events::{ProjectSummary, UiEvent};
 use std::path::PathBuf;
 
 impl App {
-    /// Ask for a folder, then open it as a project named after it.
-    /// Browsing starts in the launch directory.
+    /// Ask for a new project's folder in NEW PROJECT, as the projects
+    /// list's `+` does. It starts at the launch directory.
     pub(in crate::app) fn prompt_new_project(&mut self) {
+        let form = ProjectForm::new(&launch_folder());
+        self.open_form_dialog(FormKind::Project(form));
+    }
+
+    /// Open the folder browser on its own, as Ctrl+N does; the folder
+    /// picked opens as a project named after it.
+    pub(in crate::app) fn browse_new_project(&mut self) {
         if self.start_folder_picker() {
             self.open_dialog(Dialog::FolderPicker);
         }
     }
 
-    /// Ask for a folder for the channel form's "New project", over the
-    /// form, which stays open underneath.
-    pub(in crate::app) fn browse_folder_for_channel(&mut self) {
+    /// Ask for a folder for the open dialog (NEW PROJECT's "Browse
+    /// folders…", the channel form's "New project"), over it: the dialog
+    /// stays open underneath.
+    pub(in crate::app) fn browse_folder_for_form(&mut self) {
         if self.start_folder_picker() {
             self.replace_dialog(Dialog::FolderPicker);
         }
@@ -26,11 +35,7 @@ impl App {
     /// Open the folder browser at the launch directory. Returns whether
     /// it opened. The caller decides which dialog it stands in.
     fn start_folder_picker(&mut self) -> bool {
-        let start = std::env::current_dir()
-            .ok()
-            .or_else(dirs::home_dir)
-            .unwrap_or_else(|| PathBuf::from("/"));
-        match FolderPicker::open(start) {
+        match FolderPicker::open(launch_folder()) {
             Ok(picker) => {
                 self.project_list.folder_picker = Some(picker);
                 true
@@ -45,36 +50,35 @@ impl App {
         }
     }
 
-    /// Open the folder browser for a new project, as Ctrl+N does.
+    /// Open the folder browser for a new project, as the desktop's "Open
+    /// folder" does.
     pub fn ask_for_project_folder(&mut self) {
-        self.prompt_new_project();
+        self.browse_new_project();
     }
 
     /// Close the folder browser and open the folder as a project. Opened
-    /// from the channel form, the form comes back and the screen stays
-    /// where it is; the form selects the project once it is listed.
+    /// from a dialog, the dialog comes back with the folder and the
+    /// screen stays where it is.
     pub(in crate::app) fn choose_project_folder(&mut self, folder: PathBuf) {
-        let for_channel = self.channel_form.is_some();
+        let for_form = self.form.is_some();
         self.close_dialog();
-        if for_channel {
-            self.return_to_channel_form_with_folder(folder);
+        if for_form {
+            self.return_to_form_with_folder(folder);
             return;
         }
-        if let Some(tx) = &self.link.event_tx {
-            let _ = tx.try_send(UiEvent::CreateProject {
-                folder,
-                switch: true,
-            });
-        }
+        self.try_send_event(UiEvent::CreateProject {
+            folder,
+            switch: true,
+        });
     }
 
-    /// Close the folder browser without creating a project. Opened from
-    /// the channel form, the form comes back and no notice is shown.
+    /// Close the folder browser without creating a project. Opened from a
+    /// dialog, the dialog comes back and no notice is shown.
     pub(in crate::app) fn cancel_folder_picker(&mut self) {
-        let for_channel = self.channel_form.is_some();
+        let for_form = self.form.is_some();
         self.close_dialog();
-        if for_channel {
-            self.return_to_channel_form();
+        if for_form {
+            self.return_to_form();
             return;
         }
         self.notifications
@@ -180,4 +184,12 @@ impl App {
             }
         }
     }
+}
+
+/// The folder the app was launched in, else the home folder.
+fn launch_folder() -> PathBuf {
+    std::env::current_dir()
+        .ok()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }

@@ -185,11 +185,12 @@ fn each_menu_item_sends_its_action_for_its_workflow() {
 }
 
 #[test]
-fn create_and_rename_ask_for_a_name_on_the_input_line() {
+fn create_asks_for_a_name_in_new_workflow_and_rename_on_the_input_line() {
     let (mut app, mut rx) = workflows_app();
     click(&mut app, 2);
-    assert_eq!(app.chat_state, AppState::WorkflowInput);
-    assert_eq!(app.workflow_prompt(), "New workflow name: ");
+    assert_eq!(app.state(), AppState::Form);
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(sent(&mut rx), None, "a name is required");
     type_text(&mut app, "lint");
     app.handle_key(key(KeyCode::Enter));
     let create = WorkflowRequest::Create {
@@ -262,7 +263,8 @@ fn a_click_on_new_workflow_asks_for_a_name() {
     let (mut app, _rx) = workflows_app();
     click(&mut app, 2);
     assert_eq!(app.selected_workflow(), 2, "+ New workflow");
-    assert_eq!(app.chat_state, AppState::WorkflowInput);
+    assert_eq!(app.state(), AppState::Form, "in NEW WORKFLOW");
+    app.handle_key(key(KeyCode::Esc));
     assert!(
         !app.open_row_menu(Pane::Agents, NEW_ROW.x + 1, NEW_ROW.y),
         "it has no menu"

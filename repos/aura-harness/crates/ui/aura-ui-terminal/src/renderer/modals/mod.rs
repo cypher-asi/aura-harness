@@ -10,9 +10,9 @@
 //! modal's status line instead.
 
 mod approval;
-mod channel_form;
 mod context;
 mod folder_picker;
+mod form;
 mod help;
 mod image;
 mod merge_entry;
@@ -21,7 +21,7 @@ mod plan;
 mod power;
 mod project_info;
 
-pub(super) use channel_form::placement_name;
+pub(super) use crate::app::channel_form::placement_name;
 pub(super) use context::{
     body_width as context_body_width, lines as context_lines, meta as context_meta,
     TITLE as CONTEXT_TITLE,
@@ -53,7 +53,7 @@ pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme
         }
         Some(ModalKind::Dialog(Dialog::FolderPicker)) => folder_picker::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::ProjectInfo)) => project_info::render(frame, app, theme),
-        Some(ModalKind::Dialog(Dialog::ChannelForm)) => channel_form::render(frame, app, theme),
+        Some(ModalKind::Dialog(Dialog::Form)) => form::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::Context)) => Some(context::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::MergeEntry)) => Some(merge_entry::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::Plan)) => Some(plan::render(frame, app, theme)),

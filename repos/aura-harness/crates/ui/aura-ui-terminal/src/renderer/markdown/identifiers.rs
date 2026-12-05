@@ -5,7 +5,8 @@
 //! Detection is by shape alone and leans to leaving text as prose: a
 //! token that could be an ordinary word (`and/or`, `e.g.`, `v1.2.3`,
 //! `example.com`, `1234567`) stays prose. Agent codes are not found here;
-//! they need the app's list of agents (`app::agent_links`).
+//! they need the app's list of agents (`app::agent_links`). GitHub's
+//! `owner/repo#12` and `github.com/...` are found too (`repo_refs`).
 
 use std::ops::Range;
 
@@ -56,7 +57,11 @@ fn tokens(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
 /// Whether `token`, its punctuation trimmed, is an identifier.
 fn is_identifier(token: &str) -> bool {
     !token.is_empty()
-        && (is_queue_id(token) || is_pr_number(token) || is_commit_hash(token) || is_path(token))
+        && (is_queue_id(token)
+            || is_pr_number(token)
+            || is_commit_hash(token)
+            || is_path(token)
+            || super::repo_refs::is_github_ref(token))
 }
 
 /// `q1061`: a lowercase `q` and two or more digits.
@@ -120,7 +125,7 @@ pub(crate) fn file_path(token: &str) -> Option<(&str, Option<usize>)> {
 }
 
 /// A file path or branch name, with an optional `:line[:col]` after it.
-fn is_path(token: &str) -> bool {
+pub(super) fn is_path(token: &str) -> bool {
     let (path, position) = token.split_once(':').unwrap_or((token, ""));
     let position_ok = position.is_empty()
         || (position.split(':').all(all_digits) && position.split(':').count() <= 2);
@@ -197,6 +202,6 @@ fn is_dotfile(name: &str) -> bool {
     })
 }
 
-fn all_digits(text: &str) -> bool {
+pub(super) fn all_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }

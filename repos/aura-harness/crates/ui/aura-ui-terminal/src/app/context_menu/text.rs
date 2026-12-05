@@ -16,7 +16,8 @@
 //!   acting on that field.
 //! - In the chat: Copy, of what was selected when the menu opened. The
 //!   selection is kept in the menu's target because every key drops the
-//!   screen's selection before the menu sees it.
+//!   screen's selection before the menu sees it. On the TERMINAL tab,
+//!   Paste too, into its prompt (`app/paste_routes.rs`).
 //!
 //! A right click on a web link in the chat still copies the link, and on
 //! a row of a list opens the row's own menu; the text menu is what a
@@ -86,6 +87,14 @@ impl App {
                     (MenuItem::SelectAll, !all),
                 ]
             }
+            // The TERMINAL tab pastes into its prompt from anywhere in it.
+            TextTarget::Chat(copy) if self.terminal_pane() => {
+                let pasteable = self.peek_clipboard() != crate::clipboard::Peek::Empty;
+                vec![
+                    (MenuItem::Copy, copy.is_some()),
+                    (MenuItem::Paste, pasteable),
+                ]
+            }
             TextTarget::Chat(copy) => vec![(MenuItem::Copy, copy.is_some())],
         };
         let disabled = (offers.iter())
@@ -124,7 +133,7 @@ impl App {
             (TextTarget::Input, MenuItem::Copy) => {
                 self.copy_input_selection();
             }
-            (TextTarget::Input, MenuItem::Paste) => self.request_paste(),
+            (TextTarget::Input | TextTarget::Chat(_), MenuItem::Paste) => self.request_paste(),
             (TextTarget::Input, MenuItem::SelectAll) => self.select_all_input(),
             (TextTarget::Chat(Some(ChatCopy::Grid(selection))), MenuItem::Copy) => {
                 self.select.selection = Some(selection);
@@ -160,21 +169,21 @@ impl App {
         }
     }
 
-    /// Whether the open menu is a text menu on a field of the channel
-    /// form, which is a modal: that menu takes keys and the pointer
-    /// before the form does.
+    /// Whether the open menu is a text menu on a field of a dialog
+    /// (`form_modal`), which is a modal: that menu takes keys and the
+    /// pointer before the dialog does.
     pub(crate) fn menu_over_form(&self) -> bool {
         matches!(
             self.context_menu.as_ref().map(|menu| &menu.target),
             Some(MenuTarget::Text(TextTarget::Field(
-                crate::app::FieldId::ChannelForm(_)
+                crate::app::FieldId::Form(_)
             )))
-        ) && self.channel_form.is_some()
+        ) && self.form.is_some()
     }
 
     /// Whether a menu may be open: any while the chat is idle or busy,
     /// the input's text menu while a prompt's answer is typed there, and
-    /// a channel form field's while the form is open.
+    /// a dialog field's while the dialog is open.
     pub(crate) fn context_menu_allowed(&self) -> bool {
         if self.menu_over_form() {
             return true;

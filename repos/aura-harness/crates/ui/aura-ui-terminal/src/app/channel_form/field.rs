@@ -47,23 +47,19 @@ impl ChannelField {
         }
     }
 
-    pub(super) const fn next(self) -> Self {
+    /// Its row in the form, top to bottom.
+    pub(crate) const fn index(self) -> usize {
         match self {
-            Self::Slug => Self::Title,
-            Self::Title => Self::Description,
-            Self::Description => Self::Project,
-            Self::Project => Self::Placement,
-            Self::Placement => Self::Slug,
+            Self::Slug => 0,
+            Self::Title => 1,
+            Self::Description => 2,
+            Self::Project => 3,
+            Self::Placement => 4,
         }
     }
 
-    pub(super) const fn previous(self) -> Self {
-        match self {
-            Self::Slug => Self::Placement,
-            Self::Title => Self::Slug,
-            Self::Description => Self::Title,
-            Self::Project => Self::Description,
-            Self::Placement => Self::Project,
-        }
+    /// The field on row `index`.
+    pub(crate) fn from_index(index: usize) -> Option<Self> {
+        Self::ALL.get(index).copied()
     }
 }

@@ -1548,6 +1548,8 @@ dependencies = [
  "tracing",
  "unicode-width 0.2.0",
  "workspace-hack",
+ "zui",
+ "zui-kit",
 ]
 
 [[package]]

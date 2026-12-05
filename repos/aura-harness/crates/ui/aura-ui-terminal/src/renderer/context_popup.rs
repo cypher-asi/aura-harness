@@ -1,49 +1,44 @@
 //! The card of what fills the context, above the ring at the right end
-//! of the footer while the pointer is on the ring or the card: the
-//! CONTEXT panel itself, its meta and every line of its body, from the
-//! panel's own functions (`modals::context_lines`), so the two show the
-//! same. A click on the ring or the card opens the panel. A front end
-//! that draws the ring itself still gets this card in the grid, as a
-//! popup, and paints it as it paints the menus.
+//! of the footer while the pointer is on the ring or the card, in the
+//! hover card frame (`hover_card`) the member and channel cards use: a
+//! heading, `CONTEXT` and the panel's meta, then every line of the
+//! CONTEXT panel's body, from the panel's own functions
+//! (`modals::context_lines`), so the two show the same, then a muted
+//! `Click to open`. A click on the ring or the card opens the panel. A
+//! front end that draws the ring itself still gets this card in the grid,
+//! as a popup, and paints it as it paints the other hover cards.
 //!
 //! ```text
-//!           ┌ CONTEXT ─────────────────────── ◔ 25% of 200k ┐
+//!           ╭───────────────────────────────────────────────╮
+//!           │ CONTEXT  ◔ 25% of 200k                        │
+//!           │                                               │
 //!           │ USED  50.0k of 200k tokens, as the model cou… ┃
 //!           │   ███▓▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░  ┃
 //!           │                                               │
 //!           │ PARTS  measured from their text; messages are │
 //!           │   █ System prompt      3.0k   1.5%            │
-//!           └─────────────────────────────── click to open ┘
+//!           ╰───────────────────────────────────────────────╯
 //!                                    ● Ready  💻 local  ◔ 25%
 //! ```
 //!
 //! It is as wide as the panel's body where the Chat column has room, and
 //! as tall as its lines where the column above the ring has room; past
-//! that the lines scroll under the wheel, with a scrollbar on the right
-//! border. Without room for a line there is no card.
+//! that the lines scroll under the wheel, with the popup's thumb inside
+//! its right border. Without room for a line there is no card.
 
+use super::hover_card::{self, FRAME_COLUMNS, FRAME_ROWS, MIN_WIDTH};
 use super::modals::{context_body_width, context_lines, context_meta, CONTEXT_TITLE};
 use crate::app::HoverTarget;
-use crate::components::popup_block;
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{
-        Clear, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget,
-    },
     Frame,
 };
 
-/// Fewest columns the card is drawn in.
-const MIN_WIDTH: u16 = 24;
-/// Columns the borders and the blank column inside each take.
-const FRAME_COLUMNS: u16 = 4;
-/// Rows the borders take.
-const FRAME_ROWS: u16 = 2;
-/// The hint in the bottom border.
-const HINT: &str = "click to open";
+/// The card's last line: what a press on it does.
+pub(super) const HINT: &str = "Click to open";
 
 /// Draw the card over the bottom of the Chat column, above the ring and
 /// within the columns of `chat`, the column's body, while the pointer is
@@ -59,40 +54,53 @@ pub(super) fn render(
         return None;
     }
     let ring = app.context_ring_area()?;
-    let want = u16::try_from(context_body_width(frame.area(), theme))
-        .unwrap_or(u16::MAX)
-        .saturating_add(FRAME_COLUMNS);
-    let (x, width) = card_columns(chat, ring, want)?;
-    let usage = app.context_usage();
-    let body = usize::from(width - FRAME_COLUMNS);
-    let lines = context_lines(app, usage.as_ref(), body, theme);
+    let want = context_body_width(frame.area(), theme).saturating_add(FRAME_COLUMNS);
+    let (x, width) = card_columns(chat, ring, u16::try_from(want).unwrap_or(u16::MAX))?;
+    let lines = card_lines(app, usize::from(width) - FRAME_COLUMNS, theme);
     let area = card_rows(chat, ring, lines.len()).map(|(y, height)| Rect {
         x,
         y,
         width,
         height,
     })?;
-    let rows = usize::from(area.height - FRAME_ROWS);
-    let total = lines.len();
-    let max_scroll = total.saturating_sub(rows);
+    let rows = usize::from(area.height) - FRAME_ROWS;
+    let max_scroll = lines.len().saturating_sub(rows);
     let scroll = app.context_card_scroll().min(max_scroll);
-    let mut block =
-        popup_block(Some(CONTEXT_TITLE), Some(HINT), theme).padding(Padding::horizontal(1));
-    if let Some(meta) = context_meta(app, usage.as_ref()) {
-        let meta = Span::styled(format!(" {meta} "), Style::default().fg(theme.colors.muted));
-        block = block.title_top(Line::from(meta).right_aligned());
-    }
-    let offset = u16::try_from(scroll).unwrap_or(u16::MAX);
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).block(block).scroll((offset, 0)), area);
-    if max_scroll > 0 {
-        scrollbar(frame, area, (total, rows, scroll), theme);
-    }
+    hover_card::draw_scrolled(frame, area, lines, scroll, app, theme);
     Some((area, max_scroll))
 }
 
+/// Every line of the card, `width` columns of body: the heading, the
+/// panel's lines and the hint, a blank line between each.
+fn card_lines(app: &App, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let usage = app.context_usage();
+    let mut lines = vec![heading(context_meta(app, usage.as_ref()), theme)];
+    lines.push(Line::default());
+    lines.extend(context_lines(app, usage.as_ref(), width, theme));
+    lines.push(Line::default());
+    lines.push(Line::from(Span::styled(
+        HINT,
+        Style::default().fg(theme.colors.muted),
+    )));
+    lines
+}
+
+/// `CONTEXT  ◔ 25% of 200k`: the panel's title in `text`, then its meta
+/// in `muted`, as a member card puts the muted code by the name.
+fn heading(meta: Option<String>, theme: &Theme) -> Line<'static> {
+    let title = Span::styled(CONTEXT_TITLE, Style::default().fg(theme.colors.text));
+    match meta {
+        Some(meta) => Line::from(vec![
+            title,
+            Span::styled(format!("  {meta}"), Style::default().fg(theme.colors.muted)),
+        ]),
+        None => Line::from(title),
+    }
+}
+
 /// The card's left column and width: `want` columns, its right edge on
-/// the ring's, kept within `chat`'s columns. `None` under [`MIN_WIDTH`].
+/// the ring's, kept within `chat`'s columns. `None` under the hover
+/// cards' [`MIN_WIDTH`].
 fn card_columns(chat: Rect, ring: Rect, want: u16) -> Option<(u16, u16)> {
     let right = ring.right().min(chat.right());
     let mut width = want.min(chat.width);
@@ -101,7 +109,7 @@ fn card_columns(chat: Rect, ring: Rect, want: u16) -> Option<(u16, u16)> {
         x = chat.x;
         width = width.min(chat.right().saturating_sub(x));
     }
-    (width >= MIN_WIDTH).then_some((x, width))
+    (usize::from(width) >= MIN_WIDTH).then_some((x, width))
 }
 
 /// The card's top row and height for `lines` of body: its bottom border
@@ -109,33 +117,12 @@ fn card_columns(chat: Rect, ring: Rect, want: u16) -> Option<(u16, u16)> {
 /// room for one line.
 fn card_rows(chat: Rect, ring: Rect, lines: usize) -> Option<(u16, u16)> {
     let floor = ring.y;
+    let frame_rows = u16::try_from(FRAME_ROWS).unwrap_or(u16::MAX);
     let height = u16::try_from(lines)
         .unwrap_or(u16::MAX)
-        .saturating_add(FRAME_ROWS)
+        .saturating_add(frame_rows)
         .min(floor.saturating_sub(chat.y));
-    (height > FRAME_ROWS && lines > 0).then(|| (floor - height, height))
-}
-
-/// The scrollbar on the right border beside the card's lines, as a
-/// dialog draws one: `total` lines, `rows` of them shown from `first`.
-fn scrollbar(
-    frame: &mut Frame,
-    area: Rect,
-    (total, rows, first): (usize, usize, usize),
-    theme: &Theme,
-) {
-    let track = Rect::new(area.right() - 1, area.y + 1, 1, area.height - FRAME_ROWS);
-    let mut state = ScrollbarState::new(total - rows + 1)
-        .position(first)
-        .viewport_content_length(rows);
-    Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(None)
-        .end_symbol(None)
-        .track_symbol(Some("│"))
-        .track_style(Style::default().fg(theme.colors.muted))
-        .thumb_symbol("┃")
-        .thumb_style(Style::default().fg(theme.colors.foreground))
-        .render(track, frame.buffer_mut(), &mut state);
+    (height > frame_rows && lines > 0).then(|| (floor - height, height))
 }
 
 #[cfg(test)]
@@ -152,7 +139,7 @@ mod tests {
             Some((10, 30)),
             "a narrow chat narrows it"
         );
-        assert_eq!(card_columns(Rect { width: 20, ..chat }, ring, 62), None);
+        assert_eq!(card_columns(Rect { width: 27, ..chat }, ring, 62), None);
     }
 
     #[test]
@@ -168,5 +155,15 @@ mod tests {
         assert_eq!(card_rows(Rect { y: 20, ..chat }, ring, 7), Some((20, 3)));
         assert_eq!(card_rows(Rect { y: 21, ..chat }, ring, 7), None);
         assert_eq!(card_rows(chat, ring, 0), None);
+    }
+
+    #[test]
+    fn the_heading_is_the_title_then_the_muted_meta() {
+        let theme = Theme::default();
+        let line = heading(Some("◔ 25% of 200k".into()), &theme);
+        assert_eq!(line.to_string(), "CONTEXT  ◔ 25% of 200k");
+        assert_eq!(line.spans[0].style.fg, Some(theme.colors.text));
+        assert_eq!(line.spans[1].style.fg, Some(theme.colors.muted));
+        assert_eq!(heading(None, &theme).to_string(), "CONTEXT");
     }
 }

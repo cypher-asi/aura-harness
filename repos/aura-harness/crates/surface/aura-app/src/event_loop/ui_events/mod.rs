@@ -88,7 +88,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::ReorderAgents { .. } | E::ArchiveAgent(_) | E::RestoreAgent(_) => Domain::Roster,
         E::RemoveProject(_) | E::RefreshAgents | E::InstantiateDefinition(_) => Domain::Roster,
         E::AddDefinitionToProject(_) | E::EditDefinition(_) => Domain::Roster,
-        E::DeleteDefinition(_) | E::DefinitionEdited(_) => Domain::Roster,
+        E::CreateDefinition(_) | E::DeleteDefinition(_) | E::DefinitionEdited(_) => Domain::Roster,
         E::SetPlacement { .. } | E::HostAction { .. } | E::CloudSetup => Domain::Places,
         E::CreateChannel { .. } | E::OpenChannel(_) | E::CloseChannel => Domain::Places,
         E::LoadOlderMerges { .. } | E::QueueAction { .. } | E::Integration { .. } => Domain::Places,
