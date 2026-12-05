@@ -11,7 +11,7 @@
 //! never selects anything; the hover only changes when the pointer moves.
 //! What a right click offers is in `actions.rs`.
 
-use super::graph::{Edge, Edit, EditError, Graph, Node};
+use super::graph::{Edge, Edit, EditError, Graph, Node, NodeKind};
 use super::index::{Hit, Index};
 use super::view::View;
 
@@ -161,6 +161,19 @@ impl Editor {
     pub(super) fn forget_indexes(&mut self) {
         self.selected = None;
         self.hover = None;
+    }
+
+    /// Set node `id`'s settings to `kind`'s, as its panel does.
+    ///
+    /// # Errors
+    ///
+    /// When there is no node `id`, or `kind` would make an agent the
+    /// ignition or the ignition an agent.
+    pub fn set_node(&mut self, id: &str, kind: NodeKind) -> Result<(), EditError> {
+        self.edit(Edit::SetNode {
+            id: id.to_string(),
+            kind,
+        })
     }
 
     /// Move the selected node by `(dx, dy)` canvas cells, as the keys do.

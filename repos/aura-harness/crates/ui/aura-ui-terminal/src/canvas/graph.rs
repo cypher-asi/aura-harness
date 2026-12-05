@@ -129,9 +129,18 @@ pub enum EditError {
 pub enum Edit {
     AddNode(Node),
     RemoveNode(String),
-    MoveNode { id: String, at: (u16, u16) },
+    MoveNode {
+        id: String,
+        at: (u16, u16),
+    },
     Connect(Edge),
     Disconnect(Edge),
+    /// Node `id`'s settings become `kind`'s, from its panel: an agent stays
+    /// an agent and the ignition the ignition
+    SetNode {
+        id: String,
+        kind: NodeKind,
+    },
 }
 
 /// A workflow's nodes and edges.
@@ -184,6 +193,15 @@ impl Graph {
             Edit::Connect(edge) => {
                 self.check_edge(edge)?;
                 self.edges.push(edge.clone());
+                Ok(())
+            }
+            Edit::SetNode { id, kind } => {
+                let index = self.index_of(id).ok_or(EditError::NotFound)?;
+                let node = &mut self.nodes[index];
+                if node.is_ignition() != matches!(kind, NodeKind::Ignition(_)) {
+                    return Err(EditError::Ignition);
+                }
+                node.kind = kind.clone();
                 Ok(())
             }
             Edit::Disconnect(edge) => {

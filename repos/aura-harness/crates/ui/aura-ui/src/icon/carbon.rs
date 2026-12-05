@@ -209,3 +209,6 @@ pub(super) const CIRCLE_DASH: &[&str] = &[
 pub(super) const DOT_MARK: &[&str] = &["M8 16a8 8 0 1 0 16 0a8 8 0 1 0 -16 0z"];
 /// Carbon's `caret--right`.
 pub(super) const CARET_RIGHT: &[&str] = &["M12 8 22 16 12 24z"];
+/// Carbon's `arrow--left`.
+pub(super) const ARROW_LEFT: &[&str] =
+    &["M14 26 15.41 24.59 7.83 17 28 17 28 15 7.83 15 15.41 7.41 14 6 4 16 14 26z"];

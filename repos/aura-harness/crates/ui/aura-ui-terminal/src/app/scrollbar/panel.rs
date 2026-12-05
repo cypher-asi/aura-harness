@@ -16,7 +16,7 @@
 use super::{track_cells, ScrollTarget, ScrollbarArea};
 use crate::app::{
     days, AgentsTab, App, Pane, PaneTab, RecordsTab, SidePanelTab, BENCH_ROWS, HISTORY_ROWS,
-    MEMORY_ROWS, QUEUE_ROWS,
+    MEMORY_ROWS, QUEUE_ROWS, RUN_ROWS,
 };
 use ratatui::buffer::{Buffer, Cell};
 
@@ -103,7 +103,12 @@ impl App {
         match pane {
             Pane::Agents => Some(PaneTab::Agents(self.agents_tab)),
             Pane::Records => Some(PaneTab::Records(self.records.tab)),
-            Pane::Side => Some(PaneTab::Side(self.side.tab)),
+            Pane::Side => Some(
+                match self.workflow_tab().filter(|_| self.workflow_on_screen()) {
+                    Some(tab) => PaneTab::Workflow(tab),
+                    None => PaneTab::Side(self.side.tab),
+                },
+            ),
             Pane::Chat => None,
         }
     }
@@ -125,6 +130,8 @@ impl App {
                 | RecordsTab::Inbox,
             ) => line,
             PaneTab::Side(tab) => self.side_unit(tab, line),
+            PaneTab::Workflow(_) if self.workflow_lists_runs() => line / RUN_ROWS,
+            PaneTab::Workflow(_) => line,
             PaneTab::Chat(_) => line,
         }
     }

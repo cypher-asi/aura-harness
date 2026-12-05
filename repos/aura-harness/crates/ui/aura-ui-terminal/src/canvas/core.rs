@@ -132,6 +132,7 @@ fn core_node(node: &Node, base: &core::Graph) -> Result<core::Node, IdError> {
     if let Some(kept) = base.nodes.iter().find(|n| n.id.as_str() == node.id) {
         return Ok(core::Node {
             position,
+            kind: settled_kind(&kept.kind, &node.kind),
             ..kept.clone()
         });
     }
@@ -161,6 +162,37 @@ fn core_node(node: &Node, base: &core::Graph) -> Result<core::Node, IdError> {
         position,
         kind,
     })
+}
+
+/// `kept`, the core's node, with the settings the canvas's `edited` node
+/// changed from what `kept` shows on the canvas: an agent's definition,
+/// instructions, placement, model and timeout, and a schedule's cron.
+/// What the canvas does not show (retries, a schedule's time zone, a
+/// webhook's id) stays as stored, and so does what the canvas shows
+/// unchanged, so a round trip loses nothing.
+fn settled_kind(kept: &core::NodeKind, edited: &NodeKind) -> core::NodeKind {
+    let mut kind = kept.clone();
+    match (&mut kind, edited) {
+        (core::NodeKind::Agent(agent), NodeKind::Agent(step)) => {
+            agent.definition.clone_from(&step.definition);
+            agent.instructions = Template(step.prompt.clone());
+            agent.placement = match step.placement {
+                Placement::Cloud => core::Placement::Cloud,
+                Placement::Local => core::Placement::Local,
+            };
+            agent.model.clone_from(&step.model);
+            let shown = u32::try_from(agent.timeout_ms / 1000).ok();
+            if let Some(seconds) = step.timeout_s.filter(|&s| Some(s) != shown) {
+                agent.timeout_ms = u64::from(seconds) * 1000;
+            }
+        }
+        (
+            core::NodeKind::Ignition(Ignition::Schedule { cron, .. }),
+            NodeKind::Ignition(Trigger::Schedule { cron: edited }),
+        ) => cron.clone_from(edited),
+        _ => {}
+    }
+    kind
 }
 
 fn ignition_of(trigger: &Trigger) -> Ignition {

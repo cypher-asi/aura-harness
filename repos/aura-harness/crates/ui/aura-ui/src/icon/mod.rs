@@ -130,11 +130,13 @@ pub enum Icon {
     Pin,
     /// The head of a wire, where it enters its target (Carbon `caret--right`)
     WireEnd,
+    /// Back to the list a detail came from (Carbon `arrow--left`)
+    Back,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 48] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -182,6 +184,7 @@ impl Icon {
         Self::Idle,
         Self::Pin,
         Self::WireEnd,
+        Self::Back,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -234,6 +237,7 @@ impl Icon {
             Self::Idle => "\u{25cb}",
             Self::Pin => "\u{25cf}",
             Self::WireEnd => "\u{25b8}",
+            Self::Back => "\u{2190}",
         }
     }
 
@@ -292,6 +296,7 @@ impl Icon {
             Self::Idle => "\u{10F02C}",
             Self::Pin => "\u{10F02D}",
             Self::WireEnd => "\u{10F02E}",
+            Self::Back => "\u{10F02F}",
         }
     }
 
@@ -373,6 +378,7 @@ impl Icon {
             Self::Idle => "circle-dash",
             Self::Pin => "dot-mark",
             Self::WireEnd => "caret--right",
+            Self::Back => "arrow--left",
         }
     }
 
@@ -425,6 +431,7 @@ impl Icon {
             Self::Idle => carbon::CIRCLE_DASH,
             Self::Pin => carbon::DOT_MARK,
             Self::WireEnd => carbon::CARET_RIGHT,
+            Self::Back => carbon::ARROW_LEFT,
         }
     }
 

@@ -415,11 +415,8 @@ impl App {
             return tab_at(self.areas.record_tabs, column, row, RecordsTab::layout)
                 .map(HoverTarget::RecordTab);
         }
-        if let Some(index) = self.record_row_at(column, row) {
-            return Some(HoverTarget::RecordRow(index));
-        }
-        if let Some(index) = self.member_row_at(column, row) {
-            return Some(HoverTarget::MemberRow(index));
+        if let Some(target) = self.hovered_record_row(column, row) {
+            return Some(target);
         }
         if let Some(target) = self.hovered_swarm(column, row) {
             return Some(target);
@@ -427,7 +424,10 @@ impl App {
         if let Some(target) = self.hovered_inbox_or_memory(column, row) {
             return Some(target);
         }
-        if let Some(target) = self.hovered_side_panel(column, row) {
+        if let Some(target) = self
+            .workflow_panel_hover(column, row)
+            .or_else(|| self.hovered_side_panel(column, row))
+        {
             return Some(target);
         }
         self.image_at(column, row)
@@ -437,6 +437,13 @@ impl App {
             })
             .or_else(|| self.hovered_link(column, row))
             .or_else(|| self.hovered_activity(column, row))
+    }
+
+    /// A row of the Record panel's KERNEL or MEMBERS tab at a cell.
+    fn hovered_record_row(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        self.record_row_at(column, row)
+            .map(HoverTarget::RecordRow)
+            .or_else(|| self.member_row_at(column, row).map(HoverTarget::MemberRow))
     }
 
     /// The chat's expand button, the input's stop button, the context
