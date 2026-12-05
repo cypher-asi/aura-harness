@@ -154,6 +154,9 @@ pub(crate) enum ToggleTarget {
     Step(u64),
     /// The kernel records of a turn, by when its prompt was sent (Unix ms)
     TurnRecords(u64),
+    /// The `show all thinking` / `hide thinking` row under the working
+    /// line, by the running thought's block (`App::running_thought`)
+    Thought(u64),
     /// The `… more lines` row of a part of a message cut short, by
     /// message id
     More(u64, MoreSection),
