@@ -216,7 +216,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   closes it (`App::close_image_viewer`). The original is painted at the
   screen's pixels as one `Fill::Picture` quad from a texture of its own
   (`scene::Picture`, `gpu/picture.rs`), as the atlas is too narrow for
-  it.
+  it. A step to another image keeps the image on screen, caption and
+  all, until the next one's picture is made, and the last three are
+  kept so a step back is instant; only a picture not made 300 ms after
+  the step (`LOADING_DELAY`) shows the `muted` image icon, and an image
+  that can't be read shows it `faint` at once. Quick steps land on the
+  last image picked, never one stepped past.
 - **Image thumbnail** (`surface/aura-desktop/src/chat/attach/`): an
   image under a sent message is its own shape, at most 6 rows tall and
   twice that wide (and the text's width), never enlarged, sized from
@@ -249,9 +254,10 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `Info` documents (`side_panel().list_headings()`), the back button is
   a small `Button` with `Icon::Back`, and the empty states are
   `render_empty`. Every icon is the kit's: a run's or a step's outcome is
-  `Icon::Succeeded`, `Failed`, `Running`, `Pending` or `Cancelled`
-  (Carbon `checkmark--outline`, `misuse--outline`, `in-progress`,
-  `pending`, `subtract--alt`), in its status dot's color.
+  `RunStatus::icon` in `RunStatus::color`, as the canvas draws it
+  (`Icon::Succeeded`, `Failed`, `InProgress`, `Pending` or `Idle`). NODE's
+  editable settings are `Info::link_fact` links that ask on the input
+  line.
 - **Desktop overview** (`surface/aura-desktop/src/shell/overview/`): the
   title bar's box left of `+` (an `icon_button_side` square, a grid of
   four outlined squares, `selection` fill while open) zooms the window
@@ -347,6 +353,35 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pins a hash of the graph's quads so the graph draws exactly as
   before. The workflow editor's canvas (`canvas::View`) is a separate
   editor with node dragging and keeps its own view.
+- **Workflow canvas** (`aura-ui-terminal` `canvas/`, `app/workflow/`,
+  `renderer/workflow_run_bar.rs`; desktop `canvas/workflow/`): the
+  workflow editor's nodes, pins, wires, menus and run bar, built from the
+  shared parts rather than drawn its own way.
+  - A node is a card: `card_fill` inside a border of one line
+    (`shapes::icon::line_width`, a pixel at the default font, at every
+    zoom) in `card_border`, `muted` under the pointer and the accent
+    when selected. The ignition is an ordinary card marked by its icon.
+  - Every mark is a kit icon, stamped by the desktop and written as its
+    fallback in a terminal: `Icon::Ignition` and `Icon::Agent` for the
+    node, `Icon::Cloud` or `Icon::Laptop` for where it runs, its run
+    status (`RunStatus::icon`: `Pending`, `InProgress`, `Succeeded`,
+    `Failed`, `Idle`), `Icon::Pin` for its pins and `Icon::WireEnd` for
+    a wire's head. No glyph, emoji or hand-drawn shape stands in for one.
+  - A node has an out-pin on its right border's middle row and, but for
+    the ignition, an in-pin on its left. A wire is dragged from an
+    out-pin, in the accent, and is made only on a release over an in-pin
+    the graph takes (it snaps to it on the way); any other drop does
+    nothing and says nothing.
+  - A right click opens the app's one context menu (`MenuTarget::Canvas`,
+    `CanvasNode`, `CanvasEdge`, `app/workflow/menu.rs`): "Add agent"
+    with a submenu of agents on the empty canvas, Edit, Duplicate,
+    Disconnect and Delete on a node (greyed where they don't apply),
+    Delete on a wire.
+  - The run bar is the right end of the canvas's top row: the newest
+    run's status as an `IconView` and a word in its color, then a Small
+    `Button` (`IconLabel(Play, "Run")`, or `Stop` while a run goes). It
+    is drawn on the background, so the desktop leaves its cells to the
+    grid and it sits over the canvas as the menus do.
 - **Message row** (`aura-ui-terminal` `renderer/chat_lines/senders.rs`,
   `header.rs`, `chat_panel/avatars.rs`; desktop `chat/header.rs`):
   the row every group of chat messages from one author opens with, in
@@ -586,6 +621,42 @@ These were open questions, settled here. Change them here first.
 - SWARM rows have no hover card: the second row says what the card
   would. The tree is rebuilt only while SWARM is drawn, and a redraw is
   asked for only while a merge under test is on screen.
+- SWARM shows its list or its graph (RUS471, for COO2's "list and graph
+  modes"), switched by a `List | Graph` strip at the top of the tab's
+  body, drawn with the shared tabs component as REPO's filters are. Not
+  in the panel's header bar: the desktop draws that bar itself, and a
+  body strip looks the same in both front ends. List is the tree above,
+  unchanged.
+- Graph draws each machine as a rounded box: this computer (always
+  first, even with no one on it), each cloud machine (its name from the
+  fleet, else `cloud · CODE` until the fleet names it), and the merge
+  queue's cloud runner. The box's title is its placement mark, name and
+  state; each slot inside is two rows, the agent's icon, code, agent and
+  state word (working, starting, held, failed, idle, empty), then the
+  list's second row. Waiting reads as starting, done as idle with its
+  task's `✓`. A runner on this computer is a slot in its box.
+- A slot is an agent on a machine: a placed member, and the subagents it
+  spawned there, nested under it. The data has no machine capacity, so
+  `empty` shows only on a machine with no one on it (this computer at
+  rest, a stopped runner). Archived members are left out, their
+  machines gone, and so is the supervisor, which watches the app.
+- Who runs whom is drawn as wires from a machine to the machines of the
+  agents its agents run, layered top down by a breadth-first walk, each
+  parent with a lane of its own under its layer; a relationship no wire
+  shows (same layer or backwards) is `← CODE` on the slot. Placement
+  comes from the app: `PlacementState` carries the machine's name
+  (`machine`) and the placed agent whose machine a spawned agent runs
+  on (`runs_on`), so nothing is guessed in the UI.
+- Graph is drawn on the cell grid in box characters, not on a hosted
+  canvas, so the terminal and the desktop match and GRAPH's canvas is
+  untouched. Boxes share the panel's width between 24 and 40 columns;
+  what overflows pans at zoom 1 by the wheel (sideways with Shift or a
+  tilting wheel) or a drag, and the strip then says `drag or scroll to
+  pan`. A click on an agent's slot opens its chat, on the runner's its
+  panel.
+- The choice is the user's: kept in `ui_selection.json` with CHANNELS'
+  order and groups (`LastSelection::swarm_view`, List in older files)
+  and shared by every desktop tab.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.

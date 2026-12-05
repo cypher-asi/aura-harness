@@ -9,7 +9,8 @@ impl App {
     /// The pointer over an open workflow's canvas or panel. Returns
     /// whether it took the event.
     pub(crate) fn workflow_mouse(&mut self, mouse: MouseEvent) -> bool {
-        if !self.workflow_on_screen() {
+        // An open menu, the canvas's own included, takes the pointer.
+        if !self.workflow_on_screen() || self.context_menu.is_some() {
             return false;
         }
         let (column, row) = (mouse.column, mouse.row);
@@ -32,6 +33,12 @@ impl App {
         if !on_canvas && !held {
             return false;
         }
+        if !held && self.canvas_tool_mouse(mouse) {
+            return true;
+        }
+        let Some(workflow) = self.workflow.as_mut() else {
+            return false;
+        };
         let editor = &mut workflow.editor;
         match mouse.kind {
             MouseEventKind::Moved => editor.point(column, row),
@@ -49,6 +56,34 @@ impl App {
         workflow.follow_selection();
         self.save_workflow_edits();
         true
+    }
+
+    /// The pointer on the canvas's tools, before the editor: the run
+    /// bar's button takes a left press and lights under the pointer, and
+    /// a right press opens the canvas's menu. Returns whether one took
+    /// the event.
+    fn canvas_tool_mouse(&mut self, mouse: MouseEvent) -> bool {
+        let (column, row) = (mouse.column, mouse.row);
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Right) => self.open_canvas_menu(column, row),
+            MouseEventKind::Down(MouseButton::Left) => self.press_run_bar(column, row),
+            MouseEventKind::Moved => {
+                let was = self
+                    .workflow
+                    .as_ref()
+                    .is_some_and(|w| w.tools.run_bar.hovered);
+                let over = self.point_run_bar(column, row);
+                self.ticks.redraw |= was != over;
+                if over {
+                    // The button, not the node under it, is lit.
+                    if let Some(workflow) = self.workflow.as_mut() {
+                        workflow.editor.point(u16::MAX, u16::MAX);
+                    }
+                }
+                over
+            }
+            _ => false,
+        }
     }
 
     /// A key while a workflow is on screen: Esc goes back from the panel's

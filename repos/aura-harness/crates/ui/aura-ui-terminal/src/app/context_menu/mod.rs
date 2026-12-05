@@ -46,6 +46,10 @@
 //! (run next, cancel, queue again, let run), then Open agent and Open PR
 //! page (see `apps/channels/queue_menu.rs`).
 //!
+//! On an open workflow's canvas a right click opens the canvas's menu:
+//! "Add agent" on the empty canvas, Edit, Duplicate, Disconnect and
+//! Delete on a node, Delete on an edge (see `app/workflow/menu.rs`).
+//!
 //! A left click on the footer's placement switch opens the agent's
 //! placement menu: "Run on this machine" and "Run in the cloud", the
 //! current one marked (see `host_tab/menu.rs`).
@@ -132,6 +136,8 @@ pub(crate) enum SubmenuEntry {
     NewGroup,
     /// An entry of a vault submenu
     Vault(crate::app::apps::vault::VaultPick),
+    /// A permanent agent "Add agent" puts on the workflow canvas, by name
+    Definition(String),
 }
 
 /// The list an item with a submenu opens beside the menu: workspaces for
@@ -231,12 +237,21 @@ pub(crate) enum MenuTarget {
     Dropdown(DropdownKind),
     /// Text: the input box, or the chat (see `text.rs`)
     Text(TextTarget),
+    /// The open workflow's canvas away from any node or edge, at the
+    /// canvas cell clicked (see `app/workflow/menu.rs`)
+    Canvas { at: (u16, u16) },
+    /// A node of the open workflow's canvas, by id
+    CanvasNode(String),
+    /// An edge of the open workflow's canvas, by its two nodes' ids
+    CanvasEdge { from: String, to: String },
 }
 
 /// An entry of the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuItem {
     AddAgent,
+    /// Opens the submenu of permanent agents to put on the canvas
+    AddNode,
     Info,
     Fold,
     Open,
@@ -333,6 +348,7 @@ impl MenuItem {
         matches!(
             self,
             Self::MoveToWorkspace
+                | Self::AddNode
                 | Self::Settings
                 | Self::MoveToGroup
                 | Self::VaultAdd

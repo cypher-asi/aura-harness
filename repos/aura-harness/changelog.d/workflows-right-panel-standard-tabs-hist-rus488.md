@@ -10,8 +10,12 @@
   in order with what it was given and gave and a link to the agent's chat,
   with a button back to the runs. NODE shows the selected node's settings
   and a webhook's URL, secret and buttons.
-- Six icons in the icon kit, from Carbon: `Succeeded`, `Failed`,
-  `Running`, `Pending`, `Cancelled` and `Back`.
+- NODE's settings can be edited: an agent's agent, prompt, model,
+  timeout and placement, and a schedule's cron. A click asks for the new
+  value on the input line and Enter saves it. The canvas menu's Edit opens
+  NODE on its node.
+- A `Back` icon in the icon kit (Carbon `arrow--left`). Run and step
+  outcomes use the canvas's kit icons (`RunStatus::icon`).
 
 ##### Changed
 

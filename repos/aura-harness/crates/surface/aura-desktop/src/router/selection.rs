@@ -73,12 +73,14 @@ impl Tabs {
         (self.owner(agent) == Some(index)).then(|| agent.to_string())
     }
 
-    /// How CHANNELS is laid out, its dragged order and its groups, is the
-    /// user's, not a tab's: hand the front tab's to the others once it
-    /// differs from theirs.
+    /// How CHANNELS is laid out, its dragged order and its groups, and
+    /// whether SWARM shows its list or its graph, are the user's, not a
+    /// tab's: hand the front tab's to the others once it differs from
+    /// theirs.
     pub fn share_channel_layout(&mut self) {
         let order = self.front().tui.channel_order().to_vec();
         let groups = self.front().tui.channel_groups().to_vec();
+        let swarm_view = self.front().tui.swarm_view();
         for (index, tab) in self.tabs.iter_mut().enumerate() {
             if index == self.front {
                 continue;
@@ -89,6 +91,7 @@ impl Tabs {
             if tab.tui.channel_groups() != groups.as_slice() {
                 tab.tui.set_channel_groups(groups.clone());
             }
+            tab.tui.set_swarm_view(swarm_view);
         }
     }
 

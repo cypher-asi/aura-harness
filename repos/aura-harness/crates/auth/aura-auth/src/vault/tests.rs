@@ -278,3 +278,5 @@ fn issued_clients_round_trip() {
         .unwrap();
     assert!(vault.issued_client(ProviderKind::Chatgpt, &owner).is_none());
 }
+
+mod keyring;

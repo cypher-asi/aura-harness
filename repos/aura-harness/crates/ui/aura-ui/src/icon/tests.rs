@@ -295,6 +295,43 @@ fn the_branch_is_appended_after_the_launch_arrow_one_column_wide() {
 }
 
 #[test]
+fn the_workflow_canvas_icons_are_appended_after_the_branch() {
+    for (icon, at, fallback, carbon) in [
+        (Icon::Ignition, 0x10_F027, "\u{26a1}", "flash"),
+        (Icon::InProgress, 0x10_F028, "\u{25d0}", "in-progress"),
+        (Icon::Succeeded, 0x10_F029, "\u{2714}", "checkmark--outline"),
+        (Icon::Failed, 0x10_F02A, "\u{2717}", "misuse--outline"),
+        (Icon::Pending, 0x10_F02B, "\u{22ef}", "pending"),
+        (Icon::Idle, 0x10_F02C, "\u{25cb}", "circle-dash"),
+        (Icon::Pin, 0x10_F02D, "\u{25cf}", "dot-mark"),
+        (Icon::WireEnd, 0x10_F02E, "\u{25b8}", "caret--right"),
+    ] {
+        assert_eq!(u32::from(icon.codepoint()), at, "{icon:?}");
+        assert_eq!(icon.fallback(), fallback, "{icon:?}");
+        assert_eq!(icon.carbon_name(), carbon, "{icon:?}");
+        assert_eq!(Icon::from_char(icon.codepoint()), Some(icon));
+        assert!(!icon.segments().is_empty(), "{icon:?}");
+    }
+    // The flash is an emoji, two columns in a terminal: hosted takes as many.
+    assert_eq!(Icon::Ignition.hosted(), "\u{10F027} ");
+    assert_eq!(Icon::Pin.hosted().chars().count(), 1);
+    assert_eq!(Icon::ALL.get(0x2E), Some(&Icon::WireEnd));
+    assert_ne!(Icon::Succeeded.segments(), Icon::Checkmark.segments());
+}
+
+#[test]
+fn the_back_arrow_is_appended_after_the_wire_end_one_column_wide() {
+    let back = Icon::Back;
+    assert_eq!(u32::from(back.codepoint()), 0x10_F02F);
+    assert_eq!(back.fallback(), "\u{2190}");
+    assert_eq!(back.fallback().chars().count(), 1);
+    assert_eq!(back.hosted().chars().count(), 1);
+    assert_eq!(back.carbon_name(), "arrow--left");
+    assert!(!back.segments().is_empty());
+    assert_eq!(Icon::ALL.last(), Some(&back));
+}
+
+#[test]
 fn the_external_link_icon_is_a_bare_arrow() {
     let segments = Icon::Launch.segments();
     let want = parse("M10 6 10 8 22.59 8 6 24.59 7.41 26 24 9.41 24 22 26 22 26 6 10 6z");
@@ -314,28 +351,4 @@ fn the_external_link_icon_is_a_bare_arrow() {
     assert!(points
         .iter()
         .any(|&p| point_close(p, Point::new(26.0, 6.0))));
-}
-
-#[test]
-fn the_outcome_icons_and_back_arrow_are_appended_after_the_branch_one_column_wide() {
-    let appended = [
-        (Icon::Succeeded, "\u{2713}", "checkmark--outline"),
-        (Icon::Failed, "\u{2717}", "misuse--outline"),
-        (Icon::Running, "\u{25d4}", "in-progress"),
-        (Icon::Pending, "\u{25cc}", "pending"),
-        (Icon::Cancelled, "\u{2296}", "subtract--alt"),
-        (Icon::Back, "\u{2190}", "arrow--left"),
-    ];
-    for (at, (icon, fallback, carbon)) in (0x10_F027..).zip(appended) {
-        assert_eq!(u32::from(icon.codepoint()), at, "{icon:?}");
-        assert_eq!(icon.fallback(), fallback, "{icon:?}");
-        assert_eq!(icon.fallback().chars().count(), 1, "{icon:?}");
-        assert_eq!(icon.hosted().chars().count(), 1, "{icon:?}");
-        assert_eq!(icon.carbon_name(), carbon, "{icon:?}");
-        assert!(!icon.segments().is_empty(), "{icon:?}");
-    }
-    assert_eq!(Icon::ALL.last(), Some(&Icon::Back));
-    // Each outcome is its own shape, not the plain check mark or minus.
-    assert_ne!(Icon::Succeeded.segments(), Icon::Checkmark.segments());
-    assert_ne!(Icon::Cancelled.segments(), Icon::Subtract.segments());
 }

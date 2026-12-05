@@ -100,17 +100,11 @@ fn workflow_header(app: &mut App, bar: Rect) -> PanelHeader<'static, WorkflowTab
     }
 }
 
-/// How a run or a step came out: the kit's icon for it, the word for it,
-/// and the shared status color it is drawn in.
+/// How a run or a step came out: the kit's icon for it and its color, as
+/// the canvas draws them ([`RunStatus::icon`], [`RunStatus::color`]), and
+/// the word for it.
 pub(super) fn outcome(status: RunStatus, theme: &Theme) -> (Icon, &'static str, Color) {
-    let icon = match status {
-        RunStatus::Ok => Icon::Succeeded,
-        RunStatus::Failed => Icon::Failed,
-        RunStatus::Running => Icon::Running,
-        RunStatus::Pending => Icon::Pending,
-        RunStatus::Cancelled => Icon::Cancelled,
-    };
-    (icon, outcome_word(status), status.dot().color(theme))
+    (status.icon(), outcome_word(status), status.color(theme))
 }
 
 /// The word for how a run or a step came out.

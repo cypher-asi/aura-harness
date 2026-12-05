@@ -7,12 +7,15 @@
 //! - [`index`]: what is where, bucketed so large graphs stay cheap
 //! - [`route`]: an edge's right-angled route
 //! - [`editor`]: selection, hover, drag, connect, pan and zoom
+//! - [`actions`]: what a right click offers: add, duplicate, disconnect
+//!   and remove
 //! - [`run`]: a workflow's runs and their steps
 //! - [`term`]: the canvas in a terminal
 //! - [`viewport`]: where any canvas of cells is looked at (pan, zoom, the
 //!   cells it was drawn in and whether a front end draws it); the GRAPH
 //!   and SWARM tabs' canvases hold one
 
+pub mod actions;
 pub mod core;
 pub mod editor;
 pub mod graph;
@@ -30,5 +33,7 @@ pub use route::Route;
 pub use run::{duration, Run, RunStatus, RunStep};
 pub use view::{CanvasRect, Detail, View, LEVELS, MAX_ZOOM, MIN_ZOOM, NODE_H, NODE_W};
 
+#[cfg(test)]
+mod actions_tests;
 #[cfg(test)]
 mod tests;

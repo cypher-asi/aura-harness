@@ -2,7 +2,8 @@
 
 Status: **the `repos/` layout is in place** (section 10): the harness is
 in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
-`repos/aura-db/`, and the company docs in `docs/`. Sections 1 to 9 tell
+`repos/aura-db/`, zui (the UI component framework, 10.7a) in `repos/zui/`,
+and the company docs in `docs/`. Sections 1 to 9 tell
 how the gateway came in and still name it `gateway/`; read that as
 `repos/aura-gateway/`. What is left waits for the user (Progress, and
 10.9 to 10.11).
@@ -373,7 +374,8 @@ hold, with `gateway/` read as `repos/aura-gateway/`.
 ├── repos/
 │   ├── aura-harness/   everything at the root today, but what is listed in 10.3
 │   ├── aura-gateway/   today's gateway/
-│   └── aura-db/        new: the Postgres data layer (10.7)
+│   ├── aura-db/        new: the Postgres data layer (10.7)
+│   └── zui/            new: the UI component framework (10.7a)
 ├── docs/               company-wide docs
 ├── .aura/  .github/  .cursor/
 ├── .gitignore  README.md  rust-toolchain.toml
@@ -727,6 +729,26 @@ snapshots.
   gets a throwaway Postgres (`.aura/queue-postgres.sh`). Its changelog is
   `repos/aura-db/changelog.d/`, and CODEOWNERS names
   `/repos/aura-db/`.
+
+### 10.7a `zui`
+
+`zui` is the UI component framework the desktop app's UI moves onto
+(`repos/zui/docs/design.md`): components, a style system with tokens
+and themes, one motion model, shared behaviors, layout and a display
+list.
+
+- It is `repos/zui/`, a Cargo workspace of its own (crates `zui` and
+  `zui-kit`) with its own `Cargo.lock`, `clippy.toml` and changelog, as
+  aura-db is.
+- It uses only the standard library and no harness crate or
+  `workspace-hack`, so another project can use it alone; a test in it
+  checks its manifests. The harness depends on it by path
+  (`../../../../zui/crates/zui`), never the other way.
+- **The queue** checks a change there with `cargo fmt --check` and zui's
+  own build or test, and, once the harness's `Cargo.lock` lists `zui`,
+  the harness crates that depend on it (`.aura/queue-check.sh`). Its
+  changelog is `repos/zui/changelog.d/` (`aura changelog --project zui`),
+  and CODEOWNERS names `/repos/zui/`.
 
 ### 10.8 Decided (COO2, for the user)
 

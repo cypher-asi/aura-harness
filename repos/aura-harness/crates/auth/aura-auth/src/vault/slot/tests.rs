@@ -205,7 +205,10 @@ fn a_missing_or_wrong_key_is_a_clear_error_and_overwrites_nothing() {
         "{said}"
     );
     assert!(!said.contains("SECRET"), "{said}");
-    assert_eq!(slot.read(), Read::Unanswered, "unknown, not absent");
+    assert!(
+        matches!(slot.read(), Read::Unanswered(_)),
+        "unknown, not absent"
+    );
     assert!(
         !dir.path().join("vault.key").exists(),
         "no key made to read"

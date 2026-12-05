@@ -13,3 +13,5 @@
 
 # aura-db, the Postgres data layer.
 /repos/aura-db/        @real-n3o
+# zui, the UI component framework.
+/repos/zui/            @real-n3o

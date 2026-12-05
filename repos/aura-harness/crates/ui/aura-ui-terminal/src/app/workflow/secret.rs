@@ -39,6 +39,7 @@ impl App {
             PanelLink::CopySecret => self.copy_webhook_secret(),
             PanelLink::RegenerateSecret => self.regenerate_webhook_secret(),
             PanelLink::Back => self.show_workflow_runs(),
+            PanelLink::Setting(field) => self.edit_node_field(field),
         }
     }
 

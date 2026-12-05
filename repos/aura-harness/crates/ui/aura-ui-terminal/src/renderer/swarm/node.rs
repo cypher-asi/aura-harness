@@ -96,6 +96,13 @@ fn member_of<'a>(app: &'a App, node: &SwarmNode) -> Option<&'a AgentSummary> {
     list.get(node.member).filter(|member| member.id == node.id)
 }
 
+/// What `node`'s second row says, and in which color ([`second_row`]),
+/// for the graph's slot of it.
+pub(super) fn node_line(app: &App, node: &SwarmNode, theme: &Theme) -> Option<(String, Color)> {
+    let member = member_of(app, node)?;
+    Some(second_row(app, (node, member), theme))
+}
+
 /// A node's icon: the spinner while it works or starts, a red dot once
 /// it failed, the fold chevron over its children, else its dot.
 fn node_icon(app: &App, node: &SwarmNode, theme: &Theme) -> StatusIcon {

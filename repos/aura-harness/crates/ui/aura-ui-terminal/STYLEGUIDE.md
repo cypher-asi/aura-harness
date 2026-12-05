@@ -922,6 +922,21 @@ What the rows are depends on what the tab shows:
   and its code at the right. A click on a heading folds its section or
   opens it; each channel remembers which are folded, and all start
   open. Nothing on it is bold.
+  - **The repo link** (RUS482): a project whose checkout's `origin` is
+    on GitHub ends PROJECT with a line holding the repo's `owner/name`
+    (`ChannelProjectView::github`, read by the app from git's own files)
+    as a link: `list_primary`, underlined under the pointer, as HOST's
+    links. At the row's right end is a small icon-only button,
+    `Icon::Launch` (`↗` in a terminal), the size of the headings' copy
+    buttons and in their column, so its glyph sits under the `⧉`; it
+    takes the button hover. A click on the link or the arrow opens
+    `https://github.com/owner/name` in the browser, and both show a
+    hand. The row is left out, never shown broken, when there is no
+    project, the project has no folder, the folder is in no repo, the
+    repo has no `origin`, `origin` is not on github.com, or the slug is
+    not a plain `owner/name`; only the slug reaches the UI, so a token
+    in a remote URL never shows. A row too narrow to keep 8 columns of
+    the name drops the arrow and keeps the link.
 - **Channel panel day headings**: QUEUE, HISTORY and MEMBERS' ARCHIVED
   list their items under a heading for the local day each was queued
   on (QUEUE), was sent on or was archived on, newest first, read as `Today`, `Yesterday`, then
@@ -1157,10 +1172,10 @@ under a fold arrow, then the timeline, newest first.
 │                                              │
 │  → fix the login bug                         │
 │                                              │
-│  ▸ Explored 4 files, 2 searches              │
-│    2 steps                                   │
+│  ▸  Explored 4 files, 2 searches             │
+│     2 steps                                  │
 │                                              │
-│  ⬢ Thinking… 12s                             │
+│  ⬢  Thinking… 12s                            │
 ├──────────────────────────────────────────────┤
 │  ⬢ Working on 1 active · 1 closed         —  │
 │ ◐ Fix the redirect                           │
@@ -1173,13 +1188,25 @@ under a fold arrow, then the timeline, newest first.
  qwen3:4b · 2 calls    ● Ready  💻 local  ◔ 23%
 ```
 
+- **Thinking preview**: while the model thinks, the last six rows of
+  its thought stream in, muted, under `⬢ Thinking…`, and under them a
+  `▸ show all thinking` row (faint chevron, muted label). A click opens
+  the running thought, the other thoughts of its run of steps and their
+  group in the conversation, where they scroll and stream like any
+  block, and the row turns into `▾ hide thinking`, which folds them
+  back to the preview. While open, the run's next thought starts open.
+
 - **Tool rows**: a group of steps, a lone step, a diff or a boot
   console is set off like a paragraph: one blank row
   (`design::MESSAGE_GAP_ROWS`) from the text before and after it and
   from the turn's footer, and, when it opens a message, from its
   author's name, where text would sit right under the name. Its
-  chevron starts on the text's left edge; a group's steps and its
-  `5 steps` hang under the summary's label, `ICON_COLUMNS` in.
+  chevron starts on the text's left edge and its label one blank past
+  the chevron, `ICON_COLUMNS` plus `ICON_GAP` in, as a list row's name
+  sits past its icon: `▸  Used 2 tools`. A running step's spinner takes
+  the same columns, so the label stays put when it finishes. A group's
+  steps, its `5 steps` and an open step's `│` rule hang under the
+  summary's label.
 
 - **Context ring**: how full the agent's context window is ends the
   footer, two columns past the placement switch: a ring that fills
@@ -1260,7 +1287,10 @@ under a fold arrow, then the timeline, newest first.
   the view, never the runway. A conversation shorter than the body
   starts a gap under its top. The TERMINAL tab keeps no runway: its
   output runs flush from its top down to its prompt, as a shell's
-  (`app/runway.rs`).
+  (`app/runway.rs`). A merge's run output over the chat (a QUEUE merge
+  in full, the merge runner's panel) ends on the same runway, half its
+  body, so following it the newest line sits where the chat's does;
+  its footer counts only lines of text.
 - **Sending**: sending a message scrolls the chat to its end, even when
   it was scrolled up, so the runway brings the message to the top once
   it shows, where the first message sits scrolled to the top and a
@@ -1750,8 +1780,8 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
 
 - **HISTORY** is shown whenever a workflow opens. Each run is a list
   item of two rows: its outcome icon (`Icon::Succeeded`, `Failed`,
-  `Running`, `Pending` or `Cancelled`, in its status dot's color) in the
-  icon column, what started it, and how long it took at the right end;
+  `InProgress`, `Pending` or `Idle`: `RunStatus::icon` in
+  `RunStatus::color`, as the canvas draws it) in the icon column, what started it, and how long it took at the right end;
   under it, muted, when it started (`HH:MM` today, `MM-DD HH:MM`
   before) and how it came out. Newest first. The run the canvas shows
   is highlighted, the one under the pointer lit. With no runs it says
@@ -1764,7 +1794,13 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
   took, then `In` and `Out` (an error in `error`) and an `Open chat` link
   to the agent that ran it. Steps not yet sent say `Loading its steps…`.
 - **NODE** is the selected node's settings as `Label  value` facts
-  under a NODE heading with the node's title. A webhook ignition adds a
+  under a NODE heading with the node's title. What can be changed is a
+  link: an agent's Agent, Model and Timeout (`90s`, `5m`, `1h`, `none`),
+  `Edit prompt` under its prompt, and a schedule's cron ask for the new
+  value on the input line, filled with the one it has; Enter saves the
+  graph, Esc leaves it, a bad answer is said on the canvas. Placement
+  flips between cloud and local on a click. The canvas menu's Edit opens
+  NODE on its node. A webhook ignition adds a
   WEBHOOK section: while the core's one telling of its secret is at
   hand, its URL and secret, `Shown once: only its hash is kept…` and a
   `Copy secret` button; always a `Regenerate secret` button, which makes

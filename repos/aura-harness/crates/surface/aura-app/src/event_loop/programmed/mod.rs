@@ -130,7 +130,7 @@ fn member_rows_with(channel_id: &str, seen: &Supervisor) -> Vec<AgentSummary> {
     });
     let supervisor = table.supervisor(seen).map(|instance| {
         let status = RunnerStatus {
-            title: instance.title.clone(),
+            title: supervisor::title(seen, table.supervisor_liveness),
             error: instance.error.clone(),
             busy: false,
         };
@@ -243,7 +243,7 @@ fn next_instance(
         }
         instance.state = state;
         instance.place = place;
-        instance.title = status.title;
+        instance.title = runner::instance_title(view, facts);
         instance.error = status.error;
     }
     if let Some(started) = facts.and_then(|facts| facts.started_ms) {
@@ -359,7 +359,11 @@ fn supervisor_instance(
     instance.started_ms = seen
         .started_ms
         .or_else(|| seen.last.as_ref().map(|(_, at)| *at));
-    instance.title = supervisor::title(seen, liveness);
+    // While it watches, AGENTS' row says nothing: its dot says it runs.
+    // Stale and dead are said; MEMBERS says it in every state.
+    if liveness != Liveness::Watching {
+        instance.title = supervisor::title(seen, liveness);
+    }
     instance.error = supervisor::error(liveness);
     instance.recent = recent.to_vec();
     instance.log = supervisor_journal_paths()

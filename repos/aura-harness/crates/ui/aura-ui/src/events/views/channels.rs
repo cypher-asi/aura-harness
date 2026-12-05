@@ -48,6 +48,31 @@ pub struct ChannelProjectView {
     pub name: String,
     /// Full path of its folder
     pub folder: String,
+    /// Its repo on GitHub as `owner/name`, from its checkout's `origin`
+    /// remote; none when it has no remote there
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<String>,
+}
+
+impl ChannelProjectView {
+    /// The page of its repo on GitHub, `https://github.com/owner/name`,
+    /// when [`Self::github`] is a plain `owner/name`: two parts of ASCII
+    /// letters, digits, `-`, `_` and `.`, neither `.` nor `..`. Anything
+    /// else gives none, so no broken link is ever shown.
+    #[must_use]
+    pub fn github_page(&self) -> Option<String> {
+        let slug = self.github.as_deref()?.trim();
+        let (owner, name) = slug.split_once('/')?;
+        let plain = |part: &str| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        };
+        (plain(owner) && plain(name)).then(|| format!("https://github.com/{owner}/{name}"))
+    }
 }
 
 /// Who wrote a channel post.

@@ -114,24 +114,29 @@ pub enum Icon {
     Launch,
     /// A git branch: where an agent's work goes (Carbon `branch`)
     Branch,
-    /// Something that finished well, such as a workflow run that succeeded
-    /// (Carbon `checkmark--outline`)
+    /// The ignition: what starts a workflow (Carbon `flash`)
+    Ignition,
+    /// Running now, part done (Carbon `in-progress`)
+    InProgress,
+    /// Finished and worked, such as a run (Carbon `checkmark--outline`)
     Succeeded,
-    /// Something that failed, such as a workflow run (Carbon `misuse--outline`)
+    /// Finished and failed (Carbon `misuse--outline`)
     Failed,
-    /// Something under way, such as a workflow run (Carbon `in-progress`)
-    Running,
-    /// Something waiting to start, such as a workflow step (Carbon `pending`)
+    /// Waiting for its turn (Carbon `pending`)
     Pending,
-    /// Something cancelled, missed or skipped (Carbon `subtract--alt`)
-    Cancelled,
+    /// Never run, or stopped before it ended (Carbon `circle-dash`)
+    Idle,
+    /// A node's pin, where a wire starts or ends (Carbon `dot-mark`)
+    Pin,
+    /// The head of a wire, where it enters its target (Carbon `caret--right`)
+    WireEnd,
     /// Back to the list a detail came from (Carbon `arrow--left`)
     Back,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 48] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -171,11 +176,14 @@ impl Icon {
         Self::Activity,
         Self::Launch,
         Self::Branch,
+        Self::Ignition,
+        Self::InProgress,
         Self::Succeeded,
         Self::Failed,
-        Self::Running,
         Self::Pending,
-        Self::Cancelled,
+        Self::Idle,
+        Self::Pin,
+        Self::WireEnd,
         Self::Back,
     ];
 
@@ -221,11 +229,14 @@ impl Icon {
             Self::Activity => "∿",
             Self::Launch => "↗",
             Self::Branch => "⎇",
-            Self::Succeeded => "\u{2713}",
+            Self::Ignition => "\u{26a1}",
+            Self::InProgress => "\u{25d0}",
+            Self::Succeeded => "\u{2714}",
             Self::Failed => "\u{2717}",
-            Self::Running => "\u{25d4}",
-            Self::Pending => "\u{25cc}",
-            Self::Cancelled => "\u{2296}",
+            Self::Pending => "\u{22ef}",
+            Self::Idle => "\u{25cb}",
+            Self::Pin => "\u{25cf}",
+            Self::WireEnd => "\u{25b8}",
             Self::Back => "\u{2190}",
         }
     }
@@ -277,12 +288,15 @@ impl Icon {
             Self::Activity => "\u{10F024}",
             Self::Launch => "\u{10F025}",
             Self::Branch => "\u{10F026}",
-            Self::Succeeded => "\u{10F027}",
-            Self::Failed => "\u{10F028}",
-            Self::Running => "\u{10F029}",
-            Self::Pending => "\u{10F02A}",
-            Self::Cancelled => "\u{10F02B}",
-            Self::Back => "\u{10F02C}",
+            Self::Ignition => "\u{10F027} ",
+            Self::InProgress => "\u{10F028}",
+            Self::Succeeded => "\u{10F029}",
+            Self::Failed => "\u{10F02A}",
+            Self::Pending => "\u{10F02B}",
+            Self::Idle => "\u{10F02C}",
+            Self::Pin => "\u{10F02D}",
+            Self::WireEnd => "\u{10F02E}",
+            Self::Back => "\u{10F02F}",
         }
     }
 
@@ -356,11 +370,14 @@ impl Icon {
             Self::Activity => "activity",
             Self::Launch => "arrow--up-right",
             Self::Branch => "branch",
+            Self::Ignition => "flash",
+            Self::InProgress => "in-progress",
             Self::Succeeded => "checkmark--outline",
             Self::Failed => "misuse--outline",
-            Self::Running => "in-progress",
             Self::Pending => "pending",
-            Self::Cancelled => "subtract--alt",
+            Self::Idle => "circle-dash",
+            Self::Pin => "dot-mark",
+            Self::WireEnd => "caret--right",
             Self::Back => "arrow--left",
         }
     }
@@ -406,11 +423,14 @@ impl Icon {
             Self::Activity => carbon::ACTIVITY,
             Self::Launch => carbon::ARROW_UP_RIGHT,
             Self::Branch => carbon::BRANCH,
+            Self::Ignition => carbon::FLASH,
+            Self::InProgress => carbon::IN_PROGRESS,
             Self::Succeeded => carbon::CHECKMARK_OUTLINE,
             Self::Failed => carbon::MISUSE_OUTLINE,
-            Self::Running => carbon::IN_PROGRESS,
             Self::Pending => carbon::PENDING,
-            Self::Cancelled => carbon::SUBTRACT_ALT,
+            Self::Idle => carbon::CIRCLE_DASH,
+            Self::Pin => carbon::DOT_MARK,
+            Self::WireEnd => carbon::CARET_RIGHT,
             Self::Back => carbon::ARROW_LEFT,
         }
     }

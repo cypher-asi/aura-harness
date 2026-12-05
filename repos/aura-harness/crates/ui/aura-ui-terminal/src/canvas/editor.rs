@@ -4,12 +4,14 @@
 //! the workflows core to save it.
 //!
 //! The pointer works the same on both front ends, in screen cells: a
-//! press on a node selects it and starts a drag, a press on its port
-//! starts an edge, a press on an edge selects it, and a press on nothing
+//! press on a node selects it and starts a drag, a press on its out-pin
+//! starts an edge that only a release on another node's in-pin makes, a
+//! press on an edge selects it, and a press on nothing
 //! clears the selection and pans. The wheel pans (zooms with Ctrl) and
 //! never selects anything; the hover only changes when the pointer moves.
+//! What a right click offers is in `actions.rs`.
 
-use super::graph::{Edge, Edit, EditError, Graph, Node};
+use super::graph::{Edge, Edit, EditError, Graph, Node, NodeKind};
 use super::index::{Hit, Index};
 use super::view::View;
 
@@ -32,8 +34,14 @@ pub enum Gesture {
         grip: (u16, u16),
         at: (u16, u16),
     },
-    /// Drawing an edge from node `from`, its loose end at canvas cell `to`
-    Connect { from: usize, to: (u16, u16) },
+    /// Drawing an edge from node `from`'s out-pin, its loose end at canvas
+    /// cell `to`; `target` is the node whose in-pin it is over, when an
+    /// edge to it may be made
+    Connect {
+        from: usize,
+        to: (u16, u16),
+        target: Option<usize>,
+    },
     /// Panning, the pointer last at screen cell `last`
     Pan { last: (u16, u16) },
 }
@@ -144,9 +152,28 @@ impl Editor {
             Selected::Edge(index) => Edit::Disconnect(self.graph.edges[index].clone()),
         };
         self.edit(edit)?;
+        self.forget_indexes();
+        Ok(())
+    }
+
+    /// Forget the selection and the hover: a removal shifts the indexes
+    /// they hold.
+    pub(super) fn forget_indexes(&mut self) {
         self.selected = None;
         self.hover = None;
-        Ok(())
+    }
+
+    /// Set node `id`'s settings to `kind`'s, as its panel does.
+    ///
+    /// # Errors
+    ///
+    /// When there is no node `id`, or `kind` would make an agent the
+    /// ignition or the ignition an agent.
+    pub fn set_node(&mut self, id: &str, kind: NodeKind) -> Result<(), EditError> {
+        self.edit(Edit::SetNode {
+            id: id.to_string(),
+            kind,
+        })
     }
 
     /// Move the selected node by `(dx, dy)` canvas cells, as the keys do.
@@ -187,9 +214,13 @@ impl Editor {
         self.gesture = Some(match self.index.hit(at) {
             Some(Hit::Port(from)) => {
                 self.selected = Some(Selected::Node(from));
-                Gesture::Connect { from, to: at }
+                Gesture::Connect {
+                    from,
+                    to: at,
+                    target: None,
+                }
             }
-            Some(Hit::Node(index)) => {
+            Some(Hit::Node(index) | Hit::InPort(index)) => {
                 self.selected = Some(Selected::Node(index));
                 let corner = self.graph.nodes[index].at;
                 let grip = (at.0 - corner.0, at.1 - corner.1);
@@ -216,17 +247,20 @@ impl Editor {
     /// button held.
     pub fn drag(&mut self, column: u16, row: u16) {
         let at = self.view.canvas_at(column, row);
+        if let Some(&Gesture::Connect { from, .. }) = self.gesture.as_ref() {
+            let found = at.and_then(|at| self.connect_target(from, at));
+            if let Some(Gesture::Connect { to, target, .. }) = self.gesture.as_mut() {
+                *to = at.unwrap_or(*to);
+                *target = found;
+            }
+            return;
+        }
         match self.gesture.as_mut() {
             Some(Gesture::Move {
                 grip, at: ghost, ..
             }) => {
                 if let Some(at) = at {
                     *ghost = (at.0.saturating_sub(grip.0), at.1.saturating_sub(grip.1));
-                }
-            }
-            Some(Gesture::Connect { to, .. }) => {
-                if let Some(at) = at {
-                    *to = at;
                 }
             }
             Some(Gesture::Pan { last }) => {
@@ -238,12 +272,29 @@ impl Editor {
                 self.view.pan_by(by);
                 self.view.clamp(self.index.bounds());
             }
-            None => {}
+            Some(Gesture::Connect { .. }) | None => {}
         }
     }
 
+    /// The node an edge from node `from` would end on with its loose end
+    /// at canvas cell `at`: one whose in-pin is there, or just right of
+    /// it, when the graph takes the edge. `None` for anywhere else.
+    fn connect_target(&self, from: usize, at: (u16, u16)) -> Option<usize> {
+        let in_pin = |cell| match self.index.hit(cell) {
+            Some(Hit::InPort(node)) => Some(node),
+            _ => None,
+        };
+        let to = in_pin(at).or_else(|| in_pin((at.0.saturating_add(1), at.1)))?;
+        let edge = Edge {
+            from: self.graph.nodes.get(from)?.id.clone(),
+            to: self.graph.nodes.get(to)?.id.clone(),
+        };
+        self.graph.check_edge(&edge).ok().map(|()| to)
+    }
+
     /// The left button was let go: a moved node is dropped where it is
-    /// drawn, an edge ends on the node under the pointer.
+    /// drawn, an edge ends on the in-pin under the pointer. A drop
+    /// anywhere else, or one the graph would refuse, does nothing.
     pub fn release(&mut self, column: u16, row: u16) {
         match self.gesture.take() {
             Some(Gesture::Move { index, at, .. }) if at != self.graph.nodes[index].at => {
@@ -251,11 +302,8 @@ impl Editor {
                 let _ = self.edit(Edit::MoveNode { id, at });
             }
             Some(Gesture::Connect { from, .. }) => {
-                let target = match self.hit_at(column, row) {
-                    Some(Hit::Node(to) | Hit::Port(to)) => Some(to),
-                    _ => None,
-                };
-                if let Some(to) = target {
+                let at = self.view.canvas_at(column, row);
+                if let Some(to) = at.and_then(|at| self.connect_target(from, at)) {
                     let edge = Edge {
                         from: self.graph.nodes[from].id.clone(),
                         to: self.graph.nodes[to].id.clone(),

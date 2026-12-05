@@ -19,12 +19,13 @@
 
 use super::{draw_document, link_hovered, DocLink};
 use crate::app::workflow::webhook_selected;
-use crate::app::{OpenWorkflow, PanelLink, WorkflowTab};
+use crate::app::{NodeField, OpenWorkflow, PanelLink, WorkflowTab};
 use crate::canvas::term::{subtitle, title};
 use crate::canvas::{duration, Node, NodeKind, Placement, Trigger};
 use crate::components::{Info, Value};
 use crate::renderer::chrome::Body;
 use crate::renderer::side_list::render_empty;
+use crate::renderer::text::display_width;
 use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
 
@@ -42,6 +43,12 @@ pub(in crate::renderer) const SHOWN_ONCE: &str =
 
 /// Columns of the facts' labels.
 const LABELS: usize = 11;
+
+/// What a fact's text is indented by.
+const INDENT: usize = 2;
+
+/// The link under an agent's prompt that edits it.
+pub(in crate::renderer) const EDIT_PROMPT: &str = "Edit prompt";
 
 /// Draw the selected node's settings into `inner`, the body below the tab
 /// bar of the panel bordered by `area`.
@@ -70,46 +77,78 @@ pub(super) fn render_node(
         .list_headings()
         .label_width(LABELS)
         .wrap_values();
-    node_facts(&mut info, node);
-    let links = secret_lines(&mut info, workflow, app);
+    let mut links = node_facts(&mut info, node, app);
+    let secret = secret_lines(&mut info, workflow, (app, links.len()));
+    links.extend(secret);
     let tab = WorkflowTab::Node;
     draw_document(frame, (&body, app), (tab, info, links), theme);
 }
 
-/// The NODE section: what the node is and how it is set.
-fn node_facts(info: &mut Info<'_>, node: &Node) {
+/// The NODE section: what the node is and how it is set. What can be
+/// changed is a link: a click asks for its new value (see
+/// `app::workflow::settings`), or flips the placement. Returns where the
+/// links are.
+fn node_facts(info: &mut Info<'_>, node: &Node, app: &App) -> Vec<DocLink> {
     info.section("NODE", Some(&title(node)));
+    let mut links = Vec::new();
+    let mut setting = |info: &mut Info<'_>, field: NodeField, shown: &str| {
+        let hovered = link_hovered(app, links.len());
+        // The prompt's link sits under it, in the values' column.
+        let label = if field == NodeField::Prompt {
+            ""
+        } else {
+            field.label()
+        };
+        let line = info.link_fact(label, shown, hovered);
+        let x = u16::try_from(INDENT + LABELS).unwrap_or(u16::MAX);
+        let width = u16::try_from(display_width(shown)).unwrap_or(u16::MAX);
+        links.push((line, x, width.max(1), PanelLink::Setting(field)));
+    };
     match &node.kind {
         NodeKind::Ignition(trigger) => {
             info.fact("Kind", "ignition", Value::Plain);
             info.fact("Trigger", trigger.label(), Value::Plain);
-            info.fact(setting_label(trigger), trigger.setting(), Value::Plain);
+            if let Trigger::Schedule { cron } = trigger {
+                setting(info, NodeField::Schedule, cron);
+            } else {
+                info.fact(setting_label(trigger), trigger.setting(), Value::Plain);
+            }
         }
         NodeKind::Agent(step) => {
+            info.fact("Kind", "agent", Value::Plain);
+            setting(info, NodeField::Agent, &step.definition);
+            // The prompt is read whole, and edited from its own link.
+            info.fact("Prompt", &step.prompt, Value::Plain);
+            setting(info, NodeField::Prompt, EDIT_PROMPT);
+            info.fact("Inputs", &step.inputs, Value::Plain);
             let placement = match step.placement {
                 Placement::Cloud => subtitle(node),
                 Placement::Local => "local".to_string(),
             };
-            info.fact("Kind", "agent", Value::Plain);
-            info.fact("Agent", &step.definition, Value::Plain);
-            info.fact("Prompt", &step.prompt, Value::Plain);
-            info.fact("Inputs", &step.inputs, Value::Plain);
-            info.fact("Placement", &placement, Value::Plain);
-            let model = step.model.as_deref().unwrap_or("default");
-            info.fact("Model", model, Value::Plain);
+            setting(info, NodeField::Placement, &placement);
+            setting(
+                info,
+                NodeField::Model,
+                step.model.as_deref().unwrap_or("default"),
+            );
             let timeout = step
                 .timeout_s
                 .map_or_else(|| "none".to_string(), |s| duration(u64::from(s)));
-            info.fact("Timeout", &timeout, Value::Plain);
+            setting(info, NodeField::Timeout, &timeout);
         }
     }
+    links
 }
 
 /// A webhook ignition's secret, under its settings: the URL and the
 /// secret, the warning and the copy button while the core's one telling
 /// of it is at hand, and always the button that makes a new one. Returns
 /// where the buttons are.
-fn secret_lines(info: &mut Info<'_>, workflow: &OpenWorkflow, app: &App) -> Vec<DocLink> {
+fn secret_lines(
+    info: &mut Info<'_>,
+    workflow: &OpenWorkflow,
+    (app, before): (&App, usize),
+) -> Vec<DocLink> {
     if !webhook_selected(workflow) {
         return Vec::new();
     }
@@ -126,7 +165,7 @@ fn secret_lines(info: &mut Info<'_>, workflow: &OpenWorkflow, app: &App) -> Vec<
     }
     buttons.push((REGENERATE_SECRET, PanelLink::RegenerateSecret));
     let labels: Vec<(&str, bool)> = (buttons.iter().enumerate())
-        .map(|(index, (label, _))| (*label, link_hovered(app, index)))
+        .map(|(index, (label, _))| (*label, link_hovered(app, before + index)))
         .collect();
     let spots = info.buttons(&labels);
     spots

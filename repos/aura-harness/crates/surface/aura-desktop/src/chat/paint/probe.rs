@@ -97,6 +97,12 @@ impl ChatPainter {
         Some(self.top_of(id)? + self.folds.height(id, painted.height, now))
     }
 
+    /// A point of the window on the tail's row that opens or folds the
+    /// running thought, as last painted.
+    pub fn thought_point(&self) -> Option<Point> {
+        self.thought.point()
+    }
+
     /// A point of the window where `want` is under the pointer, scanning
     /// what was painted two pixels at a time.
     pub fn find(&self, want: impl Fn(&ChatHit) -> bool) -> Option<Point> {

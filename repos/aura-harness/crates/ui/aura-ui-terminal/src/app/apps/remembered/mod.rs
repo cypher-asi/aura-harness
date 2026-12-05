@@ -31,6 +31,7 @@ impl App {
         self.apps.channel.clone_from(&saved.channel);
         self.set_channel_order(saved.channel_order.clone());
         self.set_channel_groups(saved.channel_groups.clone());
+        self.set_swarm_view(saved.swarm_view);
         self.apps.restore = Some(saved);
     }
 
@@ -43,6 +44,7 @@ impl App {
             return LastSelection {
                 channel_order: self.channel_order().to_vec(),
                 channel_groups: self.channel_groups().to_vec(),
+                swarm_view: self.swarm_view(),
                 ..saved.clone()
             };
         }
@@ -53,6 +55,7 @@ impl App {
             projects: self.apps.project_picks.clone(),
             channel_order: self.channel_order().to_vec(),
             channel_groups: self.channel_groups().to_vec(),
+            swarm_view: self.swarm_view(),
         };
         if self.agents_tab == AgentsTab::Projects {
             if let Some(project) = self.listed_project_of(&self.active_agent_id) {

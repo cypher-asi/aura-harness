@@ -98,6 +98,8 @@ pub(in crate::shell) struct ListFold {
     /// What `rows` said before the click and after it, which tells a
     /// fold that undoes another
     keys: [Vec<String>; 2],
+    /// Whether the collapsible opens, rather than closes
+    opens: bool,
 }
 
 impl ListFold {
@@ -111,6 +113,7 @@ impl ListFold {
             gone: &self.gone,
             was_tops: &self.was_tops,
             notice: self.notice,
+            opens: self.opens,
             at,
             motion,
         }
@@ -129,15 +132,16 @@ impl ListFold {
     }
 
     /// The rows `shell` just redrew around the fold marker at `at`, which
-    /// was on row `from` in `prior`. `None` when nothing moved, or the rows
-    /// cannot be matched. Rows move from where `prior` painted them, so a
+    /// was on row `from` in `prior`, opening when `opens` says so, or, when
+    /// nothing says, when more of its rows read anything now than before.
+    /// `None` when nothing moved, or the rows cannot be matched. Rows move from where `prior` painted them, so a
     /// list whose rows were painted at another height before the click,
     /// as a band holding another number of headings is, moves too.
     pub(in crate::shell) fn build(
         shell: &Shell,
         prior: &Prior,
         at: Position,
-        from: u16,
+        (from, opens): (u16, Option<bool>),
     ) -> Option<Self> {
         let (columns, rows, notice) = region(shell, at)?;
         if !rows.contains(&from) {
@@ -186,9 +190,15 @@ impl ListFold {
             gone,
             was_tops,
             notice,
+            opens: opens.unwrap_or_else(|| written(&new) > written(&old)),
             keys: [old, new],
         })
     }
+}
+
+/// How many of the rows `keys` reads say anything.
+fn written(keys: &[String]) -> usize {
+    keys.iter().filter(|key| !key.is_empty()).count()
 }
 
 /// For each of `rows`, whether a row of this frame was drawn from it

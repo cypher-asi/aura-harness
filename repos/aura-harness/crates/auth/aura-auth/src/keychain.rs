@@ -5,7 +5,7 @@
 //! backend exists, and the same WARN when it falls back.
 
 use crate::error::AuthError;
-use crate::vault::SecretSlot;
+use crate::vault::{Keyring, SecretSlot};
 use std::path::PathBuf;
 
 /// A secret stored in the OS keychain under `aura/<user>`, with a
@@ -21,7 +21,7 @@ impl KeychainSecret {
     #[must_use]
     pub fn new(user: impl Into<String>, fallback_file: PathBuf) -> Self {
         Self {
-            slot: SecretSlot::keyring(user, fallback_file),
+            slot: SecretSlot::keyring(Keyring::system(), user, fallback_file),
         }
     }
 
@@ -30,9 +30,10 @@ impl KeychainSecret {
     /// only the fallback file is consulted.
     ///
     /// # Errors
-    /// [`AuthError::CredentialKeyring`] when the keychain failed some
-    /// other way and the fallback file is empty, so whether a secret
-    /// exists is unknown.
+    /// [`AuthError::CredentialKeyring`] when the keychain is locked,
+    /// gone or did not answer in time and the fallback file is empty, so
+    /// whether a secret exists is unknown. Never `Ok(None)` for that: a
+    /// caller may create a new secret on `None`.
     pub fn read(&self) -> Result<Option<String>, AuthError> {
         self.slot.read_answered()
     }

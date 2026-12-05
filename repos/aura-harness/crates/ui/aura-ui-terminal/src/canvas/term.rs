@@ -2,17 +2,22 @@
 //! box characters, and three detail levels in place of a real zoom.
 //!
 //! ```text
-//!  ╔═ ⚡ schedule ══════════╗      ┌─ ◆ rust-engineer ─────┐
-//!  ║ 0 9 * * *             ║─┐    │ RUS12        ☁ cloud  │
-//!  ║                     ● ║ └───▶│                   ● ● │
+//!  ╔═ ⚡ schedule ══════════╗      ┌─ @ rust-engineer ─────┐
+//!  ║ 0 9 * * *             ║─┐    │ ☁ cloud               │
+//!  ║ ○                     ║ └───▸│ ✔ done                │
 //!  ╚═══════════════════════╝      └───────────────────────┘
 //! ```
 //!
 //! - **Full** (zoom 1): the whole card. The ignition has a double border
 //!   and its trigger; an agent node its kind, its placement and the run's
-//!   status dot.
-//! - **Compact** (zoom 0.5): a row per node, its icon, name and dot.
-//! - **Map** (zoom 0.25): a cell per node, its dot.
+//!   status.
+//! - **Compact** (zoom 0.5): a row per node, its icon, name and status.
+//! - **Map** (zoom 0.25): a cell per node, its status.
+//!
+//! Every mark is a kit icon ([`aura_ui::icon::Icon`]) in its terminal
+//! glyph: the node's ([`icon`]), its status ([`RunStatus::icon`], or
+//! [`Icon::Idle`] before a run reaches it) and a wire's head
+//! ([`Icon::WireEnd`]). The desktop window stamps the same icons.
 //!
 //! Only the nodes and edges in view are drawn, found through the index.
 
@@ -22,14 +27,15 @@ use super::index::Hit;
 use super::run::RunStatus;
 use super::view::{CanvasRect, Detail, View};
 use crate::Theme;
+use aura_ui::icon::Icon;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 
 /// What the ignition is marked with.
-pub const IGNITION_MARK: &str = "\u{26a1}";
+pub const IGNITION_MARK: &str = Icon::Ignition.fallback();
 /// What an agent node is marked with.
-pub const AGENT_MARK: &str = "\u{25c6}";
+pub const AGENT_MARK: &str = Icon::Agent.fallback();
 
 /// How node `node` stands in the run shown, if one is.
 pub type StatusOf<'a> = &'a dyn Fn(&Node) -> Option<RunStatus>;
@@ -54,7 +60,7 @@ pub fn draw(buf: &mut Buffer, editor: &Editor, status: StatusOf<'_>, theme: &The
     for node in index.nodes_in(visible) {
         let looks = Looks {
             selected: editor.selected() == Some(Selected::Node(node)),
-            hovered: matches!(editor.hover(), Some(Hit::Node(n) | Hit::Port(n)) if n == node),
+            hovered: matches!(editor.hover(), Some(Hit::Node(n) | Hit::Port(n) | Hit::InPort(n)) if n == node),
         };
         let graph_node = &editor.graph().nodes[node];
         draw_node(
@@ -88,7 +94,7 @@ fn draw_gesture(buf: &mut Buffer, editor: &Editor, theme: &Theme) {
             };
             draw_node(buf, editor.view, (node, *at), None, looks, theme);
         }
-        Some(Gesture::Connect { from, to }) => {
+        Some(Gesture::Connect { from, to, .. }) => {
             if let Some(rect) = editor.index().rect(*from) {
                 let start = (rect.right(), rect.y + rect.height / 2);
                 let points = [start, (to.0, start.1), *to];
@@ -127,7 +133,7 @@ fn draw_route(buf: &mut Buffer, view: View, points: &[(u16, u16)], style: Style)
         let before = i.checked_sub(1).map(|i| cells[i]);
         let after = cells.get(i + 1).copied();
         let glyph = if after.is_none() {
-            "\u{25b6}"
+            Icon::WireEnd.fallback()
         } else {
             corner(before, at, after.unwrap_or(at))
         };
@@ -171,16 +177,10 @@ fn draw_node(
     looks: Looks,
     theme: &Theme,
 ) {
-    let dot = status.map_or(crate::components::StatusDot::Off, RunStatus::dot);
+    let (glyph, color) = status_mark(status, theme);
     let border = border_style(node, looks, theme);
     match view.detail() {
-        Detail::Map => put(
-            buf,
-            view,
-            at,
-            dot.glyph(),
-            Style::default().fg(dot.color(theme)),
-        ),
+        Detail::Map => put(buf, view, at, glyph, Style::default().fg(color)),
         Detail::Compact => {
             // A row of screen cells: the text keeps its letters whole.
             let Some((x, y)) = screen(view, at) else {
@@ -192,7 +192,7 @@ fn draw_node(
             buf.set_stringn(x, y, &text, room.saturating_sub(2), border);
             let end = x + u16::try_from(room.saturating_sub(1)).unwrap_or(0);
             if let Some(cell) = buf.cell_mut((end, y)) {
-                cell.set_symbol(dot.glyph()).set_fg(dot.color(theme));
+                cell.set_symbol(glyph).set_fg(color);
             }
         }
         Detail::Full => draw_card(buf, view, (node, at), (status, border), theme),
@@ -213,23 +213,25 @@ fn draw_card(
     draw_text(buf, view, (rect.x + 2, rect.y), &head, border);
     let fg = Style::default().fg(theme.colors.foreground);
     draw_text(buf, view, (rect.x + 2, rect.y + 1), &subtitle(node), fg);
-    let dot = status.map_or(crate::components::StatusDot::Off, RunStatus::dot);
+    let (glyph, color) = status_mark(status, theme);
     let label = status.map_or("", RunStatus::label);
-    let line = format!("{} {label}", dot.glyph());
     put(
         buf,
         view,
         (rect.x + 2, rect.y + 3),
-        dot.glyph(),
-        Style::default().fg(dot.color(theme)),
+        glyph,
+        Style::default().fg(color),
     );
-    draw_text(
-        buf,
-        view,
-        (rect.x + 4, rect.y + 3),
-        &line[dot.glyph().len() + 1..],
-        fg,
-    );
+    draw_text(buf, view, (rect.x + 4, rect.y + 3), label, fg);
+}
+
+/// A node's status icon in its terminal glyph, and its color: idle and
+/// muted before a run reaches it.
+fn status_mark(status: Option<RunStatus>, theme: &Theme) -> (&'static str, Color) {
+    match status {
+        Some(status) => (status.icon().fallback(), status.color(theme)),
+        None => (Icon::Idle.fallback(), theme.colors.muted),
+    }
 }
 
 /// A node's border: double for the ignition, rounded for an agent, its
@@ -288,14 +290,20 @@ fn border_style(node: &Node, looks: Looks, theme: &Theme) -> Style {
     Style::default().fg(color)
 }
 
-/// What the node's mark is: the ignition's bolt, or an agent's diamond.
+/// The node's kit icon: the ignition's flash, or an agent's bot.
+#[must_use]
+pub const fn icon(node: &Node) -> Icon {
+    if node.is_ignition() {
+        Icon::Ignition
+    } else {
+        Icon::Agent
+    }
+}
+
+/// What the node's mark is in a terminal: its icon's glyph.
 #[must_use]
 pub const fn mark(node: &Node) -> &'static str {
-    if node.is_ignition() {
-        IGNITION_MARK
-    } else {
-        AGENT_MARK
-    }
+    icon(node).fallback()
 }
 
 /// Its title: the trigger's kind, or the permanent agent.
