@@ -12,6 +12,7 @@
 //! hovering or closing a popup moves nothing under it.
 
 use super::brush::{content_columns, Brush, Row};
+use super::menu_card::{menu_frames, paint_menu};
 use super::{Painter, View};
 use crate::geom::Size;
 use crate::scene::{fill, Layers};
@@ -46,6 +47,9 @@ pub struct OverlayLayer {
     /// The popups' own words in the content face
     content: Vec<ContentRun>,
     cols: u16,
+    /// The boxes that are right-click menus, painted as cards by the
+    /// pixel ([`super::menu_card`])
+    menus: Vec<Rect>,
 }
 
 impl OverlayLayer {
@@ -60,7 +64,29 @@ impl OverlayLayer {
             cells: drawn.to_vec(),
             content: overlay.content_runs().to_vec(),
             cols,
+            menus: Vec::new(),
         }
+    }
+
+    /// The layer, with `menus`, those of its boxes that are right-click
+    /// menus, painted as cards.
+    #[must_use]
+    pub fn with_menus(mut self, menus: Vec<Rect>) -> Self {
+        self.menus = menus
+            .into_iter()
+            .filter(|menu| self.areas.contains(menu))
+            .collect();
+        self
+    }
+
+    /// The boxes that are right-click menus.
+    pub(super) fn menus(&self) -> &[Rect] {
+        &self.menus
+    }
+
+    /// The parts of grid row `y` inside `columns` set in the content face.
+    pub(super) fn content_in(&self, y: usize, columns: &Range<usize>) -> Vec<Range<usize>> {
+        inside(content_columns(&self.content, y), columns)
     }
 
     /// Whether no popup is open.
@@ -76,7 +102,7 @@ impl OverlayLayer {
     }
 
     /// Grid row `y` as drawn, popups included.
-    fn row(&self, y: u16) -> Option<&[Cell]> {
+    pub(super) fn row(&self, y: u16) -> Option<&[Cell]> {
         let cols = usize::from(self.cols);
         let start = usize::from(y) * cols;
         self.cells.get(start..start + cols)
@@ -144,39 +170,51 @@ impl Painter {
         };
         // On the grid's rows, as `Painter::lay_out` puts them.
         let top = (bar + origin.y) as i32;
-        let height = metrics.cell.height as i32;
         let layer = std::mem::take(&mut self.overlay);
+        let menus = menu_frames(layer.menus(), origin, metrics.cell, area.height);
         // Box by box, so one drawn over another hides it.
         for area in &layer.areas {
             self.scratch.clear();
-            let columns = usize::from(area.x)..usize::from(area.right());
-            let (x0, x1) = (
-                brush.x_at(columns.start).round(),
-                brush.x_at(columns.end).round(),
-            );
-            let y0 = top + i32::from(area.y) * height;
-            let rows = i32::from(area.height) * height;
-            let under = &mut self.scratch.under;
-            fill(under, x0, y0 as f32, x1 - x0, rows as f32, view.palette.bg);
-            for y in area.y..area.bottom() {
-                let Some(cells) = layer.row(y) else {
-                    continue;
-                };
-                let content = inside(content_columns(&layer.content, usize::from(y)), &columns);
-                let looks = brush.looks(cells);
-                let row = Row {
-                    cells,
-                    looks: &looks,
-                };
-                let mut piece = Layers::default();
-                brush.piece(&mut piece, &row, columns.clone(), None, &content);
-                self.scratch
-                    .extend_lowered(&piece, top + i32::from(y) * height);
+            if let Some(menu) = menus.iter().find(|menu| menu.area() == *area) {
+                paint_menu(&mut brush, &layer, menu, bar, &mut self.scratch);
+            } else {
+                self.paint_box(&mut brush, &layer, *area, top);
             }
             self.scene.quads.extend_from_slice(&self.scratch.under);
             self.scene.quads.extend_from_slice(&self.scratch.over);
         }
         self.overlay = layer;
+    }
+
+    /// Paint the popup box `area` of `layer` into the scratch layers, its
+    /// rows on the grid's, the first `top` pixels down the window.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    fn paint_box(&mut self, brush: &mut Brush<'_>, layer: &OverlayLayer, area: Rect, top: i32) {
+        let height = brush.metrics.cell.height as i32;
+        let columns = usize::from(area.x)..usize::from(area.right());
+        let (x0, x1) = (
+            brush.x_at(columns.start).round(),
+            brush.x_at(columns.end).round(),
+        );
+        let y0 = top + i32::from(area.y) * height;
+        let rows = i32::from(area.height) * height;
+        let under = &mut self.scratch.under;
+        fill(under, x0, y0 as f32, x1 - x0, rows as f32, brush.palette.bg);
+        for y in area.y..area.bottom() {
+            let Some(cells) = layer.row(y) else {
+                continue;
+            };
+            let content = inside(content_columns(&layer.content, usize::from(y)), &columns);
+            let looks = brush.looks(cells);
+            let row = Row {
+                cells,
+                looks: &looks,
+            };
+            let mut piece = Layers::default();
+            brush.piece(&mut piece, &row, columns.clone(), None, &content);
+            self.scratch
+                .extend_lowered(&piece, top + i32::from(y) * height);
+        }
     }
 }
 

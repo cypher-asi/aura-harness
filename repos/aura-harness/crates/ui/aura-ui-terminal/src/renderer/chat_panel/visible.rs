@@ -5,10 +5,7 @@ use super::avatars::{AvatarRow, AvatarSlice};
 use super::live_tail::LiveTail;
 use crate::components::PlanCard;
 use crate::renderer::chat_lines::{BlockLines, ChatLineCache};
-use crate::{
-    app::{ToggleRow, ToggleTarget},
-    Theme,
-};
+use crate::{app::ToggleTarget, Theme};
 use ratatui::text::Line;
 
 /// The rows on screen, gathered from the top of the conversation down.
@@ -108,12 +105,16 @@ impl VisibleRows {
     }
 
     /// Keep the rows of `tail` that fall on screen, after `tail_gap` blank
-    /// ones, lighting up the working line (`tail_toggle`) when the pointer
-    /// is on it.
+    /// ones, lighting up a row that toggles (`tail_toggles`, by row in
+    /// `tail`) when the pointer is on it.
     pub(super) fn push_tail(
         &mut self,
         tail: &LiveTail,
-        (tail_gap, tail_toggle, hovered_activity): (usize, Option<ToggleRow>, Option<ToggleTarget>),
+        (tail_gap, tail_toggles, hovered_activity): (
+            usize,
+            &[(usize, ToggleTarget)],
+            Option<ToggleTarget>,
+        ),
         theme: &Theme,
     ) {
         for _ in 0..tail_gap {
@@ -121,9 +122,9 @@ impl VisibleRows {
         }
         for (row, line) in tail.lines.iter().enumerate() {
             let mut line = line.clone();
-            let status_hovered = tail.status_row == Some(row)
-                && tail_toggle.is_some_and(|t| hovered_activity == Some(t.target));
-            if status_hovered {
+            let hovered = (tail_toggles.iter())
+                .any(|&(at, target)| at == row && hovered_activity == Some(target));
+            if hovered {
                 apply_activity_hover(&mut line, theme);
             }
             self.push(line);

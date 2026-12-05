@@ -115,6 +115,7 @@ pub(super) async fn assign_footer_asking(
             fresh: None,
             placement: None,
             delivery: Some(DeliveryMode::Queue),
+            plan_only: false,
         },
     )
     .await

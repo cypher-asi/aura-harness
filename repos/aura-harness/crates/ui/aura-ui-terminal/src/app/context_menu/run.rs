@@ -19,6 +19,9 @@ impl App {
         };
         match (entry, menu.target) {
             (SubmenuEntry::Vault(pick), target) => self.run_vault_pick(pick, &target),
+            (SubmenuEntry::Definition(name), MenuTarget::Canvas { at }) => {
+                self.add_canvas_agent(&name, at);
+            }
             (SubmenuEntry::Setting(key), MenuTarget::Integration(id)) => {
                 self.ask_integration_setting(&id, &key);
             }
@@ -86,6 +89,9 @@ impl App {
                 self.run_vault_item(item, target);
             }
             MenuTarget::Placement(id) => self.run_placement_item(item, &id),
+            target @ (MenuTarget::Canvas { .. }
+            | MenuTarget::CanvasNode(_)
+            | MenuTarget::CanvasEdge { .. }) => self.run_canvas_item(item, &target),
             MenuTarget::Dropdown(kind) => {
                 self.run_dropdown_item(kind, menu.dropdown.as_ref(), item);
             }

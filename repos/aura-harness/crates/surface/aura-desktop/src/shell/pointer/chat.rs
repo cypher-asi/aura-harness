@@ -78,9 +78,14 @@ impl Shell {
             self.clear_chat_selection();
             let done = self.tabs.front_mut().tui.chat_action(action);
             // A block that opened or closed folds with the motion: a group
-            // of steps, an inbox message or a plan card.
-            if let (true, ChatAction::ToggleGroup { block } | ChatAction::TogglePlan { block }) =
-                (done, action)
+            // of steps, an inbox message, a plan card or the running
+            // thought's block.
+            if let (
+                true,
+                ChatAction::ToggleGroup { block }
+                | ChatAction::TogglePlan { block }
+                | ChatAction::ToggleThought { block },
+            ) = (done, action)
             {
                 self.painter.chat_mut().fold(block);
             }
@@ -116,19 +121,6 @@ impl Shell {
         let block = view.doc.blocks.iter().find(|shown| shown.id == block)?;
         let url = block.links.get(link)?;
         Some(aura_ui_terminal::link_copy_text(url))
-    }
-
-    /// A left press at `in_grid` on the input's text the window draws
-    /// puts the cursor there; the UI still hears the press.
-    pub(super) fn press_input_text(&mut self, in_grid: Point) {
-        if self.on_overlay(in_grid).is_some() {
-            return;
-        }
-        let at = self.chat_point(in_grid);
-        if let Some(chars) = self.painter.chat().input().char_at(at) {
-            self.tabs.front_mut().tui.set_input_cursor(chars);
-            self.dirty = true;
-        }
     }
 
     /// A left press at `in_grid` on an image's token in the input's text

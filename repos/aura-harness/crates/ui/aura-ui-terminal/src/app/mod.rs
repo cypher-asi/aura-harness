@@ -42,6 +42,9 @@ pub(crate) use crate::components::image_preview;
 pub mod images;
 mod inbox;
 mod input_editor;
+mod input_pointer;
+pub(crate) use input_pointer::cells::InputCells;
+pub use input_pointer::InputDragPoint;
 mod input_select;
 mod input_state;
 mod intake;
@@ -50,6 +53,7 @@ mod keys;
 mod last_selection;
 mod line_edit;
 mod line_select;
+pub use line_select::clicks::{ClickCounter, DOUBLE_CLICK};
 mod list_bands;
 pub(crate) mod list_search;
 mod list_state;
@@ -71,6 +75,7 @@ mod pending;
 mod plan_bar;
 mod plan_card;
 mod plan_doc;
+mod plan_review;
 pub mod plans;
 mod pointer_look;
 mod policies;
@@ -108,6 +113,7 @@ mod init;
 mod input_slot;
 mod panel_areas;
 mod redraw;
+mod running_thought;
 mod runway;
 pub(crate) use runway::{least_runway, ChatFit};
 mod scroll;
@@ -177,8 +183,9 @@ pub(crate) use apps::HistoryKind;
 pub(crate) use apps::LandedMerge;
 pub(crate) use apps::{
     channel_member_label, entry_actions, queue_line_of, queue_row_lines, ChannelRow,
-    ChannelWelcome, DayList, EntryAction, HistoryItem, InfoSection, MemberCardSpot, QueueLink,
-    BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
+    ChannelWelcome, DayList, EntryAction, HistoryItem, InfoRepoSpot, InfoSection, MemberCardSpot,
+    QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME,
+    QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
@@ -243,6 +250,7 @@ pub use side_scope::SideScope;
 pub use smooth::ChatScroll;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+pub use swarm::view::SwarmView;
 use ticks::Ticks;
 use tokio::sync::mpsc;
 
@@ -417,6 +425,8 @@ pub struct App {
     pub(super) bench_panel: bench_progress::BenchPanel,
     /// The plan bar under the Chat body
     pub(super) plan_bar: plan_bar::PlanBar,
+    /// Plans waiting for the user's review, by channel
+    pub(super) plan_reviews: plan_review::PlanReviews,
     /// The to-do drawer under the Chat body
     pub(super) todo_drawer: todo_drawer::TodoDrawer,
     /// The panel below the Record panel: its tab, scope, processes and

@@ -34,6 +34,7 @@ pub(crate) const fn stage_name(stage: Option<Stage>) -> &'static str {
     match stage {
         Some(Stage::Assigned) => "assigned",
         Some(Stage::Planning) => "planning",
+        Some(Stage::Reviewing) => "reviewing",
         Some(Stage::Building) => "building",
         Some(Stage::Shipping) => "shipping",
         None => "idle",

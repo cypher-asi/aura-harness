@@ -176,6 +176,7 @@ pub(super) async fn run_loop(
         }
         // A due save saved already; saving after it again would only
         // make the next one due.
+        factory::review::sync_ui(state).await;
         if saves {
             let started = Instant::now();
             crate::app_log::swarm::loop_began("inbox save");

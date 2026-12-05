@@ -22,8 +22,9 @@ pub struct ChangelogArgs {
     /// The project whose changelog to work on, under `repos/`: `harness`
     /// (`repos/aura-harness`, the default) or `gateway`
     /// (`repos/aura-gateway`).
-    /// `aura-db` works the same way for `repos/aura-db`.
-    #[arg(long, value_name = "PROJECT", value_parser = ["harness", "gateway", "aura-db"])]
+    /// `aura-db` and `zui` work the same way for `repos/aura-db` and
+    /// `repos/zui`.
+    #[arg(long, value_name = "PROJECT", value_parser = ["harness", "gateway", "aura-db", "zui"])]
     pub project: Option<String>,
     /// Folder in the repo (default: this one).
     #[arg(long, value_name = "DIR")]

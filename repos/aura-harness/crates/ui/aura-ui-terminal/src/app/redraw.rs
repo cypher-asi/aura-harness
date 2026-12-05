@@ -300,8 +300,9 @@ impl App {
         }
     }
 
-    /// Scroll the chat under a selection held past its top or bottom, a
-    /// step every [`SELECTION_SCROLL_EVERY`].
+    /// Scroll the chat under a selection held past its top or bottom, or
+    /// the input box under a drag held past its text, a step every
+    /// [`SELECTION_SCROLL_EVERY`].
     fn scroll_held_selection(&mut self) {
         if !self.selection_scrolling() {
             self.select.selection_scrolled = None;
@@ -311,6 +312,7 @@ impl App {
             .is_none_or(|at| at.elapsed() >= SELECTION_SCROLL_EVERY)
         {
             self.scroll_selection();
+            self.step_input_drag();
             self.select.selection_scrolled = Some(Instant::now());
         }
     }

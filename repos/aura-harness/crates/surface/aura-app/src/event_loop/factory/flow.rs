@@ -9,6 +9,9 @@
 //!                                                                 (asked to git_ship)
 //! ```
 //!
+//! Work handed out with `/plan` is plan-only ([`review`]): its plan stops
+//! at `Reviewing` until the user proceeds, and is built only then.
+//!
 //! The stages are pure state here; the event loop applies them
 //! (see `super::hooks`). "Plan written" means the turn itself ran
 //! `create_plan`, so a plan from an earlier task is never taken for this
@@ -27,7 +30,11 @@
 
 use aura_core_types::AgentId;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+mod review;
+pub(crate) use review::{Review, ReviewMark, ReviewedPlan};
 
 /// Where an agent is in the flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +43,9 @@ pub(crate) enum Stage {
     Assigned,
     /// Its turns run in plan mode until one writes a plan.
     Planning,
+    /// Its plan, plan-only work's, waits in plan mode for the user's
+    /// review ([`review`]).
+    Reviewing,
     /// Its turn builds the plan it wrote.
     Building,
     /// It was asked to ship what it built.
@@ -76,6 +86,9 @@ pub(crate) enum Next {
     LeftPlanning,
     /// Build the plan at this path next; the answer waits for the build.
     Build(String),
+    /// The plan at this path waits for the user's review; the answer
+    /// waits for its build, or its cancel.
+    AwaitReview(String),
     /// Ask the agent to ship; the answer waits for that turn.
     AskToShip,
 }
@@ -83,7 +96,10 @@ pub(crate) enum Next {
 impl Next {
     /// Whether the turn's answer waits for a later turn of the flow.
     pub(crate) const fn defers_answer(&self) -> bool {
-        matches!(self, Self::Build(_) | Self::AskToShip)
+        matches!(
+            self,
+            Self::Build(_) | Self::AwaitReview(_) | Self::AskToShip
+        )
     }
 }
 
@@ -111,6 +127,8 @@ pub(crate) fn advance(stage: Option<Stage>, end: TurnEnd<'_>) -> (Option<Stage>,
         (Some(Stage::Building), true) if end.shipped => (None, Next::Normal),
         (Some(Stage::Building), true) => (Some(Stage::Shipping), Next::AskToShip),
         (Some(Stage::Shipping), true) => (None, Next::Normal),
+        // Only plan-only work reviews; without its mark it waits on.
+        (Some(Stage::Reviewing), _) => (Some(Stage::Reviewing), Next::Normal),
     }
 }
 
@@ -149,6 +167,14 @@ pub(crate) struct Flows {
     /// The plan each cloud member builds, with its steps' progress, for
     /// its plan row ([`super::plan_row`])
     pub(crate) progress: super::plan_row::PlanProgress,
+    /// The review of each member's plan-only work ([`review`])
+    reviews: Mutex<HashMap<AgentId, ReviewMark>>,
+    /// Goes up on each change of a review, for the UI to follow
+    review_generation: AtomicU64,
+    /// The generation the UI was last sent, and the channels it was
+    /// sent reviews of then
+    review_sent: AtomicU64,
+    review_channels: Mutex<HashSet<String>>,
 }
 
 /// One agent's place in the flow, as it is saved.
@@ -166,6 +192,8 @@ pub(crate) struct FlowRecord {
     pub pending: bool,
     /// Its task was handed out to it ([`Flows::hand_out`])
     pub handed_out: bool,
+    /// Its plan-only work's review, if it has one
+    pub review: Option<ReviewMark>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -225,11 +253,12 @@ impl Flows {
                 plan: self.plan_of(agent),
                 prompt: self.prompt_of(agent),
                 pending: match stage {
-                    Stage::Assigned => false,
+                    Stage::Assigned | Stage::Reviewing => false,
                     Stage::Planning => running(agent) || resumed.contains(&agent),
                     Stage::Building | Stage::Shipping => true,
                 },
                 handed_out: handed_out.contains(&agent),
+                review: self.review_of(agent),
             })
             .collect();
         records.sort_by_cached_key(|record| record.agent.to_hex());
@@ -253,6 +282,9 @@ impl Flows {
             if record.handed_out {
                 locked(&self.handed_out).insert(record.agent);
             }
+            if let Some(review) = &record.review {
+                self.restore_review(record.agent, review.clone());
+            }
         }
     }
 
@@ -265,6 +297,7 @@ impl Flows {
         locked(&self.resumed).clear();
         locked(&self.handed_out).clear();
         locked(&self.finished).clear();
+        locked(&self.reviews).clear();
         self.progress.forget_all();
     }
 
@@ -299,27 +332,36 @@ impl Flows {
                 Some(Planning::Starts)
             }
             Some(Stage::Planning) => Some(Planning::GoesOn),
+            // A plan under review is revised: the new one goes back to it.
+            Some(stage @ Stage::Reviewing) => {
+                *stage = Stage::Planning;
+                self.review_changed();
+                Some(Planning::GoesOn)
+            }
             _ => None,
         }
     }
 
-    /// Whether `agent`'s task is being planned: the plan its turn writes
-    /// is built right after, unasked.
     /// `agent`'s task goes on to its build without a plan written: it was
     /// asked to implement, or started to, while it planned. Its build turn
     /// is then shipped and reported as a planned one is. Returns whether
-    /// it was planning.
+    /// it was planning, or its plan waited for review: asked in its own
+    /// chat, the user said go.
     pub(crate) fn build_unplanned(&self, agent: AgentId) -> bool {
         let mut stages = self.stages();
         match stages.get_mut(&agent) {
-            Some(stage @ (Stage::Assigned | Stage::Planning)) => {
+            Some(stage @ (Stage::Assigned | Stage::Planning | Stage::Reviewing)) => {
                 *stage = Stage::Building;
+                drop(stages);
+                self.drop_review(agent);
                 true
             }
             _ => false,
         }
     }
 
+    /// Whether `agent`'s task is being planned: the plan its turn writes
+    /// is built right after, unasked, unless it waits for review.
     pub(crate) fn plans(&self, agent: AgentId) -> bool {
         self.stage(agent) == Some(Stage::Planning)
     }
@@ -339,6 +381,7 @@ impl Flows {
         locked(&self.plans).remove(&agent);
         locked(&self.resumed).remove(&agent);
         locked(&self.handed_out).remove(&agent);
+        self.drop_review(agent);
     }
 
     /// Record that `agent`'s turn ended as `end`; returns what to do next.
@@ -346,10 +389,15 @@ impl Flows {
         let (stage, next) = {
             let mut stages = self.stages();
             let before = stages.remove(&agent);
-            if finishes(before, &end) && locked(&self.handed_out).contains(&agent) {
+            let review = self.review_at(agent);
+            if review.is_some() {
+                self.review_changed();
+            }
+            let (stage, next) = review::advance_reviewed(before, end, review.as_ref());
+            let done = finishes(before, &end) && stage.is_none();
+            if done && locked(&self.handed_out).contains(&agent) {
                 locked(&self.finished).insert(agent);
             }
-            let (stage, next) = advance(before, end);
             if let Some(stage) = stage {
                 stages.insert(agent, stage);
             }
@@ -358,7 +406,9 @@ impl Flows {
         match (&stage, &next) {
             (_, Next::Build(plan)) => {
                 locked(&self.plans).insert(agent, plan.clone());
+                self.drop_review(agent);
             }
+            (_, Next::AwaitReview(_)) => self.await_review(agent),
             (None, _) => self.forget_extras(agent),
             _ => {}
         }

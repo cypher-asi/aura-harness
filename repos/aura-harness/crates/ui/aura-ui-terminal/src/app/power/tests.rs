@@ -246,3 +246,26 @@ fn without_a_session_a_stop_ends_at_once() {
     app.handle_command("/restart");
     assert_eq!(app.power_exit(), Some(PowerExit::Relaunch));
 }
+
+/// The menu is a popup over the frame, so a front end that draws the
+/// panels' title bars keeps the bar it covers; its dialogs are modals,
+/// and no popup at all.
+#[test]
+fn the_menu_is_the_frames_one_popup_and_its_dialogs_none() {
+    let (mut app, _rx) = new_app();
+    app.open_power_menu();
+    let text = screen_text(&draw(&mut app));
+    assert!(text.contains("Shut down"), "drawn as before:\n{text}");
+    let area = app.power.area.expect("the menu was drawn");
+    assert_eq!(app.overlay().areas().collect::<Vec<_>>(), [area]);
+
+    app.handle_key(key(KeyCode::Esc));
+    draw(&mut app);
+    assert!(app.overlay().is_empty(), "closed, no popup");
+
+    app.handle_command("/shutdown");
+    let text = screen_text(&draw(&mut app));
+    assert!(text.contains("SHUTTING DOWN"), "{text}");
+    assert!(app.overlay().is_empty(), "the stop is a dialog");
+    assert_eq!(app.power.area, None);
+}

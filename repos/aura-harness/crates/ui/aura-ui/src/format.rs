@@ -401,6 +401,16 @@ pub fn short_model_label(label: &str) -> &str {
     }
 }
 
+/// `seconds` as a short duration: `45s`, `3m 05s`, `2h 10m`.
+#[must_use]
+pub fn format_duration(seconds: u64) -> String {
+    match seconds {
+        s if s < 60 => format!("{s}s"),
+        s if s < 3600 => format!("{}m {:02}s", s / 60, s % 60),
+        s => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
+    }
+}
+
 /// `<$0.01`, `$0.042`, `$3.50`.
 pub fn format_cost(usd: f64) -> String {
     if usd < 0.01 {

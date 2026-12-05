@@ -149,6 +149,7 @@ fn listed_choices(projects: &[ProjectSummary]) -> Vec<ChannelProjectView> {
             id: project.id.clone(),
             name: project.name.clone(),
             folder: project.folder.clone(),
+            github: None,
         })
         .collect()
 }

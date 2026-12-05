@@ -164,6 +164,7 @@ fn info_with_project() -> crate::App {
         id: "p1".to_string(),
         name: "zodeproj".to_string(),
         folder: "/src/zodeproj".to_string(),
+        github: None,
     }));
     render_buffer(&mut app, 140);
     app

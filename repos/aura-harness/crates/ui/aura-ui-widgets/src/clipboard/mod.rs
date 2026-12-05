@@ -1,5 +1,9 @@
-//! Copying text to the system clipboard from inside the TUI, and reading
-//! an image (or text) back for a paste.
+//! Copying text to the system clipboard from inside the TUI, reading an
+//! image (or text) back for a paste, and telling whether it holds
+//! anything ([`peek`]).
+
+mod peek;
+pub use peek::{peek, Peek};
 
 use base64::Engine;
 use std::io::{self, Read, Write};

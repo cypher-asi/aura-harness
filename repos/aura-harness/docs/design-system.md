@@ -175,13 +175,42 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   the row's second line follows too (`member_card::shown_title`, and
   `shown_label` for the row's `✓ Footer`): the task handed to it, else
   the member's title, else its subtask. The todos and queue come from
-  the HUD the UI keeps per agent.
+  the HUD the UI keeps per agent. After a blank row the facts of its
+  session and workspace (`MemberCard::facts`, `member_card/usage.rs`),
+  one a line, the label in `muted` padded to `FACT_LABEL_COLUMNS` and
+  the value in `text`: `Model` (`Models` for several) with the models
+  its session's calls went to, `Tokens` (`12.4k in · 3.1k out`) and
+  `Cache` (`1.2M read · 84.0k write`) by `format_tokens`, `Cost` as
+  `SessionStats::cost_label` writes it, `Session` with how long its
+  session has run (`format_duration`, `1h 12m`), then `Repo` and
+  `Branch` from `AgentSummary::workspace`. The usage is the HUD's
+  (`MemberUsage`, from `SessionStats` and the session's start that
+  `SessionTotals::started_ms` carries), sent for every member at rest
+  at startup and after each turn. Unknown values say so in `muted`: one
+  `No model calls yet` for the usage lines, `Not priced` for the cost,
+  one `No repo or branch` for both; a value alone unknown leaves its
+  line out. The branch is text, not a link, since the card closes as
+  the pointer leaves the code.
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
   says where it went; a press on it closes the dialog as Esc does. The
   plan dialog and the image viewer have one. A dialog with a meta (the
   viewer's `n of N`) ends it a rule before the button.
+- **Context menu** (`components/menu/`): every right-click menu, and
+  any menu opened from a row, through one self-contained component.
+  `look.rs` holds the whole look: the popup card's frame (a 1 px border
+  with 3 px rounded corners where the front end draws shapes, the
+  rounded box characters in a terminal), the card fill, and the
+  highlight in the card's hover fill, full bleed across the frame's
+  sides. `layout.rs` places it (`place_menu`, `place_submenu`) and
+  finds the row under the pointer (`row_at`, which counts the frame's
+  side cells as the row's). On the desktop the card is painted by the
+  pixel (`surface/aura-desktop/src/paint/menu_card.rs`): items
+  `HOSTED_ROW_PITCH` cells tall with their words in the middle, and
+  `HOSTED_PAD` of a cell blank above the first and below the last; the
+  pointer over the card is mapped back to the cells the terminal UI
+  hit-tests. A disabled item reads in `faint` and is never lit.
 - **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
   the menu a button opens to pick one of a few choices. It is the
   standard menu, one row a choice, the current one with `  current`
@@ -339,6 +368,35 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   pins a hash of the graph's quads so the graph draws exactly as
   before. The workflow editor's canvas (`canvas::View`) is a separate
   editor with node dragging and keeps its own view.
+- **Workflow canvas** (`aura-ui-terminal` `canvas/`, `app/workflow/`,
+  `renderer/workflow_run_bar.rs`; desktop `canvas/workflow/`): the
+  workflow editor's nodes, pins, wires, menus and run bar, built from the
+  shared parts rather than drawn its own way.
+  - A node is a card: `card_fill` inside a border of one line
+    (`shapes::icon::line_width`, a pixel at the default font, at every
+    zoom) in `card_border`, `muted` under the pointer and the accent
+    when selected. The ignition is an ordinary card marked by its icon.
+  - Every mark is a kit icon, stamped by the desktop and written as its
+    fallback in a terminal: `Icon::Ignition` and `Icon::Agent` for the
+    node, `Icon::Cloud` or `Icon::Laptop` for where it runs, its run
+    status (`RunStatus::icon`: `Pending`, `InProgress`, `Succeeded`,
+    `Failed`, `Idle`), `Icon::Pin` for its pins and `Icon::WireEnd` for
+    a wire's head. No glyph, emoji or hand-drawn shape stands in for one.
+  - A node has an out-pin on its right border's middle row and, but for
+    the ignition, an in-pin on its left. A wire is dragged from an
+    out-pin, in the accent, and is made only on a release over an in-pin
+    the graph takes (it snaps to it on the way); any other drop does
+    nothing and says nothing.
+  - A right click opens the app's one context menu (`MenuTarget::Canvas`,
+    `CanvasNode`, `CanvasEdge`, `app/workflow/menu.rs`): "Add agent"
+    with a submenu of agents on the empty canvas, Edit, Duplicate,
+    Disconnect and Delete on a node (greyed where they don't apply),
+    Delete on a wire.
+  - The run bar is the right end of the canvas's top row: the newest
+    run's status as an `IconView` and a word in its color, then a Small
+    `Button` (`IconLabel(Play, "Run")`, or `Stop` while a run goes). It
+    is drawn on the background, so the desktop leaves its cells to the
+    grid and it sits over the canvas as the menus do.
 - **Message row** (`aura-ui-terminal` `renderer/chat_lines/senders.rs`,
   `header.rs`, `chat_panel/avatars.rs`; desktop `chat/header.rs`):
   the row every group of chat messages from one author opens with, in
@@ -578,6 +636,42 @@ These were open questions, settled here. Change them here first.
 - SWARM rows have no hover card: the second row says what the card
   would. The tree is rebuilt only while SWARM is drawn, and a redraw is
   asked for only while a merge under test is on screen.
+- SWARM shows its list or its graph (RUS471, for COO2's "list and graph
+  modes"), switched by a `List | Graph` strip at the top of the tab's
+  body, drawn with the shared tabs component as REPO's filters are. Not
+  in the panel's header bar: the desktop draws that bar itself, and a
+  body strip looks the same in both front ends. List is the tree above,
+  unchanged.
+- Graph draws each machine as a rounded box: this computer (always
+  first, even with no one on it), each cloud machine (its name from the
+  fleet, else `cloud · CODE` until the fleet names it), and the merge
+  queue's cloud runner. The box's title is its placement mark, name and
+  state; each slot inside is two rows, the agent's icon, code, agent and
+  state word (working, starting, held, failed, idle, empty), then the
+  list's second row. Waiting reads as starting, done as idle with its
+  task's `✓`. A runner on this computer is a slot in its box.
+- A slot is an agent on a machine: a placed member, and the subagents it
+  spawned there, nested under it. The data has no machine capacity, so
+  `empty` shows only on a machine with no one on it (this computer at
+  rest, a stopped runner). Archived members are left out, their
+  machines gone, and so is the supervisor, which watches the app.
+- Who runs whom is drawn as wires from a machine to the machines of the
+  agents its agents run, layered top down by a breadth-first walk, each
+  parent with a lane of its own under its layer; a relationship no wire
+  shows (same layer or backwards) is `← CODE` on the slot. Placement
+  comes from the app: `PlacementState` carries the machine's name
+  (`machine`) and the placed agent whose machine a spawned agent runs
+  on (`runs_on`), so nothing is guessed in the UI.
+- Graph is drawn on the cell grid in box characters, not on a hosted
+  canvas, so the terminal and the desktop match and GRAPH's canvas is
+  untouched. Boxes share the panel's width between 24 and 40 columns;
+  what overflows pans at zoom 1 by the wheel (sideways with Shift or a
+  tilting wheel) or a drag, and the strip then says `drag or scroll to
+  pan`. A click on an agent's slot opens its chat, on the runner's its
+  panel.
+- The choice is the user's: kept in `ui_selection.json` with CHANNELS'
+  order and groups (`LastSelection::swarm_view`, List in older files)
+  and shared by every desktop tab.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.

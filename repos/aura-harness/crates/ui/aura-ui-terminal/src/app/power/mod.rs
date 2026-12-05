@@ -114,6 +114,13 @@ impl App {
         self.power.area = area;
     }
 
+    /// Where the power menu was drawn last frame, while it is open.
+    pub(crate) fn power_menu_area(&self) -> Option<Rect> {
+        matches!(self.power.stage, Some(PowerStage::Menu { .. }))
+            .then_some(self.power.area)
+            .flatten()
+    }
+
     /// Start a Shut down or Restart: ask the session to stop, and show
     /// it stopping. Without a session there is nothing to stop.
     pub(crate) fn start_power_stop(&mut self, stop: PowerStop) {

@@ -1,0 +1,88 @@
+//! Where a menu goes and what of it is under the pointer, in cells: the
+//! box below and right of the cell clicked, a submenu beside its row,
+//! and the row a cell is on.
+
+use super::look::GUTTER;
+use super::MenuRow;
+use ratatui::layout::{Position, Rect};
+
+/// The row of a menu drawn in `area` at a screen cell, between the top
+/// and bottom of its frame, when one of its `len` rows is there. A row
+/// takes the frame's side cells too, as its highlight does.
+#[must_use]
+pub fn row_at(area: Option<Rect>, len: usize, column: u16, row: u16) -> Option<usize> {
+    let area = area?;
+    let inner = Rect {
+        x: area.x,
+        y: area.y + 1,
+        width: area.width,
+        height: area.height.saturating_sub(2),
+    };
+    if !inner.contains(Position::new(column, row)) {
+        return None;
+    }
+    let index = usize::from(row - inner.y);
+    (index < len).then_some(index)
+}
+
+/// Columns inside the border of a box holding `rows`.
+pub(super) fn inner_width(rows: &[MenuRow]) -> usize {
+    rows.iter().map(MenuRow::width).max().unwrap_or(0) + 2 * GUTTER.len()
+}
+
+/// The width and height of a box holding `rows`, kept within `screen`.
+fn box_size(screen: Rect, rows: &[MenuRow]) -> (u16, u16) {
+    let width = u16::try_from(inner_width(rows) + 2)
+        .unwrap_or(u16::MAX)
+        .min(screen.width);
+    let height = u16::try_from(rows.len() + 2)
+        .unwrap_or(u16::MAX)
+        .min(screen.height);
+    (width, height)
+}
+
+/// Where a menu of `rows` opened at `anchor` goes on `screen`: below and
+/// right of the cell, moved left to stay on screen, and above the cell
+/// when there is no room below.
+#[must_use]
+pub fn place_menu(anchor: Position, screen: Rect, rows: &[MenuRow]) -> Rect {
+    let (width, height) = box_size(screen, rows);
+    let x = anchor.x.min(screen.right().saturating_sub(width));
+    let below = anchor.y.saturating_add(1);
+    let y = if below.saturating_add(height) <= screen.bottom() {
+        below
+    } else {
+        anchor.y.saturating_sub(height).max(screen.y)
+    };
+    Rect::new(x, y, width, height)
+}
+
+/// Where the submenu of `rows` goes beside the menu drawn in `menu`, its
+/// first entry on screen row `row`: right of the menu, else left of it,
+/// else as far right as it fits, over the menu; moved up to stay on
+/// screen.
+#[must_use]
+pub fn place_submenu(menu: Rect, row: u16, screen: Rect, rows: &[MenuRow]) -> Rect {
+    let (width, height) = box_size(screen, rows);
+    let x = if menu.right().saturating_add(width) <= screen.right() {
+        menu.right()
+    } else if menu.x.saturating_sub(screen.x) >= width {
+        menu.x - width
+    } else {
+        screen.right().saturating_sub(width)
+    };
+    let y = row
+        .saturating_sub(1)
+        .min(screen.bottom().saturating_sub(height))
+        .max(screen.y);
+    Rect::new(x, y, width, height)
+}
+
+/// The screen row of row `index` of a menu drawn in `area`, for its
+/// submenu to start on.
+#[must_use]
+pub fn row_y(area: Rect, index: usize) -> u16 {
+    area.y
+        .saturating_add(1)
+        .saturating_add(u16::try_from(index).unwrap_or(u16::MAX))
+}

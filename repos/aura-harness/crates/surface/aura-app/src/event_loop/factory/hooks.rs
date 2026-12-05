@@ -208,7 +208,11 @@ pub(crate) async fn give_up_flow(hub: &AgentHub, agent: AgentId) {
 pub(crate) fn leave_flow(hub: &AgentHub, agent: AgentId) -> bool {
     let planning = matches!(
         hub.factory_flows.stage(agent),
-        Some(super::flow::Stage::Assigned | super::flow::Stage::Planning)
+        Some(
+            super::flow::Stage::Assigned
+                | super::flow::Stage::Planning
+                | super::flow::Stage::Reviewing
+        )
     );
     hub.factory_flows.leave(agent);
     planning
@@ -252,6 +256,8 @@ pub(crate) async fn after_local_turn(
     };
     let prompt = state.hub.factory_flows.prompt_of(agent);
     let wrote = turn::wrote_plan(&session.messages, prompt.as_deref());
+    let written =
+        super::review::for_review(&state.hub, agent, &session.messages, prompt.as_deref());
     let asked = turn::asked(&session.messages, prompt.as_deref());
     let shipped = !turn::pushes(&session.messages, prompt.as_deref()).is_empty();
     let kernel = Arc::clone(&session.kernel);
@@ -267,21 +273,17 @@ pub(crate) async fn after_local_turn(
     let work = match &next {
         Next::Build(path) => Some(build_work(false, path, &[])),
         Next::AskToShip if shares_folder(&state.hub, agent, &folder) => {
-            state.hub.factory_flows.leave(agent);
-            let line = "Built. Not shipped on its own: other members work in this folder, \
-                        so a ship would commit their work too. Call git_ship when it is yours alone.";
-            AgentUi::new(state.commands.clone(), agent)
-                .send(system_message(line.to_string()))
-                .await;
+            not_shipped_here(state, agent).await;
             None
         }
         // A local agent runs this aura, which has `git_ship`.
         Next::AskToShip => Some(ship_work(true)),
         Next::LeftPlanning => {
-            if state.hub.mode_of(agent) == PermissionMode::Plan {
-                let back = state.hub.exit_plan_mode(agent);
-                modes::switch_mode(state, agent, &kernel, back).await;
-            }
+            leave_local_plan_mode(state, agent, &kernel).await;
+            None
+        }
+        Next::AwaitReview(path) => {
+            super::review::plan_ready(state, agent, path, written).await;
             None
         }
         Next::Normal => None,
@@ -306,18 +308,12 @@ pub(crate) async fn after_cloud_turn(
 ) -> bool {
     let TurnState { ok, interrupted } = how;
     let prompt = state.hub.factory_flows.prompt_of(agent);
-    let pushes = turn::pushes(messages, prompt.as_deref());
-    let shipped = !pushes.is_empty();
-    for push in pushes {
-        // Noted now, before the turn's report goes out: the queue hears of
-        // the push later.
-        crate::event_loop::inbox::note_push_now(&state.hub, agent, &push.branch);
-        observe::report(ObservedPush { agent, push });
-    }
+    let shipped = note_pushes(&state.hub, agent, messages, prompt.as_deref());
     if interrupted && !ok {
         return false;
     }
     let wrote = turn::wrote_plan(messages, prompt.as_deref());
+    let written = super::review::for_review(&state.hub, agent, messages, prompt.as_deref());
     let asked = turn::asked(messages, prompt.as_deref());
     let before = follow_turns_list(&state.hub, agent, messages, prompt.as_deref());
     let end = TurnEnd {
@@ -344,6 +340,10 @@ pub(crate) async fn after_cloud_turn(
             leave_plan_mode(state, agent).await;
             None
         }
+        Next::AwaitReview(path) => {
+            super::review::plan_ready(state, agent, path, written).await;
+            None
+        }
         Next::Normal => None,
     };
     if let Some(work) = work {
@@ -352,6 +352,45 @@ pub(crate) async fn after_cloud_turn(
     }
     plan_row::stage_moved(state, agent, before, true).await;
     next.defers_answer()
+}
+
+/// Put local `agent`, whose `kernel` it is, back in the mode it had before
+/// plan mode, when it is in plan mode.
+async fn leave_local_plan_mode(
+    state: &mut LoopState<'_>,
+    agent: AgentId,
+    kernel: &aura_agent_kernel::Kernel,
+) {
+    if state.hub.mode_of(agent) == PermissionMode::Plan {
+        let back = state.hub.exit_plan_mode(agent);
+        modes::switch_mode(state, agent, kernel, back).await;
+    }
+}
+
+/// The build of local `agent` is not shipped on its own: other members
+/// work in its folder, so a ship would commit their work too. Its flow
+/// ends, and its chat says so.
+async fn not_shipped_here(state: &LoopState<'_>, agent: AgentId) {
+    state.hub.factory_flows.leave(agent);
+    let line = "Built. Not shipped on its own: other members work in this folder, \
+                so a ship would commit their work too. Call git_ship when it is yours alone.";
+    AgentUi::new(state.commands.clone(), agent)
+        .send(system_message(line.to_string()))
+        .await;
+}
+
+/// Queue the pushes cloud `agent`'s turn (`messages`, started with
+/// `prompt`) made; returns whether it made any.
+fn note_pushes(hub: &AgentHub, agent: AgentId, messages: &[Message], prompt: Option<&str>) -> bool {
+    let pushes = turn::pushes(messages, prompt);
+    let shipped = !pushes.is_empty();
+    for push in pushes {
+        // Noted now, before the turn's report goes out: the queue hears of
+        // the push later.
+        crate::event_loop::inbox::note_push_now(hub, agent, &push.branch);
+        observe::report(ObservedPush { agent, push });
+    }
+    shipped
 }
 
 /// Where cloud member `agent` was in the flow as its turn (`messages`,
@@ -444,21 +483,4 @@ fn shares_folder(hub: &AgentHub, agent: AgentId, folder: &Path) -> bool {
             });
             works && registry.project_folder(other).as_deref() == Some(folder)
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_node_without_git_ship_is_told_its_work_waits_for_the_update() {
-        let fallback = ship_prompt(false);
-        assert!(
-            !fallback.contains("call git"),
-            "its commit tools are off: {fallback}"
-        );
-        assert!(fallback.contains("uncommitted"), "{fallback}");
-        assert!(fallback.contains("older aura"), "{fallback}");
-        assert!(ship_prompt(true).contains("call git_ship"));
-    }
 }
