@@ -24,6 +24,7 @@ fn channel() -> ChannelSummary {
         task: Some(MemberTaskView {
             title: "Member hover card".into(),
             description: "Show a member's work when its name is pointed at.".into(),
+            done: false,
         }),
         ..agent("a2", "Worker", 0, None)
     };

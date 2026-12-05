@@ -1,6 +1,7 @@
 //! The assignment each member works on, for its card in MEMBERS: the one
 //! a turn took up, else its oldest one, never one taken back.
 
+use super::super::answers::{answer_seen, give_up_seen};
 use super::super::withdraw::withdraw;
 use super::super::*;
 use super::support::{code_of, new_channel, start, take_all, to_member};
@@ -75,4 +76,54 @@ async fn a_withdrawn_assignment_is_no_task_and_a_long_brief_is_cut() {
     let (_, brief) = hub.inbox.assigned_tasks().remove(&member).unwrap();
     assert_eq!(brief.chars().count(), 600);
     assert!(brief.ends_with('…'), "{brief}");
+}
+
+#[tokio::test]
+async fn a_reported_assignment_stays_the_members_task_done_until_one_stops() {
+    let mut fixture = fixture("unused");
+    let mut notices = fixture.hub.take_notices();
+    let channel = create_channel(&fixture.hub, new_channel("site", None))
+        .await
+        .unwrap();
+    let coordinator = channel.coordinator;
+    let member = start(&mut fixture, coordinator, "reviewer").await;
+    let [kickoff] = take_all(&mut notices).try_into().unwrap();
+    let hub = &fixture.hub;
+    assert!(
+        hub.inbox.finished_tasks().is_empty(),
+        "nothing reported yet"
+    );
+
+    let said = vec![
+        Message::user(kickoff.prompt.as_str()),
+        Message::assistant("Read it all."),
+    ];
+    answer_seen(hub, member, &said);
+    take_all(&mut notices);
+    let kicked_off = ("Kick-off".to_string(), "Get to know the code.".to_string());
+    assert!(hub.inbox.assigned_tasks().is_empty(), "owes nothing");
+    assert_eq!(hub.inbox.finished_tasks().get(&member), Some(&kicked_off));
+
+    let code = code_of(&fixture, member);
+    let footer = AssignArgs {
+        subject: "Footer".to_string(),
+        ..to_member(&code, "Fix the footer's links.")
+    };
+    assign(hub, coordinator, footer).await.unwrap();
+    take_all(&mut notices);
+    assert_eq!(hub.inbox.assigned_tasks()[&member].0, "Footer");
+    assert_eq!(
+        hub.inbox.finished_tasks().get(&member),
+        Some(&kicked_off),
+        "kept under the new work, which shows first"
+    );
+
+    give_up_seen(hub, member, None, "cancelled");
+    assert!(hub.inbox.assigned_tasks().is_empty());
+    assert!(
+        hub.inbox.finished_tasks().is_empty(),
+        "a stopped one leaves no task done"
+    );
+    let coordinator_reports = take_all(&mut notices);
+    assert_eq!(coordinator_reports.len(), 1, "{coordinator_reports:?}");
 }

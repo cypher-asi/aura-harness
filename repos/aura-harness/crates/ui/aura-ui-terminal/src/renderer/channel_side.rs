@@ -44,6 +44,7 @@ use crate::app::{
 };
 use crate::components::{fold_chevron, CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::AgentSummary;
+use crate::member_card::{shown_label, shown_title};
 use crate::view::{ItemBadge, ItemCloud, ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{layout::Rect, style::Color, Frame};
@@ -348,9 +349,9 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine
 /// A working member's `info`, or in its turn its task title (see
 /// `now_line::rotation`). A member with no task shows its info alone.
 fn rotated(app: &App, member: &AgentSummary, info: MemberLine) -> MemberLine {
-    let phase = task_title(member).zip(member_phase(app, member));
+    let phase = shown_label(member).zip(member_phase(app, member));
     match phase {
-        Some((title, phase)) if phase.shows == Shows::Title => MemberLine::title(title.to_string()),
+        Some((title, phase)) if phase.shows == Shows::Title => MemberLine::title(title),
         _ => info,
     }
 }
@@ -364,7 +365,7 @@ fn status_fade(
     theme: &Theme,
 ) -> Option<(usize, usize)> {
     let phase = member_phase(app, member).filter(|_| said.is_live())?;
-    let fades = theme.animate_spinners && task_title(member).is_some() && !phase.still();
+    let fades = theme.animate_spinners && shown_title(member).is_some() && !phase.still();
     fades.then_some((phase.faded, FADE_STEPS))
 }
 
@@ -372,15 +373,6 @@ fn status_fade(
 fn member_phase(app: &App, member: &AgentSummary) -> Option<Phase> {
     let worked = app.member_worked(&member.id)?;
     Some(phase(worked, offset_of(&member.id)))
-}
-
-/// The task a member works on: its title, else the subtask it was
-/// spawned for.
-fn task_title(member: &AgentSummary) -> Option<&str> {
-    (member.title.as_deref())
-        .or(member.subtitle.as_deref())
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
 }
 
 /// What a system member's second row says: in red why it can't do its
@@ -405,19 +397,18 @@ fn live_line(app: &App, member: &AgentSummary) -> Option<MemberLine> {
         .flatten()
 }
 
-/// The title or subtask a member rests on, else `Working…` or `Idle`.
+/// The task a member works on or last finished, as its card shows it too
+/// (`member_card::shown_label`: `✓ Footer` once done), else `Working…` or
+/// `Idle`.
 fn resting_line(app: &App, member: &AgentSummary) -> MemberLine {
-    let said = task_title(member).map_or_else(
-        || {
-            if app.agent_thinking(member) {
-                WORKING
-            } else {
-                IDLE
-            }
-            .to_string()
-        },
-        str::to_string,
-    );
+    let said = shown_label(member).unwrap_or_else(|| {
+        if app.agent_thinking(member) {
+            WORKING
+        } else {
+            IDLE
+        }
+        .to_string()
+    });
     MemberLine::resting(said)
 }
 

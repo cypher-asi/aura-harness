@@ -345,9 +345,7 @@ fn reply(
         prompt.push('\n');
         prompt.push_str(&task_report_line(todo, ok, pushed.as_deref()));
     }
-    lock(&hub.inbox.state)
-        .reports
-        .insert(agent_id, (ok, capped(said, REPORT_CHARS)));
+    note_report(&hub.inbox, agent_id, owed, (ok, said));
     hub.post_mail(mail_view(
         InboxKind::Reply,
         &owed.thread,
@@ -365,6 +363,26 @@ fn reply(
     };
     if super::saved::send(hub, notice).is_err() {
         warn!(agent = %agent_id.to_hex(), "Inbox reply after the event loop ended; dropped");
+    }
+}
+
+/// Keep `agent_id`'s last report on `owed`: whether it finished (`ok`) and
+/// what it `said`. A finished assignment stays its task, done, for its
+/// row and card in MEMBERS ([`Inbox::finished_tasks`]); a stopped one
+/// leaves it none.
+fn note_report(inbox: &Inbox, agent_id: AgentId, owed: &Owed, (ok, said): (bool, &str)) {
+    let mut state = lock(&inbox.state);
+    state
+        .reports
+        .insert(agent_id, (ok, capped(said, REPORT_CHARS)));
+    if owed.kind != InboxKind::Assignment {
+        return;
+    }
+    if ok {
+        let task = (owed.subject.clone(), owed.brief.clone());
+        state.finished.insert(agent_id, task);
+    } else {
+        state.finished.remove(&agent_id);
     }
 }
 

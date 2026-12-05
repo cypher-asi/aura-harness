@@ -169,6 +169,9 @@ struct State {
     subjects: HashMap<(AgentId, AgentId), String>,
     /// Each agent's last reply: whether it finished, and what it said
     reports: HashMap<AgentId, (bool, String)>,
+    /// Each member's last assignment it reported finished, as `(subject,
+    /// brief)`, for its card in MEMBERS ([`Inbox::finished_tasks`])
+    finished: HashMap<AgentId, (String, String)>,
     /// Agents whose running turn the user stopped ([`Inbox::interrupt`])
     interrupted: HashSet<AgentId>,
     /// Agents the user stopped to carry on, whose reports wait for their
@@ -380,6 +383,13 @@ impl Inbox {
                 Some((*agent, (current.subject.clone(), current.brief.clone())))
             })
             .collect()
+    }
+
+    /// The last assignment each member reported finished, as `(subject,
+    /// brief)`: kept, marked done, as its task once it owes none. A
+    /// stopped assignment's report clears it.
+    pub(crate) fn finished_tasks(&self) -> HashMap<AgentId, (String, String)> {
+        lock(&self.state).finished.clone()
     }
 }
 

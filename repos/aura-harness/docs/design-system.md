@@ -162,15 +162,19 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
 - **`MemberCard`** (`ui/aura-ui/src/member_card.rs`, drawn by
   `renderer/member_card.rs`): what a channel member is doing. Its code
   in `muted` and its permanent agent (else its name) in `text`; its task
-  title in bold `text` with what was asked in `muted` under it, at most
-  4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
+  title in bold `text` (after a `✓`, `DONE_MARK`, in a completed todo's
+  `marker_color` once the member reported it finished) with what was
+  asked in `muted` under it, at most 4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
   marker in its state's color (`plans::marker`, `marker_color`) and its
   text in `todo_style`, at most `MAX_TODOS` and a muted `+N more`; then
   how many messages wait in its queue. A blank row parts each section.
   With nothing to show it says `No task`, `No todos` and `Nothing
   queued`, in `muted`. The task comes from the member's row
-  (`MemberTaskView` on `AgentSummary::task`; a subagent with none shows
-  its subtask), the todos and queue from the HUD the UI keeps per agent.
+  (`MemberTaskView` on `AgentSummary::task`), its title by the one rule
+  the row's second line follows too (`member_card::shown_title`, and
+  `shown_label` for the row's `✓ Footer`): the task handed to it, else
+  the member's title, else its subtask. The todos and queue come from
+  the HUD the UI keeps per agent.
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
@@ -479,11 +483,22 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   the Kernel panel's MEMBERS is left as it is. The task is the
   assignment the member owes a report for (the one a turn took up, else
   its oldest not taken back), its subject and its text cut to 600
-  characters, kept with what it owes across restarts; once the member
-  reports, it has no task though its row may still show the title. The
-  todos and queue are the ones each agent's chat keeps, sent as they
-  change: after a restart a member's todos show once its list changes
-  or its chat is opened.
+  characters, kept with what it owes across restarts. The todos and
+  queue are the ones each agent's chat keeps, sent as they change; at
+  startup every channel member at rest but the one on screen is sent
+  the list its open session or its current checkpoint keeps (the
+  startup step `MemberTodos`, `event_loop/member_todos.rs`), so its card
+  shows it straight after a restart.
+- Once a member reports its assignment finished, its row and its card
+  both keep that task, marked done: `✓ Footer` on the row's second line,
+  the card's title after a green `✓`, its description kept. New work
+  shows over it, unmarked; a report of work that stopped drops it, and
+  both fall back to the member's title. Decided by RUS440 for COO2's
+  "make the card and the row agree": keeping beats clearing, as the row
+  has always told what a member last did, an idle member's row would
+  otherwise only say `Idle`, and the title is also the chat's name in
+  every list. The app keeps each member's last finished assignment
+  (`Inbox::finished_tasks`) with the inbox across restarts.
 - A plan the agent writes shows as a plan card, not as a `create_plan`
   step in its group of steps, and nothing else says planning started:
   the software factory's "Planning first" note is gone. The label keeps

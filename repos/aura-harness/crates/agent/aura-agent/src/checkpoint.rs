@@ -205,6 +205,37 @@ impl Checkpoints {
         self.load(agent_id, current.trim().parse().ok()?)
     }
 
+    /// The todo list of the agent's current session, read without the
+    /// conversation (the file's other fields are skipped, not kept), for
+    /// a surface that shows the list before the session is opened. `None`
+    /// when there is no readable checkpoint of a known version.
+    #[must_use]
+    pub fn load_current_todos(&self, agent_id: AgentId) -> Option<Vec<TodoItem>> {
+        /// The fields of a checkpoint file a todo list needs.
+        #[derive(Deserialize)]
+        struct TodosOnly {
+            version: u32,
+            #[serde(default)]
+            todos: Vec<TodoItem>,
+        }
+        let dir = self.agent_dir(agent_id);
+        let current = std::fs::read_to_string(dir.join(CURRENT)).ok()?;
+        let started_ms: u64 = current.trim().parse().ok()?;
+        let path = self.file(agent_id, started_ms);
+        let bytes = std::fs::read(&path).ok()?;
+        match serde_json::from_slice::<TodosOnly>(&bytes) {
+            Ok(saved) if saved.version == CHECKPOINT_VERSION => Some(saved.todos),
+            Ok(saved) => {
+                warn!(path = %path.display(), version = saved.version, "Unknown checkpoint version");
+                None
+            }
+            Err(e) => {
+                warn!(path = %path.display(), error = %e, "Unreadable session checkpoint");
+                None
+            }
+        }
+    }
+
     /// The agent's saved sessions other than `except`, newest first.
     #[must_use]
     pub fn list(&self, agent_id: AgentId, except: Option<u64>) -> Vec<SessionListing> {
@@ -314,6 +345,39 @@ mod tests {
         assert_eq!(others.len(), 1);
         assert_eq!(others[0].title, "first");
         assert_eq!(others[0].messages, 2);
+    }
+
+    #[tokio::test]
+    async fn the_current_todos_read_alone_and_none_without_a_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let checkpoints = Checkpoints::new(dir.path());
+        let agent = AgentId::generate();
+        assert!(checkpoints.load_current_todos(agent).is_none());
+
+        checkpoints
+            .save(agent, &checkpoint(100, "first"))
+            .await
+            .unwrap();
+        let todos = checkpoints.load_current_todos(agent).unwrap();
+        assert_eq!(todos.len(), 1);
+        assert_eq!(todos[0].content, "ship it");
+        assert_eq!(todos[0].status, TodoStatus::InProgress);
+
+        let file = dir
+            .path()
+            .join("sessions")
+            .join(agent.to_hex())
+            .join("100.json");
+        std::fs::write(&file, br#"{"version":99,"todos":[]}"#).unwrap();
+        assert!(
+            checkpoints.load_current_todos(agent).is_none(),
+            "unknown version"
+        );
+        std::fs::write(&file, b"{not json").unwrap();
+        assert!(
+            checkpoints.load_current_todos(agent).is_none(),
+            "unreadable"
+        );
     }
 
     #[tokio::test]

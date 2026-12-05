@@ -64,10 +64,17 @@ fn saved_threads(state: &State) -> SavedThreads {
         .map(|(agent, (ok, said))| (agent.to_hex(), *ok, said.clone()))
         .collect();
     reports.sort();
+    let mut finished: Vec<(String, String, String)> = state
+        .finished
+        .iter()
+        .map(|(agent, (subject, brief))| (agent.to_hex(), subject.clone(), brief.clone()))
+        .collect();
+    finished.sort();
     SavedThreads {
         requests,
         subjects,
         reports,
+        finished,
     }
 }
 
@@ -81,6 +88,8 @@ pub(super) struct Restored {
     pub(super) requests: Vec<(String, u32)>,
     pub(super) subjects: Vec<((AgentId, AgentId), String)>,
     pub(super) reports: Vec<(AgentId, (bool, String))>,
+    /// Each member's last finished assignment, `(subject, brief)`
+    pub(super) finished: Vec<(AgentId, (String, String))>,
     pub(super) parked: Vec<AgentId>,
     /// The software factory's stages, put back once the queues are
     pub(super) flows: Vec<SavedFlow>,
@@ -148,6 +157,11 @@ fn live_threads(
         .into_iter()
         .filter_map(|(agent, ok, said)| Some((live(&agent)?, (ok, said))))
         .collect();
+    restored.finished = saved
+        .finished
+        .into_iter()
+        .filter_map(|(agent, subject, brief)| Some((live(&agent)?, (subject, brief))))
+        .collect();
 }
 
 /// What [`put_back`] leaves for the resume step.
@@ -182,12 +196,17 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
         requests,
         subjects,
         reports,
+        finished,
         parked,
         flows,
     } = restored;
     let counts = (owed.len(), queued.len(), outbox.len(), running.len());
     merge_owed(&state.hub.inbox, owed);
-    put_threads(&state.hub.inbox, (requests, subjects, reports), parked);
+    put_threads(
+        &state.hub.inbox,
+        (requests, subjects, reports, finished),
+        parked,
+    );
     let mut resume = Resume {
         running,
         ..Resume::default()
@@ -220,15 +239,21 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
     resume
 }
 
-/// What threads carried: requests by thread, subjects by pair, reports.
+/// What threads carried: requests by thread, subjects by pair, reports
+/// and finished assignments by agent.
 type Threads = (
     Vec<(String, u32)>,
     Vec<((AgentId, AgentId), String)>,
     Vec<(AgentId, (bool, String))>,
+    Vec<(AgentId, (String, String))>,
 );
 
 /// Put `threads` and `parked` back in `inbox`, keeping what it has.
-fn put_threads(inbox: &Inbox, (requests, subjects, reports): Threads, parked: Vec<AgentId>) {
+fn put_threads(
+    inbox: &Inbox,
+    (requests, subjects, reports, finished): Threads,
+    parked: Vec<AgentId>,
+) {
     let mut inbox = lock(&inbox.state);
     for (thread, carried) in requests {
         inbox.requests.entry(thread).or_insert(carried);
@@ -238,6 +263,9 @@ fn put_threads(inbox: &Inbox, (requests, subjects, reports): Threads, parked: Ve
     }
     for (agent, report) in reports {
         inbox.reports.entry(agent).or_insert(report);
+    }
+    for (agent, task) in finished {
+        inbox.finished.entry(agent).or_insert(task);
     }
     inbox.parked.extend(parked);
 }
