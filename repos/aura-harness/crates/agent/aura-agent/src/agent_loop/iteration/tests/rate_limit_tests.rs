@@ -95,6 +95,7 @@ fn weekly_limit() -> aura_model::ReasonerError {
         message: "429 Too Many Requests".to_string(),
         request_id: Some("req_011".to_string()),
         extra_usage: None,
+        account: None,
     }))
 }
 

@@ -106,6 +106,30 @@ pub struct LinkedAccount {
     /// Plan tier reported by the provider (e.g. `Max 20x`, `Plus`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    /// The last characters of the access token ([`token_tail`]), so a
+    /// page can show which token is in use without holding it. `None`
+    /// for links kept before it was, and for very short tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_tail: Option<String>,
+}
+
+/// How many characters of a token [`token_tail`] keeps.
+pub const TOKEN_TAIL_CHARS: usize = 4;
+
+/// A token shorter than this keeps no tail: four characters would give
+/// away too much of it.
+const TOKEN_TAIL_MIN_LEN: usize = 12;
+
+/// The last [`TOKEN_TAIL_CHARS`] characters of `token`, which are not
+/// secret on their own; `None` when the token is shorter than twelve
+/// characters.
+#[must_use]
+pub fn token_tail(token: &str) -> Option<String> {
+    let count = token.chars().count();
+    if count < TOKEN_TAIL_MIN_LEN {
+        return None;
+    }
+    Some(token.chars().skip(count - TOKEN_TAIL_CHARS).collect())
 }
 
 impl LinkedAccount {
@@ -357,5 +381,27 @@ mod tests {
         assert_eq!(tokens.issued_at, None);
         let written = serde_json::to_string(&tokens).unwrap();
         assert!(!written.contains("issued_at"), "{written}");
+    }
+
+    #[test]
+    fn a_token_tail_keeps_only_the_last_four_characters() {
+        assert_eq!(
+            token_tail("sk-ant-oat01-secret-abcd").as_deref(),
+            Some("abcd")
+        );
+        assert_eq!(token_tail("ééééééééwxyz").as_deref(), Some("wxyz"));
+        assert_eq!(token_tail("short-token"), None, "under twelve characters");
+        assert_eq!(token_tail(""), None);
+    }
+
+    #[test]
+    fn links_kept_before_the_token_tail_load_without_one() {
+        let kept = r#"{"id":"l1","provider":"claude","owner":{"kind":"local"},"subject":"s",
+            "label":"a@x.com","client_id":"c","plan_enabled":true,
+            "expires_at":"2030-01-01T00:00:00Z","created_at":"2025-06-15T15:06:40Z"}"#;
+        let link: LinkedAccount = serde_json::from_str(kept).unwrap();
+        assert_eq!(link.token_tail, None);
+        let written = serde_json::to_string(&link).unwrap();
+        assert!(!written.contains("token_tail"), "{written}");
     }
 }

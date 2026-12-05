@@ -29,6 +29,7 @@ fn line(member: AgentId, name: &str, text: &str) -> Line {
         member,
         name: name.to_string(),
         text: text.to_string(),
+        accounts: Vec::new(),
     }
 }
 
@@ -202,7 +203,12 @@ fn five_members_held_with_every_account_out_make_one_post_and_no_notice() {
     let due = troubles.take_due(now + GATHER);
     assert_eq!(due.len(), 1, "{due:?}");
     assert_eq!(due[0].0, channel);
-    assert_eq!(grouped(&due[0].1).len(), 1, "one line for all five");
+    let said = grouped(&due[0].1);
+    assert_eq!(
+        said.len(),
+        2,
+        "a heading and one line for all five: {said:?}"
+    );
 }
 
 #[test]
@@ -220,11 +226,11 @@ fn members_held_alike_share_a_line_and_the_notice_stays_short() {
         })
         .collect();
     let bullets = grouped(&lines);
-    assert_eq!(bullets.len(), 1, "{bullets:?}");
+    assert_eq!(bullets.len(), 2, "{bullets:?}");
     assert!(
-        bullets[0].starts_with("- RUS200, RUS201,"),
+        bullets[1].starts_with("- RUS200, RUS201,"),
         "{}",
-        bullets[0]
+        bullets[1]
     );
 
     let notice = notice(coordinator, &lines);
@@ -237,4 +243,100 @@ fn members_held_alike_share_a_line_and_the_notice_stays_short() {
         notice.prompt.chars().count(),
         notice.prompt
     );
+}
+
+const REVOKED: &str = "API error (status 401): 401 Unauthorized - {\"type\":\"error\",\"error\":\
+    {\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"}}";
+
+/// A member's line as [`note_hold`] makes it for a sign-in refused with
+/// `why`.
+fn signed_out(n: u8, why: &str) -> Line {
+    let trouble = Trouble::SignIn(why.to_string());
+    let (_, text) = held(&trouble, true, false).unwrap();
+    Line {
+        member: AgentId::new([n; 32]),
+        name: format!("RUS{n}"),
+        text,
+        accounts: account::held_accounts(why).1,
+    }
+}
+
+#[test]
+fn a_held_line_names_its_account_and_a_plain_reason() {
+    let why = format!("{REVOKED} (account: Claude Max, ann@example.com)");
+    let line = signed_out(1, &why);
+    assert_eq!(line.accounts, ["Claude Max, ann@example.com"]);
+    assert_eq!(
+        grouped(&[line]),
+        [
+            "On Claude Max, ann@example.com:",
+            "- RUS1: sign-in refused: the access token was revoked (401). Their work waits and \
+             carries on once the user signs in again (`/login claude`).",
+        ]
+    );
+}
+
+#[test]
+fn members_on_two_accounts_are_told_under_each_account() {
+    let ann = format!("{REVOKED} (account: Claude Max, ann@example.com)");
+    let bob = format!("{REVOKED} (account: OpenAI ChatGPT Plus, bob@example.com)");
+    let lines = [
+        signed_out(1, &ann),
+        signed_out(2, &bob),
+        signed_out(3, &ann),
+    ];
+    let said = grouped(&lines);
+    assert_eq!(said.len(), 4, "{said:?}");
+    assert_eq!(said[0], "On Claude Max, ann@example.com:");
+    assert!(said[1].starts_with("- RUS1, RUS3: "), "{}", said[1]);
+    assert_eq!(said[2], "On OpenAI ChatGPT Plus, bob@example.com:");
+    assert!(said[3].starts_with("- RUS2: "), "{}", said[3]);
+    assert!(said[3].contains("`/login chatgpt`"), "{}", said[3]);
+
+    let notice = notice(AgentId::new([9; 32]), &lines);
+    assert!(
+        notice
+            .prompt
+            .contains("On OpenAI ChatGPT Plus, bob@example.com:\n- RUS2"),
+        "{}",
+        notice.prompt
+    );
+}
+
+#[test]
+fn a_hold_naming_no_account_says_so_last_and_guesses_none() {
+    let ann = format!("{REVOKED} (account: Claude Max, ann@example.com)");
+    let lines = [signed_out(1, REVOKED), signed_out(2, &ann)];
+    let said = grouped(&lines);
+    assert_eq!(said[0], "On Claude Max, ann@example.com:");
+    assert_eq!(said[2], "Account unknown (the error doesn't name one):");
+    assert!(
+        said[3].contains("(`/login`)"),
+        "no plan guessed: {}",
+        said[3]
+    );
+    assert!(
+        said.iter().all(|text| !text.contains('{')),
+        "no JSON: {said:?}"
+    );
+}
+
+#[test]
+fn a_long_reason_keeps_its_account_and_drops_its_json() {
+    let long = format!(
+        "node n1 turn failed: Claude plan limit reached (weekly window) {} {{\"x\":1}} \
+         (account: Claude Max, ann@example.com)",
+        "y".repeat(300)
+    );
+    assert_eq!(
+        account::held_accounts(&long).1,
+        ["Claude Max, ann@example.com"]
+    );
+    let quoted = quoted(&long);
+    assert!(quoted.starts_with("Claude plan limit reached"), "{quoted}");
+    assert!(
+        !quoted.contains("account:"),
+        "the heading names it: {quoted}"
+    );
+    assert!(!quoted.contains('{'), "{quoted}");
 }

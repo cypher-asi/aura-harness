@@ -29,7 +29,7 @@
 
 use crate::event_loop::channels::post_note;
 use crate::event_loop::notices::Notice;
-use crate::event_loop::recover::Trouble;
+use crate::event_loop::recover::{account, Trouble};
 use crate::event_loop::subagents::lock;
 use crate::event_loop::LoopState;
 use aura_core_auth::{PlanAccount, ProviderKind};
@@ -66,6 +66,9 @@ pub(crate) struct Line {
     pub(crate) name: String,
     /// What holds it, and what fixes that
     pub(crate) text: String,
+    /// The plan accounts its hold names ([`account::held_accounts`]);
+    /// none when the error names none
+    pub(crate) accounts: Vec<String>,
 }
 
 /// The held members told of, and the lines waiting to go out.
@@ -173,14 +176,18 @@ pub(crate) struct Held<'a> {
 /// trouble a capped retry ends.
 pub(crate) fn diagnose(held: &Held<'_>) -> Option<(bool, String)> {
     match held.trouble {
-        Trouble::SignIn(why) => Some((
-            false,
-            format!(
-                "waiting for a sign-in ({}). Their work waits and carries on once the user \
-                 signs in again.",
-                quoted(why)
-            ),
-        )),
+        Trouble::SignIn(why) => {
+            let (why, accounts) = account::held_accounts(why);
+            Some((
+                false,
+                format!(
+                    "sign-in refused: {}. Their work waits and carries on once the user signs \
+                     in again (`{}`).",
+                    account::sign_in_reason(&why),
+                    account::login_command(&accounts)
+                ),
+            ))
+        }
         Trouble::PlanLimit(why) => Some(plan_line(&quoted(why), held)),
         Trouble::Transient(_) => None,
     }
@@ -235,12 +242,18 @@ fn carries_on(trouble: &Trouble) -> &'static str {
     }
 }
 
-/// `why` as a line quotes it: without a node's `… turn failed: `, at most
-/// [`WHY_CHARS`] characters, without its final stop.
+/// `why` as a line quotes it: without the accounts it names (a line's
+/// heading says those), a node's `… turn failed: ` or a JSON body, at
+/// most [`WHY_CHARS`] characters, without its final stop.
 fn quoted(why: &str) -> String {
+    let (why, _) = account::held_accounts(why);
+    let why = why
+        .split_once('{')
+        .map_or(why.as_str(), |(before, _)| before);
     let why = why
         .split_once("turn failed: ")
         .map_or(why, |(_, rest)| rest);
+    let why = why.trim().trim_end_matches(['-', ':', ',', ' ']);
     let why: String = why.trim().chars().take(WHY_CHARS).collect();
     why.trim_end_matches('.').to_string()
 }
@@ -293,7 +306,17 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
         || member.to_hex(),
         |found| found.code.clone().unwrap_or_else(|| found.name.clone()),
     );
-    if troubles.tell(hearer, Line { member, name, text }, Instant::now()) {
+    let accounts = match trouble {
+        Trouble::SignIn(why) | Trouble::PlanLimit(why) => account::held_accounts(why).1,
+        Trouble::Transient(_) => Vec::new(),
+    };
+    let line = Line {
+        member,
+        name,
+        text,
+        accounts,
+    };
+    if troubles.tell(hearer, line, Instant::now()) {
         info!(%member, fixable, "A held member's trouble waits to be told");
     }
 }
@@ -368,8 +391,37 @@ pub(crate) fn notice(to: AgentId, lines: &[Line]) -> Notice {
     }
 }
 
-/// `lines` as bullets, members whose lines read the same sharing one.
+/// `lines` under one heading per account they are held on, those whose
+/// error names none last; within one, as bullets, members whose lines
+/// read the same sharing one.
 pub(crate) fn grouped(lines: &[Line]) -> Vec<String> {
+    let mut accounts: Vec<&[String]> = Vec::new();
+    for line in lines {
+        if !accounts.contains(&line.accounts.as_slice()) {
+            accounts.push(&line.accounts);
+        }
+    }
+    accounts.sort_by_key(|named| named.is_empty());
+    let mut out = Vec::new();
+    for named in accounts {
+        out.push(heading(named));
+        let held_on = lines.iter().filter(|line| line.accounts == named);
+        out.extend(bullets(held_on));
+    }
+    out
+}
+
+/// The heading of the lines held on `accounts`.
+fn heading(accounts: &[String]) -> String {
+    if accounts.is_empty() {
+        "Account unknown (the error doesn't name one):".to_string()
+    } else {
+        format!("On {}:", account::account_text(accounts))
+    }
+}
+
+/// `lines` as bullets, members whose lines read the same sharing one.
+fn bullets<'a>(lines: impl Iterator<Item = &'a Line>) -> Vec<String> {
     let mut groups: Vec<(Vec<&str>, &str)> = Vec::new();
     for line in lines {
         match groups.iter_mut().find(|(_, text)| *text == line.text) {

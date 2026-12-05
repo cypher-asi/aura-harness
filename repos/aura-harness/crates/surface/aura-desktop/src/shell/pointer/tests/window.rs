@@ -186,6 +186,7 @@ fn the_model_its_thinking_and_the_accounts_slug_show_in_the_status_line_only() {
         route: None,
         user: Some("alice".into()),
         account: None,
+        linked: Vec::new(),
         plans: vec!["Claude Max 20x".into(), "OpenRouter".into()],
         thinking: None,
     }]);

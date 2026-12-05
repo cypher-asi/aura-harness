@@ -40,6 +40,7 @@ fn on_models(app: &mut crate::App, current: &str) {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: vec!["Claude Max 20x".to_string()],
         thinking: Some("high".to_string()),
     });

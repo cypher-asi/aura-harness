@@ -26,6 +26,7 @@ fn model_selector(count: usize) -> App {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
