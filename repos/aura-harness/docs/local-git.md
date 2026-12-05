@@ -10,8 +10,10 @@ review what landed, or a member's branch, locally.
 - **Main follows what lands.** For every repo with a channel whose
   coordinator runs here, the hub runs one worker. A landing in the repo's
   merge queue wakes it; it also checks every 5 minutes. It fetches origin's
-  target branch (`main` unless `.aura/merge-queue.toml` names another) and
-  fast-forwards your local branch to it.
+  target branch (the channel's target branch: its setting, else
+  `.aura/merge-queue.toml`, else origin's default branch; see
+  [target-branch.md](target-branch.md)) and fast-forwards your local branch
+  to it.
 - **Review a member's branch.** Ask the coordinator to check out a
   member's branch locally. It calls `local_git` `checkout` with the branch;
   the agent fetches it and switches your checkout to it. `checkout main`

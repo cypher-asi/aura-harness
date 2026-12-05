@@ -7,6 +7,8 @@ pub(crate) struct ChannelUpdated {
     pub(crate) coordinator: AgentId,
     /// Whether the channel's project changed, moving its agents
     pub(crate) moved: bool,
+    /// Whether its target branch changed
+    pub(crate) retargeted: bool,
 }
 
 /// Why [`update_channel`] refused a project change: the coordinator is
@@ -30,6 +32,8 @@ pub(crate) struct ChannelEdit {
     /// Where the members it starts from now on run; members it has stay
     /// where they are
     pub(crate) placement: ChannelPlacement,
+    /// The branch its merge queue lands on (`None`, or blank: detect it)
+    pub(crate) target_branch: Option<String>,
 }
 
 /// Give channel `channel_id` the title, description, project and
@@ -66,6 +70,9 @@ pub(crate) async fn update_channel(
         description: Some(edit.description.trim().to_string()),
         project_id: None,
         placement: Some(edit.placement),
+        target_branch: Some(crate::event_loop::channel_target::checked(
+            edit.target_branch,
+        )?),
     };
     let project_id = trimmed_project(edit.project_id);
     let hub = Arc::clone(hub);
@@ -100,6 +107,7 @@ fn apply_update(
     let unchanged = ChannelUpdated {
         coordinator: channel.coordinator,
         moved: false,
+        retargeted: update.target_branch.as_ref() != Some(&channel.target_branch),
     };
     if channel.project_id.as_deref() == project_id {
         store

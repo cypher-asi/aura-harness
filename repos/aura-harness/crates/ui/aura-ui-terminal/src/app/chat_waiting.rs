@@ -54,7 +54,8 @@ impl App {
     /// Hold the waits for the chat's history and the FILES tab's tree
     /// still on the real clock: however long they really take, the chat
     /// never says it is loading nor fades in, and the tree stays blank,
-    /// until what they wait for comes. For a front end's tests, which
+    /// until what they wait for comes. The to-do drawer's timers on its
+    /// items' agents stand still too. For a front end's tests, which
     /// draw frames on a clock of their own: on a loaded machine the real
     /// time between two frames would otherwise put "Loading…" in one.
     #[doc(hidden)]

@@ -1,5 +1,5 @@
 //! CHANNELS laid out in groups: the rows, the pointer on them, folding,
-//! and drags kept within a section.
+//! and drags across sections (more in `drag::tests::groups`).
 
 use super::ChannelRow;
 use crate::app::{AgentsTab, App, HoverTarget, PaneTab};
@@ -134,19 +134,22 @@ fn the_pointer_finds_rows_and_past_them_does_nothing() {
 }
 
 #[test]
-fn a_drag_stays_within_its_section() {
-    let (mut app, _) = grouped_app();
+fn a_drag_crosses_sections_and_a_heading_is_a_handle() {
+    let (mut app, id) = grouped_app();
     left(&mut app, MouseEventKind::Down, 7);
     left(&mut app, MouseEventKind::Drag, 8);
     assert_eq!(ids(&app), ["a", "c", "d", "b"], "within the group");
     left(&mut app, MouseEventKind::Drag, 4);
-    assert_eq!(ids(&app), ["a", "c", "d", "b"], "not into the ungrouped");
     left(&mut app, MouseEventKind::Up, 4);
-    assert_eq!(shown(&app), ["#a", "#c", "[work]", "#d", "#b"]);
-    left(&mut app, MouseEventKind::Down, 6);
+    assert_eq!(shown(&app), ["#b", "#a", "#c", "[work]", "#d"], "out of it");
+    assert_eq!(app.channel_groups()[0].channels, ["d"]);
+    // WORK's heading, on row 7 now, dragged over the ungrouped rows: it
+    // is the only group, so nothing moves and it does not fold either.
+    left(&mut app, MouseEventKind::Down, 7);
     left(&mut app, MouseEventKind::Drag, 4);
     left(&mut app, MouseEventKind::Up, 4);
-    assert_eq!(ids(&app), ["a", "c", "d", "b"], "a heading is no handle");
+    assert_eq!(shown(&app), ["#b", "#a", "#c", "[work]", "#d"]);
+    assert_eq!(app.channel_group(&id).map(|g| g.folded), Some(false));
 }
 
 #[test]

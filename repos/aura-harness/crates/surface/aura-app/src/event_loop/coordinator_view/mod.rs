@@ -48,6 +48,8 @@ pub(crate) struct Coordinated {
     pub(crate) sign_in: sign_in::SignInDesk,
     pub(crate) local_git: super::local_git::LocalGitDesk,
     pub(crate) keep_going: super::keep_going::KeepGoing,
+    /// The channels' target branches, for the channel form
+    pub(crate) channel_targets: super::channel_target::ChannelTargets,
 }
 
 use super::subagents::{lock, AgentHub};

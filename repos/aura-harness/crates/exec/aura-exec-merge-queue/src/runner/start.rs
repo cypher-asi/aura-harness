@@ -5,6 +5,7 @@
 use super::{QueueRunner, RunnerSpec, START_LIMIT};
 use crate::config::QueueConfig;
 use crate::error::QueueError;
+use crate::follow::TargetFollower;
 use crate::forge::Forge;
 use crate::integrate::{GitIntegrator, RepoPaths};
 use crate::lease::{LeaseTimes, RemoteLease};
@@ -58,7 +59,6 @@ impl QueueRunner {
         tokio::fs::create_dir_all(&cache)
             .await
             .map_err(|e| QueueError::io(&cache, e))?;
-        let target = crate::target::resolve_target(&repo.top).await;
         let lease = Arc::new(RemoteLease::new(
             repo.top.clone(),
             &spec.remote,
@@ -66,15 +66,25 @@ impl QueueRunner {
             times,
         ));
         let cache_env = ("CARGO_TARGET_DIR".to_string(), cache.display().to_string());
-        let cache_env = vec![cache_env];
-        let mut integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(&target))
-            .with_lease(Arc::clone(&lease))
-            .with_check_env(cache_env)
-            .owns_clone();
-        if let Some(forge) = &forge {
-            integrator = integrator.with_forge(Arc::clone(forge));
-        }
-        let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default()).await?;
+        let build = {
+            let (repo, lease, forge) = (repo.clone(), Arc::clone(&lease), forge.clone());
+            move |target: &str| {
+                let integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(target))
+                    .with_lease(Arc::clone(&lease))
+                    .with_check_env(vec![cache_env.clone()])
+                    .owns_clone();
+                match &forge {
+                    Some(forge) => integrator.with_forge(Arc::clone(forge)),
+                    None => integrator,
+                }
+            }
+        };
+        // The runner's clone carries the hub's target in `aura.target`
+        // (`aura-engine-cloud`, `clone_script`); the follower picks up a
+        // change the hub writes there.
+        let follower = TargetFollower::new(repo.top.clone(), build).await;
+        let target = follower.target();
+        let queue = MergeQueue::open(repo, Arc::new(follower), Limits::default()).await?;
         super::seed::seed_ids(&queue, &queue.repo().top, &spec.remote, &target).await;
         let cancel = CancellationToken::new();
         let (running, token) = (queue.clone(), cancel.clone());

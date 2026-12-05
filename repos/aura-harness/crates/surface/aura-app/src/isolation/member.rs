@@ -408,13 +408,11 @@ fn start_point(top: &Path) -> String {
     .unwrap_or_else(|| "HEAD".to_string())
 }
 
-/// The merge queue target `.aura/merge-queue.toml` names at `top`, else
-/// the default (`main`).
+/// The merge queue target of the repository at `top`, as everything else
+/// resolves it: the channel's setting, the committed config, else
+/// origin's default branch (`aura_exec_merge_queue::resolve_target`).
 fn queue_target(top: &Path) -> String {
-    std::fs::read_to_string(top.join(aura_exec_merge_queue::CONFIG_PATH))
-        .ok()
-        .and_then(|text| aura_exec_merge_queue::target_in(&text))
-        .unwrap_or_else(|| aura_exec_merge_queue::DEFAULT_TARGET.to_string())
+    aura_exec_merge_queue::resolve_target_blocking(top)
 }
 
 /// What [`remove_member_worktree`] did.

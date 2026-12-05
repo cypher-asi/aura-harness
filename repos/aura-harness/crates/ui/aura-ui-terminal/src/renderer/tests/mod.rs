@@ -56,6 +56,7 @@ mod channel_tasks;
 mod channel_welcome;
 mod channels;
 mod chat_edge_gaps;
+mod chat_floor;
 mod chat_headers;
 mod chat_links;
 mod chat_messages;

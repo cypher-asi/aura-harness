@@ -17,6 +17,7 @@ mod channel_welcome;
 mod chat_lines;
 mod chat_panel;
 mod chrome;
+mod column_rows;
 mod columns;
 mod command;
 mod context_indicator;
@@ -93,6 +94,8 @@ pub(crate) use chat_lines::senders::{Names, YOU};
 pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
 pub(crate) use chat_panel::format_elapsed;
 pub(crate) use chrome::pad_sides;
+use column_rows::chat_column_rows;
+pub use column_rows::MIN_CHAT_ROWS;
 pub(crate) use inbox::thread_body_line_count;
 pub(crate) use record_panel::record_line;
 pub(crate) use side_list::empty_line;
@@ -254,78 +257,6 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
         chat_column,
         under_right,
     }
-}
-
-/// Split the Chat `column` into the chat, plan bar, to-do drawer,
-/// benchmarks, queue, input and footer rows.
-fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
-    if !app.shell_app().is_home() {
-        return shell_column_rows(column);
-    }
-    // The panels under the chat give up rows before the chat does: the
-    // chat keeps three and the input one. The queue takes its rows first,
-    // then the benchmark panel, then the plan bar, then the input as many
-    // as what is typed wants, then the to-do drawer, so the drawer is
-    // the first to go short and the input grows as it would without it.
-    let mut left = content
-        .height
-        .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3);
-    let mut take = |wanted: u16| {
-        let rows = wanted.min(left);
-        left -= rows;
-        rows
-    };
-    let queue_rows = take(queue_panel::height(app));
-    let bench_rows = take(bench_panel::height(app));
-    // The plans waiting for review share the plan bar's rows, above it.
-    let plan_rows = take(plan_bar::height(app, column.width) + review_bar::height(app));
-    // The terminal's prompt follows its output inside the chat, and SWARM
-    // keeps the box away as the terminal does, so neither takes rows of
-    // its own under it.
-    let input_rows = if app.input_minimized() {
-        0
-    } else {
-        // The input's first row was kept for it above; `take` holds the
-        // rest to what is left.
-        let typed = input::input_rows(column, app, u16::MAX);
-        take(typed - 1) + 1 + input::BOX_ROWS
-    };
-    let drawer_rows = take(todo_drawer::height(app, column.width));
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(3),
-            Constraint::Length(plan_rows),
-            Constraint::Length(drawer_rows),
-            Constraint::Length(bench_rows),
-            Constraint::Length(queue_rows),
-            Constraint::Length(input_rows),
-            Constraint::Length(hud::FOOTER_ROWS),
-        ])
-        .split(column);
-    [
-        rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6],
-    ]
-}
-
-/// The Chat column of Profile or Settings: one main panel down to the
-/// footer, every row between them empty.
-fn shell_column_rows(column: Rect) -> [Rect; 7] {
-    let footer_rows = hud::FOOTER_ROWS.min(column.height);
-    let main = Rect {
-        height: column.height - footer_rows,
-        ..column
-    };
-    let none = Rect {
-        y: main.bottom(),
-        height: 0,
-        ..column
-    };
-    let footer = Rect {
-        height: footer_rows,
-        ..none
-    };
-    [main, none, none, none, none, none, footer]
 }
 
 /// Images, the detail view and the selection over the Chat panel's body.

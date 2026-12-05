@@ -168,7 +168,9 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         .room(inner.height)
         .saturating_sub(units(pitch, 0, less));
     let room = room / entry_units(pitch).max(1);
-    let shown = if app.queue_collapsed() {
+    // A panel cut down to its header has no row for an entry, so its
+    // `+N more` counts them all.
+    let shown = if app.queue_collapsed() || inner.height <= 1 {
         0
     } else {
         len.min(max_shown(app, pitch)).min(room.max(1))

@@ -27,6 +27,11 @@ fn has_git() -> bool {
 /// A project repo with one commit on `main`, pushed to a bare origin,
 /// and a data dir for the worktrees.
 fn project() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+    project_on("main")
+}
+
+/// [`project`] with `branch` as its only branch.
+fn project_on(branch: &str) -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let origin = root.path().join("origin.git");
     let repo = root.path().join("project");
@@ -38,11 +43,11 @@ fn project() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
             "-q",
             "--bare",
             "-b",
-            "main",
+            branch,
             origin.to_str().unwrap(),
         ],
     );
-    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["init", "-q", "-b", branch]);
     for (key, value) in [("user.name", "t"), ("user.email", "t@t")] {
         git(&repo, &["config", key, value]);
     }
@@ -54,7 +59,7 @@ fn project() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
         &repo,
         &["remote", "add", "origin", origin.to_str().unwrap()],
     );
-    git(&repo, &["push", "-q", "origin", "main"]);
+    git(&repo, &["push", "-q", "origin", branch]);
     let data = root.path().join("data");
     (root, repo, origin, data)
 }
@@ -167,6 +172,25 @@ fn a_new_member_starts_at_origins_target_not_the_shared_checkouts_branch() {
         .output()
         .unwrap();
     assert!(!upstream.status.success());
+}
+
+#[test]
+fn a_new_member_of_a_master_only_repo_starts_at_origin_master() {
+    if !has_git() {
+        return;
+    }
+    let (_root, repo, _origin, data) = project_on("master");
+    let shipped = git(&repo, &["rev-parse", "master"]);
+    git(&repo, &["checkout", "-q", "-b", "aura/older-member"]);
+    std::fs::write(repo.join("theirs.txt"), "unpushed\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "their unpushed work"]);
+    let worktree = member_worktree_path(&data, "eeee5555");
+    let folder = provision_member_worktree(&repo, &worktree, "aura/new-eeee5555")
+        .unwrap()
+        .unwrap();
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), shipped);
+    assert!(!folder.join("theirs.txt").exists());
 }
 
 #[test]

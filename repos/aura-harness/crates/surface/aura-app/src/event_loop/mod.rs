@@ -16,6 +16,7 @@ mod attachments;
 pub mod auth;
 mod bench;
 mod bench_source;
+pub(crate) mod channel_target;
 pub(crate) mod channels;
 mod cloud;
 pub(crate) mod command_output;
@@ -307,6 +308,7 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
     let restored = inbox::restore_saved(&mut state).await;
     cloud::mark_saved_agents(&state).await;
     local_git::refresh(&state).await;
+    channel_target::refresh(&state.hub);
     let mut startup = startup::Startup::new(restored);
 
     let end = run::run_loop(&mut state, &mut inbox, &mut startup).await;

@@ -47,6 +47,11 @@ pub struct World {
 }
 
 pub fn world() -> World {
+    world_on("main")
+}
+
+/// [`world`] with `branch` as origin's only and default branch.
+pub fn world_on(branch: &str) -> World {
     let root = tempfile::tempdir().unwrap();
     let origin = root.path().join("origin.git");
     let seed = root.path().join("seed");
@@ -58,17 +63,17 @@ pub fn world() -> World {
             "-q",
             "--bare",
             "-b",
-            "main",
+            branch,
             origin.to_str().unwrap(),
         ],
     );
-    git(&seed, &["init", "-q", "-b", "main"]);
+    git(&seed, &["init", "-q", "-b", branch]);
     commit(&seed, "README", "hello\n");
     git(
         &seed,
         &["remote", "add", "origin", origin.to_str().unwrap()],
     );
-    git(&seed, &["push", "-q", "origin", "main"]);
+    git(&seed, &["push", "-q", "origin", branch]);
     let hub = root.path().join("hub");
     let agent = root.path().join("agent");
     for clone in [&hub, &agent] {

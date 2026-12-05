@@ -10,7 +10,7 @@
 use super::TodoAgent;
 use crate::app::App;
 use crate::events::{AgentSummary, TodoView};
-use std::time::Instant;
+use std::time::Duration;
 
 /// How an assignee matched a list of agents.
 enum Found<'a> {
@@ -31,11 +31,14 @@ impl App {
             return None;
         }
         let agent = self.find_assignee(assignee);
+        // Held for a front end's tests, the timer stands still as the
+        // loading waits do ([`Self::hold_loading_waits`]).
+        let held = self.switching.waits_held;
         let running_for = self
             .todo_drawer
             .started
             .get(&(self.active_agent_id().to_string(), todo.content.clone()))
-            .map(Instant::elapsed);
+            .map(|at| if held { Duration::ZERO } else { at.elapsed() });
         Some(TodoAgent {
             label: agent
                 .and_then(|agent| agent.code.clone())

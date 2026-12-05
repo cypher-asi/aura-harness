@@ -56,6 +56,7 @@ async fn summaries_with(
             .collect()
     };
     super::member_tasks::fill(hub, &mut summaries);
+    hub.coordinated.channel_targets.fill(&mut summaries);
     super::member_stages::fill(hub, &mut summaries);
     Ok(summaries)
 }
@@ -87,6 +88,9 @@ fn summarize(
         project,
         archived: channel.archived,
         placement: placement_view(channel.placement),
+        target_branch: channel.target_branch,
+        // Filled in from what was last read (`channel_target`)
+        target: None,
     }
 }
 

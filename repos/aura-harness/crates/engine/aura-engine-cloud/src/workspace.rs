@@ -13,14 +13,20 @@
 //! - **A fork** ([`fork_branch`]) keeps its parent's disk and moves to a
 //!   branch of its own.
 //! - **Latest code** ([`pull_latest`]): either way, the machine then
-//!   pulls `origin`'s merge queue target (main unless the repo's committed
-//!   `.aura/merge-queue.toml` names another) from GitHub into the agent's
+//!   pulls `origin`'s merge queue target (the channel's target branch as
+//!   the hub resolved it, `aura_exec_merge_queue::resolve_target`) from
+//!   GitHub into the agent's
 //!   branch, so it starts on the code the merge queue landed, not only on
 //!   what the hub had.
 //! - **Placed again** ([`resume_or`]): when `origin` already has the
 //!   agent's branch (a replaced machine, a retried start), the branch is
 //!   checked out where `origin` has it and the target merged on top; it is
 //!   never started again from the target, which hid its pushed commits.
+//! - **The target** ([`set_target`]): either way, the machine's clone
+//!   keeps the hub's target as its `aura.target` setting, so `git_ship`
+//!   and `git_start_task` there merge into the branch the hub's queue
+//!   lands on. A machine placed before the target changed keeps the old
+//!   one until it is placed again.
 //! - **Pull** ([`mark_pulled`]) moves [`BASE_REF`] to the tree the hub
 //!   took, and [`bundle_branch`] packs the branch's commits the hub
 //!   doesn't have.
@@ -40,8 +46,8 @@ use crate::names;
 
 mod pull;
 pub use pull::{
-    parse_pulled, parse_resumed, pull_latest, resume_or, start_from_latest, PULLED, PULL_BRANCH,
-    RESUMED,
+    parse_pulled, parse_resumed, pull_latest, resume_or, set_target, start_from_latest, PULLED,
+    PULL_BRANCH, RESUMED,
 };
 
 /// Where a snapshot build's bundle is uploaded.
@@ -274,8 +280,9 @@ pub fn start_branch(start: &BranchStart<'_>) -> CloudResult<String> {
         (true, false) => resume_or(name, start.target, &pull_latest(start.target)?)?,
         (false, _) => String::new(),
     };
+    let target = set_target(start.target)?;
     Ok(format!(
-        "set -e; cd \"$AURA_WORKSPACE\"; {fetch}git update-ref {HUB_HEAD_REF} {head}; \
+        "set -e; cd \"$AURA_WORKSPACE\"; {target}; {fetch}git update-ref {HUB_HEAD_REF} {head}; \
          git checkout -q -f -B '{name}' {head}; {origin}{delta}{pull}{}",
         mark_base("aura: hub working tree")
     ))
@@ -292,7 +299,8 @@ pub fn start_branch(start: &BranchStart<'_>) -> CloudResult<String> {
 pub fn fork_branch(name: &str, target: &str) -> CloudResult<String> {
     let name = branch(name)?;
     Ok(format!(
-        "set -e; cd \"$AURA_WORKSPACE\"; git checkout -q -B '{name}'; {}",
+        "set -e; cd \"$AURA_WORKSPACE\"; {}; git checkout -q -B '{name}'; {}",
+        set_target(target)?,
         resume_or(name, target, &pull_latest(target)?)?
     ))
 }
@@ -444,6 +452,8 @@ mod tests {
         ] {
             assert!(!is_branch_name(evil), "{evil:?}");
             assert!(fork_branch(evil, "main").is_err(), "{evil:?}");
+            assert!(fork_branch("aura/a-b", evil).is_err(), "{evil:?}");
+            assert!(set_target(evil).is_err(), "{evil:?}");
         }
         assert!(mark_pulled("HEAD").is_err());
         assert!(mark_pulled(&format!("{SHA}; id")).is_err());

@@ -29,6 +29,9 @@ use tokio::process::Command;
 /// lease's commits, which `push` moves `refs/aura-queue/lease` to with a
 /// compare-and-swap ([`crate::lease`]). `merge-tree` dry-runs an entry's
 /// merge to warn of a conflict early ([`crate::conflict_probe`]).
+/// `config`, `symbolic-ref` and `check-ref-format` read and write the
+/// channel's target setting and read the remote's default branch
+/// ([`crate::target`]); `remote set-head` learns it.
 pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "fetch",
     "worktree",
@@ -57,6 +60,9 @@ pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "commit",
     "mktree",
     "commit-tree",
+    "config",
+    "symbolic-ref",
+    "check-ref-format",
 ];
 
 /// What every queue `fetch` passes first. `--refmap=` stops git from also

@@ -92,6 +92,7 @@ fn channel_record_without_a_project_serializes_without_the_key() {
         archived: false,
         project_id: None,
         placement: ChannelPlacement::Local,
+        target_branch: None,
     };
     let json = serde_json::to_value(&record).unwrap();
     assert!(!json.as_object().unwrap().contains_key("project_id"));

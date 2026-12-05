@@ -9,7 +9,7 @@ use super::{local_channels, LocalChannel, LocalGitDesk};
 use crate::event_loop::channels::create_channel;
 use crate::event_loop::subagents::tests::fixture;
 use crate::event_loop::HubLink;
-use crate::local_git::tests::{git, world};
+use crate::local_git::tests::{git, world, world_on};
 use crate::local_git::{SyncKind, SyncState};
 use aura_core_types::AgentId;
 use aura_exec_tools::{Sandbox, Tool, ToolConfig, ToolContext};
@@ -162,6 +162,29 @@ async fn a_worker_syncs_on_start_and_on_request() {
         notes.iter().any(|note| note.contains("fast-forwarded")),
         "{notes:?}"
     );
+}
+
+#[tokio::test]
+async fn a_master_only_repo_is_followed_on_master() {
+    let world = world_on("master");
+    let coordinator = AgentId::generate();
+    let channel = LocalChannel {
+        channel_id: "grid".to_string(),
+        coordinator,
+        folder: world.clone.clone(),
+    };
+    let wanted = resolve(vec![channel], HashMap::new()).await;
+    let group = wanted.groups.values().next().unwrap();
+    assert_eq!(group.repo.target, "master");
+    let desk = LocalGitDesk::default();
+    let report: Arc<dyn Report> = Arc::new(NoReport);
+    desk.apply(wanted, &report, &CancellationToken::new());
+    let first = first_state(&desk, coordinator).await;
+    assert_eq!(first.kind, SyncKind::InSync, "{first:?}");
+    let landed = world.land("b.txt", "new\n");
+    let state = desk.ask(coordinator, Job::Sync).await.unwrap();
+    assert_eq!(state.kind, SyncKind::InSync, "{state:?}");
+    assert_eq!(world.tip("master"), landed);
 }
 
 #[tokio::test]

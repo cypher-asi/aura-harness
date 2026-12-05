@@ -437,3 +437,24 @@ fn a_fork_placed_again_resumes_its_branch_from_origin() {
     );
     assert_eq!(parse_resumed("aura-pull: up to date\n"), None);
 }
+
+#[test]
+fn every_seed_script_keeps_the_hubs_target() {
+    let start = BranchStart {
+        branch: "aura/a-b",
+        head: "e91dfbe90eb7b51f7b0459ce0c829d439a150396",
+        target: "master",
+        remote_url: Some("https://github.com/a/b.git"),
+        bundle: false,
+        delta: false,
+        clean: false,
+    };
+    let line = "git config aura.target 'master'";
+    assert!(start_branch(&start).unwrap().contains(line));
+    assert!(fork_branch("aura/a-b", "master").unwrap().contains(line));
+    let bad = BranchStart {
+        target: "a b",
+        ..start
+    };
+    assert!(start_branch(&bad).is_err());
+}

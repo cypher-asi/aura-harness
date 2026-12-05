@@ -26,8 +26,8 @@ impl Tool for GitShipTool {
         ToolDefinition {
             name: "git_ship".into(),
             description: "Finish a task: commit every change, pull the merge queue's target \
-                branch (main unless the repo's committed .aura/merge-queue.toml names another) \
-                into your branch, push your branch, and put it in the merge queue, which merges \
+                branch (the channel's target branch: its setting, else the repo's committed \
+                .aura/merge-queue.toml, else origin's default branch) into your branch, push your branch, and put it in the merge queue, which merges \
                 it into that branch once the build and tests pass. Call it when your task is done."
                 .into(),
             input_schema: serde_json::json!({

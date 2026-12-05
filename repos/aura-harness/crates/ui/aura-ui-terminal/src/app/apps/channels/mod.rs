@@ -147,8 +147,8 @@ pub(crate) struct ChannelState {
     entry_modal: Option<entry_modal::EntryModal>,
     /// The HISTORY side tab: where it is, and its summaries
     history: history::HistoryState,
-    /// A channel row pressed or dragged in the list, by channel id
-    drag: Option<crate::app::reorder::ReorderPress<String>>,
+    /// A channel row or group heading pressed or dragged in the list
+    drag: Option<drag::ChannelDrag>,
     /// The order the user dragged the list into, by id; every list that
     /// arrives is shown in it, channels it does not know last
     saved_order: Vec<String>,

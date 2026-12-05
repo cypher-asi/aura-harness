@@ -26,6 +26,7 @@ async fn open_site(
         description: String::new(),
         project_id: None,
         placement,
+        target_branch: None,
     };
     handle_ui_event(state, create, links).await;
     let channel = (fixture.hub.channels.as_ref().unwrap().by_slug("site"))

@@ -192,8 +192,7 @@ pub enum UiEvent {
     /// User brought the agent with this hex id back from the Archive
     RestoreAgent(String),
 
-    /// User confirmed removing the project with this id from the projects
-    /// list
+    /// User confirmed taking the project with this id off the projects list
     RemoveProject(String),
 
     /// User started an instance of the named permanent agent
@@ -407,8 +406,9 @@ pub enum UiEvent {
         project_id: Option<String>,
         /// Where the members it starts run
         placement: crate::host::PlacementView,
+        /// The branch its merge queue lands on (`None`: detect it)
+        target_branch: Option<String>,
     },
-
     /// User opened a channel (channel id)
     OpenChannel(String),
 
@@ -468,11 +468,11 @@ pub enum UiEvent {
         /// Where the members it starts from now on run; members it has
         /// stay where they are
         placement: crate::host::PlacementView,
+        /// The branch its merge queue lands on; `None` clears it
+        target_branch: Option<String>,
     },
-
     /// User archived a channel (channel id)
     ArchiveChannel(String),
-
     /// `/plan` in a channel's chat: `text` goes to the coordinator for a
     /// plan the user reviews; empty starts a planner member instead.
     PlanInChannel {
