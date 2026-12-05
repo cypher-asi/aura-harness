@@ -248,7 +248,7 @@ fn the_check_mark_is_appended_after_the_trash_can_one_column_wide() {
     assert_eq!(check.hosted().chars().count(), 1);
     assert_eq!(check.carbon_name(), "checkmark");
     assert!(!check.segments().is_empty());
-    assert_eq!(Icon::ALL.get(Icon::ALL.len() - 3), Some(&check));
+    assert_eq!(Icon::ALL.get(0x23), Some(&check));
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn the_activity_pulse_is_appended_after_the_check_mark_one_column_wide() {
     assert_eq!(activity.hosted().chars().count(), 1);
     assert_eq!(activity.carbon_name(), "activity");
     assert!(!activity.segments().is_empty());
-    assert_eq!(Icon::ALL.get(Icon::ALL.len() - 2), Some(&activity));
+    assert_eq!(Icon::ALL.get(0x24), Some(&activity));
 }
 
 #[test]
@@ -272,7 +272,26 @@ fn the_launch_arrow_is_appended_after_the_activity_pulse_one_column_wide() {
     assert_eq!(launch.hosted().chars().count(), 1);
     assert_eq!(launch.carbon_name(), "arrow--up-right");
     assert!(!launch.segments().is_empty());
-    assert_eq!(Icon::ALL.last(), Some(&launch));
+    assert_eq!(Icon::ALL.get(0x25), Some(&launch));
+}
+
+#[test]
+fn the_branch_is_appended_after_the_launch_arrow_one_column_wide() {
+    let branch = Icon::Branch;
+    assert_eq!(u32::from(branch.codepoint()), 0x10_F026);
+    assert_eq!(branch.fallback(), "\u{2387}");
+    assert_eq!(branch.fallback().chars().count(), 1);
+    assert_eq!(branch.hosted().chars().count(), 1);
+    assert_eq!(branch.carbon_name(), "branch");
+    assert_eq!(Icon::from_char(branch.codepoint()), Some(branch));
+    // Three rings and the lines joining them: one outline each.
+    let moves = branch
+        .segments()
+        .iter()
+        .filter(|s| matches!(s, Segment::MoveTo(_)))
+        .count();
+    assert_eq!(moves, 4);
+    assert_eq!(Icon::ALL.last(), Some(&branch));
 }
 
 #[test]

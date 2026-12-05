@@ -112,11 +112,13 @@ pub enum Icon {
     /// arrow up and to the right, no box around it (Carbon
     /// `arrow--up-right`)
     Launch,
+    /// A git branch: where an agent's work goes (Carbon `branch`)
+    Branch,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -155,6 +157,7 @@ impl Icon {
         Self::Checkmark,
         Self::Activity,
         Self::Launch,
+        Self::Branch,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -198,6 +201,7 @@ impl Icon {
             Self::Checkmark => "✓",
             Self::Activity => "∿",
             Self::Launch => "↗",
+            Self::Branch => "⎇",
         }
     }
 
@@ -247,6 +251,7 @@ impl Icon {
             Self::Checkmark => "\u{10F023}",
             Self::Activity => "\u{10F024}",
             Self::Launch => "\u{10F025}",
+            Self::Branch => "\u{10F026}",
         }
     }
 
@@ -319,6 +324,7 @@ impl Icon {
             Self::Checkmark => "checkmark",
             Self::Activity => "activity",
             Self::Launch => "arrow--up-right",
+            Self::Branch => "branch",
         }
     }
 
@@ -362,6 +368,7 @@ impl Icon {
             Self::Checkmark => carbon::CHECKMARK,
             Self::Activity => carbon::ACTIVITY,
             Self::Launch => carbon::ARROW_UP_RIGHT,
+            Self::Branch => carbon::BRANCH,
         }
     }
 

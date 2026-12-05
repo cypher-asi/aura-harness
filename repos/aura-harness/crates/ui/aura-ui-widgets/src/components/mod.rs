@@ -34,6 +34,7 @@ mod status_dot;
 pub mod syntax;
 mod text_selection;
 mod tool_card;
+mod workspace_block;
 
 pub use activity::elapsed_ms;
 pub use activity::{Activity, ThinkingStep, ToolStep};
@@ -88,3 +89,4 @@ pub use status::StatusBar;
 pub use status_dot::StatusDot;
 pub use text_selection::{select_cell, selected_spans, selected_style, selection_line};
 pub use tool_card::{ToolCard, ToolStatus};
+pub use workspace_block::{workspace_block_lines, WORKSPACE_TEXT_COLUMN};

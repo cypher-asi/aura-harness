@@ -42,6 +42,7 @@
 //! the list: the right column hides, and the chat asks for a channel to
 //! be picked.
 
+mod active;
 mod addressing;
 mod archive;
 mod drag;

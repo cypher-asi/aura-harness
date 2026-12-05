@@ -11,6 +11,7 @@
 //! rasterizer's picture of the same quads.
 
 mod agents_tabs;
+mod channel_active;
 mod first_heading;
 mod fixtures;
 mod flows;

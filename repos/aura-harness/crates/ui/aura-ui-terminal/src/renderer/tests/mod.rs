@@ -28,6 +28,7 @@ mod archive_icon;
 mod bench_icon;
 mod bench_rows;
 mod big_paste;
+mod channel_active;
 mod channel_archive;
 mod channel_history;
 mod channel_history_typed;

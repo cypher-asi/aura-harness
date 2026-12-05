@@ -64,6 +64,7 @@ use tracing::{info, warn};
 
 mod chat;
 mod create;
+mod git_files;
 mod handlers;
 mod join;
 mod leads;
@@ -76,6 +77,7 @@ mod prompt;
 pub(crate) mod summaries;
 pub(crate) mod surface;
 mod update;
+mod workspaces;
 
 pub(crate) use chat::{
     drop_unanswered, drop_unanswered_from, is_relayed, post_note, post_plan_request, post_replies,
