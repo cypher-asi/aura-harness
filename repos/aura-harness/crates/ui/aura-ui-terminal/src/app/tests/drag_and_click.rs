@@ -241,6 +241,7 @@ fn test_click_sandbox_row_selects_and_toggles_dir() {
     app.set_sandbox_rows_area(Rect::new(81, 11, 28, 8), 0);
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 11));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 11));
     let names: Vec<&str> = app
         .sandbox()
         .rows()
@@ -250,6 +251,7 @@ fn test_click_sandbox_row_selects_and_toggles_dir() {
     assert_eq!(names, ["src", "lib.rs", "notes.md"]);
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 13));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 13));
     assert_eq!(app.sandbox().selected(), 2);
     assert_eq!(app.sandbox().rows().len(), 3);
 
@@ -265,10 +267,12 @@ fn test_click_agent_row_switches_and_new_row_creates() {
 
     // Projects take lines 4 and 6, agents 5 and 7, with no gap between.
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 7));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 7));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "bb"));
 
     // Below the last listed row a click does nothing.
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 8));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 8));
     assert_eq!(app.selected_agent(), 3);
 
     // Clicking a project folds it and leaves the highlighted agent alone.
@@ -292,6 +296,7 @@ fn test_click_agent_row_switches_and_new_row_creates() {
 
     // "+ New project" is pinned to the bottom, not drawn after the last agent.
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 13));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 13));
     assert_eq!(app.selected_agent(), 3);
     assert_ne!(app.state(), AppState::SelectingFolder);
     assert!(rx.try_recv().is_err());
@@ -299,6 +304,7 @@ fn test_click_agent_row_switches_and_new_row_creates() {
     app.handle_mouse(mouse(MouseEventKind::Moved, 5, 14));
     assert_eq!(app.hover(), Some(HoverTarget::ProjectRow(4)));
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 5, 14));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 5, 14));
     assert_eq!(app.state(), AppState::SelectingFolder);
     assert!(rx.try_recv().is_err());
 }

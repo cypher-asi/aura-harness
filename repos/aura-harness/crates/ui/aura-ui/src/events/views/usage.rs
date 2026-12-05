@@ -89,4 +89,6 @@ pub struct SessionTotals {
     pub context_tokens: u64,
     /// Models the calls went to, first use first
     pub models: Vec<String>,
+    /// When the session started, in Unix milliseconds, when known
+    pub started_ms: Option<u64>,
 }

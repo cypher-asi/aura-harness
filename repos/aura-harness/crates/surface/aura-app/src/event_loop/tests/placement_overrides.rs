@@ -59,6 +59,7 @@ fn new_reviewer(placement: Option<ChannelPlacement>) -> AssignArgs {
         fresh: None,
         placement,
         delivery: None,
+        plan_only: false,
     }
 }
 

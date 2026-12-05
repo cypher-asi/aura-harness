@@ -127,8 +127,8 @@ pub(super) fn remote_context_view(
     }
 }
 
-/// `usage` as the UI shows it.
-pub(super) fn session_totals(usage: &SessionUsage) -> SessionTotals {
+/// `usage` of the session started at `started_ms` as the UI shows it.
+pub(super) fn session_totals(usage: &SessionUsage, started_ms: u64) -> SessionTotals {
     SessionTotals {
         calls: usage.calls,
         input_tokens: usage.input_tokens,
@@ -139,15 +139,43 @@ pub(super) fn session_totals(usage: &SessionUsage) -> SessionTotals {
         unpriced_calls: usage.unpriced_calls,
         context_tokens: usage.context_tokens,
         models: usage.models.clone(),
+        started_ms: Some(started_ms),
     }
+}
+
+/// Show `session`'s usage in its chat and on its card.
+pub(super) async fn send_totals(ui: &AgentUi, session: &AgentSession) {
+    ui.send(UiCommand::SetSessionTotals(session_totals(
+        &session.usage,
+        session.started_ms,
+    )))
+    .await;
+}
+
+/// Show the session started over at `started_ms` as having used nothing
+/// yet.
+pub(super) async fn send_new_totals(ui: &AgentUi, started_ms: u64) {
+    ui.send(UiCommand::SetSessionTotals(SessionTotals {
+        started_ms: Some(started_ms),
+        ..SessionTotals::default()
+    }))
+    .await;
+}
+
+/// When `agent`'s session, just started over, started: its open session's
+/// start, else now, for a cloud agent whose session is on its machine.
+pub(super) fn new_session_start(state: &LoopState<'_>, agent: AgentId) -> u64 {
+    state
+        .idle
+        .get(&agent)
+        .map_or_else(aura_core_types::time::now_ms, |session| session.started_ms)
 }
 
 /// Show `session`'s todo list and usage in its chat.
 pub(super) async fn send_session(ui: &AgentUi, session: &AgentSession) {
     ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
         .await;
-    ui.send(UiCommand::SetSessionTotals(session_totals(&session.usage)))
-        .await;
+    send_totals(ui, session).await;
 }
 
 /// Show `agent_id` its todo list and usage, when its session is idle here
@@ -166,6 +194,7 @@ pub(super) async fn send_session_of(state: &LoopState<'_>, agent_id: AgentId) {
                 .await;
             ui.send(UiCommand::SetSessionTotals(session_totals(
                 &checkpoint.usage,
+                checkpoint.started_ms,
             )))
             .await;
         }
@@ -256,9 +285,10 @@ mod tests {
         session.add(&call_session_usage(&unknown));
         assert!(session.priced);
         assert_eq!(session.unpriced_calls, 1);
-        let totals = session_totals(&session);
+        let totals = session_totals(&session, 1_000);
         assert_eq!(totals.unpriced_calls, 1);
         assert!(totals.cost_usd.is_some());
+        assert_eq!(totals.started_ms, Some(1_000), "the session's start");
     }
 
     #[test]

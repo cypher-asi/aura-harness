@@ -6,7 +6,7 @@ use aura_ui::UiCommand;
 use tracing::{info, warn};
 
 /// A system line for the chat.
-pub(in crate::event_loop) fn system_message(content: String) -> UiCommand {
+pub(crate) fn system_message(content: String) -> UiCommand {
     UiCommand::ShowMessage(MessageData {
         role: MessageRole::System,
         content,

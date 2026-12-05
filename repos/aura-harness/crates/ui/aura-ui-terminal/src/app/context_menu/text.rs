@@ -7,8 +7,10 @@
 //!   Cut, Copy, Paste and Select all. Cut and Copy need a selection, and
 //!   a masked input (a password, a code, a secret key) never gives its
 //!   text to them. Paste is always on: the clipboard is read only once it
-//!   is picked, and an empty one says so. Select all needs text that is
-//!   not all selected already.
+//!   is picked, and an empty one says so; it is greyed out only when the
+//!   clipboard is known to hold nothing ([`crate::clipboard::peek`],
+//!   asked once as the menu opens). Select all needs text that is not
+//!   all selected already.
 //! - In the chat: Copy, of what was selected when the menu opened. The
 //!   selection is kept in the menu's target because every key drops the
 //!   screen's selection before the menu sees it.
@@ -60,10 +62,11 @@ impl App {
             TextTarget::Input => {
                 let copyable = self.input_selection().is_some() && !self.input_is_masked();
                 let all = self.input.text.is_empty() || self.input_all_selected();
+                let pasteable = self.peek_clipboard() != crate::clipboard::Peek::Empty;
                 vec![
                     (MenuItem::Cut, copyable),
                     (MenuItem::Copy, copyable),
-                    (MenuItem::Paste, true),
+                    (MenuItem::Paste, pasteable),
                     (MenuItem::SelectAll, !all),
                 ]
             }
@@ -160,8 +163,9 @@ impl App {
     }
 
     /// The pointer while a prompt waits: the panels wait with it, but
-    /// the input's text menu works, opened by a right click in the box.
-    /// Returns whether the menu took the event.
+    /// the input's text is selected as in the chat, and its text menu
+    /// works, opened by a right click in the box. Returns whether the
+    /// input or its menu took the event.
     pub(in crate::app) fn prompt_mouse(&mut self, mouse: MouseEvent) -> bool {
         if !input_is_prompt_answer(self.chat_state) {
             return false;
@@ -175,6 +179,6 @@ impl App {
             self.open_text_menu(TextTarget::Input, Position::new(mouse.column, mouse.row));
             return true;
         }
-        false
+        self.input_drag_mouse(mouse) || self.press_input(mouse)
     }
 }

@@ -47,6 +47,14 @@ pub(crate) fn merge_post(hub: &Arc<AgentHub>, member: AgentId, entry: &MergeEntr
     }
 }
 
+/// Post `text`, the harness's own line on `member`'s plan under review
+/// (`factory::review`), in its channel now, under its name. Each is an
+/// event of its own, so it isn't checked for repeats. Returns whether it
+/// was posted.
+pub(crate) async fn review_post(hub: &Arc<AgentHub>, member: AgentId, text: String) -> bool {
+    may_post(hub, member) && post_now(hub, member, text).await
+}
+
 /// Queue `text`, already claimed, as `member`'s post, and flush the queue
 /// when a runtime runs ([`flush`]).
 fn queue_post(hub: &Arc<AgentHub>, member: AgentId, text: String) {

@@ -36,6 +36,10 @@ pub(crate) struct AssignArgs {
     /// ([`super::follow_up`])
     #[serde(default)]
     pub delivery: Option<DeliveryMode>,
+    /// Plan only: the member's plan waits for the user's review before
+    /// anything is built ([`super::plan_only`])
+    #[serde(default)]
+    pub plan_only: bool,
 }
 
 /// `assign`: how a channel's coordinator hands work to the channel's
@@ -127,14 +131,16 @@ async fn assign_now(
     let (peer, new) = assignee(hub, caller, &circle, &args).await?;
     let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
     let fresh = starts_fresh(new, &args);
+    let plan_only = super::plan_only::is_plan_only(hub, caller, args.plan_only);
+    let text = super::plan_only::brief_for(brief, plan_only);
     let letter = Letter {
         subject,
         todo: args.todo_id.as_deref(),
         delivery: args.delivery,
         fresh,
-        ..Letter::new(InboxKind::Assignment, brief)
+        ..Letter::new(InboxKind::Assignment, &text)
     };
-    let sent = send_letter(hub, &circle, &peer, letter);
+    let sent = super::plan_only::send_assignment(hub, &circle, &peer, letter, plan_only);
     let mut taken_from = Vec::new();
     if sent.is_ok() {
         if fresh {
@@ -150,18 +156,32 @@ async fn assign_now(
     let sent = sent?;
     let status = status_of(hub, &peer, new, sent.mode);
     let mut said = format!(
-        "{ASSIGNED_TO}{} ({status}).{} Its report will arrive in your inbox.",
+        "{ASSIGNED_TO}{} ({status}).{}{} Its report will arrive in your inbox.",
         peer.agent.full(),
-        super::placement::placement_note(args.placement.filter(|_| new))
+        super::placement::placement_note(args.placement.filter(|_| new)),
+        super::plan_only::said_note(plan_only),
     );
-    if !taken_from.is_empty() {
-        said.push_str(&format!(
-            " Took the todo back from {}: what it hadn't started won't start.",
-            codes(&circle, &taken_from)
-        ));
-        said.push_str(&cancel_idle_starts(hub, caller, &circle, &taken_from).await);
-    }
+    said.push_str(&took_back_note(hub, caller, &circle, &taken_from).await);
     Ok(said)
+}
+
+/// What the coordinator `caller` of `circle` is told of the members
+/// `taken_from`, whose todo went to another: nothing when there are none.
+async fn took_back_note(
+    hub: &AgentHub,
+    caller: AgentId,
+    circle: &Circle,
+    taken_from: &[AgentId],
+) -> String {
+    if taken_from.is_empty() {
+        return String::new();
+    }
+    let mut said = format!(
+        " Took the todo back from {}: what it hadn't started won't start.",
+        codes(circle, taken_from)
+    );
+    said.push_str(&cancel_idle_starts(hub, caller, circle, taken_from).await);
+    said
 }
 
 /// Cancel the start of each of `members`, of `circle`, whose todo the
@@ -201,6 +221,9 @@ async fn take_back(
         .filter(|peer| peer.relation == Relation::Member)
         .ok_or_else(|| no_member(circle, &to))?;
     let member = peer.agent.agent_id;
+    if let Some(said) = super::plan_only::withdraw_review(hub, caller, member).await {
+        return Ok(said);
+    }
     let taken = super::withdraw::withdraw(hub, caller, member);
     let who = peer.agent.full();
     let mut said = match taken {

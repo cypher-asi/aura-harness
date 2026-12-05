@@ -3,8 +3,10 @@
 //! Unlike the `keyring` crate this backend replaces, it keeps one
 //! connection and one DH-encrypted session for the life of the process
 //! (reconnecting once when the daemon has restarted under it), and it
-//! never unlocks anything: the session's prompt limit is 0, and an entry
-//! found only among the locked ones is [`KeyringError::Locked`].
+//! never unlocks anything on its own: the session's prompt limit is 0,
+//! and an entry found only among the locked ones is
+//! [`KeyringError::Locked`]. Only [`Backend::unlock`], for a person's
+//! explicit unlock action, opens a connection that may prompt.
 //!
 //! Entries keep the attributes `keyring` 3 gave them (`service`,
 //! `username`, `target=default`), so entries saved before are found.
@@ -12,6 +14,7 @@
 use super::{Backend, KeyringError, KEYRING_SERVICE};
 use dbus_secret_service::{EncryptionType, Error, SearchItemsResult, SecretService};
 use std::collections::HashMap;
+use std::time::Duration;
 use tracing::debug;
 
 /// The collection `keyring` 3 saved aura's entries to.
@@ -124,6 +127,31 @@ impl Backend for SecretServiceBackend {
             }
         })
     }
+
+    /// Over a connection of its own, made for this unlock and dropped
+    /// after it, whose prompt limit is `limit`: the kept session keeps
+    /// its limit of 0, so nothing else ever prompts.
+    fn unlock(&mut self, limit: Duration) -> Result<(), KeyringError> {
+        let seconds = limit.as_secs().max(1);
+        let ss = SecretService::connect_with_max_prompt_timeout(EncryptionType::Dh, seconds)
+            .map_err(classify)?;
+        unlock_aura(&ss).map_err(classify)
+    }
+}
+
+/// Unlock the default collection when it is locked, then any of aura's
+/// entries still locked (they may be in another collection).
+fn unlock_aura(ss: &SecretService) -> Result<(), Error> {
+    let collection = ss.get_default_collection()?;
+    if collection.is_locked()? {
+        collection.unlock()?;
+    }
+    let found = ss.search_items(HashMap::from([("service", KEYRING_SERVICE)]))?;
+    if found.locked.is_empty() {
+        return Ok(());
+    }
+    let locked: Vec<_> = found.locked.iter().collect();
+    ss.unlock_all(&locked)
 }
 
 fn attributes(user: &str) -> HashMap<&str, &str> {

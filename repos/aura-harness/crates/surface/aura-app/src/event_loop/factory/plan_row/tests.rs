@@ -60,6 +60,7 @@ fn a_restarted_hub_takes_the_plan_the_flow_builds_from_the_machine() {
         prompt: None,
         pending: false,
         handed_out: false,
+        review: None,
     }]);
     with_progress(&flows, agent, plans);
     let view = tracked_view(&flows, agent).expect("adopted");

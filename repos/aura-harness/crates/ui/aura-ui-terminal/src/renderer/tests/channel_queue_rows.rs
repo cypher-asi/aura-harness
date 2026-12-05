@@ -148,6 +148,11 @@ fn test_a_click_on_an_entry_opens_it_over_the_chat_until_its_close_button() {
     let x = u16::try_from(char_column(&rows[top + 2], "landed")).unwrap();
     let click = MouseEventKind::Down(MouseButton::Left);
     mouse_at(&mut app, click, (x, u16::try_from(top + 2).unwrap()));
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (x, u16::try_from(top + 2).unwrap()),
+    );
     let opened = app.merge_entry_panel().map(|panel| panel.entry_id.clone());
     assert_eq!(opened.as_deref(), Some("q1"));
     assert_eq!(app.selected_channel_queue_entry(), 2);
@@ -166,6 +171,11 @@ fn test_a_click_on_an_entry_opens_it_over_the_chat_until_its_close_button() {
     );
     let x = u16::try_from(char_column(&rows[header], "✕")).unwrap();
     mouse_at(&mut app, click, (x, u16::try_from(header).unwrap()));
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (x, u16::try_from(header).unwrap()),
+    );
     assert!(app.merge_entry_panel().is_none());
     let rows = render_rows_sized(&mut app, 140, TALL);
     assert!(!rows.iter().any(|row| row.contains("MERGE Q1")));

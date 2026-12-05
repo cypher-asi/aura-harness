@@ -42,6 +42,9 @@ pub(crate) use crate::components::image_preview;
 pub mod images;
 mod inbox;
 mod input_editor;
+mod input_pointer;
+pub(crate) use input_pointer::cells::InputCells;
+pub use input_pointer::InputDragPoint;
 mod input_select;
 mod input_state;
 mod intake;
@@ -50,6 +53,7 @@ mod keys;
 mod last_selection;
 mod line_edit;
 mod line_select;
+pub use line_select::clicks::{ClickCounter, DOUBLE_CLICK};
 mod list_bands;
 pub(crate) mod list_search;
 mod list_state;
@@ -71,6 +75,7 @@ mod pending;
 mod plan_bar;
 mod plan_card;
 mod plan_doc;
+mod plan_review;
 pub mod plans;
 mod pointer_look;
 mod policies;
@@ -422,6 +427,8 @@ pub struct App {
     pub(super) bench_panel: bench_progress::BenchPanel,
     /// The plan bar under the Chat body
     pub(super) plan_bar: plan_bar::PlanBar,
+    /// Plans waiting for the user's review, by channel
+    pub(super) plan_reviews: plan_review::PlanReviews,
     /// The to-do drawer under the Chat body
     pub(super) todo_drawer: todo_drawer::TodoDrawer,
     /// The panel below the Record panel: its tab, scope, processes and

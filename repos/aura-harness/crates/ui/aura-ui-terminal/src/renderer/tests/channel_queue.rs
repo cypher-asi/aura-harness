@@ -30,6 +30,8 @@ pub(super) fn open_entry(app: &mut crate::App, title: &str) {
     let x = dot_x(&buffer, y, title);
     let click = crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left);
     mouse_at(app, click, (x + 3, y + 2));
+    let up = crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left);
+    mouse_at(app, up, (x + 3, y + 2));
 }
 
 /// Press `code` with nothing typed.
@@ -403,6 +405,11 @@ fn test_queue_tab_is_picked_by_click_and_shift_arrows_cycle_the_channel_tabs() {
     let at = |n: usize| u16::try_from(n).unwrap();
     let click = MouseEventKind::Down(MouseButton::Left);
     mouse_at(&mut app, click, (at(column + 1), at(bar)));
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (at(column + 1), at(bar)),
+    );
     assert_eq!(app.side_tab(), SidePanelTab::ChannelQueue);
     let screen = render_rows(&mut app, 140).join("\n");
     assert!(screen.contains("No merges yet."), "{screen}");

@@ -36,8 +36,8 @@ use tracing::debug;
 pub(super) enum Step {
     /// The side panels of the agent on screen
     Panels,
-    /// The todo list of every other channel member, for its card in
-    /// MEMBERS ([`super::member_todos`])
+    /// The todo list and usage of every other channel member, for its
+    /// card in MEMBERS ([`super::member_todos`])
     MemberTodos,
     /// The cloud hub, and the cloud agents it runs
     Cloud,

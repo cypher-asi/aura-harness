@@ -62,6 +62,7 @@ fn click_at(
 ) -> (String, Option<String>) {
     drain(rx);
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), point);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), point);
     one_action(&drain(rx), what)
 }
 
@@ -157,6 +158,11 @@ fn test_an_entry_with_a_pr_offers_its_page() {
     mouse_at(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
+        at(&rows, "Open PR page"),
+    );
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
         at(&rows, "Open PR page"),
     );
     assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/7"]);

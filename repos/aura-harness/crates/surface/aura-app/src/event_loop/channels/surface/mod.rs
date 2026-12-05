@@ -38,7 +38,7 @@ use aura_exec_merge_queue::{FailureKind, MergeEntry, MergeStatus};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
-pub(crate) use post::{merge_post, result_post};
+pub(crate) use post::{merge_post, result_post, review_post};
 pub(crate) use tool::{offer_tool, ChannelHubTools};
 
 /// Most characters of one post.

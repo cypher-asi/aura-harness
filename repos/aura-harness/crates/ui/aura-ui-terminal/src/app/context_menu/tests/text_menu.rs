@@ -170,3 +170,36 @@ fn the_selected_input_is_drawn_in_the_text_selection_colors() {
     let after = &buffer[(column + 7, row)];
     assert_ne!(after.bg, fill, "only the text");
 }
+
+#[test]
+fn paste_is_greyed_out_only_when_the_clipboard_is_known_empty() {
+    use crate::clipboard::Peek;
+    let cases: [(fn() -> Peek, bool); 3] = [
+        (|| Peek::Empty, false),
+        (|| Peek::Filled, true),
+        (|| Peek::Unknown, true),
+    ];
+    for (peek, enabled) in cases {
+        let mut app = input_app("ab");
+        app.set_clipboard_peek(peek);
+        let menu = right_click_input(&mut app);
+        assert_eq!(!menu.is_disabled(MenuItem::Paste), enabled, "{:?}", peek());
+    }
+}
+
+#[test]
+fn cut_and_copy_turn_on_once_the_pointer_selected() {
+    let mut app = input_app("hello world");
+    let menu = right_click_input(&mut app);
+    assert_eq!(menu.disabled, [MenuItem::Cut, MenuItem::Copy]);
+    app.context_menu = None;
+    app.press_input_char(0, 1, false);
+    app.drag_input_to(crate::app::InputDragPoint::Char(5));
+    app.release_input_drag();
+    let menu = right_click_input(&mut app);
+    assert!(menu.disabled.is_empty(), "{:?}", menu.disabled);
+    assert_eq!(app.input_selection(), Some(0..5), "the right click kept it");
+    app.pick_menu_item(MenuItem::Cut);
+    assert_eq!(copied(&mut app).as_deref(), Some("hello"));
+    assert_eq!(app.input(), " world");
+}

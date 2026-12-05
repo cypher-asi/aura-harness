@@ -53,6 +53,9 @@ async fn act(
         MemberAction::FallbackZos => fallback(state, member, PlanLimitFallback::Zos).await,
         MemberAction::FallbackOff => fallback(state, member, PlanLimitFallback::Off).await,
         MemberAction::CancelStart => cancel_withdrawn_start(state, member).await,
+        MemberAction::CancelReview => {
+            crate::event_loop::factory::review::cancel(state, by, member).await
+        }
     }
 }
 
@@ -94,7 +97,7 @@ async fn cancel_withdrawn_start(
 /// Archive `member`, its task done. What it owes `by` is taken back
 /// first, so its giving up tells `by` nothing; others it owes hear it
 /// was archived.
-async fn archive(
+pub(crate) async fn archive(
     state: &mut LoopState<'_>,
     by: AgentId,
     member: AgentId,
@@ -272,6 +275,9 @@ fn chat_line(action: MemberAction, reason: Option<&str>) -> String {
         MemberAction::Stop => "stopped this member",
         MemberAction::CancelStart => {
             "took back this member's only work before it started, so its start was cancelled"
+        }
+        MemberAction::CancelReview => {
+            "took back this member's plan, so nothing was built and the member is archived"
         }
         MemberAction::Retry => "had this member try again now",
         MemberAction::FallbackZos => {

@@ -108,6 +108,7 @@ fn each_rows_panel_opens_over_the_chat_and_neither_opens_a_chat() {
         let x = side + char_column(&tail, name);
         let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
         mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+        mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
     };
     let supervisor =
         ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP1", "app", "desktop app");
@@ -152,6 +153,7 @@ fn click_member(app: &mut crate::App, name: &str) {
     let x = side + char_column(&tail, name);
     let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
 }
 
 /// The names of the MEMBERS rows drawn lit.

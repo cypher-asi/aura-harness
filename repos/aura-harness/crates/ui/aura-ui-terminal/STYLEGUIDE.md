@@ -784,6 +784,19 @@ member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
 its name and its second row light it without the card.
 
+Its last block is the member's session and workspace, a fact a line,
+the label in `muted` padded to 9 columns and the value in `text`: the
+models its session's calls went to (`Model`, or `Models` for more than
+one), its tokens (`12.4k in · 3.1k out`) and cache (`1.2M read · 84.0k
+write`), written as the status line writes them, its cost as `/cost`
+writes it, how long its session has run (`Session  1h 12m`), and its
+repo and branch from its row. Before the UI knows of a model call the
+usage lines are one muted `No model calls yet`; a cost no call had a
+price for reads `Not priced` in `muted`; with neither repo nor branch
+known one muted `No repo or branch` stands for both, and a value alone
+unknown leaves its line out. The branch is text, not a link: the card
+closes as the pointer leaves the code, so nothing on it can be clicked.
+
 ```text
 ╭──────────────────────────────────────────────╮
 │ RUS433 rust-engineer                         │ ●  rust-engineer  RUS433
@@ -798,6 +811,14 @@ its name and its second row light it without the card.
 │ ☐ Ship it                                    │
 │                                              │
 │ 2 messages queued                            │
+│                                              │
+│ Model    claude-opus-4-1                     │
+│ Tokens   12.4k in · 3.1k out                 │
+│ Cache    1.2M read · 84.0k write             │
+│ Cost     $1.24                               │
+│ Session  1h 12m                              │
+│ Repo     cypher-asi/aura-harness             │
+│ Branch   aura/member-card                    │
 ╰──────────────────────────────────────────────╯
 ```
 
@@ -1881,10 +1902,16 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
   panel on the left is navigation and is never selected, and the input's
   own text keeps its editing selection (Ctrl+A, Shift with the arrows).
   Where a row also acts on a click (a to-do item, a merge, a queued
-  message, a link), it acts when the button comes up on the cell it went
-  down on: a press that moves to another cell is a drag, selects, and
-  never fires the click. Buttons and fold rows (a header's toggle, `+N
-  more`, `less`, `Show less`, an entry's actions) still act on the press.
+  message, a link, and a side or Record panel's row: a QUEUE merge, a
+  record, a file, a trace step), it acts when the button comes up on the
+  cell it went down on: a press that moves to another cell is a drag,
+  selects, and never fires the click. Buttons, tabs and fold rows (a
+  header's toggle, a day heading, `+N more`, `less`, `Show less`, an
+  entry's actions) still act on the press. Selecting is only drawn over
+  the text: while a drag selects, what was lit under the press stays lit
+  and nothing on the rows moves, reflows or changes its face. Held past
+  the top or bottom of a panel's rows that overflow, the selection
+  scrolls them and keeps scrolling while the pointer stays there.
 - **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves

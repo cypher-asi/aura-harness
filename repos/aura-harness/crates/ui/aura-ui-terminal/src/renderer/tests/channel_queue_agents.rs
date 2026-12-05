@@ -92,6 +92,7 @@ fn test_a_click_on_the_agent_opens_it_and_no_browser() {
     super::channel_queue::sent(&mut rx);
     let at = code_cell(&buffer, "lexer", "RE36");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     let events = super::channel_queue::sent(&mut rx);
     assert!(
         events.iter().any(|event| matches!(
@@ -121,6 +122,7 @@ fn test_an_agent_the_app_cant_open_stays_plain_and_opens_nothing() {
     assert!(!lit[at].modifier.contains(Modifier::UNDERLINED));
     assert_ne!(lit[at].fg, test_theme().colors.success);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     let events = super::channel_queue::sent(&mut rx);
     assert!(
         !events
@@ -140,6 +142,11 @@ fn test_the_branch_beside_an_agent_link_opens_the_details_not_the_agent() {
     mouse_at(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
+        (x, u16::try_from(row).unwrap()),
+    );
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
         (x, u16::try_from(row).unwrap()),
     );
     assert_eq!(app.entry_modal_id(), Some("q3"));
@@ -163,6 +170,7 @@ fn test_the_detail_names_the_agent_by_the_same_link() {
     mouse_at(&mut app, MouseEventKind::Moved, (x, y));
     assert!(app.hovers_link(), "a hand over the detail's agent");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (x, y));
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), (x, y));
     let events = super::channel_queue::sent(&mut rx);
     assert!(
         events.iter().any(|event| matches!(
@@ -223,6 +231,7 @@ fn test_the_code_of_a_named_agent_lights_and_opens_it() {
     assert_eq!(lit[at].fg, test_theme().colors.success, "the accent");
     super::channel_queue::sent(&mut rx);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     let events = super::channel_queue::sent(&mut rx);
     assert!(opens_re(&events), "{events:?}");
     assert!(app.opened_links().is_empty(), "never the system's opener");
@@ -250,6 +259,7 @@ fn test_open_agent_in_the_entry_menu_opens_it() {
         .expect("the menu is drawn");
     super::channel_queue::sent(&mut rx);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), item);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), item);
     let events = super::channel_queue::sent(&mut rx);
     assert!(opens_re(&events), "{events:?}");
     assert!(x > title, "the code is right of the title");

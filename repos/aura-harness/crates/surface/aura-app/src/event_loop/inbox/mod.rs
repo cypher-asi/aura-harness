@@ -94,6 +94,7 @@ use tracing::{info, warn};
 
 mod answers;
 mod assignments;
+mod cancelled;
 mod dropped;
 mod follow_up;
 pub(in crate::event_loop) mod fresh;
@@ -102,6 +103,7 @@ mod messages;
 mod parts;
 mod peers;
 mod placement;
+mod plan_only;
 mod refusals;
 mod saved;
 mod starts;
@@ -116,6 +118,7 @@ pub(super) use answers::{
 pub use assignments::AssignTool;
 #[cfg(test)]
 pub(crate) use assignments::{assign, AssignArgs};
+pub(crate) use cancelled::tell_cancelled;
 pub(super) use dropped::{settle_dropped, REMOVED_BY_USER};
 pub use hooks::PeerHooks;
 pub(super) use hooks::{reach_of, refresh_reach, MachineMail};
