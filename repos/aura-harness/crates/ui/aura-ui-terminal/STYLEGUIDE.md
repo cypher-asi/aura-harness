@@ -1000,7 +1000,9 @@ What the rows are depends on what the tab shows:
   Decided: the row is the queue's own section and carries its state and
   actions.
   - **The row** is a shared `ListItem`, a list row's face, inset and icon
-    column, its name in the entries' title column. Its muted detail says
+    column, its name in the entries' title column. `Merges into` is the
+    list's first tier and the branch (`main`) its secondary text,
+    `list_secondary`. Its muted detail says
     `held by <who>` while the queue is held, then why the target is
     broken, joined with ` · ` and cut with `…`.
   - **Broken:** when the queue found the target failing its own checks,
