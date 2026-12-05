@@ -123,6 +123,10 @@ impl RunnerHook {
             .rates()
             .clone();
         *super::lock(&self.outdated) = started.outdated;
+        *lock(&self.linked_build) = Some(super::update::LinkedBuild {
+            node: started.build,
+            hub: started.hub_build,
+        });
         *lock(&self.drain) = super::update::Drain::default();
         self.show(|shown| {
             shown.built(build);

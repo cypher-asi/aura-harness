@@ -1,7 +1,7 @@
 //! The conversation's rows that fall on screen, gathered from the line
 //! cache and the live tail.
 
-use super::avatars::AvatarRow;
+use super::avatars::{AvatarRow, AvatarSlice};
 use super::live_tail::LiveTail;
 use crate::components::PlanCard;
 use crate::renderer::chat_lines::{BlockLines, ChatLineCache};
@@ -17,8 +17,8 @@ pub(super) struct VisibleRows {
     /// Rows of `lines` that are prose, with the columns of their indent
     pub(super) prose: Vec<(usize, u16)>,
     /// Rows of `lines` beside a group's header, with which row of its
-    /// avatar's box each is
-    pub(super) avatar_rows: Vec<(usize, AvatarRow)>,
+    /// avatar each shows
+    pub(super) avatar_rows: Vec<(usize, AvatarSlice)>,
     /// Row of the conversation the next line pushed is
     line_index: usize,
     /// First row on screen
@@ -28,7 +28,7 @@ pub(super) struct VisibleRows {
 }
 
 /// The row below the screen, with its prose indent and its avatar row.
-pub(super) type NextRow = (Option<Line<'static>>, (Option<u16>, Option<AvatarRow>));
+pub(super) type NextRow = (Option<Line<'static>>, (Option<u16>, Option<AvatarSlice>));
 
 impl VisibleRows {
     pub(super) fn new(start: usize, rows: usize) -> Self {
@@ -99,9 +99,9 @@ impl VisibleRows {
                 if let Some(Some(indent)) = block.prose.get(offset).filter(|_| line.width() > 0) {
                     self.prose.push((self.lines.len(), *indent));
                 }
-                let avatar = AvatarRow::at(offset, block.lines.len()).filter(|_| block.is_headed());
-                if let Some(edge) = avatar {
-                    self.avatar_rows.push((self.lines.len(), edge));
+                let edge = AvatarRow::at(offset, block.lines.len());
+                if let Some((edge, avatar)) = edge.zip(block.avatar()) {
+                    self.avatar_rows.push((self.lines.len(), (edge, *avatar)));
                 }
                 self.lines.push(line);
             }

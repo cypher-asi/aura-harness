@@ -90,3 +90,35 @@ fn a_runner_in_trouble_is_recycled_its_ladder_saved_and_the_queue_tab_told() {
     assert!(matches!(hook.climb(&moving, &mut ladder), Action::Wait));
     assert!(!hook.line().contains("afresh"), "{}", hook.line());
 }
+
+#[test]
+fn a_runner_the_hub_rebuilt_past_after_its_link_is_upgraded_between_entries() {
+    let (hook, _) = hook();
+    let now = chrono::Utc::now();
+    let facts = |queued: bool, running: bool| {
+        let mut facts = supervisor::Facts::of(&[], now);
+        facts.reach = supervisor::Reach::Answers;
+        (facts.queued, facts.running) = (queued, running);
+        facts.outdated = lock(&hook.outdated).clone();
+        facts
+    };
+    assert_eq!(
+        supervisor::decide(&facts(false, false), &mut Ladder::default()),
+        Action::Wait,
+        "linked on the hub's build"
+    );
+
+    hook.hub_rebuilt(None);
+    assert_eq!(
+        *lock(&hook.outdated),
+        None,
+        "the hub's build is the one it linked with"
+    );
+    hook.hub_rebuilt(Some("b545e3d310b7".to_string()));
+
+    assert_eq!(lock(&hook.outdated).as_deref(), Some("b545e3d310b7"));
+    let idle = supervisor::decide(&facts(false, false), &mut Ladder::default());
+    assert_eq!(idle, Action::Upgrade);
+    let busy = supervisor::decide(&facts(true, true), &mut Ladder::default());
+    assert_eq!(busy, Action::Drain);
+}

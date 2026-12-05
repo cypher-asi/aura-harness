@@ -20,8 +20,8 @@
 //! The header is the drawer's foldable heading, TO-DO
 //! ([`list_drawer::Header`]): it counts the items still open and those
 //! done, then has the maximize button and the fold toggle, `—` to fold the
-//! drawer to the header, `+` to open it. Folded, the item
-//! in progress follows the count, so the current step stays in sight.
+//! drawer to the header, `+` to open it. Folded, the drawer is that
+//! header alone, read as it is open: no item's text follows the count.
 //! Open, each item still open is its text, wrapped over as many rows as
 //! it takes, then in the second tier the agent it was given to and how
 //! that agent is doing, as a member is on the side panel ([`rows`]). Closed items only show under the
@@ -58,17 +58,16 @@
 mod rows;
 
 use super::chrome::stacked_block;
-use super::hud::truncate;
 use super::input::join_divider;
 use super::list_drawer::{self, DockPitch, Toggle};
 use crate::app::{AppState, TodoHit};
 use crate::components::Button;
-use crate::events::{MergeStateView, TodoState};
+use crate::events::MergeStateView;
 use crate::{App, FoldExtent, Icon, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
-    text::{Line, Span},
+    text::Line,
     widgets::{Clear, Paragraph},
     Frame,
 };
@@ -89,9 +88,6 @@ fn maximize_button(app: &App) -> Button {
 /// Rows the border adds: only the bottom one, since the Chat body's
 /// bottom border sits on top.
 const BORDER_ROWS: u16 = 1;
-/// Narrowest the item in progress is shown in a folded header; narrower
-/// room leaves it out.
-const MIN_FOLDED_TEXT: usize = 8;
 
 /// Columns an entry's text has in a drawer `width` columns wide: inside
 /// its borders, a column clear of each.
@@ -140,12 +136,14 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     if !app.todo_drawer_shown() || area.height < BORDER_ROWS + 1 || area.width < 6 {
         forget_rows(app);
         app.set_todo_drawer_header(None);
+        app.set_todo_drawer_body(None);
         app.note_todo_drawer_height(0);
         return;
     }
     app.note_todo_drawer_height(area.height);
     let block = stacked_block(theme);
     let inner = block.inner(area);
+    app.set_todo_drawer_body(Some(inner));
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     join_divider(frame, area, theme);
@@ -155,7 +153,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let room = measure.pitch.room(inner.height);
     load_while_expanded(app, false);
     let hidden = rows::fit_drawer(app, &rows::entries(app), (room, measure)).hidden;
-    let heading = heading(app, inner.width, hidden, theme);
+    let heading = heading(app, hidden, theme);
     let cells = heading.draw(frame, app, (header, extent(app)), theme);
     app.set_todo_drawer_header(Some(header));
     let more = cells.more.map(|cell| list_drawer::cell_at(header, cell));
@@ -168,11 +166,14 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     if app.todo_drawer_folded() || measure.pitch.lines_in(room) == 0 {
         forget_rows(app);
         app.note_todo_more(None);
+        app.highlight_docked_selection(frame.buffer_mut(), inner, theme);
         dock(frame, app, (area, inner), Lines::default());
         return;
     }
     let lines = draw_rows(frame, app, (header, inner.bottom(), room), theme);
     app.note_todo_more(more);
+    // Before the band copies the rows, so it holds the selection too.
+    app.highlight_docked_selection(frame.buffer_mut(), inner, theme);
     dock(frame, app, (area, inner), lines);
 }
 
@@ -427,12 +428,12 @@ fn extent(app: &App) -> FoldExtent {
     }
 }
 
-/// `▾  TO-DO  2 active · 5 done` at the left, with the item in progress
-/// when folded; at the right `+N more` while items are left out (`less`
+/// `▾  TO-DO  2 active · 5 done` at the left, folded or open; at the
+/// right `+N more` while items are left out (`less`
 /// in its cell once it loaded more), then the
 /// maximize button (`⤢`, `⤡` while maximized) and the fold toggle
 /// ([`list_drawer::Header`]).
-fn heading(app: &App, width: u16, hidden: usize, theme: &Theme) -> list_drawer::Header {
+fn heading(app: &App, hidden: usize, theme: &Theme) -> list_drawer::Header {
     let working = app.state() == AppState::Processing;
     let shimmer = (working && theme.animate_spinners).then(|| app.animation_frame());
     let folded = app.todo_drawer_folded();
@@ -443,7 +444,7 @@ fn heading(app: &App, width: u16, hidden: usize, theme: &Theme) -> list_drawer::
     let more = toggle
         .filter(|_| !folded)
         .map(|toggle| (toggle, app.todo_more_hovered()));
-    let mut header = list_drawer::Header {
+    list_drawer::Header {
         label: LABEL,
         open: !folded,
         detail: rows::count_spans(app, theme, working, shimmer),
@@ -454,24 +455,7 @@ fn heading(app: &App, width: u16, hidden: usize, theme: &Theme) -> list_drawer::
         ],
         hosted: app.host_icons(),
         hovered: app.todo_header_hovered(),
-    };
-    let current = app
-        .hud()
-        .todos
-        .iter()
-        .find(|todo| todo.state == TodoState::InProgress)
-        .filter(|_| folded);
-    if let Some(todo) = current {
-        let room = header.room_after_detail(width).saturating_sub(2);
-        if room >= MIN_FOLDED_TEXT {
-            header.detail.push(Span::raw("  "));
-            header.detail.push(Span::styled(
-                truncate(&todo.content.replace('\n', " "), room),
-                crate::components::as_content(theme, Style::default().fg(theme.colors.muted)),
-            ));
-        }
     }
-    header
 }
 
 #[cfg(test)]

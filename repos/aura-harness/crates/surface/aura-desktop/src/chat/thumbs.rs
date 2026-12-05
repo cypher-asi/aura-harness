@@ -43,9 +43,23 @@ pub struct Thumbs {
     /// Answers taken off the worker's channel and not yet handed to the
     /// painter
     ready: Vec<Answer>,
+    /// Each image's pixel size as its header says, by its key's hash;
+    /// `None` for bytes that are no image read. A few bytes an image
+    /// sent, so they are kept for the session.
+    sizes: rustc_hash::FxHashMap<u64, Option<(u32, u32)>>,
 }
 
 impl Thumbs {
+    /// The pixel size of the image `key`, read from the header of
+    /// `bytes` the first time it is asked, without decoding the pixels,
+    /// so a thumbnail's box is known before the thumbnail is.
+    pub fn dimensions(&mut self, key: &AttachmentKey, bytes: &[u8]) -> Option<(u32, u32)> {
+        *self
+            .sizes
+            .entry(crate::text::hash_of(key))
+            .or_insert_with(|| header_size(bytes))
+    }
+
     /// The thumbnail of the image `key` fitting `size`, from `bytes`;
     /// `None` until it is decoded, and asked for then.
     pub fn get(
@@ -152,6 +166,14 @@ fn start() -> (Sender<Request>, Receiver<Answer>) {
     (requests, answers)
 }
 
+/// The pixel size `bytes`' header gives, if they are an image read.
+fn header_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    reader.into_dimensions().ok()
+}
+
 /// `bytes` decoded and scaled to fit `(width, height)`.
 pub fn decode(bytes: &[u8], (width, height): (u32, u32)) -> Option<Thumb> {
     let image = image::load_from_memory(bytes).ok()?;
@@ -197,6 +219,21 @@ mod tests {
         let thumb = thumbs.get(&key("a.png"), &bytes, (120, 90)).unwrap();
         assert_eq!((thumb.width, thumb.height), (120, 60));
         assert_eq!(thumb.rgba.len(), 120 * 60 * 4);
+    }
+
+    #[test]
+    fn an_images_size_is_read_from_its_header_once() {
+        let mut thumbs = Thumbs::default();
+        let bytes = png(400, 200);
+        assert_eq!(thumbs.dimensions(&key("a.png"), &bytes), Some((400, 200)));
+        assert!(!thumbs.waiting(), "nothing decoded for it");
+        let other = png(10, 10);
+        assert_eq!(
+            thumbs.dimensions(&key("a.png"), &other),
+            Some((400, 200)),
+            "kept by its key"
+        );
+        assert_eq!(thumbs.dimensions(&key("x.png"), &[0_u8; 8]), None);
     }
 
     #[test]
