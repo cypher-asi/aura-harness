@@ -104,5 +104,6 @@ fn test_the_pointer_finds_the_merge_under_it_scrolled_to_the_end() {
         Some(crate::app::HoverTarget::ChannelQueueRow(index))
     );
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (x, y));
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), (x, y));
     assert_eq!(app.selected_channel_queue_entry(), index);
 }

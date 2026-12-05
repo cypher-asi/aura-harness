@@ -5,6 +5,7 @@ mod caret;
 mod content;
 mod glyphs;
 mod prose;
+mod selected;
 
 use crate::geom::{rgba, Color, Point};
 use crate::grid::{self, Metrics, Palette};
@@ -18,6 +19,8 @@ use glyphs::{sweep_span, tag_shimmer};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
+pub(super) use selected::room_after;
+use selected::{grid_content, under_selection};
 use std::ops::Range;
 
 /// How one cell is painted, after modifiers are applied.
@@ -116,20 +119,6 @@ fn is_content(col: usize, content: &[Range<usize>]) -> bool {
     content.iter().any(|run| run.contains(&col))
 }
 
-/// The column the text of a content `run` of `row` may reach: on over
-/// the blanks after it that share its background, before `limit`, short
-/// of the last of them, so it keeps a cell's gap to what follows.
-pub(super) fn room_after(row: &Row<'_>, run: &Range<usize>, limit: usize) -> usize {
-    let bg = row.looks[run.start].bg;
-    let blanks = (run.end..limit)
-        .take_while(|&col| {
-            let cell = &row.cells[col];
-            !cell.skip && cell.symbol().trim().is_empty() && row.looks[col].bg == bg
-        })
-        .count();
-    run.end + blanks.saturating_sub(1)
-}
-
 /// The columns of a row of `len` cells that `prose` flows in, after its
 /// indent.
 pub(super) fn prose_columns(prose: &ProseRow, len: usize) -> Range<usize> {
@@ -161,28 +150,6 @@ pub(super) fn cut(
     cuts.retain(|&c| c <= len && !flow.is_some_and(|f| f.start < c && c < f.end));
     cuts.sort_unstable();
     cuts.dedup();
-}
-
-/// The `content` runs inside `columns` and outside `flow`, each on one
-/// background, so its glyphs line up with it.
-fn grid_content(
-    row: &Row<'_>,
-    content: &[Range<usize>],
-    columns: &Range<usize>,
-    flow: &Range<usize>,
-) -> Vec<Range<usize>> {
-    content
-        .iter()
-        .filter_map(|run| {
-            let start = run.start.max(columns.start);
-            let end = run.end.min(columns.end);
-            (start < end && (flow.end <= start || end <= flow.start)).then_some(start..end)
-        })
-        .filter(|run| {
-            let bg = row.looks[run.start].bg;
-            row.looks[run.clone()].iter().all(|look| look.bg == bg)
-        })
-        .collect()
 }
 
 /// One printable ASCII character, which every monospace font has at the
@@ -226,9 +193,11 @@ impl Brush<'_> {
 
     /// The `columns` of `row`, with the `prose` that flows inside them and
     /// the `content` runs drawn in the proportional face at the grid's size.
-    /// A run whose cells do not share one background, such as one partly
-    /// under a text selection, stays on the grid in the monospace face,
-    /// where its glyphs line up with their backgrounds.
+    /// A run whose unselected cells do not share one background stays on
+    /// the grid in the monospace face, where its glyphs line up with their
+    /// backgrounds. A text selection never moves a run off the
+    /// proportional face: it is filled behind the glyphs it took
+    /// (`selected`).
     pub(super) fn piece(
         &mut self,
         out: &mut Layers,
@@ -249,8 +218,13 @@ impl Brush<'_> {
         };
         let content = grid_content(row, content, &columns, &flow);
         let grids = [columns.start..flow.start, flow.end..columns.end];
+        let unselected = under_selection(row, &content);
+        let under = &Row {
+            cells: row.cells,
+            looks: unselected.as_deref().unwrap_or(row.looks),
+        };
         for grid in &grids {
-            self.backgrounds(out, row, grid.clone());
+            self.backgrounds(out, under, grid.clone());
         }
         // A text button's fill goes under its glyphs, icons included.
         for button in &found.texts {

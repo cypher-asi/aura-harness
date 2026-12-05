@@ -27,6 +27,7 @@ fn test_a_click_on_a_branch_opens_its_details_and_no_page() {
     let mut app = queue_app();
     let at = linked_queue(&mut app, Some("https://github.com/o/r"), "fix/escapes");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     assert_eq!(app.dialog(), Some(crate::app::Dialog::MergeEntry));
     assert_eq!(app.entry_modal_id(), Some("q2"));
     assert!(app.opened_links().is_empty(), "no page");
@@ -37,6 +38,7 @@ fn test_a_click_on_the_target_row_opens_nothing() {
     let mut app = queue_app();
     let header = linked_queue(&mut app, Some("https://github.com/o/r"), "Merges into");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), header);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), header);
     assert!(app.opened_links().is_empty());
     assert_eq!(app.dialog(), None);
 }
@@ -46,6 +48,7 @@ fn test_a_branch_of_a_repo_off_github_opens_its_details_too() {
     let mut app = queue_app();
     let at = linked_queue(&mut app, None, "fix/escapes");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     assert!(app.opened_links().is_empty());
     assert_eq!(app.entry_modal_id(), Some("q2"));
 }
@@ -152,10 +155,20 @@ fn test_a_click_on_a_pr_opens_it_and_the_branch_opens_the_details() {
     let branch_x = u16::try_from(char_column(&rows[branch_row], "docs/readme")).unwrap();
     let click = MouseEventKind::Down(MouseButton::Left);
     mouse_at(&mut app, click, (pr_x, u16::try_from(pr_row).unwrap()));
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (pr_x, u16::try_from(pr_row).unwrap()),
+    );
     assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
     mouse_at(
         &mut app,
         click,
+        (branch_x, u16::try_from(branch_row).unwrap()),
+    );
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
         (branch_x, u16::try_from(branch_row).unwrap()),
     );
     assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
@@ -204,5 +217,6 @@ fn test_a_pr_address_without_a_number_fits_its_row_and_still_opens() {
     let x = u16::try_from(char_column(&rows[pr_row], "https://git")).unwrap();
     let at = (x, u16::try_from(pr_row).unwrap());
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     assert_eq!(app.opened_links(), [url]);
 }

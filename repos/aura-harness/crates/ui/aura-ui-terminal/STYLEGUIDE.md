@@ -1821,10 +1821,16 @@ back.
   panel on the left is navigation and is never selected, and the input's
   own text keeps its editing selection (Ctrl+A, Shift with the arrows).
   Where a row also acts on a click (a to-do item, a merge, a queued
-  message, a link), it acts when the button comes up on the cell it went
-  down on: a press that moves to another cell is a drag, selects, and
-  never fires the click. Buttons and fold rows (a header's toggle, `+N
-  more`, `less`, `Show less`, an entry's actions) still act on the press.
+  message, a link, and a side or Record panel's row: a QUEUE merge, a
+  record, a file, a trace step), it acts when the button comes up on the
+  cell it went down on: a press that moves to another cell is a drag,
+  selects, and never fires the click. Buttons, tabs and fold rows (a
+  header's toggle, a day heading, `+N more`, `less`, `Show less`, an
+  entry's actions) still act on the press. Selecting is only drawn over
+  the text: while a drag selects, what was lit under the press stays lit
+  and nothing on the rows moves, reflows or changes its face. Held past
+  the top or bottom of a panel's rows that overflow, the selection
+  scrolls them and keeps scrolling while the pointer stays there.
 - **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves
