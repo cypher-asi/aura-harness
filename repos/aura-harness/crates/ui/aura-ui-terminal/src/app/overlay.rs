@@ -1,6 +1,7 @@
 //! The popups over a frame as a layer of their own: the right-click menu
 //! and its submenu, the hover cards (a channel's agents at work, a
-//! channel member), the context card, and the slash and mention menus.
+//! channel member), the context card, the slash and mention menus, and
+//! the power menu.
 //!
 //! The popups are drawn over the frame as in a terminal, and each tells
 //! where it was drawn. The cells under them, as they were before any
@@ -19,7 +20,8 @@
 //!
 //! Invariants:
 //! - The overlay is emptied as each frame starts and holds a box only
-//!   for a popup drawn in that frame; none is drawn under a modal.
+//!   for a popup drawn in that frame; none is drawn under a modal, but
+//!   the power menu, which is the modal, is a popup of its own.
 //! - Every box keeps the cells from before the first popup was drawn, so
 //!   the boxes may overlap and be put back in any order.
 //! - The grid is assumed to start at column 0 of row 0, as a front end's

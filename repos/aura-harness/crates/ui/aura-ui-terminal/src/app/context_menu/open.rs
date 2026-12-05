@@ -28,19 +28,21 @@ impl App {
         }
     }
 
-    /// Where the open right-click menu and its submenu were drawn last
-    /// frame, the menu first, for a front end that paints them itself.
+    /// Where the open menus were drawn last frame, for a front end that
+    /// paints them itself: the power menu, then the right-click menu and
+    /// its submenu.
     #[must_use]
     pub fn context_menu_areas(&self) -> Vec<Rect> {
+        let power = self.power_menu_area();
         let Some(menu) = self
             .context_menu
             .as_ref()
             .filter(|_| self.context_menu_allowed())
         else {
-            return Vec::new();
+            return power.into_iter().collect();
         };
         let submenu = menu.submenu.as_ref().and_then(|submenu| submenu.area);
-        menu.area.into_iter().chain(submenu).collect()
+        power.into_iter().chain(menu.area).chain(submenu).collect()
     }
 
     /// Record where the context menu's submenu was drawn this frame.

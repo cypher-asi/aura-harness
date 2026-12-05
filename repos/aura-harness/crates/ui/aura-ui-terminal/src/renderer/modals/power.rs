@@ -1,16 +1,21 @@
 //! The power menu and what follows it: the menu itself (the standard
 //! menu component, below the window's top-right corner), force quit's
 //! question, a stop going step by step, and a build check that failed.
+//!
+//! The menu is a popup, drawn with the others ([`render_menu`], called
+//! from `popups`), so a front end paints it over the panels' title bars
+//! instead of dropping the bars it overlaps. The dialogs after it are
+//! modals, drawn here.
 
 use super::super::text::wrap_words;
 use super::with_notice;
 use crate::app::{PowerItem, PowerStage};
-use crate::components::menu::{place_menu, render_menu};
+use crate::components::menu::{self, place_menu};
 use crate::components::{choice_line, MenuRow, Modal, ModalArea, Tone};
 use crate::events::{PowerStop, StopStage};
 use crate::renderer::context_menu::menu_hosting;
 use crate::{App, Theme};
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::Frame;
@@ -18,20 +23,35 @@ use ratatui::Frame;
 /// Most error lines a failed check shows.
 const MAX_ERROR_LINES: usize = 12;
 
-/// Draw what the power menu shows. Only its dialogs are modals; the menu
-/// is a menu, and records its own area.
+/// Draw the power menu below the screen's top-right corner while it is
+/// open, recording and returning where it went; `None` while it is not
+/// open, or one of its dialogs shows instead.
+pub(in crate::renderer) fn render_menu(
+    frame: &mut Frame,
+    app: &mut App,
+    theme: &Theme,
+) -> Option<Rect> {
+    let Some(&PowerStage::Menu { selected }) = app.power_stage() else {
+        return None;
+    };
+    let screen = frame.area();
+    let rows: Vec<MenuRow> = PowerItem::ALL
+        .iter()
+        .map(|item| MenuRow::new(item.label()))
+        .collect();
+    let corner = Position::new(screen.right().saturating_sub(1), screen.y);
+    let area = place_menu(corner, screen, &rows);
+    menu::render_menu(frame, area, &rows, (selected, menu_hosting(app)), theme);
+    app.set_power_area(Some(area));
+    Some(area)
+}
+
+/// Draw the power menu's dialog, if one shows. The menu itself is a
+/// popup ([`render_menu`]) and is left alone here.
 pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<ModalArea> {
     let stage = app.power_stage()?.clone();
     let screen = frame.area();
-    if let PowerStage::Menu { selected } = stage {
-        let rows: Vec<MenuRow> = PowerItem::ALL
-            .iter()
-            .map(|item| MenuRow::new(item.label()))
-            .collect();
-        let corner = Position::new(screen.right().saturating_sub(1), screen.y);
-        let area = place_menu(corner, screen, &rows);
-        render_menu(frame, area, &rows, (selected, menu_hosting(app)), theme);
-        app.set_power_area(Some(area));
+    if let PowerStage::Menu { .. } = stage {
         return None;
     }
     app.set_power_area(None);
