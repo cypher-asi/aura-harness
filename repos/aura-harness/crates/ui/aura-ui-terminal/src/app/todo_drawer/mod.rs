@@ -22,7 +22,8 @@
 //!
 //! Whenever the drawer leaves entries out, the wheel over its rows and
 //! `Alt+PgUp`/`PgDn` scroll them ([`scroll`]); elsewhere the wheel is the
-//! chat's.
+//! chat's. The room its entries leave is filled with the next one, cut
+//! short, rather than left blank.
 //!
 //! Past its first view, a left press on `+N more` (or `Alt+M`) loads the
 //! next [`paging::TODO_PAGE`] items still open, for the agent on screen,
@@ -40,7 +41,8 @@
 //! Mouse: a left press on the header row folds or opens the drawer, one
 //! on the history row its history. A press on the drawer's rows starts
 //! selecting their text (`app::dock_selection`): dragged, the text is
-//! copied when the button comes up; let go where it went down, on an item
+//! copied when the button comes up, and held past the rows' top or bottom
+//! it scrolls them, as the wheel does under it (`app::dock_scroll`); let go where it went down, on an item
 //! it opens the agent it was given to (nothing for an item given to no
 //! agent), on a merge the merge runner's panel at its run. The drawer has no
 //! highlight, so no key opens an item and the wheel moves none. A pointer move over the header

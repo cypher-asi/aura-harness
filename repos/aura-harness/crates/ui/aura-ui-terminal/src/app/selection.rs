@@ -71,6 +71,21 @@ impl Selection {
         self.top = top;
     }
 
+    /// Count the selection's rows anew: each row `map` gives a new row for
+    /// moves there, its kept text with it; a row it gives none for stays.
+    /// For a view whose rows on screen were not the content's in order
+    /// (`App::rebase_docked_selection`).
+    pub(crate) fn remap_rows(&mut self, map: impl Fn(usize) -> Option<usize>) {
+        let to = |row: usize| map(row).unwrap_or(row);
+        self.top = to(self.top);
+        self.anchor.row = to(self.anchor.row);
+        self.head.row = to(self.head.row);
+        self.kept = std::mem::take(&mut self.kept)
+            .into_iter()
+            .map(|(row, symbols)| (to(row), symbols))
+            .collect();
+    }
+
     /// Keep the rows `buffer` shows inside the bounds, so they can still
     /// be copied once scrolled out of view.
     pub fn keep(&mut self, buffer: &Buffer) {
@@ -160,13 +175,15 @@ impl Selection {
     }
 
     /// The selected text, one line per row with trailing blanks removed:
-    /// rows in view from `buffer`, the others as they were last kept.
+    /// rows in view from `buffer`, the others as they were last kept, and
+    /// none for a row never seen.
     /// Code block frames are left out and their wrapped lines joined, so
     /// a command copied from one runs as it is.
     #[must_use]
     pub fn text(&self, buffer: &Buffer) -> String {
         let lines: Vec<String> = self
             .rows()
+            .filter(|(row, ..)| self.screen_row(*row).is_some() || self.kept.contains_key(row))
             .map(|(row, left, right)| {
                 let screen_row = self.screen_row(row);
                 let symbol = |column: u16| match screen_row {
@@ -351,5 +368,23 @@ mod tests {
         // Scrolled back up, the anchor is in view again where it started.
         sel.scroll_to(0);
         assert_eq!(sel.text(&view(0)), "ero\none\ntwo\nthr");
+    }
+
+    #[test]
+    fn remapped_rows_keep_their_text_where_they_now_are() {
+        // Rows 0 and 1 on screen were content rows 4 and 9.
+        let shown = buffer(&["four ", "nine "]);
+        let mut sel = Selection::new(shown.area, 0, Position::new(1, 0));
+        sel.extend_to(Position::new(2, 1));
+        sel.keep(&shown);
+        sel.remap_rows(|row| [4, 9].get(row).copied());
+
+        // Scrolled to a window of content rows 8 and 9.
+        sel.scroll_to(8);
+        let window = buffer(&["eight", "nine"]);
+        sel.keep(&window);
+        assert_eq!(sel.text(&window), "our\neight\nnin");
+        let cells: Vec<(u16, u16)> = sel.cells().map(|at| (at.x, at.y)).collect();
+        assert_eq!(cells[..2], [(0, 0), (1, 0)], "row 8 lies between its ends");
     }
 }

@@ -1,9 +1,11 @@
 //! A press on the to-do drawer's rows: it starts selecting their text,
 //! and on an item or a merge it keeps what a click opens until the button
-//! comes up (`app::dock_selection`). A drag selects; a click opens.
+//! comes up (`app::dock_selection`). A drag selects; a click opens. In
+//! rows that scroll, the selection scrolls with them (`app::dock_scroll`).
 
 use super::TodoHit;
 use crate::app::dock_selection::HeldClick;
+use crate::app::DockList;
 use crate::app::{contains, App};
 use ratatui::layout::{Position, Rect};
 
@@ -34,7 +36,7 @@ impl App {
             .iter()
             .find(|(area, _)| contains(Some(*area), column, row))
             .map(|(_, hit)| HeldClick::TodoItem(hit.clone()));
-        self.start_dock_selection(body, at, hit);
+        self.start_dock_selection((Some(DockList::TodoDrawer), body), at, hit);
         true
     }
 

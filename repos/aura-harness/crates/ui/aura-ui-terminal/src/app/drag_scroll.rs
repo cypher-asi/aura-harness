@@ -1,30 +1,43 @@
 //! A selection dragged past a panel's top or bottom scrolls the panel
 //! under it, the same way in every panel whose rows scroll: the chat's
-//! body, the Record panel's lists and the side panel's lists.
+//! body, the Record panel's lists, the side panel's lists, and the lists
+//! docked under the chat, the to-do drawer and the queued messages
+//! (`dock_scroll`).
 //!
 //! A selection started in a panel's scrolling rows (its *scroll view*)
 //! counts its rows from that view's first row, so it follows the rows as
 //! they scroll. While the pointer is held past the view's top or bottom,
 //! each tick (every [`SELECTION_SCROLL_EVERY`]) scrolls the view a row per
 //! row the pointer is past the edge, up to [`SELECTION_SCROLL_MOST`], the
-//! way the wheel does, and the selection's free end follows on the next
-//! frame. It stops when the pointer comes back inside, the button is
-//! released, or the view can't scroll further that way: a panel whose
-//! rows fit never scrolls.
+//! way the wheel does (a docked list an entry a tick), and the
+//! selection's free end follows on the next frame. It stops when the
+//! pointer comes back inside, the button is released, or the view can't
+//! scroll further that way: a panel whose rows fit never scrolls.
 //!
 //! Text outside a scroll view (a panel's header, a document panel) is
 //! still selected, without scrolling.
 //!
 //! [`SELECTION_SCROLL_EVERY`]: super::SELECTION_SCROLL_EVERY
 
+use super::dock_scroll::{DockList, ViewOwner};
 use super::{App, Pane, RecordsTab, Selection, SidePanelTab, SELECTION_SCROLL_MOST};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 
 impl App {
-    /// The rows of `panel` that scroll, as drawn last frame, each with the
+    /// The rows of `owner` that scroll, as drawn last frame, each with the
     /// row of its content shown on its top row.
-    fn scroll_views(&self, panel: Pane) -> Vec<(Rect, usize)> {
+    fn scroll_views(&self, owner: ViewOwner) -> Vec<(Rect, usize)> {
+        let panel = match owner {
+            ViewOwner::Panel(panel) => panel,
+            ViewOwner::Dock(list) => {
+                return self
+                    .dock_view(list)
+                    .map(|view| (view.rows, view.top()))
+                    .into_iter()
+                    .collect();
+            }
+        };
         let areas = &self.areas;
         let views = match panel {
             // The conversation, the terminal, a benchmark, the log or a
@@ -83,7 +96,7 @@ impl App {
         self.select.docked = false;
         self.select.held_click = None;
         let view = self.scroll_view_at(panel, at);
-        self.select.scroll_panel = view.map(|_| panel);
+        self.select.scroll_view = view.map(|_| ViewOwner::Panel(panel));
         match view {
             Some((rows, top)) => Some(Selection::new(rows, top, at)),
             None => self
@@ -94,17 +107,17 @@ impl App {
 
     /// The scroll view of `panel` holding screen cell `at`.
     pub(super) fn scroll_view_at(&self, panel: Pane, at: Position) -> Option<(Rect, usize)> {
-        self.scroll_views(panel)
+        self.scroll_views(ViewOwner::Panel(panel))
             .into_iter()
             .find(|(area, _)| area.contains(at))
     }
 
     /// The first content row the scroll view of the selection shows now,
     /// while the selection is in one.
-    fn selection_view_top(&self) -> Option<usize> {
-        let panel = self.select.scroll_panel?;
+    pub(super) fn selection_view_top(&self) -> Option<usize> {
+        let owner = self.select.scroll_view?;
         let bounds = self.select.selection.as_ref()?.bounds();
-        self.scroll_views(panel)
+        self.scroll_views(owner)
             .into_iter()
             .find(|(area, _)| *area == bounds)
             .map(|(_, top)| top)
@@ -113,14 +126,23 @@ impl App {
     /// Whether the wheel over `panel` scrolls a selection along with its
     /// rows rather than dropping it.
     pub(super) fn wheel_keeps_selection(&self, panel: Pane) -> bool {
-        self.select.scroll_panel == Some(panel) && self.selection_view_top().is_some()
+        self.select.scroll_view == Some(ViewOwner::Panel(panel))
+            && self.selection_view_top().is_some()
     }
 
     /// Fit the selection to the frame just drawn into `buffer`: follow its
     /// view's scroll, move the held end to the pointer, and keep the rows
-    /// in view for copying once they scroll away. A step that left the
-    /// view where it was found its end: it stops scrolling that way.
+    /// in view for copying once they scroll away. A selection in a docked
+    /// list waits for the list to draw (`App::track_docked_selection`).
     pub(crate) fn track_selection(&mut self, buffer: &Buffer) {
+        if !matches!(self.select.scroll_view, Some(ViewOwner::Dock(_))) {
+            self.fit_selection(buffer);
+        }
+    }
+
+    /// [`Self::track_selection`] for the view just drawn. A step that left
+    /// the view where it was found its end: it stops scrolling that way.
+    pub(super) fn fit_selection(&mut self, buffer: &Buffer) {
         let Some(top) = self.selection_view_top() else {
             return;
         };
@@ -169,14 +191,18 @@ impl App {
     /// past its top or bottom, as the wheel does: no highlight moves. The
     /// selection's held end follows on the next frame.
     pub(crate) fn scroll_selection(&mut self) {
-        let (Some((up, rows)), Some(panel), Some(top)) = (
+        let (Some((up, rows)), Some(owner), Some(top)) = (
             self.selection_scroll(),
-            self.select.scroll_panel,
+            self.select.scroll_view,
             self.selection_view_top(),
         ) else {
             return;
         };
         self.select.scroll_step = Some((up, top));
+        let panel = match owner {
+            ViewOwner::Panel(panel) => panel,
+            ViewOwner::Dock(list) => return self.scroll_dock(list, up),
+        };
         match (panel, up) {
             (Pane::Chat, true) if self.detail.view.is_some() => self.scroll_detail_up(rows),
             (Pane::Chat, false) if self.detail.view.is_some() => {
@@ -186,6 +212,17 @@ impl App {
                 let rows = isize::try_from(rows).unwrap_or(isize::MAX);
                 self.wheel_panel_rows(panel, if up { -rows } else { rows });
             }
+        }
+    }
+
+    /// Scroll `list`'s entries an entry `up` or down under a selection
+    /// held past them: an entry is rows enough for one step.
+    fn scroll_dock(&mut self, list: DockList, up: bool) {
+        match list {
+            DockList::TodoDrawer => {
+                self.scroll_todo_drawer(!up, 1);
+            }
+            DockList::Queue => self.scroll_queue(if up { -1 } else { 1 }),
         }
     }
 
