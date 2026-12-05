@@ -30,7 +30,8 @@ use super::hover_card::{self, place, FRAME_COLUMNS, FRAME_ROWS, MAX_WIDTH, MIN_W
 use super::plans::{marker, marker_color, todo_style};
 use crate::app::MemberCardSpot;
 use crate::components::{truncate_line, wrap_title};
-use crate::member_card::{MemberCard, NO_TASK};
+use crate::events::TodoState;
+use crate::member_card::{MemberCard, MemberTaskView, DONE_MARK, NO_TASK};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -118,22 +119,17 @@ fn heading(card: &MemberCard, width: usize, theme: &Theme) -> Line<'static> {
     ])
 }
 
-/// The task's title in bold `text`, then what it asked in `muted`, at most
-/// [`DESCRIPTION_ROWS`] rows; else [`NO_TASK`] in `muted`.
+/// The task's title in bold `text` (after a green `✓` once done), then
+/// what it asked in `muted`, at most [`DESCRIPTION_ROWS`] rows; else
+/// [`NO_TASK`] in `muted`.
 fn task_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let muted = Style::default().fg(theme.colors.muted);
     let Some(task) = card.task.as_ref() else {
         return vec![Line::from(Span::styled(NO_TASK, muted))];
     };
-    let bold = Style::default()
-        .fg(theme.colors.text)
-        .add_modifier(Modifier::BOLD);
     let mut lines = Vec::new();
     if !task.title.trim().is_empty() {
-        lines.push(Line::from(Span::styled(
-            truncate_line(task.title.trim(), width),
-            bold,
-        )));
+        lines.push(title_line(task, width, theme));
     }
     if !task.description.trim().is_empty() {
         let rows = wrap_title(task.description.trim(), width, DESCRIPTION_ROWS);
@@ -143,6 +139,26 @@ fn task_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'stati
         );
     }
     lines
+}
+
+/// The task's title in bold `text`, `width` columns at most; a finished
+/// one starts with [`DONE_MARK`] in a completed todo's color, as its row
+/// starts with it.
+fn title_line(task: &MemberTaskView, width: usize, theme: &Theme) -> Line<'static> {
+    let bold = Style::default()
+        .fg(theme.colors.text)
+        .add_modifier(Modifier::BOLD);
+    let title = task.title.trim();
+    if !task.done {
+        return Line::from(Span::styled(truncate_line(title, width), bold));
+    }
+    let room = width.saturating_sub(super::display_width(DONE_MARK) + 1);
+    let mark = Style::default().fg(marker_color(TodoState::Completed, theme));
+    Line::from(vec![
+        Span::styled(DONE_MARK, mark),
+        Span::raw(" "),
+        Span::styled(truncate_line(title, room), bold),
+    ])
 }
 
 /// `Todos · 1 of 3 done` in `muted`, then each todo's marker in its

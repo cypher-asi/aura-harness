@@ -200,6 +200,10 @@ pub(super) struct SavedThreads {
     /// Each agent's last reply: whether it finished, and what it said
     #[serde(default)]
     pub reports: Vec<(String, bool, String)>,
+    /// Each member's last assignment it reported finished: (hex, subject,
+    /// brief); absent in files written before it was kept
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finished: Vec<(String, String, String)>,
 }
 
 /// Everything the file holds.
@@ -249,6 +253,7 @@ impl Snapshot {
         self.threads.requests.truncate(MAX_THREADS);
         self.threads.subjects.truncate(MAX_THREADS);
         self.threads.reports.truncate(MAX_THREADS);
+        self.threads.finished.truncate(MAX_THREADS);
         self.flows.truncate(MAX_FLOWS);
         if before != self.sizes() {
             warn!(
@@ -261,7 +266,7 @@ impl Snapshot {
         self
     }
 
-    fn sizes(&self) -> [usize; 7] {
+    fn sizes(&self) -> [usize; 8] {
         [
             self.owed.len(),
             self.queued.len(),
@@ -269,6 +274,7 @@ impl Snapshot {
             self.threads.requests.len(),
             self.threads.subjects.len(),
             self.threads.reports.len(),
+            self.threads.finished.len(),
             self.flows.len(),
         ]
     }

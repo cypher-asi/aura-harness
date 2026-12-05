@@ -27,7 +27,8 @@
 use crate::events::{AgentSummary, TodoState, TodoView};
 use serde::{Deserialize, Serialize};
 
-/// The task a member works on: what it was handed.
+/// The task a member works on, or the last one it finished: what it was
+/// handed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberTaskView {
     /// What it is about, one line
@@ -36,7 +37,15 @@ pub struct MemberTaskView {
     /// What was asked, cut short by the app
     #[serde(default)]
     pub description: String,
+    /// The member reported it finished and owes nothing on it: the row
+    /// and the card keep it, marked [`DONE_MARK`], until new work comes
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
+
+/// What goes before the title of a task its member finished, on its row
+/// and on its card.
+pub const DONE_MARK: &str = "✓";
 
 /// Most todos a card lists; the rest are counted ([`MemberCard::hidden_todos`]).
 pub const MAX_TODOS: usize = 8;
@@ -68,8 +77,9 @@ pub struct MemberCard {
 
 impl MemberCard {
     /// The card of `member`, whose todo list is `todos` and whose queue
-    /// holds `queued` entries. A subagent with no task handed to it shows
-    /// its subtask's name as its task, with no description.
+    /// holds `queued` entries. Its task's title is the one the member's
+    /// row shows ([`shown_title`]); a member with no task handed to it
+    /// shows its title or subtask, with no description.
     #[must_use]
     pub fn new(member: &AgentSummary, todos: &[TodoView], queued: usize) -> Self {
         let who = member
@@ -116,23 +126,64 @@ pub fn queued_text(queued: usize) -> String {
     }
 }
 
-/// The task `member` works on: the one handed to it, else a subagent's
-/// subtask. A task with neither title nor description is none.
-fn task_of(member: &AgentSummary) -> Option<MemberTaskView> {
-    let handed = member
+/// The title of the task `member` works on or last finished, and whether
+/// it finished it, as its row and its card both show it: the title of the
+/// task handed to it, else its own title, else the subtask it was spawned
+/// for. `None` when it has none of them.
+#[must_use]
+pub fn shown_title(member: &AgentSummary) -> Option<(&str, bool)> {
+    let handed = handed_task(member);
+    let done = handed.is_some_and(|task| task.done);
+    let title = handed
+        .map(|task| task.title.trim())
+        .filter(|title| !title.is_empty())
+        .or_else(|| own_title(member))?;
+    Some((title, done))
+}
+
+/// [`shown_title`] as the row writes it: `✓ Footer` once done, else
+/// `Footer`.
+#[must_use]
+pub fn shown_label(member: &AgentSummary) -> Option<String> {
+    shown_title(member).map(|(title, done)| {
+        if done {
+            format!("{DONE_MARK} {title}")
+        } else {
+            title.to_owned()
+        }
+    })
+}
+
+/// The task handed to `member`, when it says anything.
+fn handed_task(member: &AgentSummary) -> Option<&MemberTaskView> {
+    member
         .task
-        .clone()
-        .filter(|task| !task.title.trim().is_empty() || !task.description.trim().is_empty());
-    handed.or_else(|| {
-        let subtask = member.subtitle.as_deref().map(str::trim);
-        (member.depth > 0)
-            .then_some(subtask)
-            .flatten()
-            .filter(|title| !title.is_empty())
-            .map(|title| MemberTaskView {
-                title: title.to_owned(),
-                description: String::new(),
-            })
+        .as_ref()
+        .filter(|task| !task.title.trim().is_empty() || !task.description.trim().is_empty())
+}
+
+/// What `member`'s row says it works on without a task handed to it: its
+/// title, else its subtask.
+fn own_title(member: &AgentSummary) -> Option<&str> {
+    (member.title.as_deref())
+        .or(member.subtitle.as_deref())
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+}
+
+/// The task the card of `member` shows: its title as the row shows it
+/// ([`shown_title`]), with what the task handed to it asked. A member
+/// with neither has none.
+fn task_of(member: &AgentSummary) -> Option<MemberTaskView> {
+    let handed = handed_task(member);
+    let shown = shown_title(member);
+    if handed.is_none() && shown.is_none() {
+        return None;
+    }
+    Some(MemberTaskView {
+        title: shown.map_or_else(String::new, |(title, _)| title.to_owned()),
+        description: handed.map_or_else(String::new, |task| task.description.clone()),
+        done: shown.map_or_else(|| handed.is_some_and(|task| task.done), |(_, done)| done),
     })
 }
 
@@ -168,6 +219,7 @@ mod tests {
             task: Some(MemberTaskView {
                 title: "Member hover card".into(),
                 description: "Hover a member's name".into(),
+                done: false,
             }),
             ..AgentSummary::default()
         }
@@ -230,11 +282,79 @@ mod tests {
         assert_eq!(queued_text(1), "1 message queued");
 
         let top = AgentSummary { depth: 0, ..sub };
+        let card = MemberCard::new(&top, &[], 0);
         assert_eq!(
-            MemberCard::new(&top, &[], 0).task,
-            None,
-            "only a subagent's"
+            card.task.map(|task| task.title),
+            Some("Fix parser escapes".to_string()),
+            "what its row shows, at any depth"
         );
+        let untitled = AgentSummary {
+            subtitle: None,
+            ..top
+        };
+        assert_eq!(MemberCard::new(&untitled, &[], 0).task, None);
+    }
+
+    #[test]
+    fn a_finished_task_stays_marked_done_on_the_card_and_the_row() {
+        let finished = AgentSummary {
+            title: Some("Member hover card".into()),
+            task: Some(MemberTaskView {
+                done: true,
+                ..member().task.unwrap()
+            }),
+            ..member()
+        };
+        let task = MemberCard::new(&finished, &[], 0).task.unwrap();
+        assert!(task.done);
+        assert_eq!(task.title, "Member hover card");
+        assert_eq!(task.description, "Hover a member's name");
+        assert_eq!(shown_title(&finished), Some(("Member hover card", true)));
+        assert_eq!(
+            shown_label(&finished).as_deref(),
+            Some("✓ Member hover card")
+        );
+        assert_eq!(
+            shown_label(&member()).as_deref(),
+            Some("Member hover card"),
+            "not done: no mark"
+        );
+    }
+
+    #[test]
+    fn the_card_and_the_row_show_the_same_title() {
+        let cases = [
+            // (task title, own title, subtitle, shown)
+            (Some("Footer"), Some("Old"), None, Some("Footer")),
+            (None, Some("Fix the footer"), None, Some("Fix the footer")),
+            (
+                Some("  "),
+                Some("Fix the footer"),
+                None,
+                Some("Fix the footer"),
+            ),
+            (None, None, Some("Parser escapes"), Some("Parser escapes")),
+            (None, None, None, None),
+        ];
+        for (task, title, subtitle, shown) in cases {
+            let row = AgentSummary {
+                title: title.map(str::to_owned),
+                subtitle: subtitle.map(str::to_owned),
+                task: task.map(|title| MemberTaskView {
+                    title: title.to_owned(),
+                    description: "What was asked".into(),
+                    done: false,
+                }),
+                ..member()
+            };
+            assert_eq!(shown_title(&row).map(|(title, _)| title), shown);
+            let card = MemberCard::new(&row, &[], 0);
+            assert_eq!(
+                card.task.map(|task| task.title),
+                shown.map(str::to_owned),
+                "{task:?} {title:?} {subtitle:?}"
+            );
+        }
     }
 
     #[test]
@@ -244,6 +364,10 @@ mod tests {
         assert_eq!(serde_json::from_str::<MemberTaskView>(&json).unwrap(), task);
         let empty: MemberTaskView = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, MemberTaskView::default());
+        assert!(!json.contains("done"), "not written while not done");
+        let done = MemberTaskView { done: true, ..task };
+        let json = serde_json::to_string(&done).unwrap();
+        assert_eq!(serde_json::from_str::<MemberTaskView>(&json).unwrap(), done);
         let row: AgentSummary =
             serde_json::from_str(r#"{"id":"a","name":"n","zns_id":"","is_active":false,"record_count":0,"last_active":""}"#)
                 .unwrap();

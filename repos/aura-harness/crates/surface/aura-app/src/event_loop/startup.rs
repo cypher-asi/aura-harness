@@ -1,6 +1,6 @@
 //! What the loop does at startup once it takes the UI's events: the side
-//! panels of the chat on screen, the cloud hub, resuming what the last
-//! run cut short, then the rest, one step at a time, each only while no
+//! panels of the chat on screen, the channel members' todo lists, the
+//! cloud hub, resuming what the last run cut short, then the rest, one step at a time, each only while no
 //! UI event waits. The chat the user is in is usable from the first
 //! frame; nothing here holds up typing, switching chats or opening a
 //! channel.
@@ -11,6 +11,9 @@
 //!   ([`super::inbox::restore_saved`]) and the cloud agents the hub
 //!   saved are marked: restored queues and owed reports keep their place
 //!   ahead of new work, and work for a cloud agent never starts here.
+//! - Every channel member at rest has its todo list sent before any work
+//!   resumes ([`Step::MemberTodos`]), so its card in MEMBERS shows it
+//!   straight after a restart; work that runs sends its own.
 //! - The steps run in [`Step`]'s order, each once. [`Step::Resume`]
 //!   comes after [`Step::Cloud`], as resuming needs the hub up, and runs
 //!   [`super::inbox::resume_saved`] exactly as a blocking startup did:
@@ -33,6 +36,9 @@ use tracing::debug;
 pub(super) enum Step {
     /// The side panels of the agent on screen
     Panels,
+    /// The todo list of every other channel member, for its card in
+    /// MEMBERS ([`super::member_todos`])
+    MemberTodos,
     /// The cloud hub, and the cloud agents it runs
     Cloud,
     /// What the last run cut short: turns, owed reports, queues, and the
@@ -57,6 +63,7 @@ impl Startup {
         Self {
             steps: VecDeque::from([
                 Step::Panels,
+                Step::MemberTodos,
                 Step::Cloud,
                 Step::Resume,
                 Step::Extras,
@@ -97,6 +104,7 @@ impl Startup {
         let active = state.active;
         match step {
             Step::Panels => send_panels(state, active).await,
+            Step::MemberTodos => super::member_todos::send_member_todos(state).await,
             Step::Cloud => cloud::start(state).await,
             Step::Resume => {
                 if let Some(restored) = self.restored.take() {

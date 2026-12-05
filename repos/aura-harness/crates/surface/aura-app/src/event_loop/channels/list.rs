@@ -47,12 +47,16 @@ async fn summaries_with(
         return Ok(Vec::new());
     };
     let reads = read_channels(store).await?;
-    let registry = lock(&hub.registry);
-    let store = &hub.factory.store;
-    Ok(reads
-        .into_iter()
-        .map(|read| summarize(&registry, store.as_ref(), read, &mut rows))
-        .collect())
+    let mut summaries: Vec<ChannelSummary> = {
+        let registry = lock(&hub.registry);
+        let store = &hub.factory.store;
+        reads
+            .into_iter()
+            .map(|read| summarize(&registry, store.as_ref(), read, &mut rows))
+            .collect()
+    };
+    super::member_tasks::fill(hub, &mut summaries);
+    Ok(summaries)
 }
 
 /// The summary of one channel ([`split_archived`]).
@@ -176,7 +180,6 @@ pub(crate) async fn send_channels_with(
         Ok(summaries) if summaries.is_empty() && !even_empty => {}
         Ok(mut summaries) => {
             super::workspaces::fill(hub, &mut summaries).await;
-            super::member_tasks::fill(hub, &mut summaries);
             let _ = hub.commands().send(UiCommand::SetChannels(summaries)).await;
         }
         Err(error) => warn!(error = %format!("{error:#}"), "Could not list the channels"),

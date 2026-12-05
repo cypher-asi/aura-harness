@@ -29,6 +29,7 @@ fn zode(others: Vec<AgentSummary>) -> UiCommand {
             title: "Member hover card".into(),
             description: "Hovering a member's name in the Members panel shows a card of its work."
                 .into(),
+            done: false,
         }),
         ..member("m1", "RUS433", "rust-engineer")
     };
@@ -236,4 +237,65 @@ fn on_a_short_screen_the_card_moves_up_to_stay_on_it() {
     );
     assert!(left < usize::from(app.areas.sandbox.unwrap().x), "{screen}");
     assert!(screen.contains("Nothing queued"), "{screen}");
+}
+
+/// `#zode` with `FIN1`, done with its task and reporting back, and
+/// `TTL1`, titled after its work but owing no task.
+fn finished_and_titled() -> crate::App {
+    let finished = AgentSummary {
+        title: Some("Footer links".into()),
+        task: Some(MemberTaskView {
+            title: "Footer links".into(),
+            description: "Fix the footer's links.".into(),
+            done: true,
+        }),
+        ..member("m3", "FIN1", "finisher")
+    };
+    let titled = AgentSummary {
+        title: Some("Parser escapes".into()),
+        ..member("m4", "TTL1", "titled")
+    };
+    let mut app = crate::App::new();
+    app.process_command(zode(vec![finished, titled]));
+    app.select_pane_tab(crate::app::PaneTab::Agents(crate::app::AgentsTab::Channels));
+    app
+}
+
+/// The screen with the pointer on the name `name`, and the rows of it
+/// left of the channel's panel, where the card stands.
+fn hovering(app: &mut crate::App, name: &str) -> (String, String) {
+    let at = cell_of(app, name);
+    mouse_at(app, MouseEventKind::Moved, at);
+    let rows = render_rows(app, WIDTH);
+    let side = usize::from(app.areas.sandbox.expect("the channel's panel").x);
+    let left: Vec<String> = rows
+        .iter()
+        .map(|row| row.chars().take(side).collect())
+        .collect();
+    (rows.join("\n"), left.join("\n"))
+}
+
+#[test]
+fn a_member_that_reported_keeps_its_task_marked_done_on_its_row_and_card() {
+    let mut app = finished_and_titled();
+    cell_of(&mut app, "✓ Footer links");
+    let (screen, card) = hovering(&mut app, "finisher");
+    assert!(card.contains("✓ Footer links"), "on the card:\n{screen}");
+    assert!(card.contains("Fix the footer's links."), "{screen}");
+    assert!(!screen.contains("No task"), "{screen}");
+}
+
+#[test]
+fn a_member_with_a_title_and_no_task_shows_it_on_its_row_and_card() {
+    let mut app = finished_and_titled();
+    cell_of(&mut app, "Parser escapes");
+    let (screen, card) = hovering(&mut app, "titled");
+    assert!(card.contains("Parser escapes"), "on the card:\n{screen}");
+    assert!(!card.contains("✓"), "not done:\n{screen}");
+    assert!(!screen.contains("No task"), "{screen}");
+
+    let mut app = finished_and_titled();
+    cell_of(&mut app, "Member hover card");
+    let (screen, card) = hovering(&mut app, "rust-engineer");
+    assert!(card.contains("Member hover card"), "{screen}");
 }

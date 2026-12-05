@@ -252,6 +252,45 @@ fn an_assignments_brief_survives_a_restart_and_an_older_file_reads_none() {
     assert!(read.brief.is_empty());
 }
 
+#[tokio::test]
+async fn a_finished_task_survives_a_restart_and_an_older_file_reads_none() {
+    let fixture = fixture("unused");
+    let hub = &fixture.hub;
+    let (member, archived) = {
+        let mut registry = lock(&hub.registry);
+        let member = registry.active().agent_id();
+        let archived = registry.create(Some("Old".into())).unwrap().agent_id();
+        registry.archive(archived).unwrap();
+        (member, archived)
+    };
+    let inbox = Inbox::default();
+    let footer = ("Footer".to_string(), "Fix the footer's links.".to_string());
+    {
+        let mut state = lock(&inbox.state);
+        state.finished.insert(member, footer.clone());
+        state.finished.insert(archived, footer.clone());
+    }
+    let snapshot = super::snapshot::build(&inbox, &super::snapshot::LoopPart::default());
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join(file::SAVED_FILE);
+    file::save(&path, &snapshot).unwrap();
+    let restored = live_entries(hub, file::load(&path));
+    assert_eq!(
+        restored.finished,
+        [(member, footer)],
+        "the archived one goes"
+    );
+
+    let mut older = serde_json::to_value(Snapshot::default()).unwrap();
+    assert!(
+        older["threads"].get("finished").is_none(),
+        "not written when empty"
+    );
+    older["threads"] = serde_json::json!({ "reports": [] });
+    let read: Snapshot = serde_json::from_value(older).unwrap();
+    assert!(read.threads.finished.is_empty());
+}
+
 #[test]
 fn a_follow_up_stays_one_after_a_restart_and_an_older_file_reads_none() {
     let follow_up = SavedOwed {

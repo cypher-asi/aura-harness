@@ -37,6 +37,7 @@ mod lifecycle;
 pub(crate) mod local_git;
 mod log_view;
 pub(crate) mod mail;
+mod member_todos;
 pub(crate) mod modes;
 pub(crate) mod uploads;
 mod wind_down;
