@@ -144,9 +144,7 @@ fn models() -> UiCommand {
             tier: Some("Max 20x".into()),
             token_tail: Some("x7Qa".into()),
             linked_at_ms: 1_750_000_000_000,
-            status: LinkedPlanStatus::NeedsSignIn {
-                reason: "the sign-in expired".into(),
-            },
+            status: LinkedPlanStatus::Active,
         }],
         plans: vec![],
         thinking: None,
