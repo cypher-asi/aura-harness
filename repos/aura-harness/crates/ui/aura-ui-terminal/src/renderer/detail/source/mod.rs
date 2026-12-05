@@ -153,6 +153,15 @@ impl<'a> Source<'a> {
         }
     }
 
+    /// Lines of text, a run's runway of blank lines left out: what the
+    /// footer counts.
+    pub(super) fn content_len(&self) -> usize {
+        match self {
+            Self::Run(run) => run.content_len(),
+            _ => self.len(),
+        }
+    }
+
     /// Columns taken by the line-number gutter, including its separator.
     pub(super) fn gutter_width(&self) -> usize {
         match self {
