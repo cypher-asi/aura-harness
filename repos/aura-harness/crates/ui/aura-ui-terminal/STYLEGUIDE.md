@@ -1729,18 +1729,49 @@ back.
   arrows pan, Alt+arrows move the selected node a cell, `+` and `-`
   zoom. **The wheel** pans (Shift sideways, Ctrl zooms about the
   pointer) and never selects; the hover waits for the pointer to move.
-- **The panel**: the runs, newest first, each a status dot, its
-  ignition and how long it took, with when it started on a `detail_row`
-  in `muted` (`relative_time`). A run opens its log: each step in the
-  order it ran, its dot, agent code, kind and duration, then when and
-  what it was given and gave, then `open chat`, underlined, which opens
-  the agent. A selected node shows its settings as `label  value` rows.
-  A webhook ignition's settings show its URL and secret once, when the
-  secret is made: the secret in `text`, `Shown once: only its hash is
-  kept` under it in `warning`, and a `[ copy secret ]` button. After
-  that only `[ regenerate secret ]`, which makes a new one.
-  Esc goes back to the runs; it never closes the workflow, which stays
-  open until another is picked or it is deleted.
+- **The panel** in the right column is the Workflow Panel below. Esc
+  goes back to the runs; it never closes the workflow, which stays open
+  until another is picked or it is deleted.
+
+### Workflow Panel
+
+An open workflow's right column is a standard side panel: a header bar
+of labelled tabs over the tab's body, drawn with the same components
+as the agent's and the channel's side panels. Every icon in it is the
+kit's (`Icon`); the tabs are labelled and the empty states are words.
+
+```text
+│ HISTORY │  NODE   │
+ ✓  schedule                2m 05s
+    09:00 · succeeded
+ ✗  webhook                    12s
+    01-02 18:40 · failed
+```
+
+- **HISTORY** is shown whenever a workflow opens. Each run is a list
+  item of two rows: its outcome icon (`Icon::Succeeded`, `Failed`,
+  `Running`, `Pending` or `Cancelled`, in its status dot's color) in the
+  icon column, what started it, and how long it took at the right end;
+  under it, muted, when it started (`HH:MM` today, `MM-DD HH:MM`
+  before) and how it came out. Newest first. The run the canvas shows
+  is highlighted, the one under the pointer lit. With no runs it says
+  so. The wheel scrolls a run a notch.
+- **A run's detail** opens in HISTORY on a click: a small `← History`
+  button (`Icon::Back`) back to the runs, then a RUN section (Outcome,
+  in `error` when failed, Started with how long ago, Ended or `running`,
+  Duration, Started by, the run id muted) and STEPS: each step in the
+  order it ran, its outcome icon, agent code and node, and how long it
+  took, then `In` and `Out` (an error in `error`) and an `Open chat` link
+  to the agent that ran it. Steps not yet sent say `Loading its steps…`.
+- **NODE** is the selected node's settings as `Label  value` facts
+  under a NODE heading with the node's title. A webhook ignition adds a
+  WEBHOOK section: while the core's one telling of its secret is at
+  hand, its URL and secret, `Shown once: only its hash is kept…` and a
+  `Copy secret` button; always a `Regenerate secret` button, which makes
+  a new one. With nothing selected it asks for a node to be selected.
+- **Following the canvas**: selecting a node shows NODE, and clearing
+  the selection shows HISTORY, only when the selection changes; a tab
+  picked by hand stays while the pointer moves.
 
 ### Interactive Elements
 

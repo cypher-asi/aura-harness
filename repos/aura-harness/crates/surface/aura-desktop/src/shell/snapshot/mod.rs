@@ -34,6 +34,7 @@ mod side_bar_labels;
 mod support;
 mod swarm;
 mod tabs;
+mod workflow_panel;
 
 pub use fixtures::{agent, seed, steps};
 pub use flows::flow;

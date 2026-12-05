@@ -238,7 +238,20 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`renderer/header/tests/side_bar.rs`). The side panel's bar labels
   FILES, REPO, TRACE and TASKS in full and draws PROCESSES as an icon tab
   (`Icon::Activity`) so they fit; see the STYLEGUIDE's side panel bar for
-  why that tab, and for the 42-column right column the desktop opens.
+  why that tab, and for the 42-column right column the desktop opens. An
+  open workflow's bar is the same component with its own tabs,
+  `WorkflowTab` (HISTORY, NODE), handed to the desktop as
+  `PaneTab::Workflow`.
+- **Workflow panel** (`aura-ui-terminal` `renderer/workflow_panel/`,
+  `app/workflow/panel.rs`): the right column while a workflow is open,
+  built only from the components above. HISTORY's runs are `ListItem`s
+  of two rows (`Body::items`, `RUN_ROWS`), a run's detail and NODE are
+  `Info` documents (`side_panel().list_headings()`), the back button is
+  a small `Button` with `Icon::Back`, and the empty states are
+  `render_empty`. Every icon is the kit's: a run's or a step's outcome is
+  `Icon::Succeeded`, `Failed`, `Running`, `Pending` or `Cancelled`
+  (Carbon `checkmark--outline`, `misuse--outline`, `in-progress`,
+  `pending`, `subtract--alt`), in its status dot's color.
 - **Desktop overview** (`surface/aura-desktop/src/shell/overview/`): the
   title bar's box left of `+` (an `icon_button_side` square, a grid of
   four outlined squares, `selection` fill while open) zooms the window

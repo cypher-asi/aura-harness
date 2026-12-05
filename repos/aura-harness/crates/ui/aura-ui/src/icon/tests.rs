@@ -291,7 +291,7 @@ fn the_branch_is_appended_after_the_launch_arrow_one_column_wide() {
         .filter(|s| matches!(s, Segment::MoveTo(_)))
         .count();
     assert_eq!(moves, 4);
-    assert_eq!(Icon::ALL.last(), Some(&branch));
+    assert_eq!(Icon::ALL.get(0x26), Some(&branch));
 }
 
 #[test]
@@ -314,4 +314,28 @@ fn the_external_link_icon_is_a_bare_arrow() {
     assert!(points
         .iter()
         .any(|&p| point_close(p, Point::new(26.0, 6.0))));
+}
+
+#[test]
+fn the_outcome_icons_and_back_arrow_are_appended_after_the_branch_one_column_wide() {
+    let appended = [
+        (Icon::Succeeded, "\u{2713}", "checkmark--outline"),
+        (Icon::Failed, "\u{2717}", "misuse--outline"),
+        (Icon::Running, "\u{25d4}", "in-progress"),
+        (Icon::Pending, "\u{25cc}", "pending"),
+        (Icon::Cancelled, "\u{2296}", "subtract--alt"),
+        (Icon::Back, "\u{2190}", "arrow--left"),
+    ];
+    for (at, (icon, fallback, carbon)) in (0x10_F027..).zip(appended) {
+        assert_eq!(u32::from(icon.codepoint()), at, "{icon:?}");
+        assert_eq!(icon.fallback(), fallback, "{icon:?}");
+        assert_eq!(icon.fallback().chars().count(), 1, "{icon:?}");
+        assert_eq!(icon.hosted().chars().count(), 1, "{icon:?}");
+        assert_eq!(icon.carbon_name(), carbon, "{icon:?}");
+        assert!(!icon.segments().is_empty(), "{icon:?}");
+    }
+    assert_eq!(Icon::ALL.last(), Some(&Icon::Back));
+    // Each outcome is its own shape, not the plain check mark or minus.
+    assert_ne!(Icon::Succeeded.segments(), Icon::Checkmark.segments());
+    assert_ne!(Icon::Cancelled.segments(), Icon::Subtract.segments());
 }

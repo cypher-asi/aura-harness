@@ -1,6 +1,7 @@
 //! One workflow open in the app: its canvas in the chat column, and in the
-//! right column its run history, a run's log or the selected node's
-//! settings.
+//! right column its panel, a standard side panel with HISTORY (its runs,
+//! and a run's detail) and NODE (the selected node's settings) tabs
+//! ([`WorkflowTab`], see `panel`).
 //!
 //! The WORKFLOWS tab opens one with [`App::open_workflow`] and closes it
 //! with [`App::close_workflow_graph`]. While it is on screen (WORKFLOWS in
@@ -13,11 +14,15 @@
 
 mod core_sync;
 mod input;
+mod panel;
 mod secret;
+mod tab;
+pub(crate) use panel::RUN_ROWS;
 pub use secret::webhook_selected;
+pub use tab::WorkflowTab;
 
 use super::{AgentsTab, App};
-use crate::canvas::{Edit, Editor, Graph, Run, View};
+use crate::canvas::{Edit, Editor, Graph, Run, Selected, View};
 use crate::events::UiEvent;
 use ratatui::layout::Rect;
 
@@ -40,6 +45,8 @@ pub enum PanelLink {
     CopySecret,
     /// Replace the webhook's secret with a new one
     RegenerateSecret,
+    /// Back from a run's detail to the runs
+    Back,
 }
 
 /// A webhook ignition's secret, as the core told it once: the URL to call
@@ -53,12 +60,13 @@ pub struct WebhookSecret {
 /// What the right column shows of the open workflow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WorkflowPanel {
-    /// Every run, newest first, `selected` highlighted
+    /// HISTORY's runs, newest first, the canvas's run highlighted
     #[default]
     History,
-    /// Run `run`'s steps, in the order they ran
+    /// Run `run`'s detail in HISTORY: its outcome and times, then its
+    /// steps in the order they ran
     Log { run: usize },
-    /// The selected node's settings
+    /// NODE: the selected node's settings
     Settings,
 }
 
@@ -72,9 +80,16 @@ pub struct OpenWorkflow {
     pub panel: WorkflowPanel,
     /// The highlighted run of the history
     pub selected_run: usize,
-    /// The panel's rows as drawn last, and its first row, for the pointer
+    /// The panel's rows as drawn last, for the pointer
     pub panel_rows: Option<Rect>,
+    /// The first run of HISTORY on screen, or the first line of a
+    /// document (a run's detail, NODE)
     pub panel_scroll: usize,
+    /// Where the terminal drew the panel's tab bar last
+    pub tabs_area: Option<Rect>,
+    /// The canvas's selection the panel last followed, so the panel
+    /// changes tab only when the selection does
+    pub followed: Option<Selected>,
     /// The panel's links as drawn last: each one's cells and what it does
     pub links: Vec<(Rect, PanelLink)>,
     /// The webhook's secret, from the core's one and only telling of it:
@@ -123,6 +138,8 @@ impl App {
             selected_run: 0,
             panel_rows: None,
             panel_scroll: 0,
+            tabs_area: None,
+            followed: None,
             links: Vec::new(),
             secret: None,
             base: None,
@@ -227,15 +244,25 @@ impl OpenWorkflow {
         }
     }
 
-    /// Show the selected node's settings, or the history when nothing is
-    /// selected, after the canvas's selection changed.
+    /// Show the selected node's settings (NODE), or HISTORY's runs when
+    /// nothing is selected, once the canvas's selection changed: a tab
+    /// picked by hand stays while the selection does.
     pub(super) fn follow_selection(&mut self) {
+        let selected = self.editor.selected();
+        if selected == self.followed {
+            return;
+        }
+        self.followed = selected;
         let node = self.editor.selected_node().is_some();
-        self.panel = match (node, self.panel) {
+        let panel = match (node, self.panel) {
             (true, _) => WorkflowPanel::Settings,
             (false, WorkflowPanel::Settings) => WorkflowPanel::History,
             (false, panel) => panel,
         };
+        if panel != self.panel {
+            self.panel = panel;
+            self.panel_scroll = 0;
+        }
     }
 }
 

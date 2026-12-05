@@ -1,8 +1,7 @@
 //! The pointer and the keys over an open workflow: its canvas, which the
-//! editor takes, and its right-hand panel.
+//! editor takes, and its right-hand panel, whose pointer is `panel`'s.
 
 use super::{App, WorkflowPanel};
-use crate::app::wheel_views::wheeled;
 use crate::app::{contains, AppState};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
@@ -18,6 +17,9 @@ impl App {
         // The terminal zooms through its levels; a front end that draws
         // the canvas itself zooms smoothly.
         let levels = !self.host_canvas();
+        if !over_panel {
+            self.clear_workflow_panel_hover();
+        }
         let Some(workflow) = self.workflow.as_mut() else {
             return false;
         };
@@ -46,49 +48,6 @@ impl App {
         }
         workflow.follow_selection();
         self.save_workflow_edits();
-        true
-    }
-
-    /// The pointer over the workflow's panel: a run opens its log, an
-    /// agent's link opens its chat; the wheel scrolls, never selecting.
-    fn workflow_panel_mouse(&mut self, mouse: MouseEvent) -> bool {
-        let (column, row) = (mouse.column, mouse.row);
-        let Some(workflow) = self.workflow.as_mut() else {
-            return false;
-        };
-        match mouse.kind {
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-                let delta = if mouse.kind == MouseEventKind::ScrollUp {
-                    -3
-                } else {
-                    3
-                };
-                workflow.panel_scroll = wheeled(workflow.panel_scroll, delta);
-            }
-            MouseEventKind::Down(MouseButton::Left) => {
-                let link = workflow
-                    .links
-                    .iter()
-                    .find(|(at, _)| contains(Some(*at), column, row));
-                if let Some((_, link)) = link.cloned() {
-                    self.follow_panel_link(link);
-                    return true;
-                }
-                let Some(rows) = workflow
-                    .panel_rows
-                    .filter(|r| contains(Some(*r), column, row))
-                else {
-                    return true;
-                };
-                if workflow.panel == WorkflowPanel::History {
-                    let run = workflow.panel_scroll + usize::from(row - rows.y) / 2;
-                    if run < workflow.runs.len() {
-                        self.open_run_log(run);
-                    }
-                }
-            }
-            _ => {}
-        }
         true
     }
 
@@ -139,24 +98,6 @@ impl App {
         }
         self.save_workflow_edits();
         true
-    }
-
-    /// Show run `run`'s log, asking the core for its steps if they haven't
-    /// come yet.
-    fn open_run_log(&mut self, run: usize) {
-        let Some(workflow) = self.workflow.as_mut() else {
-            return;
-        };
-        workflow.selected_run = run;
-        workflow.panel = WorkflowPanel::Log { run };
-        workflow.panel_scroll = 0;
-        let wanted = workflow
-            .runs
-            .get(run)
-            .filter(|r| r.needs_log() && workflow.base.is_some());
-        if let Some(id) = wanted.map(|r| r.id.clone()) {
-            self.request_run_log(&id);
-        }
     }
 }
 

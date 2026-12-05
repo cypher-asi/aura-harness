@@ -26,6 +26,7 @@ impl App {
             .iter()
             .position(crate::canvas::Node::is_ignition);
         workflow.editor.select(ignition.map(Selected::Node));
+        workflow.followed = workflow.editor.selected();
         workflow.panel = WorkflowPanel::Settings;
         workflow.panel_scroll = 0;
         workflow.notice = None;
@@ -37,6 +38,7 @@ impl App {
             PanelLink::Agent(agent) => self.open_workflow_agent(agent),
             PanelLink::CopySecret => self.copy_webhook_secret(),
             PanelLink::RegenerateSecret => self.regenerate_webhook_secret(),
+            PanelLink::Back => self.show_workflow_runs(),
         }
     }
 

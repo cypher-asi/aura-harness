@@ -133,8 +133,8 @@ impl App {
     }
 
     /// Whether the pointer is on a link: in the chat, the merge over it,
-    /// a channel's QUEUE (its agents, branches, PRs and actions) or the
-    /// HOST tab. A front end with a pointer of its own shows it as a
+    /// a channel's QUEUE (its agents, branches, PRs and actions), the
+    /// HOST tab or an open workflow's panel. A front end with a pointer of its own shows it as a
     /// hand, so every link drawn through these targets gets one.
     #[must_use]
     pub fn hovers_link(&self) -> bool {
@@ -145,6 +145,7 @@ impl App {
                     | HoverTarget::MergeEntryLink(_)
                     | HoverTarget::ChannelQueueLink(_)
                     | HoverTarget::HostLink(_)
+                    | HoverTarget::WorkflowLink(_)
             )
         )
     }

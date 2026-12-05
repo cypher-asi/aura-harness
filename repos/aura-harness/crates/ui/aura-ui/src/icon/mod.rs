@@ -114,11 +114,24 @@ pub enum Icon {
     Launch,
     /// A git branch: where an agent's work goes (Carbon `branch`)
     Branch,
+    /// Something that finished well, such as a workflow run that succeeded
+    /// (Carbon `checkmark--outline`)
+    Succeeded,
+    /// Something that failed, such as a workflow run (Carbon `misuse--outline`)
+    Failed,
+    /// Something under way, such as a workflow run (Carbon `in-progress`)
+    Running,
+    /// Something waiting to start, such as a workflow step (Carbon `pending`)
+    Pending,
+    /// Something cancelled, missed or skipped (Carbon `subtract--alt`)
+    Cancelled,
+    /// Back to the list a detail came from (Carbon `arrow--left`)
+    Back,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 45] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -158,6 +171,12 @@ impl Icon {
         Self::Activity,
         Self::Launch,
         Self::Branch,
+        Self::Succeeded,
+        Self::Failed,
+        Self::Running,
+        Self::Pending,
+        Self::Cancelled,
+        Self::Back,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -202,6 +221,12 @@ impl Icon {
             Self::Activity => "∿",
             Self::Launch => "↗",
             Self::Branch => "⎇",
+            Self::Succeeded => "\u{2713}",
+            Self::Failed => "\u{2717}",
+            Self::Running => "\u{25d4}",
+            Self::Pending => "\u{25cc}",
+            Self::Cancelled => "\u{2296}",
+            Self::Back => "\u{2190}",
         }
     }
 
@@ -252,6 +277,12 @@ impl Icon {
             Self::Activity => "\u{10F024}",
             Self::Launch => "\u{10F025}",
             Self::Branch => "\u{10F026}",
+            Self::Succeeded => "\u{10F027}",
+            Self::Failed => "\u{10F028}",
+            Self::Running => "\u{10F029}",
+            Self::Pending => "\u{10F02A}",
+            Self::Cancelled => "\u{10F02B}",
+            Self::Back => "\u{10F02C}",
         }
     }
 
@@ -325,6 +356,12 @@ impl Icon {
             Self::Activity => "activity",
             Self::Launch => "arrow--up-right",
             Self::Branch => "branch",
+            Self::Succeeded => "checkmark--outline",
+            Self::Failed => "misuse--outline",
+            Self::Running => "in-progress",
+            Self::Pending => "pending",
+            Self::Cancelled => "subtract--alt",
+            Self::Back => "arrow--left",
         }
     }
 
@@ -369,6 +406,12 @@ impl Icon {
             Self::Activity => carbon::ACTIVITY,
             Self::Launch => carbon::ARROW_UP_RIGHT,
             Self::Branch => carbon::BRANCH,
+            Self::Succeeded => carbon::CHECKMARK_OUTLINE,
+            Self::Failed => carbon::MISUSE_OUTLINE,
+            Self::Running => carbon::IN_PROGRESS,
+            Self::Pending => carbon::PENDING,
+            Self::Cancelled => carbon::SUBTRACT_ALT,
+            Self::Back => carbon::ARROW_LEFT,
         }
     }
 

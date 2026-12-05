@@ -75,6 +75,7 @@ mod todo_drawer;
 mod trace_feed;
 mod workflow;
 mod workflow_canvas;
+mod workflow_panel;
 
 #[cfg(test)]
 mod bench;

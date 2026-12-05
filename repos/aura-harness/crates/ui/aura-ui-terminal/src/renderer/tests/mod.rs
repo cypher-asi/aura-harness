@@ -133,4 +133,5 @@ mod todo_drawer_merges;
 mod todos;
 mod turn_activity;
 mod update_failed;
+mod workflow_history;
 mod workflows_panel;

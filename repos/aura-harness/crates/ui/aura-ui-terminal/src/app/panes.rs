@@ -8,7 +8,7 @@
 //! them to [`App::handle_mouse`]. A list with a view is handed over as
 //! it is drawn ([`App::set_host_panels`]), and stays in the grid too.
 
-use super::{AgentsTab, App, ChatTab, RecordsTab, SidePanelTab};
+use super::{AgentsTab, App, ChatTab, RecordsTab, SidePanelTab, WorkflowTab};
 use crate::animation::AccentSpan;
 use crate::view::PaneView;
 use ratatui::{layout::Rect, style::Color};
@@ -30,6 +30,9 @@ pub enum PaneTab {
     Chat(ChatTab),
     Records(RecordsTab),
     Side(SidePanelTab),
+    /// A tab of an open workflow's panel, which takes the side panel's
+    /// place in the right column
+    Workflow(WorkflowTab),
 }
 
 impl PaneTab {
@@ -40,6 +43,7 @@ impl PaneTab {
             Self::Chat(tab) => tab.label(),
             Self::Records(tab) => tab.label(),
             Self::Side(tab) => tab.label(),
+            Self::Workflow(tab) => tab.label(),
         }
     }
 
@@ -50,7 +54,7 @@ impl PaneTab {
             Self::Agents(_) => Pane::Agents,
             Self::Chat(_) => Pane::Chat,
             Self::Records(_) => Pane::Records,
-            Self::Side(_) => Pane::Side,
+            Self::Side(_) | Self::Workflow(_) => Pane::Side,
         }
     }
 
@@ -62,6 +66,7 @@ impl PaneTab {
             Self::Chat(tab) => tab.short_label(),
             Self::Records(tab) => tab.short_label(),
             Self::Side(tab) => tab.short_label(),
+            Self::Workflow(tab) => tab.short_label(),
         }
     }
 }
@@ -247,6 +252,7 @@ impl App {
             }
             PaneTab::Records(tab) => self.show_records_tab(tab),
             PaneTab::Side(tab) => self.show_side_tab(tab),
+            PaneTab::Workflow(tab) => self.show_workflow_tab(tab),
         }
     }
 

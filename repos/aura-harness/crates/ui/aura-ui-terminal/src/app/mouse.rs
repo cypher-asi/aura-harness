@@ -411,6 +411,9 @@ impl App {
         if let Some(target) = self.hovered_inbox_or_memory(column, row) {
             return Some(target);
         }
+        if let Some(target) = self.workflow_panel_hover(column, row) {
+            return Some(target);
+        }
         if let Some(target) = self.hovered_side_panel(column, row) {
             return Some(target);
         }

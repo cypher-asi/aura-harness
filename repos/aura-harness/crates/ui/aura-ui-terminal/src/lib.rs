@@ -79,7 +79,7 @@ pub use app::{
     MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink,
     PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, Selection, SettingsArea, ShellApp,
     SidePanelTab, SideScope, TextSlide, TitleStyle, WebhookSecret, WorkflowGraph, WorkflowPanel,
-    WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
+    WorkflowTab, WorkspaceMove, WorkspaceTarget, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};
