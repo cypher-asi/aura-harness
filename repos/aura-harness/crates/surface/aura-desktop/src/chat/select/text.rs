@@ -7,8 +7,9 @@
 //! label is part 0 and its lines parts 1 and on; a code
 //! block's lines are parts 1 and on (its language, part 0, is not
 //! selected); a table's rows and the rows of steps, diffs and shell runs
-//! are parts 0 and on; every other element has one text, part 0. Rules
-//! and blank lines are an empty part, so copying keeps their line.
+//! are parts 0 and on; every other element (an inbox message's headline
+//! among them) has one text, part 0. Rules and blank lines are an empty
+//! part, so copying keeps their line.
 
 use super::super::block::{list_mark, ERROR_MARK};
 use super::super::code::table_rows;
@@ -49,6 +50,7 @@ fn element_parts(item: &Element) -> Vec<(usize, String, &'static str)> {
     match item {
         Element::Header { sender, at_ms, .. } => header_parts(sender, *at_ms),
         Element::Paragraph(spans)
+        | Element::Inbox { spans, .. }
         | Element::Heading { spans, .. }
         | Element::Quote { spans, .. } => {
             vec![(0, joined(spans), "")]

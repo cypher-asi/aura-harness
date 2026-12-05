@@ -24,7 +24,7 @@ mod wrap;
 
 use super::text::Measure;
 use crate::Theme;
-pub(crate) use doc::DocText;
+pub(crate) use doc::{style_of, DocText};
 use inline::{parse_linked, Linked};
 pub(crate) use notice::{notice_rows, notice_view};
 use ratatui::{

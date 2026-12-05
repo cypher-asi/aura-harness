@@ -42,6 +42,7 @@ mod native_tokens;
 mod notice_folds;
 mod queue_details;
 mod queue_menu;
+mod queue_scrollbar;
 mod queue_show_less;
 mod search_caret;
 mod side_folds;
