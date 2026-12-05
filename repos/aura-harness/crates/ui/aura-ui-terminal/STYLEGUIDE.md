@@ -1240,25 +1240,29 @@ under a fold arrow, then the timeline, newest first.
   goes without it; the placement switch gives way first.
 - **Context card**: the pointer on the ring opens a card above it,
   right-aligned with it and standing on the row above the footer, over
-  the input box. Like the `/` menu it has a `CONTEXT` title and a hint,
-  `click for details`, in its bottom border. Inside are `25% full`, in
-  `text` until the share warns, with `50.0k / 200k tokens` in `muted`
-  at the right (`~` before an estimate), then the stacked bar and a row
-  per part with tokens, the part's glyph in its colour beside its name,
-  its tokens at the right. Free space has no row; the bar shows it. A
-  short Chat column drops part rows from the end, and with no room for
-  the share and the bar there is no card. The menus and modals draw
-  over it.
+  the input box: the CONTEXT panel itself, every line of its body from
+  the panel's own code, so the two never differ. Like the `/` menu it
+  has a `CONTEXT` title, with the panel's meta (`◔ 25% of 200k`) at the
+  right of the top border, and a hint, `click to open`, in its bottom
+  border. It is as wide as the panel's body where the Chat column has
+  room, narrower in a narrow one, and as tall as its lines where the
+  column above the ring has room; past that its lines scroll under the
+  wheel, with a dialog's scrollbar on its right border. With no room for
+  a line there is no card. It stays open while the pointer is on the
+  ring or the card; a press on the card opens the panel, and nothing
+  under it hears the pointer. The menus and modals draw over it.
 
 ```text
-         ┌ CONTEXT ───────────────────────────────┐
-         │ 25% full           50.0k / 200k tokens │
-         │ ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
-         │ █ System prompt                   3.0k │
-         │ █ Tools                           8.0k │
-         │ █ Messages                       37.5k │
-         └───────────────────── click for details ┘
-                           ● Ready  💻 local  ◔ 25%
+         ┌ CONTEXT ──────────────────────────────── ◔ 25% of 200k ┐
+         │ USED  50.0k of 200k tokens, as the model counted them  │
+         │   ██▓██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
+         │                                                        │
+         │ PARTS  measured from their text; messages are the rest │
+         │   █ System prompt      3.0k    1.5%                    │
+         │   █ Messages          37.5k   18.7%                    │
+         │   ░ Free space         150k   75.0%                    │
+         └─────────────────────────────────────── click to open ┘
+                                    ● Ready  💻 local  ◔ 25%
 ```
 
 - **CONTEXT panel**: a click on the ring, or `/context`, opens the
@@ -1274,9 +1278,7 @@ under a fold arrow, then the timeline, newest first.
     one colour differ by glyph: messages `█` and subagents `▓` in the
     accent; tools `█`, MCP tools `▓` and skills `▒` in `text`; the
     system prompt `█` and memory `▓` in `muted`; free space `░` in
-    `faint`. The desktop's ring takes a `▓` part's colour 30% of the
-    way to the background, and a `▒` part's 55%, so they differ there
-    too.
+    `faint`.
   - **PROJECT INSTRUCTIONS**: the instruction files, when known.
 
   Before any call has been counted, USED is the loop's estimate, and it
@@ -2150,13 +2152,14 @@ Carbon's (`screen`, `tools`, `plug`, `archive`), centred in its box.
 
 The context ring ends the footer, past the placement switch. On the
 desktop (`App::set_host_rings`) those cells stay blank and the window
-draws the ring and its card itself: Cursor's
+draws the ring itself: Cursor's
 progress ring, a faint track in the ring's colour with the arc in full
-colour over it, clockwise from the top, as tall as the text's capitals,
-and above it a panel of how full the window is. A terminal shows the
-quarter glyphs `○ ◔ ◑ ◕ ●` and the share in those cells, and the same
-card as a popup. The pointer leaving the window ends any hover, so the
-card closes with it.
+colour over it, clockwise from the top, as tall as the text's capitals.
+A terminal shows the quarter glyphs `○ ◔ ◑ ◕ ●` and the share in those
+cells. The card above it is the same popup in both, the CONTEXT panel's
+lines, which the window paints with the other popups; the wheel over it
+scrolls the card, not the chat under it. The pointer leaving the window
+ends any hover, so the card closes with it.
 
 Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =

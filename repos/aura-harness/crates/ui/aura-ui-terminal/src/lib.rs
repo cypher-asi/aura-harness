@@ -74,9 +74,9 @@ pub use app::flow::{
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ClickCounter,
-    ContentRun, ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey,
-    FoldRow, HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection,
-    ListBand, ListPitch, MemberRow, NodeField, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome,
+    ContentRun, ContextIndicator, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
+    HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection, ListBand,
+    ListPitch, MemberRow, NodeField, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome,
     PaneSplits, PaneTab, PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab,
     Selection, SettingsArea, ShellApp, SidePanelTab, SideScope, SwarmView, TextSlide, TitleStyle,
     WebhookSecret, WorkflowGraph, WorkflowPanel, WorkflowTab, WorkspaceMove, WorkspaceTarget,
