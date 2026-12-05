@@ -4,7 +4,10 @@
 //! pitch would leave under the last whole item is split across the
 //! lines. A band that starts under a panel's top border and ends on its
 //! bottom border runs from stroke to stroke: the stroke sits in the
-//! middle of its cell, half a cell outside the interior.
+//! middle of its cell, half a cell outside the interior. A band that
+//! keeps its pitch ([`ListBand::keeps_pitch`]) shares the span as though
+//! its rows were all items' lines, so its headings below a leading one
+//! run past its foot rather than move the rows above them.
 
 use crate::grid::Metrics;
 use aura_ui_terminal::ListBand;
@@ -23,7 +26,10 @@ use ratatui::buffer::Cell;
 /// band's span exactly, but for a band led by a heading
 /// ([`ListBand::lead`]): that first row keeps the lead's height, so the
 /// first heading of every panel is painted alike, and the rest share
-/// what is left.
+/// what is left. A band that keeps its pitch takes that factor as though
+/// no row under the lead were a heading: a row's top then depends only on
+/// the rows above it, and the drawn rows end at the band's foot at most
+/// ([`Self::drawn_bottom`]), the rest cut there.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RowPitch<'b> {
     /// A grid row's height
@@ -46,6 +52,9 @@ pub(super) struct RowPitch<'b> {
     heads: &'b [u16],
     /// The band's next grid row is its pinned row
     pinned: bool,
+    /// Where the painted block ends, below the band's first grid row,
+    /// for a band that keeps its pitch; `None` for one whose rows fill it
+    foot: Option<f32>,
 }
 
 impl<'b> RowPitch<'b> {
@@ -68,8 +77,9 @@ impl<'b> RowPitch<'b> {
             drop,
             single: f32::from(band.single),
             lead: None,
-            heads,
+            heads: scaled_heads(band),
             pinned,
+            foot: band.keeps_pitch.then_some(span - rise),
         };
         let nominal = pitch.nominal(shown) + if pinned { pitch.single } else { 0.0 };
         if let Some(lead) = pitch.fitting_lead(band, (span, nominal)) {
@@ -83,6 +93,8 @@ impl<'b> RowPitch<'b> {
             pitch.line *= scale;
             pitch.single *= scale;
         }
+        // Scaled, the rows are placed by every heading they have.
+        pitch.heads = heads;
         pitch
     }
 
@@ -110,13 +122,36 @@ impl<'b> RowPitch<'b> {
     }
 
     /// The top of the band's row `k`, below the band's first grid row.
-    /// The first drawn row starts `rise` above that row.
+    /// The first drawn row starts `rise` above that row; the rows under
+    /// the drawn ones start where those end ([`Self::drawn_bottom`]).
     pub(super) fn top(self, k: u16) -> f32 {
         if k <= self.shown {
             -self.rise + self.nominal(k)
         } else {
-            -self.rise + self.nominal(self.shown) + f32::from(k - self.shown) * self.grid
+            self.drawn_bottom() + f32::from(k - self.shown) * self.grid
         }
+    }
+
+    /// Where the drawn rows end, below the band's first grid row: under
+    /// the last of them, or for a band that keeps its pitch at its foot
+    /// (over its pinned row) when they run past it.
+    pub(super) fn drawn_bottom(self) -> f32 {
+        let end = -self.rise + self.nominal(self.shown);
+        match self.foot {
+            Some(foot) => end.min(foot - if self.pinned { self.single } else { 0.0 }),
+            None => end,
+        }
+    }
+
+    /// For a band that keeps its pitch, the bottom of the last drawn row
+    /// that ends by its foot: the rows under it would be cut part way, so
+    /// what they show is cut here, all of it. `None` for a band whose rows
+    /// fill it.
+    pub(super) fn whole_rows_bottom(self) -> Option<f32> {
+        self.foot?;
+        let foot = self.drawn_bottom() + 0.5;
+        let fits = (0..=self.shown).rev().find(|&k| self.top(k) <= foot);
+        Some(self.top(fits.unwrap_or(0)))
     }
 
     /// Whether the band has a pinned row under it.
@@ -127,7 +162,7 @@ impl<'b> RowPitch<'b> {
     /// The top of the pinned row, below the band's first grid row: right
     /// under the drawn rows.
     pub(super) fn pinned_top(self) -> f32 {
-        self.top(self.shown)
+        self.drawn_bottom()
     }
 
     /// The bottom of the pinned row, below the band's first grid row.
@@ -142,7 +177,7 @@ impl<'b> RowPitch<'b> {
             return 0;
         }
         let at = into - self.rise;
-        let stretched = self.top(self.shown);
+        let stretched = self.drawn_bottom();
         if at < stretched {
             // The last drawn row whose top is at or above the point.
             let (mut low, mut high) = (0, self.shown);
@@ -214,6 +249,17 @@ impl<'b> RowPitch<'b> {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn key_of(height: f32) -> u32 {
     (height * 64.0).round() as u32
+}
+
+/// The headings of `band` its rows are scaled by: all of them, or for a
+/// band that keeps its pitch only a heading leading it, so a heading
+/// coming or going lower down changes no row's height.
+fn scaled_heads(band: &ListBand) -> &[u16] {
+    if !band.keeps_pitch {
+        return &band.heads;
+    }
+    let leads = usize::from(band.heads.first() == Some(&0));
+    band.heads.get(..leads).unwrap_or_default()
 }
 
 /// How far `band` reaches past its grid rows to meet a horizontal border
