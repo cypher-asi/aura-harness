@@ -43,6 +43,9 @@ impl App {
         if let Some(result) = self.handle_slash_menu_key(key) {
             return Some(result);
         }
+        if let Some(result) = self.handle_review_edit_key(key) {
+            return Some(result);
+        }
         if let Some(result) = self.handle_queue_key(key) {
             return Some(result);
         }

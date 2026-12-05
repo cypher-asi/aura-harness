@@ -77,6 +77,7 @@ fn pick_opus_from_the_status_line(app: &mut crate::App, rx: &mut Receiver<UiEven
     while rx.try_recv().is_ok() {}
 
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
     assert_eq!(app.dialog(), Some(Dialog::ModelSelector), "{view}");
     for c in "opus".chars() {
         key(app, KeyCode::Char(c));
@@ -171,6 +172,7 @@ fn test_the_rest_of_the_status_line_is_inert() {
         let lit = render_buffer(&mut app, WIDTH);
         assert_ne!(lit[at].style().bg, Some(hover), "{part}");
         mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+        mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
         assert_eq!(app.dialog(), None, "{part} opens nothing");
         let rows = render_rows(&mut app, WIDTH);
         let screen = rows.join("\n");
@@ -184,6 +186,7 @@ fn test_the_rest_of_the_status_line_is_inert() {
     let buffer = render_buffer(&mut app, WIDTH);
     let at = footer_cell(&buffer, "YOLO");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     assert_eq!(app.dialog(), None, "not the model picker");
     let rows = render_rows(&mut app, WIDTH);
     assert!(

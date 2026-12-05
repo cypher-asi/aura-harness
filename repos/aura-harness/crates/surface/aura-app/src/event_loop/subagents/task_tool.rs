@@ -291,6 +291,10 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
                 "type": "string",
                 "enum": ["local", "cloud"],
                 "description": "Where a new member started from `agent` runs: `local` on this computer, `cloud` on a cloud machine of its own. Leave it out to follow the channel's setting. Only for a new member, never with `to`: a member keeps running where it was started. Refused, with the reason, when that kind can't be used, such as `cloud` with no cloud set up or in a channel without a project."
+            },
+            "plan_only": {
+                "type": "boolean",
+                "description": "Plan only, for the user's `/plan` request: the member writes its plan and stops, and the plan waits in your chat for the user's review. Only the user starts its build. Work you assign in a turn that started from `/plan` is plan only anyway."
             }
         },
         "required": ["subject", "prompt"]

@@ -5,6 +5,7 @@
 //! time limit.
 
 use super::{Backend, KeyringError, KEYRING_SERVICE};
+use std::time::Duration;
 
 pub(super) fn backend() -> Box<dyn Backend> {
     Box::new(NativeBackend)
@@ -30,6 +31,12 @@ impl Backend for NativeBackend {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(classify(e)),
         }
+    }
+
+    /// The Keychain and Credential Manager open with the user's login
+    /// and ask for nothing a call would wait on: nothing to unlock.
+    fn unlock(&mut self, _limit: Duration) -> Result<(), KeyringError> {
+        Ok(())
     }
 }
 

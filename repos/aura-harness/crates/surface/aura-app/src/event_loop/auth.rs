@@ -58,7 +58,7 @@ async fn record_auth_change(state: &LoopState<'_>, payload: serde_json::Value) {
 /// Re-gate models after a sign-in change, switching to Gate when the
 /// current model lost its sign-in. Gate's candidates follow the new
 /// sign-ins.
-async fn publish_auth(state: &mut LoopState<'_>) {
+pub(super) async fn publish_auth(state: &mut LoopState<'_>) {
     super::cloud::on_auth_change(state);
     let summary = auth_summary(
         &state.auth,

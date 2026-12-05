@@ -124,6 +124,8 @@ fn click_text(app: &mut App, name: &str) {
         .unwrap_or_else(|| panic!("no {name} on screen"));
     let down = MouseEventKind::Down(MouseButton::Left);
     app.handle_mouse(header_mouse(row, column, down));
+    let up = MouseEventKind::Up(MouseButton::Left);
+    app.handle_mouse(header_mouse(row, column, up));
 }
 
 /// The top-left and bottom-right `(row, column)` corners of a box.
@@ -204,6 +206,11 @@ fn the_record_expand_button_widens_the_chat_and_restores_it() {
         right - 4,
         MouseEventKind::Down(MouseButton::Left),
     ));
+    app.handle_mouse(header_mouse(
+        top - 2,
+        right - 4,
+        MouseEventKind::Up(MouseButton::Left),
+    ));
     assert!(app.chat_expanded(), "the ⤢ expands the chat");
     assert!(app.detail_view().is_some(), "with the record still on it");
     let rows = screen(&mut app);
@@ -218,6 +225,11 @@ fn the_record_expand_button_widens_the_chat_and_restores_it() {
         top - 2,
         wide_right - 4,
         MouseEventKind::Down(MouseButton::Left),
+    ));
+    app.handle_mouse(header_mouse(
+        top - 2,
+        wide_right - 4,
+        MouseEventKind::Up(MouseButton::Left),
     ));
     assert!(!app.chat_expanded(), "the ⤡ restores it");
 }
@@ -234,12 +246,22 @@ fn the_record_close_button_closes_the_record() {
         right - 4,
         MouseEventKind::Down(MouseButton::Left),
     ));
+    app.handle_mouse(header_mouse(
+        top - 2,
+        right - 4,
+        MouseEventKind::Up(MouseButton::Left),
+    ));
     let rows = screen(&mut app);
     let wide_right = rows[top - 2].iter().rposition(|cell| cell == "│").unwrap();
     app.handle_mouse(header_mouse(
         top - 2,
         wide_right - 4,
         MouseEventKind::Down(MouseButton::Left),
+    ));
+    app.handle_mouse(header_mouse(
+        top - 2,
+        wide_right - 4,
+        MouseEventKind::Up(MouseButton::Left),
     ));
     screen(&mut app);
 
@@ -249,6 +271,11 @@ fn the_record_close_button_closes_the_record() {
         top - 2,
         right - 2,
         MouseEventKind::Down(MouseButton::Left),
+    ));
+    app.handle_mouse(header_mouse(
+        top - 2,
+        right - 2,
+        MouseEventKind::Up(MouseButton::Left),
     ));
     assert!(app.detail_view().is_none(), "the ✕ closes the record");
     let rows = screen(&mut app);
@@ -280,6 +307,12 @@ fn the_named_header_bar_has_no_tabs_to_click() {
     screen(&mut app);
     app.handle_mouse(MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
+        column: u16::try_from(column).unwrap(),
+        row: u16::try_from(row).unwrap(),
+        modifiers: KeyModifiers::empty(),
+    });
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
         column: u16::try_from(column).unwrap(),
         row: u16::try_from(row).unwrap(),
         modifiers: KeyModifiers::empty(),

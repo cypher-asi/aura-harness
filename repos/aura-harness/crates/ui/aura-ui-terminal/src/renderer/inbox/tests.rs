@@ -34,12 +34,15 @@ fn press(app: &mut App, rows: &[String], text: &str, button: MouseButton) {
         .enumerate()
         .find_map(|(y, row)| row.find(text).map(|x| (row[..x].chars().count(), y)))
         .unwrap_or_else(|| panic!("{text} not on screen"));
-    app.handle_mouse(MouseEvent {
-        kind: MouseEventKind::Down(button),
-        column: u16::try_from(column).unwrap(),
-        row: u16::try_from(row).unwrap(),
-        modifiers: KeyModifiers::NONE,
-    });
+    // A row clicks when the button comes up.
+    for kind in [MouseEventKind::Down(button), MouseEventKind::Up(button)] {
+        app.handle_mouse(MouseEvent {
+            kind,
+            column: u16::try_from(column).unwrap(),
+            row: u16::try_from(row).unwrap(),
+            modifiers: KeyModifiers::NONE,
+        });
+    }
 }
 
 fn mail(id: u64, from: &str, to: &str, text: &str) -> MailView {

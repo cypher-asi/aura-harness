@@ -59,6 +59,7 @@ fn click_record(app: &mut App, index: u16) {
         85,
         1 + index,
     ));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 1 + index));
 }
 
 /// Click the sandbox's row `index`, its rows laid out from screen row 11.
@@ -70,6 +71,7 @@ fn click_sandbox(app: &mut App, index: u16) {
         85,
         11 + index,
     ));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 11 + index));
 }
 
 #[test]
@@ -109,9 +111,11 @@ fn hovering_and_clicking_a_record_opens_it() {
     app.handle_mouse(mouse(MouseEventKind::Moved, 85, 5));
     assert_eq!(app.hover(), None);
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 5));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 5));
     assert_eq!(app.detail_view(), None);
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 2));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 2));
     assert_eq!(app.selected_record(), 1);
     assert_eq!(app.detail_view(), Some(&DetailView::Record));
 }
@@ -153,6 +157,7 @@ fn clicking_a_sandbox_file_opens_or_replaces_the_view() {
     app.set_sandbox_rows_area(Rect::new(81, 11, 28, 8), 0);
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 12));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 12));
     let title = |app: &App| match app.detail_view() {
         Some(DetailView::File(file)) => file.title.clone(),
         other => panic!("expected a file view, got {other:?}"),
@@ -160,6 +165,7 @@ fn clicking_a_sandbox_file_opens_or_replaces_the_view() {
     assert_eq!(title(&app), "notes.md");
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 13));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 13));
     assert_eq!(title(&app), "other.txt");
 }
 

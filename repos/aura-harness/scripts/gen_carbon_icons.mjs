@@ -61,6 +61,14 @@ const ICONS = [
   ["ACTIVITY", "activity"],
   ["ARROW_UP_RIGHT", "arrow--up-right"],
   ["BRANCH", "branch"],
+  ["FLASH", "flash"],
+  ["IN_PROGRESS", "in-progress"],
+  ["CHECKMARK_OUTLINE", "checkmark--outline"],
+  ["MISUSE_OUTLINE", "misuse--outline"],
+  ["PENDING", "pending"],
+  ["CIRCLE_DASH", "circle-dash"],
+  ["DOT_MARK", "dot-mark"],
+  ["CARET_RIGHT", "caret--right"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));

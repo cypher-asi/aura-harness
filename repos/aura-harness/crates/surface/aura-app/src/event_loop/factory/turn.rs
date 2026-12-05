@@ -118,12 +118,17 @@ fn tool_calls_from(messages: &[Message], start: usize) -> Vec<Call<'_>> {
 struct PlanArgs {
     name: String,
     #[serde(default)]
+    overview: String,
+    /// The plan's Markdown
+    #[serde(default)]
+    plan: String,
+    #[serde(default)]
     todos: Vec<PlanTodo>,
 }
 
 /// The plan the last turn in `messages`, started with `prompt`, wrote
-/// last with `create_plan`: its path, and its name and todos as the call
-/// gave them (no body). `None` when it wrote none, or its call can't be
+/// last with `create_plan`: its path, and its name, overview, todos and
+/// body as the call gave them. `None` when it wrote none, or its call can't be
 /// read.
 pub(crate) fn written_plan(
     messages: &[Message],
@@ -139,10 +144,11 @@ pub(crate) fn written_plan(
     let plan = PlanFile {
         meta: PlanMeta {
             name: args.name.trim().to_string(),
+            overview: args.overview.trim().to_string(),
             todos: args.todos,
             ..PlanMeta::default()
         },
-        body: String::new(),
+        body: args.plan.trim().to_string(),
     };
     Some((path, plan))
 }

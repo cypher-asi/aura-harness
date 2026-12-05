@@ -45,7 +45,7 @@ project.
 | Crate | What it holds |
 |---|---|
 | `zui` (`crates/zui`) | The core: `geom`, `style`, `motion`, `behavior`, `component`, `layout`, `paint`, `event` |
-| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme |
+| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input` |
 
 The merge queue (`.aura/queue-check.sh`) checks a change under
 `repos/zui/` with `cargo fmt --check` and zui's own build or test, and,
@@ -81,8 +81,11 @@ Its three parts are kept apart, each in a file of the component's folder
 (`components/<name>/`):
 
 - **Logic** (`mod.rs`): props, state, messages and `update`. It is pure
-  and is told the time (`Cx::now`) and its last laid-out bounds, so it is
-  tested with no renderer and no clock.
+  and is told the time (`Cx::now`), its last laid-out bounds
+  (`Cx::bounds`), the theme (for motion timings, `Cx::motion`,
+  `Cx::duration`) and the last frame (`Cx::frame`, where `Cx::child(key)`
+  finds a child's bounds), so it is tested with no renderer and no
+  clock.
 - **Presentation** (`view.rs`): `view` returns a `Node` tree of boxes,
   text, icons and images. A node carries a key, style classes, variants,
   its interaction states and layout intent (row, column or stack; hug or
@@ -99,7 +102,7 @@ Components combine two ways:
 
 - **Composition.** A parent's view embeds its children's views; its
   update forwards events to them, each with its own bounds from the last
-  frame's layout (`Frame::bounds(key)`).
+  frame's layout (`cx.child(&key)`, which reads `Frame::bounds`).
 - **Extension** (the "inheritance"). `Specialize` makes a component out
   of a base one without copying it: it maps its props to the base's, adds
   state of its own (`Extra`), turns the base's messages into its own and

@@ -59,6 +59,12 @@ fn click(app: &mut App, (column, row): (u16, u16)) {
         row,
         modifiers: KeyModifiers::NONE,
     });
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    });
 }
 
 #[test]

@@ -784,6 +784,19 @@ member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
 its name and its second row light it without the card.
 
+Its last block is the member's session and workspace, a fact a line,
+the label in `muted` padded to 9 columns and the value in `text`: the
+models its session's calls went to (`Model`, or `Models` for more than
+one), its tokens (`12.4k in · 3.1k out`) and cache (`1.2M read · 84.0k
+write`), written as the status line writes them, its cost as `/cost`
+writes it, how long its session has run (`Session  1h 12m`), and its
+repo and branch from its row. Before the UI knows of a model call the
+usage lines are one muted `No model calls yet`; a cost no call had a
+price for reads `Not priced` in `muted`; with neither repo nor branch
+known one muted `No repo or branch` stands for both, and a value alone
+unknown leaves its line out. The branch is text, not a link: the card
+closes as the pointer leaves the code, so nothing on it can be clicked.
+
 ```text
 ╭──────────────────────────────────────────────╮
 │ RUS433 rust-engineer                         │ ●  rust-engineer  RUS433
@@ -798,6 +811,14 @@ its name and its second row light it without the card.
 │ ☐ Ship it                                    │
 │                                              │
 │ 2 messages queued                            │
+│                                              │
+│ Model    claude-opus-4-1                     │
+│ Tokens   12.4k in · 3.1k out                 │
+│ Cache    1.2M read · 84.0k write             │
+│ Cost     $1.24                               │
+│ Session  1h 12m                              │
+│ Repo     cypher-asi/aura-harness             │
+│ Branch   aura/member-card                    │
 ╰──────────────────────────────────────────────╯
 ```
 
@@ -1219,25 +1240,29 @@ under a fold arrow, then the timeline, newest first.
   goes without it; the placement switch gives way first.
 - **Context card**: the pointer on the ring opens a card above it,
   right-aligned with it and standing on the row above the footer, over
-  the input box. Like the `/` menu it has a `CONTEXT` title and a hint,
-  `click for details`, in its bottom border. Inside are `25% full`, in
-  `text` until the share warns, with `50.0k / 200k tokens` in `muted`
-  at the right (`~` before an estimate), then the stacked bar and a row
-  per part with tokens, the part's glyph in its colour beside its name,
-  its tokens at the right. Free space has no row; the bar shows it. A
-  short Chat column drops part rows from the end, and with no room for
-  the share and the bar there is no card. The menus and modals draw
-  over it.
+  the input box: the CONTEXT panel itself, every line of its body from
+  the panel's own code, so the two never differ. Like the `/` menu it
+  has a `CONTEXT` title, with the panel's meta (`◔ 25% of 200k`) at the
+  right of the top border, and a hint, `click to open`, in its bottom
+  border. It is as wide as the panel's body where the Chat column has
+  room, narrower in a narrow one, and as tall as its lines where the
+  column above the ring has room; past that its lines scroll under the
+  wheel, with a dialog's scrollbar on its right border. With no room for
+  a line there is no card. It stays open while the pointer is on the
+  ring or the card; a press on the card opens the panel, and nothing
+  under it hears the pointer. The menus and modals draw over it.
 
 ```text
-         ┌ CONTEXT ───────────────────────────────┐
-         │ 25% full           50.0k / 200k tokens │
-         │ ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
-         │ █ System prompt                   3.0k │
-         │ █ Tools                           8.0k │
-         │ █ Messages                       37.5k │
-         └───────────────────── click for details ┘
-                           ● Ready  💻 local  ◔ 25%
+         ┌ CONTEXT ──────────────────────────────── ◔ 25% of 200k ┐
+         │ USED  50.0k of 200k tokens, as the model counted them  │
+         │   ██▓██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
+         │                                                        │
+         │ PARTS  measured from their text; messages are the rest │
+         │   █ System prompt      3.0k    1.5%                    │
+         │   █ Messages          37.5k   18.7%                    │
+         │   ░ Free space         150k   75.0%                    │
+         └─────────────────────────────────────── click to open ┘
+                                    ● Ready  💻 local  ◔ 25%
 ```
 
 - **CONTEXT panel**: a click on the ring, or `/context`, opens the
@@ -1253,9 +1278,7 @@ under a fold arrow, then the timeline, newest first.
     one colour differ by glyph: messages `█` and subagents `▓` in the
     accent; tools `█`, MCP tools `▓` and skills `▒` in `text`; the
     system prompt `█` and memory `▓` in `muted`; free space `░` in
-    `faint`. The desktop's ring takes a `▓` part's colour 30% of the
-    way to the background, and a `▒` part's 55%, so they differ there
-    too.
+    `faint`.
   - **PROJECT INSTRUCTIONS**: the instruction files, when known.
 
   Before any call has been counted, USED is the loop's estimate, and it
@@ -1844,10 +1867,16 @@ back.
   panel on the left is navigation and is never selected, and the input's
   own text keeps its editing selection (Ctrl+A, Shift with the arrows).
   Where a row also acts on a click (a to-do item, a merge, a queued
-  message, a link), it acts when the button comes up on the cell it went
-  down on: a press that moves to another cell is a drag, selects, and
-  never fires the click. Buttons and fold rows (a header's toggle, `+N
-  more`, `less`, `Show less`, an entry's actions) still act on the press.
+  message, a link, and a side or Record panel's row: a QUEUE merge, a
+  record, a file, a trace step), it acts when the button comes up on the
+  cell it went down on: a press that moves to another cell is a drag,
+  selects, and never fires the click. Buttons, tabs and fold rows (a
+  header's toggle, a day heading, `+N more`, `less`, `Show less`, an
+  entry's actions) still act on the press. Selecting is only drawn over
+  the text: while a drag selects, what was lit under the press stays lit
+  and nothing on the rows moves, reflows or changes its face. Held past
+  the top or bottom of a panel's rows that overflow, the selection
+  scrolls them and keeps scrolling while the pointer stays there.
 - **Dragging to reorder** (PROJECTS' projects and agents, CHANNELS):
   one shared module (`app::reorder`, its marks in
   `components::drop_mark`). A press is a click until the pointer leaves
@@ -2086,13 +2115,14 @@ Carbon's (`screen`, `tools`, `plug`, `archive`), centred in its box.
 
 The context ring ends the footer, past the placement switch. On the
 desktop (`App::set_host_rings`) those cells stay blank and the window
-draws the ring and its card itself: Cursor's
+draws the ring itself: Cursor's
 progress ring, a faint track in the ring's colour with the arc in full
-colour over it, clockwise from the top, as tall as the text's capitals,
-and above it a panel of how full the window is. A terminal shows the
-quarter glyphs `○ ◔ ◑ ◕ ●` and the share in those cells, and the same
-card as a popup. The pointer leaving the window ends any hover, so the
-card closes with it.
+colour over it, clockwise from the top, as tall as the text's capitals.
+A terminal shows the quarter glyphs `○ ◔ ◑ ◕ ●` and the share in those
+cells. The card above it is the same popup in both, the CONTEXT panel's
+lines, which the window paints with the other popups; the wheel over it
+scrolls the card, not the chat under it. The pointer leaving the window
+ends any hover, so the card closes with it.
 
 Lists get room between their items on the desktop: every item, one row
 or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =

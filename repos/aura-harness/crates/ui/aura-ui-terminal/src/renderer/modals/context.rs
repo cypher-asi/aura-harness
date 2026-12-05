@@ -2,7 +2,7 @@
 //! screen, as one stacked bar and a row per part.
 //!
 //! ```text
-//! ┌ CONTEXT ──────────────────────────────── 25% of 200k ┐
+//! ┌ CONTEXT ──────────────────────────────── ◔ 25% of 200k ┐
 //! │ USED  50.0k of 200k tokens, as the model counted them  │
 //! │ ███▓▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
 //! │                                                        │
@@ -14,11 +14,15 @@
 //! └────────────────────────────────────────────────────────┘
 //! ```
 //!
+//! The card the pointer on the ring opens (`context_popup`) shows the
+//! same: its title, meta and lines come from [`TITLE`], [`meta`] and
+//! [`lines`] here, laid out [`body_width`] wide where the Chat column has
+//! room, so the two cannot drift apart.
+//!
 //! Each part has its own glyph and colour, no two parts both, the same
-//! in the bar and its row, and in the card the pointer on the ring opens
-//! (`context_popup`); free space is `░` in `faint`. Parts with no tokens
-//! are left out of the rows. The meta line is the ring's share, as the
-//! input box shows it.
+//! in the bar and its row; free space is `░` in `faint`. Parts with no
+//! tokens are left out of the rows. The meta line is the ring's share,
+//! as the input box shows it.
 
 use super::with_notice;
 use crate::app::format::format_tokens;
@@ -26,10 +30,14 @@ use crate::app::hud::context_usage::{ring_symbol, ContextPart, ContextSource, Co
 use crate::components::{Info, Modal, ModalArea, Value};
 use crate::{App, Theme};
 use ratatui::{
+    layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
     Frame,
 };
+
+/// The panel's title, and the card's.
+pub(in crate::renderer) const TITLE: &str = "CONTEXT";
 
 /// Columns of a part's name, before its tokens.
 const LABEL_WIDTH: usize = 16;
@@ -38,18 +46,40 @@ const LABEL_WIDTH: usize = 16;
 pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> ModalArea {
     let screen = frame.area();
     let usage = app.context_usage();
-    let mut modal = with_notice(Modal::new("CONTEXT", theme), app, theme);
-    if let Some((usage, percent)) = usage
-        .as_ref()
-        .zip(usage.as_ref().and_then(ContextUsage::percent))
-    {
-        let window = usage.window.map(format_tokens).unwrap_or_default();
-        let ring = ring_symbol(percent, app.host_rings());
-        modal = modal.meta(format!("{ring} {percent}% of {window}"));
+    let mut modal = with_notice(Modal::new(TITLE, theme), app, theme);
+    if let Some(meta) = meta(app, usage.as_ref()) {
+        modal = modal.meta(meta);
     }
-    let width = modal.body_width(screen).max(1);
+    let width = body_width(screen, theme);
+    let body = lines(app, usage.as_ref(), width, theme);
+    modal.render(frame.buffer_mut(), screen, body)
+}
+
+/// Columns of the panel's body on `screen`, at least one.
+pub(in crate::renderer) fn body_width(screen: Rect, theme: &Theme) -> usize {
+    Modal::new(TITLE, theme).body_width(screen).max(1)
+}
+
+/// `◔ 25% of 200k`: the ring and its share, once the window is known.
+pub(in crate::renderer) fn meta(app: &App, usage: Option<&ContextUsage>) -> Option<String> {
+    let usage = usage?;
+    let percent = usage.percent()?;
+    let window = usage.window.map(format_tokens).unwrap_or_default();
+    let ring = ring_symbol(percent, app.host_rings());
+    Some(format!("{ring} {percent}% of {window}"))
+}
+
+/// Every line of the panel's body, `width` columns wide: what is used,
+/// the bar and the parts, or that nothing is yet, then the project
+/// instructions in the system prompt.
+pub(in crate::renderer) fn lines(
+    app: &App,
+    usage: Option<&ContextUsage>,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let mut info = Info::new(width, theme);
-    match &usage {
+    match usage {
         None => {
             info.section("USED", None);
             info.text(
@@ -68,7 +98,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> ModalArea {
             info.none();
         }
     }
-    modal.render(frame.buffer_mut(), screen, info.into_lines())
+    info.into_lines()
 }
 
 /// `usage`'s total, its bar and its parts.
@@ -103,7 +133,7 @@ fn fill(info: &mut Info<'_>, usage: &ContextUsage, width: usize, theme: &Theme) 
 
 /// The stacked bar, `width` cells: each part's share of the window in
 /// its colour, free space as `░`.
-pub(in crate::renderer) fn bar(usage: &ContextUsage, width: usize, theme: &Theme) -> Line<'static> {
+fn bar(usage: &ContextUsage, width: usize, theme: &Theme) -> Line<'static> {
     let of = usage.window.unwrap_or(usage.used).max(1);
     let mut spans = Vec::new();
     let mut drawn = 0;
@@ -160,7 +190,7 @@ fn part_row(usage: &ContextUsage, part: ContextPart, tokens: u64, theme: &Theme)
 /// The glyph and colour of `part` in the bar. There are fewer colours
 /// than parts, so parts of one colour differ by glyph: `█`, then the
 /// shades `▓` and `▒`.
-pub(in crate::renderer) fn cell(part: ContextPart, theme: &Theme) -> (&'static str, Color) {
+fn cell(part: ContextPart, theme: &Theme) -> (&'static str, Color) {
     let colors = &theme.colors;
     match part {
         ContextPart::Messages => ("█", colors.success),
@@ -171,5 +201,29 @@ pub(in crate::renderer) fn cell(part: ContextPart, theme: &Theme) -> (&'static s
         ContextPart::System => ("█", colors.muted),
         ContextPart::Memory => ("▓", colors.muted),
         ContextPart::Free => ("░", colors.faint),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_parts_look_alike_in_the_bar() {
+        let theme = Theme::cyber();
+        let mut seen: Vec<(&str, Color)> = Vec::new();
+        for part in ContextPart::ALL {
+            let look = cell(part, &theme);
+            assert!(!seen.contains(&look), "{part:?} looks like another");
+            seen.push(look);
+        }
+    }
+
+    #[test]
+    fn the_panel_body_is_the_standard_dialog_less_its_chrome() {
+        let theme = Theme::cyber();
+        assert_eq!(body_width(Rect::new(0, 0, 170, 30), &theme), 58);
+        assert_eq!(body_width(Rect::new(0, 0, 40, 30), &theme), 30);
+        assert_eq!(body_width(Rect::new(0, 0, 0, 0), &theme), 1);
     }
 }

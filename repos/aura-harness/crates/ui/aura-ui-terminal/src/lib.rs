@@ -74,13 +74,12 @@ pub use app::flow::{
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
     AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ClickCounter,
-    ContentRun, ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey,
-    FoldRow, HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection,
-    ListBand, ListPitch, MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome,
-    PaneSplits, PaneTab, PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab,
-    Selection, SettingsArea, ShellApp, SidePanelTab, SideScope, SwarmView, TextSlide, TitleStyle,
-    WebhookSecret, WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, DOUBLE_CLICK,
-    SELECTION_FILE,
+    ContentRun, ContextIndicator, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
+    HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection, ListBand,
+    ListPitch, MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome, PaneSplits, PaneTab,
+    PanelLink, PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, Selection, SettingsArea,
+    ShellApp, SidePanelTab, SideScope, SwarmView, TextSlide, TitleStyle, WebhookSecret,
+    WorkflowGraph, WorkflowPanel, WorkspaceMove, WorkspaceTarget, DOUBLE_CLICK, SELECTION_FILE,
 };
 #[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};

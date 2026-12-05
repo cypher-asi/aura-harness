@@ -8,10 +8,11 @@ use super::panels::{list_of, on_row, same_both_ways, view_of};
 use crate::geom::Point;
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{
-    AgentSummary, ChannelSummary, QueuedItemView, TodoState, TodoView, UiCommand,
+    AgentSummary, ChannelSummary, QueuedItemView, SessionTotals, TodoState, TodoView, UiCommand,
 };
 use aura_ui::member_card::MemberTaskView;
 use aura_ui::popup::PopupEdge;
+use aura_ui::workspace::WorkspaceView;
 use aura_ui_terminal::{AgentsTab, PaneTab, SidePanelTab};
 use ratatui::style::Modifier;
 use winit::event::MouseButton;
@@ -194,4 +195,60 @@ fn the_pointer_on_a_members_code_underlines_it_and_opens_its_card() {
     h.shell.pointer_left();
     h.shell.frame(h.now);
     assert!(!card_open(&h), "leaving the window closes it");
+}
+
+/// The worker placed on `aura/member-card` with a session started five
+/// minutes ago, and what it used.
+fn worker_at_work(h: &mut Stage) {
+    let mut placed = channel();
+    placed.members[1].workspace = Some(WorkspaceView {
+        repo: Some("cypher-asi/aura-harness".into()),
+        branch: Some("aura/member-card".into()),
+        folder: Some("/work/aura".into()),
+    });
+    let started_ms = aura_core_types::time::now_ms() - 5 * 60_000;
+    h.apply([
+        UiCommand::SetChannels(vec![placed]),
+        for_worker(UiCommand::SetSessionTotals(SessionTotals {
+            calls: 4,
+            input_tokens: 12_400,
+            output_tokens: 3_100,
+            cache_read_tokens: 1_200_000,
+            cache_write_tokens: 84_000,
+            cost_usd: Some(1.24),
+            models: vec!["claude-opus-4-1".into()],
+            started_ms: Some(started_ms),
+            ..SessionTotals::default()
+        })),
+    ]);
+    h.shell.frame(h.now);
+}
+
+#[test]
+fn the_card_shows_the_members_usage_and_branch_or_says_they_are_unknown() {
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    h.shell.pointer_moved(on_code(&h));
+    h.shell.frame(h.now);
+    assert!(card_open(&h));
+    for text in ["No model calls yet", "No repo or branch"] {
+        assert!(grid_says(&h, text), "no {text:?} before it is known");
+    }
+
+    worker_at_work(&mut h);
+    assert!(card_open(&h), "still open on the code");
+    for text in [
+        "Model    claude-opus-4-1",
+        "Tokens   12.4k in · 3.1k out",
+        "Cache    1.2M read · 84.0k write",
+        "Cost     $1.24",
+        "Session  5m 0",
+        "Repo     cypher-asi/aura-harness",
+        "Branch   aura/member-card",
+    ] {
+        assert!(grid_says(&h, text), "no {text:?} in the card");
+    }
+    assert!(!grid_says(&h, "No model calls yet"));
+    same_both_ways("channel-member-card-facts", &mut h);
 }

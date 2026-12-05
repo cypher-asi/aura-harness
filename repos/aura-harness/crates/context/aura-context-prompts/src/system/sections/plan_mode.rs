@@ -16,6 +16,9 @@ pub enum Build {
     /// Nobody: it is built right after the turn, with no approval, so
     /// the turn asks a question only when a wrong guess would do harm.
     RightAway,
+    /// The user, who reviews it first (`/plan` in a channel): the turn
+    /// ends with the plan, and asks only when a wrong guess would do harm.
+    AfterReview,
 }
 
 /// What the model can't do in plan mode, and how it starts.
@@ -44,6 +47,11 @@ pub fn render(build: Build) -> String {
             "- Ask a question, and stop, only when a wrong guess could cause harm, lose data or leave major inconsistencies. Otherwise pick the safe, conventional default, say which in the plan, and keep going.",
             "- After writing the plan, summarize it in a few sentences and end your turn: the build starts on its own. Do not ask the user to approve the plan or to start the build, and do not start implementing.",
         ),
+        Build::AfterReview => (
+            "The task is plan only: the plan goes to the user for review, and is built only once they approve it, possibly with edits.",
+            "- Ask a question, and stop, only when a wrong guess could cause harm, lose data or leave major inconsistencies. Otherwise pick the safe, conventional default and name it in the plan, where the user reviews it.",
+            "- After writing the plan, summarize it in a few sentences and end your turn: the user reviews it in the channel and proceeds or cancels there. Do not start implementing.",
+        ),
     };
     format!(
         "<plan_mode>\nThe session is in plan mode. {wants}\n{RESEARCH}\n{questions}\n{WRITING}\n{ending}\n</plan_mode>"
@@ -54,7 +62,7 @@ pub fn render(build: Build) -> String {
 mod tests {
     use super::*;
 
-    const BOTH: [Build; 2] = [Build::WhenAsked, Build::RightAway];
+    const BOTH: [Build; 3] = [Build::WhenAsked, Build::RightAway, Build::AfterReview];
 
     #[test]
     fn render_returns_envelope_naming_the_plan_tool() {
@@ -82,6 +90,18 @@ mod tests {
         ] {
             assert!(!out.contains(handed_over), "{handed_over}: {out}");
         }
+    }
+
+    #[test]
+    fn a_plan_for_review_waits_for_the_user_and_is_not_built() {
+        let out = render(Build::AfterReview);
+        assert!(out.contains("plan only"), "{out}");
+        assert!(out.contains("Do not start implementing"), "{out}");
+        assert!(
+            !out.contains("/build"),
+            "the user proceeds in the channel: {out}"
+        );
+        assert!(!out.contains("the build starts on its own"), "{out}");
     }
 
     #[test]

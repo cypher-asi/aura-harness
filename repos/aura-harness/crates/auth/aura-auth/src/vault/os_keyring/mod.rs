@@ -19,16 +19,20 @@
 //! - While a call has been running for longer than the limit, new calls
 //!   fail at once with [`KeyringError::Busy`] instead of queueing behind it.
 //! - Reads of one entry that overlap share one call.
-//! - No backend opens an unlock prompt: a locked keyring is
+//! - No read, save or delete opens an unlock prompt: a locked keyring is
 //!   [`KeyringError::Locked`], unavailable for now.
+//! - [`Keyring::unlock`] is the one call that may show the OS unlock
+//!   prompt, and only a person's explicit "Unlock keyring" action makes
+//!   it. It runs on the same thread with the same deadline rules, but a
+//!   limit of [`UNLOCK_TIMEOUT`]: typing a password takes longer than
+//!   [`KEYRING_TIMEOUT`]. While the prompt is up, other calls get
+//!   [`KeyringError::Busy`] once it has run past their limit.
 
-mod reply;
-mod worker;
-
-#[cfg(test)]
 pub(crate) mod fake;
+mod reply;
 #[cfg(test)]
 mod tests;
+mod worker;
 
 // The platform's backend, as `platform::backend`.
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
@@ -58,6 +62,9 @@ use zeroize::Zeroizing;
 /// How long a caller waits for the keyring before giving up.
 pub(crate) const KEYRING_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How long an unlock waits for a person to answer the OS prompt.
+pub(crate) const UNLOCK_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Keyring service identifier used for every credential entry.
 pub(crate) const KEYRING_SERVICE: &str = "aura";
 
@@ -70,14 +77,20 @@ pub(crate) trait Backend {
     fn save(&mut self, user: &str, secret: &str) -> Result<(), KeyringError>;
     /// Delete entry `aura/<user>`; succeeds when there is none.
     fn delete(&mut self, user: &str) -> Result<(), KeyringError>;
+    /// Unlock the keyring aura's entries are in, showing the OS prompt
+    /// for at most `limit`. Succeeds when nothing is locked.
+    fn unlock(&mut self, limit: Duration) -> Result<(), KeyringError>;
 }
 
 /// Why the keyring gave no answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum KeyringError {
     /// The entry or its collection is locked; unlocking it needs a
-    /// prompt, which aura never opens. Unavailable for now.
-    #[error("the OS keyring is locked; unlock it (sign in to the desktop again) and retry")]
+    /// prompt, which only [`Keyring::unlock`] opens. Unavailable for now.
+    #[error(
+        "the OS keyring is locked; unlock it with Unlock keyring (/unlock-keyring) \
+         or by signing in to the desktop again"
+    )]
     Locked,
     /// No Secret Service, or no D-Bus, right now.
     #[error("the OS keyring is unavailable: {0}")]
@@ -227,6 +240,30 @@ impl Keyring {
             reply: Arc::clone(&reply),
         })?;
         reply.wait(deadline, self.timeout)
+    }
+
+    /// Unlock the keyring, showing the OS unlock prompt for at most
+    /// [`UNLOCK_TIMEOUT`]. The only call that may prompt; for a person's
+    /// explicit unlock action, never for a background read.
+    ///
+    /// # Errors
+    /// [`KeyringError::Locked`] when the prompt was dismissed or not
+    /// answered in time; else as [`Self::save`].
+    pub(crate) fn unlock(&self) -> Result<(), KeyringError> {
+        self.unlock_within(UNLOCK_TIMEOUT)
+    }
+
+    /// [`Self::unlock`] with a prompt limit of `limit`.
+    pub(crate) fn unlock_within(&self, limit: Duration) -> Result<(), KeyringError> {
+        self.check_not_stuck()?;
+        let deadline = Instant::now() + limit;
+        let reply = Arc::new(Reply::default());
+        self.submit(Job::Unlock {
+            limit,
+            deadline,
+            reply: Arc::clone(&reply),
+        })?;
+        reply.wait(deadline, limit)
     }
 
     /// [`KeyringError::Busy`] while a call has run past the limit.

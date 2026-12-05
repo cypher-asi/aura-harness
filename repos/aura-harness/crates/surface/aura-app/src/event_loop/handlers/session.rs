@@ -45,6 +45,8 @@ pub(in crate::event_loop) async fn handle_new_session(state: &mut LoopState<'_>)
     let ui =
         AgentUi::new(state.commands.clone(), agent_id).with_shown(state.hub.record_panel.clone());
     ui.send(UiCommand::SetTodos(Vec::new())).await;
+    let started_ms = crate::event_loop::hud::new_session_start(state, agent_id);
+    crate::event_loop::hud::send_new_totals(&ui, started_ms).await;
     ui.send_if_shown(UiCommand::SetPlan(None)).await;
 
     let _ = state

@@ -205,7 +205,7 @@ fn test_a_member_put_on_screen_by_the_session_shows_its_chat_too() {
 }
 
 #[test]
-fn test_plan_in_the_channels_chat_asks_for_a_planner_with_the_request() {
+fn test_plan_in_the_channels_chat_sends_the_request_for_the_coordinator() {
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
     let shown = app.messages().len();
     type_keys(&mut app, "/plan design the login, like");
@@ -223,7 +223,7 @@ fn test_plan_in_the_channels_chat_asks_for_a_planner_with_the_request() {
                     && text == "design the login, like [image 1]"
                     && images.len() == 1
         ),
-        "only the planner is asked for: {sent:?}"
+        "only the request is sent: {sent:?}"
     );
     assert_eq!(
         app.messages().len(),
@@ -233,15 +233,13 @@ fn test_plan_in_the_channels_chat_asks_for_a_planner_with_the_request() {
     assert_eq!(app.attached_images(), 0);
     assert!(app.input().is_empty());
 
-    // Bare, or as a command, it asks for one that waits for its request.
+    // Bare, or as a command, it says what it does and sends nothing.
     submit(&mut app, "/plan ");
+    assert_eq!(app.input(), "/plan ");
+    app.input.text.clear();
+    app.input.cursor_pos = 0;
     app.handle_command("/plan");
-    for _ in 0..2 {
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(UiEvent::PlanInChannel { text, attachments: images, .. }) if text.is_empty() && images.is_empty()
-        ));
-    }
+    assert_eq!(app.input(), "/plan ");
     assert!(rx.try_recv().is_err());
 
     // The session lists the planner as a member, then puts it on screen:

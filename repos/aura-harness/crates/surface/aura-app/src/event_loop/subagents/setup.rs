@@ -351,13 +351,19 @@ impl AgentHub {
     }
 
     /// How a plan `agent_id` writes in plan mode gets built: right after
-    /// the turn while the software factory plans its task, else when the
+    /// the turn while the software factory plans its task, after the
+    /// user's review when the task is plan-only (`/plan`), else when the
     /// user asks.
     pub(crate) fn plan_build(&self, agent_id: AgentId) -> plan_mode::Build {
-        if self.factory_flows.plans(agent_id) {
-            plan_mode::Build::RightAway
+        if !self.factory_flows.plans(agent_id) {
+            return plan_mode::Build::WhenAsked;
+        }
+        let reviewed = (self.factory_flows.review_of(agent_id))
+            .is_some_and(|mark| mark.review != crate::event_loop::factory::flow::Review::Approved);
+        if reviewed {
+            plan_mode::Build::AfterReview
         } else {
-            plan_mode::Build::WhenAsked
+            plan_mode::Build::RightAway
         }
     }
 

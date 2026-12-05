@@ -1,7 +1,7 @@
 //! Commands about one channel's chat and queue, sent to the UI as
 //! [`UiCommand::Channel`](super::UiCommand::Channel).
 
-use super::{ChannelPostView, LiveUpdate, MergeQueueView, RunOutput};
+use super::{ChannelPostView, LiveUpdate, MergeQueueView, PlanReviewView, RunOutput};
 
 /// Something for one channel's tabs: its posts, their summaries, or the
 /// merge queue of its repo.
@@ -44,5 +44,11 @@ pub enum ChannelCommand {
         /// The entry (`q17`)
         entry_id: String,
         output: RunOutput,
+    },
+    /// Every plan waiting for the user's review in a channel, newest
+    /// first; empty when none waits
+    PlanReviews {
+        channel_id: String,
+        reviews: Vec<PlanReviewView>,
     },
 }

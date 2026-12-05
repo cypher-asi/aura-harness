@@ -214,18 +214,25 @@ fn stopped(why: &str, said: Option<&str>) -> String {
 /// there: those a turn started on ([`super::take_up`]), and those whose
 /// message is in `messages`. A taken one's message may be gone: a
 /// compaction summarizes older messages away, and a cloud turn's copy
-/// may be an earlier turn's.
+/// may be an earlier turn's. While the agent's plan waits for the user's
+/// review, the assignment it plans stays owed: its build, or its cancel,
+/// answers it.
 fn take_answered(
     hub: &AgentHub,
     agent_id: AgentId,
     messages: &[Message],
 ) -> Vec<(Owed, Option<usize>)> {
+    let reviewing =
+        hub.factory_flows.stage(agent_id) == Some(crate::event_loop::factory::Stage::Reviewing);
     let mut state = lock(&hub.inbox.state);
     let Some(owed) = state.owed.get_mut(&agent_id) else {
         return Vec::new();
     };
     let mut seen = Vec::new();
     owed.retain(|request| {
+        if reviewing && request.kind == InboxKind::Assignment {
+            return true;
+        }
         let at = asked_at(messages, &inbox::marker(request.kind, &request.id));
         if at.is_none() && !request.taken {
             return true;
@@ -297,13 +304,15 @@ fn pushed_since(messages: &[Message], at: Option<usize>) -> Option<Vec<String>> 
 
 /// How the work a reply answers ended.
 #[derive(Clone, Copy)]
-enum Outcome<'a> {
+pub(super) enum Outcome<'a> {
     /// Finished, having pushed these branches in its conversation (more
     /// may be on the request, [`Owed::pushes`]); `None` when they can't be
     /// read there
     Done(Option<&'a [String]>),
     /// Stopped before it finished
     Stopped,
+    /// The user cancelled it before any of it was built
+    Cancelled,
 }
 
 /// Send `agent_id`'s answer `said` to `owed`, ending as `outcome`, closing
@@ -312,7 +321,7 @@ enum Outcome<'a> {
 /// a real failure of their merge reopens it. What was `posted` in the
 /// channel for it comes first ([`posted_line`]), so the reader knows,
 /// before the report, what the channel has already.
-fn reply(
+pub(super) fn reply(
     hub: &AgentHub,
     agent_id: AgentId,
     owed: &Owed,
@@ -343,7 +352,11 @@ fn reply(
     let mut prompt = format!("{header}\n\n{}", reply_body(posted, said));
     if let Some(todo) = &owed.todo {
         prompt.push('\n');
-        prompt.push_str(&task_report_line(todo, ok, pushed.as_deref()));
+        let line = match outcome {
+            Outcome::Cancelled => aura_exec_tools::todo::task_cancelled_line(todo),
+            _ => task_report_line(todo, ok, pushed.as_deref()),
+        };
+        prompt.push_str(&line);
     }
     note_report(&hub.inbox, agent_id, owed, (ok, said));
     hub.post_mail(mail_view(

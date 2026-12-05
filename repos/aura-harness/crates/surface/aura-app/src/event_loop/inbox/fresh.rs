@@ -58,7 +58,7 @@ pub(in crate::event_loop) async fn fresh_local(
 ) {
     crate::event_loop::handlers::mark_session_start(session).await;
     session.reset();
-    told(state, agent).await;
+    told(state, agent, session.started_ms).await;
 }
 
 /// Start a fresh conversation on cloud agent `agent`'s machine before its
@@ -71,15 +71,18 @@ pub(in crate::event_loop) async fn fresh_cloud(state: &mut LoopState<'_>, agent:
     if let Some(session) = state.idle.get_mut(&agent) {
         session.reset();
     }
-    told(state, agent).await;
+    let started_ms = crate::event_loop::hud::new_session_start(state, agent);
+    told(state, agent, started_ms).await;
 }
 
-/// Close the last task's trace, clear its todos and plan, and say so.
-async fn told(state: &LoopState<'_>, agent: AgentId) {
+/// Close the last task's trace, clear its todos, usage and plan for the
+/// session started at `started_ms`, and say so.
+async fn told(state: &LoopState<'_>, agent: AgentId, started_ms: u64) {
     state.hub.traces.close(agent);
     info!(agent = %agent.to_hex(), "A member's new task starts on a fresh conversation");
     let ui = AgentUi::new(state.commands.clone(), agent).with_shown(state.hub.record_panel.clone());
     ui.send(UiCommand::SetTodos(Vec::new())).await;
+    crate::event_loop::hud::send_new_totals(&ui, started_ms).await;
     ui.send_if_shown(UiCommand::SetPlan(None)).await;
     ui.send(crate::event_loop::handlers::system_message(
         FRESH_NOTE.to_string(),

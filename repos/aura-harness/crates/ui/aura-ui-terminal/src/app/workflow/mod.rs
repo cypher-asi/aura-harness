@@ -10,11 +10,19 @@
 //! when WORKFLOWS comes back. Each edit made on the canvas waits in
 //! [`App::take_workflow_edits`] for the workflows core to validate and
 //! save it.
+//!
+//! A right click on the canvas opens its menu (`menu.rs`), and the bar on
+//! its top row runs the workflow and says how its runs stand
+//! (`run_bar.rs`).
 
 mod core_sync;
 mod input;
+mod menu;
+pub(crate) mod run_bar;
 mod secret;
+mod tools;
 pub use secret::webhook_selected;
+pub use tools::CanvasTools;
 
 use super::{AgentsTab, App};
 use crate::canvas::{Edit, Editor, Graph, Run, View};
@@ -93,6 +101,8 @@ pub struct OpenWorkflow {
     /// parts of them no overlay covers (see [`App::hosted_workflow`])
     pub(crate) hosted: Option<Rect>,
     pub(crate) clip: Vec<Rect>,
+    /// The canvas's menus' agents and its run bar
+    pub(crate) tools: CanvasTools,
 }
 
 /// An open workflow's canvas for a front end that draws it itself: the
@@ -130,6 +140,7 @@ impl App {
             notice: None,
             hosted: None,
             clip: Vec::new(),
+            tools: CanvasTools::default(),
         });
         self.ticks.redraw = true;
     }
@@ -239,6 +250,10 @@ impl OpenWorkflow {
     }
 }
 
+#[cfg(test)]
+mod menu_tests;
+#[cfg(test)]
+mod run_bar_tests;
 #[cfg(test)]
 mod secret_tests;
 #[cfg(test)]

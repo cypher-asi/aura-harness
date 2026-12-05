@@ -59,8 +59,7 @@ pub enum UiEvent {
         level: ApprovalLevel,
     },
 
-    /// User pressed Shift+Tab to move the agent with this hex id to the
-    /// next approval level
+    /// User pressed Shift+Tab to move the agent with this hex id to the next approval level
     CycleApproval(String),
 
     /// User ran `/plan` for the agent with this hex id. Enters plan mode,
@@ -223,9 +222,8 @@ pub enum UiEvent {
     /// User requested zOS logout
     Logout,
 
-    /// User asked to link a personal plan (`claude`, `chatgpt`). With
-    /// `paste`, the provider shows a code to paste instead of
-    /// redirecting to a local callback.
+    /// User asked to link a personal plan (`claude`, `chatgpt`). With `paste`, the provider
+    /// shows a code to paste instead of redirecting to a local callback.
     LinkSubscription {
         /// Provider id
         provider: String,
@@ -236,12 +234,14 @@ pub enum UiEvent {
     /// User pasted the code for the pending plan link
     LinkCode(String),
 
-    /// User asked to unlink a personal plan: its id, then the account when
-    /// named (`claude a@x.com`)
+    /// User asked to unlink a personal plan: its id, then the account when named (`claude a@x.com`)
     Unlink(String),
 
     /// User requested auth status
     Whoami,
+
+    /// User asked to unlock the OS keyring, showing its prompt (`/unlock-keyring`)
+    UnlockKeyring,
 
     /// User asked where the app's log file is (`/log`)
     ShowLogPath,
@@ -472,18 +472,17 @@ pub enum UiEvent {
     /// User archived a channel (channel id)
     ArchiveChannel(String),
 
-    /// User ran `/plan` in a channel's chat. The coordinator doesn't plan:
-    /// a new member of the channel writes the plan in plan mode, in a chat
-    /// of its own that the session puts on screen.
+    /// `/plan` in a channel's chat: `text` goes to the coordinator for a
+    /// plan the user reviews; empty starts a planner member instead.
     PlanInChannel {
         /// Coordinator whose chat it was typed in (hex id)
         agent_id: String,
-        /// What to plan; empty leaves the planner waiting for it
         text: String,
-        /// Images and files attached to the message; `text` holds an
-        /// `[image N]` or `[file N]` chip for each
+        /// Attachments; `text` holds an `[image N]` or `[file N]` chip each
         attachments: Vec<Attachment>,
     },
+    /// The user's answer to a plan waiting for review in a channel
+    ReviewPlan(crate::events::PlanReviewAnswer),
     /// Something about workflows; see [`crate::events::WorkflowRequest`]
     WorkflowRequest(crate::events::WorkflowRequest),
 

@@ -70,6 +70,7 @@ fn test_the_panels_action_does_what_it_says_on_queue() {
     assert!(matches!(app.hover(), Some(HoverTarget::MergeEntryLink(_))));
     let _ = sent(&mut rx);
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
     let requeued = sent(&mut rx).into_iter().any(|event| {
         matches!(
             event,

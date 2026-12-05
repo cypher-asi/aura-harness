@@ -101,13 +101,18 @@ impl Glide {
 
 impl Shell {
     /// Scroll the chat by pixels for `delta` when the pointer is over its
-    /// body; false leaves `delta` to scroll whole rows.
+    /// body and not on the context card over it, which the wheel scrolls
+    /// by its lines instead; false leaves `delta` to scroll whole rows.
     pub(super) fn glide_wheel(&mut self, delta: MouseScrollDelta, now: Instant) -> bool {
         let Some(view) = self.tabs.front().tui.chat_scroll() else {
             self.glide.stop();
             return false;
         };
-        if !self.pointer.cell.is_some_and(|at| view.body.contains(at)) {
+        let tui = &self.tabs.front().tui;
+        let on_chat = |at: ratatui::layout::Position| {
+            view.body.contains(at) && !tui.on_context_card(at.x, at.y)
+        };
+        if !self.pointer.cell.is_some_and(on_chat) {
             return false;
         }
         let row = self.metrics.cell.height;

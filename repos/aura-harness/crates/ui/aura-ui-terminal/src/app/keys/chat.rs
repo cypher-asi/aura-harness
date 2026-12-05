@@ -163,10 +163,14 @@ impl App {
         }
 
         if let Some(message) = slash::strip_plan(&text) {
-            // In a channel's chat the coordinator doesn't plan: a new
-            // member does, in a chat of its own.
+            // In a channel's chat the coordinator hands the request out
+            // for a plan the user reviews; bare, it says how.
             if self.coordinated_channel().is_some() {
-                self.request_channel_plan(message);
+                if message.is_empty() {
+                    self.plan_hint();
+                } else {
+                    self.request_channel_plan(message);
+                }
                 return KeyResult::continue_running();
             }
             // A `/plan` word anywhere sends the rest in plan mode, never
@@ -178,6 +182,9 @@ impl App {
             }
             self.request_plan_mode();
             return self.send_user_message(message, busy, agent_id);
+        }
+        if self.typed_review_go(&text) {
+            return KeyResult::continue_running();
         }
         if text.starts_with('/') {
             return self.handle_command(&text);

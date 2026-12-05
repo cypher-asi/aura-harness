@@ -54,7 +54,9 @@ impl App {
     /// What an item reads, for the target it was opened on.
     pub(crate) fn menu_label(&self, menu: &ContextMenu, item: MenuItem) -> &'static str {
         match item {
-            MenuItem::AddAgent => "Add agent",
+            MenuItem::AddAgent | MenuItem::AddNode => "Add agent",
+            MenuItem::Edit if menu.target.is_canvas() => "Edit",
+            MenuItem::Delete if menu.target.is_canvas() => "Delete",
             MenuItem::Info => "Project info",
             MenuItem::Fold if self.menu_target_folded(&menu.target) => "Expand",
             MenuItem::Fold => "Collapse",

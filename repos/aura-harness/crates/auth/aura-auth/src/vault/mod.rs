@@ -43,7 +43,7 @@ use tracing::warn;
 
 pub(crate) use os_keyring::Keyring;
 use slot::Read;
-pub(crate) use slot::SecretSlot;
+pub(crate) use slot::{unlock, SecretSlot};
 
 /// Version 2 holds several links per provider for Claude and ChatGPT.
 const INDEX_VERSION: u32 = 2;
@@ -252,6 +252,17 @@ impl Vault {
     /// Drop what is kept of `link`'s tokens, so they are read again.
     pub fn forget_tokens(&self, link: &LinkedAccount) {
         self.kept().tokens.remove(&link.id);
+    }
+
+    /// Drop every secret kept (the zOS session and all tokens), so each
+    /// is read again: after the keyring was unlocked, what read as
+    /// signed out may be there now. A read already running when this is
+    /// called does not put back what it found.
+    pub fn forget_kept(&self) {
+        let mut kept = self.kept();
+        kept.zos = None;
+        kept.zos_generation += 1;
+        kept.tokens.clear();
     }
 
     /// Replace the tokens for `link`, whose expiry in the index becomes

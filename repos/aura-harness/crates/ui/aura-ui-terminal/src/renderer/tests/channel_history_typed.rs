@@ -109,6 +109,7 @@ fn click_text(app: &mut crate::App, text: &str) {
     let x = char_column(&rows[y], text);
     let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
 }
 
 #[test]

@@ -3,33 +3,12 @@
 //! selection dragged past the top or bottom of a panel's rows scrolls
 //! them under it, in every panel whose rows overflow.
 
-use super::wheel_every_list::{app, draw, fill_records, fill_side, List};
+use super::right_panels::right_panels;
+use super::wheel_every_list::{app, draw, fill_side};
 use super::*;
-use crate::app::{RecordsTab, SidePanelTab};
+use crate::app::SidePanelTab;
 use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::layout::Position;
-
-/// Every list of the side panel, with and without a channel open, and of
-/// the Record panel, filled with more rows than fit.
-fn right_panels() -> Vec<(App, List)> {
-    let dir = tempfile::tempdir().unwrap();
-    let mut lists = Vec::new();
-    for channel in [false, true] {
-        let icon = SidePanelTab::icon_tab(channel);
-        for &tab in SidePanelTab::tabs(channel).iter().chain(icon.as_ref()) {
-            let (mut app, _rx) = app(channel);
-            let mut list = fill_side(&mut app, tab, dir.path());
-            list.name = format!("{} (channel open: {channel})", list.name);
-            lists.push((app, list));
-        }
-    }
-    for tab in RecordsTab::ALL {
-        let (mut app, _rx) = app(false);
-        let list = fill_records(&mut app, tab);
-        lists.push((app, list));
-    }
-    lists
-}
 
 fn at(app: &mut App, kind: MouseEventKind, (column, row): (u16, u16)) {
     app.handle_mouse(mouse(kind, column, row));

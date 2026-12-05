@@ -26,6 +26,7 @@ fn click(app: &mut crate::App, column: usize, row: usize) {
     use crossterm::event::{MouseButton, MouseEventKind};
     let at = (u16::try_from(column).unwrap(), u16::try_from(row).unwrap());
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
 }
 
 #[test]

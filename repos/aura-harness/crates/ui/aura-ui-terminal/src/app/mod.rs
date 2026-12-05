@@ -77,6 +77,8 @@ mod pending;
 mod plan_bar;
 mod plan_card;
 mod plan_doc;
+mod plan_review;
+pub(crate) use plan_review::ReviewAction;
 pub mod plans;
 mod pointer_look;
 mod policies;
@@ -198,7 +200,7 @@ pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
 pub(crate) use context_menu::{ContextMenu, MenuTarget, SubmenuEntry};
 pub use context_menu::{WorkspaceMove, WorkspaceTarget};
-pub use context_panel::{ContextIndicator, ContextShare};
+pub use context_panel::ContextIndicator;
 pub use detail::DetailView;
 use detail_state::DetailState;
 pub(crate) use dropdown::approval_label;
@@ -422,12 +424,16 @@ pub struct App {
     /// The context ring at the right end of the footer, when a front end
     /// draws it itself
     context_indicator: Option<context_panel::ContextIndicator>,
+    /// The card of what fills the context, above the ring
+    context_card: context_panel::ContextCard,
     /// The queued-messages panel above the input
     pub(super) queue_panel: queue_panel::QueuePanel,
     /// The benchmark progress panel above the input
     pub(super) bench_panel: bench_progress::BenchPanel,
     /// The plan bar under the Chat body
     pub(super) plan_bar: plan_bar::PlanBar,
+    /// Plans waiting for the user's review, by channel
+    pub(super) plan_reviews: plan_review::PlanReviews,
     /// The to-do drawer under the Chat body
     pub(super) todo_drawer: todo_drawer::TodoDrawer,
     /// The panel below the Record panel: its tab, scope, processes and

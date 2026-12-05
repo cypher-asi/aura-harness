@@ -137,6 +137,7 @@ fn the_rows_under_the_notice_take_no_hover_press_or_menu() {
     assert!(!app.panel_menu(85, 16), "so does a right click");
 
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), 85, 12));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), 85, 12));
     assert_eq!(
         app.sandbox.selected(),
         1,
