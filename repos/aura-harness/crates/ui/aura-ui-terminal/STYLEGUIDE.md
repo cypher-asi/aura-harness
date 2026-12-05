@@ -337,6 +337,47 @@ above it runs the full height of the column.
   or two at every font size, and the icon inside it is drawn exactly
   square at the small icon's size (RUS287).
 
+### Profile › Plans and Settings › Models
+
+Profile's Plans area lists each linked plan under a heading of its own,
+the provider and tier (`CLAUDE MAX 20X`, with `· email` after it when
+two plans would read the same), as the page's ordinary rows:
+
+```text
+   CLAUDE MAX 20X
+   Provider  Claude
+   Plan      Max 20x
+   Email     ada@x.com
+   Token     ••••abcd
+   Linked    2025-06-15 15:06 UTC
+●  Status    active
+   LINK A PLAN
+   Claude      add another account
+   ChatGPT     sign in
+   OpenRouter  add a key
+   MODELS
+   Model defaults  in Settings › Models
+```
+
+- **Token**: only `••••` and the token's last four characters, ever. The
+  UI is never sent more, so there is nothing to reveal.
+- **Unknown**: a detail the plan doesn't carry (one linked before it was
+  kept) reads `unknown` in `muted`, never a guess.
+- **Status**: `active` with the accent dot; `plan usage not enabled for
+  this app` or `sign in again: <reason>` with the error dot. A plan that
+  needs a new sign-in is a row that starts it.
+- **Link a plan**: one row per provider, each running what `/login
+  <provider>` does (Home comes to the front for the sign-in). Claude and
+  ChatGPT take several accounts (`add another account`); OpenRouter
+  keeps one key (`replace the key`). A plan linked this way shows on the
+  page as soon as the session sends the plans again.
+- Settings › Account shows the same plan and link rows under the zOS
+  sign-in, so the two pages never disagree.
+
+The model defaults live in Settings › Models only: Model (opens the
+model selector), Gate's next route while Gate picks (`muted`), Thinking
+and Plan fallback. Profile keeps just the row that opens that area.
+
 ### Panel Headers
 
 Every panel has its own header bar above its body: a bordered frame of

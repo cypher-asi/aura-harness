@@ -35,6 +35,7 @@ fn bench_by_difficulty_app() -> crate::App {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
@@ -143,6 +144,7 @@ fn model_selector_app(count: usize) -> crate::App {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });

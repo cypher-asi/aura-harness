@@ -870,6 +870,16 @@ and take clicks on their own columns. The dock (`renderer/shell/dock.rs`)
 draws each icon as `Button::square`. Home has no page of its own: its
 panels are under the other sections.
 
+Profile › Plans (RUS419) lists each linked plan as a `ListHeading` (its
+provider and tier) over plain page rows: provider, plan, email, the
+token masked to `••••` and its last four characters, the link date, and
+the status with the shared `StatusDot` (accent when active, error when
+it needs a sign-in). A detail the plan lacks reads `unknown` in `muted`.
+Under them, LINK A PLAN has a row per provider that runs `/login
+<provider>`. Settings › Account reuses the same rows. The model
+defaults (model, Gate's route, thinking, plan fallback) are only in
+Settings › Models; Profile links there.
+
 ### Menus and dialogs
 
 - `renderer/modals/` (`approval.rs`, `channel_form.rs`, `context.rs`,

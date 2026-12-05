@@ -89,6 +89,10 @@ pub struct AuthSummary {
     /// The usable accounts of the plans that may have several (Claude
     /// and ChatGPT), in link order.
     pub accounts: Vec<PlanAccount>,
+    /// Every link of the active identity, usable or not, in link order,
+    /// for the pages that show each plan's details. Holds no token: only
+    /// its non-secret [`LinkedAccount::token_tail`].
+    pub links: Vec<LinkedAccount>,
 }
 
 impl AuthSummary {
@@ -277,12 +281,9 @@ impl AuthManager {
     #[must_use]
     pub fn summary(&self) -> AuthSummary {
         let identity = self.identity();
-        let usable: Vec<LinkedAccount> = self
-            .vault
-            .links_for(&identity.owner())
-            .into_iter()
-            .filter(LinkedAccount::usable)
-            .collect();
+        let links = self.vault.links_for(&identity.owner());
+        let usable: Vec<LinkedAccount> =
+            links.iter().filter(|link| link.usable()).cloned().collect();
         let mut subscriptions: Vec<ProviderKind> = Vec::new();
         for link in &usable {
             if !subscriptions.contains(&link.provider) {
@@ -308,6 +309,7 @@ impl AuthManager {
             subscriptions,
             plan_names,
             accounts,
+            links,
         }
     }
 }
