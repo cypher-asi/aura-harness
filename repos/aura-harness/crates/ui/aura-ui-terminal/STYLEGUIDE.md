@@ -1165,26 +1165,25 @@ under a fold arrow, then the timeline, newest first.
   not posted: the first message replaces it, and a member's own chat
   never shows it.
 - **Message rows**: each group of messages from one author opens with
-  a header row: an avatar box in the gutter left of the text column, 4
-  columns by 2 rows in `faint` border glyphs, empty for now, then the
+  a header row: an avatar in the gutter left of the text column, 4
+  columns by 2 rows, then the
   author's name in `text` and the time in `secondary` (`12:58 PM`,
   dated another day). The messages sit under the name at its left
   edge. Every author gets the row: the user (by the signed-in name, or
   `You`), the agent or coordinator, and any member's post. A group runs
   on while the author stays the same with no quiet over 10 minutes;
   notices never head or break one (**Message row** in
-  `docs/design-system.md`). The box is to hold the member's **rule
-  trace** once it is built: the pooled 4 by 4 grid as `▀` half blocks,
-  the upper pixel the foreground and the lower the background, in the
-  chat's grays (`docs/generative-avatars.md`). Until then it stays
-  empty.
+  `docs/design-system.md`). The avatar is the member's **rule trace**:
+  the pooled 4 by 4 grid as `▀` half blocks, the upper pixel the
+  foreground and the lower the background, in the chat's grays
+  (`docs/generative-avatars.md`).
 
 ```text
-│  ╭──╮  You 12:58 PM                                │
-│  ╰──╯  where are we?                               │
+│  ▀▀▀▀  You 12:58 PM                                │
+│  ▀▀▀▀  where are we?                               │
 │                                                    │
-│  ╭──╮  COO2 12:58 PM                               │
-│  ╰──╯  Halfway through the release.                │
+│  ▀▀▀▀  COO2 12:58 PM                               │
+│  ▀▀▀▀  Halfway through the release.                │
 ```
 
 - **User messages**: `foreground` text under the user's header, with
@@ -1701,9 +1700,9 @@ chat's column as the grid lays it out (`HostedChat::text`): the same
 side padding, width limit and centering, so its lines wrap where the
 grid's do: in pixels, the column's left edge is its first cell's
 (column times the cell width) and its right edge its last cell's. A
-group's avatar sits in the gutter left of the column, an empty square
-with a rounded `faint` border two prose lines on a side, beside its
-header; a code box spans the column with its text and
+group's avatar sits in the gutter left of the column, the author's
+rule trace in a rounded `faint` border two prose lines on a side,
+beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
 first cell, as the grid's. It keeps the **Flush ends** rule above in
 pixels: scrolled to the top its first block's top is the body's top, and
