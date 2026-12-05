@@ -305,6 +305,21 @@ large batches may be:
   allowlist as batch 4), the tab strip's swipe and slide as kit `Tabs`,
   and the dividers on `Drag`.
 
+Batch 4a landed (q1190). Batch 5, primitives, is split too:
+
+- **5a, the single-line field's columns**: RUS472's `line_view`
+  (`floor_boundary`, `window`, `point_at` and their tests) moved into
+  the text input as `zui_kit::text_input::line`, unchanged but for one
+  thing: how many columns a character takes is the backend's to say
+  (`CharWidth`), since zui takes no crate but the standard library.
+  `aura_ui_widgets::components::line_view` is now a thin adapter that
+  measures with `unicode-width` and keeps the spans in the aura theme,
+  so every field (search rows, a heading renamed in place, the channel
+  form) and its click-to-character tests are as before.
+- **5b, left**: Button, IconView, CopyButton, StatusDot, RowBadge,
+  Progress, RelativeTime, DropMark, SearchField and Status rendered
+  through zui into cells, and the button marks replaced by hit regions.
+
 ## 8. Decisions
 
 These were open; each is the conventional choice, and can be changed.
@@ -356,3 +371,7 @@ These were open; each is the conventional choice, and can be changed.
   panel's info in the colour of what it counts. Every design colour
   still comes from the theme; a tint is to colour what a placed
   rectangle is to size.
+- **A character's width is the backend's.** The text input's column
+  logic takes a `fn(char) -> usize`, so a terminal measures East Asian
+  wide characters as two cells with its own tables while zui stays on
+  the standard library.
