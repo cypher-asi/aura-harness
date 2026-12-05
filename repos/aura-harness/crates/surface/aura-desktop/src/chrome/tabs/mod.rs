@@ -8,8 +8,6 @@
 //! content gray, and the accent border where the terminal UI's swipe
 //! has it ([`AccentSpan`]), stroke by stroke to the pixel.
 
-mod draw;
-
 use super::layout::Row;
 use crate::geom::{Point, Rectangle, Size};
 use aura_ui_terminal::animation::AccentSpan;
@@ -152,6 +150,12 @@ impl TabStrip {
         self.boxes()
             .find(|&(_, boxed)| boxed == tab)
             .map(|(rect, _)| rect)
+    }
+
+    /// The share of `tab`'s box, from its left edge, the accent covers.
+    pub(super) fn accent_share(&self, tab: PaneTab) -> Option<(f32, f32)> {
+        let index = self.index(tab)?;
+        self.accent.and_then(|accent| accent.cover(index))
     }
 
     /// `tab`'s place in the accent's tab-index space.

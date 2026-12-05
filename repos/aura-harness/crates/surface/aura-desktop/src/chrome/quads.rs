@@ -1,16 +1,18 @@
-//! The title bars as quads.
+//! The title bars painted through zui: each bar's node tree
+//! ([`super::view`]) in the window theme, an agent's header bar on its
+//! accent fill in the theme of the palette on the accent
+//! ([`accent_palette`]). The quads are kept and painted again only when
+//! the bars, the pointer, the grid's top or the atlas changed.
 
-use super::{BarLayout, Boxed, Chrome, Hit, Info, PLAN};
-use crate::geom::{rgba, Color, Point, Rectangle, Size};
+use super::{Chrome, Hit, Model};
+use crate::geom::Size;
 use crate::grid::Palette;
-use crate::scene::{fill, fill_round, Layers, Quad};
-use crate::shapes::icon::{boxed_size, icon_in, line_width};
+use crate::scene::Layers;
+use crate::shapes::icon::line_width;
 use crate::shapes::light_stroke;
-use crate::tab_bar::{label_size, unit};
-use crate::text::{Align, Face, Label, Shaping, TextSystem, LABEL_LINE_EM};
-use crate::zui_paint::glyphs::{cross, outline};
-use aura_ui::design::ICON_BUTTON_RADIUS;
-use aura_ui_terminal::{Icon, SideScope, TitleStyle};
+use crate::tab_bar::unit;
+use crate::text::TextSystem;
+use zui::{Node, Rect};
 
 /// How far toward the ink a label at rest on the accent goes: dark, a
 /// step back from the shown tab's.
@@ -24,7 +26,7 @@ const FAINT_ON_ACCENT: f32 = 0.4;
 /// it.
 const HOVER_ON_ACCENT: f32 = 0.25;
 
-/// What every section of the bars is drawn with.
+/// What every section of the bars is laid out with.
 pub(super) struct Pen {
     pub palette: Palette,
     /// Stroke thickness, and the tabs' accent border's
@@ -38,7 +40,6 @@ pub(super) struct Pen {
     pub cell: Size,
     /// The panels' border strokes' width
     pub border: f32,
-    pub plain: Label<'static>,
 }
 
 impl Pen {
@@ -69,12 +70,30 @@ pub(super) fn accent_palette(palette: &Palette) -> Palette {
     }
 }
 
+/// A painting of the bars.
+pub(super) struct Painted {
+    model: Model,
+    hover: Option<Hit>,
+    top: f32,
+    /// The atlas's generation its glyphs are in
+    generation: u64,
+    layers: Layers,
+}
+
+/// What a bar's nodes are laid out in: the whole window.
+const AREA: Rect = Rect::new(0.0, 0.0, 1.0e6, 1.0e6);
+
+/// Paint `node` into `out` in the theme of `pen`'s palette.
+fn draw(node: &Node, pen: &Pen, model: &Model, text: &mut TextSystem, out: &mut Layers) {
+    let look = (&pen.palette, &model.metrics);
+    crate::zui_paint::draw(node, AREA, look, text, out);
+}
+
 impl Chrome {
-    /// What the bars are drawn with, the grid starting `top` pixels down
-    /// the window; `None` before there is a model.
+    /// What the bars are laid out with, the grid starting `top` pixels
+    /// down the window; `None` before there is a model.
     pub(super) fn pen(&self, top: f32) -> Option<Pen> {
         let model = self.model.as_ref()?;
-        let size = label_size(&model.metrics);
         Some(Pen {
             cell: model.metrics.cell,
             border: light_stroke(model.metrics.cell.width),
@@ -82,278 +101,166 @@ impl Chrome {
             line: line_width(&model.metrics),
             unit: unit(&model.metrics),
             top,
-            plain: Label {
-                text: "",
-                face: Face::mono(false),
-                size,
-                line_height: size * LABEL_LINE_EM,
-                shaping: Shaping::Advanced,
-                align: Align::Center,
-                middle: true,
-                color: [0; 4],
-                on_row: false,
-            },
         })
     }
 
-    /// The bars' quads, the grid starting `top` pixels down the
-    /// window.
+    /// The bars' quads, the grid starting `top` pixels down the window,
+    /// added to `out`.
     pub fn quads(&self, text: &mut TextSystem, out: &mut Layers, top: f32) {
-        let Some(base) = self.pen(top) else {
+        let (Some(model), Some(base)) = (&self.model, self.pen(top)) else {
             return;
         };
-        let on_accent = base.on_accent();
-        for bar in &self.layout.bars {
-            let pen = if bar.header {
-                header_fill(&base, bar.rect, &mut out.under);
-                &on_accent
-            } else {
-                &base
-            };
-            if let Some(title) = &bar.title {
-                title_quads(pen, title, text, out);
-            }
-            let hover = match self.hover {
-                Some(Hit::Tab(tab)) => Some(tab),
-                _ => None,
-            };
-            bar.tabs.quads(pen, hover, text, out);
-            if let Some(info) = &bar.info {
-                let color = if bar.header {
-                    pen.palette.on_accent
+        let generation = text.atlas().generation();
+        let mut painted = self.painted.borrow_mut();
+        let fresh = painted.as_ref().is_some_and(|painted| {
+            painted.generation == generation
+                && painted.hover == self.hover
+                && painted.top.to_bits() == top.to_bits()
+                && painted.model == *model
+        });
+        if !fresh {
+            let mut layers = Layers::default();
+            let on_accent = base.on_accent();
+            for bar in &self.layout.bars {
+                let pen = if bar.header {
+                    draw(
+                        &super::view::header_fill(bar, &base),
+                        &base,
+                        model,
+                        text,
+                        &mut layers,
+                    );
+                    &on_accent
                 } else {
-                    info.color
+                    &base
                 };
-                info_quads(pen, (info, color), text, out);
+                let node = super::view::bar(bar, pen, self.hover);
+                draw(&node, pen, model, text, &mut layers);
             }
-            if let Some(rect) = bar.close {
-                self.close_quads(pen, bar, rect, text, out);
-            }
-            if let Some(scope) = bar.scope {
-                self.scope_quads(pen, bar, scope, text, out);
-            }
-            if let Some(expand) = bar.expand {
-                self.expand_quads(pen, bar, expand, (text, out));
-            }
-            if let Some(plan) = bar.plan {
-                self.plan_quads(pen, bar, plan, (text, out));
-            }
+            *painted = Some(Painted {
+                model: model.clone(),
+                hover: self.hover,
+                top,
+                generation: text.atlas().generation(),
+                layers,
+            });
+        }
+        if let Some(painted) = painted.as_ref() {
+            out.under.extend_from_slice(&painted.layers.under);
+            out.over.extend_from_slice(&painted.layers.over);
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) use adapters::*;
+
+/// Pieces of the bars painted alone, for tests that look at one.
+#[cfg(test)]
+mod adapters {
+    use super::*;
+    use crate::geom::Rectangle;
+    use crate::scene::Quad;
+    use aura_ui_terminal::{PaneTab, TitleStyle};
+    use zui::paint::Item;
+
+    /// The colour of the first text `node` paints with `pen`, and its
+    /// quads under the text.
+    fn painted(node: &Node, pen: &Pen, metrics: &crate::grid::Metrics) -> (Vec<Quad>, [u8; 4]) {
+        crate::text::with(|text| {
+            let mut layers = Layers::default();
+            let frame =
+                crate::zui_paint::draw(node, AREA, (&pen.palette, metrics), text, &mut layers);
+            let ink = frame.list.items.iter().find_map(|item| match item {
+                Item::Text { color, .. } | Item::Icon { color, .. } => Some(color.to_array()),
+                _ => None,
+            });
+            (layers.under, ink.unwrap_or_default())
+        })
+    }
+
+    impl super::super::tabs::TabStrip {
+        /// `tab`'s box at `rect` as drawn, `hover` under the pointer,
+        /// added to `out`; the ink of its label.
+        pub(in crate::chrome) fn tab_box(
+            &self,
+            out: &mut Vec<Quad>,
+            rect: Rectangle,
+            (tab, hover): (PaneTab, Option<PaneTab>),
+            pen: &Pen,
+        ) -> [u8; 4] {
+            let label = super::super::tabs::Labelled {
+                rect: Rectangle {
+                    y: rect.y - pen.top,
+                    ..rect
+                },
+                text: "TAB".to_string(),
+                tab,
+            };
+            let nodes = super::super::view::tab_nodes(self, &label, hover, pen);
+            let metrics = crate::grid::Metrics::new(14.0);
+            let (quads, ink) = painted(&Node::stack().children(nodes), pen, &metrics);
+            out.extend(quads);
+            ink
         }
     }
 
-    /// The close box and its cross.
-    fn close_quads(
-        &self,
-        pen: &Pen,
-        bar: &BarLayout,
-        mut rect: Rectangle,
-        text: &mut TextSystem,
-        out: &mut Layers,
-    ) {
-        rect.y += pen.top;
-        let over = self.hover == Some(Hit::Close(bar.pane));
-        let ink = icon_box(&mut out.under, rect, (false, over), &pen.palette);
-        let arm = (pen.unit * 0.55).round();
-        let middle = Point::new(rect.center_x(), rect.center_y());
-        cross(text, out, middle, (arm, pen.line), ink);
+    /// An icon button's box at `rect`, `(on, over)`, as drawn with an
+    /// icon in it, added to `out`; the ink of the icon.
+    pub fn icon_box(
+        out: &mut Vec<Quad>,
+        rect: Rectangle,
+        lit: (bool, bool),
+        palette: &Palette,
+    ) -> [u8; 4] {
+        let pen = pen_of(palette, 1.0);
+        let nodes = super::super::view::icon_box(rect, lit, ("add", Rect::default()), &pen);
+        let metrics = crate::grid::Metrics::new(14.0);
+        let (quads, ink) = painted(&Node::stack().children(nodes), &pen, &metrics);
+        out.extend(quads);
+        ink
     }
 
-    /// The `*` box and its label.
-    fn scope_quads(
-        &self,
-        pen: &Pen,
-        bar: &BarLayout,
-        scope: (Rectangle, bool),
-        text: &mut TextSystem,
-        out: &mut Layers,
-    ) {
-        let (mut rect, on) = scope;
-        rect.y += pen.top;
-        let lit = (on, self.hover == Some(Hit::Scope(bar.pane)));
-        let ink = icon_box(&mut out.under, rect, lit, &pen.palette);
-        let label = Label {
-            text: SideScope::BUTTON,
-            color: rgba(ink),
-            ..pen.plain
-        };
-        text.write(
-            &mut out.over,
-            &label,
-            Point::new(rect.center_x(), rect.center_y()),
-        );
+    fn pen_of(palette: &Palette, line: f32) -> Pen {
+        Pen {
+            palette: *palette,
+            line,
+            unit: 8.0,
+            top: 0.0,
+            cell: Size::new(8.0, 17.0),
+            border: 1.0,
+        }
     }
 
-    /// The PLAN box and its label, lit like the `*` box under the
-    /// pointer.
-    fn plan_quads(
-        &self,
-        pen: &Pen,
-        bar: &BarLayout,
-        mut rect: Rectangle,
-        (text, out): (&mut TextSystem, &mut Layers),
-    ) {
-        rect.y += pen.top;
-        let over = self.hover == Some(Hit::Plan(bar.pane));
-        let ink = tab_box(&mut out.under, rect, (false, over), &pen.palette, pen.line);
-        let label = Label {
-            text: PLAN,
-            color: rgba(ink),
-            ..pen.plain
-        };
-        text.write(
-            &mut out.over,
-            &label,
-            Point::new(rect.center_x(), rect.center_y()),
-        );
-    }
-
-    /// The expand box and its icon: Maximize, or Restore while expanded.
-    fn expand_quads(
-        &self,
-        pen: &Pen,
-        bar: &BarLayout,
-        expand: (Rectangle, bool),
-        (text, out): (&mut TextSystem, &mut Layers),
-    ) {
-        let (mut rect, expanded) = expand;
-        rect.y += pen.top;
-        let over = self.hover == Some(Hit::Expand(bar.pane));
-        let ink = icon_box(&mut out.under, rect, (false, over), &pen.palette);
-        let icon = if expanded {
-            Icon::Restore
-        } else {
-            Icon::Maximize
-        };
-        let size = boxed_size(rect, pen.line);
-        icon_in(
-            &mut out.under,
-            text.atlas_mut(),
-            icon,
+    /// A title's box at `rect` in `style` as drawn, added to `out`; the
+    /// ink of the title.
+    pub fn title_box_quads(
+        out: &mut Vec<Quad>,
+        rect: Rectangle,
+        style: TitleStyle,
+        (palette, line): (&Palette, f32),
+    ) -> [u8; 4] {
+        let pen = pen_of(palette, line);
+        let title = super::super::Boxed {
             rect,
-            size,
-            rgba(ink),
-        );
+            text: "TITLE".to_string(),
+            style,
+        };
+        let bar = super::super::BarLayout {
+            pane: aura_ui_terminal::Pane::Chat,
+            rect,
+            header: false,
+            title: Some(title),
+            tabs: super::super::tabs::TabStrip::default(),
+            info: None,
+            close: None,
+            expand: None,
+            scope: None,
+            plan: None,
+        };
+        let metrics = crate::grid::Metrics::new(14.0);
+        let (quads, ink) = painted(&super::super::view::bar(&bar, &pen, None), &pen, &metrics);
+        out.extend(quads);
+        ink
     }
-}
-
-/// An agent's header bar, `rect` inside its frame, filled with the
-/// accent out to the outer edges of the frame's top and side strokes and
-/// down to the body's top rule, which stays as the line under it. The
-/// edges are worked out as the grid places a border's stroke
-/// (`shapes::center`), so the fill meets them to the pixel.
-fn header_fill(pen: &Pen, rect: Rectangle, out: &mut Vec<Quad>) {
-    let (cell, t) = (pen.cell, pen.border);
-    let left = stroke_edge(rect.x, cell.width, t);
-    let right = stroke_edge(rect.x + rect.width, cell.width, t) + t;
-    let top = stroke_edge(rect.y + pen.top, cell.height, t);
-    let bottom = stroke_edge(rect.y + rect.height + pen.top, cell.height, t);
-    fill(
-        out,
-        left,
-        top,
-        right - left,
-        bottom - top,
-        pen.palette.accent,
-    );
-}
-
-/// The first pixel of a stroke `t` wide drawn across the middle of the
-/// cell `size` long whose middle is at `middle`: the cell starts on a
-/// whole pixel, the stroke on the whole pixel nearest its middle.
-fn stroke_edge(middle: f32, size: f32, t: f32) -> f32 {
-    let start = (middle - size / 2.0).round();
-    (start + size / 2.0 - t / 2.0).round()
-}
-
-/// A title, in its faint box or as an agent's header.
-fn title_quads(pen: &Pen, title: &Boxed, text: &mut TextSystem, out: &mut Layers) {
-    let mut rect = title.rect;
-    rect.y += pen.top;
-    let ink = title_box_quads(&mut out.under, rect, title.style, (&pen.palette, pen.line));
-    let label = Label {
-        text: &title.text,
-        color: rgba(ink),
-        ..pen.plain
-    };
-    let middle = Point::new(rect.center_x(), rect.center_y());
-    text.write(&mut out.over, &label, middle);
-}
-
-/// A title's box at `rect`: outlined faintly, the title in the content
-/// gray; or, for an agent's header, no box at all, as the whole bar is
-/// on the accent ([`header_fill`]), the name in the palette's
-/// `on_accent`. Gives the ink of the title.
-pub(super) fn title_box_quads(
-    out: &mut Vec<Quad>,
-    rect: Rectangle,
-    style: TitleStyle,
-    (palette, line): (&Palette, f32),
-) -> Color {
-    match style {
-        TitleStyle::Boxed => {
-            outline(out, rect, palette.faint, line);
-            palette.text
-        }
-        TitleStyle::AgentHeader => palette.on_accent,
-    }
-}
-
-/// The panel's info in `color`, right-aligned at the bar's end.
-fn info_quads(pen: &Pen, (info, color): (&Info, Color), text: &mut TextSystem, out: &mut Layers) {
-    let end = Point::new(info.end.x, info.end.y + pen.top);
-    let label = Label {
-        text: &info.text,
-        align: Align::Right,
-        color: rgba(color),
-        ..pen.plain
-    };
-    text.write(&mut out.over, &label, end);
-}
-
-/// An icon button's box in a bar, the design system's square with no
-/// border and corners rounded to [`ICON_BUTTON_RADIUS`], as the window's
-/// title bar draws its boxes: the close, expand
-/// and `*` boxes and the icon tabs. Filled while the pointer is over it
-/// unless it is `on` (the tab shown, the `*` box switched on). Gives the
-/// ink of what is drawn in it: the accent while on, the content gray
-/// under the pointer, muted at rest. The labelled tabs are drawn by
-/// `tabs::TabStrip`.
-pub(super) fn icon_box(
-    out: &mut Vec<Quad>,
-    rect: Rectangle,
-    (on, over): (bool, bool),
-    palette: &Palette,
-) -> Color {
-    if on {
-        return palette.accent;
-    }
-    if over {
-        let (x, y, w, h) = (rect.x, rect.y, rect.width, rect.height);
-        fill_round(out, x, y, w, h, palette.hover, ICON_BUTTON_RADIUS);
-        return palette.fg;
-    }
-    palette.muted
-}
-
-/// A labelled box lit like a tab, the PLAN box: outlined in the accent
-/// while `shown`, with the label in the content gray; shaded under the
-/// pointer; otherwise outlined faintly with a muted label. Gives the ink
-/// of what is drawn in it. The tabs themselves are drawn by
-/// `tabs::TabStrip`, the icon boxes by [`icon_box`].
-pub(super) fn tab_box(
-    out: &mut Vec<Quad>,
-    rect: Rectangle,
-    (shown, over): (bool, bool),
-    palette: &Palette,
-    line: f32,
-) -> Color {
-    if shown {
-        outline(out, rect, palette.accent, line);
-        return palette.text;
-    }
-    if over {
-        fill(out, rect.x, rect.y, rect.width, rect.height, palette.hover);
-    }
-    outline(out, rect, palette.faint, line);
-    palette.muted
 }
