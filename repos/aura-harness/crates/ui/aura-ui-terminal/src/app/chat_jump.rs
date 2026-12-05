@@ -132,7 +132,6 @@ impl App {
             block: key,
             started: Instant::now(),
         });
-        self.drop_sent_hold();
     }
 
     /// The block flashing after a jump, while it is.

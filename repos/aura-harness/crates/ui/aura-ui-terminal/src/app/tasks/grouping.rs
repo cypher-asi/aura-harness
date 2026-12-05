@@ -211,10 +211,10 @@ impl TaskList {
         let mut seen = HashSet::new();
         let mut day = None;
         for section in self.sections(&self.plan_order(), tops, &placed.children) {
-            let body = self.group_body(section.group, &section.tops, lookups, &mut seen);
+            let rows_under = self.group_body(section.group, &section.tops, lookups, &mut seen);
             let open = match section.group.and_then(|plan| self.plans.get(plan)) {
-                Some(plan) => self.is_plan_open(plan, body.has_open_task),
-                None if body.rows.is_empty() => continue,
+                Some(plan) => self.is_plan_open(plan),
+                None if rows_under.is_empty() => continue,
                 None => self.is_no_plan_open(section.day),
             };
             let day_open = self.is_day_open(section.day);
@@ -234,7 +234,7 @@ impl TaskList {
                 open,
             });
             if open {
-                rows.extend(body.rows);
+                rows.extend(rows_under);
             }
         }
         rows

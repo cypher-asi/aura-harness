@@ -1,8 +1,8 @@
 //! The native chat rides on the to-do drawer under it: as the drawer
 //! opens or closes, the chat's bottom edge stays on the drawer's top
 //! border, frame by frame on the one fold motion. A chat at its end
-//! keeps its newest message right on the border the whole way and is
-//! still at its end after; one scrolled up starts exactly where it was
+//! keeps its newest message the runway over the border the whole way,
+//! the runway half the body as drawn, and is still at its end after; one scrolled up starts exactly where it was
 //! and is never drawn over the drawer. Each check reads the painted
 //! frame: the border's stroke as the scene has it, the chat as its
 //! painter last drew it.
@@ -22,7 +22,8 @@ struct Sample {
     border: i32,
     /// The bottom of the newest block, when it shows
     end: Option<f32>,
-    /// The chat's bottom edge, as painted
+    /// The chat's top and bottom edges, as painted
+    top: f32,
     bottom: f32,
     /// Whether a pixel under the border's stroke is the chat's
     over_drawer: bool,
@@ -63,6 +64,7 @@ fn sample(stage: &Stage) -> Sample {
     Sample {
         border,
         end: chat.bottom_of(newest(stage)),
+        top: chat.body().0,
         bottom: chat.body().1,
         over_drawer: chat.covers(under),
     }
@@ -124,17 +126,17 @@ fn a_chat_at_its_end_rides_on_the_drawer_closing_and_opening() {
             .map(|(s, ())| s)
             .collect();
         assert_border_moves(&seen, round);
-        // The newest block keeps the chat's end gap over the border.
-        let row = stage.shell.metrics.cell.height;
+        // The newest block keeps the chat's runway over the border.
         for (k, sample) in seen.iter().enumerate() {
             let label = format!("{round} sample {k}");
             assert_on_the_border(sample, &label);
             let end = sample.end.expect("the newest block shows");
+            let runway = (sample.bottom - sample.top) / 2.0;
             #[allow(clippy::cast_precision_loss)]
-            let off = end + row - sample.border as f32;
+            let off = end + runway - sample.border as f32;
             assert!(
                 off.abs() <= 1.0,
-                "{label}: the newest block {off} px off a gap over the border"
+                "{label}: the newest block {off} px off the runway over the border"
             );
         }
         assert!(view(&stage).following, "{round}: still at the end");

@@ -158,6 +158,26 @@ impl TaskList {
         }
     }
 
+    /// Open every plan listed now, as the user would one by one, for
+    /// tests about what sits under a plan.
+    #[cfg(test)]
+    pub(crate) fn open_every_plan(&mut self) {
+        for plan in &self.plans {
+            self.plan_folds.insert(plan.path.clone(), true);
+        }
+        let keep = self.selected_key();
+        self.rebuild(keep);
+    }
+
+    /// Open the plan at `path`, as the user would, for tests about what
+    /// sits under it.
+    #[cfg(test)]
+    pub(crate) fn open_plan(&mut self, path: &str) {
+        self.plan_folds.insert(path.to_string(), true);
+        let keep = self.selected_key();
+        self.rebuild(keep);
+    }
+
     /// Keep `row` open (`true`) or folded, returning what it shows.
     fn set_open(&mut self, row: TaskRow, open: bool) -> Option<RowKey> {
         let plan_path = |plan: usize| self.plans.get(plan).map(|plan| plan.path.clone());
@@ -220,15 +240,10 @@ impl TaskList {
                 .unwrap_or(!task.state.is_closed())
     }
 
-    /// Whether plan `plan` is open: as the user left it, else when it is
-    /// being worked on, has todos left or `has_open_task` in its group.
-    pub(super) fn is_plan_open(&self, plan: &PlanView, has_open_task: bool) -> bool {
-        self.reveal
-            || self
-                .plan_folds
-                .get(&plan.path)
-                .copied()
-                .unwrap_or_else(|| self.is_current(plan) || plan.has_open_todos() || has_open_task)
+    /// Whether plan `plan` is open: as the user left it, else folded, so
+    /// every plan, new ones too, starts as a header to open.
+    pub(super) fn is_plan_open(&self, plan: &PlanView) -> bool {
+        self.reveal || self.plan_folds.get(&plan.path).copied().unwrap_or(false)
     }
 
     /// Whether `day`'s groups show: as the user left it, else open.

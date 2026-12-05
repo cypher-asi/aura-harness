@@ -81,6 +81,12 @@ pub struct RowCopied {
     pub button: Line<'static>,
 }
 
+/// The least share of the chat body the runway under its end takes, as a
+/// divisor: a half. Both the grid, in rows, and a front end drawing the
+/// chat, in its pixels, keep it (`app/runway.rs`); a whole body would
+/// leave the view blank at the end.
+pub const RUNWAY_SHARE: usize = 2;
+
 /// Who a block is from, which decides how it is set off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockRole {
@@ -291,15 +297,6 @@ pub struct HostedChat {
     pub anchor: Option<ChatAnchor>,
     /// Whether the chat is at its end, following what comes in
     pub following: bool,
-    /// Whether the view stays where the grid put it, the anchor at its
-    /// top, even when the blocks end above the bottom: a message just
-    /// sent is held at the top with its reply below, or blank rows kept
-    /// for one are still on screen
-    pub held: bool,
-    /// The message just sent, while it heads the view or the chat follows
-    /// its reply: the front end keeps it at the top until the reply runs
-    /// past the bottom in its own pixels, then follows the end
-    pub sent: Option<u64>,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
     /// The block a jump from HISTORY just landed on, while it flashes

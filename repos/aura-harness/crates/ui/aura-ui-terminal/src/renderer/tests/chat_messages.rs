@@ -248,6 +248,9 @@ fn test_chat_reads_like_a_terminal_from_the_left_edge() {
         "The task of extracting tasks from a spec file is not currently defined \
          or available in the current context.",
     ));
+    // From the top: at the end the runway under the reply would take
+    // half of so short a body.
+    app.scroll_chat_to_top();
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 20)).unwrap();
     terminal
         .draw(|frame| super::super::render(frame, &mut app, &test_theme()))
