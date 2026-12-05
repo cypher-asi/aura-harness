@@ -5,8 +5,10 @@
 use super::button::{Button, ButtonContent};
 use super::list_row::TIME_COLUMNS;
 use crate::animation::AURA_WIDTH;
-use crate::design::ButtonSize;
+use crate::design::{link_style, ButtonSize};
 use aura_ui::icon::Icon;
+use ratatui::{style::Style, text::Span};
+use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
 /// Columns of a cloud agent's cloud column: a blank, then its cloud and
@@ -73,13 +75,15 @@ fn agent_row_lead(depth: usize) -> usize {
 /// its code. With no code column both are empty.
 ///
 /// The renderer draws these cells and the hit-testing finds the buttons
-/// from them, so the two cannot drift apart.
+/// and the code from them, so the two cannot drift apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentRowEnd<'a> {
     ago: Option<&'a str>,
     code: Option<&'a str>,
     code_width: usize,
     cloud: bool,
+    /// The pointer is on the code, which underlines it as a link
+    code_underlined: bool,
 }
 
 impl<'a> AgentRowEnd<'a> {
@@ -91,6 +95,7 @@ impl<'a> AgentRowEnd<'a> {
             code: None,
             code_width: 0,
             cloud: false,
+            code_underlined: false,
         }
     }
 
@@ -98,6 +103,16 @@ impl<'a> AgentRowEnd<'a> {
     #[must_use]
     pub const fn with_cloud(self, cloud: bool) -> Self {
         Self { cloud, ..self }
+    }
+
+    /// This end with its code underlined as a link under the pointer,
+    /// when `underlined` ([`Self::code_spans`]).
+    #[must_use]
+    pub const fn with_code_underlined(self, underlined: bool) -> Self {
+        Self {
+            code_underlined: underlined,
+            ..self
+        }
     }
 
     /// The end of an agent row: the time alone. Agent rows have no code
@@ -140,10 +155,9 @@ impl<'a> AgentRowEnd<'a> {
             return Self::time(ago);
         }
         let with_code = Self {
-            ago,
             code,
             code_width,
-            cloud: false,
+            ..Self::time(ago)
         };
         let around = taken + text_width(&with_code.text(has_buttons));
         if width.saturating_sub(around) >= MIN_NAME_BESIDE_CODE {
@@ -192,6 +206,35 @@ impl<'a> AgentRowEnd<'a> {
             return String::new();
         }
         format!("{} ", self.code.unwrap_or_default())
+    }
+
+    /// The columns of the code's own text, without the space after it,
+    /// on a row `width` columns wide: where the pointer opens what the
+    /// code stands for. `None` with no code column or no code.
+    pub fn code_columns(&self, width: usize) -> Option<Range<usize>> {
+        let code = self.code.filter(|code| !code.is_empty())?;
+        if self.code_width == 0 {
+            return None;
+        }
+        let end = width.checked_sub(1)?;
+        let start = end.checked_sub(text_width(code))?;
+        Some(start..end)
+    }
+
+    /// The code cell drawn in `style`: one span at rest, as
+    /// [`Self::code_cell`] reads; while underlined, the code as a link
+    /// under the pointer ([`link_style`]) and the space after it plain.
+    /// Empty with no code column.
+    pub fn code_spans(&self, style: Style) -> Vec<Span<'static>> {
+        let cell = self.code_cell();
+        match self.code.filter(|code| !code.is_empty()) {
+            _ if cell.is_empty() => Vec::new(),
+            Some(code) if self.code_underlined => vec![
+                Span::styled(code.to_owned(), link_style(style, true)),
+                Span::styled(" ", style),
+            ],
+            _ => vec![Span::styled(cell, style)],
+        }
     }
 
     /// The whole text right of the buttons: the code column's padding,
@@ -310,5 +353,53 @@ mod tests {
         }
         assert_eq!(ends(false)[0], "     MQ ");
         assert_eq!(ends(true)[0], "         MQ ");
+    }
+
+    #[test]
+    fn the_code_columns_end_one_column_before_the_rows_edge() {
+        let cases: [(AgentRowEnd<'_>, usize, Option<Range<usize>>); 5] = [
+            (
+                AgentRowEnd::definition(40, (Some("MQ"), 6)),
+                40,
+                Some(37..39),
+            ),
+            (
+                AgentRowEnd::definition(40, (Some("RUS376"), 6)),
+                40,
+                Some(33..39),
+            ),
+            (AgentRowEnd::time(Some("5m")), 40, None),
+            (AgentRowEnd::definition(40, (None, 6)), 40, None),
+            (AgentRowEnd::definition(8, (Some("RUS376"), 6)), 8, None),
+        ];
+        for (end, width, columns) in cases {
+            assert_eq!(end.code_columns(width), columns, "{end:?}");
+            if let Some(columns) = columns {
+                let text = end.text(false);
+                let at = width - text_width(&text);
+                let shown: String = text
+                    .chars()
+                    .skip(columns.start - at)
+                    .take(columns.len())
+                    .collect();
+                assert_eq!(Some(shown.as_str()), end.code, "drawn there");
+            }
+        }
+    }
+
+    #[test]
+    fn an_underlined_code_is_a_link_and_the_space_after_it_is_not() {
+        use ratatui::style::{Color, Modifier};
+        let style = Style::default().fg(Color::Gray);
+        let end = AgentRowEnd::definition(40, (Some("RUS376"), 6));
+        assert_eq!(end.code_spans(style), [Span::styled("RUS376 ", style)]);
+        let lit = end.with_code_underlined(true).code_spans(style);
+        assert_eq!(lit.len(), 2, "{lit:?}");
+        assert_eq!(lit[0].content, "RUS376");
+        assert!(lit[0].style.add_modifier.contains(Modifier::UNDERLINED));
+        assert_eq!(lit[0].style.fg, Some(Color::Gray), "its own color");
+        assert_eq!(lit[1], Span::styled(" ", style));
+        let none = AgentRowEnd::time(None).with_code_underlined(true);
+        assert!(none.code_spans(style).is_empty());
     }
 }

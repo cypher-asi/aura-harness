@@ -1,7 +1,8 @@
-//! The card of a channel member that the pointer on its name in MEMBERS
-//! opens: its task, its todos with their states and how many messages
-//! wait for it, left of the panel, and gone once the pointer leaves the
-//! name or the window, a modal opens or the member leaves the list.
+//! The card of a channel member that the pointer on its code in MEMBERS
+//! opens, underlining the code: its task, its todos with their states and
+//! how many messages wait for it, left of the panel, and gone once the
+//! pointer leaves the code or the window, a modal opens or the member
+//! leaves the list.
 
 use super::*;
 use crate::app::HoverTarget;
@@ -118,12 +119,12 @@ fn open(app: &mut crate::App) -> bool {
 }
 
 #[test]
-fn the_pointer_on_a_members_name_opens_its_card() {
+fn the_pointer_on_a_members_code_opens_its_card() {
     let mut app = app();
     assert!(!open(&mut app), "closed at rest");
-    let name = cell_of(&mut app, "rust-engineer");
-    mouse_at(&mut app, MouseEventKind::Moved, name);
-    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberName(1)));
+    let code = cell_of(&mut app, "RUS433");
+    mouse_at(&mut app, MouseEventKind::Moved, code);
+    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberCode(1)));
     let rows = render_rows(&mut app, WIDTH);
     let screen = rows.join("\n");
     for text in [
@@ -140,16 +141,45 @@ fn the_pointer_on_a_members_name_opens_its_card() {
     }
     // Left of the panel, its top on the member's row.
     let (top, _, right) = card_corners(&rows).expect("the card");
-    assert_eq!(top, usize::from(name.1), "{screen}");
+    assert_eq!(top, usize::from(code.1), "{screen}");
     let side = app.areas.sandbox.unwrap();
     assert!(right < usize::from(side.x), "{screen}");
 }
 
 #[test]
+fn the_code_under_the_pointer_is_underlined_and_its_name_is_not() {
+    let underlined = |buffer: &ratatui::buffer::Buffer, (x, y): (u16, u16)| {
+        buffer[(x, y)].modifier.contains(Modifier::UNDERLINED)
+    };
+    let mut app = app();
+    let code = cell_of(&mut app, "RUS433");
+    let name = cell_of(&mut app, "rust-engineer");
+    let rest = render_buffer(&mut app, WIDTH);
+    assert!(!underlined(&rest, code), "plain at rest");
+
+    mouse_at(&mut app, MouseEventKind::Moved, (code.0 + 3, code.1));
+    let lit = render_buffer(&mut app, WIDTH);
+    for x in code.0..code.0 + 6 {
+        assert!(underlined(&lit, (x, code.1)), "RUS433 at column {x}");
+    }
+    assert!(
+        !underlined(&lit, (code.0 + 6, code.1)),
+        "not the space after it"
+    );
+    assert!(!underlined(&lit, name), "nor the name");
+    let other = cell_of(&mut app, "REV1");
+    assert!(!underlined(&lit, other), "nor another member's code");
+
+    mouse_at(&mut app, MouseEventKind::Moved, name);
+    let off = render_buffer(&mut app, WIDTH);
+    assert!(!underlined(&off, code), "the name leaves it plain");
+}
+
+#[test]
 fn an_idle_member_with_nothing_says_so() {
     let mut app = app();
-    let name = cell_of(&mut app, "reviewer");
-    mouse_at(&mut app, MouseEventKind::Moved, name);
+    let code = cell_of(&mut app, "REV1");
+    mouse_at(&mut app, MouseEventKind::Moved, code);
     let screen = render_rows(&mut app, WIDTH).join("\n");
     for text in ["REV1 reviewer", "No task", "No todos", "Nothing queued"] {
         assert!(screen.contains(text), "no {text:?} in:\n{screen}");
@@ -158,29 +188,29 @@ fn an_idle_member_with_nothing_says_so() {
 }
 
 #[test]
-fn the_card_closes_off_the_name_out_of_the_window_and_under_a_modal() {
+fn the_card_closes_off_the_code_out_of_the_window_and_under_a_modal() {
     let mut app = app();
-    let name = cell_of(&mut app, "rust-engineer");
-    let on_name = |app: &mut crate::App| {
-        mouse_at(app, MouseEventKind::Moved, name);
-        assert!(open(app), "open on the name");
-    };
-    on_name(&mut app);
-    // On its code, at the row's other end: the row is lit, the card shut.
     let code = cell_of(&mut app, "RUS433");
-    mouse_at(&mut app, MouseEventKind::Moved, code);
+    let on_code = |app: &mut crate::App| {
+        mouse_at(app, MouseEventKind::Moved, code);
+        assert!(open(app), "open on the code");
+    };
+    on_code(&mut app);
+    // On its name, at the row's other end: the row is lit, the card shut.
+    let name = cell_of(&mut app, "rust-engineer");
+    mouse_at(&mut app, MouseEventKind::Moved, name);
     assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberRow(1)));
     assert!(!open(&mut app));
-    // On the row under the name, what it does.
-    mouse_at(&mut app, MouseEventKind::Moved, (name.0, name.1 + 1));
+    // On the row under the code, what it does.
+    mouse_at(&mut app, MouseEventKind::Moved, (code.0, code.1 + 1));
     assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberRow(1)));
     assert!(!open(&mut app));
 
-    on_name(&mut app);
+    on_code(&mut app);
     assert!(app.clear_hover(), "the pointer left the window");
     assert!(!open(&mut app));
 
-    on_name(&mut app);
+    on_code(&mut app);
     app.start_new_channel();
     assert!(app.modal().is_some());
     assert!(!open(&mut app), "a modal hides it");
@@ -189,8 +219,8 @@ fn the_card_closes_off_the_name_out_of_the_window_and_under_a_modal() {
 #[test]
 fn the_card_closes_when_its_member_leaves_the_list() {
     let mut app = app();
-    let name = cell_of(&mut app, "reviewer");
-    mouse_at(&mut app, MouseEventKind::Moved, name);
+    let code = cell_of(&mut app, "REV1");
+    mouse_at(&mut app, MouseEventKind::Moved, code);
     assert!(open(&mut app));
     let mut gone = zode(Vec::new());
     if let UiCommand::SetChannels(channels) = &mut gone {
@@ -222,8 +252,8 @@ fn on_a_short_screen_the_card_moves_up_to_stay_on_it() {
     let mut app = app();
     let height = 18;
     render_rows_sized(&mut app, WIDTH, height);
-    let name = cell_of(&mut app, "reviewer");
-    mouse_at(&mut app, MouseEventKind::Moved, name);
+    let code = cell_of(&mut app, "REV1");
+    mouse_at(&mut app, MouseEventKind::Moved, code);
     let rows = render_rows_sized(&mut app, WIDTH, height);
     let screen = rows.join("\n");
     let (top, left, _) = card_corners(&rows).unwrap_or_else(|| panic!("{screen}"));
@@ -232,7 +262,7 @@ fn on_a_short_screen_the_card_moves_up_to_stay_on_it() {
         .rposition(|row| row.contains('╰'))
         .unwrap_or_else(|| panic!("{screen}"));
     assert!(
-        top <= usize::from(name.1) && bottom < rows.len(),
+        top <= usize::from(code.1) && bottom < rows.len(),
         "{screen}"
     );
     assert!(left < usize::from(app.areas.sandbox.unwrap().x), "{screen}");
@@ -261,10 +291,10 @@ fn finished_and_titled() -> crate::App {
     app
 }
 
-/// The screen with the pointer on the name `name`, and the rows of it
+/// The screen with the pointer on the code `code`, and the rows of it
 /// left of the channel's panel, where the card stands.
-fn hovering(app: &mut crate::App, name: &str) -> (String, String) {
-    let at = cell_of(app, name);
+fn hovering(app: &mut crate::App, code: &str) -> (String, String) {
+    let at = cell_of(app, code);
     mouse_at(app, MouseEventKind::Moved, at);
     let rows = render_rows(app, WIDTH);
     let side = usize::from(app.areas.sandbox.expect("the channel's panel").x);
@@ -279,7 +309,7 @@ fn hovering(app: &mut crate::App, name: &str) -> (String, String) {
 fn a_member_that_reported_keeps_its_task_marked_done_on_its_row_and_card() {
     let mut app = finished_and_titled();
     cell_of(&mut app, "✓ Footer links");
-    let (screen, card) = hovering(&mut app, "finisher");
+    let (screen, card) = hovering(&mut app, "FIN1");
     assert!(card.contains("✓ Footer links"), "on the card:\n{screen}");
     assert!(card.contains("Fix the footer's links."), "{screen}");
     assert!(!screen.contains("No task"), "{screen}");
@@ -289,13 +319,13 @@ fn a_member_that_reported_keeps_its_task_marked_done_on_its_row_and_card() {
 fn a_member_with_a_title_and_no_task_shows_it_on_its_row_and_card() {
     let mut app = finished_and_titled();
     cell_of(&mut app, "Parser escapes");
-    let (screen, card) = hovering(&mut app, "titled");
+    let (screen, card) = hovering(&mut app, "TTL1");
     assert!(card.contains("Parser escapes"), "on the card:\n{screen}");
     assert!(!card.contains("✓"), "not done:\n{screen}");
     assert!(!screen.contains("No task"), "{screen}");
 
     let mut app = finished_and_titled();
     cell_of(&mut app, "Member hover card");
-    let (screen, card) = hovering(&mut app, "rust-engineer");
+    let (screen, card) = hovering(&mut app, "RUS433");
     assert!(card.contains("Member hover card"), "{screen}");
 }

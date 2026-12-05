@@ -767,8 +767,10 @@ size, scaled with the panel lines) on the card's outside, its corners
 rounded to a 3 px radius, the fill running up to it and following the
 curve, with no line inside.
 
-The pointer on a member's name in a channel's MEMBERS lights its row
-and opens the member's card left of the panel, its top on the row, in
+The pointer on a member's code in a channel's MEMBERS lights its row,
+underlines the code (in its own gray, as an agent code in the chat
+underlines) and opens the member's card left of the panel, its top on
+the row, in
 the same frame: its code in `muted` and its permanent agent, its task's
 title in bold with what was asked in `muted` under it (4 rows at most),
 its todos under `Todos · 1 of 3 done`, each with its marker, and how
@@ -778,9 +780,9 @@ second line shows, by one rule (`aura_ui::member_card::shown_title`):
 once the member reported it finished, both keep it after a `✓`
 (`✓ Footer` on the row, a green `✓` before the bold title on the card)
 until new work comes. Its todos show from startup on, sent for every
-member at rest. Leaving the name or the window closes it,
+member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
-its code and its second row light it without the card.
+its name and its second row light it without the card.
 
 ```text
 ╭──────────────────────────────────────────────╮
