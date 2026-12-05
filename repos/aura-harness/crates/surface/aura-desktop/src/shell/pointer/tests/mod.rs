@@ -32,6 +32,7 @@ mod image_viewer;
 mod info_copy;
 mod info_repo;
 mod input_slide;
+mod lines_below_clear;
 mod list_folds;
 mod lists;
 mod menus;

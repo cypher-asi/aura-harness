@@ -1309,7 +1309,13 @@ under a fold arrow, then the timeline, newest first.
   the body's second row. Scrolled all the way down, then, a large gap
   shows under the last line, and in a short exchange the latest message
   heads the view. `↓ N lines below` counts only the rows of text under
-  the view, never the runway. A conversation shorter than the body
+  the view, never the runway. It sits at the right end of the chat's
+  bottom line, and a list docked under the chat (the to-do drawer, the
+  queue) keeps its header, `+N more` and its buttons on the row under
+  it, never on the line: a front end painting the list at a taller
+  pitch starts it under that row while the label shows, rather than on
+  the stroke, so a clear gap parts the label from the header. A
+  conversation shorter than the body
   starts a gap under its top. The TERMINAL tab keeps no runway: its
   output runs flush from its top down to its prompt, as a shell's
   (`app/runway.rs`). A merge's run output over the chat (a QUEUE merge
