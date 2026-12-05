@@ -13,13 +13,6 @@ pub(super) struct Under {
     pub(super) link: Option<usize>,
 }
 
-/// The rows of a group under its header, and whether any of its work is
-/// still open.
-pub(super) struct GroupBody {
-    pub(super) rows: Vec<TaskRow>,
-    pub(super) has_open_task: bool,
-}
-
 /// A group's requests by agent, and its tasks whose request is left out.
 struct AgentRequests<'a> {
     /// The agents, the one last at work first
@@ -28,8 +21,6 @@ struct AgentRequests<'a> {
     requests: HashMap<&'a str, Vec<usize>>,
     /// Tasks handed out by a task the scope leaves out, doing no todo
     orphans: Vec<usize>,
-    /// Whether any of the group's tops is still open
-    has_open_task: bool,
 }
 
 impl TaskList {
@@ -106,7 +97,7 @@ impl TaskList {
         tops: &[usize],
         (index, children): (&HashMap<&str, usize>, &HashMap<&str, Vec<usize>>),
         seen: &mut HashSet<usize>,
-    ) -> GroupBody {
+    ) -> Vec<TaskRow> {
         let plan = group.and_then(|plan| self.plans.get(plan));
         let (mut todo_links, todo_ids) = self.todo_links(plan, index);
         let earlier = self.earlier_builds(group, tops);
@@ -115,21 +106,12 @@ impl TaskList {
         let agents = self.agent_requests(tops, &todo_links);
         let todo_count = plan.map_or(0, |plan| plan.todos.len());
         let under_todos = self.under_todos(&handed, &todo_links, todo_count);
-        let (mut rows, mut trees) = self.todo_rows(group, &under_todos, (index, children), seen);
+        let mut rows = self.todo_rows(group, &under_todos, (index, children), seen);
         let links = (&todo_links, &earlier);
-        trees.extend(self.agent_rows(&agents, group, links, (index, children), seen, &mut rows));
+        self.agent_rows(&agents, group, links, (index, children), seen, &mut rows);
         let tree = self.walk(&agents.orphans, 0, children, seen);
         self.task_rows(&tree, children, None, &mut rows);
-        trees.push(tree);
-        let has_open_task = agents.has_open_task
-            || trees
-                .iter()
-                .flatten()
-                .any(|&(task, _)| self.tasks.get(task).is_some_and(|t| !t.state.is_closed()));
-        GroupBody {
-            rows,
-            has_open_task,
-        }
+        rows
     }
 
     /// The todos of `plan` by the task each names, and by the plan todo
@@ -222,12 +204,10 @@ impl TaskList {
         let mut agents: Vec<&str> = Vec::new();
         let mut requests: HashMap<&str, Vec<usize>> = HashMap::new();
         let mut orphans: Vec<usize> = Vec::new();
-        let mut has_open_task = false;
         for &top in tops {
             let Some(view) = self.tasks.get(top) else {
                 continue;
             };
-            has_open_task |= !view.state.is_closed();
             if view.parent.is_some() {
                 if !todo_links.contains_key(view.id.as_str()) {
                     orphans.push(top);
@@ -244,7 +224,6 @@ impl TaskList {
             agents,
             requests,
             orphans,
-            has_open_task,
         }
     }
 
@@ -274,18 +253,17 @@ impl TaskList {
     }
 
     /// The rows of plan `group`'s todos, each with the tasks under it
-    /// while open, and the trees of those tasks.
+    /// while open.
     fn todo_rows(
         &self,
         group: Option<usize>,
         under_todos: &[Vec<usize>],
         (index, children): (&HashMap<&str, usize>, &HashMap<&str, Vec<usize>>),
         seen: &mut HashSet<usize>,
-    ) -> (Vec<TaskRow>, Vec<Vec<(usize, usize)>>) {
+    ) -> Vec<TaskRow> {
         let plan = group.and_then(|plan| self.plans.get(plan));
         let todos = plan.map_or(&[][..], |plan| &plan.todos);
         let mut rows = Vec::new();
-        let mut trees = Vec::new();
         for (todo, tops) in under_todos.iter().enumerate() {
             let tree = self.walk(tops, 1, children, seen);
             let fold = match plan {
@@ -306,13 +284,11 @@ impl TaskList {
                 });
                 self.task_rows(&tree, children, under, &mut rows);
             }
-            trees.push(tree);
         }
-        (rows, trees)
+        rows
     }
 
     /// Each agent's items, earlier rounds and loose tasks, onto `rows`.
-    /// Returns the trees of the tasks among them.
     fn agent_rows(
         &self,
         agents: &AgentRequests<'_>,
@@ -321,21 +297,18 @@ impl TaskList {
         (index, children): (&HashMap<&str, usize>, &HashMap<&str, Vec<usize>>),
         seen: &mut HashSet<usize>,
         rows: &mut Vec<TaskRow>,
-    ) -> Vec<Vec<(usize, usize)>> {
-        let mut trees = Vec::new();
+    ) {
         for &agent in &agents.agents {
             let Some(requests) = agents.requests.get(agent) else {
                 continue;
             };
             let block = self.agent_items(requests, group, links, index, children);
-            trees.extend(self.item_rows(&block.items, false, children, seen, rows));
+            self.item_rows(&block.items, false, children, seen, rows);
             for round in &block.rounds {
-                trees.extend(self.round_rows(round, children, seen, rows));
+                self.round_rows(round, children, seen, rows);
             }
             let tree = self.walk(&block.loose, 0, children, seen);
             self.task_rows(&tree, children, None, rows);
-            trees.push(tree);
         }
-        trees
     }
 }

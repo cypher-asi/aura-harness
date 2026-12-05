@@ -194,6 +194,7 @@ mod tests {
         app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
         app.process_command(UiCommand::SetPlans(vec![plan("a", &[P, P])]));
         app.show_side_tab(super::super::SidePanelTab::Tasks);
+        app.task_list.open_every_plan();
 
         open_task_row(&mut app, 3);
         assert_eq!(focus(&app), Some(1), "the plan opens at the todo");
@@ -266,6 +267,7 @@ mod tests {
         app.process_command(UiCommand::SetSandboxRoot(dir.path().to_path_buf()));
         app.process_command(UiCommand::SetPlans(vec![view]));
         app.show_side_tab(super::super::SidePanelTab::Tasks);
+        app.task_list.open_every_plan();
         (app, dir)
     }
 

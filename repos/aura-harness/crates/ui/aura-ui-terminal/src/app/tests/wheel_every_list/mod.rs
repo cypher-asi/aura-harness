@@ -260,6 +260,8 @@ fn plan_rows(app: &mut App) {
         plan: Some("big.plan.md".to_string()),
         ..TaskView::default()
     }]));
+    // Plans start folded; open it as the user would, so it has rows.
+    app.task_list.open_every_plan();
 }
 
 /// Many posts of the user in the open channel, for HISTORY.

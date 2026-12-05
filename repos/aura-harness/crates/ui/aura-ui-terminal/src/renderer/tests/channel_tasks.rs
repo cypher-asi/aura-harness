@@ -26,6 +26,8 @@ pub(super) fn channel_tasks_app() -> crate::App {
         changed_ms: None,
         stage: None,
     }]));
+    // Plans start folded: the user opened this one.
+    app.task_list.open_every_plan();
     app
 }
 

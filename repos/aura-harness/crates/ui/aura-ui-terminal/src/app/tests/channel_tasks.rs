@@ -86,8 +86,8 @@ fn test_keys_leave_the_channels_tasks_to_the_pointer() {
     let (mut app, _rx) = channel_with_tasks();
     assert_eq!(
         app.task_list().rows().len(),
-        4,
-        "the day, the plan and its todos"
+        2,
+        "the day and the plan, folded as every plan starts"
     );
     assert_eq!(app.task_list().selected(), 1, "the plan, past the day");
 
@@ -100,7 +100,7 @@ fn test_keys_leave_the_channels_tasks_to_the_pointer() {
         app.handle_key(key(code));
     }
     assert_eq!(app.task_list().selected(), 1, "no key moves the highlight");
-    assert_eq!(app.task_list().rows().len(), 4, "nor folds the plan");
+    assert_eq!(app.task_list().rows().len(), 2, "nor opens the plan");
     assert_eq!(app.input(), " ", "the input took them");
     assert_eq!(app.side_tab(), SidePanelTab::Tasks);
 }
@@ -111,6 +111,16 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
     drawn_text(&mut app);
     let rows = app.areas.task_rows.expect("the tree is drawn");
     let todo = (rows.x + 8, rows.y + 2);
+    let fold = rows.x + u16::try_from(crate::components::ROW_INSET).unwrap_or(0);
+
+    // The plan starts folded; its fold glyph opens it.
+    click_at(&mut app, (fold, rows.y + 1));
+    assert_eq!(
+        app.task_list().rows().len(),
+        4,
+        "the day, the plan and its todos"
+    );
+    drawn_text(&mut app);
 
     app.handle_mouse(mouse(MouseEventKind::Moved, todo.0, todo.1));
     assert_eq!(app.hover(), Some(HoverTarget::TaskRow(2)));
@@ -119,7 +129,6 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
 
     // The day's header above the plan lights, and a click folds the day
     // to its header and opens it again.
-    let fold = rows.x + u16::try_from(crate::components::ROW_INSET).unwrap_or(0);
     app.handle_mouse(mouse(MouseEventKind::Moved, todo.0, rows.y));
     assert_eq!(app.hover(), Some(HoverTarget::TaskRow(0)));
     click_at(&mut app, (todo.0, rows.y));
@@ -127,7 +136,7 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
     click_at(&mut app, (todo.0, rows.y));
     assert_eq!(app.task_list().rows().len(), 4);
 
-    // The plan's fold glyph folds it.
+    // The plan's fold glyph folds it again.
     click_at(&mut app, (fold, rows.y + 1));
     assert_eq!(app.task_list().rows().len(), 2);
 }
