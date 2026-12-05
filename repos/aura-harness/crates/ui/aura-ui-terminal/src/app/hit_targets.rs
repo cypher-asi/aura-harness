@@ -72,6 +72,10 @@ pub(crate) enum HoverTarget {
     ChannelQueueDay(usize),
     /// A section heading of a channel's INFO tab
     ChannelInfoHeading(InfoSection),
+    /// The link to the project's repo on a channel's INFO tab
+    ChannelInfoRepoLink,
+    /// The arrow at the right end of that link's row, which opens it too
+    ChannelInfoRepoArrow,
     /// A time of a channel's QUEUE tab, by its place among them
     ChannelQueueTime(usize),
     /// A link of the merge over the chat, by its place among them

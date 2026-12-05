@@ -148,11 +148,13 @@ pub(super) fn project_view(registry: &AgentRegistry, project_id: &str) -> Channe
             id: project_id.to_string(),
             name: project.name(),
             folder: project.folder.display().to_string(),
+            github: None,
         },
         None => ChannelProjectView {
             id: project_id.to_string(),
             name: MISSING_PROJECT.to_string(),
             folder: String::new(),
+            github: None,
         },
     }
 }
@@ -181,6 +183,7 @@ pub(crate) async fn send_channels_with(
         Ok(summaries) if summaries.is_empty() && !even_empty => {}
         Ok(mut summaries) => {
             super::workspaces::fill(hub, &mut summaries).await;
+            super::project_repos::fill(&mut summaries).await;
             let _ = hub.commands().send(UiCommand::SetChannels(summaries)).await;
         }
         Err(error) => warn!(error = %format!("{error:#}"), "Could not list the channels"),
