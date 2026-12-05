@@ -87,7 +87,7 @@ fn a_new_secret_shows_once_on_the_ignition_with_its_warning() {
     assert!(shown.contains("whsec_one"), "{shown}");
     assert!(shown.contains("hooks/hook-1"), "{shown}");
     assert!(shown.contains("Shown once"), "{shown}");
-    assert!(shown.contains("[ copy secret ]"), "{shown}");
+    assert!(shown.contains("Copy secret"), "{shown}");
 
     press(&mut app, &PanelLink::CopySecret);
     assert_eq!(app.select.copy_pending_text.as_deref(), Some("whsec_one"));
@@ -102,7 +102,7 @@ fn a_new_secret_shows_once_on_the_ignition_with_its_warning() {
     let shown = screen(&mut app);
     assert!(!shown.contains("whsec_one"), "never again: {shown}");
     assert!(shown.contains("shown once, when it was made"), "{shown}");
-    assert!(shown.contains("[ regenerate secret ]"), "{shown}");
+    assert!(shown.contains("Regenerate secret"), "{shown}");
 }
 
 #[test]

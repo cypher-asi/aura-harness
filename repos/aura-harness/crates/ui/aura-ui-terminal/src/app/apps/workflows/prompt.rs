@@ -1,8 +1,10 @@
 //! What the WORKFLOWS app asks for on the input line: a new workflow's
-//! name, a new name, or whether to really delete one.
+//! name, a new name, whether to really delete one, or a new value for a
+//! setting of the open workflow's selected node.
 
 use super::super::super::{App, AppState};
 use super::workflow_id;
+use crate::app::workflow::NodeField;
 use crate::events::{WorkflowRequest, WorkflowView};
 use crate::terminal::KeyResult;
 use crossterm::event::{KeyCode, KeyEvent};
@@ -16,6 +18,12 @@ pub(super) enum Asking {
     Rename { id: String, prompt: String },
     /// Whether to delete workflow `id`
     ConfirmDelete { id: String, prompt: String },
+    /// A new value for setting `field` of node `node` of the open workflow
+    NodeSetting {
+        node: String,
+        field: NodeField,
+        prompt: String,
+    },
 }
 
 /// The new workflow's prompt.
@@ -45,6 +53,24 @@ impl App {
             prompt: format!("Delete \"{}\"? y/N ", row.name),
         };
         self.ask_workflow(asking);
+    }
+
+    /// Ask for a new value of `field` of node `node`, whose title is
+    /// `title`, the input filled with the one it has.
+    pub(in crate::app) fn ask_node_setting(
+        &mut self,
+        node: String,
+        field: NodeField,
+        (title, value): (&str, String),
+    ) {
+        let prompt = format!("{} of {title}: ", field.label());
+        self.ask_workflow(Asking::NodeSetting {
+            node,
+            field,
+            prompt,
+        });
+        self.input.cursor_pos = value.len();
+        self.input.text = value;
     }
 
     fn ask_workflow(&mut self, asking: Asking) {
@@ -104,6 +130,9 @@ impl App {
                 }
             }
             Some(Asking::ConfirmDelete { .. }) => self.notify_workflow("Nothing was deleted"),
+            Some(Asking::NodeSetting { node, field, .. }) => {
+                self.set_node_field(&node, field, answer);
+            }
             _ => {}
         }
     }
@@ -113,7 +142,11 @@ impl App {
     pub fn workflow_prompt(&self) -> &str {
         match &self.workflows.asking {
             Some(Asking::NewName) => NEW_PROMPT,
-            Some(Asking::Rename { prompt, .. } | Asking::ConfirmDelete { prompt, .. }) => prompt,
+            Some(
+                Asking::Rename { prompt, .. }
+                | Asking::ConfirmDelete { prompt, .. }
+                | Asking::NodeSetting { prompt, .. },
+            ) => prompt,
             None => "",
         }
     }

@@ -69,6 +69,7 @@ const ICONS = [
   ["CIRCLE_DASH", "circle-dash"],
   ["DOT_MARK", "dot-mark"],
   ["CARET_RIGHT", "caret--right"],
+  ["ARROW_LEFT", "arrow--left"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));

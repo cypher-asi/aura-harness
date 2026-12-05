@@ -201,7 +201,10 @@ fn another_app_hides_the_open_workflow_until_workflows_comes_back() {
         }),
         runs: Vec::new(),
     });
-    let runs = |rows: &[String]| rows.iter().any(|row| row.contains("RUNS · nightly"));
+    let runs = |rows: &[String]| {
+        let said = crate::renderer::workflow_panel::NO_RUNS;
+        rows.iter().any(|row| row.contains(&said[..20]))
+    };
     assert!(runs(&render_rows(&mut app, 200)), "its runs beside it");
 
     app.select_pane_tab(PaneTab::Agents(AgentsTab::Channels));

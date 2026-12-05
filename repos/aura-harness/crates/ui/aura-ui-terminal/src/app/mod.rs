@@ -147,7 +147,8 @@ pub use images::attach::ATTACH_PROMPT;
 pub(crate) use todo_drawer::TODO_PAGE;
 pub(crate) use todo_drawer::{merge_is_open, TodoAgent, TodoHit};
 pub use workflow::{
-    HostedWorkflow, OpenWorkflow, PanelLink, WebhookSecret, WorkflowGraph, WorkflowPanel,
+    HostedWorkflow, NodeField, OpenWorkflow, PanelLink, WebhookSecret, WorkflowGraph,
+    WorkflowPanel, WorkflowTab,
 };
 mod tool_view;
 pub mod trace_feed;
@@ -256,6 +257,7 @@ use std::time::{Duration, Instant};
 pub use swarm::view::SwarmView;
 use ticks::Ticks;
 use tokio::sync::mpsc;
+pub(crate) use workflow::RUN_ROWS;
 
 /// Maximum number of messages to keep in history. Every tool call, thinking
 /// block and policy line counts as one.

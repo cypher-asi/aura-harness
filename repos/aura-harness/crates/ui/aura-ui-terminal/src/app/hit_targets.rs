@@ -96,6 +96,13 @@ pub(crate) enum HoverTarget {
     /// A workflow's two rows in WORKFLOWS, or the search row's "+" at the
     /// list's length
     WorkflowRow(usize),
+    /// A tab of an open workflow's panel
+    WorkflowTab(WorkflowTab),
+    /// A run of an open workflow's HISTORY, by its place among the runs
+    WorkflowRun(usize),
+    /// A link or button of an open workflow's panel, by its place among
+    /// the panel's links
+    WorkflowLink(usize),
     /// A row in the sandbox tree.
     SandboxRow(usize),
     /// A row in the Record panel.
