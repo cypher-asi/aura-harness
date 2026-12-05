@@ -29,8 +29,12 @@ found:
 - **Chevron**: nothing records it, and a click flips a `▸`/`▾` (or
   Carbon's fold icons) on the row it lands on. The rows around that
   chevron move with the same motion.
-- **Native chat block**: the desktop's own chat folds a block of steps
-  (`ChatAction::ToggleGroup`) with the same motion, in `chat/fold.rs`.
+- **Native chat block**: the desktop's own chat folds a block of steps,
+  an inbox message (`ChatAction::ToggleGroup`) or a plan card
+  (`ChatAction::TogglePlan`) with the same motion, in `chat/fold.rs`. A
+  chevron the chat paints beside prose rather than in cells (an inbox
+  message's, a plan card's) is drawn by `chat/chevron.rs` as the grid's
+  turning chevron, so it turns the same way.
 
 The desktop paints the chat's conversation itself, not in the grid's
 rows, so a fold of a drawer under the chat (the to-do drawer, QUEUE)
@@ -70,7 +74,8 @@ draws it with the same code.
 | Chat column | Queued messages panel: fold, `+N more`, `Show less` | `renderer/queue_panel/`, `renderer/list_drawer/` | Recorded, drawer | Yes | Yes |
 | Chat column | The chat's lists (finished to-dos, queued, active) | `renderer/chat_panel/` | Chevron | Yes | Yes |
 | Chat column | Steps, tool calls, thinking, `… more lines`, turn records (grid chat) | `renderer/chat_lines/group.rs` | Chevron | Yes | Yes |
-| Chat column | Messages from other agents' inboxes | `renderer/chat_lines/inbox.rs`; desktop `chat/inbox/` | Chevron in the grid; native chat block on the desktop | Yes | Rows and headline yes, motion desktop |
+| Chat column | Messages from other agents' inboxes | `renderer/chat_lines/inbox.rs`; desktop `chat/inbox/`, `chat/chevron.rs` | Chevron in the grid; native chat block on the desktop, its chevron turning | **Partly: the desktop's chevron snapped** | Rows and headline yes, motion desktop |
+| Chat column | Plan cards | `renderer/chat_lines/plan_card.rs`; desktop `chat/plan_card/`, `chat/chevron.rs` | Native chat block on the desktop, its chevron turning | **No: snapped** | Rows yes, motion desktop |
 | Chat column | Step groups, tool calls, thinking and boot consoles (desktop native chat) | `surface/aura-desktop/src/chat/fold.rs` | Native chat block | Yes | Rows yes, motion desktop |
 | Chat column | LOG's run, turn and step panels | `renderer/run_log/` | Chevron | Yes, untested | Yes |
 | Chat column | GRAPH's run tree | `renderer/graph.rs` | Keyboard only: switches at once | No | Yes |
@@ -112,7 +117,13 @@ motion or none:
 - `aura-desktop` `shell/pointer/tests/fold_motion.rs`, `side_folds.rs`,
   `chat_folds.rs` and `chat/fold/tests.rs`: MEMBERS, INFO, the drawers,
   an agent with subagents, the chat's lists and the native chat's
-  groups.
+  groups, inbox messages and plan cards.
+- `aura-desktop` `chat/inbox/tests.rs`: a reply's chevron, drawn by
+  `chat/chevron.rs`, is painted at rest, part way round on the fold
+  motion a third of the way in, and pointing down at `FOLD`, on pinned
+  instants; closed again mid-turn it turns back from where it was.
+  `shell/pointer/tests/native_plan.rs`: a plan card's chevron folds the
+  card on the same motion.
 - `aura-desktop` `shell/pointer/tests/notice_folds.rs`: a notice under
   MEMBERS is painted the same before, during and after ARCHIVED opens
   and closes; `paint/fold_tests.rs`: nothing moving is painted past the

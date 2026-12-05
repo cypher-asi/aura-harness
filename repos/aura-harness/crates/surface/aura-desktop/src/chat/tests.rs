@@ -59,6 +59,24 @@ pub(super) fn paint_hovering(
     painter: &mut ChatPainter,
     (text, hovered): (&mut TextSystem, Option<(u64, usize)>),
 ) -> (Layers, [i32; 4]) {
+    paint_frame(app, painter, (text, hovered, std::time::Instant::now()))
+}
+
+/// [`paint_with`] as a frame drawn at `now`, a pinned instant.
+pub(super) fn paint_at(
+    app: &App,
+    painter: &mut ChatPainter,
+    (text, now): (&mut TextSystem, std::time::Instant),
+) -> (Layers, [i32; 4]) {
+    paint_frame(app, painter, (text, None, now))
+}
+
+/// [`paint_hovering`] as a frame drawn at `now`.
+fn paint_frame(
+    app: &App,
+    painter: &mut ChatPainter,
+    (text, hovered, now): (&mut TextSystem, Option<(u64, usize)>, std::time::Instant),
+) -> (Layers, [i32; 4]) {
     let theme = Theme::by_name("cyber");
     let palette = Palette::from_theme(&theme);
     let metrics = Metrics::new(14.0);
@@ -74,7 +92,7 @@ pub(super) fn paint_hovering(
         hovered_plan: None,
         hovered_image: None,
         input: None,
-        now: std::time::Instant::now(),
+        now,
         edge: None,
     };
     let mut out = Layers::default();

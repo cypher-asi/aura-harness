@@ -6,6 +6,7 @@
 //! brush, so they keep their columns.
 
 use super::attach;
+use super::chevron::FoldChevron;
 use super::hits::{Spot, SpotKind};
 use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
 use super::look::{plain, rich_spans, ChatColors, Spacing, SANS};
@@ -46,6 +47,8 @@ pub struct Painted {
     pub spots: Vec<Spot>,
     /// Where each element's quads and spots begin, and one past the last
     pub starts: Vec<ElementStart>,
+    /// The fold chevron painted in pixels, which a fold turns
+    pub chevron: Option<FoldChevron>,
 }
 
 /// Where an element begins in its block's [`Painted`]: the quads and
@@ -108,6 +111,8 @@ pub(super) struct Cursor<'p, 'a> {
     /// The element being painted
     pub(super) index: usize,
     pub(super) spots: Vec<Spot>,
+    /// The block's fold chevron painted in pixels, once painted
+    pub(super) chevron: Option<FoldChevron>,
 }
 
 impl Pen<'_> {
@@ -134,6 +139,7 @@ impl Pen<'_> {
             y,
             index: first,
             spots: std::mem::take(&mut painted.spots),
+            chevron: painted.chevron,
         };
         let mut starts = painted.starts;
         for (index, element) in block.elements.iter().enumerate().skip(first) {
@@ -141,7 +147,7 @@ impl Pen<'_> {
             cursor.element(index, element);
         }
         starts.push(cursor.start());
-        let (spots, layers) = (cursor.spots, cursor.out);
+        let (spots, layers, chevron) = (cursor.spots, cursor.out, cursor.chevron);
         let mut height = cursor.y.ceil();
         if matches!(block.elements.first(), Some(Element::Header { .. })) {
             height = height.max(self.avatar_side());
@@ -152,6 +158,7 @@ impl Pen<'_> {
             height,
             spots,
             starts,
+            chevron,
         };
         (painted, anew)
     }
@@ -414,6 +421,7 @@ fn kept_part(
     painted.layers.over.truncate(start.over);
     painted.spots.truncate(start.spots);
     painted.starts.truncate(same);
+    painted.chevron = painted.chevron.filter(|chevron| chevron.element < same);
     Some((same, start.y, painted))
 }
 
