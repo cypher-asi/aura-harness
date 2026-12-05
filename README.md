@@ -25,7 +25,8 @@ cd repos/aura-gateway && cargo run         # the gateway, on :3000
 One `rust-toolchain.toml` at the top pins the toolchain for every project.
 The merge queue checks each change with `.aura/queue-check.sh`, which runs
 the checks of the projects it touches, the harness's `cargo fmt --check`
-first.
+and the 500-line Rust file limit
+(`repos/aura-harness/scripts/check_file_size.sh`) first.
 
 The CI workflows are kept in `.github/ci-workflows/`, which agents can
 push; a maintainer installs them into `.github/workflows/` with

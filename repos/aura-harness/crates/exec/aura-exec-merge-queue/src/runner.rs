@@ -17,13 +17,11 @@
 //! - A start ends within [`START_LIMIT`], so the node's queue routes,
 //!   which wait for it, never hang on it.
 
-use crate::entry::{EntryId, MergeEntry, MergeRequest};
+use crate::entry::MergeRequest;
 use crate::error::QueueError;
 use crate::forge::Forge;
 use crate::lease::{LeaseTimes, RemoteLease};
 use crate::processor::MergeQueue;
-use crate::state::Enqueued;
-use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -31,6 +29,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 mod act;
+mod api;
 mod intake;
 mod link;
 mod preship;
@@ -38,7 +37,9 @@ mod saved;
 mod scan;
 mod seed;
 mod start;
+mod wire;
 
+pub use api::RunnerApi;
 pub use intake::{BranchIntake, IntakeReport, BRANCH_INTAKE_EVERY};
 pub use link::{LinkState, Poll, PreshipAsk, RunnerLink, StopError, FALLBACK_MISSES, PRESHIP_POLL};
 pub use preship::{
@@ -46,6 +47,10 @@ pub use preship::{
     SCRATCH_TTL,
 };
 pub use scan::RUNNER_SCAN_EVERY;
+pub use wire::{
+    ActAnswer, ActRequest, DrainRequest, EnqueueAnswer, EnqueueRequest, FilesRecord, Handoff,
+    RunnerError, RunnerPage, RunnerSpec,
+};
 
 /// Finished entries a released runner hands back.
 const RELEASE_PAGE: usize = 500;
@@ -57,289 +62,6 @@ const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// restart is then at most [`STOP_WAIT`] plus this, inside the hub's two
 /// minutes for it.
 pub const START_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// What a runner runs: the hub's `POST /v1/queue/start`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunnerSpec {
-    /// The machine's clone of the repo
-    pub repo: PathBuf,
-    /// Where the queue's worktree, logs and cache live
-    pub work: PathBuf,
-    /// The remote the target and the lease are on (`origin`)
-    pub remote: String,
-    /// Who the runner holds the lease as (`runner:<machine>`)
-    pub owner: String,
-}
-
-/// The queue as a runner shows it: `GET /v1/queue/page`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunnerPage {
-    /// The entries, oldest first
-    pub entries: Vec<MergeEntry>,
-    /// Finished entries older than these
-    pub older: u64,
-    /// Why the queue holds, when it does
-    pub held: Option<String>,
-    /// Who the runner holds the lease as
-    pub owner: String,
-    /// The hold itself, so the hub can tell the agents and report a
-    /// broken target as if it had found it
-    #[serde(default)]
-    pub hold: Option<crate::report::Hold>,
-    /// The hold made by hand, so the hub sees whether the runner follows
-    /// its own ([`RunnerLink::poll`]); an older runner sends none
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paused: Option<crate::state::Paused>,
-    /// A drain holds and no step runs ([`RunnerApi::drain`]): it may be
-    /// replaced now without cutting off a run
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub drained: bool,
-    /// Its newest runs, newest first ([`crate::runs`]): an older runner
-    /// sends none, and a record this side can't read is dropped alone
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        deserialize_with = "crate::runs::lenient"
-    )]
-    pub recent_runs: Vec<crate::runs::RunRecord>,
-}
-
-/// A drain the hub asks of its runner: `POST /v1/queue/drain`. A zero
-/// hold ends it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DrainRequest {
-    /// How long no step starts from now, unless asked again
-    pub hold_secs: u64,
-}
-
-/// A push the hub sends its runner: `POST /v1/queue/entries`. On the
-/// wire it is the [`MergeRequest`] alone. The runner names the entry
-/// ([`EnqueueAnswer::id`]); the `id` an older hub sends beside it is
-/// ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EnqueueRequest {
-    /// The push
-    #[serde(flatten)]
-    pub request: MergeRequest,
-}
-
-impl From<MergeRequest> for EnqueueRequest {
-    fn from(request: MergeRequest) -> Self {
-        Self { request }
-    }
-}
-
-/// What queueing a push did: `POST /v1/queue/entries`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EnqueueAnswer {
-    /// The entry the push is in
-    pub id: EntryId,
-    /// `added`, `updated` or `duplicate`
-    pub kind: String,
-}
-
-impl From<&Enqueued> for EnqueueAnswer {
-    fn from(enqueued: &Enqueued) -> Self {
-        let kind = match enqueued {
-            Enqueued::Added(_) => "added",
-            Enqueued::Updated(_) => "updated",
-            Enqueued::Duplicate(_) => "duplicate",
-        };
-        Self {
-            id: enqueued.id().clone(),
-            kind: kind.to_string(),
-        }
-    }
-}
-
-/// An entry's changed files: `POST /v1/queue/files`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FilesRecord {
-    /// The entry
-    pub id: EntryId,
-    /// The head the files are of
-    pub head: String,
-    /// The files
-    pub files: Vec<String>,
-}
-
-/// Entries another queue ran: `POST /v1/queue/handoff`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Handoff {
-    /// Every entry the other queue has
-    pub entries: Vec<MergeEntry>,
-}
-
-/// Why a call to a runner failed: it couldn't be reached, or it refused.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("merge queue runner: {0}")]
-pub struct RunnerError(pub String);
-
-/// A runner as its client (the hub) calls it: over HTTP through the
-/// node client, or in this process.
-#[async_trait::async_trait]
-pub trait RunnerApi: Send + Sync {
-    /// Start the runner `spec` says (the one running when the same).
-    async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError>;
-    /// Queue a push; the answer names the entry, as the runner does.
-    async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError>;
-    /// The queue with its newest `finished` finished entries.
-    async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError>;
-    /// Take in the entries another queue ran; how many changed.
-    async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError>;
-    /// Stop landing and give the lease up; the queue as it ended.
-    async fn release(&self) -> Result<RunnerPage, RunnerError>;
-    /// Its live feed ([`crate::live`]): what it sent so far, then each
-    /// event as it happens, until the receiver is dropped or the runner
-    /// goes. A runner that doesn't know the call refuses it.
-    async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
-        Err(RunnerError("this runner has no live feed".to_string()))
-    }
-
-    /// Replace the runner with a fresh one of the same spec, which keeps
-    /// the lease and recovers what the old one left running; its queue.
-    /// A runner that doesn't know the call refuses it.
-    async fn restart(&self) -> Result<RunnerPage, RunnerError> {
-        Err(RunnerError(
-            "this runner can't be restarted in place".to_string(),
-        ))
-    }
-    /// Part of a run's whole log ([`crate::live::RunLogs`]); `None` when
-    /// there is no such log. A runner that doesn't know the call refuses it.
-    async fn log(
-        &self,
-        query: &crate::live::LogQuery,
-    ) -> Result<Option<crate::live::LogChunk>, RunnerError> {
-        let _ = query;
-        Err(RunnerError("this runner keeps no run logs".to_string()))
-    }
-
-    /// Finish the run under way and start no other for `hold`, renewed
-    /// by each ask; a zero hold ends it ([`MergeQueue::drain_for`]).
-    /// Whether it is drained now. A runner that doesn't know the call
-    /// refuses it.
-    async fn drain(&self, hold: std::time::Duration) -> Result<bool, RunnerError> {
-        let _ = hold;
-        Err(RunnerError("this runner can't be drained".to_string()))
-    }
-    /// Make a change by hand ([`crate::QueueAction`]). A runner that
-    /// doesn't know the call refuses it.
-    async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
-        let _ = request;
-        Err(RunnerError(
-            "this runner takes no changes by hand".to_string(),
-        ))
-    }
-    /// Start a pre-ship check of a commit an agent is about to ship
-    /// ([`PreshipRequest`]); the job. A runner that doesn't know the call
-    /// refuses it.
-    async fn preship_start(&self, request: &PreshipRequest) -> Result<PreshipJob, RunnerError> {
-        let _ = request;
-        Err(RunnerError(
-            "this runner runs no pre-ship checks".to_string(),
-        ))
-    }
-    /// The pre-ship job `id`; `None` when the runner has none of that
-    /// name. A runner that doesn't know the call refuses it.
-    async fn preship_status(&self, id: &str) -> Result<Option<PreshipJob>, RunnerError> {
-        let _ = id;
-        Err(RunnerError(
-            "this runner runs no pre-ship checks".to_string(),
-        ))
-    }
-}
-
-/// A change by hand sent to a runner.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ActRequest {
-    /// The change
-    pub action: crate::QueueAction,
-    /// Who asked
-    pub by: String,
-    /// The branch and head of the entry it changes: an entry the hub
-    /// queued while the runner was away has a provisional id there until
-    /// the next mirror, so the runner finds the entry by these
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entry: Option<(String, String)>,
-}
-
-/// What a runner made of a change by hand.
-pub type ActAnswer = Result<crate::Acted, crate::Refused>;
-
-#[async_trait::async_trait]
-impl RunnerApi for QueueRunner {
-    async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError> {
-        if spec != &self.spec {
-            return Err(RunnerError(format!(
-                "a runner for {} runs here",
-                self.spec.repo.display()
-            )));
-        }
-        Ok(self.page(0).await)
-    }
-
-    async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
-        Self::enqueue(self, request.request.clone())
-            .await
-            .map_err(|e| RunnerError(e.to_string()))
-    }
-
-    async fn page(&self, finished: usize) -> Result<RunnerPage, RunnerError> {
-        Ok(Self::page(self, finished).await)
-    }
-
-    async fn act(&self, request: &ActRequest) -> Result<ActAnswer, RunnerError> {
-        self.act_for_hub(request).await
-    }
-
-    async fn drain(&self, hold: std::time::Duration) -> Result<bool, RunnerError> {
-        Ok(self.queue.drain_for(hold))
-    }
-
-    async fn preship_start(&self, request: &PreshipRequest) -> Result<PreshipJob, RunnerError> {
-        Ok(Self::preship_start(self, request.clone()))
-    }
-
-    async fn preship_status(&self, id: &str) -> Result<Option<PreshipJob>, RunnerError> {
-        Ok(self.preship_job(id))
-    }
-
-    async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
-        Ok(crate::live::forward(self.queue.feed()))
-    }
-
-    async fn log(
-        &self,
-        query: &crate::live::LogQuery,
-    ) -> Result<Option<crate::live::LogChunk>, RunnerError> {
-        let mut query = query.clone();
-        if let Some((branch, head)) = &query.entry {
-            let entries = self.queue.entries().await;
-            let ours = entries
-                .into_iter()
-                .find(|entry| &entry.branch == branch && &entry.head == head);
-            if let Some(ours) = ours {
-                query.id = ours.id;
-            }
-        }
-        Ok(self.queue.run_logs().read(&query).await)
-    }
-
-    async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {
-        self.queue
-            .import(entries)
-            .await
-            .map_err(|e| RunnerError(e.to_string()))
-    }
-
-    async fn release(&self) -> Result<RunnerPage, RunnerError> {
-        let page = Self::page(self, RELEASE_PAGE).await;
-        Self::release(self)
-            .await
-            .map_err(|e| RunnerError(e.to_string()))?;
-        Ok(page)
-    }
-}
 
 /// One repo's queue, run with the landing lease and a lasting cache.
 pub struct QueueRunner {
