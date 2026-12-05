@@ -237,7 +237,10 @@ fn the_anchor_says_how_far_into_its_block_the_top_is_and_a_jump_lights_its_block
     let block = app.chat_view().unwrap().doc.blocks[3].id;
     app.land_chat_jump(block, 0, (100, 20));
     draw(&mut app);
-    assert_eq!(app.chat_view().unwrap().flash, Some(block));
+    assert_eq!(
+        app.chat_view().unwrap().flash.map(|flash| flash.block),
+        Some(block)
+    );
 }
 
 #[test]

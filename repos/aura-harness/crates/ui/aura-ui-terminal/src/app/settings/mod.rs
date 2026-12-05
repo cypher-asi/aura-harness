@@ -5,10 +5,10 @@
 //! | Area          | What is in it |
 //! |---------------|---------------|
 //! | Appearance    | Day or night mode, the main panel's border lines, the icon font |
-//! | Models        | The model, the thinking level, the plan fallback |
+//! | Models        | The model defaults: the model, Gate's route, the thinking level, the plan fallback |
 //! | Permissions   | The work mode and approval level of the agent on screen, its policies |
 //! | Notifications | The bell, desktop notifications, how long a turn runs before it alerts |
-//! | Account       | Who is signed in, signing in and out, the linked plans |
+//! | Account       | Who is signed in, signing in and out, each linked plan's details, linking another |
 //! | Keyboard      | The shortcuts and commands, as the help shows them |
 //!
 //! Every row works through what the matching command does (`/model`,

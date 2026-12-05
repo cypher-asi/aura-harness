@@ -56,6 +56,7 @@ impl ModelSelection {
                 .then(|| model_catalog::route_label(&self.turn_model())),
             user: self.auth.zos_user.clone(),
             account: self.auth.zos_account.as_ref().map(account_view),
+            linked: self.auth.links.iter().map(linked_plan_view).collect(),
             plans: self.auth.plan_names.clone(),
             thinking: self
                 .thinking
@@ -275,5 +276,29 @@ fn account_view(account: &aura_auth::ZosAccount) -> aura_ui::events::ZosAccountV
         zid: account.zid.clone(),
         user_id: account.user_id.clone(),
         signed_in_at_ms: account.signed_in_at.timestamp_millis(),
+    }
+}
+
+/// What Profile shows of a linked plan: copied field by field, so no
+/// token can ride along; only the tail the link keeps for this.
+fn linked_plan_view(link: &aura_core_auth::LinkedAccount) -> aura_ui::events::LinkedPlanView {
+    use aura_core_auth::LinkStatus;
+    use aura_ui::events::LinkedPlanStatus;
+    let status = match &link.status {
+        LinkStatus::ReauthRequired { reason } => LinkedPlanStatus::NeedsSignIn {
+            reason: reason.clone(),
+        },
+        LinkStatus::Active if link.plan_enabled => LinkedPlanStatus::Active,
+        LinkStatus::Active => LinkedPlanStatus::PlanDisabled,
+    };
+    aura_ui::events::LinkedPlanView {
+        id: link.id.clone(),
+        provider_id: link.provider.id().to_string(),
+        provider: link.provider.label().to_string(),
+        email: (!link.label.is_empty()).then(|| link.label.clone()),
+        tier: link.plan.clone(),
+        token_tail: link.token_tail.clone(),
+        linked_at_ms: link.created_at.timestamp_millis(),
+        status,
     }
 }

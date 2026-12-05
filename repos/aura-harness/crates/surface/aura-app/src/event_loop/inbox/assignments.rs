@@ -293,9 +293,11 @@ fn status_of(hub: &AgentHub, peer: &Peer, new: bool, mode: DeliveryMode) -> Stri
         }
     } else if let Some(why) = hub.recovery.plan_wait(agent) {
         let until = crate::event_loop::recover::plan_wait_until(&why);
-        format!("held on a plan limit: this waits until {until}")
-    } else if hub.recovery.sign_in_wait(agent).is_some() {
-        "held for a sign-in: this waits until one works again".into()
+        let on = held_on(&why);
+        format!("held on a plan limit ({on}): this waits until {until}")
+    } else if let Some(why) = hub.recovery.sign_in_wait(agent) {
+        let on = held_on(&why);
+        format!("held for a sign-in ({on}): this waits until one works again")
     } else if hub.recovery.cloud_binary_wait(agent) {
         "held for the cloud binary: this waits until it is rebuilt".into()
     } else if hub.recovery.is_held(agent) {
@@ -303,6 +305,12 @@ fn status_of(hub: &AgentHub, peer: &Peer, new: bool, mode: DeliveryMode) -> Stri
     } else {
         "starting now".into()
     }
+}
+
+/// The account the hold reason `why` names, or that it names none.
+fn held_on(why: &str) -> String {
+    use crate::event_loop::recover::account;
+    account::account_text(&account::held_accounts(why).1)
 }
 
 /// What the coordinator of `circle` is told when `to` names no member.

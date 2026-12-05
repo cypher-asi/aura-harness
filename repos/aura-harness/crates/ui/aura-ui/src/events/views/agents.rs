@@ -113,6 +113,15 @@ pub struct AgentSummary {
     /// signing in again
     #[serde(default)]
     pub waiting_for_sign_in: bool,
+    /// Whether a plan or credit limit holds it, its work kept, until the
+    /// limit resets or a model call works again
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held_on_plan_limit: bool,
+    /// The linked plan account a refused sign-in or a plan limit holds it
+    /// on (`Claude Max, ann@example.com`), or `account unknown` when the
+    /// error named none; set only while it is held
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_account: Option<String>,
     /// The step its start on a cloud machine, its reconnect or its node's
     /// update has got to: the same steps its chat's console shows
     #[serde(default)]

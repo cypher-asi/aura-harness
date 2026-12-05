@@ -128,6 +128,7 @@ pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
         if member.agent_id != agent_id && teams.boss(member.agent_id) == agent_id {
             let now = Now {
                 state: states.get(&member.agent_id).copied(),
+                account: crate::event_loop::recover::account::held_account(hub, member.agent_id),
                 queued: queued.get(&member.agent_id).copied().unwrap_or(0),
                 team: teams
                     .is_lead(member.agent_id)
@@ -169,6 +170,8 @@ pub(super) const WORKING: &str = "working";
 struct Now {
     /// What keeps it from being free ([`state_word`])
     state: Option<&'static str>,
+    /// The plan account a sign-in or a plan limit holds it on
+    account: Option<String>,
     /// How much waits in its queue
     queued: usize,
     /// For a lead, what its line says of its team
@@ -189,6 +192,9 @@ fn member_line(
         out.push_str(" (lead)");
     }
     let _ = write!(out, ": {}", now.state.unwrap_or("free"));
+    if let Some(account) = &now.account {
+        let _ = write!(out, " ({account})");
+    }
     if let Some(title) = registry
         .find(member.agent_id)
         .and_then(|agent| agent.title.as_deref())

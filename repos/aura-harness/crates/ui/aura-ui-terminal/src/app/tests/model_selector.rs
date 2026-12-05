@@ -26,6 +26,7 @@ fn test_unlinked_plan_pick_starts_link_then_selects() {
         route: None,
         user: Some("alice".to_string()),
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
@@ -53,6 +54,7 @@ fn test_failed_link_drops_pending_model() {
         route: None,
         user: Some("alice".to_string()),
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
@@ -154,6 +156,7 @@ fn test_guest_cloud_pick_starts_login_then_selects() {
         route: None,
         user: Some("alice".to_string()),
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });
@@ -176,6 +179,7 @@ fn test_cancelled_login_drops_pending_model() {
         route: None,
         user: Some("alice".to_string()),
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });

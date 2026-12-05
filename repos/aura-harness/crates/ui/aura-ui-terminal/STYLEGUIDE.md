@@ -337,6 +337,47 @@ above it runs the full height of the column.
   or two at every font size, and the icon inside it is drawn exactly
   square at the small icon's size (RUS287).
 
+### Profile › Plans and Settings › Models
+
+Profile's Plans area lists each linked plan under a heading of its own,
+the provider and tier (`CLAUDE MAX 20X`, with `· email` after it when
+two plans would read the same), as the page's ordinary rows:
+
+```text
+   CLAUDE MAX 20X
+   Provider  Claude
+   Plan      Max 20x
+   Email     ada@x.com
+   Token     ••••abcd
+   Linked    2025-06-15 15:06 UTC
+●  Status    active
+   LINK A PLAN
+   Claude      add another account
+   ChatGPT     sign in
+   OpenRouter  add a key
+   MODELS
+   Model defaults  in Settings › Models
+```
+
+- **Token**: only `••••` and the token's last four characters, ever. The
+  UI is never sent more, so there is nothing to reveal.
+- **Unknown**: a detail the plan doesn't carry (one linked before it was
+  kept) reads `unknown` in `muted`, never a guess.
+- **Status**: `active` with the accent dot; `plan usage not enabled for
+  this app` or `sign in again: <reason>` with the error dot. A plan that
+  needs a new sign-in is a row that starts it.
+- **Link a plan**: one row per provider, each running what `/login
+  <provider>` does (Home comes to the front for the sign-in). Claude and
+  ChatGPT take several accounts (`add another account`); OpenRouter
+  keeps one key (`replace the key`). A plan linked this way shows on the
+  page as soon as the session sends the plans again.
+- Settings › Account shows the same plan and link rows under the zOS
+  sign-in, so the two pages never disagree.
+
+The model defaults live in Settings › Models only: Model (opens the
+model selector), Gate's next route while Gate picks (`muted`), Thinking
+and Plan fallback. Profile keeps just the row that opens that area.
+
 ### Panel Headers
 
 Every panel has its own header bar above its body: a bordered frame of
@@ -744,9 +785,15 @@ What the rows are depends on what the tab shows:
   one-line model summary once it comes, until then the message cut at a
   word with `…`. The pointer lights the item as a `list_row` does. A
   click jumps the chat back to the message: it scrolls so the message
-  starts a row below the top and lights its rows in `selection` on
-  `on_selection` for 1.2 seconds. A `/plan` request opens its planner's
-  own chat instead, jumped and lit the same way, or says the planner has
+  starts a row below the top and flashes it: the whole message (its
+  name, time, text and step lines) on the accent with dark ink, the
+  text selection's colours (`colors.text_selection()`), for
+  `JUMP_FLASH`, a split second. The desktop holds the flash for one
+  `FOLD` and fades it back to the message's own look over another; a
+  terminal can't fade cells, so it shows the flash whole and clears it
+  at `JUMP_FLASH`. Images keep their colours, and a click while it
+  flashes starts it over. A `/plan` request opens its planner's
+  own chat instead, jumped and flashed the same way, or says the planner has
   left. The wheel scrolls the list only.
 - **Info bodies** (POLICIES, HOST, a channel's INFO, a QUEUE entry's
   detail, the RECORD and PROCESS views, a project's info box) describe one thing as

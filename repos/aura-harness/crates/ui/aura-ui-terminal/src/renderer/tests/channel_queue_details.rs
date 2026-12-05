@@ -172,6 +172,7 @@ fn model_picker_frame(app: &mut crate::App) -> ratatui::layout::Rect {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });

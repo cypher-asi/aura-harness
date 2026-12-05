@@ -21,15 +21,11 @@ pub(super) struct Kept {
 }
 
 impl Kept {
-    /// The left edge and width the block reaches across, its avatar's
-    /// gutter included.
+    /// The left edge and width of the block's text column, right of its
+    /// avatar's gutter.
     pub(super) fn reach(&self) -> (f32, f32) {
-        let (left, width, gutter) = self.frame;
-        let gutter = f32::from_bits(gutter);
-        (
-            f32::from_bits(left) - gutter,
-            f32::from_bits(width) + gutter,
-        )
+        let (left, width, _) = self.frame;
+        (f32::from_bits(left), f32::from_bits(width))
     }
 }
 

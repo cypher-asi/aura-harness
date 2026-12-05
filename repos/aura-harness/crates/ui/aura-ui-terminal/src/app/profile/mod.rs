@@ -6,11 +6,18 @@
 //! - **Overview:** the display name or Guest, whether they are signed in
 //!   to zOS, the zID, user id and sign-in date of their session, and Sign
 //!   in, Sign out and Account details (what `/whoami` prints).
-//! - **Plans:** the linked subscription plans, and the model, its route
-//!   and the thinking level turns use.
+//! - **Plans:** each linked subscription plan with its details (provider,
+//!   tier, email, masked token, link date, status), rows that link
+//!   another plan, and a row to the model defaults in Settings › Models
+//!   (see [`plans`]).
 //! - **Activity:** how many projects, agents, channels, permanent agents
 //!   and archived agents there are, the plan of the agent on screen and
 //!   its progress, and whether the API and the database sync are up.
+
+mod plans;
+
+#[cfg(test)]
+mod tests;
 
 use super::shell::{PageRow, RowAction, ShellApp};
 use super::App;
@@ -83,30 +90,6 @@ impl App {
         ]
     }
 
-    fn profile_plans(&self) -> Vec<PageRow> {
-        let mut rows = vec![PageRow::heading("Linked plans")];
-        if self.account.plans.is_empty() {
-            rows.push(PageRow::info("None", "link one with /login claude").tone(Value::Quiet));
-        }
-        rows.extend(
-            self.account
-                .plans
-                .iter()
-                .map(|plan| PageRow::info(plan, "linked")),
-        );
-        rows.push(PageRow::heading("Model"));
-        let model = self
-            .current_model_option()
-            .map_or(self.account.current_model.as_str(), |m| m.label.as_str());
-        rows.push(PageRow::info("Model", or_none(model)));
-        if let Some(route) = &self.account.model_route {
-            rows.push(PageRow::info("Route", route.as_str()).tone(Value::Quiet));
-        }
-        let thinking = self.account.thinking.as_deref().unwrap_or("auto");
-        rows.push(PageRow::info("Thinking", thinking));
-        rows
-    }
-
     fn profile_activity(&self) -> Vec<PageRow> {
         let count = |n: usize| n.to_string();
         let mut rows = vec![
@@ -134,8 +117,9 @@ impl App {
         rows
     }
 
-    /// Sign in, sign out or show the account's details. Signing in and
-    /// the details need the chat, so Home comes to the front for them.
+    /// Sign in, sign out, show the account's details, link a plan or open
+    /// the model defaults. Signing in, linking and the details need the
+    /// chat, so Home comes to the front for them.
     pub(super) fn run_account_action(&mut self, action: RowAction) {
         match action {
             RowAction::SignIn => {
@@ -147,6 +131,11 @@ impl App {
                 self.switch_shell_app(ShellApp::Home);
                 self.send_command_event(crate::events::UiEvent::Whoami);
             }
+            RowAction::LinkPlan(provider) => {
+                self.switch_shell_app(ShellApp::Home);
+                self.start_link(provider, false);
+            }
+            RowAction::OpenModelSettings => self.open_settings("models"),
             _ => {}
         }
     }
@@ -157,18 +146,9 @@ const NOT_AVAILABLE: &str = "not available";
 
 /// `ms` (Unix milliseconds) as `/whoami` writes the sign-in date:
 /// `2025-06-15 15:06 UTC`.
-fn sign_in_date(ms: i64) -> String {
+pub(super) fn sign_in_date(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms).map_or_else(
         || NOT_AVAILABLE.to_string(),
         |at| at.format("%Y-%m-%d %H:%M UTC").to_string(),
     )
-}
-
-/// `value`, or `none` when it is empty.
-fn or_none(value: &str) -> &str {
-    if value.is_empty() {
-        "none"
-    } else {
-        value
-    }
 }

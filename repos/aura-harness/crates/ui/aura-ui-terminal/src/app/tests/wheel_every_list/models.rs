@@ -22,6 +22,7 @@ pub(super) fn fill_models(app: &mut App) {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });

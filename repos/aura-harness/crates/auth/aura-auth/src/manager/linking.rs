@@ -300,6 +300,7 @@ impl AuthManager {
             created_at: now,
             status: LinkStatus::Active,
             plan,
+            token_tail: aura_core_auth::token_tail(&grant.tokens.access_token),
         };
         self.vault.put_link(&link, &grant.tokens)?;
         self.note_renewal();
