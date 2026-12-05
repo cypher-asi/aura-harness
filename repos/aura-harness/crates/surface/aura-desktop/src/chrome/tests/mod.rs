@@ -245,11 +245,17 @@ fn an_icon_box_has_no_edge_and_is_filled_only_under_the_pointer() {
         let colors: Vec<[u8; 4]> = out.iter().map(|quad| quad.color).collect();
         (colors, ink)
     };
-    assert_eq!(drawn((true, false)), (Vec::new(), palette.accent));
-    assert_eq!(drawn((true, true)), (Vec::new(), palette.accent));
-    assert_eq!(drawn((false, false)), (Vec::new(), palette.muted));
-    let hover = vec![crate::geom::rgba(palette.hover)];
-    assert_eq!(drawn((false, true)), (hover, palette.fg), "one fill");
+    let rgba = crate::geom::rgba;
+    assert_eq!(drawn((true, false)).1, rgba(palette.accent));
+    assert_eq!(drawn((true, true)).1, rgba(palette.accent));
+    assert_eq!(drawn((false, false)).1, rgba(palette.muted));
+    let (colors, ink) = drawn((false, true));
+    assert_eq!(ink, rgba(palette.fg));
+    assert_eq!(colors[0], rgba(palette.hover), "one fill, then the icon");
+    for lit in [(true, false), (true, true), (false, false)] {
+        let (colors, _) = drawn(lit);
+        assert!(!colors.contains(&rgba(palette.hover)), "no fill: {lit:?}");
+    }
 }
 
 #[test]
@@ -414,5 +420,6 @@ fn hosts_icon_tab_holds_carbons_icon_in_its_middle() {
 
 mod agents_bar;
 mod chat_header;
+mod golden;
 mod icon_buttons;
 mod side_bar;

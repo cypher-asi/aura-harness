@@ -103,3 +103,23 @@ fn text_alignment_is_inherited_and_reaches_the_display_list() {
         .child(Node::column().class("centred").child(Node::text("mid")));
     assert_eq!(aligns(&frame(&root)), [TextAlign::Start, TextAlign::Center]);
 }
+
+#[test]
+fn a_tint_colours_a_nodes_text_and_its_childrens() {
+    let data = Color::rgb(220, 120, 40);
+    let root = Node::column()
+        .child(Node::text("themed"))
+        .child(Node::column().tint(data).child(Node::text("tinted")));
+    let colors: Vec<Color> = frame(&root)
+        .list
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Text { color, .. } => Some(*color),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(colors.len(), 2);
+    assert_ne!(colors[0], data, "the theme's colour");
+    assert_eq!(colors[1], data, "the data's, through its parent");
+}

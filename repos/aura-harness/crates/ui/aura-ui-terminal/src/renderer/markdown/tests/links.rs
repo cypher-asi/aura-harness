@@ -142,3 +142,35 @@ fn file_paths_in_prose_link_to_their_files() {
         ])
     );
 }
+
+#[test]
+fn github_repos_in_prose_and_code_link_to_github() {
+    assert_eq!(
+        linked(
+            "In `cypher-asi/aura-billing`, cypher-asi/z-billing#12 and \
+             github.com/cypher-asi/z-billing; src/lib.rs stays a file."
+        ),
+        pairs(&[
+            (
+                "cypher-asi/aura-billing",
+                "aura-repo:cypher-asi/aura-billing"
+            ),
+            (
+                "cypher-asi/z-billing#12",
+                "https://github.com/cypher-asi/z-billing/issues/12"
+            ),
+            (
+                "github.com/cypher-asi/z-billing",
+                "https://github.com/cypher-asi/z-billing"
+            ),
+            ("src/lib.rs", "aura-file:src/lib.rs"),
+        ])
+    );
+    assert!(linked("pick and/or, aura/x-rus1, `feature/queue_ids`, TCP/IP.").is_empty());
+    // A markdown link to a repo is checked; its URL follows its label.
+    let url = "aura-repo:cypher-asi/aura-billing";
+    assert_eq!(
+        linked("[billing](aura-repo:cypher-asi/aura-billing) [bad](aura-repo:a/b/c)"),
+        pairs(&[("billing", url), (url, url)])
+    );
+}
