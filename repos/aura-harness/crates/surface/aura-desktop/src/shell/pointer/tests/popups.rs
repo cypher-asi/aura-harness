@@ -3,7 +3,8 @@
 //! boxes, the chat, the input, the lists drawn taller than their cells
 //! and the drawers under the chat included, and closing it gives the
 //! window as it was. The menu still takes the pointer where it is drawn
-//! over the chat and over a taller list.
+//! over the chat and over a taller list, and the context card keeps the
+//! pointer and the wheel over it.
 
 use super::support::{cell_of, cell_point};
 use super::todo_rows_open_agent::channel_with_todos;
@@ -324,4 +325,57 @@ fn the_card_of_agents_at_work_moves_nothing_in_the_chat_under_it() {
     assert!(stage.shell.tabs.front().tui.overlay().is_empty(), "closed");
     let changed = first_change(&stage, (&before, &after), &beside);
     assert_eq!(changed, None, "as before");
+}
+
+/// The card of what fills the context is the terminal UI's popup, the
+/// CONTEXT panel's lines: it opens with the pointer on the ring, stays
+/// with the pointer moved onto it, and the wheel over it leaves the chat
+/// under it where it is.
+#[test]
+fn the_context_card_is_a_popup_that_keeps_the_pointer_and_the_wheel() {
+    use aura_ui::events::{CallStats, ContextView};
+    use winit::event::MouseScrollDelta;
+
+    let mut stage = chatting();
+    stage.shell.commands([
+        UiCommand::CallStats(CallStats {
+            input_tokens: 50_000,
+            context_limit: Some(200_000),
+            ..CallStats::default()
+        }),
+        UiCommand::SetContext(ContextView {
+            system_tokens: 3_000,
+            conversation_tokens: 47_000,
+            total_tokens: 50_000,
+            limit_tokens: Some(200_000),
+            ..ContextView::default()
+        }),
+    ]);
+    stage.draw();
+    let ring = (stage.shell.tabs.front().tui.context_indicator())
+        .expect("the ring")
+        .area;
+    let on_ring = plain_point(&stage, ring.x + 2, ring.y);
+    stage.shell.pointer_moved(on_ring);
+    stage.draw();
+    let tui = &stage.shell.tabs.front().tui;
+    let card = tui.overlay().areas().next().expect("the card is a popup");
+    assert!(tui.context_indicator().is_some_and(|ring| ring.hovered));
+    assert_eq!(card.bottom(), ring.y, "it stands on the ring");
+
+    stage
+        .shell
+        .pointer_moved(plain_point(&stage, card.x + 4, card.y + 1));
+    stage.draw();
+    let tui = &stage.shell.tabs.front().tui;
+    assert_eq!(tui.overlay().areas().next(), Some(card), "it stays open");
+    assert!(tui.on_context_card(card.x + 4, card.y + 1));
+
+    let nudge = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 40.0));
+    stage.shell.wheel(nudge, stage.now);
+    stage.pass(Duration::from_secs(1));
+    stage.draw();
+    assert_eq!(stage.shell.glide.by(), 0.0, "the chat stays put");
+    let tui = &stage.shell.tabs.front().tui;
+    assert_eq!(tui.overlay().areas().next(), Some(card), "still open");
 }

@@ -61,6 +61,7 @@ mod chat_messages;
 mod chat_view;
 mod cloud_badges;
 mod code_colors;
+mod context_card;
 mod context_panel;
 mod copy_buttons;
 mod copy_buttons_hosted;

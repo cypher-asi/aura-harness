@@ -21,13 +21,19 @@ use ratatui::{layout::Rect, Frame};
 pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
     if app.modal().is_some() {
         app.set_overlay(Overlay::default());
+        app.set_context_card(None);
         return;
     }
     // What the popups hide, before any of them is drawn over it.
     let under = frame.buffer_mut().clone();
     let mut areas = Vec::new();
-    if app.shell_app().is_home() {
-        areas.extend(context_popup::render(frame, chat, app, theme));
+    let home = app.shell_app().is_home();
+    let card = home
+        .then(|| context_popup::render(frame, chat, app, theme))
+        .flatten();
+    app.set_context_card(card);
+    areas.extend(card.map(|(area, _)| area));
+    if home {
         areas.extend(slash_menu::render_slash_menu(frame, chat, app, theme));
         areas.extend(mention_menu::render_mention_menu(frame, chat, app, theme));
     }

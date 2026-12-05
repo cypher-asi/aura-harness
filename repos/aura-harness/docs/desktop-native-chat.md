@@ -78,7 +78,7 @@ front end a description of what it would have drawn:
 | `set_host_chrome` | title bars as `PaneChrome` | `desktop/chrome/`: boxes, tabs, expand and close, dividers you drag |
 | `set_host_panels` | side lists and documents as `PaneView` (`terminal/view.rs`: `ListView`, `ListRow`, `ListItem`, `DocView`) | `PaneView::draw` still lays the rows out in a ratatui buffer; `desktop/paint/panels.rs` and `paint/bands.rs` paint those rows at the taller list pitch and set item text in Inter. Clicks and the wheel go back through `App::panel_target_at` and `App::panel_wheel`. `AURA_DESKTOP_NATIVE_PANELS=0` turns it off |
 | `set_host_canvas` | the GRAPH tab's `FlowState` | `desktop/canvas/`: fully native cards and wires, pan and zoom by the pixel, clipped to `App::flow_canvas_clip` so menus stay on top |
-| `set_host_rings` | the context indicator | `desktop/context.rs`: the ring and its card |
+| `set_host_rings` | the context indicator | `desktop/context.rs`: the ring; its card stays the terminal UI's popup, the CONTEXT panel's lines, painted with the other popups |
 
 Native animation sits on top: chevrons turning and lists opening
 (`paint/fold.rs`, `shell/pointer/turn.rs`), the notice border gliding
