@@ -762,9 +762,10 @@ The hover cards (this one and the member card below) share one popup
 component (`components::render_popup`, in `aura-ui-widgets`): a rounded
 border in `faint` round `surface` with a blank column inside each side.
 The desktop gets the popup's edge characters (`aura_ui::popup::
-PopupEdge`) instead and paints one border 3 px thick (at the default
-size, scaled with the panel lines) on the card's outside, square at the
-corners, the fill running up to it, with no line inside.
+PopupEdge`) instead and paints one border 1 px thick (at the default
+size, scaled with the panel lines) on the card's outside, its corners
+rounded to a 3 px radius, the fill running up to it and following the
+curve, with no line inside.
 
 The pointer on a member's name in a channel's MEMBERS lights its row
 and opens the member's card left of the panel, its top on the row, in

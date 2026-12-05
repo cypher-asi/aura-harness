@@ -7,7 +7,9 @@
 //! A terminal shows the rounded box characters. A front end that draws
 //! shapes itself (`hosted`) gets [`PopupEdge::hosted`] in the same cells
 //! and paints one border [`aura_ui::popup::BORDER_WIDTH`] thick on the
-//! card's outside, the fill running up to it, with no line inside.
+//! card's outside, its outer corners rounded to
+//! [`aura_ui::popup::CORNER_RADIUS`], the fill running up to it and
+//! following the curve, with no line inside.
 //!
 //! ```text
 //! ╭──────────────────────────╮

@@ -2,9 +2,10 @@
 //! draws the rounded box characters ([`PopupEdge::fallback`]); a front end
 //! that draws shapes itself (the desktop) writes [`PopupEdge::hosted`], a
 //! private-use character, and paints a single border [`BORDER_WIDTH`]
-//! thick flush with the cell's outer sides, the card's fill running right
-//! up to it. Both take one column, so a card's layout is the same either
-//! way.
+//! thick flush with the cell's outer sides, its outer corners rounded to
+//! [`CORNER_RADIUS`], the card's fill running right up to it and
+//! following the curve. Both take one column, so a card's layout is the
+//! same either way.
 
 /// The first of the private-use characters that stand for a popup's
 /// edge, one per [`PopupEdge::ALL`] entry. It stays clear of the icons
@@ -14,7 +15,12 @@ const FIRST_CODEPOINT: u32 = 0x10_FC00;
 
 /// How thick a popup's border is, in pixels on a plain display at the
 /// default font size; it scales with the panels' lines.
-pub const BORDER_WIDTH: f32 = 3.0;
+pub const BORDER_WIDTH: f32 = 1.0;
+
+/// The radius of a popup's outer corners, in pixels on a plain display
+/// at the default font size; it scales as [`BORDER_WIDTH`] does. The
+/// card's fill follows the curve.
+pub const CORNER_RADIUS: f32 = 3.0;
 
 /// One border cell of a popup card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,6 +103,15 @@ impl PopupEdge {
         Self::ALL.get(usize::try_from(index).ok()?).copied()
     }
 
+    /// Whether the edge is one of the card's four corners.
+    #[must_use]
+    pub const fn is_corner(self) -> bool {
+        matches!(
+            self,
+            Self::TopLeft | Self::TopRight | Self::BottomRight | Self::BottomLeft
+        )
+    }
+
     /// The outer sides of its cell the edge's border runs along: both
     /// of a corner's, one of a side's.
     #[must_use]
@@ -176,5 +191,14 @@ mod tests {
         );
         let bottom_right = PopupEdge::BottomRight.sides();
         assert!(bottom_right.bottom && bottom_right.right);
+    }
+
+    #[test]
+    fn the_corners_are_the_edges_on_two_sides() {
+        for edge in PopupEdge::ALL {
+            let sides = edge.sides();
+            let two = (sides.top || sides.bottom) && (sides.left || sides.right);
+            assert_eq!(edge.is_corner(), two, "{edge:?}");
+        }
     }
 }

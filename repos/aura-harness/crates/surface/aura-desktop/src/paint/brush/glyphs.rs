@@ -61,6 +61,10 @@ impl Brush<'_> {
             let built_in = match (chars.next(), chars.next()) {
                 (Some(c), None) if width == 1 => {
                     let atlas = self.text.atlas_mut();
+                    // A popup's corner fills its own cell, the curve cut.
+                    if look.bg != self.palette.bg {
+                        shapes::popup_corner_fill(&mut out.under, atlas, c, area, rgba(look.bg));
+                    }
                     shapes::draw(&mut out.under, atlas, c, area, rgba(look.fg))
                 }
                 _ => false,

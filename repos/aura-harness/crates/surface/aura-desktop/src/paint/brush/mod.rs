@@ -192,6 +192,16 @@ pub(super) fn is_plain(symbol: &str) -> bool {
     bytes.len() == 1 && (0x20..0x7f).contains(&bytes[0])
 }
 
+/// Whether `cell` holds a popup card's corner, which paints its own
+/// background.
+fn is_popup_corner(cell: &Cell) -> bool {
+    let mut chars = cell.symbol().chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some(c), None) if crate::shapes::popup_corner(c).is_some()
+    )
+}
+
 /// One row of the screen as it is painted.
 pub(super) struct Row<'a> {
     pub(super) cells: &'a [Cell],
@@ -267,13 +277,20 @@ impl Brush<'_> {
     }
 
     /// Backgrounds of `columns`, one rectangle per run of the same color.
+    /// A popup card's corner paints its own, cut to its curve, with its
+    /// symbol ([`crate::shapes::popup_corner_fill`]).
     pub(super) fn backgrounds(&self, out: &mut Layers, row: &Row<'_>, columns: Range<usize>) {
         let edge = |col: usize| self.x_at(col).round();
+        let corner = |col: usize| is_popup_corner(&row.cells[col]);
         let mut start = columns.start;
         while start < columns.end {
+            if corner(start) {
+                start += 1;
+                continue;
+            }
             let bg = row.looks[start].bg;
             let end = (start..columns.end)
-                .find(|&i| row.looks[i].bg != bg)
+                .find(|&i| row.looks[i].bg != bg || corner(i))
                 .unwrap_or(columns.end);
             self.background(out, bg, edge(start), edge(end));
             start = end;
