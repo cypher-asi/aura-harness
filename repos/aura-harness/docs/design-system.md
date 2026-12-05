@@ -182,6 +182,20 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   says where it went; a press on it closes the dialog as Esc does. The
   plan dialog and the image viewer have one. A dialog with a meta (the
   viewer's `n of N`) ends it a rule before the button.
+- **Context menu** (`components/menu/`): every right-click menu, and
+  any menu opened from a row, through one self-contained component.
+  `look.rs` holds the whole look: the popup card's frame (a 1 px border
+  with 3 px rounded corners where the front end draws shapes, the
+  rounded box characters in a terminal), the card fill, and the
+  highlight in the card's hover fill, full bleed across the frame's
+  sides. `layout.rs` places it (`place_menu`, `place_submenu`) and
+  finds the row under the pointer (`row_at`, which counts the frame's
+  side cells as the row's). On the desktop the card is painted by the
+  pixel (`surface/aura-desktop/src/paint/menu_card.rs`): items
+  `HOSTED_ROW_PITCH` cells tall with their words in the middle, and
+  `HOSTED_PAD` of a cell blank above the first and below the last; the
+  pointer over the card is mapped back to the cells the terminal UI
+  hit-tests. A disabled item reads in `faint` and is never lit.
 - **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
   the menu a button opens to pick one of a few choices. It is the
   standard menu, one row a choice, the current one with `  current`
