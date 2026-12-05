@@ -56,6 +56,7 @@ async fn summaries_with(
             .collect()
     };
     super::member_tasks::fill(hub, &mut summaries);
+    super::member_stages::fill(hub, &mut summaries);
     Ok(summaries)
 }
 

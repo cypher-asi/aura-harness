@@ -100,7 +100,7 @@ pub struct View<'a> {
     pub slide: Option<Slide<'a>>,
     /// Status lines sliding up into a new phrase
     pub slides: &'a [TextSlide],
-    /// The GRAPH or SWARM tab's canvas, over the blank cells left for it
+    /// The GRAPH tab's canvas, over the blank cells left for it
     pub canvas: Option<TabCanvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
     pub workflow: Option<WorkflowCanvas<'a>>,

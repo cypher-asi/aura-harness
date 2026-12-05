@@ -1,6 +1,5 @@
 //! The pen every canvas of cells is drawn with in the window: the GRAPH
-//! tab's flow (`canvas::Pen`) and the SWARM tab's swarm
-//! (`canvas::swarm`). It turns canvas cells into pixels at the view's pan
+//! tab's flow (`canvas::Pen`). It turns canvas cells into pixels at the view's pan
 //! and zoom, writes text at sizes snapped to half a pixel (bars when
 //! zoomed far out), and draws the right-angled stretches of wire, the fold
 //! marker and the framed box the canvases share. What the pen drew is

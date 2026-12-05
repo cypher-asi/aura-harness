@@ -2,7 +2,6 @@
 //! bars and the tab bar up to date with it, and painting the frame.
 
 use super::{editor, Effect, Shell};
-use crate::canvas::swarm::SwarmCanvas;
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::{self, Canvas, TabCanvas};
 use crate::chrome;
@@ -130,7 +129,7 @@ impl Shell {
             chrome: &self.chrome,
             slide: self.glide.slide(&front.tui),
             slides: front.tui.text_slides(),
-            canvas: canvas_of(front, (&self.tui_theme, self.palette), now),
+            canvas: canvas_of(front, (&self.tui_theme, self.palette)),
             workflow: workflow_of(
                 front,
                 (&self.tui_theme, self.palette),
@@ -298,30 +297,18 @@ pub(super) fn workflow_of<'a>(
     })
 }
 
-/// The GRAPH or SWARM tab's canvas, when `tab` shows one.
+/// The GRAPH tab's canvas, when `tab` shows it.
 pub(super) fn canvas_of<'a>(
     tab: &'a Tab,
     (theme, palette): (&aura_ui_terminal::Theme, Palette),
-    now: Instant,
 ) -> Option<TabCanvas<'a>> {
     let tui = &tab.tui;
-    let colors = canvas::Colors::new(theme, palette);
-    if let Some(area) = tui.flow_canvas() {
-        return Some(TabCanvas::Flow(Canvas {
+    tui.flow_canvas().map(|area| {
+        TabCanvas::Flow(Canvas {
             flow: tui.flow(),
             area,
             clip: tui.flow_canvas_clip(),
-            colors,
-        }));
-    }
-    let swarm = tui.swarm();
-    tui.swarm_canvas().map(|area| {
-        TabCanvas::Swarm(SwarmCanvas {
-            swarm,
-            area,
-            clip: swarm.viewport().clip(),
-            colors,
-            now,
+            colors: canvas::Colors::new(theme, palette),
         })
     })
 }

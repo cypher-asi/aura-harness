@@ -104,7 +104,7 @@ fn paint_shot<'a>(
         chrome: &shot.chrome,
         slide: None,
         slides: tui.text_slides(),
-        canvas: canvas_of(tab, (theme, palette), now),
+        canvas: canvas_of(tab, (theme, palette)),
         workflow: workflow_of(tab, (theme, palette), None, &look.metrics),
         context: context.as_ref(),
         fold: None,

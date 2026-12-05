@@ -14,7 +14,6 @@
 
 mod card;
 pub(crate) mod pen;
-pub mod swarm;
 pub mod workflow;
 
 use crate::geom::{Color, Point};
@@ -71,10 +70,9 @@ impl Colors {
 }
 
 /// The canvas of the chat tab in front, when the window draws one: the
-/// GRAPH tab's flow or the SWARM tab's swarm.
+/// GRAPH tab's flow.
 pub enum TabCanvas<'a> {
     Flow(Canvas<'a>),
-    Swarm(swarm::SwarmCanvas<'a>),
 }
 
 impl TabCanvas<'_> {
@@ -82,7 +80,6 @@ impl TabCanvas<'_> {
     pub fn quads(&self, text: &mut TextSystem, metrics: Metrics, origin: Point, out: &mut Layers) {
         match self {
             Self::Flow(canvas) => canvas.quads(text, metrics, origin, out),
-            Self::Swarm(canvas) => canvas.quads(text, metrics, origin, out),
         }
     }
 }
