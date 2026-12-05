@@ -1260,7 +1260,10 @@ under a fold arrow, then the timeline, newest first.
   the view, never the runway. A conversation shorter than the body
   starts a gap under its top. The TERMINAL tab keeps no runway: its
   output runs flush from its top down to its prompt, as a shell's
-  (`app/runway.rs`).
+  (`app/runway.rs`). A merge's run output over the chat (a QUEUE merge
+  in full, the merge runner's panel) ends on the same runway, half its
+  body, so following it the newest line sits where the chat's does;
+  its footer counts only lines of text.
 - **Sending**: sending a message scrolls the chat to its end, even when
   it was scrolled up, so the runway brings the message to the top once
   it shows, where the first message sits scrolled to the top and a
