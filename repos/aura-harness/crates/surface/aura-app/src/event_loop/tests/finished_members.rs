@@ -16,7 +16,11 @@ use aura_ui::{ApprovalLevel, PermissionMode};
 const ANSWERED: &str = "Note the footer's colours in the README";
 
 /// Handle every turn of `member` until it has nothing left to do.
-async fn run_out(state: &mut LoopState<'_>, done: &mut mpsc::Receiver<WorkDone>, member: AgentId) {
+pub(super) async fn run_out(
+    state: &mut LoopState<'_>,
+    done: &mut mpsc::Receiver<WorkDone>,
+    member: AgentId,
+) {
     while state.hub.is_running(member) {
         let finished = next_done(done).await;
         handle_work_done(state, finished).await;
@@ -259,6 +263,7 @@ async fn a_finished_member_saved_as_planning_is_not_put_back_in_plan_mode() {
         prompt: Some("old task".into()),
         pending: false,
         handed_out: false,
+        review: None,
     }]);
     owed::save_now(&state).await;
     let restored = settle_restore(&mut state, member).await;

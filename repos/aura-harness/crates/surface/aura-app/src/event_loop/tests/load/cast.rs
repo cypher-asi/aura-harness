@@ -150,6 +150,7 @@ impl Driver {
             fresh: None,
             placement: None,
             delivery: None,
+            plan_only: false,
         };
         let _ = assign(&self.hub, self.cast.coordinator, args).await;
     }

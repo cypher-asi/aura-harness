@@ -1,7 +1,7 @@
 //! UI events for channels, where agents run, cloud machines' files,
 //! integrations and workflows.
 
-use crate::event_loop::{channels, cloud, LoopState};
+use crate::event_loop::{channels, cloud, factory, LoopState};
 use aura_ui::UiEvent;
 
 /// Channels and cloud placement.
@@ -90,15 +90,27 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
             channels::handle_update(state, &channel_id, edit).await;
         }
         UiEvent::ArchiveChannel(channel_id) => channels::handle_archive(state, &channel_id).await,
+        event @ (UiEvent::PlanInChannel { .. } | UiEvent::ReviewPlan(_)) => {
+            plan_event(state, event).await;
+        }
+        // `domain_of` routes no other event here.
+        _ => {}
+    }
+}
+
+/// `/plan` in a channel's chat, and the user's answer to a plan waiting
+/// for review there.
+async fn plan_event(state: &mut LoopState<'_>, event: UiEvent) {
+    match event {
         UiEvent::PlanInChannel {
             agent_id,
             text,
             attachments,
         } => {
             let coordinator = state.agent_or_active(&agent_id);
-            channels::start_planner(state, coordinator, text, attachments).await;
+            channels::plan_in_channel(state, coordinator, text, attachments).await;
         }
-        // `domain_of` routes no other event here.
+        UiEvent::ReviewPlan(answer) => factory::review::answer(state, answer).await,
         _ => {}
     }
 }

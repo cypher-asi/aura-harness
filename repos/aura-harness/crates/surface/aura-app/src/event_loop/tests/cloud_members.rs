@@ -38,6 +38,7 @@ fn footer_for_new_reviewer() -> AssignArgs {
         fresh: None,
         placement: None,
         delivery: None,
+        plan_only: false,
     }
 }
 

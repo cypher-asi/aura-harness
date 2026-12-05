@@ -4,6 +4,7 @@
 //!
 //! - [`flow`]: plan, build, ship, as pure stages.
 //! - [`hooks`]: where the event loop applies them.
+//! - [`review`]: plan-only work (`/plan`), its plan waiting for the user.
 //! - [`observe`]: every push any agent makes, from its tool results.
 //! - [`turn`]: what one turn did: the plan it wrote, the pushes it made.
 //! - [`service`]: the repos' merge queues and their processors.
@@ -24,8 +25,10 @@ pub(crate) mod overlap;
 pub(crate) mod pages;
 pub(crate) mod plan_row;
 pub(crate) mod repos;
+pub(crate) mod review;
 pub(crate) mod runner;
 pub(crate) mod saved;
+pub(crate) mod saved_review;
 mod scan;
 pub(crate) mod service;
 pub(crate) mod turn;
@@ -39,6 +42,7 @@ pub(crate) const FACTORY_RULES: &str = "<software_factory>
 Every task you are given runs plan, then build, then ship, on its own:
 - Your first turn on a task plans it: research, then write the plan with `create_plan`. Once \
 the plan exists it is built right away; nobody approves it, so don't ask whether to start.
+- A task marked plan only stops after the plan: it waits for the user's review, and is built once the user proceeds, with their edits if they made any.
 - Ask a question only when a wrong guess could cause harm, lose data, or leave major \
 inconsistencies. Otherwise pick the safe, conventional default, say which in the plan or report, \
 and keep going.
@@ -82,6 +86,19 @@ mod tests {
         assert!(rules.contains("git_start_task"), "{rules}");
         assert!(rules.contains("never merge a PR yourself"), "{rules}");
         assert!(rules.contains("publish_port"), "{rules}");
+        assert!(rules.contains("plan only stops after the plan"), "{rules}");
+    }
+
+    #[test]
+    fn a_node_without_git_ship_is_told_its_work_waits_for_the_update() {
+        let fallback = super::hooks::ship_prompt(false);
+        assert!(
+            !fallback.contains("call git"),
+            "its commit tools are off: {fallback}"
+        );
+        assert!(fallback.contains("uncommitted"), "{fallback}");
+        assert!(fallback.contains("older aura"), "{fallback}");
+        assert!(super::hooks::ship_prompt(true).contains("call git_ship"));
     }
 
     #[test]

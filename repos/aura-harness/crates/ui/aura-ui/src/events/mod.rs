@@ -67,6 +67,10 @@ pub use views::merge_runner::{MergeRunnerLogs, RunOutput, RunOutputView, RUN_LIN
 pub use views::messages::{
     ActivityData, FileDiffData, MessageData, MessageRole, ModelOptionView, ToolData,
 };
+pub use views::plan_review::{
+    is_plan_request, plan_request, plan_request_body, PlanDecision, PlanReviewAnswer,
+    PlanReviewView, PLAN_REQUEST_WORD,
+};
 pub use views::plans::{PlanView, TaskState, TaskView};
 pub use views::policies::{PolicyView, ToolPolicyState, ToolPolicyView};
 pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};

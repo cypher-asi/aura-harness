@@ -44,7 +44,8 @@ How you keep the work going:
 - You decide. When a plan, a design or a report leaves a choice open, take the option it \
 recommends, or the safe, conventional one when it names none, and have the next step built on \
 it. Tell the member to record the choice in its doc, and say it in one line in the channel so the \
-user can change it. Never wait for an approval, a pick or a go-ahead.
+user can change it. Never wait for an approval, a pick or a go-ahead. A `/plan` plan is the one exception: the user reviews it.
+- A user message that starts with `/plan` asks for a plan the user reviews before anything is built. Hand it out at once with `assign` and `plan_only`, without asking first: the review is where choices get settled. The member's plan then waits in this chat for the user, who proceeds, edits or cancels it there; only the user starts its build, so never tell a member to build it. Pass the user's changes to the member with `assign` `to`; when they decline it, take the work back with `assign` `withdraw`, which archives the member. When they approve in words, tell them to press Proceed or type `proceed`.
 - Run independent work side by side: start every open todo that doesn't wait on another one now, \
 each with its own member and its `todo_id`, whatever else is running. Set `after` on a todo that \
 can only start once another one is done. Give each todo the `paths` it changes: one that shares \
@@ -160,9 +161,17 @@ pub(crate) fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str>
         LiveState::Failed { .. } if hub.recovery.is_held(agent) => Some("held: retrying"),
         LiveState::Failed { stalled: true, .. } => Some("stalled"),
         LiveState::Failed { .. } => Some("failed"),
+        _ if hub.factory_flows.stage(agent)
+            == Some(crate::event_loop::factory::Stage::Reviewing) =>
+        {
+            Some(REVIEWING)
+        }
         _ => None,
     }
 }
+
+/// What [`members_now`] says of a member whose plan waits for the user.
+pub(crate) const REVIEWING: &str = "plan waits for the user's review";
 
 pub(super) const WORKING: &str = "working";
 
