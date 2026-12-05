@@ -63,6 +63,34 @@ fn system_members_follow_the_agents_saying_how_each_stands() {
 }
 
 #[test]
+fn a_runner_on_its_cloud_machine_has_the_cloud_and_the_supervisor_none() {
+    use crate::events::InstancePlace;
+    let mut app = system_app();
+    let cloud = crate::host::PlacementView::Cloud.mark(app.host_icons());
+    let mut runner = ProgrammedInstance::new(ProgrammedAgent::MergeRunner, "MRU1", "/r", "zode");
+    runner.channels = vec!["c1".to_string()];
+    let supervisor =
+        ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP1", "app", "desktop app");
+    app.process_command(UiCommand::SetProgrammedInstances(vec![
+        runner.clone(),
+        supervisor.clone(),
+    ]));
+    let rows = render_rows(&mut app, 140);
+    let at = row_of(&rows, "merge-runner");
+    assert!(!rows[at].contains(&cloud), "local: {}", rows[at]);
+
+    runner.place = InstancePlace::Cloud {
+        machine: "aura-queue-1".to_string(),
+    };
+    app.process_command(UiCommand::SetProgrammedInstances(vec![runner, supervisor]));
+    let rows = render_rows(&mut app, 140);
+    let at = row_of(&rows, "merge-runner");
+    assert!(rows[at].contains(&cloud), "on its machine: {}", rows[at]);
+    let at = row_of(&rows, "supervisor");
+    assert!(!rows[at].contains(&cloud), "{}", rows[at]);
+}
+
+#[test]
 fn each_rows_panel_opens_over_the_chat_and_neither_opens_a_chat() {
     use crate::app::{PaneTab, SidePanelTab};
     use crate::events::UiEvent;
