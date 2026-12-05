@@ -1171,6 +1171,14 @@ under a fold arrow, then the timeline, newest first.
  qwen3:4b · 2 calls    ● Ready  💻 local  ◔ 23%
 ```
 
+- **Thinking preview**: while the model thinks, the last six rows of
+  its thought stream in, muted, under `⬢ Thinking…`, and under them a
+  `▸ show all thinking` row (faint chevron, muted label). A click opens
+  the running thought, the other thoughts of its run of steps and their
+  group in the conversation, where they scroll and stream like any
+  block, and the row turns into `▾ hide thinking`, which folds them
+  back to the preview. While open, the run's next thought starts open.
+
 - **Tool rows**: a group of steps, a lone step, a diff or a boot
   console is set off like a paragraph: one blank row
   (`design::MESSAGE_GAP_ROWS`) from the text before and after it and

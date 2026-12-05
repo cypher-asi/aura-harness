@@ -86,6 +86,7 @@ draws it with the same code.
 | Chat column | Messages from other agents' inboxes | `renderer/chat_lines/inbox.rs`; desktop `chat/inbox/`, `chat/chevron.rs` | Chevron in the grid; native chat block on the desktop, its chevron turning | **Partly: the desktop's chevron snapped** | Rows and headline yes, motion desktop |
 | Chat column | Plan cards | `renderer/chat_lines/plan_card.rs`; desktop `chat/plan_card/`, `chat/chevron.rs` | Native chat block on the desktop, its chevron turning | **No: snapped** | Rows yes, motion desktop |
 | Chat column | Step groups, tool calls, thinking and boot consoles (desktop native chat) | `surface/aura-desktop/src/chat/fold.rs` | Native chat block | Yes | Rows yes, motion desktop |
+| Chat column | The running thought under the working line: `▸ show all thinking` / `▾ hide thinking` | `renderer/chat_panel/live_tail.rs`, `app/running_thought.rs`; desktop `chat/paint/tail.rs` | Opens the turn's thoughts and their group in the conversation; native chat block on the desktop (`ChatAction::ToggleThought`) | New (RUS476) | Rows yes, motion desktop |
 | Chat column | LOG's run, turn and step panels | `renderer/run_log/` | Chevron | Yes, untested | Yes |
 | Chat column | GRAPH's run tree | `renderer/graph.rs` | Keyboard only: switches at once | No | Yes |
 | Chat column | Time tab's agents | `renderer/flow_timeline.rs` | Chevron | Yes, untested | Yes |

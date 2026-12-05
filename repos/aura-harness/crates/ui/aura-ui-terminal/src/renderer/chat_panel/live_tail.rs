@@ -1,7 +1,10 @@
 //! What follows the conversation while a turn is in flight: the working
 //! line, and while the model thinks, the last rows of its thought as it
-//! streams. The to-do list lives in the drawer above the input, not here.
+//! streams with a row under them that opens the whole thought in the
+//! conversation (`app/running_thought.rs`). The to-do list lives in the
+//! drawer above the input, not here.
 
+use crate::components::IconView;
 use crate::renderer::text::wrap_words;
 use crate::{App, Theme};
 use ratatui::{
@@ -10,7 +13,7 @@ use ratatui::{
 };
 
 /// Rows of the running thought previewed under the working line.
-const PREVIEW_ROWS: usize = 3;
+const PREVIEW_ROWS: usize = 6;
 
 /// Columns the preview is set in from the working line's start, under its
 /// label after `⬢ `.
@@ -18,40 +21,84 @@ const PREVIEW_INDENT: &str = "  ";
 
 /// Characters of the thought's last line wrapped for the preview: plenty
 /// for [`PREVIEW_ROWS`] rows, so a long thought costs no more per frame.
-const PREVIEW_CHARS: usize = 2048;
+const PREVIEW_CHARS: usize = 4096;
+
+/// The toggle row's label while the thought is folded.
+pub(crate) const SHOW_THINKING: &str = "show all thinking";
+
+/// The toggle row's label while the thought is open in the conversation.
+pub(crate) const HIDE_THINKING: &str = "hide thinking";
 
 /// What follows the conversation while a turn is in flight: the working
-/// line, then any preview of the running thought.
+/// line, then any preview of the running thought and its toggle row.
 #[derive(Default)]
 pub(super) struct LiveTail {
     pub(super) lines: Vec<Line<'static>>,
     /// Row in `lines` of the working line, which opens the turn's records
     /// when clicked.
     pub(super) status_row: Option<usize>,
+    /// Row in `lines` that shows or hides the whole running thought, the
+    /// block the thought is in, and whether it is open
+    pub(super) thought_row: Option<ThoughtToggle>,
+}
+
+/// The row under the preview that opens or folds the running thought.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ThoughtToggle {
+    /// Its row in [`LiveTail::lines`]
+    pub(super) row: usize,
+    /// The running thought's block (`App::running_thought`)
+    pub(super) block: u64,
+    /// Whether the thought is open in the conversation
+    pub(super) open: bool,
 }
 
 /// The tail of a chat whose text column is `width` columns wide: the
-/// working line, and under it the last [`PREVIEW_ROWS`] rows of what the
-/// model is thinking, muted, while a thought the user has not opened
-/// streams in.
+/// working line, and under it, while the model thinks, the last
+/// [`PREVIEW_ROWS`] rows of its thought, muted, unless the thought is
+/// open in the conversation, then the row that opens or folds it.
 pub(super) fn live_tail(app: &App, width: u16, theme: &Theme) -> LiveTail {
     let Some(line) = working_indicator_line(app, theme) else {
         return LiveTail::default();
     };
     let mut lines = vec![line];
-    if let Some(text) = app.running_thinking() {
-        let room = usize::from(width).saturating_sub(PREVIEW_INDENT.len());
-        let muted = Style::default().fg(theme.colors.muted);
-        lines.extend(
-            thinking_preview(text, room)
-                .into_iter()
-                .map(|row| Line::from(Span::styled(format!("{PREVIEW_INDENT}{row}"), muted))),
-        );
+    let mut thought_row = None;
+    if let Some(thought) = app.running_thought() {
+        if !thought.open {
+            let room = usize::from(width).saturating_sub(PREVIEW_INDENT.len());
+            let muted = Style::default().fg(theme.colors.muted);
+            lines.extend(
+                thinking_preview(thought.text, room)
+                    .into_iter()
+                    .map(|row| Line::from(Span::styled(format!("{PREVIEW_INDENT}{row}"), muted))),
+            );
+        }
+        if thought.open || lines.len() > 1 {
+            thought_row = Some(ThoughtToggle {
+                row: lines.len(),
+                block: thought.block,
+                open: thought.open,
+            });
+            lines.push(thought_toggle_line(thought.open, app.host_icons(), theme));
+        }
     }
     LiveTail {
         lines,
         status_row: Some(0),
+        thought_row,
     }
+}
+
+/// `▸ show all thinking`, or `▾ hide thinking` while the thought is
+/// `open`: a fold chevron and a muted label, in line with the preview.
+fn thought_toggle_line(open: bool, hosted: bool, theme: &Theme) -> Line<'static> {
+    let chevron = IconView::chevron(open, theme.colors.faint).text(hosted);
+    let label = if open { HIDE_THINKING } else { SHOW_THINKING };
+    Line::from(vec![
+        Span::raw(PREVIEW_INDENT),
+        Span::styled(chevron, Style::default().fg(theme.colors.faint)),
+        Span::styled(label, Style::default().fg(theme.colors.muted)),
+    ])
 }
 
 /// The last [`PREVIEW_ROWS`] rows of `text` wrapped `width` columns wide,
@@ -144,8 +191,11 @@ mod tests {
 
     #[test]
     fn the_preview_is_the_last_rows_of_the_thought_without_blank_lines() {
-        let text = "one\ntwo\n\nthree\n\nfour\n";
-        assert_eq!(thinking_preview(text, 40), ["two", "three", "four"]);
+        let text = "one\ntwo\n\nthree\n\nfour\nfive\n\nsix\nseven\n";
+        assert_eq!(
+            thinking_preview(text, 40),
+            ["two", "three", "four", "five", "six", "seven"]
+        );
         assert_eq!(thinking_preview("only", 40), ["only"]);
         assert!(thinking_preview("\n \n", 40).is_empty());
     }
@@ -154,7 +204,17 @@ mod tests {
     fn a_long_line_shows_its_last_wrapped_rows() {
         let words: Vec<String> = (0..40).map(|i| format!("w{i:02}")).collect();
         let rows = thinking_preview(&words.join(" "), 12);
-        assert_eq!(rows, ["w33 w34 w35", "w36 w37 w38", "w39"]);
+        assert_eq!(
+            rows,
+            [
+                "w24 w25 w26",
+                "w27 w28 w29",
+                "w30 w31 w32",
+                "w33 w34 w35",
+                "w36 w37 w38",
+                "w39"
+            ]
+        );
     }
 
     #[test]
