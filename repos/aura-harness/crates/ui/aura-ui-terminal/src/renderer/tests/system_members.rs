@@ -110,3 +110,78 @@ fn each_rows_panel_opens_over_the_chat_and_neither_opens_a_chat() {
     assert!(app.runner_panel().is_none());
     assert_eq!(watches(&mut rx), [false]);
 }
+
+/// Click the MEMBERS row named `name`, the side panel drawn by the
+/// terminal.
+fn click_member(app: &mut crate::App, name: &str) {
+    use crate::app::{PaneTab, SidePanelTab};
+    use crossterm::event::{MouseButton, MouseEventKind};
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
+    let rows = render_rows(app, 140);
+    let side = usize::from(app.areas.sandbox.expect("the side panel").x);
+    let y = row_of(&rows, name);
+    let tail: String = rows[y].chars().skip(side).collect();
+    let x = side + char_column(&tail, name);
+    let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+}
+
+/// The names of the MEMBERS rows drawn lit.
+fn lit_rows(app: &mut crate::App) -> Vec<String> {
+    use crate::app::{PaneTab, SidePanelTab};
+    use crate::components::CellState;
+    let tab = PaneTab::Side(SidePanelTab::ChannelMembers);
+    app.set_host_panels(true);
+    app.select_pane_tab(tab);
+    render_rows_sized(app, 160, 50);
+    app.set_host_panels(false);
+    let list = app
+        .pane_views()
+        .iter()
+        .rev()
+        .filter(|view| view.tab == tab)
+        .find_map(|view| view.list().cloned())
+        .expect("MEMBERS drew a list");
+    list.rows
+        .iter()
+        .filter_map(|row| row.item())
+        .filter(|item| item.state == CellState::Selected)
+        .map(|item| item.name.clone())
+        .collect()
+}
+
+#[test]
+fn a_programmed_row_is_lit_while_its_panel_is_open() {
+    let mut app = system_app();
+    app.process_command(UiCommand::SetActiveAgent("co".to_string()));
+    let supervisor =
+        ProgrammedInstance::new(ProgrammedAgent::Supervisor, "SUP1", "app", "desktop app");
+    app.process_command(UiCommand::SetProgrammedInstances(vec![supervisor]));
+    let in_chat = lit_rows(&mut app);
+    assert_eq!(in_chat, ["Coordinator"], "the agent in the chat");
+
+    click_member(&mut app, "supervisor");
+    assert_eq!(app.instance_panel(), Some("SUP1"));
+    assert_eq!(lit_rows(&mut app), ["supervisor"]);
+
+    click_member(&mut app, "merge-runner");
+    assert!(app.runner_panel().is_some());
+    assert_eq!(lit_rows(&mut app), ["merge-runner"]);
+
+    let _ = app.handle_key(crossterm::event::KeyEvent::from(
+        crossterm::event::KeyCode::Esc,
+    ));
+    assert!(app.runner_panel().is_none());
+    assert_eq!(lit_rows(&mut app), in_chat, "back to the agent in the chat");
+}
+
+#[test]
+fn another_channels_runner_panel_lights_no_row_here() {
+    let mut app = system_app();
+    app.process_command(UiCommand::SetActiveAgent("co".to_string()));
+    let in_chat = app.lit_channel_member();
+    app.open_runner_panel_of("c2".to_string());
+    assert!(app.runner_panel().is_some());
+    assert_eq!(app.lit_channel_member(), in_chat);
+    assert_eq!(in_chat, Some(0), "the coordinator, in the chat");
+}

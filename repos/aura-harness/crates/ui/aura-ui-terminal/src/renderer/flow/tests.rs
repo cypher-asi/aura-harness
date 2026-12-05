@@ -342,20 +342,18 @@ fn a_front_end_that_draws_the_canvas_gets_it_blank() {
     assert!(app.flow_canvas_clip().is_empty());
     app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
 
-    // A menu over the canvas is left out of where it is drawn.
+    // A menu over the canvas is a layer over it: the canvas is drawn
+    // whole under it, and the menu over it.
     app.handle_key(KeyEvent::from(KeyCode::Char('/')));
     let buffer = whole_screen(&mut app);
     let clip = app.flow_canvas_clip().to_vec();
     let drawn: u32 = clip.iter().map(|rect| rect.area()).sum();
-    assert!(drawn > 0 && drawn < canvas.area(), "{clip:?}");
+    assert_eq!(drawn, canvas.area(), "{clip:?}");
     let menu = (canvas.top()..canvas.bottom())
         .flat_map(|y| (canvas.left()..canvas.right()).map(move |x| (x, y)))
         .find(|&(x, y)| buffer[(x, y)].symbol() != " ")
         .expect("the menu is over the canvas");
-    assert!(
-        !clip.iter().any(|rect| rect.contains(menu.into())),
-        "{menu:?}"
-    );
+    assert!(app.overlay().covers(menu.0, menu.1), "{menu:?}");
 }
 
 #[test]

@@ -163,6 +163,47 @@ pub struct AgentSummary {
     /// title and what was asked, filled by the channels list
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<crate::member_card::MemberTaskView>,
+    /// Where the software factory is with its work, for a channel member
+    /// in the factory: filled by the channels list
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub factory: Option<MemberFactoryView>,
+}
+
+/// Where the software factory is with a member's work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactoryStage {
+    /// A task came; its work is about to plan
+    Assigned,
+    /// It writes a plan
+    Planning,
+    /// It builds the plan it wrote
+    Building,
+    /// It ships what it built
+    Shipping,
+}
+
+impl FactoryStage {
+    /// What a row calls it: `planning`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Assigned => "assigned",
+            Self::Planning => "planning",
+            Self::Building => "building",
+            Self::Shipping => "shipping",
+        }
+    }
+}
+
+/// A member's place in the software factory, and how far its plan is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberFactoryView {
+    pub stage: FactoryStage,
+    /// `(done, total)` steps of the plan it builds, when the hub follows
+    /// it (a cloud member's); `None` leaves it to the member's todos
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<(usize, usize)>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

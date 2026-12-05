@@ -62,6 +62,7 @@ mod model_picker;
 mod mouse;
 mod notifications;
 mod now_line;
+mod overlay;
 mod panel_input;
 mod panel_layout;
 mod panes;
@@ -99,6 +100,7 @@ pub(crate) use copy_buttons::{CopyKey, CopySpot};
 mod detail;
 mod detail_state;
 mod drag_scroll;
+pub(crate) mod file_links;
 mod files_tree;
 pub(crate) mod help_text;
 mod hit_targets;
@@ -171,6 +173,8 @@ use agent_switch::AgentSwitch;
 pub use approval::PendingApproval;
 pub(crate) use apps::workflows::WORKFLOW_ROWS;
 pub(crate) use apps::HistoryKind;
+#[cfg(test)]
+pub(crate) use apps::LandedMerge;
 pub(crate) use apps::{
     channel_member_label, entry_actions, queue_line_of, queue_row_lines, ChannelRow,
     ChannelWelcome, DayList, EntryAction, HistoryItem, InfoSection, MemberCardSpot, QueueLink,
@@ -213,6 +217,7 @@ pub use notifications::NoticeLift;
 use notifications::Notifications;
 pub use now_line::TextSlide;
 pub(crate) use now_line::{offset_of, phase, MemberLine, Phase, Shows, FADE_STEPS};
+pub use overlay::Overlay;
 pub use panel_areas::PanelAreas;
 use panel_areas::{contains, tab_at};
 pub(crate) use panel_areas::{follow_selection, InputRows, InputView};
@@ -397,6 +402,8 @@ pub struct App {
     pub(super) workflow: Option<workflow::OpenWorkflow>,
     /// Menu a right click opened on the projects list
     pub(super) context_menu: Option<context_menu::ContextMenu>,
+    /// The popups drawn over the last frame and what they hid
+    overlay: overlay::Overlay,
     /// The power menu and the stop it started
     pub(super) power: power::PowerMenu,
     /// Usage, todos and jobs of the agent on screen

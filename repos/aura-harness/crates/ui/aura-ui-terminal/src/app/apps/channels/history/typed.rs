@@ -49,6 +49,7 @@ pub(super) fn typed_items(
                 text: message.content().to_string(),
                 summary: summaries.and_then(|known| known.get(&key)).cloned(),
                 at_ms: message.timestamp_ms(),
+                landed: None,
             }
         })
         .collect()

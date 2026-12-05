@@ -24,12 +24,13 @@ use ratatui::{layout::Rect, Frame};
 const MAX_TITLE: usize = 28;
 
 /// Render the context menu, if one is open, and record where it went.
-pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Theme) {
+/// Returns where it and its submenu were drawn.
+pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Theme) -> Vec<Rect> {
     if !app.context_menu_allowed() {
-        return;
+        return Vec::new();
     }
     let Some(menu) = app.context_menu() else {
-        return;
+        return Vec::new();
     };
     let rows = menu_rows(app, menu);
     let (anchor, selected) = (menu.anchor, menu.selected);
@@ -38,9 +39,9 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
     let area = place_menu(anchor, frame.area(), &rows);
     render_menu(frame, area, &rows, (selected, app.host_icons()), theme);
     app.set_context_menu_area(area);
-    if let Some(parent) = parent {
-        render_submenu(frame, app, theme, area, row_y(area, parent));
-    }
+    let submenu =
+        parent.and_then(|parent| render_submenu(frame, app, theme, area, row_y(area, parent)));
+    std::iter::once(area).chain(submenu).collect()
 }
 
 /// The rows of `menu`: a dropdown's choices, the current one marked, or
@@ -64,14 +65,17 @@ fn menu_rows(app: &App, menu: &ContextMenu) -> Vec<MenuRow> {
 }
 
 /// Draw the open submenu beside `menu`, its first entry on `row`, and
-/// record where it went.
-fn render_submenu(frame: &mut Frame, app: &mut App, theme: &Theme, menu: Rect, row: u16) {
-    let Some((target, submenu)) = app
+/// record where it went. Returns where that is.
+fn render_submenu(
+    frame: &mut Frame,
+    app: &mut App,
+    theme: &Theme,
+    menu: Rect,
+    row: u16,
+) -> Option<Rect> {
+    let (target, submenu) = app
         .context_menu()
-        .and_then(|menu| Some((&menu.target, menu.submenu.as_ref()?)))
-    else {
-        return;
-    };
+        .and_then(|menu| Some((&menu.target, menu.submenu.as_ref()?)))?;
     let entries: Vec<MenuRow> = submenu
         .entries
         .iter()
@@ -84,6 +88,7 @@ fn render_submenu(frame: &mut Frame, app: &mut App, theme: &Theme, menu: Rect, r
     let area = place_submenu(menu, row, frame.area(), &entries);
     render_menu(frame, area, &entries, (selected, app.host_icons()), theme);
     app.set_context_submenu_area(area);
+    Some(area)
 }
 
 /// What a submenu entry of the menu opened on `target` reads: its label,

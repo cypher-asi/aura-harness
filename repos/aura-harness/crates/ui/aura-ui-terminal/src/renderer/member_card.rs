@@ -44,14 +44,12 @@ use ratatui::{
 const DESCRIPTION_ROWS: usize = 4;
 
 /// Draw the card of the member whose name the pointer is on, when no
-/// modal hides it.
-pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) {
+/// modal hides it. Returns where it was drawn.
+pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect> {
     if app.modal().is_some() {
-        return;
+        return None;
     }
-    let Some(spot) = app.hovered_channel_member_card() else {
-        return;
-    };
+    let spot = app.hovered_channel_member_card()?;
     let hud = app.hud_of(&spot.member.id);
     let todos = hud.map_or(&[][..], |hud| hud.todos.as_slice());
     let queued = hud.map_or(0, |hud| hud.queue.len());
@@ -64,7 +62,9 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) {
         u16::try_from(width).unwrap_or(u16::MAX),
         hover_card::height_of(lines.len()),
     );
-    hover_card::draw(frame, area_of(screen, &spot, size), lines, app, theme);
+    let area = area_of(screen, &spot, size);
+    hover_card::draw(frame, area, lines, app, theme);
+    Some(area)
 }
 
 /// The card's columns, borders included: [`MAX_WIDTH`], or the room left

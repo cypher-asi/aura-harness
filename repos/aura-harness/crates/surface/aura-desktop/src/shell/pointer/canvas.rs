@@ -1,5 +1,4 @@
-//! The hosted canvas under the pointer, whichever tab's it is (the GRAPH
-//! tab's flow, the SWARM tab's swarm): zooming around it, panning with
+//! The hosted canvas under the pointer (the GRAPH tab's flow): zooming around it, panning with
 //! the wheel and clicking what it shows (`App::hosted_canvas`).
 
 use super::super::Shell;
@@ -63,8 +62,11 @@ impl Shell {
 
     /// How far `at` on the grid's part of the window is from the top left
     /// of the hosted canvas, in grid cells, when the window draws a
-    /// canvas there.
+    /// canvas there and no popup is over it.
     fn canvas_offset(&self, at: Point) -> Option<(f32, f32)> {
+        if self.on_overlay(at).is_some() {
+            return None;
+        }
         let canvas = self.tabs.front().tui.hosted_canvas()?;
         let area = canvas.area;
         let origin = self.metrics.origin(self.grid_area(), self.cols);

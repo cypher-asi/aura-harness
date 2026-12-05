@@ -1,6 +1,6 @@
 //! A group's summary line: what its steps add up to.
 
-use super::{display_width, marker_text, truncate, GroupView, Marks, Theme, INDENT};
+use super::{display_width, marker_text, truncate, GroupView, Marks, Theme};
 use super::{format_elapsed, Activity, ToolStatus, BRIEF_THOUGHT_MS};
 use crate::app::format::{file_name, parse_tool_args};
 use ratatui::{
@@ -39,10 +39,7 @@ pub(in crate::renderer) fn group_header_of(
     theme: &Theme,
 ) -> Line<'static> {
     let marker = marker_text(live, view != GroupView::Collapsed, marks, theme);
-    let marker = Span::styled(
-        format!("{INDENT}{marker}"),
-        Style::default().fg(theme.colors.faint),
-    );
+    let marker = Span::styled(marker, Style::default().fg(theme.colors.faint));
     let failed = if tally.failed > 0 {
         format!(" · {} failed", tally.failed)
     } else {

@@ -261,9 +261,16 @@ fn a_channels_info_paints_from_its_view_and_its_menu_from_the_grid() {
     let band = band_of(h.shell.tabs.front().tui.list_bands(), &view);
     let band = band.expect("INFO is recorded as a band");
     assert_single_line_rows(&h, band, "INFO");
+    let menu = h.shell.tabs.front().tui.overlay().clone();
     assert!(
-        band.rows.clone().any(|y| band.covered(y).next().is_some()),
+        band.rows
+            .clone()
+            .any(|y| band.columns.clone().any(|x| menu.covers(x, y))),
         "the channel's menu is over INFO"
+    );
+    assert!(
+        band.rows.clone().all(|y| band.covered(y).next().is_none()),
+        "the band is recorded as with no menu: the menu is a layer over it"
     );
     same_both_ways("docs-channel-info-menu", &mut h);
 }

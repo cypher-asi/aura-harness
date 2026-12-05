@@ -33,11 +33,18 @@ impl App {
         self.hover
     }
 
-    /// Forget what the pointer was over, as when it left the window: what
-    /// it lit goes back to rest, and the context card closes. Returns
-    /// whether it was over anything.
+    /// Forget what the pointer was over, as when it left the window or
+    /// went on to what the front end handles itself (the desktop's chat):
+    /// what it lit goes back to rest, the drawers under the chat and the
+    /// plan bar included, and the context card closes. Returns whether
+    /// anything was lit.
     pub fn clear_hover(&mut self) -> bool {
-        self.hover.take().is_some()
+        let before = self.pointer_look();
+        self.hover = None;
+        self.drop_todo_drawer_hover();
+        self.drop_queue_hover();
+        self.drop_plan_bar_hover();
+        before != self.pointer_look()
     }
 
     /// Handle a mouse event: the wheel scrolls the panel under the pointer,
@@ -263,8 +270,15 @@ impl App {
                 self.clear_selection();
                 self.scroll_flow(mouse.kind, mouse.modifiers, step);
             }
-            // The swarm's text has nothing to scroll; its canvas pans in
-            // the front end that draws it.
+            // SWARM's rows scroll a row a notch.
+            MouseEventKind::ScrollUp if panel == Pane::Chat && self.swarm.is_open() => {
+                self.swarm.scroll_by(-WHEEL_DELTA);
+                self.ticks.redraw = true;
+            }
+            MouseEventKind::ScrollDown if panel == Pane::Chat && self.swarm.is_open() => {
+                self.swarm.scroll_by(WHEEL_DELTA);
+                self.ticks.redraw = true;
+            }
             _ if panel == Pane::Chat && self.swarm.is_open() => {}
             // Lists scroll their rows and keep their highlight.
             MouseEventKind::ScrollUp => self.wheel_panel_rows(panel, -WHEEL_DELTA),
@@ -335,6 +349,7 @@ impl App {
             || (self.detail.view.is_none()
                 && ((self.log.is_open() && self.click_log(column, row))
                     || (self.flow.is_open() && self.click_flow(column, row))
+                    || (self.swarm.is_open() && self.click_swarm(column, row))
                     || (self.bench_draws_center() && self.click_bench(column, row))))
         {
             self.clear_selection();
@@ -389,6 +404,9 @@ impl App {
         }
         if let Some(index) = self.member_row_at(column, row) {
             return Some(HoverTarget::MemberRow(index));
+        }
+        if let Some(index) = self.swarm_row_at(column, row) {
+            return Some(HoverTarget::SwarmRow(index));
         }
         if let Some(target) = self.hovered_inbox_or_memory(column, row) {
             return Some(target);

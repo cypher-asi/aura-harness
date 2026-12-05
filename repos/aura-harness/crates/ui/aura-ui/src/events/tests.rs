@@ -314,3 +314,25 @@ fn workflow_messages_round_trip_as_json() {
         update
     );
 }
+
+#[test]
+fn a_members_factory_stage_round_trips_and_an_old_row_reads_without_it() {
+    let member = AgentSummary {
+        id: "m1".into(),
+        factory: Some(MemberFactoryView {
+            stage: FactoryStage::Building,
+            progress: Some((2, 5)),
+        }),
+        ..AgentSummary::default()
+    };
+    let json = serde_json::to_string(&member).unwrap();
+    assert!(json.contains(r#""stage":"building""#), "{json}");
+    assert_eq!(serde_json::from_str::<AgentSummary>(&json).unwrap(), member);
+
+    let old =
+        r#"{"id":"m1","name":"","zns_id":"","is_active":false,"record_count":0,"last_active":""}"#;
+    let read = serde_json::from_str::<AgentSummary>(old).unwrap();
+    assert_eq!(read.factory, None);
+    assert!(!serde_json::to_string(&read).unwrap().contains("factory"));
+    assert_eq!(FactoryStage::Shipping.label(), "shipping");
+}

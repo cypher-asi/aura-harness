@@ -2,9 +2,9 @@
 //! bar over the file tree of the active agent's workspace, its repo's
 //! timeline, the trace feed, or its tasks grouped under their plans, or
 //! the Processes list. While a channel is open the bar lists only the
-//! channel's MEMBERS, INFO and QUEUE (see `channel_side` and
-//! `channel_queue`), then TASKS with the whole project's plans and tasks,
-//! and the panel fills the right column. Outside a channel the bar ends
+//! channel's MEMBERS and QUEUE (see `channel_side` and `channel_queue`),
+//! TASKS with the whole project's plans and tasks, then the channel's
+//! INFO and HISTORY, and the panel fills the right column. Outside a channel the bar ends
 //! in PROCESSES' `∿` tab and HOST's 🖥 tab, a `*` button that lists the
 //! whole project's processes, steps, plans and tasks instead of the
 //! active agent's, then a ⤢ button that maximizes the panel over the

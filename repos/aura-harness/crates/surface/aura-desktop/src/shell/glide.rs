@@ -225,7 +225,11 @@ impl Shell {
 
     /// The grid cell at `in_grid` on the grid's part of the window: in
     /// the chat's body, the cell drawn there as it slides.
+    /// Over a popup, the plain cell, which the popup is drawn on.
     pub(super) fn cell_at(&self, in_grid: Point) -> Position {
+        if let Some(cell) = self.on_overlay(in_grid) {
+            return cell;
+        }
         let area = self.grid_area();
         let cell = self.metrics.cell_at(area, self.cols, self.rows, in_grid);
         let origin = self.metrics.origin(area, self.cols);

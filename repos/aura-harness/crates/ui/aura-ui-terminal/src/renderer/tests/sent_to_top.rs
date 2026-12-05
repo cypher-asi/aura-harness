@@ -2,11 +2,11 @@
 //! the body's second row, under the gap a HISTORY jump leaves and the
 //! chat's first message has scrolled to the top. The reply streams in
 //! below it into the blank held open under it, the view still, until the
-//! reply and the gap under it run past the bottom; then the chat follows
-//! its end, the last line a gap over the input, moved on by only the
-//! rows that ran over. A chat too short for the message to reach the top
-//! keeps blank rows under its end while they are needed, and none once
-//! the user scrolls away from them.
+//! reply runs into the bottom margin; then the chat follows its end, the
+//! last line a gap over the input, moved on by only the rows that ran
+//! over. A chat too short for the message to reach the top keeps blank
+//! rows under its end while they are needed: scrolling away and back
+//! finds them still there, and End drops them.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -238,22 +238,36 @@ fn a_scroll_while_the_reply_streams_keeps_the_rows_on_screen() {
 }
 
 #[test]
-fn scrolled_away_and_back_to_the_end_no_blank_is_left() {
+fn scrolled_away_and_back_down_the_sent_message_is_back_on_top() {
     let mut app = notes();
     draw(&mut app);
     submit_message(&mut app, SENT);
     app.add_message(Message::new(MessageRole::Assistant, "done"));
     let rows = draw(&mut app);
     assert_sent_on_top(&app, &rows);
+    let at = line_with(&rows, SENT);
+    // A few rows up and back, then to the top and back: the blank under
+    // the end is kept, so the chat scrolls down as far as it went up.
+    app.scroll_up(3);
+    let rows = draw(&mut app);
+    assert_eq!(line_with(&rows, SENT), at + 3, "up 3:\n{}", rows.join("\n"));
+    let rows = draw(&mut app);
+    assert_eq!(line_with(&rows, SENT), at + 3, "held still");
+    app.scroll_down(3);
+    let rows = draw(&mut app);
+    assert_sent_on_top(&app, &rows);
     app.scroll_chat_to_top();
     draw(&mut app);
     app.scroll_down(10_000);
     let rows = draw(&mut app);
+    assert_sent_on_top(&app, &rows);
+    // End drops the blank: the working line under the reply ends the
+    // chat, over the bottom margin.
+    app.scroll_chat_to_bottom();
+    let rows = draw(&mut app);
     let screen = rows.join("\n");
     let (_, bottom) = body_rows(&app);
-    // The working line under the reply ends the chat, a gap over the
-    // input, and no blank band more.
-    assert!(!inked(&app, &rows[bottom]), "the gap:\n{screen}");
+    assert!(!inked(&app, &rows[bottom]), "the margin:\n{screen}");
     assert!(rows[bottom - 1].contains("Thinking"), "{screen}");
     assert!(
         screen.contains("done") && screen.contains("note 39"),

@@ -53,6 +53,7 @@ mod plan_bar;
 mod plan_doc;
 mod plans;
 mod policies;
+mod popups;
 mod processes;
 mod programmed;
 mod queue_panel;
@@ -190,7 +191,8 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app_header::render_header(frame, layout.header, app, theme);
         render_chat_overlays(frame, chat, app, main);
         render_below_chat(frame, &layout, app, main);
-        render_popups(frame, chat, app, main);
+        popups::render(frame, chat, app, main);
+        modals::render_modal_layer(frame, app, main);
         drop_covered(frame, app);
         agents::place_search_cursor(frame, app);
     });
@@ -257,8 +259,9 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     }
     // The panels under the chat give up rows before the chat does: the
     // chat keeps three and the input one. The queue takes its rows first,
-    // then the benchmark panel, then the plan bar, then the to-do drawer,
-    // so the drawer is the first to go short.
+    // then the benchmark panel, then the plan bar, then the input as many
+    // as what is typed wants, then the to-do drawer, so the drawer is
+    // the first to go short and the input grows as it would without it.
     let mut left = content
         .height
         .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3);
@@ -270,15 +273,17 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     let queue_rows = take(queue_panel::height(app));
     let bench_rows = take(bench_panel::height(app));
     let plan_rows = take(plan_bar::height(app, column.width));
-    let drawer_rows = take(todo_drawer::height(app, column.width));
-    let max_input_rows = left.saturating_add(1);
     // The terminal's prompt follows its output inside the chat, so it
     // takes no rows of its own under it.
     let input_rows = if app.terminal_inline() {
         0
     } else {
-        input::input_rows(column, app, max_input_rows) + input::BOX_ROWS
+        // The input's first row was kept for it above; `take` holds the
+        // rest to what is left.
+        let typed = input::input_rows(column, app, u16::MAX);
+        take(typed - 1) + 1 + input::BOX_ROWS
     };
+    let drawer_rows = take(todo_drawer::height(app, column.width));
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -373,38 +378,26 @@ fn render_input_stack(frame: &mut Frame, chat_column: &[Rect; 7], app: &mut App,
     }
 }
 
-/// The context card, the cards of a channel's agents at work and of a
-/// channel member, the menus, then the modal on top, which hides all of
-/// it.
-fn render_popups(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
-    if app.shell_app().is_home() {
-        context_popup::render(frame, chat, app, theme);
-        slash_menu::render_slash_menu(frame, chat, app, theme);
-        mention_menu::render_mention_menu(frame, chat, app, theme);
-    }
-    channel_active_card::render(frame, app, theme);
-    member_card::render(frame, app, theme);
-    context_menu::render_context_menu(frame, app, theme);
-    modals::render_modal_layer(frame, app, theme);
-}
-
 /// Drop what was drawn over from this frame's clickable areas and from
-/// the notice's border between two rows, and take the flow canvas's
-/// marks from the buffer.
+/// the notice's border between two rows, popups included. Then, with the
+/// popups lifted off, record the frame for a front end as it is with no
+/// popup (`app::Overlay`): what a dialog covers, and the canvases',
+/// chat's and content face's marks.
 fn drop_covered(frame: &mut Frame, app: &mut App) {
-    app.drop_covered_prose(frame.buffer_mut());
-    app.cover_list_bands(frame.buffer_mut());
     app.drop_covered_code_copies(frame.buffer_mut());
     app.drop_covered_copy_buttons(frame.buffer_mut());
     app.drop_covered_links(frame.buffer_mut());
-    app.drop_covered_chat(frame.buffer_mut());
     app.trim_covered_scrollbar(frame.buffer_mut());
     hud::drop_covered_lift(frame.buffer_mut(), app);
+    app.lift_overlay(frame.buffer_mut());
+    app.drop_covered_prose(frame.buffer_mut());
+    app.cover_list_bands(frame.buffer_mut());
+    app.drop_covered_chat(frame.buffer_mut());
     app.flow_mut().take_canvas_marks(frame.buffer_mut());
-    app.swarm_mut().take_marks(frame.buffer_mut());
     app.take_chat_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
+    app.lower_overlay(frame.buffer_mut());
     // Only a front end that draws buttons' hover fills as its own shapes
     // reads their marks; a terminal, icon font or not, shows the plain
     // cells.
@@ -425,7 +418,6 @@ fn render_content_panels(
     app.clear_pane_chrome();
     app.clear_pane_views();
     app.flow_mut().set_view(None, false);
-    app.swarm_mut().set_view(None, false);
     app.clear_hosted_chat();
     if !app.shell_app().is_home() {
         return shell::render_shell_screen(frame, (swarm, chat), app, themes);

@@ -1,10 +1,13 @@
 //! Links in the chat's text: where they were drawn, which one the
 //! pointer is on, and opening the one clicked.
 //!
-//! Only web pages and mail addresses open. A link's target is whatever
-//! the agent or another user wrote, and the system's opener would as
-//! readily open a file, run a program or hand an odd scheme to whatever
-//! handles it, so any other link is drawn as one but is not clickable.
+//! Only web pages and mail addresses go to the system's opener. A link's
+//! target is whatever the agent or another user wrote, and the opener
+//! would as readily open a file, run a program or hand an odd scheme to
+//! whatever handles it, so any other link is drawn as one but is not
+//! clickable. Agent codes and file paths are the app's own links: they
+//! open an agent's chat, or a file of the workspace over the chat (see
+//! `agent_links` and `file_links`), and never reach the opener.
 
 use super::{contains, App, HoverTarget, LinkHit, NotificationType};
 use ratatui::buffer::{Buffer, Cell};
@@ -162,17 +165,27 @@ impl App {
     }
 
     /// Open the link at a screen cell: an agent code opens its agent's
-    /// chat, any other link goes to the system's opener. Returns whether
-    /// there was one.
+    /// chat, a file path its file, any other link goes to the system's
+    /// opener. Returns whether there was one.
     pub(super) fn open_link_at(&mut self, column: u16, row: u16) -> bool {
         let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
             return false;
         };
-        match super::agent_links::agent_link_id(&url) {
-            Some(agent_id) => self.open_agent_link(agent_id),
-            None => self.open_link(&url),
-        }
+        self.follow_link(&url);
         true
+    }
+
+    /// Follow a link of the chat: an agent code opens its agent, a file
+    /// path its file over the chat, a web or mail link the system's
+    /// opener.
+    pub(in crate::app) fn follow_link(&mut self, url: &str) {
+        if let Some(agent_id) = super::agent_links::agent_link_id(url) {
+            self.open_agent_link(agent_id);
+        } else if let Some(target) = super::file_links::file_link_target(url) {
+            self.open_file_link(&target);
+        } else {
+            self.open_link(url);
+        }
     }
 
     /// What a right click at a screen cell does before the input box's
@@ -187,7 +200,8 @@ impl App {
 
     /// Copy the full address of the web link at a screen cell, as it is
     /// opened: from the link, not the screen, so one that wraps comes out
-    /// whole with no line breaks. An agent code is not copied. Returns
+    /// whole with no line breaks; a file's path as written. An agent code
+    /// is not copied. Returns
     /// whether there was a link to copy.
     fn copy_link_at(&mut self, column: u16, row: u16) -> bool {
         let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
@@ -196,8 +210,11 @@ impl App {
         if super::agent_links::agent_link_id(&url).is_some() {
             return false;
         }
-        self.select.copy_pending_text = Some(url.to_string());
-        self.select.copy_label = Some("the link".to_string());
+        // A file's link copies its path as written, not the link.
+        let is_file = super::file_links::file_link_target(&url).is_some();
+        let label = if is_file { "the path" } else { "the link" };
+        self.select.copy_pending_text = Some(super::file_links::link_copy_text(&url));
+        self.select.copy_label = Some(label.to_string());
         self.ticks.redraw = true;
         true
     }
