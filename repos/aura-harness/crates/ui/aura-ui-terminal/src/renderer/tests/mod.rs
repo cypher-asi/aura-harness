@@ -108,6 +108,7 @@ mod sign_ins;
 mod spawn_folding;
 mod status_and_columns;
 mod status_line;
+mod status_line_alerts;
 mod swarm_tab;
 mod system_members;
 mod tab_swipe;
