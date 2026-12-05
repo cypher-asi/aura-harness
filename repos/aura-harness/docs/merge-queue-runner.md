@@ -175,6 +175,8 @@ That's the same path cloud agents push with today.
 | `POST /v1/queue/release` | Stop landing, release the lease and drop the kept spec, so the runner doesn't start again at the next boot |
 | `WS /v1/queue/live` | The runner's live feed: each run's steps and check output as they happen, one JSON `LiveEvent` per frame (§4, "Live feed and progress") |
 | `POST /v1/queue/restart` | Replace the runner with a fresh one of the same spec, as a new process would start it: the old one is stopped (aborted after 30 s when it won't stop), the new one keeps the lease (same owner, same epoch) and recovers the run the old one left running. `409` when none runs |
+| `POST /v1/queue/preship` | Run a ship's pre-ship check (`PreshipRequest`: branch, head, base, the scratch ref holding head, `limit_secs`) in the runner's own pre-ship worktree; answers the `PreshipJob` (`id`, `state`) at once (§7, "Pre-ship check") |
+| `GET /v1/queue/preship/{id}` | A pre-ship job: `waiting`, `running`, `passed`, `failed` (with the output), `unfinished` (with why) or `no_check`. `404` once the runner doesn't know the id (restarted, or done over an hour ago) |
 | `POST /v1/queue/drain` | `{"hold_secs": N}`: finish the run under way and start no other for `N` seconds (at most 30 minutes), renewed by each ask; `0` ends the drain. Answers whether it is drained now; the page says `drained: true` while it is. The lease is still renewed while drained. `409` when none runs |
 
 A runner's start (and the start half of a restart) ends within 60 s
@@ -898,6 +900,28 @@ is checked with. `AURA_PRESHIP=0` in the agent's environment skips it.
 Each run is logged with its outcome and time, and its output kept in
 `aura-preship.log` in the checkout's git directory.
 
+**On the runner first.** When the repo's merge runner is linked, the
+check runs there, not on the agent's computer. `git_ship` pushes the
+merged head to the scratch ref `refs/aura-preship/<branch>` (outside
+`refs/heads`, so intake never queues it), asks the runner with
+`POST /v1/queue/preship` (`PreshipRequest`: branch, head, base, ref, and
+`limit_secs`, what the ship has left after its push), polls
+`GET /v1/queue/preship/{id}` every 5 seconds, and deletes the ref once
+it has a verdict. The runner fetches the ref, checks it is still `head`,
+reads `preship` from `.aura/merge-queue.toml` at `base` (never the
+branch's), and runs it in a worktree of its own (`work/preship-<k>`)
+with a warm build cache of its own (`<check_cache>-preship-<k>`), one
+check at a time beside the queue's checks. Only a check that ran and
+failed stops the ship, as on the agent's computer; one that doesn't
+finish, or whose ref moved, lets it go on. The check runs on the agent's
+computer only when no runner answers: none is on for the repo, it isn't
+linked yet or is stopped, the last poll missed, a node from before this
+call refuses it, or three status reads fail in a row (a job the runner
+lost to a restart is asked for once more first). The ship then says
+why (`… (checked on this computer: the merge runner is not linked yet)`).
+Scratch refs a ship left behind are deleted by the runner's intake once
+unchanged for 24 hours. Jobs are kept in memory for an hour once done.
+
 Hubs and runners from before 2026-12-04 evening read
 `.aura/merge-queue.toml` strictly and refuse a file with keys they don't
 know, which stops their queue; and since the file is read from the
@@ -977,7 +1001,7 @@ The lease lasts 10 minutes and is renewed every minute
 batch = 4                # this repo's; the default 1 is one at a time; up to 8 tested together
 # pipeline = 2           # batches checked side by side (§7, Pipelines); default 1, up to 8
 # leaves = 4             # groups checked side by side, then together at the root (§7, Trees); default 1, up to 8
-# preship = "bash scripts/queue-check.sh test"   # run by git_ship before it pushes (§7)
+# preship = "bash scripts/queue-check.sh test"   # run by git_ship before it pushes, on the runner when one is linked (§7)
 ```
 
 ## 10. Failure cases

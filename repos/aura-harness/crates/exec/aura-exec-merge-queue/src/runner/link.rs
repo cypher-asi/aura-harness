@@ -35,6 +35,9 @@
 mod drain;
 mod live;
 mod pause;
+mod preship;
+
+pub use preship::{PreshipAsk, PRESHIP_POLL};
 
 use super::{RunnerApi, RunnerPage};
 use crate::entry::{MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush};

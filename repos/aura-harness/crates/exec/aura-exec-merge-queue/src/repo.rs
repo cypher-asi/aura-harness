@@ -107,6 +107,26 @@ impl RepoPaths {
         self.work.join(format!("worker-{k}.check.log"))
     }
 
+    /// Pre-ship slot `k`'s worktree, where the runner checks a commit an
+    /// agent is about to ship ([`crate::runner::PreshipRequest`]).
+    #[must_use]
+    pub fn preship(&self, k: usize) -> PathBuf {
+        self.work.join(format!("preship-{k}"))
+    }
+
+    /// Where pre-ship slot `k`'s check output goes.
+    #[must_use]
+    pub fn preship_log(&self, k: usize) -> PathBuf {
+        self.work.join(format!("preship-{k}.check.log"))
+    }
+
+    /// Pre-ship slot `k`'s build cache: its own, so a pre-ship never
+    /// waits on the queue's cargo lock, and warm for the next one.
+    #[must_use]
+    pub fn preship_cache(&self, k: usize) -> PathBuf {
+        self.work.join(format!("{CHECK_CACHE}-preship-{k}"))
+    }
+
     /// Where each run's whole log is kept ([`crate::live::RunLogs`]).
     #[must_use]
     pub fn run_logs(&self) -> crate::live::RunLogs {

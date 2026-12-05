@@ -95,8 +95,9 @@ pub use branches::{agent_code, allowed_by_pin, start_task_branch, task_branch, S
 pub use checkout::CheckoutGuard;
 pub use commit::{git_commit_credited, git_commit_impl};
 pub use commit_push::git_commit_push_impl;
+pub use preship::PreshipHook;
 pub use push::git_push_impl;
-pub use ship::{git_ship_impl, ShipRequest, Shipped, SHIP_BUDGET};
+pub use ship::{git_ship_impl, git_ship_with, ShipRequest, Shipped, SHIP_BUDGET};
 pub use tools::{GitCommitPushTool, GitCommitTool, GitPushTool};
 pub use tools_ship::GitShipTool;
 pub use tools_start::GitStartTaskTool;

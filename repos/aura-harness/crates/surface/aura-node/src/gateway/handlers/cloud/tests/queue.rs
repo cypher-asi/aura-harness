@@ -292,6 +292,57 @@ async fn a_drained_runner_starts_nothing_until_the_hub_ends_the_drain() {
 }
 
 #[tokio::test]
+async fn a_preship_job_is_started_read_and_unknown_ids_are_not_found() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    let (clone, head) = repo(dir.path());
+    let ask = json!({
+        "branch": "aura/a",
+        "head": head,
+        "base": head,
+        "reference": "refs/aura-preship/aura/a",
+    });
+    let (status, _) = node(&state, "POST", "/v1/queue/preship", Some(ask.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no runner to ask");
+
+    let spec = json!({
+        "repo": clone,
+        "work": dir.path().join("queue-work"),
+        "remote": "origin",
+        "owner": "runner:test",
+    });
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, job) = node(&state, "POST", "/v1/queue/preship", Some(ask)).await;
+    assert_eq!(status, StatusCode::OK, "{job}");
+    assert_eq!(job["state"], "waiting");
+    let path = format!(
+        "/v1/queue/preship/{}",
+        job["id"].as_str().unwrap_or_default()
+    );
+    let mut read = json!(null);
+    for _ in 0..200 {
+        let (status, body) = node(&state, "GET", &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        read = body;
+        if read["state"] != "waiting" && read["state"] != "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        read["state"], "unfinished",
+        "no scratch ref was pushed: {read}"
+    );
+
+    let (status, _) = node(&state, "GET", "/v1/queue/preship/p999", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn a_node_restarted_with_a_saved_spec_serves_the_queue_routes() {
     let dir = tempfile::tempdir().expect("tempdir");
     let saved = dir.path().join("merge-queue-runner.json");

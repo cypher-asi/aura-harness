@@ -33,13 +33,18 @@ use tokio_util::sync::CancellationToken;
 mod act;
 mod intake;
 mod link;
+mod preship;
 mod saved;
 mod scan;
 mod seed;
 mod start;
 
 pub use intake::{BranchIntake, IntakeReport, BRANCH_INTAKE_EVERY};
-pub use link::{LinkState, Poll, RunnerLink, StopError, FALLBACK_MISSES};
+pub use link::{LinkState, Poll, PreshipAsk, RunnerLink, StopError, FALLBACK_MISSES, PRESHIP_POLL};
+pub use preship::{
+    PreshipJob, PreshipRequest, PreshipState, PRESHIP_LIMIT, PRESHIP_REFS, PRESHIP_SLOTS,
+    SCRATCH_TTL,
+};
 pub use scan::RUNNER_SCAN_EVERY;
 
 /// Finished entries a released runner hands back.
@@ -225,6 +230,23 @@ pub trait RunnerApi: Send + Sync {
             "this runner takes no changes by hand".to_string(),
         ))
     }
+    /// Start a pre-ship check of a commit an agent is about to ship
+    /// ([`PreshipRequest`]); the job. A runner that doesn't know the call
+    /// refuses it.
+    async fn preship_start(&self, request: &PreshipRequest) -> Result<PreshipJob, RunnerError> {
+        let _ = request;
+        Err(RunnerError(
+            "this runner runs no pre-ship checks".to_string(),
+        ))
+    }
+    /// The pre-ship job `id`; `None` when the runner has none of that
+    /// name. A runner that doesn't know the call refuses it.
+    async fn preship_status(&self, id: &str) -> Result<Option<PreshipJob>, RunnerError> {
+        let _ = id;
+        Err(RunnerError(
+            "this runner runs no pre-ship checks".to_string(),
+        ))
+    }
 }
 
 /// A change by hand sent to a runner.
@@ -272,6 +294,14 @@ impl RunnerApi for QueueRunner {
 
     async fn drain(&self, hold: std::time::Duration) -> Result<bool, RunnerError> {
         Ok(self.queue.drain_for(hold))
+    }
+
+    async fn preship_start(&self, request: &PreshipRequest) -> Result<PreshipJob, RunnerError> {
+        Ok(Self::preship_start(self, request.clone()))
+    }
+
+    async fn preship_status(&self, id: &str) -> Result<Option<PreshipJob>, RunnerError> {
+        Ok(self.preship_job(id))
     }
 
     async fn live(&self) -> Result<tokio::sync::mpsc::Receiver<crate::LiveEvent>, RunnerError> {
@@ -323,6 +353,8 @@ pub struct QueueRunner {
     times: LeaseTimes,
     cancel: CancellationToken,
     task: Mutex<Option<JoinHandle<()>>>,
+    /// Its pre-ship checks ([`preship`])
+    preship: Arc<preship::PreshipJobs>,
 }
 
 impl std::fmt::Debug for QueueRunner {

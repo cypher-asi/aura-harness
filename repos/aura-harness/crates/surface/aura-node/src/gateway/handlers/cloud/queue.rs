@@ -12,7 +12,8 @@ use super::*;
 use aura_exec_merge_queue::forge::{origin_slug, Forge, GhForge};
 use aura_exec_merge_queue::lease::LeaseTimes;
 use aura_exec_merge_queue::runner::{
-    DrainRequest, EnqueueRequest, FilesRecord, Handoff, QueueRunner, RunnerPage, RunnerSpec,
+    DrainRequest, EnqueueRequest, FilesRecord, Handoff, PreshipRequest, QueueRunner, RunnerPage,
+    RunnerSpec,
 };
 use aura_exec_merge_queue::QueueError;
 
@@ -234,6 +235,31 @@ pub(in crate::gateway) async fn queue_drain_handler(
     let runner = runner(&state).await?;
     let hold = std::time::Duration::from_secs(request.hold_secs.min(MAX_DRAIN_SECS));
     Ok(Json(runner.queue().drain_for(hold)))
+}
+
+/// `POST /v1/queue/preship`: check a commit an agent is about to ship,
+/// pushed to its scratch ref, with the target's pre-ship command in a
+/// slot of the runner's own; the job, waiting.
+pub(in crate::gateway) async fn queue_preship_handler(
+    State(state): State<RouterState>,
+    Json(request): Json<PreshipRequest>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    Ok(Json(runner.preship_start(request)))
+}
+
+/// `GET /v1/queue/preship/{id}`: the pre-ship job `id`; `404` when this
+/// runner has none of that name (the node restarted since, or it ended
+/// long ago), and the hub asks again.
+pub(in crate::gateway) async fn queue_preship_job_handler(
+    State(state): State<RouterState>,
+    AxumPath(id): AxumPath<String>,
+) -> ApiResult<impl IntoResponse> {
+    let runner = runner(&state).await?;
+    let job = runner
+        .preship_job(&id)
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "no such pre-ship job".to_string()))?;
+    Ok(Json(job))
 }
 
 /// Longest a node's shutdown waits for its runner to stop: under the

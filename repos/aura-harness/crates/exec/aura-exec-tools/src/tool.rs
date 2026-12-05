@@ -113,6 +113,9 @@ pub struct ToolContext {
     /// commands get variables naming it and, when confined, write there
     /// instead of the shared temp and cache folders.
     pub run_scratch: Option<RunScratch>,
+    /// Where `git_ship` has its pre-ship check run: the repo's merge
+    /// runner. `None` runs it on this machine.
+    pub preship_hook: Option<Arc<dyn crate::git_tool::PreshipHook>>,
 }
 
 impl ToolContext {
@@ -144,6 +147,7 @@ impl ToolContext {
             command_output: None,
             confine_writes: false,
             run_scratch: None,
+            preship_hook: None,
         }
     }
 }

@@ -57,6 +57,7 @@ pub struct ToolExecutor {
     /// downstream null-model behavior unchanged.
     caller_model_id: Option<String>,
     file_change_hook: Option<Arc<dyn FileChangeHook>>,
+    preship_hook: Option<Arc<dyn crate::git_tool::PreshipHook>>,
 }
 
 impl ToolExecutor {
@@ -88,7 +89,16 @@ impl ToolExecutor {
             caller_project_id: None,
             caller_model_id: None,
             file_change_hook: None,
+            preship_hook: None,
         }
+    }
+
+    /// Have `git_ship` run its pre-ship check through `hook` (the repo's
+    /// merge runner) instead of on this machine.
+    #[must_use]
+    pub fn with_preship_hook(mut self, hook: Arc<dyn crate::git_tool::PreshipHook>) -> Self {
+        self.preship_hook = Some(hook);
+        self
     }
 
     /// Tell `hook` before and after every call that changes a file.
@@ -365,6 +375,7 @@ impl ToolExecutor {
         tool_ctx.command_output = self.command_output.clone();
         tool_ctx.confine_writes = ctx.confine_writes;
         tool_ctx.run_scratch = ctx.run_scratch.clone();
+        tool_ctx.preship_hook = self.preship_hook.clone();
         tool_ctx
     }
 }

@@ -76,8 +76,8 @@ pub(in crate::gateway) use mesh::{mesh_mail_handler, mesh_ws_handler};
 pub(in crate::gateway) use patch::workspace_patch_handler;
 pub(in crate::gateway) use queue::{
     queue_act_handler, queue_drain_handler, queue_enqueue_handler, queue_files_handler,
-    queue_handoff_handler, queue_log_handler, queue_page_handler, queue_release_handler,
-    queue_restart_handler, queue_start_handler,
+    queue_handoff_handler, queue_log_handler, queue_page_handler, queue_preship_handler,
+    queue_preship_job_handler, queue_release_handler, queue_restart_handler, queue_start_handler,
 };
 pub(in crate::gateway) use queue_boot::resume_saved_runner;
 pub(in crate::gateway) use queue_live::queue_live_handler;
