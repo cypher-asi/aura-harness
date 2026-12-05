@@ -18,6 +18,14 @@ fn the_runway_is_at_least_half_the_body() {
 }
 
 #[test]
+fn the_least_runway_is_what_a_chat_with_nothing_sent_keeps() {
+    for height in [0, 1, 20, 21, 69] {
+        assert_eq!(least_runway(height), runway_rows(100, height, None));
+    }
+    assert_eq!(least_runway(20), 10);
+}
+
+#[test]
 fn the_runway_grows_so_the_latest_message_reaches_the_top() {
     // The message's gap on row 90 of a chat 95 rows long, 20 on screen:
     // 15 blank rows put row 90 on the body's first at the end.
