@@ -1,6 +1,6 @@
 use super::trace::{
-    alive, fnv1a64, key_of, lit_count, mirror, mix64, orient, passes, pool, run, tiers, trace,
-    Way, Words,
+    alive, fnv1a64, key_of, lit_count, mirror, mix64, orient, passes, pool, run, tiers, trace, Way,
+    Words,
 };
 use super::vectors::{Vector, VECTORS};
 use super::*;
@@ -29,8 +29,12 @@ fn human_names() -> Vec<String> {
 
 /// Every avatar the guards and geometry are checked over.
 fn population() -> Vec<Avatar> {
-    let agents = agent_codes().into_iter().map(|code| Avatar::of(&code, false));
-    let humans = human_names().into_iter().map(|name| Avatar::of(&name, true));
+    let agents = agent_codes()
+        .into_iter()
+        .map(|code| Avatar::of(&code, false));
+    let humans = human_names()
+        .into_iter()
+        .map(|name| Avatar::of(&name, true));
     let doc = VECTORS.iter().map(Vector::avatar);
     doc.chain(agents).chain(humans).collect()
 }
@@ -69,7 +73,10 @@ fn the_key_is_the_trimmed_lowercased_name_without_a_reply_arrow() {
     for (sender, want) in cases {
         assert_eq!(key_of(sender), want, "{sender:?}");
     }
-    assert_eq!(Avatar::of("RE36 \u{21a9}", false), Avatar::of("re36", false));
+    assert_eq!(
+        Avatar::of("RE36 \u{21a9}", false),
+        Avatar::of("re36", false)
+    );
     assert_ne!(Avatar::of("RUS404", false), Avatar::of("RUS405", false));
 }
 
@@ -104,7 +111,12 @@ fn every_size_step_lays_out_as_the_docs_table() {
     assert_eq!(Layout::of(25).radius, 6);
     assert_eq!(Layout::of(75).radius, 17);
     // The kind's edges.
-    let kinds = [(27, Kind::Pooled), (15, Kind::Bare), (8, Kind::Bare), (7, Kind::Solid)];
+    let kinds = [
+        (27, Kind::Pooled),
+        (15, Kind::Bare),
+        (8, Kind::Bare),
+        (7, Kind::Solid),
+    ];
     for (side, kind) in kinds {
         assert_eq!(Layout::of(side).kind, kind, "{side} px");
     }
@@ -131,7 +143,12 @@ fn the_bits_draw_the_full_grid_the_pooled_one_or_nothing_by_size() {
         let full = vector.tiers().map(|line| line.to_vec()).to_vec();
         let pooled = vector.pooled_tiers().map(|line| line.to_vec()).to_vec();
         assert_eq!(painted(&avatar, &Layout::of(36)), full, "{}", vector.sender);
-        assert_eq!(painted(&avatar, &Layout::of(20)), pooled, "{}", vector.sender);
+        assert_eq!(
+            painted(&avatar, &Layout::of(20)),
+            pooled,
+            "{}",
+            vector.sender
+        );
         let mut bare = pooled.clone();
         for (y, x) in [(0, 0), (0, 3), (3, 0), (3, 3)] {
             bare[y][x] = Tier::Ground;
@@ -156,7 +173,10 @@ fn agents_are_dark_tiles_and_the_human_the_same_turned_over() {
         )
     };
     use Shade::{Background, Faint, Muted, Surface, Text};
-    assert_eq!(shades(&agent), (Surface, Text, Muted, Faint, Surface, Muted));
+    assert_eq!(
+        shades(&agent),
+        (Surface, Text, Muted, Faint, Surface, Muted)
+    );
     assert_eq!(shades(&human), (Text, Background, Faint, Muted, Text, Text));
     assert_eq!(BORDER, Faint);
     // The same sender as the human is a different tile.

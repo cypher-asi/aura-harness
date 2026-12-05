@@ -148,10 +148,10 @@ pub(crate) struct BlockLines {
 }
 
 impl BlockLines {
-    /// Whether the block opens a group of one author's messages, so its
-    /// first line is the group's header and an avatar goes beside it.
-    pub(crate) const fn is_headed(&self) -> bool {
-        self.header.is_some()
+    /// The avatar beside the block's header, when it opens a group of one
+    /// author's messages: its first line is then the group's header.
+    pub(crate) fn avatar(&self) -> Option<&aura_ui::avatar::Avatar> {
+        self.header.as_ref().map(header::Header::avatar)
     }
 }
 
