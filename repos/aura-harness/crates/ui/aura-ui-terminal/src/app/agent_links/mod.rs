@@ -26,6 +26,15 @@ use std::sync::Arc;
 /// Where an agent code's link goes, before the agent's id.
 pub(crate) const AGENT_LINK_SCHEME: &str = "aura-agent:";
 
+/// The link that opens agent `id`.
+pub(crate) fn agent_link_url(id: &str) -> Arc<str> {
+    Arc::from(format!("{AGENT_LINK_SCHEME}{id}"))
+}
+
+/// What a channel post's header puts after its author when it answers
+/// another post (`RE36 ↩`).
+const REPLY_MARK: &str = " ↩";
+
 /// The agent id an `aura-agent:` link goes to, if `url` is one.
 pub(crate) fn agent_link_id(url: &str) -> Option<&str> {
     url.strip_prefix(AGENT_LINK_SCHEME)
@@ -40,7 +49,11 @@ pub(crate) struct AgentCodes {
     ids: HashMap<String, String>,
     /// Agent id by distinctive name, longest names first
     names: Vec<(String, String)>,
-    /// A hash of `ids` and `names`, which changes only when they do
+    /// Agent id by any code or name, for the label of a message header,
+    /// which always names an agent or the user
+    senders: HashMap<String, String>,
+    /// A hash of `ids`, `names` and `senders`, which changes only when
+    /// they do
     fingerprint: u64,
 }
 
@@ -50,7 +63,14 @@ impl AgentCodes {
     pub(crate) fn of<'a>(agents: impl IntoIterator<Item = &'a AgentSummary>) -> Self {
         let mut codes: BTreeMap<String, Option<String>> = BTreeMap::new();
         let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
+        let mut senders: BTreeMap<String, Option<String>> = BTreeMap::new();
         for agent in agents {
+            let labels = [agent.code.as_deref(), Some(agent.name.as_str())];
+            for label in labels.into_iter().flatten().map(str::trim) {
+                if !label.is_empty() {
+                    claim(&mut senders, label, &agent.id);
+                }
+            }
             if let Some(code) = agent.code.as_deref().filter(|code| is_code(code)) {
                 claim(&mut codes, code, &agent.id);
             }
@@ -66,10 +86,14 @@ impl AgentCodes {
             .inspect(|pair| pair.hash(&mut hasher))
             .collect();
         names.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+        let senders: HashMap<String, String> = unshared(senders)
+            .inspect(|pair| pair.hash(&mut hasher))
+            .collect();
         Self {
             fingerprint: hasher.finish(),
             ids,
             names,
+            senders,
         }
     }
 
@@ -86,6 +110,21 @@ impl AgentCodes {
     /// The id of the agent `code` opens.
     pub(crate) fn id_of(&self, code: &str) -> Option<&str> {
         self.ids.get(code).map(String::as_str)
+    }
+
+    /// The id of the agent a message header's label names: its code, a
+    /// reply's `↩` and an `@` left out, else a code or name only that
+    /// agent has. Unlike prose, any name will do, a header naming no one
+    /// else. `None` for a label no one agent has, such as the user's.
+    pub(crate) fn sender_id(&self, label: &str) -> Option<&str> {
+        let label = label.trim();
+        let label = label.strip_suffix(REPLY_MARK).unwrap_or(label).trim();
+        let label = label.strip_prefix('@').unwrap_or(label);
+        if label.is_empty() {
+            return None;
+        }
+        self.id_of(label)
+            .or_else(|| self.senders.get(label).map(String::as_str))
     }
 
     /// The known codes and names in `text`, a code's `@` included where it

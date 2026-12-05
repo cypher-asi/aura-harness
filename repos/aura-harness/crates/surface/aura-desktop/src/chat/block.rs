@@ -202,7 +202,12 @@ impl Cursor<'_, '_> {
             colors.text
         };
         match element {
-            Element::Header { sender, at_ms, .. } => self.header(sender, *at_ms),
+            Element::Header {
+                sender,
+                at_ms,
+                link,
+                ..
+            } => self.header(sender, *at_ms, *link),
             Element::Paragraph(spans) => self.prose(0, &rich_spans(spans, default), 0.0),
             Element::Heading { spans, .. } => {
                 let mut rich = rich_spans(spans, colors.text);

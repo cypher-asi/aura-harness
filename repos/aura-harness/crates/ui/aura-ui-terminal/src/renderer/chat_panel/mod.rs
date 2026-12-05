@@ -1,6 +1,7 @@
 //! The Chat panel: the conversation, the terminal, and the other chat
 //! tabs under its header bar.
 
+mod avatar_links;
 mod avatars;
 mod below;
 mod copies;

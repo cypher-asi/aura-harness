@@ -5,13 +5,19 @@
 //! gray, on the same baseline. The block's text starts on the line under
 //! the name, at its left edge. Nothing is bold.
 //!
+//! The name is link `link` of the block when it names an agent the app
+//! can open: the pointer on it underlines it, as any link, and a click
+//! opens the agent's chat. The avatar beside it is a spot of its own
+//! ([`SpotKind::Avatar`]) that reaches the same link.
+//!
 //! There are no profile pictures yet, so an avatar is a placeholder: an
 //! empty square with a rounded, faint border, the same for every author.
 
 use super::block::{Cursor, Pen};
+use super::hits::{Spot, SpotKind};
 use super::look::{plain, SANS};
 use crate::scene::Quad;
-use crate::text::RichMetrics;
+use crate::text::{RichMetrics, RichSpan};
 use aura_ui_terminal::components::clock_time;
 use chrono::{DateTime, FixedOffset, Local};
 
@@ -38,12 +44,17 @@ impl Pen<'_> {
 
 impl Cursor<'_, '_> {
     /// The header naming `sender`, who sent the block at `at_ms`, with
-    /// their avatar: the name is part 0 and the time part 1.
-    pub(super) fn header(&mut self, sender: &str, at_ms: Option<u64>) {
+    /// their avatar: the name is part 0 and the time part 1. The name,
+    /// and the avatar, are link `link` of the block when it has one.
+    pub(super) fn header(&mut self, sender: &str, at_ms: Option<u64>, link: Option<usize>) {
         let top = self.y;
         let colors = self.pen.colors;
         let unwrapped = self.pen.space.prose(f32::INFINITY);
-        let name = self.lay(0, &[plain(sender, SANS, colors.text)], unwrapped);
+        let span = RichSpan {
+            link,
+            ..plain(sender, SANS, colors.text)
+        };
+        let name = self.lay(0, &[span], unwrapped);
         let height = self.write(&name, 0.0, Some(0));
         self.trim_last_spot(name.width);
         if let Some(label) = at_ms.and_then(|at_ms| time_label(at_ms, &now())) {
@@ -57,7 +68,24 @@ impl Cursor<'_, '_> {
             self.trim_last_spot(time.width);
         }
         self.avatar(top);
+        if let Some(link) = link {
+            self.avatar_spot(top, link);
+        }
         self.y = top + height;
+    }
+
+    /// The avatar's square, its top at `top`, as a spot the pointer
+    /// reaches link `link` of the block by.
+    fn avatar_spot(&mut self, top: f32, link: usize) {
+        let side = self.pen.avatar_side();
+        if side <= 0.0 {
+            return;
+        }
+        let x0 = self.pen.left - self.pen.gutter;
+        self.spots.push(Spot {
+            rect: [x0, top, x0 + side, top + side],
+            kind: SpotKind::Avatar { link },
+        });
     }
 
     /// The last spot made ends where its text does, as a list mark's.

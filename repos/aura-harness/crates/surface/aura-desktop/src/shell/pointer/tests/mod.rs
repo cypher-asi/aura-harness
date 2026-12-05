@@ -42,6 +42,7 @@ mod queue_details;
 mod queue_menu;
 mod queue_show_less;
 mod search_caret;
+mod sender_links;
 mod side_folds;
 mod side_slide;
 mod strip_slide;
