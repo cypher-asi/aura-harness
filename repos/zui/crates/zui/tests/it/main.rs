@@ -1,3 +1,8 @@
 //! The crate's integration tests, one module per concern.
 
+mod behavior;
+mod component;
 mod independence;
+mod layout;
+mod motion;
+mod style;

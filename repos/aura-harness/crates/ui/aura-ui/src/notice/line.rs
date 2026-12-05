@@ -29,13 +29,20 @@ pub enum NoticeKind {
     LocalGit,
     /// Signing in to a plan or provider
     SignIn,
+    /// The OS keyring: locked, unlocking, unlocked
+    Keyring,
     /// Anything else the harness says
     Other,
 }
 
 impl NoticeKind {
     /// The kinds that have a label.
-    const LABELLED: [Self; 3] = [Self::MergeQueue, Self::LocalGit, Self::SignIn];
+    const LABELLED: [Self; 4] = [
+        Self::MergeQueue,
+        Self::LocalGit,
+        Self::SignIn,
+        Self::Keyring,
+    ];
 
     /// The label the chat leads the notice with; `None` for
     /// [`NoticeKind::Other`].
@@ -45,6 +52,7 @@ impl NoticeKind {
             Self::MergeQueue => Some("Merge queue"),
             Self::LocalGit => Some("Local git"),
             Self::SignIn => Some("Sign-in"),
+            Self::Keyring => Some("Keyring"),
             Self::Other => None,
         }
     }
@@ -56,6 +64,7 @@ impl NoticeKind {
             Self::MergeQueue => Some("Merge queue: "),
             Self::LocalGit => Some("Local git: "),
             Self::SignIn => Some("Sign-in: "),
+            Self::Keyring => Some("Keyring: "),
             Self::Other => None,
         }
     }

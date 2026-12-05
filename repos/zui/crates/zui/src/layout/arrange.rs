@@ -1,0 +1,170 @@
+//! Arranging, top down: each node's rectangle, then its children's in
+//! its inside.
+
+use super::measure::{gap_count, outer};
+use super::{LaidOut, Styled};
+use crate::component::{CrossAlign, Direction, Justify, Sizing};
+use crate::geom::{Rect, Size};
+
+/// `styled`, measured, laid out at `rect`.
+pub(super) fn arrange(styled: Styled<'_>, rect: Rect) -> LaidOut<'_> {
+    // A revealed node lays its children out at its full height, then
+    // cuts them to what shows.
+    let content = if styled.node.animated.reveal.is_some() {
+        Rect {
+            h: rect.h.max(styled.hug.h),
+            ..rect
+        }
+    } else {
+        rect
+    };
+    let inner = content.inset(styled.style.padding);
+    let rects = match styled.node.direction {
+        Direction::Row => flow(&styled, inner, true),
+        Direction::Column => flow(&styled, inner, false),
+        Direction::Stack => styled
+            .children
+            .iter()
+            .map(|c| stacked(&styled, c, inner))
+            .collect(),
+    };
+    let children = styled
+        .children
+        .into_iter()
+        .zip(rects)
+        .map(|(child, at)| arrange(child, at))
+        .collect();
+    LaidOut {
+        node: styled.node,
+        style: styled.style,
+        rect,
+        children,
+    }
+}
+
+/// `(along, across)` of `size` for a row (`true`) or a column.
+fn axes(size: Size, row: bool) -> (f32, f32) {
+    if row {
+        (size.w, size.h)
+    } else {
+        (size.h, size.w)
+    }
+}
+
+/// The child's sizings and fixed sizes `(along, across)`.
+fn sizings(child: &Styled<'_>, row: bool) -> ((Sizing, bool), (Sizing, bool)) {
+    let width = (child.node.width, child.style.width.is_some());
+    let height = (child.node.height, child.style.height.is_some());
+    if row {
+        (width, height)
+    } else {
+        (height, width)
+    }
+}
+
+/// How long a child is along the axis before `Fill` shares: its hug, or
+/// its share of the inside; `None` for a `Fill` child.
+fn fixed_along(child: &Styled<'_>, inner_along: f32, row: bool) -> Option<f32> {
+    let ((sizing, fixed), _) = sizings(child, row);
+    let hug = axes(outer(child), row).0;
+    match sizing {
+        _ if fixed => Some(hug),
+        Sizing::Hug => Some(hug),
+        Sizing::Share(f) => Some(inner_along * f.clamp(0.0, 1.0)),
+        Sizing::Fill(_) => None,
+    }
+}
+
+/// How long a child is across the axis, and where it starts across.
+fn across(child: &Styled<'_>, align: CrossAlign, inner: (f32, f32), row: bool) -> (f32, f32) {
+    let (_, (sizing, fixed)) = sizings(child, row);
+    let (start, len) = inner;
+    let hug = axes(outer(child), row).1;
+    let size = match sizing {
+        _ if fixed => hug,
+        Sizing::Fill(_) => len,
+        Sizing::Share(f) => len * f.clamp(0.0, 1.0),
+        Sizing::Hug if align == CrossAlign::Stretch => len,
+        Sizing::Hug => hug,
+    };
+    let at = match align {
+        CrossAlign::Start | CrossAlign::Stretch => start,
+        CrossAlign::Center => start + (len - size) / 2.0,
+        CrossAlign::End => start + len - size,
+    };
+    (at, size)
+}
+
+/// The lengths along the axis of `styled`'s children: fixed ones as
+/// they are, `Fill` ones sharing what is left by weight.
+fn lengths_along(styled: &Styled<'_>, inner_along: f32, row: bool) -> Vec<f32> {
+    let fixed: Vec<Option<f32>> = styled
+        .children
+        .iter()
+        .map(|c| fixed_along(c, inner_along, row))
+        .collect();
+    let gaps = styled.style.gap * gap_count(fixed.len());
+    let used: f32 = fixed.iter().flatten().sum();
+    let free = (inner_along - used - gaps).max(0.0);
+    let weight = |c: &Styled<'_>| match sizings(c, row).0 .0 {
+        Sizing::Fill(w) => f32::from(w.max(1)),
+        _ => 0.0,
+    };
+    let total: f32 = styled.children.iter().map(weight).sum();
+    styled
+        .children
+        .iter()
+        .zip(fixed)
+        .map(|(c, len)| len.unwrap_or_else(|| free * weight(c) / total.max(1.0)))
+        .collect()
+}
+
+/// The rectangles of a row's (`row`) or column's children in `inner`.
+fn flow(styled: &Styled<'_>, inner: Rect, row: bool) -> Vec<Rect> {
+    let (start_along, start_across) = if row {
+        (inner.x, inner.y)
+    } else {
+        (inner.y, inner.x)
+    };
+    let (along, across_len) = axes(inner.size(), row);
+    let lengths = lengths_along(styled, along, row);
+    let gap = styled.style.gap;
+    let used: f32 = lengths.iter().sum::<f32>() + gap * gap_count(lengths.len());
+    let left = (along - used).max(0.0);
+    let (mut at, spread) = match styled.node.justify {
+        Justify::Start => (start_along, 0.0),
+        Justify::Center => (start_along + left / 2.0, 0.0),
+        Justify::End => (start_along + left, 0.0),
+        Justify::SpaceBetween if lengths.len() > 1 => {
+            (start_along, left / gap_count(lengths.len()))
+        }
+        Justify::SpaceBetween => (start_along, 0.0),
+    };
+    let mut rects = Vec::with_capacity(lengths.len());
+    for (child, len) in styled.children.iter().zip(lengths) {
+        let (cross_at, cross_len) =
+            across(child, styled.node.align, (start_across, across_len), row);
+        rects.push(if row {
+            Rect::new(at, cross_at, len, cross_len)
+        } else {
+            Rect::new(cross_at, at, cross_len, len)
+        });
+        at += len + gap + spread;
+    }
+    rects
+}
+
+/// The rectangle of a stack's child: over the whole inside along any
+/// axis it fills, else placed by the stack's justify (across) and align
+/// (down).
+fn stacked(stack: &Styled<'_>, child: &Styled<'_>, inner: Rect) -> Rect {
+    let align_x = match stack.node.justify {
+        Justify::Start | Justify::SpaceBetween => CrossAlign::Start,
+        Justify::Center => CrossAlign::Center,
+        Justify::End => CrossAlign::End,
+    };
+    // A column's "across" is the x axis, a row's the y axis.
+    let (x, w) = across(child, align_x, (inner.x, inner.w), false);
+    let (y, h) = across(child, stack.node.align, (inner.y, inner.h), true);
+    Rect::new(x, y, w, h)
+}

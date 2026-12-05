@@ -12,6 +12,11 @@
 //!
 //! Either way the key is 64 hex characters, the format of `aura-node`'s
 //! key file, so the two can share one.
+//!
+//! A locked OS keychain is not a missing key: [`KeySource::load`] fails
+//! with [`LocalStoreError::KeyringLocked`] and nothing is created, and
+//! [`KeySource::unlock`] (for the user's Unlock keyring action only)
+//! shows the keychain's unlock prompt.
 
 use super::LocalStoreError;
 use aura_auth::KeychainSecret;
@@ -33,7 +38,7 @@ const FALLBACK_KEY_FILENAME: &str = ".aura-store-key";
 pub(crate) type Key = Zeroizing<[u8; 32]>;
 
 /// Where the store's key is read from and created in.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum KeySource {
     /// Only this file.
     File(PathBuf),
@@ -108,7 +113,7 @@ impl KeySource {
             },
             Self::Keychain { secret, .. } => secret
                 .read()
-                .map_err(|e| self.error(e.to_string()))?
+                .map_err(|e| self.auth_error(&e))?
                 .map(Zeroizing::new),
         };
         text.map(|text| {
@@ -140,6 +145,35 @@ impl KeySource {
         match self.load()? {
             Some(kept) if *kept == *key => Ok(key),
             _ => Err(self.error("the new key did not read back".to_string())),
+        }
+    }
+
+    /// Unlock the OS keyring the key is in, showing its unlock prompt; a
+    /// key file has nothing to unlock. Blocks for up to a minute on the
+    /// keyring thread: for a person's explicit unlock action only.
+    ///
+    /// # Errors
+    /// [`LocalStoreError::KeyringLocked`] when the prompt was dismissed
+    /// or not answered; [`LocalStoreError::Key`] for other failures.
+    pub fn unlock(&self) -> Result<(), LocalStoreError> {
+        match self {
+            Self::File(_) => Ok(()),
+            Self::Keychain { secret, .. } => {
+                secret.unlock_keyring().map_err(|e| self.auth_error(&e))
+            }
+        }
+    }
+
+    /// A keychain failure: a locked keyring is its own error, never one
+    /// that reads as a missing key.
+    fn auth_error(&self, e: &aura_auth::AuthError) -> LocalStoreError {
+        if e.is_keyring_locked() {
+            LocalStoreError::KeyringLocked {
+                location: self.describe(),
+                detail: e.to_string(),
+            }
+        } else {
+            self.error(e.to_string())
         }
     }
 
