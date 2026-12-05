@@ -409,7 +409,7 @@ fn start_point(top: &Path) -> String {
 }
 
 /// The merge queue target of the repository at `top`, as everything else
-/// resolves it: the project's setting, the committed config, else
+/// resolves it: the channel's setting, the committed config, else
 /// origin's default branch (`aura_exec_merge_queue::resolve_target`).
 fn queue_target(top: &Path) -> String {
     aura_exec_merge_queue::resolve_target_blocking(top)

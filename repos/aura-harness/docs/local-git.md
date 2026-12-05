@@ -10,7 +10,7 @@ review what landed, or a member's branch, locally.
 - **Main follows what lands.** For every repo with a channel whose
   coordinator runs here, the hub runs one worker. A landing in the repo's
   merge queue wakes it; it also checks every 5 minutes. It fetches origin's
-  target branch (the project's target branch: its setting, else
+  target branch (the channel's target branch: its setting, else
   `.aura/merge-queue.toml`, else origin's default branch; see
   [target-branch.md](target-branch.md)) and fast-forwards your local branch
   to it.

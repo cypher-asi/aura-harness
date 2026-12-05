@@ -30,7 +30,7 @@ use tokio::process::Command;
 /// compare-and-swap ([`crate::lease`]). `merge-tree` dry-runs an entry's
 /// merge to warn of a conflict early ([`crate::conflict_probe`]).
 /// `config`, `symbolic-ref` and `check-ref-format` read and write the
-/// project's target setting and read the remote's default branch
+/// channel's target setting and read the remote's default branch
 /// ([`crate::target`]); `remote set-head` learns it.
 pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "fetch",

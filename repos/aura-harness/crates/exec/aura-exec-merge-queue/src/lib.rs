@@ -23,7 +23,7 @@
 //! - [`history`]: every finished entry the queue file no longer keeps.
 //! - [`lock`]: the operating system's file locks both are held with.
 //! - [`config`]: the checks, and the config file's target.
-//! - [`target`]: the target branch: the project's setting, the committed
+//! - [`target`]: the target branch: the channel's setting, the committed
 //!   config, or the remote's default branch.
 //! - [`follow`]: a queue that follows its target as it changes.
 //! - [`integrate`]: landing one entry with git, through its PR when the

@@ -38,6 +38,12 @@ pub struct ChannelRecord {
     /// placement: both read as [`ChannelPlacement::Local`].
     #[serde(default, skip_serializing_if = "ChannelPlacement::is_local")]
     pub placement: ChannelPlacement,
+    /// The branch the channel's merge queue lands on, and its members
+    /// ship to and start from; `None` detects it (origin's default
+    /// branch). The app applies it to the channel's repo
+    /// (`event_loop::channel_target`). Absent in older rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_branch: Option<String>,
 }
 
 /// Where the members a channel starts run: the channel's default, or one
@@ -77,6 +83,9 @@ pub struct NewChannel {
     /// Where the channel's new members run.
     #[serde(default)]
     pub placement: ChannelPlacement,
+    /// The branch its merge queue lands on; `None` detects it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_branch: Option<String>,
 }
 
 /// Fields [`ChannelStore::update`](super::ChannelStore::update) changes;
@@ -100,6 +109,13 @@ pub struct ChannelUpdate {
     /// stay where they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement: Option<ChannelPlacement>,
+    /// New target branch: `Some(None)` clears it, so it is detected again.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_option"
+    )]
+    pub target_branch: Option<Option<String>>,
 }
 
 /// Deserialize a field that is present (possibly `null`) as `Some`, so

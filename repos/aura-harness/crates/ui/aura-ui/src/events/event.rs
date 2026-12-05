@@ -194,8 +194,6 @@ pub enum UiEvent {
 
     /// User confirmed taking the project with this id off the projects list
     RemoveProject(String),
-    /// User set a project's target branch, or cleared it to detect it
-    SetProjectTarget(crate::events::ProjectTargetEdit),
 
     /// User started an instance of the named permanent agent
     InstantiateDefinition(String),
@@ -408,8 +406,9 @@ pub enum UiEvent {
         project_id: Option<String>,
         /// Where the members it starts run
         placement: crate::host::PlacementView,
+        /// The branch its merge queue lands on (`None`: detect it)
+        target_branch: Option<String>,
     },
-
     /// User opened a channel (channel id)
     OpenChannel(String),
 
@@ -469,8 +468,9 @@ pub enum UiEvent {
         /// Where the members it starts from now on run; members it has
         /// stay where they are
         placement: crate::host::PlacementView,
+        /// The branch its merge queue lands on; `None` clears it
+        target_branch: Option<String>,
     },
-
     /// User archived a channel (channel id)
     ArchiveChannel(String),
     /// `/plan` in a channel's chat: `text` goes to the coordinator for a

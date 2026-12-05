@@ -1,8 +1,7 @@
-//! The project's target branch setting: `aura.target` in the repo's own
-//! git config (`git config --local`), shared by every worktree of the
-//! repo and kept across restarts. The app edits it as the project's
-//! "Target branch"; `git config aura.target <branch>` in a shell does the
-//! same.
+//! The target branch setting: `aura.target` in the repo's own git config
+//! (`git config --local`), shared by every worktree of the repo and kept
+//! across restarts. The app writes a channel's "Target branch" here;
+//! `git config aura.target <branch>` in a shell does the same.
 
 use crate::config::GIT_TIMEOUT;
 use crate::error::QueueError;

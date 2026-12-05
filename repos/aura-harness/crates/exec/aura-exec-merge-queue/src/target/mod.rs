@@ -6,9 +6,12 @@
 //!
 //! The first of these that names a branch is the target:
 //!
-//! 1. **The project's setting**: `aura.target` in the repo's own git
-//!    config ([`setting`]), which the app shows and edits as the
-//!    project's "Target branch". Every worktree of the repo reads it.
+//! 1. **The channel's setting**: `aura.target` in the repo's own git
+//!    config ([`setting`]). The user sets it as "Target branch" in the
+//!    channel form, which keeps it on the channel and applies it to the
+//!    channel's repo (`aura-app`, `event_loop::channel_target`), as the
+//!    queue and the local git agent are per repo. Every worktree of the
+//!    repo reads it.
 //! 2. **The repo's queue config**: `target` in `.aura/merge-queue.toml`
 //!    as **committed** on the repo's default branch (the local branch,
 //!    else `origin/<default>`), so an uncommitted edit in some checkout
@@ -18,7 +21,7 @@
 //!    `master` the repo has (`main` when it has both).
 //! 4. [`DEFAULT_TARGET`] (`main`).
 //!
-//! The setting wins over the committed config because it can be set
+//! The channel's setting wins over the committed config because it can be set
 //! before anything lands. A config file that names the target is itself
 //! work waiting in the queue until it lands, and the queue can't land it
 //! while it merges into a branch that doesn't exist.
@@ -44,7 +47,7 @@ use std::path::Path;
 /// Where a repo's target came from ([`describe_target`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetSource {
-    /// The project's setting, `aura.target`
+    /// The channel's setting, `aura.target`
     Setting,
     /// `.aura/merge-queue.toml`, as committed or, without a default
     /// branch, in the working tree
@@ -62,7 +65,7 @@ pub struct ResolvedTarget {
     pub branch: String,
     /// Where it came from
     pub source: TargetSource,
-    /// The project's setting, when there is one
+    /// The setting, `aura.target`, when there is one
     pub setting: Option<String>,
 }
 

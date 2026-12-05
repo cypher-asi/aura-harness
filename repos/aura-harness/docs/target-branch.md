@@ -1,53 +1,70 @@
-# A project's target branch
+# A channel's target branch
 
-The target branch is the branch a project's merge queue lands on. It is
-also the branch its agents ship to, start their task branches from, and
-that the local git agent keeps your checkout in step with. A repo whose
-only branch is `master` gets `master` without anything set.
+The target branch is the branch a channel's merge queue lands on. It is
+also the branch the channel's members ship to and start their task
+branches from, and the branch the local git agent keeps your checkout in
+step with. A repo whose only branch is `master` gets `master` without
+anything set.
 
 ## Where it is set
 
-- **In the app**: right-click the project in the projects list and pick
-  **Target branch…**. The input line asks for the branch, with the
-  current setting filled in. Press Enter to set it. An empty line clears
-  the setting, and the branch is detected again.
-- **To see it**: right-click the project and pick **Project info**. The
-  **MERGE TARGET** section shows the branch and where it came from, and
-  warns when origin has no such branch.
-- **From a shell**: `git config aura.target <branch>` in the repo, or
-  `git config --unset aura.target` to clear it. The app shows the change
-  within a minute.
+It is a field of the channel settings, in the channel form. The desktop
+app and the terminal UI draw the same form.
 
-The desktop app and the terminal UI show the same dialog and menu.
+- **A new channel**: click the **+** on the channels list's search row.
+- **An existing channel**: right-click the channel and pick
+  **Edit channel…**.
 
-The setting is stored in the repo's own git config (`aura.target`). Every
-worktree and member worktree of the repo reads it. Two projects in one
-repo share it, as they share the merge queue.
+The **Target branch** field sits under **Project** and above **Agents
+run**. Type a branch and press Save or Create. Leave it empty to detect
+the branch. The empty field shows what it detects, for example
+`master (origin's default branch)`. The line under it says which branch
+the channel's merge queue lands on. It also warns when origin has no such
+branch, or when another channel on the same repo set a different one.
+
+The project settings (Project info) have no target branch.
+
+## How a channel's setting reaches the queue
+
+The merge queue and the local git worker are per repo (one per common git
+dir), not per channel. So are everything else that reads the target:
+`git_ship` in any worktree, member worktrees, cloud machines and the
+runner. The channel keeps its setting on its own record. The app applies
+it to the channel's repo as `aura.target` in the repo's git config, which
+all of them read (`event_loop::channel_target` in `aura-app`).
+
+Two channels whose projects are in one repo share that repo's queue, so
+they share its target. The most recently updated channel with a setting
+wins, and the other channel's form says which branch the shared queue
+lands on. Clearing a channel's setting applies another channel's setting
+on the same repo if one has it. Otherwise it unsets `aura.target`, and
+the branch is detected again. At startup and on the minute sweep the hub
+only writes settings and never unsets them. So an `aura.target` you set
+by hand (`git config aura.target <branch>`) on a repo no channel sets
+stays.
 
 ## Which branch wins
 
 `aura_exec_merge_queue::resolve_target` resolves the target, and
-everything uses it: the queue, the cloud runner, `git_ship`,
-`git_start_task`, the push guard, member worktrees, the local git agent
-and cloud machines. The first of these that names a branch wins:
+everything uses it. The first of these that names a branch wins:
 
-1. **The project's setting** (`aura.target`).
+1. **The channel's setting** (`aura.target`).
 2. **`target` in `.aura/merge-queue.toml`**, as committed on the repo's
    default branch (the local branch, else `origin/<default>`).
 3. **The remote's default branch**: what `origin/HEAD` points at, else
    whichever of `main` and `master` the repo has (`main` when it has both).
 4. **`main`**.
 
-The setting wins over the config file because the setting can be set
+The channel's setting wins over the config file because it can be set
 before anything lands. A config file that names the target is itself
-work waiting in the queue. The queue couldn't land it while it merged
-into a branch that doesn't exist.
+work waiting in the queue, and the queue couldn't land it while it
+merged into a branch that doesn't exist.
 
 A clone has `origin/HEAD` already. A repo whose `origin` was added by
 hand doesn't. The hub learns it with `git remote set-head origin --auto`
-when it opens the repo's queue, starts its local git worker, or reads its
-Project info. It asks at most once every 10 minutes per repo. Resolving
-the target itself never touches the network.
+when it opens the repo's queue, starts its local git worker, or reads a
+channel's target. It asks at most once every 10 minutes per repo.
+Resolving the target itself never touches the network.
 
 ## A changed target takes effect without a restart
 
@@ -61,9 +78,9 @@ broken target, and the entries parked behind it. A hold you made by hand
 stays until you resume it. A run already under way finishes on the
 target it started with.
 
-An edit in the app doesn't wait for that turn. It writes the setting,
-has the repo's queue follow at once, gives the cloud runner the new
-target, and restarts the local git worker on it.
+Saving the channel form doesn't wait for that turn. It writes the
+setting and has the repo's queue follow at once. It also gives the cloud
+runner the new target and restarts the local git worker on it.
 
 ## Cloud machines and the runner
 
@@ -73,5 +90,5 @@ into the branch the hub's queue lands on. A machine placed before the
 target changed keeps the old one until it is placed again.
 
 The runner's clone gets the target when it is cloned or fetched at start.
-An edit in the app writes the new target there too (best effort; a
-failure is logged), and the runner's queue follows it on its next turn.
+An edit writes the new target there too (best effort; a failure is
+logged), and the runner's queue follows it on its next turn.

@@ -37,6 +37,7 @@ async fn site_in_a(
         description: String::new(),
         project_id: Some(a.clone()),
         placement: aura_ui::host::PlacementView::Local,
+        target_branch: None,
     };
     handle_ui_event(state, create, links).await;
     let channel = (fixture.hub.channels.as_ref().unwrap().by_slug("site"))
@@ -75,6 +76,7 @@ pub(super) fn update(
         description: description.to_string(),
         project_id: project_id.map(str::to_string),
         placement: aura_ui::host::PlacementView::Local,
+        target_branch: None,
     }
 }
 

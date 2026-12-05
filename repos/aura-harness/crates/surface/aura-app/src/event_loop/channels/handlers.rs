@@ -8,6 +8,8 @@ pub(in crate::event_loop) async fn handle_create(state: &mut LoopState<'_>, new:
         Ok(channel) => {
             state.hub.send_agent_list().await;
             handle_open(state, &channel.id).await;
+            let retargeted = channel.target_branch.is_some();
+            crate::event_loop::channel_target::handle_edit(state, &channel.id, retargeted).await;
         }
         Err(error) => show_error(state, format!("Could not create the channel: {error:#}")).await,
     }
@@ -39,6 +41,9 @@ pub(in crate::event_loop) async fn handle_update(
         reopen_coordinator(state, updated.coordinator).await;
     }
     state.hub.send_agent_list().await;
+    if updated.moved || updated.retargeted {
+        crate::event_loop::channel_target::handle_edit(state, channel_id, updated.retargeted).await;
+    }
 }
 
 /// Drop the idle session of `coordinator`, opened in the folder it had

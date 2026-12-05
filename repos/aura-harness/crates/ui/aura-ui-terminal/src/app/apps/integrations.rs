@@ -51,8 +51,6 @@ enum Asking {
     },
     /// Something for the VAULT screen ([`super::vault`])
     Vault { ask: VaultAsk, prompt: String },
-    /// The target branch of project `project_id`; empty clears it
-    ProjectTarget { project_id: String, prompt: String },
 }
 
 /// The Integrations app's state.
@@ -288,24 +286,6 @@ impl App {
         });
     }
 
-    /// Ask on the input line for the target branch of the project with
-    /// id `project_id`, its setting filled in. Enter sends it; an empty
-    /// line clears the setting, so the branch is detected again.
-    pub(in crate::app) fn ask_project_target(&mut self, project_id: &str) {
-        let Some(project) = self.projects().iter().find(|p| p.id == project_id) else {
-            return;
-        };
-        let prompt = format!("Target branch of {} (empty detects it): ", project.name);
-        let setting = project.target.as_ref().and_then(|t| t.setting.clone());
-        self.ask_integration(Asking::ProjectTarget {
-            project_id: project_id.to_string(),
-            prompt,
-        });
-        let setting = setting.unwrap_or_default();
-        self.input.cursor_pos = setting.len();
-        self.input.text = setting;
-    }
-
     /// Ask `ask` of the VAULT screen in the input.
     pub(in crate::app) fn ask_integration_vault(&mut self, ask: VaultAsk) {
         let prompt = ask.prompt();
@@ -372,11 +352,6 @@ impl App {
                 self.act_on_integration(&id, IntegrationAction::Configure { key, value });
             }
             Some(Asking::Vault { ask, .. }) => self.submit_vault_input(ask, value),
-            Some(Asking::ProjectTarget { project_id, .. }) => {
-                let branch = Some(value.trim().to_string()).filter(|branch| !branch.is_empty());
-                let edit = crate::events::ProjectTargetEdit { project_id, branch };
-                self.try_send_event(UiEvent::SetProjectTarget(edit));
-            }
             _ => {}
         }
     }
@@ -390,8 +365,7 @@ impl App {
                 | Asking::LoginUsername { prompt, .. }
                 | Asking::LoginPassword { prompt, .. }
                 | Asking::Setting { prompt, .. }
-                | Asking::Vault { prompt, .. }
-                | Asking::ProjectTarget { prompt, .. },
+                | Asking::Vault { prompt, .. },
             ) => prompt,
             None => "",
         }
