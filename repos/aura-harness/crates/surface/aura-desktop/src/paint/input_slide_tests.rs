@@ -208,7 +208,7 @@ fn a_spinner_in_the_box_moves_and_is_cut_with_it() {
     ));
     let spinner = Quad {
         motion: Motion::Glyph {
-            kind: GlyphKind::Spinner,
+            kind: GlyphKind::Spinner(0),
             cell,
             color: [255; 4],
             clip: None,

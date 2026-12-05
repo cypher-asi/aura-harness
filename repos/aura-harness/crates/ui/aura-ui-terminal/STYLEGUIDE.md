@@ -15,7 +15,9 @@ buttons, the copy button, tabs, the fold) are in the design system:
 the rows around it sliding together. The desktop draws it; the terminal
 switches at once, as do folds done from the keyboard or a menu. Every
 collapsible and how it moves is listed in
-[`COLLAPSIBLES.md`](COLLAPSIBLES.md).
+[`COLLAPSIBLES.md`](COLLAPSIBLES.md). The ATTACHED strip over the input
+slides up out of the input box's rule and back down on the same motion
+as attachments come and go.
 
 ## Palette
 
@@ -1411,12 +1413,20 @@ under a fold arrow, then the timeline, newest first.
   (history is for a single-row draft). Ctrl+↑/↓ jump to the input's start
   or end. A paste goes in whole, up to 4 MB, with a short notice past
   2,000 characters; a bigger one is refused whole and says so.
-- **Footer**: the mode outside agent mode, the approval level, the model
-  and what the agent has used in `muted`, separated by `faint` dots,
-  with the status, the placement switch and the context ring at the
-  right, on the screen's last row. Parts that don't fit drop from the
-  right. A drag over it selects its text and copies it; a click on its
-  text does nothing, and its buttons act on the press.
+- **Footer**: the mode outside agent mode, the approval level, the model,
+  its thinking level and the two-letter slug of the account serving the
+  model (`CM` for Claude Max, `aura_ui::account_slug`) in `muted`, then
+  any alert, then what the agent has used in `muted`, separated by
+  `faint` dots: `YOLO · Opus 5.5 · high · CM · 96% cached`. The alerts
+  are `API offline` in `error`, once the local API server has reported
+  that it is down, and the database's offline line in `warning`; a
+  healthy app shows neither. This is the one place the model, thinking
+  level and account show: neither the header row nor the desktop's top
+  bar repeats them. The status, the placement switch and the context
+  ring sit at the right, on the screen's last row. Parts that don't fit
+  drop from the right, so the stats go first, then the slug. A drag over
+  it selects its text and copies it; a click on its text does nothing,
+  and its buttons act on the press.
 - **Placement switch**: the footer's right end, two columns before the
   context ring, `💻 local` in `muted` or `☁  cloud` in `primary`, with
   the machine's state when it isn't ready and the owner for another
@@ -1784,12 +1794,10 @@ strip keeps the grid's own row height (`App::flat_band`).
 The window's top bar is its title bar, and it outlines nothing: `AURA`
 in `foreground`, the window tabs (the front one filled with `selection`)
 and `+`, the name of what the front tab shows in the middle, and at the
-right end what the header row shows there in a terminal (the API dot,
-the model, its thinking level and the two-letter slug of the account
-serving the model, `● Sonnet 4.6 · auto · CM`, the slug `muted` like
-the model and the account's full label left to Profile and Settings),
-the hamburger that hides or shows the right column, and the minimize,
-maximize and power boxes. The box under the pointer fills with
+right end the hamburger that hides or shows the right column, and the
+minimize, maximize and power boxes. The model, its thinking level and
+the account's slug are not in the bar: the footer under the input shows
+them (see **Footer**). The box under the pointer fills with
 `surface_hover`, and a window tab whose agent works has a bar of the
 status accent along its bottom. The grid has no header row then
 (`App::set_host_chrome`) and sits centered down the room under the bar:

@@ -196,6 +196,7 @@ fn record_copy_buttons(
             text,
             what,
             drawn,
+            released: false,
         });
     }
 }

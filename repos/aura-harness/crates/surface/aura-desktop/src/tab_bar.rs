@@ -3,12 +3,12 @@
 //! the accent border along its bottom, as thick as the one under the
 //! panel bars' shown channel tab, and a dot in the corner of a tab whose
 //! agent works, a `+` box after the last, the name of what the tab in
-//! front shows in the middle, and at the right end the tab's model,
-//! thinking level and account slug
-//! (`aura_ui_terminal::header_status_spans`), the hamburger box that hides
-//! or shows the right column, the minimize and maximize boxes, and right
-//! of those the power box, which opens the power menu (Shut down, Restart,
-//! Force quit). The bar has no close box: the system's close command and
+//! front shows in the middle, and at the right end the hamburger box that
+//! hides or shows the right column, the minimize and maximize boxes, and
+//! right of those the power box, which opens the power menu (Shut down,
+//! Restart, Force quit). The model, its thinking level and the account's
+//! slug are not here: the status line under the chat input shows them.
+//! The bar has no close box: the system's close command and
 //! the power menu quit. No box is outlined: the pointer fills the one it
 //! is over, an icon box with its corners rounded
 //! (`aura_ui::design::ICON_BUTTON_RADIUS`), a numbered tab square.
@@ -26,7 +26,7 @@
 
 pub(crate) mod quads;
 
-use crate::geom::{Color, Point, Rectangle, Size};
+use crate::geom::{Point, Rectangle, Size};
 use crate::grid::{Metrics, Palette};
 use crate::theme;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -73,9 +73,6 @@ pub struct Model {
     pub front: usize,
     /// What the tab in front shows, for the middle of the bar.
     pub title: String,
-    /// The tab in front's model, thinking level and account slug, as runs
-    /// of text in their colors, for the right end.
-    pub status: Vec<(String, Color)>,
     /// Left edge and width of the grid below, which the bar lines up with.
     pub x: f32,
     pub width: f32,
@@ -115,8 +112,6 @@ pub struct Layout {
     plus: Rectangle,
     /// The name of what the tab in front shows, when there is room for it.
     title: Option<Title>,
-    /// The sign-in status, when there is room for it.
-    status: Option<Status>,
     side_toggle: Rectangle,
     /// The window boxes, in the order of [`CONTROLS`].
     controls: [Rectangle; CONTROLS.len()],
@@ -124,21 +119,13 @@ pub struct Layout {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Title {
-    /// The room between the `+` box and the status
+    /// The room between the `+` box and the hamburger
     rect: Rectangle,
     /// What the tab in front shows, cut to fit
     text: String,
     /// Middle of the text: the middle of the bar, unless the text would
     /// then cross the room's left edge
     center: f32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Status {
-    /// The runs, cut to fit
-    runs: Vec<(String, Color)>,
-    /// Where the first run starts, on the middle of the boxes
-    at: Point,
 }
 
 /// The sizes the bar's boxes are laid out with.
@@ -177,8 +164,8 @@ impl Row {
 
 impl Layout {
     /// Boxes for `model`, left to right: AURA, the tabs and `+`; the
-    /// window boxes at the right end with the hamburger and the status
-    /// before them; the title in the room left between.
+    /// window boxes at the right end with the hamburger before them; the
+    /// title in the room left between.
     pub fn of(model: &Model) -> Self {
         let row = Row::of(&model.metrics);
         let (unit, height, gap) = (row.unit, row.height, row.gap);
@@ -205,17 +192,12 @@ impl Layout {
         let side_toggle = row.boxed(right - height, height);
         right = side_toggle.x - gap;
 
-        let status = status(model, &row, (x + SIDE * unit, right));
-        if let Some(status) = &status {
-            right = status.at.x - SIDE * unit;
-        }
         Self {
             brand,
             tabs,
             overview,
             plus,
             title: title(model, &row, (x, right)),
-            status,
             side_toggle,
             controls,
         }
@@ -256,20 +238,6 @@ impl Layout {
             Hit::Power => Some(self.controls[2]),
         }
     }
-}
-
-/// The status, ending at the end of `span` and cut to it.
-fn status(model: &Model, row: &Row, span: (f32, f32)) -> Option<Status> {
-    let (start, end) = span;
-    if end - start < MIN_TITLE * row.unit {
-        return None;
-    }
-    let runs = fit_runs(&model.status, cells_in(end - start, row.unit));
-    let width: usize = runs.iter().map(|(text, _)| text.width()).sum();
-    (width > 0).then(|| Status {
-        runs,
-        at: Point::new((end - width as f32 * row.unit).round(), row.middle()),
-    })
 }
 
 /// The title in the room from `span.0` to `span.1`, in the middle of the
@@ -321,27 +289,6 @@ pub(crate) fn fit(label: &str, cells: usize) -> String {
     out
 }
 
-/// `runs` cut to `cells` columns in all, the run cut ending in `..`.
-fn fit_runs(runs: &[(String, Color)], cells: usize) -> Vec<(String, Color)> {
-    let mut rest: usize = runs.iter().map(|(text, _)| text.width()).sum();
-    let mut left = cells;
-    let mut out = Vec::new();
-    for (text, color) in runs {
-        let width = text.width();
-        if rest <= left || width + 2 <= left {
-            out.push((text.clone(), *color));
-            left -= width;
-            rest -= width;
-        } else {
-            if left >= 2 {
-                out.push((prefix(text, left - 2) + "..", *color));
-            }
-            break;
-        }
-    }
-    out
-}
-
 /// The bar as it is shown, and what the pointer is over.
 #[derive(Default)]
 pub struct Bar {
@@ -388,11 +335,16 @@ impl Bar {
         self.layout.title.as_ref().map(|title| title.text.as_str())
     }
 
-    /// The status's text, as drawn.
+    /// Every text the bar writes, left to right: AURA, the tabs' numbers
+    /// and the title.
     #[cfg(test)]
-    pub fn status(&self) -> Option<String> {
-        let status = self.layout.status.as_ref()?;
-        Some(status.runs.iter().map(|(text, _)| text.as_str()).collect())
+    pub fn labels(&self) -> Vec<String> {
+        let mut labels = vec![BRAND.to_string()];
+        if let Some(model) = &self.model {
+            labels.extend(model.items.iter().map(|item| item.label.clone()));
+        }
+        labels.extend(self.title().map(str::to_string));
+        labels
     }
 }
 

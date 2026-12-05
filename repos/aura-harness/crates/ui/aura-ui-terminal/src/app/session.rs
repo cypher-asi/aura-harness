@@ -17,8 +17,15 @@ impl App {
 
     /// Check if the API is active.
     #[must_use]
-    pub const fn api_active(&self) -> bool {
-        self.account.api_active
+    pub fn api_active(&self) -> bool {
+        self.account.api_active == Some(true)
+    }
+
+    /// Whether the API server has reported that it is down: false before
+    /// its first report, so the status line raises no alarm at start.
+    #[must_use]
+    pub fn api_down(&self) -> bool {
+        self.account.api_active == Some(false)
     }
 
     /// The Postgres sync's line while its database is offline.
@@ -161,6 +168,25 @@ impl App {
             return crate::animation::HELD_SPINNER_MARK;
         }
         crate::animation::braille_frame_str(self.ticks.animation_frame)
+    }
+
+    /// The spinner of the item `key` names, such as an agent's id: the
+    /// shared spinner shifted by the item's own phase
+    /// ([`crate::animation::spinner_phase`]), so busy items side by side
+    /// don't turn in lockstep while each keeps its phase on every frame.
+    #[must_use]
+    pub fn spinner_char_for(&self, key: &str) -> &'static str {
+        let phase = crate::animation::spinner_phase(key);
+        if self.ticks.instanced {
+            return crate::animation::held_spinner_mark(phase);
+        }
+        crate::animation::braille_frame_str(self.ticks.animation_frame.wrapping_add(phase))
+    }
+
+    /// Pin the animation to frame `frame`, as a fixed clock for tests.
+    #[cfg(test)]
+    pub(crate) const fn set_animation_frame(&mut self, frame: usize) {
+        self.ticks.animation_frame = frame;
     }
 
     /// Frames drawn so far, to step animations by.

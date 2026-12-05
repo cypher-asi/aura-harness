@@ -126,6 +126,8 @@ fn a_waiting_images_thumbnail_is_painted_in_the_strip() {
     stage.shell.dirty = true;
     stage.draw();
     stage.land_thumbnails();
+    // The strip slides up out of the input box's rule first.
+    stage.now += aura_ui::design::FOLD;
     stage.shell.dirty = true;
     let scene = stage.shell.frame(stage.now).clone();
     let blue = (scene.quads.iter())
