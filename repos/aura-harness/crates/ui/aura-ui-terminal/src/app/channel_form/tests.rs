@@ -113,7 +113,7 @@ fn tab_walks_the_fields_then_the_buttons_and_wraps() {
     }
     let mut open = open(ChannelForm::default());
     let mut order = Vec::new();
-    for _ in 0..ChannelField::ALL.len() + 2 {
+    for _ in 0..ChannelField::CREATE.len() + 2 {
         press(&mut open, KeyCode::Tab);
         order.push(open.modal.focus);
     }
@@ -124,7 +124,6 @@ fn tab_walks_the_fields_then_the_buttons_and_wraps() {
             field(ChannelField::Title),
             field(ChannelField::Description),
             field(ChannelField::Project),
-            field(ChannelField::TargetBranch),
             field(ChannelField::Placement),
             ModalFocus::Cancel,
             ModalFocus::Confirm,
@@ -421,14 +420,18 @@ fn ctrl_a_selects_the_focused_field_and_a_paste_replaces_it() {
 }
 
 #[test]
-fn the_target_branch_is_sent_trimmed_and_empty_detects_it() {
-    let mut open = open(ChannelForm::default());
-    open.paste("grid");
-    open.focus(ChannelField::TargetBranch.index());
-    open.paste(" master ");
+fn only_the_edit_form_has_the_target_branch_last_sent_trimmed() {
+    let create = ChannelForm::default();
+    assert_eq!(create.fields().len(), ChannelField::CREATE.len());
+    assert!(!format!("{:?}", create.fields()).contains("Target branch"));
+    let mut open_create = open(create);
+    open_create.paste("grid");
     assert!(matches!(
-        submit(&mut open),
-        Ok(UiEvent::CreateChannel { target_branch: Some(branch), .. }) if branch == "master"
+        submit(&mut open_create),
+        Ok(UiEvent::CreateChannel {
+            target_branch: None,
+            ..
+        })
     ));
 
     let channel = ChannelSummary {
@@ -443,8 +446,21 @@ fn the_target_branch_is_sent_trimmed_and_empty_detects_it() {
         ..ChannelSummary::default()
     };
     let mut open = open_edit(&channel);
+    assert_eq!(form(&open).fields().len(), ChannelField::ALL.len());
     assert_eq!(form(&open).text(ChannelField::TargetBranch), "release");
-    open.focus(ChannelField::TargetBranch.index());
+    open.focus(ChannelField::Placement.index());
+    press(&mut open, KeyCode::Tab);
+    assert_eq!(
+        focus(&open),
+        Some(ChannelField::TargetBranch),
+        "the last field"
+    );
+    open.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    open.paste(" develop ");
+    assert!(matches!(
+        form(&open).submission(),
+        Ok(UiEvent::UpdateChannel { target_branch: Some(branch), .. }) if branch == "develop"
+    ));
     open.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
     open.paste("  ");
     assert!(matches!(

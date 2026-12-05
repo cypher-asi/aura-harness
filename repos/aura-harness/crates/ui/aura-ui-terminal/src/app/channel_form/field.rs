@@ -12,10 +12,12 @@ pub(crate) enum ChannelField {
     Description,
     /// The project the channel's agents work in
     Project,
-    /// The branch its merge queue lands on; empty detects it
-    TargetBranch,
     /// Where the members the channel starts run
     Placement,
+    /// The branch its merge queue lands on; empty detects it. Last, and
+    /// only when editing a channel ([`Self::CREATE`] leaves it out), so
+    /// every other field keeps its row in both forms.
+    TargetBranch,
 }
 
 impl ChannelField {
@@ -25,7 +27,18 @@ impl ChannelField {
         Self::Title,
         Self::Description,
         Self::Project,
+        Self::Placement,
         Self::TargetBranch,
+    ];
+
+    /// The fields of a new channel's form: all but the target branch,
+    /// which a new channel detects (setting it there is a follow-up of
+    /// the standard create modal).
+    pub(crate) const CREATE: [Self; 5] = [
+        Self::Slug,
+        Self::Title,
+        Self::Description,
+        Self::Project,
         Self::Placement,
     ];
 
@@ -59,8 +72,8 @@ impl ChannelField {
             Self::Title => 1,
             Self::Description => 2,
             Self::Project => 3,
-            Self::TargetBranch => 4,
-            Self::Placement => 5,
+            Self::Placement => 4,
+            Self::TargetBranch => 5,
         }
     }
 

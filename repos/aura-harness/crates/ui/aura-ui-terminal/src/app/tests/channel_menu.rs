@@ -88,8 +88,13 @@ fn test_the_edit_form_submits_update_channel_with_the_new_project() {
     app.handle_key(key(KeyCode::Left));
     assert_eq!(form_project(&app), Some("p1".to_string()));
     app.handle_key(key(KeyCode::Enter));
-    app.handle_key(key(KeyCode::Enter));
     app.handle_key(key(KeyCode::Right));
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(
+        app.state(),
+        AppState::Form,
+        "the target branch is the last field"
+    );
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Idle);
     assert!(app.channel_form().is_none());

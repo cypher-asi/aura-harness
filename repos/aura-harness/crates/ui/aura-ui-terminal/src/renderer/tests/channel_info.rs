@@ -271,3 +271,25 @@ fn test_no_blank_row_sits_between_a_sections_content_and_the_next_heading() {
         assert!(!info(row - 1).is_empty(), "{heading}");
     }
 }
+
+#[test]
+fn test_channel_info_names_the_branch_its_queue_lands_on() {
+    use crate::events::{ChannelProjectView, TargetBranchSource, TargetBranchView, UiCommand};
+    let mut app = channel_info_app(Some(ChannelProjectView {
+        id: "p1".to_string(),
+        name: "grid".to_string(),
+        folder: "/src/grid".to_string(),
+        github: None,
+    }));
+    let mut channels = app.channels().to_vec();
+    channels[0].target = Some(TargetBranchView {
+        branch: "master".to_string(),
+        source: TargetBranchSource::RemoteDefault,
+        ..TargetBranchView::default()
+    });
+    app.process_command(UiCommand::SetChannels(channels));
+    let rows = render_rows(&mut app, 140);
+    let project = info_row(&rows, "grid");
+    let target = info_row(&rows, "Target branch master");
+    assert!(project < target);
+}

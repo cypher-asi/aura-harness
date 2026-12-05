@@ -110,8 +110,14 @@ impl CreateForm for ChannelForm {
     }
 
     fn fields(&self) -> Vec<ModalField> {
-        ChannelField::ALL
-            .into_iter()
+        let shown: &[ChannelField] = if self.is_edit() {
+            &ChannelField::ALL
+        } else {
+            &ChannelField::CREATE
+        };
+        shown
+            .iter()
+            .copied()
             .map(|field| match field {
                 ChannelField::Slug => self.slug_field(),
                 ChannelField::Title => self.title_field(),

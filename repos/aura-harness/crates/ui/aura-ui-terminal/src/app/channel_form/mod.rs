@@ -5,12 +5,14 @@
 //! channel's agents work in, a chooser of "None", every project of the
 //! session (on the desktop, those of other tabs too), in list order, and
 //! "New project", and where the members it starts run
-//! ("Agents run": locally or in the cloud). Between the two, "Target
-//! branch" is the branch the channel's merge queue lands on, its members
-//! ship to and the local git agent follows; left empty it is detected
-//! (origin's default branch, else `main`), and the empty line shows what
-//! it detects. The session applies it to the channel's repo
-//! (`aura-app`, `event_loop::channel_target`).
+//! ("Agents run": locally or in the cloud). Editing a channel adds a
+//! last field, "Target branch": the branch the channel's merge queue
+//! lands on, its members ship to and the local git agent follows; left
+//! empty it is detected (origin's default branch, else `main`), and the
+//! empty line shows what it detects. The session applies it to the
+//! channel's repo (`aura-app`, `event_loop::channel_target`). A new
+//! channel's form leaves it out and the channel detects its branch;
+//! setting it there is a follow-up of the standard create modal.
 //!
 //! It opens through the dialog host (`form_modal`), so its keys, focus
 //! order, buttons and checks are those of every dialog (`zui_kit::modal`):
@@ -294,7 +296,8 @@ impl ChannelForm {
                     description,
                     project_id,
                     placement,
-                    target_branch,
+                    // A new channel's form has no target branch field.
+                    target_branch: None,
                 }
             }
             FormMode::Edit {
