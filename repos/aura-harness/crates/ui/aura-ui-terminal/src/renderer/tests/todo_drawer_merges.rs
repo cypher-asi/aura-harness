@@ -25,11 +25,10 @@ pub(super) fn ours(id: &str, branch: &str, state: MergeStateView) -> MergeEntryV
     }
 }
 
-/// `#zode`'s queue, newest first: `q9` waiting second in line, `q3` under
-/// test, `q1` landed a minute ago and `q0` a year ago, and `q7` pushed
-/// from another channel.
-fn drawer_queue() -> MergeQueueView {
-    let now = chrono::Utc::now().timestamp();
+/// `#zode`'s queue at `now` (Unix seconds), newest first: `q9` waiting
+/// second in line, `q3` under test, `q1` landed a minute ago and `q0` a
+/// year ago, and `q7` pushed from another channel.
+fn drawer_queue(now: i64) -> MergeQueueView {
     let landed = |id: &str, branch: &str, at: String| MergeEntryView {
         finished_at: Some(at),
         merged: Some("9f8e7d6".to_string()),
@@ -78,9 +77,13 @@ fn shipped(content: &str, branch: &str) -> TodoView {
 }
 
 /// `#zode`'s coordinator chat with its queue and its items: one still to
-/// do, and two shipped, the readme before the lexer.
+/// do, and two shipped, the readme before the lexer. Its clock is pinned
+/// to the queue's `now`, so each frame reads `~14 min` and `4m` however
+/// long the test takes.
 pub(super) fn drawer_app() -> crate::App {
     let mut app = channels_app();
+    let now = chrono::Utc::now().timestamp();
+    app.pin_clock(now);
     app.process_command(UiCommand::SetActiveAgent("co".to_string()));
     app.process_command(UiCommand::ForAgent {
         agent_id: "co".to_string(),
@@ -90,7 +93,7 @@ pub(super) fn drawer_app() -> crate::App {
             todo("Wire the tokens", TodoState::Pending),
         ])),
     });
-    send_queue(&mut app, drawer_queue());
+    send_queue(&mut app, drawer_queue(now));
     app
 }
 
@@ -147,7 +150,9 @@ fn test_a_members_chat_lists_the_merges_it_pushed() {
     channels[0].members[1].code = Some("WK7".to_string());
     app.process_command(UiCommand::SetChannels(channels));
     app.process_command(UiCommand::SetActiveAgent("wk".to_string()));
-    let mut queue = drawer_queue();
+    let now = chrono::Utc::now().timestamp();
+    app.pin_clock(now);
+    let mut queue = drawer_queue(now);
     queue.entries[2].agent = Some("WK7".to_string());
     send_queue(&mut app, queue);
     let rows = render_rows_sized(&mut app, 160, 40);
@@ -160,8 +165,9 @@ fn test_a_members_chat_lists_the_merges_it_pushed() {
 #[test]
 fn test_a_silent_run_and_a_parked_merge_say_why() {
     let mut app = drawer_app();
-    let mut queue = drawer_queue();
-    queue.live[0].heard = Some(chrono::Utc::now().timestamp() - 12 * 60);
+    let now = app.unix_now();
+    let mut queue = drawer_queue(now);
+    queue.live[0].heard = Some(now - 12 * 60);
     queue.entries[0] = MergeEntryView {
         state: MergeStateView::Queued,
         parked: true,
