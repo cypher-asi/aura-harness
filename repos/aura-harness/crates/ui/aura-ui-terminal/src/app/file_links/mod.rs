@@ -23,6 +23,10 @@
 //! with no such folder, or nothing found there, the machine is asked for
 //! the path as written.
 //!
+//! A GitHub repo's `owner/repo` is a path's shape too: its link
+//! (`aura-repo:`) is looked up in the same tiers and opens the repo on
+//! GitHub only when the workspace holds nothing of it (`repo`).
+//!
 //! Invariants:
 //! - A path opens only inside the workspace of the agent on screen
 //!   (`sandbox.root()`): a relative one is read from there, and one that
@@ -36,12 +40,14 @@
 
 mod choose;
 mod index;
+mod repo;
 mod resolve;
 
 use super::plan_doc::is_plan_file;
 use super::{App, DetailView, FileView, NotificationType};
 use choose::Ask;
 pub(crate) use choose::FileLinkState;
+pub(crate) use repo::{github_url, is_repo_owner, is_repo_slug, repo_link_target, repo_link_url};
 use resolve::{link_segments, quick, Found};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -84,9 +90,13 @@ pub(crate) fn file_link_target(url: &str) -> Option<FileTarget> {
 }
 
 /// The text a copy of the chat link to `url` puts on the clipboard: the
-/// path a file's link opens, as written, else `url` itself.
+/// path a file's link opens, as written, a repo's page on GitHub, else
+/// `url` itself.
 #[must_use]
 pub fn link_copy_text(url: &str) -> String {
+    if let Some(slug) = repo_link_target(url) {
+        return github_url(slug);
+    }
     file_link_target(url).map_or_else(|| url.to_string(), |target| target.path)
 }
 

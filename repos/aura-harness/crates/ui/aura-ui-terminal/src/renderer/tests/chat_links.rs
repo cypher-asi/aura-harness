@@ -99,6 +99,32 @@ fn a_bare_url_opens_without_the_sentence_after_it() {
 }
 
 #[test]
+fn a_repo_named_in_a_reply_underlines_under_the_pointer_and_opens_on_github() {
+    let mut app = chat_with(
+        MessageRole::Assistant,
+        "Billing is `cypher-asi/aura-billing`, not and/or aura/x-rus1.",
+    );
+    let buffer = render_buffer(&mut app, WIDTH);
+    let row = row_of(&buffer, "cypher-asi/aura-billing");
+    let (column, _) = find_cell(&buffer, row, "cypher-asi/aura-billing").unwrap();
+    assert!(!underlined(&buffer, row, "cypher-asi/aura-billing"));
+    mouse_at(&mut app, MouseEventKind::Moved, (column + 4, row));
+    assert!(app.hovers_link(), "a hand");
+    let buffer = render_buffer(&mut app, WIDTH);
+    assert!(underlined(&buffer, row, "cypher-asi/aura-billing"));
+    click(&mut app, (column + 4, row));
+    assert_eq!(
+        app.opened_links(),
+        ["https://github.com/cypher-asi/aura-billing"]
+    );
+    for words in ["and/or", "aura/x-rus1"] {
+        let (column, _) = find_cell(&buffer, row, words).unwrap();
+        mouse_at(&mut app, MouseEventKind::Moved, (column + 1, row));
+        assert!(!app.hovers_link(), "{words}");
+    }
+}
+
+#[test]
 fn a_link_to_a_file_is_drawn_but_does_not_open() {
     let mut app = chat_with(
         MessageRole::Assistant,

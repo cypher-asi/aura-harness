@@ -16,6 +16,7 @@ mod identifiers;
 mod inline;
 mod notice;
 mod rendered;
+mod repo_refs;
 mod table;
 #[cfg(test)]
 mod tests;
