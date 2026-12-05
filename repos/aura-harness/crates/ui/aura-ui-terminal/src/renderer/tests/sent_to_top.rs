@@ -85,8 +85,8 @@ fn stream(
     }
 }
 
-/// Assert the sent message's frame is on the body's first row after its
-/// gap: the row above the frame is the body's first.
+/// Assert the sent message's header is on the body's first row after its
+/// gap: the row above it is the body's first.
 fn assert_sent_on_top(app: &crate::App, rows: &[String]) {
     let screen = rows.join("\n");
     let (top, _) = body_rows(app);
@@ -97,7 +97,10 @@ fn assert_sent_on_top(app: &crate::App, rows: &[String]) {
         frame <= top + 1,
         "the sent message heads the view:\n{screen}"
     );
-    assert!(rows[frame].contains('╭'), "its frame first:\n{screen}");
+    assert!(
+        rows[frame].contains("▀▀▀▀"),
+        "its header and avatar first:\n{screen}"
+    );
     assert!(line_with(rows, SENT) > frame, "{screen}");
 }
 
@@ -127,7 +130,7 @@ fn a_brand_new_chat_puts_the_sent_message_on_the_first_row() {
     submit_message(&mut app, SENT);
     let rows = draw(&mut app);
     let (top, _) = body_rows(&app);
-    assert!(rows[top].contains('╭'), "{}", rows.join("\n"));
+    assert!(rows[top].contains("▀▀▀▀"), "{}", rows.join("\n"));
 }
 
 #[test]

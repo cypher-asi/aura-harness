@@ -1,7 +1,6 @@
 //! The mouse: clicks, the wheel and hover, each sent to the panel under
 //! the pointer.
 
-use super::selection::Selection;
 use super::{contains, tab_at, App, AppState, DetailView, HoverTarget, Pane, RecordsTab};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -60,29 +59,9 @@ impl App {
     /// a drag that left the highlight and the selection as they were.
     pub fn handle_mouse(&mut self, mouse: MouseEvent) -> bool {
         let pointing = matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
-        let menu = |app: &Self| {
-            app.context_menu.as_ref().map(|menu| {
-                let submenu = menu.submenu.as_ref().map(|submenu| submenu.selected);
-                (menu.selected, submenu)
-            })
-        };
-        let ends = |app: &Self| app.select.selection.as_ref().map(Selection::ends);
-        let state = |app: &Self| {
-            (
-                app.hover,
-                ends(app),
-                menu(app),
-                app.project_list.project_moves,
-                app.project_drag_hit(),
-                app.queue_pointer_state(),
-                app.todo_drawer_pointer_state(),
-                app.plan_bar_pointer_state(),
-                (app.scrollbar_held(), app.scroll_offset, app.detail.scroll),
-            )
-        };
-        let before = state(self);
+        let before = self.pointer_look();
         self.mouse(mouse);
-        !pointing || before != state(self)
+        !pointing || before != self.pointer_look()
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
@@ -124,7 +103,7 @@ impl App {
             return true;
         }
         if self.context_menu.is_none()
-            && (self.click_placement_switch(mouse) || self.click_approval_button(mouse))
+            && (self.click_placement_switch(mouse) || self.click_footer_button(mouse))
         {
             return true;
         }
@@ -445,8 +424,8 @@ impl App {
         if self.on_placement_switch(column, row) {
             return Some(HoverTarget::PlacementSwitch);
         }
-        if self.on_approval_button(column, row) {
-            return Some(HoverTarget::ApprovalButton);
+        if let Some(target) = self.footer_button_at(column, row) {
+            return Some(target);
         }
         contains(self.areas.side_toggle, column, row).then_some(HoverTarget::SideToggle)
     }

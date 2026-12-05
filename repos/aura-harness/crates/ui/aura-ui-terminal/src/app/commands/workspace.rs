@@ -35,14 +35,19 @@ impl App {
     /// Point the Sandbox tree at `root`. A tree held for it already, as
     /// when its agent comes back on screen, keeps its opened folders,
     /// highlight and scroll, and is read again on the next tick to show
-    /// what changed while it was away.
+    /// what changed while it was away. A stand-in (see `files_tree`)
+    /// moves its folders, highlight and scroll to `root`, read at once.
     fn set_sandbox_root(&mut self, root: PathBuf) {
-        if !self.sandbox.is_remote() && self.sandbox.root() == Some(root.as_path()) {
+        let stand_in = self.sandbox.is_stand_in();
+        if !stand_in && !self.sandbox.is_remote() && self.sandbox.root() == Some(root.as_path()) {
             self.ticks.sandbox_stale = true;
             return;
         }
         self.sandbox.set_root(root);
-        self.side.sandbox_scroll = 0;
+        self.restart_files_wait();
+        if !stand_in {
+            self.side.sandbox_scroll = 0;
+        }
     }
 
     /// Re-read the sandbox tree on the next tick, so files the agent

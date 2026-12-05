@@ -3,6 +3,8 @@
 use super::*;
 use aura_ui::events::ChannelCommand;
 
+mod files_root;
+
 #[tokio::test]
 async fn focusing_an_agent_makes_it_active_without_reloading_its_chat() {
     let (fixture, mut commands) = fixture();

@@ -1,6 +1,6 @@
-//! QUEUE's entry details: a click on an entry's branch opens them in a
-//! modal over the screen, centred with a close button, closed by Esc or
-//! the button; the arrow at the end of the branch's row opens the entry's
+//! QUEUE's entry details: a click on an entry's branch opens them in the
+//! app's standard dialog, the model picker's box, centred with a close
+//! button, closed by Esc, the button or a press off it; the arrow at the end of the branch's row opens the entry's
 //! PR, else its branch on GitHub, and is left out with neither. In the
 //! modal the agent's code opens the agent, its arrow opens the same page,
 //! a running entry's Live run opens its live run over the chat, and a
@@ -151,6 +151,72 @@ fn test_the_close_button_closes_the_details() {
     let close = app.modal_area().and_then(|area| area.close).expect("an X");
     click(&mut app, (close.x, close.y));
     assert_eq!(app.dialog(), None);
+}
+
+/// Where the model picker's box is drawn on `app`'s screen, opened by
+/// `/model` with one model listed.
+fn model_picker_frame(app: &mut crate::App) -> ratatui::layout::Rect {
+    use crate::events::ModelOptionView;
+    app.process_command(UiCommand::SetModels {
+        options: vec![ModelOptionView {
+            id: "gate".to_string(),
+            label: "Gate".to_string(),
+            local: false,
+            installed: true,
+            group: "Gate".to_string(),
+            provider: None,
+            available: true,
+            context_window: None,
+        }],
+        current: "gate".to_string(),
+        route: None,
+        user: None,
+        account: None,
+        plans: Vec::new(),
+        thinking: None,
+    });
+    submit(app, "/model");
+    assert_eq!(app.dialog(), Some(Dialog::ModelSelector));
+    screen(app);
+    let frame = app.modal_area().expect("the picker is drawn").frame;
+    press(app, KeyCode::Esc);
+    frame
+}
+
+#[test]
+fn test_the_details_open_in_the_model_picker_s_box_not_over_the_whole_screen() {
+    let (mut app, _rx) = app();
+    let picker = model_picker_frame(&mut app);
+    open_details(&mut app, "docs/readme");
+    let frame = app.modal_area().expect("the details are drawn").frame;
+    assert_eq!(frame.width, crate::components::STANDARD_WIDTH, "{frame:?}");
+    assert_eq!(
+        (frame.x, frame.width),
+        (picker.x, picker.width),
+        "the picker's columns: {frame:?} {picker:?}"
+    );
+    assert!(frame.width < 140 && frame.height < TALL, "{frame:?}");
+    let centre = |x: u16, width: u16| 2 * x + width;
+    assert!(
+        centre(frame.x, frame.width).abs_diff(140) <= 1,
+        "centred: {frame:?}"
+    );
+}
+
+#[test]
+fn test_a_press_off_the_details_closes_them_as_it_closes_the_picker() {
+    let (mut app, _rx) = app();
+    open_details(&mut app, "fix/escapes");
+    let frame = app.modal_area().expect("the details are drawn").frame;
+    click(&mut app, (frame.x + 2, frame.y + 2));
+    assert_eq!(
+        app.dialog(),
+        Some(Dialog::MergeEntry),
+        "a press inside keeps it"
+    );
+    click(&mut app, (0, frame.bottom()));
+    assert_eq!(app.dialog(), None, "a press off it closes it");
+    assert_eq!(app.entry_modal_id(), None);
 }
 
 #[test]

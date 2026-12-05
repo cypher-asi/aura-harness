@@ -44,7 +44,7 @@ pub(crate) use pitch::DockPitch;
 
 use super::text::display_width;
 use crate::components::{icon_lead, Button, ButtonContent, ListHeading, StatusIcon};
-use crate::design::{ButtonSize, NAME_COLUMN, ROW_INSET};
+use crate::design::ButtonSize;
 use crate::{App, FoldControl, FoldExtent, FoldKey, Icon, Theme};
 use ratatui::{
     layout::{Position, Rect},
@@ -112,9 +112,6 @@ pub(crate) fn show_less_line(hovered: bool, theme: &Theme) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Blanks the heading leaves between its label and its detail.
-const DETAIL_GAP: usize = 2;
-
 /// A small icon button, lit while the pointer is on it.
 pub(crate) fn icon_button(icon: Icon, hovered: bool) -> Button {
     Button::new(ButtonContent::Icon(icon), ButtonSize::Small).with_hover(hovered)
@@ -170,21 +167,6 @@ impl Header {
             .with_hover(self.hovered)
             .with_detail(self.detail.clone())
             .with_actions(actions)
-    }
-
-    /// Columns left after the detail in a header `width` wide, the gap
-    /// before the buttons and the inset after them kept.
-    pub(crate) fn room_after_detail(&self, width: u16) -> usize {
-        let heading = self.heading();
-        let buttons = heading.actions_width();
-        let end = if buttons == 0 {
-            0
-        } else {
-            1 + buttons + ROW_INSET
-        };
-        usize::from(width).saturating_sub(
-            NAME_COLUMN + display_width(self.label) + DETAIL_GAP + used(&self.detail) + end,
-        )
     }
 
     /// The header's line, `width` columns wide, and where its parts are.
@@ -249,11 +231,6 @@ pub(crate) fn cell_at(header: Rect, (x, width): (u16, u16)) -> Rect {
         width,
         ..header
     }
-}
-
-/// Columns `spans` take.
-pub(crate) fn used(spans: &[Span<'_>]) -> usize {
-    spans.iter().map(|span| display_width(&span.content)).sum()
 }
 
 fn column(at: usize) -> u16 {

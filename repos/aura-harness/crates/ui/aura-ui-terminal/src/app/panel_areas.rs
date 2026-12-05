@@ -43,6 +43,9 @@ pub struct PanelAreas {
     /// The approval level's button at the left of the footer, its label
     /// and a column either side, as last drawn
     pub approval_button: Option<Rect>,
+    /// The model's button in the footer, its name and a column either
+    /// side, as last drawn
+    pub model_button: Option<Rect>,
     /// Agents panel (including border)
     pub swarm: Option<Rect>,
     /// Rows of the agents list inside the panel
