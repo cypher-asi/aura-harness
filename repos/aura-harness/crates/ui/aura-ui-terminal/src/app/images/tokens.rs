@@ -73,8 +73,16 @@ impl App {
         if !self.tokens_live() {
             return Vec::new();
         }
-        let kept = self.kept_attachments().iter().map(super::super::queue_panel::KeptAttachment::chip);
-        self.input.images.iter().map(|p| p.chip()).chain(kept).collect()
+        let kept = self
+            .kept_attachments()
+            .iter()
+            .map(super::super::queue_panel::KeptAttachment::chip);
+        self.input
+            .images
+            .iter()
+            .map(|p| p.chip())
+            .chain(kept)
+            .collect()
     }
 
     /// Drop the attachments whose token left the draft, after an edit:

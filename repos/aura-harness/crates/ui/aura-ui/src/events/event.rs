@@ -114,9 +114,7 @@ pub enum UiEvent {
         id: u64,
         /// The message's new text
         text: String,
-        /// Images and files attached in the edit; `text` holds an
-        /// `[image N]` or `[file N]` chip for each. Those the message had
-        /// stay while `text` still names them.
+        /// Images and files attached in the edit, each chipped in `text`
         attachments: Vec<Attachment>,
     },
 

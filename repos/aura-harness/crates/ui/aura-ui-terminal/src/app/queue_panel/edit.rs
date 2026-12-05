@@ -136,24 +136,29 @@ impl App {
         (added, previews): (&[Attachment], Vec<Arc<ImagePreview>>),
     ) {
         let key = self.queued_previews_key(id, text);
-        let at = (self.chat.queued_images.iter()).position(|queued| queued.text == key);
-        let mut queued = at
-            .and_then(|at| self.chat.queued_images.remove(at))
-            .unwrap_or_else(|| QueuedAttachments {
+        let views = sent_views(added);
+        let found = (self.chat.queued_images.iter_mut()).find(|queued| queued.text == key);
+        let Some(queued) = found else {
+            // Nothing was kept for it: only what the edit added shows.
+            self.queue_attachments(QueuedAttachments {
                 text: key,
-                previews: Vec::new(),
-                views: Vec::new(),
+                previews,
+                views,
             });
+            return;
+        };
         queued
             .views
             .retain(|view| view.label == 0 || text.contains(&view.kind.chip(view.label)));
-        queued.views.extend(sent_views(added));
-        queued.previews = (kept.iter())
+        queued.views.extend(views);
+        let kept = (kept.iter())
             .filter(|kept| text.contains(&kept.chip()))
-            .filter_map(|kept| kept.preview.clone())
-            .chain(previews)
-            .collect();
-        self.queue_attachments(queued);
+            .filter_map(|kept| kept.preview.clone());
+        let kept: Vec<_> = kept.collect();
+        // Previews the message had with no chip read from its views stay.
+        if !kept.is_empty() || !previews.is_empty() {
+            queued.previews = kept.into_iter().chain(previews).collect();
+        }
     }
 
     /// Remember that entry `id` was edited from `old` to `new`, for when

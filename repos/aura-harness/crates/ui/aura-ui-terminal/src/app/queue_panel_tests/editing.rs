@@ -17,7 +17,7 @@ fn editing_with_the_pencil_saves_the_text_back_and_restores_the_draft() {
     assert_eq!(texts(&app), ["first", "second again", "/compact"]);
     assert!(matches!(
         events(&mut rx).as_slice(),
-        [UiEvent::EditQueued { agent_id, id: 2, text }]
+        [UiEvent::EditQueued { agent_id, id: 2, text, .. }]
             if agent_id == "aa" && text == "second again"
     ));
 }
@@ -50,4 +50,33 @@ fn work_that_is_not_a_message_has_no_pencil_and_cannot_be_edited() {
     assert!(!app.editing_queued());
     assert!(app.notification().is_some());
     assert!(events(&mut rx).is_empty());
+}
+
+#[test]
+fn a_file_attached_in_an_edit_follows_the_kept_ones_and_goes_with_the_edit() {
+    let (mut app, mut rx) = app_with_queue(vec![item(1, "see [file 1]", true)]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.txt");
+    std::fs::write(&path, b"hello").unwrap();
+    app.start_queue_edit(1);
+    assert_eq!(app.input_tokens().len(), 1, "the kept chip is a token");
+    app.attach_path(&path).expect("attached while editing");
+    assert!(app.input().contains("[file 2]"), "{}", app.input());
+    key(&mut app, KeyCode::Enter, KeyModifiers::empty());
+    assert!(matches!(
+        events(&mut rx).as_slice(),
+        [UiEvent::EditQueued { id: 1, text, attachments, .. }]
+            if text.contains("[file 1]") && text.contains("[file 2]")
+                && attachments.len() == 1 && attachments[0].label == 2
+    ));
+}
+
+#[test]
+fn deleting_a_kept_chip_drops_it_from_the_edit() {
+    let (mut app, _rx) = app_with_queue(vec![item(1, "see [file 1]", true)]);
+    app.start_queue_edit(1);
+    assert_eq!(app.kept_attachments().len(), 1);
+    key(&mut app, KeyCode::Backspace, KeyModifiers::empty());
+    assert_eq!(app.input(), "see ", "the chip goes as one");
+    assert!(app.kept_attachments().is_empty());
 }

@@ -308,10 +308,9 @@ impl WorkQueues {
         };
         match &mut queued.work {
             Work::Prompt { prompt, .. } => {
-                prompt.attachments.retain(|kept| {
-                    kept.chip()
-                        .is_none_or(|chip| text.contains(chip.as_str()))
-                });
+                prompt
+                    .attachments
+                    .retain(|kept| kept.chip().is_none_or(|chip| text.contains(chip.as_str())));
                 prompt.attachments.extend(added);
                 prompt.text = text;
                 EditOutcome::Applied

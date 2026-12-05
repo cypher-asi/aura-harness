@@ -257,7 +257,11 @@ fn edit_keeps_the_attachments_named_drops_the_rest_and_adds_new_ones() {
     let Some(Work::Prompt { prompt, .. }) = queues.pop_front(agent()) else {
         panic!("the message is still queued");
     };
-    let chips: Vec<String> = prompt.attachments.iter().filter_map(AttachmentRef::chip).collect();
+    let chips: Vec<String> = prompt
+        .attachments
+        .iter()
+        .filter_map(AttachmentRef::chip)
+        .collect();
     assert_eq!(chips, ["[image 2]", "[file 1]", "[image 3]"]);
 }
 
