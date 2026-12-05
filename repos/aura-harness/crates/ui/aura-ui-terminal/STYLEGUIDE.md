@@ -1723,10 +1723,13 @@ column with its panel; the agents panel stays.
   `design::link_style`, an agent link from `design::agent_link_style`.
   Web addresses in the
   harness's own lines are links too: notices, warnings, errors and longer
-  system messages such as `/login`'s sign-in URL, shown in full (it may
-  be used on another machine) and one link on every row it wraps over;
-  the rest of the line keeps its color. A right click on a web link
-  copies its full address, with no line breaks.
+  system messages such as `/login`'s sign-in URL. In a notice an
+  address over 48 characters shows as its host and path cut short
+  (`claude.ai/oauth/authorize…`, **Notice line** in
+  `docs/design-system.md`); a click opens the whole address and a right
+  click copies it whole (it may be used on another machine). An error's
+  address is shown in full, one link on every row it wraps over; the
+  rest of the line keeps its color.
 - **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`), and
   agent names with a digit in them (`rust-engineer #401`): links in
   secondary terminal text (**Identifiers**) when they name an agent the

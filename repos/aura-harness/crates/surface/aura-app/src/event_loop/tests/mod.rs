@@ -71,6 +71,7 @@ mod managed_members;
 mod member_backlog;
 mod memories;
 mod messages;
+mod notice_lines;
 mod offline_cloud;
 mod open_plan;
 mod placement_overrides;

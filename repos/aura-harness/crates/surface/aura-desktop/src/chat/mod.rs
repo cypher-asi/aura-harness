@@ -24,6 +24,7 @@ pub mod input;
 mod kept;
 pub mod layout;
 mod look;
+mod notice;
 mod paint;
 mod pixels;
 mod plan_card;

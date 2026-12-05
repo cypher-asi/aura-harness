@@ -80,7 +80,7 @@ fn assert_quiet(rows: &[String]) {
 fn a_landed_entry_is_one_quiet_line() {
     let (user, rows) = notice_block(&queue_notice(&[LANDED]));
     assert!(!user, "not framed as the user's message");
-    assert_eq!(rows, [format!("* Merge queue: {LANDED}")]);
+    assert_eq!(rows, [format!("Merge queue  {LANDED}")]);
     assert_quiet(&rows);
 }
 
@@ -88,7 +88,7 @@ fn a_landed_entry_is_one_quiet_line() {
 fn a_failed_entry_says_why() {
     let (user, rows) = notice_block(&queue_notice(&[FAILED]));
     assert!(!user);
-    assert_eq!(rows, [format!("* Merge queue: {FAILED}")]);
+    assert_eq!(rows, [format!("Merge queue  {FAILED}")]);
     assert_quiet(&rows);
 }
 
@@ -97,7 +97,7 @@ fn a_notice_of_several_changes_is_a_line_each() {
     let (_, rows) = notice_block(&queue_notice(&[LANDED, FAILED, PARKED]));
     assert_eq!(
         rows,
-        [LANDED, FAILED, PARKED].map(|change| format!("* Merge queue: {change}"))
+        [LANDED, FAILED, PARKED].map(|change| format!("Merge queue  {change}"))
     );
     assert_quiet(&rows);
 }
@@ -112,7 +112,7 @@ fn another_notice_shows_what_happened_but_not_what_the_agent_is_told_to_do() {
     assert!(!user);
     assert_eq!(
         rows,
-        ["* The merge queue could not merge your push of `aura/x` into main: tests failed"]
+        ["The merge queue could not merge your push of `aura/x` into main: tests failed"]
     );
 }
 
@@ -124,5 +124,43 @@ fn the_users_own_message_is_drawn_as_it_was() {
     assert!(
         blocks[0].1.iter().any(|row| row.contains("Fix the footer")),
         "{blocks:?}"
+    );
+}
+
+#[test]
+fn a_local_git_notice_leads_with_its_label_and_sets_its_facts_apart() {
+    let text = "Local git: main fast-forwarded to 35407dd5 (2 commits from origin) in /repo.";
+    let chat = VecDeque::from([Message::new(MessageRole::System, text)]);
+    let open = HashMap::new();
+    let groups = GroupState {
+        plans: &std::collections::HashMap::new(),
+        open: &open,
+        expand_all: false,
+        turn_live: false,
+    };
+    let theme = Theme::cyber();
+    let mut cache = ChatLineCache::default();
+    cache.update((&chat, &[]), (160, Measure::GRID), &theme, "*", &groups);
+    let block = cache.blocks().next().expect("the notice's block");
+    let row = block.lines.first().expect("its row");
+    assert_eq!(
+        row.to_string(),
+        "Local git  main fast-forwarded to 35407dd5 (2 commits from origin) in /repo."
+    );
+    let style_of = |text: &str| {
+        (row.spans.iter())
+            .find(|span| span.content == text)
+            .map_or_else(
+                || panic!("{text:?} is no span of {row:?}"),
+                |span| span.style,
+            )
+    };
+    assert_eq!(style_of("Local git").fg, Some(theme.colors.secondary));
+    for fact in ["35407dd5", "/repo"] {
+        assert!(crate::design::is_terminal_text(style_of(fact)), "{fact}");
+    }
+    assert_eq!(
+        style_of(" (2 commits from origin) in ").fg,
+        Some(theme.colors.muted)
     );
 }

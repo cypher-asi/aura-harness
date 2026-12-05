@@ -231,7 +231,7 @@ impl Cursor<'_, '_> {
                 let at = (self.y, &mut self.out, &mut self.spots);
                 self.y += attach::paint(self.pen, items, at);
             }
-            Element::Notice(spans) => self.marked(NOTICE_MARK, spans, colors.muted),
+            Element::Notice(view) => self.notice(view),
             Element::Error(spans) => self.marked(ERROR_MARK, spans, colors.error),
             Element::Meta(meta) => {
                 self.y += self.pen.space.line / 2.0;
@@ -385,7 +385,7 @@ impl Cursor<'_, '_> {
         self.y += self.pen.space.line;
     }
 
-    /// A line led by `mark`, as notices and errors are.
+    /// A line led by `mark`, as errors are.
     fn marked(&mut self, mark: &str, spans: &[Span], color: [u8; 4]) {
         let mut rich = vec![plain(mark, SANS, color)];
         rich.extend(rich_spans(spans, color));
@@ -417,8 +417,8 @@ fn kept_part(
     Some((same, start.y, painted))
 }
 
-/// What leads a notice's line, and an error's.
-pub(super) const NOTICE_MARK: &str = "* ";
+/// What leads an error's line. A notice leads with its kind's label
+/// instead ([`Cursor::notice`]).
 pub(super) const ERROR_MARK: &str = "\u{2717} ";
 
 /// A list item's mark: its marker, and a task's box.

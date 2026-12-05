@@ -3,7 +3,8 @@
 //!
 //! A block of the user's or the agent's text becomes elements read with
 //! the parsers the terminal's chat uses, and a run of the harness's
-//! notices one notice or error a line, each keeping its links. A notice
+//! notices one notice or error a message ([`Element::Notice`] holding its
+//! label and lines), each keeping its links. A notice
 //! the harness gave the agent, which started a turn, reads as the
 //! harness's too: a notice per line [`aura_ui::notice::readable`] gives,
 //! never its raw prompt. A message another agent sent through the inbox
@@ -19,6 +20,8 @@
 mod codes;
 mod content;
 mod inbox;
+#[cfg(test)]
+mod notice_tests;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -30,7 +33,7 @@ use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
 use crate::app::CodeCopyHit;
 use crate::components::{Message, MessageRole, PlanCard};
-use crate::renderer::markdown::{Breaks, DocText};
+use crate::renderer::markdown::{notice_view, Breaks, DocText};
 use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy};
 use crate::Theme;
 use content::{Settled, TextStyle};
@@ -286,7 +289,12 @@ fn body(
     if role == BlockRole::System {
         for member in members {
             match member.harness_notice() {
-                Some(lines) => notice_lines(&mut text, lines.iter().map(String::as_str), theme),
+                Some(lines) => {
+                    for line in &lines {
+                        let view = notice_view(&mut text, line, theme);
+                        text.elements.push(Element::Notice(view));
+                    }
+                }
                 None => notice(&mut text, member.content(), theme),
             }
         }
@@ -322,8 +330,8 @@ fn body(
 }
 
 /// A message from the harness, added to `text`: an error it showed, else
-/// a notice a line, each web address in it a link numbered after those
-/// `text` holds.
+/// a notice (`docs/design-system.md`, **Notice line**), each web address
+/// in it a link numbered after those `text` holds.
 fn notice(text: &mut DocText, content: &str, theme: &Theme) {
     if let Some(why) = content.strip_prefix(crate::events::ERROR_PREFIX) {
         let link = Style::default().fg(theme.colors.muted);
@@ -332,14 +340,9 @@ fn notice(text: &mut DocText, content: &str, theme: &Theme) {
         text.elements.push(Element::Error(spans));
         return;
     }
-    notice_lines(text, content.lines(), theme);
-}
-
-/// `lines` added to `text` as notices, one each, blank ones left out.
-fn notice_lines<'a>(text: &mut DocText, lines: impl Iterator<Item = &'a str>, theme: &Theme) {
-    let link = Style::default().fg(theme.colors.muted);
-    for line in lines.filter(|line| !line.trim().is_empty()) {
-        let spans = text.plain_linked(line, (link, link));
-        text.elements.push(Element::Notice(spans));
+    if content.trim().is_empty() {
+        return;
     }
+    let view = notice_view(text, content, theme);
+    text.elements.push(Element::Notice(view));
 }

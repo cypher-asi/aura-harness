@@ -112,5 +112,9 @@ fn a_plain_notice_stays_muted() {
     let buffer = render_buffer(&mut app, 160);
     let muted = test_theme().colors.muted;
     assert_eq!(cell_at(&buffer, "Now running").fg, muted);
-    assert_eq!(icon_before(&buffer, "Now running").symbol(), "*");
+    assert_ne!(
+        icon_before(&buffer, "Now running").symbol(),
+        "*",
+        "no `* ` lead"
+    );
 }

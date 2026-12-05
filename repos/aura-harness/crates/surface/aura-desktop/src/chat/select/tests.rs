@@ -169,3 +169,38 @@ fn every_text_painted_is_the_text_copying_reads() {
     }
     assert!(checked > 10, "checked {checked} texts");
 }
+
+#[test]
+fn a_notice_copies_as_it_was_sent_its_label_and_lines_parts() {
+    use aura_ui_terminal::view::chat::NoticeView;
+    let notice = |label: Option<&str>| {
+        Element::Notice(NoticeView {
+            label: label.map(span),
+            lines: vec![
+                vec![span("q1 landed: "), span("aura/a")],
+                vec![span("• RUS1")],
+            ],
+        })
+    };
+    let doc = ChatDoc {
+        blocks: vec![
+            block(1, vec![notice(Some("Merge queue"))]),
+            block(2, vec![notice(None)]),
+        ],
+    };
+    let shown: Vec<(usize, String)> = (parts(&doc.blocks[0]).into_iter())
+        .map(|part| (part.part, part.text))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (0, "Merge queue".to_string()),
+            (1, "q1 landed: aura/a".to_string()),
+            (2, "\u{2022} RUS1".to_string())
+        ]
+    );
+    assert_eq!(
+        copied(&doc, mark(1, 0, 0, 0), mark(2, 0, 2, 99)),
+        "Merge queue: q1 landed: aura/a\n\u{2022} RUS1\n\nq1 landed: aura/a\n\u{2022} RUS1"
+    );
+}

@@ -384,12 +384,14 @@ impl ChatLineCache {
         reflowed
     }
 
-    /// The messages of `messages` this pane draws.
+    /// The messages of `messages` this pane draws, each notice once
+    /// ([`timeline::without_echoes`]).
     fn history<'m>(&self, messages: &'m VecDeque<Message>) -> Vec<&'m Message> {
-        messages
+        let history: Vec<&Message> = messages
             .iter()
             .filter(|m| m.shell_run().is_some() == self.terminal && !m.is_empty_reply())
-            .collect()
+            .collect();
+        timeline::without_echoes(&history)
     }
 
     /// Each block's place in its turn; the terminal pane has no turns.
