@@ -221,7 +221,7 @@ impl PlanDoc {
 }
 
 /// Whether `path` names a plan file, which opens as a document.
-pub(super) fn is_plan_file(path: &Path) -> bool {
+pub(in crate::app) fn is_plan_file(path: &Path) -> bool {
     path.to_str()
         .is_some_and(|path| path.ends_with(PLAN_SUFFIX))
 }

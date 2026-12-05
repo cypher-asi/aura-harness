@@ -248,3 +248,57 @@ fn an_agents_name_and_avatar_link_to_its_chat_and_the_users_do_not() {
         ]
     );
 }
+
+/// The first spot in `spots` that opens or closes a block's steps.
+fn first_toggle(spots: &[Spot]) -> Option<&Spot> {
+    spots
+        .iter()
+        .find(|spot| matches!(spot.kind, SpotKind::Toggle))
+}
+
+#[test]
+fn tool_rows_under_a_name_sit_a_message_gap_lower_than_text_at_its_left_edge() {
+    use aura_ui_terminal::{Activity, Message};
+    let mut app = App::new();
+    app.add_message(Message::new(MessageRole::User, "what is in a.rs?"));
+    let call = Activity::tool("c1", "read_file", "{\"path\":\"a.rs\"}");
+    let mut step = Message::activity(call, false);
+    step.update_activity(|activity| activity.finish("read"));
+    app.add_message(step);
+    app.add_message(Message::new(MessageRole::Assistant, "It holds main."));
+    hosted(&mut app);
+    let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    let line = Metrics::new(14.0).cell.height;
+    let spots = painter.painted_spots();
+    // The user's block: text right under the name.
+    let (_, user) = spots.first().expect("the user's block");
+    let name = text_spot(user, 0, 0);
+    let text = text_spot(user, 1, 0);
+    assert!(
+        (text.rect[1] - name.rect[1] - line).abs() < 0.5,
+        "text a line under"
+    );
+    // The agent's block opens on its step: one more line down, the gap
+    // between two blocks, at the name's left edge.
+    let (_, agent) = spots.get(1).expect("the agent's block");
+    let name = text_spot(agent, 0, 0);
+    let rows = first_toggle(agent).expect("the step's row");
+    let gap = rows.rect[1] - (name.rect[1] + line);
+    let space = super::super::look::Spacing::of(&Metrics::new(14.0));
+    assert!(
+        (gap - space.gap).abs() < 0.5,
+        "a gap of {gap} px, not {}",
+        space.gap
+    );
+    assert!(
+        (rows.rect[0] - name.rect[0]).abs() < 1.0,
+        "at the name's edge"
+    );
+    let first = agent.iter().find_map(|spot| match &spot.kind {
+        SpotKind::Cells { part: 0, text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    let first = first.expect("the step's cells");
+    assert!(!first.starts_with(' '), "the chevron first: {first:?}");
+}

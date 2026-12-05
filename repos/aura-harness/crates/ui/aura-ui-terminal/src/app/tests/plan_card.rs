@@ -11,7 +11,7 @@ use crate::view::chat::ChatAction;
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
-const ARGS: &str = r###"{"name":"Scale aura to thousands of agents","overview":"Many agents at once.","plan":"## Why\n\nThe hub is one process.","todos":[{"id":"a","content":"Shard the store","status":"in_progress"}]}"###;
+pub(super) const ARGS: &str = r###"{"name":"Scale aura to thousands of agents","overview":"Many agents at once.","plan":"## Why\n\nThe hub is one process.","todos":[{"id":"a","content":"Shard the store","status":"in_progress"}]}"###;
 
 /// Show a `create_plan` call of `args` in `app`'s chat, saved when
 /// `saved`; returns the id of its message.

@@ -14,6 +14,7 @@ use crate::renderer::command::shell_lines;
 use crate::renderer::images::message_image_lines;
 use crate::renderer::segments::{reply_footer, reply_meta};
 use crate::renderer::text::Measure;
+use crate::view::chat::BlockRole;
 use crate::Theme;
 use ratatui::text::Line;
 use rayon::prelude::*;
@@ -208,13 +209,27 @@ impl Layout<'_> {
     /// the terminal pane.
     fn put_header(self, block: &Stale<'_>, laid: (&mut Laid, &mut [ToggleRow])) -> Option<Header> {
         let heading = block.heading.clone()?;
-        let (mut header, line) = Header::new(heading, &self.now, self.theme);
+        let gap = self.header_gap(block.members);
+        let (mut header, line) = Header::new(heading, gap, &self.now, self.theme);
         let (laid, toggles) = laid;
-        header::put_header(line, (&mut *laid, toggles));
+        header::put_header((&header, line), (&mut *laid, toggles));
         if !self.terminal {
             header.link_sender(laid, self.codes);
         }
         Some(header)
+    }
+
+    /// Blank rows between a header and `members`: the message gap when
+    /// they are drawn as rows (steps, diffs, a boot console), as the doc
+    /// draws them ([`BlockRole::Rows`]), none over text, which sits right
+    /// under its author's name.
+    fn header_gap(self, members: &[&Message]) -> usize {
+        let rows = super::doc::role_of(members) == BlockRole::Rows;
+        if rows && !self.terminal {
+            crate::design::MESSAGE_GAP_ROWS
+        } else {
+            0
+        }
     }
 
     /// What `block` is drawn as before its author's label, images, footer
@@ -298,8 +313,8 @@ impl Layout<'_> {
                 links: block.links,
             };
             // The header goes on again once the reply is laid out on.
-            if block.header.is_some() {
-                laid.pull_up(1);
+            if let Some(header) = &block.header {
+                laid.pull_up(header.rows());
             }
             (laid, block.settled.unwrap_or_default())
         });

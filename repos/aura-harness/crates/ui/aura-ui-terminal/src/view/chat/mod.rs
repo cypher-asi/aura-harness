@@ -362,7 +362,8 @@ impl ChatAnchor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatAction {
     /// Open link `link` of block `block`: an agent code opens its agent,
-    /// a web or mail link the system's opener, anything else nothing
+    /// a file path its file over the chat, a web or mail link the
+    /// system's opener, anything else nothing
     OpenLink { block: u64, link: usize },
     /// Copy the code block that is element `element` of block `block`
     CopyCode { block: u64, element: usize },

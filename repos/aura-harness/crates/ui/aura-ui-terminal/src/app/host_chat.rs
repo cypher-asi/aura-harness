@@ -217,10 +217,7 @@ impl App {
         else {
             return false;
         };
-        match super::agent_links::agent_link_id(&url) {
-            Some(agent_id) => self.open_agent_link(agent_id),
-            None => self.open_link(&url),
-        }
+        self.follow_link(&url);
         true
     }
 

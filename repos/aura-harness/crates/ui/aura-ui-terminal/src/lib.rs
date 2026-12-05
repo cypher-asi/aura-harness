@@ -61,6 +61,9 @@ use aura_ui_widgets::{clipboard, graphics};
 
 // Re-exports for convenience
 pub use alerts::AlertSettings;
+/// What copying a file link puts on the clipboard, for a front end that
+/// copies links itself.
+pub use app::file_links::link_copy_text;
 /// The GRAPH tab's cards and wires, for a front end that draws them.
 pub use app::flow::{
     layout as flow_layout, FlowState, MAX_ZOOM as FLOW_MAX_ZOOM, MIN_ZOOM as FLOW_MIN_ZOOM,

@@ -1,13 +1,15 @@
 //! Opening a tool call from the chat in the file view: the file a
 //! `read_file` call read, or the full output of a call too long to read
 //! inline (searches, commands). A plan that `create_plan` saved or
-//! `read_file` read opens as a document instead.
+//! `read_file` read opens as a document instead; one `create_plan` saved
+//! on a cloud agent's machine is read from there, and one no file holds
+//! (still being written) opens as the call describes it.
 
 use super::file_view::FileView;
 use super::format::{format_tool_label, parse_tool_args};
-use super::plan_doc::is_plan_file;
+use super::plan_doc::{is_plan_file, PlanDoc};
 use super::{App, DetailView};
-use crate::components::{Activity, ToolStatus, ToolStep};
+use crate::components::{Activity, PlanCard, ToolStatus, ToolStep};
 use std::path::{Path, PathBuf};
 
 /// Output longer than this many lines opens in the file view instead of
@@ -37,12 +39,40 @@ impl App {
             self.open_plan_doc(&plan, None);
             return true;
         }
+        if PlanCard::of(step).is_some() {
+            let saved = saved_plan_path(step).filter(|_| self.sandbox.is_remote());
+            let args = step.args.clone();
+            self.open_step_plan(saved.as_deref(), &args);
+            return true;
+        }
         let Some(view) = tool_view(step, self.sandbox.root()) else {
             return false;
         };
         self.open_detail(DetailView::File(Box::new(view)));
         true
     }
+
+    /// Open the plan a `create_plan` call with arguments `args` wrote that
+    /// no file here holds: from the machine's workspace, where it was
+    /// `saved` when the agent works on one, else as the call describes it.
+    fn open_step_plan(&mut self, saved: Option<&str>, args: &str) {
+        let on_machine = saved.and_then(|path| self.workspace_file(path));
+        match on_machine {
+            Some(file) => self.open_plan_doc(&file, None),
+            None => self.open_detail(DetailView::Plan(Box::new(PlanDoc::from_call(args)))),
+        }
+    }
+}
+
+/// The workspace-relative path a successful `create_plan` call saved its
+/// plan at, from the first line of its output.
+fn saved_plan_path(step: &ToolStep) -> Option<String> {
+    if step.name != "create_plan" || step.status != ToolStatus::Success {
+        return None;
+    }
+    let result = crate::ansi::strip_ansi(step.result.as_deref()?);
+    let first = result.lines().next()?;
+    Some(first.strip_prefix(PLAN_SAVED_PREFIX)?.trim().to_string())
 }
 
 /// The existing plan file a successful call saved (`create_plan`) or read
@@ -52,11 +82,7 @@ pub(super) fn plan_file(step: &ToolStep, root: Option<&Path>) -> Option<PathBuf>
         return None;
     }
     let path = match step.name.as_str() {
-        "create_plan" => {
-            let result = crate::ansi::strip_ansi(step.result.as_deref()?);
-            let first = result.lines().next()?;
-            first.strip_prefix(PLAN_SAVED_PREFIX)?.trim().to_string()
-        }
+        "create_plan" => saved_plan_path(step)?,
         "read_file" => parse_tool_args(&step.args)
             .get("path")
             .and_then(serde_json::Value::as_str)?
