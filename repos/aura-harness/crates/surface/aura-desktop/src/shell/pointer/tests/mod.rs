@@ -47,6 +47,7 @@ mod side_slide;
 mod strip_slide;
 mod support;
 mod taller_rows;
+mod todo_hover;
 mod todo_rows_open_agent;
 mod todo_show_less;
 mod window;

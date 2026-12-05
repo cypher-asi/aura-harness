@@ -69,6 +69,7 @@ mod pending;
 mod plan_bar;
 mod plan_card;
 mod plan_doc;
+mod pointer_look;
 pub mod plans;
 mod policies;
 mod power;
