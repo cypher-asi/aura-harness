@@ -22,12 +22,11 @@ type PackedRows = Vec<(usize, ColumnMap)>;
 
 /// How the chat's rows fell in the last frame.
 pub(super) struct ChatRows {
-    /// Rows in the whole conversation, any blank rows kept for a message
-    /// just sent included
+    /// Rows in the whole conversation, the runway under its end included
     pub(super) total: usize,
     /// First row on screen
     pub(super) first: usize,
-    /// Rows on screen: the body's, less its bottom margin
+    /// Rows on screen: the body's
     pub(super) visible: usize,
     /// Blank rows after the conversation's last line, which the count of
     /// lines below leaves out
@@ -35,8 +34,8 @@ pub(super) struct ChatRows {
 }
 
 /// Draw the rows of the conversation that fall in `padded` at the current
-/// scroll position (the body's rows less the margin kept blank over its
-/// bottom edge, which nothing is drawn into), cloning only those rows out of the line cache, then
+/// scroll position (the body's rows, down to the line under it), cloning
+/// only those rows out of the line cache, then
 /// `tail` a blank row below them. With smooth scrolling on, the row below
 /// `padded` is drawn on its own too, and `body` is what the front end
 /// slides. The `gutter` columns left of `padded` hold the avatars.
@@ -198,8 +197,8 @@ struct RowLayout {
     tail_gap: usize,
     /// Blank rows between two blocks
     gap: usize,
-    /// Rows in the whole conversation, up to its end and any blank rows
-    /// kept after it for a message just sent
+    /// Rows in the whole conversation, up to its end and the runway
+    /// under it
     total: usize,
     /// First row on screen
     start: usize,
@@ -252,21 +251,22 @@ fn layout_rows(
     let tail_gap = if tail.lines.is_empty() { 0 } else { gap };
     let tail_start = hits.message_rows + tail_gap;
     let tail_toggle = push_tail_toggles(&mut hits.toggle_rows, app, tail, tail_start);
-    // The conversation ends on its last row: the gap under it is the
-    // margin `padded` leaves over the body's bottom edge, kept at every
-    // scroll position (`app/sent_top.rs` adds blank rows under the end
-    // for a message just sent).
+    // The conversation ends on its last row, and the runway under it is
+    // part of what scrolls (`app/runway.rs`): `padded` runs down to the
+    // line under the body, with no margin over it.
     let content = tail_start + tail.lines.len();
     let height = padded.height as usize;
-    if let Some((key, row)) = jump {
-        app.land_chat_jump(key, row, (content, height));
-    }
-    let (total, start) = app.fit_chat_scroll(crate::app::ChatFit {
+    let fit = crate::app::ChatFit {
         content,
         height,
         reflowed,
         gap,
-    });
+    };
+    if let Some((key, row)) = jump {
+        let total = content + app.chat_runway(fit);
+        app.land_chat_jump(key, row, (total, height));
+    }
+    let (total, start) = app.fit_chat_scroll(fit);
     app.note_chat_times(&(start..start + height));
     let blank = total.saturating_sub(content);
     app.set_chat_layout(hits.toggle_rows, start);

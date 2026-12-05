@@ -53,6 +53,7 @@ use super::tabs::{IconTab, Tabs};
 use crate::app::list_search::SearchList;
 use crate::components::{IconView, RowBadge, RowCloud, SearchField, StatusIcon, PLAN_BADGE};
 use crate::design::{self, IconSize};
+use crate::events::InstancePlace;
 use crate::{
     app::{AgentsTab, HoverTarget, Pane},
     host::PlacementView,
@@ -306,11 +307,21 @@ pub(in crate::renderer) struct CloudMark {
     low_disk: bool,
 }
 
-/// [`CloudMark`] of `agent`, when it runs in the cloud.
+/// [`CloudMark`] of `agent`, when it runs in the cloud. A programmed
+/// agent's row (a merge runner's) runs where its instance does.
 pub(in crate::renderer) fn cloud_mark(
     app: &App,
     agent: &crate::events::AgentSummary,
 ) -> Option<CloudMark> {
+    if agent.system.is_some() {
+        let instance = app.programmed_instance(agent.code.as_deref()?)?;
+        return matches!(instance.place, InstancePlace::Cloud { .. }).then(|| CloudMark {
+            text: PlacementView::Cloud.mark(app.host_icons()),
+            owner: None,
+            update_failed: false,
+            low_disk: false,
+        });
+    }
     let owner = app.cloud_owner(&agent.id)?;
     let update_failed = agent.update_failed.is_some();
     let mut text = PlacementView::Cloud.mark(app.host_icons());

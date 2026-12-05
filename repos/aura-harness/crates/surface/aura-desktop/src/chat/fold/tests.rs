@@ -41,6 +41,7 @@ fn painted(height: f32) -> Painted {
         height,
         spots: Vec::new(),
         starts: Vec::new(),
+        chevron: None,
     }
 }
 
@@ -91,14 +92,20 @@ fn the_arrows_cell_is_left_to_the_turning_chevron() {
 #[test]
 fn the_arrow_is_found_on_the_first_row() {
     let arrow = arrow_of(&steps(1, "    3 ▾ Read main.rs")).expect("an arrow");
-    assert_eq!((arrow.column, arrow.down), (6, true));
-    assert_eq!(arrow.face, ChevronFace::Sketched);
+    let Place::Cells { column, face, .. } = arrow.place else {
+        panic!("in cells: {arrow:?}");
+    };
+    assert_eq!((column, arrow.down), (6, true));
+    assert_eq!(face, ChevronFace::Sketched);
     let carbon = format!(
         "  {} Explored a.rs",
         aura_ui::icon::Icon::FoldClosed.codepoint()
     );
     let arrow = arrow_of(&steps(1, &carbon)).expect("Carbon's arrow");
-    assert_eq!((arrow.down, arrow.face), (false, ChevronFace::Carbon));
+    let Place::Cells { face, .. } = arrow.place else {
+        panic!("in cells: {arrow:?}");
+    };
+    assert_eq!((arrow.down, face), (false, ChevronFace::Carbon));
     assert_eq!(arrow_of(&steps(1, "  ⠋ Reading")), None);
 }
 
@@ -175,6 +182,7 @@ fn spotted(n: usize, first: usize) -> Painted {
         height,
         spots,
         starts: Vec::new(),
+        chevron: None,
     }
 }
 
@@ -283,4 +291,88 @@ fn a_group_opens_and_closes_with_the_one_fold_motion() {
         assert!(!folds.active(done), "{row}: done at FOLD");
         assert!((folds.height(7, to, done) - to).abs() < f32::EPSILON);
     }
+}
+
+/// Block `id`: element `element` is its pixel-drawn chevron, open or not.
+fn drawn_block(id: u64, element: Element) -> ChatBlock {
+    let header = Element::Header {
+        sender: "ENG19".into(),
+        at_ms: None,
+        user: false,
+        link: None,
+    };
+    ChatBlock {
+        id,
+        revision: 1,
+        role: BlockRole::Agent,
+        elements: vec![header, element],
+        links: Vec::new(),
+        copies: Vec::new(),
+    }
+}
+
+fn inbox(open: bool) -> ChatBlock {
+    drawn_block(
+        7,
+        Element::Inbox {
+            open,
+            spans: Vec::new(),
+        },
+    )
+}
+
+#[test]
+fn an_inbox_message_and_a_plan_card_have_a_drawn_arrow_that_follows_open() {
+    use aura_ui_terminal::components::{PlanCard, PlanCardState};
+    let card = |open| PlanCard {
+        title: "Shard the store".into(),
+        state: PlanCardState::Created,
+        overview: String::new(),
+        todos: Vec::new(),
+        open,
+    };
+    for open in [false, true] {
+        let drawn = |element| Some(drawn(element, open));
+        assert_eq!(arrow_of(&inbox(open)), drawn(1), "inbox, open {open}");
+        let plan = drawn_block(8, Element::PlanCard(card(open)));
+        assert_eq!(arrow_of(&plan), drawn(1), "plan card, open {open}");
+    }
+}
+
+#[test]
+fn an_inbox_chevron_turns_on_the_fold_motion_and_ends_down() {
+    let t0 = Instant::now();
+    let motion = FoldMotion::starting(t0);
+    let mut folds = Folds::default();
+    folds.start(&inbox(true), painted(10.0), t0);
+    let fold = folds.current(7, t0).expect("under way");
+    assert_eq!(fold.arrow.map(|arrow| arrow.place), Some(Place::Drawn));
+    assert!(fold.degrees(t0).abs() < f32::EPSILON, "it starts right");
+    let third = t0 + TURN / 3;
+    let degrees = fold.degrees(third);
+    assert!((degrees - motion.between(0.0, 90.0, third)).abs() < 1e-4);
+    assert!(degrees > 0.0 && degrees < 90.0, "part way: {degrees}");
+    let done = t0 + TURN;
+    assert!((fold.degrees(done) - 90.0).abs() < f32::EPSILON);
+    assert!(!folds.active(done), "over at FOLD");
+}
+
+#[test]
+fn an_inbox_chevron_closed_mid_turn_turns_back_from_where_it_is() {
+    let t0 = Instant::now();
+    let mut folds = Folds::default();
+    folds.start(&inbox(true), painted(10.0), t0);
+    let third = t0 + TURN / 3;
+    let reached = folds.current(7, third).unwrap().degrees(third);
+    folds.start(&inbox(false), painted(40.0), third);
+    let fold = folds.current(7, third).expect("under way again");
+    assert!((fold.degrees(third) - reached).abs() < 1e-4, "no jump");
+    let later = third + TURN / 3;
+    let back = fold.degrees(later);
+    assert!(back < reached && back > 0.0, "on its way back: {back}");
+    assert!(
+        fold.degrees(third + TURN).abs() < f32::EPSILON,
+        "right again"
+    );
+    assert!(!folds.active(third + TURN));
 }

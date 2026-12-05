@@ -6,6 +6,8 @@
 //! ([`Motion::Shimmer`]), which `paint/motion.rs` sweeps each frame. An
 //! open card shows the plan's overview and its to-dos under the title,
 //! the card grown to hold them, and its chevron points down. The chevron
+//! (`chat/chevron.rs`) turns as the card folds or opens, with the one
+//! fold motion (`chat/fold.rs`). It
 //! is a spot of its own ([`SpotKind::PlanFold`]) a click folds or opens
 //! the card by, put before the whole card's ([`SpotKind::Plan`]), which a
 //! click anywhere else opens the plan by; under the pointer the painter
@@ -16,11 +18,10 @@
 use super::block::Cursor;
 use super::hits::{Spot, SpotKind};
 use super::look::{plain, ChatColors, SANS};
-use crate::geom::{Point, Rectangle, Size};
+use crate::geom::Point;
 use crate::scene::{Motion, Quad};
 use crate::text::RichLayout;
 use crate::text::RichMetrics;
-use aura_ui::icon::Icon;
 use aura_ui_terminal::components::{PlanCard, TODO_MARK};
 use std::sync::Arc;
 
@@ -89,9 +90,8 @@ impl Cursor<'_, '_> {
         let [left, top, right, bottom] = rect;
         let pad = self.pen.space.cell_w * INSET;
         let side = self.pen.space.cell_h;
-        let icon = if open { Icon::FoldOpen } else { Icon::Submenu };
         let at = Point::new(right - pad - side, (top + head - side) / 2.0);
-        self.chevron(at, icon);
+        self.chevron(at, open);
         self.spots.push(Spot {
             rect: [right - 2.0 * pad - side, top, right, head],
             kind: SpotKind::PlanFold,
@@ -133,22 +133,6 @@ impl Cursor<'_, '_> {
             y += height + space.line * 0.3;
         }
         (placed, y + space.line * 0.3)
-    }
-
-    /// A chevron `icon` in the icon gray, in a square a line tall, its
-    /// top left at `at`: the card's, and an inbox message's.
-    pub(super) fn chevron(&mut self, at: Point, icon: Icon) {
-        let side = self.pen.space.cell_h;
-        let cell = Rectangle::new(at, Size::new(self.pen.space.cell_w, side));
-        let size = crate::shapes::icon::cell_size(cell);
-        crate::shapes::icon::icon_in(
-            &mut self.out.over,
-            self.pen.text.atlas_mut(),
-            icon,
-            Rectangle::new(at, Size::new(side, side)),
-            size,
-            self.pen.colors.muted,
-        );
     }
 }
 
