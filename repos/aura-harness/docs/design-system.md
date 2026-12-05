@@ -288,6 +288,37 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   in [generative-avatars.md](generative-avatars.md); the sample sheet
   is `docs/avatars/sheet.svg`.
 
+- **Notice line** (`aura-ui` `notice/line.rs`; `aura-ui-terminal`
+  `renderer/markdown/notice.rs`, `view::chat::NoticeView`; desktop
+  `chat/notice.rs`): every message the harness puts in a chat that is
+  not an error, and each line a notice that started a turn reads as
+  (`aura_ui::notice::readable`), in both UIs. There is no `* ` before
+  it.
+  - A known kind leads with its label in `secondary`: `Merge queue`,
+    `Local git`, `Sign-in` (`NoticeKind`), read from the text's prefix
+    (`Merge queue: `), which leaves the text. Then two blanks and the
+    words in `muted`. Any other notice (a policy line, a warning, a
+    success) has no label and starts at the text's left edge.
+  - Its facts are `terminal_text`: queue ids (`q1077`), PR numbers
+    (`#575`), agent codes (`RUS409`), branches and paths (`aura/x`,
+    `/home/n3o/code`) and commit hashes (`35407dd5`) (`line::facts`),
+    never a word inside a web address.
+  - A web address is a link in `muted`. One over 48 characters shows as
+    its host and path, cut to 40 and ended with `…`
+    (`claude.ai/oauth/authorize…`, `line::short_url`); a click opens the
+    whole address and a right click copies it whole (on the desktop the
+    chat menu's Copy, with nothing selected).
+  - A message of several lines is one notice: its first line carries
+    the label, and its later lines and every wrapped row hang under the
+    first line's words. A `- ` line is an item, `• `. Blank lines go.
+  - Copied, a notice reads as it was sent: `Merge queue: q1 landed …`.
+  - It is shown once. A notice with a prompt posts its line only when it
+    goes into the running turn; one that starts or waits for a turn
+    shows as that turn's prompt. The chat drops a notice line that
+    repeats the one before it or that the harness prompt after its run
+    of notices shows again (`timeline::without_echoes`), for chats saved
+    before.
+
 - **Swarm view** (`aura-ui-terminal` `app/swarm/`,
   `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
   SWARM tab, an open channel's swarm on the shared canvas. `model.rs`
@@ -689,6 +720,17 @@ These were open questions, settled here. Change them here first.
   their columns; a column under 30 columns of text keeps none, and its
   headers go without avatars.
 
+- Notices lead with a text label, not an icon: the icons have no merge,
+  git or sign-in glyph, and one would need new icon data for one use.
+  The label's `secondary` over the words' `muted` sets it apart; a
+  notice of no known kind needs no lead, its gray tier is enough.
+- A notice's duplicate is fixed where it is posted, not only drawn:
+  `notices::handle_notice` posts a notice's line only when its prompt
+  goes into the running turn, the one case the chat never shows the
+  prompt. The draw-time guard is for chats saved before.
+- A notice says counts in words: `2 commits`, `1 commit`, `3 member
+  branches`, never `commit(s)`.
+
 ## Rollout inventory
 
 Each place below still draws its own header, row, icon, button, tab or
@@ -779,6 +821,9 @@ Done: the copy buttons, chevrons, drawer headers and their buttons, and
 the input's attach and Stop buttons are on the components above, in the
 terminal UI and the desktop native chat (see Decisions). `app/chat_tabs/`
 was already on the tabs component.
+
+Done: the harness's notices are the **Notice line** in both UIs; the
+`* ` lead (`NOTICE_PROMPT`, the desktop's `NOTICE_MARK`) is gone.
 
 ### Header and chrome
 

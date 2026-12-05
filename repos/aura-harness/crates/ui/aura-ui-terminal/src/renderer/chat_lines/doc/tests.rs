@@ -3,7 +3,7 @@ use crate::components::{Activity, Message, MessageRole};
 use crate::events::{AttachmentKind, AttachmentView};
 use crate::renderer::chat_lines::{ChatLineCache, GroupState};
 use crate::renderer::text::Measure;
-use crate::view::chat::{BlockRole, ChatBlock, ColumnAlign, Element, Span};
+use crate::view::chat::{BlockRole, ChatBlock, ColumnAlign, Element, NoticeView, Span};
 use aura_core_types::attachments::UploadId;
 use std::collections::{HashMap, VecDeque};
 
@@ -35,6 +35,13 @@ fn text(spans: &[Span]) -> String {
     spans.iter().map(|span| span.text.as_str()).collect()
 }
 
+/// A notice as `label | line / line`, or its lines alone with no label.
+pub(super) fn notice_text(view: &NoticeView) -> String {
+    let lines: Vec<String> = view.lines.iter().map(|line| text(line)).collect();
+    let label = (view.label.as_ref()).map_or(String::new(), |label| format!("{} | ", label.text));
+    format!("{label}{}", lines.join(" / "))
+}
+
 /// Each element as a short line, to compare whole blocks at a glance.
 fn outline(block: &ChatBlock) -> Vec<String> {
     block
@@ -56,7 +63,7 @@ fn outline(block: &ChatBlock) -> Vec<String> {
             Element::Code(code) => format!("code {} {}", code.language, code.copy),
             Element::Table(table) => format!("table {}x{}", table.header.len(), table.rows.len()),
             Element::Attachments(items) => format!("attachments {}", items.len()),
-            Element::Notice(spans) => format!("notice {}", text(spans)),
+            Element::Notice(view) => format!("notice {}", notice_text(view)),
             Element::Error(spans) => format!("error {}", text(spans)),
             Element::Meta(meta) => format!("meta {meta}"),
             Element::Mono(lines) => format!("mono {}", lines.len()),
@@ -241,7 +248,7 @@ fn steps_and_notices_and_errors() {
 }
 
 /// The doc of `chat` as the line cache lays it out, 60 cells wide.
-fn laid_out(chat: &VecDeque<Message>) -> ChatDoc {
+pub(super) fn laid_out(chat: &VecDeque<Message>) -> ChatDoc {
     let theme = Theme::default();
     let open = HashMap::new();
     let groups = GroupState {
@@ -292,11 +299,11 @@ fn a_run_of_notices_is_one_block_of_notices_with_their_links() {
     let linked: Vec<(usize, &str)> = block
         .elements
         .iter()
-        .filter_map(|element| match element {
-            Element::Notice(spans) | Element::Error(spans) => Some(spans),
-            _ => None,
+        .flat_map(|element| match element {
+            Element::Notice(view) => view.lines.iter().flatten().collect(),
+            Element::Error(spans) => spans.iter().collect(),
+            _ => Vec::new(),
         })
-        .flatten()
         .filter_map(|span| Some((span.link?, span.text.as_str())))
         .collect();
     assert_eq!(
@@ -342,7 +349,7 @@ fn a_harness_notice_that_started_a_turn_is_a_block_of_notices() {
         );
         let want: Vec<String> = want
             .iter()
-            .map(|change| format!("notice Merge queue: {change}"))
+            .map(|change| format!("notice Merge queue | {change}"))
             .collect();
         assert_eq!(outline(block), want);
     }

@@ -135,8 +135,8 @@ pub enum Element {
     Table(TableView),
     /// What a sent message carries, after its text
     Attachments(Vec<AttachmentItem>),
-    /// A one-line message from the harness
-    Notice(Vec<Span>),
+    /// A message from the harness: its kind's label and its lines
+    Notice(NoticeView),
     /// An error the harness showed
     Error(Vec<Span>),
     /// The turn's model, tokens and cost
@@ -146,6 +146,17 @@ pub enum Element {
     /// A plan the agent wrote or is writing, as a card that opens it
     /// ([`ChatAction::OpenPlan`]): its label, title and a chevron
     PlanCard(PlanCard),
+}
+
+/// A notice from the harness (`docs/design-system.md`, **Notice line**):
+/// its kind's label, if it has one, then its lines, which hang under the
+/// first line's words. Facts are terminal text, long web addresses their
+/// short text with the link to the whole address.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoticeView {
+    /// `Merge queue`, `Local git`, `Sign-in`; `None` for any other notice
+    pub label: Option<Span>,
+    pub lines: Vec<Vec<Span>>,
 }
 
 /// A fenced code block.

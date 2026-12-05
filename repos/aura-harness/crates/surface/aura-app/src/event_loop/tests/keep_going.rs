@@ -111,11 +111,17 @@ async fn a_free_coordinator_is_asked_to_start_todos_nobody_is_on_while_a_member_
         "{asked}"
     );
     assert!(!list.contains("Render"), "the member is on it: {asked}");
-    let shown = system_texts(&drain(&mut commands));
+    let commands = drain(&mut commands);
+    let shown = system_texts(&commands);
     assert!(
-        shown.contains("An open todo had nobody on it, so the coordinator was asked to start it."),
-        "{shown}"
+        !shown.contains("so the coordinator was asked to start it."),
+        "shown once, as the turn's prompt: {shown}"
     );
+    let prompted = commands.iter().any(|(_, command)| {
+        matches!(command, UiCommand::TurnStarted { prompt: Some(prompt) }
+            if prompt.contains("Nobody is on these open todos"))
+    });
+    assert!(prompted, "the chat shows the ask as its turn's prompt");
 }
 
 #[tokio::test]

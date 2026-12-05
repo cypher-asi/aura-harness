@@ -3,17 +3,18 @@
 //! scrolled away.
 //!
 //! An element's texts are its parts, numbered as the painter numbers
-//! them: a list item's mark is part 0 and its words part 1; a code
+//! them: a list item's mark is part 0 and its words part 1; a notice's
+//! label is part 0 and its lines parts 1 and on; a code
 //! block's lines are parts 1 and on (its language, part 0, is not
 //! selected); a table's rows and the rows of steps, diffs and shell runs
 //! are parts 0 and on; every other element has one text, part 0. Rules
 //! and blank lines are an empty part, so copying keeps their line.
 
-use super::super::block::{list_mark, ERROR_MARK, NOTICE_MARK};
+use super::super::block::{list_mark, ERROR_MARK};
 use super::super::code::table_rows;
 use super::super::header::header_parts;
 use super::Mark;
-use aura_ui_terminal::view::chat::{ChatBlock, ChatDoc, Element, Span};
+use aura_ui_terminal::view::chat::{ChatBlock, ChatDoc, Element, NoticeView, Span};
 use ratatui::text::Line;
 
 /// One text of an element.
@@ -30,54 +31,66 @@ pub struct Part {
 pub fn parts(block: &ChatBlock) -> Vec<Part> {
     let mut parts = Vec::new();
     for (element, item) in block.elements.iter().enumerate() {
-        let mut push = |part: usize, text: String, join: &'static str| {
-            parts.push(Part {
+        parts.extend(
+            (element_parts(item).into_iter()).map(|(part, text, join)| Part {
                 element,
                 part,
                 text,
                 join,
-            });
-        };
-        match item {
-            Element::Header { sender, at_ms, .. } => {
-                (header_parts(sender, *at_ms).into_iter())
-                    .for_each(|(at, text, join)| push(at, text, join));
-            }
-            Element::Paragraph(spans)
-            | Element::Heading { spans, .. }
-            | Element::Quote { spans, .. } => push(0, joined(spans), ""),
-            Element::List {
-                marker,
-                task,
-                spans,
-                ..
-            } => {
-                push(0, list_mark(marker, *task), "");
-                push(1, joined(spans), " ");
-            }
-            Element::Rule | Element::Space => push(0, String::new(), ""),
-            Element::Code(code) => {
-                for (row, line) in code.lines.iter().enumerate() {
-                    push(row + 1, joined(line), "\n");
-                }
-            }
-            Element::Table(table) => {
-                for (row, text) in table_rows(table).into_iter().enumerate() {
-                    push(row, text, "\n");
-                }
-            }
-            Element::Attachments(_) | Element::PlanCard(_) => {}
-            Element::Notice(spans) => push(0, format!("{NOTICE_MARK}{}", joined(spans)), ""),
-            Element::Error(spans) => push(0, format!("{ERROR_MARK}{}", joined(spans)), ""),
-            Element::Meta(meta) => push(0, meta.clone(), ""),
-            Element::Mono(lines) => {
-                for (row, line) in lines.iter().enumerate() {
-                    push(row, line_text(line), "\n");
-                }
-            }
-        }
+            }),
+        );
     }
     parts
+}
+
+/// The texts of `item`, each with its part and what joins it to the one
+/// before.
+fn element_parts(item: &Element) -> Vec<(usize, String, &'static str)> {
+    match item {
+        Element::Header { sender, at_ms, .. } => header_parts(sender, *at_ms),
+        Element::Paragraph(spans)
+        | Element::Heading { spans, .. }
+        | Element::Quote { spans, .. } => {
+            vec![(0, joined(spans), "")]
+        }
+        Element::List {
+            marker,
+            task,
+            spans,
+            ..
+        } => vec![(0, list_mark(marker, *task), ""), (1, joined(spans), " ")],
+        Element::Rule | Element::Space => vec![(0, String::new(), "")],
+        Element::Code(code) => (code.lines.iter().enumerate())
+            .map(|(row, line)| (row + 1, joined(line), "\n"))
+            .collect(),
+        Element::Table(table) => (table_rows(table).into_iter().enumerate())
+            .map(|(row, text)| (row, text, "\n"))
+            .collect(),
+        Element::Attachments(_) | Element::PlanCard(_) => Vec::new(),
+        Element::Notice(view) => notice_parts(view),
+        Element::Error(spans) => vec![(0, format!("{ERROR_MARK}{}", joined(spans)), "")],
+        Element::Meta(meta) => vec![(0, meta.clone(), "")],
+        Element::Mono(lines) => (lines.iter().enumerate())
+            .map(|(row, line)| (row, line_text(line), "\n"))
+            .collect(),
+    }
+}
+
+/// The texts of notice `view`, each with its part and what joins it to
+/// the one before. Copied, a notice reads as it was sent: `Merge queue:
+/// q1 landed`.
+fn notice_parts(view: &NoticeView) -> Vec<(usize, String, &'static str)> {
+    let labelled = view.label.is_some();
+    let label = (view.label.iter()).map(|label| (0, label.text.clone(), ""));
+    let lines = view.lines.iter().enumerate().map(|(at, line)| {
+        let join = match (at, labelled) {
+            (0, true) => ": ",
+            (0, false) => "",
+            _ => "\n",
+        };
+        (at + 1, joined(line), join)
+    });
+    label.chain(lines).collect()
 }
 
 /// Text `part` of element `element` of `block`.

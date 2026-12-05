@@ -10,6 +10,7 @@ use aura_auth::{
     Owner, PendingLink, ProviderKind,
 };
 use aura_core_types::{SystemKind, Transaction, TransactionType};
+use aura_ui::notice::line::NoticeKind;
 use aura_ui::UiCommand;
 use tokio::sync::mpsc;
 use tracing::warn;
@@ -282,7 +283,7 @@ async fn await_pasted_code(
     show_system_message(
         state,
         format!(
-            "{how} to sign in to {}, then paste the code it shows{api_key}:\n{url}",
+            "{SIGN_IN}{how} to sign in to {}, then paste the code it shows{api_key}:\n{url}",
             kind.label()
         ),
     )
@@ -297,15 +298,22 @@ async fn await_pasted_code(
     .await;
 }
 
+/// What a sign-in's notice starts with, so the chat leads it with its
+/// label (`aura_ui::notice::line::NoticeKind::SignIn`).
+const SIGN_IN: &str = match NoticeKind::SignIn.prefix() {
+    Some(prefix) => prefix,
+    None => "",
+};
+
 fn browser_notice(kind: ProviderKind, how: &str, url: &str, user_code: Option<&str>) -> String {
     match user_code {
         Some(code) => format!(
-            "{how} and enter this code to sign in to {}:\n{code}\n{url}\n\
+            "{SIGN_IN}{how} and enter this code to sign in to {}:\n{code}\n{url}\n\
              Waiting for that sign-in to finish.",
             kind.label()
         ),
         None => format!(
-            "{how} to sign in to {}:\n{url}\nWaiting for the browser to finish \
+            "{SIGN_IN}{how} to sign in to {}:\n{url}\nWaiting for the browser to finish \
              (on another machine? use /login {} paste).",
             kind.label(),
             kind.id()
@@ -458,6 +466,28 @@ pub(super) async fn handle_unlink(state: &mut LoopState<'_>, arg: &str) {
                 UiCommand::ShowError(format!("Failed to unlink {}: {e}", kind.label())),
             )
             .await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_ui::notice::line::NoticeText;
+
+    #[test]
+    fn a_sign_in_notice_reads_as_one_sign_in_notice_of_its_lines() {
+        let url = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9";
+        for (code, lines) in [(None, 3), (Some("ABCD-1234"), 4)] {
+            let text = browser_notice(ProviderKind::Claude, "Opened in your browser", url, code);
+            let notice = NoticeText::of(&text);
+            assert_eq!(notice.kind, NoticeKind::SignIn, "{text}");
+            assert_eq!(notice.lines.len(), lines, "{text}");
+            assert!(
+                notice.lines[0].starts_with("Opened in your browser"),
+                "{text}"
+            );
+            assert!(notice.lines.iter().any(|line| line == url), "{text}");
         }
     }
 }
