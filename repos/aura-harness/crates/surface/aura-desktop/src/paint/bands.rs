@@ -291,7 +291,7 @@ impl Painter {
         let pixels = |at: f32| at.round() as i32;
         let band_top = row.top - pixels(f32::from(k) * pitch.grid);
         let x = u16::try_from(columns.start).ok();
-        let clip = clip(pitch, band, x, band_top);
+        let clip = clip(pitch, band, columns, band_top);
         let (drawn, content) = source(row, band, columns);
         let cells: &[Cell] = &drawn;
         let lines = grid_cells(row, band);
@@ -335,18 +335,32 @@ impl Painter {
 /// The window's pixel rows `band`'s rows are cut to, its top at `band_top`:
 /// from its block's top to its foot, or to its pinned row. Over column
 /// `x` of its last row covered by something drawn over it, they keep off
-/// the border below.
+/// the border below. A band that keeps its pitch cuts what its rows show
+/// under its last whole row, but for its side borders
+/// ([`pitch::RowPitch::whole_rows_bottom`]): no row is shown in part.
 #[allow(clippy::cast_possible_truncation)]
-fn clip(pitch: pitch::RowPitch<'_>, band: &ListBand, x: Option<u16>, band_top: i32) -> Range<i32> {
+fn clip(
+    pitch: pitch::RowPitch<'_>,
+    band: &ListBand,
+    columns: &Range<usize>,
+    band_top: i32,
+) -> Range<i32> {
     let pixels = |at: f32| at.round() as i32;
+    let x = u16::try_from(columns.start).ok();
     let foot = band.rows.end.saturating_sub(1);
-    let bottom = if pitch.has_pinned() {
+    let mut bottom = if pitch.has_pinned() {
         pitch.pinned_top()
     } else if x.is_some_and(|x| band.is_covered(x, foot)) {
         f32::from(band.rows.end - band.rows.start) * pitch.grid
     } else {
         f32::from(band.rows.end - band.rows.start) * pitch.grid + pitch.drop
     };
+    let edge = columns.len() == 1
+        && (columns.start == usize::from(band.columns.start)
+            || columns.end == usize::from(band.columns.end));
+    if let Some(whole) = pitch.whole_rows_bottom().filter(|_| !edge) {
+        bottom = bottom.min(whole);
+    }
     (band_top - pixels(pitch.rise))..(band_top + pixels(bottom))
 }
 

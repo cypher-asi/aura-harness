@@ -135,6 +135,9 @@ fn agent_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
 /// [`run`]'s window and session, until both have ended; how a power
 /// menu said the app ends, when one did.
 fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<Option<PowerExit>> {
+    // First: a supervisor watching a restart done in place (`exec`) must
+    // see this start, not a restart that hangs.
+    aura_app::app_log::watchdog::starting();
     let launched = Instant::now();
     init_tracing(args.verbose);
     if let Some(workspace) = &args.workspace {
@@ -199,6 +202,10 @@ fn run_on(
     };
     let result = shell::run(handles, &options, launched);
     leave_on_force_quit(&result);
+    // From here a freeze is a quit that hangs, not one to start again;
+    // the supervisor ends it past its deadline and starts it again only
+    // for a Restart.
+    aura_app::app_log::watchdog::quitting(matches!(result, Ok(Some(PowerExit::Relaunch))));
     // One stuck piece can't keep the process, and the database's lock,
     // alive with no window.
     *limit = Some(aura_app::shutdown::QuitLimit::arm(

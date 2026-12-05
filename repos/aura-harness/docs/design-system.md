@@ -736,6 +736,14 @@ These were open questions, settled here. Change them here first.
   end (`ListHeading::with_actions`, placed by `action_columns`). Those
   two builders are all the drawers add to `ListHeading`; the side
   panel's one addition is the shared `fold_chevron` above.
+- A drawer row under the pointer (an item, a merge, a queued message,
+  the header, "Finished to-dos", `Show less`) changes only its fill to
+  `surface_hover`: every cell keeps its symbol and its content-face run,
+  so no text moves (`renderer/tests/todo_drawer_hover.rs`, and the
+  desktop's `shell/pointer/tests/todo_hover_steady.rs` to the pixel).
+- The to-do drawer scrolls with the wheel and `Alt+PgUp`/`PgDn`
+  whenever it leaves entries out, as QUEUE does, in the rows it already
+  takes; it has no scrollbar.
 - A queued message's actions are small `Button`s; Send Now reads
   `→ Send Now`, icon first, as every icon-and-label button does.
 - The benchmark panel keeps its tab strip, which is the tabs

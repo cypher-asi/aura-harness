@@ -2,9 +2,11 @@
 //! conversation runs from the line under the chat's bar down to the
 //! line on the input or the to-do drawer, stopping on each stroke, and
 //! across the blank border rows of a theme without borders. The chat's
-//! gap at each end is part of what scrolls: scrolled to the top a gap
-//! heads it, at the end a gap ends it, and scrolled partway the
-//! conversation runs right up to each edge and is cut there.
+//! gap at the top is part of what scrolls: scrolled to the top a gap
+//! heads it, and scrolled down the conversation runs right up to the top
+//! edge and is cut there. The gap at the bottom is a margin kept blank
+//! wherever the chat is scrolled: the end sits on it, and scrolled up
+//! the conversation is cut over it.
 
 use super::native_chat::native;
 use super::support::{cell_of, cell_point};
@@ -183,8 +185,46 @@ fn a_gap_heads_the_chat_at_its_top_and_ends_it_at_its_end() {
     assert_on_the_lines(&mut stage);
 }
 
+/// Assert nothing of the chat is painted in the gap over its bottom edge,
+/// the margin kept wherever it is scrolled, and that it may paint right
+/// over the margin: along the text column's first twenty cells, clear of
+/// the `lines below` label at the line's right end.
+fn assert_margin(stage: &mut Stage, case: &str) {
+    let (_, bottom) = edges(stage);
+    let gap = stage.shell.metrics.cell.height;
+    let text = view(stage).text;
+    for col in (text.x..text.x + 20).step_by(4) {
+        let x = cell_point(stage, col, text.y).x;
+        let chat = stage.shell.painter.chat();
+        let over = Point::new(x, bottom - gap - 2.0);
+        assert!(chat.covers(over), "{case}: the chat reaches the margin");
+        for y in [bottom - gap + 1.0, bottom - gap / 2.0, bottom - 1.0] {
+            let chat = stage.shell.painter.chat();
+            assert!(!chat.covers(Point::new(x, y)), "{case}: open at {y}");
+            assert!(!inked(stage, Point::new(x, y)), "{case}: inked at {y}");
+        }
+    }
+}
+
 #[test]
-fn scrolled_partway_the_chat_runs_up_to_the_header_and_down_to_the_drawer() {
+fn the_bottom_margin_stays_blank_at_the_end_partway_and_at_the_top() {
+    let mut stage = with_notes(true);
+    assert!(view(&stage).following, "at the end");
+    assert_margin(&mut stage, "at the end");
+    stage.shell.tabs.front_mut().tui.scroll_up(12);
+    stage.draw();
+    stage.draw();
+    assert!(!view(&stage).following, "scrolled partway");
+    assert_margin(&mut stage, "partway");
+    stage.shell.tabs.front_mut().tui.scroll_up(10_000);
+    stage.draw();
+    stage.draw();
+    assert_margin(&mut stage, "at the top");
+    assert_on_the_lines(&mut stage);
+}
+
+#[test]
+fn scrolled_partway_the_chat_runs_up_to_the_header_and_down_to_its_margin() {
     let mut stage = with_notes(true);
     // A reply far taller than the chat, its code drawn on a fill.
     let code: Vec<String> = (0..120).map(|i| format!("line {i:03}")).collect();
@@ -202,14 +242,20 @@ fn scrolled_partway_the_chat_runs_up_to_the_header_and_down_to_the_drawer() {
     let (from, to) = (chat.top_of(last), chat.bottom_of(last));
     assert!(from.is_some_and(|y| y < top), "over the top: {from:?}");
     assert!(to.is_some_and(|y| y > bottom), "under the bottom: {to:?}");
-    // Drawn right up to each edge, the gaps scrolled away past them.
+    // Drawn right up to the top edge, the gap scrolled away past it, and
+    // down to the margin over the bottom, the fill cut there.
     assert!(row_inked(&mut stage, top + 1.0), "drawn under the header");
-    assert!(row_inked(&mut stage, bottom - 1.0), "drawn over the drawer");
+    let gap = stage.shell.metrics.cell.height;
+    assert!(
+        row_inked(&mut stage, bottom - gap - 1.0),
+        "down to the margin"
+    );
+    assert_margin(&mut stage, "code");
     assert_on_the_lines(&mut stage);
 }
 
 #[test]
-fn scrolled_up_the_chat_reaches_the_bottom_line_but_not_its_label() {
+fn scrolled_up_the_chat_keeps_off_the_bottom_line_and_its_label() {
     let mut stage = with_notes(false);
     stage.shell.tabs.front_mut().tui.scroll_up(12);
     stage.draw();
@@ -222,7 +268,7 @@ fn scrolled_up_the_chat_reaches_the_bottom_line_but_not_its_label() {
     let under = middle(&stage, body.bottom()).y - cell / 2.0 + 1.0;
     let chat = stage.shell.painter.chat();
     let ruled = Point::new(middle(&stage, body.bottom()).x, under);
-    assert!(chat.covers(ruled), "the chat runs on over the rule's row");
+    assert!(!chat.covers(ruled), "the margin over the rule's row");
     let on_label = Point::new(cell_point(&stage, label.x, label.y).x, under);
     assert!(!chat.covers(on_label), "the label stays clear");
 }

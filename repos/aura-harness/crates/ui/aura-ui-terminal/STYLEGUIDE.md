@@ -292,7 +292,8 @@ Every theme keeps the three steps apart, `text` over `list_primary` over
   border to border, and the heads over a list's columns, such as LOG's
   and TIME's, line up with them. A list's lines share the body's height,
   so the last whole item meets the bottom border instead of leaving a
-  gap. The chat runs flush too: its last line sits on the input.
+  gap. The chat keeps its bottom margin instead: a blank row between its
+  text and the input or the to-do drawer, wherever it is scrolled.
 
 ### The Dock
 
@@ -1234,31 +1235,32 @@ under a fold arrow, then the timeline, newest first.
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
 - **Edge gaps**: a gap at each end, the same blank row that parts two
-  messages, as part of what scrolls and not a margin around it.
-  Scrolled to the top, a blank row heads the body and the first
-  message starts on its second row; scrolled to the end, the last line
-  (or the working line under it) is a row over the body's last, a
-  blank row on the input or the to-do drawer. Scrolled partway, text
-  runs right up to the header's edge and down to the input's, and is
-  cut there. `↓ N lines below` leaves the blank row at the end out of
-  its count. A conversation shorter than the body starts a gap under
-  its top, the blank below its end. The TERMINAL tab keeps no gap: its
+  messages. The top's is part of what scrolls: scrolled to the top, a
+  blank row heads the body and the first message starts on its second
+  row; scrolled down, text runs right up to the header's edge and is
+  cut there. The bottom's is a margin that never scrolls: the body's
+  last row stays blank on the input or the to-do drawer wherever the
+  chat is scrolled, so the layout does not change as it scrolls. At the
+  end the last line (or the working line under it) sits on the row over
+  it; scrolled up, text is cut there. `↓ N lines below` counts the rows
+  of text under the view. A conversation shorter than the body starts
+  a gap under its top, the blank below its end. The TERMINAL tab keeps no gap: its
   output runs flush from its top down to its prompt, as a shell's.
 - **Sending**: sending a message brings it to the top of the chat, even
   when it was scrolled up: its frame on the body's second row, under
   the top's gap, where the first message sits scrolled to the top and
   a HISTORY jump puts a message. The reply streams in below it into
-  the blank held open under it, with the view still. Once the reply and
-  the gap under it run past the bottom, the chat follows its end as it
-  always does, the gap under the last line: the view moves on by only
+  the blank held open under it, with the view still. Once the reply
+  runs into the bottom margin, the chat follows its end as it always
+  does, the margin under the last line: the view moves on by only
   the rows that ran over, so nothing jumps. A chat too short for the
   message to reach the top keeps the blank rows that takes under its
   end, no more. A message waiting for a busy
   agent, or routed to channel members, comes to the top once it shows.
-  A scroll, End, a jump or another chat lets it go; from then on the
-  blank rows only shrink, those below the view at once and those on
-  screen as text fills them, so the view never jumps and no blank band
-  is left (`app/sent_top.rs`). Opening or switching chats and messages
+  A scroll, End, a jump or another chat lets it go. A scroll keeps the
+  blank rows, which only shrink as text fills them, so the chat scrolls
+  back down as far as it went up and the view never jumps; End, a jump
+  or another chat drops them (`app/sent_top.rs`). Opening or switching chats and messages
   that come in without a send follow the end as before.
 - **Terminal**: the TERMINAL tab is a terminal in the Chat body, with no
   input box under the panel. Each command shows as the shell
@@ -1927,11 +1929,12 @@ beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
 first cell, as the grid's. It keeps the **Edge gaps** rule above in
 pixels, a gap a cell tall: scrolled to the top its first block's top is
-a gap under the body's top, and on the end its last block (the working
-line a gap under it) ends a gap over the body's bottom, while a reply
-streams and after the window is resized. A message just sent heads the
-body, a gap under its top, until its reply runs past the bottom in
-pixels; the desktop makes that switch itself (`HostedChat::sent`), as
+a gap under the body's top, and a gap over the body's bottom is kept
+blank at every scroll position, its blocks cut over it; on the end its
+last block (the working line a gap under it) ends on that margin, while
+a reply streams and after the window is resized. A message just sent
+heads the body, a gap under its top, until its reply runs into the
+margin in pixels; the desktop makes that switch itself (`HostedChat::sent`), as
 its blocks are taller or shorter than their rows.
 
 A side panel's list can be handed to the window as what it shows rather

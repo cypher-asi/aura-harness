@@ -17,6 +17,7 @@
 use super::folds::DayList;
 use super::ChannelState;
 use crate::app::days::day_of;
+use crate::app::wheel_views::WheelList;
 use crate::app::App;
 use crate::events::AgentSummary;
 use chrono::NaiveDate;
@@ -215,6 +216,15 @@ impl App {
         } else {
             ACTIVE_HEADER
         };
+        self.toggle_channel_section(index);
+    }
+
+    /// Fold or open the MEMBERS section or archived day whose header is
+    /// `index`, leaving the list where it is: the rows above the header
+    /// stay put even when the highlight is a member the fold hides or
+    /// shows, until the highlight moves (see `wheel_views`).
+    pub(in crate::app) fn toggle_channel_section(&mut self, index: usize) {
         self.channels.toggle_section(index);
+        self.panels.wheel.detach(WheelList::ChannelMembers);
     }
 }

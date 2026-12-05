@@ -72,9 +72,30 @@ pub(in crate::renderer) const fn chat_column(padded: Rect) -> (Rect, u16) {
     (column, gutter)
 }
 
+/// `area` less the `margin` rows over its bottom edge that are kept
+/// blank, unless that would leave it no rows.
+pub(super) const fn above_margin(area: Rect, margin: u16) -> Rect {
+    if area.height <= margin {
+        return area;
+    }
+    Rect {
+        height: area.height - margin,
+        ..area
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_margin_comes_off_the_bottom_unless_it_would_take_every_row() {
+        let body = Rect::new(4, 2, 60, 20);
+        assert_eq!(above_margin(body, 1), Rect::new(4, 2, 60, 19));
+        assert_eq!(above_margin(body, 0), body);
+        let row = Rect::new(4, 2, 60, 1);
+        assert_eq!(above_margin(row, 1), row);
+    }
 
     #[test]
     fn the_chat_column_gives_up_a_gutter_unless_it_is_too_narrow() {
