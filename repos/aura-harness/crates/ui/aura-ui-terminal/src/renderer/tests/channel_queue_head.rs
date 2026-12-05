@@ -52,6 +52,30 @@ fn test_the_target_row_names_in_the_titles_column_docked_on_the_last_row() {
 }
 
 #[test]
+fn test_the_target_branch_is_secondary_text_the_rest_first_tier() {
+    let theme = test_theme();
+    let colors = &theme.colors;
+    assert_ne!(
+        colors.list_primary, colors.list_secondary,
+        "tiers told apart"
+    );
+    let mut app = queue_app();
+    send_queue(&mut app, zode_queue());
+    let buffer = queue_buffer(&mut app, &theme);
+    let target = row_of(&buffer, "Merges into main");
+    let (name_x, name) = find_cell(&buffer, target, "Merges into main").unwrap();
+    assert_eq!(
+        name.fg,
+        Some(colors.list_primary),
+        "`Merges into` first tier"
+    );
+    let branch_x = name_x + u16::try_from("Merges into ".len()).unwrap();
+    let branch = &buffer[(branch_x, target)];
+    assert_eq!(branch.symbol(), "m");
+    assert_eq!(branch.fg, colors.list_secondary, "`main` secondary text");
+}
+
+#[test]
 fn test_the_queues_buttons_are_icons_at_the_target_rows_right_end() {
     let mut app = queue_app();
     send_queue(&mut app, zode_queue());

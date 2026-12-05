@@ -11,7 +11,9 @@
 //!
 //! It is the shared [`ListItem`], so it has a list row's face, inset and
 //! icon column, its name in the column the entries' titles and the days'
-//! labels start in. Who held the queue and why the target is broken are
+//! labels start in. `Merges into` is the list's first tier and the
+//! branch, `main`, its second (`list_secondary`), as secondary text. Who
+//! held the queue and why the target is broken are
 //! its muted detail; a broken target turns its icon into the failed dot
 //! and says `broken` in the error color before the buttons. At its right
 //! end, icon buttons hold the queue (`⏸`) or resume it (`▶`), and clear
@@ -26,7 +28,7 @@
 use super::{QueueLook, ScreenLinks};
 use crate::app::{QueueLink, CLEAR_HISTORY};
 use crate::components::{
-    wrap_title, Button, ButtonContent, CellState, StatusDot, StatusIcon, ROW_INSET,
+    list_secondary, wrap_title, Button, ButtonContent, CellState, StatusDot, StatusIcon, ROW_INSET,
 };
 use crate::design::{ButtonSize, NAME_COLUMN};
 use crate::events::{queue_action_url, MergeQueueView};
@@ -72,6 +74,7 @@ pub(super) fn target_row(queue: &MergeQueueView, pen: Pen<'_>, row: Rect) -> Opt
     let broken_width = broken.as_ref().map_or(0, Span::width);
     let trail = broken_width + buttons_width;
     let mut line = item.line(width.saturating_sub(trail), pen.theme);
+    tint_target(&mut line, pen.theme);
     let mut x = width.saturating_sub(trail) + broken_width;
     if let Some(broken) = broken {
         line.spans.push(broken);
@@ -108,10 +111,34 @@ fn target_item(queue: &MergeQueueView, target: &str, theme: &Theme) -> ListItem 
     let mut item = ListItem::new(
         CellState::of(false, false),
         icon,
-        format!("Merges into {target}"),
+        format!("{MERGES_INTO}{target}"),
     );
     item.detail = (!detail.is_empty()).then(|| detail.join(" · "));
     item
+}
+
+/// What the row's name says before the target branch.
+const MERGES_INTO: &str = "Merges into ";
+
+/// Set the target branch in `line`'s name apart in the list's second
+/// tier, `Merges into ` staying in the first. A name cut before the
+/// branch is left as it is.
+fn tint_target(line: &mut Line<'static>, theme: &Theme) {
+    let found = line.spans.iter().enumerate().find_map(|(at, span)| {
+        let branch = span.content.strip_prefix(MERGES_INTO)?;
+        (!branch.is_empty()).then(|| (at, span.style, branch.to_owned()))
+    });
+    let Some((at, style, branch)) = found else {
+        return;
+    };
+    let tinted = style.patch(list_secondary(theme));
+    line.spans.splice(
+        at..=at,
+        [
+            Span::styled(MERGES_INTO, style),
+            Span::styled(branch, tinted),
+        ],
+    );
 }
 
 /// Why the target is broken, when the queue found it failing its own
