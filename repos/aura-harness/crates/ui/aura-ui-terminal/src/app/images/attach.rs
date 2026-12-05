@@ -90,9 +90,6 @@ impl App {
     /// Put `picked` in the input under its chip, if the message's
     /// attachments stay within the limits with it.
     fn attach_picked(&mut self, picked: PickedFile) -> Result<(), String> {
-        if self.editing_queued() {
-            return Err("Attachments can't be added to a queued message".to_string());
-        }
         self.prune_images();
         self.check_limits_with(&picked)?;
         let label = self.next_label(picked.kind);
@@ -135,16 +132,16 @@ impl App {
         check_limits(&sizes).map_err(|e| e.to_string())
     }
 
-    /// The next free chip number for `kind`.
+    /// The next free chip number for `kind`: after the attachments in
+    /// the input and those a queued message being edited carries.
     fn next_label(&self, kind: AttachmentKind) -> usize {
-        self.input
-            .images
-            .iter()
+        let waiting = (self.input.images.iter())
             .filter(|p| p.attachment.kind == kind)
-            .map(|p| p.label)
-            .max()
-            .unwrap_or(0)
-            + 1
+            .map(|p| p.label);
+        let kept = (self.kept_attachments().iter())
+            .filter(|kept| kept.kind == kind)
+            .map(|kept| kept.label);
+        waiting.chain(kept).max().unwrap_or(0) + 1
     }
 
     /// Take attachment `label` of `kind` off the message: every token of
@@ -175,15 +172,17 @@ impl App {
     }
 
     /// The captions of the attachments waiting in the input that have no
-    /// thumbnail, with their kind and number, for the ATTACHED strip.
+    /// thumbnail, with their kind and number, for the ATTACHED strip:
+    /// those a queued message being edited carries first.
     #[must_use]
     pub(crate) fn pending_file_chips(&self) -> Vec<(AttachmentKind, usize, String)> {
-        self.input
-            .images
-            .iter()
+        let kept = (self.kept_attachments().iter())
+            .filter(|kept| kept.preview.is_none())
+            .map(|kept| (kept.kind, kept.label, kept.caption.clone()));
+        let waiting = (self.input.images.iter())
             .filter(|p| p.preview.is_none() && self.input.text.contains(&p.chip()))
-            .map(|p| (p.attachment.kind, p.label, chip_caption(&p.attachment)))
-            .collect()
+            .map(|p| (p.attachment.kind, p.label, chip_caption(&p.attachment)));
+        kept.chain(waiting).collect()
     }
 
     /// Record where the ATTACHED strip drew its remove buttons this frame.

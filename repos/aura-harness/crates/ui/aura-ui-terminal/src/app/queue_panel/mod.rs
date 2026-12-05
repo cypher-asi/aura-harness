@@ -55,6 +55,8 @@
 
 mod actions;
 mod edit;
+mod kept;
+pub(crate) use kept::KeptAttachment;
 mod keys;
 mod mouse;
 mod open;
@@ -183,6 +185,8 @@ struct QueueEdit {
     id: u64,
     /// The input before the edit
     draft: Draft,
+    /// The attachments the message carries whose chip is in the input
+    kept: Vec<kept::KeptAttachment>,
 }
 
 /// An edit sent to the event loop, whose previews move to the new text

@@ -114,6 +114,10 @@ pub enum UiEvent {
         id: u64,
         /// The message's new text
         text: String,
+        /// Images and files attached in the edit; `text` holds an
+        /// `[image N]` or `[file N]` chip for each. Those the message had
+        /// stay while `text` still names them.
+        attachments: Vec<Attachment>,
     },
 
     /// User moved a queued entry to another place in the queue

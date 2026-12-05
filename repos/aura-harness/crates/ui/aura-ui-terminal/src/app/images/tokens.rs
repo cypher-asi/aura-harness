@@ -6,9 +6,10 @@
 //! attachment at once, so the token and the ATTACHED strip never
 //! disagree, and typing the chip again brings nothing back.
 //!
-//! Tokens are live only while the input holds the chat draft: not while
-//! it asks for a path to attach, a sign-in or another prompt's answer,
-//! nor while it holds a queued message being edited. Those texts must
+//! Tokens are live only while the input holds the chat draft or a queued
+//! message being edited, whose chips name the attachments it already
+//! carries (`queue_panel::kept`): not while it asks for a path to
+//! attach, a sign-in or another prompt's answer. Those texts must
 //! neither edit the draft's attachments nor drop them.
 
 use super::super::agent_views::input_is_prompt_answer;
@@ -29,9 +30,7 @@ impl App {
     /// Whether the input's text is the chat draft, whose attachment
     /// tokens are live.
     fn tokens_live(&self) -> bool {
-        !input_is_prompt_answer(self.chat_state)
-            && !self.editing_queued()
-            && self.input.attach_draft.is_none()
+        !input_is_prompt_answer(self.chat_state) && self.input.attach_draft.is_none()
     }
 
     /// Every live token in the input's text, in order.
@@ -41,14 +40,17 @@ impl App {
             return Vec::new();
         }
         let text = &self.input.text;
-        let mut tokens: Vec<InputToken> = (self.input.images.iter())
-            .flat_map(|pending| {
-                let chip = pending.chip();
+        let waiting = (self.input.images.iter()).map(|p| (p.attachment.kind, p.label));
+        let kept = (self.kept_attachments().iter()).map(|kept| (kept.kind, kept.label));
+        let mut tokens: Vec<InputToken> = waiting
+            .chain(kept)
+            .flat_map(|(kind, label)| {
+                let chip = kind.chip(label);
                 let len = chip.len();
                 (text.match_indices(&chip).map(move |(at, _)| InputToken {
                     bytes: at..at + len,
-                    kind: pending.attachment.kind,
-                    label: pending.label,
+                    kind,
+                    label,
                 }))
                 .collect::<Vec<_>>()
             })
@@ -71,7 +73,8 @@ impl App {
         if !self.tokens_live() {
             return Vec::new();
         }
-        self.input.images.iter().map(|p| p.chip()).collect()
+        let kept = self.kept_attachments().iter().map(super::super::queue_panel::KeptAttachment::chip);
+        self.input.images.iter().map(|p| p.chip()).chain(kept).collect()
     }
 
     /// Drop the attachments whose token left the draft, after an edit:

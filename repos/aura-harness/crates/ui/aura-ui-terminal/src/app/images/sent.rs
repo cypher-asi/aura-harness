@@ -85,7 +85,7 @@ pub(crate) fn file_captions(views: &[AttachmentView]) -> Vec<String> {
 }
 
 /// `view`'s chip caption.
-fn caption_of(view: &AttachmentView) -> String {
+pub(crate) fn caption_of(view: &AttachmentView) -> String {
     let size = format_size(view.bytes);
     let mut caption = match (view.label > 0).then(|| view.kind.chip(view.label)) {
         Some(chip) => format!("{chip} {} \u{b7} {size}", view.name),

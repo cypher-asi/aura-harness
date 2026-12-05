@@ -85,6 +85,7 @@ async fn an_edit_settles_the_assignment_only_once_its_marker_is_gone() {
         agent_id: member.to_hex(),
         id,
         text,
+        attachments: Vec::new(),
     };
     handle_ui_event(
         &mut state,

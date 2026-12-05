@@ -20,6 +20,7 @@
 
 use super::standing::QueueCounts;
 use super::turns::Work;
+use aura_core_types::attachments::AttachmentRef;
 use aura_core_types::AgentId;
 use aura_ui::events::QueuedItemView;
 use std::collections::{HashMap, VecDeque};
@@ -289,8 +290,15 @@ impl WorkQueues {
     }
 
     /// Replace the text of queued message `id` of `agent_id`, keeping its
-    /// images and mentions. Other work is left as it is.
-    pub(super) fn edit(&mut self, agent_id: AgentId, id: u64, text: String) -> EditOutcome {
+    /// mentions and the attachments `text` still names (and any with no
+    /// chip), then adding `added`, the ones attached in the edit. Other
+    /// work is left as it is.
+    pub(super) fn edit(
+        &mut self,
+        agent_id: AgentId,
+        id: u64,
+        (text, added): (String, Vec<AttachmentRef>),
+    ) -> EditOutcome {
         let Some(queued) = self
             .by_agent
             .get_mut(&agent_id)
@@ -300,6 +308,11 @@ impl WorkQueues {
         };
         match &mut queued.work {
             Work::Prompt { prompt, .. } => {
+                prompt.attachments.retain(|kept| {
+                    kept.chip()
+                        .is_none_or(|chip| text.contains(chip.as_str()))
+                });
+                prompt.attachments.extend(added);
                 prompt.text = text;
                 EditOutcome::Applied
             }
