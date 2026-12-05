@@ -163,6 +163,16 @@ impl Shell {
         }
     }
 
+    /// The attachment of the chat the window draws under the pointer, by
+    /// its block and its index there, which the chat lights when it is
+    /// an image.
+    pub(in crate::shell) fn chat_image_hover(&self) -> Option<(u64, usize)> {
+        match self.pointer.chat_hover? {
+            ChatHit::Attachment { block, index } => Some((block, index)),
+            _ => None,
+        }
+    }
+
     /// The cursor over the chat: a hand on what a click does something
     /// with, the text cursor on text.
     pub(super) fn chat_cursor(&self) -> Option<CursorIcon> {

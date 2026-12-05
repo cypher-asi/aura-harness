@@ -15,6 +15,7 @@ mod bench_rows;
 mod canvas;
 mod chat;
 mod chat_folds;
+mod chat_images;
 mod chat_select;
 mod dock;
 mod drawer_columns;

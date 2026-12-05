@@ -128,10 +128,12 @@ pub struct Painter {
     cuts: Vec<usize>,
     /// The native chat's blocks as painted
     chat: crate::chat::ChatPainter,
-    /// The image viewer's image, while it is on top, and what paints it
-    image: Option<aura_ui_terminal::view::chat::HostedImage>,
+    /// The image viewer's lightbox, over everything while it is on
+    /// screen, what paints its picture, and its quads this frame
+    lightbox: crate::viewer::Lightbox,
     viewer: crate::viewer::ImageViewer,
     picture: Option<std::sync::Arc<crate::scene::Picture>>,
+    veil: Layers,
 }
 
 impl Painter {
@@ -145,9 +147,25 @@ impl Painter {
         &mut self.chat
     }
 
-    /// The image the viewer shows from the next frame on, if any.
-    pub fn show_image(&mut self, image: Option<aura_ui_terminal::view::chat::HostedImage>) {
-        self.image = image;
+    /// The image the viewer shows from the frame at `now` on, if any: the
+    /// lightbox fades in when one comes and out when it goes.
+    pub fn show_image(
+        &mut self,
+        image: Option<aura_ui_terminal::view::chat::HostedImage>,
+        now: std::time::Instant,
+    ) {
+        self.lightbox.show(image, now);
+    }
+
+    /// The image viewer's lightbox, for the pointer.
+    pub const fn lightbox(&self) -> &crate::viewer::Lightbox {
+        &self.lightbox
+    }
+
+    /// Whether the lightbox opens or closes at `now`, so frames are to
+    /// keep coming.
+    pub fn lightbox_moving(&self, now: std::time::Instant) -> bool {
+        self.lightbox.moving(now)
     }
 
     /// Block until the viewer's picture asked for is made.
@@ -158,7 +176,7 @@ impl Painter {
 
     /// Whether the viewer's picture is being made, so a frame should come.
     pub const fn viewer_waiting(&self) -> bool {
-        self.image.is_some() && self.viewer.waiting()
+        self.lightbox.image().is_some() && self.viewer.waiting()
     }
 
     /// The scene of `view`, with the process's fonts and atlas.
@@ -191,6 +209,9 @@ impl Painter {
             fold::apply(&mut self.scene.quads, view, fold);
         }
         self.add_riding();
+        // The lightbox over all of it, the tab bar and the cursor too.
+        self.scene.quads.extend_from_slice(&self.veil.under);
+        self.scene.quads.extend_from_slice(&self.veil.over);
         &self.scene
     }
 
@@ -257,10 +278,14 @@ impl Painter {
         if let Some(indicator) = view.context {
             crate::context::paint(indicator, brush.text, metrics, grid, palette, &mut self.top);
         }
-        self.picture = (self.image.as_ref()).and_then(|image| {
-            let pen = (&mut *brush.text, metrics, palette);
-            self.viewer.paint(image, pen, grid, &mut self.top)
-        });
+        self.veil.clear();
+        let lightbox = crate::viewer::Frame {
+            text: &mut *brush.text,
+            metrics,
+            palette,
+            window: view.size,
+        };
+        self.picture = (self.viewer).paint_lightbox(&mut self.lightbox, lightbox, &mut self.veil);
 
         self.paint_cursor(&mut brush, view, top);
         self.built = self.rows.finish_frame() + self.tall_rows.finish_frame();

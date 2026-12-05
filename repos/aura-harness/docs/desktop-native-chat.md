@@ -223,7 +223,7 @@ and files only by the same safe rules as links.
 | `scroll` | pixel scroll anchored to a block, following the tail while at the bottom, wheel and touchpad eased with `glide`'s constants |
 | `hits` | the pointer on a link, copy button, toggle, attachment or header; a copy button drawn in a block's rows (`ChatBlock::copies`, a boot console's header) is its own spot and takes the click before the row's fold |
 | `select` | selection between two text positions (block, element, byte), drawn as rectangles, copied from the model |
-| `attach` | attachments as one look in messages and in the input: an image as a rounded thumbnail, a file as a card with an icon, name and size; thumbnails decoded off the window thread into a second texture, kept by id and size |
+| `attach` | attachments as one look in messages and in the input: an image as a thumbnail of its own shape with a 1 px border and no fill, a file as a card with an icon, name and size; thumbnails decoded off the window thread into a second texture, kept by id and size |
 | `input` (later) | the input box drawn from `InputView`: the `+` button at its left, the chips row, the text with an IME preedit, the stop button |
 
 `Mono` elements are painted with the grid painter's own brush, cell by
@@ -385,8 +385,11 @@ the reason is given.
     (`Icon::Add`) and takes two cells, its icon's and the one it spills
     into, so both light and click.
 11. **Attachment ids:** an attachment is keyed by `(upload_id, name)`;
-    an image's pixel size is not in the model and is decoded off the
-    window thread. `ChatDoc`'s `Attachments` comes from
+    an image's pixel size is not in the model. The desktop reads it
+    from the encoded header when it lays the block out
+    (`Thumbs::dimensions`, kept by key), so the thumbnail's box has the
+    image's own shape from the first frame and the block does not move
+    when the decoded pixels land off the window thread. `ChatDoc`'s `Attachments` comes from
     `MessageData.attachments` (`AttachmentView`), never from the caption
     strings of `Message::files()`. `AttachmentView` keeps its
     `upload_id`, and `Message::attachments()` holds the views a message
@@ -451,8 +454,14 @@ the reason is given.
     worker thread with the `image` crate the workspace already has
     (`desktop/chat/thumbs.rs`), kept within 24 MiB, newest used last,
     and drawn from the glyph atlas as RGBA shapes (the doc's own
-    option, which keeps the one instanced draw); a placeholder holds
-    the box until the pixels come.
+    option, which keeps the one instanced draw); until the pixels come
+    the box shows its border and the image icon. An image is its own
+    shape, at most 6 rows tall and twice that wide, never enlarged, with
+    no fill behind it and a 1 px `faint` border just outside its pixels;
+    under the pointer the border turns `muted` and a veil of the text
+    colour lies over it. A click opens the image viewer's lightbox
+    (`desktop/viewer/lightbox.rs`; `docs/design-system.md`, Image
+    viewer) in the channel's chat and in a member's chat alike.
 16. **Selection model (phase 7).** A place in the chat is a `Mark`:
     block, element, part and byte (`desktop/chat/select/`). An
     element's parts are its texts as the painter lays them out: a list
