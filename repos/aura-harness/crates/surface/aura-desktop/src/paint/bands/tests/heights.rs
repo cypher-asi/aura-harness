@@ -134,3 +134,74 @@ fn a_menu_over_the_pinned_row_stays_where_the_grid_has_it() {
         "a grid row, unstretched"
     );
 }
+
+/// A two-line list over ten grid rows, 180 px, led by a heading, with
+/// headings on `heads` too, keeping its pitch or not.
+fn kept(heads: &[u16], keeps_pitch: bool) -> ListBand {
+    let pitch = metrics().list_pitch();
+    let mut band = ListBand::new(0..COLS, 0..10, (6, pitch.tall(2)));
+    band.single = pitch.tall(1);
+    band.heads = [0].iter().chain(heads).copied().collect();
+    band.lead = Some(pitch.tall(1));
+    band.keeps_pitch = keeps_pitch;
+    band
+}
+
+#[test]
+fn headings_coming_in_lower_down_move_no_row_above_them_when_the_band_keeps_its_pitch() {
+    let metrics = metrics();
+    // Where rows 0 to 3 start: row 3 is the first heading that comes in.
+    let tops = |band: &ListBand| -> Vec<f32> {
+        (0..4)
+            .map(|k| band_row_span(band, metrics, (&[], 0), k).0)
+            .collect()
+    };
+    // Opening a section under row 3 brings headings in on rows 3 and 4.
+    let (folded, opened) = (kept(&[], true), kept(&[3, 4], true));
+    assert_eq!(
+        tops(&folded),
+        tops(&opened),
+        "rows 0 to 3 start where they did"
+    );
+    let moved = (kept(&[], false), kept(&[3, 4], false));
+    assert_ne!(
+        tops(&moved.0),
+        tops(&moved.1),
+        "a band that fills moves them"
+    );
+    // Without headings under the lead the rows fill the band; with them
+    // they run past its foot, which the grid row under it starts on.
+    let end = |band: &ListBand| band_row_span(band, metrics, (&[], 0), 5).1;
+    assert!((end(&folded) - 180.0).abs() < 0.01, "{}", end(&folded));
+    assert!(end(&opened) > 180.0, "{}", end(&opened));
+    let under = |band: ListBand| row_top(&[band], metrics, (&[], 0), 3, 10);
+    assert_eq!(
+        under(opened.clone()),
+        180,
+        "the row under starts at the foot"
+    );
+    let bottom = Position::new(3, 9);
+    let row = cell_in_bands(&[opened], metrics, &[], 0, bottom, 179.0).y;
+    assert!(row < 6, "the foot is a drawn row: {row}");
+}
+
+#[test]
+fn a_band_keeping_its_pitch_shows_no_row_in_part_at_its_foot() {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, 10));
+    for y in 0..6 {
+        shade(&mut buffer, y, RED);
+    }
+    let mut band = kept(&[3, 4], true);
+    band.capture(&buffer);
+    band.cover(&buffer);
+    let (quads, top) = paint(&buffer, &[band]);
+    let rows = solids(&quads, (200, 0, 0));
+    assert!(
+        !rows.is_empty() && rows.len() < 6,
+        "the last row is cut: {rows:?}"
+    );
+    for row in &rows {
+        assert!(bottom(row) <= top + 180, "inside the band: {row:?}");
+        assert!(row.h >= 23, "a whole row, not a sliver: {row:?}");
+    }
+}
