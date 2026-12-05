@@ -281,6 +281,20 @@ fn a_group_made_in_one_tab_shows_in_every_tab_and_is_saved() {
 }
 
 #[test]
+fn swarms_view_picked_in_one_tab_is_every_tabs_and_is_saved() {
+    use aura_ui_terminal::SwarmView;
+    let (mut tabs, _events) = tabs_with(&[&["a1"], &["p2"]]);
+    start(&mut tabs, ONE, "p2");
+    tabs.apply(two_channels());
+    tabs.front_mut().tui.set_swarm_view(SwarmView::Graph);
+    tabs.share_channel_layout();
+    for (index, tab) in tabs.iter().enumerate() {
+        assert_eq!(tab.tui.swarm_view(), SwarmView::Graph, "tab {index}");
+    }
+    assert_eq!(tabs.last_selection().swarm_view, SwarmView::Graph);
+}
+
+#[test]
 fn a_group_heading_is_renamed_in_place_from_its_menu_and_kept() {
     use crate::router::testing::{cell_of, click, screen};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton};

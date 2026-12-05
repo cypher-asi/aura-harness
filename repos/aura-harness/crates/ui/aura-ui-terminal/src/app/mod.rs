@@ -245,6 +245,7 @@ pub use side_scope::SideScope;
 pub use smooth::ChatScroll;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+pub use swarm::view::SwarmView;
 use ticks::Ticks;
 use tokio::sync::mpsc;
 
