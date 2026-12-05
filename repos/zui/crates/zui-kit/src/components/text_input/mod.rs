@@ -4,8 +4,10 @@
 //! End go to the ends, with Shift extending the selection; Ctrl+A
 //! selects everything; Enter submits and Escape cancels. The caret and
 //! selection count chars, so no edit splits one. Its look comes from the
-//! `text-input` rules.
+//! `text-input` rules. A backend that draws the line in columns scrolls
+//! it and takes the pointer through [`line`].
 
+pub mod line;
 mod style;
 mod view;
 

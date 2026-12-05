@@ -4,7 +4,10 @@
 //! pitch would leave under the last whole item is split across the
 //! lines. A band that starts under a panel's top border and ends on its
 //! bottom border runs from stroke to stroke: the stroke sits in the
-//! middle of its cell, half a cell outside the interior. A band that
+//! middle of its cell, half a cell outside the interior, unless that
+//! border holds text across the band, as the chat's `↓ 3 lines below`
+//! does on the line over the drawers: then the band stops at the border
+//! row's edge, so its first row keeps a clear gap under the text. A band that
 //! keeps its pitch ([`ListBand::keeps_pitch`]) shares the span as though
 //! its rows were all items' lines, so its headings below a leading one
 //! run past its foot rather than move the rows above them.
@@ -263,24 +266,45 @@ fn scaled_heads(band: &ListBand) -> &[u16] {
 }
 
 /// How far `band` reaches past its grid rows to meet a horizontal border
-/// on either end, in pixels. No border, no reach.
+/// on either end, in pixels. No border, no reach; nor a border holding
+/// text across the band's columns, such as the chat's `↓ 3 lines below`
+/// on the line over the drawers: reaching into it would put the band's
+/// first row against the text, so the band stops at that row's edge.
 fn inset(band: &ListBand, cells: &[Cell], cols: usize, grid: f32) -> (f32, f32) {
     let half = grid / 2.0;
-    let x = band.columns.start;
-    let rise = (band.rows.start > 0 && hbar(cells, cols, band.rows.start - 1, x)).then_some(half);
+    let rise =
+        (band.rows.start > 0 && is_rule(band, cells, cols, band.rows.start - 1)).then_some(half);
     let foot = band.rows.end.saturating_add(u16::from(band.pinned));
-    let drop = hbar(cells, cols, foot, x).then_some(half);
+    let drop = is_rule(band, cells, cols, foot).then_some(half);
     (rise.unwrap_or(0.0), drop.unwrap_or(0.0))
+}
+
+/// Whether grid row `y` is a bare horizontal border across `band`'s
+/// columns: a horizontal stroke at its first column, and nothing but
+/// box-drawing strokes (the border and its junctions) or blank cells in
+/// the rest.
+fn is_rule(band: &ListBand, cells: &[Cell], cols: usize, y: u16) -> bool {
+    hbar(cells, cols, y, band.columns.start)
+        && band.columns.clone().all(|x| {
+            cell(cells, cols, y, x).is_none_or(|cell| {
+                let symbol = cell.symbol();
+                symbol.trim().is_empty() || symbol.chars().all(is_box_drawing)
+            })
+        })
+}
+
+/// The cell at (`x`, `y`) of the grid `cells`, `cols` wide.
+fn cell(cells: &[Cell], cols: usize, y: u16, x: u16) -> Option<&Cell> {
+    if cols == 0 || usize::from(x) >= cols {
+        return None;
+    }
+    cells.get(usize::from(y) * cols + usize::from(x))
 }
 
 /// Whether the cell at (`x`, `y`) of the grid `cells`, `cols` wide, is a
 /// horizontal panel border.
 pub(super) fn hbar(cells: &[Cell], cols: usize, y: u16, x: u16) -> bool {
-    if cols == 0 {
-        return false;
-    }
-    let index = usize::from(y) * cols + usize::from(x);
-    let Some(cell) = cells.get(index) else {
+    let Some(cell) = cell(cells, cols, y, x) else {
         return false;
     };
     let mut chars = cell.symbol().chars();
@@ -288,6 +312,11 @@ pub(super) fn hbar(cells: &[Cell], cols: usize, y: u16, x: u16) -> bool {
         (Some(c), None) => is_horizontal_box(c),
         _ => false,
     }
+}
+
+/// A character of the box-drawing block: a border's line or junction.
+fn is_box_drawing(c: char) -> bool {
+    ('\u{2500}'..='\u{257F}').contains(&c)
 }
 
 /// The box-drawing characters with a horizontal stroke, light or heavy.

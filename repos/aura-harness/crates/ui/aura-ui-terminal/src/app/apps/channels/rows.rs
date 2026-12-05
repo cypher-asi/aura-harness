@@ -1,11 +1,11 @@
 //! The rows of the CHANNELS list, once the user has groups.
 //!
 //! The list keeps its channels in their sections: the ungrouped channels
-//! first, with no heading, then each group in the order it was made, its
+//! first, with no heading, then each group in the user's order, its
 //! heading above its channels, with no blank row between one section's
-//! last row and the next heading. A folded group shows its heading alone. Inside a section, channels keep the user's dragged
-//! order. With no groups the rows are the channels, one each, as before
-//! groups came.
+//! last row and the next heading. A folded group shows its heading
+//! alone. Inside a section, channels keep the user's dragged order. With
+//! no groups the rows are the channels, one each, as before groups came.
 //!
 //! ```text
 //!  #  zode
@@ -30,6 +30,7 @@ use crate::app::list_search::name_matches;
 use crate::app::{contains, App, ChannelGroup};
 use crate::events::ChannelSummary;
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// One row of CHANNELS.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +53,15 @@ impl ChannelState {
     /// Sort the channels into their sections and lay the rows out again,
     /// the highlight staying on what it was on.
     pub(super) fn arrange(&mut self) {
+        self.rearrange(|_| {});
+    }
+
+    /// Make `change` to the channels' order or the groups, then sort the
+    /// channels into their sections and lay the rows out again, the
+    /// highlight staying on the channel or heading it was on.
+    pub(super) fn rearrange(&mut self, change: impl FnOnce(&mut Self)) {
         let lit = self.lit();
+        change(self);
         let sections = sections(self.groups.as_slice());
         let section = |channel: &ChannelSummary| sections.get(channel.id.as_str()).copied();
         // Stable: inside a section the dragged order stays.
@@ -146,10 +155,28 @@ impl ChannelState {
         }
     }
 
-    /// Whether channels `a` and `b` are in the same section: both
-    /// ungrouped or in one group.
-    pub(super) fn same_section(&self, a: &str, b: &str) -> bool {
-        self.groups.group_of(a) == self.groups.group_of(b)
+    /// The rows of group `id`'s block: its heading and the channels shown
+    /// under it, up to the next heading.
+    pub(super) fn group_rows(&self, id: &str) -> Option<Range<usize>> {
+        let start = self.row_of_group(id)?;
+        let end = (self.rows.iter().enumerate().skip(start + 1))
+            .find(|(_, row)| matches!(row, ChannelRow::Group(_)))
+            .map_or(self.rows.len(), |(at, _)| at);
+        Some(start..end)
+    }
+
+    /// The group row `row` belongs to: the heading it is or is under. An
+    /// ungrouped channel's row, above every heading, counts as the first
+    /// group's, as groups always come after the ungrouped channels.
+    /// `None` with no groups.
+    pub(super) fn group_at_row(&self, row: usize) -> Option<&str> {
+        let upto = self.rows.get(..=row).unwrap_or(&self.rows);
+        (upto.iter().rev())
+            .find_map(|row| match row {
+                ChannelRow::Group(id) => Some(id.as_str()),
+                ChannelRow::Channel(_) => None,
+            })
+            .or_else(|| self.groups.first())
     }
 }
 

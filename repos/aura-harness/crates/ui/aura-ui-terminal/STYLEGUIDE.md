@@ -685,20 +685,28 @@ WORKFLOWS behaves like the other apps:
 CHANNELS can sort its channels into the user's groups, such as
 `companies` or `personal`. The ungrouped channels come first, with no
 heading, so a list with no groups looks as it always did. Each group
-follows in the order it was made, under a blank row (none above the
-first row of the list) and its heading, the standard list heading
-(`components::ListHeading`): its chevron in the icon column, its name
-in capitals where channel names start, and how many channels it holds
-at its right end, in `muted`, folded or not. A click on a heading folds
-or opens its group, which keeps the fold. Inside a group, channels keep the
-user's dragged order; a drag moves a channel only within its section.
+follows in the user's order, right under the row before it, under its
+heading, the standard list heading (`components::ListHeading`): its
+chevron in the icon column, its name in capitals where channel names
+start, and how many channels it holds at its right end, in `muted`,
+folded or not. A click on a heading folds or opens its group, which
+keeps the fold. Inside a group, channels keep the user's dragged order.
+
+A channel's row and a group's heading are both handles, dragged as
+PROJECTS' rows are: lit while they go, with the edge they go to
+underlined in the accent. A channel dragged onto another takes its
+place and joins its group, or leaves its group for the ungrouped
+channels; over a heading from above it goes first in that group (a
+folded one opens), and from below it goes last in the section above.
+A group's heading drags the whole group, its channels with it, among
+the other groups; the ungrouped channels always stay on top. The new
+order and groups are kept with the saved selection, and Esc puts both
+back mid-drag.
 
 ```text
  #  zode
-
  ▾  COMPANIES              1
  #  acme
-
  ▸  PERSONAL               3
 ```
 
@@ -758,8 +766,8 @@ folder as Carbon icons.
                                ╰──────────────────────────────╯
 ```
 
-The hover cards (this one and the member card below) share one popup
-component (`components::render_popup`, in `aura-ui-widgets`): a rounded
+The hover cards (this one, the member card below and the context card
+above the context ring) share one popup component (`components::render_popup`, in `aura-ui-widgets`): a rounded
 border in `faint` round `surface` with a blank column inside each side.
 The desktop gets the popup's edge characters (`aura_ui::popup::
 PopupEdge`) instead and paints one border 1 px thick (at the default
@@ -1242,20 +1250,26 @@ under a fold arrow, then the timeline, newest first.
   goes without it; the placement switch gives way first.
 - **Context card**: the pointer on the ring opens a card above it,
   right-aligned with it and standing on the row above the footer, over
-  the input box: the CONTEXT panel itself, every line of its body from
-  the panel's own code, so the two never differ. Like the `/` menu it
-  has a `CONTEXT` title, with the panel's meta (`◔ 25% of 200k`) at the
-  right of the top border, and a hint, `click to open`, in its bottom
-  border. It is as wide as the panel's body where the Chat column has
-  room, narrower in a narrow one, and as tall as its lines where the
-  column above the ring has room; past that its lines scroll under the
-  wheel, with a dialog's scrollbar on its right border. With no room for
-  a line there is no card. It stays open while the pointer is on the
-  ring or the card; a press on the card opens the panel, and nothing
-  under it hears the pointer. The menus and modals draw over it.
+  the input box, in the hover cards' popup (the member and channel
+  cards' frame, `components::render_popup`). Its first line is the
+  heading, `CONTEXT` in `text` and the panel's meta (`◔ 25% of 200k`)
+  in `muted`; then, after a blank line, every line of the CONTEXT
+  panel's body from the panel's own code, so the two never differ;
+  then, after a blank line, `Click to open` in `muted`, as the popup
+  has no border title or hint. It is as wide as the panel's body where
+  the Chat column has room, narrower in a narrow one, and as tall as its
+  lines where the column above the ring has room; past that its lines,
+  heading and hint included, scroll under the wheel, with the popup's
+  `┃` thumb in `muted` in the blank column inside its right border
+  (`components::render_popup_scrolled`). With no room for a line there
+  is no card. It stays open while the pointer is on the ring or the
+  card; a press on the card opens the panel, and nothing under it hears
+  the pointer. The menus and modals draw over it.
 
 ```text
-         ┌ CONTEXT ──────────────────────────────── ◔ 25% of 200k ┐
+         ╭────────────────────────────────────────────────────────╮
+         │ CONTEXT  ◔ 25% of 200k                                 │
+         │                                                        │
          │ USED  50.0k of 200k tokens, as the model counted them  │
          │   ██▓██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
          │                                                        │
@@ -1263,7 +1277,9 @@ under a fold arrow, then the timeline, newest first.
          │   █ System prompt      3.0k    1.5%                    │
          │   █ Messages          37.5k   18.7%                    │
          │   ░ Free space         150k   75.0%                    │
-         └─────────────────────────────────────── click to open ┘
+         │                                                        │
+         │ Click to open                                          │
+         ╰────────────────────────────────────────────────────────╯
                                     ● Ready  💻 local  ◔ 25%
 ```
 
@@ -1309,7 +1325,13 @@ under a fold arrow, then the timeline, newest first.
   the body's second row. Scrolled all the way down, then, a large gap
   shows under the last line, and in a short exchange the latest message
   heads the view. `↓ N lines below` counts only the rows of text under
-  the view, never the runway. A conversation shorter than the body
+  the view, never the runway. It sits at the right end of the chat's
+  bottom line, and a list docked under the chat (the to-do drawer, the
+  queue) keeps its header, `+N more` and its buttons on the row under
+  it, never on the line: a front end painting the list at a taller
+  pitch starts it under that row while the label shows, rather than on
+  the stroke, so a clear gap parts the label from the header. A
+  conversation shorter than the body
   starts a gap under its top. The TERMINAL tab keeps no runway: its
   output runs flush from its top down to its prompt, as a shell's
   (`app/runway.rs`). A merge's run output over the chat (a QUEUE merge

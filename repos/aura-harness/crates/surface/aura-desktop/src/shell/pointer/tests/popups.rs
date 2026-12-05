@@ -354,6 +354,23 @@ fn the_card_of_agents_at_work_moves_nothing_in_the_chat_under_it() {
     assert_eq!(changed, None, "as before");
 }
 
+/// That `card` is the hover cards' popup as the window shows it: its
+/// edges the hosted ones the window paints as one rounded border, the
+/// `CONTEXT` heading on its first row inside.
+fn assert_hover_card_frame(stage: &Stage, card: ratatui::layout::Rect) {
+    let top = stage.shell.shown_row(card.y);
+    assert_eq!(
+        top[usize::from(card.x)].symbol(),
+        aura_ui::popup::PopupEdge::TopLeft.hosted()
+    );
+    let heading: String = (stage.shell.shown_row(card.y + 1).iter())
+        .skip(usize::from(card.x))
+        .take(usize::from(card.width))
+        .map(|cell| cell.symbol())
+        .collect();
+    assert!(heading.contains("CONTEXT"), "{heading:?}");
+}
+
 /// The card of what fills the context is the terminal UI's popup, the
 /// CONTEXT panel's lines: it opens with the pointer on the ring, stays
 /// with the pointer moved onto it, and the wheel over it leaves the chat
@@ -389,6 +406,7 @@ fn the_context_card_is_a_popup_that_keeps_the_pointer_and_the_wheel() {
     let card = tui.overlay().areas().next().expect("the card is a popup");
     assert!(tui.context_indicator().is_some_and(|ring| ring.hovered));
     assert_eq!(card.bottom(), ring.y, "it stands on the ring");
+    assert_hover_card_frame(&stage, card);
 
     stage
         .shell

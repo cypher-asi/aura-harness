@@ -9,7 +9,10 @@
 //! stopping on the stroke's edge so no text covers it, and across a
 //! border row a theme without borders leaves blank. A row holding
 //! anything else (the `↓ 3 lines below` label, a menu) keeps the chat
-//! out of the cells from its first such cell to its last.
+//! out of the cells from its first such cell to its last. A list docked
+//! under the chat keeps off a labelled row too: it starts under the row
+//! rather than on its stroke (`paint::bands::pitch`), so the label sits
+//! clear of both the chat and the list's header.
 
 use super::pixels::pixels_of;
 use crate::geom::{Point, Rectangle};

@@ -1,16 +1,14 @@
 //! One line of text being typed into, shown in a fixed number of
-//! columns: which of its bytes show ([`window`]), the spans that draw
-//! them with the selection in the text-selection colours, and which byte
-//! a column of it stands for ([`point_at`]). Every single-line field
-//! draws through it (a list's search row, a heading renamed in place, a
-//! dialog's text field), so they scroll, select and take the pointer
-//! alike.
+//! columns, in the terminal's cells: which of its bytes show
+//! ([`window`]), the spans that draw them with the selection in the
+//! text-selection colours, and which byte a column of it stands for
+//! ([`point_at`]). Every single-line field draws through it (a list's
+//! search row, a heading renamed in place, a dialog's text field), so
+//! they scroll, select and take the pointer alike.
 //!
-//! The window keeps the first byte it showed last (`pinned`) and moves
-//! only as far as brings the caret back into view, so the text never
-//! moves under a click or a drag inside it. One column at the end is
-//! always kept for the caret past the last character, whether the caret
-//! is there or not, so moving the caret alone never shifts the text.
+//! The scrolling and the pointer are zui's text input's
+//! (`zui_kit::text_input::line`), measured here with the terminal's
+//! character widths; the spans are this crate's, in the aura theme.
 
 use super::text_selection::selected_spans;
 use crate::themes::Theme;
@@ -18,91 +16,29 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
+use zui_kit::text_input::line;
 
-/// Where a column of a field's text area is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LinePoint {
-    /// Left of the text area
-    Before,
-    /// Before this byte of the text
-    At(usize),
-    /// Right of the text area
-    After,
-}
+pub use line::{floor_boundary, LinePoint};
 
-/// `at`, at most `text`'s end, or the char boundary before it.
-#[must_use]
-pub fn floor_boundary(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
-}
-
-fn width(text: &str) -> usize {
-    text.chars().map(|c| c.width().unwrap_or(0)).sum()
+/// The columns `c` takes in a terminal.
+fn cells(c: char) -> usize {
+    c.width().unwrap_or(0)
 }
 
 /// The bytes of `text` shown in `room` columns with the caret at byte
 /// `caret`, starting at `pinned` unless the caret is out of view that
-/// way or there is room to show more of the text on the left.
+/// way or there is room to show more of the text on the left
+/// ([`line::window`]).
 #[must_use]
 pub fn window(text: &str, caret: usize, room: usize, pinned: usize) -> Range<usize> {
-    let room = room.max(1);
-    let caret = floor_boundary(text, caret);
-    let mut start = floor_boundary(text, pinned.min(caret));
-    let caret_cell = text[caret..]
-        .chars()
-        .next()
-        .map_or(1, |c| c.width().unwrap_or(1).max(1));
-    while start < caret && width(&text[start..caret]) + caret_cell > room {
-        start += text[start..].chars().next().map_or(1, char::len_utf8);
-    }
-    // Text deleted from the end leaves room: show more of the start. The
-    // column kept for a caret at the end counts whether it is there or
-    // not, so this never moves with the caret alone.
-    let mut tail = width(&text[start..]) + 1;
-    while let Some(c) = text[..start].chars().next_back() {
-        let more = c.width().unwrap_or(0);
-        if tail + more > room {
-            break;
-        }
-        tail += more;
-        start -= c.len_utf8();
-    }
-    let mut end = start;
-    let mut used = 0;
-    for c in text[start..].chars() {
-        let w = c.width().unwrap_or(0);
-        if used + w > room {
-            break;
-        }
-        used += w;
-        end += c.len_utf8();
-    }
-    start..end
+    line::window(text, caret, room, pinned, cells)
 }
 
 /// What column `column` of a text area `room` wide, showing `text` from
-/// byte `start`, stands for: a cell on a character is before it, the
-/// second cell of a wide one after it, and a cell past the text its end.
+/// byte `start`, stands for ([`line::point_at`]).
 #[must_use]
 pub fn point_at(text: &str, start: usize, room: usize, column: usize) -> LinePoint {
-    if column >= room.max(1) {
-        return LinePoint::After;
-    }
-    let start = floor_boundary(text, start);
-    let mut used = 0;
-    for (i, c) in text[start..].char_indices() {
-        let w = c.width().unwrap_or(0);
-        if column < used + w {
-            let after = if column > used { c.len_utf8() } else { 0 };
-            return LinePoint::At(start + i + after);
-        }
-        used += w;
-    }
-    LinePoint::At(text.len())
+    line::point_at(text, start, room, column, cells)
 }
 
 /// The shown bytes `window` of `text` in `style`, with what `selection`

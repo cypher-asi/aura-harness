@@ -39,7 +39,8 @@ pub(crate) enum GroupNameError {
     Unknown,
 }
 
-/// Every group, in the order they were made.
+/// Every group, in the order the user put them: the order they were made
+/// until one is dragged.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ChannelGroups {
     groups: Vec<ChannelGroup>,
@@ -143,6 +144,41 @@ impl ChannelGroups {
         if let Some(group) = self.get_mut(id) {
             group.folded = !group.folded;
         }
+    }
+
+    /// Open group `id` over its channels, folded or not.
+    pub(crate) fn open(&mut self, id: &str) {
+        if let Some(group) = self.get_mut(id) {
+            group.folded = false;
+        }
+    }
+
+    /// Move group `id` into the place of group `to`: after it when it was
+    /// below, before it when above. Returns `Some(true)` when it moved
+    /// down, `Some(false)` up, and `None` when nothing moved: the same
+    /// group, or one unknown.
+    pub(crate) fn move_group(&mut self, id: &str, to: &str) -> Option<bool> {
+        let from = self.groups.iter().position(|group| group.id == id)?;
+        let at = self.groups.iter().position(|group| group.id == to)?;
+        if from == at {
+            return None;
+        }
+        let group = self.groups.remove(from);
+        self.groups.insert(at, group);
+        Some(from < at)
+    }
+
+    /// The id of the group just before group `id`, `None` for the first
+    /// or an unknown one.
+    pub(crate) fn previous(&self, id: &str) -> Option<&str> {
+        let at = self.groups.iter().position(|group| group.id == id)?;
+        let before = at.checked_sub(1)?;
+        self.groups.get(before).map(|group| group.id.as_str())
+    }
+
+    /// The id of the first group, `None` with none.
+    pub(crate) fn first(&self) -> Option<&str> {
+        self.groups.first().map(|group| group.id.as_str())
     }
 
     /// `name` cleaned, unless it is empty or another group than `except`
