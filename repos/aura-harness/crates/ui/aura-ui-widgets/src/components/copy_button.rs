@@ -1,7 +1,7 @@
 //! The standard copy button, in two variants: one labelled `Copy` and
 //! one that is the copy icon alone. A click copies at once and the
 //! button says so straight away with Carbon's check mark
-//! ([`Icon::Checkmark`], `✓` in a terminal), `✓ Copied` or `✓`, until
+//! ([`Icon::Checkmark`], `✓` in a terminal), `✓  Copied` or `✓`, until
 //! [`crate::design::COPIED_FLASH`] has passed and it reverts. Both states
 //! take the same columns, so nothing beside the button moves.
 //!
@@ -11,7 +11,7 @@
 //! (`aura-ui-terminal`'s `app/copy_buttons.rs`).
 //!
 //! ```text
-//!  ⧉ Copy      →   ✓ Copied      Labeled
+//!  ⧉··Copy     →   ✓··Copied     Labeled: icon column, ICON_GAP, label
 //!  ⧉           →   ✓             IconOnly
 //! ```
 
@@ -26,7 +26,7 @@ use unicode_width::UnicodeWidthStr;
 /// What a copy button says on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CopyVariant {
-    /// The copy icon and `Copy`; `✓ Copied` once it copied
+    /// The copy icon and `Copy`; `✓  Copied` once it copied
     #[default]
     Labeled,
     /// The copy icon alone; `✓` once it copied
@@ -156,8 +156,8 @@ mod tests {
     #[test]
     fn a_click_shows_copied_or_a_check() {
         let labeled = CopyButton::new(CopyVariant::Labeled, ButtonSize::Small);
-        assert_eq!(labeled.text(false).trim(), "⧉ Copy");
-        assert_eq!(labeled.with_copied(true).text(false).trim(), "✓ Copied");
+        assert_eq!(labeled.text(false).trim(), "⧉  Copy");
+        assert_eq!(labeled.with_copied(true).text(false).trim(), "✓  Copied");
         let icon = CopyButton::new(CopyVariant::IconOnly, ButtonSize::Small);
         assert_eq!(icon.text(false), " ⧉ ");
         assert_eq!(icon.with_copied(true).text(false), " ✓ ");
@@ -167,9 +167,29 @@ mod tests {
     fn a_front_end_that_draws_icons_gets_carbons_check() {
         let check = Icon::Checkmark.hosted();
         let labeled = CopyButton::new(CopyVariant::Labeled, ButtonSize::Small).with_copied(true);
-        assert_eq!(labeled.text(true).trim(), format!("{check} Copied"));
+        assert_eq!(labeled.text(true).trim(), format!("{check}  Copied"));
         let icon = CopyButton::new(CopyVariant::IconOnly, ButtonSize::Small).with_copied(true);
         assert_eq!(icon.text(true).trim(), check);
+    }
+
+    #[test]
+    fn the_label_keeps_the_icon_gap_at_rest_and_once_it_copied() {
+        use crate::design::{ICON_COLUMNS, ICON_GAP};
+        for size in SIZES {
+            let rest = CopyButton::new(CopyVariant::Labeled, size);
+            for (button, mark, label) in [
+                (rest, "⧉", LABELS.0),
+                (rest.with_copied(true), "✓", LABELS.1),
+            ] {
+                let text = button.text(false);
+                let content = text.trim_start();
+                let gap = " ".repeat(ICON_COLUMNS - 1 + ICON_GAP);
+                assert!(
+                    content.starts_with(&format!("{mark}{gap}{label}")),
+                    "{size:?}: {text:?}"
+                );
+            }
+        }
     }
 
     #[test]

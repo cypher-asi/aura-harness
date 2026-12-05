@@ -3,7 +3,7 @@
 //! A code block's and a boot console's copy button is drawn at rest into
 //! the cached chat lines (`components::CODE_COPY`). Its other states
 //! change from frame to frame without the block changing, so they are
-//! painted over its cells here: lit under the pointer, and `✓ Copied` in
+//! painted over its cells here: lit under the pointer, and `✓  Copied` in
 //! the accent for `COPIED_FLASH` after a click, keyed in the copy-button
 //! registry by the chat line it sits on (`CopyKey::ChatCode`). Both
 //! states take the button's columns, so nothing beside it moves.

@@ -127,7 +127,7 @@ fn shows_the_run_the_copy_button_and_nested_subagents() {
     app.run_log_mut().toggle(&LogPanel::Step("1a-x".into(), 2));
     let text = screen(&mut app);
     let top = row(&text, "fix the parser");
-    assert!(top.contains("⧉ Copy"), "{text}");
+    assert!(top.contains("⧉  Copy"), "{text}");
     assert!(top.contains('●'), "the run's status leads: {top}");
     let info = row(&text, "sonnet-5-5 · 1 turn");
     assert!(info.contains("/home/me/.aura/runs/1a-x/log.json"), "{text}");
@@ -149,7 +149,7 @@ fn shows_the_run_the_copy_button_and_nested_subagents() {
     assert_eq!(app.take_copy_text(&buffer).as_deref(), Some("{}"));
     app.notify_copied(2, &Ok(()));
     assert!(
-        screen(&mut app).contains("✓ Copied"),
+        screen(&mut app).contains("✓  Copied"),
         "the button says it copied"
     );
 }
@@ -257,7 +257,7 @@ fn a_long_title_is_cut_so_the_header_keeps_three_lines() {
     app.process_command(UiCommand::LogView(Box::new(log)));
     let text = screen(&mut app);
     let lines: Vec<&str> = text.lines().collect();
-    let top = lines.iter().position(|l| l.contains("⧉ Copy")).unwrap();
+    let top = lines.iter().position(|l| l.contains("⧉  Copy")).unwrap();
     assert!(lines[top].contains('…'), "{text}");
     assert!(!text.contains("the desktop app"), "{text}");
     assert!(lines[top + 1].contains("log.json"), "{text}");
@@ -286,7 +286,7 @@ fn coming_back_draws_neither_the_old_log_nor_an_old_notice() {
     app.select_pane_tab(crate::PaneTab::Chat(crate::ChatTab::Log));
     let text = screen(&mut app);
     assert!(!text.contains("fix the parser"), "{text}");
-    assert!(!text.contains("⧉ Copy"), "{text}");
+    assert!(!text.contains("⧉  Copy"), "{text}");
 
     app.process_command(UiCommand::LogNotice {
         agent_id: String::new(),
@@ -308,7 +308,7 @@ fn says_why_there_is_no_log() {
     let text = screen(&mut app);
     assert!(text.contains("no run log yet"), "{text}");
     assert!(!text.contains("r to retry"), "no keys: {text}");
-    assert!(!text.contains("⧉ Copy"));
+    assert!(!text.contains("⧉  Copy"));
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn the_log_of_another_agent_is_never_drawn() {
     });
     let text = screen(&mut app);
     assert!(!text.contains("fix the parser"), "{text}");
-    assert!(!text.contains("⧉ Copy"), "{text}");
+    assert!(!text.contains("⧉  Copy"), "{text}");
     assert!(app.run_log().copy_button_area().is_none());
 }
 

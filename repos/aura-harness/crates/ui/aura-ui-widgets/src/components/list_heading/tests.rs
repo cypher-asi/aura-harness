@@ -320,7 +320,7 @@ fn a_long_label_is_cut_so_the_count_and_the_button_stay() {
     let shown = text(&line);
     assert!(shown.contains('…'), "{shown:?}");
     assert!(shown.contains(" 7 "), "{shown:?}");
-    assert!(shown.contains("⧉ Copy"), "{shown:?}");
+    assert!(shown.contains("⧉  Copy"), "{shown:?}");
     assert_eq!(line.width(), 26);
 }
 
@@ -331,7 +331,7 @@ fn a_copied_button_keeps_its_columns() {
     let rest = ListHeading::foldable("project", true).with_button(button);
     let copied = ListHeading::foldable("project", true).with_button(button.with_copied(true));
     assert_eq!(rest.button_columns(30), copied.button_columns(30));
-    assert!(text(&copied.title(30, &theme)).contains("✓ Copied"));
+    assert!(text(&copied.title(30, &theme)).contains("✓  Copied"));
     assert_eq!(copied.title(30, &theme).width(), 30);
 }
 

@@ -212,3 +212,56 @@ fn test_the_output_copy_button_copies_where_the_front_end_paints_panels() {
     assert_eq!(copied, raw.trim_end());
     row_of(&buffer, "Copied");
 }
+
+/// The copy button on the `OUTPUT` heading of `buffer`: its row, the
+/// column of its icon and of its label's first letter.
+fn output_copy_button(buffer: &ratatui::buffer::Buffer, hosted: bool) -> (u16, u16, u16) {
+    let heading = row_of(buffer, "OUTPUT  full log /work/logs/q2-2.log");
+    let (label, _) = find_cell(buffer, heading, "Copy").expect("a copy button on the heading");
+    let glyph = crate::Icon::Copy.glyph(hosted);
+    let (icon, _) = find_cell(buffer, heading, glyph).expect("the copy icon");
+    (heading, icon, label)
+}
+
+#[test]
+fn test_the_output_copy_buttons_label_keeps_the_icon_gap_and_the_gap_takes_the_pointer() {
+    use crate::design::{ICON_COLUMNS, ICON_GAP};
+    for hosted in [false, true] {
+        let (mut app, _rx) = panel_app();
+        open_entry(&mut app, "escapes");
+        app.set_host_panels(hosted);
+        app.set_host_chat(hosted);
+        app.set_host_icons(hosted);
+        let raw = send_build_output(&mut app);
+        let buffer = wide_buffer(&mut app);
+        let (y, icon, label) = output_copy_button(&buffer, hosted);
+        let gap = u16::try_from(ICON_COLUMNS + ICON_GAP).unwrap();
+        assert_eq!(label - icon, gap, "hosted {hosted}");
+        assert!((icon + 1..label).all(|x| buffer[(x, y)].symbol() == " "));
+
+        // The pointer on the gap lights the icon, the gap and the label.
+        mouse_at(&mut app, MouseEventKind::Moved, (label - 1, y));
+        let key = crate::app::CopyKey::RunOutput;
+        assert_eq!(app.hover(), Some(HoverTarget::CopyButton(key)));
+        let buffer = wide_buffer(&mut app);
+        let lit = test_theme().colors.surface_hover;
+        for x in icon..label + 4 {
+            assert_eq!(buffer[(x, y)].bg, lit, "hosted {hosted} column {x}");
+        }
+
+        // A click on the gap copies, as one on the icon or label does.
+        mouse_at(
+            &mut app,
+            MouseEventKind::Down(MouseButton::Left),
+            (label - 1, y),
+        );
+        mouse_at(
+            &mut app,
+            MouseEventKind::Up(MouseButton::Left),
+            (label - 1, y),
+        );
+        let buffer = wide_buffer(&mut app);
+        let copied = app.take_copy_text(&buffer).expect("the run's output");
+        assert_eq!(copied, raw.trim_end(), "hosted {hosted}");
+    }
+}

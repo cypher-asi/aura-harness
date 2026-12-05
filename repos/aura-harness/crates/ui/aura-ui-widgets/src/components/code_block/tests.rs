@@ -215,7 +215,7 @@ fn copy_button_sits_in_the_top_border_of_a_widened_short_block() {
     assert_eq!(columns(&lines[0], button.clone()), copy_button(false));
     let top = text_of(&lines[0]);
     assert!(top.starts_with("╭─ Shell ─"), "{top:?}");
-    assert!(top.ends_with("─  ⧉ Copy  ─╮"), "{top:?}");
+    assert!(top.ends_with("─  ⧉  Copy  ─╮"), "{top:?}");
     assert_eq!(button.end + 2, display_width(&top), "the corner follows it");
     assert!(
         display_width(&top) > display_width(&text_of(&plain[0])),
@@ -235,7 +235,7 @@ fn a_hosted_copy_button_takes_the_same_columns_with_the_icons_codepoint() {
     let drawn = columns(&hosted[0], button);
     assert_eq!(
         drawn,
-        format!("  {} Copy  ", aura_ui::icon::Icon::Copy.hosted())
+        format!("  {}  Copy  ", aura_ui::icon::Icon::Copy.hosted())
     );
     assert_eq!(
         display_width(&text_of(&plain[0])),
