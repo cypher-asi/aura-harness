@@ -15,9 +15,28 @@ fn empty_channel() -> crate::App {
 }
 
 /// Whether `row` is a banner row: the Sub-Zero style's slanted strokes,
-/// or the block font's half-block or full-block pixels.
+/// or the block font's half-block or full-block pixels. An avatar beside
+/// a message, four half blocks a blank or two left of the text, is not.
 fn is_banner_row(row: &str) -> bool {
+    let row = without_avatars(row);
     row.contains("\\/_") || row.contains("/\\ ") || row.contains("██") || row.contains('▀')
+}
+
+/// `row` with each avatar's four half blocks, a space before them and
+/// text two blanks after them, blanked out.
+fn without_avatars(row: &str) -> String {
+    let chars: Vec<char> = row.chars().collect();
+    let mut out = chars.clone();
+    for at in 1..chars.len().saturating_sub(6) {
+        let avatar = chars[at - 1] == ' '
+            && chars[at..at + 4].iter().all(|&c| c == '▀')
+            && chars[at + 4..at + 6] == [' ', ' ']
+            && chars.get(at + 6).is_some_and(|c| !c.is_whitespace());
+        if avatar {
+            out[at..at + 4].fill(' ');
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// Whether `rows` show the banner.
