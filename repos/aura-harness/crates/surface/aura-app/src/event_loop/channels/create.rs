@@ -13,7 +13,8 @@ pub(crate) async fn create_channel(
     hub: &AgentHub,
     new: NewChannel,
 ) -> anyhow::Result<ChannelRecord> {
-    let new = trimmed(new);
+    let mut new = trimmed(new);
+    new.target_branch = crate::event_loop::channel_target::checked(new.target_branch)?;
     let slug = new.slug.clone();
     if !valid_slug(&slug) {
         bail!("invalid channel name `{slug}`: use 1-40 characters of a-z, 0-9 and -");
@@ -130,6 +131,7 @@ fn trimmed(new: NewChannel) -> NewChannel {
         slug,
         project_id: trimmed_project(new.project_id),
         placement: new.placement,
+        target_branch: new.target_branch,
     }
 }
 

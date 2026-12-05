@@ -13,7 +13,7 @@
 //! - **A fork** ([`fork_branch`]) keeps its parent's disk and moves to a
 //!   branch of its own.
 //! - **Latest code** ([`pull_latest`]): either way, the machine then
-//!   pulls `origin`'s merge queue target (the project's target branch as
+//!   pulls `origin`'s merge queue target (the channel's target branch as
 //!   the hub resolved it, `aura_exec_merge_queue::resolve_target`) from
 //!   GitHub into the agent's
 //!   branch, so it starts on the code the merge queue landed, not only on

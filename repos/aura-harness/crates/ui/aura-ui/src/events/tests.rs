@@ -228,6 +228,16 @@ fn a_channel_project_without_a_repo_reads_and_writes_none() {
     assert!(!serde_json::to_string(&project).unwrap().contains("github"));
 }
 
+/// A target set to `master`.
+fn master_set() -> crate::events::TargetBranchView {
+    crate::events::TargetBranchView {
+        branch: "master".into(),
+        source: crate::events::TargetBranchSource::Setting,
+        setting: Some("master".into()),
+        note: None,
+    }
+}
+
 #[test]
 fn channel_views_round_trip_through_json() {
     let channel = ChannelSummary {
@@ -246,6 +256,8 @@ fn channel_views_round_trip_through_json() {
         archived_members: vec![member("b", None).0],
         archived: false,
         placement: crate::host::PlacementView::Cloud,
+        target_branch: Some("master".into()),
+        target: Some(master_set()),
     };
     let json = serde_json::to_string(&channel).unwrap();
     assert_eq!(

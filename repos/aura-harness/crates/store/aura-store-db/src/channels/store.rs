@@ -28,6 +28,9 @@ fn apply_update(record: &mut ChannelRecord, update: ChannelUpdate) {
     if let Some(placement) = update.placement {
         record.placement = placement;
     }
+    if let Some(target_branch) = update.target_branch {
+        record.target_branch = target_branch;
+    }
 }
 
 impl ChannelStore {
@@ -101,6 +104,7 @@ impl ChannelStore {
             archived: false,
             project_id: new.project_id,
             placement: new.placement,
+            target_branch: new.target_branch,
         };
         let member = MemberRecord {
             agent_id: agent,

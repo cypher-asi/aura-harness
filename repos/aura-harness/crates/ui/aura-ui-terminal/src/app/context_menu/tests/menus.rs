@@ -152,16 +152,6 @@ fn right_clicking_empty_archive_space_opens_no_menu() {
     assert!(rx.try_recv().is_err());
 }
 
-/// A target found as origin's default branch, `master`.
-fn master_target() -> crate::events::ProjectTargetView {
-    crate::events::ProjectTargetView {
-        branch: "master".into(),
-        source: crate::events::ProjectTargetSource::RemoteDefault,
-        setting: None,
-        note: None,
-    }
-}
-
 #[test]
 fn project_info_shows_the_folder_and_closes_on_any_key() {
     let (mut app, mut rx) = app();
@@ -181,7 +171,6 @@ fn project_info_shows_the_folder_and_closes_on_any_key() {
             created: "2026-11-19 14:00".into(),
             listed_agents: 1,
             archived_agents: 2,
-            target: Some(master_target()),
         },
     ]));
     let rows = screen(&mut app, 30);
@@ -198,9 +187,6 @@ fn project_info_shows_the_folder_and_closes_on_any_key() {
         "/work/notes",
         "The folder is missing",
         "2026-11-19 14:00",
-        "MERGE TARGET",
-        "master",
-        "origin's default branch",
     ] {
         assert!(
             rows.iter().any(|row| row.contains(text)),
@@ -254,43 +240,4 @@ fn the_menu_stays_on_screen_near_the_bottom() {
         "opens upward over the list: {area:?}"
     );
     assert!(rows.iter().any(|row| row.contains("Remove project…")));
-}
-
-#[test]
-fn target_branch_asks_on_the_input_line_and_sends_the_edit() {
-    let (mut app, mut rx) = app();
-    app.process_command(UiCommand::SetProjects(vec![
-        crate::events::ProjectSummary {
-            id: "cc".into(),
-            name: "notes".into(),
-            folder: "/work/notes".into(),
-            ..Default::default()
-        },
-    ]));
-    let ask = |app: &mut App, typed: &str| {
-        let rows = screen(app, 30);
-        press(app, MouseButton::Right, cell_of(&rows, "CC"));
-        let rows = screen(app, 30);
-        press(app, MouseButton::Left, cell_of(&rows, "Target branch…"));
-        assert_eq!(app.state(), AppState::IntegrationInput);
-        assert!(app.integration_prompt().starts_with("Target branch of "));
-        for c in typed.chars() {
-            app.handle_key(key(KeyCode::Char(c)));
-        }
-        app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.state(), AppState::Idle);
-    };
-    ask(&mut app, "master");
-    let sent = rx.try_recv().unwrap();
-    assert!(
-        matches!(&sent, UiEvent::SetProjectTarget(edit)
-            if edit.project_id == "cc" && edit.branch.as_deref() == Some("master")),
-        "{sent:?}"
-    );
-    ask(&mut app, "  ");
-    let sent = rx.try_recv().unwrap();
-    assert!(
-        matches!(&sent, UiEvent::SetProjectTarget(edit) if edit.branch.is_none()),
-        "{sent:?}"
-    );
 }

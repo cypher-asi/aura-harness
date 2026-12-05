@@ -88,6 +88,7 @@ fn test_the_edit_form_submits_update_channel_with_the_new_project() {
     app.handle_key(key(KeyCode::Left));
     assert_eq!(form_project(&app), Some("p1".to_string()));
     app.handle_key(key(KeyCode::Enter));
+    app.handle_key(key(KeyCode::Enter));
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Idle);
@@ -100,6 +101,7 @@ fn test_the_edit_form_submits_update_channel_with_the_new_project() {
             description,
             project_id: Some(project),
             placement: PlacementView::Cloud,
+            ..
         }) if channel_id == "c1"
             && title == "Zode release 2"
             && description == "Ship the zode crate"

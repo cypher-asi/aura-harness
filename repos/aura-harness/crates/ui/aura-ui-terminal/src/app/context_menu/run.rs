@@ -119,7 +119,6 @@ impl App {
                 }
             }
             MenuItem::Info => self.show_project_info(&key),
-            MenuItem::TargetBranch => self.ask_project_target(&key),
             MenuItem::RemoveProject => self.request_remove_project(key),
             // MoveToWorkspace opens its submenu instead of running.
             _ => {}

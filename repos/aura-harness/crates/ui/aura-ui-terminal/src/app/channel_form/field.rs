@@ -12,17 +12,20 @@ pub(crate) enum ChannelField {
     Description,
     /// The project the channel's agents work in
     Project,
+    /// The branch its merge queue lands on; empty detects it
+    TargetBranch,
     /// Where the members the channel starts run
     Placement,
 }
 
 impl ChannelField {
     /// Every field, top to bottom.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Slug,
         Self::Title,
         Self::Description,
         Self::Project,
+        Self::TargetBranch,
         Self::Placement,
     ];
 
@@ -33,6 +36,7 @@ impl ChannelField {
             Self::Title => "Title",
             Self::Description => "Description",
             Self::Project => "Project",
+            Self::TargetBranch => "Target branch",
             Self::Placement => "Agents run",
         }
     }
@@ -43,6 +47,7 @@ impl ChannelField {
             Self::Slug => Some(0),
             Self::Title => Some(1),
             Self::Description => Some(2),
+            Self::TargetBranch => Some(3),
             Self::Project | Self::Placement => None,
         }
     }
@@ -54,7 +59,8 @@ impl ChannelField {
             Self::Title => 1,
             Self::Description => 2,
             Self::Project => 3,
-            Self::Placement => 4,
+            Self::TargetBranch => 4,
+            Self::Placement => 5,
         }
     }
 

@@ -293,10 +293,6 @@ pub struct ProjectSummary {
     pub listed_agents: usize,
     /// How many of its agents sit in the Archive
     pub archived_agents: usize,
-    /// The branch its merge queue lands on, once read; `None` for a
-    /// folder in no git repository
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<super::project_target::ProjectTargetView>,
 }
 
 /// The project the session opened for the folder a `CreateProject`
