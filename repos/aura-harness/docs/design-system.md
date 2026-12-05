@@ -273,14 +273,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`view::chat::AVATAR_GUTTER`, 6 columns), top-aligned with a header
   line: the author's name in `text`, a blank, then the time in
   `secondary`. The message sits under the name at its left edge, never
-  under the avatar. The avatar is a placeholder for now, an empty
-  square with a rounded `faint` border: in the terminal a 4 by 2 box in
-  the theme's border glyphs (`╭──╮` over `╰──╯` with rounded borders),
-  on the desktop a square two prose lines on a side (36 px at 14 pt)
-  with a 1 px border. The author can be anyone: the user, the chat's
+  under the avatar: in the terminal 4 columns by 2 rows, on the desktop
+  a square two prose lines on a side (36 px at 14 pt) with a 1 px
+  `faint` border. The author can be anyone: the user, the chat's
   agent or coordinator, or any member posting in the channel, by
-  code or name. A member with no profile picture is to get a **rule
-  trace** in that box, designed but not built yet: a one-row cellular
+  code or name. A member with no profile picture gets a **rule
+  trace** there (`aura_ui::avatar`): a one-row cellular
   automaton run from a hash of their code, on an 8 by 8 grid of bits in
   the five chat grays, the human's tile inverted and mirror-symmetric.
   The generator, its size ladder (8 by 8 from 28 px, pooled 4 by 4

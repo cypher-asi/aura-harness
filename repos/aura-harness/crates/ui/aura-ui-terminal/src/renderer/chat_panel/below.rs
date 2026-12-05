@@ -1,6 +1,6 @@
 //! The row below the chat's screen, which the smooth scroll slides in.
 
-use super::avatars::{paint_avatars, AvatarRow};
+use super::avatars::{paint_avatars, AvatarSlice};
 use super::prose::{pack_prose, prose_columns};
 use super::visible::NextRow;
 use crate::renderer::text::Measure;
@@ -64,13 +64,13 @@ pub(super) fn hand_over_scroll(
 
 /// The chat's `line` below `padded`, drawn alone into a buffer a row high
 /// and `width` wide, with its prose when it has an indent (`prose`), and
-/// the row of an avatar's box beside it in the `gutter` when it has one
+/// the row of an avatar beside it in the `gutter` when it has one
 /// (`avatar`).
 fn row_below(
     width: u16,
     (padded, gutter): (Rect, u16),
     line: Option<Line<'static>>,
-    (prose, avatar): (Option<u16>, Option<AvatarRow>),
+    (prose, avatar): (Option<u16>, Option<AvatarSlice>),
     measure: Measure,
     theme: &Theme,
 ) -> (Buffer, Option<ProseRow>) {
@@ -94,8 +94,8 @@ fn row_below(
         };
         ProseRow::new(&buffer, (row.x, row.y), (width, indent), code)
     });
-    if let Some(edge) = avatar {
-        paint_avatars(&mut buffer, (row, gutter), &[(0, edge)], theme);
+    if let Some(slice) = avatar {
+        paint_avatars(&mut buffer, (row, gutter), &[(0, slice)], theme);
     }
     (buffer, prose)
 }
