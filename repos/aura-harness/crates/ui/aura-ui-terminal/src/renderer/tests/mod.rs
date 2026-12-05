@@ -127,6 +127,7 @@ mod system_members;
 mod tab_swipe;
 mod terminal_inline;
 mod terminal_pane;
+mod terminal_paste;
 mod text_layout;
 mod thinking_fold;
 mod thinking_preview;

@@ -74,7 +74,7 @@ impl App {
             self.toggle_all_activity();
             return true;
         }
-        if super::is_paste_key(key) {
+        if crate::app::paste_routes::is_paste_key(key) {
             self.request_paste();
             return true;
         }

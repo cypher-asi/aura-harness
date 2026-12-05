@@ -5,17 +5,10 @@ mod modal;
 mod normal;
 
 use super::agent_views::input_is_prompt_answer;
+use super::paste_routes::is_paste_key;
 use super::{App, AppState, Dialog, ModalKind, NotificationType};
 use crate::{events::UiEvent, input::InputHistory, terminal::KeyResult};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
-/// Ctrl+V, or Cmd+V (Super) for terminals that report it: paste into the
-/// input, the chat's draft or a prompt's answer.
-fn is_paste_key(key: KeyEvent) -> bool {
-    key.modifiers
-        .intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER)
-        && key.code == KeyCode::Char('v')
-}
 
 /// Ctrl+X, or Cmd+X (Super): cut the input's selection.
 fn is_cut_key(key: KeyEvent) -> bool {

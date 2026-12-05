@@ -369,6 +369,10 @@ impl frames::Screen for Terminal {
         if app.take_paste_request() {
             app.paste_clipboard(clipboard::read());
         }
+        // A middle click: mouse capture keeps it from the host terminal.
+        if app.take_primary_paste_request() {
+            app.paste_primary(clipboard::read_selection(clipboard::Selection::Primary));
+        }
         // A terminal has no file picker: the input asks for a path.
         if app.take_attach_request() {
             app.ask_attach_path();
