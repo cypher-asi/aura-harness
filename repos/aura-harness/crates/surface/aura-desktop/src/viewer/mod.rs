@@ -14,6 +14,8 @@
 //! than [`lightbox::LOADING_DELAY`] shows the image icon, and an image
 //! that can't be read shows it faint at once.
 
+#[cfg(test)]
+mod golden_tests;
 mod lightbox;
 #[cfg(test)]
 mod stepping_tests;
@@ -23,7 +25,7 @@ mod worker;
 
 #[cfg(test)]
 pub use lightbox::{fit, room};
-pub use lightbox::{Frame, Lightbox};
+pub use lightbox::{style, Frame, Lightbox};
 
 use crate::geom::Rectangle;
 use crate::scene::{Fill, Motion, Picture, Quad};

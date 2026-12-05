@@ -7,8 +7,8 @@ use crate::chrome::quads::{icon_box, Pen};
 use crate::geom::{rgba, Color, Point, Rectangle};
 use crate::scene::{fill, Layers, Quad};
 use crate::shapes::icon::{boxed_size, icon_in};
-use crate::tab_bar::quads::outline;
 use crate::text::{Label, TextSystem};
+use crate::zui_paint::glyphs::outline;
 use aura_ui_terminal::{Icon, PaneTab, TabStyle};
 
 impl TabStrip {

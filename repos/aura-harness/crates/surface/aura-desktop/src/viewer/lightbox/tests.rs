@@ -150,7 +150,8 @@ fn a_frame_dims_the_window_and_draws_the_image_fitted_over_it() {
     );
     assert_eq!(backdrop.color, [0, 0, 0, 184], "black, 72% over the app");
 
-    let picture: Vec<_> = (out.over.iter())
+    // The picture is painted with the boxes, under the caption's glyphs.
+    let picture: Vec<_> = (out.under.iter().chain(&out.over))
         .filter(|quad| quad.fill == Fill::Picture)
         .collect();
     assert_eq!(picture.len(), 1);
@@ -189,6 +190,22 @@ fn half_open_it_is_half_as_dark_and_the_image_half_faded() {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let byte = |alpha: f32| (alpha * 255.0).round() as u8;
     assert_eq!(out.under[0].color[3], byte(BACKDROP_ALPHA * open));
-    let picture = (out.over.iter()).find(|quad| quad.fill == Fill::Picture);
+    let picture = (out.under.iter().chain(&out.over)).find(|quad| quad.fill == Fill::Picture);
     assert_eq!(picture.map(|quad| quad.color[3]), Some(byte(open)));
+}
+
+#[test]
+fn a_close_while_it_opens_turns_the_fade_round_without_a_jump() {
+    let start = Instant::now();
+    let mut lightbox = Lightbox::default();
+    lightbox.show(Some(hosted(40, 20, (0, 1))), start);
+    let midway = start + FOLD / 3;
+    let open = lightbox.openness(midway);
+    assert!(open > 0.0 && open < 1.0, "{open}");
+    lightbox.show(None, midway);
+    assert!(!lightbox.is_open());
+    assert!((lightbox.openness(midway) - open).abs() < 1e-4, "no jump");
+    assert!(lightbox.openness(midway + FOLD / 10) < open, "fading out");
+    lightbox.show(None, midway + FOLD);
+    assert!(lightbox.image().is_none(), "gone sooner than a whole fade");
 }

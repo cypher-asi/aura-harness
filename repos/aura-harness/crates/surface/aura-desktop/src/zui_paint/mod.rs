@@ -1,6 +1,6 @@
 //! zui in the window: the app's zui theme in pixels, text measured by the
 //! window's fonts, and the painter that turns a zui display list into the
-//! window's quads.
+//! window's quads ([`painter`]).
 //!
 //! The theme is the kit's rules over the design system's tokens
 //! (`aura_ui::zui_look`), with the window's palette and its lengths in
@@ -8,28 +8,33 @@
 //! (`aura_ui::design::icon_button_side`), its corners
 //! (`ICON_BUTTON_RADIUS`), a cell's width for a cell of room. So a zui
 //! component draws at the sizes and in the colours the window's own
-//! pieces do.
+//! pieces do. Over those come the window's own components' tokens and
+//! rules (the title bar, the lightbox, the overview), each from its
+//! `style` module.
 
-use crate::geom::{rgba, Color as WinColor, Point as WinPoint, Rectangle};
+pub mod glyphs;
+mod painter;
+
+pub use painter::{paint, Canvas, Images, NoImages};
+
+use crate::geom::{rgba, Color as WinColor, Rectangle};
 use crate::grid::{Metrics, Palette};
-use crate::scene::{fill_round, Fill, Quad};
-use crate::shapes::icon::icon_in;
+use crate::scene::Layers;
 use crate::tab_bar::label_size;
-use crate::text::{Align, Face, Family, Label, Shaping, TextSystem, LABEL_LINE_EM};
+use crate::text::{TextSystem, LABEL_LINE_EM};
 use aura_ui::design::{icon_button_side, IconSize, ICON_BUTTON_RADIUS};
-use aura_ui::zui_look::icon_named;
 use std::cell::RefCell;
+use std::rc::Rc;
 use zui::layout::TextMeasure;
-use zui::paint::{DisplayList, Item};
 use zui::style::token::*;
-use zui::style::{Border, TextStyle, TokenValue, Tokens};
-use zui::{Color, Rect, Size};
+use zui::style::{StyleSheet, TextStyle, TokenValue, Tokens};
+use zui::{Color, Frame, Node, Rect, Size};
 
 #[cfg(test)]
 mod tests;
 
 /// A window colour as zui takes it.
-fn zui_color(color: WinColor) -> TokenValue {
+pub fn zui_color(color: WinColor) -> TokenValue {
     let [r, g, b, a] = rgba(color);
     TokenValue::Color(Color::rgba(r, g, b, a))
 }
@@ -85,13 +90,92 @@ fn lengths(metrics: &Metrics) -> Tokens {
         .with(TYPE_CODE, label)
 }
 
+/// The window's own components' tokens and rules.
+fn app(palette: &Palette, metrics: &Metrics) -> (Tokens, StyleSheet) {
+    let mut tokens = crate::tab_bar::style::tokens(palette, metrics);
+    tokens.extend(&crate::viewer::style::tokens(palette, metrics));
+    tokens.extend(&crate::shell::overview_style::tokens(palette, metrics));
+    let mut sheet = crate::tab_bar::style::rules();
+    sheet.extend(&crate::viewer::style::rules());
+    sheet.extend(&crate::shell::overview_style::rules());
+    (tokens, sheet)
+}
+
 /// The window's zui theme for `palette` at `metrics`.
 #[must_use]
 pub fn theme(palette: &Palette, metrics: &Metrics) -> zui::Theme {
     let mut tokens = aura_ui::zui_look::tokens();
     tokens.extend(&colors(palette));
     tokens.extend(&lengths(metrics));
-    zui_kit::theme::theme().extend("window", &tokens, &zui::StyleSheet::new())
+    let (app_tokens, sheet) = app(palette, metrics);
+    tokens.extend(&app_tokens);
+    zui_kit::theme::theme().extend("window", &tokens, &sheet)
+}
+
+/// The theme for `palette` at `metrics`, made again only when either
+/// changed: the window paints with one theme frame after frame.
+pub fn themed(palette: &Palette, metrics: &Metrics) -> Rc<zui::Theme> {
+    thread_local! {
+        static THEME: RefCell<Option<(Palette, Metrics, Rc<zui::Theme>)>> =
+            const { RefCell::new(None) };
+    }
+    THEME.with_borrow_mut(|kept| match kept {
+        Some((p, m, theme)) if p == palette && m == metrics => Rc::clone(theme),
+        _ => {
+            let theme = Rc::new(theme(palette, metrics));
+            *kept = Some((*palette, *metrics, Rc::clone(&theme)));
+            theme
+        }
+    })
+}
+
+/// Render `root` in `area` with the window's theme for `look`, and paint
+/// it into `out` with `images`. The frame says where its keyed nodes
+/// went and what the pointer can hit.
+pub fn draw_with(
+    root: &Node,
+    area: Rect,
+    (palette, metrics): (&Palette, &Metrics),
+    (text, images): (&mut TextSystem, &mut dyn Images),
+    out: &mut Layers,
+) -> Frame {
+    let theme = themed(palette, metrics);
+    let frame = zui::render(root, &theme, area, &PixelMeasure::new(text));
+    let mut canvas = Canvas {
+        text,
+        images,
+        line: crate::shapes::icon::line_width(metrics),
+    };
+    paint(&frame.list, &mut canvas, out);
+    frame
+}
+
+/// [`draw_with`] with no images.
+pub fn draw(
+    root: &Node,
+    area: Rect,
+    look: (&Palette, &Metrics),
+    text: &mut TextSystem,
+    out: &mut Layers,
+) -> Frame {
+    draw_with(root, area, look, (text, &mut NoImages), out)
+}
+
+/// `square`, its left, top and side, from the corner of `outer`: both lie
+/// on whole pixels, so what is drawn in it lands back on the same ones.
+pub fn within(outer: Rectangle, square: (f32, f32, f32)) -> Rect {
+    let (left, top, side) = square;
+    Rect::new(left - outer.x, top - outer.y, side, side)
+}
+
+/// The square, from the box's corner, an icon of the box `rect` is drawn
+/// in: as large as the box allows with strokes `line` thick
+/// (`shapes::icon::boxed_size`), in its middle on whole pixels.
+pub fn icon_square(rect: Rectangle, line: f32) -> Rect {
+    let size = crate::shapes::icon::boxed_size(rect, line).round().max(1.0);
+    let left = (rect.x + (rect.width - size) / 2.0).round();
+    let top = (rect.y + (rect.height - size) / 2.0).round();
+    within(rect, (left, top, size))
 }
 
 /// Text measured with the window's fonts.
@@ -108,179 +192,11 @@ impl<'a> PixelMeasure<'a> {
     }
 }
 
-/// The window's face for a zui text style.
-fn face(style: &TextStyle) -> Face {
-    let family = match style.family {
-        zui::style::Family::Mono => Family::Mono,
-        zui::style::Family::Sans => Family::Sans,
-    };
-    Face {
-        family,
-        bold: style.weight == zui::style::Weight::Bold,
-        italic: false,
-    }
-}
-
 impl TextMeasure for PixelMeasure<'_> {
     fn text(&self, text: &str, style: &TextStyle) -> Size {
         let width = self.text.try_borrow_mut().map_or(0.0, |mut system| {
-            system.run_width(text, face(style), style.size)
+            system.run_width(text, painter::face(style), style.size)
         });
         Size::new(width, style.size * style.line)
-    }
-}
-
-/// What painting has opened and not yet closed: a clip, or a layer, and
-/// the first quad under it.
-enum Open {
-    Clip(Rect, usize),
-    Layer(zui::paint::Layer, usize),
-}
-
-/// Paint `list` into `out` with the window's fonts and icons.
-pub fn paint(list: &DisplayList, text: &mut TextSystem, out: &mut Vec<Quad>) {
-    let mut open: Vec<Open> = Vec::new();
-    for item in &list.items {
-        match item {
-            Item::PushClip(rect) => open.push(Open::Clip(*rect, out.len())),
-            Item::PushLayer(layer) => open.push(Open::Layer(*layer, out.len())),
-            Item::PopClip | Item::PopLayer => match open.pop() {
-                Some(Open::Clip(rect, start)) => clip(out, start, rect),
-                Some(Open::Layer(layer, start)) => apply_layer(out, start, &layer),
-                None => {}
-            },
-            item => draw(item, text, out),
-        }
-    }
-}
-
-fn rectangle(rect: Rect) -> Rectangle {
-    Rectangle::new(
-        WinPoint::new(rect.x, rect.y),
-        crate::geom::Size::new(rect.w, rect.h),
-    )
-}
-
-fn win_color(color: Color) -> WinColor {
-    WinColor {
-        a: f32::from(color.a) / 255.0,
-        ..WinColor::from_rgb8(color.r, color.g, color.b)
-    }
-}
-
-/// `value` rounded to a whole pixel.
-#[allow(clippy::cast_possible_truncation)]
-fn px(value: f32) -> i32 {
-    // Saturating: a float past i32's range becomes its end.
-    value.round() as i32
-}
-
-/// One box, text or icon.
-fn draw(item: &Item, text: &mut TextSystem, out: &mut Vec<Quad>) {
-    match item {
-        Item::Rect {
-            rect,
-            fill,
-            border,
-            radius,
-            ..
-        } => draw_box(out, *rect, (*fill, *border), *radius),
-        Item::Text {
-            rect,
-            text: words,
-            style,
-            color,
-        } => {
-            let label = Label {
-                text: words,
-                face: face(style),
-                size: style.size,
-                line_height: style.size * style.line,
-                shaping: Shaping::Advanced,
-                align: Align::Left,
-                middle: true,
-                color: color.to_array(),
-                on_row: false,
-            };
-            text.write(out, &label, WinPoint::new(rect.x, rect.center().y));
-        }
-        Item::Icon { rect, name, color } => {
-            if let Some(icon) = icon_named(name) {
-                let size = rect.w.min(rect.h);
-                icon_in(
-                    out,
-                    text.atlas_mut(),
-                    icon,
-                    rectangle(*rect),
-                    size,
-                    color.to_array(),
-                );
-            }
-        }
-        _ => {}
-    }
-}
-
-/// A box's fill, then its border on whole pixels inside it.
-fn draw_box(
-    out: &mut Vec<Quad>,
-    rect: Rect,
-    (fill, border): (Option<Color>, Option<Border>),
-    radius: f32,
-) {
-    let corner = u8::try_from(px(radius).clamp(0, 255)).unwrap_or(u8::MAX);
-    if let Some(fill) = fill {
-        fill_round(out, rect.x, rect.y, rect.w, rect.h, win_color(fill), corner);
-    }
-    if let Some(border) = border {
-        let line = border.width.max(1.0);
-        crate::tab_bar::quads::outline(out, rectangle(rect), win_color(border.color), line);
-    }
-}
-
-/// Cut the quads from `start` on to `rect`: down to its rows, and those
-/// wholly beside it dropped; a solid quad is cut across too.
-fn clip(out: &mut Vec<Quad>, start: usize, rect: Rect) {
-    let (left, right) = (px(rect.x), px(rect.right()));
-    let (top, bottom) = (px(rect.y), px(rect.bottom()));
-    let kept: Vec<Quad> = out
-        .drain(start..)
-        .filter_map(|quad| quad.clipped(top, bottom))
-        .filter(|quad| quad.x < right && quad_right(quad) > left)
-        .filter_map(|quad| cut_across(quad, left, right))
-        .collect();
-    out.extend(kept);
-}
-
-/// The first column right of `quad`.
-const fn quad_right(quad: &Quad) -> i32 {
-    quad.x.saturating_add_unsigned(quad.w)
-}
-
-/// A solid quad cut to the columns `left..right`; others as they are.
-fn cut_across(mut quad: Quad, left: i32, right: i32) -> Option<Quad> {
-    if quad.fill != Fill::Solid {
-        return Some(quad);
-    }
-    let start = quad.x.max(left);
-    let end = quad_right(&quad).min(right);
-    (end > start).then(|| {
-        quad.x = start;
-        quad.w = end.abs_diff(start);
-        quad
-    })
-}
-
-/// Move the quads from `start` on by the layer's offset and fade them by
-/// its opacity. A layer's scale is drawn by the scene's zooms
-/// (`scene::Zoom`), not here.
-fn apply_layer(out: &mut [Quad], start: usize, layer: &zui::paint::Layer) {
-    let (dx, dy) = (px(layer.offset.x), px(layer.offset.y));
-    let opacity = layer.opacity.clamp(0.0, 1.0);
-    for quad in out.iter_mut().skip(start) {
-        quad.x = quad.x.saturating_add(dx);
-        quad.y = quad.y.saturating_add(dy);
-        let faded = px(f32::from(quad.color[3]) * opacity).clamp(0, 255);
-        quad.color[3] = u8::try_from(faded).unwrap_or(u8::MAX);
     }
 }

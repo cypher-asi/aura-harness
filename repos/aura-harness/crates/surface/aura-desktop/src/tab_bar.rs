@@ -13,8 +13,11 @@
 //! is over, an icon box with its corners rounded
 //! (`aura_ui::design::ICON_BUTTON_RADIUS`), a numbered tab square.
 //!
-//! One [`Layout`] places the boxes for both the painter ([`quads`]) and
-//! the pointer, so a click lands on what is drawn.
+//! The bar is a zui component of the app (`repos/zui/docs/design.md`):
+//! this module is its logic, one [`Layout`] placing the boxes for both
+//! the pointer and the view ([`view`]), so a click lands on what is
+//! drawn; [`style`] is its look. [`Bar`] keeps the bar shown and paints
+//! it through `zui_paint`, again only when it changed.
 //!
 //! Between the last numbered tab and `+` is the overview box, a grid of
 //! four squares, which zooms out to a row of every desktop
@@ -24,11 +27,15 @@
 // Label lengths become pixel widths.
 #![allow(clippy::cast_precision_loss)]
 
-pub(crate) mod quads;
+pub mod style;
+mod view;
 
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::{Metrics, Palette};
+use crate::scene::Layers;
+use crate::text::TextSystem;
 use crate::theme;
+use std::cell::RefCell;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Label characters of padding on each side of a label.
@@ -289,12 +296,34 @@ pub(crate) fn fit(label: &str, cells: usize) -> String {
     out
 }
 
+/// What the bar is laid out in: the window's top, as wide as the grid
+/// with its margins.
+fn area(model: &Model) -> zui::Rect {
+    zui::Rect::new(
+        0.0,
+        0.0,
+        2.0 * model.x + model.width,
+        height(&model.metrics),
+    )
+}
+
 /// The bar as it is shown, and what the pointer is over.
 #[derive(Default)]
 pub struct Bar {
     model: Option<Model>,
     layout: Layout,
     hover: Option<Hit>,
+    /// The quads last painted, and what they were painted for
+    painted: RefCell<Option<Painted>>,
+}
+
+/// A painting of the bar.
+struct Painted {
+    model: Model,
+    hover: Option<Hit>,
+    /// The atlas's generation its glyphs are in
+    generation: u64,
+    layers: Layers,
 }
 
 impl Bar {
@@ -315,6 +344,40 @@ impl Bar {
     /// What the pointer was over at the last [`Self::update`].
     pub const fn hover(&self) -> Option<Hit> {
         self.hover
+    }
+
+    /// The bar's quads, from the top of the window, added to `out`.
+    pub fn quads(&self, text: &mut TextSystem, out: &mut Layers) {
+        let Some(model) = &self.model else {
+            return;
+        };
+        let generation = text.atlas().generation();
+        let mut painted = self.painted.borrow_mut();
+        let fresh = painted.as_ref().is_some_and(|painted| {
+            painted.generation == generation
+                && painted.hover == self.hover
+                && painted.model == *model
+        });
+        if !fresh {
+            let look = view::Look {
+                model,
+                layout: &self.layout,
+                hover: self.hover,
+            };
+            let mut layers = Layers::default();
+            let look_of = (&model.palette, &model.metrics);
+            crate::zui_paint::draw(&look.view(), area(model), look_of, text, &mut layers);
+            *painted = Some(Painted {
+                model: model.clone(),
+                hover: self.hover,
+                generation: text.atlas().generation(),
+                layers,
+            });
+        }
+        if let Some(painted) = painted.as_ref() {
+            out.under.extend_from_slice(&painted.layers.under);
+            out.over.extend_from_slice(&painted.layers.over);
+        }
     }
 
     /// See [`Layout::slot`].
@@ -356,3 +419,6 @@ mod border_tests;
 
 #[cfg(test)]
 mod overview_tests;
+
+#[cfg(test)]
+mod golden_tests;
