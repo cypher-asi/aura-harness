@@ -12,9 +12,13 @@
 //! so one whose content changes keeps its width and nothing beside it
 //! moves.
 //!
+//! An icon with words sets them as a row sets its name: the icon's
+//! [`ICON_COLUMNS`], [`ICON_GAP`], then the words, so a front end that
+//! draws the icon across its two cells never has it touch the label.
+//!
 //! ```text
-//!  ⧉ Copy       Small, icon and label
-//!   ⧉ Copy      Large
+//!  ⧉··Copy      Small, icon and label: icon column, gap, label
+//!   ⧉··Copy     Large
 //!  ✕            Small, icon only
 //! ✕·            Square: the icon's two columns, no padding
 //! ```
@@ -35,7 +39,7 @@
 //! cleared ([`clear_button_marks`]) and shows the cells as they are.
 
 use super::icon_view::IconView;
-use crate::design::{self, ButtonSize, IconSize, ICON_COLUMNS};
+use crate::design::{self, ButtonSize, IconSize, ICON_COLUMNS, ICON_GAP};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
 use ratatui::buffer::{Buffer, Cell};
@@ -114,13 +118,19 @@ impl Button {
     }
 
     /// What it shows, without its padding; the icon's private-use
-    /// character when `hosted`.
+    /// character when `hosted`. An icon with words is the icon's
+    /// [`IconSize::Small`] columns, [`ICON_GAP`] blank, then the words,
+    /// as a row sets its icon before its name: a front end that draws
+    /// the icon across its two cells still leaves the gap.
     #[must_use]
     pub fn content_text(&self, hosted: bool) -> String {
         match &self.content {
             ButtonContent::Icon(icon) => icon.glyph(hosted).to_owned(),
             ButtonContent::Label(label) => label.clone(),
-            ButtonContent::IconLabel(icon, label) => format!("{} {label}", icon.glyph(hosted)),
+            ButtonContent::IconLabel(icon, label) => {
+                let icon = IconView::new(*icon, IconSize::Small, Color::Reset).text(hosted);
+                format!("{icon}{:ICON_GAP$}{label}", "")
+            }
             ButtonContent::Mark(mark, None) => (*mark).to_owned(),
             ButtonContent::Mark(mark, Some(label)) => format!("{mark} {label}"),
         }

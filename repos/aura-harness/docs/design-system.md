@@ -22,7 +22,7 @@ which re-exports the rest.
 |---|---|---|
 | `ROW_INSET` | 1 column | The blank a row or heading starts with inside its border, and leaves before the right border after a count, time or button. `components::ROW_INSET` is this token. |
 | `ICON_COLUMNS` | 2 columns | A row's icon column: the aura ring, a two-cell icon, a fold chevron. `animation::AURA_WIDTH` is asserted equal to it. |
-| `ICON_GAP` | 1 column | Between the icon column and the name. |
+| `ICON_GAP` | 1 column | Between the icon column and the name, and between a button's icon and its label: a `Button` with an icon and words (`ButtonContent::IconLabel`) is the icon's `IconSize::Small` columns (`ICON_COLUMNS`), this gap, then the label, as `⧉··Copy`. The desktop draws the icon across its two cells, so the gap is a blank cell it never inks. |
 | `BUTTON_GAP` | 1 column | Between two buttons side by side, past the padding each has: a heading's actions and the copy button after them (`ListHeading::action_columns`), a document's buttons (`Info::buttons`). On the desktop it keeps neighbouring hover fills apart. |
 | `NAME_COLUMN` | 4 | Where every heading label and item name starts. |
 | `HEADING_ROWS` | 1 | A heading is one row, with no blank row after its section's content. |
@@ -101,9 +101,16 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   reaches past its three cells (`shapes::icon::text_button_box`, filled
   by `fill_button`, from `paint/brush/buttons.rs`), so `+N more`
   beside icon buttons lights the same. A caller that colors a button
-  itself keeps the mark with `Button::marked`.
+  itself keeps the mark with `Button::marked`. An icon with words
+  (`ButtonContent::IconLabel`) is set as a row sets its icon and name:
+  the icon's `IconSize::Small` columns (`ICON_COLUMNS`), `ICON_GAP`, then
+  the words, so the icon never touches its label in either front end.
+  The gap is part of the button: its cells, hover fill, mark and click
+  cover icon, gap and label alike. A lone `Mark` with words, such as
+  `← QUEUE`, keeps one space, its mark being one cell of text.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
-  `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
+  `CopyVariant::Labeled` reads `⧉  Copy`, then `✓  Copied`, the icon
+  column and `ICON_GAP` before the label. `IconOnly`
   reads `⧉`, then `✓`. The check is `Icon::Checkmark`, Carbon's
   `checkmark` where the front end draws icons and `✓` in a terminal.
   Both states take the same columns. The app side
@@ -529,6 +536,9 @@ These were open questions, settled here. Change them here first.
   inset after.
 - The two button sizes differ only in padding, 1 and 2 columns. Both are
   one row tall.
+- A button's icon and its label are `ICON_COLUMNS` and `ICON_GAP` apart,
+  as a row's icon and name are: `⧉  Copy`, never `⧉ Copy`, so the
+  desktop's two-cell icon leaves a blank before the label.
 - A copy button keeps its width in both states. The copied state lasts
   2 s and is drawn in the accent.
 - An attachment token in the chat input is one object, drawn in the
@@ -636,8 +646,8 @@ These were open questions, settled here. Change them here first.
   draws the ring itself, lights it in `text_button_box` with
   `fill_button` (`context.rs`), so both match the icon buttons.
 - Code-block and boot-log copy buttons are `components::CODE_COPY`, a
-  labelled small `CopyButton` (`  ⧉ Copy  `, ten columns, the room
-  `✓ Copied` takes). The chat's cached lines hold it at rest; its hover
+  labelled small `CopyButton` (`  ⧉  Copy  `, eleven columns, the room
+  `✓  Copied` takes). The chat's cached lines hold it at rest; its hover
   and copied states are painted over its cells each frame
   (`renderer/chat_panel/copies.rs`), keyed in the copy-button registry
   by the chat line it sits on (`CopyKey::ChatCode`), so a click shows

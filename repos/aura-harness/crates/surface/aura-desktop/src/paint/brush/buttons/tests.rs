@@ -285,3 +285,63 @@ fn a_row_of_mixed_buttons_leaves_the_same_gap_between_every_fill() {
     assert!((gaps[0] - gaps[1]).abs() <= 1, "even: {gaps:?}");
     assert!(fills.iter().all(|fill| fill.h == SIDE), "{fills:?}");
 }
+
+fn labelled_copy(hovered: bool) -> Button {
+    let content = ButtonContent::IconLabel(Icon::Copy, "Copy".into());
+    Button::new(content, ButtonSize::Small).with_hover(hovered)
+}
+
+/// The pixel span of `column`, across.
+fn column_span(column: u16) -> (f32, f32) {
+    let width = Metrics::new(14.0).cell.width;
+    (f32::from(column) * width, f32::from(column + 1) * width)
+}
+
+/// Where `labelled_copy` written from column 2 has its icon and its
+/// label's first letter: after its padding, and the icon column and
+/// `ICON_GAP` past that.
+fn copy_columns() -> (u16, u16) {
+    use aura_ui_terminal::design::{ICON_COLUMNS, ICON_GAP};
+    let icon = 2 + u16::try_from(ButtonSize::Small.padding()).unwrap();
+    (icon, icon + u16::try_from(ICON_COLUMNS + ICON_GAP).unwrap())
+}
+
+#[test]
+fn a_copy_buttons_icon_leaves_a_blank_gap_before_its_label() {
+    let mut text = TextSystem::new();
+    let buffer = row_with(&labelled_copy(false), 2, None);
+    let (icon, label) = copy_columns();
+    assert_eq!(buffer[(icon, 0)].symbol(), Icon::Copy.hosted());
+    assert_eq!(buffer[(label, 0)].symbol(), "C");
+    let (out, _) = paint(&mut text, &buffer, 18.0);
+    let (gap_left, gap_right) = column_span(label - 1);
+    let inks: Vec<&Quad> = (out.under.iter().chain(&out.over))
+        .filter(|q| q.fill == Fill::Mask)
+        .collect();
+    assert!(inks.len() > 1, "the icon and the label are drawn");
+    for ink in inks {
+        let (left, right) = (ink.x as f32, (ink.x + ink.w as i32) as f32);
+        assert!(
+            right <= gap_left + 0.5 || left >= gap_right - 0.5,
+            "{ink:?} inks the gap {gap_left}..{gap_right}"
+        );
+    }
+}
+
+#[test]
+fn a_lit_copy_button_lights_its_icon_the_gap_and_its_label() {
+    let mut text = TextSystem::new();
+    let button = labelled_copy(true);
+    let buffer = row_with(&button, 2, None);
+    let (out, looks) = paint(&mut text, &buffer, 18.0);
+    let [fill] = solids(&out.under)[..] else {
+        panic!("one fill: {:?}", solids(&out.under));
+    };
+    let (icon, label) = copy_columns();
+    assert_eq!(fill.color, looks[usize::from(label - 1)], "the hover fill");
+    assert_eq!(fill.radius, ICON_BUTTON_RADIUS, "rounded: {fill:?}");
+    let last = 2 + u16::try_from(button.width()).unwrap() - 1;
+    assert!(fill.x as f32 <= column_span(icon).0, "{fill:?}");
+    let right = (fill.x + fill.w as i32) as f32;
+    assert!(right >= column_span(last).1, "{fill:?} reaches past `Copy`");
+}

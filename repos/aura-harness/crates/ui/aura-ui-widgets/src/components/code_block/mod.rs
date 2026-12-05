@@ -215,7 +215,7 @@ pub const CODE_COPY: CopyButton = CopyButton::new(CopyVariant::Labeled, ButtonSi
 
 /// What [`CODE_COPY`] writes at rest: the copy icon, [`aura_ui::icon::Icon::hosted`]
 /// when the front end draws icons itself, and `Copy`, centred in the
-/// room `✓ Copied` takes. It takes the same columns either way, and in
+/// room `✓  Copied` takes. It takes the same columns either way, and in
 /// either state.
 #[must_use]
 pub fn copy_button(hosted: bool) -> String {
@@ -224,7 +224,7 @@ pub fn copy_button(hosted: bool) -> String {
 
 /// A `box_width` wide top border: `╭─ Label ───╮`, with the
 /// [`copy_button`] before its right corner when `copyable` and there is
-/// room (`╭─ Label ── ⧉ Copy ─╮`), and plain when even the label does not
+/// room (`╭─ Label ── ⧉  Copy ─╮`), and plain when even the label does not
 /// fit. Returns the columns the button takes, when drawn.
 fn top_border(
     label: &str,

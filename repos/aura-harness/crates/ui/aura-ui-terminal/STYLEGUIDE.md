@@ -9,6 +9,13 @@ The sizes, spacing, motion and shared components (headings, rows, icons,
 buttons, the copy button, tabs, the fold) are in the design system:
 [`docs/design-system.md`](../../../docs/design-system.md).
 
+**Buttons with an icon and a label**: the icon takes its two columns
+(`ICON_COLUMNS`), then one blank (`ICON_GAP`), then the label, as a
+row's icon and name do: `⧉  Copy`, `✓  Copied`, `→  Send Now`. The
+desktop draws the icon across both of its cells, so the gap is the
+blank after them. The gap belongs to the button: it lights and takes
+the click with the icon and the label.
+
 **Folds**: every collapsible opens and closes with one motion,
 `aura_ui::design::FoldMotion`: 150 ms (`FOLD`), cubic ease-out
 (`fold_progress`), the same opening and closing, its chevron turning and
@@ -997,7 +1004,7 @@ What the rows are depends on what the tab shows:
     reads `repos/x`) and a step's header drops its name said twice
     (`▸ build · bash .aura/queue-check.sh build · 21:29:36`), on screen
     only. The `OUTPUT` heading of a merge over the chat carries a
-    labelled copy button (`⧉ Copy`, `✓ Copied`) that copies the output
+    labelled copy button (`⧉  Copy`, `✓  Copied`) that copies the output
     as it came, paths in full.
   - The list's last lines, a blank and `N older merges`, count what the
     session has not sent; the last entry coming on screen asks for the next page. The
