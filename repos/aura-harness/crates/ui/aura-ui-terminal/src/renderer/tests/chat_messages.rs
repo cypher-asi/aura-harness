@@ -335,7 +335,8 @@ fn test_user_message_reads_like_any_other_with_no_frame_or_prompt() {
     let text: String = rows[header + 1].chars().skip(name).take(2).collect();
     assert_eq!(text, "hi", "under the name, no prompt:\n{screen}");
     assert!(!screen.contains("→ hi"), "{screen}");
-    // No frame around it: the only rounded corners are the two avatars'.
-    assert_eq!(screen.matches('╭').count(), 2, "{screen}");
-    assert_eq!(screen.matches("╭──╮").count(), 2, "{screen}");
+    // No frame around it: no rounded corners, and the two avatars are
+    // half blocks, two rows of four each.
+    assert_eq!(screen.matches('╭').count(), 0, "{screen}");
+    assert_eq!(screen.matches("▀▀▀▀").count(), 4, "{screen}");
 }
