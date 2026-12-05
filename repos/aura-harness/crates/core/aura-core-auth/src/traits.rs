@@ -85,6 +85,13 @@ pub trait SubscriptionProvider: Send + Sync {
         None
     }
 
+    /// Whether the provider still takes `tokens`' access token:
+    /// `Some(false)` when it refuses it (revoked or invalid), `None` when
+    /// it can't be asked or didn't say. Best-effort, one cheap request.
+    async fn token_works(&self, _tokens: &OAuthTokens) -> Option<bool> {
+        None
+    }
+
     /// Request credentials for model calls.
     fn credential(&self, tokens: &OAuthTokens) -> InferenceCredential;
 
@@ -137,7 +144,9 @@ pub trait CredentialResolver: Send + Sync {
         self.inference_credential(provider).await
     }
 
-    /// The provider refused `account`'s access token as revoked or
-    /// invalid: refresh it before it is sent again.
-    fn refused(&self, _account: &str) {}
+    /// The provider refused `bearer`, the access token a call of
+    /// `account` was sent with, as revoked or invalid: refresh it before
+    /// it is sent again. A newer token the resolver holds by then is
+    /// not the one refused, and is kept.
+    fn refused(&self, _account: &str, _bearer: &str) {}
 }

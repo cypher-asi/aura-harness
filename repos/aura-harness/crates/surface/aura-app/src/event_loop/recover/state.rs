@@ -152,6 +152,8 @@ fn retry_wait(attempt: u32, quick: u32, quick_wait: u64) -> Option<u64> {
 #[derive(Debug, Default)]
 pub(crate) struct Recovery {
     state: Mutex<State>,
+    /// What the sign-in pauses wait on
+    pub(crate) renewal: super::Renewal,
 }
 
 #[derive(Debug, Default)]
@@ -318,6 +320,11 @@ impl Recovery {
         clear_plan_limits(&mut state, false);
     }
 
+    /// The plan's tokens were renewed: every sign-in pause is cleared.
+    pub(crate) fn credentials_renewed(&self) {
+        clear_sign_ins(&mut self.state());
+    }
+
     /// The user signed in or linked an account, which may have room:
     /// every sign-in pause and plan hold is cleared.
     pub(crate) fn signed_in(&self) {
@@ -414,7 +421,6 @@ impl Recovery {
     }
 
     /// The agents waiting for a sign-in.
-    #[cfg(test)]
     pub(crate) fn waiting_for_sign_in(&self) -> Vec<AgentId> {
         let state = self.state();
         state

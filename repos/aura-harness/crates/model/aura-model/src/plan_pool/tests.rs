@@ -109,6 +109,7 @@ struct Linked {
     accounts: Vec<PlanAccount>,
     /// Accounts that cannot sign a call.
     signed_out: Vec<String>,
+    /// Each refusal: the account and the bearer it was sent with.
     refused: Mutex<Vec<String>>,
 }
 
@@ -136,8 +137,11 @@ impl CredentialResolver for Linked {
         Ok(credential(provider, account))
     }
 
-    fn refused(&self, account: &str) {
-        self.refused.lock().unwrap().push(account.to_string());
+    fn refused(&self, account: &str, bearer: &str) {
+        self.refused
+            .lock()
+            .unwrap()
+            .push(format!("{account} {bearer}"));
     }
 }
 
@@ -318,7 +322,11 @@ async fn a_refused_sign_in_moves_on_and_has_that_token_renewed() {
     let s = setup(&["a", "b"], &[("a", Answer::Refuse(401))]);
     let (answer, notices) = complete(&s.pool, request(None)).await;
     assert_eq!(answer.unwrap(), "from b");
-    assert_eq!(*s.linked.refused.lock().unwrap(), ["a"]);
+    assert_eq!(
+        *s.linked.refused.lock().unwrap(),
+        ["a token-a"],
+        "the token that was sent is the one refused"
+    );
     assert_eq!(notices[0].reason, SwitchReason::SignIn);
     let _ = complete(&s.pool, request(None)).await;
     assert_eq!(s.script.calls(), ["a", "b", "b"], "a cools down");
@@ -354,7 +362,7 @@ async fn every_sign_in_refused_fails_as_the_first_refusal() {
     ));
     assert_eq!(
         *s.linked.refused.lock().unwrap(),
-        ["a"],
+        ["a token-a"],
         "only a 401 asks for a new token"
     );
 }

@@ -37,7 +37,7 @@ pub use credentials::{CredentialStore, StoredSession};
 pub use error::{AuthError, ZosError};
 pub use identity::{Identity, ZosAccount};
 pub use keychain::KeychainSecret;
-pub use manager::{sign_in_notice, AuthManager, AuthSummary, LinkMode, PendingLink};
+pub use manager::{sign_in_notice, AuthManager, AuthSummary, LinkMode, PendingLink, Recheck};
 pub use vault::Vault;
 
 pub use aura_auth_kit::{open_browser, redact_error};

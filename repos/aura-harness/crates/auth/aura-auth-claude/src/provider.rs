@@ -157,6 +157,18 @@ impl ClaudeProvider {
             .await
             .map_err(|e| http::unavailable(NAME, &e))
     }
+
+    /// The account profile `tokens` open; `None` when it can't be reached.
+    async fn profile(&self, tokens: &OAuthTokens) -> Option<reqwest::Response> {
+        http::client()
+            .ok()?
+            .get(&self.profile_url)
+            .bearer_auth(&tokens.access_token)
+            .header("anthropic-beta", OAUTH_BETA)
+            .send()
+            .await
+            .ok()
+    }
 }
 
 fn into_tokens(response: TokenResponse, previous_scope: &str) -> Result<OAuthTokens, AuthError> {
@@ -310,18 +322,24 @@ impl SubscriptionProvider for ClaudeProvider {
     }
 
     async fn plan_tier(&self, tokens: &OAuthTokens) -> Option<String> {
-        let response = http::client()
-            .ok()?
-            .get(&self.profile_url)
-            .bearer_auth(&tokens.access_token)
-            .header("anthropic-beta", OAUTH_BETA)
-            .send()
-            .await
-            .ok()?;
+        let response = self.profile(tokens).await?;
         if !response.status().is_success() {
             return None;
         }
         response.json::<Profile>().await.ok()?.tier()
+    }
+
+    async fn token_works(&self, tokens: &OAuthTokens) -> Option<bool> {
+        let status = self.profile(tokens).await?.status();
+        if status.is_success() {
+            Some(true)
+        } else if status == reqwest::StatusCode::UNAUTHORIZED {
+            Some(false)
+        } else {
+            // A 403 (no profile scope), a 429 or a 5xx says nothing of
+            // the token itself.
+            None
+        }
     }
 
     fn credential(&self, tokens: &OAuthTokens) -> InferenceCredential {

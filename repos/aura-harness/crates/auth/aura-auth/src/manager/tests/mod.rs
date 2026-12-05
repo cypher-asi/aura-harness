@@ -59,6 +59,10 @@ struct FakeSub {
     /// The account (subject, email) the next code exchange signs in to,
     /// instead of `subject-1`.
     next_account: Mutex<Option<(String, String)>>,
+    /// What [`SubscriptionProvider::token_works`] answers
+    works: Mutex<Option<bool>>,
+    /// How many times it was asked
+    checks: AtomicUsize,
 }
 
 fn grant(access: &str, expires_in: i64, issued_ago: i64) -> LinkGrant {
@@ -171,6 +175,11 @@ impl SubscriptionProvider for FakeSub {
 
     async fn plan_tier(&self, _tokens: &OAuthTokens) -> Option<String> {
         self.tier.lock().unwrap().clone()
+    }
+
+    async fn token_works(&self, _tokens: &OAuthTokens) -> Option<bool> {
+        self.checks.fetch_add(1, Ordering::SeqCst);
+        *self.works.lock().unwrap()
     }
 
     fn credential(&self, tokens: &OAuthTokens) -> InferenceCredential {
@@ -332,3 +341,4 @@ mod margins;
 mod openrouter;
 mod refresh;
 mod refresh_across_processes;
+mod refused;
