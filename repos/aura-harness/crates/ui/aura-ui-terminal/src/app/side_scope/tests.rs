@@ -313,6 +313,7 @@ fn app_with_cross_agent_tasks() -> App {
         plan("plan-b", None),
         plan("plan-c", Some("tx")),
     ]));
+    app.task_list.open_every_plan();
     app
 }
 
@@ -371,6 +372,7 @@ fn dropping_the_current_plan_hides_it_and_clamps_the_highlight() {
     let mut current = plan("plan-z", None);
     current.todos = vec![current.todos[0].clone(); 4];
     app.process_command(UiCommand::SetPlan(Some(current)));
+    app.task_list.open_every_plan();
     assert_eq!(rows(&app).len(), 8, "plan-z and its 4 todos, then plan-a");
     app.task_list.select(4);
     assert_eq!(highlighted(&app).as_deref(), Some("#plan-z"));
@@ -386,6 +388,7 @@ fn go_to_task_on_a_todo_whose_task_the_scope_hides_points_at_the_button() {
     let mut app = app();
     app.process_command(UiCommand::SetPlans(vec![plan("plan-a", Some("tb"))]));
     app.show_side_tab(crate::app::SidePanelTab::Tasks);
+    app.task_list.open_every_plan();
     app.task_list.select(2);
     assert_eq!(highlighted(&app).as_deref(), Some("#plan-a"));
 

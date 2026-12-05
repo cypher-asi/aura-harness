@@ -77,7 +77,11 @@ impl Shell {
         if let Some(action) = self.chat_hit(in_grid).and_then(ChatHit::action) {
             self.clear_chat_selection();
             let done = self.tabs.front_mut().tui.chat_action(action);
-            if let (true, ChatAction::ToggleGroup { block }) = (done, action) {
+            // A block that opened or closed folds with the motion: a group
+            // of steps, an inbox message or a plan card.
+            if let (true, ChatAction::ToggleGroup { block } | ChatAction::TogglePlan { block }) =
+                (done, action)
+            {
                 self.painter.chat_mut().fold(block);
             }
             self.dirty = true;

@@ -10,36 +10,29 @@
 //! between rows is scaled the same way, so a scroll moves without a jump
 //! where the App takes its next row.
 //!
-//! The chat keeps a gap ([`Spacing::gap`], as between two blocks) at
-//! each end. The one at the top is part of what scrolls: scrolled to the
-//! top, the first block's top is a gap under the body's top, and
-//! scrolled down the blocks run on to the body's top edge and are cut
-//! there. The one at the bottom is a margin that stays put: the painter
-//! hands [`place`] a [`Scroll::bottom`] a gap over the body's bottom and
-//! cuts the blocks there, so following the end the last block (or the
-//! working line under it) ends on it, and scrolled up nothing is drawn
-//! under it either. The body's edges are the border lines around it,
-//! not its cells' edges (`chat::rims`): the chat runs on into the border
-//! row above to its stroke, or across a row a borderless theme leaves
-//! blank. A conversation shorter than the body sits at its top, its gap
-//! above it and the blank below its end.
+//! The chat keeps a gap ([`Spacing::gap`], as between two blocks) over
+//! its first block, part of what scrolls: scrolled to the top, the first
+//! block's top is a gap under the body's top, and scrolled down the
+//! blocks run on to the body's top edge and are cut there. Its bottom is
+//! full bleed: the blocks run on down to the body's bottom edge and are
+//! cut there, with no margin kept over it. The chat's end has a runway
+//! under it instead, as the grid's does (`aura-ui-terminal/src/app/
+//! runway.rs`): following the end, the last block (or the working line
+//! under it) ends [`Scroll::runway`] over the bottom, then the blocks are
+//! lifted until the user's latest message is no lower than a gap under
+//! the top, so a message just sent heads the view and its reply streams
+//! in below it, the view still, until the reply reaches the runway; from
+//! then on the end stays there, moved on by only what came in. The
+//! body's edges are the border lines around it, not its cells' edges
+//! (`chat::rims`): the chat runs on into the border rows to their
+//! strokes, or across a row a borderless theme leaves blank. A
+//! conversation shorter than the body sits at its top, its gap above it
+//! and the blank below its end.
 //!
 //! Scrolled near the end, the blocks under the anchor may end higher
 //! than following would put the end when they are shorter in pixels than
-//! in rows; the chat then sits as if following, rather than show less
-//! than the end.
-//!
-//! A held view (`HostedChat::held`) is the exception: it stays on its
-//! anchor however its blocks end, so blank rows kept for a message just
-//! sent stay blank. The message just sent itself (`HostedChat::sent`)
-//! heads the body, a gap under its top as a jump puts a block, and its
-//! reply streams in below it, the blank under the end left blank, until
-//! the reply runs into the margin over the bottom in pixels; from
-//! then on the chat follows the end, moved on by only what ran over.
-//! That switch is made here rather than where the grid makes it, as
-//! the blocks are taller or shorter in pixels than in rows, so the
-//! message never drops back down nor jumps
-//! (`aura-ui-terminal/src/app/sent_top.rs`).
+//! in rows; the chat then sits as if following, rather than show more
+//! blank than the end does.
 //!
 //! While a drawer under the chat opens or closes, the chat is drawn
 //! higher or lower than it is placed (`chat::paint::ride`), so more of it
@@ -48,7 +41,7 @@
 //! block placed without them.
 
 use super::look::Spacing;
-use aura_ui_terminal::view::chat::{ChatAnchor, ChatBlock, HostedChat};
+use aura_ui_terminal::view::chat::{BlockRole, ChatAnchor, ChatBlock, HostedChat};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -57,10 +50,12 @@ mod tests;
 /// Where the chat is scrolled to this frame, for placing its blocks.
 #[derive(Debug, Clone, Copy)]
 pub struct Scroll {
-    /// The body's top and the bottom blocks may reach, in pixels: a gap
-    /// over the body's bottom, the margin kept blank under them
+    /// The body's top and bottom, in pixels: blocks are cut at each
     pub top: f32,
     pub bottom: f32,
+    /// Pixels over the bottom the chat's end keeps blank following its
+    /// end, the working line under the last block included
+    pub runway: f32,
     /// Pixels of a grid row the chat is drawn higher than its rows say,
     /// the glide's slide
     pub slide: f32,
@@ -82,10 +77,6 @@ pub fn place(
     height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> Placed {
     let blocks = &view.doc.blocks;
-    let sent = view.sent;
-    if let Some(placed) = sent.and_then(|sent| under_sent(blocks, space, scroll, sent, height_of)) {
-        return placed;
-    }
     let anchor = view.anchor.filter(|_| !view.following).and_then(|anchor| {
         let first = blocks.iter().position(|b| b.id == anchor.block)?;
         Some((first, anchor))
@@ -98,7 +89,7 @@ pub fn place(
     if !over.is_empty() {
         placed.splice(0..0, over);
     }
-    if end >= scroll.bottom || view.held {
+    if end >= scroll.bottom {
         return placed;
     }
     // The blocks ran out on screen: the end blocks are measured already.
@@ -108,38 +99,6 @@ pub fn place(
     } else {
         following
     }
-}
-
-/// The blocks from the message just sent `sent` down, it a gap under
-/// the top, when they end over the bottom (the margin under it); `None`
-/// once they run past it, when the chat follows its end, or when the
-/// message isn't shown.
-fn under_sent(
-    blocks: &[Arc<ChatBlock>],
-    space: Spacing,
-    scroll: Scroll,
-    sent: u64,
-    height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
-) -> Option<Placed> {
-    let first = blocks.iter().position(|b| b.id == sent)?;
-    let anchor = ChatAnchor {
-        block: sent,
-        rows: 0,
-        of: 1,
-    };
-    // The view stands still on the message: the grid's glide is not
-    // this view's.
-    let still = Scroll {
-        slide: 0.0,
-        ..scroll
-    };
-    let (mut placed, end) = from_anchor(blocks, space, still, (first, anchor), height_of);
-    if end > scroll.bottom {
-        return None;
-    }
-    let over = over_anchor(blocks, space, still, (first, placed.first()), height_of);
-    placed.splice(0..0, over);
-    Some(placed)
 }
 
 /// The blocks from the anchor down, and where the last of them ends;
@@ -198,10 +157,10 @@ fn over_anchor(
     over
 }
 
-/// The blocks as the chat follows its end, and where the end is: the
-/// last block ends on the bottom, the margin under it, unless the whole
-/// conversation is shorter than the body, when it starts a gap under the
-/// top instead.
+/// The blocks as the chat follows its end, and where the last of them
+/// ends: the runway over the bottom, lifted as far as puts the user's
+/// latest message, or the first block of a conversation shorter than the
+/// body, a gap under the top.
 fn follow(
     blocks: &[Arc<ChatBlock>],
     space: Spacing,
@@ -209,18 +168,33 @@ fn follow(
     height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> (Placed, f32) {
     let reach = scroll.top - scroll.above.max(0.0);
-    let end = scroll.bottom;
-    let mut placed = from_end(blocks, space, reach, end, height_of);
-    let short = placed.len() == blocks.len();
-    let lift = match placed.first() {
-        Some((_, first)) if short => (first - scroll.top - space.gap).max(0.0),
-        Some(_) => 0.0,
-        None => return (placed, scroll.top),
-    };
-    for (_, top) in &mut placed {
-        *top -= lift;
+    let end = scroll.bottom - scroll.runway;
+    let placed = from_end(blocks, space, reach, end, height_of);
+    let lift = lift_of(blocks, &placed, scroll.top + space.gap);
+    if lift <= 0.0 {
+        let end = if placed.is_empty() { scroll.top } else { end };
+        return (placed, end);
     }
-    (placed, end - lift)
+    let end = end - lift;
+    (from_end(blocks, space, reach, end, height_of), end)
+}
+
+/// How far up the blocks `placed` from the end go so that the user's
+/// latest message, or the first block when every block is placed, is no
+/// lower than `head`; 0 when it is not lower already.
+fn lift_of(blocks: &[Arc<ChatBlock>], placed: &[(u64, f32)], head: f32) -> f32 {
+    let latest = blocks
+        .iter()
+        .rev()
+        .find(|block| block.role == BlockRole::User);
+    let user = latest.and_then(|block| placed.iter().find(|(id, _)| *id == block.id));
+    let first = placed.first().filter(|_| placed.len() == blocks.len());
+    let lowest = [user, first]
+        .into_iter()
+        .flatten()
+        .map(|(_, top)| *top)
+        .fold(head, f32::max);
+    lowest - head
 }
 
 /// The blocks up from the end, the last one ending on `end`, as far up

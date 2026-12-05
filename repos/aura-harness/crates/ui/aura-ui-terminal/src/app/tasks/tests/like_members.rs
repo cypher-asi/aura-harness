@@ -36,10 +36,11 @@ fn tasks_list_newest_first_and_the_highlight_keeps_its_task() {
 
 #[test]
 fn every_short_task_and_todo_takes_two_screen_rows_and_headings_one() {
-    let list = list_of(
+    let mut list = list_of(
         vec![plan("auth", &[Todo, Done])],
         vec![part("t1", "lead", TaskState::Running)],
     );
+    list.open_every_plan();
     for (i, row) in list.rows().iter().enumerate() {
         let expected = match row {
             TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => 1,
@@ -66,6 +67,7 @@ fn a_long_title_wraps_over_more_rows_and_each_of_them_is_its_item() {
     long.todos[0].content =
         "Wire the login handler into the session middleware and the logout route".into();
     let mut list = list_of(vec![long], vec![part("t1", "lead", TaskState::Running)]);
+    list.open_every_plan();
     let item = list
         .rows()
         .iter()

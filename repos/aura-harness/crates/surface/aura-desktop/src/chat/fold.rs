@@ -1,8 +1,9 @@
-//! A group of steps opening or closing in the native chat, as the grid's
-//! lists do (`paint/fold.rs`, decision 23 of `docs/desktop-native-chat.md`).
+//! A block opening or closing in the native chat: a group of steps, an
+//! inbox message or a plan card, as the grid's lists do (`paint/fold.rs`,
+//! decision 23 of `docs/desktop-native-chat.md`).
 //!
-//! A click on a group's row asks the App to open or close it, and the
-//! App draws the group's rows anew at their other length in the next
+//! A click on a block's row or chevron asks the App to open or close it,
+//! and the App draws the block anew at its other length in the next
 //! frame. Instead of switching at once, the block grows or shrinks to its
 //! new height with the one fold motion ([`FoldMotion`]), as the grid's
 //! chevrons do, and the blocks around it move with it:
@@ -11,16 +12,20 @@
 //! - closing, the rows going are kept as they were painted before the
 //!   click and cut to the gap as it closes under the rows that stay;
 //! - the fold arrow turns from `▸` to `▾` or back (or between Carbon's
-//!   fold icons), drawn through the grid's brush like the rest of the
-//!   rows.
+//!   fold icons): in a row of cells through the grid's brush like the
+//!   rest of the rows, and beside prose through the same turning chevron
+//!   (`chat/chevron.rs`).
 //!
 //! Nothing is laid out again for a fold: the block before the click is
 //! the one the painter kept, and the block after it is painted once, as
 //! any block whose revision moved. Folds made with keys switch at once.
 //! The pointer, meanwhile, reaches what the frame drew: the rows going
 //! while they are still in the gap, and nothing where the block is cut.
+//! A fold started again while one of the same block is under way goes on
+//! from the height and the turn it had reached.
 
 use super::block::{Painted, Pen};
+use super::chevron::FoldChevron;
 use super::hits::{hit_in, ChatHit, Spot};
 use crate::geom::Point;
 use crate::scene::{Layers, Quad};
@@ -37,15 +42,27 @@ use std::time::Instant;
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Arrow {
     /// The element whose first row it is on: the block's rows, after its
-    /// header when it opens a group
+    /// header when it opens a group; or the element that painted it
     element: usize,
-    /// Its cell from the row's left
-    column: u16,
-    style: Style,
     /// It points down: the group is open
     down: bool,
-    /// Sketched (`▸`, `▾`) or Carbon's fold icons
-    face: ChevronFace,
+    place: Place,
+}
+
+/// Where a fold arrow is drawn, and how.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Place {
+    /// In a row of cells, drawn through the grid's brush
+    Cells {
+        /// Its cell from the row's left
+        column: u16,
+        style: Style,
+        /// Sketched (`▸`, `▾`) or Carbon's fold icons
+        face: ChevronFace,
+    },
+    /// In pixels beside prose (an inbox message, a plan card), where the
+    /// block as painted says ([`Painted::chevron`])
+    Drawn,
 }
 
 /// A block opening or closing.
@@ -185,31 +202,89 @@ impl Folds {
         let Some(fold) = self.current(id, now) else {
             return false;
         };
-        let (cell_w, cell_h) = (pen.space.cell_w, pen.space.cell_h);
-        let row_top = |arrow: Arrow| painted.starts.get(arrow.element).map_or(0.0, |s| s.y);
-        let skip = (fold.arrow).map(|arrow| {
-            // Carbon's icons are drawn across two cells.
-            let cells = if arrow.face == ChevronFace::Carbon {
-                2.0
-            } else {
-                1.0
-            };
-            let (x, y) = (pen.left + f32::from(arrow.column) * cell_w, row_top(arrow));
-            [x, y, x + cell_w * cells, y + cell_h]
-        });
+        let degrees = fold.degrees(now);
+        let arrow = fold
+            .arrow
+            .and_then(|arrow| ArrowAt::of(arrow, painted, pen));
         let shown = Shown {
             now: (&painted.layers, painted.height),
             before: &fold.before.layers,
             height: fold.height(painted.height, now),
-            skip,
+            skip: arrow.map(ArrowAt::skip),
         };
         #[allow(clippy::cast_possible_truncation)]
         shown.draw(top.round() as i32, out);
-        if let Some(arrow) = fold.arrow {
-            let row = [chevron_row(arrow, fold.degrees(now))];
-            pen.mono(&row, top + row_top(arrow), out);
+        match arrow {
+            Some(ArrowAt::Cells { cell, row_top, .. }) => {
+                let row = [chevron_row(cell, degrees)];
+                pen.mono(&row, top + row_top, out);
+            }
+            Some(ArrowAt::Drawn { chevron, .. }) => {
+                pen.fold_chevron(chevron, (top.round(), degrees), &mut out.over);
+            }
+            None => {}
         }
         true
+    }
+}
+
+/// A folding block's arrow, placed in the block as painted now.
+#[derive(Debug, Clone, Copy)]
+enum ArrowAt {
+    /// In a row of cells whose top is `row_top`, in `cell`'s column and
+    /// style, of its face; `skip` its cells
+    Cells {
+        cell: (u16, Style, ChevronFace),
+        row_top: f32,
+        skip: [f32; 4],
+    },
+    /// Drawn in pixels at `chevron`; `skip` its cells
+    Drawn {
+        chevron: FoldChevron,
+        skip: [f32; 4],
+    },
+}
+
+impl ArrowAt {
+    /// Where `arrow` is in the block painted as `painted` with `pen`;
+    /// `None` for a drawn arrow the block did not paint.
+    fn of(arrow: Arrow, painted: &Painted, pen: &Pen<'_>) -> Option<Self> {
+        let (cell_w, cell_h) = (pen.space.cell_w, pen.space.cell_h);
+        match arrow.place {
+            Place::Cells {
+                column,
+                style,
+                face,
+            } => {
+                let row_top = painted.starts.get(arrow.element).map_or(0.0, |s| s.y);
+                // Carbon's icons are drawn across two cells.
+                let cells = if face == ChevronFace::Carbon {
+                    2.0
+                } else {
+                    1.0
+                };
+                let x = pen.left + f32::from(column) * cell_w;
+                let skip = [x, row_top, x + cell_w * cells, row_top + cell_h];
+                Some(Self::Cells {
+                    cell: (column, style, face),
+                    row_top,
+                    skip,
+                })
+            }
+            Place::Drawn => {
+                let chevron = painted.chevron?;
+                let skip = chevron.cells(pen.space, 0.0);
+                Some(Self::Drawn { chevron, skip })
+            }
+        }
+    }
+
+    /// The cells, from the block's top, whose quads are left out for the
+    /// arrow drawn turning.
+    const fn skip(self) -> [f32; 4] {
+        match self {
+            Self::Cells { skip, .. } | Self::Drawn { skip, .. } => skip,
+        }
     }
 }
 
@@ -254,18 +329,33 @@ fn centred_in(quad: &Quad, [x0, y0, x1, y1]: [f32; 4]) -> bool {
     (x0..x1).contains(&x) && (y0..y1).contains(&y)
 }
 
-/// The fold arrow on the first row of `block`'s steps, if it has one.
+/// The fold arrow of `block`, if it has one: on the first row of its
+/// steps, or the chevron of the inbox message or plan card it is.
 fn arrow_of(block: &ChatBlock) -> Option<Arrow> {
-    let (element, lines) = block
+    block
         .elements
         .iter()
         .enumerate()
-        .find_map(|(at, element)| {
-            let Element::Mono(lines) = element else {
-                return None;
-            };
-            Some((at, lines))
-        })?;
+        .find_map(|(element, kind)| match kind {
+            Element::Mono(lines) => Some(cells_arrow(element, lines)),
+            Element::Inbox { open, .. } => Some(Some(drawn(element, *open))),
+            Element::PlanCard(card) => Some(Some(drawn(element, card.open))),
+            _ => None,
+        })?
+}
+
+/// A chevron element `element` draws in pixels, pointing down when `down`.
+const fn drawn(element: usize, down: bool) -> Arrow {
+    Arrow {
+        element,
+        down,
+        place: Place::Drawn,
+    }
+}
+
+/// The fold arrow on the first of `lines`, rows in cells that are element
+/// `element`, if it has one.
+fn cells_arrow(element: usize, lines: &[Line<'static>]) -> Option<Arrow> {
     let line = lines.first()?;
     let width = u16::try_from(line.width()).unwrap_or(u16::MAX).max(1);
     let mut row = Buffer::empty(Rect::new(0, 0, width, 1));
@@ -274,22 +364,22 @@ fn arrow_of(block: &ChatBlock) -> Option<Arrow> {
         let (down, face) = shapes::fold_arrow(cell.symbol())?;
         Some(Arrow {
             element,
-            column,
-            style: cell.style(),
             down,
-            face,
+            place: Place::Cells {
+                column,
+                style: cell.style(),
+                face,
+            },
         })
     })
 }
 
-/// A row with only `arrow`, turned `degrees` from pointing right.
-fn chevron_row(arrow: Arrow, degrees: f32) -> Line<'static> {
+/// A row with only a chevron in cells, in column `column` and `style`,
+/// of `face`, turned `degrees` from pointing right.
+fn chevron_row((column, style, face): (u16, Style, ChevronFace), degrees: f32) -> Line<'static> {
     Line::from(vec![
-        Span::raw(" ".repeat(usize::from(arrow.column))),
-        Span::styled(
-            shapes::chevron_in(arrow.face, degrees).to_string(),
-            arrow.style,
-        ),
+        Span::raw(" ".repeat(usize::from(column))),
+        Span::styled(shapes::chevron_in(face, degrees).to_string(), style),
     ])
 }
 

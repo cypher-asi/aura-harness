@@ -18,7 +18,8 @@ fn building() -> (PlanView, Vec<TaskView>) {
 #[test]
 fn the_build_adds_no_items_and_its_tasks_go_under_the_todos_they_do() {
     let (auth, tasks) = building();
-    let list = list_of(vec![auth], tasks);
+    let mut list = list_of(vec![auth], tasks);
+    list.open_every_plan();
     assert_eq!(
         shape(&list),
         ["=Earlier", "-auth", "#-auth 0", "  @p1", "#auth 1", "@p2"]
@@ -33,14 +34,14 @@ fn a_build_whose_plan_is_not_listed_lists_its_items_under_no_plan() {
     let list = list_of(vec![plan("other", &[Todo])], tasks);
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-other", "#other 0", "-No Plan", "own 0", "@p1", "@p2"]
+        ["=Earlier", "+other", "-No Plan", "own 0", "@p1", "@p2"]
     );
     assert!(!list.is_hidden_build("build"));
 }
 
 #[test]
-fn plans_with_open_work_start_open_and_done_ones_folded() {
-    let list = list_of(
+fn every_plan_starts_folded_new_ones_too() {
+    let mut list = list_of(
         vec![
             plan("todos", &[Todo]),
             plan("task", &[Done]),
@@ -48,22 +49,53 @@ fn plans_with_open_work_start_open_and_done_ones_folded() {
         ],
         vec![TaskView {
             plan: Some(path("task")),
-            ..request("r", "lead", Vec::new())
+            ..request("r", "lead", vec![item("x", Todo, None)])
         }],
     );
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-todos", "#todos 0", "-task", "#task 0", "+done"]
+        ["=Earlier", "+todos", "+task", "+done"],
+        "todos left, an open task or none: each plan is a folded header"
+    );
+
+    list.set_current_plan(Some(&plan("b", &[Todo])));
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "+b", "+todos", "+task", "+done"],
+        "the plan being worked on comes first, folded"
+    );
+    list.upsert_plan(plan("late", &[Doing]));
+    assert!(
+        shape(&list).contains(&"+late".to_string()),
+        "a plan arriving later starts folded: {:?}",
+        shape(&list)
     );
 }
 
 #[test]
-fn the_current_plan_comes_first_and_starts_open_even_when_done() {
-    let mut list = list_of(vec![plan("a", &[Todo]), plan("b", &[Done])], Vec::new());
-    list.set_current_plan(Some(&plan("b", &[Done])));
-    assert_eq!(shape(&list), ["=Earlier", "-b", "#b 0", "-a", "#a 0"]);
-    list.set_current_plan(Some(&plan("c", &[Todo])));
-    assert_eq!(list.plans()[0].path, path("c"), "a new plan goes on top");
+fn a_plan_the_user_opens_or_folds_stays_so_across_updates() {
+    let mut list = list_of(vec![plan("a", &[Todo]), plan("b", &[Todo])], Vec::new());
+    assert_eq!(shape(&list), ["=Earlier", "+a", "+b"]);
+    list.select(1);
+    list.toggle_selected();
+    assert_eq!(shape(&list), ["=Earlier", "-a", "#a 0", "+b"]);
+
+    list.set_plans(vec![plan("a", &[Todo, Done]), plan("b", &[Todo])]);
+    list.upsert(request("r", "lead", vec![item("x", Todo, None)]));
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "-a", "#a 0", "#a 1", "+b", "-No Plan", "x"],
+        "the plan the user opened stays open"
+    );
+
+    list.select(1);
+    list.toggle_selected();
+    list.set_plans(vec![plan("a", &[Done, Done]), plan("b", &[Todo])]);
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "+a", "+b", "-No Plan", "x"],
+        "the plan the user folded stays folded"
+    );
 }
 
 #[test]
@@ -106,6 +138,7 @@ fn go_to_task_selects_the_task_doing_a_todo_or_item_or_says_why_not() {
         vec![item("x", Todo, Some("p3")), item("y", Todo, None)],
     ));
     let mut app = app_on_tasks(vec![auth], tasks);
+    app.task_list.open_every_plan();
     assert_eq!(
         shape(app.task_list()),
         [

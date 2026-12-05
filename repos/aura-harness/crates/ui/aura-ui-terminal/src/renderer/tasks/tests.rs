@@ -263,6 +263,7 @@ fn two_rounds() -> App {
             )],
         ),
     ]));
+    app.task_list.open_every_plan();
     app
 }
 
