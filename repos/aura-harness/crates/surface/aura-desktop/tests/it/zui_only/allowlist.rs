@@ -138,6 +138,10 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-terminal/src/renderer/todo_drawer/mod.rs",
         7,
     ),
+    (
+        "crates/ui/aura-ui-terminal/src/renderer/todo_drawer/rows/fit.rs",
+        7,
+    ),
     ("crates/ui/aura-ui-terminal/src/renderer/workflow.rs", 6),
     (
         "crates/ui/aura-ui-terminal/src/renderer/workflow_canvas.rs",
