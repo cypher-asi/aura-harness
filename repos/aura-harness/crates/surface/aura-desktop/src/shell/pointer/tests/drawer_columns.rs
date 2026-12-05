@@ -108,6 +108,7 @@ fn todos() -> Stage {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: (state == TodoState::Completed).then(|| TodoProof::Reported {
             pushed: Some(Vec::new()),
         }),
