@@ -1,9 +1,38 @@
-//! Box drawing, block elements and octants: rectangles, drawn as solid quads.
+//! Box drawing, block elements, octants and popup edges: rectangles,
+//! drawn as solid quads.
 
 use super::{center, light, rect};
 use crate::geom::Rectangle;
 use crate::scene::Quad;
+use aura_ui::popup::{PopupEdge, BORDER_WIDTH};
 use ratatui::symbols::pixel::OCTANTS;
+
+/// A popup card's edge in `cell`: a bar [`BORDER_WIDTH`] light lines
+/// thick flush with each outer side its border runs along, square at the
+/// corners. The card's fill runs up to it, so the card reads as one
+/// border on its outside with nothing inside.
+pub(super) fn popup_edge(out: &mut Vec<Quad>, edge: PopupEdge, cell: Rectangle, color: [u8; 4]) {
+    let t = BORDER_WIDTH * light(cell);
+    let Rectangle {
+        x,
+        y,
+        width: w,
+        height: h,
+    } = cell;
+    let sides = edge.sides();
+    if sides.top {
+        rect(out, x, y, x + w, y + t, color);
+    }
+    if sides.bottom {
+        rect(out, x, y + h - t, x + w, y + h, color);
+    }
+    if sides.left {
+        rect(out, x, y, x + t, y + h, color);
+    }
+    if sides.right {
+        rect(out, x + w - t, y, x + w, y + h, color);
+    }
+}
 
 /// Weights of the four arms (up, right, down, left): 0 none, 1 light, 2 heavy.
 pub(super) fn box_edges(c: char) -> Option<[u8; 4]> {
