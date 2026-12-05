@@ -686,7 +686,12 @@ run instead. What an action said shows once as a notice.
 
 Below its header bar every panel draws its tab in the same body
 (`chrome::Body`): the tab's rows, padded as above, and a scrollbar on
-the right border when they overflow. No body spells out its keys or
+the right border when they overflow. That scrollbar drags in every
+panel as it does in the chat (`app::scrollbar`): a press on its thumb,
+or on the blank column every row leaves beside it, takes hold of it
+rather than the row under it, and dragging scrolls the tab by its own
+rows, a day heading or a merge on QUEUE, the wheel's way, so no
+highlight moves. No body spells out its keys or
 what a click does; its text names things and gives their state.
 What the rows are depends on what the tab shows:
 
@@ -1075,21 +1080,27 @@ under a fold arrow, then the timeline, newest first.
   column's first cell; prose, list markers and a code box's
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
-- **Flush ends**: no blank band at either end. Scrolled to the top,
-  the first message's first row is the body's first; scrolled to the
-  end, the last line (or the working line under it) is the body's last,
-  right on the input. No blank rows are added after the end, so there
-  is nothing past it to scroll into, except under a message just sent
-  (below). A conversation shorter than the body starts at its top, the
-  blank below its end. The terminal pane's output runs down to its
-  prompt.
+- **Edge gaps**: a gap at each end, the same blank row that parts two
+  messages, as part of what scrolls and not a margin around it.
+  Scrolled to the top, a blank row heads the body and the first
+  message starts on its second row; scrolled to the end, the last line
+  (or the working line under it) is a row over the body's last, a
+  blank row on the input or the to-do drawer. Scrolled partway, text
+  runs right up to the header's edge and down to the input's, and is
+  cut there. `↓ N lines below` leaves the blank row at the end out of
+  its count. A conversation shorter than the body starts a gap under
+  its top, the blank below its end. The TERMINAL tab keeps no gap: its
+  output runs flush from its top down to its prompt, as a shell's.
 - **Sending**: sending a message brings it to the top of the chat, even
-  when it was scrolled up: its frame on the body's first row after the
-  gap above it, as a HISTORY jump puts a message. The reply streams in
-  below it with the view still, and runs on past the bottom without the
-  chat following it (`↓ N lines below` counts what is under the view).
-  A chat too short for the message to reach the top keeps the blank
-  rows that takes under its end, no more. A message waiting for a busy
+  when it was scrolled up: its frame on the body's second row, under
+  the top's gap, where the first message sits scrolled to the top and
+  a HISTORY jump puts a message. The reply streams in below it into
+  the blank held open under it, with the view still. Once the reply and
+  the gap under it run past the bottom, the chat follows its end as it
+  always does, the gap under the last line: the view moves on by only
+  the rows that ran over, so nothing jumps. A chat too short for the
+  message to reach the top keeps the blank rows that takes under its
+  end, no more. A message waiting for a busy
   agent, or routed to channel members, comes to the top once it shows.
   A scroll, End, a jump or another chat lets it go; from then on the
   blank rows only shrink, those below the view at once and those on
@@ -1196,6 +1207,20 @@ under a fold arrow, then the timeline, newest first.
   identifiers as secondary terminal text (see **Identifiers**); each
   line of text is a paragraph, a blank row above it even where the reply
   put no empty line before it
+- **Inbox messages**: a message another agent sent (a reply, an
+  assignment or a message) is one headline under its sender's header:
+  the fold chevron in the icon gray, the sender's code as secondary
+  terminal text, the verb and colon `muted` (`replied`, `assigned`,
+  `wrote`) and the subject in `text`, wrapped under its first word and
+  never cut short. A click opens it: the chevron turns down and the
+  body follows as a reply reads, without the lines written for the
+  model (**Inbox row** in `docs/design-system.md`)
+
+```text
+▸ ENG19 replied: Check the Vercel deploy after the website moved to
+  apps/web and the old Next config was dropped
+```
+
 - **Identifiers**: inline code, agent codes and names, file paths,
   branch names, commit hashes (short and full), queue ids (`q1061`) and
   PR numbers (`#424`) in flowing text are secondary terminal text
@@ -1741,10 +1766,14 @@ group's avatar sits in the gutter left of the column, the author's
 rule trace in a rounded `faint` border two prose lines on a side,
 beside its header; a code box spans the column with its text and
 copy button two cells in; a step's row is painted from the column's
-first cell, as the grid's. It keeps the **Flush ends** rule above in
-pixels: scrolled to the top its first block's top is the body's top, and
-on the end its last block ends on the body's bottom (the working line a
-gap under it), while a reply streams and after the window is resized.
+first cell, as the grid's. It keeps the **Edge gaps** rule above in
+pixels, a gap a cell tall: scrolled to the top its first block's top is
+a gap under the body's top, and on the end its last block (the working
+line a gap under it) ends a gap over the body's bottom, while a reply
+streams and after the window is resized. A message just sent heads the
+body, a gap under its top, until its reply runs past the bottom in
+pixels; the desktop makes that switch itself (`HostedChat::sent`), as
+its blocks are taller or shorter than their rows.
 
 A side panel's list can be handed to the window as what it shows rather
 than as cells: the tab builds a `view::ListView` of the rows on screen

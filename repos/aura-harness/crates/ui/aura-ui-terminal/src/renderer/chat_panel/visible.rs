@@ -51,7 +51,7 @@ impl VisibleRows {
     }
 
     /// Keep the rows of `cache`'s blocks that fall on screen, `gap` blank
-    /// rows between two, lighting up the activity header the pointer is on.
+    /// rows above each, lighting up the activity header the pointer is on.
     pub(super) fn push_blocks(
         &mut self,
         cache: &ChatLineCache,
@@ -59,14 +59,12 @@ impl VisibleRows {
         hovered: Option<ToggleTarget>,
         theme: &Theme,
     ) {
-        for (i, block) in cache.blocks().enumerate() {
+        for block in cache.blocks() {
             if self.lines.len() >= self.rows {
                 break;
             }
-            if i > 0 {
-                for _ in 0..gap {
-                    self.push(Line::default());
-                }
+            for _ in 0..gap {
+                self.push(Line::default());
             }
             // A block above the screen only moves the ones below it down.
             if self.line_index + block.lines.len() <= self.start {
@@ -118,7 +116,7 @@ impl VisibleRows {
         (tail_gap, tail_toggle, hovered_activity): (usize, Option<ToggleRow>, Option<ToggleTarget>),
         theme: &Theme,
     ) {
-        if tail_gap > 0 {
+        for _ in 0..tail_gap {
             self.push(Line::default());
         }
         for (row, line) in tail.lines.iter().enumerate() {

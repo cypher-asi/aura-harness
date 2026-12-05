@@ -36,6 +36,15 @@ async fn spawn_is_recorded_as_a_run_linked_to_its_parent() {
         .unwrap();
 
     let child = result.child_agent_id.unwrap();
+    // The spawn's run stays open after its turn, and its steps reach the
+    // database on the recorder's writer thread: flush, as readers of an
+    // open run do, before reading the database copy.
+    fixture
+        .hub
+        .traces
+        .recorder(child)
+        .expect("the spawn's run is still open")
+        .flush();
     let trace = aura_agent_trace::db::latest_of(&fixture.trace_store, &child.to_hex())
         .unwrap()
         .expect("the spawn's run is in the database");

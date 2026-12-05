@@ -69,7 +69,9 @@ fn test_smooth_scrolling_draws_the_chat_row_below_the_body() {
     assert_eq!(app.chat_scroll(), None, "only when the front end asks");
 
     app.set_smooth_scroll(true);
-    let up = 21;
+    // An odd row from the end, the gap under it counted: a line, not
+    // the blank between two.
+    let up = 22;
     app.scroll_chat_rows(isize::try_from(up).unwrap());
     render_buffer(&mut app, 120);
     let view = app.chat_scroll().expect("the chat is drawn");

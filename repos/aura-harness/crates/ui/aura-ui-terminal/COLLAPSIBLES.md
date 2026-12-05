@@ -70,6 +70,7 @@ draws it with the same code.
 | Chat column | Queued messages panel: fold, `+N more`, `Show less` | `renderer/queue_panel/`, `renderer/list_drawer/` | Recorded, drawer | Yes | Yes |
 | Chat column | The chat's lists (finished to-dos, queued, active) | `renderer/chat_panel/` | Chevron | Yes | Yes |
 | Chat column | Steps, tool calls, thinking, `… more lines`, turn records (grid chat) | `renderer/chat_lines/group.rs` | Chevron | Yes | Yes |
+| Chat column | Messages from other agents' inboxes | `renderer/chat_lines/inbox.rs`; desktop `chat/inbox/` | Chevron in the grid; native chat block on the desktop | Yes | Rows and headline yes, motion desktop |
 | Chat column | Step groups, tool calls, thinking and boot consoles (desktop native chat) | `surface/aura-desktop/src/chat/fold.rs` | Native chat block | Yes | Rows yes, motion desktop |
 | Chat column | LOG's run, turn and step panels | `renderer/run_log/` | Chevron | Yes, untested | Yes |
 | Chat column | GRAPH's run tree | `renderer/graph.rs` | Keyboard only: switches at once | No | Yes |

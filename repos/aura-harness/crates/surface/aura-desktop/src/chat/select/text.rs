@@ -6,8 +6,9 @@
 //! them: a list item's mark is part 0 and its words part 1; a code
 //! block's lines are parts 1 and on (its language, part 0, is not
 //! selected); a table's rows and the rows of steps, diffs and shell runs
-//! are parts 0 and on; every other element has one text, part 0. Rules
-//! and blank lines are an empty part, so copying keeps their line.
+//! are parts 0 and on; every other element (an inbox message's headline
+//! among them) has one text, part 0. Rules and blank lines are an empty
+//! part, so copying keeps their line.
 
 use super::super::block::{list_mark, ERROR_MARK, NOTICE_MARK};
 use super::super::code::table_rows;
@@ -44,6 +45,7 @@ pub fn parts(block: &ChatBlock) -> Vec<Part> {
                     .for_each(|(at, text, join)| push(at, text, join));
             }
             Element::Paragraph(spans)
+            | Element::Inbox { spans, .. }
             | Element::Heading { spans, .. }
             | Element::Quote { spans, .. } => push(0, joined(spans), ""),
             Element::List {
@@ -61,11 +63,8 @@ pub fn parts(block: &ChatBlock) -> Vec<Part> {
                     push(row + 1, joined(line), "\n");
                 }
             }
-            Element::Table(table) => {
-                for (row, text) in table_rows(table).into_iter().enumerate() {
-                    push(row, text, "\n");
-                }
-            }
+            Element::Table(table) => (table_rows(table).into_iter().enumerate())
+                .for_each(|(row, text)| push(row, text, "\n")),
             Element::Attachments(_) | Element::PlanCard(_) => {}
             Element::Notice(spans) => push(0, format!("{NOTICE_MARK}{}", joined(spans)), ""),
             Element::Error(spans) => push(0, format!("{ERROR_MARK}{}", joined(spans)), ""),

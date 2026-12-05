@@ -196,11 +196,7 @@ impl Cursor<'_, '_> {
     fn element(&mut self, index: usize, element: &Element) {
         self.index = index;
         let colors = self.pen.colors;
-        let default = if self.block.role == BlockRole::User {
-            colors.fg
-        } else {
-            colors.text
-        };
+        let default = self.body_color();
         match element {
             Element::Header {
                 sender,
@@ -243,6 +239,17 @@ impl Cursor<'_, '_> {
             }
             Element::Mono(lines) => self.mono_rows(lines),
             Element::PlanCard(card) => self.plan_card(card),
+            Element::Inbox { open, spans } => self.inbox_row(*open, spans),
+        }
+    }
+
+    /// The color of the block's text where a span sets none: the user's
+    /// own, else the chat's.
+    fn body_color(&self) -> [u8; 4] {
+        if self.block.role == BlockRole::User {
+            self.pen.colors.fg
+        } else {
+            self.pen.colors.text
         }
     }
 
@@ -327,7 +334,9 @@ impl Cursor<'_, '_> {
         layout.height.max(self.pen.space.line)
     }
 
-    fn prose(&mut self, part: usize, spans: &[RichSpan<'_>], indent: f32) {
+    /// `spans` as text `part` of the element, wrapped `indent` pixels in
+    /// from the left edge.
+    pub(super) fn prose(&mut self, part: usize, spans: &[RichSpan<'_>], indent: f32) {
         let metrics = self.pen.space.prose((self.pen.width - indent).max(1.0));
         let layout = self.lay(part, spans, metrics);
         self.y += self.write(&layout, indent, Some(part));

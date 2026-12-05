@@ -4,6 +4,7 @@ mod codes;
 pub(crate) mod doc;
 mod group;
 mod header;
+mod inbox;
 mod layout;
 mod message;
 mod notes;
@@ -263,8 +264,10 @@ impl ChatLineCache {
         self.frame = frame;
     }
 
-    /// Blank rows between two blocks: chat messages are spaced apart, the
-    /// terminal's commands follow each other like a shell's.
+    /// Blank rows above every block, the first one included, and after the
+    /// conversation's end: chat messages are spaced apart and from the
+    /// body's edges, the terminal's commands follow each other like a
+    /// shell's, flush to its prompt.
     pub(crate) const fn block_gap(&self) -> usize {
         if self.terminal {
             0
@@ -421,16 +424,14 @@ impl ChatLineCache {
 
     /// Where the block keyed `key` falls as of the last [`Self::update`]:
     /// its first row counted from the chat's first, with `gap` blank rows
-    /// between blocks, and its rows. `None` when it isn't shown.
+    /// above every block, and its rows. `None` when it isn't shown.
     pub(crate) fn row_of(&self, key: u64, gap: usize) -> Option<(usize, usize)> {
         let mut row = 0;
-        for (i, at) in self.order.iter().enumerate() {
+        for at in &self.order {
             let Some(block) = self.entries.get(at) else {
                 continue;
             };
-            if i > 0 {
-                row += gap;
-            }
+            row += gap;
             if *at == key {
                 return Some((row, block.lines.len()));
             }
@@ -439,8 +440,8 @@ impl ChatLineCache {
         None
     }
 
-    /// Blocks in conversation order as of the last [`Self::update`]. A
-    /// blank line goes between every two.
+    /// Blocks in conversation order as of the last [`Self::update`]. The
+    /// gap of [`Self::block_gap`] goes above each.
     pub(crate) fn blocks(&self) -> impl Iterator<Item = &BlockLines> {
         self.order.iter().filter_map(|key| self.entries.get(key))
     }

@@ -24,6 +24,10 @@ use ratatui::text::{Line, Span};
 use ratatui::{layout::Rect, style::Style, Frame};
 use std::time::{Duration, Instant};
 
+/// The tab the list is, whose scrollbar drags it by row, a day heading
+/// or a merge.
+const QUEUE_TAB: PaneTab = PaneTab::Side(SidePanelTab::ChannelQueue);
+
 /// The list's tab, in `inner` of the panel bordered by `area`, over the
 /// docked target's row, whose buttons are `target_links`.
 pub(super) fn render_list(
@@ -178,7 +182,7 @@ fn draw_entries(
         visible,
         first: at.top,
     };
-    body.draw(frame, &shown.lines, view, theme);
+    body.draw_tab(frame, app, (QUEUE_TAB, &shown.lines), view, theme);
     app.shape_list_band(body.rows(), shown.heads, None);
     show_entries(
         app,

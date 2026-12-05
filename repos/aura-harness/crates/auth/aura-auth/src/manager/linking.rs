@@ -302,6 +302,7 @@ impl AuthManager {
             plan,
         };
         self.vault.put_link(&link, &grant.tokens)?;
+        self.note_renewal();
         self.vault.set_issued_client(provider, owner, None)?;
         info!(provider = %link.provider, owner = %link.owner, "Subscription linked");
         Ok(link)

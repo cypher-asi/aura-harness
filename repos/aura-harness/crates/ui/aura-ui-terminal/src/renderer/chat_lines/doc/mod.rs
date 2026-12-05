@@ -6,9 +6,11 @@
 //! notices one notice or error a line, each keeping its links. A notice
 //! the harness gave the agent, which started a turn, reads as the
 //! harness's too: a notice per line [`aura_ui::notice::readable`] gives,
-//! never its raw prompt. Every other block (steps, diffs, shell runs,
-//! boot consoles, inbox messages folded short) keeps the rows the
-//! terminal laid it out in, as one [`Element::Mono`].
+//! never its raw prompt. A message another agent sent through the inbox
+//! is the agent's: its headline as an [`Element::Inbox`], then its body
+//! once open ([`inbox`]). Every other block (steps, diffs, shell runs,
+//! boot consoles) keeps the rows the terminal laid it out in, as one
+//! [`Element::Mono`].
 //!
 //! Blocks are kept by id and revision, so a frame builds only the ones
 //! that changed, and a reply being written builds only what is new
@@ -16,10 +18,12 @@
 
 mod codes;
 mod content;
+mod inbox;
 mod source;
 #[cfg(test)]
 mod tests;
 
+use super::inbox::inbox_parts;
 use super::plan_card;
 use super::senders::Heading;
 use super::timeline::is_notice;
@@ -146,6 +150,8 @@ fn role_of(members: &[&Message]) -> BlockRole {
         [message] if plan_card(message).is_some() => BlockRole::Agent,
         // A notice the harness gave the agent reads as the harness's.
         [message] if message.harness_notice().is_some() => BlockRole::System,
+        // Another agent's message reads as an agent's text.
+        [message] if message.inbox_fold().is_some() => BlockRole::Agent,
         [message] if !is_rows(message) => match message.role() {
             MessageRole::User => BlockRole::User,
             MessageRole::Assistant => BlockRole::Agent,
@@ -168,7 +174,6 @@ pub(super) fn is_rows(message: &Message) -> bool {
         || message.shell_run().is_some()
         || message.diff_block().is_some()
         || message.boot_console().is_some()
-        || message.inbox_fold().is_some()
 }
 
 /// The header element `heading` is; its sender's link is set once the
@@ -192,22 +197,16 @@ fn build_block(
 ) -> ChatBlock {
     let role = role_of(source.members);
     let mut elements: Vec<Element> = source.header.iter().map(header_of).collect();
-    let card = match source.members {
-        [message] => plan_card(message).map(|card| PlanCard {
-            open: source.plan_open,
-            ..card
-        }),
-        _ => None,
-    };
+    let lone = lone_text(source, theme, codes);
     let mut links = match (role, source.members) {
         (BlockRole::Rows, _) | (_, []) => {
             elements.push(Element::Mono(source.body_rows().to_vec()));
             Vec::new()
         }
-        _ if card.is_some() => {
-            elements.extend(card.map(Element::PlanCard));
-            elements.extend(source.meta.clone().map(Element::Meta));
-            Vec::new()
+        _ if lone.is_some() => {
+            let mut text = lone.unwrap_or_default();
+            elements.append(&mut text.elements);
+            text.links
         }
         (_, [message, ..]) => {
             let mut text = body(source.members, role, settled, theme);
@@ -233,6 +232,29 @@ fn build_block(
         links,
         copies: row_copies(role, source),
     }
+}
+
+/// The elements of a block of one message drawn its own way: a plan
+/// card (and the turn's meta), or a message from another agent's inbox;
+/// `None` for any other block.
+fn lone_text(source: &BlockSource<'_>, theme: &Theme, codes: &AgentCodes) -> Option<DocText> {
+    let [message] = source.members else {
+        return None;
+    };
+    if let Some(card) = plan_card(message) {
+        let card = PlanCard {
+            open: source.plan_open,
+            ..card
+        };
+        let mut elements = vec![Element::PlanCard(card)];
+        elements.extend(source.meta.clone().map(Element::Meta));
+        return Some(DocText {
+            elements,
+            links: Vec::new(),
+        });
+    }
+    let parts = inbox_parts(message)?;
+    Some(inbox::inbox_text(message, &parts, theme, codes))
 }
 
 /// The copy buttons a block of `role` hands over: those drawn in its

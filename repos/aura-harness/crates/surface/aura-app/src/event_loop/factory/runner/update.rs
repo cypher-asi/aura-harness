@@ -17,6 +17,10 @@
 //! - A runner that refuses (a build from before the call) is never asked
 //!   again: it keeps its build until it is idle, as before.
 //! - The lease stays the runner's throughout and the hub's gate shut.
+//! - Whether the runner is behind is asked again every poll
+//!   ([`RunnerHook::recheck_build`]), not only at its link: a hub that
+//!   rebuilds its cloud build after linking a runner upgrades it too
+//!   (2026-12-05: linked at 00:29, rebuilt at 00:35, never upgraded).
 
 use super::supervisor::Action;
 use super::{lock, PollJob, RunnerHook, RESTART_AFTER};
@@ -27,6 +31,14 @@ use tracing::{info, warn};
 const DRAIN_HOLD: Duration = Duration::from_secs(2 * 60);
 /// How long the drain holds while the runner's machine goes to sleep.
 const UPGRADE_HOLD: Duration = Duration::from_secs(10 * 60);
+
+/// The builds a runner was linked with: what its node said it runs, and
+/// the hub's cloud build then.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(super) struct LinkedBuild {
+    pub(super) node: Option<String>,
+    pub(super) hub: Option<String>,
+}
 
 /// What the linked runner's drain says; a new link starts it over.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +65,39 @@ impl Drain {
 }
 
 impl RunnerHook {
+    /// Compare the linked runner's build with the hub's cloud build again,
+    /// and mark it outdated when the hub's changed since its link.
+    pub(super) async fn recheck_build(&self) {
+        let Some(cloud) = super::cloud() else {
+            return;
+        };
+        let Some(linked) = lock(&self.linked_build).clone() else {
+            return;
+        };
+        let now = cloud
+            .runner_outdated_now(linked.node.as_deref(), linked.hub.as_deref())
+            .await;
+        self.hub_rebuilt(now);
+    }
+
+    /// The hub's cloud build is `outdated` now, when its node runs another
+    /// and the hub's changed since the link; `None` leaves what the link
+    /// found.
+    pub(super) fn hub_rebuilt(&self, outdated: Option<String>) {
+        let Some(build) = outdated else {
+            return;
+        };
+        {
+            let mut current = lock(&self.outdated);
+            if current.as_deref() == Some(build.as_str()) {
+                return;
+            }
+            *current = Some(build.clone());
+        }
+        info!(hub_build = %build, "The hub's cloud build changed since the merge queue runner was linked; it takes the new one between entries");
+        self.show(super::status::Shown::fell_behind);
+    }
+
     /// Take `action`, or start a runner that isn't `healthy` again every
     /// [`RESTART_AFTER`] since it was `tried`; whether the poll waits
     /// before the next (`false` after a hand-back).
