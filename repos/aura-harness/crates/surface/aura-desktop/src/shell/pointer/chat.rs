@@ -123,19 +123,6 @@ impl Shell {
         Some(aura_ui_terminal::link_copy_text(url))
     }
 
-    /// A left press at `in_grid` on the input's text the window draws
-    /// puts the cursor there; the UI still hears the press.
-    pub(super) fn press_input_text(&mut self, in_grid: Point) {
-        if self.on_overlay(in_grid).is_some() {
-            return;
-        }
-        let at = self.chat_point(in_grid);
-        if let Some(chars) = self.painter.chat().input().char_at(at) {
-            self.tabs.front_mut().tui.set_input_cursor(chars);
-            self.dirty = true;
-        }
-    }
-
     /// A left press at `in_grid` on an image's token in the input's text
     /// opens the image, as a press on its thumbnail does, and the cursor
     /// stays where it was. Returns whether one opened.

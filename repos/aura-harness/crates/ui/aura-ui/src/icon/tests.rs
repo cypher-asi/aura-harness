@@ -291,7 +291,32 @@ fn the_branch_is_appended_after_the_launch_arrow_one_column_wide() {
         .filter(|s| matches!(s, Segment::MoveTo(_)))
         .count();
     assert_eq!(moves, 4);
-    assert_eq!(Icon::ALL.last(), Some(&branch));
+    assert_eq!(Icon::ALL.get(0x26), Some(&branch));
+}
+
+#[test]
+fn the_workflow_canvas_icons_are_appended_after_the_branch() {
+    for (icon, at, fallback, carbon) in [
+        (Icon::Ignition, 0x10_F027, "\u{26a1}", "flash"),
+        (Icon::InProgress, 0x10_F028, "\u{25d0}", "in-progress"),
+        (Icon::Succeeded, 0x10_F029, "\u{2714}", "checkmark--outline"),
+        (Icon::Failed, 0x10_F02A, "\u{2717}", "misuse--outline"),
+        (Icon::Pending, 0x10_F02B, "\u{22ef}", "pending"),
+        (Icon::Idle, 0x10_F02C, "\u{25cb}", "circle-dash"),
+        (Icon::Pin, 0x10_F02D, "\u{25cf}", "dot-mark"),
+        (Icon::WireEnd, 0x10_F02E, "\u{25b8}", "caret--right"),
+    ] {
+        assert_eq!(u32::from(icon.codepoint()), at, "{icon:?}");
+        assert_eq!(icon.fallback(), fallback, "{icon:?}");
+        assert_eq!(icon.carbon_name(), carbon, "{icon:?}");
+        assert_eq!(Icon::from_char(icon.codepoint()), Some(icon));
+        assert!(!icon.segments().is_empty(), "{icon:?}");
+    }
+    // The flash is an emoji, two columns in a terminal: hosted takes as many.
+    assert_eq!(Icon::Ignition.hosted(), "\u{10F027} ");
+    assert_eq!(Icon::Pin.hosted().chars().count(), 1);
+    assert_eq!(Icon::ALL.last(), Some(&Icon::WireEnd));
+    assert_ne!(Icon::Succeeded.segments(), Icon::Checkmark.segments());
 }
 
 #[test]

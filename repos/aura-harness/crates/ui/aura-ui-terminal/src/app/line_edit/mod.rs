@@ -5,7 +5,7 @@
 
 pub(crate) mod atoms;
 
-use super::line_select::{edit_selected, LineSelection};
+use super::line_select::{anchor_of, edit_selected, LineSelection};
 use super::App;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::ops::Range;
@@ -26,6 +26,8 @@ impl App {
     /// - Ctrl or Alt + Left/Right, Alt+B/F: move by a word
     /// - Home/End, Ctrl+E: jump to the start or end
     /// - Ctrl+A or Super+A: select the whole line (see `line_select`)
+    /// - Shift with any of the moves above: select from where the cursor
+    ///   was, or grow or shrink the selection
     /// - Backspace/Delete: delete a character
     /// - Ctrl or Alt + Backspace, Ctrl+W, Ctrl+H: delete the word before the
     ///   cursor (terminals send Ctrl+Backspace as Ctrl+H)
@@ -112,6 +114,9 @@ pub(super) fn edit_line_around(
     key: KeyEvent,
     atoms: &[Range<usize>],
 ) -> Option<LineEdit> {
+    if let Some(edit) = extend_selection(text, cursor, selection, key, atoms) {
+        return Some(edit);
+    }
     if let Some(edit) = edit_selected(text, cursor, selection, key, atoms) {
         return Some(edit);
     }
@@ -155,6 +160,33 @@ pub(super) fn edit_line_around(
     text.replace_range(start..end, "");
     *cursor = start;
     Some(LineEdit::Changed)
+}
+
+/// Shift with Left, Right, Home or End (and Ctrl or Alt, by a word): the
+/// move the key makes without Shift, the selection's other end staying
+/// where it was, or where the cursor was when nothing was selected.
+fn extend_selection(
+    text: &mut String,
+    cursor: &mut usize,
+    selection: &mut Option<LineSelection>,
+    key: KeyEvent,
+    atoms: &[Range<usize>],
+) -> Option<LineEdit> {
+    let moves = matches!(
+        key.code,
+        KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
+    );
+    if !moves
+        || !key.modifiers.contains(KeyModifiers::SHIFT)
+        || key.modifiers.contains(KeyModifiers::SUPER)
+    {
+        return None;
+    }
+    let anchor = anchor_of(text, *cursor, selection.as_ref());
+    let plain = KeyEvent::new(key.code, key.modifiers - KeyModifiers::SHIFT);
+    edit_line_around(text, cursor, &mut None, plain, atoms)?;
+    *selection = (anchor != *cursor).then(|| LineSelection::new(anchor, *cursor, text));
+    Some(LineEdit::Moved)
 }
 
 /// Whether `key` asks for a line break rather than a send: Shift+Enter

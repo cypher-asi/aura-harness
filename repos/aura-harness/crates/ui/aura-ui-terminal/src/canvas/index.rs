@@ -21,8 +21,12 @@ const BUCKET_H: u16 = 16;
 pub enum Hit {
     /// Node `index`'s body
     Node(usize),
-    /// Node `index`'s out-port, on its right border, where edges start
+    /// Node `index`'s out-pin, on its right border's middle row, where
+    /// edges start
     Port(usize),
+    /// Node `index`'s in-pin, on its left border's middle row, where
+    /// edges end
+    InPort(usize),
     /// Edge `index`
     Edge(usize),
 }
@@ -125,7 +129,7 @@ impl Index {
         found.into_iter().collect()
     }
 
-    /// What is at canvas cell `at`: a node's port, a node, then an edge.
+    /// What is at canvas cell `at`: a node's pins, a node, then an edge.
     /// Nodes drawn later are on top.
     #[must_use]
     pub fn hit(&self, at: (u16, u16)) -> Option<Hit> {
@@ -137,14 +141,22 @@ impl Index {
         };
         if let Some(&node) = self.nodes_in(cell).last() {
             let rect = self.rects[node];
-            let port = at.0 + 1 == rect.right() && at.1 == rect.y + rect.height / 2;
-            return Some(if port {
-                Hit::Port(node)
-            } else {
-                Hit::Node(node)
+            let middle = at.1 == rect.y + rect.height / 2;
+            return Some(match (middle, at.0) {
+                (true, x) if x + 1 == rect.right() => Hit::Port(node),
+                (true, x) if x == rect.x => Hit::InPort(node),
+                _ => Hit::Node(node),
             });
         }
         self.edges_in(cell).first().map(|&edge| Hit::Edge(edge))
+    }
+
+    /// Node `index`'s out-pin and in-pin cells.
+    #[must_use]
+    pub fn pins(&self, index: usize) -> Option<((u16, u16), (u16, u16))> {
+        let rect = self.rect(index)?;
+        let middle = rect.y + rect.height / 2;
+        Some(((rect.right().saturating_sub(1), middle), (rect.x, middle)))
     }
 }
 

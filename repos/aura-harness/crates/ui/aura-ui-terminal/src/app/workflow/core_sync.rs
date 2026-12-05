@@ -124,7 +124,10 @@ impl App {
                     None => self.workflow.as_mut(),
                 };
                 match open {
-                    Some(workflow) => workflow.notice = Some(message),
+                    Some(workflow) => {
+                        super::run_bar::start_refused(workflow);
+                        workflow.notice = Some(message);
+                    }
                     // Not open on the canvas yet: the WORKFLOWS tab says it.
                     None => self.show_workflow_notice(Err(message)),
                 }
@@ -156,13 +159,18 @@ impl App {
                 self.mark_workflow_running(summary.workflow_id.as_str(), running);
                 if let Some(workflow) = self.workflow_named(summary.workflow_id.as_str()) {
                     let run = run_of(&summary);
-                    match workflow.runs.iter_mut().find(|r| r.id == run.id) {
+                    let fresh = match workflow.runs.iter_mut().find(|r| r.id == run.id) {
                         Some(known) => {
                             known.status = run.status;
                             known.ended_ms = run.ended_ms;
+                            false
                         }
-                        None => workflow.runs.insert(0, run),
-                    }
+                        None => {
+                            workflow.runs.insert(0, run);
+                            true
+                        }
+                    };
+                    super::run_bar::run_arrived(workflow, fresh);
                 }
             }
             WorkflowUpdate::SetRunLog(log) => {
@@ -207,9 +215,11 @@ impl App {
             return;
         };
         open.base = Some(workflow);
+        open.tools.definitions = detail.definitions;
         let Some(kept) = kept else {
             return;
         };
+        open.tools.run_bar = kept.tools.run_bar;
         open.runs = kept.runs;
         open.secret = kept.secret;
         open.selected_run = kept.selected_run;
