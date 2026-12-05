@@ -288,8 +288,9 @@ fn channel_lines(info: &mut Info<'_>, channel: &ChannelSummary) {
     }
 }
 
-/// The project and its folder, or that the channel has none. A project
-/// the app no longer lists comes without a folder.
+/// The project and its folder, or that the channel has none, then the
+/// branch its merge queue lands on once read. A project the app no
+/// longer lists comes without a folder.
 fn project_lines(info: &mut Info<'_>, channel: &ChannelSummary) {
     match &channel.project {
         Some(project) => info.item(
@@ -297,6 +298,11 @@ fn project_lines(info: &mut Info<'_>, channel: &ChannelSummary) {
             Some(project.folder.as_str()).filter(|folder| !folder.is_empty()),
         ),
         None => info.text(NO_PROJECT, Value::Quiet),
+    }
+    // Read only: "Edit channel…" changes it.
+    if let Some(target) = &channel.target {
+        let branch = format!("Target branch {}", target.branch);
+        info.item(&branch, None);
     }
 }
 

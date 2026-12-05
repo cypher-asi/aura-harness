@@ -8,21 +8,25 @@ anything set.
 
 ## Where it is set
 
-It is a field of the channel settings, in the channel form. The desktop
-app and the terminal UI draw the same form.
+It is a field of the **Edit channel** dialog, where a channel's settings
+are edited. The desktop app and the terminal UI draw the same dialog.
 
-- **A new channel**: click the **+** on the channels list's search row.
-- **An existing channel**: right-click the channel and pick
-  **Edit channel…**.
+1. In the channels list, right-click the channel and pick
+   **Edit channel…**.
+2. **Target branch** is the last field, under **Agents run**. Tab or
+   Enter moves down to it.
+3. Type a branch and press **Save**. Leave it empty to detect the
+   branch; the empty field shows what it detects, for example
+   `master (origin's default branch)`.
 
-The **Target branch** field sits under **Project** and above **Agents
-run**. Type a branch and press Save or Create. Leave it empty to detect
-the branch. The empty field shows what it detects, for example
-`master (origin's default branch)`. The line under it says which branch
-the channel's merge queue lands on. It also warns when origin has no such
-branch, or when another channel on the same repo set a different one.
+The line under the field says which branch the channel's merge queue
+lands on. It also warns when origin has no such branch, or when another
+channel on the same repo set a different one. The channel's **INFO** tab
+shows the branch too, read only, under its project.
 
-The project settings (Project info) have no target branch.
+A new channel's form (the **+** on the channels list) has no target
+branch field yet: a new channel detects its branch, and you set it with
+Edit channel afterwards. Project info has no target branch.
 
 ## How a channel's setting reaches the queue
 
