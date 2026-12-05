@@ -27,13 +27,12 @@ use ratatui::{
     text::{Line, Span},
 };
 
-/// Columns before a block's marker.
-const INDENT: &str = "  ";
-
-/// Columns before a block's label: the indent, the marker and a space.
-/// Steps inside a group, and the hint under a collapsed one, start here,
-/// so they sit under the group's summary rather than beside its marker.
-const LABEL_COLUMN: usize = INDENT.len() + 2;
+/// Columns before a block's label: the marker's icon column. A step's or
+/// a group's marker starts at the text's left edge, as a paragraph does,
+/// so its label lines up two columns in. Steps inside a group, and the
+/// hint under a collapsed one, start at the label, so they sit under the
+/// group's summary rather than beside its marker.
+const LABEL_COLUMN: usize = crate::design::ICON_COLUMNS;
 
 /// A step's number inside a group. Numbers are right-aligned to the
 /// widest one in the group, so every marker in it shares one column.
@@ -204,7 +203,7 @@ fn step_marker(
             pad = LABEL_COLUMN,
             w = n.width
         ),
-        None => INDENT.to_string(),
+        None => String::new(),
     };
     Span::styled(
         format!("{lead}{marker}"),
@@ -212,9 +211,10 @@ fn step_marker(
     )
 }
 
-/// Columns before the marker of a step, numbered or not.
+/// Columns before the marker of a step: none for a lone one, which starts
+/// at the text's edge, its number's lead inside a group.
 fn body_indent(number: Option<StepNumber>) -> usize {
-    number.map_or(INDENT.len(), StepNumber::lead_width)
+    number.map_or(0, StepNumber::lead_width)
 }
 
 /// `→ records for this turn`, under an open thinking step: the row that

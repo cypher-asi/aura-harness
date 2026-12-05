@@ -52,6 +52,9 @@ pub(crate) struct BlockSource<'a> {
     /// Who sent it and when, if it opens a group of messages from one
     /// author (see [`super::senders`])
     pub(crate) header: Option<Heading>,
+    /// Rows the header takes in `rows`: its line and the gap under it
+    /// (see [`super::header`]); 0 with no header
+    pub(crate) header_rows: usize,
     /// The turn's model, tokens and cost, when it is the turn's last
     /// block from the agent
     pub(crate) meta: Option<String>,
@@ -66,9 +69,14 @@ pub(crate) struct BlockSource<'a> {
 
 impl BlockSource<'_> {
     /// The rows the terminal laid out over the block's own: its header's
-    /// line, which the front end draws itself from [`Element::Header`].
-    fn header_rows(&self) -> usize {
-        usize::from(self.header.is_some())
+    /// line, which the front end draws itself from [`Element::Header`],
+    /// and the gap under it, which it draws as [`Element::Space`].
+    const fn header_rows(&self) -> usize {
+        if self.header.is_some() {
+            self.header_rows
+        } else {
+            0
+        }
     }
 
     /// The block's rows as the terminal laid them out, its header's line
@@ -147,7 +155,7 @@ impl DocBuilder {
 
 /// Who `members` are from, as a block: rows unless it is one message of
 /// text or a run of notices, whose web addresses stay links.
-fn role_of(members: &[&Message]) -> BlockRole {
+pub(in crate::renderer::chat_lines) fn role_of(members: &[&Message]) -> BlockRole {
     match members {
         // A plan card is the agent's, drawn as a card rather than rows.
         [message] if plan_card(message).is_some() => BlockRole::Agent,
@@ -200,6 +208,9 @@ fn build_block(
 ) -> ChatBlock {
     let role = role_of(source.members);
     let mut elements: Vec<Element> = source.header.iter().map(header_of).collect();
+    // The gap the terminal leaves under the header over rows.
+    let gap = source.header_rows().saturating_sub(1);
+    elements.extend(std::iter::repeat_n(Element::Space, gap));
     let lone = lone_text(source, theme, codes);
     let mut links = match (role, source.members) {
         (BlockRole::Rows, _) | (_, []) => {

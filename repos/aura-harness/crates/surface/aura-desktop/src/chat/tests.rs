@@ -460,11 +460,11 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     };
     let text = |element| move |kind: &SpotKind| matches!(kind, SpotKind::Text { element: e, .. } if *e == element);
     // The user's text under its header (no prompt), the step's name
-    // after its two blanks, arrow and mark, prose, code.
+    // after its arrow and mark (the arrow on the text's edge), prose, code.
     let steps = left_of(1, &|kind| matches!(kind, SpotKind::Cells { .. }));
     let placed = [
         left_of(0, &text(1)),
-        steps + cell * 6.0,
+        steps + cell * 4.0,
         left_of(2, &text(0)),
         left_of(2, &text(3)),
     ];
