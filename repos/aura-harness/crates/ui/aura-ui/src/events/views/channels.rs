@@ -37,6 +37,13 @@ pub struct ChannelSummary {
     /// Where the members it starts run
     #[serde(default)]
     pub placement: crate::host::PlacementView,
+    /// Its own target branch setting; `None` detects it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_branch: Option<String>,
+    /// The branch its repo's merge queue lands on, once read; `None` for
+    /// a channel without a project in a git repository
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<super::target_branch::TargetBranchView>,
 }
 
 /// The project of a channel.

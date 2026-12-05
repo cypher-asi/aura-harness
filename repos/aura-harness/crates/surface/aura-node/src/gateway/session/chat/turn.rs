@@ -436,7 +436,7 @@ pub(super) fn cloud_git_note(branch: &str) -> String {
     format!(
         "\n\n<cloud_git>\nYou work on branch `{branch}` of a clone of this project's repository. \
          When your task is done, call git_ship: it commits every change, pulls the merge \
-         queue's target branch (the project's target branch: its setting, else the repo's \
+         queue's target branch (the channel's target branch: its setting, else the repo's \
          committed .aura/merge-queue.toml, else origin's default branch), pushes this branch and puts it in the merge queue, which opens or updates its \
          PR and merges it into that branch once the build and tests pass. Start each new task \
          with git_start_task: it makes a fresh branch of yours off the latest target, and you \

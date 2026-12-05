@@ -21,6 +21,7 @@ async fn open_zode(
         description: String::new(),
         project_id: None,
         placement: aura_ui::host::PlacementView::Local,
+        target_branch: None,
     };
     handle_ui_event(state, create, links).await;
     let _ = drain(commands);
@@ -124,6 +125,7 @@ async fn a_project_a_channel_works_in_cannot_be_removed() {
         description: String::new(),
         project_id: Some(project_id.clone()),
         placement: aura_ui::host::PlacementView::Local,
+        target_branch: None,
     };
     handle_ui_event(&mut state, create, &links).await;
     let _ = drain(&mut commands);

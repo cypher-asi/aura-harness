@@ -328,7 +328,6 @@ fn full_session(bench: &mut Bench) {
             created: "2026-01-01".into(),
             listed_agents: 25,
             archived_agents: 40,
-            target: None,
         })
         .collect();
     app.process_command(UiCommand::SetProjects(projects));

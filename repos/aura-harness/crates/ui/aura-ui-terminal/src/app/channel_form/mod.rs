@@ -5,7 +5,12 @@
 //! channel's agents work in, a chooser of "None", every project of the
 //! session (on the desktop, those of other tabs too), in list order, and
 //! "New project", and where the members it starts run
-//! ("Agents run": locally or in the cloud).
+//! ("Agents run": locally or in the cloud). Between the two, "Target
+//! branch" is the branch the channel's merge queue lands on, its members
+//! ship to and the local git agent follows; left empty it is detected
+//! (origin's default branch, else `main`), and the empty line shows what
+//! it detects. The session applies it to the channel's repo
+//! (`aura-app`, `event_loop::channel_target`).
 //!
 //! It opens through the dialog host (`form_modal`), so its keys, focus
 //! order, buttons and checks are those of every dialog (`zui_kit::modal`):
@@ -48,7 +53,9 @@
 //! channel starts from then on; the ones it has stay where they are.
 
 use super::form_modal::FieldText;
-use crate::events::{ChannelProjectView, ChannelSummary, ProjectSummary, UiEvent};
+use crate::events::{
+    ChannelProjectView, ChannelSummary, ProjectSummary, TargetBranchView, UiEvent,
+};
 use crate::host::PlacementView;
 pub(crate) use field::ChannelField;
 pub(crate) use modal::placement_name;
@@ -100,8 +107,9 @@ pub(crate) enum FormMode {
 pub(crate) struct ChannelForm {
     /// Whether it makes or changes a channel
     mode: FormMode,
-    /// Slug, title and description, by [`ChannelField::text_index`]
-    fields: [FieldText; 3],
+    /// Slug, title, description and target branch, by
+    /// [`ChannelField::text_index`]
+    fields: [FieldText; 4],
     /// Projects it offers besides "None" and "New project", in order
     choices: Vec<ChannelProjectView>,
     /// Which project is chosen
@@ -113,6 +121,8 @@ pub(crate) struct ChannelForm {
     pending_project: Option<String>,
     /// Where the members the channel starts run
     placement: PlacementView,
+    /// The target branch its repo resolves now, for a channel edited
+    target: Option<TargetBranchView>,
 }
 
 /// The projects list as the form offers it.
@@ -152,6 +162,7 @@ impl ChannelForm {
                 FieldText::at_end(&channel.slug),
                 FieldText::at_end(&channel.title),
                 FieldText::at_end(&channel.description),
+                FieldText::at_end(channel.target_branch.as_deref().unwrap_or_default()),
             ],
             pick: channel
                 .project
@@ -160,10 +171,16 @@ impl ChannelForm {
                     ProjectPick::Listed(project.id.clone())
                 }),
             placement: channel.placement,
+            target: channel.target.clone(),
             ..Self::default()
         };
         form.set_projects(projects);
         form
+    }
+
+    /// The target branch its repo resolves now, for a channel edited.
+    pub(crate) const fn target(&self) -> Option<&TargetBranchView> {
+        self.target.as_ref()
     }
 
     /// Whether it makes or changes a channel.
@@ -262,6 +279,8 @@ impl ChannelForm {
         let description = self.text(ChannelField::Description).trim().to_string();
         let project_id = self.project().map(|project| project.id.clone());
         let placement = self.placement;
+        let target_branch = Some(self.text(ChannelField::TargetBranch).trim().to_string())
+            .filter(|branch| !branch.is_empty());
         Ok(match &self.mode {
             FormMode::Create => {
                 let slug = self.text(ChannelField::Slug).to_string();
@@ -275,6 +294,7 @@ impl ChannelForm {
                     description,
                     project_id,
                     placement,
+                    target_branch,
                 }
             }
             FormMode::Edit {
@@ -294,6 +314,7 @@ impl ChannelForm {
                     description,
                     project_id,
                     placement,
+                    target_branch,
                 }
             }
         })

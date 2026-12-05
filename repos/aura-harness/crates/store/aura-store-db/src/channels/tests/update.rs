@@ -226,6 +226,7 @@ fn update_rejects_blank_project_ids_and_writes_nothing() {
                         description: Some("Nor this".to_string()),
                         project_id: Some(Some(bad.to_string())),
                         placement: Some(ChannelPlacement::Cloud),
+                        target_branch: None,
                     },
                     ts(9),
                 )
@@ -355,4 +356,40 @@ fn stage_update_error_keeps_exactly_another_stores_rows() {
         }
         assert_eq!(channels.get(&ch.id).unwrap(), Some(ch), "{mode}");
     }
+}
+
+#[test]
+fn the_target_branch_is_kept_set_and_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(false, dir.path());
+    let channels = ChannelStore::for_store(&store);
+    let made = channels
+        .create(
+            NewChannel {
+                target_branch: Some("master".to_string()),
+                ..new_channel_in("grid", "proj-a")
+            },
+            &agent("zns-coord", 0),
+            ts(1),
+        )
+        .unwrap();
+    assert_eq!(made.target_branch.as_deref(), Some("master"));
+    let set = |target: Option<&str>| ChannelUpdate {
+        target_branch: Some(target.map(str::to_string)),
+        ..ChannelUpdate::default()
+    };
+    let changed = channels
+        .update(&made.id, set(Some("develop")), ts(2))
+        .unwrap();
+    assert_eq!(changed.target_branch.as_deref(), Some("develop"));
+    let kept = retitle(&channels, &made.id);
+    assert_eq!(kept.target_branch.as_deref(), Some("develop"), "untouched");
+    let cleared = channels.update(&made.id, set(None), ts(6)).unwrap();
+    assert_eq!(cleared.target_branch, None);
+    let old: ChannelRecord =
+        serde_json::from_str(&serde_json::to_string(&cleared).unwrap()).unwrap();
+    assert_eq!(
+        old.target_branch, None,
+        "rows without the field read as unset"
+    );
 }

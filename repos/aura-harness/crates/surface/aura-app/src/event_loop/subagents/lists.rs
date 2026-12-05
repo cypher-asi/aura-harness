@@ -243,7 +243,6 @@ impl AgentHub {
             crate::record_loader::ListRows::build(&registry, &running, active)
         };
         rows.read_activity(self.factory.store.as_ref(), &mut lock(&self.last_active));
-        self.coordinated.project_targets.fill(&mut rows.projects);
         for (agent_id, row) in rows.listed.iter_mut().chain(rows.archived.iter_mut()) {
             self.mark_plan_mode(*agent_id, row);
             self.mark_status(*agent_id, row);

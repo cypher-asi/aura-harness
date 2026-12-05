@@ -168,8 +168,14 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(
         form_focus(&app),
+        Some(super::super::channel_form::ChannelField::TargetBranch),
+        "Enter on the project goes to the target branch"
+    );
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(
+        form_focus(&app),
         Some(super::super::channel_form::ChannelField::Placement),
-        "Enter on the project goes to where agents run"
+        "Enter on the target branch goes to where agents run"
     );
     assert!(rx.try_recv().is_err(), "not submitted yet");
     app.handle_key(key(KeyCode::Enter));
@@ -184,6 +190,7 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
             description,
             project_id: None,
             placement: PlacementView::Local,
+            ..
         }) if slug == "zode-2" && title == "Zode two" && description == "Ship it"
     ));
     assert!(rx.try_recv().is_err(), "exactly one event");
@@ -194,7 +201,7 @@ fn test_agents_run_in_the_cloud_only_once_the_form_has_a_project() {
     use super::super::channel_form::ChannelField;
     let (mut app, mut rx) = app_with_channel_form_and_projects();
     type_keys(&mut app, "zode");
-    for _ in 0..4 {
+    for _ in 0..5 {
         app.handle_key(key(KeyCode::Tab));
     }
     app.handle_key(key(KeyCode::Right));
@@ -239,6 +246,7 @@ fn test_tab_in_the_form_walks_every_field_and_the_buttons_and_wraps() {
             field(ChannelField::Title),
             field(ChannelField::Description),
             field(ChannelField::Project),
+            field(ChannelField::TargetBranch),
             field(ChannelField::Placement),
             ModalFocus::Cancel,
             ModalFocus::Confirm,
@@ -348,6 +356,12 @@ fn test_enter_on_agents_run_submits_the_chosen_project() {
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Form, "Enter goes on");
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(
+        app.state(),
+        AppState::Form,
+        "and on, past the target branch"
+    );
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Idle);
     assert!(matches!(

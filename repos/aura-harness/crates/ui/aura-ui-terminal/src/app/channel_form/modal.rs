@@ -3,7 +3,7 @@
 
 use super::{ChannelField, ChannelForm, FormMode, NEW_PROJECT_HINT, SLUG_HINT};
 use crate::app::form_modal::{CreateForm, FieldText, FormAction};
-use crate::events::UiEvent;
+use crate::events::{TargetBranchSource, UiEvent};
 use crate::host::PlacementView;
 use std::path::PathBuf;
 use zui_kit::ModalField;
@@ -59,6 +59,26 @@ impl ChannelForm {
             .error(needs.then(|| CLOUD_NEEDS_PROJECT.to_string()))
     }
 
+    /// The target branch's row: empty shows what it detects (or, for a
+    /// new channel, that it detects one), and under it what to know: a
+    /// branch origin lacks, or another channel on the repo naming it.
+    fn target_field(&self) -> ModalField {
+        let placeholder = match self.target() {
+            Some(target) if target.source != TargetBranchSource::Setting => {
+                format!("{} ({})", target.branch, target.source.label())
+            }
+            _ => "origin's default branch".to_string(),
+        };
+        let detail = match self.target() {
+            Some(target) if target.note.is_some() => target.note.clone(),
+            Some(target) => Some(format!("Its merge queue lands on {}", target.branch)),
+            None => Some("Its merge queue lands on it; empty detects it".to_string()),
+        };
+        ModalField::text(ChannelField::TargetBranch.label())
+            .placeholder(placeholder)
+            .detail(detail)
+    }
+
     /// Where agents run, and what that means for the members it starts.
     fn placement_field(&self) -> ModalField {
         let detail = match self.placement() {
@@ -97,6 +117,7 @@ impl CreateForm for ChannelForm {
                 ChannelField::Title => self.title_field(),
                 ChannelField::Description => ModalField::text(field.label()),
                 ChannelField::Project => self.project_field(),
+                ChannelField::TargetBranch => self.target_field(),
                 ChannelField::Placement => self.placement_field(),
             })
             .collect()

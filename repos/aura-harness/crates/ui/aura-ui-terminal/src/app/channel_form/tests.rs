@@ -101,6 +101,7 @@ fn an_empty_title_becomes_the_slug() {
             description,
             project_id: None,
             placement: PlacementView::Local,
+            target_branch: None,
         }) if slug == "zode" && title == "zode" && description.is_empty()
     ));
 }
@@ -123,6 +124,7 @@ fn tab_walks_the_fields_then_the_buttons_and_wraps() {
             field(ChannelField::Title),
             field(ChannelField::Description),
             field(ChannelField::Project),
+            field(ChannelField::TargetBranch),
             field(ChannelField::Placement),
             ModalFocus::Cancel,
             ModalFocus::Confirm,
@@ -416,4 +418,63 @@ fn ctrl_a_selects_the_focused_field_and_a_paste_replaces_it() {
     open.paste("release");
     assert_eq!(form(&open).text(ChannelField::Slug), "release");
     assert_eq!(form(&open).selection(ChannelField::Slug), None);
+}
+
+#[test]
+fn the_target_branch_is_sent_trimmed_and_empty_detects_it() {
+    let mut open = open(ChannelForm::default());
+    open.paste("grid");
+    open.focus(ChannelField::TargetBranch.index());
+    open.paste(" master ");
+    assert!(matches!(
+        submit(&mut open),
+        Ok(UiEvent::CreateChannel { target_branch: Some(branch), .. }) if branch == "master"
+    ));
+
+    let channel = ChannelSummary {
+        id: "c1".into(),
+        slug: "grid".into(),
+        target_branch: Some("release".into()),
+        target: Some(crate::events::TargetBranchView {
+            branch: "release".into(),
+            source: crate::events::TargetBranchSource::Setting,
+            ..Default::default()
+        }),
+        ..ChannelSummary::default()
+    };
+    let mut open = open_edit(&channel);
+    assert_eq!(form(&open).text(ChannelField::TargetBranch), "release");
+    open.focus(ChannelField::TargetBranch.index());
+    open.key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    open.paste("  ");
+    assert!(matches!(
+        submit(&mut open),
+        Ok(UiEvent::UpdateChannel { channel_id, target_branch: None, .. }) if channel_id == "c1"
+    ));
+}
+
+#[test]
+fn an_empty_target_branch_shows_what_it_detects() {
+    let channel = ChannelSummary {
+        id: "c1".into(),
+        slug: "grid".into(),
+        target: Some(crate::events::TargetBranchView {
+            branch: "master".into(),
+            source: crate::events::TargetBranchSource::RemoteDefault,
+            ..Default::default()
+        }),
+        ..ChannelSummary::default()
+    };
+    let form = ChannelForm::edit(&channel, &[]);
+    let field = &form.fields()[ChannelField::TargetBranch.index()];
+    let shown = format!("{field:?}");
+    assert!(
+        shown.contains("master (origin's default branch)"),
+        "{shown}"
+    );
+    assert!(shown.contains("Its merge queue lands on master"), "{shown}");
+}
+
+fn open_edit(channel: &ChannelSummary) -> OpenForm {
+    open(ChannelForm::edit(channel, &[]))
 }
