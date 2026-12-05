@@ -58,8 +58,15 @@ fn test_cached_chat_lines_follow_message_edits() {
     assert!(narrow.contains("draft reply"), "{narrow}");
 }
 
+/// The rows the runway under the chat's end keeps blank at least, as
+/// last drawn.
+fn least_runway(app: &crate::App) -> usize {
+    let text = app.areas.chat_text.expect("the chat is drawn");
+    usize::from(text.height) / crate::view::chat::RUNWAY_SHARE
+}
+
 #[test]
-fn test_chat_bottom_puts_the_last_line_a_gap_over_the_bottom_border() {
+fn test_chat_bottom_puts_the_latest_prompt_on_top_with_the_runway_under() {
     use crate::components::{Message, MessageRole};
 
     let mut app = crate::App::new();
@@ -73,19 +80,23 @@ fn test_chat_bottom_puts_the_last_line_a_gap_over_the_bottom_border() {
     app.add_message(Message::new(MessageRole::Assistant, "short reply"));
     let rows = render_rows(&mut app, 100);
     let screen = rows.join("\n");
-    assert_eq!(rows_under(&rows, "short reply").1, 1, "{screen}");
+    assert!(
+        rows_under(&rows, "short reply").1 > least_runway(&app),
+        "{screen}"
+    );
     assert!(screen.contains("latest prompt"), "{screen}");
     assert!(
-        screen.contains("note 39"),
-        "the history fills the rest:\n{screen}"
+        !screen.contains("note 39"),
+        "the history above the prompt:\n{screen}"
     );
     assert!(!screen.contains("lines below"), "{screen}");
 
-    // The gap under the end is the body's margin, no line below: every
-    // row scrolled up is one.
+    // The runway is part of what scrolls, and no line below: scrolled up
+    // a little, the history comes back and nothing counts below.
     app.scroll_up(4);
     let screen = render_rows(&mut app, 100).join("\n");
-    assert!(screen.contains(" ↓ 4 lines below "), "{screen}");
+    assert!(screen.contains("note 39"), "{screen}");
+    assert!(!screen.contains("lines below"), "{screen}");
 }
 
 /// The row of `needle` in `rows`, and how many blank rows lie between it
@@ -114,7 +125,7 @@ pub(super) fn rows_under(rows: &[String], needle: &str) -> (usize, usize) {
 }
 
 #[test]
-fn test_a_streaming_reply_ends_a_gap_over_the_bottom_border_once_it_fills_the_chat() {
+fn test_a_streaming_reply_ends_the_runway_over_the_bottom_border_once_it_fills_it() {
     use crate::components::{Message, MessageRole};
     use crate::events::UiCommand;
 
@@ -133,16 +144,18 @@ fn test_a_streaming_reply_ends_a_gap_over_the_bottom_border_once_it_fills_the_ch
         let screen = rows.join("\n");
         let (_, under) = rows_under(&rows, &format!("line {i:02}"));
         assert!(!screen.contains("lines below"), "{screen}");
+        let runway = least_runway(&app);
         if filled {
-            assert_eq!(under, 1, "it follows the end, a gap under:\n{screen}");
+            assert_eq!(under, runway, "it follows the end:\n{screen}");
         }
-        filled |= under == 1;
+        assert!(under >= runway, "the runway under it:\n{screen}");
+        filled |= under == runway;
     }
-    assert!(filled, "the reply outgrew the chat");
+    assert!(filled, "the reply filled the chat down to the runway");
 
-    // Under the last line is the body's margin, then the border: no
-    // blank rows to scroll through before the lines above come back.
-    app.scroll_up(2);
+    // Under the last line is the runway, then the border: scrolled up
+    // past it, the lines under the view are counted.
+    app.scroll_up(least_runway(&app) + 2);
     let screen = render_rows(&mut app, 100).join("\n");
     assert!(screen.contains(" ↓ 2 lines below "), "{screen}");
     assert!(!screen.contains("line 39"), "{screen}");
@@ -191,15 +204,29 @@ fn test_chat_runs_from_under_its_top_border_to_the_bottom_border() {
         .chars()
         .count();
     let border = |row: &String| row.chars().nth(column) == Some('─');
+    let runway = least_runway(&app);
     assert!(
-        rows[last + 1].chars().nth(column) == Some(' '),
-        "a gap under the last line:\n{screen}"
+        (last + 1..=last + runway).all(|y| rows[y].chars().nth(column) == Some(' ')),
+        "the runway under the last line:\n{screen}"
     );
     assert!(
-        border(&rows[last + 2]),
-        "the last line on the body's second-to-last row:\n{screen}"
+        border(&rows[last + runway + 1]),
+        "the runway down to the border:\n{screen}"
     );
     assert!(!screen.contains("lines below"), "{screen}");
+
+    // Scrolled up past the runway, the text runs down to the border.
+    app.scroll_up(runway + 1);
+    let rows = render_rows(&mut app, 100);
+    let screen = rows.join("\n");
+    let shown = rows
+        .iter()
+        .rposition(|row| row.contains("line "))
+        .unwrap_or_else(|| panic!("the reply:\n{screen}"));
+    assert!(
+        border(&rows[shown + 1]) || border(&rows[shown + 2]),
+        "down to the border:\n{screen}"
+    );
 
     app.scroll_chat_to_top();
     let rows = render_rows(&mut app, 100);

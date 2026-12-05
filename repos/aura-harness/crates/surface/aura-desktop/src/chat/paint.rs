@@ -208,10 +208,9 @@ impl ChatPainter {
         let space = Spacing::of(&metrics);
         // The blocks run on past the body's cells to the border lines.
         let rims = Rims::of(view.body, canvas.clip, canvas.grid, (origin, &metrics));
-        // A gap over the bottom, the `floor`, is kept blank wherever the
-        // chat is scrolled: the blocks end on it at the chat's end, and
-        // are cut there scrolled up.
-        let (top, bottom, floor) = (rims.top, rims.bottom, rims.bottom - space.gap);
+        // The chat runs down to the line under the body, full bleed: the
+        // blank under its end is its runway, part of what scrolls.
+        let (top, bottom) = (rims.top, rims.bottom);
         // The text keeps to the grid's column: the chat's side padding,
         // width limit and centering.
         let [left, _, right, _] = pixels_of(view.text, (origin, &metrics));
@@ -229,9 +228,8 @@ impl ChatPainter {
         };
         let mut drawn = Layers::default();
         let tail = pen.mono(&view.tail, 0.0, &mut Layers::default());
-        // The working line comes a gap under the last block.
-        let under = if tail > 0.0 { tail + space.gap } else { 0.0 };
-        let (scroll, edge) = ride::window((top, floor - under), canvas);
+        let runway = runway_of((top, bottom), tail, space.gap);
+        let (scroll, edge) = ride::window((top, bottom, runway), canvas);
         let (blocks, laid, folds, now) =
             (&mut self.blocks, &mut self.laid, &self.folds, canvas.now);
         let (placed, by) = ride::place_riding(
@@ -255,7 +253,7 @@ impl ChatPainter {
         self.body = (top, bottom);
         let into = if edge.is_some() { None } else { Some(out) };
         self.cut(
-            (view.body, canvas.clip, &rims, (by, floor)),
+            (view.body, canvas.clip, &rims, by),
             (origin, &metrics),
             &drawn,
             into,
@@ -380,13 +378,12 @@ impl ChatPainter {
     }
 
     /// Cut `drawn` to the cells of `body` in `clip` no menu covers and the
-    /// pixels of the border rows open to it, `rims`, over the `floor` it
-    /// keeps a margin under, its bottom edge `by` pixels lower
-    /// ([`ride::open_area`]), into `out`, or into the riding layers
-    /// without one, keeping them for the pointer.
+    /// pixels of the border rows open to it, `rims`, its bottom edge `by`
+    /// pixels lower ([`ride::open_area`]), into `out`, or into the riding
+    /// layers without one, keeping them for the pointer.
     fn cut(
         &mut self,
-        (body, clip, rims, (by, floor)): (Rect, &[Rect], &Rims, (i32, f32)),
+        (body, clip, rims, by): (Rect, &[Rect], &Rims, i32),
         at: (Point, &Metrics),
         drawn: &Layers,
         out: Option<&mut Layers>,
@@ -394,9 +391,7 @@ impl ChatPainter {
         #[allow(clippy::cast_possible_truncation)]
         let pixels = |rect: Rect| pixels_of(rect, at).map(|edge| edge as i32);
         let cells = clip.iter().map(|rect| pixels(*rect));
-        #[allow(clippy::cast_possible_truncation)]
-        let floor = floor.round() as i32;
-        self.open = ride::open_area(cells, rims, pixels(body), (by, floor));
+        self.open = ride::open_area(cells, rims, pixels(body), by);
         clip_into(drawn, &self.open, out.unwrap_or(&mut self.riding));
     }
 
@@ -458,9 +453,18 @@ fn draw_placed(
 
 /// Where the working line, `tail` pixels tall, starts: a `gap` under the
 /// last block, which ends at `end` (a gap under the `top` with none),
-/// and at most a gap over the `bottom` at the chat's end, as a block
-/// ends.
+/// and never lower than ends it on the `bottom`.
 fn working_top(end: Option<f32>, (top, bottom): (f32, f32), tail: f32, gap: f32) -> f32 {
-    let floor = bottom - gap - tail;
-    end.map_or(top + gap, |end| end + gap).min(floor)
+    end.map_or(top + gap, |end| end + gap).min(bottom - tail)
+}
+
+/// The runway kept blank under the last block, following the chat's
+/// end, in a body from `top` to `bottom`: the grid's share of the body
+/// (`aura-ui-terminal/src/app/runway.rs`), and over it the working line,
+/// `tail` pixels tall, a `gap` under the last block.
+fn runway_of((top, bottom): (f32, f32), tail: f32, gap: f32) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let share = aura_ui_terminal::view::chat::RUNWAY_SHARE as f32;
+    let under = if tail > 0.0 { tail + gap } else { 0.0 };
+    ((bottom - top) / share).max(0.0) + under
 }

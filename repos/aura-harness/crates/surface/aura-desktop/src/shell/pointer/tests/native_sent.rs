@@ -1,13 +1,13 @@
 //! A message sent in the native chat heads the view, a gap under the
 //! body's top as the chat's first block sits scrolled to the top and a
-//! jump leaves a block. Its reply streams in below it into the blank
-//! held open under it, with the view still, until the reply and the gap
-//! under it run past the bottom in pixels; then the chat follows its
-//! end, a gap over the input, the message moved up by no more than the
-//! reply grew. In a short chat, a long one and one scrolled up.
+//! jump leaves a block. Its reply streams in below it into the runway,
+//! with the view still, until the reply reaches the runway's line, half
+//! the body over the bottom; then the chat follows its end there, the
+//! message moved up by no more than the reply grew. In a short chat, a
+//! long one and one scrolled up.
 
 use super::native_chat::native;
-use super::native_follow::{last_of, sent_from_scrolled_up, view, with_notes, ON};
+use super::native_follow::{last_of, runway_line, sent_from_scrolled_up, view, with_notes, ON};
 use super::*;
 use aura_ui_terminal::view::chat::BlockRole;
 
@@ -20,7 +20,7 @@ fn sent_top(stage: &Stage) -> Option<f32> {
 }
 
 /// Assert the message sent last heads the view, a gap under the body's
-/// top, and is the one the view keeps there.
+/// top, the chat at its end.
 fn assert_heads_the_view(stage: &Stage) {
     let (top, _) = stage.shell.painter.chat().body();
     let at = sent_top(stage).expect("the sent message shows");
@@ -29,30 +29,14 @@ fn assert_heads_the_view(stage: &Stage) {
         (at - top - gap).abs() < ON,
         "the sent message at {at}, the body's top at {top}"
     );
-    let sent = last_of(stage, BlockRole::User);
-    assert_eq!(view(stage).sent, Some(sent), "the message just sent");
-}
-
-/// Where the chat ends following its end: a gap over the body's bottom,
-/// over the working line and the gap above it when there is one.
-fn end_line(stage: &Stage) -> f32 {
-    let (_, bottom) = stage.shell.painter.chat().body();
-    let row = stage.shell.metrics.cell.height;
-    let tail = view(stage).tail.len();
-    #[allow(clippy::cast_precision_loss)]
-    let working = if tail > 0 {
-        (tail + 1) as f32 * row
-    } else {
-        0.0
-    };
-    bottom - working - row
+    assert!(view(stage).following, "at the end");
 }
 
 /// Stream a reply of 60 paragraphs under the message just sent,
 /// asserting each frame: first the message stays put with the reply
-/// filling the blank under it, then, once the reply overflows, the chat
-/// follows its end a gap over the bottom, the message moving up by no
-/// more than a paragraph a frame.
+/// filling the runway under it, then, once the reply reaches the
+/// runway's line, the chat follows its end there, the message moving up
+/// by no more than a paragraph a frame.
 fn stream_then_follow(stage: &mut Stage) {
     let at = sent_top(stage).expect("the sent message shows");
     let row = stage.shell.metrics.cell.height;
@@ -66,16 +50,16 @@ fn stream_then_follow(stage: &mut Stage) {
         let chat = stage.shell.painter.chat();
         let end = chat.bottom_of(reply).expect("the reply's end shows");
         let now = sent_top(stage);
-        if now.is_some_and(|now| (now - at).abs() < ON) && !view(stage).following {
+        assert!(view(stage).following, "line {i:02}: following the end");
+        if now.is_some_and(|now| (now - at).abs() < ON) {
             held += 1;
             let below = chat.top_of(reply).is_none_or(|top| top > at);
             assert!(below, "line {i:02}: the reply under the message");
-            assert!(end <= end_line(stage) + ON, "line {i:02}: blank under it");
+            assert!(end <= runway_line(stage) + ON, "line {i:02}: blank under");
             continue;
         }
         followed += 1;
-        assert!(view(stage).following, "line {i:02}: following the end");
-        let line = end_line(stage);
+        let line = runway_line(stage);
         assert!(
             (end - line).abs() < ON,
             "line {i:02}: the end {end}, not {line}"

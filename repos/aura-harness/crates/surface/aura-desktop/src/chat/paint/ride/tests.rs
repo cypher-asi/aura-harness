@@ -57,24 +57,22 @@ fn rims(strips: Vec<[i32; 4]>, first_below: usize) -> Rims {
     }
 }
 
-/// A floor under everything: no margin is kept.
-const NO_FLOOR: i32 = i32::MAX / 2;
-
 #[test]
-fn nothing_under_the_floor_is_open_however_the_edge_moves() {
+fn no_margin_is_kept_over_the_bottom_however_the_edge_moves() {
     let cells = [[0, 10, 100, 90]];
     let rims = rims(vec![[0, 5, 100, 10], [0, 90, 100, 95]], 1);
-    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], (0, 80));
-    assert_eq!(open, [[0, 10, 100, 80], [0, 5, 100, 10]]);
-    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], (20, 80));
-    assert_eq!(open, [[0, 10, 100, 90], [0, 5, 100, 10], [0, 90, 100, 100]]);
+    for by in [-20, 0, 20] {
+        let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], by);
+        let lowest = open.iter().map(|[.., y1]| *y1).max();
+        assert_eq!(lowest, Some(95 + by), "down to the line's stroke: {open:?}");
+    }
 }
 
 #[test]
 fn a_still_edge_opens_the_cells_and_the_rims_as_they_are() {
     let cells = [[0, 10, 100, 90]];
     let rims = rims(vec![[0, 5, 100, 10], [0, 90, 100, 95]], 1);
-    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], (0, NO_FLOOR));
+    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], 0);
     assert_eq!(open, [[0, 10, 100, 90], [0, 5, 100, 10], [0, 90, 100, 95]]);
 }
 
@@ -82,7 +80,7 @@ fn a_still_edge_opens_the_cells_and_the_rims_as_they_are() {
 fn a_higher_edge_cuts_the_cells_and_takes_the_bottom_rim_up() {
     let cells = [[0, 10, 100, 90]];
     let rims = rims(vec![[0, 5, 100, 10], [0, 90, 100, 95]], 1);
-    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], (-30, NO_FLOOR));
+    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], -30);
     assert_eq!(open, [[0, 10, 100, 60], [0, 5, 100, 10], [0, 60, 100, 65]]);
 }
 
@@ -90,7 +88,7 @@ fn a_higher_edge_cuts_the_cells_and_takes_the_bottom_rim_up() {
 fn a_lower_edge_opens_the_body_down_to_it() {
     let cells = [[0, 10, 50, 90], [60, 10, 100, 90]];
     let rims = rims(vec![[0, 90, 100, 95]], 0);
-    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], (20, NO_FLOOR));
+    let open = open_area(cells.into_iter(), &rims, [0, 10, 100, 90], 20);
     assert_eq!(
         open,
         [

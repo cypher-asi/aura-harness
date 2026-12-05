@@ -15,9 +15,6 @@ pub(crate) struct ChatView {
     pub(crate) terminal_lines: ChatLineCache,
     /// Total chat lines in the last frame
     pub(crate) line_count: usize,
-    /// The message just sent, held at the top, and the blank rows kept
-    /// under the end for it
-    pub(crate) sent: super::sent_top::SentTop,
     /// Chat rows of the last frame that expand or collapse a group of
     /// steps or one step when clicked
     pub(crate) toggle_rows: Vec<ToggleRow>,
@@ -101,7 +98,6 @@ impl Default for ChatView {
             chat_lines: ChatLineCache::default(),
             terminal_lines: ChatLineCache::terminal(),
             line_count: 0,
-            sent: super::sent_top::SentTop::default(),
             toggle_rows: Vec::new(),
             first_line: 0,
             width: 0,
