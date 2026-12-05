@@ -88,6 +88,9 @@ pub(super) fn render_channel_members(
         return;
     }
     let body = Body::items(app, (area, inner), CHANNEL_MEMBER_ROWS);
+    // Opening ARCHIVED or a day adds headings under the rows above it,
+    // which must not move them (see `ListBand::keeps_pitch`).
+    app.keep_list_pitch(body.rows());
     let visible = body.visible();
     app.set_channel_member_rows_area(body.rows());
     // A panel too short for one member's two rows still shows its name.

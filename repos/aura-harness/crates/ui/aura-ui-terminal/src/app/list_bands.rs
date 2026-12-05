@@ -26,6 +26,10 @@
 //! - A band's rows below [`ListBand::shown`] are left blank by the list
 //!   (apart from its borders). The front end shares the pixels those
 //!   rows stand for across the drawn lines, so the list fills the band.
+//!   A band that keeps its pitch ([`ListBand::keeps_pitch`]) shares them
+//!   as though every row but a leading heading were an item's line, so
+//!   where a row is painted depends only on the rows above it; the few
+//!   pixels its other headings add run off its foot, which cuts them.
 //! - A band keeps a copy of its cells as the panels drew them. Whatever is
 //!   drawn over them later (a menu, a notice, a dialog) is recorded as
 //!   covered, and a front end paints covered cells where the grid has
@@ -118,6 +122,13 @@ pub struct ListBand {
     /// The grid row under the band holds the list's pinned item ("+ New
     /// channel"), drawn [`Self::single`] tall with the band's rows
     pub pinned: bool,
+    /// Rows keep their pitch whatever headings come or go under them:
+    /// the band is scaled as though its drawn rows, but a leading
+    /// heading, were all items' lines, so opening a section never moves
+    /// the rows above its header. For a list that keeps every row it
+    /// scrolls to inside the band with headings painted taller than
+    /// lines, as MEMBERS does by scrolling a whole member per heading.
+    pub keeps_pitch: bool,
     /// The band's cells as the panels drew them, row after row
     cells: Vec<Cell>,
     /// Spans drawn over the band later, by grid row
@@ -139,6 +150,7 @@ impl ListBand {
             heads: Vec::new(),
             lead: None,
             pinned: false,
+            keeps_pitch: false,
             cells: Vec::new(),
             covered: Vec::new(),
         }
@@ -357,18 +369,30 @@ impl App {
     /// as in a terminal, nothing changes.
     pub(crate) fn shape_list_band(&mut self, rows: Rect, heads: Vec<u16>, pinned: Option<Rect>) {
         let pitch = self.panels.list_bands.pitch;
-        let band = self
-            .panels
-            .list_bands
-            .bands
-            .iter_mut()
-            .find(|band| band.rows.start == rows.y && band.columns.contains(&rows.x));
-        let Some(band) = band else {
+        let Some(band) = self.band_of(rows) else {
             return;
         };
         band.heads = heads.into_iter().filter(|&k| k < band.shown).collect();
         band.lead = (band.heads.first() == Some(&0)).then(|| pitch.tall(1));
         band.pinned = pinned.is_some_and(|row| row.height > 0 && row.y == band.rows.end);
+    }
+
+    /// Have the band of the list drawn in `rows` keep its pitch
+    /// ([`ListBand::keeps_pitch`]). Without a band, as in a terminal,
+    /// nothing changes.
+    pub(crate) fn keep_list_pitch(&mut self, rows: Rect) {
+        if let Some(band) = self.band_of(rows) {
+            band.keeps_pitch = true;
+        }
+    }
+
+    /// This frame's band of the list drawn in `rows`.
+    fn band_of(&mut self, rows: Rect) -> Option<&mut ListBand> {
+        self.panels
+            .list_bands
+            .bands
+            .iter_mut()
+            .find(|band| band.rows.start == rows.y && band.columns.contains(&rows.x))
     }
 
     /// At a taller pitch, record the `rows` a strip in `panel` that is
