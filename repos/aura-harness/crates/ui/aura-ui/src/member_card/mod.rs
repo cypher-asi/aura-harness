@@ -1,10 +1,12 @@
 //! What the card of a channel member says: who it is, the task it works
-//! on, its todos with their states and how much waits in its queue, as
-//! one model any front end draws the same way.
+//! on, its todos with their states, how much waits in its queue, and the
+//! facts of its session and workspace ([`MemberCard::facts`]), as one
+//! model any front end draws the same way.
 //!
 //! The app fills [`MemberTaskView`] on a member's row
 //! ([`AgentSummary::task`]); the front end adds the todos and the queue
-//! it keeps for each agent and builds a [`MemberCard`]:
+//! it keeps for each agent and builds a [`MemberCard`], with what the
+//! member's session used ([`MemberUsage`], [`MemberCard::with_usage`]):
 //!
 //! ```text
 //! RUS433 rust-engineer
@@ -19,13 +21,25 @@
 //! ☐  Ship it
 //!
 //! 2 messages queued
+//!
+//! Model    claude-opus-4-1
+//! Tokens   12.4k in · 3.1k out
+//! Cache    1.2M read · 84.0k write
+//! Cost     $1.24
+//! Session  1h 12m
+//! Repo     cypher-asi/aura-harness
+//! Branch   aura/member-card
 //! ```
 //!
 //! The terminal draws it in `renderer::member_card`; the desktop shows
 //! those cells.
 
 use crate::events::{AgentSummary, TodoState, TodoView};
+use crate::workspace::WorkspaceView;
 use serde::{Deserialize, Serialize};
+
+mod usage;
+pub use usage::{MemberFact, MemberUsage, FACT_LABEL_COLUMNS, NOT_PRICED, NO_CALLS, NO_WORKSPACE};
 
 /// The task a member works on, or the last one it finished: what it was
 /// handed.
@@ -73,6 +87,10 @@ pub struct MemberCard {
     pub progress: (usize, usize),
     /// Messages and commands waiting in its queue
     pub queued: usize,
+    /// What its session used, when it made a model call the UI knows of
+    pub usage: Option<MemberUsage>,
+    /// Its repo and branch, from its row
+    pub workspace: Option<WorkspaceView>,
 }
 
 impl MemberCard {
@@ -96,7 +114,16 @@ impl MemberCard {
             hidden_todos: todos.len().saturating_sub(MAX_TODOS),
             progress: progress(todos),
             queued,
+            usage: None,
+            workspace: member.workspace.clone(),
         }
+    }
+
+    /// The card with what the member's session used; `None` when it made
+    /// no model call the UI knows of.
+    #[must_use]
+    pub fn with_usage(self, usage: Option<MemberUsage>) -> Self {
+        Self { usage, ..self }
     }
 
     /// `Todos · 2 of 5 done`, or [`NO_TODOS`] for an empty list.
@@ -196,181 +223,4 @@ fn progress(todos: &[TodoView]) -> (usize, usize) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn todo(content: &str, state: TodoState) -> TodoView {
-        TodoView {
-            content: content.into(),
-            state,
-            assignee: None,
-            task: None,
-            proof: None,
-            ready: false,
-        }
-    }
-
-    fn member() -> AgentSummary {
-        AgentSummary {
-            id: "m1".into(),
-            name: "rust-engineer #433".into(),
-            code: Some("RUS433".into()),
-            definition: Some("rust-engineer".into()),
-            task: Some(MemberTaskView {
-                title: "Member hover card".into(),
-                description: "Hover a member's name".into(),
-                done: false,
-            }),
-            ..AgentSummary::default()
-        }
-    }
-
-    #[test]
-    fn a_member_at_work_shows_its_task_todos_and_queue() {
-        let todos = [
-            todo("Read", TodoState::Completed),
-            todo("Draw", TodoState::InProgress),
-            todo("Drop", TodoState::Cancelled),
-            todo("Ship", TodoState::Pending),
-        ];
-        let card = MemberCard::new(&member(), &todos, 2);
-        assert_eq!(card.code.as_deref(), Some("RUS433"));
-        assert_eq!(card.who, "rust-engineer");
-        assert_eq!(card.task.as_ref().unwrap().title, "Member hover card");
-        assert_eq!(card.todos.len(), 4);
-        assert_eq!(card.todos_heading(), "Todos · 1 of 3 done");
-        assert_eq!(card.queued_text(), "2 messages queued");
-    }
-
-    #[test]
-    fn an_idle_member_has_empty_states() {
-        let idle = AgentSummary {
-            task: None,
-            definition: None,
-            code: None,
-            ..member()
-        };
-        let card = MemberCard::new(&idle, &[], 0);
-        assert_eq!(card.who, "rust-engineer #433");
-        assert_eq!(card.task, None);
-        assert_eq!(card.todos_heading(), NO_TODOS);
-        assert_eq!(card.queued_text(), "Nothing queued");
-        let blank = AgentSummary {
-            task: Some(MemberTaskView::default()),
-            ..member()
-        };
-        assert_eq!(MemberCard::new(&blank, &[], 0).task, None);
-    }
-
-    #[test]
-    fn a_subagent_shows_its_subtask_and_long_lists_are_cut() {
-        let sub = AgentSummary {
-            task: None,
-            depth: 1,
-            subtitle: Some("Fix parser escapes".into()),
-            ..member()
-        };
-        let todos: Vec<_> = (0..11)
-            .map(|n| todo(&format!("t{n}"), TodoState::Pending))
-            .collect();
-        let card = MemberCard::new(&sub, &todos, 1);
-        let task = card.task.unwrap();
-        assert_eq!(task.title, "Fix parser escapes");
-        assert!(task.description.is_empty());
-        assert_eq!(card.todos.len(), MAX_TODOS);
-        assert_eq!(card.hidden_todos, 3);
-        assert_eq!(queued_text(1), "1 message queued");
-
-        let top = AgentSummary { depth: 0, ..sub };
-        let card = MemberCard::new(&top, &[], 0);
-        assert_eq!(
-            card.task.map(|task| task.title),
-            Some("Fix parser escapes".to_string()),
-            "what its row shows, at any depth"
-        );
-        let untitled = AgentSummary {
-            subtitle: None,
-            ..top
-        };
-        assert_eq!(MemberCard::new(&untitled, &[], 0).task, None);
-    }
-
-    #[test]
-    fn a_finished_task_stays_marked_done_on_the_card_and_the_row() {
-        let finished = AgentSummary {
-            title: Some("Member hover card".into()),
-            task: Some(MemberTaskView {
-                done: true,
-                ..member().task.unwrap()
-            }),
-            ..member()
-        };
-        let task = MemberCard::new(&finished, &[], 0).task.unwrap();
-        assert!(task.done);
-        assert_eq!(task.title, "Member hover card");
-        assert_eq!(task.description, "Hover a member's name");
-        assert_eq!(shown_title(&finished), Some(("Member hover card", true)));
-        assert_eq!(
-            shown_label(&finished).as_deref(),
-            Some("✓ Member hover card")
-        );
-        assert_eq!(
-            shown_label(&member()).as_deref(),
-            Some("Member hover card"),
-            "not done: no mark"
-        );
-    }
-
-    #[test]
-    fn the_card_and_the_row_show_the_same_title() {
-        let cases = [
-            // (task title, own title, subtitle, shown)
-            (Some("Footer"), Some("Old"), None, Some("Footer")),
-            (None, Some("Fix the footer"), None, Some("Fix the footer")),
-            (
-                Some("  "),
-                Some("Fix the footer"),
-                None,
-                Some("Fix the footer"),
-            ),
-            (None, None, Some("Parser escapes"), Some("Parser escapes")),
-            (None, None, None, None),
-        ];
-        for (task, title, subtitle, shown) in cases {
-            let row = AgentSummary {
-                title: title.map(str::to_owned),
-                subtitle: subtitle.map(str::to_owned),
-                task: task.map(|title| MemberTaskView {
-                    title: title.to_owned(),
-                    description: "What was asked".into(),
-                    done: false,
-                }),
-                ..member()
-            };
-            assert_eq!(shown_title(&row).map(|(title, _)| title), shown);
-            let card = MemberCard::new(&row, &[], 0);
-            assert_eq!(
-                card.task.map(|task| task.title),
-                shown.map(str::to_owned),
-                "{task:?} {title:?} {subtitle:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_task_round_trips_and_reads_when_fields_are_missing() {
-        let task = member().task.unwrap();
-        let json = serde_json::to_string(&task).unwrap();
-        assert_eq!(serde_json::from_str::<MemberTaskView>(&json).unwrap(), task);
-        let empty: MemberTaskView = serde_json::from_str("{}").unwrap();
-        assert_eq!(empty, MemberTaskView::default());
-        assert!(!json.contains("done"), "not written while not done");
-        let done = MemberTaskView { done: true, ..task };
-        let json = serde_json::to_string(&done).unwrap();
-        assert_eq!(serde_json::from_str::<MemberTaskView>(&json).unwrap(), done);
-        let row: AgentSummary =
-            serde_json::from_str(r#"{"id":"a","name":"n","zns_id":"","is_active":false,"record_count":0,"last_active":""}"#)
-                .unwrap();
-        assert_eq!(row.task, None);
-    }
-}
+mod tests;

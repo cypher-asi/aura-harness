@@ -175,7 +175,22 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   the row's second line follows too (`member_card::shown_title`, and
   `shown_label` for the row's `✓ Footer`): the task handed to it, else
   the member's title, else its subtask. The todos and queue come from
-  the HUD the UI keeps per agent.
+  the HUD the UI keeps per agent. After a blank row the facts of its
+  session and workspace (`MemberCard::facts`, `member_card/usage.rs`),
+  one a line, the label in `muted` padded to `FACT_LABEL_COLUMNS` and
+  the value in `text`: `Model` (`Models` for several) with the models
+  its session's calls went to, `Tokens` (`12.4k in · 3.1k out`) and
+  `Cache` (`1.2M read · 84.0k write`) by `format_tokens`, `Cost` as
+  `SessionStats::cost_label` writes it, `Session` with how long its
+  session has run (`format_duration`, `1h 12m`), then `Repo` and
+  `Branch` from `AgentSummary::workspace`. The usage is the HUD's
+  (`MemberUsage`, from `SessionStats` and the session's start that
+  `SessionTotals::started_ms` carries), sent for every member at rest
+  at startup and after each turn. Unknown values say so in `muted`: one
+  `No model calls yet` for the usage lines, `Not priced` for the cost,
+  one `No repo or branch` for both; a value alone unknown leaves its
+  line out. The branch is text, not a link, since the card closes as
+  the pointer leaves the code.
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
