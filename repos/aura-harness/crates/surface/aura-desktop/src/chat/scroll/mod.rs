@@ -11,16 +11,18 @@
 //! where the App takes its next row.
 //!
 //! The chat keeps a gap ([`Spacing::gap`], as between two blocks) at
-//! each end, as part of what scrolls rather than a margin around it:
-//! scrolled to the top, the first block's top is a gap under the body's
-//! top; following the end, the last block (or the working line under
-//! it) ends a gap over the body's bottom ([`Scroll::end_gap`]). Scrolled
-//! partway, the blocks run on to the body's edges and are cut there.
-//! The body's edges are the border lines around it, not its cells'
-//! edges (`chat::rims`): the chat runs on into the border rows to each
-//! stroke, or across a row a borderless theme leaves blank. A
-//! conversation shorter than the body sits at its top, its gap above
-//! it and the blank below its end.
+//! each end. The one at the top is part of what scrolls: scrolled to the
+//! top, the first block's top is a gap under the body's top, and
+//! scrolled down the blocks run on to the body's top edge and are cut
+//! there. The one at the bottom is a margin that stays put: the painter
+//! hands [`place`] a [`Scroll::bottom`] a gap over the body's bottom and
+//! cuts the blocks there, so following the end the last block (or the
+//! working line under it) ends on it, and scrolled up nothing is drawn
+//! under it either. The body's edges are the border lines around it,
+//! not its cells' edges (`chat::rims`): the chat runs on into the border
+//! row above to its stroke, or across a row a borderless theme leaves
+//! blank. A conversation shorter than the body sits at its top, its gap
+//! above it and the blank below its end.
 //!
 //! Scrolled near the end, the blocks under the anchor may end higher
 //! than following would put the end when they are shorter in pixels than
@@ -32,7 +34,7 @@
 //! sent stay blank. The message just sent itself (`HostedChat::sent`)
 //! heads the body, a gap under its top as a jump puts a block, and its
 //! reply streams in below it, the blank under the end left blank, until
-//! the reply and the gap under it run past the bottom in pixels; from
+//! the reply runs into the margin over the bottom in pixels; from
 //! then on the chat follows the end, moved on by only what ran over.
 //! That switch is made here rather than where the grid makes it, as
 //! the blocks are taller or shorter in pixels than in rows, so the
@@ -55,7 +57,8 @@ mod tests;
 /// Where the chat is scrolled to this frame, for placing its blocks.
 #[derive(Debug, Clone, Copy)]
 pub struct Scroll {
-    /// The body's top and the bottom blocks may reach, in pixels
+    /// The body's top and the bottom blocks may reach, in pixels: a gap
+    /// over the body's bottom, the margin kept blank under them
     pub top: f32,
     pub bottom: f32,
     /// Pixels of a grid row the chat is drawn higher than its rows say,
@@ -65,9 +68,6 @@ pub struct Scroll {
     /// too, as they show while the chat is drawn lower or higher
     pub above: f32,
     pub below: f32,
-    /// Pixels kept blank under the last block (or the working line) as
-    /// the chat follows its end: the gap at the end of what scrolls
-    pub end_gap: f32,
 }
 
 /// Blocks on screen with the top of each, in order.
@@ -111,7 +111,7 @@ pub fn place(
 }
 
 /// The blocks from the message just sent `sent` down, it a gap under
-/// the top, when they and the gap under them end over the bottom; `None`
+/// the top, when they end over the bottom (the margin under it); `None`
 /// once they run past it, when the chat follows its end, or when the
 /// message isn't shown.
 fn under_sent(
@@ -134,7 +134,7 @@ fn under_sent(
         ..scroll
     };
     let (mut placed, end) = from_anchor(blocks, space, still, (first, anchor), height_of);
-    if end + scroll.end_gap > scroll.bottom {
+    if end > scroll.bottom {
         return None;
     }
     let over = over_anchor(blocks, space, still, (first, placed.first()), height_of);
@@ -199,7 +199,7 @@ fn over_anchor(
 }
 
 /// The blocks as the chat follows its end, and where the end is: the
-/// last block ends the end's gap over the bottom, unless the whole
+/// last block ends on the bottom, the margin under it, unless the whole
 /// conversation is shorter than the body, when it starts a gap under the
 /// top instead.
 fn follow(
@@ -209,7 +209,7 @@ fn follow(
     height_of: &mut dyn FnMut(&Arc<ChatBlock>) -> f32,
 ) -> (Placed, f32) {
     let reach = scroll.top - scroll.above.max(0.0);
-    let end = scroll.bottom - scroll.end_gap;
+    let end = scroll.bottom;
     let mut placed = from_end(blocks, space, reach, end, height_of);
     let short = placed.len() == blocks.len();
     let lift = match placed.first() {
