@@ -6,7 +6,7 @@
 //! pixels, and drawn with the window's stroke width.
 
 use crate::geom::{rgba, Color, Point, Rectangle};
-use crate::scene::{fill, Layers, Quad};
+use crate::scene::{fill, Quad};
 use crate::shapes::{self, LineCap, LineJoin, Outline};
 use crate::text::{ShapeKey, TextSystem};
 
@@ -18,6 +18,8 @@ pub const MAXIMIZE: &str = "aura.window.maximize";
 /// The overview box's glyph: two by two outlined squares filling its
 /// square.
 pub const OVERVIEW: &str = "aura.overview";
+/// The close box's glyph: an `×` corner to corner of its square.
+pub const CLOSE: &str = "aura.close";
 
 /// The panels' close box cross among the shapes in the atlas: past the
 /// last character.
@@ -25,8 +27,17 @@ const CROSS: u32 = 0x0011_0000;
 
 /// Draw glyph `name` in its square `rect`, in `ink`, strokes `line`
 /// thick. A name that is no glyph draws nothing.
-pub fn draw(out: &mut Vec<Quad>, name: &str, rect: Rectangle, (ink, line): (Color, f32)) {
+pub fn draw(
+    (text, out): (&mut TextSystem, &mut Vec<Quad>),
+    name: &str,
+    rect: Rectangle,
+    (ink, line): (Color, f32),
+) {
     match name {
+        CLOSE => {
+            let middle = Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+            cross(text, out, middle, (rect.width / 2.0, line), ink);
+        }
         MINIMIZE => fill(
             out,
             rect.x,
@@ -75,7 +86,13 @@ pub fn outline(out: &mut Vec<Quad>, rect: Rectangle, color: Color, line: f32) {
 /// pixels thick: two strokes corner to corner. One drawing serves every
 /// place with the same offset from whole pixels.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub fn cross(text: &mut TextSystem, out: &mut Layers, middle: Point, size: (f32, f32), ink: Color) {
+pub fn cross(
+    text: &mut TextSystem,
+    out: &mut Vec<Quad>,
+    middle: Point,
+    size: (f32, f32),
+    ink: Color,
+) {
     let (arm, line) = size;
     let width = line * 1.25;
     let reach = 2.0 * arm;
@@ -92,7 +109,7 @@ pub fn cross(text: &mut TextSystem, out: &mut Layers, middle: Point, size: (f32,
     let side = (reach + 2.0 * pad).ceil() as u32 + 1;
     let atlas = text.atlas_mut();
     shapes::stamp(
-        &mut out.under,
+        out,
         atlas,
         key,
         (left as i32, top as i32),

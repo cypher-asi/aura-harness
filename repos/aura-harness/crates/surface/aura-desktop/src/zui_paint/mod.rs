@@ -95,9 +95,11 @@ fn app(palette: &Palette, metrics: &Metrics) -> (Tokens, StyleSheet) {
     let mut tokens = crate::tab_bar::style::tokens(palette, metrics);
     tokens.extend(&crate::viewer::style::tokens(palette, metrics));
     tokens.extend(&crate::shell::overview_style::tokens(palette, metrics));
+    tokens.extend(&crate::chrome::style::tokens(palette, metrics));
     let mut sheet = crate::tab_bar::style::rules();
     sheet.extend(&crate::viewer::style::rules());
     sheet.extend(&crate::shell::overview_style::rules());
+    sheet.extend(&crate::chrome::style::rules());
     (tokens, sheet)
 }
 
@@ -112,20 +114,30 @@ pub fn theme(palette: &Palette, metrics: &Metrics) -> zui::Theme {
     zui_kit::theme::theme().extend("window", &tokens, &sheet)
 }
 
-/// The theme for `palette` at `metrics`, made again only when either
-/// changed: the window paints with one theme frame after frame.
+/// How many themes are kept: a frame paints with the window's palette
+/// and, on an agent's header, the palette on its accent.
+const KEPT_THEMES: usize = 4;
+
+/// The theme for `palette` at `metrics`, made again only when neither
+/// was painted with lately: the window paints with the same few themes
+/// frame after frame.
 pub fn themed(palette: &Palette, metrics: &Metrics) -> Rc<zui::Theme> {
+    type Kept = Vec<(Palette, Metrics, Rc<zui::Theme>)>;
     thread_local! {
-        static THEME: RefCell<Option<(Palette, Metrics, Rc<zui::Theme>)>> =
-            const { RefCell::new(None) };
+        static THEMES: RefCell<Kept> = const { RefCell::new(Vec::new()) };
     }
-    THEME.with_borrow_mut(|kept| match kept {
-        Some((p, m, theme)) if p == palette && m == metrics => Rc::clone(theme),
-        _ => {
-            let theme = Rc::new(theme(palette, metrics));
-            *kept = Some((*palette, *metrics, Rc::clone(&theme)));
-            theme
-        }
+    THEMES.with_borrow_mut(|kept| {
+        let found = kept
+            .iter()
+            .position(|(p, m, _)| p == palette && m == metrics);
+        let entry = match found {
+            Some(at) => kept.remove(at),
+            None => (*palette, *metrics, Rc::new(theme(palette, metrics))),
+        };
+        let theme = Rc::clone(&entry.2);
+        kept.insert(0, entry);
+        kept.truncate(KEPT_THEMES);
+        theme
     })
 }
 
@@ -168,14 +180,22 @@ pub fn within(outer: Rectangle, square: (f32, f32, f32)) -> Rect {
     Rect::new(left - outer.x, top - outer.y, side, side)
 }
 
+/// The square, in the window, an icon of the box `rect` is drawn in: as
+/// large as the box allows with strokes `line` thick
+/// (`shapes::icon::boxed_size`), in its middle on whole pixels.
+pub fn icon_at(rect: Rectangle, line: f32) -> Rect {
+    let size = crate::shapes::icon::boxed_size(rect, line).round().max(1.0);
+    let left = (rect.x + (rect.width - size) / 2.0).round();
+    let top = (rect.y + (rect.height - size) / 2.0).round();
+    Rect::new(left, top, size, size)
+}
+
 /// The square, from the box's corner, an icon of the box `rect` is drawn
 /// in: as large as the box allows with strokes `line` thick
 /// (`shapes::icon::boxed_size`), in its middle on whole pixels.
 pub fn icon_square(rect: Rectangle, line: f32) -> Rect {
-    let size = crate::shapes::icon::boxed_size(rect, line).round().max(1.0);
-    let left = (rect.x + (rect.width - size) / 2.0).round();
-    let top = (rect.y + (rect.height - size) / 2.0).round();
-    within(rect, (left, top, size))
+    let at = icon_at(rect, line);
+    within(rect, (at.x, at.y, at.w))
 }
 
 /// Text measured with the window's fonts.

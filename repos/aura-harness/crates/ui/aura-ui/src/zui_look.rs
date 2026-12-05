@@ -59,6 +59,19 @@ pub fn icon_name(icon: Icon) -> String {
     name
 }
 
+/// [`icon_name`] kept for the life of the program, as a zui node takes
+/// an icon's name: every icon's is made once, the first time one is asked.
+#[must_use]
+pub fn icon_key(icon: Icon) -> &'static str {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| Icon::ALL.into_iter().map(icon_name).collect());
+    Icon::ALL
+        .iter()
+        .position(|known| *known == icon)
+        .and_then(|at| names.get(at))
+        .map_or("", String::as_str)
+}
+
 /// The icon a zui node names, if it is one of the app's.
 #[must_use]
 pub fn icon_named(name: &str) -> Option<Icon> {
@@ -78,6 +91,7 @@ mod tests {
         assert_eq!(icon_named("no-such-icon"), None);
         for icon in Icon::ALL {
             assert_eq!(icon_named(&icon_name(icon)), Some(icon));
+            assert_eq!(icon_key(icon), icon_name(icon));
         }
     }
 

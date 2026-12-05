@@ -15,8 +15,12 @@
 //! BENCH tools, has a square box left of that: Carbon's outline centred
 //! in it, in the accent while shown.
 //!
+//! The bars are a zui component of the app: this module and [`layout`]
+//! are its logic, [`view`] its node trees and [`style`] its look,
+//! painted through `zui_paint` ([`quads`]).
+//!
 //! The close, expand and `*` boxes and the icon tabs are icon buttons
-//! (`quads::icon_box`): the design system's square
+//! (`view::icon_box`): the design system's square
 //! (`aura_ui::design::icon_button_side`), the window title bar's size,
 //! with no border, filled under the pointer as the title bar's boxes are,
 //! the fill's corners rounded (`aura_ui::design::ICON_BUTTON_RADIUS`).
@@ -41,7 +45,9 @@
 
 mod layout;
 mod quads;
+pub(crate) mod style;
 mod tabs;
+mod view;
 
 use crate::geom::{Color, Point, Rectangle};
 use crate::grid::{Metrics, Palette};
@@ -205,6 +211,8 @@ pub struct Chrome {
     model: Option<Model>,
     layout: Layout,
     hover: Option<Hit>,
+    /// The quads last painted, and what they were painted for
+    painted: std::cell::RefCell<Option<quads::Painted>>,
 }
 
 impl Chrome {

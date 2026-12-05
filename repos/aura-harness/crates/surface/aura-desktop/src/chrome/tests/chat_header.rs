@@ -90,12 +90,12 @@ fn a_members_header_title_has_no_box_of_its_own_and_is_in_the_ink() {
     let rect = Rectangle::new(Point::new(10.0, 10.0), Size::new(80.0, 18.0));
     let mut out = Vec::new();
     let ink = title_box_quads(&mut out, rect, TitleStyle::AgentHeader, (&palette, 1.0));
-    assert_eq!(ink, palette.on_accent);
+    assert_eq!(ink, rgba(palette.on_accent));
     assert_eq!(out, Vec::new(), "the bar's fill is its box");
 
     let mut boxed = Vec::new();
     let ink = title_box_quads(&mut boxed, rect, TitleStyle::Boxed, (&palette, 1.0));
-    assert_eq!(ink, palette.text);
+    assert_eq!(ink, rgba(palette.text));
     assert!(boxed.iter().all(|quad| quad.color == rgba(palette.faint)));
 }
 
