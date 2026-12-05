@@ -270,7 +270,29 @@ fn the_launch_arrow_is_appended_after_the_activity_pulse_one_column_wide() {
     assert_eq!(launch.fallback(), "↗");
     assert_eq!(launch.fallback().chars().count(), 1);
     assert_eq!(launch.hosted().chars().count(), 1);
-    assert_eq!(launch.carbon_name(), "launch");
+    assert_eq!(launch.carbon_name(), "arrow--up-right");
     assert!(!launch.segments().is_empty());
     assert_eq!(Icon::ALL.last(), Some(&launch));
+}
+
+#[test]
+fn the_external_link_icon_is_a_bare_arrow() {
+    let segments = Icon::Launch.segments();
+    let want = parse("M10 6 10 8 22.59 8 6 24.59 7.41 26 24 9.41 24 22 26 22 26 6 10 6z");
+    assert_eq!(Ok(segments.clone()), want);
+    // One outline: no second shape for a box around the arrow.
+    let moves = segments
+        .iter()
+        .filter(|s| matches!(s, Segment::MoveTo(_)))
+        .count();
+    assert_eq!(moves, 1, "{segments:?}");
+    let points: Vec<Point> = segments.iter().filter_map(end).collect();
+    for p in &points {
+        let inside = |v: f32| (6.0..=26.0).contains(&v);
+        assert!(inside(p.x) && inside(p.y), "{p:?}");
+    }
+    // The arrowhead's corner points up and to the right.
+    assert!(points
+        .iter()
+        .any(|&p| point_close(p, Point::new(26.0, 6.0))));
 }

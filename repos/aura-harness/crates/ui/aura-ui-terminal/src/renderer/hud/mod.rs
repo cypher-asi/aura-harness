@@ -4,13 +4,18 @@
 //! row, past the placement switch (`context_indicator`).
 //!
 //! ```text
-//! YOLO · Opus 5.5 · auto · 96% cached · 2 calls       ● Ready
+//! YOLO · Opus 5.5 · auto · CM · 96% cached · 2 calls       ● Ready
 //! ```
+//!
+//! `CM` is the two-letter slug of the account serving the model
+//! (`indicators`); the alerts (`API offline`, the database's offline
+//! line) follow it when there are any.
 //!
 //! The approval level (`YOLO`) is a button: a click opens the approval
 //! dropdown (`app/dropdown.rs`), the three levels with the current one
 //! marked.
 
+mod indicators;
 mod notice;
 
 pub(super) use notice::{drop_covered_lift, notice_band, notice_icon, render_notice};
@@ -194,10 +199,11 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|s| display_width(&s.content)).sum()
 }
 
-/// Render the footer into `area`: the model, its thinking level and what
-/// the agent has used on the left, with its status at the right. Parts
-/// that don't fit drop from the end, so the stats give way before the
-/// thinking level, and it gives way before the model. Returns where a
+/// Render the footer into `area`: the model, its thinking level, the
+/// account's slug, any alert and what the agent has used on the left,
+/// with its status at the right. Parts that don't fit drop from the end,
+/// so the stats give way before the slug, it before the thinking level,
+/// and that before the model. Returns where a
 /// notice can go on the row: the gap between the two, or everything left
 /// of the status when that gap is too narrow to read.
 pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
@@ -239,8 +245,9 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
 }
 
 /// The footer's parts, most important first: the permission mode unless
-/// it is the agent's, the approval level, the model, its thinking level
-/// and the stats; with the index of the approval level's.
+/// it is the agent's, the approval level, the model, its thinking level,
+/// the serving account's slug, the alerts and the stats; with the index
+/// of the approval level's.
 fn footer_parts<'a>(app: &'a App, theme: &Theme) -> (Vec<Vec<Span<'a>>>, usize) {
     let mut stats = status_parts(app.hud(), FooterModel::of(app), theme).into_iter();
     let mut parts = Vec::new();
@@ -250,9 +257,11 @@ fn footer_parts<'a>(app: &'a App, theme: &Theme) -> (Vec<Vec<Span<'a>>>, usize) 
         }
     }
     let approval = parts.len();
-    parts.push(super::app_header::approval_indicator_spans(app, theme));
-    parts.push(super::app_header::model_indicator_spans(app, theme));
-    parts.push(super::app_header::thinking_indicator_spans(app, theme));
+    parts.push(indicators::approval_indicator_spans(app, theme));
+    parts.push(indicators::model_indicator_spans(app, theme));
+    parts.push(indicators::thinking_indicator_spans(app, theme));
+    parts.push(indicators::account_indicator_spans(app, theme));
+    parts.extend(indicators::alert_parts(app, theme));
     parts.extend(stats.map(|(text, color)| vec![Span::styled(text, Style::default().fg(color))]));
     (parts, approval)
 }

@@ -167,8 +167,7 @@ pub(super) fn render_pending_images(frame: &mut Frame, chat: Rect, app: &mut App
     let files = app.pending_file_chips();
     let nothing = previews.is_empty() && files.is_empty();
     if nothing || app.detail_view().is_some() || chat.width < 8 || chat.height < 4 {
-        app.set_pending_image_areas(Vec::new());
-        app.set_pending_remove_areas(Vec::new());
+        forget_strip(app);
         return;
     }
     let inner_width = usize::from(chat.width.saturating_sub(2));
@@ -214,6 +213,14 @@ pub(super) fn render_pending_images(frame: &mut Frame, chat: Rect, app: &mut App
     }
     app.set_pending_image_areas(areas);
     app.set_pending_remove_areas(removes);
+    app.set_attached_strip(Some(area));
+}
+
+/// Note that no strip was drawn this frame, nor anything in it.
+fn forget_strip(app: &mut App) {
+    app.set_pending_image_areas(Vec::new());
+    app.set_pending_remove_areas(Vec::new());
+    app.set_attached_strip(None);
 }
 
 /// Light the remove button under the pointer as the input's `+` is lit.

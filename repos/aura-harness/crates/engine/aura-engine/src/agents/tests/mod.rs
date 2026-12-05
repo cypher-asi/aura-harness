@@ -366,6 +366,7 @@ impl RemoteRouter for RecordingRouter {
     }
 }
 
+mod claims;
 mod lifecycle;
 mod mail;
 mod remote_mail;

@@ -23,15 +23,15 @@
 //! ```text
 //!  ▾  TODAY
 //!  ▾  Auth rework                 1/3
-//!  ✓  Add session table
+//!  ●  Add session table
 //!  ◐  Write the login handler
 //!    ⢎⡱ Write the login handler  → coder
 //!  ☐  Wire the middleware
 //!  ▸  Build the auth              4/4
 //!  ▾  No Plan
-//!  ✓  Find the uses  → explorer
-//!    ✓  Find the uses  → explorer
-//!  ✓  Fix the typo  → coder
+//!  ●  Find the uses  → explorer
+//!    ●  Find the uses  → explorer
+//!  ●  Fix the typo  → coder
 //!  ▾  YESTERDAY
 //!  ▸  Parser cleanup            ✓ 5/5
 //! ```
@@ -300,5 +300,7 @@ mod detail;
 mod mark;
 
 use mark::TaskMark;
+#[cfg(test)]
+mod mark_tests;
 #[cfg(test)]
 mod tests;

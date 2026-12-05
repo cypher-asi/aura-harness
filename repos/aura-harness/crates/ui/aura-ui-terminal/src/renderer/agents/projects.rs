@@ -245,8 +245,9 @@ impl<'s> Swarm<'s> {
             .copied()
             .unwrap_or(app.agents().len());
         let agents = &app.agents()[root..end];
+        let label = project_label(&app.agents()[root]);
         let icon = if !expanded && agents.iter().any(|agent| app.agent_thinking(agent)) {
-            working_icon(app, theme)
+            working_icon(app, &label, theme)
         } else {
             let folder = if expanded {
                 Icon::FolderOpen
@@ -255,7 +256,7 @@ impl<'s> Swarm<'s> {
             };
             row_icon(app, folder, theme)
         };
-        self.project_item(&project_label(&app.agents()[root]), icon, state)
+        self.project_item(&label, icon, state)
     }
 
     fn empty_project_line(&self, project: usize, state: RowState) -> ListItem {
@@ -330,7 +331,8 @@ impl<'s> Swarm<'s> {
         // folds, as `fold_marker_at` says.
         let failed = app.agents().get(index).is_some_and(|a| a.error.is_some());
         if app.agent_row_busy(index) {
-            working_icon(app, self.theme)
+            let id = app.agents().get(index).map_or("", |a| a.id.as_str());
+            working_icon(app, id, self.theme)
         } else if failed {
             // The agent dot the channel panel's rows have, in its red.
             let dot = StatusDot::Failed;
