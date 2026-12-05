@@ -51,15 +51,14 @@ fn space() -> Spacing {
     Spacing::of(&Metrics::new(14.0))
 }
 
-/// A body 400 pixels tall, a gap kept under the end.
+/// A body 400 pixels tall, a gap kept blank over its bottom.
 fn scroll(slide: f32) -> Scroll {
     Scroll {
         top: 0.0,
-        bottom: 400.0,
+        bottom: 400.0 - space().gap,
         slide,
         above: 0.0,
         below: 0.0,
-        end_gap: space().gap,
     }
 }
 
@@ -330,7 +329,7 @@ fn reaching_under_the_bottom_places_the_blocks_below() {
     let reached = place(&view, space, reaching(0.0, 150.0), &mut |_| 50.0);
     assert_kept(&plain, &reached);
     let end = end_of(&reached, 50.0);
-    assert!(end >= 550.0, "as far down as the reach: {end}");
+    assert!(end >= 550.0 - space.gap, "as far down as the reach: {end}");
 }
 
 #[test]

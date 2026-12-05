@@ -1,9 +1,9 @@
-//! The chat's gap at each end, inside what scrolls: scrolled to the top,
-//! a blank row heads the body over the first message; at the end, the
-//! last line sits a blank row over the body's last. Scrolled partway the
-//! text runs on to the body's edges, under the header and down on the
-//! input, as the gaps scroll away with the rows next to them. The
-//! TERMINAL tab keeps none: its output runs down to its prompt.
+//! The chat's gap at each end. The top's scrolls: scrolled to the top, a
+//! blank row heads the body over the first message, and scrolled down
+//! the text runs on under the header. The bottom's is a margin kept
+//! wherever the chat is scrolled: the body's last row stays blank, and
+//! the text stops on the row over it, at the end, partway and at the
+//! top. The TERMINAL tab keeps none: its output runs down to its prompt.
 
 use super::*;
 use crate::components::{Message, MessageRole};
@@ -56,6 +56,15 @@ fn inked_rows(app: &crate::App, rows: &[String]) -> ((usize, usize), Option<(usi
     ((top, bottom), first.zip(last))
 }
 
+/// Assert the body's last row, `bottom`, is blank, and the chat's text
+/// (`inked` rows) runs on to the row over it but for the blank between
+/// two blocks.
+fn assert_margin(inked: Option<(usize, usize)>, bottom: usize, screen: &str) {
+    let last = inked.map(|(_, last)| last);
+    assert!(last < Some(bottom), "the margin kept:\n{screen}");
+    assert!(last >= Some(bottom - 2), "the text over it:\n{screen}");
+}
+
 #[test]
 fn scrolled_to_the_top_a_gap_heads_the_first_message() {
     let mut app = notes();
@@ -72,6 +81,8 @@ fn scrolled_to_the_top_a_gap_heads_the_first_message() {
     );
     // The agent's header heads the first note.
     assert_eq!(line_with(&rows, "note 00"), top + 2, "{screen}");
+    let ((_, bottom), _) = inked_rows(&app, &rows);
+    assert_margin(inked, bottom, &screen);
 
     // There is nothing further up to scroll into.
     app.scroll_up(5);
@@ -80,7 +91,7 @@ fn scrolled_to_the_top_a_gap_heads_the_first_message() {
 }
 
 #[test]
-fn scrolled_partway_the_text_runs_up_to_the_header_and_down_to_the_input() {
+fn scrolled_partway_the_text_runs_up_to_the_header_and_the_bottom_margin_stays() {
     let mut app = notes();
     render_rows_sized(&mut app, 100, 40);
     app.scroll_chat_to_top();
@@ -90,32 +101,25 @@ fn scrolled_partway_the_text_runs_up_to_the_header_and_down_to_the_input() {
     app.scroll_down(1);
     let rows = render_rows_sized(&mut app, 100, 40);
     let screen = rows.join("\n");
-    let ((top, _), inked) = inked_rows(&app, &rows);
+    let ((top, bottom), inked) = inked_rows(&app, &rows);
     assert_eq!(inked.map(|(first, _)| first), Some(top), "{screen}");
     assert_eq!(line_with(&rows, "note 00"), top + 1, "{screen}");
+    assert_margin(inked, bottom, &screen);
 
-    // One row up from the end: the gap under the end has scrolled away
-    // under the input, and the last note is on the body's last row.
-    app.scroll_chat_to_bottom();
-    render_rows_sized(&mut app, 100, 40);
-    app.scroll_up(1);
-    let rows = render_rows_sized(&mut app, 100, 40);
-    let screen = rows.join("\n");
-    let ((_, bottom), inked) = inked_rows(&app, &rows);
-    assert_eq!(inked.map(|(_, last)| last), Some(bottom), "{screen}");
-    assert_eq!(line_with(&rows, "note 39"), bottom, "{screen}");
-    assert!(
-        !screen.contains("lines below"),
-        "a blank row is no line below:\n{screen}"
-    );
-
-    // Further up, the text still runs down to the input, and only the
-    // rows of text under it are counted.
-    app.scroll_up(2);
-    let rows = render_rows_sized(&mut app, 100, 40);
-    let screen = rows.join("\n");
-    assert_eq!(line_with(&rows, "note 38"), bottom, "{screen}");
-    assert!(screen.contains("↓ 2 lines below"), "{screen}");
+    // Up from the end by one row and by twelve: the text stops a row
+    // over the input, as it does at the end, and every row under the
+    // view is a line below.
+    for up in [1, 12] {
+        app.scroll_chat_to_bottom();
+        render_rows_sized(&mut app, 100, 40);
+        app.scroll_up(up);
+        let rows = render_rows_sized(&mut app, 100, 40);
+        let screen = rows.join("\n");
+        let ((_, bottom), inked) = inked_rows(&app, &rows);
+        assert_margin(inked, bottom, &screen);
+        let below = format!("↓ {up} line{} below", if up == 1 { "" } else { "s" });
+        assert!(screen.contains(&below), "up {up}:\n{screen}");
+    }
 }
 
 #[test]
