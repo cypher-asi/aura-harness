@@ -22,6 +22,7 @@ mod drawer_push;
 mod fold_motion;
 mod fold_samples;
 mod image_viewer;
+mod info_copy;
 mod input_slide;
 mod list_folds;
 mod lists;
