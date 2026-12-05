@@ -17,6 +17,7 @@ fn sample() -> LastSelection {
             group("g1", "companies", &["c2"], false),
             group("g2", "personal", &["c1"], true),
         ],
+        swarm_view: SwarmView::Graph,
     }
 }
 
@@ -39,6 +40,14 @@ fn a_saved_selection_loads_back_the_same() {
         !path.with_extension("json.tmp").exists(),
         "the temporary file is moved into place"
     );
+}
+
+#[test]
+fn a_file_without_swarms_view_reads_as_the_list() {
+    let old = r#"{"channels_in_front": true, "channel": "c1"}"#;
+    assert_eq!(LastSelection::parse(old).swarm_view, SwarmView::List);
+    let saved = r#"{"swarm_view": "graph"}"#;
+    assert_eq!(LastSelection::parse(saved).swarm_view, SwarmView::Graph);
 }
 
 #[test]

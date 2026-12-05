@@ -84,6 +84,14 @@ pub struct PlacementState {
     /// here: only they can move or manage it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// The name of the cloud machine it runs on (`aura-rus3-1a2b`), when
+    /// the fleet knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// The hex id of the placed agent whose machine it runs on, when that
+    /// is another agent: it was spawned there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_on: Option<String>,
 }
 
 /// One labelled fact in the HOST tab.

@@ -1,19 +1,37 @@
-//! The pointer on the SWARM tab: a row under it lights, and a click opens
-//! that agent's chat as a click on its MEMBERS row does
-//! ([`App::open_channel_member`]): the coordinator's and the channel's
-//! rows go back to the channel's chat, an archived member opens its
-//! archived chat. A click on a node's icon column, when it has children,
-//! folds or opens them instead, and a click on a `N finished` row or on
-//! ARCHIVED folds or opens what it heads.
+//! The pointer on the SWARM tab.
+//!
+//! - The strip at its top switches between List and Graph.
+//! - In List, a row under the pointer lights, and a click opens that
+//!   agent's chat as a click on its MEMBERS row does
+//!   ([`App::open_channel_member`]): the coordinator's and the channel's
+//!   rows go back to the channel's chat, an archived member opens its
+//!   archived chat. A click on a node's icon column, when it has
+//!   children, folds or opens them instead, and a click on a `N finished`
+//!   row or on ARCHIVED folds or opens what it heads. The wheel scrolls
+//!   the rows.
+//! - In Graph, a slot under the pointer lights, a click on an agent's
+//!   slot opens its chat and on the runner's its panel, and a press on
+//!   the rest of the canvas starts a drag that pans it. The wheel pans
+//!   it up and down, and sideways with Shift held or on a wheel that
+//!   tilts.
 
+use super::graph::model::SlotFill;
 use super::rows::SwarmRow;
+use super::view::SwarmView;
 use crate::animation::AURA_WIDTH;
-use crate::app::{contains, App};
+use crate::app::{contains, App, HoverTarget};
 use crate::components::ROW_INSET;
+use crossterm::event::{KeyModifiers, MouseEventKind};
 
 /// Columns each level of the tree indents a row: its guide's padding
 /// and line (`renderer::agents::projects::spawn_guides`).
 const LEVEL_COLUMNS: usize = AURA_WIDTH + 2;
+
+/// Rows a wheel notch moves SWARM, as it does every list.
+const WHEEL_ROWS: isize = 3;
+
+/// Columns a sideways wheel notch pans the graph.
+const WHEEL_COLUMNS: f32 = 4.0;
 
 impl App {
     /// The index of the SWARM row drawn at a screen cell last frame.
@@ -29,8 +47,38 @@ impl App {
             .map(|&(_, at)| at)
     }
 
-    /// A left click on SWARM. Returns whether it was on a row.
+    /// The graph's slot drawn at a screen cell last frame, by its index
+    /// in the layout's slots.
+    #[must_use]
+    pub(crate) fn swarm_slot_at(&self, column: u16, row: u16) -> Option<usize> {
+        let shown = self.swarm.is_open() && self.detail.view.is_none();
+        let graph = self.swarm.view == SwarmView::Graph;
+        (shown && graph)
+            .then(|| self.swarm.graph.slot_at(column, row))
+            .flatten()
+    }
+
+    /// What on SWARM lights under the pointer: a chip of the strip, a
+    /// slot of the graph or a row of the list.
+    pub(crate) fn hovered_swarm(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        if let Some(view) = self.swarm_view_at(column, row) {
+            return Some(HoverTarget::SwarmView(view));
+        }
+        if let Some(slot) = self.swarm_slot_at(column, row) {
+            return Some(HoverTarget::SwarmSlot(slot));
+        }
+        self.swarm_row_at(column, row).map(HoverTarget::SwarmRow)
+    }
+
+    /// A left click on SWARM. Returns whether it was on the strip, a row,
+    /// or the graph.
     pub(crate) fn click_swarm(&mut self, column: u16, row: u16) -> bool {
+        if self.click_swarm_strip(column, row) {
+            return true;
+        }
+        if self.swarm.view == SwarmView::Graph {
+            return self.click_swarm_graph(column, row);
+        }
         let Some(at) = self.swarm_row_at(column, row) else {
             return false;
         };
@@ -58,6 +106,71 @@ impl App {
             }
         }
         true
+    }
+
+    /// A left click on the graph: an agent's slot opens its chat, the
+    /// runner's its panel, and the rest of the canvas starts a drag.
+    fn click_swarm_graph(&mut self, column: u16, row: u16) -> bool {
+        if self.detail.view.is_some() {
+            return false;
+        }
+        let Some(at) = self.swarm_slot_at(column, row) else {
+            if !self.swarm.graph.on_canvas(column, row) {
+                return false;
+            }
+            self.swarm.graph.start_drag(column, row);
+            return true;
+        };
+        match self.swarm.graph.fill_of(at).cloned() {
+            Some(SlotFill::Node(node)) => {
+                let id = self.swarm.tree.nodes.get(node).map(|node| node.id.clone());
+                self.open_swarm_agent(id.as_deref());
+            }
+            Some(SlotFill::Runner { .. }) => {
+                if let Some(channel) = self.open_channel().map(|c| c.id.clone()) {
+                    self.open_runner_panel_of(channel);
+                }
+            }
+            Some(SlotFill::Empty) | None => {}
+        }
+        true
+    }
+
+    /// The wheel over SWARM: the list's rows scroll a row a notch; the
+    /// graph pans, sideways with Shift held or on a wheel that tilts.
+    pub(crate) fn wheel_swarm(&mut self, kind: MouseEventKind, modifiers: KeyModifiers) {
+        let sideways = modifiers.contains(KeyModifiers::SHIFT);
+        let graph = self.swarm.view == SwarmView::Graph;
+        match kind {
+            MouseEventKind::ScrollUp if graph && sideways => self.pan_swarm(-WHEEL_COLUMNS),
+            MouseEventKind::ScrollDown if graph && sideways => self.pan_swarm(WHEEL_COLUMNS),
+            MouseEventKind::ScrollLeft if graph => self.pan_swarm(-WHEEL_COLUMNS),
+            MouseEventKind::ScrollRight if graph => self.pan_swarm(WHEEL_COLUMNS),
+            MouseEventKind::ScrollUp => self.swarm.scroll_by(-WHEEL_ROWS),
+            MouseEventKind::ScrollDown => self.swarm.scroll_by(WHEEL_ROWS),
+            _ => return,
+        }
+        self.ticks.redraw = true;
+    }
+
+    /// Pan the graph `dx` columns.
+    fn pan_swarm(&mut self, dx: f32) {
+        self.swarm.graph.pan_by(dx, 0.0);
+    }
+
+    /// The pointer moved with the button down. Returns whether a drag of
+    /// the graph is under way.
+    pub(crate) fn drag_swarm(&mut self, column: u16, row: u16) -> bool {
+        let dragged = self.swarm.graph.drag_to(column, row);
+        if dragged {
+            self.ticks.redraw = true;
+        }
+        dragged
+    }
+
+    /// The button came up. Returns whether it ended a drag of the graph.
+    pub(crate) fn release_swarm(&mut self) -> bool {
+        self.swarm.graph.end_drag()
     }
 
     /// Whether `column` is on the icon column of node `node`, drawn on

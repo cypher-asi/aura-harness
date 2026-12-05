@@ -569,6 +569,42 @@ These were open questions, settled here. Change them here first.
 - SWARM rows have no hover card: the second row says what the card
   would. The tree is rebuilt only while SWARM is drawn, and a redraw is
   asked for only while a merge under test is on screen.
+- SWARM shows its list or its graph (RUS471, for COO2's "list and graph
+  modes"), switched by a `List | Graph` strip at the top of the tab's
+  body, drawn with the shared tabs component as REPO's filters are. Not
+  in the panel's header bar: the desktop draws that bar itself, and a
+  body strip looks the same in both front ends. List is the tree above,
+  unchanged.
+- Graph draws each machine as a rounded box: this computer (always
+  first, even with no one on it), each cloud machine (its name from the
+  fleet, else `cloud · CODE` until the fleet names it), and the merge
+  queue's cloud runner. The box's title is its placement mark, name and
+  state; each slot inside is two rows, the agent's icon, code, agent and
+  state word (working, starting, held, failed, idle, empty), then the
+  list's second row. Waiting reads as starting, done as idle with its
+  task's `✓`. A runner on this computer is a slot in its box.
+- A slot is an agent on a machine: a placed member, and the subagents it
+  spawned there, nested under it. The data has no machine capacity, so
+  `empty` shows only on a machine with no one on it (this computer at
+  rest, a stopped runner). Archived members are left out, their
+  machines gone, and so is the supervisor, which watches the app.
+- Who runs whom is drawn as wires from a machine to the machines of the
+  agents its agents run, layered top down by a breadth-first walk, each
+  parent with a lane of its own under its layer; a relationship no wire
+  shows (same layer or backwards) is `← CODE` on the slot. Placement
+  comes from the app: `PlacementState` carries the machine's name
+  (`machine`) and the placed agent whose machine a spawned agent runs
+  on (`runs_on`), so nothing is guessed in the UI.
+- Graph is drawn on the cell grid in box characters, not on a hosted
+  canvas, so the terminal and the desktop match and GRAPH's canvas is
+  untouched. Boxes share the panel's width between 24 and 40 columns;
+  what overflows pans at zoom 1 by the wheel (sideways with Shift or a
+  tilting wheel) or a drag, and the strip then says `drag or scroll to
+  pan`. A click on an agent's slot opens its chat, on the runner's its
+  panel.
+- The choice is the user's: kept in `ui_selection.json` with CHANNELS'
+  order and groups (`LastSelection::swarm_view`, List in older files)
+  and shared by every desktop tab.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
   the content face at item size. A heading's count stays `muted`.

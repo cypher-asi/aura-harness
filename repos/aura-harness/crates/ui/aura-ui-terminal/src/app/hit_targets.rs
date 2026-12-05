@@ -56,6 +56,10 @@ pub(crate) enum HoverTarget {
     ChannelMemberRow(usize),
     /// A row of an open channel's SWARM tab, by its index in its rows
     SwarmRow(usize),
+    /// A chip of SWARM's strip: the view it shows
+    SwarmView(SwarmView),
+    /// A slot of SWARM's graph, by its index in the layout's slots
+    SwarmSlot(usize),
     /// The name of a listed member on its MEMBERS row, by the member's
     /// index: the card of that member shows while the pointer is on it,
     /// and the row lights as under the pointer.
