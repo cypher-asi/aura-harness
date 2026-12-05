@@ -7,7 +7,7 @@ use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::{self, Canvas, TabCanvas};
 use crate::chrome;
 use crate::geom::{Point, Size};
-use crate::grid::{self, Palette};
+use crate::grid::Palette;
 use crate::paint::{self, View};
 use crate::router;
 use crate::tab::Tab;
@@ -145,8 +145,10 @@ impl Shell {
         // The image viewer's image, drawn at the screen's pixels.
         self.painter.show_image(front.tui.hosted_image().cloned());
         // After the UI is rendered: it measures prose with these fonts.
+        (self.strip_slides).before_paint(&view, front, &self.painter, now);
         self.input_slides
             .paint(&mut self.painter, &view, front, now);
+        self.strip_slides.after_paint(&mut self.painter, now);
         if let Some(lift) = front.tui.notice_lift() {
             self.painter.lift_notice(&view, lift);
         }
@@ -218,14 +220,6 @@ impl Shell {
             .max()
             .unwrap_or_else(|| cols.saturating_sub(1))
             .max(left + 1);
-        let muted = self.palette.muted;
-        let status = aura_ui_terminal::header_status_spans(&self.tabs.front().tui, &self.tui_theme)
-            .into_iter()
-            .map(|span| {
-                let ink = span.style.fg.map_or(muted, |fg| grid::color(fg, muted));
-                (span.content.into_owned(), ink)
-            })
-            .collect();
         let model = tab_bar::Model {
             items: self
                 .tabs
@@ -238,7 +232,6 @@ impl Shell {
                 .collect(),
             front: self.tabs.front_index(),
             title: self.tabs.front().title(),
-            status,
             x: (origin.x + (f32::from(left) + 0.5) * cell.width).round(),
             width: f32::from(right - left - 1) * cell.width,
             metrics: self.metrics,

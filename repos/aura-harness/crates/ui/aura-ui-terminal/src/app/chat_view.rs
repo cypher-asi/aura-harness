@@ -30,6 +30,9 @@ pub(crate) struct ChatView {
     /// Groups of steps the user opened (`true`) or closed, by the id of
     /// their first message
     pub(crate) group_open: HashMap<u64, bool>,
+    /// Plan cards the user opened (`true`) or folded, by the id of their
+    /// `create_plan` message; the rest are open only while newest
+    pub(crate) plan_open: HashMap<u64, bool>,
     /// Current streaming message (being built)
     pub(crate) streaming_content: String,
     /// The chat's prose rows from the last frame
@@ -57,6 +60,8 @@ pub(crate) struct ChatView {
     pub(crate) hold_links: bool,
     /// Thumbnails of the images waiting in the input, in the last frame
     pub(crate) pending_image_areas: Vec<(Rect, usize)>,
+    /// The ATTACHED strip's box, borders included, in the last frame
+    pub(crate) attached_strip: Option<Rect>,
     /// The cells of the input's `[image N]` tokens and their labels, in
     /// the last frame the terminal drew the input's text itself
     pub(crate) input_token_areas: Vec<(Rect, usize)>,
@@ -99,6 +104,7 @@ impl Default for ChatView {
             width: 0,
             activity_expanded: false,
             group_open: HashMap::new(),
+            plan_open: HashMap::new(),
             streaming_content: String::new(),
             prose_rows: Vec::new(),
             content_runs: Vec::new(),
@@ -111,6 +117,7 @@ impl Default for ChatView {
             opened_links: Vec::new(),
             hold_links: cfg!(test),
             pending_image_areas: Vec::new(),
+            attached_strip: None,
             input_token_areas: Vec::new(),
             pending_remove_areas: Vec::new(),
             queued_images: VecDeque::new(),

@@ -151,7 +151,7 @@ fn channel_item(app: &App, channel: &ChannelSummary, state: CellState, theme: &T
         .iter()
         .any(|member| app.agent_thinking(member));
     let icon = if busy {
-        working_icon(app, theme)
+        working_icon(app, &channel.id, theme)
     } else {
         StatusIcon::new("#", theme.colors.muted)
     };

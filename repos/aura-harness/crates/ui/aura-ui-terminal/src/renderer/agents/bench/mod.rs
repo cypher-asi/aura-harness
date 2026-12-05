@@ -188,7 +188,7 @@ fn agent_item(
     let agent = &list[at.index];
     let guides = spawn_guides_below(list, at.index, at.top);
     let icon = if app.agent_thinking(agent) {
-        working_icon(app, theme)
+        working_icon(app, &agent.id, theme)
     } else {
         StatusIcon::new("", theme.colors.muted)
     };
