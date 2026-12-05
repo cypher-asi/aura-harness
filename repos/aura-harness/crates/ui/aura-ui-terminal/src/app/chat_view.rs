@@ -57,6 +57,8 @@ pub(crate) struct ChatView {
     pub(crate) hold_links: bool,
     /// Thumbnails of the images waiting in the input, in the last frame
     pub(crate) pending_image_areas: Vec<(Rect, usize)>,
+    /// The ATTACHED strip's box, borders included, in the last frame
+    pub(crate) attached_strip: Option<Rect>,
     /// The cells of the input's `[image N]` tokens and their labels, in
     /// the last frame the terminal drew the input's text itself
     pub(crate) input_token_areas: Vec<(Rect, usize)>,
@@ -111,6 +113,7 @@ impl Default for ChatView {
             opened_links: Vec::new(),
             hold_links: cfg!(test),
             pending_image_areas: Vec::new(),
+            attached_strip: None,
             input_token_areas: Vec::new(),
             pending_remove_areas: Vec::new(),
             queued_images: VecDeque::new(),
