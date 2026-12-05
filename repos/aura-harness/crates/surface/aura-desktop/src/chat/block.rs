@@ -196,17 +196,14 @@ impl Cursor<'_, '_> {
     fn element(&mut self, index: usize, element: &Element) {
         self.index = index;
         let colors = self.pen.colors;
-        let default = if self.block.role == BlockRole::User {
-            colors.fg
-        } else {
-            colors.text
-        };
+        let default = self.body_color();
         match element {
             Element::Header {
                 sender,
                 at_ms,
                 user,
-            } => self.header(sender, *at_ms, *user),
+                link,
+            } => self.header(sender, *at_ms, *user, *link),
             Element::Paragraph(spans) => self.prose(0, &rich_spans(spans, default), 0.0),
             Element::Heading { spans, .. } => {
                 let mut rich = rich_spans(spans, colors.text);
@@ -243,6 +240,16 @@ impl Cursor<'_, '_> {
             Element::Mono(lines) => self.mono_rows(lines),
             Element::PlanCard(card) => self.plan_card(card),
             Element::Inbox { open, spans } => self.inbox_row(*open, spans),
+        }
+    }
+
+    /// The color of the block's text where a span sets none: the user's
+    /// own, else the chat's.
+    fn body_color(&self) -> [u8; 4] {
+        if self.block.role == BlockRole::User {
+            self.pen.colors.fg
+        } else {
+            self.pen.colors.text
         }
     }
 

@@ -312,6 +312,16 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   below, `▀` half blocks in the terminal) and the quads to draw it are
   in [generative-avatars.md](generative-avatars.md); the sample sheet
   is `docs/avatars/sheet.svg`.
+  The name, and the avatar beside it, are a link to the author's chat
+  when the app can open that agent (`AgentCodes::sender_id`: its code,
+  a reply's `↩` left out, else a code or name only it has). The name
+  stays `text` at rest and is underlined under the pointer, in the
+  terminal by the chat's link underline and on the desktop in the
+  name's own color with a hand cursor; the pointer on the avatar
+  underlines the name too. A click on either opens the agent as its
+  MEMBERS row does (`App::open_agent_link`). The user's name and a
+  label no one agent has (`Inbox`, a name two agents share) stay plain,
+  and a drag over the message's text still selects it.
 
 - **Inbox row** (`aura-ui` `inbox/parts.rs`; `aura-ui-terminal`
   `renderer/chat_lines/inbox.rs` and `doc/inbox.rs`, the doc's

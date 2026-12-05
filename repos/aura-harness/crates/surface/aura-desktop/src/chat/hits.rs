@@ -52,6 +52,9 @@ pub enum SpotKind {
     Plan,
     /// The chevron of the plan card the block is, which folds or opens it
     PlanFold,
+    /// The avatar beside a header whose sender's name is link `link` of
+    /// the block, which opens what the name does
+    Avatar { link: usize },
 }
 
 /// What the pointer is over in the chat.
@@ -142,6 +145,7 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
             SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
             SpotKind::Plan => Some(ChatHit::Plan { block }),
             SpotKind::PlanFold => Some(ChatHit::PlanFold { block }),
+            SpotKind::Avatar { link } => Some(ChatHit::Link { block, link }),
             SpotKind::Text { .. } | SpotKind::Cells { .. } => None,
         };
     }

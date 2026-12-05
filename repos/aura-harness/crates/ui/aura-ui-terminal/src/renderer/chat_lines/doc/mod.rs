@@ -176,6 +176,17 @@ pub(super) fn is_rows(message: &Message) -> bool {
         || message.boot_console().is_some()
 }
 
+/// The header element `heading` is; its sender's link is set once the
+/// block's text has its links ([`codes::link_sender`]).
+fn header_of(heading: &Heading) -> Element {
+    Element::Header {
+        sender: heading.sender.clone(),
+        at_ms: heading.at_ms,
+        user: heading.user,
+        link: None,
+    }
+}
+
 /// The block `source` shows, a reply being written going on from
 /// `settled`.
 fn build_block(
@@ -185,17 +196,9 @@ fn build_block(
     codes: &AgentCodes,
 ) -> ChatBlock {
     let role = role_of(source.members);
-    let mut elements: Vec<Element> = source
-        .header
-        .iter()
-        .map(|heading| Element::Header {
-            sender: heading.sender.clone(),
-            at_ms: heading.at_ms,
-            user: heading.user,
-        })
-        .collect();
+    let mut elements: Vec<Element> = source.header.iter().map(header_of).collect();
     let lone = lone_text(source, theme, codes);
-    let links = match (role, source.members) {
+    let mut links = match (role, source.members) {
         (BlockRole::Rows, _) | (_, []) => {
             elements.push(Element::Mono(source.body_rows().to_vec()));
             Vec::new()
@@ -220,6 +223,7 @@ fn build_block(
             text.links
         }
     };
+    codes::link_sender(&mut elements, &mut links, codes);
     ChatBlock {
         id: source.id,
         revision: source.revision,
