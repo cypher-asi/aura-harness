@@ -92,6 +92,7 @@ pub(crate) mod chat_links;
 mod chat_view;
 mod context_panel;
 mod copy_buttons;
+mod dock_selection;
 pub(crate) use copy_buttons::{CopyKey, CopySpot};
 mod detail;
 mod detail_state;

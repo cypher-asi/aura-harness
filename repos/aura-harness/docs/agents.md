@@ -75,9 +75,15 @@ files and leave the merge queue a conflict. The coordinator's and leads' rules a
 A member splits its own todo list the same way, across subagents. A `task` call takes the
 `paths` it lists, or else those of the todo its `todo_id` names, and subagents that edit
 files run side by side when their paths share no file; one without paths has the workspace to
-itself. The member's `<channel>` block tells it to send such pieces out in one response with
-narrow checks, and to keep the piece that sets a shared type, the full checks and `git_ship`
-for itself.
+itself. This holds for members on cloud machines too, though there a `task` claims only the
+`paths` it lists, not its todo's. The member's `<channel>` block tells it to send such pieces
+out in one response with narrow checks, and to keep the piece that sets a shared type, the
+full checks and `git_ship` for itself.
+
+A member's TO-DO drawer marks the pending items that could start now `Ready to start` when
+its list orders its items (one names what it comes after, or its paths): nothing it comes
+after is open and nothing in progress changes its paths, so it could run beside the work
+under way.
 
 ## What members post in the channel
 

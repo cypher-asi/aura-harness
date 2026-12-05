@@ -185,3 +185,30 @@ fn test_the_output_headings_copy_button_copies_the_run_as_it_came() {
     assert!(copied.contains("build: bash"), "its header as it came");
     row_of(&buffer, "Copied");
 }
+
+#[test]
+fn test_the_output_copy_button_copies_where_the_front_end_paints_panels() {
+    let (mut app, _rx) = panel_app();
+    open_entry(&mut app, "escapes");
+    // Once open: QUEUE's row is found on the grid, which hosting blanks.
+    app.set_host_panels(true);
+    app.set_host_chat(true);
+    let raw = send_build_output(&mut app);
+    let buffer = wide_buffer(&mut app);
+    let heading = row_of(&buffer, "OUTPUT  full log /work/logs/q2-2.log");
+    let (x, _) = find_cell(&buffer, heading, "Copy").expect("a copy button on the heading");
+    mouse_at(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        (x, heading),
+    );
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (x, heading),
+    );
+    let buffer = wide_buffer(&mut app);
+    let copied = app.take_copy_text(&buffer).expect("the run's output");
+    assert_eq!(copied, raw.trim_end());
+    row_of(&buffer, "Copied");
+}

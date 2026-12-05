@@ -80,6 +80,8 @@ impl App {
         self.input.selection = None;
         self.select.scroll_step = None;
         self.select.scroll_stuck = None;
+        self.select.docked = false;
+        self.select.dock_click = None;
         let view = self.scroll_view_at(panel, at);
         self.select.scroll_panel = view.map(|_| panel);
         match view {

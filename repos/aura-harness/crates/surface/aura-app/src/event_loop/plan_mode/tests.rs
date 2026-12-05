@@ -77,6 +77,7 @@ fn perf_task_record(task: u64, todo_ids: &[String], words: &str) -> TaskRecord {
                     state: TodoState::Completed,
                     assignee: None,
                     task: None,
+                    ready: false,
                     proof: None,
                 })
                 .collect(),

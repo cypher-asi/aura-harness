@@ -89,6 +89,7 @@ pub(super) fn record_button(app: &mut App, area: Rect, button: CopyButton) {
         text: String::new(),
         what: COPIED,
         drawn,
+        released: false,
     });
 }
 

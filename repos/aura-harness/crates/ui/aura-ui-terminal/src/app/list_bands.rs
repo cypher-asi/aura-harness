@@ -418,6 +418,8 @@ impl App {
         }
         let rows: Vec<Rect> = self.host.pane_views.iter().map(|view| view.rows).collect();
         for rows in rows {
+            // Before the blanking: the buttons still read what they drew.
+            self.release_copy_buttons(rows, buffer);
             blank_rows(buffer, rows);
             let columns = rows.x..rows.right();
             let span = rows.y..rows.bottom();
