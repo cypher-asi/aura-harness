@@ -457,7 +457,9 @@ async fn run_terminal(
         std::process::exit(0);
     }
     // One stuck piece can't keep the process, and the database's lock,
-    // alive once the screen is the user's again.
+    // alive once the screen is the user's again; a quit that hangs
+    // anyway is killed by the watchdog.
+    aura_app::app_log::watchdog::quitting(exit == Some(PowerExit::Relaunch));
     let _limit = aura_app::shutdown::QuitLimit::arm(aura_app::shutdown::QUIT_LIMIT);
     keeper.finish(selection).await;
     let finished = session.task.finish().await;

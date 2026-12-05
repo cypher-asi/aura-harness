@@ -81,10 +81,11 @@ fn test_chat_bottom_puts_the_last_line_a_gap_over_the_bottom_border() {
     );
     assert!(!screen.contains("lines below"), "{screen}");
 
-    // The gap under the end is no line below.
+    // The gap under the end is the body's margin, no line below: every
+    // row scrolled up is one.
     app.scroll_up(4);
     let screen = render_rows(&mut app, 100).join("\n");
-    assert!(screen.contains(" ↓ 3 lines below "), "{screen}");
+    assert!(screen.contains(" ↓ 4 lines below "), "{screen}");
 }
 
 /// The row of `needle` in `rows`, and how many blank rows lie between it
@@ -139,11 +140,11 @@ fn test_a_streaming_reply_ends_a_gap_over_the_bottom_border_once_it_fills_the_ch
     }
     assert!(filled, "the reply outgrew the chat");
 
-    // Under the last line is its gap, then the border: no more blank rows
-    // to scroll through before the lines above come back.
+    // Under the last line is the body's margin, then the border: no
+    // blank rows to scroll through before the lines above come back.
     app.scroll_up(2);
     let screen = render_rows(&mut app, 100).join("\n");
-    assert!(screen.contains(" ↓ 1 line below "), "{screen}");
+    assert!(screen.contains(" ↓ 2 lines below "), "{screen}");
     assert!(!screen.contains("line 39"), "{screen}");
 }
 

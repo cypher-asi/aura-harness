@@ -53,7 +53,7 @@ impl Seen {
 /// end are left out, so a chevron turning or a button lit under the
 /// pointer is no move.
 #[allow(clippy::cast_precision_loss)]
-fn painted(stage: &Stage, area: Rect, skip: u16) -> Vec<i32> {
+pub(super) fn painted(stage: &Stage, area: Rect, skip: u16) -> Vec<i32> {
     let shell = &stage.shell;
     let metrics = shell.metrics;
     let origin = metrics.origin(shell.grid_area(), shell.cols);

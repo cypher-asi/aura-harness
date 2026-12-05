@@ -257,8 +257,9 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     }
     // The panels under the chat give up rows before the chat does: the
     // chat keeps three and the input one. The queue takes its rows first,
-    // then the benchmark panel, then the plan bar, then the to-do drawer,
-    // so the drawer is the first to go short.
+    // then the benchmark panel, then the plan bar, then the input as many
+    // as what is typed wants, then the to-do drawer, so the drawer is
+    // the first to go short and the input grows as it would without it.
     let mut left = content
         .height
         .saturating_sub(hud::FOOTER_ROWS + input::BOX_ROWS + 1 + 3);
@@ -270,15 +271,17 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     let queue_rows = take(queue_panel::height(app));
     let bench_rows = take(bench_panel::height(app));
     let plan_rows = take(plan_bar::height(app, column.width));
-    let drawer_rows = take(todo_drawer::height(app, column.width));
-    let max_input_rows = left.saturating_add(1);
     // The terminal's prompt follows its output inside the chat, so it
     // takes no rows of its own under it.
     let input_rows = if app.terminal_inline() {
         0
     } else {
-        input::input_rows(column, app, max_input_rows) + input::BOX_ROWS
+        // The input's first row was kept for it above; `take` holds the
+        // rest to what is left.
+        let typed = input::input_rows(column, app, u16::MAX);
+        take(typed - 1) + 1 + input::BOX_ROWS
     };
+    let drawer_rows = take(todo_drawer::height(app, column.width));
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -428,7 +431,7 @@ fn render_content_panels(
     if !app.shell_app().is_home() {
         return shell::render_shell_screen(frame, (swarm, chat), app, themes);
     }
-    if app.open_workflow_state().is_some() {
+    if app.workflow_on_screen() {
         return workflow::render_workflow_screen(frame, (swarm, chat, right), app, themes);
     }
     let (records, sandbox) = split_right_column(right, app);
