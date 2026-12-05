@@ -22,6 +22,7 @@ pub(super) async fn handle(
         }
         UiEvent::LinkCode(code) => auth::handle_link_code(state, &code).await,
         UiEvent::Unlink(provider) => auth::handle_unlink(state, &provider).await,
+        UiEvent::UnlockKeyring => super::keyring::unlock(state).await,
         // `domain_of` routes no other event here.
         _ => {}
     }

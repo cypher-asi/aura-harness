@@ -176,6 +176,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     command("login", "Login for cloud models"),
     command("logout", "Clear credentials"),
     command("whoami", "Show auth status"),
+    command("unlock-keyring", "Unlock keyring: show the OS keyring's unlock prompt"),
     SlashCommand {
         name: "theme",
         args: "[day|night]",

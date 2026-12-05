@@ -8,9 +8,10 @@ mod models;
 mod process_rows;
 mod session;
 
+pub(crate) use models::system_message;
 pub(in crate::event_loop) use models::{
     announce_models, handle_select_model, handle_set_plan_fallback, handle_set_thinking,
-    show_system_message, system_message, zos_signed_in,
+    show_system_message, zos_signed_in,
 };
 pub(in crate::event_loop) use process_rows::{handle_kill_process, turn_summary};
 pub(in crate::event_loop) use session::{handle_init_project, handle_new_session, handle_resume};

@@ -16,6 +16,7 @@ impl App {
             "history" | "h" => self.send_command_event(UiEvent::ShowHistory(None)),
             "runs" => self.send_command_event(UiEvent::ListRuns),
             "whoami" | "me" => self.send_command_event(UiEvent::Whoami),
+            "unlock-keyring" | "unlock" => self.send_command_event(UiEvent::UnlockKeyring),
             "where" | "logfile" => self.send_command_event(UiEvent::ShowLogPath),
             "context" | "ctx" => self.context_command(arg),
             "cost" | "usage" => self.cost_command(),
