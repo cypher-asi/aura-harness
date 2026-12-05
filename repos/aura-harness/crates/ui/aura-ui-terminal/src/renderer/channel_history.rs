@@ -1,13 +1,16 @@
 //! The HISTORY tab of an open channel's side panel: every message the user
-//! sent in the channel, newest first, under a foldable heading for each
-//! day they were sent on (see `day_heading`), drawn as MEMBERS draws its
-//! members, two rows each, the heading one row with the day's first
-//! message right under it. A click on a heading folds or opens its day.
+//! sent in the channel and every merge that landed in its queue, newest
+//! first, under a foldable heading for each day they were sent or landed
+//! on (see `day_heading`), drawn as MEMBERS draws its members, two rows
+//! each, the heading one row with the day's first item right under it. A
+//! click on a heading folds or opens its day.
 //!
 //! ```text
 //!  ▾  TODAY
 //!  ●  Make the footer links open in a new tab
 //!     20:31 · to members
+//!  ●  Landed aura/footer-links
+//!     19:02 · merged into main · RUS3
 //!  ●  Plan the parser rewrite and split it…
 //!     11-27 09:12 · to the coordinator
 //!  ●  Split the lexer from the parser
@@ -19,7 +22,8 @@
 //! The second row is the muted detail row MEMBERS draws under each
 //! member: when it was sent and where it went (to the members, to the
 //! coordinator, or a `/plan` request with the code of the member planning
-//! it). Nothing is bold and only the icon column is gray.
+//! it). A landed merge has the green done dot instead and says what it
+//! merged into and who pushed it. Nothing is bold.
 //!
 //! A message longer than [`POST_SUMMARY_MIN_CHARS`] shows its one-line
 //! summary once the session sent one, else the message cut at a word.
@@ -42,7 +46,7 @@ use chrono::{DateTime, Local};
 use ratatui::{layout::Rect, Frame};
 
 /// What HISTORY says before the user posts in the channel.
-pub(super) const NO_MESSAGES: &str = "No messages yet. What you post in this channel is listed here, newest first; pick one to jump to it.";
+pub(super) const NO_MESSAGES: &str = "Nothing yet. What you post in this channel and the merges that land are listed here, newest first; pick one to jump to it.";
 
 /// Draw the open channel's history into `inner`, the body below the tab
 /// bar of the panel bordered by `area`.
@@ -114,7 +118,10 @@ fn history_item(
     let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
     let state = CellState::of(false, hovered);
     let room = width.saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
-    let dot = StatusDot::Waiting;
+    let dot = match item.kind {
+        HistoryKind::Merge => StatusDot::Ok,
+        HistoryKind::Post | HistoryKind::Typed | HistoryKind::Plan => StatusDot::Waiting,
+    };
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme));
     ListItem {
         second: Some(SecondRow {
@@ -127,10 +134,12 @@ fn history_item(
 }
 
 /// An item's second row: `20:31 · to members`, `… · to the
-/// coordinator`, or `… · plan · RUS3` with the code of the member
-/// planning it, when it is still in the channel.
+/// coordinator`, `… · plan · RUS3` with the code of the member planning
+/// it, when it is still in the channel, or for a landed merge `… · merged
+/// into main · RUS3` with the agent that pushed it, when known.
 pub(super) fn detail_text(channel: &ChannelSummary, item: &HistoryItem) -> String {
     let to = match item.kind {
+        HistoryKind::Merge => merged_into(item),
         HistoryKind::Post => "to members".to_string(),
         HistoryKind::Typed => "to the coordinator".to_string(),
         HistoryKind::Plan => {
@@ -146,6 +155,18 @@ pub(super) fn detail_text(channel: &ChannelSummary, item: &HistoryItem) -> Strin
         to
     } else {
         format!("{time} · {to}")
+    }
+}
+
+/// Where a landed merge went: `merged into main · RUS3`.
+fn merged_into(item: &HistoryItem) -> String {
+    let Some(landed) = &item.landed else {
+        return "merged".to_string();
+    };
+    let target = &landed.target;
+    match landed.agent.as_deref() {
+        Some(agent) => format!("merged into {target} · {agent}"),
+        None => format!("merged into {target}"),
     }
 }
 

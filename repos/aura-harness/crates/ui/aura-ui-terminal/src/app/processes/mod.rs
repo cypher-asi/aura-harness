@@ -69,13 +69,17 @@ impl App {
 
     /// Show `tab` if the bar lists it: a channel's tabs only while a
     /// channel is open, the agent app's only while none is, and TASKS in
-    /// both. Asked for one it doesn't list, nothing changes.
+    /// both. Asked for one it doesn't list, nothing changes. One shown in
+    /// a channel is the tab every channel opens on from then.
     pub(super) fn show_side_tab(&mut self, tab: SidePanelTab) {
         if !SidePanelTab::tabs(self.channel_open()).contains(&tab) {
             return;
         }
         self.side.tab = tab;
         self.pending.kill = None;
+        if self.channel_open() {
+            self.channels.pick_side_tab(tab);
+        }
     }
 
     /// Replace the list, keeping the highlight on the same process when it

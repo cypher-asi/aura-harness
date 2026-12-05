@@ -229,9 +229,9 @@ fn test_an_open_channel_fills_the_right_column_with_its_tabs() {
         SidePanelTab::tabs(true),
         [
             SidePanelTab::ChannelMembers,
-            SidePanelTab::ChannelInfo,
             SidePanelTab::ChannelQueue,
             SidePanelTab::Tasks,
+            SidePanelTab::ChannelInfo,
             SidePanelTab::ChannelHistory,
         ]
     );

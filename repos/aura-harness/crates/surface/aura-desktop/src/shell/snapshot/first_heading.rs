@@ -1,6 +1,6 @@
 //! The first heading of every channel tab is painted on the same pixels:
-//! MEMBERS' ACTIVE, INFO's CHANNEL, and QUEUE's, TASKS' and HISTORY's
-//! first day each start on the body's first row and lead their band a
+//! MEMBERS' ACTIVE, QUEUE's and TASKS' first day, INFO's CHANNEL and
+//! HISTORY's first day each start on the body's first row and lead their band a
 //! single-line row tall, whatever the rows under them, so switching tabs
 //! leaves it where it was.
 
@@ -83,9 +83,9 @@ fn every_channel_tabs_first_heading_is_painted_on_the_same_pixels() {
     let (row, top, bottom) = first_row(&mut h, SidePanelTab::ChannelMembers);
     assert!((bottom - top - tall).abs() < 0.01, "{top}..{bottom}");
     for tab in [
-        SidePanelTab::ChannelInfo,
         SidePanelTab::ChannelQueue,
         SidePanelTab::Tasks,
+        SidePanelTab::ChannelInfo,
         SidePanelTab::ChannelHistory,
     ] {
         let (at, from, to) = first_row(&mut h, tab);

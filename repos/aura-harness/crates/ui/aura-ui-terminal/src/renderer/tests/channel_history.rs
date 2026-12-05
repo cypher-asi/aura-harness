@@ -81,9 +81,9 @@ fn click_text(app: &mut crate::App, text: &str) {
 
 /// The side panel's column of `rows`, from the column of its tab bar.
 fn panel(rows: &[String]) -> Vec<String> {
-    let (bar, _) = header_bar(rows, "INFO");
+    let (bar, _) = header_bar(rows, "QUEUE");
     // The panel's border is left of MEMBERS, whatever its label's width.
-    let at = char_column(&rows[bar], "INFO").saturating_sub(10);
+    let at = char_column(&rows[bar], "QUEUE").saturating_sub(10);
     rows.iter()
         .map(|row| row.chars().skip(at).collect())
         .collect()
@@ -168,12 +168,34 @@ fn a_typed_message_and_a_plan_request_say_where_they_went() {
         text: "Split the lexer".to_string(),
         summary: None,
         at_ms: 0,
+        landed: None,
     };
     let detail =
         |kind, planner| super::super::channel_history::detail_text(&channel, &item(kind, planner));
     assert!(detail(HistoryKind::Typed, None).ends_with("· to the coordinator"));
     assert!(detail(HistoryKind::Plan, Some(planner)).ends_with("· plan · RUS3"));
     assert!(detail(HistoryKind::Plan, Some("gone".to_string())).ends_with("· plan"));
+
+    let landed = HistoryItem {
+        kind: HistoryKind::Merge,
+        landed: Some(crate::app::LandedMerge {
+            entry: "q1".to_string(),
+            target: "main".to_string(),
+            agent: Some("RUS3".to_string()),
+        }),
+        ..item(HistoryKind::Merge, None)
+    };
+    let merged = super::super::channel_history::detail_text(&channel, &landed);
+    assert!(merged.ends_with("· merged into main · RUS3"), "{merged}");
+    let unsigned = HistoryItem {
+        landed: landed.landed.clone().map(|merge| crate::app::LandedMerge {
+            agent: None,
+            ..merge
+        }),
+        ..landed
+    };
+    let merged = super::super::channel_history::detail_text(&channel, &unsigned);
+    assert!(merged.ends_with("· merged into main"), "{merged}");
 }
 
 #[test]
@@ -195,10 +217,10 @@ fn test_a_long_message_is_cut_at_a_word_until_its_summary_comes() {
 }
 
 #[test]
-fn test_no_messages_says_so() {
+fn test_no_messages_or_merges_says_so() {
     let mut app = history_app(vec![post(1, worker(), "Hello")]);
     let screen = render_rows_sized(&mut app, 160, 50).join("\n");
-    assert!(screen.contains("No messages yet."), "{screen}");
+    assert!(screen.contains("Nothing yet."), "{screen}");
 }
 
 #[test]
