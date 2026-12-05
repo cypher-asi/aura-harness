@@ -103,7 +103,7 @@ pub(crate) fn record(event: &str, fields: Value) {
 }
 
 /// The line [`record`] writes: `at` and `event` first, then `fields`.
-fn line(event: &str, fields: Value) -> String {
+pub(super) fn line(event: &str, fields: Value) -> String {
     let fields = match fields {
         Value::Object(map) => map,
         Value::Null => Map::new(),

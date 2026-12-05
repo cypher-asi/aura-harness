@@ -12,7 +12,7 @@ There are two, defined once in `aura-ui`
 | Agent | What it does | Instances |
 |---|---|---|
 | `merge-runner` | Tests and lands a repo's merges, on its cloud runner (a boxd machine such as `aura-queue-8ca31cee`) or on this computer, and recycles or hands back a runner that lands nothing (`docs/merge-queue-runner.md`) | One per repo whose merge queue the app has open |
-| `supervisor` | Starts the desktop app again after a crash, or after a freeze of 5 minutes (`aura-desktop/src/supervise.rs`) | One when a supervisor started this run of the app |
+| `supervisor` | Starts the desktop app again after a crash, or after a freeze of 5 minutes, and ends a quit that hangs (`aura-desktop/src/supervise/`, `docs/app-supervisor.md`) | One when a supervisor started this run of the app |
 
 ## The roster
 
@@ -42,14 +42,14 @@ Each is a `ProgrammedInstance`:
 | `code` | `MRU1`, `MRU2`, ... | `SUP1` |
 | `key` | the repo's common dir | `app` |
 | `label` | the repo's folder name | `desktop app` |
-| `state` | see below | `running` |
+| `state` | see below | `running`, `stuck` (stale) or `stopped` (dead): see below |
 | `place` | `cloud { machine }` or `local` | `local` |
 | `started_ms` | when its machine came up, else when its queue was first published | when the supervisor started (`AURA_SUPERVISOR_STARTED_AT`) |
-| `title`, `error` | what its MEMBERS row says: the merge under test, where merges land, why they wait | `Watching the app`, with its restarts |
+| `title`, `error` | what its MEMBERS row says: the merge under test, where merges land, why they wait | `Watching the app`, with its restarts; `Stale: ...` or `Dead: ...` with what to do |
 | `channels` | the channels on its repo | none (every channel lists it) |
 | `stoppable` | while its cloud runner runs, or the app stopped it | never |
-| `recent` | its last 10 changes of state | its last 10 `app_restart` and `app_gave_up` records |
-| `log` | the swarm journal (its `queue_runner*` records); each run's output is in its panel | the swarm journal |
+| `recent` | its last 10 changes of state | its last 10 records in its own journal, read across its rotations: restarts, apps it ended, giving up, its start and end |
+| `log` | the swarm journal (its `queue_runner*` records); each run's output is in its panel | `AURA_HOME/logs/supervisor.jsonl` |
 
 The session sends them with `UiCommand::SetProgrammedInstances` at start,
 whenever the roster is sent, and whenever a runner's instance changes
@@ -63,6 +63,20 @@ A code is the definition's abbreviation and a number. Runners are
 numbered from 1 in the order their queues are first published in this
 run of the app, and a number is not given twice in a run. The supervisor
 is always 1. Codes are not kept across restarts.
+
+### Supervisor states
+
+The supervisor's instance says whether it really still watches, not only
+that one started this run. `programmed::watch` looks every 10 seconds,
+off the runtime's threads (`programmed/supervisor.rs`, `liveness`):
+
+| State | Title | When |
+|---|---|---|
+| `running` | `Watching the app` | this app's parent is still the supervisor, and its status file (`supervisor.json`, written every 5 s) changed in the last 30 s |
+| `stuck` | `Stale: last checked on the app N min ago` | its status stopped changing, or there is none: it may be stopped or stuck, and a crash may not be restarted |
+| `stopped` | `Dead: the supervisor (pid N) ended; this app is not watched` | this app's parent is no longer the supervisor (it was given to init): certain, as an orphan is always re-parented |
+
+A change sends AGENTS the instances and every channel's MEMBERS rows.
 
 ### Merge runner states
 
@@ -125,6 +139,13 @@ These are the choices made; each can be changed.
   `supervisor` is left out of the roster, with a warning.
 - **Codes are per run.** Runners are numbered as their queues open in each
   run; a code is not stable across restarts.
-- **The logs are the swarm journal.** Neither program has a log of its
-  own: their records are in `AURA_HOME/logs/swarm.jsonl`, and a runner's
-  run output is in its panel (served by its node).
+- **The runner's log is the swarm journal.** Its records are in
+  `AURA_HOME/logs/swarm.jsonl`, and a runner's run output is in its panel
+  (served by its node). The supervisor's records go there too, and to a
+  small journal of its own, `logs/supervisor.jsonl` (256 KiB, two rotated
+  files kept), so its RECENT survives a busy swarm journal rolling over.
+  Records written before that journal existed are only in the swarm
+  journal: they are not copied over.
+- **A supervisor is never shown running when it isn't.** Its instance is
+  `stopped` when its process is gone and `stuck` when it stops writing its
+  status, both told apart by this app alone (`docs/app-supervisor.md`).
