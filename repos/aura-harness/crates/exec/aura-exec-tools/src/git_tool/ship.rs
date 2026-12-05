@@ -39,8 +39,9 @@ use super::{GitToolError, PushPolicy, PushTarget, Pushed};
 /// How [`Shipped::pulled`] starts when nothing was pulled.
 const SKIPPED: &str = "skipped:";
 /// The longest one `git_ship` takes, end to end. Below the agent loop's
-/// limit on a tool call (`MAX_TOOL_RUN`, 10 minutes, in `aura-app`),
-/// which drops the call, push and all, when it runs out.
+/// limit on a tool call, which drops the call, push and all, when it
+/// runs out: `MAX_TOOL_RUN` on the hub (`aura-app`) and `NODE_TOOL_RUN`
+/// on a cloud node (`aura-node`), 10 minutes each (both tested).
 pub const SHIP_BUDGET: Duration = Duration::from_secs(9 * 60);
 /// The most of the budget kept back for the push, whatever its policy.
 const PUSH_RESERVE_MAX: Duration = Duration::from_secs(2 * 60);
