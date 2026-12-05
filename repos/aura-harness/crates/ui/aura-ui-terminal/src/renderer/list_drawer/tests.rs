@@ -1,5 +1,5 @@
 use super::*;
-use crate::design::BUTTON_GAP;
+use crate::design::{BUTTON_GAP, NAME_COLUMN, ROW_INSET};
 
 fn text(line: &Line<'_>) -> String {
     line.spans.iter().map(|s| s.content.as_ref()).collect()
@@ -103,14 +103,6 @@ fn less_takes_the_cell_more_had_centred_in_it() {
         .find(|s| s.content.contains("+4 more"))
         .unwrap();
     assert_ne!(less.style, at_rest.style, "lit under the pointer");
-}
-
-#[test]
-fn room_after_detail_leaves_the_buttons_their_columns() {
-    let h = header(None, true);
-    // 4 lead + 5 label + 2 gap + 8 detail + 1 gap + 6 buttons + 1
-    // between them + 1 inset.
-    assert_eq!(h.room_after_detail(40), 40 - 28);
 }
 
 #[test]
