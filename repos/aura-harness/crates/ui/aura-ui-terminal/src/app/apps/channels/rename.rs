@@ -61,6 +61,7 @@ impl App {
                 text: name,
                 caret,
                 selection: None,
+                start: 0,
             },
             selection: None,
         });
@@ -127,6 +128,45 @@ impl App {
         if !self.rename_channel_group(&rename.id, &rename.edit.text) && !or_cancel {
             self.channels.renaming = Some(rename);
         }
+    }
+
+    /// The name being typed: its text, caret and selection, to edit them.
+    pub(in crate::app) fn group_rename_parts(
+        &mut self,
+    ) -> Option<crate::app::line_select::drag::LineParts<'_>> {
+        let rename = self.channels.renaming.as_mut()?;
+        Some(crate::app::line_select::drag::LineParts {
+            text: &mut rename.edit.text,
+            cursor: &mut rename.edit.caret,
+            selection: &mut rename.selection,
+        })
+    }
+
+    /// Record where the name being typed is drawn this frame, its
+    /// heading's row from where the rows go, for the pointer.
+    pub(crate) fn record_rename_field(&mut self) {
+        let Some(rename) = self.channels.renaming.as_ref() else {
+            return;
+        };
+        let Some(area) = self.group_heading_area(&rename.id) else {
+            return;
+        };
+        let id = crate::app::FieldId::GroupRename;
+        let room = HeadingEdit::room(usize::from(area.width));
+        let shown = self.field_window(id, (&rename.edit.text, rename.edit.caret), room);
+        let (Ok(name), Ok(room)) = (
+            u16::try_from(crate::design::NAME_COLUMN),
+            u16::try_from(room),
+        ) else {
+            return;
+        };
+        self.record_text_field(crate::app::FieldCells {
+            id,
+            x: area.x.saturating_add(name),
+            y: area.y,
+            room,
+            start: shown.start,
+        });
     }
 
     /// Where group `id`'s heading was drawn this frame.

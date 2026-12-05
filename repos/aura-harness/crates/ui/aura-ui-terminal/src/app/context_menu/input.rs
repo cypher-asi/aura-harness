@@ -19,6 +19,12 @@ impl App {
         }
     }
 
+    /// Whether screen cell `column`, `row` is on the open menu or its
+    /// submenu.
+    pub(in crate::app) fn on_context_menu(&self, column: u16, row: u16) -> bool {
+        (self.context_menu.as_ref()).is_some_and(|menu| menu.hit(column, row).covers)
+    }
+
     /// A pointer event while the menu is open. Returns whether the menu
     /// used it; a press outside closes the menu and is used up too.
     pub(in crate::app) fn context_menu_mouse(

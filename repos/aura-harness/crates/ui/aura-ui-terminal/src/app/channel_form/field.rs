@@ -1,7 +1,7 @@
 //! The fields of the channel form.
 
 /// A field of the form, in the order Tab walks them.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum ChannelField {
     /// Short unique name the channel is addressed by
     #[default]
@@ -38,7 +38,7 @@ impl ChannelField {
     }
 
     /// Where the field's text is kept, for the fields that are text.
-    pub(super) const fn text_index(self) -> Option<usize> {
+    pub(crate) const fn text_index(self) -> Option<usize> {
         match self {
             Self::Slug => Some(0),
             Self::Title => Some(1),

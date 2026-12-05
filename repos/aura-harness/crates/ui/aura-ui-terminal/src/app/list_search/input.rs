@@ -75,6 +75,12 @@ impl App {
         };
         let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let search = &mut self.searches.queries[list.slot()];
+        let held = search.selection.take();
+        if let Some(range) =
+            crate::app::line_select::selected(&search.text, search.caret, held.as_ref())
+        {
+            crate::app::line_select::replace(&mut search.text, &mut search.caret, range, "");
+        }
         let at = search.caret.min(search.text.len());
         if !search.text.is_char_boundary(at) {
             return true;

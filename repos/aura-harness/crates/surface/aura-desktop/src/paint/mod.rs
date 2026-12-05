@@ -37,6 +37,7 @@ mod overlay;
 pub mod panels;
 mod slide;
 mod strip_slide;
+mod text_column;
 mod text_slide;
 
 #[cfg(test)]
@@ -50,6 +51,7 @@ pub use overlay::{without_overlay, OverlayLayer};
 pub use panels::PanelList;
 pub use slide::Slide;
 pub use strip_slide::{StripBand, StripBands, StripPlace};
+pub use text_column::{text_column_at, GridText};
 
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::TabCanvas;

@@ -223,6 +223,29 @@ impl Shell {
         self.glide.pending != 0.0
     }
 
+    /// `cell`, or on a field's text set narrower than its cells, the
+    /// column of it whose caret is nearest `x`.
+    fn field_column(&self, cell: Position, x: f32) -> Position {
+        let tui = &self.tabs.front().tui;
+        let Some(columns) = tui.text_field_columns(cell.x, cell.y) else {
+            return cell;
+        };
+        let origin = self.metrics.origin(self.grid_area(), self.cols);
+        let grid = crate::paint::GridText {
+            cells: &self.cells,
+            cols: self.cols,
+            lists: &self.lists,
+            content: &self.content,
+            metrics: self.metrics,
+            palette: self.palette,
+            origin: origin.x,
+        };
+        Position::new(
+            crate::paint::text_column_at(&grid, cell, columns, x),
+            cell.y,
+        )
+    }
+
     /// The grid cell at `in_grid` on the grid's part of the window: in
     /// the chat's body, the cell drawn there as it slides.
     /// Over a popup, the plain cell, which the popup is drawn on.
@@ -242,6 +265,7 @@ impl Shell {
             cell,
             in_grid.y - origin.y,
         );
+        let cell = self.field_column(cell, in_grid.x);
         let by = self.glide.by.round();
         let Some(view) = self.tabs.front().tui.chat_scroll().filter(|_| by > 0.0) else {
             return cell;

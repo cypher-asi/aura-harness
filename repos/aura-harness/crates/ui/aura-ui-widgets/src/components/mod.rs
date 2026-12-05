@@ -17,6 +17,7 @@ mod icon_view;
 pub mod image_preview;
 mod info;
 mod input;
+pub mod line_view;
 mod list_heading;
 mod list_row;
 mod live_output;

@@ -23,7 +23,7 @@ pub(crate) struct InputState {
     pub(crate) selection: Option<super::line_select::LineSelection>,
     /// A press on the text the pointer is dragging, while the button is
     /// down
-    pub(crate) drag: Option<super::input_pointer::InputDrag>,
+    pub(crate) drag: Option<super::line_select::drag::LineDrag>,
     /// Presses on the text in a row, for double and triple clicks in the
     /// terminal
     pub(crate) clicks: super::line_select::clicks::ClickCounter,

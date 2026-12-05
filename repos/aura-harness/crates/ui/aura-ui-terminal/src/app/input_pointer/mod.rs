@@ -15,19 +15,17 @@
 //!   and scrolls only as far as keeps the cursor in view, so the text
 //!   never moves under a drag inside it.
 //!
-//! Invariant: a drag holds the text's length at its press and ends once
-//! it differs, or on any key, so its anchor is always bytes of the text
-//! it was made on.
+//! The press and its drag are the shared `LineDrag` the single-line
+//! fields use too (`line_field`). A drag ends once the text's length
+//! differs from its press, or on any key.
 
 pub(crate) mod cells;
 
 use super::line_edit::atoms::nearest_edge;
-use super::line_select::units::{extend, unit_at, SelectUnit};
-use super::line_select::{anchor_of, LineSelection};
+use super::line_select::drag::{LineDrag, LineParts};
 use super::panel_areas::InputView;
 use super::App;
 use crate::input_wrap::{row_starts, wrapped_cursor};
-use std::ops::Range;
 
 /// Where a drag that selects the input's text is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,19 +36,6 @@ pub enum InputDragPoint {
     Above,
     /// Below the text shown, which scrolls it down
     Below,
-}
-
-/// A press on the input's text, held while the button is down.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InputDrag {
-    /// What the press selected: the cursor's place for one press, the
-    /// word or line for more
-    anchor: Range<usize>,
-    unit: SelectUnit,
-    /// The text's length at the press
-    len: usize,
-    /// Held above (`true`) or below the text shown
-    past: Option<bool>,
 }
 
 /// The byte where character `chars` of `text` starts, or its end.
@@ -71,19 +56,12 @@ impl App {
         let atoms = self.input_token_atoms();
         let input = &mut self.input;
         let byte = nearest_edge(byte_of_char(&input.text, chars), &atoms);
-        let unit = SelectUnit::of_clicks(clicks);
-        let anchor = if extend && unit == SelectUnit::Char {
-            let at = anchor_of(&input.text, input.cursor_pos, input.selection.as_ref());
-            at..at
-        } else {
-            unit_at(&input.text, byte, unit, &atoms)
+        let line = LineParts {
+            text: &mut input.text,
+            cursor: &mut input.cursor_pos,
+            selection: &mut input.selection,
         };
-        input.drag = Some(InputDrag {
-            anchor,
-            unit,
-            len: input.text.len(),
-            past: None,
-        });
+        input.drag = Some(LineDrag::press(&line, byte, (clicks, extend), &atoms));
         self.extend_input_drag(byte);
         self.keep_input_view_on_cursor(shown);
     }
@@ -150,18 +128,17 @@ impl App {
     fn extend_input_drag(&mut self, to: usize) {
         let atoms = self.input_token_atoms();
         let input = &mut self.input;
-        let text = &input.text;
-        let Some(drag) = input.drag.as_ref().filter(|drag| {
-            drag.len == text.len()
-                && text.is_char_boundary(drag.anchor.start)
-                && text.is_char_boundary(drag.anchor.end)
-        }) else {
-            input.drag = None;
+        let Some(drag) = input.drag.take() else {
             return;
         };
-        let (fixed, cursor) = extend(text, &drag.anchor, to, drag.unit, &atoms);
-        input.selection = (fixed != cursor).then(|| LineSelection::new(fixed, cursor, text));
-        input.cursor_pos = cursor;
+        let mut line = LineParts {
+            text: &mut input.text,
+            cursor: &mut input.cursor_pos,
+            selection: &mut input.selection,
+        };
+        if drag.extend_to(&mut line, to, &atoms) {
+            input.drag = Some(drag);
+        }
         self.ticks.redraw = true;
     }
 

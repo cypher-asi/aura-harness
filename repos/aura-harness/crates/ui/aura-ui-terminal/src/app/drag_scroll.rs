@@ -162,7 +162,9 @@ impl App {
     /// view keeps scrolling under it while time passes.
     #[must_use]
     pub fn selection_scrolling(&self) -> bool {
-        self.selection_scroll().is_some() || self.input_drag_scrolling()
+        self.selection_scroll().is_some()
+            || self.input_drag_scrolling()
+            || self.field_drag_scrolling()
     }
 
     /// Scroll the selection's view one step under a selection dragged

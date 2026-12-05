@@ -95,7 +95,7 @@ impl App {
     /// the input's, else the screen's. Returns `false` when nothing is
     /// selected.
     pub fn request_copy(&mut self) -> bool {
-        if self.copy_input_selection() {
+        if self.copy_text_selection() {
             return true;
         }
         self.select.copy_requested = self

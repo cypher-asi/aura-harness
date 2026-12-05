@@ -260,7 +260,10 @@ impl App {
             }
             return;
         }
-        if self.detail.view.is_some() || self.paste_into_list_search(text) {
+        if self.detail.view.is_some()
+            || self.paste_into_group_rename(text)
+            || self.paste_into_list_search(text)
+        {
             return;
         }
         self.notifications.show(None);
