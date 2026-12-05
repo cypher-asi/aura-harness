@@ -17,13 +17,21 @@
 //! [`ZOS_SESSION_TTL`]. Reading the keyring
 //! for every model request opens a Secret Service session each time,
 //! and gnome-keyring-daemon aborts under that churn.
+//!
+//! Keyring calls go through [`os_keyring::Keyring`]: off the caller's
+//! thread and time-limited. A zOS session older than its TTL is still
+//! returned at once while one background read refreshes it, so
+//! [`Vault::zos_session`] (asked on every `owner()`) waits on the
+//! keyring only for the first read of the process.
 
 mod links;
+pub(crate) mod os_keyring;
 mod sealed;
 mod slot;
+mod zos;
 
 use crate::error::AuthError;
-use aura_core_auth::{LinkedAccount, OAuthTokens, Owner, ProviderKind, StoredSession};
+use aura_core_auth::{LinkedAccount, OAuthTokens, Owner, ProviderKind};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -33,6 +41,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::warn;
 
+pub(crate) use os_keyring::Keyring;
 use slot::Read;
 pub(crate) use slot::SecretSlot;
 
@@ -48,6 +57,11 @@ const ZOS_SESSION_TTL: Duration = Duration::from_secs(30);
 struct Kept {
     /// The raw zOS session, `None` when signed out, and when it was read
     zos: Option<(Instant, Option<String>)>,
+    /// A background read of the zOS session is running
+    zos_refreshing: bool,
+    /// Bumped by every sign-in and sign-out, so a read that began before
+    /// one does not put back what it replaced
+    zos_generation: u64,
     /// Tokens by link id, with the link's expiry in the index then
     tokens: HashMap<String, (DateTime<Utc>, OAuthTokens)>,
 }
@@ -73,7 +87,10 @@ struct Index {
 #[derive(Debug, Clone)]
 pub struct Vault {
     root: PathBuf,
-    use_keyring: bool,
+    /// `None` keeps secrets in files only
+    keyring: Option<Keyring>,
+    /// Whether `AURA_STATE_KEY_FILE` may name the file seal's key
+    seal_key_from_env: bool,
     kept: Arc<Mutex<Kept>>,
 }
 
@@ -89,7 +106,8 @@ impl Vault {
             .ok_or(AuthError::NoHomeDir)?;
         Ok(Self {
             root,
-            use_keyring: true,
+            keyring: Some(Keyring::system()),
+            seal_key_from_env: true,
             kept: Arc::default(),
         })
     }
@@ -99,7 +117,19 @@ impl Vault {
     pub fn files_at(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
-            use_keyring: false,
+            keyring: None,
+            seal_key_from_env: false,
+            kept: Arc::default(),
+        }
+    }
+
+    /// Vault rooted at `root` over `keyring` (tests).
+    #[cfg(test)]
+    pub(crate) fn with_keyring(root: impl Into<PathBuf>, keyring: Keyring) -> Self {
+        Self {
+            root: root.into(),
+            keyring: Some(keyring),
+            seal_key_from_env: false,
             kept: Arc::default(),
         }
     }
@@ -115,14 +145,16 @@ impl Vault {
     }
 
     fn slot(&self, keyring_user: &str, path: PathBuf) -> SecretSlot {
-        let slot = if self.use_keyring {
-            SecretSlot::keyring(keyring_user, path)
-        } else {
-            SecretSlot::file(path)
+        let slot = match &self.keyring {
+            Some(keyring) => SecretSlot::keyring(keyring.clone(), keyring_user, path),
+            None => SecretSlot::file(path),
         };
         // A file-only vault (tests, sandboxes) keeps its key under its
         // root, whatever the environment names.
-        slot.sealed(sealed::FileSeal::for_root(&self.root, self.use_keyring))
+        slot.sealed(sealed::FileSeal::for_root(
+            &self.root,
+            self.seal_key_from_env,
+        ))
     }
 
     fn zos_slot(&self) -> SecretSlot {
@@ -141,56 +173,6 @@ impl Vault {
 
     fn index_path(&self) -> PathBuf {
         self.root.join("auth").join("index.json")
-    }
-
-    // ---- zOS session -----------------------------------------------------
-
-    /// The stored zOS session, if any.
-    #[must_use]
-    pub fn zos_session(&self) -> Option<StoredSession> {
-        let kept = self.kept().zos.clone();
-        let raw = match kept {
-            Some((read_at, raw)) if read_at.elapsed() < ZOS_SESSION_TTL => raw,
-            kept => {
-                let raw = match self.zos_slot().read() {
-                    Read::Found(raw) => Some(raw),
-                    Read::Absent => None,
-                    Read::Unanswered => kept?.1,
-                };
-                self.kept().zos = Some((Instant::now(), raw.clone()));
-                raw
-            }
-        }?;
-        match serde_json::from_str::<StoredSession>(&raw) {
-            Ok(session) => Some(session),
-            Err(e) => {
-                warn!(error = %e, "Stored zOS credentials have invalid format");
-                None
-            }
-        }
-    }
-
-    /// Persist the zOS session.
-    ///
-    /// # Errors
-    ///
-    /// Propagates storage failures.
-    pub fn save_zos_session(&self, session: &StoredSession) -> Result<(), AuthError> {
-        let raw = serde_json::to_string(session)?;
-        self.zos_slot().save(&raw)?;
-        self.kept().zos = Some((Instant::now(), Some(raw)));
-        Ok(())
-    }
-
-    /// Remove the zOS session. Linked subscriptions are kept.
-    ///
-    /// # Errors
-    ///
-    /// Propagates storage failures.
-    pub fn clear_zos_session(&self) -> Result<(), AuthError> {
-        self.zos_slot().clear()?;
-        self.kept().zos = Some((Instant::now(), None));
-        Ok(())
     }
 
     // ---- index -----------------------------------------------------------
@@ -252,11 +234,7 @@ impl Vault {
                 .map_err(|e| warn!(error = %e, link = %link.id, "Stored tokens unreadable"))
                 .ok(),
             Read::Absent => None,
-            Read::Unanswered => {
-                return Err(AuthError::CredentialKeyring(
-                    "the OS keyring did not answer".into(),
-                ))
-            }
+            Read::Unanswered(reason) => return Err(AuthError::CredentialKeyring(reason)),
         };
         let mut kept = self.kept();
         match &tokens {
