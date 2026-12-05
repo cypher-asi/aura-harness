@@ -2,6 +2,7 @@
 //! status and timing, and the steps it took, node by node.
 
 use crate::components::StatusDot;
+use aura_ui::icon::Icon;
 
 /// How a run, or one of its steps, stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +24,29 @@ impl RunStatus {
             Self::Ok => StatusDot::Ok,
             Self::Failed => StatusDot::Failed,
             Self::Cancelled => StatusDot::Off,
+        }
+    }
+
+    /// The kit icon the canvas and its run bar draw it with.
+    #[must_use]
+    pub const fn icon(self) -> Icon {
+        match self {
+            Self::Pending => Icon::Pending,
+            Self::Running => Icon::InProgress,
+            Self::Ok => Icon::Succeeded,
+            Self::Failed => Icon::Failed,
+            Self::Cancelled => Icon::Idle,
+        }
+    }
+
+    /// The theme color it is drawn in: running and done in the accent
+    /// (the icon tells them apart), failed in `error`, the rest `muted`.
+    #[must_use]
+    pub const fn color(self, theme: &crate::Theme) -> ratatui::style::Color {
+        match self {
+            Self::Running | Self::Ok => theme.colors.success,
+            Self::Failed => theme.colors.error,
+            Self::Pending | Self::Cancelled => theme.colors.muted,
         }
     }
 
@@ -88,12 +112,9 @@ pub struct RunStep {
     pub outputs: String,
 }
 
-/// `seconds` as a short duration: `45s`, `3m 05s`, `2h 10m`.
+/// `seconds` as a short duration: `45s`, `3m 05s`, `2h 10m`, as every
+/// duration the app shows ([`aura_ui::format::format_duration`]).
 #[must_use]
 pub fn duration(seconds: u64) -> String {
-    match seconds {
-        s if s < 60 => format!("{s}s"),
-        s if s < 3600 => format!("{}m {:02}s", s / 60, s % 60),
-        s => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
-    }
+    aura_ui::format::format_duration(seconds)
 }

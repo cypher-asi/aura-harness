@@ -22,18 +22,24 @@
 //! * Once the `.aura-sealed` marker exists, the store only ever opens
 //!   sealed. A missing or wrong key is an error naming where the key was
 //!   looked for, never a new key or an empty store.
+//! * A locked OS keyring is not a missing key: the key read fails with
+//!   [`LocalStoreError::KeyringLocked`] and nothing is created. The app
+//!   starts with the store waiting for an unlock ([`open_or_locked`]);
+//!   [`open`] reports it as an error.
 //! * The work runs on a blocking thread, under an OS file lock on
 //!   `<data_dir>/.aura-seal.lock`, so two processes never migrate the
 //!   same directory at once.
 
 mod error;
 pub mod keys;
+mod locked;
 mod secondary;
 #[cfg(test)]
 mod tests;
 
 pub use error::LocalStoreError;
 pub use keys::KeySource;
+pub use locked::{open_or_locked, try_open, LockedStore, StoreOpening};
 pub use secondary::open_secondary;
 
 use anyhow::Context as _;

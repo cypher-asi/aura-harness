@@ -113,6 +113,11 @@ fn test_a_click_under_a_later_heading_opens_that_merge_and_one_on_it_folds_the_d
     let (x, _) = find_cell(&buffer, readme, "readme").unwrap();
     let click = MouseEventKind::Down(MouseButton::Left);
     mouse_at(&mut app, click, (x, readme + 2));
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (x, readme + 2),
+    );
     assert_eq!(
         app.merge_entry_panel().map(|panel| panel.entry_id.as_str()),
         Some("q1"),
@@ -126,6 +131,7 @@ fn test_a_click_under_a_later_heading_opens_that_merge_and_one_on_it_folds_the_d
     mouse_at(&mut app, MouseEventKind::Moved, (x, older));
     assert!(matches!(app.hover(), Some(HoverTarget::ChannelQueueDay(_))));
     mouse_at(&mut app, click, (x, older));
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), (x, older));
     assert!(
         app.merge_entry_panel().is_none(),
         "a heading opens no merge"
@@ -139,5 +145,6 @@ fn test_a_click_under_a_later_heading_opens_that_merge_and_one_on_it_folds_the_d
     assert!(!screen.contains("readme"), "its merge is folded away");
     assert!(screen.contains("escapes"), "the other day stays open");
     mouse_at(&mut app, click, (x, older));
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), (x, older));
     row_of(&queue_buffer(&mut app, &theme), "readme");
 }

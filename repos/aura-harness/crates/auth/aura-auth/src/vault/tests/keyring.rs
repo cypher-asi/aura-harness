@@ -101,3 +101,30 @@ fn a_refresh_from_before_a_sign_out_does_not_sign_back_in() {
     vault.finish_zos_refresh(0);
     assert!(vault.zos_session().is_none(), "signed out stays signed out");
 }
+
+#[test]
+fn after_an_unlock_forget_kept_reads_the_session_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keyring, fake) = FakeKeyring::spawn(Duration::from_secs(10));
+    let stored = |user: &str| {
+        format!(
+            r#"{{"access_token":"jwt","user_id":"{user}","display_name":"n","primary_zid":"z","created_at":"2025-01-01T00:00:00Z"}}"#
+        )
+    };
+    fake.put("credentials", &stored("before"));
+    let vault = Vault::with_keyring(dir.path(), keyring.clone());
+    assert_eq!(vault.zos_session().unwrap().user_id, "before");
+
+    // Signed in again elsewhere while the keyring was locked: what is
+    // kept is served until it is forgotten.
+    fake.put("credentials", &stored("after"));
+    fake.lock_keyring();
+    crate::vault::unlock(&keyring).unwrap();
+    assert_eq!(vault.zos_session().unwrap().user_id, "before");
+    vault.forget_kept();
+    assert_eq!(vault.zos_session().unwrap().user_id, "after");
+    assert_eq!(
+        fake.calls(),
+        vec!["read credentials", "unlock", "read credentials"]
+    );
+}

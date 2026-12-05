@@ -31,12 +31,14 @@ mod error;
 mod identity;
 mod keychain;
 mod manager;
+#[doc(hidden)]
+pub mod testing;
 mod vault;
 
 pub use credentials::{CredentialStore, StoredSession};
 pub use error::{AuthError, ZosError};
 pub use identity::{Identity, ZosAccount};
-pub use keychain::KeychainSecret;
+pub use keychain::{unlock_keyring, KeychainSecret};
 pub use manager::{
     sign_in_notice, AccountCheck, AccountState, AuthManager, AuthSummary, LinkMode, PendingLink,
     Recheck,

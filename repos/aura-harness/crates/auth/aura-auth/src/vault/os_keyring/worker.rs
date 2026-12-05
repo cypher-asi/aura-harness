@@ -30,6 +30,12 @@ pub(super) enum Job {
         deadline: Instant,
         reply: Arc<Reply<()>>,
     },
+    /// Show the unlock prompt for at most `limit`
+    Unlock {
+        limit: Duration,
+        deadline: Instant,
+        reply: Arc<Reply<()>>,
+    },
 }
 
 impl Job {
@@ -37,7 +43,16 @@ impl Job {
         match self {
             Self::Read { deadline, .. }
             | Self::Save { deadline, .. }
-            | Self::Delete { deadline, .. } => *deadline,
+            | Self::Delete { deadline, .. }
+            | Self::Unlock { deadline, .. } => *deadline,
+        }
+    }
+
+    /// How long its caller waits: `default`, or an unlock's own limit.
+    fn limit(&self, default: Duration) -> Duration {
+        match self {
+            Self::Unlock { limit, .. } => *limit,
+            _ => default,
         }
     }
 }
@@ -64,7 +79,8 @@ fn run(queue: &Receiver<Job>, shared: &Shared, make: MakeBackend, limit: Duratio
             // Its caller has stopped waiting and moved on (a save went to
             // the fallback file): running it now could undo that.
             debug!("Skipping a keyring call its caller gave up on");
-            finish(shared, job, Err(KeyringError::TimedOut { after: limit }));
+            let after = job.limit(limit);
+            finish(shared, job, Err(KeyringError::TimedOut { after }));
             continue;
         }
         *lock(&shared.running_since) = Some(now);
@@ -82,6 +98,7 @@ fn perform(backend: &mut dyn Backend, job: &Job) -> Answer {
         Job::Read { user, .. } => backend.read(user),
         Job::Save { user, secret, .. } => backend.save(user, secret).map(|()| None),
         Job::Delete { user, .. } => backend.delete(user).map(|()| None),
+        Job::Unlock { limit, .. } => backend.unlock(*limit).map(|()| None),
     }
 }
 
@@ -96,7 +113,7 @@ fn finish(shared: &Shared, job: Job, answer: Answer) {
             drop(reads);
             reply.complete(answer);
         }
-        Job::Save { reply, .. } | Job::Delete { reply, .. } => {
+        Job::Save { reply, .. } | Job::Delete { reply, .. } | Job::Unlock { reply, .. } => {
             reply.complete(answer.map(|_| ()));
         }
     }

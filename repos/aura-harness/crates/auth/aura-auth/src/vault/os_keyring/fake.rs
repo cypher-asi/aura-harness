@@ -1,5 +1,7 @@
 //! A keyring for tests: entries in memory, calls that can be held until
-//! the test releases them, a lock, and a log of what was asked.
+//! the test releases them, a lock, and a log of what was asked. Compiled
+//! in, not behind `cfg(test)`, so other crates' tests can use it through
+//! [`crate::testing::FakeKeychain`].
 
 use super::{lock, Backend, Keyring, KeyringError};
 use std::collections::HashMap;
@@ -14,6 +16,8 @@ pub(crate) struct FakeKeyring {
     hold: Mutex<Option<String>>,
     released: Condvar,
     locked: Mutex<bool>,
+    /// Unlocks fail, as when the prompt is dismissed
+    refuse_unlock: Mutex<bool>,
     calls: Mutex<Vec<String>>,
 }
 
@@ -42,6 +46,11 @@ impl FakeKeyring {
         *lock(&self.locked) = true;
     }
 
+    /// Make unlocks fail as a dismissed prompt does.
+    pub(crate) fn refuse_unlock(&self) {
+        *lock(&self.refuse_unlock) = true;
+    }
+
     /// Store `secret` under `user`, as another process might have.
     pub(crate) fn put(&self, user: &str, secret: &str) {
         lock(&self.entries).insert(user.to_owned(), secret.to_owned());
@@ -52,13 +61,23 @@ impl FakeKeyring {
         lock(&self.entries).get(user).cloned()
     }
 
-    /// Calls made so far, as `read <user>`, `save <user>`, `delete <user>`.
+    /// Calls made so far, as `read <user>`, `save <user>`, `delete <user>`,
+    /// and `unlock`.
     pub(crate) fn calls(&self) -> Vec<String> {
         lock(&self.calls).clone()
     }
 
     fn call(&self, what: &str, user: &str) -> Result<(), KeyringError> {
         lock(&self.calls).push(format!("{what} {user}"));
+        self.wait_while_held(user);
+        if *lock(&self.locked) {
+            return Err(KeyringError::Locked);
+        }
+        Ok(())
+    }
+
+    /// Wait while calls for `user` are held.
+    fn wait_while_held(&self, user: &str) {
         let mut hold = lock(&self.hold);
         while hold
             .as_deref()
@@ -69,11 +88,6 @@ impl FakeKeyring {
                 .wait(hold)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
-        drop(hold);
-        if *lock(&self.locked) {
-            return Err(KeyringError::Locked);
-        }
-        Ok(())
     }
 }
 
@@ -94,6 +108,18 @@ impl Backend for FakeBackend {
     fn delete(&mut self, user: &str) -> Result<(), KeyringError> {
         self.0.call("delete", user)?;
         lock(&self.0.entries).remove(user);
+        Ok(())
+    }
+
+    /// Held like any call (by a hold on `""`); clears the lock unless
+    /// unlocks are refused.
+    fn unlock(&mut self, _limit: Duration) -> Result<(), KeyringError> {
+        lock(&self.0.calls).push("unlock".to_owned());
+        self.0.wait_while_held("");
+        if *lock(&self.0.refuse_unlock) {
+            return Err(KeyringError::Locked);
+        }
+        *lock(&self.0.locked) = false;
         Ok(())
     }
 }

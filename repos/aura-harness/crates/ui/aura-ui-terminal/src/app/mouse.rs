@@ -72,7 +72,7 @@ impl App {
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
-        if self.mouse_taken_first(mouse) {
+        if self.mouse_taken_first(mouse) || self.input_drag_mouse(mouse) {
             return;
         }
         let Some(mouse) = self.route_wheel(mouse) else {
@@ -168,7 +168,10 @@ impl App {
     /// Dragging with the left button moves a project or the flow view, or
     /// extends the selection.
     pub(super) fn drag_left(&mut self, mouse: MouseEvent) {
-        self.hover = None;
+        // What a selection is dragged over stays lit as it was pressed.
+        if self.select.selecting.is_none() {
+            self.hover = None;
+        }
         if self.drag_project(mouse.row)
             || self.drag_channel(mouse.row)
             || self.drag_flow(mouse.column, mouse.row)
@@ -205,18 +208,26 @@ impl App {
         self.hover = self.hover_target(mouse.column, mouse.row);
     }
 
-    /// A left press on the input box clears the selection; keys go to the
-    /// input wherever the pointer is. Returns whether the press was on
-    /// the box.
-    fn press_input(&mut self, mouse: MouseEvent) -> bool {
+    /// A left press on the input box clears the screen's selection; keys
+    /// go to the input wherever the pointer is. On the text it puts the
+    /// cursor there or selects (`input_pointer`), on an image's token it
+    /// opens the image, and elsewhere in the box it drops the input's
+    /// selection. A front end that draws the text placed the cursor or
+    /// selected before it passed the press on, so that stays. Returns
+    /// whether the press was on the box.
+    pub(in crate::app) fn press_input(&mut self, mouse: MouseEvent) -> bool {
         let pressed = mouse.kind == MouseEventKind::Down(MouseButton::Left)
             && contains(self.areas.input, mouse.column, mouse.row);
         if !pressed {
             return false;
         }
         self.clear_selection();
-        self.input.selection = None;
-        self.click_input_token(mouse.column, mouse.row);
+        let hosted = self.hosted_input().is_some();
+        let placed = !self.click_input_token(mouse.column, mouse.row)
+            && (hosted || self.press_input_cells(mouse));
+        if !placed {
+            self.input.selection = None;
+        }
         true
     }
 
@@ -285,8 +296,9 @@ impl App {
     }
 
     /// A left press opens an image or copies code in the chat panel, or
-    /// starts a selection and clicks what is under it in `panel`. The keys
-    /// stay with the input.
+    /// starts a selection and clicks what is under it in `panel`; a side
+    /// or Record panel's row or link clicks on the release instead
+    /// (`App::press_or_hold`). The keys stay with the input.
     fn press_panel(&mut self, panel: Pane, mouse: MouseEvent) {
         let (column, row) = (mouse.column, mouse.row);
         // A copy button takes the press before what it is drawn on, so a
@@ -316,7 +328,7 @@ impl App {
                     self.panel_press_at(panel, column, row);
                 }
             }
-            Pane::Side | Pane::Records => self.panel_press_at(panel, column, row),
+            Pane::Side | Pane::Records => self.press_or_hold(panel, column, row),
             Pane::Chat => self.click_chat_panel(column, row),
         }
         self.hover = self.hover_target(column, row);

@@ -13,6 +13,7 @@ use crate::harness::{
     initial_permission_mode, mode_policy, policy_tool_names, post_edit_check_from_env,
     project_instructions, Harness, HubSetup,
 };
+use crate::local_store::StoreOpening;
 use crate::long_run::WebTools;
 use crate::model_selection::ModelSelection;
 use crate::{api_server, event_loop, record_loader, session_helpers};
@@ -89,6 +90,10 @@ const UI_COMMANDS: usize = 4096;
 
 /// Start an agent session in the current working directory.
 ///
+/// When the OS keyring holding the store's key is locked, the session
+/// starts waiting for the user's "Unlock keyring" action instead of
+/// failing ([`keyring_gate`]); it opens once the keyring is unlocked.
+///
 /// # Errors
 ///
 /// Fails when the data directory, agent registry, record store, sign-in
@@ -99,19 +104,50 @@ pub async fn start(
 ) -> anyhow::Result<UiSession> {
     let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>(100);
     let (cmd_tx, cmd_rx) = mpsc::channel::<UiCommand>(UI_COMMANDS);
-    let (workspace, opening) = open_workspace(args, &cmd_tx).await?;
-    api_server::start_api_server(cmd_tx.clone(), workspace.root.clone()).await;
-    let (side, run, inbox) = agent_side(args, requested_mode, &cmd_tx, &workspace)?;
-    let history = workspace.data_dir.join(PROCESS_HISTORY_FILE);
-    let data_dir = workspace.data_dir.clone();
-    let harness = build_hub(hub_setup(workspace, side, &run, &cmd_tx));
-    let task = launch(harness, run, opening, inbox, ui_rx, cmd_tx, history).await?;
+    let data_dir = data_dir(args);
+    tokio::fs::create_dir_all(&data_dir).await?;
+    let store_path = session_helpers::resolve_store_path(&data_dir);
+    let opening = crate::local_store::open_or_locked(&data_dir, &store_path)
+        .await
+        .with_context(|| format!("opening {}", store_path.display()))?;
+    let task = match opening {
+        StoreOpening::Open(store) => {
+            let running = open_session(args, requested_mode, store, ui_rx, cmd_tx).await?;
+            SessionTask::running(running)
+        }
+        StoreOpening::Locked(locked) => {
+            let session = keyring_gate::Deferred {
+                args: args.clone(),
+                requested_mode,
+                events: ui_rx,
+                commands: cmd_tx,
+            };
+            keyring_gate::spawn(locked, session)
+        }
+    };
     Ok(UiSession {
         events: ui_tx,
         commands: cmd_rx,
         task,
         data_dir,
     })
+}
+
+/// Open the session over the open `store`: the workspace, the agents'
+/// side, the hub, and the event loop serving `events`.
+async fn open_session(
+    args: &SessionOptions,
+    requested_mode: Option<aura_core_modes::AgentMode>,
+    store: Arc<aura_store_db::RocksStore>,
+    events: mpsc::Receiver<UiEvent>,
+    cmd_tx: mpsc::Sender<UiCommand>,
+) -> anyhow::Result<Running> {
+    let (workspace, opening) = open_workspace(args, store, &cmd_tx).await?;
+    api_server::start_api_server(cmd_tx.clone(), workspace.root.clone()).await;
+    let (side, run, inbox) = agent_side(args, requested_mode, &cmd_tx, &workspace)?;
+    let history = workspace.data_dir.join(PROCESS_HISTORY_FILE);
+    let harness = build_hub(hub_setup(workspace, side, &run, &cmd_tx));
+    launch(harness, run, opening, inbox, events, cmd_tx, history).await
 }
 
 /// The data directory, the record store in it and its agents.
@@ -132,10 +168,13 @@ struct Opening {
     chat: Option<Vec<aura_ui::events::MessageData>>,
 }
 
-/// The workspace, and the agent the session opens on; the UI is sent
-/// that agent's record now, and its chat by [`launch`].
+/// The workspace over the record `store`, which [`start`] opened first
+/// (the registry lives in its database, and RocksDB allows one handle
+/// per process on it), and the agent the session opens on; the UI is
+/// sent that agent's record now, and its chat by [`launch`].
 async fn open_workspace(
     args: &SessionOptions,
+    store: Arc<aura_store_db::RocksStore>,
     cmd_tx: &mpsc::Sender<UiCommand>,
 ) -> anyhow::Result<(Workspace, Opening)> {
     let data_dir = data_dir(args);
@@ -143,13 +182,6 @@ async fn open_workspace(
     // commands and model tool calls see the user's project rather than an
     // empty per-agent scratch dir under `data_dir`.
     let root = std::env::current_dir().context("resolving working directory")?;
-    tokio::fs::create_dir_all(&data_dir).await?;
-    // The registry lives in the record store's database, so open that
-    // first: RocksDB allows one handle per process on it.
-    let store_path = session_helpers::resolve_store_path(&data_dir);
-    let store = crate::local_store::open(&data_dir, &store_path)
-        .await
-        .with_context(|| format!("opening {}", store_path.display()))?;
     // After the store: their credentials are in its vault. Blocking IO.
     let (dir, rocks) = (data_dir.clone(), Arc::clone(&store));
     tokio::task::spawn_blocking(move || {
@@ -360,7 +392,7 @@ async fn launch(
     mut events: mpsc::Receiver<UiEvent>,
     commands: mpsc::Sender<UiCommand>,
     process_history: PathBuf,
-) -> anyhow::Result<SessionTask> {
+) -> anyhow::Result<Running> {
     let hub = harness.hub;
     hub.processes.keep_history(process_history);
     flow_inbox.serve(&hub, commands.clone());
@@ -395,7 +427,7 @@ async fn launch(
         };
         event_loop::run_event_loop(ctx).await
     });
-    Ok(SessionTask {
+    Ok(Running {
         handle,
         background: harness.background,
         quit,
@@ -439,7 +471,8 @@ async fn show_opening(
     let _ = commands.try_send(UiCommand::SetProgrammedInstances(instances));
 }
 
+mod keyring_gate;
 pub(crate) mod opening;
 mod task;
-use task::stop_background_on_quit;
 pub use task::SessionTask;
+use task::{stop_background_on_quit, Running};

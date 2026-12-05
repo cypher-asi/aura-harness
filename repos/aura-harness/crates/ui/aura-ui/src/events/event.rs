@@ -59,8 +59,7 @@ pub enum UiEvent {
         level: ApprovalLevel,
     },
 
-    /// User pressed Shift+Tab to move the agent with this hex id to the
-    /// next approval level
+    /// User pressed Shift+Tab to move the agent with this hex id to the next approval level
     CycleApproval(String),
 
     /// User ran `/plan` for the agent with this hex id. Enters plan mode,
@@ -223,9 +222,8 @@ pub enum UiEvent {
     /// User requested zOS logout
     Logout,
 
-    /// User asked to link a personal plan (`claude`, `chatgpt`). With
-    /// `paste`, the provider shows a code to paste instead of
-    /// redirecting to a local callback.
+    /// User asked to link a personal plan (`claude`, `chatgpt`). With `paste`, the provider
+    /// shows a code to paste instead of redirecting to a local callback.
     LinkSubscription {
         /// Provider id
         provider: String,
@@ -236,12 +234,14 @@ pub enum UiEvent {
     /// User pasted the code for the pending plan link
     LinkCode(String),
 
-    /// User asked to unlink a personal plan: its id, then the account when
-    /// named (`claude a@x.com`)
+    /// User asked to unlink a personal plan: its id, then the account when named (`claude a@x.com`)
     Unlink(String),
 
     /// User requested auth status
     Whoami,
+
+    /// User asked to unlock the OS keyring, showing its prompt (`/unlock-keyring`)
+    UnlockKeyring,
 
     /// User asked where the app's log file is (`/log`)
     ShowLogPath,

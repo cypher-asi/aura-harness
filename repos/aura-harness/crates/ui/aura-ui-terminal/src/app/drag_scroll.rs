@@ -81,7 +81,7 @@ impl App {
         self.select.scroll_step = None;
         self.select.scroll_stuck = None;
         self.select.docked = false;
-        self.select.dock_click = None;
+        self.select.held_click = None;
         let view = self.scroll_view_at(panel, at);
         self.select.scroll_panel = view.map(|_| panel);
         match view {
@@ -162,7 +162,7 @@ impl App {
     /// view keeps scrolling under it while time passes.
     #[must_use]
     pub fn selection_scrolling(&self) -> bool {
-        self.selection_scroll().is_some()
+        self.selection_scroll().is_some() || self.input_drag_scrolling()
     }
 
     /// Scroll the selection's view one step under a selection dragged

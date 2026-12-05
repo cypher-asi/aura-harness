@@ -204,3 +204,20 @@ fn model_labels_drop_the_claude_prefix_only() {
         assert_eq!(short_model_label(label), want, "{label:?}");
     }
 }
+
+#[test]
+fn durations_read_in_their_two_largest_units() {
+    let cases = [
+        (0, "0s"),
+        (59, "59s"),
+        (60, "1m 00s"),
+        (185, "3m 05s"),
+        (3_599, "59m 59s"),
+        (3_600, "1h 00m"),
+        (7_800, "2h 10m"),
+        (90_000, "25h 00m"),
+    ];
+    for (seconds, want) in cases {
+        assert_eq!(format_duration(seconds), want, "{seconds}");
+    }
+}

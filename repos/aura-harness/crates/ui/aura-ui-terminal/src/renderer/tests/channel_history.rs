@@ -77,6 +77,7 @@ fn click_text(app: &mut crate::App, text: &str) {
     let x = char_column(&rows[y], text);
     let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
 }
 
 /// The side panel's column of `rows`, from the column of its tab bar.
@@ -305,6 +306,7 @@ fn click_in_list(app: &mut crate::App, text: &str) {
         .unwrap_or_else(|| panic!("no {text:?} in:\n{}", rows.join("\n")));
     let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
 }
 
 /// The chat's cell of the first character of `needle`: the leftmost on
@@ -368,6 +370,7 @@ fn test_a_click_on_an_item_jumps_and_the_wheel_moves_only_the_list() {
     let x = char_column(&rows[y], "message number 29");
     let (x, y) = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (x, y));
+    mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), (x, y));
     assert_eq!(app.selected_history_item(), 1);
     assert!(app.chat_jumping(), "the jump is on its way");
 

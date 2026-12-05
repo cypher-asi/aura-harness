@@ -1,39 +1,78 @@
-//! Text selection in the rows docked under the chat: the to-do drawer,
-//! the queued-messages panel and the status line under the input.
+//! Text selection in the rows docked under the chat (the to-do drawer,
+//! the queued-messages panel and the status line under the input), and
+//! the click a press on a selectable row holds until the button comes up,
+//! there and in the side and Record panels.
 //!
 //! These rows reuse the grid's selection ([`Selection`]), its colors
 //! ([`Selection::highlight`]) and its copy, as the chat and the side
 //! panels do. What differs is that an item there also acts on a click: a
 //! press starts a selection and keeps what a click would do
-//! ([`DockClick`]) until the button comes up. Let go on the cell it went
+//! ([`HeldClick`]) until the button comes up. Let go on the cell it went
 //! down on and the click runs; dragged to another cell, the text is
 //! selected and copied and nothing is clicked.
+//!
+//! A side or Record panel's row or link holds its click the same way
+//! ([`App::press_or_hold`]), so a selection started on it never changes
+//! what it is drawn over: no highlight moves, no list scrolls to follow
+//! one, and nothing opens over the chat while the text is dragged.
+//! Tabs, buttons and fold headings still act on the press.
 //!
 //! Invariants:
 //! - A docked selection is held with `SelectionState::docked` set, so the
 //!   chat's overlay never draws it; each drawer draws it over its own rows
 //!   before they are copied into its band (`App::dock_band`), so a front
 //!   end that stretches the rows shows it on them.
-//! - A selection started anywhere else resets `docked` and the pending
-//!   click (`App::new_selection`, `SelectionState::clear`).
+//! - A selection started anywhere else resets `docked` and the held
+//!   click (`App::new_selection`, `SelectionState::clear`), before a
+//!   panel's press holds its own.
 
+use super::panel_input::{ItemPart, TargetKind};
 use super::selection::Selection;
-use super::{contains, App, TodoHit};
+use super::{contains, App, Pane, TodoHit};
 use crate::Theme;
 use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 
-/// What a press in the docked rows does if the button comes up without
+/// What a press on a selectable row does if the button comes up without
 /// the pointer having moved off its cell.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum DockClick {
+pub(crate) enum HeldClick {
     /// Open what a to-do drawer row opens: the item's agent, or the merge
     /// runner at a merge
     TodoItem(TodoHit),
+    /// Press a side or Record panel's row or link at `at`
+    /// ([`App::panel_press_at`])
+    Panel { pane: Pane, at: Position },
 }
 
 impl App {
+    /// A left press at `column`, `row` of `pane`, a side or Record panel,
+    /// after a selection may have started there: on a row or a link the
+    /// click waits for the release ([`HeldClick::Panel`]); anything else
+    /// (a tab, a button, a fold heading) acts now.
+    pub(super) fn press_or_hold(&mut self, pane: Pane, column: u16, row: u16) {
+        let holds = self.select.selecting.is_some()
+            && self
+                .panel_target_at(column, row)
+                .filter(|target| target.pane == pane)
+                .is_some_and(|target| {
+                    matches!(
+                        target.kind,
+                        TargetKind::Item {
+                            part: ItemPart::Row,
+                            ..
+                        } | TargetKind::Link { .. }
+                    )
+                });
+        if holds {
+            let at = Position::new(column, row);
+            self.select.held_click = Some(HeldClick::Panel { pane, at });
+        } else {
+            self.panel_press_at(pane, column, row);
+        }
+    }
+
     /// Start a selection of the docked rows in `bounds` at `at`, with
     /// `click` to run if the press turns out to be a plain click. The
     /// input's selection goes, so a copy takes what was selected last.
@@ -41,14 +80,14 @@ impl App {
         &mut self,
         bounds: Rect,
         at: Position,
-        click: Option<DockClick>,
+        click: Option<HeldClick>,
     ) {
         self.clear_selection();
         self.clear_input_selection();
         self.select.selection = Some(Selection::new(bounds, 0, at));
         self.select.selecting = Some(at);
         self.select.docked = true;
-        self.select.dock_click = click;
+        self.select.held_click = click;
     }
 
     /// Drop the selection when it is in the docked rows, as when rows
@@ -78,17 +117,19 @@ impl App {
 
     /// End the selection at the pointer: copy it, or treat an empty one
     /// as a click. In the docked rows that is the click the press kept
-    /// (none on the status line); elsewhere a link or an activity row. A
-    /// link opens on release rather than press, so a drag that starts on
-    /// one selects its text.
+    /// (none on the status line), in a side or Record panel the row's or
+    /// link's; elsewhere a link or an activity row. A link opens on
+    /// release rather than press, so a drag that starts on one selects
+    /// its text.
     pub(super) fn finish_selection(&mut self, column: u16, row: u16) {
-        let click = self.select.dock_click.take();
+        let click = self.select.held_click.take();
         let docked = self.select.docked;
         if self.end_selection_at(Position::new(column, row)) {
             return;
         }
         match click {
-            Some(DockClick::TodoItem(hit)) => self.open_todo_hit(hit),
+            Some(HeldClick::TodoItem(hit)) => self.open_todo_hit(hit),
+            Some(HeldClick::Panel { pane, at }) => self.panel_press_at(pane, at.x, at.y),
             None if docked => {}
             None => {
                 if self.detail.view.is_none() && !self.open_link_at(column, row) {

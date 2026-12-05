@@ -128,6 +128,11 @@ fn clicking_tabs_and_rows() {
     });
     assert_eq!(app.hover(), Some(HoverTarget::ProcessRow(1)));
     app.handle_mouse(click(82, 14));
+    // A row clicks when the button comes up.
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        ..click(82, 14)
+    });
     assert_eq!(app.selected_process(), 1);
     assert!(
         matches!(app.detail_view(), Some(DetailView::Process(p)) if p.id == "b"),

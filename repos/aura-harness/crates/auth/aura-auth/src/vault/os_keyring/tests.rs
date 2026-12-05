@@ -128,3 +128,75 @@ fn a_keyring_save_removes_the_file_copy() {
     assert_eq!(fake.entry("k").as_deref(), Some("newer"));
     assert_eq!(slot.read(), Read::Found("newer".into()));
 }
+
+#[test]
+fn reads_and_saves_of_a_locked_keyring_never_unlock_it() {
+    let dir = TempDir::new().unwrap();
+    let (keyring, fake) = FakeKeyring::spawn(SHORT);
+    fake.put("k", "in the keyring");
+    fake.lock_keyring();
+    let slot = SecretSlot::keyring(keyring.clone(), "k", file(&dir, "k"));
+    assert!(slot.read_answered().unwrap_err().is_keyring_locked());
+    assert!(matches!(slot.read(), Read::Unanswered(_)));
+    assert_eq!(keyring.save("k", "other"), Err(KeyringError::Locked));
+    assert_eq!(keyring.delete("k"), Err(KeyringError::Locked));
+    assert!(
+        !fake.calls().iter().any(|call| call == "unlock"),
+        "{:?}",
+        fake.calls()
+    );
+    assert_eq!(fake.entry("k").as_deref(), Some("in the keyring"));
+}
+
+#[test]
+fn an_unlock_opens_the_keyring_for_later_reads() {
+    let (keyring, fake) = FakeKeyring::spawn(SHORT);
+    fake.put("k", "secret");
+    fake.lock_keyring();
+    assert_eq!(keyring.read("k"), Err(KeyringError::Locked));
+    keyring.unlock_within(SHORT).unwrap();
+    assert_eq!(keyring.read("k").unwrap().as_deref(), Some("secret"));
+    assert_eq!(fake.calls(), vec!["read k", "unlock", "read k"]);
+}
+
+#[test]
+fn a_dismissed_unlock_leaves_it_locked() {
+    let dir = TempDir::new().unwrap();
+    let (keyring, fake) = FakeKeyring::spawn(SHORT);
+    fake.lock_keyring();
+    fake.refuse_unlock();
+    let slot = SecretSlot::keyring(keyring.clone(), "k", file(&dir, "k"));
+    let err = slot.unlock_keyring().unwrap_err();
+    assert!(err.is_keyring_locked(), "{err}");
+    assert!(err.to_string().contains("still locked"), "{err}");
+    assert_eq!(keyring.read("k"), Err(KeyringError::Locked));
+}
+
+#[test]
+fn an_unlock_is_bounded_by_its_limit_and_others_fail_fast_meanwhile() {
+    let (keyring, fake) = FakeKeyring::spawn(SHORT);
+    fake.lock_keyring();
+    fake.hold("");
+    let prompt = SHORT * 2;
+    let unlocking = {
+        let keyring = keyring.clone();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            (keyring.unlock_within(prompt), started.elapsed())
+        })
+    };
+    until("the unlock to reach the keyring", || {
+        fake.calls() == vec!["unlock"]
+    });
+    // Past the other calls' limit while the prompt is up: they fail at
+    // once rather than queue behind it.
+    std::thread::sleep(SHORT);
+    let started = Instant::now();
+    assert!(matches!(keyring.read("k"), Err(KeyringError::Busy { .. })));
+    assert!(started.elapsed() < SHORT, "{:?}", started.elapsed());
+
+    let (answer, took) = unlocking.join().unwrap();
+    assert_eq!(answer, Err(KeyringError::TimedOut { after: prompt }));
+    assert!(took < prompt * 3, "{took:?}");
+    fake.release();
+}

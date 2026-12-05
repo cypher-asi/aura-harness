@@ -24,7 +24,7 @@ fn member(id: &str, code: &str, definition: &str) -> AgentSummary {
 
 /// `#zode` open on its coordinator, with `RUS433` at work on a task and
 /// `REV1`, idle, then `others` after them.
-fn zode(others: Vec<AgentSummary>) -> UiCommand {
+pub(super) fn zode(others: Vec<AgentSummary>) -> UiCommand {
     let busy = AgentSummary {
         task: Some(MemberTaskView {
             title: "Member hover card".into(),
@@ -49,7 +49,7 @@ fn zode(others: Vec<AgentSummary>) -> UiCommand {
     }])
 }
 
-fn for_agent(agent: &str, command: UiCommand) -> UiCommand {
+pub(super) fn for_agent(agent: &str, command: UiCommand) -> UiCommand {
     UiCommand::ForAgent {
         agent_id: agent.into(),
         command: Box::new(command),
@@ -67,7 +67,7 @@ fn queued(id: u64) -> QueuedItemView {
 
 /// CHANNELS with `#zode` open, `RUS433` holding three todos and two
 /// queued messages while the coordinator is on screen.
-fn app() -> crate::App {
+pub(super) fn app() -> crate::App {
     use crate::app::{AgentsTab, PaneTab};
     let mut app = crate::App::new();
     app.process_command(zode(Vec::new()));
@@ -87,7 +87,7 @@ fn app() -> crate::App {
 }
 
 /// The first cell of `needle` inside the right column, from the top.
-fn cell_of(app: &mut crate::App, needle: &str) -> (u16, u16) {
+pub(super) fn cell_of(app: &mut crate::App, needle: &str) -> (u16, u16) {
     let buffer = render_buffer(app, WIDTH);
     let side = app.areas.sandbox.expect("the channel's panel");
     let chars: Vec<String> = needle.chars().map(String::from).collect();
@@ -293,7 +293,7 @@ fn finished_and_titled() -> crate::App {
 
 /// The screen with the pointer on the code `code`, and the rows of it
 /// left of the channel's panel, where the card stands.
-fn hovering(app: &mut crate::App, code: &str) -> (String, String) {
+pub(super) fn hovering(app: &mut crate::App, code: &str) -> (String, String) {
     let at = cell_of(app, code);
     mouse_at(app, MouseEventKind::Moved, at);
     let rows = render_rows(app, WIDTH);

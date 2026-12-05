@@ -1,0 +1,109 @@
+use super::*;
+use std::time::Instant;
+use zui::component::Content;
+use zui::geom::Rect;
+use zui::layout::MonoMeasure;
+use zui::{Frame, State, StyleSheet, Theme};
+
+const AREA: Rect = Rect::new(0.0, 0.0, 30.0, 10.0);
+
+/// The kit's tokens, with the buttons' rules for the actions and the
+/// panel's own.
+fn theme() -> Theme {
+    let mut sheet = StyleSheet::new();
+    sheet.extend(&crate::button::rules());
+    sheet.extend(&crate::icon_button::rules());
+    sheet.extend(&rules());
+    Theme::new("test", crate::theme::tokens(), sheet)
+}
+
+fn props() -> PanelProps {
+    PanelProps::new("files", "Files", Node::text("inside")).actions(["refresh", "close"])
+}
+
+fn frame(props: &PanelProps, state: &PanelState) -> Frame {
+    let theme = theme();
+    let cx = ViewCx::new(Instant::now(), &theme);
+    zui::render_component::<Panel>(props, state, &cx, AREA, &MonoMeasure::CELLS)
+}
+
+/// Feed `event` with the frame drawn now, as an app does.
+fn send(props: &PanelProps, state: &mut PanelState, event: &Event) -> Option<PanelMessage> {
+    let theme = theme();
+    let frame = frame(props, state);
+    let cx = Cx::new(Instant::now(), frame.bounds(&props.key), &theme).with_frame(&frame);
+    Panel::update(props, state, event, &cx)
+}
+
+fn click(props: &PanelProps, state: &mut PanelState, key: &Key) -> Option<PanelMessage> {
+    let at = frame(props, state).bounds(key).center();
+    send(props, state, &Event::press(at));
+    send(props, state, &Event::release(at))
+}
+
+#[test]
+fn clicking_an_action_says_which() {
+    let props = props();
+    let mut state = PanelState::default();
+    let close = props.action_key(1);
+    assert_eq!(
+        click(&props, &mut state, &close),
+        Some(PanelMessage::Action(1))
+    );
+    let refresh = props.action_key(0);
+    assert_eq!(
+        click(&props, &mut state, &refresh),
+        Some(PanelMessage::Action(0))
+    );
+}
+
+#[test]
+fn clicks_elsewhere_and_keys_do_nothing() {
+    let props = props();
+    let mut state = PanelState::default();
+    assert_eq!(click(&props, &mut state, &props.body_key()), None);
+    send(&props, &mut state, &Event::Focus(true));
+    let enter = Event::key(zui::event::KeyCode::Enter);
+    assert_eq!(send(&props, &mut state, &enter), None);
+}
+
+#[test]
+fn an_action_under_the_pointer_is_hovered() {
+    let props = props();
+    let mut state = PanelState::default();
+    let over = frame(&props, &state).bounds(&props.action_key(0)).center();
+    send(&props, &mut state, &Event::PointerMove(over));
+    let theme = theme();
+    let view = Panel::view(&props, &state, &ViewCx::new(Instant::now(), &theme));
+    let hovered = view.find(&props.action_key(0)).unwrap();
+    assert!(hovered.is(State::Hover));
+    assert!(!view.find(&props.action_key(1)).unwrap().is(State::Hover));
+}
+
+#[test]
+fn its_view_names_classes_only() {
+    let props = props();
+    let theme = theme();
+    let view = Panel::view(
+        &props,
+        &PanelState::default(),
+        &ViewCx::new(Instant::now(), &theme),
+    );
+    assert_eq!(view.classes, ["panel"]);
+    let header = &view.children[0];
+    assert_eq!(header.classes, ["panel-header"]);
+    assert_eq!(header.children[0].classes, ["panel-title"]);
+    assert_eq!(header.children[0].content, Content::Text("Files".into()));
+    let action = &header.children[2];
+    assert_eq!(action.classes, ["button", "icon-button"]);
+    assert_eq!(action.key, Some(Key::from("files/header/1")));
+    let body = &view.children[1];
+    assert_eq!(body.classes, ["panel-body"]);
+    assert_eq!(body.children[0].content, Content::Text("inside".into()));
+}
+
+#[test]
+fn its_rules_name_only_the_kits_tokens() {
+    let own = Theme::new("test", crate::theme::tokens(), rules());
+    assert!(own.check().is_empty());
+}

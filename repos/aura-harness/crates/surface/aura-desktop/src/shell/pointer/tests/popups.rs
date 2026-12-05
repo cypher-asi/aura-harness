@@ -50,6 +50,21 @@ fn plain_point(stage: &Stage, col: u16, row: u16) -> Point {
     )
 }
 
+/// The window point at the middle of a right-click menu's item painted
+/// for grid cell `(col, row)`, else of the cell as the grid draws it.
+fn item_point(stage: &Stage, col: u16, row: u16) -> Point {
+    let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
+    let origin = stage.shell.metrics.origin(area, stage.shell.cols);
+    let bar = tab_bar::height(&stage.shell.metrics);
+    let at = ratatui::layout::Position::new(col, row);
+    (stage.shell.painter.overlay())
+        .menu_item_point(at, origin, cell, area.height)
+        .map_or_else(
+            || plain_point(stage, col, row),
+            |p| Point::new(p.x, p.y + bar),
+        )
+}
+
 /// The menu's boxes in window pixels, `[left, top, right, bottom]`, a
 /// pixel wider each way for rounding.
 #[allow(clippy::cast_possible_truncation)]
@@ -58,9 +73,21 @@ fn menu_boxes(stage: &Stage) -> Vec<[i64; 4]> {
     let origin = stage.shell.metrics.origin(area, stage.shell.cols);
     let bar = tab_bar::height(&stage.shell.metrics);
     let overlay = stage.shell.tabs.front().tui.overlay();
+    // A right-click menu is painted as a card, taller than its cells.
+    let cards = (stage.shell.painter.overlay()).menu_cards(origin, cell, area.height);
     overlay
         .areas()
         .map(|rect| {
+            if let Some((_, [left, top, right, bottom])) =
+                cards.iter().find(|(menu, _)| *menu == rect)
+            {
+                return [
+                    *left as i64 - 1,
+                    (top + bar) as i64 - 1,
+                    *right as i64 + 2,
+                    (bottom + bar) as i64 + 2,
+                ];
+            }
             let x = |col: u16| (origin.x + f32::from(col) * cell.width) as i64;
             let y = |row: u16| (origin.y + bar + f32::from(row) * cell.height) as i64;
             [
@@ -175,7 +202,7 @@ fn pick(stage: &mut Stage, at: Point, label: &str) {
     let item = cell_of(stage, label).unwrap_or_else(|| panic!("{label} is drawn"));
     stage
         .shell
-        .pointer_moved(plain_point(stage, item.x + 1, item.y));
+        .pointer_moved(item_point(stage, item.x + 1, item.y));
     stage.shell.button(MouseButton::Left, true, stage.now);
     stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();

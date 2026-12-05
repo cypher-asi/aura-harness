@@ -13,6 +13,7 @@ use crate::app::{PowerItem, PowerStage};
 use crate::components::menu::{self, place_menu};
 use crate::components::{choice_line, MenuRow, Modal, ModalArea, Tone};
 use crate::events::{PowerStop, StopStage};
+use crate::renderer::context_menu::menu_hosting;
 use crate::{App, Theme};
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Style};
@@ -40,7 +41,7 @@ pub(in crate::renderer) fn render_menu(
         .collect();
     let corner = Position::new(screen.right().saturating_sub(1), screen.y);
     let area = place_menu(corner, screen, &rows);
-    menu::render_menu(frame, area, &rows, (selected, app.host_icons()), theme);
+    menu::render_menu(frame, area, &rows, (selected, menu_hosting(app)), theme);
     app.set_power_area(Some(area));
     Some(area)
 }
