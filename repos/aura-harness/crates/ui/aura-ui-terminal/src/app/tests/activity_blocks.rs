@@ -161,6 +161,7 @@ fn test_the_todo_drawer_folds_and_an_emptied_list_opens_it_again() {
         state: TodoState::Pending,
         assignee: None,
         task: None,
+        ready: false,
         proof: None,
     }]));
     assert!(app.todo_drawer_folded());

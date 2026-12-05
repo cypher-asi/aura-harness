@@ -119,6 +119,7 @@ fn tasks_paint_from_their_view() {
                 state: TodoState::InProgress,
                 assignee: Some("coder".into()),
                 task: None,
+                ready: false,
                 proof: None,
             }],
             changed_ms: None,

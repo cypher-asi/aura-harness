@@ -96,6 +96,7 @@ impl AgentHub {
         let claim = WriteClaim {
             workspace: first.session.kernel.agent_workspace(),
             scope: scope.clone(),
+            agent: first.session.agent_id(),
             holder: &first.name,
         };
         let ui = AgentUi::new(self.commands.clone(), first.session.agent_id());
@@ -140,10 +141,10 @@ impl AgentHub {
         claim: WriteClaim<'_>,
         cancel: &CancellationToken,
         ui: &AgentUi,
-    ) -> Option<write_claims::Claim<'_>> {
-        let queued = self
-            .write_claims
-            .queue(claim.workspace, claim.holder, claim.scope);
+    ) -> Option<write_claims::Claim> {
+        let queued =
+            self.write_claims
+                .queue(claim.workspace, (claim.agent, claim.holder), claim.scope);
         let mut told = false;
         loop {
             let Err(mut busy) = queued.take() else {
@@ -227,11 +228,12 @@ impl AgentHub {
     }
 }
 
-/// What a write subtask asks for: `scope` of `workspace`, shown as
-/// `holder`'s to the subtasks that wait on it.
+/// What a write subtask asks for: `scope` of `workspace`, for `agent`,
+/// shown as `holder`'s to the subtasks that wait on it.
 pub(super) struct WriteClaim<'a> {
     pub(super) workspace: PathBuf,
     pub(super) scope: write_claims::Scope,
+    pub(super) agent: AgentId,
     pub(super) holder: &'a str,
 }
 

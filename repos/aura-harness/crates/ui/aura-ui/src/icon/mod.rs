@@ -108,8 +108,9 @@ pub enum Icon {
     Checkmark,
     /// Something live, running now: the PROCESSES tab (Carbon `activity`)
     Activity,
-    /// Opens a page outside the app, such as a PR on GitHub (Carbon
-    /// `launch`)
+    /// Opens a page outside the app, such as a PR on GitHub: a bare
+    /// arrow up and to the right, no box around it (Carbon
+    /// `arrow--up-right`)
     Launch,
 }
 
@@ -317,7 +318,7 @@ impl Icon {
             Self::TrashCan => "trash-can",
             Self::Checkmark => "checkmark",
             Self::Activity => "activity",
-            Self::Launch => "launch",
+            Self::Launch => "arrow--up-right",
         }
     }
 
@@ -360,7 +361,7 @@ impl Icon {
             Self::TrashCan => carbon::TRASH_CAN,
             Self::Checkmark => carbon::CHECKMARK,
             Self::Activity => carbon::ACTIVITY,
-            Self::Launch => carbon::LAUNCH,
+            Self::Launch => carbon::ARROW_UP_RIGHT,
         }
     }
 

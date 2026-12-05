@@ -48,13 +48,7 @@ fn plans_of_other_agents_only_say_so_when_no_task_is_hidden() {
     app.process_command(UiCommand::SetPlans(vec![PlanView {
         path: ".aura/plans/b.plan.md".into(),
         name: "b".into(),
-        todos: vec![TodoView {
-            content: "step".into(),
-            state: TodoState::Pending,
-            assignee: None,
-            task: Some("tb".into()),
-            proof: None,
-        }],
+        todos: vec![round_todo("step", TodoState::Pending, Some("tb"))],
         changed_ms: None,
         stage: None,
     }]));
@@ -77,13 +71,7 @@ fn coder_tasks() -> Vec<TaskView> {
             agent_name: "Coder".into(),
             assignee: Some("coder".into()),
             parent: Some("request".into()),
-            items: vec![TodoView {
-                content: "lex".into(),
-                state: TodoState::Pending,
-                assignee: None,
-                task: None,
-                proof: None,
-            }],
+            items: vec![round_todo("lex", TodoState::Pending, None)],
             ..TaskView::default()
         },
         TaskView {
@@ -95,6 +83,7 @@ fn coder_tasks() -> Vec<TaskView> {
                 state: TodoState::InProgress,
                 assignee: Some("coder".into()),
                 task: Some("part".into()),
+                ready: false,
                 proof: None,
             }],
             ..TaskView::default()
@@ -223,6 +212,7 @@ fn round_todo(content: &str, state: TodoState, task: Option<&str>) -> TodoView {
         state,
         assignee: None,
         task: task.map(Into::into),
+        ready: false,
         proof: None,
     }
 }
@@ -401,13 +391,7 @@ fn a_task_not_started_shows_an_empty_box() {
         mark::TaskMark::of_task(TaskState::Open, false).word(),
         "pending"
     );
-    let todo = TodoView {
-        content: "Wire the middleware".to_string(),
-        state: TodoState::Pending,
-        assignee: None,
-        task: None,
-        proof: None,
-    };
+    let todo = round_todo("Wire the middleware", TodoState::Pending, None);
     assert_eq!(
         first_mark(&todo_line(&todo, &theme)),
         ("☐".to_string(), Some(theme.colors.muted))
@@ -458,6 +442,7 @@ fn a_closed_todo_says_done_with_a_green_check() {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: proved.then_some(crate::events::TodoProof::Marked),
     };
     let done = StatusDot::Ok;
