@@ -130,17 +130,9 @@ fn render_conversation(
         column,
         gutter,
     } = place;
-    // The rows over the body's bottom edge stay blank wherever the chat
-    // is scrolled; the front end drawing the chat keeps its own margin,
-    // in its pixels, and slides the whole body.
-    let margin = bottom_margin(app);
-    let shown = text_area::above_margin(column, margin);
-    let slid = if app.host_chat() {
-        body
-    } else {
-        text_area::above_margin(body, margin)
-    };
-    let rows = render_chat_lines(frame, (slid, shown, gutter), app, theme, tail);
+    // The rows run down to the line under the body: the gap under the
+    // chat's end is its runway, part of what scrolls (`app/runway.rs`).
+    let rows = render_chat_lines(frame, (body, column, gutter), app, theme, tail);
     if app.host_chat() && !terminal {
         let place = crate::app::HandOver {
             body,
@@ -151,15 +143,6 @@ fn render_conversation(
         app.hand_over_chat(frame.buffer_mut(), place, &tail.lines, theme);
     }
     render_chat_scroll(frame, app, (area, padded), &rows, theme);
-}
-
-/// Rows kept blank over the chat body's bottom edge at every scroll
-/// position: the gap between two blocks, so the last line sits as far
-/// over the input as two messages sit apart. The TERMINAL tab keeps
-/// none: its output runs down to its prompt.
-fn bottom_margin(app: &mut App) -> u16 {
-    let (_, cache, _) = app.chat_line_cache();
-    u16::try_from(cache.block_gap()).unwrap_or(0)
 }
 
 /// The column the conversation's rows are laid out in, inside `padded`,

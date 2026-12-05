@@ -36,6 +36,10 @@ fn two_images() -> Stage {
     }];
     stage.shell.commands([UiCommand::ShowMessage(sent)]);
     stage.draw();
+    // From the top: at the end the message just sent heads the view, the
+    // first image above it.
+    stage.shell.tabs.front_mut().tui.scroll_up(10_000);
+    stage.draw();
     stage.draw();
     stage
 }

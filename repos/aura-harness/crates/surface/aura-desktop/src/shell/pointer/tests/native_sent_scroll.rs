@@ -73,15 +73,18 @@ fn with_a_short_reply_finished_the_chat_scrolls_up_and_back_down() {
 #[test]
 fn once_the_reply_is_followed_the_chat_scrolls_up_and_back_down() {
     let mut stage = sent();
+    let at = sent_top(&stage).expect("the sent message shows");
     stage.shell.commands([UiCommand::StartStreaming]);
     for i in 0..60 {
         let text = format!("\n\nline {i:02}");
         stage.shell.commands([UiCommand::AppendText(text)]);
         stage.draw();
-        if view(&stage).following {
+        if sent_top(&stage).is_none_or(|now| now < at - 1.0) {
             break;
         }
     }
-    assert!(view(&stage).following, "the reply ran past the bottom");
+    assert!(view(&stage).following, "following the end");
+    let up = sent_top(&stage).is_none_or(|now| now < at - 1.0);
+    assert!(up, "the reply reached the runway");
     assert_scrolls_both_ways(&mut stage, "followed");
 }
