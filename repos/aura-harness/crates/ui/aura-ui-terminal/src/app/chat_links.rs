@@ -175,7 +175,10 @@ impl App {
         let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
             return false;
         };
+        // A path that means several files opens their menu here.
+        self.pending.file_link.anchor = Some(ratatui::layout::Position::new(column, row));
         self.follow_link(&url);
+        self.pending.file_link.anchor = None;
         true
     }
 
