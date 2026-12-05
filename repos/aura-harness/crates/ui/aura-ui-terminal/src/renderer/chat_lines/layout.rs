@@ -168,12 +168,12 @@ impl Layout<'_> {
         if let Some(reply) = block.place.meta {
             push_footer(&mut laid.lines, reply, self.width, self.theme);
         }
-        let folded = members[0].inbox_fold().is_some() && !members[0].is_expanded();
-        // A harness notice is the harness's, not the user's.
+        // A harness notice is the harness's, not the user's, and an inbox
+        // message another agent's, open or not.
         let user = !self.terminal
             && members.len() == 1
             && members[0].role() == MessageRole::User
-            && !folded
+            && members[0].inbox_fold().is_none()
             && members[0].harness_notice().is_none();
         if !self.terminal {
             let grid = self.measure.is_grid();

@@ -373,7 +373,8 @@ fn render_chat_scroll(
     let last = view.total.saturating_sub(view.visible);
     let scrollbar = chat_scrollbar(ScrollTarget::Chat, (area, padded), view, last);
     app.set_chat_scrollbar(scrollbar, frame.buffer_mut());
-    let below = app.scroll_offset();
+    // Blank rows under the end are no lines to scroll down to.
+    let below = app.scroll_offset().saturating_sub(rows.blank);
     render_lines_below_hint(frame, area, below, theme);
 }
 

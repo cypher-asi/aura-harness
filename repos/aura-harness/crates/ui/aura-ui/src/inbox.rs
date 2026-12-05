@@ -1,6 +1,11 @@
 //! How a message one agent sends another through its inbox reads, to the
 //! model and in the chat: a first line saying who sent it and what about,
-//! a second naming it, then its text. A chat folds it to the first line.
+//! a second naming it, then its text. A chat folds it to the first line,
+//! drawn from its [`Parts`].
+
+mod parts;
+
+pub use parts::{parts, Parts};
 
 /// What an inbox message is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

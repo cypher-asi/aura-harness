@@ -319,6 +319,28 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   in [generative-avatars.md](generative-avatars.md); the sample sheet
   is `docs/avatars/sheet.svg`.
 
+- **Inbox row** (`aura-ui` `inbox/parts.rs`; `aura-ui-terminal`
+  `renderer/chat_lines/inbox.rs` and `doc/inbox.rs`, the doc's
+  `Element::Inbox`; desktop `chat/inbox/`): a message another agent sent
+  through the inbox (a reply, an assignment or a message), under its
+  sender's **Message row** header. One headline, the same in both UIs:
+  the fold chevron (`IconView::chevron`, `icon_color`; Carbon's
+  `FoldClosed`/`FoldOpen` on the desktop), the sender's code as
+  `terminal_text`, the verb and colon in `muted` (` replied: `,
+  ` assigned: `, ` wrote: `), then the subject in `text`. It wraps
+  under its first word, never cut with `…`. A click on any row of it
+  opens or closes the message (the desktop on the one fold motion);
+  open, the chevron points down and the body follows as the agent's
+  text (markdown, code, links), without the header and naming line
+  written for the model and without its `<task_report/>` lines. It is
+  never drawn as the user's message. A first line that names no sender
+  is the headline whole, in `text`.
+
+  ```text
+  ▸ ENG19 replied: Check the Vercel deploy after the website moved to
+    apps/web and the old Next config was dropped
+  ```
+
 - **Swarm view** (`aura-ui-terminal` `app/swarm/`,
   `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
   SWARM tab, an open channel's swarm on the shared canvas. `model.rs`
@@ -760,6 +782,19 @@ These were open questions, settled here. Change them here first.
   column's left before the rows are laid out, so steps and diffs keep
   their columns; a column under 30 columns of text keeps none, and its
   headers go without avatars.
+
+- Inbox messages in the chat (the **Inbox row** component): the fold
+  chevron, not an envelope (`✉`), leads the row, because the row opens
+  and the chevron is the design system's sign for that; the envelope
+  read as a stray glyph in gray monospace. The sender's code is set
+  apart as an identifier, as agent codes are in prose, and the subject
+  takes the chat's first tier, not `muted`, since it is what the agent
+  said. The headline wraps instead of being cut, so the whole subject
+  is always readable closed. The verbs are `replied`, `assigned` and
+  `wrote`, one per `InboxKind`. On the desktop the row is prose
+  (`Element::Inbox`) rather than grid cells. The one-line `✉ …` notice
+  aura-app shows when a message goes into a running turn is a harness
+  notice, not this row, and stays as it is.
 
 ## Rollout inventory
 

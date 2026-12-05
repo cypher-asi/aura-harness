@@ -222,3 +222,92 @@ fn a_message_routed_to_a_member_comes_to_the_top_once_its_post_shows() {
     draw(&mut app, &mut screen);
     assert_eq!(app.chat.first_line, first, "the message stays on top");
 }
+
+/// The rows of the chat's body as drawn on `screen`, within its text
+/// column, the first of them the body's first.
+fn body_text(app: &App, screen: &Screen) -> Vec<String> {
+    let text = app.areas.chat_text.expect("the chat is drawn");
+    let buffer = screen.backend().buffer();
+    (text.y..text.bottom())
+        .map(|y| {
+            (text.x..text.right())
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect()
+}
+
+/// The first row of `body` with `needle` on it.
+fn row_with(body: &[String], needle: &str) -> usize {
+    body.iter()
+        .position(|row| row.contains(needle))
+        .unwrap_or_else(|| panic!("{needle:?} not in:\n{}", body.join("\n")))
+}
+
+/// The chat on screen in `#zode`, `agent`'s, with 40 replies: scrolled to
+/// the top a blank row heads it, then the first reply's header and text.
+fn assert_gap_at_the_top(active: &str) {
+    let (_dir, mut app, _rx) = app_in_channel_with_events(active);
+    load_replies(&mut app, active, 40);
+    let mut screen = screen();
+    draw(&mut app, &mut screen);
+    app.scroll_chat_to_top();
+    draw(&mut app, &mut screen);
+    let body = body_text(&app, &screen);
+    let shown = body.join("\n");
+    assert!(body[0].trim().is_empty(), "a gap at the top:\n{shown}");
+    assert!(!body[1].trim().is_empty(), "the header under it:\n{shown}");
+    assert_eq!(row_with(&body, &format!("{active} reply 0")), 2, "{shown}");
+
+    // Scrolled partway, the text runs up to the header's edge.
+    app.scroll_down(1);
+    draw(&mut app, &mut screen);
+    let body = body_text(&app, &screen);
+    assert!(!body[0].trim().is_empty(), "{}", body.join("\n"));
+}
+
+#[test]
+fn the_channel_chat_has_a_gap_at_its_top() {
+    assert_gap_at_the_top("co");
+}
+
+#[test]
+fn a_members_chat_has_a_gap_at_its_top() {
+    assert_gap_at_the_top("re");
+}
+
+/// In `#zode`, with `active`'s chat on screen and 40 replies in it,
+/// scrolled up: a message sent comes to the top, a gap over it.
+fn assert_sent_comes_to_the_top(active: &str) {
+    let (_dir, mut app, _rx) = app_in_channel_with_events(active);
+    load_replies(&mut app, active, 40);
+    let mut screen = screen();
+    draw(&mut app, &mut screen);
+    scroll_chat_up(&mut app, &mut screen, 9);
+    type_keys(&mut app, "look again");
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    draw(&mut app, &mut screen);
+    let body = body_text(&app, &screen);
+    let shown = body.join("\n");
+    assert!(body[0].trim().is_empty(), "a gap over it:\n{shown}");
+    let sent = row_with(&body, "look again");
+    assert!(sent <= 3, "the message heads the view:\n{shown}");
+    assert!(
+        !body[1].trim().is_empty() && body[1..sent].iter().all(|row| !row.contains("reply")),
+        "nothing of the history between:\n{shown}"
+    );
+    let key = app.chat.chat_lines.last_user_block().expect("sent");
+    assert_eq!(Some(app.chat.first_line), gap_row_of(&app, key), "held");
+}
+
+#[test]
+fn a_message_sent_in_the_channel_chat_comes_to_the_top() {
+    assert_sent_comes_to_the_top("co");
+}
+
+#[test]
+fn a_message_sent_in_a_members_chat_comes_to_the_top() {
+    let (_dir, app, _rx) = app_in_channel_with_events("re");
+    assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
+    assert_sent_comes_to_the_top("re");
+}

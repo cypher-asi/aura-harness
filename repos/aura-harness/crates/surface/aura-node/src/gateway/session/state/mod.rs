@@ -335,6 +335,7 @@ impl Session {
             system_prompt,
             max_context_tokens: Some(self.context_window_tokens),
             stream_timeout: agent_loop_stream_timeout(),
+            per_tool_timeout: NODE_TOOL_RUN,
             auth_token: self.auth_token.clone(),
             plan_limit_fallback: self.plan_limit_fallback,
             upstream_provider_family: None,
@@ -372,6 +373,12 @@ const REASONER_DEFAULT_TIMEOUT_MS: u64 = 300_000;
 /// Safety margin added on top of the reasoner's reqwest timeout when
 /// computing the agent-loop outer-guard `stream_timeout`.
 const STREAM_TIMEOUT_MARGIN_SECS: u64 = 30;
+
+/// Longest one tool call of a session may run, as on the hub
+/// (`aura-app`'s `MAX_TOOL_RUN`). The agent loop's default, 5 minutes,
+/// dropped `git_ship` mid pre-ship check with nothing pushed; its budget,
+/// [`aura_exec_tools::git_tool::SHIP_BUDGET`], stays below this (tested).
+pub(crate) const NODE_TOOL_RUN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Outer-guard streaming timeout used by the chat-session
 /// [`AgentLoopConfig`].

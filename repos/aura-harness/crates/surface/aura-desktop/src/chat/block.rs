@@ -242,6 +242,7 @@ impl Cursor<'_, '_> {
             }
             Element::Mono(lines) => self.mono_rows(lines),
             Element::PlanCard(card) => self.plan_card(card),
+            Element::Inbox { open, spans } => self.inbox_row(*open, spans),
         }
     }
 
@@ -326,7 +327,9 @@ impl Cursor<'_, '_> {
         layout.height.max(self.pen.space.line)
     }
 
-    fn prose(&mut self, part: usize, spans: &[RichSpan<'_>], indent: f32) {
+    /// `spans` as text `part` of the element, wrapped `indent` pixels in
+    /// from the left edge.
+    pub(super) fn prose(&mut self, part: usize, spans: &[RichSpan<'_>], indent: f32) {
         let metrics = self.pen.space.prose((self.pen.width - indent).max(1.0));
         let layout = self.lay(part, spans, metrics);
         self.y += self.write(&layout, indent, Some(part));

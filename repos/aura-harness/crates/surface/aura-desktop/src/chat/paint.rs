@@ -227,7 +227,7 @@ impl ChatPainter {
         let tail = pen.mono(&view.tail, 0.0, &mut Layers::default());
         // The working line comes a gap under the last block.
         let under = if tail > 0.0 { tail + space.gap } else { 0.0 };
-        let (scroll, edge) = ride::window((top, bottom - under), canvas);
+        let (scroll, edge) = ride::window((top, bottom - under, space.gap), canvas);
         let (blocks, laid, folds, now) =
             (&mut self.blocks, &mut self.laid, &self.folds, canvas.now);
         let (placed, by) = ride::place_riding(
@@ -245,7 +245,7 @@ impl ChatPainter {
             (&mut pen, now),
             &mut drawn,
         );
-        let tail_top = end.map_or(top, |end| end + space.gap).min(bottom - tail);
+        let tail_top = working_top(end, (top, bottom), tail, space.gap);
         pen.mono(&view.tail, tail_top, &mut drawn);
         self.mark((view, canvas), (&placed, metrics.font_size), &mut drawn);
         self.body = (top, bottom);
@@ -447,4 +447,13 @@ fn draw_placed(
     }
     super::code::mark_copied(copied, (kept, placed), pen, drawn);
     end
+}
+
+/// Where the working line, `tail` pixels tall, starts: a `gap` under the
+/// last block, which ends at `end` (a gap under the `top` with none),
+/// and at most a gap over the `bottom` at the chat's end, as a block
+/// ends.
+fn working_top(end: Option<f32>, (top, bottom): (f32, f32), tail: f32, gap: f32) -> f32 {
+    let floor = bottom - gap - tail;
+    end.map_or(top + gap, |end| end + gap).min(floor)
 }
