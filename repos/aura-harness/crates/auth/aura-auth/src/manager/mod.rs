@@ -322,5 +322,7 @@ mod renewal;
 
 pub use recheck::Recheck;
 
+pub use credentials::{AccountCheck, AccountState};
+
 #[cfg(test)]
 mod tests;

@@ -1248,7 +1248,9 @@ member that owes work is diagnosed when it starts:
 |---|---|---|
 | plan limit, on a cloud machine (through a cloud channel or moved there on its own), while another account of that plan has room | the coordinator, as a notice | its turn ran without that account: `retry` it; held again after a retry, `cloud_replace` it |
 | plan limit otherwise | the channel, as a post | it waits; to go on sooner, link another account, or let it use zOS credits |
-| sign-in | the channel, as a post | it waits for the user to sign in again |
+| sign-in, on a cloud machine | the coordinator, as a notice | its machine may hold a token from before a refresh: `refresh_sign_in` |
+| sign-in, on a cloud machine, within 10 minutes of a `refresh_sign_in` | the channel, as a post | the accounts that fix found refused, which only the user's `/login` fixes |
+| sign-in otherwise | the channel, as a post | it waits for the user to sign in again |
 
 A post runs no model; the coordinator sees it as one line on its next
 turn. Lines gather for 15 seconds, since a restart or an update holds
@@ -1287,6 +1289,42 @@ chat says what was done to it, and why when `reason` is given.
 
 The two tools' definitions are at most 1,200 characters together. Like the
 other coordinator tools they are registered when the app starts.
+
+### Members held on a refused sign-in, fixed by the coordinator
+
+A cloud machine never holds a plan token: boxd swaps a placeholder for
+the owner's token, kept in a secret the hub sets again. A machine still
+on a replaced token, a node that kept old routes, or a sign-in the
+machines haven't got yet leaves members at "waiting for sign-in" while
+the coordinator's own calls work. The app rechecks refused tokens and
+pushes renewed ones by itself (`recover/renewal.rs`); this is the way to
+make sure, at once (`recover/resync.rs`, `coordinator_view/sign_in.rs`).
+
+**Held members go on a few at a time.** Due holds are let go in waves
+of 3, 5 seconds apart, the longest due first, so neither boxd nor the
+provider sees every member call at the same instant.
+
+**`refresh_sign_in { reason? }`** is the coordinator's fix, and the
+user's `/login` or a newly linked account runs it too:
+
+1. Each linked plan account is asked of its provider (Claude's profile
+   call); a refused token is renewed and asked again.
+2. Every plan secret of the owner is set again, unchanged or not; each
+   machine's secrets are read again and its routes renewed, sent at
+   once to idle awake nodes, 4 at a time. A node being woken or updated
+   is skipped: it gets them before its next work.
+3. After 20 seconds, for boxd to serve them, the member waiting longest
+   goes on first, as the canary. The others wait for one of its calls
+   to work; another's call working (the coordinator's, which reads
+   tokens itself) says nothing of the machines' token. Refused again,
+   the canary is held as before, and after 5 minutes the others no
+   longer wait on it.
+
+It answers what each account said, how many machines were renewed, and
+who goes first and how many follow. With no account working, or the
+secrets not set, nobody goes on, and it names the accounts only `/login`
+fixes. One fix runs at a time; a coordinator's at most once every 2
+minutes.
 
 ## 16. The channel keeps going
 

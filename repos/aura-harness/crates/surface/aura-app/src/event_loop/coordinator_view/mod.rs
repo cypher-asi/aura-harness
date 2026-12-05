@@ -5,7 +5,8 @@
 //! their status, and replacing a stuck one), what its members did
 //! ([`member_log`]), its members themselves ([`members`]: archive, stop,
 //! retry, plan fallbacks), a notice as entries land, fail or park
-//! ([`notify`]), and word of members held on trouble ([`troubles`]).
+//! ([`notify`]), word of members held on trouble ([`troubles`]), and the
+//! fix for members held on a refused sign-in ([`sign_in`]).
 //!
 //! ## Invariants
 //!
@@ -26,6 +27,7 @@ pub(crate) mod member_log;
 pub(crate) mod members;
 pub(crate) mod notify;
 pub(crate) mod queue;
+pub(crate) mod sign_in;
 pub(crate) mod tasks;
 pub(crate) mod troubles;
 
@@ -34,15 +36,16 @@ mod tests;
 
 /// What the hub keeps for the coordinators' care of their members: their
 /// asks of the members' cloud machines ([`machines`]) and of the members
-/// ([`members`]), the held members told of ([`troubles`]), the local git
-/// workers keeping the user's checkout in step ([`super::local_git`]),
-/// and the coordinators asked to start todos nobody is on
-/// ([`super::keep_going`]).
+/// ([`members`]), the held members told of ([`troubles`]), the sign-in
+/// fixes ([`sign_in`]), the local git workers keeping the user's checkout
+/// in step ([`super::local_git`]), and the coordinators asked to start
+/// todos nobody is on ([`super::keep_going`]).
 #[derive(Default)]
 pub(crate) struct Coordinated {
     pub(crate) machines: machines::MachineDesk,
     pub(crate) members: members::MemberDesk,
     pub(crate) troubles: troubles::Troubles,
+    pub(crate) sign_in: sign_in::SignInDesk,
     pub(crate) local_git: super::local_git::LocalGitDesk,
     pub(crate) keep_going: super::keep_going::KeepGoing,
 }
@@ -105,6 +108,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     .chain([
         member_log::definition(),
         members::definition(),
+        sign_in::definition(),
         super::local_git::tool::definition(),
     ])
     .collect()

@@ -459,6 +459,10 @@ fn a_coordinators_machine_and_member_tools_read_and_act_as_its_queue_tools_do() 
         Some(ToolModeClass::Spawn)
     );
     assert_eq!(
+        tool_mode_class("refresh_sign_in"),
+        Some(ToolModeClass::Spawn)
+    );
+    assert_eq!(
         tool_mode_class("cloud_replace"),
         tool_mode_class("queue_requeue")
     );

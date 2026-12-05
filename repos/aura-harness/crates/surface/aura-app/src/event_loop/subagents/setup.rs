@@ -108,7 +108,7 @@ impl AgentHub {
             standing: crate::event_loop::standing::Standings::default(),
             factory_flows: crate::event_loop::factory::Flows::default(),
             status: status::AgentStatus::default(),
-            recovery: crate::event_loop::recover::Recovery::default(),
+            recovery: crate::event_loop::recover::Recovery::paced(),
             coordinated: crate::event_loop::coordinator_view::Coordinated::default(),
             shown_chats: Mutex::default(),
             shown_records: Mutex::default(),

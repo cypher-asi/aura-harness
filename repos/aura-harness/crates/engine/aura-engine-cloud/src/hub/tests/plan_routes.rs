@@ -85,3 +85,32 @@ async fn an_account_linked_after_a_node_was_claimed_reaches_it_before_its_next_t
     node().await.expect("a node for the turn after");
     assert_eq!(claims.lock().len(), 2, "nothing changed: nothing sent");
 }
+
+#[tokio::test]
+async fn a_resync_sets_every_secret_again_and_renews_each_idle_nodes_routes_at_once() {
+    let (hub, fake, dir) = hub();
+    let claims = keep_claims(&fake);
+    let credentials = Arc::new(FakeCredentials::default());
+    credentials.link_several(&Owner::Local, ProviderKind::Claude, &[("full", "tok-full")]);
+    hub.set_plan_credentials(credentials.clone());
+    let agent = AgentId::generate();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).expect("mkdir");
+    adopt_machine(&hub, &fake, agent, &project, None).await;
+    hub.current_node(&agent.to_hex(), &BootReporter::none())
+        .await
+        .expect("a node for the first turn");
+    let sets = fake.calls_matching("SetSecret(").len();
+
+    let resync = hub.resync_plans(&Owner::Local).await.expect("resync");
+
+    assert_eq!(resync.machines, 1);
+    assert_eq!(resync.sent_now, 1, "the idle node got its routes now");
+    assert!(
+        fake.calls_matching("SetSecret(").len() > sets,
+        "unchanged tokens are set again"
+    );
+    let claims = claims.lock();
+    assert_eq!(claims.len(), 2);
+    assert_eq!(claims[1].node_token, claims[0].node_token);
+}

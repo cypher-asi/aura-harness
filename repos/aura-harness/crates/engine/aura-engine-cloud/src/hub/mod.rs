@@ -117,6 +117,7 @@ pub use self::reach::{MailDesk, Reach};
 pub use self::reconnect::{RECONNECTED, RECONNECTING, RECONNECTS_AT_ONCE, RECONNECT_DELAYS};
 pub use self::request::{cloud_policy, TurnAsk, TurnSkills};
 pub use self::skills::SkillsDelivery;
+pub use self::state::{PlanResync, RESYNC_AT_ONCE};
 pub use self::turn::{RemoteEvent, WORKING};
 pub use self::unsaved::UnsavedWork;
 pub use self::update_outcome::UpdateNotice;

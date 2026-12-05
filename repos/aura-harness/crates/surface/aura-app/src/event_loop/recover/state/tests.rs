@@ -246,3 +246,102 @@ fn a_reset_is_read_from_the_limits_words_rounded_up() {
     assert_eq!(reset_in("Insufficient credits: 402"), None);
     assert_eq!(reset_in("it resets in a while"), None);
 }
+
+#[test]
+fn while_a_canary_is_tried_only_its_call_working_lets_the_others_go() {
+    let recovery = Recovery::default();
+    for n in 1..=3u8 {
+        recovery.pause_for_sign_in(agent(n), "401 revoked", u64::from(n) * 1_000);
+    }
+    let (canary, _, others) = recovery.start_canary(MIN).expect("a canary");
+    assert_eq!((canary, others), (agent(1), 2));
+    assert_eq!(recovery.canary(MIN), Some(canary));
+
+    recovery.worked_at(agent(9), 2 * MIN);
+    assert!(
+        recovery.take_due(2 * MIN).is_empty(),
+        "another's call (a local turn's) says nothing of the machines' token"
+    );
+    recovery.worked_at(canary, 2 * MIN);
+    assert_eq!(recovery.take_due(2 * MIN).len(), 2, "the canary's does");
+    assert_eq!(recovery.canary(2 * MIN), None);
+}
+
+#[test]
+fn a_canary_that_never_reports_back_stops_holding_the_others() {
+    let recovery = Recovery::default();
+    recovery.pause_for_sign_in(agent(1), "401", 0);
+    recovery.pause_for_sign_in(agent(2), "401", 0);
+    recovery.start_canary(0).expect("a canary");
+    recovery.worked_at(agent(3), 10 * MIN);
+    assert_eq!(recovery.take_due(10 * MIN).len(), 1, "past its window");
+}
+
+#[test]
+fn a_sign_in_fix_lets_the_longest_waiting_go_first() {
+    let recovery = Recovery::default();
+    recovery.pause_for_sign_in(agent(2), "401", 5 * MIN);
+    recovery.pause_for_sign_in(agent(1), "401", 3 * MIN);
+    recovery.pause_for_sign_in(agent(3), "401", 4 * MIN);
+    recovery.pause_for_plan(agent(4), "Claude plan limit reached", 0);
+    assert_eq!(recovery.sign_in_waits(), 3);
+
+    let (canary, hold, others) = recovery.start_canary(6 * MIN).expect("a canary");
+    assert_eq!(canary, agent(1));
+    assert!(matches!(hold, Hold::SignIn { .. }));
+    assert_eq!(others, 2);
+    assert!(!recovery.is_held(canary));
+    assert!(
+        recovery.take_due(7 * MIN).is_empty(),
+        "the others wait on it"
+    );
+
+    let empty = Recovery::default();
+    assert_eq!(empty.start_canary(0), None);
+}
+
+#[test]
+fn a_linked_plan_clears_plan_holds_and_leaves_sign_ins_to_the_fix() {
+    let recovery = Recovery::default();
+    recovery.pause_for_sign_in(agent(1), "401", 0);
+    recovery.pause_for_plan(agent(2), "Claude plan limit reached", 0);
+    recovery.linked_plans();
+    let due = recovery.take_due(MIN);
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].0, agent(2));
+}
+
+#[test]
+fn due_holds_go_in_waves_longest_due_first() {
+    let recovery = Recovery::paced();
+    assert_eq!(recovery.wave(), RELEASE_WAVE);
+    for n in 1..=5u8 {
+        recovery.hold_turn(agent(n), "408", u64::from(6 - n) * 1_000);
+    }
+    let (first, more) = recovery.take_wave(10 * MIN, recovery.wave());
+    let first: Vec<AgentId> = first.into_iter().map(|(a, _)| a).collect();
+    assert_eq!(first, [agent(5), agent(4), agent(3)]);
+    assert!(more);
+    let (rest, more) = recovery.take_wave(10 * MIN, recovery.wave());
+    assert_eq!(rest.len(), 2);
+    assert!(!more);
+
+    assert_eq!(
+        Recovery::default().wave(),
+        usize::MAX,
+        "tests let every one go"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_next_wave_comes_due_after_its_gap() {
+    let recovery = Recovery::paced();
+    assert!(!recovery.take_wave_due());
+    recovery.wave_after(RELEASE_GAP);
+    assert!(!recovery.take_wave_due(), "not yet");
+    tokio::time::timeout(RELEASE_GAP * 2, recovery.wave_due())
+        .await
+        .expect("due after its gap");
+    assert!(recovery.take_wave_due());
+    assert!(!recovery.take_wave_due(), "taken once");
+}

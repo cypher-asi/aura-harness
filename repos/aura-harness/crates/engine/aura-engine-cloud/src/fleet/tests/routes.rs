@@ -110,6 +110,37 @@ async fn a_refresh_sends_the_routes_again_with_the_machines_secrets_read_again()
 }
 
 #[tokio::test]
+async fn an_idle_awake_node_is_sent_refreshed_routes_at_once_and_only_once() {
+    let (fleet, fake, claims) = fleet_keeping_claims();
+    provision_with_one_account(&fleet, &fake).await;
+    assert!(
+        !fleet.resend_plans_if_idle("aa").await.expect("resend"),
+        "its claim sent them already"
+    );
+
+    fleet.refresh_plans("aa");
+    assert!(fleet.resend_plans_if_idle("aa").await.expect("resend"));
+    assert_eq!(claims.lock().len(), 2, "sent again now");
+    assert_eq!(fake.calls_matching("AttachSecrets").len(), 2);
+
+    fleet.ensure_awake("aa").await.expect("awake");
+    assert_eq!(claims.lock().len(), 2, "its next work sends nothing more");
+}
+
+#[tokio::test]
+async fn a_busy_node_gets_refreshed_routes_before_its_next_work_instead() {
+    let (fleet, fake, claims) = fleet_keeping_claims();
+    provision_with_one_account(&fleet, &fake).await;
+    fleet.refresh_plans("aa");
+    let work = fleet.begin_work("aa");
+    assert!(!fleet.resend_plans_if_idle("aa").await.expect("resend"));
+    assert_eq!(claims.lock().len(), 1);
+    drop(work);
+    fleet.ensure_awake("aa").await.expect("awake");
+    assert_eq!(claims.lock().len(), 2);
+}
+
+#[tokio::test]
 async fn a_machine_taken_back_after_a_restart_is_given_the_secrets_its_routes_name() {
     let (fleet, fake, claims) = fleet_keeping_claims();
     fake.insert_machine(MachineInfo {

@@ -63,6 +63,8 @@ struct FakeSub {
     works: Mutex<Option<bool>>,
     /// How many times it was asked
     checks: AtomicUsize,
+    /// Access tokens it refuses whatever `works` says; `*` refuses every one
+    refuses: Mutex<std::collections::HashSet<String>>,
 }
 
 fn grant(access: &str, expires_in: i64, issued_ago: i64) -> LinkGrant {
@@ -177,8 +179,12 @@ impl SubscriptionProvider for FakeSub {
         self.tier.lock().unwrap().clone()
     }
 
-    async fn token_works(&self, _tokens: &OAuthTokens) -> Option<bool> {
+    async fn token_works(&self, tokens: &OAuthTokens) -> Option<bool> {
         self.checks.fetch_add(1, Ordering::SeqCst);
+        let refuses = self.refuses.lock().unwrap();
+        if refuses.contains("*") || refuses.contains(&tokens.access_token) {
+            return Some(false);
+        }
         *self.works.lock().unwrap()
     }
 
@@ -335,6 +341,7 @@ impl SubscriptionProvider for CountingOpenRouter {
     }
 }
 
+mod account_checks;
 mod accounts;
 mod linking;
 mod margins;

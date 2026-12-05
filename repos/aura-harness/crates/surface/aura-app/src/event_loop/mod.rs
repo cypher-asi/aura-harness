@@ -85,6 +85,7 @@ pub use coordinator_view::actions::{ActionKind, QueueActionTool};
 pub use coordinator_view::machines::{CloudReplaceTool, CloudStatusTool};
 pub use coordinator_view::member_log::MemberLogTool;
 pub use coordinator_view::members::ManageMembersTool;
+pub use coordinator_view::sign_in::RefreshSignInTool;
 pub use coordinator_view::{ChannelTasksTool, QueueStatusTool};
 pub(crate) use delivery::deliver_with_attachments;
 pub use flow::{FlowFeed, FlowInbox};

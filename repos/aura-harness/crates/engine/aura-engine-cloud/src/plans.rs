@@ -220,8 +220,24 @@ impl PlanSync {
     ///
     /// When boxd refuses a secret.
     pub async fn ensure_owner(&self, owner: &Owner) -> CloudResult<Vec<String>> {
-        self.sync_owner(owner, true).await?;
+        self.sync_owner(owner, true, false).await?;
         Ok(self.secret_names(owner))
+    }
+
+    /// Set every one of `owner`'s secrets again now, even those boxd
+    /// already holds the value of, ending any backoff: a sign-in fix
+    /// makes sure no secret is left behind. A credential that fails keeps
+    /// what its secret holds, as a sync does.
+    ///
+    /// # Errors
+    ///
+    /// When boxd refuses a secret.
+    pub async fn force_sync(&self, owner: &Owner) -> CloudResult<()> {
+        let tag = names::owner_tag(owner);
+        if let Some(state) = self.owners.lock().get_mut(&tag) {
+            state.retry_at = None;
+        }
+        self.sync_owner(owner, true, true).await
     }
 
     /// Rotate every listed owner's secrets whose token changed. Owners
@@ -238,7 +254,7 @@ impl PlanSync {
             if waiting {
                 continue;
             }
-            if let Err(err) = self.sync_owner(owner, false).await {
+            if let Err(err) = self.sync_owner(owner, false, false).await {
                 tracing::warn!(owner = %tag, error = %err, "plan secrets sync failed; backing off");
             }
         }
@@ -255,7 +271,7 @@ impl PlanSync {
         let gate = self.gate(&tag);
         let _one = gate.lock().await;
         for slot in 0..names::plan_slots(kind) {
-            self.set(&tag, (kind, slot), UNLINKED).await?;
+            self.set(&tag, (kind, slot), UNLINKED, false).await?;
         }
         Ok(())
     }
@@ -305,7 +321,9 @@ impl PlanSync {
         Arc::clone(self.gates.lock().entry(tag.to_string()).or_default())
     }
 
-    async fn sync_owner(&self, owner: &Owner, strict: bool) -> CloudResult<()> {
+    /// Sync `owner`'s secrets; `strict` returns boxd's refusal rather than
+    /// backing off, and `force` sets even those that hold their value.
+    async fn sync_owner(&self, owner: &Owner, strict: bool, force: bool) -> CloudResult<()> {
         let tag = names::owner_tag(owner);
         let gate = self.gate(&tag);
         let _one = gate.lock().await;
@@ -326,7 +344,7 @@ impl PlanSync {
                     }
                     None => zeroize::Zeroizing::new(UNLINKED.to_string()),
                 };
-                if let Err(err) = self.set(&tag, (kind, slot), &value).await {
+                if let Err(err) = self.set(&tag, (kind, slot), &value, force).await {
                     self.fail(&tag, err.to_string());
                     if strict {
                         return Err(err);
@@ -410,8 +428,9 @@ impl PlanSync {
         state.error = Some(error);
     }
 
-    /// Set `tag`'s secret `slot` to `value` unless it already holds it.
-    async fn set(&self, tag: &str, slot: Slot, value: &str) -> CloudResult<()> {
+    /// Set `tag`'s secret `slot` to `value` unless it already holds it
+    /// and the set isn't `forced`.
+    async fn set(&self, tag: &str, slot: Slot, value: &str, forced: bool) -> CloudResult<()> {
         let kind = slot.0;
         let Some(name) = names::plan_slot_secret(tag, &self.install, kind, slot.1) else {
             return Ok(());
@@ -426,7 +445,7 @@ impl PlanSync {
             .get(tag)
             .and_then(|s| s.hashes.get(&slot))
             .is_some_and(|h| *h == digest);
-        if unchanged {
+        if unchanged && !forced {
             return Ok(());
         }
         self.provider

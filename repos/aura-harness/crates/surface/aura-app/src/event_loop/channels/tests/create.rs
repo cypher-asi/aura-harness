@@ -307,6 +307,7 @@ fn coordinator_turns_only_assign_and_check_in() {
             "queue_status",
             "queue_unpark",
             "recall",
+            "refresh_sign_in",
             "remember",
             "send_to_agent",
             "todo_write"
@@ -326,6 +327,7 @@ fn only_coordinator_turns_offer_the_queue_and_channel_views() {
                 || t.name.starts_with("cloud_")
                 || t.name.starts_with("member")
                 || t.name == "manage_members"
+                || t.name == "refresh_sign_in"
                 || t.name == "channel_tasks"),
             "{definition:?}"
         );
