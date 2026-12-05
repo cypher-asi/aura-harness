@@ -23,6 +23,7 @@ mod dock_drag_scroll;
 mod dock_select;
 mod drawer_columns;
 mod drawer_push;
+mod field_select;
 mod fold_motion;
 mod fold_samples;
 mod history_folds;

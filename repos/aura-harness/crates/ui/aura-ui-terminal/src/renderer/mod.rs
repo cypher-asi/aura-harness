@@ -60,6 +60,7 @@ mod programmed;
 mod queue_panel;
 mod record_panel;
 mod repo_tab;
+mod review_bar;
 mod run_log;
 mod run_output;
 mod sandbox;
@@ -76,6 +77,7 @@ mod todo_drawer;
 mod trace_feed;
 mod workflow;
 mod workflow_canvas;
+mod workflow_panel;
 mod workflow_run_bar;
 
 #[cfg(test)]
@@ -168,6 +170,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.begin_tab_frame();
     app.begin_side_frame();
     app.begin_copy_frame();
+    app.begin_text_fields();
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
@@ -195,6 +198,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         render_below_chat(frame, &layout, app, main);
         popups::render(frame, chat, app, main);
         modals::render_modal_layer(frame, app, main);
+        popups::render_over_modal(frame, app, main);
         drop_covered(frame, app);
         agents::place_search_cursor(frame, app);
     });
@@ -274,7 +278,8 @@ fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
     };
     let queue_rows = take(queue_panel::height(app));
     let bench_rows = take(bench_panel::height(app));
-    let plan_rows = take(plan_bar::height(app, column.width));
+    // The plans waiting for review share the plan bar's rows, above it.
+    let plan_rows = take(plan_bar::height(app, column.width) + review_bar::height(app));
     // The terminal's prompt follows its output inside the chat, so it
     // takes no rows of its own under it.
     let input_rows = if app.terminal_inline() {
@@ -367,10 +372,27 @@ fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, the
     }
 }
 
-/// The plan bar, the to-do drawer, the benchmark and queue panels and
-/// the input, Home's rows under the chat.
+/// `area` cut in two: its first `rows` rows, and the rest.
+fn split_rows(area: Rect, rows: u16) -> (Rect, Rect) {
+    let top = Rect {
+        height: rows,
+        ..area
+    };
+    let rest = Rect {
+        y: area.y + rows,
+        height: area.height - rows,
+        ..area
+    };
+    (top, rest)
+}
+
+/// The review and plan bars, the to-do drawer, the benchmark and queue
+/// panels and the input, Home's rows under the chat.
 fn render_input_stack(frame: &mut Frame, chat_column: &[Rect; 7], app: &mut App, theme: &Theme) {
-    plan_bar::render(frame, chat_column[1], app, theme);
+    let review = review_bar::height(app).min(chat_column[1].height);
+    let (review, plan) = split_rows(chat_column[1], review);
+    review_bar::render(frame, review, app, theme);
+    plan_bar::render(frame, plan, app, theme);
     todo_drawer::render(frame, chat_column[2], app, theme);
     bench_panel::render(frame, chat_column[3], app, theme);
     queue_panel::render(frame, chat_column[4], app, theme);

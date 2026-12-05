@@ -275,6 +275,27 @@ impl ChannelForm {
         is_valid_slug(self.text(ChannelField::Slug))
     }
 
+    /// `field`'s text, cursor and selection, to edit them; `None` for a
+    /// chooser.
+    pub(crate) fn line_parts(
+        &mut self,
+        field: ChannelField,
+    ) -> Option<crate::app::line_select::drag::LineParts<'_>> {
+        let field = self.field_mut(field)?;
+        Some(crate::app::line_select::drag::LineParts {
+            text: &mut field.text,
+            cursor: &mut field.cursor,
+            selection: &mut field.selection,
+        })
+    }
+
+    /// Give the keys to `field`, when it takes them.
+    pub(crate) fn set_focus(&mut self, field: ChannelField) {
+        if self.is_focusable(field) {
+            self.focus = field;
+        }
+    }
+
     fn field(&self, field: ChannelField) -> Option<&FieldText> {
         self.fields.get(field.text_index()?)
     }

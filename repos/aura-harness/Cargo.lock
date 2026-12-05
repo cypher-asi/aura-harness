@@ -910,6 +910,8 @@ dependencies = [
  "wgpu",
  "winit",
  "workspace-hack",
+ "zui",
+ "zui-kit",
 ]
 
 [[package]]
@@ -1518,6 +1520,7 @@ dependencies = [
  "thiserror 1.0.69",
  "workspace-hack",
  "zeroize",
+ "zui",
 ]
 
 [[package]]
@@ -1564,6 +1567,8 @@ dependencies = [
  "two-face",
  "unicode-width 0.2.0",
  "workspace-hack",
+ "zui",
+ "zui-kit",
 ]
 
 [[package]]
@@ -9567,6 +9572,17 @@ checksum = "91e19ebc2adc8f83e43039e79776e3fda8ca919132d68a1fed6a5faca2683748"
 dependencies = [
  "cc",
  "pkg-config",
+]
+
+[[package]]
+name = "zui"
+version = "0.1.0"
+
+[[package]]
+name = "zui-kit"
+version = "0.1.0"
+dependencies = [
+ "zui",
 ]
 
 [[package]]

@@ -31,8 +31,9 @@ use super::super::hud::{notice_icon, truncate};
 use super::super::text::display_width;
 use super::with_notice;
 use crate::app::channel_form::{ChannelField, ChannelForm, FormMode, NEW_PROJECT_HINT, SLUG_HINT};
-use crate::app::NotificationType;
-use crate::components::{caret_line, selection_line, Modal, ModalArea};
+use crate::app::{FieldCells, FieldId, NotificationType};
+use crate::components::line_view::{caret_spans, shown_spans, window};
+use crate::components::{Modal, ModalArea};
 use crate::host::PlacementView;
 use crate::{App, Theme};
 use ratatui::{
@@ -55,7 +56,7 @@ pub(in crate::renderer) const fn placement_name(placement: PlacementView) -> &'s
 }
 
 /// Draw the form, if it is open.
-pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<ModalArea> {
+pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<ModalArea> {
     let form = app.channel_form()?;
     let screen = frame.area();
     let modal = Modal::new(title(form), theme);
@@ -67,6 +68,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Moda
     };
     let width = modal.body_width(screen);
     let mut lines = Vec::new();
+    let mut texts = Vec::new();
     for field in ChannelField::ALL {
         lines.push(label_line(form, field, theme));
         match field {
@@ -85,10 +87,47 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Moda
                 lines.push(chooser_line(form, field, name, theme, width));
                 lines.push(placement_detail_line(form, theme, width));
             }
-            _ => lines.push(value_line(form, field, theme, width)),
+            _ => {
+                let start = app.field_start(FieldId::ChannelForm(field));
+                let (line, shown) = value_line(form, (field, start), theme, width);
+                texts.push((field, lines.len(), shown.start));
+                lines.push(line);
+            }
         }
     }
-    Some(modal.render(frame.buffer_mut(), screen, lines))
+    let area = modal.render(frame.buffer_mut(), screen, lines);
+    record_fields(app, &area, &texts, width);
+    Some(area)
+}
+
+/// Record where each text field's value went in the form's body `area`,
+/// its `index`-th line, for the pointer.
+fn record_fields(
+    app: &mut App,
+    area: &ModalArea,
+    texts: &[(ChannelField, usize, usize)],
+    width: usize,
+) {
+    let room = u16::try_from(width.saturating_sub(INDENT.len()).max(1)).unwrap_or(u16::MAX);
+    let indent = u16::try_from(INDENT.len()).unwrap_or(0);
+    for &(field, index, start) in texts {
+        let Some(y) = u16::try_from(index)
+            .ok()
+            .and_then(|i| area.body.y.checked_add(i))
+        else {
+            continue;
+        };
+        if y >= area.body.bottom() {
+            continue;
+        }
+        app.record_text_field(FieldCells {
+            id: FieldId::ChannelForm(field),
+            x: area.body.x.saturating_add(indent),
+            y,
+            room: room.min(area.body.width.saturating_sub(indent)),
+            start,
+        });
+    }
 }
 
 /// Whether the slug typed is refused. An empty one is not, yet.
@@ -122,15 +161,17 @@ fn label_line(form: &ChannelForm, field: ChannelField, theme: &Theme) -> Line<'s
     ])
 }
 
-/// A text field's text, with the caret in the focused one. An empty
-/// title of a new channel shows the slug it will default to, muted, and
-/// the slug of a channel being edited is muted, as it cannot change.
+/// A text field's text and the bytes of it shown, from byte `start`
+/// while the caret is in view, the caret's cell lit in the focused one.
+/// An empty title of a new channel shows the slug it will default to,
+/// muted, and the slug of a channel being edited is muted, as it cannot
+/// change.
 fn value_line(
     form: &ChannelForm,
-    field: ChannelField,
+    (field, start): (ChannelField, usize),
     theme: &Theme,
     width: usize,
-) -> Line<'static> {
+) -> (Line<'static>, std::ops::Range<usize>) {
     let text = form.text(field);
     let muted = Style::default().fg(theme.colors.muted);
     let style = if form.is_focusable(field) {
@@ -138,22 +179,31 @@ fn value_line(
     } else {
         muted
     };
+    let room = width.saturating_sub(INDENT.len()).max(1);
+    let mut spans = vec![Span::raw(INDENT)];
     if form.focus() == field {
-        let lead = vec![Span::raw(INDENT)];
-        if let Some(selected) = form.selection(field) {
-            return selection_line(lead, text, &selected, width, style, theme);
-        }
-        return caret_line(lead, text, form.cursor(field), width, style, theme);
+        let cursor = form.cursor(field);
+        let shown = window(text, cursor, room, start);
+        let selection = form.selection(field);
+        spans.extend(caret_spans(
+            text,
+            &shown,
+            (cursor, selection.as_ref()),
+            style,
+            theme,
+        ));
+        return (Line::from(spans), shown);
     }
-    let room = width.saturating_sub(INDENT.len());
     if field == ChannelField::Title && text.is_empty() && !form.is_edit() {
-        let slug = truncate(form.text(ChannelField::Slug), room);
-        return Line::from(vec![Span::raw(INDENT), Span::styled(slug, muted)]);
+        spans.push(Span::styled(
+            truncate(form.text(ChannelField::Slug), room),
+            muted,
+        ));
+        return (Line::from(spans), 0..0);
     }
-    Line::from(vec![
-        Span::raw(INDENT),
-        Span::styled(truncate(text, room), style),
-    ])
+    let shown = window(text, 0, room, 0);
+    spans.extend(shown_spans(text, &shown, None, style, theme));
+    (Line::from(spans), shown)
 }
 
 /// The choice `name` of chooser `field`, `‹ name ›`; the arrows are lit

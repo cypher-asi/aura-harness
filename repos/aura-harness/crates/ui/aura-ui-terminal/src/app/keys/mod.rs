@@ -24,17 +24,53 @@ fn is_cut_key(key: KeyEvent) -> bool {
         && key.code == KeyCode::Char('x')
 }
 
+/// Ctrl+C, or Cmd+C (Super): copy.
+fn is_copy_key(key: KeyEvent) -> bool {
+    key.modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::SUPER)
+        && key.code == KeyCode::Char('c')
+}
+
 impl App {
+    /// Keys a field takes before anything else: the open text menu over
+    /// the channel form, and cut, copy and paste in a field. Returns
+    /// whether one took the key.
+    fn field_key_first(&mut self, key: KeyEvent) -> bool {
+        (self.menu_over_form() && self.handle_context_menu_key(key))
+            || self.field_clipboard_key(key)
+    }
+
+    /// Cut, copy and paste in the field the keys go to: Ctrl+X and
+    /// Ctrl+C on its selection, Ctrl+V into it. Returns whether the key
+    /// was one of them there.
+    fn field_clipboard_key(&mut self, key: KeyEvent) -> bool {
+        let Some(id) = self.focused_field() else {
+            return false;
+        };
+        if is_paste_key(key) {
+            self.request_paste();
+            return true;
+        }
+        (is_cut_key(key) && self.cut_field_selection(id))
+            || (is_copy_key(key) && self.copy_field_selection(id))
+    }
+
+    /// What every key does first: the notice and the screen's selection
+    /// go, and a drag of a line's text ends, as the key may change it.
+    fn begin_key(&mut self) {
+        self.notifications.show(None);
+        self.clear_selection();
+        self.input.drag = None;
+        self.end_field_drag();
+    }
+
     /// Handle a key event.
     pub fn handle_key(&mut self, key: KeyEvent) -> KeyResult {
         // Esc during a drag puts the list back and is used up.
         if key.code == KeyCode::Esc && self.cancel_reorder() {
             return KeyResult::continue_running();
         }
-        self.notifications.show(None);
-        self.clear_selection();
-        // A key ends a drag of the input's text: it may change the text.
-        self.input.drag = None;
+        self.begin_key();
         let just_queued = self.pending.just_queued.take();
 
         // Enter right after queueing a message sends it now: the event
@@ -52,6 +88,9 @@ impl App {
             return KeyResult::continue_running();
         }
 
+        if self.field_key_first(key) {
+            return KeyResult::continue_running();
+        }
         if let Some(modal) = self.modal() {
             self.modal_key(modal, key);
             return KeyResult::continue_running();

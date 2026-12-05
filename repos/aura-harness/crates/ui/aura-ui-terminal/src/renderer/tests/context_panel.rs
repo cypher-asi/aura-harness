@@ -1,5 +1,5 @@
-//! The context ring at the right end of the footer, the card the pointer
-//! on it opens and the CONTEXT panel a click opens.
+//! The context ring at the right end of the footer and the CONTEXT panel
+//! a click opens. The card the pointer on it opens is `context_card`.
 
 use super::*;
 use crate::events::{CallStats, ContextView, UiCommand};
@@ -7,7 +7,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventK
 
 /// An agent whose last call counted 50k of a 200k window, its parts as
 /// the loop measured them.
-fn app_with_context() -> crate::App {
+pub(super) fn app_with_context() -> crate::App {
     with_context(crate::App::new())
 }
 
@@ -83,61 +83,6 @@ fn test_the_ring_stays_in_the_footer_on_every_chat_tab() {
 }
 
 #[test]
-fn test_the_pointer_on_the_ring_opens_a_card_of_what_fills_the_context() {
-    let mut app = app_with_context();
-    render_rows(&mut app, 170);
-    let ring = app.context_ring_area().expect("the ring's area");
-    mouse_at(&mut app, MouseEventKind::Moved, (ring.x + 2, ring.y));
-    let rows = render_rows(&mut app, 170);
-    let screen = rows.join("\n");
-
-    let top = line_with(&rows, "┌ CONTEXT ");
-    let bottom = line_with(&rows, "click for details ┘");
-    assert_eq!(
-        bottom + 1,
-        usize::from(ring.y),
-        "the card stands on the row above the ring:\n{screen}"
-    );
-    assert!(
-        rows[top + 1].contains("25% full") && rows[top + 1].contains("50.0k / 200k tokens"),
-        "{screen}"
-    );
-    assert!(rows[top + 2].contains('█'), "the bar:\n{screen}");
-    let parts = [
-        ("█", "System prompt", "3.0k"),
-        ("█", "Tools", "8.0k"),
-        ("▓", "MCP tools", "1.0k"),
-        ("▓", "Subagents", "500"),
-        ("█", "Messages", "37.5k"),
-    ];
-    assert_eq!(bottom - top - 3, parts.len(), "a row a part:\n{screen}");
-    for (row, (glyph, part, tokens)) in rows[top + 3..bottom].iter().zip(parts) {
-        assert!(
-            row.contains(&format!("{glyph} {part}")) && row.contains(&format!("{tokens} │")),
-            "{part}: {row:?}"
-        );
-    }
-    assert!(
-        !screen.contains("Free space"),
-        "the bar shows it:\n{screen}"
-    );
-    let right = usize::from(ring.right()) - 1;
-    assert_eq!(
-        (
-            rows[top].chars().nth(right),
-            rows[bottom].chars().nth(right)
-        ),
-        (Some('┐'), Some('┘')),
-        "right-aligned with the ring:\n{screen}"
-    );
-
-    // It goes with the pointer, past the column either side of the ring.
-    mouse_at(&mut app, MouseEventKind::Moved, (ring.x - 2, ring.y));
-    let screen = render_rows(&mut app, 170).join("\n");
-    assert!(!screen.contains("click for details"), "{screen}");
-}
-
-#[test]
 fn test_while_busy_the_stop_button_does_not_share_its_row_with_the_ring() {
     let mut app = with_context(app_with_model(None));
     submit_message(&mut app, "hi");
@@ -162,35 +107,6 @@ fn test_the_ring_is_never_drawn_in_the_input_box() {
         let input = &rows[rows.len() - INPUT_FROM_BOTTOM];
         assert!(!input.contains('◔'), "{width}: {input:?}");
     }
-}
-
-#[test]
-fn test_a_front_end_that_draws_rings_gets_a_blank_anchor_and_the_share() {
-    let mut app = app_with_context();
-    app.set_host_rings(true);
-    let buffer = render_buffer(&mut app, 170);
-    let ring = app.context_ring_area().expect("the ring's area");
-    let cells: String = (ring.x..ring.right())
-        .map(|x| buffer[(x, ring.y)].symbol())
-        .collect();
-    assert_eq!(cells, " ".repeat(usize::from(ring.width)));
-    let shown = app.context_indicator().expect("the snapshot");
-    assert_eq!(shown.percent, Some(25));
-    assert_eq!(shown.share, "25%");
-    assert!(
-        shown.summary_left.contains("25% full"),
-        "{:?}",
-        shown.summary_left
-    );
-    assert!(!shown.hovered);
-
-    mouse_at(&mut app, MouseEventKind::Moved, (ring.x, ring.y));
-    let screen = render_rows(&mut app, 170).join("\n");
-    assert!(
-        !screen.contains("click for details"),
-        "the front end draws the card: {screen}"
-    );
-    assert!(app.context_indicator().expect("the snapshot").hovered);
 }
 
 #[test]

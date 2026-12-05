@@ -22,7 +22,10 @@ mod power;
 mod project_info;
 
 pub(super) use channel_form::placement_name;
-pub(super) use context::{bar, cell};
+pub(super) use context::{
+    body_width as context_body_width, lines as context_lines, meta as context_meta,
+    TITLE as CONTEXT_TITLE,
+};
 pub(super) use power::render_menu as render_power_menu;
 
 use super::hud::notice_icon;

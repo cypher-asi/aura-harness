@@ -24,19 +24,36 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     if app.modal().is_some() {
         let overlay = power_menu(frame, app, theme);
         app.set_overlay(overlay);
+        app.set_context_card(None);
         return;
     }
     // What the popups hide, before any of them is drawn over it.
     let under = frame.buffer_mut().clone();
     let mut areas = Vec::new();
-    if app.shell_app().is_home() {
-        areas.extend(context_popup::render(frame, chat, app, theme));
+    let home = app.shell_app().is_home();
+    let card = home
+        .then(|| context_popup::render(frame, chat, app, theme))
+        .flatten();
+    app.set_context_card(card);
+    areas.extend(card.map(|(area, _)| area));
+    if home {
         areas.extend(slash_menu::render_slash_menu(frame, chat, app, theme));
         areas.extend(mention_menu::render_mention_menu(frame, chat, app, theme));
     }
     areas.extend(channel_active_card::render(frame, app, theme));
     areas.extend(member_card::render(frame, app, theme));
     areas.extend(context_menu::render_context_menu(frame, app, theme));
+    app.set_overlay(Overlay::new(&under, areas));
+}
+
+/// A field's text menu over the channel form, the modal it acts in,
+/// drawn over it as the frame's one popup.
+pub(super) fn render_over_modal(frame: &mut Frame, app: &mut App, theme: &Theme) {
+    if !app.menu_over_form() {
+        return;
+    }
+    let under = frame.buffer_mut().clone();
+    let areas = context_menu::render_context_menu(frame, app, theme);
     app.set_overlay(Overlay::new(&under, areas));
 }
 

@@ -137,8 +137,11 @@ fn the_canvas_shows_the_ignition_and_each_agent_and_the_runs_beside_it() {
         "the ignition's double border: {screen}"
     );
     assert!(screen.contains('\u{25b6}'), "an edge's arrowhead: {screen}");
-    // The history, newest first, with how long each run took.
-    assert!(screen.contains("RUNS \u{b7} PR review"), "{screen}");
+    // HISTORY, newest first, with how long each run took.
+    assert!(
+        screen.contains("HISTORY") && screen.contains("NODE"),
+        "{screen}"
+    );
     let newest = screen.find("schedule 09:00").unwrap();
     let older = screen.find("webhook /deploy").unwrap();
     assert!(newest < older);
@@ -175,13 +178,15 @@ fn selecting_a_node_shows_its_settings_and_nothing_brings_the_runs_back() {
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
     app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), x, y));
     let screen = text(&draw(&mut app));
-    assert!(screen.contains("NODE \u{b7} rust-engineer"), "{screen}");
-    assert!(screen.contains("review the open PRs"), "{screen}");
-    assert!(screen.contains("placement"), "{screen}");
+    assert!(screen.contains("NODE  rust-engineer"), "{screen}");
+    assert!(screen.contains("Prompt     review the open"), "{screen}");
+    assert!(screen.contains("Placement"), "{screen}");
+    assert_eq!(app.workflow_tab(), Some(WorkflowTab::Node));
     let (x, y) = on_screen(&app, (60, 20));
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
     app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), x, y));
-    assert!(text(&draw(&mut app)).contains("RUNS"));
+    assert_eq!(app.workflow_tab(), Some(WorkflowTab::History));
+    assert!(text(&draw(&mut app)).contains("schedule 09:00"));
 }
 
 #[test]
@@ -201,7 +206,7 @@ fn a_run_opens_its_log_in_order_and_a_link_opens_the_agent() {
         u16::try_from(y).unwrap(),
     ));
     let screen = text(&draw(&mut app));
-    assert!(screen.contains("LOG \u{b7} webhook /deploy"), "{screen}");
+    assert!(screen.contains("Started by  webhook /deploy"), "{screen}");
     let at = |code: &str| {
         screen
             .find(code)
@@ -211,9 +216,14 @@ fn a_run_opens_its_log_in_order_and_a_link_opens_the_agent() {
         at("IGN") < at("RUS12") && at("RUS12") < at("RES3"),
         "in the order they ran"
     );
-    assert!(screen.contains("in: the P"), "{screen}");
+    assert!(screen.contains("the PR list"), "{screen}");
 
-    let link = app.open_workflow_state().unwrap().links[1].0;
+    // The first link is the button back to the runs, then each step's
+    // agent.
+    let links = &app.open_workflow_state().unwrap().links;
+    assert_eq!(links[0].1, PanelLink::Back);
+    let review = PanelLink::Agent("review-agent".to_string());
+    let link = links.iter().find(|(_, l)| *l == review).unwrap().0;
     while rx.try_recv().is_ok() {}
     app.handle_mouse(mouse(
         MouseEventKind::Down(MouseButton::Left),
@@ -222,10 +232,8 @@ fn a_run_opens_its_log_in_order_and_a_link_opens_the_agent() {
     ));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "review-agent"));
     app.handle_key(KeyEvent::from(KeyCode::Esc));
-    assert!(
-        text(&draw(&mut app)).contains("RUNS"),
-        "Esc goes back to the runs"
-    );
+    let panel = app.open_workflow_state().unwrap().panel;
+    assert_eq!(panel, WorkflowPanel::History, "Esc goes back to the runs");
 }
 
 #[test]

@@ -261,6 +261,17 @@ impl App {
         self.drop_plan_bar_hover();
     }
 
+    /// A field's text menu over the channel form takes the pointer first,
+    /// and stays open while the pointer is off it. Returns whether it
+    /// took the event.
+    fn form_menu_mouse(&mut self, mouse: MouseEvent) -> bool {
+        if !self.menu_over_form() {
+            return false;
+        }
+        let taken = self.context_menu_mouse(mouse.kind, mouse.column, mouse.row);
+        taken || self.context_menu.is_some()
+    }
+
     /// Esc, or a press off the modal on top: the approval is denied, the
     /// folder browser cancelled (back to the channel form, when the form
     /// opened it), any other dialog closed.
@@ -293,6 +304,9 @@ impl App {
     /// out of it as Esc does; inside it, a press picks a model and the
     /// wheel moves through a list.
     pub(super) fn modal_mouse(&mut self, modal: ModalKind, mouse: MouseEvent) {
+        if self.form_menu_mouse(mouse) {
+            return;
+        }
         self.release_pointer();
         if modal == ModalKind::Power {
             self.power_mouse(mouse);
@@ -306,6 +320,9 @@ impl App {
             if matches!(mouse.kind, MouseEventKind::Down(_)) {
                 self.dismiss_modal();
             }
+            return;
+        }
+        if modal == ModalKind::Dialog(Dialog::ChannelForm) && self.text_field_mouse(mouse) {
             return;
         }
         let inside = area.is_some_and(|area| contains(Some(area.frame), mouse.column, mouse.row));

@@ -82,7 +82,7 @@ impl Indicator {
 
 /// The colour a window `percent` full warns in: `warning` from 75% and
 /// `error` from 90%.
-pub(in crate::renderer) const fn alarm_color(percent: Option<u64>, theme: &Theme) -> Option<Color> {
+const fn alarm_color(percent: Option<u64>, theme: &Theme) -> Option<Color> {
     match percent {
         Some(90..) => Some(theme.colors.error),
         Some(75..) => Some(theme.colors.warning),

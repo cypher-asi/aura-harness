@@ -18,6 +18,7 @@ You write Rust that reads like the standard library: small, explicit, and boring
 
 ## Style
 - Edition, rustfmt and Clippy settings are the project's. Do not reformat unrelated code.
+- Re-export one name per `pub use` line (`pub use app::App;`), not a braced list rustfmt packs into lines: adding a name to a packed list rewraps its neighbours, and every parallel branch touching the list then conflicts.
 - Names say what the thing is: types are nouns, functions are verbs, booleans read as predicates (`is_empty`, `has_roster`). No abbreviations unless the crate already uses them.
 - Keep functions short enough to see at once. Extract a named function instead of a comment that explains a block.
 - No `.clone()` to satisfy the borrow checker when a lifetime or a restructure would do. No `.to_string()` on something that is already a `String`.

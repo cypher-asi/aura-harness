@@ -235,7 +235,10 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::ChannelInfoRepoLink
         | HoverTarget::ChannelInfoRepoArrow
         | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
-        | HoverTarget::ChannelQueueTime(_) => Some(Pane::Side),
+        | HoverTarget::ChannelQueueTime(_)
+        | HoverTarget::WorkflowTab(_)
+        | HoverTarget::WorkflowRun(_)
+        | HoverTarget::WorkflowLink(_) => Some(Pane::Side),
         _ => None,
     }
 }
@@ -265,28 +268,30 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
         | HoverTarget::ChannelMemberCode(index)
         | HoverTarget::ChannelHistoryRow(index)
         | HoverTarget::ChannelQueueRow(index)
-        | HoverTarget::ChannelQueueTime(index) => TargetKind::Item {
+        | HoverTarget::ChannelQueueTime(index)
+        | HoverTarget::WorkflowRun(index) => TargetKind::Item {
             index,
             part: ItemPart::Row,
         },
-        HoverTarget::AddToProject(index) | HoverTarget::ArchiveAgent(index) => TargetKind::Item {
+        HoverTarget::AddToProject(index)
+        | HoverTarget::ArchiveAgent(index)
+        | HoverTarget::HostButton(index) => TargetKind::Item {
             index,
             part: ItemPart::Button,
         },
-        HoverTarget::HostButton(index) => TargetKind::Item {
-            index,
-            part: ItemPart::Button,
-        },
-        HoverTarget::HostLink(index) => TargetKind::Link { index },
+        HoverTarget::HostLink(index) | HoverTarget::WorkflowLink(index) => {
+            TargetKind::Link { index }
+        }
         HoverTarget::ChannelInfoRepoLink | HoverTarget::ChannelInfoRepoArrow => {
             TargetKind::Link { index: 0 }
         }
         HoverTarget::ChannelQueueLink(link) => TargetKind::Link {
             index: link_index(link),
         },
-        HoverTarget::AgentTab(_) | HoverTarget::RecordTab(_) | HoverTarget::SideTab(_) => {
-            TargetKind::Tab
-        }
+        HoverTarget::AgentTab(_)
+        | HoverTarget::RecordTab(_)
+        | HoverTarget::SideTab(_)
+        | HoverTarget::WorkflowTab(_) => TargetKind::Tab,
         _ => TargetKind::Chrome,
     }
 }

@@ -48,8 +48,8 @@
 
 use super::button::Button;
 use super::copy_button::CopyButton;
+use super::line_view::{caret_spans, window};
 use super::list_row::{fill_style, icon_lead, truncate_record_info, CellState, StatusIcon};
-use super::text_selection::selected_spans;
 use crate::design::{self, BUTTON_GAP, NAME_COLUMN, ROW_INSET};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
@@ -82,6 +82,18 @@ pub struct HeadingEdit {
     pub caret: usize,
     /// The selected bytes of `text`, drawn in the selection's colors
     pub selection: Option<std::ops::Range<usize>>,
+    /// The first byte of `text` shown last, kept while the caret is in
+    /// view ([`super::line_view::window`])
+    pub start: usize,
+}
+
+impl HeadingEdit {
+    /// The columns a heading `width` wide gives what is typed, from the
+    /// name column to the row's inset.
+    #[must_use]
+    pub fn room(width: usize) -> usize {
+        width.saturating_sub(NAME_COLUMN + ROW_INSET).max(1)
+    }
 }
 
 /// A heading over the list items under it.
@@ -429,52 +441,10 @@ fn edit_row(
     let mut spans = lead;
     let lead: usize = spans.iter().map(Span::width).sum();
     let room = width.saturating_sub(lead + ROW_INSET).max(1);
-    let caret = caret_on_boundary(&edit.text, edit.caret);
-    let (before, under, after) = split_at_caret(&edit.text, caret, room);
-    let caret_style = Style::default()
-        .fg(theme.colors.background)
-        .bg(theme.colors.foreground);
-    let selection = edit.selection.as_ref();
-    let at = caret - before.len();
-    spans.extend(selected_spans(&before, at, selection, text, theme));
-    let after_at = caret + under.len().min(edit.text.len() - caret);
-    spans.push(Span::styled(under, caret_style));
-    spans.extend(selected_spans(&after, after_at, selection, text, theme));
+    let shown = window(&edit.text, edit.caret, room, edit.start);
+    let caret = (edit.caret, edit.selection.as_ref());
+    spans.extend(caret_spans(&edit.text, &shown, caret, text, theme));
     padded(spans, width, fill)
-}
-
-/// `caret` moved back to the nearest char boundary of `text`.
-pub(super) fn caret_on_boundary(text: &str, caret: usize) -> usize {
-    let mut at = caret.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
-}
-
-/// The text before the caret, the cell under it (a blank past the end)
-/// and the text after it, cut to `room` columns: the start drops first so
-/// the caret stays in view, then the end.
-pub(super) fn split_at_caret(text: &str, caret: usize, room: usize) -> (String, String, String) {
-    let (head, tail) = text.split_at(caret);
-    let mut chars = tail.chars();
-    let under = chars.next().map_or_else(|| " ".to_owned(), String::from);
-    let mut before: String = head.to_owned();
-    let under_width = UnicodeWidthStr::width(under.as_str()).max(1);
-    while UnicodeWidthStr::width(before.as_str()) + under_width > room && !before.is_empty() {
-        before.remove(0);
-    }
-    let mut used = UnicodeWidthStr::width(before.as_str()) + under_width;
-    let mut after = String::new();
-    for ch in chars {
-        let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used + ch_width > room {
-            break;
-        }
-        used += ch_width;
-        after.push(ch);
-    }
-    (before, under, after)
 }
 
 /// `spans` padded with `fill` to `width` columns.

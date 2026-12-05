@@ -41,7 +41,7 @@ use draw::{
     render_stop_button,
 };
 pub(super) use inline::show_input;
-pub(in crate::renderer) use ring::{alarm_color, render_ring, Indicator};
+pub(in crate::renderer) use ring::{render_ring, Indicator};
 use rows::shown_rows;
 pub(in crate::renderer) use rows::split_rows;
 use spans::select_spans;

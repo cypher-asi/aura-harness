@@ -141,6 +141,10 @@ impl App {
             _ => {}
         }
         workflow.follow_selection();
+        if matches!((target, item), (MenuTarget::CanvasNode(_), MenuItem::Edit)) {
+            // Its settings, to edit, whatever the panel showed.
+            self.show_workflow_tab(super::WorkflowTab::Node);
+        }
         self.save_workflow_edits();
         self.ticks.redraw = true;
     }

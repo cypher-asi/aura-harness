@@ -69,6 +69,35 @@ pub(crate) fn strip_plan(text: &str) -> Option<String> {
     Some(message.trim().to_string())
 }
 
+/// Whether `text` is only a go-ahead: "implement", "build it", "go
+/// ahead", "proceed" and the like, any case, a final `.` or `!` aside.
+/// Anything longer is feedback.
+pub(in crate::app) fn is_go_phrase(text: &str) -> bool {
+    const PHRASES: &[&str] = &[
+        "implement",
+        "implement it",
+        "implement this",
+        "implement plan",
+        "implement the plan",
+        "build",
+        "build it",
+        "build the plan",
+        "go ahead",
+        "go ahead and implement",
+        "go ahead and implement it",
+        "do it",
+        "proceed",
+    ];
+    let text = text
+        .trim()
+        .trim_end_matches(['.', '!'])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    PHRASES.contains(&text.as_str())
+}
+
 impl App {
     /// Handle a slash command.
     pub(in crate::app) fn handle_command(&mut self, text: &str) -> KeyResult {

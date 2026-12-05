@@ -173,6 +173,7 @@ impl App {
     /// Whether the wheel over `panel` scrolls its list an item a notch.
     fn wheels_by_item(&self, panel: Pane) -> bool {
         match panel {
+            Pane::Side if self.workflow_on_screen() => self.workflow_lists_runs(),
             Pane::Side => matches!(
                 self.side.tab,
                 SidePanelTab::ChannelQueue
@@ -252,6 +253,10 @@ impl App {
     /// The side panel scrolls its open tab `delta` of its units: a
     /// channel's QUEUE, HISTORY and MEMBERS by item.
     fn wheel_side_panel(&mut self, delta: isize) {
+        // An open workflow's panel takes the right column's place.
+        if self.workflow_on_screen() {
+            return self.scroll_workflow_panel(delta);
+        }
         let (list, scroll) = match self.side.tab {
             SidePanelTab::Host => return self.scroll_host(delta),
             SidePanelTab::ChannelInfo => return self.scroll_channel_info(delta),

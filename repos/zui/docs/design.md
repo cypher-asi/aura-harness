@@ -235,6 +235,24 @@ its motion moves onto zui's, and the old drawing code is deleted. Each
 batch rebases onto main first and keeps the other members' changes;
 batches 9 and 10 go last because most members are working there.
 
+Status: batches 0 (q1166) and 1 (q1177) have landed. Batch 2 puts the
+bridge in place:
+
+- `aura_ui::design::FOLD_MOTION` is the fold as a zui `MotionSpec`;
+  `fold_progress` and `FoldMotion::reversed` run on zui's `Easing`
+  (cubic ease-out and its inverse), so the app's folds and zui's
+  `Transition` share one curve and one turn-round rule.
+- `aura_ui::zui_look`: the design system's sizes (in cells) and motion as
+  zui tokens, and the app's icons by the names zui nodes give them.
+- `aura_ui_widgets::zui_look`: the zui theme of an aura `Theme`, and the
+  cell painter (`cells::paint`) that draws a display list into a ratatui
+  buffer, writing back each role's own terminal colour.
+- `aura_desktop::zui_paint`: the window's zui theme in pixels (the icon
+  button's square and corners, the label size, the palette), text
+  measured with the window's fonts, and the painter that turns a display
+  list into the window's quads (boxes, borders, text, icons, clips,
+  layers).
+
 ## 8. Decisions
 
 These were open; each is the conventional choice, and can be changed.

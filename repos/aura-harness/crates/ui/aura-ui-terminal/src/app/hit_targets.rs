@@ -17,8 +17,9 @@ pub(crate) enum HoverTarget {
     ExpandChat,
     /// The stop button in the input box, shown while a turn runs.
     StopTurn,
-    /// The context ring at the right end of the footer; the card of what
-    /// fills the context shows above it while the pointer is on it.
+    /// The context ring at the right end of the footer, or the card of
+    /// what fills the context above it, which shows while the pointer is
+    /// on either.
     ContextRing,
     /// The placement switch at the right end of the footer, before the
     /// context ring.
@@ -95,6 +96,13 @@ pub(crate) enum HoverTarget {
     /// A workflow's two rows in WORKFLOWS, or the search row's "+" at the
     /// list's length
     WorkflowRow(usize),
+    /// A tab of an open workflow's panel
+    WorkflowTab(WorkflowTab),
+    /// A run of an open workflow's HISTORY, by its place among the runs
+    WorkflowRun(usize),
+    /// A link or button of an open workflow's panel, by its place among
+    /// the panel's links
+    WorkflowLink(usize),
     /// A row in the sandbox tree.
     SandboxRow(usize),
     /// A row in the Record panel.

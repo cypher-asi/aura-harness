@@ -315,8 +315,20 @@ fn the_workflow_canvas_icons_are_appended_after_the_branch() {
     // The flash is an emoji, two columns in a terminal: hosted takes as many.
     assert_eq!(Icon::Ignition.hosted(), "\u{10F027} ");
     assert_eq!(Icon::Pin.hosted().chars().count(), 1);
-    assert_eq!(Icon::ALL.last(), Some(&Icon::WireEnd));
+    assert_eq!(Icon::ALL.get(0x2E), Some(&Icon::WireEnd));
     assert_ne!(Icon::Succeeded.segments(), Icon::Checkmark.segments());
+}
+
+#[test]
+fn the_back_arrow_is_appended_after_the_wire_end_one_column_wide() {
+    let back = Icon::Back;
+    assert_eq!(u32::from(back.codepoint()), 0x10_F02F);
+    assert_eq!(back.fallback(), "\u{2190}");
+    assert_eq!(back.fallback().chars().count(), 1);
+    assert_eq!(back.hosted().chars().count(), 1);
+    assert_eq!(back.carbon_name(), "arrow--left");
+    assert!(!back.segments().is_empty());
+    assert_eq!(Icon::ALL.last(), Some(&back));
 }
 
 #[test]

@@ -52,6 +52,8 @@ mod kernel_link;
 mod keys;
 mod last_selection;
 mod line_edit;
+mod line_field;
+pub(crate) use line_field::{FieldCells, FieldId};
 mod line_select;
 pub use line_select::clicks::{ClickCounter, DOUBLE_CLICK};
 mod list_bands;
@@ -76,6 +78,7 @@ mod plan_bar;
 mod plan_card;
 mod plan_doc;
 mod plan_review;
+pub(crate) use plan_review::ReviewAction;
 pub mod plans;
 mod pointer_look;
 mod policies;
@@ -146,7 +149,8 @@ pub use images::attach::ATTACH_PROMPT;
 pub(crate) use todo_drawer::TODO_PAGE;
 pub(crate) use todo_drawer::{merge_is_open, TodoAgent, TodoHit};
 pub use workflow::{
-    HostedWorkflow, OpenWorkflow, PanelLink, WebhookSecret, WorkflowGraph, WorkflowPanel,
+    HostedWorkflow, NodeField, OpenWorkflow, PanelLink, WebhookSecret, WorkflowGraph,
+    WorkflowPanel, WorkflowTab,
 };
 mod tool_view;
 pub mod trace_feed;
@@ -199,7 +203,7 @@ pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
 pub(crate) use context_menu::{ContextMenu, MenuTarget, SubmenuEntry};
 pub use context_menu::{WorkspaceMove, WorkspaceTarget};
-pub use context_panel::{ContextIndicator, ContextShare};
+pub use context_panel::ContextIndicator;
 pub use detail::DetailView;
 use detail_state::DetailState;
 pub(crate) use dropdown::approval_label;
@@ -255,6 +259,7 @@ use std::time::{Duration, Instant};
 pub use swarm::view::SwarmView;
 use ticks::Ticks;
 use tokio::sync::mpsc;
+pub(crate) use workflow::RUN_ROWS;
 
 /// Maximum number of messages to keep in history. Every tool call, thinking
 /// block and policy line counts as one.
@@ -408,6 +413,8 @@ pub struct App {
     pub(super) archived: ListState<AgentSummary>,
     /// The new-channel form, while it is open
     pub(super) channel_form: Option<channel_form::ChannelForm>,
+    /// The single-line fields drawn, and a press dragged on one
+    pub(super) text_fields: line_field::TextFields,
     /// The workflow open on screen, its canvas and its runs
     pub(super) workflow: Option<workflow::OpenWorkflow>,
     /// Menu a right click opened on the projects list
@@ -421,6 +428,8 @@ pub struct App {
     /// The context ring at the right end of the footer, when a front end
     /// draws it itself
     context_indicator: Option<context_panel::ContextIndicator>,
+    /// The card of what fills the context, above the ring
+    context_card: context_panel::ContextCard,
     /// The queued-messages panel above the input
     pub(super) queue_panel: queue_panel::QueuePanel,
     /// The benchmark progress panel above the input

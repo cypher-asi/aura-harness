@@ -6,7 +6,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 /// Rows a notch of the wheel scrolls a panel.
-const WHEEL_ROWS: usize = 3;
+pub(super) const WHEEL_ROWS: usize = 3;
 
 /// [`WHEEL_ROWS`], signed, for the lists.
 #[allow(clippy::cast_possible_wrap)]
@@ -41,6 +41,7 @@ impl App {
     pub fn clear_hover(&mut self) -> bool {
         let before = self.pointer_look();
         self.hover = None;
+        self.keep_context_card_with_hover();
         self.drop_todo_drawer_hover();
         self.drop_queue_hover();
         self.drop_plan_bar_hover();
@@ -68,6 +69,7 @@ impl App {
         let pointing = matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
         let before = self.pointer_look();
         self.mouse(mouse);
+        self.keep_context_card_with_hover();
         !pointing || before != self.pointer_look()
     }
 
@@ -100,7 +102,10 @@ impl App {
         if let Some(modal) = self.modal() {
             self.modal_mouse(modal, mouse);
             return true;
-        } else if self.mouse_before_panels(mouse) {
+        } else if self.text_field_mouse_first(mouse) || self.mouse_before_panels(mouse) {
+            return true;
+        }
+        if self.context_menu.is_none() && self.context_card_mouse(mouse) {
             return true;
         }
         // An open context menu takes the click instead, as it may cover
@@ -147,6 +152,7 @@ impl App {
         }
         if self.queue_mouse(mouse.kind, column, row)
             || self.plan_bar_mouse(mouse.kind, column, row)
+            || self.review_bar_mouse(mouse.kind, column, row)
             || self.todo_drawer_mouse(mouse.kind, column, row)
             || self.bench_panel_mouse(mouse.kind, column, row)
             || self.status_line_mouse(mouse.kind, column, row)
@@ -383,6 +389,9 @@ impl App {
         if self.on_notice(column, row) {
             return None;
         }
+        if self.on_context_card(column, row) {
+            return Some(HoverTarget::ContextRing);
+        }
         // A copy button lights itself, not the heading or row under it.
         if let Some(key) = self.copy_button_at(column, row).map(|spot| spot.key) {
             return Some(HoverTarget::CopyButton(key));
@@ -406,11 +415,8 @@ impl App {
             return tab_at(self.areas.record_tabs, column, row, RecordsTab::layout)
                 .map(HoverTarget::RecordTab);
         }
-        if let Some(index) = self.record_row_at(column, row) {
-            return Some(HoverTarget::RecordRow(index));
-        }
-        if let Some(index) = self.member_row_at(column, row) {
-            return Some(HoverTarget::MemberRow(index));
+        if let Some(target) = self.hovered_record_row(column, row) {
+            return Some(target);
         }
         if let Some(target) = self.hovered_swarm(column, row) {
             return Some(target);
@@ -418,7 +424,10 @@ impl App {
         if let Some(target) = self.hovered_inbox_or_memory(column, row) {
             return Some(target);
         }
-        if let Some(target) = self.hovered_side_panel(column, row) {
+        if let Some(target) = self
+            .workflow_panel_hover(column, row)
+            .or_else(|| self.hovered_side_panel(column, row))
+        {
             return Some(target);
         }
         self.image_at(column, row)
@@ -428,6 +437,13 @@ impl App {
             })
             .or_else(|| self.hovered_link(column, row))
             .or_else(|| self.hovered_activity(column, row))
+    }
+
+    /// A row of the Record panel's KERNEL or MEMBERS tab at a cell.
+    fn hovered_record_row(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        self.record_row_at(column, row)
+            .map(HoverTarget::RecordRow)
+            .or_else(|| self.member_row_at(column, row).map(HoverTarget::MemberRow))
     }
 
     /// The chat's expand button, the input's stop button, the context

@@ -37,6 +37,7 @@ mod overlay;
 pub mod panels;
 mod slide;
 mod strip_slide;
+mod text_column;
 mod text_slide;
 
 #[cfg(test)]
@@ -50,6 +51,7 @@ pub use overlay::{without_overlay, OverlayLayer};
 pub use panels::PanelList;
 pub use slide::Slide;
 pub use strip_slide::{StripBand, StripBands, StripPlace};
+pub use text_column::{text_column_at, GridText};
 
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::TabCanvas;
@@ -105,8 +107,8 @@ pub struct View<'a> {
     pub canvas: Option<TabCanvas<'a>>,
     /// An open workflow's canvas, over the blank cells left for it
     pub workflow: Option<WorkflowCanvas<'a>>,
-    /// The context ring and its card, over the blank cells at the right
-    /// end of the footer
+    /// The context ring, over the blank cells at the right end of the
+    /// footer; its card is one of the popups
     pub context: Option<&'a aura_ui_terminal::ContextIndicator>,
     /// A list opening or closing under its chevron, drawn part way
     pub fold: Option<Fold<'a>>,

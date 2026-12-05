@@ -18,6 +18,7 @@
 //! ```
 
 use std::time::{Duration, Instant};
+use zui::motion::{Easing, MotionSpec};
 
 /// The blank a row or a heading starts with inside its panel's border,
 /// and leaves before the right border.
@@ -51,6 +52,11 @@ pub const MESSAGE_GAP_ROWS: usize = 1;
 /// opening or closing. Every collapsible uses it.
 pub const FOLD: Duration = Duration::from_millis(150);
 
+/// The fold's motion as zui takes it: [`FOLD`] on cubic ease-out. Every
+/// zui component of the app moves on it (`zui::style::token::DURATION_FOLD`
+/// and `EASING_STANDARD`, set from here by [`crate::zui_look::tokens`]).
+pub const FOLD_MOTION: MotionSpec = MotionSpec::new(FOLD, Easing::CubicOut);
+
 /// How long a copy button shows that it copied before it reverts.
 pub const COPIED_FLASH: Duration = Duration::from_secs(2);
 
@@ -78,8 +84,9 @@ pub fn jump_flash_strength(since: Duration) -> f32 {
 /// (cubic): quick at first, settling into place.
 #[must_use]
 pub fn fold_progress(since: Duration) -> f32 {
-    let t = since.as_secs_f32() / FOLD.as_secs_f32();
-    1.0 - (1.0 - t.min(1.0)).powi(3)
+    FOLD_MOTION
+        .easing
+        .apply(since.as_secs_f32() / FOLD.as_secs_f32())
 }
 
 /// One collapsible opening or closing: the shared fold motion every
@@ -125,9 +132,10 @@ impl FoldMotion {
     #[must_use]
     pub fn reversed(self, now: Instant) -> Self {
         let done = self.progress(now);
-        // Back `1 - done` along `fold_progress`, `1 - (1 - t)^3`, is
-        // `t = 1 - cbrt(done)`.
-        let elapsed = FOLD.mul_f32((1.0 - done.cbrt()).clamp(0.0, 1.0));
+        // Back `1 - done` along the curve: where it is `1 - done` along,
+        // as zui's `Transition` turns round.
+        let back = FOLD_MOTION.easing.invert(1.0 - done);
+        let elapsed = FOLD.mul_f32(back.clamp(0.0, 1.0));
         Self {
             started: now.checked_sub(elapsed).unwrap_or(now),
         }

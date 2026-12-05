@@ -159,8 +159,9 @@ fn the_caret_past_the_end_is_a_lit_blank_and_stays_in_view() {
 
 #[test]
 fn a_caret_inside_a_char_moves_back_to_its_start() {
-    assert_eq!(caret_on_boundary("é", 1), 0);
-    assert_eq!(caret_on_boundary("ab", 9), 2);
+    use super::super::line_view::floor_boundary;
+    assert_eq!(floor_boundary("é", 1), 0);
+    assert_eq!(floor_boundary("ab", 9), 2);
 }
 
 #[test]
@@ -467,6 +468,7 @@ fn an_edited_headings_selection_is_drawn_in_the_text_selection_colors() {
         text: "Personal".into(),
         caret: 8,
         selection: Some(0..8),
+        start: 0,
     });
     let line = heading.title(30, &theme);
     let lit: String = line
