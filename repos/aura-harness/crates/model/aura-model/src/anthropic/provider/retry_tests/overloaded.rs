@@ -153,6 +153,7 @@ fn a_reached_limit_neither_retries_nor_falls_back() {
         message: "rate_limit_error".into(),
         request_id: None,
         extra_usage: None,
+        account: None,
     }));
     let mut last_err = None;
     let action = classify_retry_action(

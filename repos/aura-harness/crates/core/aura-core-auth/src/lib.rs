@@ -27,6 +27,7 @@
 
 #![forbid(unsafe_code)]
 
+mod named;
 mod oauth;
 mod provider;
 mod traits;
@@ -35,6 +36,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub use aura_core_types::UserId;
+pub use named::{accounts_named, name_accounts};
 pub use oauth::{
     token_tail, AuthorizationRequest, CallbackParams, DeviceLogin, InferenceCredential, LinkGrant,
     LinkStatus, LinkedAccount, LoopbackRedirect, OAuthTokens, PlanAccount, RedirectStrategy,

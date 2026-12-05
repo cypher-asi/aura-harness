@@ -321,8 +321,8 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine
             theme.colors.muted,
         );
     }
-    if member.waiting_for_sign_in {
-        return fixed(WAITING_FOR_SIGN_IN.to_string(), theme.colors.warning);
+    if let Some(held) = super::held_status::held_status(member) {
+        return fixed(held, theme.colors.warning);
     }
     if member.waiting {
         return fixed(WAITING.to_string(), theme.colors.muted);
