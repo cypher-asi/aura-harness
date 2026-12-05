@@ -124,7 +124,7 @@ starts as a character in a cell.
 | Stop | `■ Stop` | `renderer/input/mod.rs` |
 | Edit | `✎` | `renderer/queue_panel/mod.rs` |
 | Folder | `🗀` `🗁` (the desktop sketches them) | `renderer/agents/projects.rs` |
-| Inbox, mail | `✉` | `renderer/chat_lines/group.rs`, the aura-app inbox hooks |
+| Inbox, mail | `✉` | the aura-app inbox hooks (the chat's inbox row leads with the fold chevron instead) |
 | Side tabs | `📦` `🔧` `🔌` `🖥` in the terminal; quads on the desktop | `app/apps/agents_tab.rs`, `app/processes/side_tab.rs`, `desktop/chrome/glyphs.rs` |
 | Menu | `☰` (the desktop draws a quad hamburger) | `renderer/app_header.rs`, `desktop/tab_bar/quads.rs` |
 | Expand, restore | `⤢` `⤡` | `renderer/header/mod.rs`, `renderer/todo_drawer/mod.rs` |

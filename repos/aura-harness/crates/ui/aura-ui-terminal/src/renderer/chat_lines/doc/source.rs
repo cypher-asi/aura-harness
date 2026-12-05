@@ -61,17 +61,16 @@ impl ChatLineCache {
 
     /// The block at `row` of the chat as last laid out, how many of its
     /// rows come before it and how many it takes. A block takes the gap
-    /// above it, so the rows of a chat scroll through one block or the
-    /// next and none between.
+    /// above it, the first one's at the chat's top included, so the rows
+    /// of a chat scroll through one block or the next and none between.
     pub(crate) fn block_at_row(&self, row: usize) -> Option<(u64, usize, usize)> {
         let gap = self.block_gap();
         let mut at = 0;
-        for (index, key) in self.order.iter().enumerate() {
+        for key in &self.order {
             let Some(block) = self.entries.get(key) else {
                 continue;
             };
-            let above = if index > 0 { gap } else { 0 };
-            let end = at + above + block.lines.len();
+            let end = at + gap + block.lines.len();
             if row < end {
                 return Some((*key, row - at, end - at));
             }

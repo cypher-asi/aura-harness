@@ -44,8 +44,11 @@ pub const UNLINKED: &str = "unlinked";
 /// Refresh tokens that expire within this, so a rotated value is in boxd
 /// well before the old one stops working.
 pub const PLAN_MARGIN_SECS: i64 = 15 * 60;
-/// How often [`PlanSync::tick`] should run.
-pub const SYNC_EVERY: Duration = Duration::from_secs(120);
+/// How often [`PlanSync::tick`] should run: soon after another aura
+/// process over the same vault refreshed a token (this one's refreshes
+/// are pushed at once), since the refresh revoked the token the machines
+/// hold. A tick reads the vault and rotates only changed secrets.
+pub const SYNC_EVERY: Duration = Duration::from_secs(30);
 /// Longest backoff after an owner's sync fails.
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
 

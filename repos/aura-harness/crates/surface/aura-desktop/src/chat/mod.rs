@@ -19,6 +19,7 @@ mod fold;
 mod header;
 pub mod hits;
 mod hover;
+mod inbox;
 pub mod input;
 mod kept;
 pub mod layout;

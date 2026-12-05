@@ -21,11 +21,14 @@ type PackedRows = Vec<(usize, ColumnMap)>;
 
 /// How the chat's rows fell in the last frame.
 pub(super) struct ChatRows {
-    /// Rows in the whole conversation; the last is its end, with no
-    /// blank rows after it but those kept for a message just sent
+    /// Rows in the whole conversation, the gap after its end and any
+    /// blank rows kept for a message just sent included
     pub(super) total: usize,
     /// First row on screen
     pub(super) first: usize,
+    /// Blank rows after the conversation's last line, which the count of
+    /// lines below leaves out
+    pub(super) blank: usize,
 }
 
 /// Draw the rows of the conversation that fall in `padded` at the current
@@ -67,15 +70,9 @@ pub(super) fn render_chat_lines(
         (&layout, &packed),
         (body, padded),
     );
-    let RowLayout {
-        image_hits,
-        code_hits,
-        total,
-        start,
-        ..
-    } = layout;
-    app.set_chat_images(image_hits);
-    app.set_chat_code_copies(code_hits);
+    let chat_rows = layout.chat_rows();
+    app.set_chat_images(layout.image_hits);
+    app.set_chat_code_copies(layout.code_hits);
     if smooth {
         let below = BelowRow {
             next,
@@ -83,12 +80,10 @@ pub(super) fn render_chat_lines(
             gutter,
             fade,
         };
+        let start = chat_rows.first;
         hand_over_scroll(frame, app, (body, padded, start), below, theme);
     }
-    ChatRows {
-        total,
-        first: start,
-    }
+    chat_rows
 }
 
 /// The step or group header under the pointer, if any.
@@ -191,14 +186,34 @@ struct RowLayout {
     tail_gap: usize,
     /// Blank rows between two blocks
     gap: usize,
-    /// Rows in the whole conversation, up to its end and any blank rows
-    /// kept after it for a message just sent
+    /// Rows in the whole conversation, up to its end and the blank rows
+    /// after it: its gap, and any kept for a message just sent
     total: usize,
     /// First row on screen
     start: usize,
+    /// Blank rows after the conversation's last line
+    blank: usize,
     /// The rows of the block a jump lit, while it is: its first row and
     /// how many
     flash: Option<super::jump_light::Lit>,
+}
+
+/// Bring the line cache up to date with the chat as wide as `padded`;
+/// returns whether every row moved and the blank rows above each block.
+fn update_cache(
+    app: &mut App,
+    padded: Rect,
+    (measure, spinner): (Measure, &str),
+    theme: &Theme,
+) -> (bool, usize) {
+    let codes = std::sync::Arc::clone(app.agent_codes());
+    let frame = app.animation_frame();
+    let (shown, cache, groups) = app.chat_line_cache();
+    cache.set_agent_codes(&codes);
+    cache.set_frame(frame);
+    let width = padded.width as usize;
+    let reflowed = cache.update(shown, (width, measure), theme, spinner, &groups);
+    (reflowed, cache.block_gap())
 }
 
 /// Bring the line cache up to date, lay out where its blocks and `tail`
@@ -212,14 +227,8 @@ fn layout_rows(
 ) -> RowLayout {
     let jump = app.pending_chat_jump();
     let lit = app.chat_flash().map(|flash| flash.block);
-    let codes = std::sync::Arc::clone(app.agent_codes());
-    let frame = app.animation_frame();
-    let (shown, cache, groups) = app.chat_line_cache();
-    cache.set_agent_codes(&codes);
-    cache.set_frame(frame);
-    let width = padded.width as usize;
-    let reflowed = cache.update(shown, (width, measure), theme, spinner, &groups);
-    let gap = cache.block_gap();
+    let (reflowed, gap) = update_cache(app, padded, (measure, spinner), theme);
+    let (_, cache, _) = app.chat_line_cache();
     let jump = jump.and_then(|key| cache.row_of(key, gap).map(|(row, _)| (key, row)));
     let flash = jump
         .map(|(key, _)| key)
@@ -232,13 +241,17 @@ fn layout_rows(
         link_hits,
         message_rows,
     } = BlockHits::collect(cache, gap);
-    let tail_gap = usize::from(message_rows > 0 && !tail.lines.is_empty());
+    // The working line has its gap above it as a block does, at the
+    // chat's top too when no block is shown.
+    let tail_gap = if tail.lines.is_empty() { 0 } else { gap };
     let tail_start = message_rows + tail_gap;
     let tail_toggle = push_tail_toggles(&mut toggle_rows, app, tail, tail_start);
-    // The conversation ends on its last row: scrolled to the bottom, that
-    // row is the body's last, with no blank band under it, unless a
-    // message just sent is held at the top (`app/sent_top.rs`).
-    let content = tail_start + tail.lines.len();
+    // The conversation ends a gap under its last row: scrolled to the
+    // bottom, that row is a gap over the body's last, and scrolled up,
+    // the gap scrolls away as any row does (`app/sent_top.rs` adds blank
+    // rows under it for a message just sent).
+    let last = tail_start + tail.lines.len();
+    let content = if last > 0 { last + gap } else { 0 };
     let height = padded.height as usize;
     if let Some((key, row)) = jump {
         app.land_chat_jump(key, row, (content, height));
@@ -250,6 +263,7 @@ fn layout_rows(
         gap,
     });
     app.note_chat_times(&(start..start + height));
+    let blank = total.saturating_sub(last);
     app.set_chat_layout(toggle_rows, start);
     app.set_chat_rows(Some((padded, start)));
     RowLayout {
@@ -261,7 +275,20 @@ fn layout_rows(
         gap,
         total,
         start,
+        blank,
         flash,
+    }
+}
+
+impl RowLayout {
+    /// How the chat's rows fell, for the scrollbar and the count of lines
+    /// below.
+    const fn chat_rows(&self) -> ChatRows {
+        ChatRows {
+            total: self.total,
+            first: self.start,
+            blank: self.blank,
+        }
     }
 }
 
@@ -272,7 +299,7 @@ struct BlockHits {
     image_hits: Vec<ImageHit>,
     code_hits: Vec<CodeCopyHit>,
     link_hits: Vec<LinkHit>,
-    /// Rows the blocks take, the gaps between them included
+    /// Rows the blocks take, the gap above each included
     message_rows: usize,
 }
 
@@ -283,10 +310,8 @@ impl BlockHits {
         let mut code_hits = Vec::new();
         let mut link_hits: Vec<LinkHit> = Vec::new();
         let mut message_rows = 0;
-        for (i, block) in cache.blocks().enumerate() {
-            if i > 0 {
-                message_rows += gap;
-            }
+        for block in cache.blocks() {
+            message_rows += gap;
             toggle_rows.extend(block.toggles.iter().map(|toggle| ToggleRow {
                 line: message_rows + toggle.line,
                 ..*toggle

@@ -158,8 +158,35 @@ impl App {
     }
 
     /// The wheel over `panel` scrolls its rows `delta` rows, or the chat
-    /// as it always has; no highlight moves.
+    /// as it always has; no highlight moves. A list whose items take more
+    /// than a row (QUEUE, HISTORY, a channel's MEMBERS, MEMORY) scrolls an
+    /// item a notch.
     pub(super) fn wheel_panel_rows(&mut self, panel: Pane, delta: isize) {
+        let delta = if self.wheels_by_item(panel) {
+            delta.signum()
+        } else {
+            delta
+        };
+        self.scroll_panel_units(panel, delta);
+    }
+
+    /// Whether the wheel over `panel` scrolls its list an item a notch.
+    fn wheels_by_item(&self, panel: Pane) -> bool {
+        match panel {
+            Pane::Side => matches!(
+                self.side.tab,
+                SidePanelTab::ChannelQueue
+                    | SidePanelTab::ChannelHistory
+                    | SidePanelTab::ChannelMembers
+            ),
+            Pane::Records => self.records.tab == RecordsTab::Memory && self.open_memory().is_none(),
+            Pane::Agents | Pane::Chat => false,
+        }
+    }
+
+    /// Scroll `panel`'s rows `delta` of the units its tab scrolls by (see
+    /// `scrollbar::panel`), or the chat by lines; no highlight moves.
+    pub(super) fn scroll_panel_units(&mut self, panel: Pane, delta: isize) {
         let lines = delta.unsigned_abs();
         match panel {
             Pane::Chat if delta < 0 => self.scroll_up(lines),
@@ -222,20 +249,18 @@ impl App {
         }
     }
 
-    /// The wheel over the side panel scrolls its open tab. A member of a
-    /// channel's MEMBERS takes two rows, so it scrolls a member a notch.
+    /// The side panel scrolls its open tab `delta` of its units: a
+    /// channel's QUEUE, HISTORY and MEMBERS by item.
     fn wheel_side_panel(&mut self, delta: isize) {
         let (list, scroll) = match self.side.tab {
             SidePanelTab::Host => return self.scroll_host(delta),
             SidePanelTab::ChannelInfo => return self.scroll_channel_info(delta),
-            // Four rows an entry: an entry a notch.
             SidePanelTab::ChannelQueue => return self.wheel_channel_queue(delta),
-            // Two rows an item, like MEMBERS: an item a notch.
-            SidePanelTab::ChannelHistory => return self.scroll_channel_history(delta.signum()),
+            SidePanelTab::ChannelHistory => return self.scroll_channel_history(delta),
             SidePanelTab::ChannelMembers => {
                 let scroll = self.channels.member_scroll;
                 let list = WheelList::ChannelMembers;
-                self.channels.member_scroll = self.wheel_list(list, scroll, delta.signum());
+                self.channels.member_scroll = self.wheel_list(list, scroll, delta);
                 return;
             }
             SidePanelTab::Files => (WheelList::Sandbox, &mut self.side.sandbox_scroll),

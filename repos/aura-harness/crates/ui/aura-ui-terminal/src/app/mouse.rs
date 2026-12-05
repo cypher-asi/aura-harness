@@ -50,9 +50,9 @@ impl App {
     /// drag started in and copies it when the button is released; in the
     /// chat panel, unless it shows the graph or an image, holding the
     /// pointer past its top or bottom scrolls it (see [`Self::tick`]), and
-    /// the wheel scrolls it under the selection. A press on the chat
-    /// panel's scrollbar takes hold of it instead, and dragging then
-    /// scrolls what the panel shows.
+    /// the wheel scrolls it under the selection. A press on a panel's
+    /// scrollbar, the chat's or any other's, takes hold of it instead, and
+    /// dragging then scrolls what the panel shows.
     /// Moving over a clickable item highlights it until the pointer leaves.
     ///
     /// Returns whether the screen may look different: false for a move or
@@ -121,8 +121,8 @@ impl App {
     }
 
     /// The side column's toggle, the queue, the plan bar, the to-do
-    /// drawer, the bench panel, right clicks and the chat panel's
-    /// scrollbar. Returns whether one took the event.
+    /// drawer, the bench panel, right clicks and the panels' scrollbars.
+    /// Returns whether one took the event.
     fn mouse_on_chrome(&mut self, mouse: MouseEvent) -> bool {
         let (column, row) = (mouse.column, mouse.row);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left)
