@@ -298,6 +298,7 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
     }
     factory::service::start(Arc::clone(&state.hub), commands.clone(), inbox.quit.clone());
     swarm_log::start(&state.hub, inbox.quit.clone());
+    programmed::start_supervisor_watch(&state.hub, commands.clone(), inbox.quit.clone());
     local_git::start(&state.hub, commands.clone(), inbox.quit.clone());
     state.hub.name_agents();
     state.hub.record_panel.set(state.active);
