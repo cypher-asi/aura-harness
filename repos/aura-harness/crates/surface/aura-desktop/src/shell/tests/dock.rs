@@ -85,6 +85,7 @@ fn profile_in_the_window_shows_the_zos_account_the_session_sent() {
             // 2025-06-15 15:06:40 UTC
             signed_in_at_ms: 1_750_000_000_000,
         }),
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     }]);
@@ -97,6 +98,46 @@ fn profile_in_the_window_shows_the_zos_account_the_session_sent() {
     stage.shell.frame(stage.now);
     let text = stage.shell.text();
     for shown in ["0://ada", "u-1815", "2025-06-15 15:06 UTC"] {
+        assert!(text.contains(shown), "{shown} missing:\n{text}");
+    }
+}
+
+#[test]
+fn profile_plans_in_the_window_show_each_plan_with_its_token_masked() {
+    let mut stage = stage();
+    stage.seed(false);
+    let plan = aura_ui::events::LinkedPlanView {
+        id: "link-1".into(),
+        provider_id: "claude".into(),
+        provider: "Claude".into(),
+        email: Some("ada@x.com".into()),
+        tier: Some("Max 20x".into()),
+        token_tail: Some("abcd".into()),
+        linked_at_ms: 1_750_000_000_000,
+        status: aura_ui::events::LinkedPlanStatus::Active,
+    };
+    stage.shell.commands([aura_ui::UiCommand::SetModels {
+        options: Vec::new(),
+        current: String::new(),
+        route: None,
+        user: Some("Ada".into()),
+        account: None,
+        linked: vec![plan],
+        plans: vec!["Claude Max 20x".into()],
+        thinking: None,
+    }]);
+    stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
+    stage
+        .shell
+        .key_pressed(&Press::chord("p", "P", "P"), stage.now);
+    stage.shell.modifiers = ModifiersState::empty();
+    // Plans is the area after Overview.
+    stage
+        .shell
+        .key_pressed(&Press::of(NamedKey::ArrowDown), stage.now);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    for shown in ["CLAUDE MAX 20X", "ada@x.com", "••••abcd", "LINK A PLAN"] {
         assert!(text.contains(shown), "{shown} missing:\n{text}");
     }
 }

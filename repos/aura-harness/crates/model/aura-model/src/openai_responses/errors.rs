@@ -140,6 +140,7 @@ fn usage_limit(refused: &Refused<'_>, max_wait: Duration) -> Option<LimitReached
         message: String::new(),
         request_id: None,
         extra_usage: None,
+        account: None,
     })
 }
 

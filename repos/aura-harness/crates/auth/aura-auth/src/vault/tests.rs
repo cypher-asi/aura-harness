@@ -19,6 +19,7 @@ fn account(id: &str, owner: Owner, provider: ProviderKind, subject: &str) -> Lin
         created_at: Utc::now(),
         status: LinkStatus::Active,
         plan: None,
+        token_tail: None,
     }
 }
 

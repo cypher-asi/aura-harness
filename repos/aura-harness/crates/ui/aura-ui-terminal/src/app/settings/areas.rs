@@ -53,13 +53,19 @@ impl App {
             .plan_fallback
             .and_then(|at| PLAN_FALLBACKS.get(at).copied())
             .unwrap_or("not changed here");
-        vec![
+        let mut rows = vec![
             PageRow::heading("Model"),
             PageRow::control("Model", model, RowAction::Model),
+        ];
+        if let Some(route) = &self.account.model_route {
+            rows.push(PageRow::info("Route", route.as_str()).tone(Value::Quiet));
+        }
+        rows.extend([
             PageRow::control("Thinking", thinking, RowAction::Thinking),
             PageRow::heading("When a plan's limit is reached"),
             PageRow::control("Plan fallback", fallback, RowAction::PlanFallback),
-        ]
+        ]);
+        rows
     }
 
     pub(super) fn permission_rows(&self) -> Vec<PageRow> {
@@ -93,16 +99,8 @@ impl App {
             "linked plans and usage",
             RowAction::AccountDetails,
         ));
-        rows.push(PageRow::heading("Linked plans"));
-        if self.account.plans.is_empty() {
-            rows.push(PageRow::info("None", "link one with /login claude").tone(Value::Quiet));
-        }
-        rows.extend(
-            self.account
-                .plans
-                .iter()
-                .map(|plan| PageRow::info(plan, "linked")),
-        );
+        rows.extend(self.linked_plan_rows());
+        rows.extend(self.link_plan_rows());
         rows
     }
 

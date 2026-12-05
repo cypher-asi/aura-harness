@@ -13,7 +13,7 @@ use crate::{
     app::{CodeCopyHit, HoverTarget, ImageHit, LinkHit, ProseRow, ToggleRow, ToggleTarget},
     App, Theme,
 };
-use ratatui::{buffer::Buffer, layout::Rect, style::Style, text::Line, widgets::Paragraph, Frame};
+use ratatui::{buffer::Buffer, layout::Rect, text::Line, widgets::Paragraph, Frame};
 
 /// The prose rows packed into a proportional face, by their row on
 /// screen, with where each one's columns went.
@@ -141,36 +141,6 @@ fn draw_visible(
     (fade, packed)
 }
 
-/// Light the rows of the block a jump went to, those on screen, across
-/// the chat's `body`, in the selection's colours.
-fn light_jumped(
-    buffer: &mut Buffer,
-    layout: &RowLayout,
-    (body, height): (Rect, usize),
-    theme: &Theme,
-) {
-    let Some((first, rows)) = layout.flash else {
-        return;
-    };
-    let start = layout.start;
-    let lit = first.max(start)..(first + rows).min(start + height);
-    let style = Style::default()
-        .bg(theme.colors.selection)
-        .fg(theme.colors.on_selection);
-    for row in lit {
-        let Ok(y) = u16::try_from(row - start) else {
-            continue;
-        };
-        let area = Rect {
-            y: body.y.saturating_add(y),
-            height: 1,
-            ..body
-        }
-        .intersection(body);
-        buffer.set_style(area, style);
-    }
-}
-
 /// Light the row under the pointer and the block a jump went to, then
 /// place the links on the rows on screen.
 fn mark_rows(
@@ -183,7 +153,8 @@ fn mark_rows(
     highlight_hovered(buffer, app.hover(), layout, (padded, height), theme);
     let start = layout.start;
     super::copies::paint_code_copies(buffer, app, &layout.code_hits, (padded, start), theme);
-    light_jumped(buffer, layout, (body, height), theme);
+    let lit = (layout.flash, start, &layout.image_hits[..]);
+    super::jump_light::light_jumped(buffer, lit, (body, padded, height), theme);
     place_links(buffer, app, (layout, packed), (padded, height));
 }
 
@@ -224,7 +195,7 @@ struct RowLayout {
     blank: usize,
     /// The rows of the block a jump lit, while it is: its first row and
     /// how many
-    flash: Option<(usize, usize)>,
+    flash: Option<super::jump_light::Lit>,
 }
 
 /// Bring the line cache up to date with the chat as wide as `padded`;
@@ -255,7 +226,7 @@ fn layout_rows(
     tail: &LiveTail,
 ) -> RowLayout {
     let jump = app.pending_chat_jump();
-    let lit = app.chat_flash();
+    let lit = app.chat_flash().map(|flash| flash.block);
     let (reflowed, gap) = update_cache(app, padded, (measure, spinner), theme);
     let (_, cache, _) = app.chat_line_cache();
     let jump = jump.and_then(|key| cache.row_of(key, gap).map(|(row, _)| (key, row)));
