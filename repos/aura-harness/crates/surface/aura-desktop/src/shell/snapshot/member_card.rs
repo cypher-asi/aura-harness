@@ -1,6 +1,7 @@
-//! The pointer on a member's name in a channel's MEMBERS opens the card
-//! of that member: drawn by the terminal UI over the chat, painted from
-//! the grid, and gone once the pointer leaves the name or the window.
+//! The pointer on a member's code in a channel's MEMBERS underlines it
+//! and opens the card of that member: drawn by the terminal UI over the
+//! chat, painted from the grid, and gone once the pointer leaves the code
+//! or the window.
 
 use super::fixtures::{agent, seed};
 use super::panels::{list_of, on_row, same_both_ways, view_of};
@@ -12,6 +13,7 @@ use aura_ui::events::{
 use aura_ui::member_card::MemberTaskView;
 use aura_ui::popup::PopupEdge;
 use aura_ui_terminal::{AgentsTab, PaneTab, SidePanelTab};
+use ratatui::style::Modifier;
 use winit::event::MouseButton;
 
 const CHANNELS: PaneTab = PaneTab::Agents(AgentsTab::Channels);
@@ -126,14 +128,35 @@ fn card_open(h: &Stage) -> bool {
     grid_says(h, "messages queued")
 }
 
+/// Whether each cell of the worker's code, and of its name, on its first
+/// row in MEMBERS is underlined as the window shows it.
+fn underlines(h: &Stage) -> (Vec<bool>, Vec<bool>) {
+    let view = view_of(h, MEMBERS);
+    let row = h.shell.shown_row(view.rows.y + 3);
+    let from = usize::from(view.rows.x);
+    let text: Vec<&str> = row.iter().map(|cell| cell.symbol()).collect();
+    let find = |word: &str| -> Vec<bool> {
+        let letters: Vec<String> = word.chars().map(String::from).collect();
+        let start = (from..text.len())
+            .find(|&x| letters.iter().zip(&text[x..]).all(|(a, b)| a == b))
+            .unwrap_or_else(|| panic!("no {word} on the worker's row"));
+        (start..start + letters.len())
+            .map(|x| row[x].modifier.contains(Modifier::UNDERLINED))
+            .collect()
+    };
+    (find("REN3"), find("rust-engineer"))
+}
+
 #[test]
-fn the_pointer_on_a_members_name_opens_its_card_and_leaving_closes_it() {
+fn the_pointer_on_a_members_code_underlines_it_and_opens_its_card() {
     let mut h = stage();
     seed(&mut h);
     open_channel(&mut h);
     assert!(!card_open(&h), "closed at rest");
+    let (code, _) = underlines(&h);
+    assert!(code.iter().all(|lit| !lit), "plain at rest");
 
-    h.shell.pointer_moved(on_name(&h));
+    h.shell.pointer_moved(on_code(&h));
     h.shell.frame(h.now);
     assert!(card_open(&h), "the card opened");
     for text in [
@@ -147,18 +170,25 @@ fn the_pointer_on_a_members_name_opens_its_card_and_leaving_closes_it() {
     ] {
         assert!(grid_says(&h, text), "no {text:?} in the card");
     }
+    let (code, name) = underlines(&h);
+    assert!(
+        code.iter().all(|&lit| lit),
+        "the code is underlined: {code:?}"
+    );
+    assert!(name.iter().all(|lit| !lit), "the name is not: {name:?}");
     // Its frame is the popup's hosted edge, painted as one outer border.
     assert!(grid_says(&h, PopupEdge::TopLeft.hosted()));
     assert!(!grid_says(&h, "╭"), "no rounded box characters");
     same_both_ways("channel-member-card", &mut h);
 
-    // Onto its code: the card closes.
-    h.shell.pointer_moved(on_code(&h));
+    // Onto its name: the card closes and the code is plain again.
+    h.shell.pointer_moved(on_name(&h));
     h.shell.frame(h.now);
     assert!(!card_open(&h));
+    assert!(underlines(&h).0.iter().all(|lit| !lit));
 
-    // Back on the name, then out of the window.
-    h.shell.pointer_moved(on_name(&h));
+    // Back on the code, then out of the window.
+    h.shell.pointer_moved(on_code(&h));
     h.shell.frame(h.now);
     assert!(card_open(&h));
     h.shell.pointer_left();

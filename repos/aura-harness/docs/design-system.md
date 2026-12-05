@@ -492,14 +492,18 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   reads a local member's repo, branch and origin from git's own files
   (no git process), and a cloud member's from what the cloud hub keeps
   of it, showing the project's folder here.
-- A channel member's name in MEMBERS (`HoverTarget::ChannelMemberName`,
-  only the name's cells on its first row) opens its `MemberCard`, its
-  right edge a column left of the panel's rows and its top on the
-  member's row, kept on screen; the rest of the row is the row's target,
-  and both light the row. Only listed members have one: not the section
-  headings, archived members or programmed rows. It closes when the
-  pointer leaves the name or the window, the member leaves the list or
-  scrolls off, or a modal opens. Only the channel's MEMBERS tab has it;
+- A channel member's code in MEMBERS (`HoverTarget::ChannelMemberCode`,
+  only the code's cells at the right end of its first row,
+  `AgentRowEnd::code_columns`) opens its `MemberCard` and is underlined
+  by `link_style` in its own gray while the pointer is on it
+  (`AgentRowEnd::code_spans`), as an agent code in the chat is. The
+  card's right edge is a column left of the panel's rows and its top on
+  the member's row, kept on screen; the rest of the row, its name
+  included, is the row's target, and both light the row. Only listed
+  members have one: not the section headings, archived members or
+  programmed rows. It closes when the pointer leaves the code or the
+  window, the member leaves the list or scrolls off, or a modal opens.
+  Only the channel's MEMBERS tab has it;
   the Kernel panel's MEMBERS is left as it is. The task is the
   assignment the member owes a report for (the one a turn took up, else
   its oldest not taken back), its subject and its text cut to 600
