@@ -69,6 +69,7 @@ fn arrow_by(rows: &[String], branch: &str) -> Option<(u16, u16)> {
 
 fn click(app: &mut crate::App, point: (u16, u16)) {
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), point);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), point);
 }
 
 /// Open `branch`'s details by a click on it, and draw them.

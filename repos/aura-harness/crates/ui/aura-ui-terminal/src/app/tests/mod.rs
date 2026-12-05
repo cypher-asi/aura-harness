@@ -7,7 +7,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
+mod panel_drag_scroll;
+mod panel_select_steady;
 mod picker_wheel;
+mod right_panels;
 mod support;
 mod view_shedding;
 mod wheel_every_list;

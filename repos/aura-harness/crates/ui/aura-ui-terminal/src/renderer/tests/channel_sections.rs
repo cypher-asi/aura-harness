@@ -137,6 +137,11 @@ fn test_picking_a_landed_merge_opens_its_entry() {
         MouseEventKind::Down(MouseButton::Left),
         (at(x + 1), at(y)),
     );
+    mouse_at(
+        &mut app,
+        MouseEventKind::Up(MouseButton::Left),
+        (at(x + 1), at(y)),
+    );
     let panel = app.merge_entry_panel().expect("the entry is open");
     assert_eq!(panel.entry_id, "q1");
 }

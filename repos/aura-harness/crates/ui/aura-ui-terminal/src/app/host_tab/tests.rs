@@ -264,6 +264,11 @@ fn a_click_on_a_host_button_works_it() {
         column + 2,
         row,
     ));
+    app.handle_mouse(mouse(
+        MouseEventKind::Up(MouseButton::Left),
+        column + 2,
+        row,
+    ));
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::HostAction {
@@ -273,6 +278,7 @@ fn a_click_on_a_host_button_works_it() {
     ));
     let past = column + u16::try_from(" sleep ".len()).expect("short") + 1;
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), past, row));
+    app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), past, row));
     assert!(rx.try_recv().is_err(), "off the buttons nothing runs");
 }
 
@@ -312,6 +318,11 @@ fn a_click_on_a_preview_link_opens_it() {
     assert!(app.hovers_link(), "a hand over the link");
     app.handle_mouse(mouse(
         MouseEventKind::Down(MouseButton::Left),
+        column + 2,
+        row,
+    ));
+    app.handle_mouse(mouse(
+        MouseEventKind::Up(MouseButton::Left),
         column + 2,
         row,
     ));

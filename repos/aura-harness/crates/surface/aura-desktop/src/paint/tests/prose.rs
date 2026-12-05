@@ -78,3 +78,50 @@ fn selected_inline_code_is_highlighted_across_the_row() {
     };
     assert_eq!((highlight.y, highlight.h), (0, 18));
 }
+
+/// The layers of `Wavy AV text` laid out as a prose row, the cells
+/// `selected` selected.
+fn prose_selected(text: &mut TextSystem, selected: Range<u16>) -> (Layers, Palette) {
+    let stage = Stage::new();
+    let theme = aura_ui_terminal::Theme::by_name("cyber");
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, 1));
+    buffer.set_string(0, 0, "Wavy AV text", Style::default());
+    for x in selected {
+        aura_ui_terminal::components::select_cell(&mut buffer[(x, 0)], &theme);
+    }
+    let mut brush = Brush {
+        text,
+        metrics: Metrics::new(14.0),
+        palette: stage.palette,
+        origin: 0.0,
+        corner: 0,
+    };
+    let cells = &buffer.content;
+    let looks = brush.looks(cells);
+    let mut out = Layers::default();
+    let row = Row {
+        cells,
+        looks: &looks,
+    };
+    brush.prose(&mut out, &row, 0..12, &[]);
+    (out, stage.palette)
+}
+
+#[test]
+fn a_prose_row_selected_from_inside_a_word_keeps_every_glyph_where_it_was() {
+    let mut text = TextSystem::new();
+    let place = |q: &Quad| (q.x, q.y, q.w, q.h, q.u, q.v);
+    let (plain, _) = prose_selected(&mut text, 0..0);
+    let plain: Vec<_> = plain.over.iter().map(place).collect();
+    for selected in [2..6, 6..7, 1..12] {
+        let (lit, palette) = prose_selected(&mut text, selected.clone());
+        let shown: Vec<_> = lit.over.iter().map(place).collect();
+        assert_eq!(shown, plain, "{selected:?} selected");
+        assert!(
+            lit.under
+                .iter()
+                .any(|q| q.color == crate::geom::rgba(palette.accent)),
+            "the selection is drawn behind it"
+        );
+    }
+}

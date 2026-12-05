@@ -1,13 +1,20 @@
 //! Content-face runs: a panel item's words on the grid, drawn in the
-//! proportional face at the grid's size.
+//! proportional face at the grid's size; and the ink segments they and
+//! prose rows are set as.
 //!
 //! A run is shaped once per face, whatever colors its cells have, and
 //! each glyph then takes the color of the cell it came from. Shaped piece
 //! by piece of one color, a line loses the kerning across the pieces and
 //! rounds each piece's width on its own, so a shimmer sweeping a label
 //! would move the label's glyphs, and everything after it, from frame to
-//! frame.
+//! frame, and so would a text selection's edge moving through a word.
+//!
+//! A look's background is filled behind its glyphs, from where its text
+//! starts to where the next look's does: the selected text of a content
+//! run (the grid fills the rest of the run on its cells, see `selected`),
+//! every look of a prose row.
 
+use super::selected::is_selected;
 use super::{Brush, Look, Row};
 use crate::geom::{rgba, Point};
 use crate::scene::{Layers, Motion, Quad};
@@ -15,34 +22,66 @@ use crate::text::{Align, Face, Family, Label, Shaping};
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
+/// How a segment's text moves along its cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Advance {
+    /// By each symbol's width, the cells a wide glyph covers holding
+    /// blanks of their own: a panel item's words
+    ByWidth,
+    /// A cell at a time, a cell holding one or several characters: prose
+    ByCell,
+}
+
+/// Whose backgrounds a segment fills behind its glyphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Backdrop {
+    /// Only selected text's: the grid fills the rest on its cells
+    Selected,
+    /// Every look's: prose, whose cells the grid leaves alone
+    Every,
+}
+
+/// How a segment is set: its size, how it moves along its cells, and
+/// which backgrounds it fills.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Setting {
+    pub(super) size: f32,
+    pub(super) advance: Advance,
+    pub(super) backdrop: Backdrop,
+}
+
 /// Where one look starts in a segment's text.
 struct Ink {
     /// Byte of the segment's text it starts at
     start: usize,
     /// The look of its cells, with where it sits in a held shimmer
     look: Look,
+    /// Its cells are selected text
+    selected: bool,
 }
 
-/// Cells of a content run that share a face, as one string, and the
-/// looks along it.
-struct Segment {
+/// Cells of a row that share a face, as one string, and the looks along
+/// it.
+pub(super) struct Segment {
     text: String,
     face: Face,
+    setting: Setting,
     /// In the order they start, the first at byte 0
     inks: Vec<Ink>,
     /// The column after its last cell
-    end: usize,
+    pub(super) end: usize,
 }
 
 impl Segment {
     /// The cells of `row` from `col`, before `limit`, that are set in the
     /// face of the cell at `col`.
-    fn at(row: &Row<'_>, col: usize, limit: usize) -> Self {
+    pub(super) fn at(row: &Row<'_>, col: usize, limit: usize, setting: Setting) -> Self {
         let (cells, looks) = (row.cells, row.looks);
         let face = looks[col].face(Family::Sans);
         let mut segment = Self {
             text: String::new(),
             face,
+            setting,
             inks: Vec::new(),
             end: col,
         };
@@ -52,17 +91,21 @@ impl Segment {
             && looks[segment.end].face(Family::Sans) == face
         {
             let at = segment.end;
-            if current != Some(looks[at]) {
-                current = Some(looks[at]);
+            let selected = is_selected(&cells[at]);
+            if current != Some((looks[at], selected)) {
+                current = Some((looks[at], selected));
                 segment.inks.push(Ink {
                     start: segment.text.len(),
                     look: looks[at].at_sweep(looks, at),
+                    selected,
                 });
             }
             let symbol = cells[at].symbol();
             segment.text.push_str(symbol);
-            // The cells a wide glyph covers hold blanks of their own.
-            segment.end += symbol.width().max(1);
+            segment.end += match setting.advance {
+                Advance::ByWidth => symbol.width().max(1),
+                Advance::ByCell => 1,
+            };
         }
         segment
     }
@@ -90,6 +133,14 @@ impl Segment {
         }
         Some(quad)
     }
+
+    /// Whether `ink`'s background is filled behind its glyphs.
+    const fn fills(&self, ink: &Ink) -> bool {
+        match self.setting.backdrop {
+            Backdrop::Selected => ink.selected,
+            Backdrop::Every => true,
+        }
+    }
 }
 
 impl Brush<'_> {
@@ -99,7 +150,9 @@ impl Brush<'_> {
     /// Proportional glyphs are mostly narrower than the cells, so the
     /// line does not reflow and the columns beside it stay; text that
     /// measures wider, such as capitals, runs on up to column `room` and
-    /// is cut there with `…`.
+    /// is cut there with `…`. Selected text is filled behind its glyphs;
+    /// a selection that runs on to the run's end reaches its last cell,
+    /// to meet the selection in the cells after it.
     pub(super) fn content_run(
         &mut self,
         out: &mut Layers,
@@ -107,7 +160,11 @@ impl Brush<'_> {
         columns: Range<usize>,
         room: usize,
     ) {
-        let size = self.metrics.font_size;
+        let setting = Setting {
+            size: self.metrics.font_size,
+            advance: Advance::ByWidth,
+            backdrop: Backdrop::Selected,
+        };
         let right = self.x_at(room);
         let mut x = self.x_at(columns.start);
         let mut col = columns.start;
@@ -116,23 +173,62 @@ impl Brush<'_> {
                 col += 1;
                 continue;
             }
-            let mut segment = Segment::at(row, col, columns.end);
-            let mut width = self.text.run_width(&segment.text, segment.face, size);
+            let mut segment = Segment::at(row, col, columns.end, setting);
+            let mut width = self
+                .text
+                .run_width(&segment.text, segment.face, setting.size);
             let cut = width > right - x;
             if cut {
                 (segment.text, width) =
-                    self.ellipsized(&segment.text, segment.face, size, right - x);
+                    self.ellipsized(&segment.text, segment.face, setting.size, right - x);
                 if width > right - x {
                     return;
                 }
             }
-            self.glyphs(out, &segment, x);
-            self.decorate_inks(out, &segment, (x, x + width));
+            let reach = if cut || segment.end < columns.end {
+                x + width
+            } else {
+                self.x_at(columns.end).max(x + width)
+            };
+            self.set(out, &segment, x, (x + width, reach));
             if cut {
                 return;
             }
             x += width;
             col = segment.end;
+        }
+    }
+
+    /// `segment` set from `x`, its text ending at `x1`: the backgrounds
+    /// it fills, the last running on to `reach`, its glyphs, and each
+    /// look's decorations.
+    pub(super) fn set(
+        &mut self,
+        out: &mut Layers,
+        segment: &Segment,
+        x: f32,
+        (x1, reach): (f32, f32),
+    ) {
+        self.ink_backgrounds(out, segment, x, reach);
+        self.glyphs(out, segment, x);
+        self.decorate_inks(out, segment, (x, x1));
+    }
+
+    /// The backgrounds of the inks `segment` fills, set from `x0`: each
+    /// from where its text starts to where the next one's does, the last
+    /// to `reach`.
+    fn ink_backgrounds(&mut self, out: &mut Layers, segment: &Segment, x0: f32, reach: f32) {
+        for (i, ink) in segment.inks.iter().enumerate() {
+            if !segment.fills(ink) {
+                continue;
+            }
+            let from = x0 + self.prefix_width(segment, ink.start);
+            let to = segment
+                .inks
+                .get(i + 1)
+                .map_or(reach, |next| x0 + self.prefix_width(segment, next.start))
+                .min(reach);
+            self.background(out, ink.look.bg, from.round(), to.round());
         }
     }
 
@@ -145,7 +241,7 @@ impl Brush<'_> {
         let label = Label {
             text: shown,
             face: segment.face,
-            size: self.metrics.font_size,
+            size: segment.setting.size,
             line_height: self.metrics.cell.height,
             shaping: Shaping::Advanced,
             align: Align::Left,
@@ -161,7 +257,7 @@ impl Brush<'_> {
     }
 
     /// Each ink's underline and strike, from where its text starts in
-    /// `segment`, set from `x0`, to where the next one's starts, or `x1`.
+    /// `segment`, set from `x`, to where the next one's starts, or `x1`.
     fn decorate_inks(&mut self, out: &mut Layers, segment: &Segment, (x0, x1): (f32, f32)) {
         for (i, ink) in segment.inks.iter().enumerate() {
             if ink.look.underline.is_none() && !ink.look.strike {
@@ -184,7 +280,7 @@ impl Brush<'_> {
     fn prefix_width(&mut self, segment: &Segment, at: usize) -> f32 {
         let prefix = segment.text.get(..at).unwrap_or(&segment.text);
         self.text
-            .run_width(prefix, segment.face, self.metrics.font_size)
+            .run_width(prefix, segment.face, segment.setting.size)
     }
 
     /// The longest start of `text` that is no wider than `room` with `…`
@@ -208,5 +304,11 @@ impl Brush<'_> {
             }
         }
         measure(fits)
+    }
+
+    /// How wide `segment`'s text measures.
+    pub(super) fn segment_width(&mut self, segment: &Segment) -> f32 {
+        self.text
+            .run_width(&segment.text, segment.face, segment.setting.size)
     }
 }

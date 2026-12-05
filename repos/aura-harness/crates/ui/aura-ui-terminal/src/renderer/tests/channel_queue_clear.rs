@@ -31,6 +31,7 @@ fn click_clear(app: &mut crate::App, rx: &mut Receiver<UiEvent>) {
     let at = on_target(&rows, Icon::TrashCan.fallback());
     drain(rx);
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+    mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
 }
 
 #[test]

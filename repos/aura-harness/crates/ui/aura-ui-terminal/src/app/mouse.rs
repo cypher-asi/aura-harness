@@ -6,7 +6,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 /// Rows a notch of the wheel scrolls a panel.
-const WHEEL_ROWS: usize = 3;
+pub(super) const WHEEL_ROWS: usize = 3;
 
 /// [`WHEEL_ROWS`], signed, for the lists.
 #[allow(clippy::cast_possible_wrap)]
@@ -41,6 +41,7 @@ impl App {
     pub fn clear_hover(&mut self) -> bool {
         let before = self.pointer_look();
         self.hover = None;
+        self.keep_context_card_with_hover();
         self.drop_todo_drawer_hover();
         self.drop_queue_hover();
         self.drop_plan_bar_hover();
@@ -68,6 +69,7 @@ impl App {
         let pointing = matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
         let before = self.pointer_look();
         self.mouse(mouse);
+        self.keep_context_card_with_hover();
         !pointing || before != self.pointer_look()
     }
 
@@ -101,6 +103,9 @@ impl App {
             self.modal_mouse(modal, mouse);
             return true;
         } else if self.mouse_before_panels(mouse) {
+            return true;
+        }
+        if self.context_menu.is_none() && self.context_card_mouse(mouse) {
             return true;
         }
         // An open context menu takes the click instead, as it may cover
@@ -167,7 +172,10 @@ impl App {
     /// Dragging with the left button moves a project or the flow view, or
     /// extends the selection.
     pub(super) fn drag_left(&mut self, mouse: MouseEvent) {
-        self.hover = None;
+        // What a selection is dragged over stays lit as it was pressed.
+        if self.select.selecting.is_none() {
+            self.hover = None;
+        }
         if self.drag_project(mouse.row)
             || self.drag_channel(mouse.row)
             || self.drag_flow(mouse.column, mouse.row)
@@ -292,8 +300,9 @@ impl App {
     }
 
     /// A left press opens an image or copies code in the chat panel, or
-    /// starts a selection and clicks what is under it in `panel`. The keys
-    /// stay with the input.
+    /// starts a selection and clicks what is under it in `panel`; a side
+    /// or Record panel's row or link clicks on the release instead
+    /// (`App::press_or_hold`). The keys stay with the input.
     fn press_panel(&mut self, panel: Pane, mouse: MouseEvent) {
         let (column, row) = (mouse.column, mouse.row);
         // A copy button takes the press before what it is drawn on, so a
@@ -323,7 +332,7 @@ impl App {
                     self.panel_press_at(panel, column, row);
                 }
             }
-            Pane::Side | Pane::Records => self.panel_press_at(panel, column, row),
+            Pane::Side | Pane::Records => self.press_or_hold(panel, column, row),
             Pane::Chat => self.click_chat_panel(column, row),
         }
         self.hover = self.hover_target(column, row);
@@ -378,6 +387,9 @@ impl App {
     pub(super) fn hover_target(&self, column: u16, row: u16) -> Option<HoverTarget> {
         if self.on_notice(column, row) {
             return None;
+        }
+        if self.on_context_card(column, row) {
+            return Some(HoverTarget::ContextRing);
         }
         // A copy button lights itself, not the heading or row under it.
         if let Some(key) = self.copy_button_at(column, row).map(|spot| spot.key) {

@@ -2,14 +2,16 @@
 //! is painted, in the proportional face inside a content-face run, on
 //! the grid's columns elsewhere.
 
+use super::selected::run_background;
 use super::{room_after, Brush, Row};
 use crate::text::Family;
 use std::ops::Range;
 
 impl Brush<'_> {
     /// The left edge of a caret before column `col` of `row`, whose
-    /// content-face columns are `content`. Inside a run of one background
-    /// (one [`Self::content_run`] sets in the proportional face), it is
+    /// content-face columns are `content`. Inside a run on one background
+    /// apart from a selection (one [`Self::content_run`] sets in the
+    /// proportional face), it is
     /// the run's left edge and the width of its text before `col`, shaped
     /// per face as the run is and cut where the run is; anywhere else,
     /// the column's left edge.
@@ -23,7 +25,7 @@ impl Brush<'_> {
         let run = content
             .iter()
             .find(|run| run.start <= col && col <= run.end && run.end <= len)
-            .filter(|run| one_background(row, run));
+            .filter(|run| run_background(row, run).is_some());
         let Some(run) = run else {
             return self.x_at(col);
         };
@@ -55,16 +57,4 @@ impl Brush<'_> {
         }
         width
     }
-}
-
-/// Whether the cells of `run` share one background, so the run is set in
-/// the proportional face rather than left on the grid.
-fn one_background(row: &Row<'_>, run: &Range<usize>) -> bool {
-    let Some(first) = row.looks.get(run.start) else {
-        return false;
-    };
-    let end = run.end.min(row.looks.len());
-    row.looks[run.start..end]
-        .iter()
-        .all(|look| look.bg == first.bg)
 }
