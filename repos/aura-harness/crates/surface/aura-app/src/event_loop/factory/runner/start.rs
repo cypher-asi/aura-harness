@@ -14,6 +14,27 @@ use std::time::Instant;
 use tracing::{debug, info, warn};
 
 impl RunnerHook {
+    /// Give the runner up now, for the repo at `top`, its new target
+    /// `target`: its clone's setting, which its queue follows on its next
+    /// turn. Best effort: a runner not up yet gets it with its clone at
+    /// its next start; a failure is logged.
+    pub(in crate::event_loop::factory) async fn push_target(
+        &self,
+        top: &std::path::Path,
+        target: &str,
+    ) {
+        let machine = lock(&self.status).machine();
+        let (Some(cloud), Some(machine)) = (cloud(), machine) else {
+            return;
+        };
+        let Some(repo) = repo_at(top).await else {
+            return;
+        };
+        if let Err(error) = cloud.set_runner_target(&machine, &repo, target).await {
+            warn!(%machine, %target, %error, "Could not give the merge queue runner its new target branch");
+        }
+    }
+
     /// Start the runner on the cloud hub, `tried` now. Without the hub
     /// nothing is tried yet: attaching it wakes the poll
     /// ([`super::attach_cloud`]). One long in coming since the queue
@@ -58,7 +79,7 @@ impl RunnerHook {
         let recycled = cloud
             .recycle_queue_runner(
                 &machine,
-                (&repo, &job.target),
+                (&repo, &job.target.target()),
                 &self.config,
                 &BootReporter::none(),
             )
@@ -83,7 +104,7 @@ impl RunnerHook {
         };
         let boot = BootReporter::none();
         match cloud
-            .start_queue_runner(&repo, &job.target, &self.config, &boot)
+            .start_queue_runner(&repo, &job.target.target(), &self.config, &boot)
             .await
         {
             Ok(started) => self.link_to(cloud, started, job).await,
@@ -167,7 +188,12 @@ async fn build_of(started: &StartedRunner) -> status::RunnerBuild {
 
 /// `job`'s repo on GitHub, when it is on GitHub.
 async fn repo_of(job: &PollJob) -> Option<RepoRef> {
-    let slug = aura_exec_merge_queue::forge::origin_slug(&job.top).await?;
+    repo_at(&job.top).await
+}
+
+/// The repo at `top` on GitHub, when it is on GitHub.
+async fn repo_at(top: &std::path::Path) -> Option<RepoRef> {
+    let slug = aura_exec_merge_queue::forge::origin_slug(top).await?;
     Some(RepoRef {
         owner: slug.owner,
         name: slug.name,

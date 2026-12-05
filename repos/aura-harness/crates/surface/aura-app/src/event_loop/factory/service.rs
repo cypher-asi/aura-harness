@@ -23,6 +23,7 @@ mod feed;
 mod journal;
 mod open;
 mod reports;
+pub(crate) mod retarget;
 mod stop;
 mod watch;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act};
@@ -59,7 +60,8 @@ use tracing::{info, warn};
 /// One repo's queue and what it merges into.
 struct RepoQueue {
     queue: MergeQueue,
-    target: String,
+    /// What it merges into, followed as the repo's target changes
+    follower: Arc<aura_exec_merge_queue::TargetFollower>,
     /// Its cloud runner, unless `AURA_QUEUE_RUNNER` is off, the repo
     /// isn't on GitHub or no boxd key is set
     runner: Option<Arc<super::runner::RunnerHook>>,
@@ -68,6 +70,11 @@ struct RepoQueue {
 }
 
 impl RepoQueue {
+    /// The branch it merges into now.
+    fn target(&self) -> String {
+        self.follower.target()
+    }
+
     /// The repo it lands in, as its channels and coordinators are found.
     fn key(&self) -> RepoKey<'_> {
         RepoKey {
@@ -263,7 +270,7 @@ impl QueueService {
                 self.retire(agent, &branch);
                 self.scan_overlaps(&repo_queue, enqueued.id());
             }
-            Ok::<_, String>(queued_note(&branch, &repo_queue.target, &enqueued))
+            Ok::<_, String>(queued_note(&branch, &repo_queue.target(), &enqueued))
         };
         let note = queued.await.unwrap_or_else(|why| {
             warn!(%agent, %why, "Could not queue a push");
@@ -297,7 +304,7 @@ impl QueueService {
     /// overlaps, off this task ([`super::overlap`]).
     fn scan_overlaps(&self, repo_queue: &RepoQueue, id: &aura_exec_merge_queue::EntryId) {
         let (hub, queue) = (Arc::clone(&self.hub), repo_queue.queue.clone());
-        let (target, id) = (repo_queue.target.clone(), id.clone());
+        let (target, id) = (repo_queue.target(), id.clone());
         tokio::spawn(async move {
             super::overlap::scan(&hub, &queue, &target, &id).await;
             super::conflicts::probe_entry(&hub, &queue, &target, &id).await;
@@ -348,7 +355,7 @@ impl QueueService {
             hub: Arc::clone(&self.hub),
             queue: repo_queue.queue.clone(),
             forge,
-            target: repo_queue.target.clone(),
+            target: Arc::clone(&repo_queue.follower),
             runner: repo_queue.runner.clone(),
         };
         tokio::spawn(super::scan::run(job, self.quit.child_token()));
@@ -363,7 +370,7 @@ impl QueueService {
         let job = super::runner::PollJob {
             agents: Arc::clone(&self.hub),
             queue: repo_queue.queue.clone(),
-            target: repo_queue.target.clone(),
+            target: Arc::clone(&repo_queue.follower),
             top: repo_queue.queue.repo().top.clone(),
             quit: self.quit.child_token(),
         };
@@ -410,11 +417,11 @@ impl QueueService {
                         .workflows
                         .live
                         .send_event(crate::event_loop::workflows::AppEvent::merge(&entry));
-                    self.send_back(&entry, &repo_queue.target);
+                    self.send_back(&entry, &repo_queue.target());
                     if entry.status == MergeStatus::Merged {
                         // The target moved: re-probe what is queued.
                         let (hub, queue) = (Arc::clone(&self.hub), repo_queue.queue.clone());
-                        super::conflicts::spawn_probe(hub, queue, repo_queue.target.clone());
+                        super::conflicts::spawn_probe(hub, queue, repo_queue.target());
                     }
                 }
                 Ok(QueueEvent::Held { entry, hold }) => {
@@ -438,7 +445,7 @@ impl QueueService {
     async fn publish(&self, repo_queue: &RepoQueue) {
         let queue = &repo_queue.queue;
         let channels = channels_on(&self.hub, repo_queue.key()).await;
-        let mut views = pages::views(queue, &repo_queue.target, channels, &self.windows).await;
+        let mut views = pages::views(queue, &repo_queue.target(), channels, &self.windows).await;
         let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
         let heard = repo_queue
             .runner

@@ -1035,6 +1035,10 @@ as such.
 The lease lasts 10 minutes and is renewed every minute
 (`LeaseTimes::default`).
 
+The branch the runner lands on is the project's target branch, which
+the hub writes into the runner's clone and the runner's queue follows
+when it changes ([target-branch.md](target-branch.md)).
+
 ```toml
 # .aura/merge-queue.toml (the repo's, committed on the target)
 batch = 4                # this repo's; the default 1 is one at a time; up to 8 tested together

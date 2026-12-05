@@ -253,6 +253,8 @@ pub(crate) enum MenuItem {
     /// Opens the submenu of permanent agents to put on the canvas
     AddNode,
     Info,
+    /// Asks for the project's target branch on the input line
+    TargetBranch,
     Fold,
     Open,
     Archive,

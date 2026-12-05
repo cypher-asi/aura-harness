@@ -423,6 +423,7 @@ mod lease;
 mod page;
 #[cfg(test)]
 mod recovery_tests;
+mod retarget;
 mod runs;
 mod single;
 mod stop;

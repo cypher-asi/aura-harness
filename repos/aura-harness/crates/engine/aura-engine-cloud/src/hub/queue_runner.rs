@@ -49,6 +49,7 @@ use crate::queue_runner::boot::{install_unit_script, NODE_UNIT, NO_SYSTEMD};
 use crate::queue_runner::{choose_size, ensure_runner, runner_spec, Provisioned, RunnerPlan};
 
 mod build;
+mod target;
 
 pub use build::other_build;
 use build::RunnerClaim;
@@ -132,7 +133,7 @@ impl CloudHub {
         );
         let claim = self.claim_runner(&machine, git, quiet, boot).await?;
         let spec = runner_spec(&machine.name, &repo.full_name());
-        self.clone_on(&machine.name, &repo.https_url(), &spec)
+        self.clone_on(&machine.name, (&repo.https_url(), target), &spec)
             .await?;
         let client = NodeClient::new(machine.name.clone(), machine.url(), claim.token);
         client
@@ -312,8 +313,13 @@ impl CloudHub {
 
     /// Clone the repository at `url` where `spec` keeps it, or fetch it
     /// when it is there already.
-    async fn clone_on(&self, machine: &str, url: &str, spec: &RunnerSpec) -> CloudResult<()> {
-        let command = clone_script(url, &spec.repo.display().to_string());
+    async fn clone_on(
+        &self,
+        machine: &str,
+        (url, target): (&str, &str),
+        spec: &RunnerSpec,
+    ) -> CloudResult<()> {
+        let command = clone_script(url, &spec.repo.display().to_string(), target)?;
         let out = self
             .fleet
             .provider()
@@ -411,12 +417,19 @@ docker info >/dev/null";
 
 /// The command that puts a clone of `url` at `dir`: a fetch when it is
 /// there already (the runner's disk outlives restarts), else a clone.
-#[must_use]
-pub fn clone_script(url: &str, dir: &str) -> String {
-    format!(
+/// The clone keeps `target`, the hub's, as its target setting
+/// ([`crate::workspace::set_target`]), which the runner's queue follows.
+///
+/// # Errors
+///
+/// When `target` is not a safe branch name.
+pub fn clone_script(url: &str, dir: &str, target: &str) -> CloudResult<String> {
+    let target = crate::workspace::set_target(target)?;
+    Ok(format!(
         "set -e; if [ -d '{dir}/.git' ]; then git -C '{dir}' fetch --prune origin; \
-         else mkdir -p \"$(dirname '{dir}')\"; git clone '{url}' '{dir}'; fi"
-    )
+         else mkdir -p \"$(dirname '{dir}')\"; git clone '{url}' '{dir}'; fi; \
+         cd '{dir}'; {target}"
+    ))
 }
 
 #[cfg(test)]
@@ -448,6 +461,11 @@ mod tests {
         let script = clone_script(
             "https://github.com/o/r.git",
             "/home/boxd/aura-queue/ab/repo",
+            "master",
+        )
+        .unwrap();
+        assert!(
+            script.ends_with("cd '/home/boxd/aura-queue/ab/repo'; git config aura.target 'master'")
         );
         assert!(script.contains("if [ -d '/home/boxd/aura-queue/ab/repo/.git' ]"));
         assert!(script.contains("fetch --prune origin"));

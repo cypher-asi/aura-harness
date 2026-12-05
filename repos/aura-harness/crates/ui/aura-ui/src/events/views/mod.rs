@@ -18,6 +18,7 @@ pub(super) mod plans;
 pub(super) mod policies;
 pub(super) mod processes;
 pub(super) mod programmed;
+pub(super) mod project_target;
 pub(super) mod records;
 pub(super) mod trace;
 pub(super) mod usage;

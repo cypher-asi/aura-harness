@@ -85,7 +85,7 @@ impl QueueService {
         };
         let origins: Vec<_> = hold.suspects.iter().map(|s| merged_by(&s.sha)).collect();
         let named = named_suspects(hold, &origins);
-        let target = &repo_queue.target;
+        let target = &repo_queue.target();
         let shown = format!("Merge queue: {target} is broken; {}", hold.reason);
         let topic = format!("broken-target:{common}:{target}");
         warn!(%target, %tip, "The merge queue found the target broken");

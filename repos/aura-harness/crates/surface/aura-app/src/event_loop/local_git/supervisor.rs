@@ -69,6 +69,9 @@ pub(crate) async fn resolve(
         match wanted.groups.get_mut(&paths.common) {
             Some(group) => group.channels.push(entry),
             None => {
+                // A repo without `origin/HEAD` learns origin's default
+                // branch first, so a `master` repo follows `master`.
+                aura_exec_merge_queue::learn_remote_default(&paths.top).await;
                 let target = aura_exec_merge_queue::resolve_target(&paths.top).await;
                 let repo = Repo {
                     top: paths.top.clone(),
