@@ -10,6 +10,7 @@ use winit::dpi::PhysicalPosition;
 use winit::keyboard::{ModifiersState, NamedKey};
 use winit::window::CursorIcon;
 
+mod archived_holds_still;
 mod attach_button;
 mod bench_rows;
 mod canvas;
@@ -38,6 +39,7 @@ mod native_input;
 mod native_notice;
 mod native_plan;
 mod native_sent;
+mod native_sent_scroll;
 mod native_tokens;
 mod notice_folds;
 mod queue_details;

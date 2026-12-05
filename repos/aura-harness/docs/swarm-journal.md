@@ -39,10 +39,18 @@ Every record has `at` (RFC 3339 UTC, to the millisecond) and `event`. Agents are
 | `queue_runner_start_failed` | A runner didn't start | as `queue_runner`, `why` |
 | `stall` | The app stopped moving for a minute or more | `what`: `event_loop` (stuck on one event, `kind` says which), `event_loop_idle` (handled nothing for 3 minutes, though its sweep comes every minute) or `runtime` (tokio's workers ran nothing); `stuck_s`, `still` (written again, every 5 minutes while it lasts), `stderr_dropped`, `threads` (each group of threads: `comm` its name, `state` the kernel's letter, `wchan` what it waits in, `n` how many) |
 | `stall_end` | It moved again | `what`, `kind`, `lasted_s` |
-| `stall_restart` | A stall lasted 5 minutes in an app its supervisor started, so the watchdog ended the app to be started again | `what`, `kind`, `stuck_s`, `exit` (75), `threads` |
+| `stall_restart` | A stall lasted 4.5 minutes in an app its supervisor started, so the watchdog ended the app to be started again (30 s before the supervisor's own 5-minute limit) | `what`, `kind`, `stuck_s`, `exit` (75), `threads` |
+| `quit_overdue` | The app's quit (or Restart) went on for 30 s, so its watchdog killed it; supervised or not, a quit never holds the database lock for long | `quit_s`, `threads` |
 | `queue_runner_heal` | A queue's runner landed nothing for 5 minutes while merges waited, so the app acted | as `queue_runner`; `step` (`starting the runner again`, then 10 minutes later `handing the queue back to this computer`), `stuck_s`. A hand-back shows as `stopped: the hub lands`, and the runner is tried again an hour later once this computer lands nothing |
-| `app_restart` | The desktop app crashed or froze, and its supervisor started it again | `code` or `signal` (how it ended: 75 is the watchdog's), `ran_s`, `pause_s` (the wait before starting it: 2 s, doubling to 32 s), `crashes_10m`, `supervisor_pid` |
+| `app_restart` | The desktop app crashed, froze or restarted, and its supervisor started it again | `code` or `signal` (how it ended: 75 is the watchdog's), `phase` (its last beat's: `running`, `froze`, `restarting`, ...), `killed` (the supervisor's record, when it ended the app), `how`, `ran_s`, `pause_s` (the wait before starting it: 2 s, doubling to 32 s), `crashes_10m`, `supervisor_pid` |
 | `app_gave_up` | The supervisor didn't start the app again | as `app_restart`; `why`: `it crashed too often` (5 times in 10 minutes), `it ended as it started` (within 20 s of starting), `it could not be started again` |
+| `app_unresponsive` | The app's beat said it was stuck, or stopped changing, for 5 minutes, so its supervisor killed it (and starts it again) | `pid`, `phase`, `stuck_s`, `phase_s`, `silent_s` (since its beat last changed), `asked`, `state` (the kernel's letter for the process), `threads`, `supervisor_pid` |
+| `app_quit_overdue` | A quit (or, `restart: true`, a Restart) went on for 40 s, or a stop the supervisor passed on was not acted on for 40 s, so the supervisor killed the app; a quit is not started again, a Restart is | as `app_unresponsive`, and `restart` |
+| `app_exit_hung` | The watchdog ended a frozen app and the exit hung for 30 s, so the supervisor killed it (and starts it again) | as `app_unresponsive` |
+| `app_unkillable` | The app was still there 10 s after its SIGKILL: a thread in uninterruptible kernel sleep (`state` `D`) holds it, and only the kernel can let it go | `pid`, `waited_s`, `state`, `threads` |
+| `app_taken_over` | A new launch killed an app whose supervisor had died and which was past its deadline or frozen | `pid`, `phase`, `why`, `run_dir`, `state`, `threads` |
+| `relaunch_waited` | A new launch waited for the app before it to end before starting its own (at most 50 s) | `waited_s`, `still_ending` (apps still ending when it stopped waiting) |
+| `supervisor_start`, `supervisor_end` | A supervisor started its app; it ended with it | `child_pid`; `why` (`the app quit`, `it was asked to stop`) and as `app_restart` |
 | `heartbeat` | Every minute | below |
 
 ### The heartbeat
@@ -63,7 +71,7 @@ Churn rather than progress: count `turn_start` by `cause` and agent against `que
 
 Slow tasks: `turn_end.ran_s` per agent and `queue_finished.waited_s` and `ran_s`. A turn that ends `held` over and over is a retry loop: its `why` says on what.
 
-A freeze: a `stall` record names what was stuck and what every thread waited on in the kernel. `wchan` `n_tty_write` or `pipe_write` on the `aura` or `tokio-runtime-worker` threads means a write to the terminal blocked, and a growing `stderr_dropped` says the terminal stopped reading. `futex_wait_queue` everywhere is a lock. A gap in the heartbeats without a `stall` means the whole process stopped (suspended, `SIGSTOP`, the machine asleep). `app_start` with no `stall_end` before it is a restart: an `app_restart` just before it says the supervisor started it again after a crash (or a `stall_restart`), and none means someone started it by hand.
+A freeze: a `stall` record names what was stuck and what every thread waited on in the kernel. `wchan` `n_tty_write` or `pipe_write` on the `aura` or `tokio-runtime-worker` threads means a write to the terminal blocked, and a growing `stderr_dropped` says the terminal stopped reading. `futex_wait_queue` everywhere is a lock. A gap in the heartbeats without a `stall` means the whole process stopped (suspended, `SIGSTOP`, the machine asleep). `app_start` with no `stall_end` before it is a restart: an `app_restart` just before it says the supervisor started it again after a crash (or a `stall_restart`), and none means someone started it by hand. The supervisor's records are also in `logs/supervisor.jsonl` (and `.1`, `.2`), which keeps them however fast the swarm journal rolls over; `docs/app-supervisor.md` says what each means.
 
 With `jq`, oldest first:
 
