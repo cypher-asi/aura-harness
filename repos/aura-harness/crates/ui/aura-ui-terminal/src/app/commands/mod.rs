@@ -149,7 +149,7 @@ impl App {
     fn account_ui_command(&mut self, cmd: UiCommand) {
         match cmd {
             UiCommand::SetApiStatus { active, .. } => {
-                self.account.api_active = active;
+                self.account.api_active = Some(active);
             }
             UiCommand::SetDbSync(line) => self.account.db_sync = line,
             UiCommand::PowerProgress(progress) => self.power_progress(progress),

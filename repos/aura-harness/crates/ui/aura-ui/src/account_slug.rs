@@ -1,7 +1,7 @@
-//! The two-letter slug that stands for an account in the top-right of
-//! the header: `CM` for a Claude Max plan, `OR` for OpenRouter. The one
-//! place that maps an account's label to its slug, so the terminal and
-//! the desktop show the same letters.
+//! The two-letter slug that stands for an account in the status line
+//! under the chat input: `CM` for a Claude Max plan, `OR` for
+//! OpenRouter. The one place that maps an account's label to its slug,
+//! so the terminal and the desktop show the same letters.
 //!
 //! The UI knows an account by the label it is given: a plan's display
 //! name (`Claude Max 20x`, `Claude ×2`, `ChatGPT Pro`, `OpenRouter`),

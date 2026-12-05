@@ -180,13 +180,16 @@ fn test_agent_space_shows_permanent_agents_to_add() {
 }
 
 #[test]
-fn test_header_shows_model_thinking_and_local_slug_and_model_stays_in_the_footer() {
+fn test_footer_shows_model_thinking_and_local_slug_and_the_header_holds_none() {
     let rows = render_with_user(None, 120);
-    let header = rows[0].trim_end();
-    assert!(header.ends_with("● qwen3:4b · auto · LO ☰"), "{header:?}");
-    assert!(!header.contains("local"), "{header:?}");
+    let header = rows[0].trim();
+    assert!(header.starts_with("AURA CLI"), "{header:?}");
+    assert!(header.ends_with('☰'), "{header:?}");
+    for gone in ["qwen3:4b", "auto", "LO", "●"] {
+        assert!(!header.contains(gone), "{gone} in {header:?}");
+    }
     let footer = &rows[rows.len() - 1];
-    assert!(footer.contains("qwen3:4b"), "{footer:?}");
+    assert!(footer.contains("qwen3:4b · auto · LO"), "{footer:?}");
 
     let n = rows.len();
     let (_, chat_left, chat_right) = chat_panel(&rows);
