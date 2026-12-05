@@ -63,11 +63,12 @@ fn a_click_acts_on_the_entry_drawn_there_even_if_the_queue_changed() {
 }
 
 #[test]
-fn dragging_the_second_row_onto_the_first_moves_it_to_the_front() {
+fn dragging_the_second_row_by_its_handle_onto_the_first_moves_it_to_the_front() {
     let (mut app, mut rx) = app_with_queue(three());
     let from = row_area(&app, 2).row;
     let onto = row_area(&app, 1).row;
-    let grab = (from.x + 4, from.y);
+    // The handle: the entry's icon column.
+    let grab = (from.x + 2, from.y);
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), grab);
     mouse(
         &mut app,
@@ -125,7 +126,7 @@ fn a_lost_release_does_not_turn_a_later_click_into_a_move() {
     mouse(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
-        (second.x + 4, second.y),
+        (second.x + 2, second.y),
     );
     // The release happened outside the terminal; the next press is in
     // the input, then the pointer drags over the first row.
@@ -166,7 +167,7 @@ fn a_press_ends_on_a_plain_move_a_dropped_entry_or_an_agent_switch() {
         mouse(
             app,
             MouseEventKind::Down(MouseButton::Left),
-            (second.x + 4, second.y),
+            (second.x + 2, second.y),
         );
     };
 

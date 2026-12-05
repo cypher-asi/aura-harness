@@ -117,21 +117,7 @@ fn field_cells(
 /// Paint `laid` into the `body` cells of `buf`, over what the frame drew
 /// there.
 fn paint_body(buf: &mut Buffer, body: Area, laid: &zui::Frame, theme: &Theme) {
-    let mut cut = Buffer::empty(body);
-    copy_cells(buf, &mut cut, body);
-    cells::paint(&laid.list, &mut cut, &TermColors::of(theme));
-    copy_cells(&cut, buf, body);
-}
-
-/// Copy the cells of `area` from `from` to `to`.
-fn copy_cells(from: &Buffer, to: &mut Buffer, area: Area) {
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            if let (Some(cell), Some(into)) = (from.cell((x, y)), to.cell_mut((x, y))) {
-                *into = cell.clone();
-            }
-        }
-    }
+    cells::paint_in(&laid.list, buf, body, &TermColors::of(theme));
 }
 
 /// A zui length as whole cells.

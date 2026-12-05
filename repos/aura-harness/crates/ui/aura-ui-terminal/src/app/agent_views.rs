@@ -240,11 +240,14 @@ impl App {
     }
 
     /// Whether the chat on screen changes from frame to frame: it loads, or
-    /// on CHAT it fades in, a machine boots or another thread colors code.
+    /// on CHAT it fades in, a machine boots or another thread colors code;
+    /// or a clicked file link waits for the list of files, so it opens as
+    /// soon as the list is made.
     #[must_use]
     pub fn chat_animating(&self) -> bool {
         // A chat waiting for its history spins on the terminal tab too.
         self.chat_loading()
+            || self.finding_file()
             || self.chat_tab() == ChatTab::Chat
                 && (self.chat_fading().is_some()
                     || self.chat_jumping()

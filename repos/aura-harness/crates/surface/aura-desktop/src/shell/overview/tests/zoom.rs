@@ -87,7 +87,7 @@ fn opening_scales_the_desktop_from_the_whole_area_into_its_slot() {
         "{widths:?}"
     );
     assert!(widths[0] < to.width);
-    assert_eq!(stage.shell.overview.phase, super::super::Phase::Open);
+    assert!(stage.shell.overview.is_at_rest_open(stage.now));
     assert_eq!(zooms(&stage), [None, None], "at rest nothing is scaled");
 }
 
@@ -159,7 +159,7 @@ fn turning_round_midway_goes_back_from_where_it_got_to() {
     stage.frames_for(Duration::from_millis(16));
     assert!(openness(&stage) > closed_some);
     stage.frames_for(Duration::from_millis(300));
-    assert_eq!(stage.shell.overview.phase, super::super::Phase::Open);
+    assert!(stage.shell.overview.is_at_rest_open(stage.now));
 }
 
 #[test]

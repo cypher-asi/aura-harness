@@ -7,6 +7,18 @@ use super::value::{FromToken, Value};
 use crate::geom::{Color, Edges};
 use crate::motion::MotionSpec;
 
+/// Where a line of text sits across its box, as CSS's `text-align`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextAlign {
+    /// From the box's left edge
+    #[default]
+    Start,
+    /// On the box's middle
+    Center,
+    /// Up to the box's right edge
+    End,
+}
+
 /// A resolved border.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Border {
@@ -28,6 +40,8 @@ pub struct ComputedStyle {
     pub height: Option<f32>,
     /// Inherited from the parent unless a rule sets it
     pub type_style: TextStyle,
+    /// Inherited from the parent unless a rule sets it
+    pub text_align: TextAlign,
     pub opacity: f32,
     pub shadow: Option<Shadow>,
     pub transition: Option<MotionSpec>,
@@ -45,6 +59,7 @@ impl Default for ComputedStyle {
             width: None,
             height: None,
             type_style: TextStyle::default(),
+            text_align: TextAlign::Start,
             opacity: 1.0,
             shadow: None,
             transition: None,
@@ -53,13 +68,14 @@ impl Default for ComputedStyle {
 }
 
 impl ComputedStyle {
-    /// What a child starts from: the inherited properties (text colour
-    /// and style) of `self`, the rest at their defaults.
+    /// What a child starts from: the inherited properties (text colour,
+    /// style and alignment) of `self`, the rest at their defaults.
     #[must_use]
     pub fn inherited(&self) -> Self {
         Self {
             text: self.text,
             type_style: self.type_style,
+            text_align: self.text_align,
             ..Self::default()
         }
     }
@@ -91,6 +107,7 @@ impl ComputedStyle {
         out.width = r(declarations.width);
         out.height = r(declarations.height);
         out.type_style = resolve(declarations.type_style, tokens).unwrap_or(out.type_style);
+        out.text_align = declarations.text_align.unwrap_or(out.text_align);
         out.opacity = declarations.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
         out.shadow = resolve(declarations.shadow, tokens);
         out.transition = declarations.transition.map(|t| MotionSpec {

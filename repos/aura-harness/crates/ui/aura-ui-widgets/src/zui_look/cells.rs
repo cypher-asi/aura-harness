@@ -17,6 +17,8 @@ use zui::{Point, Rect};
 /// Where painting is: what shows, the clip and the offset.
 #[derive(Debug, Clone, Copy)]
 struct Context {
+    /// Where the list's origin and its room are on the buffer
+    area: Area,
     clip: Rect,
     offset: Point,
     hidden: bool,
@@ -25,8 +27,15 @@ struct Context {
 /// Draw `list` into `buf`, its origin at the buffer area's top-left,
 /// with `colors`' terminal colours.
 pub fn paint(list: &DisplayList, buf: &mut Buffer, colors: &TermColors) {
-    let area = buf.area;
+    paint_in(list, buf, buf.area, colors);
+}
+
+/// Draw `list` into the cells of `area` of `buf`, its origin at the
+/// area's top-left and cut to it: a body inside a frame drawn otherwise.
+pub fn paint_in(list: &DisplayList, buf: &mut Buffer, area: Area, colors: &TermColors) {
+    let area = area.intersection(buf.area);
     let mut cx = Context {
+        area,
         clip: rect_of(area),
         offset: Point::default(),
         hidden: false,
@@ -53,7 +62,7 @@ pub fn paint(list: &DisplayList, buf: &mut Buffer, colors: &TermColors) {
 
 /// Draw one box, text or icon.
 fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
-    let area = buf.area;
+    let area = cx.area;
     match item {
         Item::Rect {
             rect,
@@ -66,11 +75,15 @@ fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
             buf.set_style(area_of(cut), Style::default().bg(colors.term(*fill)));
         }
         Item::Text {
-            rect, text, color, ..
+            rect,
+            text,
+            color,
+            align,
+            ..
         } => write(
             buf,
             cx,
-            (*rect, text),
+            (aligned(*rect, text, *align), text),
             Style::default().fg(colors.term(*color)),
         ),
         Item::Icon { rect, name, color } => {
@@ -86,10 +99,27 @@ fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
     }
 }
 
+/// Where `text` starts in `rect` when it sits there by `align`: whole
+/// cells in from the left, never left of it.
+#[allow(clippy::cast_precision_loss)]
+fn aligned(rect: Rect, text: &str, align: zui::style::TextAlign) -> Rect {
+    let spare = (rect.w - unicode_width::UnicodeWidthStr::width(text) as f32).max(0.0);
+    let shift = match align {
+        zui::style::TextAlign::Start => 0.0,
+        zui::style::TextAlign::Center => (spare / 2.0).floor(),
+        zui::style::TextAlign::End => spare,
+    };
+    Rect {
+        x: rect.x + shift,
+        w: rect.w - shift,
+        ..rect
+    }
+}
+
 /// Write `text` from the left of `rect`, on its middle row, inside the
 /// clip.
 fn write(buf: &mut Buffer, cx: Context, (rect, text): (Rect, &str), style: Style) {
-    let at = to_area(rect, cx.offset, buf.area);
+    let at = to_area(rect, cx.offset, cx.area);
     let row = (at.y + (at.h - 1.0).max(0.0) / 2.0).floor();
     if row < cx.clip.y || row >= cx.clip.bottom() {
         return;

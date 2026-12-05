@@ -194,12 +194,16 @@ Layout works in abstract units, so one engine serves pixels (desktop) and
 cells (terminal). It is a small flex model: `Row`, `Column` and `Stack`;
 `Hug` or `Fill(weight)` sizes, with width and height from style when a
 rule sets them; padding and gap from style; main-axis `Justify` and
-cross-axis `Align`; `reveal` scales a node's height and clips it. Text is
-measured through `TextMeasure`, which the backend provides;
-`MonoMeasure` measures a monospace grid and is what the tests use.
+cross-axis `Align`; `reveal` scales a node's height and clips it. A node
+its logic placed (`Node::place`) goes at that rectangle from its parent's
+corner, out of the flow and taking no room in it, as CSS's absolute
+position. Text is measured through `TextMeasure`, which the backend
+provides; `MonoMeasure` measures a monospace grid and is what the tests
+use.
 
 `paint` walks the laid-out tree into a `DisplayList` of: rectangles (fill,
-border, radius, shadow), text runs (style and colour), icons by name,
+border, radius, shadow), text runs (style, alignment across the box
+from the inherited `text_align` property, and colour), icons by name,
 images by id, clip and layer (opacity, offset, scale) pushes and pops,
 and hit regions (key and cursor). `DisplayList::hit(point)` finds the
 topmost region. A backend draws the list: the desktop turns it into its
@@ -235,8 +239,8 @@ its motion moves onto zui's, and the old drawing code is deleted. Each
 batch rebases onto main first and keeps the other members' changes;
 batches 9 and 10 go last because most members are working there.
 
-Status: batches 0 (q1166) and 1 (q1177) have landed. Batch 2 puts the
-bridge in place:
+Status: batches 0 (q1166), 1 (q1177) and 2 (q1182) have landed. Batch 2
+puts the bridge in place:
 
 - `aura_ui::design::FOLD_MOTION` is the fold as a zui `MotionSpec`;
   `fold_progress` and `FoldMotion::reversed` run on zui's `Easing`
@@ -252,6 +256,37 @@ bridge in place:
   measured with the window's fonts, and the painter that turns a display
   list into the window's quads (boxes, borders, text, icons, clips,
   layers).
+
+Batch 3 (window chrome) moves the title bar, the lightbox and the
+desktop overview onto zui:
+
+- The title bar (`tab_bar`), the lightbox (`viewer/lightbox`) and the
+  overview (`shell/overview`) are zui components of the app: their
+  module root is the logic, `view.rs` returns the node tree and
+  `style.rs` holds their tokens (from the palette and font) and rules,
+  which `zui_paint::theme` lays over the kit's. Each paints through
+  `zui_paint::draw`; `tab_bar/quads.rs` and the hand-written drawing of
+  the overview and the lightbox are gone.
+- The lightbox's opening and closing is a `Presence`, the overview's a
+  `Presence` and its outline's glide a `Transition<f32>`, all on
+  `FOLD_MOTION`.
+- The desktop's painter writes into `scene::Layers` (text over,
+  everything else under), resolves images through `zui_paint::Images`
+  (the lightbox's picture, the overview's thumbnails) and draws the
+  window's own glyphs by name (`zui_paint::glyphs`: minimize, maximize,
+  the overview grid). The cell painter places text by its alignment.
+- Pixel goldens (`aura-desktop/src/golden/`), recorded on the code
+  before, pin the bar (idle, every box under the pointer, tabs at work,
+  the overview open, crowded, a cut title, at 14 and 21 px), the
+  lightbox (half open, open, loading, holding, failed) and the overview
+  (at rest, the pointer on `+` and on a desktop, mid-glide, the zoom);
+  they pass on the code after. Each later batch records its own first.
+- `aura-desktop/tests/it/zui_only` fails when a UI file paints quads or
+  cells outside zui and isn't on its allowlist, or is listed and no
+  longer paints. The allowlist tags each file with the batch that
+  moves it; the backend (the painters, the scene, the rasterizer, the
+  GPU, the text system, the shape primitives and the image sources) is
+  exempt by name, each with its reason.
 
 Batch 8 has begun with the dialogs that make or change something:
 zui-kit's `modal` is the one form dialog (title, field rows, error lines,
@@ -286,3 +321,24 @@ These were open; each is the conventional choice, and can be changed.
   share each component's logic and look.
 - **Keys are strings.** Easy to read in tests and logs; a frame's
   hundreds of keys cost little next to text shaping.
+- **A node can be placed** (`Node::place`). The window's pieces sit on
+  whole pixels their logic works out (box edges rounded one by one, a
+  title centred on the bar but kept in its room, a fitted image, a
+  scrolled row of slots), which flex can't reproduce to the pixel. A
+  placed rectangle is a dynamic value, as an offset is, so a node still
+  carries no design size; flex stays wherever it gives the same pixels.
+- **Text alignment is a style property** (`text_align`, inherited), not
+  part of a type token, as CSS's `text-align` is apart from `font`.
+- **An app's components keep their modules.** The title bar stays
+  `tab_bar`, the lightbox `viewer/lightbox`, the overview
+  `shell/overview`, each with its logic in its root and `view.rs` and
+  `style.rs` beside it, rather than moving to `components/<name>/`; the
+  shell, router and pointer code that use them don't change.
+- **The window's components hit-test with their layout logic.** The
+  view puts a keyed hit region on everything a click picks, and a test
+  keeps the frame's hits equal to the layout's (`Layout::hit`,
+  `Row::hit`), but the pointer asks the layout: it answers between
+  frames, before anything is painted.
+- **A lightbox closed while it opens turns round** from where it got
+  to, as every zui `Presence` does, instead of jumping to open and
+  fading from there. It is the one change of look batch 3 makes.

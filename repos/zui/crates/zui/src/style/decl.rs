@@ -2,6 +2,7 @@
 //! [`Value`]. A rule sets any subset; the cascade lays them over each
 //! other ([`Declarations::merge`]).
 
+use super::computed::TextAlign;
 use super::token::{Shadow, TextStyle, Token, TokenKind};
 use super::value::Value;
 use crate::geom::Color;
@@ -35,6 +36,7 @@ pub struct Declarations {
     pub width: Option<Value<f32>>,
     pub height: Option<Value<f32>>,
     pub type_style: Option<Value<TextStyle>>,
+    pub text_align: Option<TextAlign>,
     pub opacity: Option<f32>,
     pub shadow: Option<Value<Shadow>>,
     pub transition: Option<TransitionValue>,
@@ -133,6 +135,13 @@ impl Declarations {
         self
     }
 
+    /// Where text sits across its box, inherited by its children.
+    #[must_use]
+    pub const fn text_align(mut self, align: TextAlign) -> Self {
+        self.text_align = Some(align);
+        self
+    }
+
     /// The opacity, 0 to 1.
     #[must_use]
     pub const fn opacity(mut self, value: f32) -> Self {
@@ -179,6 +188,7 @@ impl Declarations {
         take(&mut self.width, over.width);
         take(&mut self.height, over.height);
         take(&mut self.type_style, over.type_style);
+        take(&mut self.text_align, over.text_align);
         take(&mut self.opacity, over.opacity);
         take(&mut self.shadow, over.shadow);
         take(&mut self.transition, over.transition);

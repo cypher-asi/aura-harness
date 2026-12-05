@@ -12,3 +12,4 @@
 
 - The channel form, for a new channel and for "Edit channel…", is drawn and driven by the same dialog. Its fields, choices and "New project" folder browser are as before; Tab now also reaches Cancel and Create, and a refused slug or a cloud channel without a project says so under its field.
 - Every dialog's text field keeps the app's line editing, pointer selection and Cut/Copy/Paste menu.
+- The terminal's zui cell painter can paint into part of a buffer (`zui_look::cells::paint_in`), as the dialogs' bodies are painted inside their frame.

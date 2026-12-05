@@ -62,11 +62,12 @@
 //! animates them.
 
 mod rows;
+mod view;
 
 use super::chrome::stacked_block;
 use super::input::join_divider;
 use super::list_drawer::{self, DockPitch, Toggle};
-use crate::app::{AppState, TodoHit};
+use crate::app::{AppState, DockList, DockView, TodoHit};
 use crate::components::Button;
 use crate::events::MergeStateView;
 use crate::{App, FoldExtent, Icon, Theme};
@@ -179,8 +180,21 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let lines = draw_rows(frame, app, (header, inner.bottom(), room), theme);
     app.note_todo_more(more);
     // Before the band copies the rows, so it holds the selection too.
+    app.track_docked_selection(DockList::TodoDrawer, frame.buffer_mut());
     app.highlight_docked_selection(frame.buffer_mut(), inner, theme);
     dock(frame, app, (area, inner), lines);
+}
+
+/// The first of `entry`'s lines lit under the pointer, if it is lit: an
+/// item or a merge under it (`hovered`) all of its lines, the history row
+/// its own line, past its blank row.
+fn lit_from(app: &App, entry: rows::Entry<'_>, hovered: bool) -> Option<usize> {
+    match entry {
+        rows::Entry::Open(_) | rows::Entry::Closed(_) | rows::Entry::Merge(_) => {
+            hovered.then_some(0)
+        }
+        rows::Entry::History { gap, .. } => app.todo_history_hovered().then_some(usize::from(gap)),
+    }
 }
 
 /// The lines drawn under the header: how many, and which of them, from
@@ -219,6 +233,7 @@ fn forget_rows(app: &mut App) {
     let first = app.todo_history_scroll();
     app.set_todo_history_scroll(first, None);
     app.note_todo_window((first, 0, 0, None));
+    app.set_dock_view(DockList::TodoDrawer, None);
 }
 
 /// Draw the rows under `header`, above `bottom`, in at most `room`
@@ -243,6 +258,7 @@ fn draw_rows(
         shown,
         scrolls,
         first_hidden,
+        cut,
         ..
     } = rows::fit_drawer(app, &entries, (room, measure));
     // An entry cut short is cut where its lines stop fitting at the pitch.
@@ -252,18 +268,14 @@ fn draw_rows(
     let mut drawn = Drawn::new(header);
     for &index in &shown {
         let entry = entries[index];
-        // The first of the entry's lines lit under the pointer.
-        let lit = match entry {
-            rows::Entry::Open(_) | rows::Entry::Closed(_) | rows::Entry::Merge(_) => {
-                (hovered == Some(drawn.hits.len())).then_some(0)
-            }
-            rows::Entry::History { gap, .. } => {
-                app.todo_history_hovered().then_some(usize::from(gap))
-            }
-        };
-        let lines = rows::entry_lines(app, entry, text_room, theme);
+        let lit = lit_from(app, entry, hovered == Some(drawn.hits.len()));
+        let mut lines = rows::entry_lines(app, entry, text_room, theme);
+        lines.truncate(
+            cut.filter(|(at, _)| *at == index)
+                .map_or(usize::MAX, |(_, n)| n),
+        );
         let area = drawn.entry(frame, lines, lines_bottom, lit.map(|from| (theme, from)));
-        drawn.note(entry, area);
+        drawn.note((index, entry), area);
     }
     // Every row under the header, so the wheel over a blank last row still
     // scrolls the drawer.
@@ -273,7 +285,8 @@ fn draw_rows(
         ..header
     });
     let (open, at_end) = open_shown(&entries, &shown);
-    note_window(app, (&shown, open, first_hidden), scroll_rows);
+    let view = view::dock_view(&entries, &drawn.placed, measure.columns, scroll_rows);
+    note_window(app, (&shown, open, first_hidden), (scroll_rows, view));
     app.set_todo_item_hits(drawn.hits);
     app.note_todo_merge_running(drawn.running);
     app.set_todo_history_row(drawn.history);
@@ -301,13 +314,14 @@ fn open_shown(entries: &[rows::Entry<'_>], shown: &[usize]) -> (usize, bool) {
 }
 
 /// Record the window `shown` drawn, the `open` items in it, the first
-/// active entry it left out, and the rows the wheel scrolls (`None`
-/// when they all fit).
+/// active entry it left out, and the rows the wheel scrolls with where
+/// the entries went in them (`None` when they all fit).
 fn note_window(
     app: &mut App,
     (shown, open, first_hidden): (&[usize], usize, Option<usize>),
-    scroll_rows: Option<Rect>,
+    (scroll_rows, view): (Option<Rect>, Option<DockView>),
 ) {
+    app.set_dock_view(DockList::TodoDrawer, view);
     let window_first = shown.first().copied().unwrap_or(0);
     // The wheel moves on from where the window was drawn, not from past
     // its end; a history that fits keeps its start for when it no longer
@@ -346,6 +360,8 @@ struct Drawn {
     /// Whether the history row drawn is open
     history_open: bool,
     hits: Vec<(Rect, TodoHit)>,
+    /// Each entry drawn, by index, with the screen row it starts on
+    placed: Vec<(u16, usize)>,
     /// Whether a merge under test is on screen, whose time moves
     running: bool,
 }
@@ -358,13 +374,17 @@ impl Drawn {
             history: None,
             history_open: false,
             hits: Vec::new(),
+            placed: Vec::new(),
             running: false,
         }
     }
 
     /// Note where `entry` went: the history row, on its own line under any
     /// blank row above it, or an item.
-    fn note(&mut self, entry: rows::Entry<'_>, area: Option<Rect>) {
+    fn note(&mut self, (index, entry): (usize, rows::Entry<'_>), area: Option<Rect>) {
+        if let Some(area) = area {
+            self.placed.push((area.y, index));
+        }
         match entry {
             rows::Entry::History { open, gap } => {
                 let skip = u16::from(gap);

@@ -7,7 +7,7 @@ pub use painter::paint;
 
 use crate::component::{Cursor, Key};
 use crate::geom::{Color, Point, Rect};
-use crate::style::{Border, Shadow, TextStyle};
+use crate::style::{Border, Shadow, TextAlign, TextStyle};
 
 /// A layer's effect on everything painted until it is popped.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,11 +31,13 @@ pub enum Item {
         radius: f32,
         shadow: Option<Shadow>,
     },
-    /// A line of text, drawn from the rectangle's left, centred down it
+    /// A line of text, centred down the rectangle, placed across it by
+    /// `align`
     Text {
         rect: Rect,
         text: String,
         style: TextStyle,
+        align: TextAlign,
         color: Color,
     },
     /// An icon by name, centred in the rectangle

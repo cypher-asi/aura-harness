@@ -398,7 +398,7 @@ fn more_expands_then_pages_and_the_wheel_shows_the_next_entries() {
 }
 
 #[test]
-fn an_entry_is_dragged_by_its_second_row() {
+fn an_entry_is_dragged_by_its_handle_on_its_second_row() {
     let mut app = App::new();
     app.process_command(queue_of(&["aa", "bb", "cc"]));
     let _ = rows(&mut app);
@@ -408,7 +408,7 @@ fn an_entry_is_dragged_by_its_second_row() {
     press(
         &mut app,
         MouseEventKind::Down(left),
-        (first.x + 4, first.y + 1),
+        (first.x + 2, first.y + 1),
     );
     press(
         &mut app,

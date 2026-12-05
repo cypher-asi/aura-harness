@@ -10,6 +10,8 @@ use ratatui::buffer::Buffer;
 use ratatui::Terminal;
 use tokio::sync::mpsc;
 
+mod resolution;
+
 #[test]
 fn a_file_link_round_trips_its_path_and_line() {
     let target = |url: &str| file_link_target(url);
@@ -105,6 +107,7 @@ fn a_path_out_of_the_workspace_or_to_no_file_opens_nothing_and_says_so() {
     }
     for path in refused {
         app.open_file_link(&target(path, None));
+        app.settle_file_lookup();
         assert!(app.detail_view().is_none(), "{path} opened");
         let notice = app.notification().map(|(text, kind)| (text.clone(), *kind));
         assert_eq!(
