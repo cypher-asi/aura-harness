@@ -144,11 +144,69 @@ fn draw(item: &Item, canvas: &mut Canvas<'_>, out: &mut Layers) {
             };
             (canvas.text).write(&mut out.over, &label, WinPoint::new(x, rect.center().y));
         }
+        Item::Runs {
+            rect,
+            runs,
+            style,
+            align,
+            color,
+        } => draw_runs(canvas, out, (*rect, runs), (style, *align), *color),
         Item::Icon { rect, name, color } => {
             draw_icon(canvas, &mut out.under, (*rect, name), *color);
         }
         Item::Image { rect, id } => out.under.extend(canvas.images.quad(*id, *rect)),
         _ => {}
+    }
+}
+
+/// A line of runs, each after the last, placed across `rect` by `align`:
+/// each run's backdrop behind it, its words in its colour or `color`.
+/// Its marks are the cells': the window's labels draw a run's bold.
+fn draw_runs(
+    canvas: &mut Canvas<'_>,
+    out: &mut Layers,
+    (rect, runs): (Rect, &[zui::component::Run]),
+    (style, align): (&TextStyle, TextAlign),
+    color: Color,
+) {
+    let widths: Vec<f32> = runs
+        .iter()
+        .map(|run| {
+            let face = Face {
+                bold: run.marks.bold || face(style).bold,
+                ..face(style)
+            };
+            canvas.text.run_width(&run.text, face, style.size)
+        })
+        .collect();
+    let total: f32 = widths.iter().sum();
+    let mut x = match align {
+        TextAlign::Start => rect.x,
+        TextAlign::Center => rect.center().x - total / 2.0,
+        TextAlign::End => rect.right() - total,
+    };
+    for (run, width) in runs.iter().zip(widths) {
+        if let Some(backdrop) = run.backdrop {
+            let at = Rect::new(x, rect.y, width, rect.h);
+            draw_box(&mut out.under, at, (Some(backdrop), None), 0.0);
+        }
+        let label = Label {
+            text: &run.text,
+            face: Face {
+                bold: run.marks.bold || face(style).bold,
+                italic: run.marks.italic,
+                ..face(style)
+            },
+            size: style.size,
+            line_height: style.size * style.line,
+            shaping: Shaping::Advanced,
+            align: Align::Left,
+            middle: true,
+            color: run.color.unwrap_or(color).to_array(),
+            on_row: false,
+        };
+        (canvas.text).write(&mut out.over, &label, WinPoint::new(x, rect.center().y));
+        x += width;
     }
 }
 
@@ -178,7 +236,8 @@ fn draw_box(
     }
     if let Some(border) = border {
         let line = border.width.max(1.0);
-        glyphs::outline(out, rectangle(rect), win_color(border.color), line);
+        let sides = (rectangle(rect), border.sides);
+        glyphs::outline_sides(out, sides, win_color(border.color), line);
     }
 }
 

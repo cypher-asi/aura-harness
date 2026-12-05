@@ -3,7 +3,7 @@ use crate::chrome::{Chrome, Model};
 use crate::geom::rgba;
 use crate::grid::{Metrics, Palette};
 use crate::scene::Quad;
-use aura_ui_terminal::animation::{TabSwipe, TAB_SWIPE};
+use aura_ui_terminal::animation::{TabsAccent, ACCENT_SWIPE};
 use aura_ui_terminal::{ChatTab, Pane, TabStyle};
 use ratatui::layout::Rect;
 use ratatui::style::Color as TermColor;
@@ -138,7 +138,7 @@ fn at_rest_the_shown_tabs_box_is_outlined_in_the_accent_alone() {
 #[test]
 fn a_swipe_runs_from_the_old_box_to_the_new_one_to_the_pixel() {
     let t0 = Instant::now();
-    let mut swipe = TabSwipe::rest(0, t0);
+    let mut swipe = TabsAccent::rest(0);
     swipe.retarget(1, t0);
 
     let start = accent_strokes(&chrome(1, Some(swipe.span(t0))));
@@ -165,14 +165,14 @@ fn a_swipe_runs_from_the_old_box_to_the_new_one_to_the_pixel() {
     assert!(!side_lit(&strokes[1], new.x + new.width - 1.0));
     assert!(strokes[2].is_empty());
 
-    let end = accent_strokes(&chrome(1, Some(swipe.span(t0 + TAB_SWIPE))));
+    let end = accent_strokes(&chrome(1, Some(swipe.span(t0 + ACCENT_SWIPE))));
     assert!(end[0].is_empty() && !end[1].is_empty(), "the end");
 }
 
 #[test]
 fn the_accent_moves_by_fractions_of_a_box_from_frame_to_frame() {
     let t0 = Instant::now();
-    let mut swipe = TabSwipe::rest(0, t0);
+    let mut swipe = TabsAccent::rest(0);
     swipe.retarget(1, t0);
     let lefts: Vec<f32> = (1..=5)
         .map(|frame| {
@@ -189,14 +189,14 @@ fn the_accent_moves_by_fractions_of_a_box_from_frame_to_frame() {
 #[test]
 fn an_interrupted_swipe_goes_on_from_where_its_strokes_are() {
     let t0 = Instant::now();
-    let mut swipe = TabSwipe::rest(0, t0);
+    let mut swipe = TabsAccent::rest(0);
     swipe.retarget(2, t0);
     let midway = t0 + ms(30);
     let before = accent_strokes(&chrome(2, Some(swipe.span(midway))));
     swipe.retarget(1, midway);
     let after = accent_strokes(&chrome(1, Some(swipe.span(midway))));
     assert_eq!(before, after, "no jump on the second click");
-    let end = accent_strokes(&chrome(1, Some(swipe.span(midway + TAB_SWIPE))));
+    let end = accent_strokes(&chrome(1, Some(swipe.span(midway + ACCENT_SWIPE))));
     assert!(end[0].is_empty() && !end[1].is_empty() && end[2].is_empty());
 }
 
@@ -262,7 +262,7 @@ fn the_bottom_style_draws_only_each_boxs_bottom_line() {
 #[test]
 fn the_bottom_style_swipes_along_the_bottom_line() {
     let t0 = Instant::now();
-    let mut swipe = TabSwipe::rest(0, t0);
+    let mut swipe = TabsAccent::rest(0);
     swipe.retarget(1, t0);
     let chrome = styled(1, Some(swipe.span(t0 + ms(30))), TabStyle::Bottom);
     let strokes = accent_strokes(&chrome);

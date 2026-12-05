@@ -35,7 +35,7 @@ pub(super) fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme
         block
     };
     let inner = block.inner(area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     join_divider(frame, area, theme);
     inner
 }
@@ -183,17 +183,7 @@ fn button_cell(button: &Button, x: u16, inner: Rect) -> Rect {
 }
 
 /// Turn the bottom corners of the border above `area` into joints, so
-/// that border reads as a line across one panel. The cells keep their
-/// style, so the line stays in whatever color the body above drew it.
+/// that border reads as a line across one panel.
 pub(in crate::renderer) fn join_divider(frame: &mut Frame, area: Rect, theme: &Theme) {
-    let Some(y) = area.y.checked_sub(1).filter(|_| theme.panel_borders) else {
-        return;
-    };
-    let buf = frame.buffer_mut();
-    let right = area.right().saturating_sub(1);
-    for (x, joint) in [(area.x, "├"), (right, "┤")] {
-        if let Some(cell) = buf.cell_mut((x, y)) {
-            cell.set_symbol(joint);
-        }
-    }
+    crate::renderer::chrome::join_above(frame.buffer_mut(), area, theme);
 }

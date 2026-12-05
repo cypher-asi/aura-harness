@@ -51,7 +51,7 @@ use std::time::Instant;
 pub(super) fn render_swarm(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     clear_chat_layout(app, inner);
     app.swarm_mut().set_drawn(Vec::new());
     app.swarm_graph_mut().set_drawn(Vec::new());

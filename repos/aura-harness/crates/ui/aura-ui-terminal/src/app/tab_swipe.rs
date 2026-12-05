@@ -1,5 +1,5 @@
 //! The accent of each panel's tab bar as it swipes from one tab to the
-//! next ([`crate::animation::TabSwipe`]).
+//! next ([`crate::animation::TabsAccent`]).
 //!
 //! A switch is noticed where the bar is drawn, from the tab it shows, so
 //! a click, a key or the front end showing a tab all swipe the same way.
@@ -8,7 +8,7 @@
 //! swipe from.
 
 use super::{App, Pane, PaneTab};
-use crate::animation::{AccentSpan, TabSwipe};
+use crate::animation::{AccentSpan, TabsAccent};
 use std::time::Instant;
 
 /// One panel's bar as last drawn.
@@ -19,7 +19,7 @@ struct BarAccent {
     /// is placed in
     tabs: Vec<PaneTab>,
     /// `None` while the bar shows none of its tabs
-    swipe: Option<TabSwipe>,
+    swipe: Option<TabsAccent>,
     /// The frame it was last drawn on
     drawn: u64,
 }
@@ -59,7 +59,7 @@ impl TabSwipes {
             self.bars.push(BarAccent {
                 pane,
                 tabs: tabs.to_vec(),
-                swipe: index.map(|index| TabSwipe::rest(index, now)),
+                swipe: index.map(TabsAccent::rest),
                 drawn: frame,
             });
             return index.map(AccentSpan::on);
@@ -75,7 +75,7 @@ impl TabSwipes {
             }
             _ => {
                 bar.tabs = tabs.to_vec();
-                bar.swipe = index.map(|index| TabSwipe::rest(index, now));
+                bar.swipe = index.map(TabsAccent::rest);
             }
         }
         bar.swipe.map(|swipe| swipe.span(now))
@@ -153,7 +153,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::animation::TAB_SWIPE;
+    use crate::animation::ACCENT_SWIPE;
     use crate::app::{AgentsTab, ChatTab};
     use std::time::Duration;
 
@@ -186,7 +186,10 @@ mod tests {
         assert!(app.tabs_swiping());
         let midway = frame(&mut app, t0 + Duration::from_millis(50), 1).expect("lit");
         assert!(midway.start > 0.0 && midway.start < 1.0, "{midway:?}");
-        assert_eq!(frame(&mut app, t0 + TAB_SWIPE, 1), Some(AccentSpan::on(1)));
+        assert_eq!(
+            frame(&mut app, t0 + ACCENT_SWIPE, 1),
+            Some(AccentSpan::on(1))
+        );
         assert!(!app.tabs_swiping(), "at rest");
     }
 

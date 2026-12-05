@@ -2,6 +2,12 @@
 //! inside the border, the [`Body`] that holds the tab's rows and the
 //! scrollbar on its right border.
 //!
+//! The chrome is drawn through zui: `view.rs` places its nodes (frames,
+//! rules, joints, the scrollbar) in a [`Scene`] over the cells it worked
+//! out, `style.rs` holds its look, and the scene paints them with the
+//! cell painter. A body's rows are lines of runs drawn by the line
+//! bridge (`aura_ui_widgets::zui_look::lines`).
+//!
 //! A panel's rows start on the first row under its top border and run to
 //! the last row above its bottom border. Its headings and text keep
 //! [`PAD_SIDE`] blank columns inside each side. A list's rows run from
@@ -14,13 +20,15 @@ use crate::app::scrollbar::{ScrollTarget, ScrollbarArea};
 use crate::components::{InfoDoc, ROW_INSET};
 use crate::view::{BodyView, DocView, ListView, PaneView};
 use crate::{App, PaneTab, Theme};
-use ratatui::{
-    layout::Rect,
-    style::{Color, Style},
-    text::Line,
-    widgets::{Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
-    Frame,
-};
+use aura_ui_widgets::zui_look::lines;
+use ratatui::{layout::Rect, style::Color, text::Line, Frame};
+
+mod scene;
+mod style;
+mod view;
+
+pub(in crate::renderer) use scene::Scene;
+pub(in crate::renderer) use view::{body_block, join_above, stacked_block};
 
 /// Columns a panel's headings and text keep blank inside each side
 /// border.
@@ -51,84 +59,19 @@ pub(super) fn render_body_block(
 ) -> Option<Rect> {
     let block = body_block(hosted, theme);
     let inner = block.inner(area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     (inner.height > 0).then_some(inner)
 }
 
-/// The border of a panel's body, below its header bar. With the panel's
-/// borders off its lines are blank, and the body keeps its size; the
-/// main panel's keeps its bottom line while sections sit under it
-/// (`Theme::body_bottom_rule`), the rule on top of the first of them.
-pub(super) fn body_block<'a>(hosted: bool, theme: &Theme) -> Block<'a> {
-    let border_color = border_color(theme);
-    let border_set = if !theme.panel_borders {
-        ratatui::symbols::border::Set {
-            horizontal_bottom: if theme.body_bottom_rule { "─" } else { " " },
-            ..ratatui::symbols::border::EMPTY
-        }
-    } else if hosted {
-        ratatui::symbols::border::Set {
-            top_left: "├",
-            top_right: "┤",
-            ..ratatui::symbols::border::PLAIN
-        }
-    } else {
-        ratatui::symbols::border::PLAIN
-    };
-    Block::default()
-        .borders(Borders::ALL)
-        .border_set(border_set)
-        .border_style(Style::default().fg(border_color))
-}
-
-/// The border of a part stacked under the Chat body, the line above it
-/// being the border of the part above: its sides and bottom. With the
-/// panels' borders off only the bottom stays, a rule between the parts,
-/// and the part keeps its size.
-pub(super) fn stacked_block<'a>(theme: &Theme) -> Block<'a> {
-    let border_set = if theme.panel_borders {
-        ratatui::symbols::border::PLAIN
-    } else {
-        ratatui::symbols::border::Set {
-            vertical_left: " ",
-            vertical_right: " ",
-            bottom_left: " ",
-            bottom_right: " ",
-            ..ratatui::symbols::border::PLAIN
-        }
-    };
-    Block::default()
-        .borders(Borders::LEFT | Borders::RIGHT | Borders::BOTTOM)
-        .border_set(border_set)
-        .border_style(Style::default().fg(border_color(theme)))
-}
-
 /// Draw a rule across `inner`, the inside of the panel bordered by
-/// `panel`, on its row `y`, in the border's color: the divider between
-/// two parts of one panel's body. With the panel's borders on, its ends
-/// join the side borders; off, the rule stays and the sides stay blank,
-/// as the main panel's inline sections keep theirs.
+/// `panel`, on its row `y` ([`view::draw_divider`]).
 pub(super) fn render_divider(
     frame: &mut Frame,
     (panel, inner): (Rect, Rect),
     y: u16,
     theme: &Theme,
 ) {
-    let style = Style::default().fg(border_color(theme));
-    let buf = frame.buffer_mut();
-    for x in inner.left()..inner.right() {
-        if let Some(cell) = buf.cell_mut((x, y)) {
-            cell.set_symbol("─").set_style(style);
-        }
-    }
-    if !theme.panel_borders || panel.width < 2 {
-        return;
-    }
-    for (x, joint) in [(panel.x, "├"), (panel.right() - 1, "┤")] {
-        if let Some(cell) = buf.cell_mut((x, y)) {
-            cell.set_symbol(joint).set_style(style);
-        }
-    }
+    view::draw_divider(frame.buffer_mut(), (panel, inner), y, theme);
 }
 
 /// A panel's border is dim gray. The accent outlines the selected tab,
@@ -313,7 +256,7 @@ impl Body {
         app.note_list_folds(scope, self.rows, &folds);
         if let Some(row) = self.pinned {
             if let Some(line) = list.pinned_line(row.width, theme) {
-                frame.render_widget(Paragraph::new(line), row);
+                lines::draw(frame.buffer_mut(), row, &[line]);
             }
         }
         app.show_pane_view(PaneView {
@@ -398,7 +341,7 @@ impl Body {
             first,
         };
         let shown: Vec<Line<'_>> = lines.into_iter().skip(first).take(view.visible).collect();
-        frame.render_widget(Paragraph::new(shown), pad_sides(self.rows));
+        lines::draw(frame.buffer_mut(), pad_sides(self.rows), &shown);
         render_scrollbar(frame, self.panel, self.rows, view, theme);
     }
 }
@@ -416,8 +359,9 @@ pub(super) struct ScrollView {
 
 /// A scrollbar on `panel`'s right border, beside the `rows` a list is drawn
 /// in, when the list is longer than fits: a `muted` thumb on a track of
-/// the border's color. A list that fits keeps the plain border. With the
-/// panels' borders off there is no track, only the thumb.
+/// the border's color ([`view::draw_scrollbar`]). A list that fits keeps
+/// the plain border. With the panels' borders off there is no track,
+/// only the thumb.
 pub(super) fn render_scrollbar(
     frame: &mut Frame,
     panel: Rect,
@@ -428,21 +372,9 @@ pub(super) fn render_scrollbar(
     let Some(column) = scrollbar_track(panel, rows, view) else {
         return;
     };
-    let border = border_color(theme);
-    let thumb = theme.colors.muted;
-    // Positions run from 0 to the last first row, so the thumb reaches the
-    // bottom of the track when the list's last row is on screen.
-    let mut state = ScrollbarState::new(view.total - view.visible + 1)
-        .position(view.first)
-        .viewport_content_length(view.visible);
-    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(None)
-        .end_symbol(None)
-        .track_symbol(theme.panel_borders.then_some("│"))
-        .track_style(Style::default().fg(border))
-        .thumb_symbol("┃")
-        .thumb_style(Style::default().fg(thumb));
-    frame.render_stateful_widget(scrollbar, column, &mut state);
+    let track = (view.total, view.visible, view.first);
+    let thumb = view::thumb(column.height, track);
+    view::draw_scrollbar(frame.buffer_mut(), column, thumb, theme);
 }
 
 /// The column [`render_scrollbar`] draws on, when it draws one.
