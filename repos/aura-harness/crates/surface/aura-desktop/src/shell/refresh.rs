@@ -72,7 +72,12 @@ impl Shell {
         if let Some(text) = tui.take_copy_text(frame.buffer) {
             self.effects.push(Effect::Copy(text));
         }
-        self.cells.clone_from(&frame.buffer.content);
+        // The grid is painted as with no popup open, the popups over it.
+        let overlay = tui.overlay();
+        let layer = paint::OverlayLayer::new(overlay, &frame.buffer.content, cols);
+        self.painter.set_overlay(layer);
+        let base = paint::without_overlay(frame.buffer, overlay);
+        self.cells.clone_from(&base.content);
         (self.cols, self.rows) = (cols, rows);
         tui.prose_rows().clone_into(&mut self.prose);
         tui.content_runs().clone_into(&mut self.content);
@@ -88,7 +93,7 @@ impl Shell {
             .then(|| tui.context_indicator().cloned())
             .flatten();
         let at = (self.metrics.origin(area, cols), self.metrics, self.palette);
-        let model = chrome::Model::new(tui.pane_chrome(), frame.buffer, at);
+        let model = chrome::Model::new(tui.pane_chrome(), &base, at);
         self.chrome.update(model, self.pointer.on_grid);
         self.cursor = tab.terminal.backend().cursor();
     }
@@ -148,9 +153,7 @@ impl Shell {
         self.input_slides
             .paint(&mut self.painter, &view, front, now);
         self.strip_slides.after_paint(&mut self.painter, now);
-        if let Some(lift) = front.tui.notice_lift() {
-            self.painter.lift_notice(&view, lift);
-        }
+        self.painter.paint_over(&view, front.tui.notice_lift());
         self.painter.apply_motion(animation);
         let painted = started.elapsed().saturating_sub(rendered);
         self.stats.frame(rendered, painted, self.painter.built());

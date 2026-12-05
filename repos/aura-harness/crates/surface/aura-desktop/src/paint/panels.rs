@@ -7,7 +7,8 @@
 //! captured. A [`PanelList`] is that body drawn from its view, as the
 //! terminal draws it ([`PaneView::draw`]), and its band ([`super::bands`])
 //! paints these rows in place of the grid's. What was drawn over it
-//! afterwards, a menu or a notice, still comes from the grid. Whatever
+//! afterwards, a notice, still comes from the grid; a popup is painted
+//! over it as a layer of its own ([`super::OverlayLayer`]). Whatever
 //! reads what the window shows, such as a chevron that turns on a click,
 //! reads [`shown_row`].
 //!

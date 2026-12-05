@@ -43,6 +43,7 @@ mod native_sent;
 mod native_sent_scroll;
 mod native_tokens;
 mod notice_folds;
+mod popups;
 mod queue_details;
 mod queue_hover_steady;
 mod queue_menu;

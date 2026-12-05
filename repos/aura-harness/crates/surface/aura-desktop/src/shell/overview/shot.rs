@@ -135,11 +135,13 @@ fn render(
     let Ok(frame) = tab
         .terminal
         .draw(|frame| aura_ui_terminal::render(frame, tui, theme));
-    shot.cells.clone_from(&frame.buffer.content);
+    // A thumbnail shows no popup: the grid as with none open.
+    let base = paint::without_overlay(frame.buffer, tui.overlay());
+    shot.cells.clone_from(&base.content);
     shot.panes.clear();
     shot.panes
         .extend(tui.pane_chrome().iter().map(|chrome| chrome.area));
     let at = (metrics.origin(area, cols), metrics, palette);
-    let model = chrome::Model::new(tui.pane_chrome(), frame.buffer, at);
+    let model = chrome::Model::new(tui.pane_chrome(), &base, at);
     shot.chrome.update(model, None);
 }

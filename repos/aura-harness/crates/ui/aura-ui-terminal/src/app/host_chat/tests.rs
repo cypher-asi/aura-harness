@@ -80,7 +80,7 @@ fn with_the_switch_on_the_body_is_blank_and_the_doc_is_published() {
 }
 
 #[test]
-fn the_hosted_chat_still_scrolls_by_pixels_unless_a_menu_covers_it() {
+fn the_hosted_chat_still_scrolls_by_pixels_under_a_popup() {
     let mut app = chat();
     app.set_host_chat(true);
     app.set_smooth_scroll(true);
@@ -90,11 +90,16 @@ fn the_hosted_chat_still_scrolls_by_pixels_unless_a_menu_covers_it() {
     assert_eq!(view.body, body);
     app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
     draw(&mut app);
-    assert_eq!(app.chat_scroll(), None, "the slash menu is over the body");
+    assert!(
+        app.overlay().areas().any(|area| area.intersects(body)),
+        "the slash menu is over the body"
+    );
+    // A layer over the chat: the chat under it slides on as it was.
+    assert_eq!(app.chat_scroll(), Some(view));
 }
 
 #[test]
-fn a_menu_drawn_over_the_hosted_body_is_left_out_of_its_clip() {
+fn a_popup_over_the_hosted_body_stays_in_its_clip_under_the_overlay() {
     let mut app = chat();
     app.set_host_chat(true);
     app.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
@@ -105,7 +110,9 @@ fn a_menu_drawn_over_the_hosted_body_is_left_out_of_its_clip() {
         .filter(|at| buffer[*at].symbol() != " ")
         .collect();
     assert!(!covered.is_empty(), "the slash menu is over the body");
-    assert!(covered.iter().all(|at| !in_any(app.chat_clip(), *at)));
+    // The chat is painted under it, and the menu over the chat.
+    assert!(covered.iter().all(|at| in_any(app.chat_clip(), *at)));
+    assert!(covered.iter().all(|&(x, y)| app.overlay().covers(x, y)));
 }
 
 #[test]
