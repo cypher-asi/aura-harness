@@ -194,10 +194,7 @@ fn member_item(
     theme: &Theme,
 ) -> (ListItem, MemberNote) {
     let member = &members[index];
-    let hovered = matches!(
-        app.hover(),
-        Some(HoverTarget::ChannelMemberRow(at) | HoverTarget::ChannelMemberName(at)) if at == index
-    );
+    let (hovered, code_hovered) = member_hover(app, index);
     let state = CellState::of(selected, hovered);
     let guides = spawn_guides(members, index);
     let mark = super::agents::cloud_mark(app, member);
@@ -213,6 +210,7 @@ fn member_item(
             code: member_code(app, member).map(str::to_owned),
             column: code_width,
         }),
+        code_underlined: code_hovered,
         cloud: cloud.map(|cloud| ItemCloud {
             text: cloud.text.to_owned(),
             color: cloud.color,
@@ -236,6 +234,17 @@ fn member_item(
         room,
     };
     (item, note)
+}
+
+/// Whether the pointer is on member `index`'s row, which lights it, and
+/// whether on its code, which also underlines the code and opens its
+/// card (`App::hovered_channel_member_card`).
+fn member_hover(app: &App, index: usize) -> (bool, bool) {
+    match app.hover() {
+        Some(HoverTarget::ChannelMemberCode(at)) if at == index => (true, true),
+        Some(HoverTarget::ChannelMemberRow(at)) if at == index => (true, false),
+        _ => (false, false),
+    }
 }
 
 /// Columns from a detail row's left to its text, and how wide that text
@@ -449,14 +458,8 @@ pub(super) fn low_disk_status(free: &str) -> String {
 pub(super) const LOW_DISK: &str = "Low disk";
 
 /// The member's own code (`RE36`), or, for an agent without one, the
-/// abbreviation of the permanent agent it is an instance of.
+/// abbreviation of the permanent agent it is an instance of
+/// ([`App::channel_member_code`]).
 pub(super) fn member_code<'a>(app: &'a App, member: &'a AgentSummary) -> Option<&'a str> {
-    if let Some(code) = member.code.as_deref() {
-        return Some(code);
-    }
-    let definition = member.definition.as_deref()?;
-    app.definitions()
-        .iter()
-        .find(|known| known.name == definition)
-        .and_then(|known| known.abbreviation.as_deref())
+    app.channel_member_code(member)
 }

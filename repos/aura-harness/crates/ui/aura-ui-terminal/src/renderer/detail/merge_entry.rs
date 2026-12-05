@@ -21,12 +21,15 @@
 //!
 //! While the merge runs, the panel follows its output once scrolled to
 //! its bottom, as the merge runner's panel does; scrolled up it stays
-//! put and its footer says how much is below.
+//! put and its footer says how much is below. The output ends on the
+//! chat's runway (`app/runway.rs`): blank rows that scroll with it, so
+//! at its bottom the newest line sits half the body above the edge, and
+//! scrolled up the text runs on down to it. The footer counts no runway.
 
 use super::output_copy;
 use super::source::{last_page_start, output_line_rows, RunBody, RunSource, Source};
-use super::{draw_frame, status_info, Drawn};
-use crate::app::{EntryPanel, OutputRows, RowsKey};
+use super::{draw_frame, footer, status_info, Drawn};
+use crate::app::{least_runway, EntryPanel, OutputRows, RowsKey};
 use crate::components::CopyButton;
 use crate::components::Info;
 use crate::components::Value;
@@ -37,8 +40,7 @@ use crate::renderer::header::HeaderInfo;
 use crate::renderer::run_output::OutputLook;
 use crate::{App, Theme};
 use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::Frame;
 use std::time::Instant;
 
@@ -116,7 +118,11 @@ fn draw_shown(
     let body = (output.zip(doc.output_from))
         .map(|shown| run_body(shown, panel, output_rows, (width, theme)));
     let (head, copy) = head_with_copy(app, &doc.lines, body.is_some(), (width, theme));
-    let source = Source::Run(RunSource { head, body });
+    let source = Source::Run(RunSource {
+        head,
+        body,
+        runway: least_runway(usize::from(rows.height)),
+    });
     let shape = (doc.lines.len(), entry.state == MergeStateView::Running);
     let (drawn, area_of) = draw_source(frame, (area, rows, hosted), app, &source, shape, theme);
     let links = link_areas(&doc, &area_of);
@@ -168,6 +174,8 @@ fn gone_source<'a>(panel: &EntryPanel, width: usize, theme: &Theme) -> Source<'a
     Source::Run(RunSource {
         head: info.into_lines(),
         body: None,
+        // Nothing comes under it to follow.
+        runway: 0,
     })
 }
 
@@ -219,9 +227,10 @@ fn draw_source(
     let top_row = source.rows_before(first, width);
     let starts = head_starts(source, head, width);
     let (shown_lines, shown) = source.visible(first, width, visible, theme, None);
-    let below = total.saturating_sub(first + shown);
+    let content = source.content_len();
+    let below = content.saturating_sub(first + shown);
     let below = (running && !follows && below > 0).then_some(below);
-    let footer = footer((first, shown, total), below, theme);
+    let footer = footer((first, shown, content), below, theme);
     let view = ScrollView {
         total,
         visible: shown,
@@ -266,21 +275,4 @@ fn head_starts(source: &Source<'_>, head: usize, width: usize) -> Vec<usize> {
     }
     starts.push(row);
     starts
-}
-
-/// The footer: which lines of `total` are shown, and how many are
-/// `below` while the panel doesn't follow its run.
-fn footer(
-    (first, shown, total): (usize, usize, usize),
-    below: Option<usize>,
-    theme: &Theme,
-) -> Line<'static> {
-    let paused = below.map_or_else(String::new, |below| {
-        format!("· {below} more below, End follows ")
-    });
-    let range = format!("{}-{}/{total}", (first + 1).min(total), first + shown);
-    Line::from(Span::styled(
-        format!(" {range} {paused}"),
-        Style::default().fg(theme.colors.muted),
-    ))
 }

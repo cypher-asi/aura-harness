@@ -8,6 +8,12 @@
 //! styled only when they are on screen. Each line is counted and drawn
 //! as it is shown (`run_output::shown_text`), so the kept counts always
 //! match the rows drawn.
+//!
+//! Under both, a runway of blank lines a row each (`app/runway.rs`) is
+//! part of what scrolls: scrolled to the end, a gap as large as the
+//! chat's shows under the newest line; scrolled up, the text runs on
+//! down to the panel's edge. The runway is no line of the run: only
+//! [`RunSource::content_len`] lines are counted to the user.
 
 use super::super::wrap::{hang_row_count, hang_wrap, lead_row_count, lead_rows};
 use crate::app::OutputRows;
@@ -31,6 +37,8 @@ pub(in crate::renderer::detail) struct RunSource<'a> {
     pub head: Vec<Line<'a>>,
     /// The output under it, when there is any to show
     pub body: Option<RunBody<'a>>,
+    /// Blank lines, a row each, after the document and its output
+    pub runway: usize,
 }
 
 /// The lines of a run shown under a document.
@@ -80,8 +88,20 @@ impl RunBody<'_> {
 }
 
 impl<'a> RunSource<'a> {
-    pub(super) fn len(&self) -> usize {
+    /// Lines of the document and its output, the runway left out.
+    pub(super) fn content_len(&self) -> usize {
         self.head.len() + self.body.as_ref().map_or(0, RunBody::len)
+    }
+
+    /// Lines in all, the runway's included.
+    pub(super) fn len(&self) -> usize {
+        self.content_len() + self.runway
+    }
+
+    /// The output under the document while line `index` is one of its.
+    fn body_at(&self, index: usize) -> Option<&RunBody<'a>> {
+        let ends = self.content_len();
+        self.body.as_ref().filter(|_| index < ends)
     }
 
     /// Rows line `index` wraps to, `width` columns wide.
@@ -89,25 +109,26 @@ impl<'a> RunSource<'a> {
         match self.head.get(index) {
             Some(line) => hang_row_count(line, width),
             None => self
-                .body
-                .as_ref()
+                .body_at(index)
                 .map_or(1, |body| body.rows(index - self.head.len(), width)),
         }
     }
 
     /// Rows of the lines before `first`, `width` columns wide: the head's
-    /// counted, the body's from its kept counts.
+    /// counted, the body's from its kept counts, a row each of the
+    /// runway's.
     pub(super) fn rows_before(&self, first: usize, width: usize) -> usize {
         let first = first.min(self.len());
-        let head = first.min(self.head.len());
+        let content = first.min(self.content_len());
+        let head = content.min(self.head.len());
         let head_rows: usize = self.head[..head]
             .iter()
             .map(|line| hang_row_count(line, width))
             .sum();
         let body = (self.body.as_ref())
-            .filter(|_| first > head)
-            .map_or(0, |body| body.rows_before(first - head, width));
-        head_rows + body
+            .filter(|_| content > head)
+            .map_or(0, |body| body.rows_before(content - head, width));
+        head_rows + body + (first - content)
     }
 
     /// Rows for lines `first..` that fit in `visible` rows, and how many
@@ -124,10 +145,11 @@ impl<'a> RunSource<'a> {
             if out.len() >= visible {
                 break;
             }
-            let rows = match (self.head.get(index), &self.body) {
+            let rows = match (self.head.get(index), self.body_at(index)) {
                 (Some(line), _) => hang_wrap(line.clone(), width),
                 (None, Some(body)) => body.lay_out(index - self.head.len(), width),
-                (None, None) => Vec::new(),
+                // The runway's
+                (None, None) => vec![Line::default()],
             };
             out.extend(rows);
             shown += 1;
