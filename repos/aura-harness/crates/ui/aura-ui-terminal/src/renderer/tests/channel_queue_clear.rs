@@ -8,6 +8,7 @@ use super::*;
 use crate::events::{HistoryClearedView, MergeQueueView, MergeStateView, UiEvent};
 use crate::Icon;
 use crossterm::event::{KeyCode, MouseButton, MouseEventKind};
+use std::time::Duration;
 use tokio::sync::mpsc::Receiver;
 
 fn app_with(queue: MergeQueueView) -> (crate::App, Receiver<UiEvent>) {
@@ -18,6 +19,11 @@ fn app_with(queue: MergeQueueView) -> (crate::App, Receiver<UiEvent>) {
 
 fn drain(rx: &mut Receiver<UiEvent>) -> Vec<UiEvent> {
     std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+/// What the notification on screen says, empty with none.
+fn notice(app: &crate::App) -> &str {
+    app.notification().map_or("", |(text, _)| text.as_str())
 }
 
 fn click_clear(app: &mut crate::App, rx: &mut Receiver<UiEvent>) {
@@ -32,10 +38,18 @@ fn test_clearing_the_history_asks_first_and_sends_one_action_on_y() {
     let (mut app, mut rx) = app_with(zode_queue());
     click_clear(&mut app, &mut rx);
     assert!(drain(&mut rx).is_empty(), "not before y");
+    assert!(notice(&app).contains("Press y to confirm"), "it asks");
     press(&mut app, KeyCode::Char('n'));
     assert!(drain(&mut rx).is_empty(), "anything else cancels");
+    assert_eq!(notice(&app), "Cancelled");
     assert_eq!(app.input(), "", "the answer is not typed");
 
+    // The notices raise the panel's bottom border over the docked target
+    // row on the real clock: by the next frame on a loaded machine it
+    // covers the row. Let that time pass every run, then let the notices
+    // go, as the user waits for them, before clicking again.
+    app.notifications.rewind(Duration::from_millis(50));
+    app.clear_notification();
     click_clear(&mut app, &mut rx);
     press(&mut app, KeyCode::Char('y'));
     let events = drain(&mut rx);
