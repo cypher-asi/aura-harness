@@ -268,7 +268,7 @@ impl ChatPainter {
         (placed, font_size): (&[(u64, f32)], f32),
         drawn: &mut Layers,
     ) {
-        self.flash((view, canvas.colors), placed, drawn);
+        self.flash((view, canvas), placed, drawn);
         self.light((view, canvas), placed, drawn);
         self.underline(canvas, (placed, font_size), drawn);
         self.light_plan(canvas, placed, drawn);

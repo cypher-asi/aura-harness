@@ -431,6 +431,8 @@ pub enum UiCommand {
         user: Option<String>,
         /// The zOS account's zID, user id and sign-in time; `None` when unknown
         account: Option<ZosAccountView>,
+        /// Every linked plan of the identity, usable or not, in link order
+        linked: Vec<LinkedPlanView>,
         /// Labels of the linked plans that can serve requests (e.g. "Claude")
         plans: Vec<String>,
         /// Thinking level pinned for every turn (`high`, ...); `None`: each model picks

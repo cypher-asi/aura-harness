@@ -6,6 +6,11 @@
 //! starts a turn, whether or not the agent is on screen. A notice with
 //! no prompt is only a line in the agent's chat: it starts no turn.
 //!
+//! The chat shows each notice once: a notice that starts or waits for a
+//! turn shows as that turn's prompt (`aura_ui::notice::readable`), so its
+//! line is posted only when it goes into a running turn instead, which
+//! the chat never shows.
+//!
 //! A notice on a topic stands for every earlier one on it: while one
 //! waits in the agent's queue, the next takes its place, and one with no
 //! prompt drops it, its news being over (an entry that landed).
@@ -63,7 +68,8 @@ pub type NoticeSender = mpsc::UnboundedSender<Notice>;
 /// Show `notice` in its agent's chat and give it to the agent. An inbox
 /// message goes its own way ([`super::inbox::deliver`]). A notice with
 /// no prompt only shows its line, and drops the agent's queued notices
-/// on its topic.
+/// on its topic; one with a prompt shows its line only when the prompt
+/// goes into the running turn.
 pub(super) async fn handle_notice(state: &mut LoopState<'_>, notice: Notice) {
     super::swarm_log::notice(&state.hub, &notice);
     if let Some(kind) = notice.inbox {
@@ -79,15 +85,28 @@ pub(super) async fn handle_notice(state: &mut LoopState<'_>, notice: Notice) {
         urgent,
         ..
     } = notice;
+    if prompt.is_empty() {
+        show_line(state, to, shown).await;
+        if let Some(topic) = topic {
+            drop_topic(state, to, &topic).await;
+        }
+        return;
+    }
+    // A prompt that starts or waits for a turn is shown when its turn
+    // starts; its line too would show the notice twice. Only one sent
+    // into the running turn, which the chat never shows, needs it.
+    let steered = super::delivery::deliver_notice(state, to, &prompt, topic, urgent).await;
+    if steered {
+        show_line(state, to, shown).await;
+    }
+}
+
+/// Put `shown`, a notice's line, in `agent`'s chat, unless it is empty.
+async fn show_line(state: &LoopState<'_>, agent: AgentId, shown: String) {
     if !shown.is_empty() {
-        AgentUi::new(state.commands.clone(), to)
+        AgentUi::new(state.commands.clone(), agent)
             .send(system_message(shown))
             .await;
-    }
-    if !prompt.is_empty() {
-        super::delivery::deliver_notice(state, to, &prompt, topic, urgent).await;
-    } else if let Some(topic) = topic {
-        drop_topic(state, to, &topic).await;
     }
 }
 

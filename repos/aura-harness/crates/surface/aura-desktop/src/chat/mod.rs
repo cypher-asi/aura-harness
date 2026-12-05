@@ -13,6 +13,8 @@
 mod attach;
 mod block;
 mod code;
+#[cfg(test)]
+mod flash_tests;
 mod fold;
 mod header;
 pub mod hits;
@@ -22,6 +24,7 @@ pub mod input;
 mod kept;
 pub mod layout;
 mod look;
+mod notice;
 mod paint;
 mod pixels;
 mod plan_card;

@@ -29,6 +29,10 @@
 
 use crate::inbox::{self, HARNESS_LABEL};
 
+pub mod line;
+
+#[cfg(test)]
+mod line_tests;
 #[cfg(test)]
 mod tests;
 
@@ -37,7 +41,10 @@ mod tests;
 pub const QUEUE_CHANGES: &str = "Merge queue changes since the last notice:";
 
 /// What a merge queue change's line opens with in the chat.
-const QUEUE_PREFIX: &str = "Merge queue: ";
+const QUEUE_PREFIX: &str = match line::NoticeKind::MergeQueue.prefix() {
+    Some(prefix) => prefix,
+    None => "",
+};
 
 /// Most characters of one line, before an ellipsis.
 const MAX_LINE_CHARS: usize = 240;

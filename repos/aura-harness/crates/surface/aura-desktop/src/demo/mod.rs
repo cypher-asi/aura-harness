@@ -227,6 +227,7 @@ impl Demo {
             route: None,
             user: Some("demo@aura.dev".into()),
             account: None,
+            linked: Vec::new(),
             plans: Vec::new(),
             thinking: None,
         }

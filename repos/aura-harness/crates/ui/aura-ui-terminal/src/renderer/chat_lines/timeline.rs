@@ -40,6 +40,43 @@ pub(super) fn is_notice(message: &Message) -> bool {
         && !message.content().contains('\n')
 }
 
+/// `history` without the notices it would show twice: a notice that
+/// repeats the one right before it, and a notice whose line the harness
+/// prompt after its run of notices shows again (see
+/// [`Message::harness_notice`]). A chat saved before the harness stopped
+/// posting both holds such pairs; each shows once.
+pub(super) fn without_echoes<'m>(history: &[&'m Message]) -> Vec<&'m Message> {
+    let mut kept: Vec<&Message> = Vec::with_capacity(history.len());
+    for (at, message) in history.iter().enumerate() {
+        if is_notice(message) {
+            let repeats = kept
+                .last()
+                .is_some_and(|last| is_notice(last) && last.content() == message.content());
+            if repeats || echoed_after(&history[at + 1..], message.content()) {
+                continue;
+            }
+        }
+        kept.push(*message);
+    }
+    kept
+}
+
+/// Whether the first message of `after` past its notices is a harness
+/// prompt that shows `line` as one of its lines.
+fn echoed_after(after: &[&Message], line: &str) -> bool {
+    let Some(next) = after.iter().find(|message| !is_notice(message)) else {
+        return false;
+    };
+    // Most notices are not echoed: a search of the prompt's text spares
+    // reading it as a notice.
+    let words = line.split_once(": ").map_or(line, |(_, words)| words);
+    next.role() == MessageRole::User
+        && next.content().contains(words)
+        && next
+            .harness_notice()
+            .is_some_and(|lines| lines.iter().any(|shown| shown == line))
+}
+
 /// Each block's place in its turn. A prompt starts a turn; the agent's
 /// last block in it carries the footer of the turn's latest reply, and
 /// steps are numbered in order across the turn.

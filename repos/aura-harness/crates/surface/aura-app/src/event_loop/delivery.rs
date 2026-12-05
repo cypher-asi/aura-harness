@@ -55,16 +55,17 @@ pub(crate) async fn deliver_with_attachments(
 
 /// Give the harness notice `text` about `topic` to `agent_id`: into its
 /// running turn if it has one that still takes input, else as a prompt
-/// that waits `urgent` or not ([`super::notices::Notice`]).
+/// that waits `urgent` or not ([`super::notices::Notice`]). Returns
+/// whether it went into the running turn, where the chat never shows it.
 pub(super) async fn deliver_notice(
     state: &mut LoopState<'_>,
     agent_id: AgentId,
     text: &str,
     topic: Option<String>,
     urgent: bool,
-) {
+) -> bool {
     if steer(state, agent_id, SteerSource::Harness, text).await {
-        return;
+        return true;
     }
     let prompt = Prompt {
         topic,
@@ -76,6 +77,7 @@ pub(super) async fn deliver_notice(
         shown: false,
     };
     submit(state, agent_id, work).await;
+    false
 }
 
 /// Whether `text` from `source` went into `agent_id`'s running turn,

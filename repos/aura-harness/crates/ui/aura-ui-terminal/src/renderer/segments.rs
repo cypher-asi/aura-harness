@@ -150,26 +150,23 @@ pub(super) fn reply_meta(
 }
 
 /// The prompt before a message's first row, its color, and the color of
-/// the message's text. Only the harness's notices have a prompt.
+/// the message's text. No message has a prompt: the user's and the
+/// agent's are headed with their author's name, and the harness's notices
+/// lead with their kind's label (`markdown::notice_rows`).
 pub(super) const fn message_style<'a>(
     role: MessageRole,
     theme: &Theme,
 ) -> (&'a str, ratatui::style::Color, ratatui::style::Color) {
     match role {
-        // The user's messages are headed with the user's name, as every
-        // author's are, so they need no prompt.
         MessageRole::User => ("", theme.colors.muted, theme.colors.foreground),
         MessageRole::Assistant => ("", theme.colors.muted, theme.colors.text),
-        MessageRole::System => (NOTICE_PROMPT, theme.colors.muted, theme.colors.muted),
+        MessageRole::System => ("", theme.colors.muted, theme.colors.muted),
     }
 }
 
-/// Before a system message.
-pub(super) const NOTICE_PROMPT: &str = "* ";
-
 /// Render a text segment. Assistant replies are rendered as markdown;
-/// user and system text is shown as written, word-wrapped after its
-/// prompt (see [`message_style`]) when `first` is the message's first.
+/// user text as markdown too, after its prompt (see [`message_style`])
+/// when `first` is the message's first, and system text as notice lines.
 ///
 /// Prose, the user's or the agent's flowing text, is as wide as `measure`
 /// makes it. Returns, for each added line, whether it is prose: `Some` of
@@ -213,12 +210,12 @@ pub(super) fn render_text_segment(
             measure,
         );
     }
-    // The harness's own messages: plain text, but any web address in them
+    // The harness's own messages: notice lines, each web address in them
     // (the sign-in URL of `/login`) a link.
-    let (plain, links) = linked_prefixed_lines((lead, prompt_color), text, msg_color, width, theme);
-    let prose = vec![None; plain.len()];
-    lines.extend(plain);
-    (prose, links)
+    let rendered = super::markdown::notice_rows(text, width, theme);
+    let prose = vec![None; rendered.lines.len()];
+    lines.extend(rendered.lines);
+    (prose, rendered.links)
 }
 
 /// A user message as markdown, `lead` before its first row and later rows

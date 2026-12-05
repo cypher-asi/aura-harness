@@ -37,6 +37,8 @@ which re-exports the rest.
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. |
 | `FoldMotion` | `FOLD` eased by `fold_progress`, from the instant it starts | The one fold motion every collapsible runs on: `starting(now)`, `progress`, `running`, `between(from, to, now)`. The desktop's chevron turn, list fold (`shell/pointer/turn.rs`) and native chat fold (`chat/fold.rs`) each hold one. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
+| `JUMP_FLASH` | 2 × `FOLD` (300 ms) | How long the message a HISTORY jump lands on flashes: the accent behind it with its text in dark ink (the `text_selection` colours), images left in theirs. A click while it flashes starts it over. A terminal shows it whole and clears it after this long. |
+| `jump_flash_strength(since)` | 1 for one `FOLD`, then `1 - fold_progress` down to 0 at `JUMP_FLASH` | How strong the flash is. The desktop fades the band's alpha and the glyphs' ink by it (`chat/paint/marks.rs`), through `ChatFlash::strength`. |
 
 | Color role | Theme field | Used for |
 |---|---|---|
@@ -339,6 +341,47 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   below, `▀` half blocks in the terminal) and the quads to draw it are
   in [generative-avatars.md](generative-avatars.md); the sample sheet
   is `docs/avatars/sheet.svg`.
+  The name, and the avatar beside it, are a link to the author's chat
+  when the app can open that agent (`AgentCodes::sender_id`: its code,
+  a reply's `↩` left out, else a code or name only it has). The name
+  stays `text` at rest and is underlined under the pointer, in the
+  terminal by the chat's link underline and on the desktop in the
+  name's own color with a hand cursor; the pointer on the avatar
+  underlines the name too. A click on either opens the agent as its
+  MEMBERS row does (`App::open_agent_link`). The user's name and a
+  label no one agent has (`Inbox`, a name two agents share) stay plain,
+  and a drag over the message's text still selects it.
+
+- **Notice line** (`aura-ui` `notice/line.rs`; `aura-ui-terminal`
+  `renderer/markdown/notice.rs`, `view::chat::NoticeView`; desktop
+  `chat/notice.rs`): every message the harness puts in a chat that is
+  not an error, and each line a notice that started a turn reads as
+  (`aura_ui::notice::readable`), in both UIs. There is no `* ` before
+  it.
+  - A known kind leads with its label in `secondary`: `Merge queue`,
+    `Local git`, `Sign-in` (`NoticeKind`), read from the text's prefix
+    (`Merge queue: `), which leaves the text. Then two blanks and the
+    words in `muted`. Any other notice (a policy line, a warning, a
+    success) has no label and starts at the text's left edge.
+  - Its facts are `terminal_text`: queue ids (`q1077`), PR numbers
+    (`#575`), agent codes (`RUS409`), branches and paths (`aura/x`,
+    `/home/n3o/code`) and commit hashes (`35407dd5`) (`line::facts`),
+    never a word inside a web address.
+  - A web address is a link in `muted`. One over 48 characters shows as
+    its host and path, cut to 40 and ended with `…`
+    (`claude.ai/oauth/authorize…`, `line::short_url`); a click opens the
+    whole address and a right click copies it whole (on the desktop the
+    chat menu's Copy, with nothing selected).
+  - A message of several lines is one notice: its first line carries
+    the label, and its later lines and every wrapped row hang under the
+    first line's words. A `- ` line is an item, `• `. Blank lines go.
+  - Copied, a notice reads as it was sent: `Merge queue: q1 landed …`.
+  - It is shown once. A notice with a prompt posts its line only when it
+    goes into the running turn; one that starts or waits for a turn
+    shows as that turn's prompt. The chat drops a notice line that
+    repeats the one before it or that the harness prompt after its run
+    of notices shows again (`timeline::without_echoes`), for chats saved
+    before.
 
 - **Inbox row** (`aura-ui` `inbox/parts.rs`; `aura-ui-terminal`
   `renderer/chat_lines/inbox.rs` and `doc/inbox.rs`, the doc's
@@ -417,9 +460,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   terminal), appended to `Icon::ALL` so no codepoint moves. The hub
   reads a local member's repo, branch and origin from git's own files
   (no git process), and a cloud member's from what the cloud hub keeps
-  of it, showing the project's folder here. Its reader sits in
-  `channels/workspace_git.rs`, outside a `workspaces/` folder, which the
-  repo's `.gitignore` leaves out.
+  of it, showing the project's folder here.
 - A channel member's name in MEMBERS (`HoverTarget::ChannelMemberName`,
   only the name's cells on its first row) opens its `MemberCard`, its
   right edge a column left of the panel's rows and its top on the
@@ -822,6 +863,16 @@ These were open questions, settled here. Change them here first.
   their columns; a column under 30 columns of text keeps none, and its
   headers go without avatars.
 
+- Notices lead with a text label, not an icon: the icons have no merge,
+  git or sign-in glyph, and one would need new icon data for one use.
+  The label's `secondary` over the words' `muted` sets it apart; a
+  notice of no known kind needs no lead, its gray tier is enough.
+- A notice's duplicate is fixed where it is posted, not only drawn:
+  `notices::handle_notice` posts a notice's line only when its prompt
+  goes into the running turn, the one case the chat never shows the
+  prompt. The draw-time guard is for chats saved before.
+- A notice says counts in words: `2 commits`, `1 commit`, `3 member
+  branches`, never `commit(s)`.
 - Inbox messages in the chat (the **Inbox row** component): the fold
   chevron, not an envelope (`✉`), leads the row, because the row opens
   and the chevron is the design system's sign for that; the envelope
@@ -926,6 +977,9 @@ the input's attach and Stop buttons are on the components above, in the
 terminal UI and the desktop native chat (see Decisions). `app/chat_tabs/`
 was already on the tabs component.
 
+Done: the harness's notices are the **Notice line** in both UIs; the
+`* ` lead (`NOTICE_PROMPT`, the desktop's `NOTICE_MARK`) is gone.
+
 ### Header and chrome
 
 Done: the panel header's expand, restore, close and scope buttons, the
@@ -943,6 +997,16 @@ Account details; `RowAction::is_command`) are Small `Button`s that light
 and take clicks on their own columns. The dock (`renderer/shell/dock.rs`)
 draws each icon as `Button::square`. Home has no page of its own: its
 panels are under the other sections.
+
+Profile › Plans (RUS419) lists each linked plan as a `ListHeading` (its
+provider and tier) over plain page rows: provider, plan, email, the
+token masked to `••••` and its last four characters, the link date, and
+the status with the shared `StatusDot` (accent when active, error when
+it needs a sign-in). A detail the plan lacks reads `unknown` in `muted`.
+Under them, LINK A PLAN has a row per provider that runs `/login
+<provider>`. Settings › Account reuses the same rows. The model
+defaults (model, Gate's route, thinking, plan fallback) are only in
+Settings › Models; Profile links there.
 
 ### Menus and dialogs
 

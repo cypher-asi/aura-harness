@@ -40,7 +40,7 @@ pub(crate) fn style_of(style: Style) -> SpanStyle {
 
 impl DocText {
     /// `linked` as spans, its links numbered after the ones kept.
-    fn spans(&mut self, linked: Linked) -> Vec<Span> {
+    pub(super) fn spans(&mut self, linked: Linked) -> Vec<Span> {
         let offset = self.links.len();
         self.links.extend(linked.urls);
         linked

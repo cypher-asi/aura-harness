@@ -108,6 +108,11 @@ pub enum Element {
         /// It is the user, whose avatar a front end may set apart (such as
         /// with a profile picture, once there are any)
         user: bool,
+        /// The link, by its number in [`ChatBlock::links`], the sender's
+        /// name is, to their agent's chat: `None` for the user and a
+        /// label no one agent the app can open has. The avatar beside it
+        /// opens the same.
+        link: Option<usize>,
     },
     /// A line of flowing text, wrapped to the chat's width
     Paragraph(Vec<Span>),
@@ -137,8 +142,8 @@ pub enum Element {
     Table(TableView),
     /// What a sent message carries, after its text
     Attachments(Vec<AttachmentItem>),
-    /// A one-line message from the harness
-    Notice(Vec<Span>),
+    /// A message from the harness: its kind's label and its lines
+    Notice(NoticeView),
     /// An error the harness showed
     Error(Vec<Span>),
     /// The turn's model, tokens and cost
@@ -158,6 +163,17 @@ pub enum Element {
         open: bool,
         spans: Vec<Span>,
     },
+}
+
+/// A notice from the harness (`docs/design-system.md`, **Notice line**):
+/// its kind's label, if it has one, then its lines, which hang under the
+/// first line's words. Facts are terminal text, long web addresses their
+/// short text with the link to the whole address.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoticeView {
+    /// `Merge queue`, `Local git`, `Sign-in`; `None` for any other notice
+    pub label: Option<Span>,
+    pub lines: Vec<Vec<Span>>,
 }
 
 /// A fenced code block.
@@ -286,8 +302,8 @@ pub struct HostedChat {
     pub sent: Option<u64>,
     /// The working line and anything else under the last block, as rows
     pub tail: Vec<Line<'static>>,
-    /// The block a jump from HISTORY just landed on, lit while it flashes
-    pub flash: Option<u64>,
+    /// The block a jump from HISTORY just landed on, while it flashes
+    pub flash: Option<ChatFlash>,
     /// The code block whose copy button shows it copied, for
     /// `design::COPIED_FLASH` after the click: its block and the element
     /// in it
@@ -295,6 +311,25 @@ pub struct HostedChat {
     /// The row copy button that shows it copied, for
     /// `design::COPIED_FLASH` after the click
     pub copied_row: Option<RowCopied>,
+}
+
+/// The block a jump landed on, flashing in the accent for
+/// `design::JUMP_FLASH` from when it landed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatFlash {
+    /// The block's id
+    pub block: u64,
+    /// When the jump landed on it
+    pub started: std::time::Instant,
+}
+
+impl ChatFlash {
+    /// How strong the flash is at `now`, 1 to 0
+    /// (`design::jump_flash_strength`).
+    #[must_use]
+    pub fn strength(self, now: std::time::Instant) -> f32 {
+        crate::design::jump_flash_strength(now.saturating_duration_since(self.started))
+    }
 }
 
 /// Where the chat is scrolled to: a block and a distance into it.

@@ -392,7 +392,7 @@ fn test_policy_lines_follow_a_star_and_stack() {
             .unwrap_or_else(|| panic!("{needle:?} not in:\n{}", rows.join("\n")))
     };
     let first = row("policy: write_file allowed by user.on");
-    let star = rows[first].find("* policy: write_file").unwrap();
+    let star = rows[first].find("policy: write_file").unwrap();
     let before = rows[first][..star].trim_end_matches(' ');
     assert!(
         before.ends_with('│') && before.len() + 2 <= star,

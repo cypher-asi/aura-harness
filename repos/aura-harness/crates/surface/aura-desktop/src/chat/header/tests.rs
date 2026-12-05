@@ -196,3 +196,55 @@ fn each_avatar_is_its_authors_rule_trace_as_the_docs_vectors_draw_it() {
     );
     assert_eq!(grid, you.grid.map(String::from).to_vec());
 }
+
+/// The middle of `spot`, from its block's top.
+fn middle(spot: &Spot) -> crate::geom::Point {
+    let [x0, y0, x1, y1] = spot.rect;
+    crate::geom::Point::new((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+}
+
+#[test]
+fn an_agents_name_and_avatar_link_to_its_chat_and_the_users_do_not() {
+    use crate::chat::hits::{hit_in, ChatHit};
+    use aura_ui_terminal::view::chat::Element;
+    let mut app = channel_chat();
+    hosted(&mut app);
+    let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    let view = app.chat_view().unwrap();
+    let mut headers = Vec::new();
+    for (id, spots) in painter.painted_spots() {
+        let block = view.doc.blocks.iter().find(|b| b.id == id).unwrap();
+        let Some(Element::Header { sender, link, .. }) = block.elements.first() else {
+            continue;
+        };
+        let url = link
+            .and_then(|link| block.links.get(link))
+            .map(ToString::to_string);
+        let name = hit_in(id, spots, 0.0, middle(text_spot(spots, 0, 0)));
+        let avatar = (spots.iter())
+            .find(|spot| matches!(spot.kind, SpotKind::Avatar { .. }))
+            .and_then(|spot| hit_in(id, spots, 0.0, middle(spot)));
+        let to = link.map(|link| ChatHit::Link { block: id, link });
+        match to {
+            Some(to) => {
+                assert_eq!(name, Some(to), "{sender}'s name");
+                assert_eq!(avatar, Some(to), "{sender}'s avatar");
+            }
+            None => {
+                assert!(matches!(name, Some(ChatHit::Text { .. })), "{sender}");
+                assert_eq!(avatar, None, "{sender}'s avatar is no link");
+            }
+        }
+        headers.push((sender.clone(), url));
+    }
+    let url = |id: &str| Some(format!("aura-agent:{id}"));
+    assert_eq!(
+        headers,
+        [
+            ("You".to_string(), None),
+            ("CO1".to_string(), url("co")),
+            ("WK1".to_string(), url("wk")),
+        ]
+    );
+}

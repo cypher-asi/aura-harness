@@ -327,6 +327,8 @@ impl AgentHub {
         row.waiting = false;
         row.reconnecting = false;
         row.waiting_for_sign_in = false;
+        row.held_on_plan_limit = false;
+        row.held_account = None;
         // Beside what it does: an old node still runs its turns.
         row.update_failed = self.status.update_failed(agent_id);
         row.low_disk = self.status.low_disk(agent_id);
@@ -345,10 +347,17 @@ impl AgentHub {
                 row.reconnecting = true;
                 row.start_step = step;
             }
-            LiveState::SignIn(_) => row.waiting_for_sign_in = true,
+            LiveState::SignIn(why) => {
+                row.waiting_for_sign_in = true;
+                row.held_account = Some(held_account(&why));
+            }
+            LiveState::PlanLimit(why) => {
+                row.held_on_plan_limit = true;
+                row.held_account = Some(held_account(&why));
+            }
             // A turn whose machine wakes or whose node updates first.
             LiveState::Working => row.start_step = self.status.start_step(agent_id),
-            LiveState::PlanLimit(_) | LiveState::Queued(_) | LiveState::Idle => {}
+            LiveState::Queued(_) | LiveState::Idle => {}
         }
     }
 
@@ -384,6 +393,12 @@ impl AgentHub {
             None => LiveState::Idle,
         }
     }
+}
+
+/// The account the hold reason `why` names, as a row says it.
+fn held_account(why: &str) -> String {
+    use crate::event_loop::recover::account;
+    account::account_text(&account::held_accounts(why).1)
 }
 
 /// What an agent is doing now ([`AgentHub::live_state`]).

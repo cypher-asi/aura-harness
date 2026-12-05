@@ -1,13 +1,12 @@
 //! The lines of one chat message.
 
 use super::stream::Laid;
-use super::timeline::is_notice;
 use crate::components::{Message, MessageRole, MoreSection};
 use crate::renderer::activity::{activity_lines, Marks, Shown};
 use crate::renderer::boot::{boot_copy, boot_lines};
 use crate::renderer::command::shell_lines;
 use crate::renderer::diff::diff_message_lines;
-use crate::renderer::markdown::{parse_content_segments, ContentSegment};
+use crate::renderer::markdown::{notice_rows, parse_content_segments, ContentSegment};
 use crate::renderer::segments::{
     linked_prefixed_lines, message_style, prefixed_lines, render_code_segment, render_text_segment,
 };
@@ -17,8 +16,8 @@ use crate::Theme;
 
 /// The lines of one chat message, whether each is prose, the copy
 /// buttons of its code blocks, and its rows that show more of a part cut
-/// short. What the user sent follows a `> ` prompt and system messages a
-/// `* `; the agent's replies stand on their own, like a program's output.
+/// short. What the user sent and the agent's replies are laid out as
+/// text; the harness's notices are notice lines, its errors follow a `✗`.
 pub(super) fn message_lines(
     message: &Message,
     (width, measure): (usize, Measure),
@@ -68,8 +67,10 @@ pub(super) fn message_lines(
 }
 
 /// The lines of a message from the harness: an error it showed, a notice
-/// it gave the agent ([`harness_notice_lines`]), or a one-line notice;
-/// `None` for any other message.
+/// it gave the agent ([`harness_notice_lines`]), or a notice it put in the
+/// chat (`docs/design-system.md`, **Notice line**); `None` for any other
+/// message, and for a system message holding fenced code, which is laid
+/// out as text.
 fn harness_lines(message: &Message, width: usize, theme: &Theme) -> Option<Laid> {
     if let Some(why) = error_text(message) {
         return Some(linked(error_lines(why, width, theme)));
@@ -77,18 +78,17 @@ fn harness_lines(message: &Message, width: usize, theme: &Theme) -> Option<Laid>
     if let Some(lines) = message.harness_notice() {
         return Some(harness_notice_lines(&lines, width, theme));
     }
-    if !is_notice(message) {
-        return None;
-    }
-    let (prompt, prompt_color, msg_color) = message_style(message.role(), theme);
-    let notice = linked_prefixed_lines(
-        (prompt, prompt_color),
-        message.content(),
-        msg_color,
-        width,
-        theme,
-    );
-    Some(linked(notice))
+    let content = message.content();
+    let notice = message.role() == MessageRole::System
+        && !content.trim().is_empty()
+        && !content.contains("```");
+    notice.then(|| notice_laid(content, width, theme))
+}
+
+/// A notice laid out as a block with no prose rows or copy buttons.
+pub(super) fn notice_laid(content: &str, width: usize, theme: &Theme) -> Laid {
+    let rendered = notice_rows(content, width, theme);
+    linked((rendered.lines, rendered.links))
 }
 
 /// The lines of the text a message of `role` says, whether each is prose,
@@ -150,14 +150,12 @@ fn linked((lines, links): (Vec<ratatui::text::Line<'static>>, Vec<crate::app::Li
 }
 
 /// A notice the harness gave the agent, which started a turn, drawn as
-/// the quiet system lines `readable` holds (one per thing it reports;
-/// see [`aura_ui::notice::readable`]) rather than as the user's message.
+/// the notice lines `readable` holds (one per thing it reports; see
+/// [`aura_ui::notice::readable`]) rather than as the user's message.
 fn harness_notice_lines(readable: &[String], width: usize, theme: &Theme) -> Laid {
-    let (prompt, prompt_color, text_color) = message_style(MessageRole::System, theme);
     let mut laid = Laid::default();
     for line in readable {
-        let drawn = linked_prefixed_lines((prompt, prompt_color), line, text_color, width, theme);
-        laid.add(linked(drawn));
+        laid.add(notice_laid(line, width, theme));
     }
     laid
 }

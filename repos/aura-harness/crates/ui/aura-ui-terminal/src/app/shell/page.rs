@@ -39,6 +39,11 @@ pub(crate) enum RowAction {
     SignOut,
     /// Print what `/whoami` prints in the chat, on Home
     AccountDetails,
+    /// Link a plan of the provider named by its `/login` id, as `/login
+    /// <provider>` does, on Home
+    LinkPlan(&'static str),
+    /// Bring Settings › Models to the front
+    OpenModelSettings,
     /// Day or night mode
     Night,
     /// How the panels' tabs are drawn
@@ -165,7 +170,11 @@ impl App {
     /// Work `action`, stepping a choice `step`.
     pub(crate) fn run_row_action(&mut self, action: RowAction, step: Step) {
         match action {
-            RowAction::SignIn | RowAction::SignOut | RowAction::AccountDetails => {
+            RowAction::SignIn
+            | RowAction::SignOut
+            | RowAction::AccountDetails
+            | RowAction::LinkPlan(_)
+            | RowAction::OpenModelSettings => {
                 self.run_account_action(action);
             }
             _ => self.run_setting(action, step),

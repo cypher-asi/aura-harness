@@ -4,7 +4,7 @@
 //!
 //! A member that runs here is read from its folder in the registry (its
 //! own worktree, on its own branch, for a local channel's member) through
-//! git's files ([`git_files`]); one placed on a cloud machine from what
+//! git's files (`git_files`); one placed on a cloud machine from what
 //! the cloud hub keeps of it: its branch, its GitHub repo and the
 //! project's folder here. Programmed rows (the merge runner, the
 //! supervisor) have none.
@@ -12,7 +12,7 @@
 //! The registry lock is taken only to read the folders, and the file
 //! reads run on a blocking thread, never on the event loop.
 
-use super::workspace_git as git_files;
+use super::git_files;
 use super::*;
 use aura_engine_cloud::hub::PlacedAgent;
 use aura_ui::workspace::WorkspaceView;

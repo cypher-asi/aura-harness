@@ -70,6 +70,7 @@ fn test_no_api_alert_before_the_api_has_reported() {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: None,
     });

@@ -64,6 +64,7 @@ use tracing::{info, warn};
 
 mod chat;
 mod create;
+mod git_files;
 mod handlers;
 mod join;
 mod leads;
@@ -77,7 +78,6 @@ mod prompt;
 pub(crate) mod summaries;
 pub(crate) mod surface;
 mod update;
-mod workspace_git;
 mod workspaces;
 
 pub(crate) use chat::{

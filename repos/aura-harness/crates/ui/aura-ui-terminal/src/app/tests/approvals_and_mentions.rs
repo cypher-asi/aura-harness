@@ -215,6 +215,7 @@ fn thinking_command_and_alt_t_ask_the_event_loop() {
             route: None,
             user: None,
             account: None,
+            linked: Vec::new(),
             plans: Vec::new(),
             thinking: level.map(str::to_string),
         });

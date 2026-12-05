@@ -258,6 +258,7 @@ mod tests {
             message: "429 Too Many Requests".to_string(),
             request_id: None,
             extra_usage: None,
+            account: None,
         };
         let ended = Ok(AgentLoopResult {
             limit_reached: true,

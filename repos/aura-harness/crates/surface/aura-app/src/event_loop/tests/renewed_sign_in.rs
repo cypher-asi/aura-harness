@@ -27,6 +27,7 @@ fn link_claude(dir: &Path, owner: &Owner, minutes: i64) {
         created_at: Utc::now(),
         status: LinkStatus::Active,
         plan: None,
+        token_tail: None,
     };
     let tokens = OAuthTokens {
         access_token: format!("token-{minutes}"),

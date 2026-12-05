@@ -29,6 +29,7 @@ impl ModelProvider for LimitedPlan {
             message: "rate_limit_error".to_string(),
             request_id: None,
             extra_usage: None,
+            account: None,
         })))
     }
 

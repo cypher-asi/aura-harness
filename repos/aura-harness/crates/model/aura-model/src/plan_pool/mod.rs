@@ -32,7 +32,7 @@ pub use notice::{usage_text, PlanSwitchNotice, SwitchReason, PLAN_SWITCH_STAGE, 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use aura_core_auth::{CredentialResolver, PlanAccount, ProviderKind};
+use aura_core_auth::{name_accounts, CredentialResolver, PlanAccount, ProviderKind};
 use aura_core_types::{Plan, PlanUsage};
 use futures_util::StreamExt;
 use tracing::{info, warn};
@@ -96,13 +96,31 @@ struct Refusals {
     soonest: Option<(u64, Box<LimitReached>)>,
     /// The first refused or failed sign-in.
     sign_in: Option<ReasonerError>,
+    /// The accounts at their limit, in the order they refused.
+    limited: Vec<PlanAccount>,
+    /// The accounts whose sign-in failed, in the order they refused.
+    signed_out: Vec<PlanAccount>,
 }
 
 impl Refusals {
-    /// What the call fails with when no account of `plan` took it.
+    /// What the call fails with when no account of `plan` took it, naming
+    /// the accounts that refused it ([`name_accounts`]) so a hold can say
+    /// which to sign in again or wait for.
     fn into_error(self, plan: Plan) -> ReasonerError {
         match (self.soonest, self.sign_in) {
-            (Some((_, reached)), _) => ReasonerError::LimitReached(reached),
+            (Some((_, mut reached)), _) => {
+                let limited: Vec<&PlanAccount> = self.limited.iter().collect();
+                reached.account =
+                    Some(name_accounts("", &limited)).filter(|named| !named.is_empty());
+                ReasonerError::LimitReached(reached)
+            }
+            (None, Some(ReasonerError::Api { status, message })) => {
+                let signed_out: Vec<&PlanAccount> = self.signed_out.iter().collect();
+                ReasonerError::Api {
+                    status,
+                    message: name_accounts(&message, &signed_out),
+                }
+            }
             (None, Some(refused)) => refused,
             (None, None) => ReasonerError::Internal(format!("no {} account", plan.label())),
         }
@@ -224,6 +242,7 @@ impl PlanPool {
                 if (refusals.soonest.as_ref()).is_none_or(|(back, _)| until < *back) {
                     refusals.soonest = Some((until, reached));
                 }
+                refusals.limited.push(account.clone());
                 Ok(())
             }
             e @ ReasonerError::Api {
@@ -245,6 +264,7 @@ impl PlanPool {
         self.book.cool(&account.id, now.saturating_add(COOL_SECS));
         refusals.left.get_or_insert_with(|| Left::sign_in(account));
         refusals.sign_in.get_or_insert(error);
+        refusals.signed_out.push(account.clone());
     }
 
     /// Tell the caller when `served` took the call from the conversation's
