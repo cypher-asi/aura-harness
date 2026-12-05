@@ -176,6 +176,7 @@ pub(crate) async fn send_channels_with(
         Ok(summaries) if summaries.is_empty() && !even_empty => {}
         Ok(mut summaries) => {
             super::workspaces::fill(hub, &mut summaries).await;
+            super::member_tasks::fill(hub, &mut summaries);
             let _ = hub.commands().send(UiCommand::SetChannels(summaries)).await;
         }
         Err(error) => warn!(error = %format!("{error:#}"), "Could not list the channels"),

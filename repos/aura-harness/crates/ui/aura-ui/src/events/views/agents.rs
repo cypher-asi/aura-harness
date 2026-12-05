@@ -159,6 +159,10 @@ pub struct AgentSummary {
     /// channel members by the channels list
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<crate::workspace::WorkspaceView>,
+    /// The task handed to it that it works on, for a channel member: its
+    /// title and what was asked, filled by the channels list
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<crate::member_card::MemberTaskView>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

@@ -70,6 +70,7 @@ mod join;
 mod leads;
 mod list;
 mod load;
+mod member_tasks;
 mod model_context;
 mod open_todos;
 mod plan;

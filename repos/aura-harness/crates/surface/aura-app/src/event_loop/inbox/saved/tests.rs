@@ -24,6 +24,7 @@ fn owed(agent: &str, from: &str, id: &str, withdrawn: bool) -> SavedOwed {
         fresh: false,
         follow_up: false,
         pushes: Some(Vec::new()),
+        brief: String::new(),
     }
 }
 
@@ -235,6 +236,20 @@ fn what_a_member_pushed_survives_a_restart_and_an_older_file_knows_nothing() {
     older.as_object_mut().unwrap().remove("pushes");
     let read: SavedOwed = serde_json::from_value(older).unwrap();
     assert_eq!(read.pushes, None, "not known: its report proves nothing");
+}
+
+#[test]
+fn an_assignments_brief_survives_a_restart_and_an_older_file_reads_none() {
+    let briefed = SavedOwed {
+        brief: "Hover a member's name to see its card.".to_string(),
+        ..owed("a", "b", "b1", false)
+    };
+    let back: SavedOwed = serde_json::from_value(serde_json::to_value(&briefed).unwrap()).unwrap();
+    assert_eq!(back.brief, briefed.brief);
+    let older = serde_json::to_value(owed("a", "b", "b2", false)).unwrap();
+    assert!(older.get("brief").is_none(), "not written when empty");
+    let read: SavedOwed = serde_json::from_value(older).unwrap();
+    assert!(read.brief.is_empty());
 }
 
 #[test]
