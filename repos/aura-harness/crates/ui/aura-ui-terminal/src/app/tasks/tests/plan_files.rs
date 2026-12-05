@@ -52,6 +52,7 @@ fn a_click_on_a_plan_header_opens_its_file_and_on_a_todo_at_the_todo() {
     let (mut app, _dir) =
         app_with_plan_file("---\nname: a\ntodos:\n- content: a 0\n- content: a 1\n---\n");
     app.process_command(UiCommand::SetPlans(vec![plan("a", &[Todo, Todo])]));
+    app.task_list.open_every_plan();
     app.set_task_rows_area(Rect::new(10, 5, 30, 8), 0);
     assert_eq!(shape(app.task_list()), ["=Earlier", "-a", "#a 0", "#a 1"]);
 
@@ -88,9 +89,12 @@ fn a_click_opens_a_plan_and_its_fold_glyph_folds_it() {
     let (mut app, _dir) = app_with_plan_file("a\n");
     app.process_command(UiCommand::SetPlans(vec![plan("a", &[Todo])]));
     app.set_task_rows_area(Rect::new(10, 5, 30, 8), 0);
+    assert_eq!(shape(app.task_list()), ["=Earlier", "+a"]);
 
     app.click_task_row(11, 6);
     assert!(app.detail_view().is_none());
+    assert_eq!(shape(app.task_list()), ["=Earlier", "-a", "#a 0"]);
+    app.click_task_row(11, 6);
     assert_eq!(shape(app.task_list()), ["=Earlier", "+a"]);
     app.click_task_row(20, 6);
     assert!(matches!(app.detail_view(), Some(DetailView::Plan(_))));

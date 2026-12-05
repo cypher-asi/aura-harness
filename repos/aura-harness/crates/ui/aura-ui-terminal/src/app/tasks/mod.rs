@@ -39,7 +39,7 @@
 //!
 //! ```text
 //! TODAY                               a day
-//! ▾  Auth rework              1/3     a plan
+//! ▾  Auth rework              1/3     a plan, opened
 //! ●  Add session table                its todos
 //! ◐  Write the login handler
 //!   ⢎⡱ Write the login handler  → coder    the task doing it
@@ -49,6 +49,7 @@
 //!   ✗  Add the login form  → coder    a failed try, stale
 //!   ●  Add the login form  → coder
 //! ●  Add the logout button
+//! ▸  Billing                  0/4     a plan, folded as it starts
 //! ▾  No Plan
 //! ●  Find the uses  → explorer        a request's items
 //!   ●  Find the uses  → explorer
@@ -58,10 +59,11 @@
 //! ▸  Parser cleanup           ✓ 5/5   a plan done that day
 //! ```
 //!
-//! Plans being worked on, with todos left or with work still open, start
-//! open, as do rounds, todos and items not done yet and tasks still being
-//! worked on; the rest start folded. Only rows with something under them
-//! fold. Folds the user makes stick across updates.
+//! Every plan starts folded, those that arrive later too, so a day lists
+//! its plans by name; days and No Plan groups start open. Rounds, todos
+//! and items not done yet and tasks still being worked on start open, the
+//! rest folded. Only rows with something under them fold. Folds the user
+//! makes stick across updates, for as long as the app runs.
 //!
 //! Only the tasks of the agents the side panel's scope lets through are
 //! listed, with every task under them, and only the plans those tasks

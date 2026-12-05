@@ -156,6 +156,8 @@ fn tasks_tab() -> (crate::App, Vec<String>) {
     app.process_command(UiCommand::SetPlans(auth_and_parser_plans()));
     app.process_command(UiCommand::SetTasks(auth_tasks()));
     app.select_pane_tab(PaneTab::Side(SidePanelTab::Tasks));
+    // Plans start folded: the user opened Auth rework.
+    app.task_list.open_plan(AUTH_PLAN);
     let rows = render_rows_sized(&mut app, 160, 60);
     (app, rows)
 }
@@ -215,7 +217,7 @@ fn test_tasks_tab_lists_plans_with_their_todos_above_their_tasks() {
     let screen = rows.join("\n");
     assert!(
         !screen.contains("Split the lexer"),
-        "done plans start folded"
+        "plans the user has not opened stay folded"
     );
     assert!(
         !screen.contains("Build the auth") && !screen.contains("No Plan"),
@@ -291,6 +293,7 @@ fn test_active_plan_shows_in_the_side_panel_not_above_the_input() {
         changed_ms: None,
         stage: None,
     })));
+    app.task_list.open_plan(".aura/plans/mnda_00000001.plan.md");
     let rows = render_rows(&mut app, 160);
     let screen = rows.join("\n");
     assert!(

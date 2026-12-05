@@ -76,15 +76,7 @@ fn within_a_day_the_plan_being_worked_on_comes_first_then_the_last_moved() {
     list.set_current_plan(Some(&changed(on(4) - hour, plan("built", &[Done]))));
     assert_eq!(
         shape(&list),
-        [
-            "=2026-03-04",
-            "-built",
-            "#built 0",
-            "+late",
-            "+early",
-            "-No Plan",
-            "x"
-        ]
+        ["=2026-03-04", "+built", "+late", "+early", "-No Plan", "x"]
     );
 }
 

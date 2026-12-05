@@ -60,6 +60,7 @@ fn stale_of(list: &TaskList, id: &str) -> Option<bool> {
 fn builds_of_a_list_the_plan_dropped_make_a_folded_round_at_the_left_edge() {
     let (ch, tasks) = rewritten();
     let mut list = list_of(vec![ch], tasks);
+    list.open_every_plan();
     assert_eq!(
         shape(&list),
         ["=Earlier", "-ch", "#ch 0", "#ch 1", "~+b1", "@r1"]
@@ -116,7 +117,8 @@ fn lists_sharing_no_item_make_separate_rounds_newest_first() {
         build("b2", vec![item("y", Done, None)]),
         build("b1", vec![item("x", Done, None)]),
     ];
-    let list = list_of(vec![plan("ch", &[Todo])], tasks);
+    let mut list = list_of(vec![plan("ch", &[Todo])], tasks);
+    list.open_every_plan();
     assert_eq!(shape(&list), ["=Earlier", "-ch", "#ch 0", "~+b2", "~+b1"]);
 }
 
@@ -124,6 +126,7 @@ fn lists_sharing_no_item_make_separate_rounds_newest_first() {
 fn round_folds_stick() {
     let (ch, tasks) = rewritten();
     let mut app = app_on_tasks(vec![ch], tasks);
+    app.task_list.open_every_plan();
     toggle_row(&mut app, 4);
     assert_eq!(selected_shape(&app), "~-b1");
     app.process_command(UiCommand::SetTasks(rewritten().1));
@@ -141,7 +144,7 @@ fn round_folds_stick() {
 fn tasks_doing_the_same_todo_as_a_plans_todo_nest_under_it() {
     let mut p = plan("ch", &[Doing]);
     p.todos[0].task = Some("n2".to_string());
-    let list = list_of(
+    let mut list = list_of(
         vec![p],
         vec![
             did("n2", "b", C, "z"),
@@ -149,6 +152,7 @@ fn tasks_doing_the_same_todo_as_a_plans_todo_nest_under_it() {
             build("b", Vec::new()),
         ],
     );
+    list.open_every_plan();
     assert_eq!(
         shape(&list),
         ["=Earlier", "-ch", "#-ch 0", "  @n1", "  @n2"]

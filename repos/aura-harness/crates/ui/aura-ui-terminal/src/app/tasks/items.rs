@@ -253,14 +253,14 @@ impl TaskList {
     }
 
     /// The rows of an earlier round: its header, then its items while
-    /// open. Returns the trees of the tasks under them.
+    /// open.
     pub(super) fn round_rows(
         &self,
         round: &RoundItems,
         children: &HashMap<&str, Vec<usize>>,
         seen: &mut HashSet<usize>,
         rows: &mut Vec<TaskRow>,
-    ) -> Vec<Vec<(usize, usize)>> {
+    ) {
         let mut body = Vec::new();
         let trees = self.item_rows(&round.items, true, children, seen, &mut body);
         let states: Vec<bool> = round
@@ -285,6 +285,5 @@ impl TaskList {
         if open {
             rows.extend(body);
         }
-        trees
     }
 }

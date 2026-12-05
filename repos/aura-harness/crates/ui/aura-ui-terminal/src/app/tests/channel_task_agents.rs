@@ -165,6 +165,7 @@ fn test_opening_a_plans_todo_opens_the_agent_of_its_task() {
         ..TaskView::default()
     }]));
     app.show_side_tab(SidePanelTab::Tasks);
+    app.task_list.open_every_plan();
     while rx.try_recv().is_ok() {}
     let rows = app.task_list().rows().to_vec();
     let todo = rows
