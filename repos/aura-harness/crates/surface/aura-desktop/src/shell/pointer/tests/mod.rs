@@ -42,6 +42,7 @@ mod queue_show_less;
 mod search_caret;
 mod side_folds;
 mod side_slide;
+mod status_model;
 mod support;
 mod taller_rows;
 mod todo_rows_open_agent;

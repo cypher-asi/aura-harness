@@ -26,6 +26,8 @@ pub(crate) enum HoverTarget {
     /// The approval level's button at the left of the footer, which
     /// opens its dropdown.
     ApprovalButton,
+    /// The model's name in the footer, which opens the model picker.
+    ModelButton,
     /// A row in the projects list, including the search row's "+".
     ProjectRow(usize),
     /// The "+" at the right end of a project's row in the projects list.
