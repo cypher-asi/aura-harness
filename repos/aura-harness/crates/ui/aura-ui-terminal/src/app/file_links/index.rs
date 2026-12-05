@@ -64,6 +64,22 @@ impl FileIndex {
     /// The files under `root` whose paths end with `segments`; `Waiting`
     /// while they are being listed, started here when they were not.
     pub(super) fn lookup(&mut self, root: &Path, segments: &[String]) -> Lookup {
+        self.search(root, |files| {
+            suffix_matches(files, segments)
+                .into_iter()
+                .filter(|path| root.join(path).is_file())
+                .collect()
+        })
+    }
+
+    /// What `find` picks from the list of the files under `root`, as
+    /// [`Self::lookup`] does: `Waiting` while they are being listed, and
+    /// listed again when `find` picks nothing from a stale list.
+    pub(super) fn search(
+        &mut self,
+        root: &Path,
+        find: impl FnOnce(&[String]) -> Vec<String>,
+    ) -> Lookup {
         if self.root.as_deref() != Some(root) {
             self.build(root);
             return Lookup::Waiting;
@@ -73,10 +89,7 @@ impl FileIndex {
             return Lookup::Waiting;
         }
         let files = self.files.clone().unwrap_or_default();
-        let found: Vec<String> = suffix_matches(&files, segments)
-            .into_iter()
-            .filter(|path| root.join(path).is_file())
-            .collect();
+        let found = find(&files);
         let stale = self.listed_at.is_none_or(|at| at.elapsed() >= STALE);
         if found.is_empty() && stale {
             self.build(root);
