@@ -131,8 +131,16 @@ mod units_and_clicks {
         let text = "src/main.rs  --x";
         assert_eq!(unit_at(text, 3, SelectUnit::Word, &[]), 0..3, "src");
         assert_eq!(unit_at(text, 13, SelectUnit::Word, &[]), 13..15, "--");
-        assert_eq!(unit_at(text, 12, SelectUnit::Word, &[]), 11..13, "the blanks");
-        assert_eq!(unit_at("a\n\nb", 2, SelectUnit::Word, &[]), 2..2, "an empty line");
+        assert_eq!(
+            unit_at(text, 12, SelectUnit::Word, &[]),
+            11..13,
+            "the blanks"
+        );
+        assert_eq!(
+            unit_at("a\n\nb", 2, SelectUnit::Word, &[]),
+            2..2,
+            "an empty line"
+        );
     }
 
     #[test]
@@ -147,7 +155,14 @@ mod units_and_clicks {
     #[test]
     fn a_triple_click_takes_the_line_or_the_whole_field() {
         let text = "one two\nthree\n\nfour";
-        let cases = [(0, 0..7), (5, 0..7), (7, 0..7), (8, 8..13), (14, 14..14), (17, 15..19)];
+        let cases = [
+            (0, 0..7),
+            (5, 0..7),
+            (7, 0..7),
+            (8, 8..13),
+            (14, 14..14),
+            (17, 15..19),
+        ];
         for (at, line) in cases {
             assert_eq!(unit_at(text, at, SelectUnit::Line, &[]), line, "at {at}");
         }
@@ -199,7 +214,10 @@ mod units_and_clicks {
         let text = "say [image 1] more";
         let atoms = [4..13];
         assert_eq!(extend(text, &(0..0), 7, SelectUnit::Char, &atoms), (0, 13));
-        assert_eq!(extend(text, &(18..18), 7, SelectUnit::Char, &atoms), (18, 4));
+        assert_eq!(
+            extend(text, &(18..18), 7, SelectUnit::Char, &atoms),
+            (18, 4)
+        );
     }
 
     #[test]
@@ -210,7 +228,11 @@ mod units_and_clicks {
         assert_eq!(clicks.press(at(0), (10.0, 10.0), 4.0), 1);
         assert_eq!(clicks.press(at(200), (12.0, 9.0), 4.0), 2);
         assert_eq!(clicks.press(at(400), (12.0, 9.0), 4.0), 3);
-        assert_eq!(clicks.press(at(500), (12.0, 9.0), 4.0), 1, "a fourth starts over");
+        assert_eq!(
+            clicks.press(at(500), (12.0, 9.0), 4.0),
+            1,
+            "a fourth starts over"
+        );
         let late = 500 + u64::try_from(DOUBLE_CLICK.as_millis()).unwrap() + 1;
         assert_eq!(clicks.press(at(late), (12.0, 9.0), 4.0), 1, "too late");
         assert_eq!(clicks.press(at(late + 10), (30.0, 9.0), 4.0), 1, "too far");

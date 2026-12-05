@@ -53,7 +53,7 @@ mod keys;
 mod last_selection;
 mod line_edit;
 mod line_select;
-pub use line_select::clicks::ClickCounter;
+pub use line_select::clicks::{ClickCounter, DOUBLE_CLICK};
 mod list_bands;
 pub(crate) mod list_search;
 mod list_state;

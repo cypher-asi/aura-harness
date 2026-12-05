@@ -19,6 +19,7 @@ use crate::grid::Metrics;
 use crate::scene::{Layers, Quad};
 use crate::text::{RichLayout, RichSpan, TextSystem};
 use aura_ui_terminal::view::chat::{HostedInput, InputRow, PendingThumb};
+use aura_ui_terminal::InputDragPoint;
 use ratatui::layout::Rect;
 use std::ops::Range;
 use std::sync::Arc;
@@ -101,6 +102,23 @@ impl InputPainted {
         let layout = &row.layout;
         let byte = layout.byte_at(at.x - row.rect[0], layout.height / 2.0);
         Some(row.start + row.typed_chars(byte))
+    }
+
+    /// Where a drag that selects the text is at `at`: above the first
+    /// row painted, below the last, or before a character of the row at
+    /// its height, off the row's ends taken as its start or end.
+    pub fn drag_point(&self, at: Point) -> Option<InputDragPoint> {
+        let first = self.rows.first()?;
+        if at.y < first.rect[1] {
+            return Some(InputDragPoint::Above);
+        }
+        let Some(row) = self.rows.iter().find(|row| at.y < row.rect[3]) else {
+            return Some(InputDragPoint::Below);
+        };
+        let layout = &row.layout;
+        let x = at.x.clamp(row.rect[0], row.rect[2]) - row.rect[0];
+        let byte = layout.byte_at(x, layout.height / 2.0);
+        Some(InputDragPoint::Char(row.start + row.typed_chars(byte)))
     }
 
     /// The character of the input where the chip under `at` starts, if a

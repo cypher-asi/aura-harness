@@ -55,7 +55,9 @@ pub(crate) struct InputDrag {
 
 /// The byte where character `chars` of `text` starts, or its end.
 fn byte_of_char(text: &str, chars: usize) -> usize {
-    text.char_indices().nth(chars).map_or(text.len(), |(at, _)| at)
+    text.char_indices()
+        .nth(chars)
+        .map_or(text.len(), |(at, _)| at)
 }
 
 impl App {

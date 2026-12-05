@@ -183,12 +183,7 @@ fn paste_is_greyed_out_only_when_the_clipboard_is_known_empty() {
         let mut app = input_app("ab");
         app.set_clipboard_peek(peek);
         let menu = right_click_input(&mut app);
-        assert_eq!(
-            !menu.is_disabled(MenuItem::Paste),
-            enabled,
-            "{:?}",
-            peek()
-        );
+        assert_eq!(!menu.is_disabled(MenuItem::Paste), enabled, "{:?}", peek());
     }
 }
 

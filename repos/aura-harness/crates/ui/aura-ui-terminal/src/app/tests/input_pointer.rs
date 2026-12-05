@@ -36,12 +36,20 @@ fn a_double_click_selects_a_word_and_a_triple_click_the_line() {
     app.press_input_char(5, 3, false);
     assert_eq!(app.input_selection(), Some(0..7), "the first line");
     app.press_input_char(5, 4, false);
-    assert_eq!(app.input_selection(), None, "a fourth press places the cursor");
+    assert_eq!(
+        app.input_selection(),
+        None,
+        "a fourth press places the cursor"
+    );
     assert_eq!(app.cursor_pos(), 5);
 
     let mut app = typed("one line only");
     app.press_input_char(2, 3, false);
-    assert_eq!(app.input_selection(), Some(0..13), "a single line is the field");
+    assert_eq!(
+        app.input_selection(),
+        Some(0..13),
+        "a single line is the field"
+    );
 }
 
 #[test]
@@ -63,11 +71,19 @@ fn a_drag_after_a_double_click_grows_by_words() {
     app.drag_input_to(InputDragPoint::Char(13));
     assert_eq!(app.input_selection(), Some(6..16), "through gamma");
     app.drag_input_to(InputDragPoint::Char(2));
-    assert_eq!(app.input_selection(), Some(0..10), "back over alpha, beta kept");
+    assert_eq!(
+        app.input_selection(),
+        Some(0..10),
+        "back over alpha, beta kept"
+    );
     assert_eq!(app.cursor_pos(), 0, "the cursor at the end that moves");
     assert!(app.release_input_drag());
     app.drag_input_to(InputDragPoint::Char(20));
-    assert_eq!(app.input_selection(), Some(0..10), "released, a drag does nothing");
+    assert_eq!(
+        app.input_selection(),
+        Some(0..10),
+        "released, a drag does nothing"
+    );
 }
 
 #[test]
@@ -94,7 +110,11 @@ fn the_terminal_selects_on_the_cells_it_drew() {
         press_at(&mut app, DOWN, (x + 7, y));
         press_at(&mut app, UP, (x + 7, y));
     }
-    assert_eq!(app.input_selection(), Some(6..11), "a double click takes world");
+    assert_eq!(
+        app.input_selection(),
+        Some(6..11),
+        "a double click takes world"
+    );
 
     app.input.clicks.reset();
     press_at(&mut app, DOWN, (x + 1, y));
@@ -133,7 +153,11 @@ fn a_press_inside_the_box_leaves_the_text_where_it_is() {
     press_at(&mut app, UP, at);
     assert_eq!(app.cursor_pos(), 13 * 4);
     let terminal = drawn(&mut app);
-    assert_eq!(cell_of(&terminal, "l13"), Some(at), "the row stayed under the pointer");
+    assert_eq!(
+        cell_of(&terminal, "l13"),
+        Some(at),
+        "the row stayed under the pointer"
+    );
 }
 
 #[test]
@@ -151,10 +175,18 @@ fn a_drag_held_above_the_box_scrolls_it_a_row_a_step() {
     }
     assert_eq!(app.input_selection(), Some(10 * 4..15 * 4));
     let terminal = drawn(&mut app);
-    assert_eq!(cell_of(&terminal, "l10").map(|at| at.1), Some(first), "scrolled to it");
+    assert_eq!(
+        cell_of(&terminal, "l10").map(|at| at.1),
+        Some(first),
+        "scrolled to it"
+    );
     press_at(&mut app, UP, (x, first - 1));
     assert!(!app.selection_scrolling(), "the release stops it");
-    assert_eq!(app.input_selection(), Some(10 * 4..15 * 4), "the selection stays");
+    assert_eq!(
+        app.input_selection(),
+        Some(10 * 4..15 * 4),
+        "the selection stays"
+    );
 }
 
 #[test]

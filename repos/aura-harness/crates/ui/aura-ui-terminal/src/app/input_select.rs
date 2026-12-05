@@ -17,7 +17,7 @@ impl App {
     /// The selected bytes of the input's text, if any, grown to take in
     /// every attachment token they cut.
     #[must_use]
-    pub(crate) fn input_selection(&self) -> Option<Range<usize>> {
+    pub fn input_selection(&self) -> Option<Range<usize>> {
         let input = &self.input;
         let range = selected(&input.text, input.cursor_pos, input.selection.as_ref())?;
         Some(cover(range, &self.input_token_atoms()))
