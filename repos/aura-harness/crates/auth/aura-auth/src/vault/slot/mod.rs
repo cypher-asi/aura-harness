@@ -1,18 +1,28 @@
 //! One secret in the OS credential store, with a file-based fallback.
 //!
 //! Secrets live in the platform credential store — DPAPI on Windows,
-//! the Keychain on macOS, and the Secret Service (libsecret /
-//! gnome-keyring / KWallet) on Linux — so tokens are protected by the
-//! user's OS login rather than written to disk in plaintext.
+//! the Keychain on macOS, and the Secret Service (gnome-keyring /
+//! KWallet) on Linux — so tokens are protected by the user's OS login
+//! rather than written to disk in plaintext. Every keyring call goes
+//! through [`Keyring`]: on its own thread, with a time limit, never
+//! opening an unlock prompt.
 //!
-//! When the platform credential service is unavailable (headless Linux
-//! without a running secret-service daemon, for example), the slot
-//! falls back to its file path. The write is **atomic** (tmp-file +
-//! rename) and the file inherits restrictive permissions — `0600` on
-//! Unix; on Windows the tmp file is opened with `share_mode(0)` so
-//! concurrent opens are blocked for the duration of the write. The
-//! fallback path is logged at WARN so operators can see why secrets
-//! landed on disk. (Wave 5 / T5, hardened in security Phase 7.)
+//! When the keyring can't take a secret (no keychain on the machine, or
+//! a keyring that is locked, gone or not answering right now), the slot
+//! writes its fallback file instead, logged at WARN. The write is
+//! **atomic** (tmp-file + rename) and the file inherits restrictive
+//! permissions — `0600` on Unix; on Windows the tmp file is opened with
+//! `share_mode(0)` so concurrent opens are blocked for the duration of
+//! the write.
+//!
+//! ## Invariants
+//!
+//! - **The file, when there is one, is the newest copy.** Every keyring
+//!   save deletes it, so reads look at it first: a secret saved to the
+//!   file while the keyring was locked is never shadowed by the older
+//!   keyring entry once it unlocks (a rotated refresh token is kept).
+//! - **Unknown is not absent.** A keyring that did not answer reads as
+//!   [`Read::Unanswered`], never as [`Read::Absent`].
 //!
 //! ## Security notes
 //!
@@ -26,20 +36,23 @@
 //!   file beside it would add nothing.
 //! - **Windows ACL.** `share_mode(0)` blocks concurrent opens while
 //!   the tmp file is live but does not tighten the DACL — the file
-//!   still inherits the parent directory's ACL. Tracked as a TODO below.
+//!   still inherits the parent directory's ACL.
 
+mod file;
+
+use super::os_keyring::{Keyring, KeyringError, KEYRING_SERVICE};
 use super::sealed::{staged_path, FileSeal, Opened};
 use crate::error::AuthError;
+use file::{atomic_write_private, tmp_path_for};
+pub(crate) use file::{load_from_path, save_to_path};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tracing::{debug, warn};
 
-/// Keyring service identifier used for every credential entry.
-pub(crate) const KEYRING_SERVICE: &str = "aura";
-
-/// Extra keyring reads after a failed one, before falling back to the file.
-const KEYRING_READ_RETRIES: u32 = 3;
-const KEYRING_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+#[cfg(all(test, unix))]
+use file::open_private_for_write;
+#[cfg(test)]
+use std::path::Path;
 
 /// What reading a [`SecretSlot`] found.
 #[derive(Debug, PartialEq, Eq)]
@@ -47,25 +60,25 @@ pub(crate) enum Read {
     Found(String),
     /// Neither the keyring nor the file holds it
     Absent,
-    /// The keyring failed and the file holds nothing, so whether the
-    /// secret is stored is unknown
-    Unanswered,
+    /// Whether the secret is stored is unknown, and why
+    Unanswered(String),
 }
 
 /// A named secret: keyring entry `aura/<user>` plus a fallback file.
 #[derive(Debug, Clone)]
 pub(crate) struct SecretSlot {
-    keyring_user: Option<String>,
+    /// The keyring and the entry's user; `None` keeps only the file
+    keyring: Option<(Keyring, String)>,
     path: PathBuf,
     /// Seals the fallback file; `None` keeps it plain
     seal: Option<FileSeal>,
 }
 
 impl SecretSlot {
-    /// Keyring-first slot.
-    pub(crate) fn keyring(user: impl Into<String>, path: PathBuf) -> Self {
+    /// Keyring-first slot: entry `aura/<user>` in `keyring`.
+    pub(crate) fn keyring(keyring: Keyring, user: impl Into<String>, path: PathBuf) -> Self {
         Self {
-            keyring_user: Some(user.into()),
+            keyring: Some((keyring, user.into())),
             path,
             seal: None,
         }
@@ -74,7 +87,7 @@ impl SecretSlot {
     /// File-only slot (tests and keyring-less vaults).
     pub(crate) fn file(path: PathBuf) -> Self {
         Self {
-            keyring_user: None,
+            keyring: None,
             path,
             seal: None,
         }
@@ -137,120 +150,121 @@ impl SecretSlot {
         }
     }
 
-    /// Store `secret`, downgrading to the 0600 file when no keyring
-    /// backend exists.
+    /// `aura/<user>`, for messages.
+    fn entry_name(user: &str) -> String {
+        format!("{KEYRING_SERVICE}/{user}")
+    }
+
+    /// Store `secret`. When the keyring can't take it for now, or the
+    /// machine has none, the fallback file gets it instead.
     pub(crate) fn save(&self, secret: &str) -> Result<(), AuthError> {
-        let Some(user) = &self.keyring_user else {
+        let Some((keyring, user)) = &self.keyring else {
             return self.write_file(secret);
         };
-        match keyring_entry(user).and_then(|e| e.set_password(secret)) {
+        match keyring.save(user, secret) {
             Ok(()) => {
                 debug!(slot = %user, "Secret saved to OS keyring");
-                // Drop any stale plaintext copy from an earlier fallback.
-                let _ = std::fs::remove_file(&self.path);
+                // The file would shadow the entry: reads look at it first.
+                self.remove_file_copy();
                 Ok(())
             }
-            Err(e) if is_no_storage_access(&e) => {
+            Err(e) if e.is_unavailable() => {
                 warn!(
                     error = %e,
+                    slot = %user,
                     path = %self.path.display(),
-                    "OS keyring unavailable; falling back to on-disk credentials file. \
-                     This is a DEGRADED MODE — the secret is sealed with a key file beside it. \
-                     Install a secret-service daemon (gnome-keyring / KWallet) to re-enable keyring storage."
+                    "OS keyring unavailable; saving to the on-disk credentials file. \
+                     This is a DEGRADED MODE — the secret is sealed with a key file beside it."
                 );
                 self.write_file(secret)
             }
-            Err(e) => Err(AuthError::CredentialKeyring(e.to_string())),
+            Err(e) => Err(AuthError::CredentialKeyring(format!(
+                "saving {}: {e}",
+                Self::entry_name(user)
+            ))),
         }
     }
 
-    /// Read the secret, probing the file when the keyring has no entry
-    /// so users are not logged out by a keyring rollout.
+    fn remove_file_copy(&self) {
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => debug!(path = %self.path.display(), "Fallback credentials file removed"),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => warn!(
+                path = %self.path.display(),
+                error = %e,
+                "Could not remove the fallback credentials file; it shadows the keyring entry"
+            ),
+        }
+    }
+
+    /// Read the secret: the fallback file when there is one, else the
+    /// keyring.
     pub(crate) fn read(&self) -> Read {
-        let from_file = |unanswered: bool| match self.read_file() {
-            Ok(Some(secret)) => Read::Found(secret),
-            Ok(None) if unanswered => Read::Unanswered,
-            Ok(None) => Read::Absent,
+        let file = self.read_file();
+        let file_error = match file {
+            Ok(Some(secret)) => return Read::Found(secret),
+            Ok(None) => None,
             Err(e) => {
                 warn!(error = %e, "Could not read the credentials file");
-                Read::Unanswered
+                Some(e.to_string())
             }
         };
-        let Some(user) = &self.keyring_user else {
-            return from_file(false);
+        let Some((keyring, user)) = &self.keyring else {
+            return file_error.map_or(Read::Absent, Read::Unanswered);
         };
-        // Another process replacing the entry (a token refresh) can leave
-        // it briefly missing, and Secret Service calls fail transiently.
-        let mut read = keyring_entry(user).and_then(|e| e.get_password());
-        for _ in 0..KEYRING_READ_RETRIES {
-            match &read {
-                Err(e) if !is_no_storage_access(e) && !self.path.exists() => {
-                    std::thread::sleep(KEYRING_RETRY_DELAY);
-                    read = keyring_entry(user).and_then(|e| e.get_password());
-                }
-                _ => break,
-            }
-        }
-        match read {
-            Ok(secret) => Read::Found(secret),
-            Err(e) if is_no_entry(&e) => from_file(false),
-            Err(e) if is_no_storage_access(&e) => {
-                warn!(error = %e, "OS keyring unavailable; reading credentials from file fallback");
-                from_file(true)
-            }
+        match keyring.read(user) {
+            Ok(Some(secret)) => Read::Found(secret),
+            Ok(None) => file_error.map_or(Read::Absent, Read::Unanswered),
             Err(e) => {
-                warn!(error = %e, "Failed to read from OS keyring; trying file fallback");
-                from_file(true)
+                warn!(error = %e, slot = %user, "Could not read the OS keyring");
+                Read::Unanswered(format!("reading {}: {e}", Self::entry_name(user)))
             }
         }
     }
 
-    /// Like [`Self::read`], but a machine without a keyring backend
-    /// counts as an answer: the fallback file is then the only place the
-    /// secret can be, so no file means no secret. Other keyring failures
-    /// are errors unless the file holds the secret.
+    /// Like [`Self::read`], as a `Result`, and a machine without a
+    /// keyring backend counts as an answer: the fallback file is then the
+    /// only place the secret can be, so no file means no secret. A
+    /// keyring that is locked, gone or slow is an error, never `None`.
     pub(crate) fn read_answered(&self) -> Result<Option<String>, AuthError> {
-        let Some(user) = &self.keyring_user else {
+        let Some((keyring, user)) = &self.keyring else {
             return self.read_file();
         };
-        let mut read = keyring_entry(user).and_then(|e| e.get_password());
-        for _ in 0..KEYRING_READ_RETRIES {
-            match &read {
-                Err(e) if !is_no_storage_access(e) && !is_no_entry(e) => {
-                    std::thread::sleep(KEYRING_RETRY_DELAY);
-                    read = keyring_entry(user).and_then(|e| e.get_password());
-                }
-                _ => break,
-            }
-        }
-        match read {
-            Ok(secret) => Ok(Some(secret)),
-            Err(e) if is_no_entry(&e) => self.read_file(),
-            Err(e) if is_no_storage_access(&e) => {
-                debug!(error = %e, "OS keyring unavailable; reading the fallback file");
-                self.read_file()
-            }
-            Err(e) => self
-                .read_file()?
-                .map(Some)
-                .ok_or_else(|| AuthError::CredentialKeyring(e.to_string())),
+        let file_error = match self.read_file() {
+            Ok(Some(secret)) => return Ok(Some(secret)),
+            Ok(None) => None,
+            Err(e) => Some(e),
+        };
+        let read = keyring.read(user);
+        match (read, file_error) {
+            (Ok(Some(secret)), _) => Ok(Some(secret)),
+            (Ok(None) | Err(KeyringError::NoStorage(_)), None) => Ok(None),
+            (_, Some(file_error)) => Err(file_error),
+            (Err(e), None) => Err(AuthError::CredentialKeyring(format!(
+                "reading {}: {e}",
+                Self::entry_name(user)
+            ))),
         }
     }
 
     /// Delete the secret from both backends. Succeeds when absent.
     pub(crate) fn clear(&self) -> Result<(), AuthError> {
-        if let Some(user) = &self.keyring_user {
-            match keyring_entry(user).and_then(|e| e.delete_credential()) {
+        if let Some((keyring, user)) = &self.keyring {
+            match keyring.delete(user) {
                 Ok(()) => debug!(slot = %user, "Secret cleared from OS keyring"),
-                Err(e) if is_no_entry(&e) || is_no_storage_access(&e) => {
-                    debug!(error = %e, "Keyring clear: no entry or no storage");
+                Err(e @ KeyringError::NoStorage(_)) => {
+                    debug!(error = %e, "Keyring clear: no keyring");
                 }
-                Err(e) => warn!(error = %e, "Keyring clear failed; continuing with file fallback"),
+                Err(e) => warn!(
+                    error = %e,
+                    slot = %user,
+                    "Keyring clear failed; clearing the file fallback anyway"
+                ),
             }
         }
         match std::fs::remove_file(&self.path) {
             Ok(()) => debug!(path = ?self.path, "Credentials file cleared"),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
                 return Err(AuthError::CredentialIo {
                     path: self.path.clone(),
@@ -263,155 +277,6 @@ impl SecretSlot {
         let _ = std::fs::remove_file(staged_path(&self.path));
         Ok(())
     }
-}
-
-fn keyring_entry(user: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, user)
-}
-
-/// Detect "no storage backend is available" errors — these are the ones
-/// that should trigger the file fallback (headless Linux, locked-down
-/// sandboxes, etc.). Other keyring errors are surfaced to the caller.
-fn is_no_storage_access(e: &keyring::Error) -> bool {
-    matches!(e, keyring::Error::NoStorageAccess(_))
-}
-
-/// Detect "no such entry" errors so `load`/`clear` can fall through to
-/// the file backend rather than reporting a hard error on fresh installs.
-fn is_no_entry(e: &keyring::Error) -> bool {
-    matches!(e, keyring::Error::NoEntry)
-}
-
-/// Compute the sibling tmp-file path used by [`atomic_write_private`].
-///
-/// We keep the tmp file next to the final path (same directory, same
-/// filesystem) so `rename` is a true atomic swap on both POSIX and NTFS.
-fn tmp_path_for(path: &Path) -> PathBuf {
-    let mut name = path
-        .file_name()
-        .map(|n| n.to_os_string())
-        .unwrap_or_default();
-    name.push(".tmp");
-    path.with_file_name(name)
-}
-
-/// Save `contents` to `path` via an atomic tmp+rename dance.
-pub(crate) fn save_to_path(path: &Path, contents: &str) -> Result<(), AuthError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| AuthError::CredentialIo {
-            path: parent.to_path_buf(),
-            source: e,
-        })?;
-    }
-
-    atomic_write_private(path, contents.as_bytes()).map_err(|e| AuthError::CredentialIo {
-        path: path.to_path_buf(),
-        source: e,
-    })?;
-
-    debug!(?path, "Credentials saved to file (atomic)");
-    Ok(())
-}
-
-pub(crate) fn load_from_path(path: &Path) -> Option<String> {
-    match std::fs::read_to_string(path) {
-        Ok(d) => Some(d),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => {
-            warn!(?path, error = %e, "Failed to read credentials file");
-            None
-        }
-    }
-}
-
-/// Atomically write `bytes` to `path` with restrictive permissions.
-///
-/// Writes to `<path>.tmp` first (creating it with platform-specific
-/// private-file flags), fsyncs the data, then `rename`s the tmp file
-/// over the final path. Both POSIX and NTFS guarantee `rename` within
-/// a single directory is atomic: a concurrent reader sees either the
-/// pre-write file or the post-write file, never a truncated prefix.
-///
-/// On Unix the tmp file is created `0o600` so even mid-write there is
-/// no window during which group/other can read the JWT.
-///
-/// On Windows the tmp file is opened with `share_mode(0)` which blocks
-/// any concurrent `CreateFileW` for the duration of the write, giving
-/// the same "no half-written reads" property. Tightening the DACL down
-/// to the owning SID requires the `windows` crate (not a current
-/// workspace dep) and is tracked as a follow-up — see module docs.
-fn atomic_write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::io::Write;
-
-    let tmp = tmp_path_for(path);
-    // Clear any stale tmp from a previous crashed write so the
-    // OpenOptions flags below apply to a fresh inode. `NotFound` is fine.
-    match std::fs::remove_file(&tmp) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
-
-    {
-        let mut file = open_private_for_write(&tmp)?;
-        file.write_all(bytes)?;
-        file.flush()?;
-        // Fsync so the rename below can't expose a zero-length file
-        // after a power loss on filesystems that reorder metadata.
-        file.sync_all()?;
-    }
-
-    // rename is atomic on the same filesystem on both POSIX and NTFS
-    // (Windows MoveFileExW performs a transacted replace for same-volume
-    // targets). If rename fails, the previous file is untouched.
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        // Best-effort cleanup so we don't leave a dangling tmp file.
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn open_private_for_write(path: &Path) -> io::Result<std::fs::File> {
-    use std::fs::OpenOptions;
-    use std::os::unix::fs::OpenOptionsExt;
-
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(windows)]
-fn open_private_for_write(path: &Path) -> io::Result<std::fs::File> {
-    use std::fs::OpenOptions;
-    use std::os::windows::fs::OpenOptionsExt;
-
-    // share_mode(0) = FILE_SHARE_NONE: no other handle may open this
-    // file while ours is live. This doesn't tighten the DACL (TODO:
-    // follow-up w/ `windows` crate to set an owner-only DACL) but it
-    // does ensure no concurrent read/write race can expose a truncated
-    // JWT during the brief window before rename.
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .share_mode(0)
-        .open(path)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn open_private_for_write(path: &Path) -> io::Result<std::fs::File> {
-    // Unknown target: fall back to plain create+truncate. The outer
-    // atomic_write_private still gives us tmp+rename semantics.
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)
 }
 
 #[cfg(test)]

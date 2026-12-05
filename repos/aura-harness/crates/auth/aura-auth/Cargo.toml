@@ -31,9 +31,14 @@ dirs = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-keyring = { workspace = true }
 uuid = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+keyring = { workspace = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
+dbus-secret-service = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
