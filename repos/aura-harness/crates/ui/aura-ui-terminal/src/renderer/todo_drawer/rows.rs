@@ -239,7 +239,7 @@ pub(super) fn entry_lines(
         }
         Entry::Merge(entry) => {
             let live = app.open_channel_queue().and_then(|q| q.live_of(&entry.id));
-            let now = chrono::Utc::now().timestamp();
+            let now = app.unix_now();
             let marker = (Some(app.spinner_char()), app.host_icons());
             merge::merge_lines(entry, live, (room, now), marker, theme)
         }

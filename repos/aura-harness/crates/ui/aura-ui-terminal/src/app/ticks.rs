@@ -40,6 +40,9 @@ pub(crate) struct Ticks {
     pub(crate) verbose: bool,
     /// When a drag held past a list's edge last scrolled it
     pub(crate) reorder_scrolled: Option<Instant>,
+    /// The wall clock in Unix seconds, when a test pinned it; `None`
+    /// reads the system clock
+    pub(crate) clock: Option<i64>,
 }
 
 impl Default for Ticks {
@@ -59,6 +62,7 @@ impl Default for Ticks {
             alert_settings: AlertSettings::default(),
             verbose: false,
             reorder_scrolled: None,
+            clock: None,
         }
     }
 }

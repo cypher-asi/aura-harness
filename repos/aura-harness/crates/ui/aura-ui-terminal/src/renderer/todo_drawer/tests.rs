@@ -25,6 +25,11 @@ fn three_todos() -> UiCommand {
 }
 
 fn rows_of(app: &mut App, height: u16) -> Vec<String> {
+    // The FILES tab of a bare app waits for its files: blank for
+    // `LOADING_DELAY`, then `Loading files…`. Draw past that from the first
+    // frame, so frames compared whole differ only in what the test changed,
+    // however long it takes.
+    app.backdate_files_wait(crate::app::run_log::LOADING_DELAY);
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, height)).unwrap();
     terminal
