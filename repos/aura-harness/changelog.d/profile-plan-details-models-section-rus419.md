@@ -25,3 +25,15 @@
   the model defaults live in Settings › Models, which gains the Route
   row. Profile keeps a "Model defaults" row that opens it. Saved values
   and behaviour are unchanged.
+
+##### Notes
+
+- Unexplained: with the desktop snapshot fixture's sample plan set to
+  `LinkedPlanStatus::NeedsSignIn`, the desktop test
+  `shell::pointer::tests::strip_slide::an_agents_strip_slides_up_and_back_down`
+  failed every time at "the plain frame" (a repaint after the strip
+  settled differed from the frame before it), though nothing on Home
+  reads the linked plans. The fixture's plan is `Active` now and the
+  test passes. If it fails again after a change to `SetModels::linked`
+  or the account state, start from what repaints when a plan needs a
+  sign-in.
