@@ -147,21 +147,40 @@ impl Envelope<'_> {
             })
         });
         if self.to.answers() {
-            state.owed.entry(self.to.agent_id).or_default().push(Owed {
-                id: self.id.clone(),
-                kind: self.kind,
-                from: self.from.agent_id,
-                thread: thread.clone(),
-                subject: subject.clone(),
-                todo: letter.todo.map(str::to_string),
-                withdrawn: false,
-                fresh: false,
-                taken: false,
-                follow_up: mode != DeliveryMode::Queue,
-                pushes: Some(Vec::new()),
-            });
+            let owed = self.owed(letter, (&thread, &subject), mode);
+            state.owed.entry(self.to.agent_id).or_default().push(owed);
         }
         Some((Sent { subject, mode }, thread))
+    }
+
+    /// What the recipient owes for `letter`, sent in `thread` about
+    /// `subject` and reaching it by `mode`. An assignment keeps what it
+    /// asked, cut short, for the member's card.
+    fn owed(
+        &self,
+        letter: &Letter<'_>,
+        (thread, subject): (&str, &str),
+        mode: DeliveryMode,
+    ) -> Owed {
+        let brief = if self.kind == InboxKind::Assignment {
+            super::brief_of(letter.text)
+        } else {
+            String::new()
+        };
+        Owed {
+            id: self.id.clone(),
+            kind: self.kind,
+            from: self.from.agent_id,
+            thread: thread.to_string(),
+            subject: subject.to_string(),
+            todo: letter.todo.map(str::to_string),
+            withdrawn: false,
+            fresh: false,
+            taken: false,
+            follow_up: mode != DeliveryMode::Queue,
+            pushes: Some(Vec::new()),
+            brief,
+        }
     }
 
     /// Post the message `text`, about `subject` in `thread`, to the INBOX

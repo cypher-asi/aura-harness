@@ -83,7 +83,8 @@ pub(crate) fn attach_cloud(hub: &Arc<CloudHub>) {
     }
 }
 
-fn cloud() -> Option<Arc<CloudHub>> {
+/// The cloud hub, once the app made one.
+pub(in crate::event_loop) fn cloud() -> Option<Arc<CloudHub>> {
     lock(&CLOUD).clone()
 }
 

@@ -180,3 +180,43 @@ fn the_fingerprint_changes_with_the_names() {
     let renamed = AgentCodes::of(&[named("a1", "Agent 3", "AGE2")]);
     assert_ne!(one.fingerprint(), renamed.fingerprint());
 }
+
+#[test]
+fn a_header_label_resolves_by_code_or_by_a_name_one_agent_has() {
+    let mut worker = agent("d4", "WK1");
+    worker.name = "Worker".to_string();
+    let codes = AgentCodes::of(&[agent("a1", "RUS207"), worker]);
+    for (label, want) in [
+        ("RUS207", Some("a1")),
+        ("RUS207 ↩", Some("a1")),
+        ("@RUS207", Some("a1")),
+        ("Worker", Some("d4")),
+        ("agent a1", Some("a1")),
+        ("You", None),
+        ("Inbox", None),
+        ("", None),
+    ] {
+        assert_eq!(codes.sender_id(label), want, "{label:?}");
+    }
+}
+
+#[test]
+fn a_header_label_two_agents_share_names_no_one() {
+    let mut first = agent("a1", "RUS1");
+    first.name = "Worker".to_string();
+    let mut second = agent("b2", "RUS1");
+    second.name = "Worker".to_string();
+    let codes = AgentCodes::of(&[first, second]);
+    assert_eq!(codes.sender_id("RUS1"), None);
+    assert_eq!(codes.sender_id("Worker"), None);
+}
+
+#[test]
+fn a_sender_name_changes_the_fingerprint() {
+    let mut renamed = agent("a1", "RUS207");
+    renamed.name = "Lead".to_string();
+    assert_ne!(
+        AgentCodes::of(&[agent("a1", "RUS207")]).fingerprint(),
+        AgentCodes::of(&[renamed]).fingerprint()
+    );
+}

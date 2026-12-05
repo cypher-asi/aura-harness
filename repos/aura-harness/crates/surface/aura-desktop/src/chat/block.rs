@@ -196,17 +196,14 @@ impl Cursor<'_, '_> {
     fn element(&mut self, index: usize, element: &Element) {
         self.index = index;
         let colors = self.pen.colors;
-        let default = if self.block.role == BlockRole::User {
-            colors.fg
-        } else {
-            colors.text
-        };
+        let default = self.body_color();
         match element {
             Element::Header {
                 sender,
                 at_ms,
                 user,
-            } => self.header(sender, *at_ms, *user),
+                link,
+            } => self.header(sender, *at_ms, *user, *link),
             Element::Paragraph(spans) => self.prose(0, &rich_spans(spans, default), 0.0),
             Element::Heading { spans, .. } => {
                 let mut rich = rich_spans(spans, colors.text);
@@ -234,7 +231,7 @@ impl Cursor<'_, '_> {
                 let at = (self.y, &mut self.out, &mut self.spots);
                 self.y += attach::paint(self.pen, items, at);
             }
-            Element::Notice(spans) => self.marked(NOTICE_MARK, spans, colors.muted),
+            Element::Notice(view) => self.notice(view),
             Element::Error(spans) => self.marked(ERROR_MARK, spans, colors.error),
             Element::Meta(meta) => {
                 self.y += self.pen.space.line / 2.0;
@@ -243,6 +240,16 @@ impl Cursor<'_, '_> {
             Element::Mono(lines) => self.mono_rows(lines),
             Element::PlanCard(card) => self.plan_card(card),
             Element::Inbox { open, spans } => self.inbox_row(*open, spans),
+        }
+    }
+
+    /// The color of the block's text where a span sets none: the user's
+    /// own, else the chat's.
+    fn body_color(&self) -> [u8; 4] {
+        if self.block.role == BlockRole::User {
+            self.pen.colors.fg
+        } else {
+            self.pen.colors.text
         }
     }
 
@@ -378,7 +385,7 @@ impl Cursor<'_, '_> {
         self.y += self.pen.space.line;
     }
 
-    /// A line led by `mark`, as notices and errors are.
+    /// A line led by `mark`, as errors are.
     fn marked(&mut self, mark: &str, spans: &[Span], color: [u8; 4]) {
         let mut rich = vec![plain(mark, SANS, color)];
         rich.extend(rich_spans(spans, color));
@@ -410,8 +417,8 @@ fn kept_part(
     Some((same, start.y, painted))
 }
 
-/// What leads a notice's line, and an error's.
-pub(super) const NOTICE_MARK: &str = "* ";
+/// What leads an error's line. A notice leads with its kind's label
+/// instead ([`Cursor::notice`]).
 pub(super) const ERROR_MARK: &str = "\u{2717} ";
 
 /// A list item's mark: its marker, and a task's box.

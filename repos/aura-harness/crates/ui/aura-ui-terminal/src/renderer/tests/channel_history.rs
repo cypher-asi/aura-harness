@@ -245,35 +245,88 @@ fn test_a_click_jumps_the_chat_back_to_the_message_and_lights_it() {
     click_text(&mut app, "Kick off the footer work");
     assert_eq!(app.selected_history_item(), 1, "the oldest, second");
     let buffer = draw(&mut app);
-    let rows: Vec<String> = (0..buffer.area.height)
-        .map(|y| {
-            (0..buffer.area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect()
-        })
-        .collect();
+    let rows = buffer_rows(&buffer);
     assert!(
         !chat_shows(&rows, "note 79"),
         "the chat scrolled back:\n{}",
         rows.join("\n")
     );
-    // Lit: the message's text cell in the chat takes the selection colour.
+    // Flashed: the message's text cell in the chat takes the accent with
+    // dark ink on it, the text selection's colours.
+    let cell = jumped_cell(&buffer, "Kick off the footer work");
+    let (fill, ink) = test_theme().colors.text_selection();
+    assert_eq!((cell.bg, cell.fg), (fill, ink), "{}", rows.join("\n"));
+    assert!(app.chat_flash().is_some());
+}
+
+/// The rows of `buffer` as text.
+fn buffer_rows(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        })
+        .collect()
+}
+
+/// Click the rightmost cell starting `text` on the screen drawn 160 by
+/// 40: the HISTORY list's, right of the chat.
+fn click_in_list(app: &mut crate::App, text: &str) {
+    let rows = render_rows_sized(app, 160, 40);
+    let (y, x) = (rows.iter().enumerate())
+        .filter_map(|(y, row)| {
+            let at = row.rfind(text)?;
+            Some((y, row[..at].chars().count()))
+        })
+        .max_by_key(|&(_, x)| x)
+        .unwrap_or_else(|| panic!("no {text:?} in:\n{}", rows.join("\n")));
+    let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
+}
+
+/// The chat's cell of the first character of `needle`: the leftmost on
+/// screen, as the chat is left of the HISTORY list.
+fn jumped_cell(buffer: &ratatui::buffer::Buffer, needle: &str) -> ratatui::buffer::Cell {
+    let rows = buffer_rows(buffer);
     let y = rows
         .iter()
         .enumerate()
-        .filter(|(_, row)| row.contains("Kick off the footer work"))
+        .filter(|(_, row)| row.contains(needle))
         .map(|(y, _)| y)
-        .min_by_key(|&y| char_column(&rows[y], "Kick off the footer work"))
+        .min_by_key(|&y| char_column(&rows[y], needle))
         .unwrap();
-    let x = char_column(&rows[y], "Kick off the footer work");
-    let cell = &buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())];
+    let x = char_column(&rows[y], needle);
+    buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())].clone()
+}
+
+#[test]
+fn test_the_jump_flash_clears_on_its_own_and_a_repeat_click_restarts_it() {
+    use crate::design::JUMP_FLASH;
+    let needle = "Kick off the footer work";
+    let (fill, ink) = test_theme().colors.text_selection();
+    let mut app = history_app(three_posts());
+    click_text(&mut app, needle);
+    let lit = jumped_cell(&draw(&mut app), needle);
+    assert_eq!((lit.bg, lit.fg), (fill, ink), "flashed");
+
+    app.age_chat_flash(JUMP_FLASH);
+    assert!(app.chat_flash().is_none());
+    assert!(!app.chat_jumping(), "nothing left to redraw for");
+    let cleared = jumped_cell(&draw(&mut app), needle);
+    assert_ne!(cleared.bg, fill, "back to the message's own look");
+    assert_ne!(cleared.fg, ink);
+
+    // The chat shows the message now too: click the list's, rightmost.
+    click_in_list(&mut app, needle);
+    let again = jumped_cell(&draw(&mut app), needle);
     assert_eq!(
-        cell.bg,
-        test_theme().colors.selection,
-        "row {y}: {}",
-        rows[y]
+        (again.bg, again.fg),
+        (fill, ink),
+        "a repeat click flashes it again"
     );
-    assert!(app.chat_flash().is_some());
+    let flash = app.chat_flash().expect("lit again");
+    assert!((flash.strength(flash.started) - 1.0).abs() < f32::EPSILON);
 }
 
 #[test]

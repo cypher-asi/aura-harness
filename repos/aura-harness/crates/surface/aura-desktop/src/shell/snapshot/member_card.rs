@@ -1,0 +1,158 @@
+//! The pointer on a member's name in a channel's MEMBERS opens the card
+//! of that member: drawn by the terminal UI over the chat, painted from
+//! the grid, and gone once the pointer leaves the name or the window.
+
+use super::fixtures::{agent, seed};
+use super::panels::{list_of, on_row, same_both_ways, view_of};
+use crate::geom::Point;
+use crate::shell::tests::{stage, Stage};
+use aura_ui::events::{
+    AgentSummary, ChannelSummary, QueuedItemView, TodoState, TodoView, UiCommand,
+};
+use aura_ui::member_card::MemberTaskView;
+use aura_ui_terminal::{AgentsTab, PaneTab, SidePanelTab};
+use winit::event::MouseButton;
+
+const CHANNELS: PaneTab = PaneTab::Agents(AgentsTab::Channels);
+const MEMBERS: PaneTab = PaneTab::Side(SidePanelTab::ChannelMembers);
+
+/// `#zode`, coordinated by `a1`, with `REN3` at work on a task.
+fn channel() -> ChannelSummary {
+    let worker = AgentSummary {
+        code: Some("REN3".into()),
+        definition: Some("rust-engineer".into()),
+        task: Some(MemberTaskView {
+            title: "Member hover card".into(),
+            description: "Show a member's work when its name is pointed at.".into(),
+        }),
+        ..agent("a2", "Worker", 0, None)
+    };
+    ChannelSummary {
+        id: "c1".into(),
+        slug: "zode".into(),
+        coordinator_id: "a1".into(),
+        members: vec![agent("a1", "Agent01", 0, None), worker],
+        ..ChannelSummary::default()
+    }
+}
+
+fn todo(content: &str, state: TodoState) -> TodoView {
+    TodoView {
+        content: content.into(),
+        state,
+        assignee: None,
+        task: None,
+        proof: None,
+        ready: false,
+    }
+}
+
+fn for_worker(command: UiCommand) -> UiCommand {
+    UiCommand::ForAgent {
+        agent_id: "a2".into(),
+        command: Box::new(command),
+    }
+}
+
+fn queued(id: u64) -> QueuedItemView {
+    QueuedItemView {
+        id,
+        text: format!("message {id}"),
+        editable: true,
+        urgent: false,
+    }
+}
+
+/// The channel open on MEMBERS, the worker holding two todos and two
+/// queued messages.
+fn open_channel(h: &mut Stage) {
+    h.apply([UiCommand::SetChannels(vec![channel()])]);
+    h.shell.tabs.front_mut().tui.select_pane_tab(CHANNELS);
+    h.shell.frame(h.now);
+    let row = list_of(h, CHANNELS)
+        .rows
+        .iter()
+        .position(|row| row.item().is_some_and(|item| item.name.contains("zode")));
+    h.shell.pointer_moved(on_row(
+        h,
+        CHANNELS,
+        u16::try_from(row.unwrap_or(0)).unwrap_or(0),
+    ));
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    h.apply([
+        for_worker(UiCommand::SetTodos(vec![
+            todo("Read the channel card", TodoState::Completed),
+            todo("Draw the member card", TodoState::InProgress),
+        ])),
+        for_worker(UiCommand::SetQueue(vec![queued(1), queued(2)])),
+    ]);
+    h.shell.tabs.front_mut().tui.select_pane_tab(MEMBERS);
+    h.shell.frame(h.now);
+}
+
+/// The window point on the worker's name: its first row, under the
+/// ACTIVE heading and the coordinator's two rows.
+fn on_name(h: &Stage) -> Point {
+    on_row(h, MEMBERS, 3)
+}
+
+/// The window point on the worker's code, at the right end of its row.
+fn on_code(h: &Stage) -> Point {
+    let view = view_of(h, MEMBERS);
+    let name = on_name(h);
+    let cell = h.shell.metrics.cell;
+    let origin = h.shell.metrics.origin(h.shell.grid_area(), h.shell.cols);
+    let x = origin.x + (f32::from(view.rows.right()) - 2.5) * cell.width;
+    Point::new(x, name.y)
+}
+
+/// Whether the grid holds `text` along a row.
+fn grid_says(h: &Stage, text: &str) -> bool {
+    let cols = usize::from(h.shell.cols);
+    h.shell.cells.chunks(cols).any(|row| {
+        let line: String = row.iter().map(|cell| cell.symbol()).collect();
+        line.contains(text)
+    })
+}
+
+fn card_open(h: &Stage) -> bool {
+    grid_says(h, "messages queued")
+}
+
+#[test]
+fn the_pointer_on_a_members_name_opens_its_card_and_leaving_closes_it() {
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    assert!(!card_open(&h), "closed at rest");
+
+    h.shell.pointer_moved(on_name(&h));
+    h.shell.frame(h.now);
+    assert!(card_open(&h), "the card opened");
+    for text in [
+        "REN3 rust-engineer",
+        "Member hover card",
+        "Show a member's work",
+        "Todos · 1 of 2 done",
+        "✓ Read the channel card",
+        "◐ Draw the member card",
+        "2 messages queued",
+    ] {
+        assert!(grid_says(&h, text), "no {text:?} in the card");
+    }
+    same_both_ways("channel-member-card", &mut h);
+
+    // Onto its code: the card closes.
+    h.shell.pointer_moved(on_code(&h));
+    h.shell.frame(h.now);
+    assert!(!card_open(&h));
+
+    // Back on the name, then out of the window.
+    h.shell.pointer_moved(on_name(&h));
+    h.shell.frame(h.now);
+    assert!(card_open(&h));
+    h.shell.pointer_left();
+    h.shell.frame(h.now);
+    assert!(!card_open(&h), "leaving the window closes it");
+}

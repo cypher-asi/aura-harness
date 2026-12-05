@@ -11,6 +11,7 @@
 //! rasterizer's picture of the same quads.
 
 mod agents_tabs;
+mod channel_active;
 mod first_heading;
 mod fixtures;
 mod flows;
@@ -18,6 +19,7 @@ mod gaps;
 mod graph;
 mod graph_pinned;
 mod list_rows;
+mod member_card;
 mod native_chat;
 mod panel_docs;
 mod panel_items;

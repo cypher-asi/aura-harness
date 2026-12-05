@@ -29,8 +29,16 @@
 //! Past a cap the agent fails as it did before. Trouble no pause or retry
 //! fixes ([`Trouble`] is `None`) fails at once. Work the user sends a
 //! held agent lets it go at once ([`release`]).
+//!
+//! Holds come due in waves of [`state::RELEASE_WAVE`],
+//! [`state::RELEASE_GAP`] apart, so a sign-in that works again doesn't
+//! start every held member at once. The sign-in fix ([`resync`]) lets
+//! one member waiting for a sign-in go first, and the others once one of
+//! its calls works.
 
+pub(crate) mod account;
 mod renewal;
+pub(crate) mod resync;
 mod state;
 mod trouble;
 
@@ -86,7 +94,7 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
             // would revoke the one every other machine holds.
             renewal::refused(state, refused_token(why));
             hub.recovery.pause_for_sign_in(agent, why, now);
-            sign_in_note(why)
+            account::sign_in_note(why)
         }
         // A turn owing nothing has nobody waiting on it: it fails as before.
         Trouble::PlanLimit(_) if hub.inbox.owed_by(agent) == 0 => return false,
@@ -177,11 +185,25 @@ pub(crate) fn started(state: &LoopState<'_>, agent: AgentId) {
     state.hub.recovery.started(agent);
 }
 
-/// The user signed in or linked an account: every agent waiting for a
-/// sign-in or held on a plan limit may go on.
+/// The user signed in or linked an account: every agent held on a plan
+/// limit may go on, and so may every agent waiting for a sign-in. With
+/// cloud machines, those go through the sign-in fix ([`resync`]): the
+/// machines get the new token first, then one tries it before the rest.
 pub(crate) async fn signed_in(state: &mut LoopState<'_>) {
-    state.hub.recovery.signed_in();
+    if state.cloud.hub().is_some() && state.hub.recovery.sign_in_waits() > 0 {
+        state.hub.recovery.linked_plans();
+        resync::start(state, super::coordinator_view::sign_in::Asker::User).await;
+    } else {
+        state.hub.recovery.signed_in();
+    }
     tick(state).await;
+}
+
+/// The next wave of held members is due: let it go.
+pub(crate) async fn wave_due(state: &mut LoopState<'_>) {
+    if state.hub.recovery.take_wave_due() {
+        tick(state).await;
+    }
 }
 
 /// Let go of the holds due now.
@@ -189,9 +211,10 @@ pub(crate) async fn tick(state: &mut LoopState<'_>) {
     tick_at(state, now()).await;
 }
 
-/// Let go of the holds due at `now`: ask each held turn to carry on, and
-/// start each held cloud start again, those waiting for the cloud build
-/// once it changed.
+/// Let go of the holds due at `now`, a wave of them at most: ask each
+/// held turn to carry on, and start each held cloud start again, those
+/// waiting for the cloud build once it changed. More due wait for the
+/// next wave, [`state::RELEASE_GAP`] later.
 pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
     renewal::check(state).await;
     if state.hub.recovery.waits_for_cloud_binary() {
@@ -202,7 +225,12 @@ pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
             }
         }
     }
-    for (agent, hold) in state.hub.recovery.take_due(now) {
+    let wave = state.hub.recovery.wave();
+    let (due, more) = state.hub.recovery.take_wave(now, wave);
+    if more {
+        state.hub.recovery.wave_after(state::RELEASE_GAP);
+    }
+    for (agent, hold) in due {
         let live = super::subagents::lock(&state.hub.registry)
             .find(agent)
             .is_some_and(|found| !found.archived && !found.removed);
@@ -267,6 +295,15 @@ pub(crate) fn release(state: &LoopState<'_>, agent: AgentId) {
     }
 }
 
+/// Let `agent`, the canary of a sign-in fix whose hold was taken, carry
+/// on: its sign-in should work again.
+pub(crate) async fn resume_canary(state: &mut LoopState<'_>, agent: AgentId) {
+    info!(%agent, "Trying the sign-in fix on one member first");
+    state.hub.inbox.unpark(agent);
+    state.hub.coordinated.troubles.cleared(agent);
+    resume(state, agent, SIGNED_IN).await;
+}
+
 /// Ask `agent` to carry on, `opening` saying why, naming what it owes.
 async fn resume(state: &mut LoopState<'_>, agent: AgentId, opening: &str) {
     info!(%agent, "Asking a held agent to carry on");
@@ -313,14 +350,21 @@ const PLAN_PROBE: &str = "Trying again in case the plan limit that stopped you h
 /// What a chat says while its agent waits out a plan or credit limit.
 fn plan_note(why: &str) -> String {
     let until = plan_wait_until(why);
-    let why = why.trim().trim_end_matches('.');
-    let retried = if reset_in(why).is_some() {
+    let resets = reset_in(why).is_some();
+    let (why, accounts) = account::held_accounts(why);
+    let why = account::plain_error(&why);
+    let on = if accounts.is_empty() {
+        format!(" ({}: the error doesn't name it)", account::UNKNOWN_ACCOUNT)
+    } else {
+        format!(" of {}", account::account_text(&accounts))
+    };
+    let retried = if resets {
         "It is not retried until then."
     } else {
         "It is tried again every 30 minutes meanwhile."
     };
     format!(
-        "Waiting on a plan limit: {why}. Its work waits, and it carries on once {until}. {retried}"
+        "Waiting on a plan limit{on}: {why}. Its work waits, and it carries on once {until}. {retried}"
     )
 }
 
@@ -357,15 +401,6 @@ pub(crate) fn carry_on(opening: &str, asks: &[(String, String)]) -> String {
          you are blocked, end your turn saying what blocks you.",
     );
     text
-}
-
-/// What a chat says while its agent waits for a sign-in, refused for `why`.
-pub(crate) fn sign_in_note(why: &str) -> String {
-    let why = why.trim().trim_end_matches('.');
-    format!(
-        "Waiting for sign-in: {why}. It carries on by itself once a model call works again or \
-         you sign in (`/login`), and tries again every 15 minutes or so meanwhile."
-    )
 }
 
 /// What a row and chat say of a turn retried after `why`, retry `attempt`

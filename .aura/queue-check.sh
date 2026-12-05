@@ -57,8 +57,24 @@
 # then every test runs (`--no-fail-fast`), so the batch's bisection sees
 # each failure, not only the first.
 #
+# Formatting comes first. Whenever the harness is checked (crates picked),
+# both the build and the test check run `cargo fmt --all -- --check` in
+# the harness before anything is built. That takes seconds, and the
+# pre-ship check runs only `test`. The check fails on misformatted files
+# the change brings: the harness `.rs` files it changes, or every file
+# when it changes the formatter's config or toolchain or the script can't
+# tell. The output ends with those files and the fix. Files the target
+# already has misformatted are a `queue-check: note:`, not a failure: one
+# bad file on the target would otherwise fail every unrelated entry
+# (the fix that lands it changes that file, so it is checked). Without
+# rustfmt the step exits 127, which the queue reads as its runner's
+# trouble and holds on. The queue's diagnosis reruns of named tests skip
+# it. Clippy is not run here: it would add a full compile to every run;
+# CI keeps that gate.
+#
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
-# `AURA_QUEUE_NEXTEST=0` tests with `cargo test`.
+# `AURA_QUEUE_NEXTEST=0` tests with `cargo test`; `AURA_QUEUE_FMT=0` skips
+# the format check.
 #
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
 # failing tests again on the plain target, over the crates the entry's
@@ -115,6 +131,11 @@ ROOT_CRATE=aura
 FRAGMENT_FILES='^(changelog\.d/|CHANGELOG\.md$)'
 # aura-db's files the same check reads; aura-db's own check doesn't.
 DB_FRAGMENT_FILES="^${DB_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
+# Files that change how rustfmt formats the harness: a change to one makes
+# every misformatted harness file the change's own.
+FMT_CONFIG="(^|/)\\.?rustfmt\\.toml\$|^(${HARNESS_DIR}/)?rust-toolchain(\\.toml)?\$"
+# Most misformatted files the format check's failure names.
+FMT_LISTED=20
 
 usage() {
     echo "usage: $0 build|test" >&2
@@ -469,6 +490,80 @@ check_fragments() {
     fi
 }
 
+# Whether the harness's format check runs: the harness is checked with
+# crates picked, it isn't switched off, and this isn't the queue's
+# diagnosis rerunning named tests.
+needs_format_check() {
+    $harness && [[ -n "$selection" ]] || return 1
+    [[ "${AURA_QUEUE_FMT:-1}" != 0 ]] || return 1
+    [[ -z "${AURA_QUEUE_TESTS:-}" ]]
+}
+
+# The files rustfmt's `--check` output `$1` says it would change, relative
+# to the harness, one per line. rustfmt names them `Diff in <path>:<line>:`
+# (older builds `Diff in <path> at line <line>:`), with absolute paths.
+misformatted() {
+    local real logical
+    real=$(pwd -P)
+    logical=$(pwd)
+    sed -nE 's/^Diff in (.*)( at line [0-9]+|:[0-9]+):$/\1/p' <<<"$1" |
+        sed -e "s|^${real}/||" -e "s|^${logical}/||" -e 's|^\./||' | sort -u
+}
+
+# Of the misformatted files `$1`, those the change brings (`$fmt_files`:
+# harness files, or `all`), one per line.
+format_culprits() {
+    if [[ "$fmt_files" == all ]]; then
+        printf '%s\n' "$1"
+        return
+    fi
+    grep -Fxf <(grep -E '\.rs$' <<<"$fmt_files" || true) <<<"$1" || true
+}
+
+# Say why the format check failed on `$1`, the change's misformatted
+# files, in the last lines of the output, which the queue quotes.
+format_failure() {
+    local count
+    count=$(wc -l <<<"$1")
+    echo "queue-check: harness: formatting check failed: rustfmt would change ${count} file(s) this change brings:"
+    head -n "$FMT_LISTED" <<<"$1" | sed "s|^|  ${HARNESS_DIR}/|"
+    if ((count > FMT_LISTED)); then
+        echo "  ... and $((count - FMT_LISTED)) more"
+    fi
+    echo "queue-check: harness: run \`cargo fmt --all\` in ${HARNESS_DIR}, commit and ship again"
+}
+
+# The format check: `cargo fmt --all -- --check` over the whole harness,
+# before anything is built. Fails on the misformatted files the change
+# brings; notes those the target already has. A failure that names no
+# file (a file rustfmt can't parse) is noted and left to the build, whose
+# error says more. Without rustfmt: exit 127, the runner's trouble.
+check_format() {
+    if ! cargo fmt --version >/dev/null 2>&1; then
+        echo "queue-check: harness: rustfmt is not installed, so the format check can't run"
+        echo "queue-check: harness: install it with \`rustup component add rustfmt\` (rust-toolchain.toml lists it)"
+        return 127
+    fi
+    echo "queue-check: harness: cargo fmt --all -- --check"
+    local out status=0 off ours theirs
+    out=$(cargo fmt --all -- --check --color never 2>&1) || status=$?
+    ((status != 0)) || return 0
+    off=$(misformatted "$out")
+    if [[ -z "$off" ]]; then
+        tail -n 20 <<<"$out"
+        echo "queue-check: note: fmt: rustfmt failed without naming a misformatted file; the build decides"
+        return 0
+    fi
+    ours=$(format_culprits "$off")
+    if [[ -n "$ours" ]]; then
+        printf '%s\n' "$out"
+        format_failure "$ours"
+        return 1
+    fi
+    theirs=$(head -n 5 <<<"$off" | sed "s|^|${HARNESS_DIR}/|" | paste -sd ' ' -)
+    echo "queue-check: note: fmt: the target already has $(wc -l <<<"$off") misformatted file(s) this change doesn't touch: ${theirs}"
+}
+
 # Whether this check runs tests that use aura-db.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
@@ -482,6 +577,9 @@ harness=false
 gateway=false
 db=false
 fragments=false
+# The harness files the change brings, for the format check; `all` when
+# it can't tell or changes how rustfmt formats.
+fmt_files=all
 if files=$(changed_files); then
     grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
     # aura-db's changelog is read by the fragment check alone, not by
@@ -491,6 +589,7 @@ if files=$(changed_files); then
     grep -qE "$DB_FRAGMENT_FILES" <<<"$files" && fragments=true
     # The harness's files relative to its own root, as its checks see them.
     harness_files=$(sed -n "s|^${HARNESS_DIR}/||p" <<<"$files")
+    grep -qE "$FMT_CONFIG" <<<"$files" || fmt_files=$harness_files
     grep -qE "$FRAGMENT_FILES" <<<"$harness_files" && fragments=true
     top_files=$(grep -v '^repos/' <<<"$files" || true)
     top_code=$(grep -vE "$TOP_NO_CRATE" <<<"$top_files" | grep -v '^$' || true)
@@ -522,6 +621,11 @@ else
     gateway=true
     db=true
     selection=--workspace
+fi
+
+# Formatting first: it fails in seconds, before Postgres or a build.
+if needs_format_check; then
+    (cd "$HARNESS_DIR" && check_format)
 fi
 
 if needs_postgres && [[ -f "$QUEUE_POSTGRES" ]]; then

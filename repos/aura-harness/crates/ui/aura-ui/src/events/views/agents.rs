@@ -113,6 +113,15 @@ pub struct AgentSummary {
     /// signing in again
     #[serde(default)]
     pub waiting_for_sign_in: bool,
+    /// Whether a plan or credit limit holds it, its work kept, until the
+    /// limit resets or a model call works again
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held_on_plan_limit: bool,
+    /// The linked plan account a refused sign-in or a plan limit holds it
+    /// on (`Claude Max, ann@example.com`), or `account unknown` when the
+    /// error named none; set only while it is held
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_account: Option<String>,
     /// The step its start on a cloud machine, its reconnect or its node's
     /// update has got to: the same steps its chat's console shows
     #[serde(default)]
@@ -146,6 +155,14 @@ pub struct AgentSummary {
     /// [`ProgrammedAgent::row_id`]: crate::events::ProgrammedAgent::row_id
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system: Option<crate::events::ProgrammedAgent>,
+    /// Where it works: its repo and branch and its folder, filled for
+    /// channel members by the channels list
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::workspace::WorkspaceView>,
+    /// The task handed to it that it works on, for a channel member: its
+    /// title and what was asked, filled by the channels list
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<crate::member_card::MemberTaskView>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

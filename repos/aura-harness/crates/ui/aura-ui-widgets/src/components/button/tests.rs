@@ -6,8 +6,8 @@ fn copy(size: ButtonSize) -> Button {
 
 #[test]
 fn sizes_differ_only_in_padding() {
-    assert_eq!(copy(ButtonSize::Small).text(false), " ⧉ Copy ");
-    assert_eq!(copy(ButtonSize::Large).text(false), "  ⧉ Copy  ");
+    assert_eq!(copy(ButtonSize::Small).text(false), " ⧉  Copy ");
+    assert_eq!(copy(ButtonSize::Large).text(false), "  ⧉  Copy  ");
     let close = Button::new(ButtonContent::Icon(Icon::Close), ButtonSize::Small);
     assert_eq!(close.text(false), " ✕ ");
 }
@@ -19,6 +19,61 @@ fn a_hosted_button_is_as_wide_as_a_drawn_one() {
         let hosted = button.text(true);
         assert_eq!(UnicodeWidthStr::width(hosted.as_str()), button.width());
         assert!(hosted.contains(Icon::Copy.hosted()));
+    }
+}
+
+/// `button` written from column 0 of a row of its own, in its style.
+fn written(button: &Button, hosted: bool) -> Buffer {
+    let width = u16::try_from(button.width()).expect("a button is narrow");
+    let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, width, 1));
+    let style = button.style(&Theme::default());
+    buffer.set_string(0, 0, button.text(hosted), style);
+    buffer
+}
+
+#[test]
+fn an_icons_words_start_after_its_icon_column_and_the_gap() {
+    let labelled = [
+        (Icon::Copy, "Copy"),
+        (Icon::Checkmark, "Copied"),
+        (Icon::Send, "Send Now"),
+        (Icon::Launch, "Open"),
+    ];
+    for (icon, label) in labelled {
+        for size in [ButtonSize::Small, ButtonSize::Large] {
+            for hosted in [false, true] {
+                let button = Button::new(ButtonContent::IconLabel(icon, label.into()), size);
+                let buffer = written(&button, hosted);
+                let symbols: Vec<&str> = buffer.content.iter().map(Cell::symbol).collect();
+                let glyph = size.padding();
+                let words = glyph + ICON_COLUMNS + ICON_GAP;
+                let case = format!("{icon:?} {size:?} hosted {hosted}: {symbols:?}");
+                assert_eq!(symbols[glyph], icon.glyph(hosted), "{case}");
+                assert!(
+                    symbols[glyph + 1..words].iter().all(|s| *s == " "),
+                    "{case}"
+                );
+                let first = label.chars().next().map(String::from);
+                assert_eq!(Some(symbols[words].to_owned()), first, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_icon_and_words_light_and_mark_as_one_across_the_gap() {
+    let theme = Theme::default();
+    for size in [ButtonSize::Small, ButtonSize::Large] {
+        let button = copy(size).with_hover(true);
+        let buffer = written(&button, true);
+        let lit = design::button_hover(&theme).bg;
+        let want = u16::try_from(button.width()).expect("a button is narrow");
+        for (column, cell) in buffer.content.iter().enumerate() {
+            assert_eq!(cell.bg, lit.unwrap_or_default(), "{size:?} column {column}");
+            let (width, first) = text_button_mark(cell).expect("every cell is the button's");
+            assert_eq!(width, want, "{size:?} column {column}");
+            assert_eq!(usize::from(first), size.padding(), "{size:?}");
+        }
     }
 }
 
@@ -166,7 +221,7 @@ fn every_text_button_marks_its_width_and_its_first_glyphs_column() {
             ButtonContent::IconLabel(Icon::Copy, "Copy".into()),
             ButtonSize::Small,
             0,
-            (8, 1),
+            (9, 1),
         ),
     ];
     for (content, size, room, want) in cases {

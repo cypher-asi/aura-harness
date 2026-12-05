@@ -18,8 +18,8 @@ fn clicking_copy_log_copies_the_log_and_says_so() {
         ..LogView::default()
     })));
     let buffer = render_buffer(&mut app, 120);
-    let row = row_of(&buffer, "⧉ Copy");
-    let (column, _) = find_cell(&buffer, row, "⧉ Copy").unwrap();
+    let row = row_of(&buffer, "⧉  Copy");
+    let (column, _) = find_cell(&buffer, row, "⧉  Copy").unwrap();
     mouse_at(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
@@ -33,7 +33,7 @@ fn clicking_copy_log_copies_the_log_and_says_so() {
     assert!(app.copy_pending(), "the click asked for a copy");
     let buffer = render_buffer(&mut app, 120);
     assert!(
-        find_cell(&buffer, row, "✓ Copied").is_some(),
+        find_cell(&buffer, row, "✓  Copied").is_some(),
         "the button says so at once"
     );
     assert_eq!(
@@ -48,7 +48,7 @@ fn clicking_copy_log_copies_the_log_and_says_so() {
     app.tick();
     let buffer = render_buffer(&mut app, 120);
     assert!(
-        find_cell(&buffer, row, "⧉ Copy").is_some(),
+        find_cell(&buffer, row, "⧉  Copy").is_some(),
         "the button reverts once the flash is over"
     );
 }
@@ -66,13 +66,13 @@ fn clicking_a_code_blocks_copy_button_copies_its_code() {
         &format!("Run this:\n\n```bash\n{code}\n```\n\nThen check the output."),
     ));
     let buffer = render_buffer(&mut app, 120);
-    let row = row_of(&buffer, "⧉ Copy");
-    let (column, _) = find_cell(&buffer, row, "⧉ Copy").unwrap();
+    let row = row_of(&buffer, "⧉  Copy");
+    let (column, _) = find_cell(&buffer, row, "⧉  Copy").unwrap();
 
     // Hovering lights the button as every button lights.
     mouse_at(&mut app, MouseEventKind::Moved, (column, row));
     let buffer = render_buffer(&mut app, 120);
-    let (_, style) = find_cell(&buffer, row, "⧉ Copy").unwrap();
+    let (_, style) = find_cell(&buffer, row, "⧉  Copy").unwrap();
     assert_eq!(style.fg, Some(test_theme().colors.list_primary));
     assert_eq!(style.bg, Some(test_theme().colors.surface_hover));
 
@@ -106,8 +106,8 @@ fn a_code_blocks_copy_button_shows_copied_at_once_and_reverts_in_place() {
         "Run this:\n\n```bash\nls\n```",
     ));
     let buffer = render_buffer(&mut app, 120);
-    let row = row_of(&buffer, "⧉ Copy");
-    let (icon, _) = find_cell(&buffer, row, "⧉ Copy").unwrap();
+    let row = row_of(&buffer, "⧉  Copy");
+    let (icon, _) = find_cell(&buffer, row, "⧉  Copy").unwrap();
     // The icon sits after the button's padding and centring.
     let start = icon - 2;
     let width = u16::try_from(CODE_COPY.width()).unwrap();
@@ -115,8 +115,8 @@ fn a_code_blocks_copy_button_shows_copied_at_once_and_reverts_in_place() {
     assert_eq!(shown(&buffer, area), CODE_COPY.text(false));
     click(&mut app, (icon, row));
     let buffer = render_buffer(&mut app, 120);
-    assert_eq!(shown(&buffer, area), " ✓ Copied ", "the check, at once");
-    let (_, style) = find_cell(&buffer, row, "✓ Copied").unwrap();
+    assert_eq!(shown(&buffer, area), " ✓  Copied ", "the check, at once");
+    let (_, style) = find_cell(&buffer, row, "✓  Copied").unwrap();
     assert_eq!(style.fg, Some(test_theme().colors.success));
     assert_eq!(
         buffer[(start + width, row)].symbol(),
@@ -145,8 +145,8 @@ fn a_copy_button_drawn_over_does_not_copy() {
         "Run this:\n\n```bash\nls\n```",
     ));
     let mut buffer = render_buffer(&mut app, 120);
-    let row = row_of(&buffer, "⧉ Copy");
-    let (column, _) = find_cell(&buffer, row, "⧉ Copy").unwrap();
+    let row = row_of(&buffer, "⧉  Copy");
+    let (column, _) = find_cell(&buffer, row, "⧉  Copy").unwrap();
     // A menu drawn over the button, as the slash menu is after the chat.
     buffer.set_string(column, row, "/clear  ", ratatui::style::Style::default());
     app.drop_covered_code_copies(&buffer);

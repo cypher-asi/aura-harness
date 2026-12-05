@@ -5,7 +5,7 @@
 //! text (inline code, a path). The front end lays these elements out
 //! itself, so a code is set in the terminal face here too.
 
-use crate::app::agent_links::{AgentCodes, AGENT_LINK_SCHEME};
+use crate::app::agent_links::{agent_link_url, AgentCodes};
 use crate::renderer::chat_lines::codes::is_accepted;
 use crate::renderer::markdown::DocText;
 use crate::view::chat::{Element, Span};
@@ -29,6 +29,23 @@ pub(super) fn link_codes(text: &mut DocText, codes: &AgentCodes, theme: &Theme) 
         };
         *spans = split_codes(std::mem::take(spans), (codes, links), theme);
     }
+}
+
+/// Make the sender's name on the header among `elements`, if any, a link
+/// to their agent's chat when `codes` names one agent by it, its URL put
+/// after the block's `links`. The user's name is never one.
+pub(super) fn link_sender(elements: &mut [Element], links: &mut Vec<Arc<str>>, codes: &AgentCodes) {
+    let Some(Element::Header {
+        sender, user, link, ..
+    }) = elements.first_mut()
+    else {
+        return;
+    };
+    let Some(id) = (!*user).then(|| codes.sender_id(sender)).flatten() else {
+        return;
+    };
+    *link = Some(links.len());
+    links.push(agent_link_url(id));
 }
 
 /// `spans` with each accepted code or name cut out into a link of its
@@ -71,7 +88,7 @@ fn split_codes(
                 continue;
             };
             let link = *placed[index].get_or_insert_with(|| {
-                links.push(Arc::from(format!("{AGENT_LINK_SCHEME}{}", found[index].1)));
+                links.push(agent_link_url(found[index].1));
                 links.len() - 1
             });
             let mut style = span.style;

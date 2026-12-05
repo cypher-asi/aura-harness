@@ -22,7 +22,7 @@ which re-exports the rest.
 |---|---|---|
 | `ROW_INSET` | 1 column | The blank a row or heading starts with inside its border, and leaves before the right border after a count, time or button. `components::ROW_INSET` is this token. |
 | `ICON_COLUMNS` | 2 columns | A row's icon column: the aura ring, a two-cell icon, a fold chevron. `animation::AURA_WIDTH` is asserted equal to it. |
-| `ICON_GAP` | 1 column | Between the icon column and the name. |
+| `ICON_GAP` | 1 column | Between the icon column and the name, and between a button's icon and its label: a `Button` with an icon and words (`ButtonContent::IconLabel`) is the icon's `IconSize::Small` columns (`ICON_COLUMNS`), this gap, then the label, as `⧉··Copy`. The desktop draws the icon across its two cells, so the gap is a blank cell it never inks. |
 | `BUTTON_GAP` | 1 column | Between two buttons side by side, past the padding each has: a heading's actions and the copy button after them (`ListHeading::action_columns`), a document's buttons (`Info::buttons`). On the desktop it keeps neighbouring hover fills apart. |
 | `NAME_COLUMN` | 4 | Where every heading label and item name starts. |
 | `HEADING_ROWS` | 1 | A heading is one row, with no blank row after its section's content. |
@@ -37,6 +37,8 @@ which re-exports the rest.
 | `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. |
 | `FoldMotion` | `FOLD` eased by `fold_progress`, from the instant it starts | The one fold motion every collapsible runs on: `starting(now)`, `progress`, `running`, `between(from, to, now)`. The desktop's chevron turn, list fold (`shell/pointer/turn.rs`) and native chat fold (`chat/fold.rs`) each hold one. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
+| `JUMP_FLASH` | 2 × `FOLD` (300 ms) | How long the message a HISTORY jump lands on flashes: the accent behind it with its text in dark ink (the `text_selection` colours), images left in theirs. A click while it flashes starts it over. A terminal shows it whole and clears it after this long. |
+| `jump_flash_strength(since)` | 1 for one `FOLD`, then `1 - fold_progress` down to 0 at `JUMP_FLASH` | How strong the flash is. The desktop fades the band's alpha and the glyphs' ink by it (`chat/paint/marks.rs`), through `ChatFlash::strength`. |
 
 | Color role | Theme field | Used for |
 |---|---|---|
@@ -99,9 +101,16 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   reaches past its three cells (`shapes::icon::text_button_box`, filled
   by `fill_button`, from `paint/brush/buttons.rs`), so `+N more`
   beside icon buttons lights the same. A caller that colors a button
-  itself keeps the mark with `Button::marked`.
+  itself keeps the mark with `Button::marked`. An icon with words
+  (`ButtonContent::IconLabel`) is set as a row sets its icon and name:
+  the icon's `IconSize::Small` columns (`ICON_COLUMNS`), `ICON_GAP`, then
+  the words, so the icon never touches its label in either front end.
+  The gap is part of the button: its cells, hover fill, mark and click
+  cover icon, gap and label alike. A lone `Mark` with words, such as
+  `← QUEUE`, keeps one space, its mark being one cell of text.
 - **`CopyButton`** (`copy_button.rs`): the standard copy button.
-  `CopyVariant::Labeled` reads `⧉ Copy`, then `✓ Copied`. `IconOnly`
+  `CopyVariant::Labeled` reads `⧉  Copy`, then `✓  Copied`, the icon
+  column and `ICON_GAP` before the label. `IconOnly`
   reads `⧉`, then `✓`. The check is `Icon::Checkmark`, Carbon's
   `checkmark` where the front end draws icons and `✓` in a terminal.
   Both states take the same columns. The app side
@@ -126,6 +135,42 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   tagged `Motion::Shimmer` while it is written, the chevron centred
   between label and title. A click on any of it opens the plan dialog
   (`Dialog::Plan`, `ChatAction::OpenPlan`).
+- **`WorkspaceBlock`** (`ui/aura-ui/src/workspace.rs`, drawn by
+  `workspace_block_lines` in `components/workspace_block.rs`): where an
+  agent works, as two rows. `Icon::Branch` and the repo (`owner/name`
+  on GitHub, else the main checkout's folder name) with the branch
+  muted under it; `Icon::Folder` and the folder, home shortened to `~`
+  (`workspace::tilde`), with `Local` or `Cloud` muted under it. With no
+  repo the branch takes the repo row's place; with no folder the row
+  reads `No folder`. Icons sit in the `ICON_COLUMNS` column in
+  `icon_color`, texts start after `ICON_GAP` in `list_primary`, notes
+  start under the text, and anything too wide ends in `…`. The model
+  (`WorkspaceView` on `AgentSummary::workspace`, `WorkspaceBlock::new`)
+  is renderer-agnostic, so any place that shows a repo, branch and
+  folder uses it; the desktop shows the terminal's cells with the icons
+  drawn as Carbon outlines. The CHANNELS card of agents at work is its
+  first user.
+- **Hover card** (`aura-ui-terminal` `renderer/hover_card.rs`): the frame
+  every card the pointer opens shares, so there is one: a rounded
+  `card_border` round `card_fill`, a blank column inside each border,
+  `MIN_WIDTH` to `MAX_WIDTH` columns, cleared over what is under it and
+  moved left and up as far as it must to stay on screen (`place`). It is
+  drawn after the panels and before the menus and modals, so they draw
+  over it, and not at all while a modal is open. The CHANNELS card of
+  agents at work and the MEMBERS card of a member use it; the desktop
+  shows its cells over the chat.
+- **`MemberCard`** (`ui/aura-ui/src/member_card.rs`, drawn by
+  `renderer/member_card.rs`): what a channel member is doing. Its code
+  in `muted` and its permanent agent (else its name) in `text`; its task
+  title in bold `text` with what was asked in `muted` under it, at most
+  4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
+  marker in its state's color (`plans::marker`, `marker_color`) and its
+  text in `todo_style`, at most `MAX_TODOS` and a muted `+N more`; then
+  how many messages wait in its queue. A blank row parts each section.
+  With nothing to show it says `No task`, `No todos` and `Nothing
+  queued`, in `muted`. The task comes from the member's row
+  (`MemberTaskView` on `AgentSummary::task`; a subagent with none shows
+  its subtask), the todos and queue from the HUD the UI keeps per agent.
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
@@ -303,6 +348,47 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   below, `▀` half blocks in the terminal) and the quads to draw it are
   in [generative-avatars.md](generative-avatars.md); the sample sheet
   is `docs/avatars/sheet.svg`.
+  The name, and the avatar beside it, are a link to the author's chat
+  when the app can open that agent (`AgentCodes::sender_id`: its code,
+  a reply's `↩` left out, else a code or name only it has). The name
+  stays `text` at rest and is underlined under the pointer, in the
+  terminal by the chat's link underline and on the desktop in the
+  name's own color with a hand cursor; the pointer on the avatar
+  underlines the name too. A click on either opens the agent as its
+  MEMBERS row does (`App::open_agent_link`). The user's name and a
+  label no one agent has (`Inbox`, a name two agents share) stay plain,
+  and a drag over the message's text still selects it.
+
+- **Notice line** (`aura-ui` `notice/line.rs`; `aura-ui-terminal`
+  `renderer/markdown/notice.rs`, `view::chat::NoticeView`; desktop
+  `chat/notice.rs`): every message the harness puts in a chat that is
+  not an error, and each line a notice that started a turn reads as
+  (`aura_ui::notice::readable`), in both UIs. There is no `* ` before
+  it.
+  - A known kind leads with its label in `secondary`: `Merge queue`,
+    `Local git`, `Sign-in` (`NoticeKind`), read from the text's prefix
+    (`Merge queue: `), which leaves the text. Then two blanks and the
+    words in `muted`. Any other notice (a policy line, a warning, a
+    success) has no label and starts at the text's left edge.
+  - Its facts are `terminal_text`: queue ids (`q1077`), PR numbers
+    (`#575`), agent codes (`RUS409`), branches and paths (`aura/x`,
+    `/home/n3o/code`) and commit hashes (`35407dd5`) (`line::facts`),
+    never a word inside a web address.
+  - A web address is a link in `muted`. One over 48 characters shows as
+    its host and path, cut to 40 and ended with `…`
+    (`claude.ai/oauth/authorize…`, `line::short_url`); a click opens the
+    whole address and a right click copies it whole (on the desktop the
+    chat menu's Copy, with nothing selected).
+  - A message of several lines is one notice: its first line carries
+    the label, and its later lines and every wrapped row hang under the
+    first line's words. A `- ` line is an item, `• `. Blank lines go.
+  - Copied, a notice reads as it was sent: `Merge queue: q1 landed …`.
+  - It is shown once. A notice with a prompt posts its line only when it
+    goes into the running turn; one that starts or waits for a turn
+    shows as that turn's prompt. The chat drops a notice line that
+    repeats the one before it or that the harness prompt after its run
+    of notices shows again (`timeline::without_echoes`), for chats saved
+    before.
 
 - **Inbox row** (`aura-ui` `inbox/parts.rs`; `aura-ui-terminal`
   `renderer/chat_lines/inbox.rs` and `doc/inbox.rs`, the doc's
@@ -362,6 +448,42 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   as it was left.
 
 ## Decisions
+- A channel's agents at work are counted at the right end of its
+  CHANNELS row, ` N ` as a row's time is, only while N is above 0. A
+  member counts by the rule the row's spinner follows
+  (`App::agent_thinking`); programmed rows (merge runner, supervisor)
+  never count, archived members are not listed. The pointer on the
+  count (`HoverTarget::ChannelActive`) lights the row as the pointer on
+  the slug does and opens a card right of it, its top on the row, kept
+  on screen: a rounded `card_border` round `card_fill`, one entry per
+  agent (its code muted, then its task title, then its
+  `WorkspaceBlock`), a blank row between entries and a muted `+N more`
+  for entries with no room. It closes when the pointer leaves the count
+  or the window, the count drops to 0, or a modal opens; menus and
+  modals draw over it. Decided by the coordinator (COO2): the
+  repo/branch and folder block is a reusable component of the shared UI
+  crates, not drawn by the card itself.
+- The branch icon is Carbon's `branch` (`Icon::Branch`, `⎇` in a
+  terminal), appended to `Icon::ALL` so no codepoint moves. The hub
+  reads a local member's repo, branch and origin from git's own files
+  (no git process), and a cloud member's from what the cloud hub keeps
+  of it, showing the project's folder here.
+- A channel member's name in MEMBERS (`HoverTarget::ChannelMemberName`,
+  only the name's cells on its first row) opens its `MemberCard`, its
+  right edge a column left of the panel's rows and its top on the
+  member's row, kept on screen; the rest of the row is the row's target,
+  and both light the row. Only listed members have one: not the section
+  headings, archived members or programmed rows. It closes when the
+  pointer leaves the name or the window, the member leaves the list or
+  scrolls off, or a modal opens. Only the channel's MEMBERS tab has it;
+  the Kernel panel's MEMBERS is left as it is. The task is the
+  assignment the member owes a report for (the one a turn took up, else
+  its oldest not taken back), its subject and its text cut to 600
+  characters, kept with what it owes across restarts; once the member
+  reports, it has no task though its row may still show the title. The
+  todos and queue are the ones each agent's chat keeps, sent as they
+  change: after a restart a member's todos show once its list changes
+  or its chat is opened.
 - A plan the agent writes shows as a plan card, not as a `create_plan`
   step in its group of steps, and nothing else says planning started:
   the software factory's "Planning first" note is gone. The label keeps
@@ -451,6 +573,9 @@ These were open questions, settled here. Change them here first.
   inset after.
 - The two button sizes differ only in padding, 1 and 2 columns. Both are
   one row tall.
+- A button's icon and its label are `ICON_COLUMNS` and `ICON_GAP` apart,
+  as a row's icon and name are: `⧉  Copy`, never `⧉ Copy`, so the
+  desktop's two-cell icon leaves a blank before the label.
 - A copy button keeps its width in both states. The copied state lasts
   2 s and is drawn in the accent.
 - An attachment token in the chat input is one object, drawn in the
@@ -558,8 +683,8 @@ These were open questions, settled here. Change them here first.
   draws the ring itself, lights it in `text_button_box` with
   `fill_button` (`context.rs`), so both match the icon buttons.
 - Code-block and boot-log copy buttons are `components::CODE_COPY`, a
-  labelled small `CopyButton` (`  ⧉ Copy  `, ten columns, the room
-  `✓ Copied` takes). The chat's cached lines hold it at rest; its hover
+  labelled small `CopyButton` (`  ⧉  Copy  `, eleven columns, the room
+  `✓  Copied` takes). The chat's cached lines hold it at rest; its hover
   and copied states are painted over its cells each frame
   (`renderer/chat_panel/copies.rs`), keyed in the copy-button registry
   by the chat line it sits on (`CopyKey::ChatCode`), so a click shows
@@ -748,6 +873,16 @@ These were open questions, settled here. Change them here first.
   their columns; a column under 30 columns of text keeps none, and its
   headers go without avatars.
 
+- Notices lead with a text label, not an icon: the icons have no merge,
+  git or sign-in glyph, and one would need new icon data for one use.
+  The label's `secondary` over the words' `muted` sets it apart; a
+  notice of no known kind needs no lead, its gray tier is enough.
+- A notice's duplicate is fixed where it is posted, not only drawn:
+  `notices::handle_notice` posts a notice's line only when its prompt
+  goes into the running turn, the one case the chat never shows the
+  prompt. The draw-time guard is for chats saved before.
+- A notice says counts in words: `2 commits`, `1 commit`, `3 member
+  branches`, never `commit(s)`.
 - Inbox messages in the chat (the **Inbox row** component): the fold
   chevron, not an envelope (`✉`), leads the row, because the row opens
   and the chevron is the design system's sign for that; the envelope
@@ -852,6 +987,9 @@ the input's attach and Stop buttons are on the components above, in the
 terminal UI and the desktop native chat (see Decisions). `app/chat_tabs/`
 was already on the tabs component.
 
+Done: the harness's notices are the **Notice line** in both UIs; the
+`* ` lead (`NOTICE_PROMPT`, the desktop's `NOTICE_MARK`) is gone.
+
 ### Header and chrome
 
 Done: the panel header's expand, restore, close and scope buttons, the
@@ -869,6 +1007,16 @@ Account details; `RowAction::is_command`) are Small `Button`s that light
 and take clicks on their own columns. The dock (`renderer/shell/dock.rs`)
 draws each icon as `Button::square`. Home has no page of its own: its
 panels are under the other sections.
+
+Profile › Plans (RUS419) lists each linked plan as a `ListHeading` (its
+provider and tier) over plain page rows: provider, plan, email, the
+token masked to `••••` and its last four characters, the link date, and
+the status with the shared `StatusDot` (accent when active, error when
+it needs a sign-in). A detail the plan lacks reads `unknown` in `muted`.
+Under them, LINK A PLAN has a row per provider that runs `/login
+<provider>`. Settings › Account reuses the same rows. The model
+defaults (model, Gate's route, thinking, plan fallback) are only in
+Settings › Models; Profile links there.
 
 ### Menus and dialogs
 

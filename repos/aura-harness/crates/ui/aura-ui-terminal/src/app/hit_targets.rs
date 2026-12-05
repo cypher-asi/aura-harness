@@ -45,11 +45,19 @@ pub(crate) enum HoverTarget {
     InstanceRow(usize),
     /// A selectable row of the CHANNELS tab: a channel or the search row's "+".
     ChannelRow(usize),
+    /// The count of agents at work at the right end of a CHANNELS row,
+    /// by the row's index: the card of those agents shows while the
+    /// pointer is on it, and the row lights as under the pointer.
+    ChannelActive(usize),
     /// A row of BENCH's list, by its index in `App::bench_rows`: a
     /// benchmark, one of its agents, or the search row's "+".
     BenchRow(usize),
     /// A member row of an open channel's MEMBERS side tab.
     ChannelMemberRow(usize),
+    /// The name of a listed member on its MEMBERS row, by the member's
+    /// index: the card of that member shows while the pointer is on it,
+    /// and the row lights as under the pointer.
+    ChannelMemberName(usize),
     /// A row of a channel's HISTORY side tab, a day heading or an item,
     /// by its row in the list
     ChannelHistoryRow(usize),

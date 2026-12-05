@@ -204,6 +204,7 @@ mod tests {
             taken: true,
             follow_up: false,
             pushes: Some(Vec::new()),
+            brief: String::new(),
         }
     }
 

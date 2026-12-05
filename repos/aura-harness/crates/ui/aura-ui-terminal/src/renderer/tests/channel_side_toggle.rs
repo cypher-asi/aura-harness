@@ -95,7 +95,11 @@ fn test_a_channel_panel_the_hamburger_hid_leaves_no_member_rows_to_hover() {
         })
         .unwrap_or_else(|| panic!("no member row in:\n{}", rows.join("\n")));
     app.handle_mouse(moved(column, row));
-    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberRow(1)));
+    assert_eq!(
+        app.hover(),
+        Some(HoverTarget::ChannelMemberName(1)),
+        "its name opens its card"
+    );
     app.handle_mouse(moved(column, row + 1));
     assert_eq!(
         app.hover(),
@@ -113,7 +117,10 @@ fn test_a_channel_panel_the_hamburger_hid_leaves_no_member_rows_to_hover() {
     );
     app.handle_mouse(moved(column, row));
     assert!(
-        !matches!(app.hover(), Some(HoverTarget::ChannelMemberRow(_))),
+        !matches!(
+            app.hover(),
+            Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberName(_))
+        ),
         "{:?}",
         app.hover()
     );

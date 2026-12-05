@@ -24,10 +24,19 @@
 //!   is probed after [`PLAN_PROBE_MS`].
 //! - [`Recovery::take_due`] lets go of at most one probe at a time: one
 //!   call that works clears every other pause.
+//! - A sign-in fix lets one agent waiting for a sign-in go, the canary
+//!   ([`Recovery::start_canary`]); the others wait for one of its calls
+//!   to work. So a token still refused costs one call, not one per
+//!   member.
+//! - Holds come due in waves of at most [`Recovery::wave`]
+//!   ([`Recovery::take_wave`]), so a sign-in that works again doesn't
+//!   start every waiting member at the same instant.
 
 use aura_core_types::AgentId;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// Most automatic retries of turns that failed on transient trouble while
 /// the agent owes a report, before it fails.
@@ -54,6 +63,13 @@ pub(crate) const SLOW_RETRY_MS: u64 = 30 * MINUTE_MS;
 pub(crate) const SIGN_IN_PROBE_MS: u64 = 15 * MINUTE_MS;
 /// The wait before a plan hold naming no reset is probed.
 pub(crate) const PLAN_PROBE_MS: u64 = 30 * MINUTE_MS;
+/// Most holds let go at once; the rest wait [`RELEASE_GAP`].
+pub(crate) const RELEASE_WAVE: usize = 3;
+/// Between two waves of holds let go.
+pub(crate) const RELEASE_GAP: Duration = Duration::from_secs(5);
+/// How long the others wait on a canary let go, before one of them may
+/// be the next: its turn may end on something else than its sign-in.
+const CANARY_WINDOW_MS: u64 = 5 * MINUTE_MS;
 
 /// Why an agent is held, and when it goes on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +85,8 @@ pub(crate) enum Hold {
         cleared: bool,
         /// When it is tried anyway, uncleared
         probe_at: u64,
+        /// When it paused
+        since: u64,
     },
     /// Its turn failed on transient trouble; retry `attempt` is due at `due`
     Turn { why: String, attempt: u32, due: u64 },
@@ -122,6 +140,16 @@ impl Hold {
         (!self.is_due(now) && now >= at).then_some(at)
     }
 
+    /// When it came or comes due, to let the longest due go first.
+    fn due_at(&self) -> u64 {
+        match self {
+            Self::SignIn { not_before, .. } => *not_before,
+            Self::PlanLimit { until, .. } => until.unwrap_or(0),
+            Self::Turn { due, .. } | Self::Start { due, .. } => *due,
+            Self::CloudBinary { .. } => 0,
+        }
+    }
+
     /// Whether it is let go as a probe: a pause nothing cleared.
     pub(crate) const fn is_probe(&self) -> bool {
         matches!(
@@ -154,6 +182,11 @@ pub(crate) struct Recovery {
     state: Mutex<State>,
     /// What the sign-in pauses wait on
     pub(crate) renewal: super::Renewal,
+    /// Most holds let go at once; 0 lets every due one go
+    wave: AtomicUsize,
+    /// When the next wave is due, while holds wait for one
+    next_wave: Mutex<Option<tokio::time::Instant>>,
+    wave_set: tokio::sync::Notify,
 }
 
 #[derive(Debug, Default)]
@@ -164,6 +197,9 @@ struct State {
     /// The cooldown of each agent's last sign-in pause, while no model
     /// call of its own worked since it resumed
     resumed: HashMap<AgentId, u64>,
+    /// The agent the others wait on to show a sign-in works again, and
+    /// until when they wait on it
+    canary: Option<(AgentId, u64)>,
 }
 
 /// `MINUTE_MS` doubled for each retry after the first: 1, 2, 4 minutes.
@@ -172,21 +208,50 @@ fn backoff(attempt: u32) -> u64 {
 }
 
 impl Recovery {
+    /// Recovery as the app runs it: holds let go in waves of
+    /// [`RELEASE_WAVE`]. Tests, which expect every due hold let go at
+    /// once, use [`Recovery::default`].
+    pub(crate) fn paced() -> Self {
+        let recovery = Self::default();
+        recovery.set_wave(RELEASE_WAVE);
+        recovery
+    }
+
+    /// Let go of at most `wave` holds at once (0: every due one).
+    pub(crate) fn set_wave(&self, wave: usize) {
+        self.wave.store(wave, Ordering::Relaxed);
+    }
+
+    /// Most holds let go at once.
+    pub(crate) fn wave(&self) -> usize {
+        match self.wave.load(Ordering::Relaxed) {
+            0 => usize::MAX,
+            wave => wave,
+        }
+    }
+
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// The cooldown of `agent`'s next sign-in pause: none for its first,
+    /// then doubling from [`SIGN_IN_COOLDOWN_MS`] for each one straight
+    /// after a resume.
+    fn next_cooldown(state: &State, agent: AgentId) -> u64 {
+        match state.resumed.get(&agent) {
+            None => 0,
+            Some(0) => SIGN_IN_COOLDOWN_MS,
+            Some(last) => last.saturating_mul(2).min(MAX_SIGN_IN_COOLDOWN_MS),
+        }
+    }
+
     /// Hold `agent`, whose model refused its sign-in for `why`, at `now`,
     /// until a sign-in works again.
     pub(crate) fn pause_for_sign_in(&self, agent: AgentId, why: &str, now: u64) {
         let mut state = self.state();
-        let cooldown = match state.resumed.get(&agent) {
-            None => 0,
-            Some(0) => SIGN_IN_COOLDOWN_MS,
-            Some(last) => last.saturating_mul(2).min(MAX_SIGN_IN_COOLDOWN_MS),
-        };
+        let cooldown = Self::next_cooldown(&state, agent);
         state.held.insert(
             agent,
             Hold::SignIn {
@@ -195,8 +260,51 @@ impl Recovery {
                 cooldown,
                 cleared: false,
                 probe_at: now.saturating_add(cooldown.max(SIGN_IN_PROBE_MS)),
+                since: now,
             },
         );
+    }
+
+    /// Make the agent waiting longest for a sign-in the canary at `now`,
+    /// the others waiting on it, and let go of its hold: a sign-in fix
+    /// tries it first. Returns it and how many others wait on it.
+    pub(crate) fn start_canary(&self, now: u64) -> Option<(AgentId, Hold, usize)> {
+        let mut state = self.state();
+        let first = state
+            .held
+            .iter()
+            .filter_map(|(agent, hold)| match hold {
+                Hold::SignIn { since, .. } => Some((*since, agent.to_hex(), *agent)),
+                _ => None,
+            })
+            .min_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)))
+            .map(|(_, _, agent)| agent)?;
+        wait_on(&mut state, first, now.saturating_add(CANARY_WINDOW_MS));
+        let hold = state.held.remove(&first)?;
+        let others = state
+            .held
+            .values()
+            .filter(|hold| matches!(hold, Hold::SignIn { .. }))
+            .count();
+        Some((first, hold, others))
+    }
+
+    /// The canary the others wait on at `now`, if any.
+    #[cfg(test)]
+    pub(crate) fn canary(&self, now: u64) -> Option<AgentId> {
+        self.state()
+            .canary
+            .filter(|(_, until)| now < *until)
+            .map(|(canary, _)| canary)
+    }
+
+    /// How many agents wait for a sign-in.
+    pub(crate) fn sign_in_waits(&self) -> usize {
+        self.state()
+            .held
+            .values()
+            .filter(|hold| matches!(hold, Hold::SignIn { .. }))
+            .count()
     }
 
     /// Hold `agent`, whose turn failed on transient trouble `why`, for a
@@ -313,24 +421,47 @@ impl Recovery {
     /// everyone's. Its retries start over, and every sign-in pause and
     /// plan hold naming no reset is cleared.
     pub(crate) fn worked(&self, agent: AgentId) {
+        self.worked_at(agent, super::now());
+    }
+
+    /// [`Self::worked`] at `now`. While a canary is tried, only its call
+    /// working clears the sign-in pauses: another's (a local turn's, or a
+    /// machine's that got the new token) says nothing of the machines
+    /// still holding the old one.
+    pub(crate) fn worked_at(&self, agent: AgentId, now: u64) {
         let mut state = self.state();
         state.turn_retries.remove(&agent);
         state.resumed.remove(&agent);
-        clear_sign_ins(&mut state);
+        let waits = state
+            .canary
+            .is_some_and(|(canary, until)| canary != agent && now < until);
+        if !waits {
+            state.canary = None;
+            clear_sign_ins(&mut state);
+        }
         clear_plan_limits(&mut state, false);
     }
 
     /// The plan's tokens were renewed: every sign-in pause is cleared.
     pub(crate) fn credentials_renewed(&self) {
-        clear_sign_ins(&mut self.state());
+        let mut state = self.state();
+        state.canary = None;
+        clear_sign_ins(&mut state);
     }
 
     /// The user signed in or linked an account, which may have room:
     /// every sign-in pause and plan hold is cleared.
     pub(crate) fn signed_in(&self) {
         let mut state = self.state();
+        state.canary = None;
         clear_sign_ins(&mut state);
         clear_plan_limits(&mut state, true);
+    }
+
+    /// The user linked an account, which may have room: every plan hold
+    /// is cleared. Sign-in pauses wait for the sign-in fix's canary.
+    pub(crate) fn linked_plans(&self) {
+        clear_plan_limits(&mut self.state(), true);
     }
 
     /// `agent`'s cloud start worked, or the user asked for one: its start
@@ -348,20 +479,31 @@ impl Recovery {
     /// Take the holds due at `now`, in no particular order, and the pause
     /// whose probe has been due longest, if any. A sign-in pause taken
     /// leaves its cooldown for the next one.
+    #[cfg(test)]
     pub(crate) fn take_due(&self, now: u64) -> Vec<(AgentId, Hold)> {
+        self.take_wave(now, usize::MAX).0
+    }
+
+    /// [`Self::take_due`], at most `wave` of them, longest due first; and
+    /// whether more are due, for the next wave.
+    pub(crate) fn take_wave(&self, now: u64, wave: usize) -> (Vec<(AgentId, Hold)>, bool) {
         let mut state = self.state();
-        let mut due: Vec<AgentId> = state
+        let mut due: Vec<(u64, String, AgentId)> = state
             .held
             .iter()
             .filter(|(_, hold)| hold.is_due(now))
-            .map(|(agent, _)| *agent)
+            .map(|(agent, hold)| (hold.due_at(), agent.to_hex(), *agent))
             .collect();
+        due.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
         let probe = state
             .held
             .iter()
             .filter_map(|(agent, hold)| Some((hold.probe_due(now)?, *agent)))
             .min_by_key(|(at, agent)| (*at, agent.to_hex()));
+        let mut due: Vec<AgentId> = due.into_iter().map(|(_, _, agent)| agent).collect();
         due.extend(probe.map(|(_, agent)| agent));
+        let more = due.len() > wave;
+        due.truncate(wave);
         let mut taken = Vec::with_capacity(due.len());
         for agent in due {
             if let Some(hold) = state.held.remove(&agent) {
@@ -371,7 +513,51 @@ impl Recovery {
                 taken.push((agent, hold));
             }
         }
-        taken
+        (taken, more)
+    }
+
+    /// Have the next wave come due after `gap`.
+    pub(crate) fn wave_after(&self, gap: Duration) {
+        let at = tokio::time::Instant::now() + gap;
+        let mut next = self
+            .next_wave
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if next.is_none_or(|next| at < next) {
+            *next = Some(at);
+            self.wave_set.notify_one();
+        }
+    }
+
+    /// Resolves once the next wave is due. The loop then calls
+    /// [`Self::take_wave_due`] and lets go of it.
+    pub(crate) async fn wave_due(&self) {
+        loop {
+            let next = *self
+                .next_wave
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match next {
+                Some(at) => {
+                    tokio::time::sleep_until(at).await;
+                    return;
+                }
+                None => self.wave_set.notified().await,
+            }
+        }
+    }
+
+    /// Whether the next wave is due now; when it is, it counts as taken.
+    pub(crate) fn take_wave_due(&self) -> bool {
+        let mut next = self
+            .next_wave
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let due = next.is_some_and(|at| tokio::time::Instant::now() >= at);
+        if due {
+            *next = None;
+        }
+        due
     }
 
     /// Let `agent` go at once, as when the user sends it work: whatever
@@ -429,6 +615,19 @@ impl Recovery {
             .filter(|(_, hold)| matches!(hold, Hold::SignIn { .. }))
             .map(|(agent, _)| *agent)
             .collect()
+    }
+}
+
+/// Make `canary` the one every other agent waiting for a sign-in waits
+/// on, until `until`: their pauses are no longer cleared.
+fn wait_on(state: &mut State, canary: AgentId, until: u64) {
+    state.canary = Some((canary, until));
+    for (agent, hold) in &mut state.held {
+        if let Hold::SignIn { cleared, .. } = hold {
+            if *agent != canary {
+                *cleared = false;
+            }
+        }
     }
 }
 

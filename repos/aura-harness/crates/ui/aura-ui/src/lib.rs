@@ -24,11 +24,13 @@ pub mod history;
 pub mod host;
 pub mod icon;
 pub mod inbox;
+pub mod member_card;
 pub mod mode_command;
 pub mod notice;
 pub mod repo;
 pub mod run_log;
 pub mod sandbox;
+pub mod workspace;
 
 pub use appearance::{
     Appearance, AppearanceFile, BorderPanel, PanelBorders, TabStyle, ThemeMode, APPEARANCE_FILE,

@@ -28,6 +28,11 @@ pub struct LimitReached {
     /// Why the account's extra usage (Claude Max "overage") did not
     /// carry the call past the plan's limit, when the provider said.
     pub extra_usage: Option<ExtraUsageRefusal>,
+    /// The linked accounts of the plan that reached it, as
+    /// [`aura_core_auth::name_accounts`] names them (` (account: …)`),
+    /// when the plan's calls tell accounts apart. Written after the
+    /// summary, so what reads the reset from it still finds it.
+    pub account: Option<String>,
 }
 
 /// Why extra usage refused a call the plan's limits refused.
@@ -87,7 +92,11 @@ impl std::fmt::Display for LimitReached {
                 format_duration(wait.as_secs().max(1))
             )?;
         }
-        f.write_str(".")
+        f.write_str(".")?;
+        if let Some(account) = &self.account {
+            f.write_str(account)?;
+        }
+        Ok(())
     }
 }
 
@@ -158,6 +167,7 @@ mod tests {
             message: "rate_limit_error".to_string(),
             request_id: None,
             extra_usage: None,
+            account: None,
         }
     }
 

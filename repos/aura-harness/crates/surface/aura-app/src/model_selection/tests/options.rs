@@ -99,3 +99,64 @@ fn a_sign_in_without_a_session_sends_no_account() {
         assert_eq!(account, None, "{user:?}");
     }
 }
+
+/// A Claude link of `email`, linked at 2025-06-15 15:06:40 UTC.
+fn claude_link(email: &str, tail: Option<&str>) -> aura_core_auth::LinkedAccount {
+    let at = chrono::DateTime::from_timestamp_millis(1_750_000_000_000).unwrap();
+    aura_core_auth::LinkedAccount {
+        id: format!("link-{email}"),
+        provider: ProviderKind::Claude,
+        owner: aura_core_auth::Owner::Local,
+        subject: email.to_string(),
+        label: email.to_string(),
+        client_id: "client".to_string(),
+        plan_enabled: true,
+        expires_at: at,
+        created_at: at,
+        status: aura_core_auth::LinkStatus::Active,
+        plan: Some("Max 20x".to_string()),
+        token_tail: tail.map(str::to_string),
+    }
+}
+
+#[test]
+fn the_ui_gets_each_linked_plans_details() {
+    let mut old = claude_link("", None);
+    old.plan = None;
+    old.status = aura_core_auth::LinkStatus::ReauthRequired {
+        reason: "revoked".to_string(),
+    };
+    let auth = AuthSummary {
+        links: vec![claude_link("ada@x.com", Some("abcd")), old],
+        ..signed_in(None, &[ProviderKind::Claude])
+    };
+    let (selection, _) = selection_on(auth, LOCAL);
+    let aura_ui::UiCommand::SetModels { linked, .. } = selection.ui_command() else {
+        panic!("expected SetModels");
+    };
+    assert_eq!(
+        linked[0],
+        aura_ui::events::LinkedPlanView {
+            id: "link-ada@x.com".to_string(),
+            provider_id: "claude".to_string(),
+            provider: "Claude".to_string(),
+            email: Some("ada@x.com".to_string()),
+            tier: Some("Max 20x".to_string()),
+            token_tail: Some("abcd".to_string()),
+            linked_at_ms: 1_750_000_000_000,
+            status: aura_ui::events::LinkedPlanStatus::Active,
+        }
+    );
+    let old = &linked[1];
+    assert_eq!(
+        (&old.email, &old.tier, &old.token_tail),
+        (&None, &None, &None),
+        "what a link lacks stays unknown"
+    );
+    assert_eq!(
+        old.status,
+        aura_ui::events::LinkedPlanStatus::NeedsSignIn {
+            reason: "revoked".to_string()
+        }
+    );
+}

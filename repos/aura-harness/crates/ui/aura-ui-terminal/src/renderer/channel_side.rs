@@ -192,7 +192,10 @@ fn member_item(
     theme: &Theme,
 ) -> (ListItem, MemberNote) {
     let member = &members[index];
-    let hovered = app.hover() == Some(HoverTarget::ChannelMemberRow(index));
+    let hovered = matches!(
+        app.hover(),
+        Some(HoverTarget::ChannelMemberRow(at) | HoverTarget::ChannelMemberName(at)) if at == index
+    );
     let state = CellState::of(selected, hovered);
     let guides = spawn_guides(members, index);
     let mark = super::agents::cloud_mark(app, member);
@@ -290,11 +293,7 @@ fn warning_status(member: &AgentSummary) -> Option<String> {
 /// What a member's first row calls it: the permanent agent it is an
 /// instance of, `subagent` for a subagent of none, else its name.
 pub(super) fn member_name(member: &AgentSummary) -> &str {
-    match member.definition.as_deref() {
-        Some(definition) => definition,
-        None if member.depth > 0 => "subagent",
-        None => &member.name,
-    }
+    crate::app::channel_member_label(member)
 }
 
 /// What a member's second row says, and in which color: why its work
@@ -321,8 +320,8 @@ fn member_status(app: &App, member: &AgentSummary, theme: &Theme) -> (MemberLine
             theme.colors.muted,
         );
     }
-    if member.waiting_for_sign_in {
-        return fixed(WAITING_FOR_SIGN_IN.to_string(), theme.colors.warning);
+    if let Some(held) = super::held_status::held_status(member) {
+        return fixed(held, theme.colors.warning);
     }
     if member.waiting {
         return fixed(WAITING.to_string(), theme.colors.muted);

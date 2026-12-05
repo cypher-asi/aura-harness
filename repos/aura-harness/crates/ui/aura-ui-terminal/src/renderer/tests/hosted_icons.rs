@@ -123,7 +123,7 @@ fn a_hosted_copy_button_still_copies_its_code() {
         "Run this:\n\n```bash\nls -la\n```",
     ));
     let buffer = render_buffer(&mut app, 120);
-    let button = format!("{} Copy", Icon::Copy.hosted());
+    let button = format!("{}  Copy", Icon::Copy.hosted());
     let row = row_of(&buffer, &button);
     let (column, _) = find_cell(&buffer, row, &button).expect("the button");
     for kind in [

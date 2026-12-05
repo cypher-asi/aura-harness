@@ -213,6 +213,23 @@ struct Owed {
     /// from a file that did not keep it, or too many to keep), when its
     /// report can't prove that nothing was pushed
     pushes: Option<Vec<String>>,
+    /// What an assignment asked, cut to [`BRIEF_CHARS`], for its member's
+    /// card ([`Inbox::assigned_tasks`]); empty for other kinds
+    brief: String,
+}
+
+/// Characters of an assignment's text kept for its member's card.
+const BRIEF_CHARS: usize = 600;
+
+/// `text` trimmed and cut to [`BRIEF_CHARS`], ending in `…` when cut.
+fn brief_of(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= BRIEF_CHARS {
+        return text.to_string();
+    }
+    let mut brief: String = text.chars().take(BRIEF_CHARS - 1).collect();
+    brief.push('…');
+    brief
 }
 
 /// `agent` pushed `branch`: note it on what `agent` owes ([`Owed::pushes`])
@@ -341,6 +358,28 @@ impl Inbox {
     /// Whether the user stopped `agent` to carry on ([`Self::park`]).
     pub(crate) fn is_parked(&self, agent: AgentId) -> bool {
         lock(&self.state).parked.contains(&agent)
+    }
+
+    /// The assignment each member works on, as `(subject, brief)`: the
+    /// one a turn took up (still worked on, and reported, even if taken
+    /// back since), else its oldest one not taken back. A member that
+    /// owes no assignment is left out.
+    pub(crate) fn assigned_tasks(&self) -> HashMap<AgentId, (String, String)> {
+        let state = lock(&self.state);
+        state
+            .owed
+            .iter()
+            .filter_map(|(agent, owed)| {
+                let mut assignments = owed
+                    .iter()
+                    .filter(|owed| owed.kind == InboxKind::Assignment);
+                let current = assignments
+                    .clone()
+                    .find(|owed| owed.taken)
+                    .or_else(|| assignments.find(|owed| !owed.withdrawn))?;
+                Some((*agent, (current.subject.clone(), current.brief.clone())))
+            })
+            .collect()
     }
 }
 

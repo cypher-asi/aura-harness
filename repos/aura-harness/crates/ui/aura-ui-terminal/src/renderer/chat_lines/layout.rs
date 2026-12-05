@@ -204,10 +204,16 @@ impl Layout<'_> {
 
     /// Put the header above `block` when it opens a group of one
     /// author's messages, and return it.
+    /// Its sender's name links to their agent's chat in the chat, not in
+    /// the terminal pane.
     fn put_header(self, block: &Stale<'_>, laid: (&mut Laid, &mut [ToggleRow])) -> Option<Header> {
         let heading = block.heading.clone()?;
-        let (header, line) = Header::new(heading, &self.now, self.theme);
-        header::put_header(line, laid);
+        let (mut header, line) = Header::new(heading, &self.now, self.theme);
+        let (laid, toggles) = laid;
+        header::put_header(line, (&mut *laid, toggles));
+        if !self.terminal {
+            header.link_sender(laid, self.codes);
+        }
         Some(header)
     }
 

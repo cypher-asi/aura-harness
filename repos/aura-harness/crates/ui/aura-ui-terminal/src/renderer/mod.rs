@@ -6,6 +6,7 @@ mod app_header;
 mod bench_panel;
 mod benchmarks;
 mod boot;
+mod channel_active_card;
 mod channel_archive;
 mod channel_history;
 mod channel_info;
@@ -28,8 +29,10 @@ mod flow_minimap;
 mod flow_timeline;
 mod graph;
 mod header;
+mod held_status;
 mod host_links;
 mod host_tab;
+mod hover_card;
 mod hud;
 mod images;
 mod inbox;
@@ -37,6 +40,7 @@ mod input;
 mod input_slot;
 mod list_drawer;
 mod markdown;
+mod member_card;
 mod member_tooltip;
 mod members;
 mod memory;
@@ -369,14 +373,17 @@ fn render_input_stack(frame: &mut Frame, chat_column: &[Rect; 7], app: &mut App,
     }
 }
 
-/// The context card, the menus, then the modal on top, which hides all
-/// of it.
+/// The context card, the cards of a channel's agents at work and of a
+/// channel member, the menus, then the modal on top, which hides all of
+/// it.
 fn render_popups(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
     if app.shell_app().is_home() {
         context_popup::render(frame, chat, app, theme);
         slash_menu::render_slash_menu(frame, chat, app, theme);
         mention_menu::render_mention_menu(frame, chat, app, theme);
     }
+    channel_active_card::render(frame, app, theme);
+    member_card::render(frame, app, theme);
     context_menu::render_context_menu(frame, app, theme);
     modals::render_modal_layer(frame, app, theme);
 }

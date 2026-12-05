@@ -65,9 +65,9 @@ pub(super) use channels::ChannelState;
 #[cfg(test)]
 pub(crate) use channels::PLANNER_GONE;
 pub(crate) use channels::{
-    entry_actions, ChannelRow, ChannelWelcome, EntryAction, EntryPanel, HistoryItem, HistoryKind,
-    OutputRows, QueueLink, RowsKey, RunnerPanel, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS,
-    LIVE_RUN_SCHEME, QUEUE_ROWS,
+    channel_member_label, entry_actions, ChannelRow, ChannelWelcome, EntryAction, EntryPanel,
+    HistoryItem, HistoryKind, MemberCardSpot, OutputRows, QueueLink, RowsKey, RunnerPanel,
+    CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
 };
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
@@ -184,8 +184,12 @@ impl App {
         match self.agents_tab {
             AgentsTab::Projects => self.hovered_project_row(column, row),
             AgentsTab::Channels => self
-                .channel_row_at(column, row)
-                .map(HoverTarget::ChannelRow),
+                .channel_active_at(column, row)
+                .map(HoverTarget::ChannelActive)
+                .or_else(|| {
+                    self.channel_row_at(column, row)
+                        .map(HoverTarget::ChannelRow)
+                }),
             AgentsTab::Roster => self.roster_row_at(column, row).map(|row| match row {
                 RosterRow::Definition(index) => HoverTarget::DefinitionRow(index),
                 RosterRow::Instance(index) => HoverTarget::InstanceRow(index),

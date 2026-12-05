@@ -80,7 +80,7 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         "spawn_agent" | "task" | "assign" | "delegate_task" | "send_to_agent"
         | "queue_requeue" | "queue_cancel" | "queue_prioritize" | "queue_unpark"
         | "queue_hold" | "queue_resume" | "cloud_replace" | "manage_members"
-        | "agent_lifecycle" | "run_task" | "start_dev_loop" | "pause_dev_loop"
+        | "refresh_sign_in" | "agent_lifecycle" | "run_task" | "start_dev_loop" | "pause_dev_loop"
         | "stop_dev_loop" => C::Spawn,
 
         "list_specs" | "get_spec" | "list_tasks" | "list_projects" | "get_project"

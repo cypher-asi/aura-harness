@@ -10,8 +10,12 @@
 //! linked, or its machine couldn't be given it. A retry starts a turn
 //! with every account linked, its machine's secrets read again; held
 //! again after one, `cloud_replace` gives it a machine that can reach
-//! them. What only the user can fix (every account spent, credits, a
-//! sign-in) is posted in the channel instead, which runs no model.
+//! them. A cloud member refused its sign-in is the coordinator's too:
+//! its machine may hold a token from before a refresh or a sign-in, and
+//! `refresh_sign_in` ([`super::sign_in`]) sets every machine's again.
+//! What only the user can fix (every account spent, credits, a local
+//! sign-in, an account a sign-in fix found refused) is posted in the
+//! channel instead, which runs no model.
 //!
 //! ## Invariants
 //!
@@ -29,7 +33,7 @@
 
 use crate::event_loop::channels::post_note;
 use crate::event_loop::notices::Notice;
-use crate::event_loop::recover::Trouble;
+use crate::event_loop::recover::{account, Trouble};
 use crate::event_loop::subagents::lock;
 use crate::event_loop::LoopState;
 use aura_core_auth::{PlanAccount, ProviderKind};
@@ -66,6 +70,9 @@ pub(crate) struct Line {
     pub(crate) name: String,
     /// What holds it, and what fixes that
     pub(crate) text: String,
+    /// The plan accounts its hold names ([`account::held_accounts`]);
+    /// none when the error names none
+    pub(crate) accounts: Vec<String>,
 }
 
 /// The held members told of, and the lines waiting to go out.
@@ -166,6 +173,8 @@ pub(crate) struct Held<'a> {
     /// Its coordinator retried it within the last
     /// [`super::members::RETRY_EVERY`]
     pub(crate) retried: bool,
+    /// When a sign-in fix ended lately, the accounts it found refused
+    pub(crate) refused: Option<&'a [String]>,
 }
 
 /// Whether the coordinator of a member held as `held` can fix the hold,
@@ -173,16 +182,49 @@ pub(crate) struct Held<'a> {
 /// trouble a capped retry ends.
 pub(crate) fn diagnose(held: &Held<'_>) -> Option<(bool, String)> {
     match held.trouble {
-        Trouble::SignIn(why) => Some((
-            false,
-            format!(
-                "waiting for a sign-in ({}). Their work waits and carries on once the user \
-                 signs in again.",
-                quoted(why)
-            ),
-        )),
+        Trouble::SignIn(why) => Some(sign_in_line(why, held)),
         Trouble::PlanLimit(why) => Some(plan_line(&quoted(why), held)),
         Trouble::Transient(_) => None,
+    }
+}
+
+/// [`diagnose`] for a sign-in refused for `why`.
+fn sign_in_line(why: &str, held: &Held<'_>) -> (bool, String) {
+    let (why, accounts) = account::held_accounts(why);
+    let reason = account::sign_in_reason(&why);
+    let login = account::login_command(&accounts);
+    match held.refused {
+        _ if !held.cloud => (
+            false,
+            format!(
+                "sign-in refused: {reason}. Their work waits and carries on once the user signs \
+                 in again (`{login}`)."
+            ),
+        ),
+        None => (
+            true,
+            format!(
+                "sign-in refused on their machine: {reason}. It may hold a token from before a \
+                 refresh: `refresh_sign_in` sets every machine's again and lets them go on, one \
+                 first."
+            ),
+        ),
+        Some([]) => (
+            false,
+            format!(
+                "sign-in refused: {reason}, though a sign-in fix just found every account signed \
+                 in. Their work waits; they go on once one member's call works, else once the \
+                 user signs in again (`{login}`)."
+            ),
+        ),
+        Some(refused) => (
+            false,
+            format!(
+                "sign-in refused: {reason}. A sign-in fix just found {} refused: their work waits \
+                 and carries on once the user signs in again (`{login}`).",
+                refused.join(", ")
+            ),
+        ),
     }
 }
 
@@ -235,12 +277,18 @@ fn carries_on(trouble: &Trouble) -> &'static str {
     }
 }
 
-/// `why` as a line quotes it: without a node's `… turn failed: `, at most
-/// [`WHY_CHARS`] characters, without its final stop.
+/// `why` as a line quotes it: without the accounts it names (a line's
+/// heading says those), a node's `… turn failed: ` or a JSON body, at
+/// most [`WHY_CHARS`] characters, without its final stop.
 fn quoted(why: &str) -> String {
+    let (why, _) = account::held_accounts(why);
+    let why = why
+        .split_once('{')
+        .map_or(why.as_str(), |(before, _)| before);
     let why = why
         .split_once("turn failed: ")
         .map_or(why, |(_, rest)| rest);
+    let why = why.trim().trim_end_matches(['-', ':', ',', ' ']);
     let why: String = why.trim().chars().take(WHY_CHARS).collect();
     why.trim_end_matches('.').to_string()
 }
@@ -276,11 +324,13 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
     };
     let cloud = state.cloud.is_cloud(member) || lock(&hub.cloud_members).contains(&member);
     let retried = (hub.coordinated.members).retried_lately(member, Instant::now());
+    let refused = (hub.coordinated.sign_in).refused_lately(Instant::now());
     let Some((fixable, text)) = diagnose(&Held {
         trouble,
         cloud,
         plan,
         retried,
+        refused: refused.as_deref(),
     }) else {
         return;
     };
@@ -293,8 +343,22 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
         || member.to_hex(),
         |found| found.code.clone().unwrap_or_else(|| found.name.clone()),
     );
-    if troubles.tell(hearer, Line { member, name, text }, Instant::now()) {
+    let line = Line {
+        member,
+        name,
+        text,
+        accounts: accounts_of(trouble),
+    };
+    if troubles.tell(hearer, line, Instant::now()) {
         info!(%member, fixable, "A held member's trouble waits to be told");
+    }
+}
+
+/// The accounts `trouble` names.
+fn accounts_of(trouble: &Trouble) -> Vec<String> {
+    match trouble {
+        Trouble::SignIn(why) | Trouble::PlanLimit(why) => account::held_accounts(why).1,
+        Trouble::Transient(_) => Vec::new(),
     }
 }
 
@@ -368,8 +432,37 @@ pub(crate) fn notice(to: AgentId, lines: &[Line]) -> Notice {
     }
 }
 
-/// `lines` as bullets, members whose lines read the same sharing one.
+/// `lines` under one heading per account they are held on, those whose
+/// error names none last; within one, as bullets, members whose lines
+/// read the same sharing one.
 pub(crate) fn grouped(lines: &[Line]) -> Vec<String> {
+    let mut accounts: Vec<&[String]> = Vec::new();
+    for line in lines {
+        if !accounts.contains(&line.accounts.as_slice()) {
+            accounts.push(&line.accounts);
+        }
+    }
+    accounts.sort_by_key(|named| named.is_empty());
+    let mut out = Vec::new();
+    for named in accounts {
+        out.push(heading(named));
+        let held_on = lines.iter().filter(|line| line.accounts == named);
+        out.extend(bullets(held_on));
+    }
+    out
+}
+
+/// The heading of the lines held on `accounts`.
+fn heading(accounts: &[String]) -> String {
+    if accounts.is_empty() {
+        "Account unknown (the error doesn't name one):".to_string()
+    } else {
+        format!("On {}:", account::account_text(accounts))
+    }
+}
+
+/// `lines` as bullets, members whose lines read the same sharing one.
+fn bullets<'a>(lines: impl Iterator<Item = &'a Line>) -> Vec<String> {
     let mut groups: Vec<(Vec<&str>, &str)> = Vec::new();
     for line in lines {
         match groups.iter_mut().find(|(_, text)| *text == line.text) {

@@ -2,43 +2,56 @@
 //! a jump landed on, the text selected, the underline of the link under
 //! the pointer, and the hover of the plan card or the image under it.
 
-use super::{ChatCanvas, ChatColors, ChatPainter};
+use super::{ChatCanvas, ChatPainter};
 use crate::chat::attach::light_image;
 use crate::chat::hits::SpotKind;
 use crate::chat::hover::underline_link;
 use crate::chat::plan_card::light_card;
-use crate::chat::select::{ink_selected, light};
+use crate::chat::select::{ink_selected, ink_toward, light};
 use crate::scene::{Layers, Quad};
 use aura_ui_terminal::view::chat::{AttachmentItem, HostedChat};
 
-/// Pixels the light of a block a jump landed on reaches past it, and how
-/// opaque it is.
+/// Pixels the flash on a block a jump landed on reaches past its text.
 const FLASH_MARGIN: f32 = 6.0;
-const FLASH_ALPHA: u8 = 48;
 
 impl ChatPainter {
-    /// Light the block a jump just landed on, under its text.
+    /// Flash the block a jump just landed on: the accent over its fills
+    /// and under its text, its glyphs inked to read on it, both as strong
+    /// as the flash is at `canvas.now` (`ChatFlash::strength`), so it
+    /// fades back to the block's own look. It spans the text's column,
+    /// past the avatar's gutter; images and color glyphs keep their own
+    /// colors, as they are drawn over it in theirs.
     pub(super) fn flash(
         &self,
-        (view, colors): (&HostedChat, ChatColors),
+        (view, canvas): (&HostedChat, &ChatCanvas<'_>),
         placed: &[(u64, f32)],
         drawn: &mut Layers,
     ) {
-        let Some(id) = view.flash else {
+        let Some(flash) = view.flash else {
             return;
         };
+        let strength = flash.strength(canvas.now);
+        if strength <= 0.0 {
+            return;
+        }
         let Some((kept, top)) = (placed.iter())
-            .find(|(placed, _)| *placed == id)
+            .find(|(placed, _)| *placed == flash.block)
             .and_then(|(id, top)| Some((self.blocks.get(id)?, *top)))
         else {
             return;
         };
+        let colors = canvas.colors;
         let [r, g, b, _] = colors.accent;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let alpha = (255.0 * strength).round().clamp(0.0, 255.0) as u8;
         let (left, width) = kept.reach();
         let (x0, x1) = (left - FLASH_MARGIN, left + width + FLASH_MARGIN);
         let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
-        let band = Quad::solid(x0, y0, x1, y1, [r, g, b, FLASH_ALPHA]);
+        let banded = drawn.under.len();
+        let band = Quad::solid(x0, y0, x1, y1, [r, g, b, alpha]);
         drawn.under.extend(band.map(|quad| quad.rounded(6)));
+        let band = drawn.under.get(banded..).unwrap_or_default();
+        ink_toward(&mut drawn.over, band, (colors.selected_text, strength));
     }
 
     /// Underline the link under the pointer, when its block is on screen

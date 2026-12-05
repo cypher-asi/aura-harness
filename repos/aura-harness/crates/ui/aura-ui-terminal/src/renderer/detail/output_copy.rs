@@ -1,5 +1,5 @@
 //! The copy button on the `OUTPUT` heading of a merge over the chat
-//! (`merge_entry`): `⧉ Copy`, then `✓ Copied` for a moment.
+//! (`merge_entry`): `⧉  Copy`, then `✓  Copied` for a moment.
 //!
 //! The run's output is drawn tidied (`run_output::shown_text`), so a
 //! drag over it copies what the screen shows. The button copies the

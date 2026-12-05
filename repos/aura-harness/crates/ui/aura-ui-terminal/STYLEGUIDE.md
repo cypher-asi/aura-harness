@@ -9,6 +9,13 @@ The sizes, spacing, motion and shared components (headings, rows, icons,
 buttons, the copy button, tabs, the fold) are in the design system:
 [`docs/design-system.md`](../../../docs/design-system.md).
 
+**Buttons with an icon and a label**: the icon takes its two columns
+(`ICON_COLUMNS`), then one blank (`ICON_GAP`), then the label, as a
+row's icon and name do: `⧉  Copy`, `✓  Copied`, `→  Send Now`. The
+desktop draws the icon across both of its cells, so the gap is the
+blank after them. The gap belongs to the button: it lights and takes
+the click with the icon and the label.
+
 **Folds**: every collapsible opens and closes with one motion,
 `aura_ui::design::FoldMotion`: 150 ms (`FOLD`), cubic ease-out
 (`fold_progress`), the same opening and closing, its chevron turning and
@@ -337,6 +344,47 @@ above it runs the full height of the column.
   or two at every font size, and the icon inside it is drawn exactly
   square at the small icon's size (RUS287).
 
+### Profile › Plans and Settings › Models
+
+Profile's Plans area lists each linked plan under a heading of its own,
+the provider and tier (`CLAUDE MAX 20X`, with `· email` after it when
+two plans would read the same), as the page's ordinary rows:
+
+```text
+   CLAUDE MAX 20X
+   Provider  Claude
+   Plan      Max 20x
+   Email     ada@x.com
+   Token     ••••abcd
+   Linked    2025-06-15 15:06 UTC
+●  Status    active
+   LINK A PLAN
+   Claude      add another account
+   ChatGPT     sign in
+   OpenRouter  add a key
+   MODELS
+   Model defaults  in Settings › Models
+```
+
+- **Token**: only `••••` and the token's last four characters, ever. The
+  UI is never sent more, so there is nothing to reveal.
+- **Unknown**: a detail the plan doesn't carry (one linked before it was
+  kept) reads `unknown` in `muted`, never a guess.
+- **Status**: `active` with the accent dot; `plan usage not enabled for
+  this app` or `sign in again: <reason>` with the error dot. A plan that
+  needs a new sign-in is a row that starts it.
+- **Link a plan**: one row per provider, each running what `/login
+  <provider>` does (Home comes to the front for the sign-in). Claude and
+  ChatGPT take several accounts (`add another account`); OpenRouter
+  keeps one key (`replace the key`). A plan linked this way shows on the
+  page as soon as the session sends the plans again.
+- Settings › Account shows the same plan and link rows under the zOS
+  sign-in, so the two pages never disagree.
+
+The model defaults live in Settings › Models only: Model (opens the
+model selector), Gate's next route while Gate picks (`muted`), Thinking
+and Plan fallback. Profile keeps just the row that opens that area.
+
 ### Panel Headers
 
 Every panel has its own header bar above its body: a bordered frame of
@@ -655,6 +703,54 @@ archived, so an archived channel leaves its group's rows. A terminal and
 a desktop run on one data directory at once write the file in turn, the
 last write winning.
 
+A channel with agents at work ends its row in how many, ` 2 ` at the
+right edge as a row's time is, and nothing while none is. The pointer
+on the count lights the row and opens a card right of it, its top on
+the row: a rounded border in `faint` round `surface`, one entry per
+agent at work. An entry is the agent's code in `muted` and its task
+title in `text`, then its repo with its branch muted under it, then its
+folder (home as `~`) with `Local` or `Cloud` muted under it. Leaving
+the count or the window closes it, and so does the count dropping to
+0. The desktop draws the same cells with the branch and folder as
+Carbon icons.
+
+```text
+ ⠹  zode                     2 ╭────────────────────────────╮
+ #  docs                       │ RUS431 VM login token issue  │
+                               │ ⎇  cypher-asi/aura-harness   │
+                               │    aura/vm-login-rus431      │
+                               │ 🗀  ~/code/aura-harness       │
+                               │    Local                     │
+                               ╰────────────────────────────╯
+```
+
+The pointer on a member's name in a channel's MEMBERS lights its row
+and opens the member's card left of the panel, its top on the row, in
+the same frame: its code in `muted` and its permanent agent, its task's
+title in bold with what was asked in `muted` under it (4 rows at most),
+its todos under `Todos · 1 of 3 done`, each with its marker, and how
+many messages wait for it. A member with none says `No task`, `No
+todos` and `Nothing queued`. Leaving the name or the window closes it,
+and so do a modal and the member leaving the list. The rest of the row,
+its code and its second row light it without the card.
+
+```text
+╭──────────────────────────────────────────────╮
+│ RUS433 rust-engineer                         │ ●  rust-engineer  RUS433
+│                                              │    Member hover card
+│ Member hover card                            │
+│ Hovering a member's name in the Members      │
+│ panel shows a card…                          │
+│                                              │
+│ Todos · 1 of 3 done                          │
+│ ✓ Read the channel card                      │
+│ ◐ Draw the member card                       │
+│ ☐ Ship it                                    │
+│                                              │
+│ 2 messages queued                            │
+╰──────────────────────────────────────────────╯
+```
+
 ### Integrations
 
 INTEGRATIONS lists every integration (`docs/integrations.md`), one row
@@ -744,9 +840,15 @@ What the rows are depends on what the tab shows:
   one-line model summary once it comes, until then the message cut at a
   word with `…`. The pointer lights the item as a `list_row` does. A
   click jumps the chat back to the message: it scrolls so the message
-  starts a row below the top and lights its rows in `selection` on
-  `on_selection` for 1.2 seconds. A `/plan` request opens its planner's
-  own chat instead, jumped and lit the same way, or says the planner has
+  starts a row below the top and flashes it: the whole message (its
+  name, time, text and step lines) on the accent with dark ink, the
+  text selection's colours (`colors.text_selection()`), for
+  `JUMP_FLASH`, a split second. The desktop holds the flash for one
+  `FOLD` and fades it back to the message's own look over another; a
+  terminal can't fade cells, so it shows the flash whole and clears it
+  at `JUMP_FLASH`. Images keep their colours, and a click while it
+  flashes starts it over. A `/plan` request opens its planner's
+  own chat instead, jumped and flashed the same way, or says the planner has
   left. The wheel scrolls the list only.
 - **Info bodies** (POLICIES, HOST, a channel's INFO, a QUEUE entry's
   detail, the RECORD and PROCESS views, a project's info box) describe one thing as
@@ -929,7 +1031,7 @@ What the rows are depends on what the tab shows:
     reads `repos/x`) and a step's header drops its name said twice
     (`▸ build · bash .aura/queue-check.sh build · 21:29:36`), on screen
     only. The `OUTPUT` heading of a merge over the chat carries a
-    labelled copy button (`⧉ Copy`, `✓ Copied`) that copies the output
+    labelled copy button (`⧉  Copy`, `✓  Copied`) that copies the output
     as it came, paths in full.
   - The list's last lines, a blank and `N older merges`, count what the
     session has not sent; the last entry coming on screen asks for the next page. The
@@ -1676,10 +1778,13 @@ column with its panel; the agents panel stays.
   `design::link_style`, an agent link from `design::agent_link_style`.
   Web addresses in the
   harness's own lines are links too: notices, warnings, errors and longer
-  system messages such as `/login`'s sign-in URL, shown in full (it may
-  be used on another machine) and one link on every row it wraps over;
-  the rest of the line keeps its color. A right click on a web link
-  copies its full address, with no line breaks.
+  system messages such as `/login`'s sign-in URL. In a notice an
+  address over 48 characters shows as its host and path cut short
+  (`claude.ai/oauth/authorize…`, **Notice line** in
+  `docs/design-system.md`); a click opens the whole address and a right
+  click copies it whole (it may be used on another machine). An error's
+  address is shown in full, one link on every row it wraps over; the
+  rest of the line keeps its color.
 - **Agent codes** in the chat's flowing text (`RUS207`, `@FEN6`), and
   agent names with a digit in them (`rust-engineer #401`): links in
   secondary terminal text (**Identifiers**) when they name an agent the

@@ -19,7 +19,7 @@
 //! code that is a link already overlaps its own hit.
 
 use super::stream::Laid;
-use crate::app::agent_links::{AgentCodes, AGENT_LINK_SCHEME};
+use crate::app::agent_links::{agent_link_url, AgentCodes};
 use crate::app::LinkHit;
 use crate::design::{is_terminal_text, terminal_text};
 use crate::renderer::text::display_width;
@@ -27,7 +27,6 @@ use crate::Theme;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::ops::Range;
-use std::sync::Arc;
 
 /// Whether a found code or name at `range` of a line's text is made a
 /// link, given its spans' byte ranges and whether each is terminal text:
@@ -69,7 +68,7 @@ pub(super) fn link_agent_codes(laid: &mut Laid, codes: &AgentCodes, (theme, grid
                 x: columns(&text[..range.start]),
                 width: columns(&text[range.clone()]),
                 link: next,
-                url: Arc::from(format!("{AGENT_LINK_SCHEME}{id}")),
+                url: agent_link_url(id),
             });
             next += 1;
         }

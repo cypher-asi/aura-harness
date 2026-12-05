@@ -192,9 +192,63 @@ fn a_headed_reply_starts_with_its_sender_and_ends_with_the_turns_meta() {
     assert!(matches!(
         elements,
         [
-            Element::Header { sender, at_ms: Some(5), user: false },
+            Element::Header { sender, at_ms: Some(5), user: false, link: None },
             Element::Paragraph(_),
             Element::Meta(meta),
         ] if sender == "CO1" && meta == "claude \u{b7} 2k tok"
     ));
+}
+
+/// The header and links of a block of `message` headed by `sender`, the
+/// app knowing the agent `co` as `CO1`.
+fn linked_header(message: &Message, sender: &str, user: bool) -> (Option<usize>, Vec<String>) {
+    let members = [message];
+    let source = BlockSource {
+        id: 1,
+        revision: 1,
+        members: &members,
+        header: Some(Heading {
+            sender: sender.to_string(),
+            at_ms: Some(5),
+            user,
+        }),
+        meta: None,
+        rows: &[],
+        copies: &[],
+        plan_open: false,
+    };
+    let codes = AgentCodes::of(&[crate::events::AgentSummary {
+        id: "co".to_string(),
+        name: "Coordinator".to_string(),
+        code: Some("CO1".to_string()),
+        ..Default::default()
+    }]);
+    let doc = DocBuilder::default().build([source], &Theme::default(), &codes);
+    let block = &doc.blocks[0];
+    let Some(Element::Header { link, .. }) = block.elements.first() else {
+        panic!("no header: {:?}", block.elements);
+    };
+    let links = block.links.iter().map(ToString::to_string).collect();
+    (*link, links)
+}
+
+#[test]
+fn an_agents_header_links_to_its_chat_after_the_texts_links() {
+    let reply = Message::new(MessageRole::Assistant, "see https://docs.dev now");
+    let (link, links) = linked_header(&reply, "CO1", false);
+    assert_eq!(links, ["https://docs.dev", "aura-agent:co"]);
+    assert_eq!(link, Some(1));
+    let (link, links) = linked_header(&reply, "Coordinator ↩", false);
+    assert_eq!(
+        (link, links.last().map(String::as_str)),
+        (Some(1), Some("aura-agent:co"))
+    );
+}
+
+#[test]
+fn the_users_header_and_an_unknown_senders_link_nowhere() {
+    let sent = Message::new(MessageRole::User, "hi");
+    assert_eq!(linked_header(&sent, "CO1", true), (None, Vec::new()));
+    let reply = Message::new(MessageRole::Assistant, "hi");
+    assert_eq!(linked_header(&reply, "Inbox", false), (None, Vec::new()));
 }

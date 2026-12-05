@@ -31,6 +31,7 @@ pub use bundled_skills::{
 pub use coordinator_tools::{
     CHANNEL_TASKS_TOOL_NAME, COORDINATOR_TOOLS, LEAD_TOOLS, LOCAL_GIT_TOOL_NAME,
     MANAGE_MEMBERS_TOOL_NAME, MEMBER_LOG_TOOL_NAME, QUEUE_STATUS_TOOL_NAME,
+    REFRESH_SIGN_IN_TOOL_NAME,
 };
 pub use skills::SkillsIn;
 

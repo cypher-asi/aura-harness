@@ -42,6 +42,7 @@ fn test_thinking_level_sits_after_the_model() {
         route: None,
         user: None,
         account: None,
+        linked: Vec::new(),
         plans: Vec::new(),
         thinking: Some("high".to_string()),
     });

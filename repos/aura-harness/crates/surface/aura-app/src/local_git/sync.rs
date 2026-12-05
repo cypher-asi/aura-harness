@@ -82,12 +82,15 @@ impl fmt::Display for Block {
         match self {
             Self::Ahead { ahead } => write!(
                 f,
-                "the local branch has {ahead} commit(s) that are not on origin; it is left as it is"
+                "the local branch has {} that {} not on origin; it is left as it is",
+                commits(*ahead),
+                if *ahead == 1 { "is" } else { "are" }
             ),
             Self::Diverged { ahead, behind } => write!(
                 f,
-                "the local branch and origin both moved ({ahead} local commit(s) not on origin, \
-                 {behind} new on origin); it is left as it is"
+                "the local branch and origin both moved ({} not on origin, {behind} new on \
+                 origin); it is left as it is",
+                local_commits(*ahead)
             ),
             Self::InProgress { what, checkout } => write!(
                 f,
@@ -348,8 +351,9 @@ pub(crate) fn state_of(repo: &Repo, seen: &Observation, decision: &Decision) -> 
         Decision::Recover(_) => (
             SyncKind::Behind,
             Some(format!(
-                "{} local commit(s) not on origin are kept on a branch before it follows origin",
-                seen.ahead
+                "{} not on origin {} kept on a branch before it follows origin",
+                local_commits(seen.ahead),
+                if seen.ahead == 1 { "is" } else { "are" }
             )),
         ),
         Decision::Blocked(block) => (SyncKind::Blocked, Some(block.to_string())),
@@ -366,5 +370,21 @@ pub(crate) fn state_of(repo: &Repo, seen: &Observation, decision: &Decision) -> 
         reason,
         reviewing: seen.reviewing.clone(),
         checked_at: Some(chrono::Utc::now()),
+    }
+}
+
+/// `count` commits, said as a person would: `1 commit`, `2 commits`.
+pub(crate) fn commits(count: u32) -> String {
+    match count {
+        1 => "1 commit".to_string(),
+        count => format!("{count} commits"),
+    }
+}
+
+/// `count` local commits: `1 local commit`, `2 local commits`.
+fn local_commits(count: u32) -> String {
+    match count {
+        1 => "1 local commit".to_string(),
+        count => format!("{count} local commits"),
     }
 }

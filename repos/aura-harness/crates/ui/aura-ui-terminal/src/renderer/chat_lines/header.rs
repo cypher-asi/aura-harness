@@ -9,8 +9,10 @@
 use super::senders::Heading;
 use super::stream::Laid;
 use super::ChatLineCache;
-use crate::app::ToggleRow;
+use crate::app::agent_links::{agent_link_url, AgentCodes};
+use crate::app::{LinkHit, ToggleRow};
 use crate::components::{clock_time, clock_time_changes};
+use crate::renderer::text::display_width;
 use crate::Theme;
 use aura_ui::avatar::Avatar;
 use chrono::{DateTime, FixedOffset, Utc};
@@ -29,6 +31,9 @@ pub(crate) struct Header {
     /// When the line's time next reads differently, in Unix milliseconds;
     /// `None` when it won't
     changes_at_ms: Option<u64>,
+    /// The number of the link the sender's name is, opening their agent's
+    /// chat, when the app can open that agent
+    link: Option<usize>,
 }
 
 impl Header {
@@ -43,6 +48,7 @@ impl Header {
             heading,
             avatar,
             changes_at_ms: None,
+            link: None,
         };
         let line = header.read_at(now, theme);
         (header, line)
@@ -71,6 +77,27 @@ impl Header {
     /// The sender's avatar.
     pub(crate) const fn avatar(&self) -> &Avatar {
         &self.avatar
+    }
+
+    /// Make the sender's name on the header's line, `laid`'s first, a
+    /// link to their agent's chat when `codes` names one agent by it.
+    /// The user's name is never one.
+    pub(super) fn link_sender(&mut self, laid: &mut Laid, codes: &AgentCodes) {
+        let id = (!self.heading.user)
+            .then(|| codes.sender_id(&self.heading.sender))
+            .flatten();
+        let Some(id) = id else {
+            return;
+        };
+        let link = LinkHit::numbers(&laid.links);
+        laid.links.push(LinkHit {
+            line: 0,
+            x: 0,
+            width: u16::try_from(display_width(&self.heading.sender)).unwrap_or(u16::MAX),
+            link,
+            url: agent_link_url(id),
+        });
+        self.link = Some(link);
     }
 
     /// Whether the line's time reads differently by `now_ms`.
@@ -106,6 +133,18 @@ pub(super) fn put_header(line: Line<'static>, (laid, toggles): (&mut Laid, &mut 
 /// `now` in Unix milliseconds; 0 before 1970.
 fn unix_ms(now: &DateTime<FixedOffset>) -> u64 {
     u64::try_from(now.timestamp_millis()).unwrap_or(0)
+}
+
+impl super::BlockLines {
+    /// The link the sender's name on the block's header is, when it opens
+    /// a group and names an agent the app can open; the avatar beside it
+    /// opens the same chat.
+    pub(crate) fn sender_link(&self) -> Option<&LinkHit> {
+        let link = self.header.as_ref()?.link?;
+        self.links
+            .iter()
+            .find(|hit| hit.link == link && hit.line == 0)
+    }
 }
 
 impl ChatLineCache {

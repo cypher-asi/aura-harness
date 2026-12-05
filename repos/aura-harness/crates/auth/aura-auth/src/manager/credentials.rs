@@ -11,6 +11,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::warn;
 
+mod checks;
+
+pub use checks::{AccountCheck, AccountState};
+
 /// How long after an early refresh failed the next early one waits.
 const EARLY_RETRY: Duration = Duration::from_secs(30 * 60);
 
@@ -315,6 +319,7 @@ impl AuthManager {
             .map_err(ProviderError::from)?;
         link.expires_at = grant.tokens.expires_at;
         link.plan_enabled = grant.plan_enabled;
+        link.token_tail = aura_core_auth::token_tail(&grant.tokens.access_token);
         self.vault.update_link(&link).map_err(ProviderError::from)?;
         self.note_renewal();
         if !grant.plan_enabled {
