@@ -1,7 +1,7 @@
 //! The builder methods of [`Node`].
 
 use super::{Animated, CrossAlign, Cursor, Justify, Key, Node, Sizing};
-use crate::geom::{Point, Rect};
+use crate::geom::{Color, Point, Rect};
 use crate::style::{State, StateSet};
 
 impl Node {
@@ -116,6 +116,14 @@ impl Node {
     #[must_use]
     pub const fn place(mut self, rect: Rect) -> Self {
         self.placed = Some(rect);
+        self
+    }
+
+    /// `self` with its text and icons in `color`, a colour its data gives
+    /// it ([`Node::tint`]).
+    #[must_use]
+    pub const fn tint(mut self, color: Color) -> Self {
+        self.tint = Some(color);
         self
     }
 

@@ -1,6 +1,6 @@
 use super::*;
 use crate::chrome::{Chrome, Model};
-use crate::geom::{rgba, Color};
+use crate::geom::rgba;
 use crate::grid::{Metrics, Palette};
 use crate::scene::Quad;
 use aura_ui_terminal::animation::{TabSwipe, TAB_SWIPE};
@@ -209,12 +209,12 @@ fn the_shown_tabs_label_is_lit_at_once() {
         let label = &strip.labels[index];
         strip.tab_box(&mut Vec::new(), label.rect, (label.tab, None), &pen)
     };
-    assert_eq!(ink(1), pen.palette.text, "the label leads the border");
-    assert_eq!(ink(0), pen.palette.muted);
+    assert_eq!(ink(1), rgba(pen.palette.text), "the label leads the border");
+    assert_eq!(ink(0), rgba(pen.palette.muted));
 }
 
 /// Every quad of each tab's box as drawn, with the ink of its label.
-fn boxes(chrome: &Chrome) -> Vec<(Vec<Quad>, Color)> {
+fn boxes(chrome: &Chrome) -> Vec<(Vec<Quad>, [u8; 4])> {
     let pen = chrome.pen(0.0).expect("a model");
     let strip = strip(chrome);
     strip
@@ -250,9 +250,13 @@ fn the_bottom_style_draws_only_each_boxs_bottom_line() {
     assert_eq!(strokes[1].len(), 1, "the shown tab's bottom alone");
     assert!((strokes[1][0].left - rect.x).abs() < 0.01);
     assert!((strokes[1][0].right - (rect.x + rect.width)).abs() < 0.01);
-    let inks: Vec<Color> = boxes(&chrome).iter().map(|(_, ink)| *ink).collect();
-    assert_eq!(inks[1], pen.palette.text, "the label as in the full style");
-    assert_eq!(inks[0], pen.palette.muted);
+    let inks: Vec<[u8; 4]> = boxes(&chrome).iter().map(|(_, ink)| *ink).collect();
+    assert_eq!(
+        inks[1],
+        rgba(pen.palette.text),
+        "the label as in the full style"
+    );
+    assert_eq!(inks[0], rgba(pen.palette.muted));
 }
 
 #[test]
@@ -276,11 +280,12 @@ fn the_none_style_draws_no_lines_and_lights_the_shown_label() {
     let drawn = boxes(&chrome);
     assert!(drawn.iter().all(|(quads, _)| quads.is_empty()), "{drawn:?}");
     assert_eq!(
-        drawn[1].1, pen.palette.accent,
+        drawn[1].1,
+        rgba(pen.palette.accent),
         "the shown label in the accent"
     );
-    assert_eq!(drawn[0].1, pen.palette.muted);
-    assert_eq!(drawn[2].1, pen.palette.muted);
+    assert_eq!(drawn[0].1, rgba(pen.palette.muted));
+    assert_eq!(drawn[2].1, rgba(pen.palette.muted));
 
     // The pointer still shades a tab.
     let strip = strip(&chrome);
