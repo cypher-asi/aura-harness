@@ -21,7 +21,6 @@ fn model(tabs: usize, overview: bool) -> Model {
             .collect(),
         front: 0,
         title: "AURA-HARNESS".to_string(),
-        status: Vec::new(),
         x: 9.0,
         width: 1300.0,
         metrics: Metrics::new(14.0),

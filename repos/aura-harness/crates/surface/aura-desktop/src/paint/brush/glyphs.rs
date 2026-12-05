@@ -6,7 +6,7 @@ use crate::geom::{rgba, Point, Rectangle, Size};
 use crate::scene::{fill, CellPx, GlyphKind, Layers, Motion, Quad};
 use crate::shapes;
 use crate::text::{Align, Family, Shaping};
-use aura_ui_terminal::animation::{HELD_AURA, HELD_SPINNER};
+use aura_ui_terminal::animation::{held_spinner_phase, HELD_AURA};
 use ratatui::buffer::Cell;
 use unicode_width::UnicodeWidthStr;
 
@@ -161,12 +161,16 @@ pub(super) fn tag_shimmer(quads: &mut [Quad], text: &str, index: u16, len: u16, 
 /// The animated glyph `symbol` stands for, when the desktop retouches it.
 fn held_kind(symbol: &str) -> Option<GlyphKind> {
     let mut chars = symbol.chars();
-    match (chars.next(), chars.next()) {
-        (Some(HELD_SPINNER), None) => Some(GlyphKind::Spinner),
-        (Some(c), None) if c == HELD_AURA[0] => Some(GlyphKind::Aura(0)),
-        (Some(c), None) if c == HELD_AURA[1] => Some(GlyphKind::Aura(1)),
-        _ => None,
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    if let Some(phase) = held_spinner_phase(c) {
+        return Some(GlyphKind::Spinner(u8::try_from(phase).unwrap_or(0)));
     }
+    HELD_AURA
+        .iter()
+        .position(|&held| held == c)
+        .map(|slot| GlyphKind::Aura(u8::try_from(slot).unwrap_or(0)))
 }
 
 /// A cell-sized stand-in for an animated glyph. Invisible until the frame

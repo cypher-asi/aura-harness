@@ -13,6 +13,12 @@
 //! - The buttons are recorded afresh each frame ([`App::begin_copy_frame`]),
 //!   and one something was drawn over (a menu, a notice) is forgotten
 //!   ([`App::drop_covered_copy_buttons`]), so that takes the click.
+//! - A button in a panel the front end paints itself (the desktop's side
+//!   panels) is released before those rows are left blank
+//!   ([`App::release_copy_buttons`]): it stays while its cells stay
+//!   blank, and is forgotten once anything is drawn over the blank.
+//!   Without that, every such button reads as covered and its click
+//!   falls through to the heading under it.
 //! - At most one button shows that it copied: the last one pressed.
 
 use super::{contains, App, InfoSection};
@@ -20,7 +26,7 @@ use crate::components::CODE_COPY;
 use crate::design::COPIED_FLASH;
 use crate::view::chat::RowCopied;
 use crate::Theme;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -62,6 +68,41 @@ pub(crate) struct CopySpot {
     pub what: &'static str,
     /// What it wrote, to tell whether something was drawn over it
     pub drawn: String,
+    /// Its cells were left blank for a front end that paints the panel
+    /// itself ([`App::release_copy_buttons`]); it is still on screen
+    /// while they stay blank
+    pub released: bool,
+}
+
+impl CopySpot {
+    /// The cells of its row, left to right.
+    fn cells<'a>(&self, buffer: &'a Buffer) -> impl Iterator<Item = Option<&'a Cell>> {
+        let (area, y) = (self.area, self.area.y);
+        (area.x..area.x.saturating_add(area.width)).map(move |x| buffer.cell((x, y)))
+    }
+
+    /// Whether `buffer` still reads what it wrote.
+    fn reads_drawn(&self, buffer: &Buffer) -> bool {
+        let shown: String = self.cells(buffer).flatten().map(Cell::symbol).collect();
+        shown == self.drawn
+    }
+
+    /// Whether every one of its cells in `buffer` is still the blank a
+    /// hosted panel leaves, so nothing was drawn over it.
+    fn lies_blank(&self, buffer: &Buffer) -> bool {
+        let mut blank = Cell::default();
+        blank.set_skip(true);
+        self.cells(buffer).all(|cell| cell == Some(&blank))
+    }
+
+    /// Whether it is still on screen in `buffer`, the frame drawn.
+    fn is_shown(&self, buffer: &Buffer) -> bool {
+        if self.released {
+            self.lies_blank(buffer)
+        } else {
+            self.reads_drawn(buffer)
+        }
+    }
 }
 
 /// The copy buttons on screen and the last copy.
@@ -102,15 +143,25 @@ impl App {
         self.select.copy_buttons.spots.push(spot);
     }
 
+    /// Mark the copy buttons drawn inside `rows`, a hosted panel's rows
+    /// about to be left blank, as released: from then on they are on
+    /// screen while their cells stay blank, as the front end paints the
+    /// panel. Called before `rows` are blanked in `buffer`.
+    pub(crate) fn release_copy_buttons(&mut self, rows: Rect, buffer: &Buffer) {
+        for spot in &mut self.select.copy_buttons.spots {
+            let inside = rows.intersection(spot.area) == spot.area;
+            if inside && !spot.released && spot.reads_drawn(buffer) {
+                spot.released = true;
+            }
+        }
+    }
+
     /// Forget the copy buttons something was drawn over this frame.
     pub(crate) fn drop_covered_copy_buttons(&mut self, buffer: &Buffer) {
-        self.select.copy_buttons.spots.retain(|spot| {
-            let area = spot.area;
-            let shown: String = (area.x..area.x.saturating_add(area.width))
-                .filter_map(|x| buffer.cell((x, area.y)).map(ratatui::buffer::Cell::symbol))
-                .collect();
-            shown == spot.drawn
-        });
+        self.select
+            .copy_buttons
+            .spots
+            .retain(|spot| spot.is_shown(buffer));
     }
 
     /// The copy button drawn at a screen cell last frame.
@@ -232,5 +283,31 @@ mod tests {
         assert!(buttons.copied_at(CopyKey::RunLog, now + COPIED_FLASH / 2));
         assert!(buttons.expire(now + COPIED_FLASH + Duration::from_millis(1)));
         assert!(!buttons.copied_at(CopyKey::RunLog, now));
+    }
+
+    #[test]
+    fn a_released_button_stays_while_its_cells_stay_blank() {
+        let area = Rect::new(2, 0, 3, 1);
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 8, 1));
+        buffer.set_string(2, 0, " ⧉ ", Style::default());
+        let mut spot = CopySpot {
+            area,
+            key: CopyKey::ChannelInfo(InfoSection::Channel),
+            text: "#zode".to_owned(),
+            what: "the channel's name",
+            drawn: " ⧉ ".to_owned(),
+            released: false,
+        };
+        assert!(spot.is_shown(&buffer), "as drawn");
+        for x in area.x..area.right() {
+            let cell = &mut buffer[(x, 0)];
+            cell.reset();
+            cell.set_skip(true);
+        }
+        assert!(!spot.is_shown(&buffer), "blank, not released: covered");
+        spot.released = true;
+        assert!(spot.is_shown(&buffer), "blank and released: on screen");
+        buffer.set_string(3, 0, "m", Style::default());
+        assert!(!spot.is_shown(&buffer), "a menu drawn over it");
     }
 }
