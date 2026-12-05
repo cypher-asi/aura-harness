@@ -169,7 +169,9 @@ pub struct ProgrammedInstance {
     /// When it started, in Unix milliseconds, when known
     #[serde(default)]
     pub started_ms: Option<u64>,
-    /// What it does now
+    /// What it does now, as its AGENTS row and panel say it; empty while
+    /// it is only up, starting or watching (its MEMBERS row still says
+    /// that)
     #[serde(default)]
     pub title: String,
     /// What is wrong, while something is
