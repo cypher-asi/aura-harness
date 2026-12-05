@@ -189,6 +189,7 @@ pub(crate) fn view_of(
                 state: todo_state(todo.status),
                 assignee: todo.assignee,
                 task: tasks.task(path, &todo.id).map(str::to_string),
+                ready: false,
                 proof: None,
             })
             .collect(),

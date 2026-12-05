@@ -19,6 +19,7 @@ fn sample_plan() -> crate::events::PlanView {
             state: TodoState::Pending,
             assignee: None,
             task: None,
+            ready: false,
             proof: None,
         }],
         changed_ms: None,

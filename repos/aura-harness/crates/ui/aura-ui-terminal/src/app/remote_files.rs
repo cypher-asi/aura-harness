@@ -325,6 +325,7 @@ mod tests {
             state,
             assignee: None,
             task: None,
+            ready: false,
             proof: None,
         };
         app.process_command(UiCommand::SetPlans(vec![PlanView {

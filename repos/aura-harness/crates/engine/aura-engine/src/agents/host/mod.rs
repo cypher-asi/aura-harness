@@ -34,6 +34,7 @@ use super::inbox::{InboxMessage, MessageKind, ParentInbox};
 use super::mail::{MailObserver, ThreadId, Threads};
 use super::observer::TurnObserver;
 use super::remote::{RemoteMail, RemoteRouter};
+use super::write_claims::{Claim, WriteClaims};
 use crate::scheduler::Scheduler;
 
 pub use types::{AgentEnv, AgentHostConfig, AgentInfo, AgentState, LifecycleAction, RootAgent};
@@ -68,6 +69,9 @@ struct Envelope {
     events: Option<mpsc::Sender<AgentLoopEvent>>,
     /// Cancels just this turn.
     cancel: Option<CancellationToken>,
+    /// The part of the workspace a `task` child holds while the turn
+    /// runs; released when the turn ends.
+    claim: Option<Claim>,
 }
 
 /// Which thread a new message goes in.
@@ -183,6 +187,9 @@ pub(super) struct HostInner {
     mail_observer: Mutex<Option<Arc<dyn MailObserver>>>,
     /// Carries mail to agents other nodes hold.
     remote: Mutex<Option<Arc<dyn RemoteRouter>>>,
+    /// Which `task` children that change files hold which paths of each
+    /// shared workspace.
+    write_claims: WriteClaims,
 }
 
 impl AgentHost {
@@ -205,6 +212,7 @@ impl AgentHost {
                 threads: Mutex::new(Threads::default()),
                 mail_observer: Mutex::new(None),
                 remote: Mutex::new(None),
+                write_claims: WriteClaims::default(),
             }),
         }
     }
@@ -247,6 +255,7 @@ impl AgentHost {
             waiter: None,
             events: None,
             cancel: None,
+            claim: None,
         };
         self.inner.enqueue(mail.to, envelope)
     }
