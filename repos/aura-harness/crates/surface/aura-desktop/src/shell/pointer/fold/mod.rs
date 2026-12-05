@@ -95,6 +95,9 @@ pub(in crate::shell) struct ListFold {
     was_tops: Vec<i32>,
     /// The row a notice under the rows starts on, which they stay above
     notice: Option<u16>,
+    /// What `rows` said before the click and after it, which tells a
+    /// fold that undoes another
+    keys: [Vec<String>; 2],
 }
 
 impl ListFold {
@@ -111,6 +114,18 @@ impl ListFold {
             at,
             motion,
         }
+    }
+
+    /// Whether this fold undoes `running`: it moves the same rows from
+    /// what `running` made of them back to what they were, as a click on
+    /// a collapsible still opening or closing does.
+    pub(in crate::shell) fn reverses(&self, running: &Self) -> bool {
+        let [before, after] = &self.keys;
+        let [was, made] = &running.keys;
+        self.columns == running.columns
+            && self.rows == running.rows
+            && before == made
+            && after == was
     }
 
     /// The rows `shell` just redrew around the fold marker at `at`, which
@@ -171,6 +186,7 @@ impl ListFold {
             gone,
             was_tops,
             notice,
+            keys: [old, new],
         })
     }
 }

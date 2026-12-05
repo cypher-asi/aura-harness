@@ -116,6 +116,22 @@ impl FoldMotion {
     pub fn between(self, from: f32, to: f32, now: Instant) -> f32 {
         from + (to - from) * self.progress(now)
     }
+
+    /// The same fold turned back at `now`, as a click on a collapsible
+    /// still opening or closing does: the motion back from where this one
+    /// has got to, on the same curve, `1 - progress` along at `now` so
+    /// nothing jumps, and over by [`FOLD`] after it started back, sooner
+    /// the less way it has to go.
+    #[must_use]
+    pub fn reversed(self, now: Instant) -> Self {
+        let done = self.progress(now);
+        // Back `1 - done` along `fold_progress`, `1 - (1 - t)^3`, is
+        // `t = 1 - cbrt(done)`.
+        let elapsed = FOLD.mul_f32((1.0 - done.cbrt()).clamp(0.0, 1.0));
+        Self {
+            started: now.checked_sub(elapsed).unwrap_or(now),
+        }
+    }
 }
 
 /// The side, in whole pixels, of every icon button's square in a front
@@ -253,6 +269,36 @@ mod tests {
         assert!((motion.between(90.0, 0.0, t0 + FOLD)).abs() < f32::EPSILON);
         assert!((motion.between(0.0, 90.0, t0 + FOLD) - 90.0).abs() < f32::EPSILON);
         assert!(motion.between(0.0, 90.0, t0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_fold_turned_back_goes_back_from_where_it_got_to() {
+        let t0 = Instant::now();
+        let motion = FoldMotion::starting(t0);
+        for ms in (0..=160).step_by(10) {
+            let at = t0 + Duration::from_millis(ms);
+            let back = motion.reversed(at);
+            let (done, undone) = (motion.progress(at), back.progress(at));
+            assert!(
+                (done + undone - 1.0).abs() < 1e-3,
+                "{ms} ms: {done} {undone}"
+            );
+            let later = back.progress(at + Duration::from_millis(5));
+            assert!(later >= undone, "{ms} ms: it keeps going back");
+            assert!(!back.running(at + FOLD), "{ms} ms: over within FOLD");
+            assert!((back.progress(at + FOLD) - 1.0).abs() < f32::EPSILON);
+        }
+        let fresh = motion.reversed(t0);
+        assert!(
+            !fresh.running(t0),
+            "turned back before it moved: nothing to go"
+        );
+        let over = motion.reversed(t0 + FOLD);
+        assert!(
+            over.progress(t0 + FOLD).abs() < 1e-6,
+            "turned back once over: all the way"
+        );
+        assert!(over.running(t0 + FOLD));
     }
 
     #[test]

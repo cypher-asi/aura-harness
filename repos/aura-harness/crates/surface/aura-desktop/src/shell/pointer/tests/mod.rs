@@ -24,6 +24,7 @@ mod drawer_columns;
 mod drawer_push;
 mod fold_motion;
 mod fold_samples;
+mod history_folds;
 mod hover_glyphs;
 mod image_viewer;
 mod info_copy;
