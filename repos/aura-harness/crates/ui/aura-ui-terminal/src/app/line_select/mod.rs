@@ -1,5 +1,8 @@
 //! A selection in a line being edited: Ctrl+A (or Super+A) selects the
-//! whole line, and the next key acts on what is selected.
+//! whole line, Shift with a move key carries the cursor while the other
+//! end stays (`line_edit`), the pointer selects by character, word or
+//! line ([`units`], counted by [`clicks`]), and the next key acts on what
+//! is selected.
 //!
 //! With a selection, a typed character replaces it; Backspace, Delete and
 //! the word and line delete keys delete it; plain Left and Right drop it
@@ -10,6 +13,9 @@
 //! length are what they were when it was made ([`LineSelection::range`]),
 //! so text rewritten by anything but the keys (a history recall, a send,
 //! a completion) leaves no stale selection behind.
+
+pub(crate) mod clicks;
+pub(crate) mod units;
 
 use super::line_edit::atoms::cover;
 use super::line_edit::LineEdit;
@@ -26,6 +32,20 @@ pub(crate) struct LineSelection {
 }
 
 impl LineSelection {
+    /// From `anchor` to `cursor` of `text`, bytes on char boundaries.
+    pub(crate) const fn new(anchor: usize, cursor: usize, text: &str) -> Self {
+        Self {
+            anchor,
+            cursor,
+            len: text.len(),
+        }
+    }
+
+    /// The end that stays while the cursor moves.
+    pub(crate) const fn anchor(&self) -> usize {
+        self.anchor
+    }
+
     /// The whole of `text`, the cursor at its end.
     pub(crate) const fn all(text: &str) -> Self {
         Self {
@@ -64,6 +84,14 @@ pub(crate) fn selected(
     selection: Option<&LineSelection>,
 ) -> Option<Range<usize>> {
     selection.and_then(|selection| selection.range(text, cursor))
+}
+
+/// The end a selection grown from the cursor keeps: the current
+/// selection's anchor, or else the cursor itself.
+pub(crate) fn anchor_of(text: &str, cursor: usize, selection: Option<&LineSelection>) -> usize {
+    selection
+        .filter(|selection| selection.range(text, cursor).is_some())
+        .map_or(cursor, LineSelection::anchor)
 }
 
 /// Apply `key` to `text` and its `selection` when it selects all or acts
@@ -125,102 +153,4 @@ pub(crate) fn replace(text: &mut String, cursor: &mut usize, range: Range<usize>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const CTRL: KeyModifiers = KeyModifiers::CONTROL;
-    const ALT: KeyModifiers = KeyModifiers::ALT;
-    const NONE: KeyModifiers = KeyModifiers::NONE;
-
-    /// `text` all selected, then `key`: the text, the cursor and whether
-    /// a selection is left.
-    fn after(text: &str, code: KeyCode, modifiers: KeyModifiers) -> (String, usize, bool) {
-        let (mut text, mut cursor, mut selection) = (text.to_string(), 0, None);
-        let ctrl_a = KeyEvent::new(KeyCode::Char('a'), CTRL);
-        edit_selected(&mut text, &mut cursor, &mut selection, ctrl_a, &[]);
-        let key = KeyEvent::new(code, modifiers);
-        if edit_selected(&mut text, &mut cursor, &mut selection, key, &[]).is_none() {
-            assert!(selection.is_none(), "a key that passes drops the selection");
-        }
-        let left = selected(&text, cursor, selection.as_ref()).is_some();
-        (text, cursor, left)
-    }
-
-    #[test]
-    fn ctrl_a_and_super_a_select_the_whole_line() {
-        for modifiers in [CTRL, KeyModifiers::SUPER, CTRL | KeyModifiers::SHIFT] {
-            let (mut text, mut cursor, mut selection) = ("héllo".to_string(), 1, None);
-            let key = KeyEvent::new(KeyCode::Char('a'), modifiers);
-            let edit = edit_selected(&mut text, &mut cursor, &mut selection, key, &[]);
-            assert_eq!(edit, Some(LineEdit::Moved), "{modifiers:?}");
-            assert_eq!(cursor, text.len());
-            assert_eq!(selected(&text, cursor, selection.as_ref()), Some(0..6));
-        }
-    }
-
-    #[test]
-    fn an_empty_line_selects_nothing() {
-        let (text, _, left) = after("", KeyCode::Left, NONE);
-        assert_eq!((text.as_str(), left), ("", false));
-    }
-
-    #[test]
-    fn keys_on_a_selection() {
-        let cases = [
-            (KeyCode::Char('x'), NONE, "x", 1),
-            (KeyCode::Char('é'), NONE, "é", 2),
-            (KeyCode::Backspace, NONE, "", 0),
-            (KeyCode::Delete, NONE, "", 0),
-            (KeyCode::Backspace, CTRL, "", 0),
-            (KeyCode::Delete, ALT, "", 0),
-            (KeyCode::Char('w'), CTRL, "", 0),
-            (KeyCode::Char('h'), CTRL, "", 0),
-            (KeyCode::Char('u'), CTRL, "", 0),
-            (KeyCode::Char('k'), CTRL, "", 0),
-            (KeyCode::Char('d'), ALT, "", 0),
-            (KeyCode::Left, NONE, "one two", 0),
-            (KeyCode::Right, NONE, "one two", 7),
-        ];
-        for (code, modifiers, text, cursor) in cases {
-            assert_eq!(
-                after("one two", code, modifiers),
-                (text.to_string(), cursor, false),
-                "{code:?} {modifiers:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn other_keys_pass_on_and_drop_the_selection() {
-        for (code, modifiers) in [
-            (KeyCode::Up, NONE),
-            (KeyCode::Left, CTRL),
-            (KeyCode::Home, NONE),
-            (KeyCode::Char('c'), CTRL),
-        ] {
-            let (mut text, mut cursor) = ("abc".to_string(), 3);
-            let mut selection = Some(LineSelection::all(&text));
-            let key = KeyEvent::new(code, modifiers);
-            assert_eq!(
-                edit_selected(&mut text, &mut cursor, &mut selection, key, &[]),
-                None
-            );
-            assert_eq!((text.as_str(), cursor, selection), ("abc", 3, None));
-        }
-    }
-
-    #[test]
-    fn a_stale_selection_counts_as_none() {
-        let selection = LineSelection::all("abc");
-        assert_eq!(selection.range("abc", 3), Some(0..3));
-        assert_eq!(selection.range("abc", 1), None, "the cursor moved");
-        assert_eq!(selection.range("abcd", 3), None, "the text grew");
-        let (mut text, mut cursor, mut held) = ("abcd".to_string(), 3, Some(selection));
-        let key = KeyEvent::new(KeyCode::Char('x'), NONE);
-        assert_eq!(
-            edit_selected(&mut text, &mut cursor, &mut held, key, &[]),
-            None
-        );
-        assert_eq!(held, None);
-    }
-}
+mod tests;

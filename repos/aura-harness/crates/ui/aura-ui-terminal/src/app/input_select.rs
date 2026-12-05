@@ -9,7 +9,7 @@
 //! it holds stays out of the clipboard.
 
 use super::line_edit::atoms::cover;
-use super::line_select::{replace, selected, LineSelection};
+use super::line_select::{anchor_of, replace, selected, LineSelection};
 use super::{App, AppState};
 use std::ops::Range;
 
@@ -37,6 +37,21 @@ impl App {
         self.ticks.redraw = true;
     }
 
+    /// Move the cursor a row up or down (to the start or end from the
+    /// first or last row), the selection's other end staying: Shift+Up
+    /// and Shift+Down.
+    pub(crate) fn select_input_row(&mut self, up: bool) {
+        let input = &self.input;
+        let anchor = anchor_of(&input.text, input.cursor_pos, input.selection.as_ref());
+        if !self.move_cursor_line(up) {
+            self.input.cursor_pos = if up { 0 } else { self.input.text.len() };
+        }
+        let input = &mut self.input;
+        input.selection = (anchor != input.cursor_pos)
+            .then(|| LineSelection::new(anchor, input.cursor_pos, &input.text));
+        self.ticks.redraw = true;
+    }
+
     /// Drop the input's selection, as a selection made elsewhere does, so
     /// a copy takes what was selected last.
     pub fn clear_input_selection(&mut self) {
@@ -58,6 +73,19 @@ impl App {
         input.reset_slash_menu();
         self.prune_deleted_tokens();
         true
+    }
+
+    /// Whether the clipboard holds anything to paste, as far as can be
+    /// told.
+    pub(crate) fn peek_clipboard(&self) -> crate::clipboard::Peek {
+        (self.input.peek.0)()
+    }
+
+    /// Answer the text menu's question whether the clipboard holds
+    /// anything with `peek`, for tests.
+    #[doc(hidden)]
+    pub fn set_clipboard_peek(&mut self, peek: fn() -> crate::clipboard::Peek) {
+        self.input.peek = super::input_state::PeekClipboard(peek);
     }
 
     /// Whether the input shows a dot per character: a password, a

@@ -167,3 +167,62 @@ fn other_control_keys_are_not_typed() {
     );
     assert!(app.input.text.is_empty());
 }
+
+#[test]
+fn shift_moves_select_from_where_the_cursor_was() {
+    const S: KeyModifiers = KeyModifiers::SHIFT;
+    const CS: KeyModifiers = S.union(KeyModifiers::CONTROL);
+    const AS: KeyModifiers = S.union(KeyModifiers::ALT);
+    const NONE: KeyModifiers = KeyModifiers::NONE;
+    use KeyCode::{End, Home, Left, Right};
+    // (cursor, keys, selected after, cursor after) in `one two three`
+    let cases: [(usize, &[(KeyCode, KeyModifiers)], Option<Range<usize>>, usize); 11] = [
+        (13, &[(Left, S)], Some(12..13), 12),
+        (13, &[(Left, S), (Left, S)], Some(11..13), 11),
+        (13, &[(Left, CS)], Some(8..13), 8),
+        (4, &[(Right, AS)], Some(4..7), 7),
+        (4, &[(Home, S)], Some(0..4), 0),
+        (4, &[(End, S)], Some(4..13), 13),
+        (4, &[(End, S), (Home, S)], Some(0..4), 0),
+        (4, &[(Right, S), (Left, S)], None, 4),
+        (4, &[(End, S), (Left, NONE)], None, 4),
+        (4, &[(End, S), (Right, NONE)], None, 13),
+        (4, &[(Right, NONE), (Right, S)], Some(5..6), 6),
+    ];
+    for (cursor, keys, selected, after) in cases {
+        let mut app = app_with("one two three", cursor);
+        for &(code, modifiers) in keys {
+            press(&mut app, code, modifiers);
+        }
+        assert_eq!(
+            (app.input_selection(), app.input.cursor_pos),
+            (selected.clone(), after),
+            "{keys:?} from {cursor}"
+        );
+    }
+}
+
+#[test]
+fn typing_replaces_what_shift_selected() {
+    let mut app = app_with("one two three", 4);
+    press(&mut app, KeyCode::Right, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
+    press(&mut app, KeyCode::Char('2'), KeyModifiers::NONE);
+    assert_eq!(app.input.text, "one 2 three");
+    press(&mut app, KeyCode::Home, KeyModifiers::SHIFT);
+    press(&mut app, KeyCode::Backspace, KeyModifiers::NONE);
+    assert_eq!((app.input.text.as_str(), app.input.cursor_pos), (" three", 0));
+}
+
+#[test]
+fn shift_up_and_down_select_by_row_then_to_the_ends() {
+    let mut app = app_with("ab\ncde\nf", 6);
+    let shift = |code| KeyEvent::new(code, KeyModifiers::SHIFT);
+    app.handle_key(shift(KeyCode::Up));
+    assert_eq!((app.input_selection(), app.input.cursor_pos), (Some(2..6), 2));
+    app.handle_key(shift(KeyCode::Up));
+    assert_eq!((app.input_selection(), app.input.cursor_pos), (Some(0..6), 0));
+    app.handle_key(shift(KeyCode::Down));
+    app.handle_key(shift(KeyCode::Down));
+    app.handle_key(shift(KeyCode::Down));
+    assert_eq!((app.input_selection(), app.input.cursor_pos), (Some(6..8), 8));
+}

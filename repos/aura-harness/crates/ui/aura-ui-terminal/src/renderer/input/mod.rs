@@ -23,6 +23,7 @@
 //! stop button is the CHAT tab's only, so the terminal's prompt takes
 //! the whole row.
 
+mod cells;
 mod composing;
 mod draw;
 mod inline;
@@ -363,6 +364,8 @@ pub(super) struct InputDrawn {
     pub(super) rows: Option<InputRows>,
     /// The text left for the front end to draw, while it hosts the chat
     pub(super) hosted: Option<crate::view::chat::HostedInput>,
+    /// The rows of text drawn, for the pointer; none while hosted
+    pub(super) cells: Option<crate::app::InputCells>,
     /// The cells of the image tokens drawn, by label, for a click to
     /// open; none while the front end hosts the text
     pub(super) tokens: Vec<(Rect, usize)>,
@@ -419,6 +422,7 @@ pub(super) fn render_text(
     } else {
         token_areas(app, &plan, &text)
     };
+    let cells = (!host).then(|| cells::input_cells(&plan, &text));
     if !host {
         if let Some(placeholder) = plan.placeholder {
             render_placeholder(frame, placeholder, &text, theme);
@@ -432,6 +436,7 @@ pub(super) fn render_text(
         wrap_width: Some(wrap_width),
         rows: Some(rows),
         hosted,
+        cells,
         tokens,
     }
 }

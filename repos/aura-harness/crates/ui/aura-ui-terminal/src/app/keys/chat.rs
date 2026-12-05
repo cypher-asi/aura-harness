@@ -10,7 +10,7 @@ impl App {
     /// Handle a key for the input line and the chat, once no view or
     /// overlay took it.
     pub(in crate::app) fn handle_chat_key(&mut self, key: KeyEvent) -> KeyResult {
-        if self.chat_scroll_edge_key(key) || self.input_edge_key(key) {
+        if self.chat_scroll_edge_key(key) || self.input_edge_key(key) || self.shift_row_key(key) {
             return KeyResult::continue_running();
         }
         if let Some(edit) = self.edit_input(key) {
@@ -74,6 +74,22 @@ impl App {
         // Drop where the wheel left the box, even with the cursor already
         // at that end, so the box shows it.
         self.input.input_view = None;
+        true
+    }
+
+    /// Shift+Up and Shift+Down select a row up or down, or to the
+    /// input's start or end from its first or last row. Returns whether
+    /// the key was used.
+    fn shift_row_key(&mut self, key: KeyEvent) -> bool {
+        let up = match key.code {
+            KeyCode::Up => true,
+            KeyCode::Down => false,
+            _ => return false,
+        };
+        if key.modifiers != KeyModifiers::SHIFT {
+            return false;
+        }
+        self.select_input_row(up);
         true
     }
 

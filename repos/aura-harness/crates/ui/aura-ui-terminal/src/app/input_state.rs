@@ -6,6 +6,7 @@ use super::{
     mentions::MentionMenu,
     InputView,
 };
+use crate::clipboard::Peek;
 use crate::input::InputHistory;
 
 /// The input box's text, cursor, history, menus, images and scroll.
@@ -17,8 +18,18 @@ pub(crate) struct InputState {
     pub(crate) history: InputHistory,
     /// Cursor position in input
     pub(crate) cursor_pos: usize,
-    /// What of the text is selected (Ctrl+A or the right-click menu)
+    /// What of the text is selected (Ctrl+A, Shift with a move, the
+    /// pointer or the right-click menu)
     pub(crate) selection: Option<super::line_select::LineSelection>,
+    /// A press on the text the pointer is dragging, while the button is
+    /// down
+    pub(crate) drag: Option<super::input_pointer::InputDrag>,
+    /// Presses on the text in a row, for double and triple clicks in the
+    /// terminal
+    pub(crate) clicks: super::line_select::clicks::ClickCounter,
+    /// The rows of the text the terminal drew last frame, for the
+    /// pointer
+    pub(crate) cells: Option<super::input_pointer::cells::InputCells>,
     /// Commands run at the terminal prompt, recalled there instead of chat
     /// history
     pub(crate) command_history: InputHistory,
@@ -38,6 +49,24 @@ pub(crate) struct InputState {
     pub(crate) paste_requested: bool,
     /// Where the wheel scrolled the input box's text, if it did
     pub(crate) input_view: Option<InputView>,
+    /// How the text menu asks whether the clipboard holds anything
+    pub(crate) peek: PeekClipboard,
+}
+
+/// How to ask whether the clipboard holds anything to paste: the system's
+/// clipboard, except in this crate's tests, which never ask the machine
+/// and get [`Peek::Unknown`] unless a test sets an answer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PeekClipboard(pub(crate) fn() -> Peek);
+
+impl Default for PeekClipboard {
+    fn default() -> Self {
+        if cfg!(test) {
+            Self(|| Peek::Unknown)
+        } else {
+            Self(crate::clipboard::peek)
+        }
+    }
 }
 
 impl InputState {

@@ -61,6 +61,10 @@ use aura_ui_widgets::{clipboard, graphics};
 
 // Re-exports for convenience
 pub use alerts::AlertSettings;
+/// What the clipboard was seen to hold, for a test that answers the text
+/// menu's question ([`App::set_clipboard_peek`]).
+#[doc(hidden)]
+pub use aura_ui_widgets::clipboard::Peek as ClipboardPeek;
 /// What copying a file link puts on the clipboard, for a front end that
 /// copies links itself.
 pub use app::file_links::link_copy_text;
@@ -73,9 +77,9 @@ pub use app::flow::{
 /// ([`App::set_host_rings`]).
 pub use app::hud::context_usage::{context_ring_percent, ring_symbol};
 pub use app::{
-    AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ContentRun,
+    AgentsTab, App, AppState, ArchiveRow, ChannelGroup, ChatScroll, ChatTab, ClickCounter, ContentRun,
     ContextIndicator, ContextShare, DockCell, FoldControl, FoldExtent, FoldKey, FoldRow,
-    HostedCanvas, HostedWorkflow, InboxRow, InputSlot, LastSelection, ListBand, ListPitch,
+    HostedCanvas, HostedWorkflow, InboxRow, InputDragPoint, InputSlot, LastSelection, ListBand, ListPitch,
     MemberRow, NoticeLift, OpenWorkflow, Overlay, Pane, PaneChrome, PaneSplits, PaneTab, PanelLink,
     PowerExit, ProjectPick, ProseMeasure, ProseRow, RecordsTab, Selection, SettingsArea, ShellApp,
     SidePanelTab, SideScope, TextSlide, TitleStyle, WebhookSecret, WorkflowGraph, WorkflowPanel,

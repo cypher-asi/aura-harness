@@ -33,6 +33,8 @@ impl App {
         }
         self.notifications.show(None);
         self.clear_selection();
+        // A key ends a drag of the input's text: it may change the text.
+        self.input.drag = None;
         let just_queued = self.pending.just_queued.take();
 
         // Enter right after queueing a message sends it now: the event
