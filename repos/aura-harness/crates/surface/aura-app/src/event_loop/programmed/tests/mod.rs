@@ -122,6 +122,32 @@ fn a_change_of_state_goes_into_the_runners_recent() {
 }
 
 #[test]
+fn a_ready_runner_says_so_in_members_but_not_in_agents() {
+    let views = [("ready-c1".to_string(), view(&[]))];
+    set_runner(
+        &update("/ready", Some(facts(RunnerState::Idle))),
+        &views,
+        1_000,
+    );
+    let code = code_of("/ready").unwrap();
+    let instance = all().into_iter().find(|i| i.code == code).unwrap();
+    assert_eq!(instance.title, "", "AGENTS shows its dot and cloud alone");
+    assert_eq!(instance.error, None);
+    let rows = member_rows_with("ready-c1", &Supervisor::default());
+    assert_eq!(rows[0].title.as_deref(), Some("Ready on aura-queue-1"));
+    set_runner(
+        &update("/ready", Some(facts(RunnerState::Unreachable))),
+        &views,
+        2_000,
+    );
+    let instance = all().into_iter().find(|i| i.code == code).unwrap();
+    assert_eq!(
+        instance.title, "Ready on aura-queue-1",
+        "a stuck runner is said"
+    );
+}
+
+#[test]
 fn the_supervisor_is_an_instance_only_when_one_started_this_run() {
     assert_eq!(
         supervisor_instance(&Supervisor::default(), "SUP1", &[], Liveness::Watching),
@@ -137,7 +163,18 @@ fn the_supervisor_is_an_instance_only_when_one_started_this_run() {
     assert_eq!(instance.state, InstanceState::Running);
     assert_eq!(instance.place, InstancePlace::Local);
     assert_eq!(instance.started_ms, Some(5_000));
-    assert_eq!(instance.title, "Watching the app");
+    assert_eq!(
+        instance.title, "",
+        "AGENTS shows its dot alone while it watches"
+    );
+    let rows = member_rows_with("sup-c1", &watching());
+    let row = rows.last().unwrap();
+    assert_eq!(row.system, Some(ProgrammedAgent::Supervisor));
+    assert_eq!(
+        row.title.as_deref(),
+        Some("Watching the app"),
+        "MEMBERS says it"
+    );
     assert_eq!(instance.recent, recent);
     assert!(!instance.stoppable);
     assert_eq!(instance.error, None);

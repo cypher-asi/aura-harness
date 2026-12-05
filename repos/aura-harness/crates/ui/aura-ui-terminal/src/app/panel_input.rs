@@ -226,7 +226,7 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::RepoFilter(_)
         | HoverTarget::RepoRow(_)
         | HoverTarget::ChannelMemberRow(_)
-        | HoverTarget::ChannelMemberName(_)
+        | HoverTarget::ChannelMemberCode(_)
         | HoverTarget::ChannelHistoryRow(_)
         | HoverTarget::ChannelQueueLink(_)
         | HoverTarget::ChannelQueueRow(_)
@@ -262,7 +262,7 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
         | HoverTarget::TaskRow(index)
         | HoverTarget::RepoRow(index)
         | HoverTarget::ChannelMemberRow(index)
-        | HoverTarget::ChannelMemberName(index)
+        | HoverTarget::ChannelMemberCode(index)
         | HoverTarget::ChannelHistoryRow(index)
         | HoverTarget::ChannelQueueRow(index)
         | HoverTarget::ChannelQueueTime(index) => TargetKind::Item {
