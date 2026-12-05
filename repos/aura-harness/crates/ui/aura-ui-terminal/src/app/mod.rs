@@ -57,6 +57,7 @@ mod members;
 mod memory;
 pub mod mentions;
 mod modal;
+mod model_button;
 mod model_picker;
 mod mouse;
 mod notifications;

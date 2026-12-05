@@ -597,6 +597,16 @@ These were open questions, settled here. Change them here first.
   column either side. A click opens its dropdown, which lists the three
   approval levels only. The permission mode (agent, plan, read-only,
   debug) is a footer part of its own and is not in it.
+- The footer's model name (`Opus 5.5`, or `GATE`) is a text button too:
+  its label and a column either side, marked as a small `Button`, lit
+  with `button_hover` under the pointer and showing the hand cursor on
+  the desktop (`App::hovers_model_button`). A click opens the model
+  picker (`Dialog::ModelSelector`, as `/model` does) for the chat on
+  screen, the channel's or a member's; a pick sets the model as the
+  picker always has, and the name follows once it is recorded
+  (`app/model_button.rs`, `renderer/hud/buttons.rs`). The thinking
+  level, the account slug, the alerts and the stats stay text: no
+  hover, no cursor change, no click.
 - The approval dropdown's rows read as the button does, `YOLO`, `ASK`
   and `STRICT`, with `current` beside the level in force, as the
   placement menu marks where an agent runs. The levels' descriptions

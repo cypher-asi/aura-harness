@@ -103,7 +103,7 @@ impl App {
             return true;
         }
         if self.context_menu.is_none()
-            && (self.click_placement_switch(mouse) || self.click_approval_button(mouse))
+            && (self.click_placement_switch(mouse) || self.click_footer_button(mouse))
         {
             return true;
         }
@@ -424,8 +424,8 @@ impl App {
         if self.on_placement_switch(column, row) {
             return Some(HoverTarget::PlacementSwitch);
         }
-        if self.on_approval_button(column, row) {
-            return Some(HoverTarget::ApprovalButton);
+        if let Some(target) = self.footer_button_at(column, row) {
+            return Some(target);
         }
         contains(self.areas.side_toggle, column, row).then_some(HoverTarget::SideToggle)
     }
