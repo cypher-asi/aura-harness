@@ -13,8 +13,11 @@
 //!
 //! The approval level (`YOLO`) is a button: a click opens the approval
 //! dropdown (`app/dropdown.rs`), the three levels with the current one
-//! marked.
+//! marked. The model (`Opus 5.5`) is one too: a click opens the model
+//! picker (`app/model_button.rs`). The rest of the line is text
+//! (`buttons`).
 
+mod buttons;
 mod indicators;
 mod notice;
 
@@ -23,11 +26,9 @@ pub(super) use notice::{drop_covered_lift, notice_band, notice_icon, render_noti
 use super::text::display_width;
 use crate::app::format::format_count;
 use crate::app::hud::{Hud, SessionStats};
-use crate::app::padded_button;
-use crate::components::{Button, ButtonContent};
-use crate::design::ButtonSize;
 use crate::mode_command::PermissionMode;
 use crate::{App, Theme};
+use buttons::ButtonParts;
 use notice::MIN_NOTICE_WIDTH;
 use ratatui::{
     layout::{Alignment, Rect},
@@ -209,6 +210,7 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
     if area.height == 0 || area.width == 0 {
         app.set_approval_button_area(None);
+        app.set_model_button_area(None);
         return Rect { height: 0, ..area };
     }
     let row = super::host_tab::split_footer(frame, Rect { height: 1, ..area }, app, theme);
@@ -216,7 +218,7 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
     let status_width: usize = status.iter().map(|s| display_width(&s.content)).sum();
     let room = usize::from(row.width).saturating_sub(status_width + STATUS_GAP);
 
-    let (parts, approval) = footer_parts(app, theme);
+    let (parts, buttons) = footer_parts(app, theme);
     let (stats, placed) = fitting(parts, room, theme);
     let stats_width = spans_width(&stats);
     frame.render_widget(Paragraph::new(Line::from(stats)), row);
@@ -224,8 +226,7 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
         Paragraph::new(Line::from(status)).alignment(Alignment::Right),
         row,
     );
-    let approval = placed.get(approval).copied().flatten();
-    approval_button(frame, row, approval, app, theme);
+    buttons::draw_buttons(frame, row, &placed, buttons, app, theme);
 
     let left_of_status = Rect {
         width: u16::try_from(room).unwrap_or(u16::MAX),
@@ -246,9 +247,9 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
 
 /// The footer's parts, most important first: the permission mode unless
 /// it is the agent's, the approval level, the model, its thinking level,
-/// the serving account's slug, the alerts and the stats; with the index
-/// of the approval level's.
-fn footer_parts<'a>(app: &'a App, theme: &Theme) -> (Vec<Vec<Span<'a>>>, usize) {
+/// the serving account's slug, the alerts and the stats; with where its
+/// buttons, the approval level and the model, are among them.
+fn footer_parts<'a>(app: &'a App, theme: &Theme) -> (Vec<Vec<Span<'a>>>, ButtonParts) {
     let mut stats = status_parts(app.hud(), FooterModel::of(app), theme).into_iter();
     let mut parts = Vec::new();
     if app.mode() != PermissionMode::Agent {
@@ -256,50 +257,17 @@ fn footer_parts<'a>(app: &'a App, theme: &Theme) -> (Vec<Vec<Span<'a>>>, usize) 
             parts.push(vec![Span::styled(text, Style::default().fg(color))]);
         }
     }
-    let approval = parts.len();
+    let buttons = ButtonParts {
+        approval: parts.len(),
+        model: parts.len() + 1,
+    };
     parts.push(indicators::approval_indicator_spans(app, theme));
     parts.push(indicators::model_indicator_spans(app, theme));
     parts.push(indicators::thinking_indicator_spans(app, theme));
     parts.push(indicators::account_indicator_spans(app, theme));
     parts.extend(indicators::alert_parts(app, theme));
     parts.extend(stats.map(|(text, color)| vec![Span::styled(text, Style::default().fg(color))]));
-    (parts, approval)
-}
-
-/// Make the approval level drawn at `placed` columns of the footer `row`
-/// a button: its label and a column either side, lit while hovered or
-/// while its dropdown is open, and marked as a small text button so a
-/// front end that draws pixels lights it as the placement switch and the
-/// icon buttons. Records where it went, or that it went nowhere.
-fn approval_button(
-    frame: &mut Frame,
-    row: Rect,
-    placed: Option<(usize, usize)>,
-    app: &mut App,
-    theme: &Theme,
-) {
-    let label = app.approval().map(crate::app::approval_label);
-    let (Some((start, width)), Some(label)) = (placed, label) else {
-        app.set_approval_button_area(None);
-        return;
-    };
-    let at = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-    let rect = Rect {
-        x: row.x.saturating_add(at(start)),
-        width: at(width),
-        height: 1,
-        ..row
-    };
-    let button = padded_button(rect).intersection(frame.area());
-    if app.approval_button_lit() {
-        let fill = Style::default().bg(theme.colors.surface_hover);
-        frame.buffer_mut().set_style(button, fill);
-    }
-    let mark = Button::new(ButtonContent::Label(label.to_owned()), ButtonSize::Small);
-    frame
-        .buffer_mut()
-        .set_style(button, mark.marked(Style::default()));
-    app.set_approval_button_area(Some(button));
+    (parts, buttons)
 }
 
 /// `text` cut to `width` columns, ending in `…` when cut.
