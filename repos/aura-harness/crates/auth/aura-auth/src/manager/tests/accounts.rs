@@ -213,7 +213,7 @@ async fn a_refresh_updates_the_token_tail() {
     let (_dir, manager, sub) = two_accounts();
     let a = link_account(&manager, &sub, "s-a", "a@example.com").await;
     assert_eq!(a.token_tail.as_deref(), Some(".com"));
-    manager.refused(&a.id);
+    manager.refused(&a.id, "access-a@example.com");
     let signed = manager
         .account_credential(ProviderKind::Claude, &a.id)
         .await
