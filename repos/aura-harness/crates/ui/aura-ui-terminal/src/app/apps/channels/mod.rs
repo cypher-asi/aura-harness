@@ -183,6 +183,15 @@ impl ChannelState {
             .filter(|channel| channel.coordinator_id == agent_id)
     }
 
+    /// Id of the project of the channel `agent_id` coordinates or works in.
+    pub(in crate::app) fn project_of(&self, agent_id: &str) -> Option<&str> {
+        self.list
+            .iter()
+            .find(|channel| is_member(channel, agent_id))
+            .and_then(|channel| channel.project.as_ref())
+            .map(|project| project.id.as_str())
+    }
+
     /// Posts of the open channel, oldest first, when `agent_id` is its
     /// coordinator: its chat shows them. Empty otherwise.
     pub(in crate::app) fn coordinator_posts(&self, agent_id: &str) -> &[ChannelPostView] {

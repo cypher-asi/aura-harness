@@ -277,6 +277,8 @@ impl App {
         self.switching.list_places_due = view.list_places.replace(self.list_places());
         self.put_channel_chat_place_away();
         self.swap_chat(&mut view);
+        self.keep_project_tree(&previous, &view.sandbox, view.sandbox_scroll);
+        self.bring_project_tree(agent_id);
         view.busy = is_busy(self.chat_state);
         view.shed = outgoing_partial;
         self.note_left_screen(&previous);

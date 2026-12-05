@@ -85,14 +85,19 @@ impl App {
     }
 
     /// Show the Sandbox tree the machine's workspace at `root`; one shown
-    /// already is listed again.
+    /// already is listed again. A stand-in (see `files_tree`) keeps its
+    /// rows and scroll until the machine has listed them.
     pub(super) fn set_sandbox_remote(&mut self, root: PathBuf) {
-        if self.sandbox.is_remote() && self.sandbox.root() == Some(root.as_path()) {
+        let stand_in = self.sandbox.is_stand_in();
+        if !stand_in && self.sandbox.is_remote() && self.sandbox.root() == Some(root.as_path()) {
             self.ticks.sandbox_stale = true;
             return;
         }
         self.sandbox.set_remote_root(root);
-        self.side.sandbox_scroll = 0;
+        self.restart_files_wait();
+        if !stand_in {
+            self.side.sandbox_scroll = 0;
+        }
     }
 
     /// Show what the machine's directory `dir` holds.
