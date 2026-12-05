@@ -272,7 +272,7 @@ impl ChatLineCache {
         if self.terminal {
             0
         } else {
-            1
+            crate::design::MESSAGE_GAP_ROWS
         }
     }
 
@@ -473,3 +473,5 @@ mod notice_tests;
 mod tests;
 #[cfg(test)]
 mod timings;
+#[cfg(test)]
+mod tool_rows_tests;

@@ -102,14 +102,16 @@ impl Shell {
         self.dirty = true;
     }
 
-    /// Where the chat's link at `in_grid` goes, if one is there.
+    /// Where the chat's link at `in_grid` goes, if one is there, as a
+    /// copy of it reads: a file's link as its path.
     fn chat_link_url(&self, in_grid: Point) -> Option<String> {
         let ChatHit::Link { block, link } = self.chat_hit(in_grid)? else {
             return None;
         };
         let view = self.tabs.front().tui.chat_view()?;
         let block = view.doc.blocks.iter().find(|shown| shown.id == block)?;
-        block.links.get(link).map(ToString::to_string)
+        let url = block.links.get(link)?;
+        Some(aura_ui_terminal::link_copy_text(url))
     }
 
     /// A left press at `in_grid` on the input's text the window draws

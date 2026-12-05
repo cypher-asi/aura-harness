@@ -19,6 +19,8 @@ pub(crate) struct PendingFile {
     path: PathBuf,
     /// Opens as a plan document, at this todo when one is given
     plan: Option<Option<OwnedFocus>>,
+    /// Opens at this 0-based line
+    line: Option<usize>,
 }
 
 /// A [`TodoFocus`] kept until its plan is read.
@@ -126,6 +128,17 @@ impl App {
     /// Ask the machine for `file`, showing that it is read until it comes:
     /// as a plan document, at its todo when given, when `plan` is set.
     pub(super) fn read_remote_file(&mut self, file: &Path, plan: Option<Option<TodoFocus<'_>>>) {
+        self.ask_remote_file(file, plan, None);
+    }
+
+    /// [`Self::read_remote_file`], opening the file at 0-based `line`
+    /// once read when one is given.
+    pub(super) fn ask_remote_file(
+        &mut self,
+        file: &Path,
+        plan: Option<Option<TodoFocus<'_>>>,
+        line: Option<usize>,
+    ) {
         if self.machine_asleep() {
             self.notifications.show(Some((
                 "The machine is asleep; its files can be read once it wakes".into(),
@@ -143,6 +156,7 @@ impl App {
         self.pending.file = Some(PendingFile {
             path: file.to_path_buf(),
             plan: plan.map(|focus| focus.map(OwnedFocus::of)),
+            line,
         });
         let view = FileView::reading(file, self.sandbox.root());
         self.open_detail(DetailView::File(Box::new(view)));
@@ -162,7 +176,10 @@ impl App {
         if !waiting {
             return;
         }
-        let view = FileView::read(path, self.sandbox.root(), text);
+        let mut view = FileView::read(path, self.sandbox.root(), text);
+        if let Some(line) = pending.line {
+            view.jump_to(line);
+        }
         if let (Some(focus), FileBody::Text(text)) = (&pending.plan, &view.body) {
             let mut doc = PlanDoc::parse(text, path, &view.title);
             self.follow_listed_plan(&mut doc);

@@ -26,6 +26,7 @@ which re-exports the rest.
 | `BUTTON_GAP` | 1 column | Between two buttons side by side, past the padding each has: a heading's actions and the copy button after them (`ListHeading::action_columns`), a document's buttons (`Info::buttons`). On the desktop it keeps neighbouring hover fills apart. |
 | `NAME_COLUMN` | 4 | Where every heading label and item name starts. |
 | `HEADING_ROWS` | 1 | A heading is one row, with no blank row after its section's content. |
+| `MESSAGE_GAP_ROWS` | 1 row; one prose line on the desktop | Between two blocks of a chat (`ChatLineCache::block_gap`), and between an author's name and tool rows (steps, diffs, a boot console) that open a message (`chat_lines/header.rs`, the doc's `Element::Space` after `Element::Header`). Tool rows are set off like a paragraph wherever they fall; text sits right under the name. |
 | `IconSize::Small` | 2 columns; 16 px at the default font | Rows, headings, small buttons. `IconSize::pixels` is the desktop's `shapes::icon::cell_size`. |
 | `IconSize::Large` | 4 columns, a blank on each side; 16 px with 1 px lines, smaller in a tight box | Bars and large buttons. `IconSize::pixels` is `shapes::icon::boxed_size`. |
 | `ButtonSize::Small` | padding 1 column each side, one row | Buttons in a row or heading. |
@@ -340,7 +341,11 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`view::chat::AVATAR_GUTTER`, 6 columns), top-aligned with a header
   line: the author's name in `text`, a blank, then the time in
   `secondary`. The message sits under the name at its left edge, never
-  under the avatar: in the terminal 4 columns by 2 rows, on the desktop
+  under the avatar. Text starts on the line right under the name; tool
+  rows (a group of steps, a step, a diff, a boot console) start
+  `MESSAGE_GAP_ROWS` under it, as far as they sit from text, their
+  chevron at the text's left edge. The avatar is: in the terminal 4
+  columns by 2 rows, on the desktop
   a square two prose lines on a side (36 px at 14 pt) with a 1 px
   `faint` border. The author can be anyone: the user, the chat's
   agent or coordinator, or any member posting in the channel, by

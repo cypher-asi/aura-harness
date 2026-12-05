@@ -1,6 +1,6 @@
 //! Identifiers found in prose by shape, and look-alikes left as words.
 
-use super::super::identifiers::identifier_ranges;
+use super::super::identifiers::{file_path, identifier_ranges};
 
 /// The identifiers `text` holds, as text.
 fn found(text: &str) -> Vec<&str> {
@@ -112,4 +112,32 @@ fn plain_prose_has_no_identifiers() {
     assert!(found(text).is_empty());
     assert!(found("").is_empty());
     assert!(found("   ").is_empty());
+}
+
+#[test]
+fn file_paths_name_a_file_and_read_its_line() {
+    for (token, want) in [
+        ("a.rs", Some(("a.rs", None))),
+        ("src/a.rs:42", Some(("src/a.rs", Some(42)))),
+        ("src/a.rs:42:7", Some(("src/a.rs", Some(42)))),
+        (
+            ".aura/plans/x.plan.md",
+            Some((".aura/plans/x.plan.md", None)),
+        ),
+        ("Cargo.toml", Some(("Cargo.toml", None))),
+        ("./x/y.md", Some(("./x/y.md", None))),
+        ("repos/x/Makefile", Some(("repos/x/Makefile", None))),
+        (".gitignore", Some((".gitignore", None))),
+        ("aura/branch-rus1", None),
+        ("and/or", None),
+        ("crates/ui/", None),
+        ("v1.2.3", None),
+        ("https://x.dev/a.rs", None),
+        ("Node.js", None),
+        ("~/code/a.rs", None),
+        ("q1061", None),
+        ("6f1c3aa", None),
+    ] {
+        assert_eq!(file_path(token), want, "{token}");
+    }
 }

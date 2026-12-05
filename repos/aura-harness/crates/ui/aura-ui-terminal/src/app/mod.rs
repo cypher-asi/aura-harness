@@ -100,6 +100,7 @@ pub(crate) use copy_buttons::{CopyKey, CopySpot};
 mod detail;
 mod detail_state;
 mod drag_scroll;
+pub(crate) mod file_links;
 mod files_tree;
 pub(crate) mod help_text;
 mod hit_targets;
