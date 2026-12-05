@@ -33,6 +33,7 @@ pub mod run_log;
 pub mod sandbox;
 pub mod workspace;
 pub mod workspace_group;
+pub mod zui_look;
 
 pub use appearance::{
     Appearance, AppearanceFile, BorderPanel, PanelBorders, TabStyle, ThemeMode, APPEARANCE_FILE,
