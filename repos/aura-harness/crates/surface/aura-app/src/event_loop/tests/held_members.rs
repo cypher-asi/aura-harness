@@ -155,8 +155,8 @@ async fn a_member_held_on_a_spent_plan_shows_held_and_its_channel_hears_once() {
     let view = crate::event_loop::standing::state_of(&state.hub, member);
     assert_eq!(view.state, "waiting on a plan limit");
     let now = channels::members_now(&state.hub, coordinator).unwrap();
-    assert_eq!(now.replace(": held: plan limit", ": free"), before);
-    assert_eq!(now.len() - before.len(), 12, "only its state word grows");
+    let held = ": held: plan limit (account unknown)";
+    assert_eq!(now.replace(held, ": free"), before, "only its state grows");
     let said =
         assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "and this").await;
     assert!(said.contains("held on a plan limit"), "{said}");
@@ -198,4 +198,61 @@ async fn a_member_held_on_a_spent_plan_shows_held_and_its_channel_hears_once() {
         handle_work_done(&mut state, finished).await;
     }
     assert!(!state.hub.coordinated.troubles.told(member));
+}
+
+/// End `member`'s cloud turn on a sign-in its machine says `why` of.
+async fn refuse_sign_in(state: &mut LoopState<'_>, member: AgentId, why: &str) {
+    subagents::lock(&state.hub.cloud_turns).insert(member);
+    let outcome = cloud::TurnOutcome {
+        failure: Some(why.to_string()),
+        messages: None,
+        said: None,
+    };
+    cloud::handle_ended(state, cloud::Ended::Turn(member, Some(outcome))).await;
+}
+
+#[tokio::test]
+async fn a_member_held_on_a_sign_in_names_its_account_wherever_it_shows() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "fix it").await;
+    let _assignment = notices.try_recv().unwrap();
+
+    let why =
+        "node n1 turn failed: API error (status 401): 401 Unauthorized - {\"type\":\"error\"} \
+               (account: Claude Max, ann@example.com)";
+    refuse_sign_in(&mut state, member, why).await;
+    assert!(state.hub.recovery.sign_in_wait(member).is_some());
+
+    let row = state.hub.member_rows().remove(&member).unwrap();
+    assert!(row.waiting_for_sign_in);
+    assert_eq!(
+        row.held_account.as_deref(),
+        Some("Claude Max, ann@example.com")
+    );
+    let view = crate::event_loop::standing::state_of(&state.hub, member);
+    let said = view.why.unwrap();
+    assert!(
+        said.starts_with("Claude Max, ann@example.com: the provider refused the sign-in (401)"),
+        "{said}"
+    );
+    let now = channels::members_now(&state.hub, coordinator).unwrap();
+    assert!(
+        now.contains(": held: sign-in (Claude Max, ann@example.com)"),
+        "{now}"
+    );
+
+    flush(&state).await;
+    let posted = posts(&state, member);
+    assert_eq!(posted.len(), 1, "{posted:?}");
+    assert!(
+        posted[0].contains("On Claude Max, ann@example.com:\n- "),
+        "{}",
+        posted[0]
+    );
+    assert!(!posted[0].contains('{'), "no JSON: {}", posted[0]);
 }

@@ -29,6 +29,7 @@
 //! fixes ([`Trouble`] is `None`) fails at once. Work the user sends a
 //! held agent lets it go at once ([`release`]).
 
+pub(crate) mod account;
 mod state;
 mod trouble;
 
@@ -85,7 +86,7 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
                 state.auth.reject_access_tokens();
             }
             hub.recovery.pause_for_sign_in(agent, why, now);
-            sign_in_note(why)
+            account::sign_in_note(why)
         }
         // A turn owing nothing has nobody waiting on it: it fails as before.
         Trouble::PlanLimit(_) if hub.inbox.owed_by(agent) == 0 => return false,
@@ -311,14 +312,21 @@ const PLAN_PROBE: &str = "Trying again in case the plan limit that stopped you h
 /// What a chat says while its agent waits out a plan or credit limit.
 fn plan_note(why: &str) -> String {
     let until = plan_wait_until(why);
-    let why = why.trim().trim_end_matches('.');
-    let retried = if reset_in(why).is_some() {
+    let resets = reset_in(why).is_some();
+    let (why, accounts) = account::held_accounts(why);
+    let why = account::plain_error(&why);
+    let on = if accounts.is_empty() {
+        format!(" ({}: the error doesn't name it)", account::UNKNOWN_ACCOUNT)
+    } else {
+        format!(" of {}", account::account_text(&accounts))
+    };
+    let retried = if resets {
         "It is not retried until then."
     } else {
         "It is tried again every 30 minutes meanwhile."
     };
     format!(
-        "Waiting on a plan limit: {why}. Its work waits, and it carries on once {until}. {retried}"
+        "Waiting on a plan limit{on}: {why}. Its work waits, and it carries on once {until}. {retried}"
     )
 }
 
@@ -355,15 +363,6 @@ pub(crate) fn carry_on(opening: &str, asks: &[(String, String)]) -> String {
          you are blocked, end your turn saying what blocks you.",
     );
     text
-}
-
-/// What a chat says while its agent waits for a sign-in, refused for `why`.
-pub(crate) fn sign_in_note(why: &str) -> String {
-    let why = why.trim().trim_end_matches('.');
-    format!(
-        "Waiting for sign-in: {why}. It carries on by itself once a model call works again or \
-         you sign in (`/login`), and tries again every 15 minutes or so meanwhile."
-    )
 }
 
 /// What a row and chat say of a turn retried after `why`, retry `attempt`

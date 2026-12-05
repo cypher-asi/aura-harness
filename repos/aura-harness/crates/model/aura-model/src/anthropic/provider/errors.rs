@@ -224,6 +224,7 @@ impl FailedResponse {
             message: message.to_string(),
             request_id: self.request_id.clone(),
             extra_usage: plan.and_then(ClaudeLimit::extra_usage_refusal),
+            account: None,
         })
     }
 

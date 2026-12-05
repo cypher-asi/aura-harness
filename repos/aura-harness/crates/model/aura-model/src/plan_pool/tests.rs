@@ -75,6 +75,7 @@ impl ModelProvider for Script {
                     message: "limit reached".into(),
                     request_id: None,
                     extra_usage: None,
+                    account: None,
                 })))
             }
             Answer::Refuse(status) => Err(ReasonerError::Api {
@@ -406,4 +407,45 @@ async fn without_accounts_the_resolver_signs_the_call_as_before() {
     assert_eq!(response.message.text_content(), "from legacy");
     assert!(response.trace.plan_usage[0].account.is_none());
     assert!(s.book.status("legacy").is_none());
+}
+
+#[tokio::test]
+async fn a_refused_sign_in_names_every_account_that_refused_it() {
+    let s = setup(
+        &["a", "b"],
+        &[("a", Answer::Refuse(401)), ("b", Answer::Refuse(401))],
+    );
+    let (answer, _) = complete(&s.pool, request(None)).await;
+    let Err(error) = answer else {
+        panic!("a refusal: {answer:?}");
+    };
+    let (_, named) = aura_core_auth::accounts_named(&error.to_string());
+    assert_eq!(named, ["Claude, a@x.com", "Claude, b@x.com"]);
+}
+
+#[tokio::test]
+async fn a_reached_limit_names_the_accounts_at_it_after_its_reset() {
+    let s = setup(&["a"], &[("a", Answer::Limit("5h", NOW + 600))]);
+    let (answer, _) = complete(&s.pool, request(None)).await;
+    let Err(error) = answer else {
+        panic!("a limit: {answer:?}");
+    };
+    let text = error.to_string();
+    assert!(
+        text.ends_with("(account: Claude, a@x.com)"),
+        "the account follows the summary: {text}"
+    );
+    assert_eq!(aura_core_auth::accounts_named(&text).1, ["Claude, a@x.com"]);
+}
+
+#[tokio::test]
+async fn a_resolver_that_tells_no_accounts_apart_names_none() {
+    let s = with_linked(Linked::default(), &[("legacy", Answer::Refuse(401))]);
+    let (answer, _) = complete(&s.pool, request(None)).await;
+    let Err(error) = answer else {
+        panic!("a refusal: {answer:?}");
+    };
+    assert!(aura_core_auth::accounts_named(&error.to_string())
+        .1
+        .is_empty());
 }
