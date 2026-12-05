@@ -30,6 +30,7 @@ mod observer;
 mod peer_names;
 mod remote;
 mod setup;
+pub mod write_claims;
 
 #[cfg(test)]
 mod tests;

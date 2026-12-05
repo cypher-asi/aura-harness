@@ -279,7 +279,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   on the desktop a square two prose lines on a side (36 px at 14 pt)
   with a 1 px border. The author can be anyone: the user, the chat's
   agent or coordinator, or any member posting in the channel, by
-  code or name.
+  code or name. A member with no profile picture is to get a **rule
+  trace** in that box, designed but not built yet: a one-row cellular
+  automaton run from a hash of their code, on an 8 by 8 grid of bits in
+  the five chat grays, the human's tile inverted and mirror-symmetric.
+  The generator, its size ladder (8 by 8 from 28 px, pooled 4 by 4
+  below, `▀` half blocks in the terminal) and the quads to draw it are
+  in [generative-avatars.md](generative-avatars.md); the sample sheet
+  is `docs/avatars/sheet.svg`.
 
 - **Swarm view** (`aura-ui-terminal` `app/swarm/`,
   `renderer/swarm.rs`; desktop `canvas/swarm.rs`): the chat panel's
@@ -334,6 +341,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   when the call changes while it is open. It scrolls as help does, and
   closes on Esc or any other key, a press off its box, or its close
   button.
+- An avatar with no profile picture is a rule trace, a cellular
+  automaton run seeded by the member's code, not an identicon, dither,
+  glyphs or strokes: it is squares only, which is all the desktop's
+  quads and the terminal's half blocks draw, it holds from 104 px to 4
+  by 2 cells, and it reads as computation. It uses the five chat grays
+  and never the accent; the human's tile is inverted and symmetric. The
+  rule, the alternatives and their reasons are in
+  [generative-avatars.md](generative-avatars.md).
 
 These were open questions, settled here. Change them here first.
 

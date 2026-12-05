@@ -12,6 +12,7 @@ fn item(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: Some("RUS403".to_owned()),
         task: None,
+        ready: false,
         proof: None,
     }
 }

@@ -59,6 +59,7 @@ impl HostInner {
             waiter: None,
             events: None,
             cancel: None,
+            claim: None,
         }
     }
 

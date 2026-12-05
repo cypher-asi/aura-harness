@@ -202,6 +202,7 @@ fn todo_progress_skips_cancelled_items() {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: None,
     };
     let hud = Hud {

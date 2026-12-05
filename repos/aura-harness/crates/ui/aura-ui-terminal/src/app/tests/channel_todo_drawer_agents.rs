@@ -27,6 +27,7 @@ fn item(content: &str, assignee: Option<&str>) -> TodoView {
         state: TodoState::InProgress,
         assignee: assignee.map(str::to_string),
         task: None,
+        ready: false,
         proof: None,
     }
 }

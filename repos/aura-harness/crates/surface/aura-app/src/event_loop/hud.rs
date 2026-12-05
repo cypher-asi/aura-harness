@@ -9,14 +9,17 @@ use super::LoopState;
 use crate::session_checkpoint::SessionUsage;
 use aura_agent::AgentLoopResult;
 use aura_core_types::AgentId;
-use aura_exec_tools::todo::TodoItem;
+use aura_exec_tools::todo::{startable, TodoItem, TodoStatus};
 use aura_gate::compare::ModelCall;
 use aura_ui::events::{CallStats, ContextView, SessionTotals, TodoView};
 use aura_ui::UiCommand;
+use std::collections::HashSet;
 
 /// `todos` as the UI shows them, each with its proof, so the UI tells a
-/// todo done (proved) from one only closed.
+/// todo done (proved) from one only closed, and each pending one that
+/// could start now marked ready when the list orders its items.
 pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
+    let ready = ready_ids(todos);
     todos
         .iter()
         .map(|todo| TodoView {
@@ -25,7 +28,24 @@ pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
             assignee: todo.assignee.clone(),
             task: None,
             proof: todo.proof.clone(),
+            ready: ready.contains(todo.id.as_str()),
         })
+        .collect()
+}
+
+/// Ids of the pending items of `todos` that nothing holds back
+/// ([`startable`]), when an item names what it comes after or its paths;
+/// in a list that orders nothing every pending item would be, so none is.
+fn ready_ids(todos: &[TodoItem]) -> HashSet<&str> {
+    let ordered = todos
+        .iter()
+        .any(|todo| todo.after.is_some() || !todo.paths.is_empty());
+    if !ordered {
+        return HashSet::new();
+    }
+    startable(todos)
+        .filter(|todo| todo.status == TodoStatus::Pending)
+        .map(|todo| todo.id.as_str())
         .collect()
 }
 
@@ -266,6 +286,35 @@ mod tests {
         let views = todo_views(&[waiting(TodoStatus::Pending), waiting(TodoStatus::Completed)]);
         assert_eq!(views[0].content, "x (needs you: restart the hub)");
         assert_eq!(views[1].content, "x");
+    }
+
+    #[test]
+    fn pending_items_nothing_holds_back_are_ready_only_in_an_ordered_list() {
+        let item = |id: &str, status, paths: &[&str], after: Option<&str>| TodoItem {
+            id: id.to_string(),
+            content: id.to_string(),
+            status,
+            assignee: None,
+            proof: None,
+            needs_user: None,
+            after: after.map(str::to_string),
+            paths: paths.iter().map(|path| path.to_string()).collect(),
+        };
+        let todos = [
+            item("types", TodoStatus::InProgress, &["crates/core/**"], None),
+            item("server", TodoStatus::Pending, &["crates/server/**"], None),
+            item("core", TodoStatus::Pending, &["crates/core/src/a.rs"], None),
+            item("wire", TodoStatus::Pending, &[], Some("server")),
+            item("docs", TodoStatus::Completed, &["docs/**"], None),
+        ];
+        let ready: Vec<bool> = todo_views(&todos).iter().map(|view| view.ready).collect();
+        assert_eq!(ready, [false, true, false, false, false]);
+
+        let plain = [
+            item("a", TodoStatus::InProgress, &[], None),
+            item("b", TodoStatus::Pending, &[], None),
+        ];
+        assert!(todo_views(&plain).iter().all(|view| !view.ready));
     }
 
     #[test]

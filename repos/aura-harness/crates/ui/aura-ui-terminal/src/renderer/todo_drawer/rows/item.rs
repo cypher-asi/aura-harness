@@ -84,11 +84,13 @@ fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
     }
 }
 
-/// An item's state, said on its own row: `Done` only when proved,
+/// An item's state, said on its own row: `Ready to start` for a pending
+/// one nothing holds back ([`TodoView::ready`]), `Done` only when proved,
 /// `Cancelled` when dropped on purpose, `Closed` for any other finished
 /// item.
 fn state_name(todo: &TodoView) -> &'static str {
     match todo.state {
+        TodoState::Pending if todo.ready => "Ready to start",
         TodoState::Pending => "Pending",
         TodoState::InProgress => "In progress",
         TodoState::Completed if todo.is_done() => "Done",

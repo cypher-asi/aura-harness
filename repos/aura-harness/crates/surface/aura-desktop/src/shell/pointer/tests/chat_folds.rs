@@ -17,6 +17,7 @@ fn chat_lists() -> Stage {
         state,
         assignee: None,
         task: None,
+        ready: false,
         proof: None,
     };
     let mut stage = stage();

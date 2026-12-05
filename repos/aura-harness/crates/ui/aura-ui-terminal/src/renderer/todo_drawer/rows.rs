@@ -18,6 +18,9 @@
 //! ▸  Finished to-dos  5
 //! ```
 //!
+//! A pending item no other item holds back, in a list that orders its
+//! items, says `Ready to start`: it could run beside the work under way.
+//!
 //! A finished item is done only with evidence: its agent's ok report,
 //! naming the code it shipped to the merge queue or saying it needed
 //! none, a landed queue entry, or its coordinator marking it completed in
