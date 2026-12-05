@@ -1,8 +1,9 @@
 //! The native chat's scroll bounds, on the real painter: scrolled to the
-//! top, the first block sits on the body's top; following the end, the
-//! last block ends on the body's bottom (the working line under it, when
-//! there is one), right on the input. No blank band shows at either end.
-//! A message just sent heads the view instead (`native_sent.rs`), until
+//! top, the first block sits a gap under the body's top; following the
+//! end, the last block (the working line under it, when there is one)
+//! ends a gap over the body's bottom, the input. The gaps are part of
+//! what scrolls (`native_edges.rs`). A message just sent heads the view
+//! instead (`native_sent.rs`), until its reply runs past the bottom or
 //! the chat is scrolled to its end.
 
 use super::native_chat::native;
@@ -87,7 +88,8 @@ fn top_filled(stage: &Stage) -> bool {
 }
 
 /// Where the last block is drawn to, and where it should end at the end:
-/// the body's bottom, less the working line a gap under the last block.
+/// the body's bottom, less the gap at the end and the working line a gap
+/// under the last block.
 fn end_and_line(stage: &Stage) -> (f32, f32) {
     let chat = stage.shell.painter.chat();
     let (_, bottom) = chat.body();
@@ -101,11 +103,11 @@ fn end_and_line(stage: &Stage) -> (f32, f32) {
     };
     let last = view(stage).doc.blocks.last().expect("a block").id;
     let end = chat.bottom_of(last).expect("the last block shows");
-    (end, bottom - working)
+    (end, bottom - working - row)
 }
 
 #[test]
-fn scrolled_to_the_top_the_first_block_is_on_the_body_top() {
+fn scrolled_to_the_top_the_first_block_is_a_gap_under_the_body_top() {
     let mut stage = with_notes();
     stage.shell.tabs.front_mut().tui.scroll_up(10_000);
     stage.draw();
@@ -115,14 +117,15 @@ fn scrolled_to_the_top_the_first_block_is_on_the_body_top() {
     let (top, _) = chat.body();
     let first = view(&stage).doc.blocks[0].id;
     let at = chat.top_of(first).expect("the first block shows");
+    let gap = stage.shell.metrics.cell.height;
     assert!(
-        (at - top).abs() < ON,
+        (at - top - gap).abs() < ON,
         "the first block at {at}, the body at {top}"
     );
 }
 
 #[test]
-fn at_the_end_the_last_block_is_on_the_body_bottom() {
+fn at_the_end_the_last_block_is_a_gap_over_the_body_bottom() {
     let stage = with_notes();
     assert!(view(&stage).following, "at the end");
     let (end, line) = end_and_line(&stage);
@@ -134,14 +137,15 @@ fn at_the_end_the_last_block_is_on_the_body_bottom() {
 }
 
 #[test]
-fn a_short_chat_sits_on_the_body_top() {
+fn a_short_chat_sits_a_gap_under_the_body_top() {
     let stage = native();
     let chat = stage.shell.painter.chat();
     let (top, bottom) = chat.body();
     let first = view(&stage).doc.blocks[0].id;
     let at = chat.top_of(first).expect("the first block shows");
+    let gap = stage.shell.metrics.cell.height;
     assert!(
-        (at - top).abs() < ON,
+        (at - top - gap).abs() < ON,
         "the first block at {at}, the body at {top}"
     );
     let (end, _) = end_and_line(&stage);
@@ -149,7 +153,7 @@ fn a_short_chat_sits_on_the_body_top() {
 }
 
 #[test]
-fn scrolled_to_the_end_a_streaming_reply_keeps_to_the_bottom() {
+fn scrolled_to_the_end_a_streaming_reply_keeps_a_gap_over_the_bottom() {
     let mut stage = sent_then_at_the_end();
     assert!(view(&stage).following, "at the end");
     let (end, line) = end_and_line(&stage);

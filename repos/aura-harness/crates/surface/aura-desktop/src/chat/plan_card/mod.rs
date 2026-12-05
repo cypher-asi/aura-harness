@@ -135,9 +135,9 @@ impl Cursor<'_, '_> {
         (placed, y + space.line * 0.3)
     }
 
-    /// The card's chevron `icon`, in a square a line tall, its top left
-    /// at `at`.
-    fn chevron(&mut self, at: Point, icon: Icon) {
+    /// A chevron `icon` in the icon gray, in a square a line tall, its
+    /// top left at `at`: the card's, and an inbox message's.
+    pub(super) fn chevron(&mut self, at: Point, icon: Icon) {
         let side = self.pen.space.cell_h;
         let cell = Rectangle::new(at, Size::new(self.pen.space.cell_w, side));
         let size = crate::shapes::icon::cell_size(cell);

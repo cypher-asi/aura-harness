@@ -2,11 +2,19 @@
 //!
 //! Sending ([`App::pin_sent_message`]) holds the message's block at the
 //! top of the body, its gap above it on the first row as a HISTORY jump
-//! puts a block, and the reply streams in below it with the view still,
-//! past the bottom too. When the conversation is too short for the
-//! message to reach the top, blank rows are kept after its end, as many
-//! as it needs and no more. A message that waits for a busy agent, or a
-//! post routed to channel members, is held once its block shows.
+//! puts a block and as the chat's first block sits scrolled to the top,
+//! and the reply streams in below it with the view still. When the
+//! conversation is too short for the message to reach the top, blank
+//! rows are kept after its end, as many as it needs and no more. A
+//! message that waits for a busy agent, or a post routed to channel
+//! members, is held once its block shows.
+//!
+//! Once the reply runs past the bottom (its end and the gap under it
+//! below the body's last row with the message held), the chat follows
+//! its end instead, the gap under the last line as always: the view
+//! moves on by only the rows that ran over. The message is still known
+//! ([`App::sent_message`]) so the front end, which measures in its own
+//! pixels, can make that switch where its reply runs over.
 //!
 //! The hold ends when the user scrolls (any change to the offset this
 //! module did not make: the wheel, keys, the scrollbar, the front end's
@@ -35,6 +43,9 @@ enum Hold {
     Waiting(Option<u64>),
     /// The sent message's block, kept at the top
     On(u64),
+    /// The sent message's block, its reply run past the bottom: the chat
+    /// follows its end
+    Followed(u64),
 }
 
 /// The message just sent, held at the top, and the blank rows kept
@@ -92,7 +103,8 @@ impl App {
         }
         self.find_sent_block();
         let (total, start) = match self.held_top(fit.gap) {
-            Some(top) => self.hold_at(top, fit),
+            Some(top) if top + fit.height >= fit.content => self.hold_at(top, fit),
+            Some(_) => self.follow_reply(fit),
             None => self.let_go(fit),
         };
         self.chat.sent.offset = self.scroll_offset;
@@ -106,6 +118,16 @@ impl App {
     #[must_use]
     pub(crate) fn chat_held(&self) -> bool {
         matches!(self.chat.sent.hold, Hold::On(_)) || self.chat.sent.pad > 0
+    }
+
+    /// The message just sent while it heads the view or the chat follows
+    /// its reply, until the user scrolls away from it.
+    #[must_use]
+    pub(crate) const fn sent_message(&self) -> Option<u64> {
+        match self.chat.sent.hold {
+            Hold::On(key) | Hold::Followed(key) => Some(key),
+            Hold::Off | Hold::Waiting(_) => None,
+        }
     }
 
     /// Stop holding a message at the top, as a jump moves the chat.
@@ -160,6 +182,18 @@ impl App {
         self.scroll_offset = total.saturating_sub(fit.height + top);
         self.chat.line_count = total;
         (total, top)
+    }
+
+    /// The reply ran past the bottom: follow the chat's end from now on,
+    /// with no blank rows after it.
+    fn follow_reply(&mut self, fit: ChatFit) -> (usize, usize) {
+        if let Hold::On(key) = self.chat.sent.hold {
+            self.chat.sent.hold = Hold::Followed(key);
+        }
+        self.chat.sent.pad = 0;
+        self.scroll_offset = 0;
+        let start = self.sync_chat_scroll(fit.content, fit.height, fit.reflowed);
+        (fit.content, start)
     }
 
     /// Scroll as the chat always does, keeping only the blank rows that

@@ -122,6 +122,7 @@ impl App {
             anchor,
             following: self.scroll_offset == 0 && !held,
             held,
+            sent: self.sent_message(),
             tail: tail.to_vec(),
             flash: self.chat_flash(),
             copied: self.copied_native_code(),
