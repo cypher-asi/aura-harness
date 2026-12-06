@@ -71,8 +71,21 @@
 # (the fix that lands it changes that file, so it is checked). Without
 # rustfmt the step exits 127, which the queue reads as its runner's
 # trouble and holds on. The queue's diagnosis reruns of named tests skip
-# it. Clippy is not run here: it would add a full compile to every run;
-# CI keeps that gate.
+# it.
+#
+# Lints come after the format and size checks, before Postgres or any
+# build: `cargo clippy --all-targets ... -- -D warnings` for each project
+# the entry gets checked, in both checks (the test check finds it cached
+# from the build check's run, so it costs seconds there). The harness
+# lints the crates it picks (`-p` flags or `--workspace`); the gateway,
+# aura-db, zui and z-billing lint their whole workspace with the flags
+# their build uses (`SQLX_OFFLINE` for aura-db, `--all-features` for
+# z-billing). `-D warnings` goes to clippy, not `RUSTFLAGS`, so the build
+# cache is kept. Any warning fails the entry, the target's own included:
+# with the toolchain pinned (rust-toolchain.toml), a new warning comes
+# from code or from a bump of the pin, and a bump runs every check. The
+# output ends with the fix. Without clippy the step exits 127, the
+# runner's trouble. The queue's diagnosis reruns skip it.
 #
 # The 500-line file limit comes next, for every entry and both checks:
 # `repos/aura-harness/scripts/check_file_size.sh`, which covers every
@@ -85,7 +98,8 @@
 #
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`; `AURA_QUEUE_FMT=0` skips
-# the format check; `AURA_QUEUE_SIZE=0` skips the file-size check.
+# the format check; `AURA_QUEUE_SIZE=0` skips the file-size check;
+# `AURA_QUEUE_CLIPPY=0` skips the lints.
 #
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
 # failing tests again on the plain target, over the crates the entry's
@@ -653,6 +667,55 @@ check_size() {
     echo "queue-check: note: size: the target already has $(wc -l <<<"$over") file(s) over 500 lines this change doesn't touch: ${theirs}"
 }
 
+# Whether the lints run: they aren't switched off, and this isn't the
+# queue's diagnosis rerunning named tests.
+needs_clippy() {
+    [[ "${AURA_QUEUE_CLIPPY:-1}" != 0 ]] || return 1
+    [[ -z "${AURA_QUEUE_TESTS:-}" ]]
+}
+
+# The lint step of the project `$1` in the folder `$2`: the command `$3...`
+# (`cargo clippy` and its flags, maybe after `env`) with `-- -D warnings`,
+# through `cargo_build`, so stale incremental state gets the build's one
+# retry. On a warning the output ends with the fix. Without clippy: exit
+# 127, the runner's trouble.
+clippy_gate() {
+    local name=$1 dir=$2 status=0 features=''
+    shift 2
+    if ! cargo clippy --version >/dev/null 2>&1; then
+        echo "queue-check: ${name}: clippy is not installed, so the lint check can't run"
+        echo "queue-check: ${name}: install it with \`rustup component add clippy\` (rust-toolchain.toml lists it)"
+        return 127
+    fi
+    echo "queue-check: ${name}: $* -- -D warnings"
+    cargo_build "$@" -- -D warnings || status=$?
+    ((status != 0)) || return 0
+    [[ " $* " == *" --all-features "* ]] && features=' --all-features'
+    echo "queue-check: ${name}: clippy failed: fix the warnings above (\`cargo clippy --workspace --all-targets${features} -- -D warnings\` in ${dir}), commit and ship again"
+    return "$status"
+}
+
+# The lints of every project this check covers, before Postgres or a build.
+check_lints() {
+    if $harness && [[ -n "$selection" ]]; then
+        local picked
+        mapfile -t picked <<<"$selection"
+        (cd "$HARNESS_DIR" && clippy_gate harness "$HARNESS_DIR" cargo clippy --all-targets "${picked[@]}")
+    fi
+    if $gateway && [[ -f "$GATEWAY_DIR/Cargo.toml" ]]; then
+        clippy_gate gateway "$GATEWAY_DIR" cargo clippy --all-targets --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
+    fi
+    if $db && [[ -f "$DB_DIR/Cargo.toml" ]]; then
+        clippy_gate aura-db "$DB_DIR" env SQLX_OFFLINE=true cargo clippy --all-targets --manifest-path "$DB_DIR/Cargo.toml" --workspace
+    fi
+    if $zui && [[ -f "$ZUI_DIR/Cargo.toml" ]]; then
+        clippy_gate zui "$ZUI_DIR" cargo clippy --all-targets --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
+    fi
+    if $billing && [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
+        clippy_gate z-billing "$BILLING_DIR" cargo clippy --all-targets --all-features --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
+    fi
+}
+
 # Whether this check runs tests that use aura-db.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
@@ -743,6 +806,11 @@ fi
 # The file-size limit next: a second at most.
 if needs_size_check; then
     check_size
+fi
+
+# Lints next: a check-mode compile, before Postgres or any build.
+if needs_clippy; then
+    check_lints
 fi
 
 if needs_postgres && [[ -f "$QUEUE_POSTGRES" ]]; then
