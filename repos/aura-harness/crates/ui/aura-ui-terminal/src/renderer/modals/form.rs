@@ -45,7 +45,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
     let view = app.form_view(Some(room.unwrap_or(width)))?;
     let laid = body(&view.props, &state, &look, width);
     let rows = body_rows(&view.props, &laid);
-    let area = modal.render(frame.buffer_mut(), screen, vec![Line::default(); rows]);
+    let area = modal.render(frame.buffer_mut(), screen, &vec![Line::default(); rows]);
     paint_body(frame.buffer_mut(), area.body, &laid, theme);
     for &(field, start) in &view.starts {
         let at = (field, start, FieldId::Form(field));

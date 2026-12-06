@@ -70,7 +70,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
         PowerStage::Menu { .. } => return None,
     };
     let modal = with_notice(modal, app, theme);
-    Some(modal.render(frame.buffer_mut(), screen, lines))
+    Some(modal.render(frame.buffer_mut(), screen, &lines))
 }
 
 fn text(content: impl Into<String>, color: Color) -> Line<'static> {

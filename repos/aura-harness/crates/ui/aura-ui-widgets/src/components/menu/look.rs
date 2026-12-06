@@ -7,7 +7,7 @@
 //!   inside of the frame is at least [`MIN_WIDTH`] columns. On a screen
 //!   too narrow for that, the menu falls back to [`TIGHT_PAD`] and
 //!   [`TIGHT_MARK_GAP`], and only then cuts a label with `…`.
-//! - The frame is the popup card's ([`popup_border`]): in a terminal the
+//! - The frame is the popup card's (`popup::draw_card`): in a terminal the
 //!   rounded box characters; where the front end draws shapes itself, a
 //!   border [`BORDER_WIDTH`] thick on the frame cells' outer side with
 //!   its corners rounded to [`CORNER_RADIUS`] (1 px and 3 px on a plain
@@ -20,13 +20,9 @@
 //!   [`HOSTED_ROW_PITCH`] cells tall and [`HOSTED_PAD`] of a cell is
 //!   left blank inside the frame above the first row and below the last.
 
-use crate::components::popup_border;
-use crate::design::{card_border, card_fill, card_hover};
+use crate::design::{card_fill, card_hover};
 use crate::themes::Theme;
-use ratatui::{
-    style::{Color, Style},
-    widgets::{Block, Borders},
-};
+use ratatui::style::{Color, Style};
 
 pub use aura_ui::popup::{BORDER_WIDTH, CORNER_RADIUS};
 
@@ -56,7 +52,8 @@ pub const HOSTED_ROW_PITCH: f32 = 1.5;
 /// in cell heights, where the front end paints the menu by the pixel.
 pub const HOSTED_PAD: f32 = 0.5;
 
-/// The menu's fill.
+/// The menu's fill: the popup card's, which the card covers its cells
+/// with.
 #[must_use]
 pub const fn fill(theme: &Theme) -> Color {
     card_fill(theme)
@@ -66,16 +63,6 @@ pub const fn fill(theme: &Theme) -> Color {
 #[must_use]
 pub const fn highlight(theme: &Theme) -> Color {
     card_hover(theme)
-}
-
-/// The menu's frame, its edges the front end's own characters when
-/// `hosted`.
-pub(super) fn frame(hosted: bool, theme: &Theme) -> Block<'static> {
-    Block::default()
-        .borders(Borders::ALL)
-        .border_set(popup_border(hosted))
-        .border_style(Style::default().fg(card_border(theme)))
-        .style(Style::default().bg(fill(theme)))
 }
 
 /// A row's words in `fg`: in `faint` when disabled, on the highlight

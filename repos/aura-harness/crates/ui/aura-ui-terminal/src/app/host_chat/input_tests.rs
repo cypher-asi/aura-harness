@@ -175,6 +175,31 @@ fn the_input_is_drawn_into_only_where_nothing_covers_it() {
 }
 
 #[test]
+fn the_terminals_typed_text_is_set_in_the_terminals_face() {
+    use crate::app::{ChatTab, PaneTab};
+    use crate::view::chat::{InputFace, InputRow};
+
+    let mut app = chat();
+    app.set_host_chat(true);
+    draw(&mut app);
+    let input = app.hosted_input().expect("handed over");
+    assert_eq!(input.face, InputFace::Prose, "the chat's draft is prose");
+
+    app.select_pane_tab(PaneTab::Chat(ChatTab::Terminal));
+    assert_eq!(app.chat_tab(), ChatTab::Terminal);
+    typed(&mut app, "ls -la");
+    draw(&mut app);
+    let input = app.hosted_input().expect("handed over");
+    let typed: String = input.rows.iter().map(InputRow::text).collect();
+    assert_eq!(typed, "ls -la", "{input:?}");
+    assert_eq!(
+        input.face,
+        InputFace::Terminal,
+        "what is typed into the terminal looks like its output"
+    );
+}
+
+#[test]
 fn the_selected_text_is_handed_over_as_bytes_of_its_row() {
     let mut app = chat();
     app.set_host_chat(true);
