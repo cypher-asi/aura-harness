@@ -47,10 +47,20 @@ pub fn draw(buf: &mut Buffer, editor: &Editor, status: StatusOf<'_>, theme: &The
     let visible = view.visible();
     let index = editor.index();
     let muted = Style::default().fg(theme.colors.muted);
-    for edge in index.edges_in(visible) {
-        let selected = editor.selected() == Some(Selected::Edge(edge));
-        let style = if selected {
+    let rewired = match editor.gesture() {
+        Some(&Gesture::Connect { rewires, .. }) => rewires,
+        _ => None,
+    };
+    // An edge picked up by its end is drawn as the gesture's wire.
+    for edge in index
+        .edges_in(visible)
+        .into_iter()
+        .filter(|&e| Some(e) != rewired)
+    {
+        let style = if editor.selected() == Some(Selected::Edge(edge)) {
             Style::default().fg(theme.colors.primary)
+        } else if editor.hovered_edge() == Some(edge) {
+            Style::default().fg(theme.colors.foreground)
         } else {
             muted
         };
