@@ -297,9 +297,8 @@ fn item_mark(
 }
 
 mod detail;
-mod mark;
 
-use mark::TaskMark;
+use crate::components::TaskMark;
 #[cfg(test)]
 mod mark_tests;
 #[cfg(test)]

@@ -1,6 +1,14 @@
 //! Run a command under a pseudo-terminal, so it lays out and colors its
 //! output the way it would in an interactive terminal (`ls` columns,
 //! `git` / `grep` colors).
+//!
+//! [`run_in_pty`] is the core both callers share: it opens the terminal,
+//! starts a command already set up, waits for it while streaming its
+//! output, and registers it so the user can stop it. Agents' commands go
+//! through [`cmd_run_in_pty`], which adds their environment (push block,
+//! build limits, vault) and turns the run into a tool result; the user's
+//! own terminal (`super::user_terminal`) adds only the display settings
+//! ([`display_env`]).
 
 use super::live::LiveOutput;
 use super::output::{truncate_output, STDOUT_TRUNCATE_LIMIT};
@@ -37,7 +45,31 @@ const MAX_CAPTURE_BYTES: usize = 1 << 20;
 /// Programs that only color their output when asked, as distro shell
 /// aliases do (`alias ls='ls --color=auto'`).
 #[cfg(target_os = "linux")]
-const COLOR_AUTO_PROGRAMS: &[&str] = &["ls", "dir", "vdir", "grep", "egrep", "fgrep", "diff"];
+pub(super) const COLOR_AUTO_PROGRAMS: &[&str] =
+    &["ls", "dir", "vdir", "grep", "egrep", "fgrep", "diff"];
+
+/// A command that ran to its end in a terminal.
+pub(super) struct Finished {
+    /// How it exited
+    pub(super) status: portable_pty::ExitStatus,
+    /// What it printed, stdout and stderr merged, ANSI styling kept
+    pub(super) captured: Vec<u8>,
+    /// Its stop registration, which knows whether the user stopped it
+    pub(super) stop: Registration,
+}
+
+impl Finished {
+    /// Its output with line endings resolved and the length capped.
+    pub(super) fn output(&self) -> String {
+        let output = normalize_terminal_output(&String::from_utf8_lossy(&self.captured));
+        truncate_output(&output, STDOUT_TRUNCATE_LIMIT)
+    }
+
+    /// Its exit code; `-1` when it has none.
+    pub(super) fn exit_code(&self) -> i32 {
+        i32::try_from(self.status.exit_code()).unwrap_or(-1)
+    }
+}
 
 /// Run `command` in a `cols`-wide pseudo-terminal.
 ///
@@ -59,10 +91,27 @@ pub(super) fn cmd_run_in_pty(
         },
         None => sandbox.root().to_path_buf(),
     };
+    let builder = terminal_command(command, &working_dir, cols, tags);
+    let finished = run_in_pty(builder, command_label(command), cols, timeout_ms, tags)?;
+    Some(finished.map(|finished| terminal_result(&finished)))
+}
 
+/// Run `builder`, set up already (program, folder, environment), in a
+/// `cols`-wide pseudo-terminal until it exits or `timeout_ms` passes.
+/// Its output streams to `tags.output`, and it can be stopped as a
+/// command of `tags.agent_id`. `label` names it in errors.
+///
+/// `None` when no pseudo-terminal can be opened.
+pub(super) fn run_in_pty(
+    builder: CommandBuilder,
+    label: &str,
+    cols: u16,
+    timeout_ms: u64,
+    tags: &super::ProcessTags,
+) -> Option<Result<Finished, ToolError>> {
     let pair = open_pty(cols)?;
 
-    let mut child = match spawn_in_terminal(pair.slave, command, &working_dir, cols, tags) {
+    let mut child = match spawn_in_terminal(pair.slave, builder, label) {
         Ok(child) => child,
         Err(e) => return Some(Err(e)),
     };
@@ -104,7 +153,11 @@ pub(super) fn cmd_run_in_pty(
     drop(writer);
     drop(pair.master);
 
-    Some(Ok(terminal_result(&status, &captured, &stop)))
+    Some(Ok(Finished {
+        status,
+        captured,
+        stop,
+    }))
 }
 
 /// A pseudo-terminal `cols` wide, or `None` when the system has none.
@@ -123,28 +176,20 @@ fn open_pty(cols: u16) -> Option<portable_pty::PtyPair> {
     }
 }
 
-/// Start `command` on the terminal's `slave` side, then let the slave go
+/// Start `builder` on the terminal's `slave` side, then let the slave go
 /// so the terminal closes once the program and its children exit.
 fn spawn_in_terminal(
     slave: Box<dyn portable_pty::SlavePty + Send>,
-    command: &PtyCommand<'_>,
-    working_dir: &std::path::Path,
-    cols: u16,
-    tags: &super::ProcessTags,
+    builder: CommandBuilder,
+    label: &str,
 ) -> Result<Box<dyn Child + Send + Sync>, ToolError> {
-    let builder = terminal_command(command, working_dir, cols, tags);
     let child = slave.spawn_command(builder);
     drop(slave);
-    child.map_err(|e| {
-        ToolError::CommandFailed(format!(
-            "Failed to spawn command '{}': {e}",
-            command_label(command)
-        ))
-    })
+    child.map_err(|e| ToolError::CommandFailed(format!("Failed to spawn command '{label}': {e}")))
 }
 
 /// `command` set up to run in `working_dir` in a `cols`-wide terminal,
-/// with `tags` in its environment.
+/// with an agent's environment and `tags` in it.
 fn terminal_command(
     command: &PtyCommand<'_>,
     working_dir: &std::path::Path,
@@ -153,7 +198,8 @@ fn terminal_command(
 ) -> CommandBuilder {
     let mut builder = command_builder(command);
     builder.cwd(working_dir);
-    apply_terminal_env(&mut builder, cols);
+    display_env(&mut builder, cols);
+    agent_env(&mut builder);
     for (key, value) in tags.vars() {
         builder.env(key, value);
     }
@@ -170,23 +216,17 @@ fn drain_after_exit(rx: &mpsc::Receiver<Vec<u8>>, captured: &mut Vec<u8>, live: 
     }
 }
 
-/// The tool result for a program that exited with `status` after
-/// printing `captured`.
-fn terminal_result(
-    status: &portable_pty::ExitStatus,
-    captured: &[u8],
-    stop: &Registration,
-) -> ToolResult {
-    let output = normalize_terminal_output(&String::from_utf8_lossy(captured));
-    let output = truncate_output(&output, STDOUT_TRUNCATE_LIMIT);
-    let exit_code = i32::try_from(status.exit_code()).unwrap_or(-1);
-    let result = if status.success() {
+/// The tool result for a command that finished.
+fn terminal_result(finished: &Finished) -> ToolResult {
+    let output = finished.output();
+    let exit_code = finished.exit_code();
+    let result = if finished.status.success() {
         ToolResult::success("run_command", output)
     } else {
         let mut result = ToolResult::failure("run_command", String::new());
         result.stdout = output.into();
         result.exit_code = Some(exit_code);
-        stop.annotate(result)
+        finished.stop.annotate(result)
     };
     result.with_metadata("exit_code", exit_code.to_string())
 }
@@ -234,11 +274,7 @@ fn wants_color_flag(_program: &str, _args: &[String]) -> bool {
 
 /// Look like an interactive color terminal, but never page or prompt:
 /// nobody can type into this terminal.
-fn apply_terminal_env(builder: &mut CommandBuilder, cols: u16) {
-    // No push to a remote from a command: they go through the merge queue.
-    for (key, value) in super::push_guard::PUSH_BLOCK_ENV {
-        builder.env(key, value);
-    }
+pub(super) fn display_env(builder: &mut CommandBuilder, cols: u16) {
     builder.env("TERM", "xterm-256color");
     builder.env("COLUMNS", cols.to_string());
     builder.env("LINES", ROWS.to_string());
@@ -247,6 +283,15 @@ fn apply_terminal_env(builder: &mut CommandBuilder, cols: u16) {
     builder.env("PAGER", "cat");
     builder.env("GIT_PAGER", "cat");
     builder.env("GIT_TERMINAL_PROMPT", "0");
+}
+
+/// What an agent's command runs with besides: no push to a remote (they
+/// go through the merge queue), the build-job limit, and the cloud build
+/// and vault settings.
+fn agent_env(builder: &mut CommandBuilder) {
+    for (key, value) in super::push_guard::PUSH_BLOCK_ENV {
+        builder.env(key, value);
+    }
     if let Some(jobs) = super::spawn::build_jobs_limit() {
         builder.env(super::spawn::BUILD_JOBS_VAR, jobs);
     }
@@ -364,110 +409,4 @@ fn normalize_terminal_output(raw: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalizes_line_endings_and_redraws() {
-        assert_eq!(normalize_terminal_output("a\r\nb\r\n"), "a\nb\n");
-        assert_eq!(
-            normalize_terminal_output("10%\r50%\r100%\r\ndone"),
-            "100%\ndone"
-        );
-        assert_eq!(normalize_terminal_output("x\r\r\n"), "x\n");
-    }
-
-    #[cfg(unix)]
-    fn run(sandbox: &Sandbox, command: &PtyCommand<'_>, cols: u16) -> ToolResult {
-        cmd_run_in_pty(
-            sandbox,
-            command,
-            None,
-            cols,
-            10_000,
-            &crate::ProcessTags::default(),
-        )
-        .expect("pseudo-terminal available")
-        .expect("command ran")
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn output_goes_to_a_terminal() {
-        let dir = tempfile::tempdir().unwrap();
-        let sandbox = Sandbox::new(dir.path()).unwrap();
-        let result = run(
-            &sandbox,
-            &PtyCommand::ShellScript("test -t 1 && echo tty; echo err >&2"),
-            80,
-        );
-        assert!(result.ok);
-        assert_eq!(String::from_utf8_lossy(&result.stdout), "tty\nerr\n");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ls_lays_out_columns_to_the_terminal_width() {
-        let dir = tempfile::tempdir().unwrap();
-        for name in ["alpha", "bravo", "charlie", "delta"] {
-            std::fs::write(dir.path().join(name), "").unwrap();
-        }
-        let sandbox = Sandbox::new(dir.path()).unwrap();
-        let args = Vec::new();
-        let result = run(
-            &sandbox,
-            &PtyCommand::Program {
-                program: "ls",
-                args: &args,
-            },
-            80,
-        );
-        let stdout = String::from_utf8_lossy(&result.stdout);
-        let first_line = stdout.lines().next().unwrap_or_default();
-        assert!(
-            first_line.contains("alpha") && first_line.contains("delta"),
-            "{stdout:?}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn stdin_is_closed() {
-        let dir = tempfile::tempdir().unwrap();
-        let sandbox = Sandbox::new(dir.path()).unwrap();
-        let start = Instant::now();
-        let result = run(&sandbox, &PtyCommand::ShellScript("cat; echo done"), 80);
-        assert!(start.elapsed() < Duration::from_secs(5));
-        assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "done");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn failure_keeps_output_and_exit_code() {
-        let dir = tempfile::tempdir().unwrap();
-        let sandbox = Sandbox::new(dir.path()).unwrap();
-        let result = run(&sandbox, &PtyCommand::ShellScript("echo nope; exit 3"), 80);
-        assert!(!result.ok);
-        assert_eq!(result.exit_code, Some(3));
-        assert_eq!(String::from_utf8_lossy(&result.stdout), "nope\n");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn timeout_kills_the_command() {
-        let dir = tempfile::tempdir().unwrap();
-        let sandbox = Sandbox::new(dir.path()).unwrap();
-        let start = Instant::now();
-        let result = cmd_run_in_pty(
-            &sandbox,
-            &PtyCommand::ShellScript("sleep 30"),
-            None,
-            80,
-            200,
-            &crate::ProcessTags::default(),
-        )
-        .expect("pseudo-terminal available");
-        assert!(matches!(result, Err(ToolError::CommandFailed(_))));
-        assert!(start.elapsed() < Duration::from_secs(5));
-    }
-}
+mod tests;

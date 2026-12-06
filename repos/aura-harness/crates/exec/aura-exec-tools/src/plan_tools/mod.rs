@@ -5,7 +5,8 @@
 //! plans are Markdown). The file has four parts, in order:
 //!
 //! 1. YAML frontmatter between `---` lines: `name`, `overview` and `todos`
-//!    (id, content, status, assignee). This is the source of truth; code
+//!    (id, content, status, assignee, and the phase a step belongs to
+//!    when the plan has phases). This is the source of truth; code
 //!    reads the plan's metadata and todos from here only.
 //! 2. A generated, human-readable header: `# <name>`, the overview
 //!    paragraph and a `## Todos` checklist (`- [x] ...`). It exists because
@@ -69,6 +70,11 @@ pub struct PlanTodo {
     /// The agent building the plan gave the todo to, if any
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
+    /// The phase or group it belongs to, such as `Phase 2: Storage`, the
+    /// same for every step of one phase; none on a plan without phases
+    /// and on plans from before phases were recorded
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
 }
 
 /// Frontmatter of a plan file.
@@ -253,13 +259,18 @@ pub fn todo_items(plan: &PlanFile) -> Vec<TodoItem> {
 }
 
 /// Make the todos of the plan file at `path` the agent's `todo_write`
-/// list `items`, keeping the plan's body. Returns whether the file
-/// changed.
+/// list `items`, keeping the plan's body and each todo's phase, which
+/// the list does not carry, by id. Returns whether the file changed.
 ///
 /// # Errors
 /// When the plan can't be read, parsed or written.
 pub fn sync_todo_list(path: &Path, items: &[TodoItem]) -> Result<bool, String> {
     let mut plan = PlanFile::load(path)?;
+    let phase_of = |id: &str| {
+        (plan.meta.todos.iter())
+            .find(|todo| todo.id == id)
+            .and_then(|todo| todo.phase.clone())
+    };
     let todos: Vec<PlanTodo> = items
         .iter()
         .map(|item| PlanTodo {
@@ -267,6 +278,7 @@ pub fn sync_todo_list(path: &Path, items: &[TodoItem]) -> Result<bool, String> {
             content: item.content.clone(),
             status: item.status,
             assignee: item.assignee.clone(),
+            phase: phase_of(&item.id),
         })
         .collect();
     if plan.meta.todos == todos {
@@ -279,5 +291,7 @@ pub fn sync_todo_list(path: &Path, items: &[TodoItem]) -> Result<bool, String> {
 
 #[cfg(test)]
 mod origin_tests;
+#[cfg(test)]
+mod phase_tests;
 #[cfg(test)]
 mod tests;

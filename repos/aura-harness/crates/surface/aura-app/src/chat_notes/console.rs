@@ -1,5 +1,5 @@
-//! A boot console running in this process: the log lines not written
-//! yet, and what its running steps show of the moment.
+//! The consoles running in this process: their log lines not written
+//! yet, and what their running steps show of the moment.
 
 use super::KEPT_LOG_LINES;
 use aura_ui::events::{BootLogLine, BootUpdate};

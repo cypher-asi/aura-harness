@@ -4,7 +4,6 @@
 //! draws carry the same mark.
 
 use super::stream::Laid;
-use crate::app::chat_links::{channel_link_url, MOVED_MARK};
 use crate::app::LinkHit;
 use crate::events::MovedTo;
 use crate::renderer::markdown::DocText;
@@ -12,7 +11,16 @@ use crate::view::chat::{Element, Span as DocSpan, SpanStyle};
 use crate::Theme;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
+use std::sync::Arc;
 use unicode_width::UnicodeWidthStr;
+
+/// What a moved message's mark reads before the channel's `#slug`.
+pub(crate) const MOVED_MARK: &str = "↪ moved to ";
+
+/// The link that opens channel `id`, as a `#` mention's does.
+fn channel_link_url(id: &str) -> Arc<str> {
+    Arc::from(aura_ui::channel_mention::link_url(id))
+}
 
 /// `laid`, a moved message's lines, greyed, with its mark under them.
 pub(super) fn moved_laid(mut laid: Laid, to: &MovedTo, theme: &Theme) -> Laid {

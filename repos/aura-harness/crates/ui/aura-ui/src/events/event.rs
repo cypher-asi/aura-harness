@@ -135,12 +135,10 @@ pub enum UiEvent {
         /// [`QueuedItemView::id`] of the entry
         id: u64,
     },
-
     /// User changed one of an agent's todos by hand
     EditTodo(super::TodoEdit),
     /// User moved a message or to-do to another channel
     SendToChannel(super::ChannelMove),
-
     /// User stopped the commands the agent with this hex id is running;
     /// its turn goes on with what they printed
     StopCommand(String),
@@ -461,10 +459,12 @@ pub enum UiEvent {
         id: Option<String>,
     },
 
-    /// User edited a channel: title, description and project
+    /// User edited a channel: slug, title, description and project
     UpdateChannel {
         /// Channel id
         channel_id: String,
+        /// New slug; the session refuses one another channel has or had
+        slug: String,
         /// New title
         title: String,
         /// New description

@@ -190,6 +190,7 @@ impl App {
             || self.status_sliding()
             || self.notifications.busy()
             || self.tabs_swiping()
+            || self.bar_end_fading()
     }
 
     /// Advance spinners, the working line's light and the other
@@ -228,7 +229,8 @@ impl App {
         let entry = self.take_merge_entry_due();
         let files = self.take_files_loading_due();
         let swarm = self.take_swarm_due();
-        if queue || chat || merges || entry || files || swarm {
+        let plan = self.take_plan_wait_due();
+        if queue || chat || merges || entry || files || swarm || plan {
             self.ticks.redraw = true;
         }
     }
@@ -342,6 +344,7 @@ impl App {
             || self.placement_switch_animating()
             || self.status_sliding()
             || self.copy_flashing()
+            || self.bar_end_fading()
     }
 
     /// Whether a spinner turns for an agent, task, process or merge at

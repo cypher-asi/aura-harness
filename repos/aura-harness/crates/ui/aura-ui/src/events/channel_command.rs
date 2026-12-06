@@ -61,4 +61,15 @@ pub enum ChannelCommand {
         at_ms: Option<u64>,
         to: MovedTo,
     },
+    /// The session refused the slug of an edit of the channel
+    /// ([`UiEvent::UpdateChannel`](crate::UiEvent::UpdateChannel)), and
+    /// changed nothing of it
+    SlugRefused {
+        /// Channel id
+        channel_id: String,
+        /// The slug refused
+        slug: String,
+        /// Why, in a sentence the edit form shows under the slug
+        reason: String,
+    },
 }

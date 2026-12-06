@@ -1,6 +1,6 @@
 //! The mark a moved message keeps in the chat it left: its row stays,
 //! greyed, with `↪ moved to #slug` under it, the slug a link to the
-//! channel (`crate::app::chat_links::channel_link_url`).
+//! channel, as a `#` mention's is (`aura_ui::channel_mention`).
 
 use crate::app::App;
 use crate::components::{Message, MessageRole};
@@ -49,18 +49,5 @@ impl App {
             .filter(|(off, _)| *off <= MATCH_WINDOW_MS)
             .min()
             .map(|(_, at)| at)
-    }
-
-    /// Open the channel of an `aura-channel:` link, as its row in
-    /// CHANNELS does.
-    pub(in crate::app) fn open_channel_link(&mut self, id: &str) {
-        if self.channels().iter().any(|channel| channel.id == id) {
-            self.open_channel_by_id(id);
-        } else {
-            self.notifications.show(Some((
-                "That channel is gone or archived".to_string(),
-                crate::app::NotificationType::Warning,
-            )));
-        }
     }
 }

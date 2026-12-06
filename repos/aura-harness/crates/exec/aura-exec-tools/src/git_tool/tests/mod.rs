@@ -102,6 +102,21 @@ async fn repo_with_bare_origin() -> (TempDir, std::path::PathBuf, std::path::Pat
     (parent, repo, origin)
 }
 
+/// A clone of an empty bare origin: no commit anywhere, `HEAD` unborn.
+/// Returns (parent dir, repo, bare origin).
+async fn empty_origin_clone() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let parent = TempDir::new().unwrap();
+    let origin = parent.path().join("origin.git");
+    git(parent.path(), &["init", "-q", "--bare", "origin.git"]).await;
+    let url = origin.to_string_lossy().to_string();
+    git(parent.path(), &["clone", "-q", &url, "repo"]).await;
+    let repo = parent.path().join("repo");
+    for (k, v) in [("user.email", "e@example.com"), ("user.name", "Empty")] {
+        git(&repo, &["config", k, v]).await;
+    }
+    (parent, repo, origin)
+}
+
 /// Give `repo` an `origin` that never answers: a local bare repo whose
 /// `receive-pack` is a long sleep. No network, and no URL the machine's
 /// git config rewrites (an agent shell's `pushInsteadOf` block for

@@ -1,4 +1,7 @@
+use super::channels::channel_matches;
+use super::index::{rank, subsequence_span};
 use super::*;
+use crate::events::ChannelSummary;
 use std::fs;
 
 fn candidate(path: &str) -> MentionCandidate {
@@ -6,6 +9,7 @@ fn candidate(path: &str) -> MentionCandidate {
         path: path.to_string(),
         is_dir: path.ends_with('/'),
         member: None,
+        channel: None,
     }
 }
 
@@ -82,11 +86,73 @@ fn matches_are_capped() {
     assert_eq!(index.rank("f0")[0].path, "f000");
 }
 
+/// Where the mention word around `cursor` of `input` starts and ends,
+/// what is typed in it, and whether it is a channel's.
+fn word(input: &str, cursor: usize) -> Option<(usize, usize, &str, bool)> {
+    let word = mention_at(input, cursor)?;
+    let channel = word.kind == MentionKind::Channel;
+    Some((word.start, word.end, word.query, channel))
+}
+
 #[test]
 fn mention_word_needs_a_blank_before_the_at() {
-    assert_eq!(mention_at("see @src/ma", 11), Some((4, 11, "src/ma")));
-    assert_eq!(mention_at("@", 1), Some((0, 1, "")));
-    assert_eq!(mention_at("mail me@host", 12), None);
-    assert_eq!(mention_at("@src/main.rs now", 3), Some((0, 12, "sr")));
-    assert_eq!(mention_at("@a b", 3), None);
+    assert_eq!(word("see @src/ma", 11), Some((4, 11, "src/ma", false)));
+    assert_eq!(word("@", 1), Some((0, 1, "", false)));
+    assert_eq!(word("mail me@host", 12), None);
+    assert_eq!(word("@src/main.rs now", 3), Some((0, 12, "sr", false)));
+    assert_eq!(word("@a b", 3), None);
+}
+
+#[test]
+fn a_hash_word_is_a_channel_mention_only_while_it_could_be_a_slug() {
+    assert_eq!(word("ask #zo", 7), Some((4, 7, "zo", true)));
+    assert_eq!(word("#", 1), Some((0, 1, "", true)));
+    assert_eq!(word("#rel-2 now", 3), Some((0, 6, "re", true)));
+    assert_eq!(word("#Zode", 5), Some((0, 5, "Zode", true)));
+    for (input, cursor) in [
+        ("fix #123", 8),
+        ("##", 2),
+        ("# ", 2),
+        ("a#b", 3),
+        ("#zo.de", 6),
+        ("#é", 3),
+    ] {
+        assert_eq!(word(input, cursor), None, "{input}");
+    }
+}
+
+fn channel(id: &str, slug: &str, title: &str) -> ChannelSummary {
+    ChannelSummary {
+        id: id.to_string(),
+        slug: slug.to_string(),
+        title: title.to_string(),
+        ..ChannelSummary::default()
+    }
+}
+
+#[test]
+fn channels_rank_by_slug_then_title_word_then_anywhere() {
+    let channels = [
+        channel("c1", "ops", "Night release ops"),
+        channel("c2", "zode", "Zode release"),
+        channel("c3", "release", "Shipping"),
+        channel("c4", "pre-rel", "Staging"),
+        channel("c5", "misc", "Unrelated"),
+    ];
+    let slugs = |query: &str| -> Vec<String> {
+        (channel_matches(&channels, query).into_iter())
+            .map(|c| c.path)
+            .collect()
+    };
+    assert_eq!(slugs("rel"), ["release", "ops", "zode", "pre-rel", "misc"]);
+    assert_eq!(slugs("ZO"), ["zode"]);
+    assert_eq!(slugs("").len(), 5, "a bare # lists every channel");
+    assert!(slugs("nothing").is_empty());
+    let zode = channel_matches(&channels, "zode").remove(0);
+    assert_eq!(zode.token(), "#zode");
+    let picked = zode.channel.expect("a channel");
+    assert_eq!(
+        (picked.id.as_str(), picked.title.as_str()),
+        ("c2", "Zode release")
+    );
 }

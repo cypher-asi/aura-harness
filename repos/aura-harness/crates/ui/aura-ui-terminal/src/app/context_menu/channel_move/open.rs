@@ -45,7 +45,7 @@ impl App {
             return false;
         };
         let line = self.chat.first_line + usize::from(row - area.y);
-        let Some((block, within, rows)) = self.chat.chat_lines.block_at(line) else {
+        let Some((block, within, laid)) = self.chat.chat_lines.block_at(line) else {
             return false;
         };
         let at = Position::new(column, row);
@@ -53,10 +53,8 @@ impl App {
             let copy = self.grid_copy();
             return self.open_sent_menu(block, copy, at);
         }
-        let todo = self.plan_card_of(block).and_then(|card| {
-            let open = PlanCard { open: true, ..card };
-            open.todo_at_row(within, rows)
-        });
+        let todo =
+            (self.plan_card_of(block)).and_then(|card| card.todo_at_row(&laid.lines, within));
         todo.is_some_and(|todo| self.open_plan_todo_at(block, todo, at))
     }
 

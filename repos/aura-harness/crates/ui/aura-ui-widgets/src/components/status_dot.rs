@@ -16,7 +16,7 @@ use ratatui::{
 };
 
 /// How the thing a dot marks stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatusDot {
     /// Done, up or connected: `●` in `success`
     Ok,

@@ -34,6 +34,7 @@ mod channel_moves;
 mod channel_plan;
 mod channel_queue_clone;
 mod channel_queue_open;
+mod channel_rename;
 mod channels_projects;
 mod channels_projects_zode;
 mod cloud_members;

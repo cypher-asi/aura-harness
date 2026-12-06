@@ -14,6 +14,7 @@ fn plan(statuses: &[TodoStatus]) -> PlanFile {
                     content: format!("Step {at}"),
                     status: *status,
                     assignee: None,
+                    phase: None,
                 })
                 .collect(),
             ..PlanMeta::default()

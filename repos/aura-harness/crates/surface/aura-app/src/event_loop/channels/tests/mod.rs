@@ -7,6 +7,7 @@ mod membership;
 mod mentions;
 mod project_moves;
 mod projects;
+mod rename;
 mod startup;
 mod summaries;
 mod support;

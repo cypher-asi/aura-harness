@@ -9,7 +9,8 @@
 //!     its `placement` ([`ChannelPlacement`]) where the members it starts
 //!     run: `"cloud"`, or left out for `local`.
 //!   * `s/{slug}`: the JSON string of the id of the channel owning the
-//!     slug (unique slug index).
+//!     slug (unique slug index): its current slug, or one it had before
+//!     a rename.
 //!   * `p/{channel_id}/{project_id}`: legacy, a JSON [`ProjectLink`] from
 //!     when a channel could link many projects. Only
 //!     [`ChannelStore::migrate_links`] (and the legacy
@@ -42,10 +43,22 @@
 //! * The `s/` index and the `c/` rows are in step: every slug names
 //!   exactly one channel, written in the same batch as its `c/` row.
 //!   Archived channels keep their slug.
+//! * A rename ([`ChannelUpdate::slug`]) adds `s/{new}` and keeps
+//!   `s/{old}`: a slug, once a channel's, leads to that channel for good
+//!   and no other channel can take it. This is deliberate. What names a
+//!   channel by its slug and can't follow a rename safely keeps reaching
+//!   it: text that says `#old` (posts, agents' histories and memories,
+//!   plans, cloud boot records), copies of the database, and the app's
+//!   folder of a channel without a project, named after
+//!   [`ChannelRecord::slug_at_creation`] (a freed slug would let a new
+//!   channel share it). A channel may take back a slug it had. Its
+//!   record's `slug` is the current one; `created_slug` is set by the
+//!   first rename and never changes after.
 //! * The `m/` and `a/` rows are in step: a member row and its reverse
 //!   index row are written and deleted in the same batch.
 //! * An agent is in at most one channel. Check-then-write operations
-//!   (slug uniqueness, membership) run under one write lock shared by
+//!   (slug uniqueness on create and rename, membership, record updates)
+//!   run under one write lock shared by
 //!   every clone of a [`ChannelStore`]; callers that stage membership
 //!   themselves ([`ChannelStore::stage_member`]) must check
 //!   [`ChannelStore::channel_of`] under their own serialization.
@@ -84,10 +97,9 @@
 //!   entry pointing at a missing channel.
 //! * Sequence numbers above `9_999_999_999` still get unique keys, but
 //!   two such posts with the same `at_ms` no longer sort by sequence.
-//! * [`ChannelStore::stage_update`] takes no lock: an `update` or
-//!   `archive` committed between staging and the caller's write is
-//!   overwritten by the staged record. Callers serialize their channel
-//!   changes, as with [`ChannelStore::stage_member`].
+//! * [`ChannelStore::update_with`] commits the rows its caller stages
+//!   with the channel's in one batch under the write lock; when the
+//!   caller's staging fails, nothing is written.
 //! * [`ChannelStore::migrate_links`] logs a channel whose links cannot be
 //!   migrated and carries on with the others; that channel keeps its rows
 //!   and a rerun tries it again. Link rows with a malformed key are
@@ -98,6 +110,7 @@ mod keys;
 mod links;
 mod members;
 mod posts;
+mod rename;
 mod rows;
 mod store;
 mod summaries;

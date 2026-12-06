@@ -140,6 +140,8 @@ async fn a_target_the_remote_lacks_holds_instead_of_failing_the_entry() {
     let world = world();
     let (queue, processor) = queue(&world, config()).await;
     let request = agent_pushes(&world, "aura/orphan-rus402", "a.txt", "a\n");
+    // A branch of its own, so the remote isn't one the queue starts.
+    git(&world.origin, &["branch", "develop", "main"]);
     git(&world.origin, &["update-ref", "-d", "refs/heads/main"]);
     queue.enqueue(request).await.unwrap();
 
@@ -149,6 +151,7 @@ async fn a_target_the_remote_lacks_holds_instead_of_failing_the_entry() {
     let hold = queue.page(10).await.hold.expect("the queue holds");
     assert_eq!(hold.kind, HoldKind::Runner);
     assert!(hold.reason.contains("no branch main"), "{}", hold.reason);
+    assert!(hold.reason.contains("other branches"), "{}", hold.reason);
 }
 
 #[tokio::test]

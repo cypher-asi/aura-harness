@@ -15,6 +15,7 @@ mod folder_picker;
 mod form;
 mod help;
 mod image;
+mod member_card;
 mod merge_entry;
 mod model_selector;
 mod plan;
@@ -26,6 +27,8 @@ pub(super) use context::{
     body_width as context_body_width, lines as context_lines, meta as context_meta,
     TITLE as CONTEXT_TITLE,
 };
+#[cfg(test)]
+pub(super) use member_card::GONE as MEMBER_CARD_GONE;
 pub(super) use power::render_menu as render_power_menu;
 
 use super::hud::notice_icon;
@@ -58,6 +61,7 @@ pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme
         Some(ModalKind::Dialog(Dialog::MergeEntry)) => Some(merge_entry::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::Plan)) => Some(plan::render(frame, app, theme)),
         Some(ModalKind::Dialog(Dialog::Image)) => image::render(frame, app, theme),
+        Some(ModalKind::Dialog(Dialog::MemberCard)) => Some(member_card::render(frame, app, theme)),
     };
     app.set_modal_area(area);
 }

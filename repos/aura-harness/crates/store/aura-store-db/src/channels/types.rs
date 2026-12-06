@@ -21,7 +21,7 @@ pub struct ChannelRecord {
     pub coordinator: AgentId,
     /// When the channel was created.
     pub created_at: DateTime<Utc>,
-    /// When the title, description, project or archived flag last
+    /// When the slug, title, description, project or archived flag last
     /// changed through [`ChannelStore::update`](super::ChannelStore::update) or
     /// [`ChannelStore::archive`](super::ChannelStore::archive).
     pub updated_at: DateTime<Utc>,
@@ -44,6 +44,21 @@ pub struct ChannelRecord {
     /// (`event_loop::channel_target`). Absent in older rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_branch: Option<String>,
+    /// The slug the channel was made with, set by its first rename and
+    /// never changed after; `None` while it was never renamed (and in
+    /// older rows). See [`Self::slug_at_creation`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_slug: Option<String>,
+}
+
+impl ChannelRecord {
+    /// The slug the channel was made with: what names things that can't
+    /// follow a rename, such as the folder of a channel without a
+    /// project.
+    #[must_use]
+    pub fn slug_at_creation(&self) -> &str {
+        self.created_slug.as_deref().unwrap_or(&self.slug)
+    }
 }
 
 /// Where the members a channel starts run: the channel's default, or one
@@ -92,6 +107,11 @@ pub struct NewChannel {
 /// `None` leaves one as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChannelUpdate {
+    /// New slug, see [`valid_slug`](super::valid_slug). It must be free:
+    /// no other channel has it now or had it before a rename. The old
+    /// slug keeps leading to the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
     /// New title.
     pub title: Option<String>,
     /// New description.

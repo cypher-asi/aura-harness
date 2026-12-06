@@ -29,8 +29,11 @@ pub(super) fn validate_project_id(project_id: &str) -> Result<(), ChannelError> 
     Ok(())
 }
 
-/// Check the project id an update would set, if any.
+/// Check the slug and project id an update would set, if any.
 pub(super) fn validate_update(update: &ChannelUpdate) -> Result<(), ChannelError> {
+    if let Some(slug) = update.slug.as_deref().filter(|slug| !valid_slug(slug)) {
+        return Err(ChannelError::InvalidSlug(slug.to_string()));
+    }
     match &update.project_id {
         Some(Some(project_id)) => validate_project_id(project_id),
         Some(None) | None => Ok(()),

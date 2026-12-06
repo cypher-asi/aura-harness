@@ -22,6 +22,8 @@ use aura_core_types::AgentId;
 use aura_ui::events::{BootHistory, BootUpdate, ChannelCommand, MessageData, MessageRole, MovedTo};
 use aura_ui::UiCommand;
 use console::OpenConsole;
+pub use merge::interleave;
+use merge::single;
 use moved::{apply_marks, moved_row, MovedMark};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -70,6 +72,8 @@ enum Note {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sent_at_ms: Option<u64>,
     },
+    /// A command the user typed in the chat's terminal
+    Command { command: String },
 }
 
 /// Where the notes of every agent's chat are kept.
@@ -125,6 +129,21 @@ impl ChatNotes {
             .collect();
         if let Err(e) = append(&self.file(agent), &entries) {
             warn!(%agent, error = %e, "Failed to keep a chat note");
+        }
+    }
+
+    /// Keep `command`, typed in `agent`'s terminal, among its notes: the
+    /// terminal runs it beside the record, which holds no trace of it.
+    pub fn record_command(&self, agent: AgentId, command: &str) {
+        let _open = self.open.lock();
+        let entry = Entry {
+            ts_ms: now_ms(),
+            note: Note::Command {
+                command: command.to_string(),
+            },
+        };
+        if let Err(e) = append(&self.file(agent), &[entry]) {
+            warn!(%agent, error = %e, "Failed to keep a typed command");
         }
     }
 
@@ -273,6 +292,7 @@ struct Folded {
 #[derive(Debug)]
 enum FoldedKind {
     Notice(String),
+    Command(String),
     Boot {
         id: String,
         updates: Vec<BootUpdate>,
@@ -292,26 +312,16 @@ fn fold(entries: &[Entry]) -> Vec<Folded> {
     let mut consoles: HashMap<&str, usize> = HashMap::new();
     for (at, entry) in entries.iter().enumerate() {
         match &entry.note {
-            Note::Notice { text } => folded.push(Folded {
-                first_ms: entry.ts_ms,
-                last_ms: entry.ts_ms,
-                kind: FoldedKind::Notice(text.clone()),
-                entries: vec![at],
-            }),
-            Note::Moved {
-                text,
-                to,
-                sent_at_ms,
-            } => folded.push(Folded {
-                first_ms: entry.ts_ms,
-                last_ms: entry.ts_ms,
-                kind: FoldedKind::Moved {
-                    text: text.clone(),
-                    to: to.clone(),
-                    sent_at_ms: *sent_at_ms,
-                },
-                entries: vec![at],
-            }),
+            Note::Notice { .. } | Note::Moved { .. } | Note::Command { .. } => {
+                if let Some(kind) = single(&entry.note) {
+                    folded.push(Folded {
+                        first_ms: entry.ts_ms,
+                        last_ms: entry.ts_ms,
+                        kind,
+                        entries: vec![at],
+                    });
+                }
+            }
             Note::Boot { id, update } => {
                 let index = *consoles.entry(id).or_insert_with(|| {
                     folded.push(Folded {
@@ -352,73 +362,79 @@ impl Folded {
                 ..MessageData::new(MessageRole::System, text)
             },
             FoldedKind::Moved { text, to, .. } => moved_row(text, to, self.first_ms),
-            FoldedKind::Boot {
-                id,
-                mut updates,
-                mut at_ms,
-            } => {
-                let ended = matches!(updates.last(), Some(BootUpdate::End { .. }));
-                let running = open.get(&id).filter(|_| !ended);
-                let mut more = |update, ms| {
-                    updates.push(update);
-                    at_ms.push(ms);
-                };
-                match running {
-                    Some(console) => {
-                        if let Some(lines) = console.pending() {
-                            more(BootUpdate::Log(lines), self.last_ms);
-                        }
-                        for (ms, update) in console.moment() {
-                            more(update, ms);
-                        }
-                    }
-                    None if !ended => more(
-                        BootUpdate::End {
-                            ok: false,
-                            summary: INTERRUPTED.to_string(),
-                        },
-                        self.last_ms,
-                    ),
-                    None => {}
-                }
-                MessageData {
-                    timestamp_ms: at,
-                    boot: Some(BootHistory {
-                        id,
-                        updates,
-                        at_ms,
-                        elapsed_ms: running
-                            .is_none()
-                            .then(|| self.last_ms.saturating_sub(self.first_ms)),
-                    }),
-                    ..MessageData::new(MessageRole::System, "")
-                }
-            }
+            // As the record loader shows a command the user ran.
+            FoldedKind::Command(command) => MessageData {
+                timestamp_ms: at,
+                command: Some(command.clone()),
+                ..MessageData::new(MessageRole::User, command)
+            },
+            FoldedKind::Boot { id, updates, at_ms } => boot_message(
+                BootNote {
+                    id,
+                    updates,
+                    at_ms,
+                    first_ms: self.first_ms,
+                    last_ms: self.last_ms,
+                },
+                open,
+            ),
         }
     }
 }
 
-/// `history` with `notes` among it, each after the messages sent before
-/// or with it, the newest `limit` kept.
-#[must_use]
-pub fn interleave(
-    history: Vec<MessageData>,
-    notes: Vec<MessageData>,
-    limit: usize,
-) -> Vec<MessageData> {
-    let mut merged = Vec::with_capacity(history.len() + notes.len());
-    let mut notes = notes.into_iter().peekable();
-    for message in history {
-        if let Some(at) = message.timestamp_ms {
-            while let Some(note) = notes.next_if(|note| note.timestamp_ms.is_some_and(|t| t < at)) {
-                merged.push(note);
+/// A console's note: its updates, when each came, and when the first and
+/// last were written.
+struct BootNote {
+    id: String,
+    updates: Vec<BootUpdate>,
+    at_ms: Vec<u64>,
+    first_ms: u64,
+    last_ms: u64,
+}
+
+/// The chat message of a console's note; see [`Folded::into_message`].
+fn boot_message(note: BootNote, open: &HashMap<String, OpenConsole>) -> MessageData {
+    let BootNote {
+        id,
+        mut updates,
+        mut at_ms,
+        first_ms,
+        last_ms,
+    } = note;
+    let ended = matches!(updates.last(), Some(BootUpdate::End { .. }));
+    let running = open.get(&id).filter(|_| !ended);
+    let mut more = |update, ms| {
+        updates.push(update);
+        at_ms.push(ms);
+    };
+    match running {
+        Some(console) => {
+            if let Some(lines) = console.pending() {
+                more(BootUpdate::Log(lines), last_ms);
+            }
+            for (ms, update) in console.moment() {
+                more(update, ms);
             }
         }
-        merged.push(message);
+        None if !ended => more(
+            BootUpdate::End {
+                ok: false,
+                summary: INTERRUPTED.to_string(),
+            },
+            last_ms,
+        ),
+        None => {}
     }
-    merged.extend(notes);
-    let skip = merged.len().saturating_sub(limit);
-    merged.into_iter().skip(skip).collect()
+    MessageData {
+        timestamp_ms: Some(first_ms),
+        boot: Some(BootHistory {
+            id,
+            updates,
+            at_ms,
+            elapsed_ms: running.is_none().then(|| last_ms.saturating_sub(first_ms)),
+        }),
+        ..MessageData::new(MessageRole::System, "")
+    }
 }
 
 /// The notes of this process's session, once [`install`]ed.
@@ -439,6 +455,14 @@ pub(crate) fn record(agent: AgentId, command: &UiCommand) {
     }
 }
 
+/// Keep `command`, typed in `agent`'s terminal, among its notes when
+/// notes are kept.
+pub(crate) fn record_command(agent: AgentId, command: &str) {
+    if let Some(notes) = NOTES.get() {
+        notes.record_command(agent, command);
+    }
+}
+
 /// `history`, `agent`'s chat rebuilt from its record, with its notes
 /// among it when notes are kept.
 #[must_use]
@@ -450,6 +474,7 @@ pub fn with_notes(agent: AgentId, history: Vec<MessageData>) -> Vec<MessageData>
 }
 
 mod console;
+mod merge;
 mod moved;
 #[cfg(test)]
 mod tests;

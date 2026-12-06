@@ -18,6 +18,7 @@ fn record() -> RunRecord {
     let facts = RunFacts {
         base: Some("base1".to_string()),
         merge: Some("merge1".to_string()),
+        created_target: false,
         flaky: Vec::new(),
     };
     let steps = vec![StageMark {
@@ -50,6 +51,24 @@ fn a_record_round_trips_through_its_json_line() {
     assert!(line.contains(r#""outcome":"failed""#), "{line}");
     assert!(line.contains(r#""cause":"entry""#), "{line}");
     assert_eq!(serde_json::from_str::<RunRecord>(&line).unwrap(), record);
+}
+
+#[test]
+fn a_run_that_created_the_target_says_so_and_others_leave_it_out() {
+    let plain = serde_json::to_string(&record()).unwrap();
+    assert!(!plain.contains("created_target"), "{plain}");
+    let created = RunRecord {
+        created_target: true,
+        base: None,
+        ..record()
+    };
+    let line = serde_json::to_string(&created).unwrap();
+    assert!(line.contains(r#""created_target":true"#), "{line}");
+    assert!(
+        serde_json::from_str::<RunRecord>(&line)
+            .unwrap()
+            .created_target
+    );
 }
 
 #[test]

@@ -309,3 +309,20 @@ fn a_rebuilt_chat_keeps_the_marks_of_moved_messages() {
     );
     assert!(chat.iter().all(|m| m.role == MessageRole::User));
 }
+
+/// A command typed in the terminal runs beside the record, so a rebuilt
+/// chat lists it from the notes, as the record loader would.
+#[test]
+fn a_typed_command_comes_back_as_a_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = AgentId::generate();
+    let notes = ChatNotes::new(dir.path());
+    notes.record_command(agent, "cd .. && ls");
+
+    let chat = ChatNotes::new(dir.path()).chat(agent);
+
+    assert_eq!(chat.len(), 1);
+    assert_eq!(chat[0].command.as_deref(), Some("cd .. && ls"));
+    assert_eq!(chat[0].role, MessageRole::User);
+    assert!(chat[0].timestamp_ms.is_some());
+}
