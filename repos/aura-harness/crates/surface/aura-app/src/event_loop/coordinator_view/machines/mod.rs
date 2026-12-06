@@ -26,7 +26,7 @@ use crate::event_loop::HubLink;
 use async_trait::async_trait;
 use aura_core_types::{AgentId, ToolDefinition, ToolResult};
 use aura_exec_tools::{Tool, ToolContext, ToolError};
-use desk::{ReplaceAnswer, ReplaceAsk};
+use desk::{ReplaceAnswer, ReplaceAsk, Replacer};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -267,8 +267,11 @@ impl CloudReplaceTool {
         let ask = ReplaceAsk {
             member,
             member_name: member_name.clone(),
-            by: (caller, by),
-            channel_id,
+            by: Replacer::Coordinator {
+                id: caller,
+                name: by,
+                channel_id,
+            },
             reason,
             accept_loss,
             reply,

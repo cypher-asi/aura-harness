@@ -8,7 +8,7 @@ use super::*;
 use crate::cloud::hub::test_support as hooks;
 use crate::cloud::hub::PlacedAgent;
 use crate::event_loop::channels::{add_agent, create_channel};
-use crate::event_loop::coordinator_view::machines::desk::{ReplaceAnswer, ReplaceAsk};
+use crate::event_loop::coordinator_view::machines::desk::{ReplaceAnswer, ReplaceAsk, Replacer};
 use crate::event_loop::inbox::{assign, AssignArgs};
 use crate::event_loop::subagents::tests::{fixture, Fixture};
 use aura_engine_cloud::fleet::CLAIM_COMMAND;
@@ -174,6 +174,16 @@ impl World {
     /// Run a replace of the member as the loop would after its checks;
     /// what the tool is answered.
     async fn replace(&self, accept_loss: bool) -> ReplaceAnswer {
+        let coordinator = Replacer::Coordinator {
+            id: self.coordinator,
+            name: "COO2".into(),
+            channel_id: self.channel_id.clone(),
+        };
+        self.replace_by(coordinator, accept_loss).await
+    }
+
+    /// [`Self::replace`] asked by `by`.
+    async fn replace_by(&self, by: Replacer, accept_loss: bool) -> ReplaceAnswer {
         let (commands, mut shown) = tokio::sync::mpsc::channel(4096);
         tokio::spawn(async move { while shown.recv().await.is_some() {} });
         let shared = Arc::new(Shared::default());
@@ -189,8 +199,7 @@ impl World {
             ask: ReplaceAsk {
                 member: self.member,
                 member_name: "RUS200".into(),
-                by: (self.coordinator, "COO2".into()),
-                channel_id: self.channel_id.clone(),
+                by,
                 reason: "every claim ends with connection refused".into(),
                 accept_loss,
                 reply,
@@ -220,6 +229,12 @@ impl World {
             owner_name: None,
             clean: true,
         }
+    }
+
+    /// How many posts the member's channel has.
+    fn posts(&self) -> usize {
+        let channels = self.fixture.hub.channels.as_ref().unwrap();
+        channels.posts(&self.channel_id, None).unwrap().len()
     }
 
     fn head(&self) -> u64 {
@@ -321,4 +336,43 @@ async fn accepted_loss_replaces_a_machine_holding_work() {
         "what was lost is named"
     );
     assert!(world.fake.machine(MACHINE).is_none());
+}
+
+#[tokio::test]
+async fn the_users_replace_swaps_a_clean_machine_and_posts_to_no_channel() {
+    let world = world(CLEAN).await;
+    let posts = world.posts();
+    let answer = world.replace_by(Replacer::User, false).await;
+    assert!(
+        matches!(answer, ReplaceAnswer::Started { .. }),
+        "{answer:?}"
+    );
+    assert!(
+        world.fake.machine(MACHINE).is_none(),
+        "the old machine is gone"
+    );
+    assert_eq!(world.posts(), posts, "only the agent's chat hears of it");
+}
+
+#[tokio::test]
+async fn the_users_replace_refuses_unsaved_work_and_lists_it() {
+    let world = world(" M src/lib.rs\n@@aura-unpushed@@\n1a2b3c4 wip\n").await;
+    let answer = world.replace_by(Replacer::User, false).await;
+    let ReplaceAnswer::Refused { why, unsaved } = answer else {
+        panic!("started: {answer:?}");
+    };
+    assert!(world.fake.machine(MACHINE).is_some(), "the machine is kept");
+    let note = super::user_replace::refusal_note(&why, unsaved.as_ref());
+    for part in [
+        "Uncommitted files (1):",
+        "- M src/lib.rs",
+        "Unpushed commits (1):",
+        "- 1a2b3c4 wip",
+    ] {
+        assert!(note.contains(part), "{part}:\n{note}");
+    }
+    assert!(
+        !note.contains("accept_loss"),
+        "no tool talk for the user: {note}"
+    );
 }

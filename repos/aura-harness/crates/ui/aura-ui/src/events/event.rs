@@ -195,6 +195,11 @@ pub enum UiEvent {
     /// User brought the agent with this hex id back from the Archive
     RestoreAgent(String),
 
+    /// User asked the held agent with this hex id (on a plan limit, a
+    /// refused sign-in, or a failed turn or start) to try again now, as
+    /// a coordinator's `manage_members` retry does
+    RetryAgent(String),
+
     /// User confirmed taking the project with this id off the projects list
     RemoveProject(String),
 
@@ -489,12 +494,5 @@ pub enum UiEvent {
 
     /// A working agent's status line is longer than its row. Ask the title
     /// model for a shorter one for this step.
-    CondenseNow {
-        /// Agent the line is about (hex id)
-        agent_id: String,
-        /// The tool use id the line names
-        step: String,
-        /// The whole line, before the row cuts it
-        text: String,
-    },
+    CondenseNow(crate::events::CondenseRequest),
 }

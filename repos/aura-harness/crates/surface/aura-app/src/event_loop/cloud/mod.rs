@@ -94,6 +94,7 @@ mod tests;
 mod tool_view;
 mod turn_marks;
 mod update_note;
+mod user_replace;
 mod view;
 
 #[cfg(test)]

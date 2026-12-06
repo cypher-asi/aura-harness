@@ -265,23 +265,44 @@ pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
 /// held turn is asked to carry on, a held cloud start runs again. Returns
 /// whether it was held.
 pub(crate) async fn retry_now(state: &mut LoopState<'_>, agent: AgentId) -> bool {
+    retry_now_for(state, agent, Retrier::Coordinator).await
+}
+
+/// Who let a hold go early, which the prompt that carries the agent on
+/// opens with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retrier {
+    /// Its channel's coordinator, with `manage_members`
+    Coordinator,
+    /// The user, from the agent's menu
+    User,
+}
+
+impl Retrier {
+    /// The opening of the prompt that carries the agent on.
+    const fn opening(self) -> &'static str {
+        match self {
+            Self::Coordinator => "Your channel's coordinator asked you to try again now.",
+            Self::User => "The user asked you to try again now.",
+        }
+    }
+}
+
+/// [`retry_now`] at the ask of `by`.
+pub(crate) async fn retry_now_for(state: &mut LoopState<'_>, agent: AgentId, by: Retrier) -> bool {
     let Some(hold) = state.hub.recovery.release(agent) else {
         return false;
     };
-    info!(%agent, ?hold, "A coordinator retries a held member");
+    info!(%agent, ?hold, ?by, "Retrying a held agent now");
     state.hub.inbox.unpark(agent);
     match hold {
         Hold::Start { .. } | Hold::CloudBinary { .. } => {
             super::cloud::retry_start(state, agent).await;
         }
-        _ => resume(state, agent, RETRIED).await,
+        _ => resume(state, agent, by.opening()).await,
     }
     true
 }
-
-/// The opening of the prompt retrying a held agent at its coordinator's
-/// ask.
-const RETRIED: &str = "Your channel's coordinator asked you to try again now.";
 
 /// Let `agent` go at once, the user having sent it work: its inbox and
 /// row as if it had not been held.

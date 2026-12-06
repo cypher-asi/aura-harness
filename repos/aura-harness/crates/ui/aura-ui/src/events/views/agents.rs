@@ -117,6 +117,11 @@ pub struct AgentSummary {
     /// limit resets or a model call works again
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held_on_plan_limit: bool,
+    /// Whether the app holds it to try again later: on a plan limit, a
+    /// refused sign-in, or a failed turn or start. Its menu's Retry lets
+    /// the hold go now (`UiEvent::RetryAgent`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     /// The linked plan account a refused sign-in or a plan limit holds it
     /// on (`Claude Max, ann@example.com`), or `account unknown` when the
     /// error named none; set only while it is held
