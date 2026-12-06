@@ -21,7 +21,8 @@
 //! The repo holds several projects, each with its own fragments and
 //! changelog ([`Project`]), each in its own folder under `repos/`:
 //! `repos/aura-harness/changelog.d/` and `CHANGELOG.md`, and the same in
-//! `repos/aura-gateway/`, `repos/aura-db/` and `repos/zui/`. Everything
+//! `repos/aura-gateway/`, `repos/aura-db/`, `repos/zui/` and
+//! `repos/z-billing/`. Everything
 //! below works on one project's pair;
 //! callers run it once per project.
 //!
