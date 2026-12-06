@@ -2,46 +2,11 @@
 
 use crate::error::ApiError;
 use crate::state::AppState;
-use z_billing_core::{CreditTransaction, Plan};
+use z_billing_core::{CreditTransaction, Plan, UserId};
 
-// Lago webhook handlers
-
-pub(super) async fn handle_lago_subscription_started(
-    state: &AppState,
-    data: &serde_json::Value,
-) -> Result<(), ApiError> {
-    let subscription = data.get("subscription");
-
-    let external_customer_id = subscription
-        .and_then(|s| s.get("external_customer_id"))
-        .and_then(|v| v.as_str());
-
-    let plan_code = subscription
-        .and_then(|s| s.get("plan_code"))
-        .and_then(|v| v.as_str());
-
-    let lago_subscription_id = subscription
-        .and_then(|s| s.get("lago_id"))
-        .and_then(|v| v.as_str());
-
-    tracing::info!(
-        external_customer_id = ?external_customer_id,
-        plan_code = ?plan_code,
-        lago_subscription_id = ?lago_subscription_id,
-        "Lago subscription started"
-    );
-
-    // Parse user_id from external_customer_id
-    let user_id_str = external_customer_id.ok_or_else(|| {
-        ApiError::BadRequest("Missing external_customer_id in subscription".into())
-    })?;
-
-    let user_id = user_id_str
-        .parse()
-        .map_err(|_| ApiError::BadRequest(format!("Invalid user_id: {user_id_str}")))?;
-
-    // Determine plan from plan_code
-    let plan = match plan_code {
+/// The plan a Lago plan code names; unknown codes are Mortal.
+fn plan_from_lago_code(plan_code: Option<&str>) -> Plan {
+    match plan_code {
         // `standard` is the legacy name of Pro.
         Some("pro" | "plan_pro" | "standard" | "plan_standard") => Plan::Pro,
         Some("crusader" | "plan_crusader") => Plan::Crusader,
@@ -51,63 +16,43 @@ pub(super) async fn handle_lago_subscription_started(
             Plan::Mortal
         }
         None => Plan::Mortal,
+    }
+}
+
+/// Grant the plan's monthly credits when a Lago subscription starts. The
+/// webhook claim makes a redelivery a no-op.
+pub(super) async fn handle_lago_subscription_started(
+    state: &AppState,
+    data: &serde_json::Value,
+) -> Result<(), ApiError> {
+    let subscription = data.get("subscription");
+    let field = |name: &str| {
+        subscription
+            .and_then(|s| s.get(name))
+            .and_then(serde_json::Value::as_str)
     };
+    let plan_code = field("plan_code");
+    tracing::info!(external_customer_id = ?field("external_customer_id"), plan_code = ?plan_code, lago_subscription_id = ?field("lago_id"), "Lago subscription started");
 
-    // Get monthly credits for this plan
+    let user_id_str = field("external_customer_id").ok_or_else(|| {
+        ApiError::BadRequest("Missing external_customer_id in subscription".into())
+    })?;
+    let user_id: UserId = user_id_str
+        .parse()
+        .map_err(|_| ApiError::BadRequest(format!("Invalid user_id: {user_id_str}")))?;
+    let plan = plan_from_lago_code(plan_code);
     let monthly_credits = plan.monthly_credits();
-
-    if monthly_credits == 0 {
-        tracing::debug!(
-            user_id = %user_id_str,
-            plan_code = ?plan_code,
-            "Plan has no monthly credits to grant"
-        );
+    if monthly_credits <= 0 {
+        tracing::debug!(user_id = %user_id, plan_code = ?plan_code, "Plan has no monthly credits to grant");
         return Ok(());
     }
 
-    // Get or create account
-    let account = if let Some(acc) = state.store.get_account(&user_id)? {
-        acc
-    } else {
-        tracing::warn!(
-            user_id = %user_id_str,
-            "Account not found for Lago subscription, creating new account"
-        );
-        let new_account = z_billing_core::Account::new(user_id);
-        state.store.put_account(&new_account)?;
-        new_account
-    };
-
-    // Create transaction for subscription credits
-    let new_balance = account.balance_cents + monthly_credits;
+    state.store.get_or_create_account(&user_id).await?;
     let plan_name = format!("{plan:?}");
-    let tx =
-        CreditTransaction::subscription_grant(user_id, monthly_credits, new_balance, &plan_name);
-
-    // Add credits
-    let balance = state.store.add_credits(&user_id, monthly_credits, &tx)?;
-
-    // Broadcast balance update to WebSocket clients
-    #[allow(clippy::cast_precision_loss)]
-    let _ = state.balance_tx.send(
-        serde_json::json!({
-            "type": "balance.updated",
-            "userId": user_id_str,
-            "balanceCents": balance,
-            "balanceFormatted": format!("${:.2}", balance as f64 / 100.0),
-        })
-        .to_string(),
-    );
-
-    tracing::info!(
-        user_id = %user_id_str,
-        plan = ?plan,
-        credits_granted = %monthly_credits,
-        new_balance = %balance,
-        transaction_id = %tx.id,
-        "Monthly subscription credits granted"
-    );
-
+    let tx = CreditTransaction::subscription_grant(user_id, monthly_credits, 0, &plan_name);
+    let balance = state.store.add_credits(&tx).await?;
+    state.broadcast_balance(&user_id, balance);
+    tracing::info!(user_id = %user_id, plan = ?plan, credits_granted = %monthly_credits, new_balance = %balance, transaction_id = %tx.id, "Monthly subscription credits granted");
     Ok(())
 }
 
@@ -129,10 +74,7 @@ pub(super) async fn handle_lago_subscription_started(
 /// If credit revocation is needed, implement logic to:
 /// - Calculate and revoke only the pro-rated unused subscription credits
 /// - Preserve any purchased credits
-pub(super) async fn handle_lago_subscription_terminated(
-    _state: &AppState,
-    data: &serde_json::Value,
-) -> Result<(), ApiError> {
+pub(super) fn handle_lago_subscription_terminated(data: &serde_json::Value) {
     let external_customer_id = data
         .get("subscription")
         .and_then(|s| s.get("external_customer_id"))
@@ -144,14 +86,9 @@ pub(super) async fn handle_lago_subscription_terminated(
         external_customer_id = ?external_customer_id,
         "Lago subscription terminated (credits retained)"
     );
-
-    Ok(())
 }
 
-pub(super) async fn handle_lago_invoice_created(
-    _state: &AppState,
-    data: &serde_json::Value,
-) -> Result<(), ApiError> {
+pub(super) fn handle_lago_invoice_created(data: &serde_json::Value) {
     let invoice_id = data
         .get("invoice")
         .and_then(|i| i.get("lago_id"))
@@ -161,14 +98,9 @@ pub(super) async fn handle_lago_invoice_created(
         invoice_id = ?invoice_id,
         "Lago invoice created"
     );
-
-    Ok(())
 }
 
-pub(super) async fn handle_lago_usage_threshold(
-    _state: &AppState,
-    data: &serde_json::Value,
-) -> Result<(), ApiError> {
+pub(super) fn handle_lago_usage_threshold(data: &serde_json::Value) {
     let subscription_id = data
         .get("subscription")
         .and_then(|s| s.get("lago_id"))
@@ -178,6 +110,4 @@ pub(super) async fn handle_lago_usage_threshold(
         subscription_id = ?subscription_id,
         "Lago usage threshold reached"
     );
-
-    Ok(())
 }

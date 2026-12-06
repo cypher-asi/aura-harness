@@ -31,15 +31,32 @@ The server starts on `http://0.0.0.0:8080` by default.
 ### In the monorepo
 
 This is `repos/z-billing` in the Aura monorepo, a Cargo workspace of
-its own: run `cargo` from this folder. Its checks run with every feature
-on, as the merge queue and CI run them (the HTTP tests sign in through
-the `test-auth` feature):
+its own: run `cargo` from this folder. Plain commands check everything;
+there are no features to turn on:
 
 ```
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test
 ```
+
+The tests run the real router on an in-memory store (`MemoryStore`) and
+sign users in with real HS256 tokens. The Postgres store has its own
+tests, which run against a real database when one is named:
+
+```
+docker compose -f dev-postgres/compose.yaml up -d
+Z_BILLING_TEST_DATABASE_URL=postgres://zbilling:zbilling@127.0.0.1:5433/zbilling \
+    cargo test -p z-billing-store --test it
+```
+
+They read `Z_BILLING_TEST_DATABASE_URL`, else `AURA_DB_TEST_URL` (the
+merge queue's throwaway Postgres), and never `DATABASE_URL`. Each test
+migrates a schema of its own and drops it. Without a URL they print
+`skipped` and pass.
+
+The tests that need Stripe keys (`stripe::`) or a running service
+(`live_api::`) are `#[ignore]`d; the Lago ones skip without a Lago.
 
 Changelog entries go in `changelog.d/` (see its README), never in
 `CHANGELOG.md`.
@@ -54,7 +71,7 @@ curl http://localhost:8080/health
 
 | Variable | Required | Description |
 |---|---|---|
-| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `DATABASE_URL` | Yes | PostgreSQL connection string; the service runs its migrations at start |
 | `LISTEN_ADDR` | No | Bind address (default: `0.0.0.0:8080`, Render uses `0.0.0.0:10000`) |
 | `AUTH_BASE_URL` | No | Auth0/ZID domain for JWKS (default: `https://zid.zero.tech`) |
 | `AUTH_AUDIENCE` | No | JWT audience (default: `z-billing`) |
@@ -71,6 +88,12 @@ curl http://localhost:8080/health
 | `REQUEST_TIMEOUT_SECONDS` | No | Request timeout (default: 30) |
 | `MIXPANEL_PROJECT_TOKEN` | No | Mixpanel project token for server-side billing analytics |
 | `ANTHROPIC_ADMIN_API_KEY` | No | Anthropic Admin API key; when set with Mixpanel, syncs authoritative daily provider cost |
+| `LAGO_WEBHOOK_SECRET` | No | Lago webhook signing secret |
+| `STRIPE_PRICE_PRO`, `_PRO_LEGACY`, `_CRUSADER`, `_SAGE` | No | Stripe price IDs of the plans |
+| `SIGNUP_GRANT_CREDITS`, `REFERRAL_GRANT_CREDITS`, `DAILY_GRANT_<PLAN>` | No | Grant amounts (defaults 5000, 5000, and 50/100/200/400) |
+| `ZOS_API_URL`, `ZOS_API_INTERNAL_TOKEN` | No | zOS pro-status sync |
+
+`.env.example` lists them all.
 
 ---
 
@@ -97,7 +120,7 @@ provider-cost and margin metric definitions.
 | Crate | Description |
 |---|---|
 | **z-billing-core** | Domain types (accounts, credits, pricing, usage events) |
-| **z-billing-store** | Storage layer with PostgreSQL backend (`Store` trait) |
+| **z-billing-store** | The `Store` trait, its PostgreSQL backend and migrations, and `MemoryStore` for tests |
 | **z-billing-service** | Axum HTTP API server with auth, handlers, Stripe/Lago |
 | **z-billing-client** | HTTP client library for service-to-service calls |
 | **z-billing-lago** | Lago deployment management via Docker Compose |
@@ -106,13 +129,19 @@ provider-cost and margin metric definitions.
 
 ## Storage
 
-PostgreSQL database with three tables:
+PostgreSQL, with sqlx migrations in `crates/z-billing-store/migrations`:
 
-- **accounts** — User billing accounts (balance, subscription, Stripe/Lago IDs)
-- **credit_transactions** — Immutable ledger of all balance changes (ULID-ordered)
-- **usage_events** — Usage events for idempotency checking
+- **accounts**: user billing accounts (balance, subscription, Stripe and
+  Lago IDs, grant timestamps)
+- **credit_transactions**: the ledger of every balance change (ULID IDs)
+- **usage_events**: processed usage events, for idempotency
+- **processed_webhooks**: webhook claims, for idempotency
 
-Atomic operations: credit deduction uses `SELECT ... FOR UPDATE` row locking within a PostgreSQL transaction to prevent overdraft.
+A balance changes only in one database transaction that locks the account
+row (`SELECT ... FOR UPDATE`), checks the grant's guard or the balance,
+writes the new balance and its ledger row, and commits both or neither.
+Saving an account never touches its balance. Pools wait at most 10 s for
+a connection, and each statement times out after 30 s.
 
 ---
 

@@ -49,6 +49,11 @@ fn calculate_llm_cost_xai_grok_models() {
         config.calculate_llm_cost("xai", "xai/grok-4.5", 1_000_000, 500_000),
         grok_4_5_cost
     );
+}
+
+#[test]
+fn calculate_llm_cost_xai_grok_4_3_and_build() {
+    let config = PricingConfig::default();
 
     // Grok 4.3: $1.25/M input, $2.50/M output.
     let grok_4_3_cost = config.calculate_llm_cost("xai", "aura-grok-4-3", 1_000_000, 500_000);

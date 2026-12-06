@@ -1,432 +1,175 @@
 //! PostgreSQL storage backend for z-billing.
 //!
-//! Implements the `Store` trait using sqlx with PostgreSQL.
+//! Every operation is a native async sqlx query; nothing blocks the
+//! runtime. Pools made by [`PgStore::connect`] wait at most
+//! [`ACQUIRE_TIMEOUT`] for a connection, and each statement is cut off by
+//! the server after [`STATEMENT_TIMEOUT`] (lock waits included).
+//!
+//! The balance-moving writes (`credit`, `process_usage`) each run in one
+//! database transaction that locks the account row with `FOR UPDATE`
+//! before it reads anything it decides on (see `ledger.rs`).
 
+use std::time::Duration;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
-
 use z_billing_core::{Account, CreditTransaction, TransactionId, UsageEvent, UserId};
 
 use crate::error::{Result, StoreError};
+use crate::guard::CreditRequest;
 use crate::Store;
 
+mod accounts;
 mod ledger;
+mod queries;
 mod rows;
+mod webhooks;
 
-use rows::{AccountRow, TransactionRow, UsageEventRow};
+/// Longest a query waits for a pooled connection.
+pub const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The server-side `statement_timeout` set on every pooled connection.
+pub const STATEMENT_TIMEOUT: &str = "30s";
+
+/// Connections in a pool made by [`PgStore::connect`].
+const MAX_CONNECTIONS: u32 = 20;
 
 /// PostgreSQL-backed store for z-billing.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct PgStore {
     pool: PgPool,
 }
 
 impl PgStore {
-    /// Create a new PostgreSQL store with the given connection pool.
+    /// Wrap an existing pool. The pool's own timeouts apply.
     #[must_use]
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 
-    /// Get a reference to the connection pool.
+    /// Connect to the database at `url` with the store's timeouts.
+    ///
+    /// # Errors
+    ///
+    /// When the URL doesn't parse or the database can't be reached.
+    pub async fn connect(url: &str) -> Result<Self> {
+        let options: PgConnectOptions = url.parse().map_err(StoreError::db("connect"))?;
+        Self::connect_with(options).await
+    }
+
+    /// Connect with `options` (a test's `search_path`, say) plus the
+    /// store's timeouts.
+    ///
+    /// # Errors
+    ///
+    /// When the database can't be reached.
+    pub async fn connect_with(options: PgConnectOptions) -> Result<Self> {
+        let options = options.options([("statement_timeout", STATEMENT_TIMEOUT)]);
+        let pool = PgPoolOptions::new()
+            .max_connections(MAX_CONNECTIONS)
+            .acquire_timeout(ACQUIRE_TIMEOUT)
+            .connect_with(options)
+            .await
+            .map_err(StoreError::db("connect"))?;
+        Ok(Self { pool })
+    }
+
+    /// Run the schema migrations (`migrations/`) that haven't run yet.
+    ///
+    /// # Errors
+    ///
+    /// When a migration fails or the applied ones don't match the files.
+    pub async fn migrate(&self) -> Result<()> {
+        sqlx::migrate!("./migrations").run(&self.pool).await?;
+        Ok(())
+    }
+
+    /// The connection pool.
     #[must_use]
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }
 }
 
+#[async_trait]
 impl Store for PgStore {
-    fn put_account(&self, account: &Account) -> Result<()> {
-        let pool = self.pool.clone();
-        let account = account.clone();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                sqlx::query(
-                    r"
-                    INSERT INTO accounts (user_id, balance_cents, lifetime_purchased_cents,
-                        lifetime_granted_cents, lifetime_used_cents, subscription, auto_refill,
-                        lago_customer_id, stripe_customer_id, is_zero_pro, referred_by,
-                        signup_grant_at, last_daily_grant_at, last_monthly_grant_at,
-                        created_at, updated_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-                    ON CONFLICT (user_id) DO UPDATE SET
-                        balance_cents = $2,
-                        lifetime_purchased_cents = $3,
-                        lifetime_granted_cents = $4,
-                        lifetime_used_cents = $5,
-                        subscription = $6,
-                        auto_refill = $7,
-                        lago_customer_id = $8,
-                        stripe_customer_id = $9,
-                        is_zero_pro = $10,
-                        referred_by = $11,
-                        signup_grant_at = $12,
-                        last_daily_grant_at = $13,
-                        last_monthly_grant_at = $14,
-                        updated_at = $16
-                    ",
-                )
-                .bind(account.user_id.as_uuid())
-                .bind(account.balance_cents)
-                .bind(account.lifetime_purchased_cents)
-                .bind(account.lifetime_granted_cents)
-                .bind(account.lifetime_used_cents)
-                .bind(serde_json::to_value(&account.subscription).unwrap_or_default())
-                .bind(serde_json::to_value(&account.auto_refill).unwrap_or_default())
-                .bind(&account.lago_customer_id)
-                .bind(&account.stripe_customer_id)
-                .bind(account.is_zero_pro)
-                .bind(&account.referred_by)
-                .bind(account.signup_grant_at)
-                .bind(account.last_daily_grant_at)
-                .bind(account.last_monthly_grant_at)
-                .bind(account.created_at)
-                .bind(account.updated_at)
-                .execute(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(())
-            })
-        })
+    async fn create_account(&self, account: &Account) -> Result<bool> {
+        accounts::create(&self.pool, account).await
     }
 
-    fn get_account(&self, user_id: &UserId) -> Result<Option<Account>> {
-        let pool = self.pool.clone();
-        let user_id = *user_id;
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let row =
-                    sqlx::query_as::<_, AccountRow>("SELECT * FROM accounts WHERE user_id = $1")
-                        .bind(user_id.as_uuid())
-                        .fetch_optional(&pool)
-                        .await
-                        .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(row.map(AccountRow::into_account))
-            })
-        })
+    async fn put_account(&self, account: &Account) -> Result<()> {
+        accounts::put(&self.pool, account).await
     }
 
-    fn find_account_by_stripe_customer(&self, customer_id: &str) -> Result<Option<Account>> {
-        let pool = self.pool.clone();
-        let customer_id = customer_id.to_string();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let row = sqlx::query_as::<_, AccountRow>(
-                    "SELECT * FROM accounts WHERE stripe_customer_id = $1",
-                )
-                .bind(&customer_id)
-                .fetch_optional(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(row.map(AccountRow::into_account))
-            })
-        })
+    async fn get_account(&self, user_id: &UserId) -> Result<Option<Account>> {
+        accounts::get(&self.pool, user_id).await
     }
 
-    fn delete_account(&self, user_id: &UserId) -> Result<()> {
-        let pool = self.pool.clone();
-        let user_id = *user_id;
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let result = sqlx::query("DELETE FROM accounts WHERE user_id = $1")
-                    .bind(user_id.as_uuid())
-                    .execute(&pool)
-                    .await
-                    .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                if result.rows_affected() == 0 {
-                    return Err(StoreError::NotFound {
-                        entity: "account",
-                        id: user_id.to_string(),
-                    });
-                }
-                Ok(())
-            })
-        })
+    async fn find_account_by_stripe_customer(&self, customer_id: &str) -> Result<Option<Account>> {
+        accounts::find_by_stripe_customer(&self.pool, customer_id).await
     }
 
-    #[allow(deprecated)]
-    fn update_balance(&self, user_id: &UserId, delta_cents: i64) -> Result<i64> {
-        let pool = self.pool.clone();
-        let user_id = *user_id;
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let row = sqlx::query_scalar::<_, i64>(
-                    r"
-                    UPDATE accounts
-                    SET balance_cents = balance_cents + $2, updated_at = NOW()
-                    WHERE user_id = $1
-                    RETURNING balance_cents
-                    ",
-                )
-                .bind(user_id.as_uuid())
-                .bind(delta_cents)
-                .fetch_optional(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                row.ok_or(StoreError::NotFound {
-                    entity: "account",
-                    id: user_id.to_string(),
-                })
-            })
-        })
+    async fn delete_account(&self, user_id: &UserId) -> Result<()> {
+        accounts::delete(&self.pool, user_id).await
     }
 
-    fn put_transaction(&self, transaction: &CreditTransaction) -> Result<()> {
-        let pool = self.pool.clone();
-        let tx = transaction.clone();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                sqlx::query(
-                    r"
-                    INSERT INTO credit_transactions (id, user_id, amount_cents, transaction_type,
-                        balance_after_cents, description, metadata, created_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                    ",
-                )
-                .bind(tx.id.to_string())
-                .bind(tx.user_id.as_uuid())
-                .bind(tx.amount_cents)
-                .bind(
-                    serde_json::to_string(&tx.transaction_type)
-                        .unwrap_or_default()
-                        .trim_matches('"'),
-                )
-                .bind(tx.balance_after_cents)
-                .bind(&tx.description)
-                .bind(&tx.metadata)
-                .bind(tx.created_at)
-                .execute(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(())
-            })
-        })
+    async fn get_transaction(&self, id: &TransactionId) -> Result<Option<CreditTransaction>> {
+        queries::get_transaction(&self.pool, id).await
     }
 
-    fn get_transaction(&self, transaction_id: &TransactionId) -> Result<Option<CreditTransaction>> {
-        let pool = self.pool.clone();
-        let tx_id = transaction_id.to_string();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let row = sqlx::query_as::<_, TransactionRow>(
-                    "SELECT * FROM credit_transactions WHERE id = $1",
-                )
-                .bind(&tx_id)
-                .fetch_optional(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(row.map(TransactionRow::into_transaction))
-            })
-        })
-    }
-
-    fn list_transactions_by_user(
+    async fn list_transactions_by_user(
         &self,
         user_id: &UserId,
         limit: usize,
         offset: usize,
     ) -> Result<Vec<CreditTransaction>> {
-        let pool = self.pool.clone();
-        let user_id = *user_id;
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let rows = sqlx::query_as::<_, TransactionRow>(
-                    r"
-                    SELECT * FROM credit_transactions
-                    WHERE user_id = $1
-                    ORDER BY created_at DESC
-                    LIMIT $2 OFFSET $3
-                    ",
-                )
-                .bind(user_id.as_uuid())
-                .bind(i64::try_from(limit).unwrap_or(i64::MAX))
-                .bind(i64::try_from(offset).unwrap_or(i64::MAX))
-                .fetch_all(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(rows
-                    .into_iter()
-                    .map(TransactionRow::into_transaction)
-                    .collect())
-            })
-        })
+        queries::list_transactions(&self.pool, user_id, limit, offset).await
     }
 
-    fn sum_monthly_allowance_since(
+    async fn sum_monthly_allowance_since(
         &self,
         user_id: &UserId,
-        since: chrono::DateTime<chrono::Utc>,
+        since: DateTime<Utc>,
     ) -> Result<i64> {
-        let pool = self.pool.clone();
-        let user_id = *user_id;
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let total: i64 = sqlx::query_scalar(
-                    r"
-                    SELECT COALESCE(SUM(amount_cents), 0)::BIGINT
-                    FROM credit_transactions
-                    WHERE user_id = $1
-                      AND transaction_type = 'monthly_allowance'
-                      AND created_at >= $2
-                    ",
-                )
-                .bind(user_id.as_uuid())
-                .bind(since)
-                .fetch_one(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(total)
-            })
-        })
+        queries::sum_monthly_allowance_since(&self.pool, user_id, since).await
     }
 
-    fn has_referral_bonus(&self, user_id: &UserId) -> Result<bool> {
-        let pool = self.pool.clone();
-        let user_id = *user_id;
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let exists: bool = sqlx::query_scalar(
-                    r"
-                    SELECT EXISTS(
-                        SELECT 1 FROM credit_transactions
-                        WHERE user_id = $1
-                          AND transaction_type = 'referral_bonus'
-                    )
-                    ",
-                )
-                .bind(user_id.as_uuid())
-                .fetch_one(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(exists)
-            })
-        })
+    async fn has_referral_bonus(&self, user_id: &UserId) -> Result<bool> {
+        queries::has_referral_bonus(&self.pool, user_id).await
     }
 
-    fn has_usage_event(&self, event_id: &str) -> Result<bool> {
-        let pool = self.pool.clone();
-        let event_id = event_id.to_string();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let exists = sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM usage_events WHERE event_id = $1)",
-                )
-                .bind(&event_id)
-                .fetch_one(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(exists)
-            })
-        })
+    async fn get_usage_event(&self, event_id: &str) -> Result<Option<UsageEvent>> {
+        queries::get_usage_event(&self.pool, event_id).await
     }
 
-    fn put_usage_event(&self, event: &UsageEvent) -> Result<()> {
-        let pool = self.pool.clone();
-        let event = event.clone();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                sqlx::query(
-                    r"
-                    INSERT INTO usage_events (event_id, user_id, agent_id, source, metric,
-                        quantity, cost_cents, event_timestamp, metadata)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                    ON CONFLICT (event_id) DO NOTHING
-                    ",
-                )
-                .bind(&event.event_id)
-                .bind(event.user_id.as_uuid())
-                .bind(event.agent_id.map(|a| *a.as_uuid()))
-                .bind(serde_json::to_value(&event.source).unwrap_or_default())
-                .bind(serde_json::to_value(&event.metric).unwrap_or_default())
-                .bind(event.quantity)
-                .bind(event.cost_cents)
-                .bind(event.timestamp)
-                .bind(&event.metadata)
-                .execute(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(())
-            })
-        })
-    }
-
-    fn get_usage_event(&self, event_id: &str) -> Result<Option<UsageEvent>> {
-        let pool = self.pool.clone();
-        let event_id = event_id.to_string();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let row = sqlx::query_as::<_, UsageEventRow>(
-                    "SELECT * FROM usage_events WHERE event_id = $1",
-                )
-                .bind(&event_id)
-                .fetch_optional(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(row.map(UsageEventRow::into_usage_event))
-            })
-        })
-    }
-
-    fn has_webhook_event(&self, event_id: &str) -> Result<bool> {
-        let pool = self.pool.clone();
-        let event_id = event_id.to_string();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                let exists = sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM processed_webhooks WHERE event_id = $1)",
-                )
-                .bind(&event_id)
-                .fetch_one(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(exists)
-            })
-        })
-    }
-
-    fn record_webhook_event(&self, event_id: &str, source: &str) -> Result<()> {
-        let pool = self.pool.clone();
-        let event_id = event_id.to_string();
-        let source = source.to_string();
-        tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async {
-                sqlx::query(
-                    "INSERT INTO processed_webhooks (event_id, source) VALUES ($1, $2) ON CONFLICT (event_id) DO NOTHING",
-                )
-                .bind(&event_id)
-                .bind(&source)
-                .execute(&pool)
-                .await
-                .map_err(|e| StoreError::Database(e.to_string()))?;
-
-                Ok(())
-            })
-        })
-    }
-
-    fn process_usage(&self, event: &UsageEvent, transaction: &CreditTransaction) -> Result<i64> {
-        self.process_usage_atomically(event, transaction)
-    }
-
-    fn add_credits(
+    async fn process_usage(
         &self,
-        user_id: &UserId,
-        amount_cents: i64,
+        event: &UsageEvent,
         transaction: &CreditTransaction,
     ) -> Result<i64> {
-        self.add_credits_atomically(user_id, amount_cents, transaction)
+        ledger::process_usage(&self.pool, event, transaction).await
+    }
+
+    async fn credit(&self, request: &CreditRequest) -> Result<Option<i64>> {
+        ledger::credit(&self.pool, request).await
+    }
+
+    async fn claim_webhook_event(
+        &self,
+        event_id: &str,
+        source: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        webhooks::claim(&self.pool, event_id, source, now).await
+    }
+
+    async fn complete_webhook_event(&self, event_id: &str) -> Result<()> {
+        webhooks::complete(&self.pool, event_id).await
+    }
+
+    async fn release_webhook_event(&self, event_id: &str) -> Result<()> {
+        webhooks::release(&self.pool, event_id).await
     }
 }

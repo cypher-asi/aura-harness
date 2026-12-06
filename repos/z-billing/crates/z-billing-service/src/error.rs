@@ -123,18 +123,20 @@ impl IntoResponse for ApiError {
 
 impl From<z_billing_store::StoreError> for ApiError {
     fn from(err: z_billing_store::StoreError) -> Self {
+        use z_billing_store::StoreError;
         match err {
-            z_billing_store::StoreError::NotFound { entity, id } => {
+            StoreError::NotFound { entity, id } => {
                 Self::NotFound(format!("{entity} not found: {id}"))
             }
-            z_billing_store::StoreError::InsufficientCredits { balance, required } => {
+            StoreError::InsufficientCredits { balance, required } => {
                 Self::InsufficientCredits { balance, required }
             }
-            z_billing_store::StoreError::DuplicateEvent { event_id } => {
-                Self::DuplicateEvent(event_id)
+            StoreError::DuplicateEvent { event_id } => Self::DuplicateEvent(event_id),
+            StoreError::InvalidAmount { .. } => Self::BadRequest(err.to_string()),
+            StoreError::HasHistory { .. } => Self::Conflict(err.to_string()),
+            StoreError::Database { .. } | StoreError::Migrate(_) | StoreError::Serialization(_) => {
+                Self::Internal(err.to_string())
             }
-            z_billing_store::StoreError::Database(msg)
-            | z_billing_store::StoreError::Serialization(msg) => Self::Internal(msg),
         }
     }
 }

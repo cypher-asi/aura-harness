@@ -1,145 +1,72 @@
 //! The anthropic rate cards.
 
-use std::collections::HashMap;
+use super::{group, rate, RateGroup};
+use crate::pricing::{LlmPricing, SONNET_5_PRICING};
 
-use crate::pricing::{sonnet_5_pricing_on, LlmPricing, ModelKey};
+const SONNET: LlmPricing = rate(300, 1500); // $3 in, $15 out per 1M
+const OPUS: LlmPricing = rate(500, 2500); // $5 / $25
+const OPUS_5_5: LlmPricing = rate(400, 2000); // $4 / $20
+const FABLE: LlmPricing = rate(1000, 5000); // $10 / $50
+const HAIKU: LlmPricing = rate(100, 500); // $1 / $5
 
-/// Anthropic Claude models, current and legacy IDs.
-#[allow(
-    clippy::too_many_lines,
-    reason = "a rate table: one insert per model ID"
-)]
-pub(super) fn insert_anthropic(llm_pricing: &mut HashMap<ModelKey, LlmPricing>) {
-    // Anthropic models — current (Claude 4.x) at vendor/base rates
-    let sonnet_pricing = LlmPricing {
-        input_credits_per_million: 300,   // $3.00 per 1M input tokens
-        output_credits_per_million: 1500, // $15.00 per 1M output tokens
-    };
-    let sonnet_5_pricing = sonnet_5_pricing_on(chrono::Utc::now().date_naive());
-    let opus_pricing = LlmPricing {
-        input_credits_per_million: 500,   // $5.00 per 1M
-        output_credits_per_million: 2500, // $25.00 per 1M
-    };
-    let opus_5_5_pricing = LlmPricing {
-        input_credits_per_million: 400,   // $4.00 per 1M
-        output_credits_per_million: 2000, // $20.00 per 1M
-    };
-    let fable_pricing = LlmPricing {
-        input_credits_per_million: 1000,  // $10.00 per 1M
-        output_credits_per_million: 5000, // $50.00 per 1M
-    };
-    let haiku_pricing = LlmPricing {
-        input_credits_per_million: 100,  // $1.00 per 1M
-        output_credits_per_million: 500, // $5.00 per 1M
-    };
-
-    // Current model IDs
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-sonnet-4-6"),
-        sonnet_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-sonnet-5"),
-        sonnet_5_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-sonnet-5"),
-        sonnet_5_pricing,
-    );
-    for model in [
-        "claude-fable-5-1",
-        "aura-claude-fable-5-1",
-        "claude-mythos-5-1",
-        "aura-claude-mythos-5-1",
-    ] {
-        llm_pricing.insert(ModelKey::new("anthropic", model), fable_pricing.clone());
-    }
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-fable-5"),
-        fable_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-fable-5"),
-        fable_pricing,
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-opus-5-5"),
-        opus_5_5_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-opus-5-5"),
-        opus_5_5_pricing,
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-opus-5"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-opus-4-6"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-opus-4-7"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-opus-4-8"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-haiku-4-5-20251001"),
-        haiku_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-haiku-4-5"),
-        haiku_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-opus-4-7"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-opus-4-8"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-opus-5"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-opus-4-6"),
-        opus_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-sonnet-4-6"),
-        sonnet_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "aura-claude-haiku-4-5"),
-        haiku_pricing.clone(),
-    );
-
-    // Legacy model IDs (backward compatibility)
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-3-5-sonnet"),
-        sonnet_pricing.clone(),
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-3-5-sonnet-20241022"),
-        sonnet_pricing,
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-3-haiku"),
-        LlmPricing {
-            input_credits_per_million: 25,
-            output_credits_per_million: 125,
-        },
-    );
-    llm_pricing.insert(
-        ModelKey::new("anthropic", "claude-3-opus"),
-        LlmPricing {
-            input_credits_per_million: 1500,
-            output_credits_per_million: 7500,
-        },
-    );
-}
+/// Anthropic Claude models at vendor/base rates, current and legacy IDs.
+pub(super) const RATES: &[RateGroup] = &[
+    group(
+        "anthropic",
+        SONNET,
+        &[
+            "claude-sonnet-4-6",
+            "aura-claude-sonnet-4-6",
+            // Legacy model IDs (backward compatibility)
+            "claude-3-5-sonnet",
+            "claude-3-5-sonnet-20241022",
+        ],
+    ),
+    group(
+        "anthropic",
+        SONNET_5_PRICING,
+        &["claude-sonnet-5", "aura-claude-sonnet-5"],
+    ),
+    group(
+        "anthropic",
+        FABLE,
+        &[
+            "claude-fable-5-1",
+            "aura-claude-fable-5-1",
+            "claude-mythos-5-1",
+            "aura-claude-mythos-5-1",
+            "claude-fable-5",
+            "aura-claude-fable-5",
+        ],
+    ),
+    group(
+        "anthropic",
+        OPUS_5_5,
+        &["claude-opus-5-5", "aura-claude-opus-5-5"],
+    ),
+    group(
+        "anthropic",
+        OPUS,
+        &[
+            "claude-opus-5",
+            "claude-opus-4-6",
+            "claude-opus-4-7",
+            "claude-opus-4-8",
+            "aura-claude-opus-4-7",
+            "aura-claude-opus-4-8",
+            "aura-claude-opus-5",
+            "aura-claude-opus-4-6",
+        ],
+    ),
+    group(
+        "anthropic",
+        HAIKU,
+        &[
+            "claude-haiku-4-5-20251001",
+            "claude-haiku-4-5",
+            "aura-claude-haiku-4-5",
+        ],
+    ),
+    group("anthropic", rate(25, 125), &["claude-3-haiku"]),
+    group("anthropic", rate(1500, 7500), &["claude-3-opus"]),
+];
