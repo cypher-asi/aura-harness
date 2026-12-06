@@ -86,6 +86,7 @@ pub use views::programmed::{
     ProgrammedInstance, SYSTEM_ID_PREFIX,
 };
 pub use views::records::{MemoryLog, PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
+pub use views::release_feed::{ReleaseFeedRequest, ReleaseFeedUpdate};
 pub use views::target_branch::{TargetBranchSource, TargetBranchView};
 pub use views::trace::{TraceNode, TraceNodeStatus};
 pub use views::usage::{CallStats, CallUsage, SessionTotals, SourceUsage};

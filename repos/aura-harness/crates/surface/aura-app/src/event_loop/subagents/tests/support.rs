@@ -112,6 +112,9 @@ fn hub_parts(
         traces,
         channels: Some(aura_store_db::ChannelStore::for_store(store)),
         workflows: Some(aura_store_db::workflows::WorkflowStore::for_store(store)),
+        release_feed: Some(aura_store_db::release_feed::ReleaseFeedStore::for_store(
+            store,
+        )),
     }
 }
 
