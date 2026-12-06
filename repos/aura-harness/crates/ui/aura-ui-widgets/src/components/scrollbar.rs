@@ -138,7 +138,13 @@ mod tests {
                 thumb: Color::White,
             },
         ] {
-            for list in [(20, 9, 0), (20, 9, 5), (20, 9, 11), (100, 9, 47), (10, 9, 1)] {
+            for list in [
+                (20, 9, 0),
+                (20, 9, 5),
+                (20, 9, 11),
+                (100, 9, 47),
+                (10, 9, 1),
+            ] {
                 let mut want = Buffer::empty(Rect::new(0, 0, 4, 11));
                 let mut got = want.clone();
                 widget(&mut want, column, list, look);

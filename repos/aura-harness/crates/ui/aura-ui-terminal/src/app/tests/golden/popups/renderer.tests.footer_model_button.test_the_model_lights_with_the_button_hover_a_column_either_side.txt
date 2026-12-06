@@ -99,7 +99,7 @@
 5 138..139 Rgb(90, 90, 90) Reset NONE Reset
 6 1..2 Rgb(90, 90, 90) Reset NONE Reset
 6 2..3 Reset Rgb(56, 56, 56) NONE Reset
-6 3..4 White Rgb(56, 56, 56) NONE Rgb(0, 1, 4)
+6 3..4 White Rgb(56, 56, 56) NONE Reset
 6 4..6 Reset Rgb(56, 56, 56) NONE Reset
 6 6..10 White Rgb(56, 56, 56) NONE Reset
 6 10..33 Reset Rgb(56, 56, 56) NONE Reset

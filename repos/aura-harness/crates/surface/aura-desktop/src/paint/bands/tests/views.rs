@@ -44,7 +44,7 @@ fn band_of(buffer: &mut Buffer, then: impl FnOnce(&mut Buffer)) -> ListBand {
 }
 
 /// The grid as the terminal draws `view` in it, and its content runs.
-fn grid_of(view: &PaneView, theme: &Theme) -> (Buffer, Vec<ContentRun>) {
+fn grid_of(view: &PaneView, theme: &Theme) -> (Buffer, Vec<CellRun>) {
     let (rows, runs) = view.draw(COLS, theme);
     let mut grid = Buffer::empty(Rect::new(0, 0, COLS, ROWS));
     grid.content[..rows.content.len()].clone_from_slice(&rows.content);

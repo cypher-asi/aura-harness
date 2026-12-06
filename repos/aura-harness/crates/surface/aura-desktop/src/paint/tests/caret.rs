@@ -3,7 +3,7 @@
 //! the text before it as that text is set.
 
 use super::*;
-use aura_ui_terminal::ContentRun;
+use aura_ui_terminal::{CellRun, RunKind};
 
 /// The solid quads of `scene`.
 fn solids(scene: &Scene) -> Vec<Quad> {
@@ -48,10 +48,11 @@ fn a_caret_after_a_content_run_stands_after_its_glyphs() {
     let word = "working";
     stage.buffer.set_string(0, 0, word, Style::default());
     let end = u16::try_from(word.len()).unwrap_or(COLS);
-    let content = [ContentRun {
+    let content = [CellRun {
         y: 0,
         x: 0,
         width: end,
+        kind: RunKind::Content,
     }];
     stage.cursor = Some(Cursor::Caret(Position::new(end, 0)));
     let view = View {

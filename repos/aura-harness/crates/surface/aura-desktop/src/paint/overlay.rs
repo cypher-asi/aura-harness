@@ -11,7 +11,7 @@
 //! as a terminal shows them, its own words in the content face. Opening,
 //! hovering or closing a popup moves nothing under it.
 
-use super::brush::{content_columns, Brush, Row};
+use super::brush::{content_columns, marks_on, Brush, Row};
 use super::menu_card::{menu_frames, paint_menu};
 use super::{Painter, View};
 use crate::geom::Size;
@@ -19,7 +19,7 @@ use crate::scene::Layers;
 use crate::tab_bar;
 use crate::text::{self, TextSystem};
 use crate::zui_paint::solid;
-use aura_ui_terminal::{ContentRun, NoticeLift, Overlay};
+use aura_ui_terminal::{CellRun, NoticeLift, Overlay};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Position, Rect};
 use std::borrow::Cow;
@@ -46,7 +46,7 @@ pub struct OverlayLayer {
     /// popup is open
     cells: Vec<Cell>,
     /// The popups' own words in the content face
-    content: Vec<ContentRun>,
+    content: Vec<CellRun>,
     cols: u16,
     /// The boxes that are right-click menus, painted as cards by the
     /// pixel ([`super::menu_card`])
@@ -211,7 +211,8 @@ impl Painter {
                 continue;
             };
             let content = inside(content_columns(&layer.content, usize::from(y)), &columns);
-            let looks = brush.looks(cells);
+            let marks = marks_on(&layer.content, usize::from(y));
+            let looks = brush.marked_looks(cells, &marks);
             let row = Row {
                 cells,
                 looks: &looks,

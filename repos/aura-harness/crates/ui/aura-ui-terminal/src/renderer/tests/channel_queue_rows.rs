@@ -211,20 +211,23 @@ fn test_the_detail_shows_every_time_and_the_pointer_shows_one_in_full() {
 
 #[test]
 fn test_an_entry_s_dot_is_centred_under_the_chevrons_where_the_front_end_draws_icons() {
-    let mark = crate::components::ICON_MARK;
     let dot = |app: &mut crate::App| {
         let buffer = queue_buffer(app, &test_theme());
         let y = row_of(&buffer, "escapes");
         let x = super::channel_queue::dot_x(&buffer, y, "escapes");
-        buffer[(x, y)].clone()
+        let centred = app
+            .content_runs()
+            .iter()
+            .any(|run| run.kind == crate::RunKind::CentredIcon && run.contains(x, y));
+        (buffer[(x, y)].clone(), centred)
     };
     let mut app = queue_app();
     send_queue(&mut app, zode_queue());
-    let plain = dot(&mut app);
+    let (plain, centred) = dot(&mut app);
     assert_eq!(plain.symbol(), "●");
-    assert_ne!(plain.underline_color, mark, "a terminal");
+    assert!(!centred, "a terminal");
     app.set_host_icons(true);
-    let hosted = dot(&mut app);
+    let (hosted, centred) = dot(&mut app);
     assert_eq!(hosted.symbol(), "●");
-    assert_eq!(hosted.underline_color, mark, "the desktop centres it");
+    assert!(centred, "the desktop centres it");
 }

@@ -25,7 +25,7 @@ use crate::text;
 pub(super) use align::spinner;
 use align::{align, keys, row_key, visual};
 use aura_ui::design::FoldMotion;
-use aura_ui_terminal::{ContentRun, ListBand, ProseRow};
+use aura_ui_terminal::{CellRun, ListBand, ProseRow};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Rect};
 use std::ops::Range;
@@ -54,7 +54,7 @@ pub(in crate::shell) struct Prior {
     cols: u16,
     rows: u16,
     prose: Vec<ProseRow>,
-    content: Vec<ContentRun>,
+    content: Vec<CellRun>,
     panes: Vec<Rect>,
     lists: Vec<paint::PanelList>,
     bands: Vec<ListBand>,

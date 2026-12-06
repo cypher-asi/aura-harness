@@ -251,11 +251,15 @@ fn the_bars_icon_tabs_are_the_large_icon_box() {
     }
 }
 
-/// The icon column's first cell on CHANNELS' row of `slug`.
-fn channel_icon(app: &mut crate::App, slug: &str) -> ratatui::buffer::Cell {
+/// The icon column's first cell on CHANNELS' row of `slug`, and whether
+/// the frame recorded it as a centred icon.
+fn channel_icon(app: &mut crate::App, slug: &str) -> (ratatui::buffer::Cell, bool) {
     let buffer = show(app, AgentsTab::Channels);
     let (y, inner, _) = row_named(&buffer, slug);
-    buffer[(inner + column(ROW_INSET), y)].clone()
+    let x = inner + column(ROW_INSET);
+    let centred = (app.content_runs().iter())
+        .any(|run| run.kind == crate::RunKind::CentredIcon && run.contains(x, y));
+    (buffer[(x, y)].clone(), centred)
 }
 
 #[test]
@@ -268,29 +272,17 @@ fn a_one_column_mark_is_centred_only_where_the_front_end_draws_icons() {
             ..crate::events::ChannelSummary::default()
         },
     ]));
-    let plain = channel_icon(&mut app, "zode");
+    let (plain, centred) = channel_icon(&mut app, "zode");
     assert_eq!(plain.symbol(), "#");
-    assert_ne!(
-        plain.underline_color,
-        crate::components::ICON_MARK,
-        "a terminal"
-    );
+    assert!(!centred, "a terminal");
 
     app.set_icon_font(true);
-    let font = channel_icon(&mut app, "zode");
-    assert_ne!(
-        font.underline_color,
-        crate::components::ICON_MARK,
-        "a terminal's icon font"
-    );
+    let (_, centred) = channel_icon(&mut app, "zode");
+    assert!(!centred, "a terminal's icon font");
 
     app.set_icon_font(false);
     app.set_host_icons(true);
-    let hosted = channel_icon(&mut app, "zode");
+    let (hosted, centred) = channel_icon(&mut app, "zode");
     assert_eq!(hosted.symbol(), "#");
-    assert_eq!(
-        hosted.underline_color,
-        crate::components::ICON_MARK,
-        "the desktop"
-    );
+    assert!(centred, "the desktop");
 }

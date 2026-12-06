@@ -9,10 +9,8 @@ pub use zui_kit::{AccentSpan, TabsAccent, ACCENT_MOTION, ACCENT_SWIPE};
 
 pub use aura::{aura_ring, AURA_WIDTH};
 pub use fade::{fade_area, fade_color, fade_in};
-pub use shimmer::{
-    hold_glyphs, shimmer_pass_frames, shimmer_rgba, shimmer_spans, Hold, SHIMMER_MARK,
-};
-pub(crate) use shimmer::{mix, rgb};
+pub use shimmer::{hold_glyphs, shimmer_pass_frames, shimmer_rgba, shimmer_spans, Hold};
+pub(crate) use shimmer::{mix, rgb, SHIMMER_MARK};
 pub use spinner::{
     braille_frame, braille_frame_str, held_spinner_phase, spinner_phase, Spinner, SpinnerStyle,
     HELD_AURA, HELD_SPINNER, HELD_SPINNERS, SPINNER_PHASES,

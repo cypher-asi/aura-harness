@@ -29,14 +29,7 @@ use crate::design::{card_border, card_fill};
 use crate::themes::Theme;
 use crate::zui_look::{cell_lines, lines};
 use aura_ui::popup::PopupEdge;
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::Style,
-    symbols::border,
-    text::Line,
-    Frame,
-};
+use ratatui::{buffer::Buffer, layout::Rect, style::Style, symbols::border, text::Line, Frame};
 
 /// Columns a popup's frame takes: the borders and the blank inside each.
 pub const POPUP_FRAME_COLUMNS: usize = 4;

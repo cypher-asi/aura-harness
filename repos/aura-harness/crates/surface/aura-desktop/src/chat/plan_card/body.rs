@@ -5,15 +5,15 @@
 //! A to-do is drawn as a TASKS row is on the desktop: its mark
 //! ([`TaskMark`], the status its call gave it) a built-in shape in the
 //! two-cell icon column, a one-column mark centred across it as the grid
-//! centres an [`ICON_MARK`] glyph; its words in the content face at the
-//! grid's font size, a cell tall a line, in the list's first tier. The
-//! words are laid on their own in the column right of the icon's, so a
+//! centres a glyph in a centred-icon run ([`RunKind::CentredIcon`]); its
+//! words in the content face at the grid's font size, a cell tall a
+//! line, in the list's first tier. The words are laid on their own in the column right of the icon's, so a
 //! to-do that wraps starts every further line where its first line's
 //! words start, not under its mark. To-dos are a list item's gap apart
 //! (`theme::list_item_gap`), and the list starts a full line under the
 //! overview.
 //!
-//! [`ICON_MARK`]: aura_ui_terminal::components::ICON_MARK
+//! [`RunKind::CentredIcon`]: aura_ui_terminal::RunKind::CentredIcon
 
 use super::metrics;
 use crate::chat::block::Cursor;

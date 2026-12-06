@@ -14,9 +14,7 @@ use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
 pub(super) use crate::zui_paint::solid;
 use crate::zui_paint::{self, cells::Shimmer};
-use aura_ui_terminal::animation::SHIMMER_MARK;
-use aura_ui_terminal::components::ICON_MARK;
-use aura_ui_terminal::{ContentRun, ProseRow};
+use aura_ui_terminal::{CellRun, ProseRow, RunKind};
 use glyphs::sweep_span;
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
@@ -35,14 +33,15 @@ pub(super) struct Look {
     pub(super) underline: Option<Color>,
     pub(super) strike: bool,
     pub(super) hidden: bool,
-    /// The cell is part of a held shimmer: `hi` is the band's highlight
-    /// and is not painted as a background.
+    /// The cell is part of a held shimmer (a [`RunKind::Shimmer`] run):
+    /// `hi` is the band's highlight.
     pub(super) sweep: bool,
     pub(super) hi: Color,
     /// This cell's index in the shimmer, and how long the shimmer is.
     pub(super) sweep_at: Option<(u16, u16)>,
     /// A row's one-column icon glyph, centred across the two-cell icon
-    /// column it starts ([`ICON_MARK`]), as the icons there are drawn
+    /// column it starts ([`RunKind::CentredIcon`]), as the icons there
+    /// are drawn
     pub(super) centred: bool,
 }
 
@@ -57,18 +56,6 @@ impl Look {
         if m.contains(Modifier::DIM) {
             fg = fg.mix(bg, 0.45);
         }
-        // A held shimmer stores its highlight as the background, and says
-        // so in its underline color. The background is the mark, not a
-        // fill.
-        let sweep = cell.underline_color == SHIMMER_MARK;
-        let hi = if sweep {
-            grid::color(cell.bg, palette.fg)
-        } else {
-            fg
-        };
-        if sweep {
-            bg = palette.bg;
-        }
         let underline = m
             .contains(Modifier::UNDERLINED)
             .then(|| grid::color(cell.underline_color, fg));
@@ -80,10 +67,10 @@ impl Look {
             underline,
             strike: m.contains(Modifier::CROSSED_OUT),
             hidden: m.contains(Modifier::HIDDEN),
-            sweep,
-            hi,
+            sweep: false,
+            hi: fg,
             sweep_at: None,
-            centred: cell.underline_color == ICON_MARK,
+            centred: false,
         }
     }
 
@@ -107,11 +94,21 @@ pub(super) fn prose_at(prose: &[ProseRow], y: usize) -> Option<&ProseRow> {
     prose.iter().find(|p| usize::from(p.y) == y)
 }
 
-/// The content-face columns on screen row `y`.
-pub(super) fn content_columns(runs: &[ContentRun], y: usize) -> Vec<Range<usize>> {
+/// The runs of `runs` on screen row `y` that change how its cells look:
+/// centred icons and held shimmers.
+pub(super) fn marks_on(runs: &[CellRun], y: usize) -> Vec<CellRun> {
     let y = u16::try_from(y).unwrap_or(u16::MAX);
     runs.iter()
-        .filter(|run| run.y == y)
+        .filter(|run| run.y == y && run.kind != RunKind::Content)
+        .copied()
+        .collect()
+}
+
+/// The content-face columns on screen row `y`.
+pub(super) fn content_columns(runs: &[CellRun], y: usize) -> Vec<Range<usize>> {
+    let y = u16::try_from(y).unwrap_or(u16::MAX);
+    runs.iter()
+        .filter(|run| run.y == y && run.kind == RunKind::Content)
         .map(|run| usize::from(run.x)..usize::from(run.x.saturating_add(run.width)))
         .collect()
 }
@@ -191,6 +188,26 @@ pub(super) struct Brush<'a> {
 impl Brush<'_> {
     pub(super) fn looks(&self, cells: &[Cell]) -> Vec<Look> {
         cells.iter().map(|c| Look::of(c, self.palette)).collect()
+    }
+
+    /// [`Self::looks`] with `marks`, the row's runs from [`marks_on`]:
+    /// a centred icon's cells centred, a held shimmer's lit by its band.
+    pub(super) fn marked_looks(&self, cells: &[Cell], marks: &[CellRun]) -> Vec<Look> {
+        let mut looks = self.looks(cells);
+        for run in marks {
+            let columns = usize::from(run.x)..usize::from(run.x.saturating_add(run.width));
+            for look in looks.get_mut(columns).into_iter().flatten() {
+                match run.kind {
+                    RunKind::CentredIcon => look.centred = true,
+                    RunKind::Shimmer { hi } => {
+                        look.sweep = true;
+                        look.hi = grid::color(hi, self.palette.fg);
+                    }
+                    RunKind::Content => {}
+                }
+            }
+        }
+        looks
     }
 
     /// The `columns` of `row`, with the `prose` that flows inside them and

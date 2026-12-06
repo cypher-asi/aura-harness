@@ -175,6 +175,7 @@ mod tests;
 #[cfg(test)]
 mod tests_support;
 
+pub use crate::zui_look::{CellRun, RunKind};
 use crate::{
     alerts::AlertSettings,
     components::{quiet_for, Activity, Message, MoreSection, ShellRun, ToolStep},
@@ -246,8 +247,7 @@ pub use power::PowerExit;
 pub(crate) use power::{PowerItem, PowerStage};
 pub use processes::SidePanelTab;
 use project_list::ProjectList;
-pub(crate) use prose::{clear_terminal_marks, content_runs_in};
-pub use prose::{ContentRun, ProseMeasure, ProseRow};
+pub use prose::{ProseMeasure, ProseRow};
 use ratatui::{buffer::Buffer, layout::Rect};
 use record_list::RecordList;
 use sandbox::{SandboxEntryKind, SandboxTree};

@@ -204,7 +204,7 @@ fn paint_copied_row(pen: &mut Pen<'_>, rect: [f32; 4], button: &Line<'_>, out: &
     );
     let mut mark = Layers::default();
     let style = (pen.metrics, pen.palette);
-    crate::paint::paint_cells(pen.text, style, x0, &buffer.content, &mut mark);
+    crate::paint::paint_cells(pen.text, style, x0, &mut buffer, &mut mark);
     #[allow(clippy::cast_possible_truncation)]
     out.extend_lowered(&mark, y0.round() as i32);
 }

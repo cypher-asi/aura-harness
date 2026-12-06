@@ -3,7 +3,7 @@
 
 use super::*;
 use aura_ui_terminal::components::selected_cell_style;
-use aura_ui_terminal::ContentRun;
+use aura_ui_terminal::{CellRun, RunKind};
 
 #[test]
 fn a_selected_cell_paints_black_text_on_the_accent() {
@@ -53,7 +53,12 @@ fn content_quads(text: &mut TextSystem, selected: Range<u16>) -> (Vec<Quad>, Pal
         stage.buffer[(x, 0)].set_style(selected_cell_style(&theme));
     }
     let width = u16::try_from(WORDS.len()).unwrap_or(COLS);
-    let content = [ContentRun { y: 0, x: 0, width }];
+    let content = [CellRun {
+        y: 0,
+        x: 0,
+        width,
+        kind: RunKind::Content,
+    }];
     let view = View {
         content: &content,
         ..stage.view()

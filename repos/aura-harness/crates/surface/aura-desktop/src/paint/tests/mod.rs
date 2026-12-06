@@ -1,7 +1,8 @@
 use super::*;
 use crate::raster;
 use crate::scene::{Fill, Motion, Quad};
-use aura_ui_terminal::animation::{HELD_SPINNER_MARK, SHIMMER_MARK};
+use aura_ui_terminal::animation::HELD_SPINNER_MARK;
+use aura_ui_terminal::{CellRun, RunKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Modifier;
@@ -23,6 +24,8 @@ struct Stage {
     bar: Bar,
     chrome: Chrome,
     palette: Palette,
+    /// The frame's regions: content runs, centred icons, held shimmers
+    runs: Vec<CellRun>,
 }
 
 impl Stage {
@@ -33,6 +36,7 @@ impl Stage {
             bar: Bar::default(),
             chrome: Chrome::default(),
             palette: Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber")),
+            runs: Vec::new(),
         }
     }
 
@@ -47,7 +51,7 @@ impl Stage {
             cols: COLS,
             rows: ROWS,
             prose: &[],
-            content: &[],
+            content: &self.runs,
             panes: &[],
             bands: &[],
             lists: &[],
@@ -184,9 +188,17 @@ fn only_the_marks_of_held_animations_move() {
         0
     );
 
-    stage
-        .buffer
-        .set_string(0, 1, "ab", lit.underline_color(SHIMMER_MARK));
+    // A held shimmer: its cells as the collector leaves them, the band's
+    // highlight in its run.
+    let base = Style::default().fg(TermColor::Rgb(0, 0, 200));
+    stage.buffer.set_string(0, 1, "ab", base);
+    let hi = TermColor::Rgb(0, 90, 0);
+    stage.runs.push(CellRun {
+        y: 1,
+        x: 0,
+        width: 2,
+        kind: RunKind::Shimmer { hi },
+    });
     stage
         .buffer
         .set_string(4, 1, HELD_SPINNER_MARK, Style::default());
