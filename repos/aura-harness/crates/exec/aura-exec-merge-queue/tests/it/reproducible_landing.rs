@@ -244,7 +244,6 @@ async fn second_queue(world: &World, forge: Arc<FakeForge>) -> (MergeQueue, Proc
 #[cfg(unix)]
 #[tokio::test]
 async fn a_push_whose_reply_was_lost_is_recorded_without_a_second_merge() {
-    use std::os::unix::fs::PermissionsExt;
     if !has_git() {
         return;
     }
@@ -260,8 +259,7 @@ async fn a_push_whose_reply_was_lost_is_recorded_without_a_second_merge() {
                     if [ \"$ref\" = refs/heads/main ]; then sleep 8; fi\n\
                   done\n\
                   exit 0\n";
-    std::fs::write(&hook, script).unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    aura_core_types::test_support::write_executable(&hook, script).unwrap();
     let config = QueueConfig {
         git_timeout: std::time::Duration::from_secs(3),
         ..QueueConfig::unchecked("main")
