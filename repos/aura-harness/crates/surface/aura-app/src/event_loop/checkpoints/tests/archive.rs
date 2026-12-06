@@ -77,10 +77,7 @@ fn return_old_vm(fake: &FakeProvider, saved: &Saved) {
     }));
 }
 
-#[tokio::test]
-async fn coordinator_archive_rechecks_a_failed_checkpoint_before_dispatch() {
-    let fixture = fixture("unused");
-    let hub = &fixture.hub;
+async fn channel_members(hub: &crate::event_loop::subagents::AgentHub) -> (AgentId, AgentId) {
     let channel = create_channel(
         hub,
         NewChannel {
@@ -94,24 +91,11 @@ async fn coordinator_archive_rechecks_a_failed_checkpoint_before_dispatch() {
     let member = add_agent(hub, channel.coordinator, "reviewer")
         .unwrap()
         .agent_id();
-    let root = tempfile::tempdir().unwrap();
-    let (cloud, fake) = missing_vm(root.path(), member);
-    attach_cloud(hub, &cloud);
-    let link = HubLink::default();
-    link.set(hub);
-    let tool = ManageMembersTool::new(link);
-    let mut ctx = ToolContext::new(Sandbox::new(root.path()).unwrap(), ToolConfig::default());
-    ctx.caller_agent_id = Some(channel.coordinator);
-    let archive = || {
-        tool.execute(
-            &ctx,
-            json!({"action": "archive", "members": [member.to_hex()]}),
-        )
-    };
-    let mut asks = hub.coordinated.members.take_asks().unwrap();
+    (channel.coordinator, member)
+}
 
-    let answer = archive().await.unwrap();
-    let said = String::from_utf8_lossy(&answer.stdout);
+fn assert_missing(stdout: &[u8]) {
+    let said = String::from_utf8_lossy(stdout);
     for why in [
         "archive was refused",
         VM,
@@ -121,6 +105,31 @@ async fn coordinator_archive_rechecks_a_failed_checkpoint_before_dispatch() {
     ] {
         assert!(said.contains(why), "{said}");
     }
+}
+
+#[tokio::test]
+async fn coordinator_archive_rechecks_a_failed_checkpoint_before_dispatch() {
+    let fixture = fixture("unused");
+    let hub = &fixture.hub;
+    let (coordinator, member) = channel_members(hub).await;
+    let root = tempfile::tempdir().unwrap();
+    let (cloud, fake) = missing_vm(root.path(), member);
+    attach_cloud(hub, &cloud);
+    let link = HubLink::default();
+    link.set(hub);
+    let tool = ManageMembersTool::new(link);
+    let mut ctx = ToolContext::new(Sandbox::new(root.path()).unwrap(), ToolConfig::default());
+    ctx.caller_agent_id = Some(coordinator);
+    let archive = || {
+        tool.execute(
+            &ctx,
+            json!({"action": "archive", "members": [member.to_hex()]}),
+        )
+    };
+    let mut asks = hub.coordinated.members.take_asks().unwrap();
+
+    let answer = archive().await.unwrap();
+    assert_missing(&answer.stdout);
     assert!(asks.try_recv().is_err());
     assert!(fake.calls_matching("Upload(").is_empty());
     assert!(work_json(hub, member).unwrap()["checkpoint_failed"].is_string());
