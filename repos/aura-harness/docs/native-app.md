@@ -36,7 +36,7 @@ cargo run --locked -- desktop --mobile-preview
 cargo run --locked -p aura-mobile --bin aura-mobile-preview -- --demo
 ```
 
-Choose **Phone view** in the running desktop app to constrain the same screen to phone width. **Desktop view** expands it again. The live preview shares the connected session. Demo starts with an in-memory conversation and an approval.
+Choose **Phone view** in the running desktop app to constrain the same screen to phone width. **Desktop view** expands it again. The live preview shares the connected session. Demo starts with an in-memory conversation and an approval. [View the 393 × 852 wgpu frame from the preview test.](native-app-preview.png)
 
 The account publishes the agent roster, transcripts, streaming replies, approvals, draft revisions and work summaries. Drafts autosave after typing pauses. A concurrent edit presents **Use shared** and **Keep mine**. Navigation, keyboard focus and scroll position belong to each window. The original workstation panels and terminal interface are available with `aura desktop --standalone` and `aura --terminal`. Those standalone sessions use the workstation store.
 

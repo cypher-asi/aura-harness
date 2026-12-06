@@ -134,7 +134,6 @@ async fn start_with(
         }
         StoreOpening::Locked(locked) => {
             let session = keyring_gate::Deferred {
-                local_api,
                 args: args.clone(),
                 requested_mode,
                 events: ui_rx,

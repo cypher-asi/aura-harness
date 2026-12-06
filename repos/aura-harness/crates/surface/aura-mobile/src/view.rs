@@ -151,6 +151,12 @@ impl View {
                 "Sign in with ZOS",
                 Tap::Login,
             );
+            self.button(
+                Rect::new(x, y + 249., w, 44.),
+                "Change account service",
+                Tap::ChangeService,
+            );
+            self.label(&app.origin, Rect::new(x, y + 302., w, 32.), 13., false);
         } else {
             self.field(
                 app,

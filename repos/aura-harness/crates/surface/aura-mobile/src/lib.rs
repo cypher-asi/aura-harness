@@ -27,6 +27,7 @@ pub enum Field {
 pub enum Tap {
     Field(Field),
     Connect,
+    ChangeService,
     Login,
     Logout,
     Send,
@@ -305,6 +306,7 @@ impl App {
         self.notice.clear();
         match tap {
             Tap::Field(f) => self.field = Some(f),
+            Tap::ChangeService => self.change_service(),
             Tap::Connect => {
                 let _ = self.worker.send.send(Work::Connect(self.origin.clone()));
             }
@@ -350,6 +352,15 @@ impl App {
             }
             Tap::KeepEdit => self.keep_edit(),
             Tap::Save | Tap::Send => self.composer(matches!(tap, Tap::Save)),
+        }
+    }
+
+    fn change_service(&mut self) {
+        if !self.signed_in {
+            self.connected = false;
+            self.field = Some(Field::Origin);
+            self.local_key = None;
+            let _ = self.worker.send.send(Work::Disconnect);
         }
     }
 

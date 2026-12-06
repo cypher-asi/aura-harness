@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 
 pub enum Work {
     Connect(String),
+    Disconnect,
     Login(String, Zeroizing<String>),
     Act(Command),
     Logout,
@@ -128,6 +129,10 @@ async fn dispatch(
     remote: &mut Option<Remote>,
     tx: &mpsc::Sender<Update>,
 ) -> anyhow::Result<()> {
+    if matches!(work, Work::Disconnect) {
+        *remote = None;
+        return Ok(());
+    }
     if let Work::Connect(origin) = &work {
         let r = Remote::new(origin)?;
         let authed = r.token.is_some();
@@ -166,7 +171,7 @@ async fn dispatch(
             }
         }
         Work::Act(cmd) => apply_command(r, cmd, tx).await?,
-        Work::Connect(_) => {}
+        Work::Connect(_) | Work::Disconnect => {}
     }
     Ok(())
 }
