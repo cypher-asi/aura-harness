@@ -2,7 +2,8 @@
 //! [`UiCommand::Channel`](super::UiCommand::Channel).
 
 use super::{
-    ChannelPostView, ChannelSetupView, LiveUpdate, MergeQueueView, PlanReviewView, RunOutput,
+    ChannelPostView, ChannelSetupView, LiveUpdate, MergeQueueView, MovedTo, PlanReviewView,
+    RunOutput,
 };
 
 /// Something for one channel's tabs: its posts, their summaries, or the
@@ -52,6 +53,16 @@ pub enum ChannelCommand {
     PlanReviews {
         channel_id: String,
         reviews: Vec<PlanReviewView>,
+    },
+    /// A message of the chat it is sent to (inside
+    /// [`UiCommand::ForAgent`](super::UiCommand::ForAgent)) moved to
+    /// another channel: the user row sent at `at_ms` with `text` is
+    /// marked moved, or, without `at_ms` (a queued message the chat never
+    /// showed), a greyed user row with `text` is added
+    Moved {
+        text: String,
+        at_ms: Option<u64>,
+        to: MovedTo,
     },
     /// The session refused the slug of an edit of the channel
     /// ([`UiEvent::UpdateChannel`](crate::UiEvent::UpdateChannel)), and

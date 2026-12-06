@@ -23,6 +23,7 @@ pub(super) fn history_message(tx: &Transaction) -> Option<MessageData> {
         boot: None,
         attachments: prompt_attachments(tx),
         origin: prompt_origin(tx),
+        moved: None,
     })
 }
 
@@ -64,6 +65,7 @@ fn user_command_message(tx: &Transaction) -> Option<MessageData> {
         boot: None,
         attachments: Vec::new(),
         origin: Some(aura_core_types::PromptOrigin::User),
+        moved: None,
     })
 }
 

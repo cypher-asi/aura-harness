@@ -65,6 +65,7 @@ mod list_state;
 mod members;
 mod memory;
 pub mod mentions;
+mod menu_at_pointer;
 mod modal;
 mod model_button;
 mod model_picker;

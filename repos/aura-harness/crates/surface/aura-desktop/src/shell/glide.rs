@@ -251,6 +251,13 @@ impl Shell {
         )
     }
 
+    /// The plain grid cell at `in_grid`: where the grid, and every popup
+    /// on it, is painted, whatever list row or slid chat line is drawn
+    /// there. A menu opens here, by the pointer.
+    pub(super) fn painted_cell(&self, in_grid: Point) -> Position {
+        (self.metrics).cell_at(self.grid_area(), self.cols, self.rows, in_grid)
+    }
+
     /// The grid cell at `in_grid` on the grid's part of the window: in
     /// the chat's body, the cell drawn there as it slides.
     /// Over a popup, the plain cell, which the popup is drawn on.

@@ -1,6 +1,6 @@
 //! Chat messages, tool cards, file diffs and the model selector.
 
-use crate::events::{AttachmentView, BootHistory, CallUsage, SourceUsage};
+use crate::events::{AttachmentView, BootHistory, CallUsage, MovedTo, SourceUsage};
 #[cfg(doc)]
 use crate::events::{UiCommand, UiEvent};
 use aura_core_types::PromptOrigin;
@@ -77,6 +77,10 @@ pub struct MessageData {
     /// else, and for prompts recorded before it was kept
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<PromptOrigin>,
+    /// Where a user message the user sent to another channel went; its
+    /// row stays, greyed and marked
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<MovedTo>,
 }
 
 impl MessageData {
@@ -96,6 +100,7 @@ impl MessageData {
             boot: None,
             attachments: Vec::new(),
             origin: None,
+            moved: None,
         }
     }
 

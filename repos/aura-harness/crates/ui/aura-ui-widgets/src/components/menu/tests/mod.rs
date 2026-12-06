@@ -3,6 +3,7 @@ use ratatui::layout::Position;
 use ratatui::style::Color;
 use unicode_width::UnicodeWidthStr;
 
+mod hosted;
 mod sizing;
 
 fn screen() -> Rect {

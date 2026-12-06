@@ -17,6 +17,7 @@ use aura_core_types::Transaction;
 use aura_exec_tools::{BackgroundProcessHook, ToolConfig};
 use aura_gate::live::GateLive;
 use aura_model::ModelProvider;
+use aura_store_db::release_feed::ReleaseFeedStore;
 use aura_store_db::workflows::WorkflowStore;
 use aura_ui::{ApprovalLevel, PermissionMode, UiCommand};
 use std::path::PathBuf;
@@ -365,7 +366,6 @@ fn hub_skills(data_dir: &std::path::Path, workspace_root: std::path::PathBuf) ->
 /// The hub over `setup` and `wiring`, with its kernel factory.
 fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
     let background = wiring.background;
-    let checkpoints = crate::session_checkpoint::Checkpoints::new(&setup.data_dir);
     let hub_link = event_loop::HubLink::default();
     let copied_observer = wiring.kernel_config.record_observer.clone();
     let kernels = KernelParts {
@@ -403,11 +403,12 @@ fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
             traces: wiring.traces,
             channels: Some(aura_store_db::ChannelStore::for_store(&setup.store)),
             workflows: Some(WorkflowStore::for_store(&setup.store)),
+            release_feed: Some(ReleaseFeedStore::for_store(&setup.store)),
         },
         move |dispatcher| {
             kernels
                 .into_factory(setup.store, setup.record_reads, dispatcher)
-                .with_checkpoints(checkpoints)
+                .with_checkpoints(crate::session_checkpoint::Checkpoints::new(&setup.data_dir))
                 .with_post_edit_check(setup.post_edit_check, check_commands)
                 .with_record_observer(copied_observer)
         },

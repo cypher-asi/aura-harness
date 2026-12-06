@@ -64,6 +64,12 @@ pub(super) fn chat_request(agent: AgentId, ask: &TurnAsk) -> RuntimeRequest {
         },
         model: ModelSelection {
             id: ask.model.clone(),
+            // No step limit: a member's long task runs until it is done,
+            // with its context compacted as it fills, as on the hub's
+            // own computer. The node's default of `MAX_TURNS` model calls
+            // ended cloud members' turns partway through multi-part
+            // tasks, after a notice to wrap up at 60% of it.
+            max_turns: Some(u32::MAX),
             title_model: ask.title_model.clone(),
             plan_limit_fallback: ask.plan_limit_fallback.clone(),
             ..ModelSelection::default()

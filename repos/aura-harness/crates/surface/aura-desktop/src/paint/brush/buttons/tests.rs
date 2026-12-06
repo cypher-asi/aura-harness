@@ -7,7 +7,7 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Fill, Layers, Quad};
 use crate::text::TextSystem;
 use aura_ui::design::ICON_BUTTON_RADIUS;
-use aura_ui_terminal::components::{Button, ButtonContent};
+use aura_ui_terminal::components::{Button, ButtonContent, CONTENT_MARK};
 use aura_ui_terminal::design::ButtonSize;
 use aura_ui_terminal::{Icon, Theme};
 use ratatui::buffer::Buffer;
@@ -33,6 +33,16 @@ fn row_with(button: &Button, x: u16, row_bg: Option<TermColor>) -> Buffer {
 /// `buffer`'s row painted whole, `cell_h` pixels tall, and the looks of
 /// its cells.
 fn paint(text: &mut TextSystem, buffer: &Buffer, cell_h: f32) -> (Layers, Vec<[u8; 4]>) {
+    paint_with(text, buffer, cell_h, &[])
+}
+
+/// [`paint`], the columns `content` set in the content face.
+fn paint_with(
+    text: &mut TextSystem,
+    buffer: &Buffer,
+    cell_h: f32,
+    content: &[std::ops::Range<usize>],
+) -> (Layers, Vec<[u8; 4]>) {
     let base = Metrics::new(14.0);
     let mut brush = Brush {
         text,
@@ -51,7 +61,7 @@ fn paint(text: &mut TextSystem, buffer: &Buffer, cell_h: f32) -> (Layers, Vec<[u
         cells,
         looks: &looks,
     };
-    brush.piece(&mut out, &row, 0..cells.len(), None, &[]);
+    brush.piece(&mut out, &row, 0..cells.len(), None, content);
     (out, looks.iter().map(|look| rgba(look.bg)).collect())
 }
 
@@ -344,4 +354,54 @@ fn a_lit_copy_button_lights_its_icon_the_gap_and_its_label() {
     assert!(fill.x as f32 <= column_span(icon).0, "{fill:?}");
     let right = (fill.x + fill.w as i32) as f32;
     assert!(right >= column_span(last).1, "{fill:?} reaches past `Copy`");
+}
+
+/// `labelled_copy` written from column 2 with its words `Copy` as
+/// content-face text, as a queued message's Send Now is: those cells
+/// hold the content mark in place of the button's; and their columns.
+fn content_copy(hovered: bool) -> (Buffer, std::ops::Range<usize>) {
+    let mut buffer = row_with(&labelled_copy(hovered), 2, None);
+    let (_, label) = copy_columns();
+    for x in label..label + 4 {
+        buffer[(x, 0)].underline_color = CONTENT_MARK;
+    }
+    let start = usize::from(label);
+    (buffer, start..start + 4)
+}
+
+/// The left edges of the glyphs `out` inks.
+fn glyph_lefts(out: &Layers) -> Vec<i32> {
+    (out.under.iter().chain(&out.over))
+        .filter(|q| q.fill == Fill::Mask)
+        .map(|q| q.x)
+        .collect()
+}
+
+#[test]
+fn a_lit_button_with_content_face_words_keeps_its_one_rounded_fill() {
+    let mut text = TextSystem::new();
+    let (buffer, words) = content_copy(true);
+    let (out, looks) = paint_with(&mut text, &buffer, 18.0, std::slice::from_ref(&words));
+    let [fill] = solids(&out.under)[..] else {
+        panic!("one fill, no cell backgrounds: {:?}", solids(&out.under));
+    };
+    assert_eq!(fill.h, SIDE, "{fill:?}");
+    assert_eq!(fill.radius, ICON_BUTTON_RADIUS, "rounded: {fill:?}");
+    assert_eq!(fill.color, looks[words.start], "the button's hover fill");
+    let (icon, _) = copy_columns();
+    assert!(fill.x as f32 <= column_span(icon).0, "{fill:?}");
+    let right = (fill.x + fill.w as i32) as f32;
+    let last = u16::try_from(words.end).unwrap() - 1;
+    assert!(right >= column_span(last).1, "{fill:?} reaches past `Copy`");
+    let (mono, _) = paint(&mut text, &row_with(&labelled_copy(true), 2, None), 18.0);
+    assert_ne!(glyph_lefts(&out), glyph_lefts(&mono), "in the content face");
+}
+
+#[test]
+fn a_resting_button_with_content_face_words_has_no_fill() {
+    let mut text = TextSystem::new();
+    let (buffer, words) = content_copy(false);
+    let (out, _) = paint_with(&mut text, &buffer, 18.0, &[words]);
+    assert!(solids(&out.under).is_empty(), "{:?}", solids(&out.under));
+    assert!(!out.over.is_empty(), "its words are drawn");
 }

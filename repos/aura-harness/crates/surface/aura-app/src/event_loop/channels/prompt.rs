@@ -340,6 +340,7 @@ fn render_member(
         "- How you do your work is your call, including whether to hand parts of it to \
          subagents with `task`.\n\
          {MEMBER_SUBAGENTS}\
+         {MEMBER_KEEP_GOING}\
          - Ask another member with `send_to_agent`, by code, only what it alone knows; its \
          answer comes back on its own. Make a change you need in another member's code on \
          your own branch, or ask {coordinator} to assign it.\n\
@@ -374,6 +375,18 @@ must wait) and send those pieces to subagents in one response, each `task` with 
 `paths`, so they run side by side. Do the piece that sets a shared type or signature yourself \
 first. Give each subagent a narrow `check` (one package's build or a focused test); the full \
 checks and shipping stay yours.\n";
+
+/// Why a member never stops on a "budget", in its `<channel>` block. A
+/// member once stopped halfway through a multi-batch task ("my budget is
+/// almost gone"): its cloud turn had a 300-call cap and a notice to wrap
+/// up at 60% of it. Members' turns now have no step limit, and context
+/// is compacted as it fills, but a model can still read its own token
+/// count as a reason to hand work back; this line says it isn't one.
+/// It never changes, so the cached system prompt stays the same.
+pub(super) const MEMBER_KEEP_GOING: &str = "- Your context is compacted automatically as it \
+fills and your turns have no step limit, so carry a long or multi-part task through to the end in \
+this turn. Never stop or hand work back because context, tokens or budget seem low. Only a \
+spend limit the harness names stops you; report it by name.\n";
 
 /// The description and project lines of `channel`'s block.
 pub(super) fn write_about(out: &mut String, registry: &AgentRegistry, channel: &ChannelRecord) {

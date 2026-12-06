@@ -141,6 +141,9 @@ impl App {
         }
         msg.set_usage(data.usage);
         msg.set_sources(&data.sources);
+        if let Some(to) = data.moved.clone() {
+            msg.set_moved(to);
+        }
         let msg = crate::app::images::with_attachment_views(msg, &data.attachments);
         self.add_message(msg);
     }

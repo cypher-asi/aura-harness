@@ -43,6 +43,7 @@ mod ids;
 pub mod preview;
 pub mod provenance;
 mod registry;
+pub mod release_feed;
 mod serde_helpers;
 #[doc(hidden)]
 pub mod test_support;

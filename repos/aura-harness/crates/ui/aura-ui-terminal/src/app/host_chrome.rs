@@ -43,6 +43,9 @@ pub(crate) struct HostChrome {
     /// The theme of the frame just drawn, so a copy can read a hosted
     /// panel from its view once its cells have been left blank.
     pub(crate) theme: Option<Theme>,
+    /// The grid cell the front end paints the pointer over, where that is
+    /// not the cell its mouse events name (see `menu_at_pointer`)
+    pub(crate) pointer_cell: Option<ratatui::layout::Position>,
 }
 
 impl App {
