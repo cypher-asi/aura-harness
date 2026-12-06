@@ -42,6 +42,9 @@
 //! - [`workspace`]: the shell that keeps a machine's workspace a real
 //!   clone on its agent's branch, and the base it diffs against.
 //! - [`names`]: machine and ledger names.
+//! - [`build_cache`]: the cloud builds the merge queue runner publishes
+//!   after each landing, which the hub adopts and machines download
+//!   instead of an upload from the user's computer.
 //! - [`boot`]: what a machine coming up shows while it happens, for the
 //!   chat's boot console.
 //!
@@ -59,6 +62,7 @@
 
 pub mod boot;
 pub mod boxd;
+pub mod build_cache;
 pub mod cost;
 pub mod delta;
 pub mod disk;
