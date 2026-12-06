@@ -290,3 +290,36 @@ fn unknown_facts_say_so_or_are_left_out() {
         "a blank repo is none"
     );
 }
+
+#[test]
+fn a_member_on_a_cloud_machine_shows_what_it_cost() {
+    let machine = |per_hour: Option<&str>| MachineCostView {
+        total: "€0.4210".into(),
+        per_hour: per_hour.map(str::to_owned),
+    };
+    let row = worked_in(None, Some("main"));
+    let at_work = MemberCard::new(&row, &[], 0)
+        .with_usage(Some(usage()))
+        .with_machine(Some(machine(Some("€0.0510/h"))), false);
+    let facts = said(&at_work, 1_000);
+    assert_eq!(
+        &facts[4..],
+        ["Session 0s", "Machine €0.4210 · €0.0510/h", "Branch main"]
+    );
+
+    let asleep = MemberCard::new(&row, &[], 0).with_machine(Some(machine(Some("€0.0510/h"))), true);
+    assert_eq!(
+        said(&asleep, 0),
+        [
+            format!("({NO_CALLS})"),
+            "Machine €0.4210 · asleep".into(),
+            "Branch main".into()
+        ],
+        "and before any model call"
+    );
+    let no_rate = MemberCard::new(&row, &[], 0).with_machine(Some(machine(None)), false);
+    assert_eq!(said(&no_rate, 0)[1], "Machine €0.4210");
+    assert!(!said(&MemberCard::new(&row, &[], 0), 0)
+        .iter()
+        .any(|fact| fact.starts_with("Machine")));
+}

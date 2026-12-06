@@ -71,6 +71,7 @@ mod machine_files;
 mod machine_work;
 mod machines;
 mod marks;
+mod meters;
 mod mirror;
 pub mod node_client;
 mod node_log;
@@ -130,7 +131,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::cost::{CostModel, CostSample};
+use crate::cost::{CostMeter, CostModel, CostSample};
 use crate::fleet::VmFleet;
 use crate::github::{BotIdentity, RepoRef};
 use crate::mesh::{Directory, MailBook};
@@ -307,12 +308,13 @@ struct PlacementFile {
     install: String,
 }
 
-/// The latest host sample of a machine and the samples cost is
-/// estimated from.
+/// The latest host sample of a machine, the samples cost is estimated
+/// from, and its running cost.
 #[derive(Debug, Clone, Default)]
 struct HostTrack {
     latest: Option<HostStats>,
     samples: Vec<CostSample>,
+    meter: CostMeter,
 }
 
 /// One open mesh socket.

@@ -189,6 +189,9 @@ impl App {
             FormOutcome::Stay => {}
             FormOutcome::Close => self.close_form(),
             FormOutcome::Send(event) => {
+                if matches!(event, UiEvent::UpdateChannel { .. }) {
+                    self.keep_sent_channel_edit();
+                }
                 self.close_form();
                 if let UiEvent::EditTodo(edit) = &event {
                     self.note_todo_edit(edit);

@@ -357,6 +357,45 @@ async fn each_model_call_writes_a_reply_of_its_own() {
     assert_eq!(starts, 2, "a reply per model call: {sent:?}");
 }
 
+/// A cloud call's usage counts in the agent's totals, priced, while the
+/// turn runs, and writes nothing in the chat.
+#[tokio::test]
+async fn a_cloud_model_call_counts_priced_while_the_turn_runs() {
+    let (ui, mut rx) = chat();
+    let (tx, mut events) = mpsc::channel(8);
+    let notice = aura_agent::ModelCallNotice {
+        model: "claude-sonnet-4-5".into(),
+        input_tokens: 2_000,
+        output_tokens: 100,
+        ..aura_agent::ModelCallNotice::default()
+    };
+    tx.send(RemoteEvent::ModelCall(notice)).await.unwrap();
+    drop(tx);
+    forward(
+        &ui,
+        &mut events,
+        &mut TurnExtras::default(),
+        &CancellationToken::new(),
+    )
+    .await;
+
+    let sent = commands(&mut rx);
+    let calls: Vec<_> = (sent.iter())
+        .filter_map(|command| match command {
+            UiCommand::CallStats(call) => Some(call),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls.len(), 1, "{sent:?}");
+    assert_eq!(
+        (calls[0].input_tokens, calls[0].output_tokens),
+        (2_000, 100)
+    );
+    assert!(calls[0].cost_usd.is_some_and(|usd| usd > 0.0), "{calls:?}");
+    assert!(!calls[0].unpriced);
+    assert!(!sent.iter().any(|c| matches!(c, UiCommand::StartStreaming)));
+}
+
 #[tokio::test]
 async fn without_a_title_from_the_machine_the_prompt_names_the_chat() {
     for last in [done(10), RemoteEvent::Failed("boom".into())] {

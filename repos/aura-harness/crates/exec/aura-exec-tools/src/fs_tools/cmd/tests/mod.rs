@@ -97,4 +97,5 @@ mod results;
 mod running;
 mod shell_scripts;
 mod tool;
+mod user_terminal;
 mod validation;

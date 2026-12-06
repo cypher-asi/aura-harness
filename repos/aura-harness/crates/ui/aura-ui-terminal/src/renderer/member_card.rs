@@ -24,6 +24,7 @@
 //! │ Cache    1.2M read · 84.0k write             │
 //! │ Cost     $1.24                               │
 //! │ Session  1h 12m                              │
+//! │ Machine  €0.4210 · €0.0510/h                 │
 //! │ Repo     cypher-asi/aura-harness             │
 //! │ Branch   aura/member-card                    │
 //! ╰──────────────────────────────────────────────╯
@@ -32,7 +33,8 @@
 //! The model is `aura_ui::member_card::MemberCard`: the todos, queue and
 //! usage come from the HUD the UI keeps for each agent (`App::hud_of`),
 //! the usage once the member made a model call; the task, repo and branch
-//! from the member's row. With none of them the card says so: `No task`,
+//! from the member's row; its machine's cost from its placement
+//! (`App::placement_state_of`), when it is the agent placed on one. With none of them the card says so: `No task`,
 //! `No todos`, `Nothing queued`, `No model calls yet`, `No repo or
 //! branch`. The session's time is counted to the clock of the frame.
 
@@ -67,7 +69,12 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect
     let todos = hud.map_or(&[][..], |hud| hud.todos.as_slice());
     let queued = hud.map_or(0, |hud| hud.queue.len());
     let usage = hud.and_then(|hud| usage_of(&hud.stats));
-    let card = MemberCard::new(spot.member, todos, queued).with_usage(usage);
+    let placed = app.placement_state_of(&spot.member.id);
+    let machine = placed.and_then(|state| state.machine_cost.clone());
+    let asleep = placed.is_some_and(|state| state.asleep);
+    let card = MemberCard::new(spot.member, todos, queued)
+        .with_usage(usage)
+        .with_machine(machine, asleep);
     let screen = frame.area();
     let width = card_width(screen, spot.rows);
     let now_ms = aura_core_types::time::now_ms();

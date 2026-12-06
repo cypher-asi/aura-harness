@@ -46,6 +46,11 @@ impl App {
                 channel_id,
                 reviews,
             } => self.set_plan_reviews(channel_id, reviews),
+            ChannelCommand::SlugRefused {
+                channel_id,
+                slug,
+                reason,
+            } => self.channel_slug_refused(&channel_id, slug, reason),
         }
     }
 }
