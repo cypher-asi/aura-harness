@@ -166,6 +166,9 @@ pub(in crate::renderer::chat_lines) fn role_of(members: &[&Message]) -> BlockRol
         // Another agent's message reads as an agent's text.
         [message] if message.inbox_fold().is_some() => BlockRole::Agent,
         [message] if !is_rows(message) => match message.role() {
+            // A prompt the harness wrote, or another agent's, is never
+            // drawn as the user's.
+            MessageRole::User if !message.sender_origin().is_user() => BlockRole::System,
             MessageRole::User => BlockRole::User,
             MessageRole::Assistant => BlockRole::Agent,
             MessageRole::System => BlockRole::System,
@@ -329,7 +332,9 @@ fn body(
     let Some(message) = members.first() else {
         return text;
     };
-    let content = message.content();
+    // A reply the user sent shows its quote on one line, as in the grid.
+    let content = super::reply_quote::shown(message.content(), message.role());
+    let content = content.as_ref();
     let style = |color, breaks| TextStyle {
         base: Style::default().fg(color),
         theme,

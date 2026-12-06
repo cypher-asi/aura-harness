@@ -8,8 +8,9 @@
 //! ## Invariants
 //!
 //! - One fix runs at a time, and a coordinator's starts at most once per
-//!   [`RESYNC_EVERY`]: each sets every secret on boxd again. The user's
-//!   sign-in isn't limited.
+//!   [`RESYNC_EVERY`] after the last one a coordinator started: each
+//!   sets every secret on boxd again. The user's sign-in isn't limited
+//!   and doesn't count: a coordinator may fix right after it.
 //! - Nothing secret is in what it says: account labels and counts.
 
 use crate::agent_definitions::REFRESH_SIGN_IN_TOOL_NAME;
@@ -90,6 +91,7 @@ pub(crate) enum Busy {
 #[derive(Debug, Default)]
 struct Runs {
     running: bool,
+    /// When a coordinator last started one
     last: Option<Instant>,
     /// The accounts the last fix found refused, and when it ended
     refused: Vec<String>,
@@ -146,7 +148,9 @@ impl SignInDesk {
             }
         }
         runs.running = true;
-        runs.last = Some(now);
+        if limited {
+            runs.last = Some(now);
+        }
         Ok(())
     }
 
@@ -175,8 +179,8 @@ pub(crate) fn definition() -> ToolDefinition {
         REFRESH_SIGN_IN_TOOL_NAME,
         "Fix members held on a refused plan sign-in (\"waiting for sign-in\") across your cloud \
          machines: checks each linked plan account with its provider (renewing a refused \
-         token), sets every machine's plan secrets again and renews idle machines' routes, \
-         then lets one held member try first and the rest follow a few at a time once it \
+         token), sets every machine's plan secrets again and sends every awake machine its routes \
+         again, at work or idle, so its next model call uses the new token, then lets one held member try first and the rest follow a few at a time once it \
          works. Says which accounts only the user's `/login` can fix. At most once every 2 \
          minutes; takes up to a minute.",
         json!({
@@ -340,7 +344,20 @@ mod tests {
             "the user's sign-in isn't limited"
         );
         desk.end(later, Vec::new());
-        assert_eq!(desk.begin(later + RESYNC_EVERY, true), Ok(()));
+        assert_eq!(desk.begin(now + RESYNC_EVERY, true), Ok(()));
+    }
+
+    #[test]
+    fn the_users_sign_in_does_not_make_a_coordinator_wait() {
+        let desk = SignInDesk::default();
+        let now = Instant::now();
+        assert_eq!(desk.begin(now, false), Ok(()), "the user signed in");
+        desk.end(now, Vec::new());
+        assert_eq!(
+            desk.begin(now + Duration::from_secs(5), true),
+            Ok(()),
+            "members still held right after it: the coordinator may fix"
+        );
     }
 
     #[test]

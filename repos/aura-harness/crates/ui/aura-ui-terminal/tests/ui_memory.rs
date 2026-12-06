@@ -86,7 +86,9 @@ fn turn(i: usize, turn: usize) -> Vec<UiCommand> {
     let tool = format!("tool-{i}-{turn}");
     [
         UiCommand::TurnStarted {
-            prompt: Some(format!("Do step {turn}")),
+            prompt: Some(aura_ui::events::ShownPrompt::user(format!(
+                "Do step {turn}"
+            ))),
         },
         UiCommand::StartStreaming,
         UiCommand::AppendText(reply(turn)),

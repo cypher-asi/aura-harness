@@ -1,8 +1,9 @@
 use super::*;
 use crate::chat::hits::SpotKind;
-use aura_ui::design::FOLD as TURN;
+use aura_ui::design::{FOLD as TURN, FOLD_MOTION};
 use aura_ui_terminal::view::chat::BlockRole;
 use std::time::Duration;
+use zui::motion::Transition;
 
 /// Rows `0..n` of a block, each a quad 10 pixels tall, 100 wide.
 fn rows(n: i32) -> Layers {
@@ -283,10 +284,13 @@ fn a_group_opens_and_closes_with_the_one_fold_motion() {
     ] {
         let mut folds = Folds::default();
         folds.start(&steps(7, row), painted(from), t0);
-        let motion = aura_ui::design::FoldMotion::starting(t0);
         let third = t0 + aura_ui::design::FOLD / 3;
         let fold = folds.current(7, third).expect("under way");
-        assert!((fold.height(to, third) - motion.between(from, to, third)).abs() < 1e-4);
+        assert!(
+            (fold.height(to, third) - Transition::new(from, to, t0, FOLD_MOTION).value(third))
+                .abs()
+                < 1e-4
+        );
         assert!(folds.active(just_before), "{row}: still moving");
         assert!(!folds.active(done), "{row}: done at FOLD");
         assert!((folds.height(7, to, done) - to).abs() < f32::EPSILON);
@@ -342,7 +346,7 @@ fn an_inbox_message_and_a_plan_card_have_a_drawn_arrow_that_follows_open() {
 #[test]
 fn an_inbox_chevron_turns_on_the_fold_motion_and_ends_down() {
     let t0 = Instant::now();
-    let motion = FoldMotion::starting(t0);
+    let motion = Transition::new(0.0, 90.0, t0, FOLD_MOTION);
     let mut folds = Folds::default();
     folds.start(&inbox(true), painted(10.0), t0);
     let fold = folds.current(7, t0).expect("under way");
@@ -350,7 +354,7 @@ fn an_inbox_chevron_turns_on_the_fold_motion_and_ends_down() {
     assert!(fold.degrees(t0).abs() < f32::EPSILON, "it starts right");
     let third = t0 + TURN / 3;
     let degrees = fold.degrees(third);
-    assert!((degrees - motion.between(0.0, 90.0, third)).abs() < 1e-4);
+    assert!((degrees - motion.value(third)).abs() < 1e-4);
     assert!(degrees > 0.0 && degrees < 90.0, "part way: {degrees}");
     let done = t0 + TURN;
     assert!((fold.degrees(done) - 90.0).abs() < f32::EPSILON);

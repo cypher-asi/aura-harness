@@ -157,6 +157,20 @@ pub trait Forge: Send + Sync {
         Ok(None)
     }
 
+    /// The newest merged PR of `branch` into `target`, if any. A read: it
+    /// tells a PR merged outside the queue (the merge button, a squash or
+    /// a rebase) from a branch that is only gone or waiting. The caller
+    /// compares its head with the commit it asks about: a branch name may
+    /// have had earlier PRs. The default finds none.
+    async fn merged_pr(
+        &self,
+        branch: &str,
+        target: &str,
+    ) -> Result<Option<PullRequest>, ForgeError> {
+        let _ = (branch, target);
+        Ok(None)
+    }
+
     /// PR `number` as it is now.
     async fn pr(&self, number: u64) -> Result<PullRequest, ForgeError>;
 

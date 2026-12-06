@@ -50,15 +50,23 @@ impl QueueState {
             if entry.status != MergeStatus::Running || !ids.contains(&entry.id) {
                 continue;
             }
-            entry.status = MergeStatus::Queued;
-            entry.started_at = None;
-            entry.updated_at = Some(now);
-            entry.attempts = entry.attempts.saturating_sub(1);
-            entry.detail = Some(why.to_string());
-            entry.place = None;
+            put_back(entry, why, now);
             released += 1;
         }
         released
+    }
+
+    /// Mark `branch`'s failed entries older than `merged`, which just
+    /// merged, as superseded by it: the later push fixed or replaced them.
+    pub(super) fn supersede_failures(&mut self, branch: &str, merged: &EntryId) {
+        let Some(at) = self.entries.iter().position(|e| &e.id == merged) else {
+            return;
+        };
+        for entry in &mut self.entries[..at] {
+            if entry.branch == branch && entry.is_open_failure() {
+                entry.superseded_by = Some(merged.clone());
+            }
+        }
     }
 
     /// Record that the open entry `id` is at `place` in the queue's tree
@@ -77,6 +85,17 @@ impl QueueState {
             _ => false,
         }
     }
+}
+
+/// Put the running `entry` back in its place at `now`, uncharged, saying
+/// `why`: its run ended without judging it.
+pub(super) fn put_back(entry: &mut MergeEntry, why: &str, now: DateTime<Utc>) {
+    entry.status = MergeStatus::Queued;
+    entry.started_at = None;
+    entry.updated_at = Some(now);
+    entry.attempts = entry.attempts.saturating_sub(1);
+    entry.detail = Some(why.to_string());
+    entry.place = None;
 }
 
 #[cfg(test)]
@@ -146,6 +165,24 @@ mod tests {
         state.finish(&id, merged, Utc::now());
         assert_eq!(place(&state), None);
         assert!(!state.set_place(&id, passed), "a finished entry has none");
+    }
+
+    #[test]
+    fn a_requeued_run_goes_back_to_its_place_uncharged_with_no_hold() {
+        let mut state = QueueState::default();
+        let first = push(&mut state, "a", Some("origin"));
+        push(&mut state, "b", Some("origin"));
+        state.claim_next(Utc::now()).unwrap();
+        let why = "main moved under it".to_string();
+        let back = state
+            .finish(&first, RunOutcome::Requeued(why.clone()), Utc::now())
+            .unwrap();
+        assert_eq!(back.status, MergeStatus::Queued);
+        assert_eq!((back.attempts, back.finished_at), (0, None));
+        assert_eq!(back.detail, Some(why));
+        assert!(back.failure.is_none() && state.hold.is_none());
+        // It keeps its place: it is claimed again first, at once.
+        assert_eq!(state.claim_next(Utc::now()).unwrap().id, first);
     }
 
     #[test]

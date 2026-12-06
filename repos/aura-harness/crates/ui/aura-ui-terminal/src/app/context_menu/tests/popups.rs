@@ -16,7 +16,7 @@ const TALL: ListPitch = ListPitch { cell: 18, gap: 9 };
 /// What a frame records for a front end besides its cells.
 #[derive(Debug, PartialEq)]
 struct Record {
-    content: Vec<crate::app::ContentRun>,
+    content: Vec<crate::app::CellRun>,
     prose: Vec<crate::app::ProseRow>,
     bands: Vec<crate::app::ListBand>,
 }

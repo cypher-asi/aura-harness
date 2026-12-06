@@ -58,6 +58,10 @@ pub(crate) struct ChannelChat {
     last_seen_ms: Mutex<HashMap<AgentId, u64>>,
     /// What members surfaced in their channels lately, and posts waiting
     pub(in crate::event_loop::channels) surfaced: super::surface::Surfaced,
+    /// How many channels lists were begun, so one that took longer to
+    /// fill than a later one is not sent over it
+    /// ([`super::send_channels_with`])
+    pub(in crate::event_loop::channels) lists_begun: std::sync::atomic::AtomicU64,
 }
 
 /// A user post a member was asked to answer.
@@ -75,13 +79,15 @@ struct PendingReply {
 /// punctuation ignored), in the order first mentioned, and whether it
 /// mentions `@coordinator`. Other `@words` are not mentions of members:
 /// they stay for the file mentions of [`crate::event_loop::attachments`].
+/// Only the user's own words count: a reply's quote of another message
+/// (`aura_ui::reply`) never routes it.
 pub(crate) fn parse_member_mentions(
     text: &str,
     members: &[(AgentId, Option<String>)],
 ) -> (Vec<AgentId>, bool) {
     let mut mentioned = Vec::new();
     let mut coordinator = false;
-    for word in text.split_whitespace() {
+    for word in aura_ui::reply::body(text).split_whitespace() {
         let Some(name) = word.strip_prefix('@') else {
             continue;
         };

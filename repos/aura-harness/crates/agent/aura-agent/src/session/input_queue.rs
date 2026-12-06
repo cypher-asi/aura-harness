@@ -32,6 +32,13 @@
 //!   originating [`SessionId`] (Rules 4.1 / 4.3). Drains continue to
 //!   succeed (the buffered remainder is returned) until the queue is
 //!   empty.
+//! - **Urgent input interrupts the model call**: [`InputQueue::push_urgent`]
+//!   (a message of the user, [`AgentRunnerHandle::send_urgent_input`])
+//!   also latches the `urgent` flag and wakes [`InputQueue::urgent`],
+//!   which the stream pump races against the model's stream, so the
+//!   loop stops the call and reads the message at once instead of
+//!   after the call. Only a drain clears the flag, so a woken pump
+//!   always finds the message waiting.
 //!
 //! # Failure modes
 //!
@@ -52,7 +59,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
@@ -111,6 +118,11 @@ pub(crate) struct InputQueue {
     /// Latched on [`Self::close`]. Subsequent pushes fail with
     /// [`AgentError::InputQueueClosed`]; drains continue to drain.
     closed: AtomicBool,
+    /// Set by [`Self::push_urgent`] and cleared by [`Self::drain`]:
+    /// input waits that should stop the model call under way.
+    urgent: AtomicBool,
+    /// Wakes [`Self::urgent`] waiters when `urgent` is set.
+    urgent_wake: Notify,
     /// Cancellation token shared with the agent loop. Pushing
     /// [`UserInput::Cancel`] fires this token so the active turn
     /// unwinds via the same code path as an external cancel.
@@ -129,6 +141,8 @@ impl InputQueue {
             inner: Mutex::new(VecDeque::new()),
             has_pending: AtomicBool::new(false),
             closed: AtomicBool::new(false),
+            urgent: AtomicBool::new(false),
+            urgent_wake: Notify::new(),
             cancellation,
         })
     }
@@ -177,7 +191,39 @@ impl InputQueue {
         // mutex, push, then store `has_pending = true`, so the flag
         // remains a correct lower-bound on the buffer's emptiness.
         self.has_pending.store(false, Ordering::Release);
+        self.urgent.store(false, Ordering::Release);
         drained
+    }
+
+    /// [`Self::push`], and mark the input urgent: the model call under
+    /// way stops so the loop reads it now ([`Self::urgent`]).
+    pub(crate) async fn push_urgent(&self, input: UserInput) -> Result<(), AgentError> {
+        self.push(input).await?;
+        self.urgent.store(true, Ordering::Release);
+        self.urgent_wake.notify_waiters();
+        Ok(())
+    }
+
+    /// Whether urgent input waits for a drain.
+    pub(crate) fn is_urgent(&self) -> bool {
+        self.urgent.load(Ordering::Acquire)
+    }
+
+    /// Resolves once urgent input waits ([`Self::push_urgent`]); at
+    /// once when some already does. Cancellation-safe: dropping it
+    /// loses nothing, as the flag stays set until a drain.
+    pub(crate) async fn urgent(&self) {
+        loop {
+            let woken = self.urgent_wake.notified();
+            tokio::pin!(woken);
+            // Registered before the check, so a push between the
+            // check and the await still wakes it.
+            woken.as_mut().enable();
+            if self.is_urgent() {
+                return;
+            }
+            woken.await;
+        }
     }
 
     /// Lock-free `pending?` probe.
@@ -250,6 +296,18 @@ impl AgentRunnerHandle {
     /// agent loop teardown.
     pub async fn send_user_input(&self, input: UserInput) -> Result<(), AgentError> {
         self.queue.push(input).await
+    }
+
+    /// [`Self::send_user_input`] for input that must not wait for the
+    /// model call under way, such as a message of the user: the call
+    /// stops, keeping the blocks it finished, and the loop reads the
+    /// input next.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::send_user_input`].
+    pub async fn send_urgent_input(&self, input: UserInput) -> Result<(), AgentError> {
+        self.queue.push_urgent(input).await
     }
 
     /// Convenience: probe `has_pending` without taking the mutex.
@@ -351,6 +409,35 @@ mod tests {
         let queue = handle.queue();
         let drained = queue.drain().await;
         assert_eq!(drained.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn urgent_input_wakes_a_waiter_until_drained() {
+        let queue = InputQueue::new(SessionId::new_v4(), CancellationToken::new());
+        queue
+            .push(UserInput::Message("plain".into()))
+            .await
+            .unwrap();
+        assert!(!queue.is_urgent(), "plain input waits for the step");
+
+        let waiter = {
+            let queue = Arc::clone(&queue);
+            tokio::spawn(async move { queue.urgent().await })
+        };
+        tokio::task::yield_now().await;
+        queue
+            .push_urgent(UserInput::Message("stop".into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), waiter)
+            .await
+            .expect("the waiter wakes")
+            .unwrap();
+        // Still urgent for a waiter that comes late.
+        queue.urgent().await;
+
+        assert_eq!(queue.drain().await.len(), 2);
+        assert!(!queue.is_urgent(), "a drain takes the urgent input");
     }
 
     #[tokio::test]

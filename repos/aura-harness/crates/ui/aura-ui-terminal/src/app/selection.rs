@@ -2,6 +2,7 @@
 
 mod text_cursor;
 
+use crate::zui_look::cell_lines;
 use std::collections::BTreeMap;
 
 use ratatui::{
@@ -172,7 +173,7 @@ impl Selection {
         let style = selected_cell_style(theme);
         for at in self.cells() {
             if buffer.cell(at).is_some_and(|cell| !cell.skip) {
-                buffer.set_style(Rect::new(at.x, at.y, 1, 1), style);
+                cell_lines::ground(buffer, Rect::new(at.x, at.y, 1, 1), style);
             }
         }
     }

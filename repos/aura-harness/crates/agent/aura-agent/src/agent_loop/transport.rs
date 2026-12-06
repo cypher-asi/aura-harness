@@ -119,6 +119,9 @@ pub(crate) enum TransportOutcome {
     /// allocation only fires on the success path.
     Streamed(Box<StreamedOutcome>),
     Cancelled,
+    /// Urgent input stopped the call before it finished anything worth
+    /// keeping; the turn goes on and reads the input next.
+    Interrupted,
 }
 
 /// Payload of [`TransportOutcome::Streamed`]; see the boxing
@@ -196,29 +199,38 @@ impl ModelTransport for PumpTransport {
         )
         .await;
 
-        match outcome {
-            StreamPumpOutcome::Completed {
-                response,
-                tool_results,
-            } => Ok(TransportOutcome::Streamed(Box::new(StreamedOutcome {
-                response: *response,
-                pre_executed: tool_results,
-            }))),
-            StreamPumpOutcome::Cancelled => Ok(TransportOutcome::Cancelled),
-            StreamPumpOutcome::Error(err) => {
-                let llm_err = match err {
-                    crate::AgentError::Reason(inner) => LlmCallError::from_reasoner_error(&inner),
-                    other if other.is_unavailable() => LlmCallError::Unavailable(other.to_string()),
-                    other => LlmCallError::Fatal(other.to_string()),
-                };
-                Err(llm_err)
-            }
-            StreamPumpOutcome::AbortedWithPartial { .. } => Err(LlmCallError::Unavailable(
-                "stream pump returned an unretried partial tool-use abort".to_string(),
-            )),
-            StreamPumpOutcome::RetryableTransport { error, .. } => {
-                Err(LlmCallError::Unavailable(error.to_string()))
-            }
+        transport_outcome(outcome)
+    }
+}
+
+/// What the pump's `outcome` means for the sampling request.
+fn transport_outcome(outcome: StreamPumpOutcome) -> Result<TransportOutcome, LlmCallError> {
+    match outcome {
+        StreamPumpOutcome::Completed {
+            response,
+            tool_results,
+        } => Ok(TransportOutcome::Streamed(Box::new(StreamedOutcome {
+            response: *response,
+            pre_executed: tool_results,
+        }))),
+        StreamPumpOutcome::Cancelled => Ok(TransportOutcome::Cancelled),
+        StreamPumpOutcome::Interrupted => Ok(TransportOutcome::Interrupted),
+        StreamPumpOutcome::Error(err) => {
+            let llm_err = match err {
+                crate::AgentError::Reason(inner) => LlmCallError::from_reasoner_error(&inner),
+                other if other.is_unavailable() => LlmCallError::Unavailable(other.to_string()),
+                other => LlmCallError::Fatal(other.to_string()),
+            };
+            Err(llm_err)
+        }
+        StreamPumpOutcome::AbortedWithPartial { .. } => Err(LlmCallError::Unavailable(
+            "stream pump returned an unretried partial tool-use abort".to_string(),
+        )),
+        StreamPumpOutcome::RetryableTransport { error, .. } => {
+            Err(LlmCallError::Unavailable(error.to_string()))
+        }
+        StreamPumpOutcome::Stalled { error, .. } => {
+            Err(LlmCallError::Unavailable(error.to_string()))
         }
     }
 }

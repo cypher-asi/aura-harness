@@ -54,7 +54,8 @@ impl Attempting<'_, '_> {
             notice,
             nudge,
         } = carry_on;
-        let prompt = PromptPayload::new(message);
+        let prompt =
+            PromptPayload::new(message).from_origin(Some(aura_core_types::PromptOrigin::Harness));
         let recorder = self.parts.recorder.as_deref();
         if let Err(problem) = record_message(self.session, &prompt, recorder).await {
             let agent_id = self.session.agent_id();

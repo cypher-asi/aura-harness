@@ -158,10 +158,92 @@ async fn pump_stream_event_timeout_surfaces_typed_error() {
     };
     let stream: ResponseEventStream = Box::pin(futures_util::stream::pending());
     let (outcome, _) = drive(&config, &executor, stream).await;
-    assert!(matches!(
-        outcome,
-        StreamPumpOutcome::Error(AgentError::StreamTimeout { .. })
-    ));
+    assert!(
+        matches!(
+            &outcome,
+            StreamPumpOutcome::Stalled {
+                error,
+                partial_tool_use: None,
+                ..
+            } if matches!(**error, AgentError::StreamTimeout { elapsed_ms: 5_000 })
+        ),
+        "nothing ran yet, so the stall is retryable: {outcome:?}"
+    );
+}
+
+/// `events`, then a stream that never sends another frame.
+fn then_silent(events: Vec<ResponseEvent>) -> ResponseEventStream {
+    use futures_util::StreamExt;
+    Box::pin(
+        futures_util::stream::iter(events.into_iter().map(Ok::<_, aura_model::StreamError>))
+            .chain(futures_util::stream::pending()),
+    )
+}
+
+/// A tool input the API buffers until a value is complete stays quiet
+/// longer than the 90 s default: the pump allows it 240 s, and the stall
+/// it reports names the tool and keeps the input written so far.
+#[tokio::test(start_paused = true)]
+async fn an_open_tool_input_may_stay_silent_for_four_minutes() {
+    let executor = CountingExecutor::default();
+    let config = AgentLoopConfig::for_agent("claude-test-model");
+    assert_eq!(config.stream_event_timeout, Duration::from_secs(90));
+    let stream = then_silent(vec![
+        ResponseEvent::OutputToolUseStart {
+            id: "toolu_cmd".into(),
+            name: "run_command".into(),
+        },
+        ResponseEvent::OutputToolInputDelta("{\"program\":".into()),
+    ]);
+    let started = tokio::time::Instant::now();
+    let (outcome, _) = drive(&config, &executor, stream).await;
+    assert_eq!(started.elapsed(), Duration::from_secs(240));
+    let StreamPumpOutcome::Stalled {
+        error,
+        partial_tool_use: Some(partial),
+        ..
+    } = outcome
+    else {
+        panic!("expected a retryable stall naming the tool: {outcome:?}");
+    };
+    let AgentError::StreamTimeout { elapsed_ms } = *error else {
+        panic!("expected a stream timeout: {error:?}");
+    };
+    assert_eq!(elapsed_ms, 240_000);
+    assert_eq!(partial.tool_name, "run_command");
+    assert_eq!(partial.partial_json, "{\"program\":");
+}
+
+/// Without an open tool input the configured 90 s holds.
+#[tokio::test(start_paused = true)]
+async fn silence_outside_a_tool_input_keeps_the_configured_window() {
+    let executor = CountingExecutor::default();
+    let config = AgentLoopConfig::for_agent("claude-test-model");
+    let stream = then_silent(vec![ResponseEvent::OutputTextDelta("Looking".into())]);
+    let started = tokio::time::Instant::now();
+    let (outcome, _) = drive(&config, &executor, stream).await;
+    assert_eq!(started.elapsed(), Duration::from_secs(90));
+    assert!(
+        matches!(outcome, StreamPumpOutcome::Stalled { .. }),
+        "{outcome:?}"
+    );
+}
+
+/// Once a completed tool call was admitted it may have run, so a stall
+/// after it is final: sending the request again could run it twice.
+#[tokio::test(start_paused = true)]
+async fn silence_after_an_admitted_tool_call_is_final() {
+    let executor = CountingExecutor::default();
+    let config = AgentLoopConfig::for_agent("claude-test-model");
+    let stream = then_silent(vec![mk_call("toolu_a", "read_file")]);
+    let (outcome, _) = drive(&config, &executor, stream).await;
+    assert!(
+        matches!(
+            outcome,
+            StreamPumpOutcome::Error(AgentError::StreamTimeout { elapsed_ms: 90_000 })
+        ),
+        "{outcome:?}"
+    );
 }
 
 /// 5 gaps of 3s = 15s of "thinking" — 3x the 5s boundary — but no

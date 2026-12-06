@@ -9,9 +9,15 @@
 
 use super::*;
 use crate::app::ListPitch;
-use crate::components::ICON_MARK;
 use crate::design::ROW_INSET;
 use crate::Icon;
+
+/// Whether the frame recorded the cell at `x`, `y` as a centred icon.
+fn centred(app: &App, (x, y): (u16, u16)) -> bool {
+    app.content_runs()
+        .iter()
+        .any(|run| run.kind == crate::RunKind::CentredIcon && run.contains(x, y))
+}
 
 /// The desktop's pitch at its 14 pt font: 18 px cells, a gap of 9.
 const DESKTOP: ListPitch = ListPitch { cell: 18, gap: 9 };
@@ -85,7 +91,7 @@ fn the_plans_dot_sits_in_the_drawers_icon_column_at_every_width() {
         let dot = &buffer[(column, plan)];
         assert_eq!(dot.symbol(), "●", "{case}: the plan's dot");
         assert_eq!(
-            dot.underline_color == ICON_MARK,
+            centred(&app, (column, plan)),
             hosted,
             "{case}: the plan's dot is centred as the drawer's are"
         );
@@ -96,7 +102,7 @@ fn the_plans_dot_sits_in_the_drawers_icon_column_at_every_width() {
             assert_eq!(x, title, "{case}: {text} starts under the title");
             let cell = &buffer[(column, y)];
             assert_eq!(cell.symbol(), glyph, "{case}: {text}'s dot");
-            assert_eq!(cell.underline_color, dot.underline_color, "{case}");
+            assert_eq!(centred(&app, (column, y)), hosted, "{case}");
         }
     }
 }

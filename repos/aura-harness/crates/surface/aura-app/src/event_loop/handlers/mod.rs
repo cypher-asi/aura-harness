@@ -22,8 +22,8 @@ use super::agents::AgentSession;
 use super::forward_agent_events;
 use super::hud::{context_view, todo_views};
 use super::record_ui::create_response_transaction;
-use super::steering::Steering;
-use super::turns::record_user_prompt;
+use super::steering::{SteerSource, Steering};
+use super::turns::record_steered_prompt;
 use crate::long_run::LongRunSettings;
 use aura_agent::{AgentLoopEvent, AgentToolExecutor, RunOptions, WithPostEditCheck};
 use aura_core_types::{RecordEntry, Transaction};
@@ -201,7 +201,7 @@ pub(super) async fn handle_agent_success(
     result: aura_agent::AgentLoopResult,
     forwarded: &ForwarderState,
     ui: &AgentUi,
-    steered: &[String],
+    steered: &[(SteerSource, String)],
 ) {
     session.messages.clone_from(&result.messages);
     session.todos.clone_from(&result.todos);
@@ -214,8 +214,9 @@ pub(super) async fn handle_agent_success(
     ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
         .await;
 
-    for text in steered {
-        if let Err(problem) = record_user_prompt(session, text.clone()).await {
+    for (source, text) in steered {
+        let origin = source.origin(text);
+        if let Err(problem) = record_steered_prompt(session, text.clone(), origin).await {
             warn!(%problem, "Failed to record a mid-turn message");
         }
     }
@@ -287,12 +288,14 @@ async fn emit_response_to_ui(
                 is_streaming: false,
                 timestamp_ms: None,
                 command: None,
+                command_dir: None,
                 activity: None,
                 model: None,
                 usage: None,
                 sources: Vec::new(),
                 boot: None,
                 attachments: Vec::new(),
+                origin: None,
                 moved: None,
             }))
             .await;

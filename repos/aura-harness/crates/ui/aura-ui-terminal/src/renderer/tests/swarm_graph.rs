@@ -6,7 +6,6 @@ use super::*;
 use crate::app::swarm::graph::tests::app::placed_app;
 use crate::app::swarm::tree::tests::entry;
 use crate::app::{ChatTab, PaneTab, SwarmView};
-use crate::components::ICON_MARK;
 use crate::design::{ICON_COLUMNS, ICON_GAP};
 use crate::events::{
     ChannelCommand, MergeEntryView, MergeQueueView, MergeStateView, TreeAtView, TreePlaceView,
@@ -280,7 +279,10 @@ fn test_icons_keep_the_list_rows_room_before_the_words() {
     let (code, y) = find(&buffer, area, "CO  coordinator");
     let dot = &buffer[(code - room, y)];
     assert_ne!(dot.symbol(), " ", "the dot");
-    assert_eq!(dot.underline_color, ICON_MARK, "centred by the front end");
+    let (dot_x, dot_y) = (code - room, y);
+    let centred = (app.content_runs().iter())
+        .any(|run| run.kind == crate::RunKind::CentredIcon && run.contains(dot_x, dot_y));
+    assert!(centred, "centred by the front end");
     for x in code - room + 1..code {
         assert_eq!(buffer[(x, y)].symbol(), " ", "column {x}");
     }

@@ -1,6 +1,6 @@
   AURA CLI                                                          ☰   
  ┌───┬───┬───┬──┐ ┌──────┬─────┬─────┬─────┬─────┬───┐ ┌───┬───┬───┬──┐ 
- │CHN│PRJ│AGT│W…│ │ CHAT │ TRM │GRAPH│TIME │ LOG │ ⤢ │ │KRN│MEM│POL│I…│ 
+ │CHN│PRJ│AGT│F…│ │ CHAT │ TRM │GRAPH│TIME │ LOG │ ⤢ │ │KRN│MEM│POL│I…│ 
  └───┴───┴───┴──┘ └──────┴─────┴─────┴─────┴─────┴───┘ └───┴───┴───┴──┘ 
  ┌──────────────┐ ┌──────────────────────────────────┐ ┌──────────────┐ 
  │ ⌕  Searc…  + │ │   No messages yet. Type below    │ │  No records… │ 
@@ -41,7 +41,7 @@
  │ 🗁  AGENT … + │ ├──────────────────────────────────┤ │              │ 
  │    Agent 17  │ │ +  Ask anything                  │ │              │ 
  └──────────────┘ └──────────────────────────────────┘ └──────────────┘ 
-   ⌂    ☺    ⚙     2 queued         ● Ready  💻  local                   
+   ⌂    ☺    λ     2 queued         ● Ready  💻  local                   
 --
 0 2..6 Rgb(17, 17, 17) Reset NONE Reset
 0 6..10 Rgb(110, 110, 110) Reset NONE Reset

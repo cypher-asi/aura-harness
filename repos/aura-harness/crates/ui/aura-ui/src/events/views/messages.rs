@@ -3,6 +3,7 @@
 use crate::events::{AttachmentView, BootHistory, CallUsage, MovedTo, SourceUsage};
 #[cfg(doc)]
 use crate::events::{UiCommand, UiEvent};
+use aura_core_types::PromptOrigin;
 use serde::{Deserialize, Serialize};
 
 /// How one file changed, as a unified diff of its hunks.
@@ -53,6 +54,10 @@ pub struct MessageData {
     /// Shell command the user ran, shown as a terminal prompt line
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// The folder the terminal was in when `command` was typed, for the
+    /// prompt it is shown after
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_dir: Option<std::path::PathBuf>,
     /// Agent step (thinking or a tool call), shown as a collapsible block
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<ActivityData>,
@@ -72,6 +77,10 @@ pub struct MessageData {
     /// Files and images attached to a user message
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentView>,
+    /// Who a prompt is from, as the harness says; `None` for anything
+    /// else, and for prompts recorded before it was kept
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<PromptOrigin>,
     /// Where a user message the user sent to another channel went; its
     /// row stays, greyed and marked
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,14 +97,51 @@ impl MessageData {
             is_streaming: false,
             timestamp_ms: None,
             command: None,
+            command_dir: None,
             activity: None,
             model: None,
             usage: None,
             sources: Vec::new(),
             boot: None,
             attachments: Vec::new(),
+            origin: None,
             moved: None,
         }
+    }
+
+    /// A prompt `origin` sent: the user's role, whoever sent it, as the
+    /// model gets every prompt; the chat heads it by `origin`.
+    #[must_use]
+    pub fn prompt(content: impl Into<String>, origin: PromptOrigin) -> Self {
+        Self {
+            origin: Some(origin),
+            ..Self::new(MessageRole::User, content)
+        }
+    }
+}
+
+/// A prompt a turn the chat didn't start answers, shown as it starts
+/// ([`UiCommand::TurnStarted`]): its text, and who it is from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShownPrompt {
+    pub text: String,
+    pub origin: PromptOrigin,
+}
+
+impl ShownPrompt {
+    /// `text` from `origin`.
+    #[must_use]
+    pub fn new(text: impl Into<String>, origin: PromptOrigin) -> Self {
+        Self {
+            text: text.into(),
+            origin,
+        }
+    }
+
+    /// `text` the user typed.
+    #[must_use]
+    pub fn user(text: impl Into<String>) -> Self {
+        Self::new(text, PromptOrigin::User)
     }
 }
 

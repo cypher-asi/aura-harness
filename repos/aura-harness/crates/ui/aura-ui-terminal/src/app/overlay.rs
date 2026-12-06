@@ -27,8 +27,7 @@
 //! - The grid is assumed to start at column 0 of row 0, as a front end's
 //!   full-screen grid does.
 
-use super::prose::{clear_icon_marks, clear_terminal_marks, content_runs_in};
-use super::{App, ContentRun};
+use super::{App, CellRun};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Position, Rect};
 
@@ -47,8 +46,9 @@ struct Popup {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overlay {
     popups: Vec<Popup>,
-    /// The popups' own words in the content face
-    content: Vec<ContentRun>,
+    /// The popups' own words in the content face, centred icon glyphs
+    /// and held shimmers
+    content: Vec<CellRun>,
 }
 
 impl Overlay {
@@ -88,9 +88,10 @@ impl Overlay {
         self.areas().any(|area| area.contains(Position::new(x, y)))
     }
 
-    /// The popups' own words in the content face.
+    /// The popups' own words in the content face, centred icon glyphs
+    /// and held shimmers.
     #[must_use]
-    pub fn content_runs(&self) -> &[ContentRun] {
+    pub fn content_runs(&self) -> &[CellRun] {
         &self.content
     }
 
@@ -169,18 +170,14 @@ impl App {
     }
 
     /// Put the popups back over `buffer`, once the frame under them is
-    /// recorded, and take their own content-face words and marks.
+    /// recorded, and take their own runs and marks.
     pub(crate) fn lower_overlay(&mut self, buffer: &mut Buffer) {
         if self.overlay.is_empty() {
             return;
         }
         self.overlay.lower(buffer);
         // The frame's marks are cleared already: those left are the popups'.
-        self.overlay.content = content_runs_in(buffer);
-        clear_terminal_marks(buffer);
-        if !self.front_end_draws_icons() {
-            clear_icon_marks(buffer);
-        }
+        self.overlay.content = self.regions_of(buffer);
     }
 }
 

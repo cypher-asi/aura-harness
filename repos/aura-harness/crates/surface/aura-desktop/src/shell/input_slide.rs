@@ -15,8 +15,8 @@
 //! resize, a view opened over the chat) shows the new layout at once.
 //!
 //! Invariants:
-//! - A slide runs on the design system's [`FoldMotion`], [`FOLD`] long and
-//!   eased out, the same both ways, on the frame clock.
+//! - A slide runs on the design system's fold motion ([`FOLD_MOTION`]),
+//!   [`FOLD`] long and eased out, the same both ways, on the frame clock.
 //! - A switch while the box moves starts a new motion from where the box
 //!   is drawn to the new end, so nothing jumps.
 //! - A slide past its [`FOLD`] is dropped before the frame is painted, so
@@ -29,9 +29,10 @@
 
 use crate::paint::{InputBand, InputPlace, Painter, View};
 use crate::tab::Tab;
-use aura_ui::design::FoldMotion;
+use aura_ui::design::FOLD_MOTION;
 use aura_ui_terminal::ChatTab;
 use std::time::Instant;
+use zui::motion::Transition;
 
 /// What a frame shows in the Chat column, to tell a switch from the
 /// frame before.
@@ -61,7 +62,7 @@ struct Seen {
 /// The box on its way out or back.
 #[derive(Debug)]
 struct Slide {
-    motion: FoldMotion,
+    motion: Transition<f32>,
     /// How far it was hidden when the motion started, 0 to 1
     from: f32,
     /// Where it goes: 0 in place, 1 slid away
@@ -73,7 +74,7 @@ struct Slide {
 impl Slide {
     /// How far the box is hidden at `now`, 0 to 1.
     fn hidden(&self, now: Instant) -> f32 {
-        self.motion.between(self.from, self.to, now)
+        self.from + (self.to - self.from) * self.motion.progress(now)
     }
 }
 
@@ -205,7 +206,7 @@ fn start(
         None => (1.0 - to, painter.input_band(&last.place)),
     };
     Slide {
-        motion: FoldMotion::starting(now),
+        motion: Transition::new(0.0, 1.0, now, FOLD_MOTION),
         from,
         to,
         band,

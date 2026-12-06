@@ -9,7 +9,7 @@ use crate::paint::{PanelList, View};
 use crate::scene::{Fill, Quad};
 use crate::tab_bar::{self, Bar};
 use crate::text::TextSystem;
-use aura_ui_terminal::{ContentRun, TextSlide};
+use aura_ui_terminal::{CellRun, RunKind, TextSlide};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color as TermColor, Style};
@@ -103,7 +103,7 @@ fn paint_sliding(buffer: &Buffer, bands: &[ListBand], slides: &[TextSlide]) -> (
 
 /// What a grid has besides its cells: the runs of the content face, the
 /// panels and the lists drawn from their views.
-type Beside<'a> = (&'a [ContentRun], &'a [Rect], &'a [PanelList]);
+type Beside<'a> = (&'a [CellRun], &'a [Rect], &'a [PanelList]);
 
 /// [`paint_sliding`], with what the grid has `beside` its cells.
 fn paint_view(
@@ -210,10 +210,11 @@ fn a_notice_over_a_band_hides_the_row_stretched_under_it() {
     // the second row is stretched to.
     buffer.set_string(1, 2, "lilt illicit", Style::default());
     band.cover(&buffer);
-    let words = [ContentRun {
+    let words = [CellRun {
         y: 2,
         x: 1,
         width: 12,
+        kind: RunKind::Content,
     }];
     let (quads, top) = paint_view(&buffer, &[band.clone()], &[], (&words, &[], &[]));
     let palette = Palette::from_theme(&aura_ui_terminal::Theme::by_name("cyber"));

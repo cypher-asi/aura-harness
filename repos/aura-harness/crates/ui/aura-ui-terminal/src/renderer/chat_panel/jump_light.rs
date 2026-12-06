@@ -9,6 +9,7 @@
 //! recoloured. Their captions, being text, are lit.
 
 use crate::app::ImageHit;
+use crate::zui_look::cell_lines;
 use crate::Theme;
 use ratatui::{
     buffer::Buffer,
@@ -49,7 +50,7 @@ pub(super) fn light_jumped(
         .intersection(body);
         for x in area.left()..area.right() {
             if !on_thumbnail(images, (row, x), padded.x) {
-                buffer[(x, area.y)].set_style(style);
+                cell_lines::ground(buffer, Rect::new(x, area.y, 1, 1), style);
             }
         }
     }

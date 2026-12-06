@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use aura_core_protocol::{InboundMessage, OutboundMessage};
+use aura_core_protocol::{InboundMessage, OutboundMessage, TurnInput};
 use aura_core_types::time::now_ms;
 use aura_core_types::{AgentId, TransactionType};
 use futures_util::{SinkExt, StreamExt};
@@ -145,7 +145,7 @@ impl RunWatch<'_> {
     pub(super) async fn follow(
         &self,
         socket: Option<NodeSocket>,
-        input: &mut mpsc::UnboundedReceiver<String>,
+        input: &mut mpsc::UnboundedReceiver<TurnInput>,
         mut shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,
@@ -304,7 +304,7 @@ impl RunWatch<'_> {
     async fn relay(
         &self,
         socket: NodeSocket,
-        input: &mut mpsc::UnboundedReceiver<String>,
+        input: &mut mpsc::UnboundedReceiver<TurnInput>,
         shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,
@@ -336,10 +336,10 @@ impl RunWatch<'_> {
                         return Relayed::Ended(end);
                     }
                 }
-                Some(text) = input.recv() => {
+                Some(sent) = input.recv() => {
                     // Text a failed write loses is missing from the
                     // conversation the turn's end copies.
-                    let _ = sink.send(input_frame(text)).await;
+                    let _ = sink.send(input_frame(sent)).await;
                 }
                 frame = stream.next() => {
                     settle.as_mut().reset(replay::settles_at(opened, Instant::now()));

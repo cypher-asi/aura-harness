@@ -72,8 +72,13 @@ enum Note {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sent_at_ms: Option<u64>,
     },
-    /// A command the user typed in the chat's terminal
-    Command { command: String },
+    /// A command the user typed in the chat's terminal, which was in
+    /// `dir` (not kept by older versions)
+    Command {
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dir: Option<PathBuf>,
+    },
 }
 
 /// Where the notes of every agent's chat are kept.
@@ -132,14 +137,16 @@ impl ChatNotes {
         }
     }
 
-    /// Keep `command`, typed in `agent`'s terminal, among its notes: the
-    /// terminal runs it beside the record, which holds no trace of it.
-    pub fn record_command(&self, agent: AgentId, command: &str) {
+    /// Keep `command`, typed in `agent`'s terminal in `dir`, among its
+    /// notes: the terminal runs it beside the record, which holds no
+    /// trace of it.
+    pub fn record_command(&self, agent: AgentId, command: &str, dir: &Path) {
         let _open = self.open.lock();
         let entry = Entry {
             ts_ms: now_ms(),
             note: Note::Command {
                 command: command.to_string(),
+                dir: Some(dir.to_path_buf()),
             },
         };
         if let Err(e) = append(&self.file(agent), &[entry]) {
@@ -292,7 +299,7 @@ struct Folded {
 #[derive(Debug)]
 enum FoldedKind {
     Notice(String),
-    Command(String),
+    Command(String, Option<PathBuf>),
     Boot {
         id: String,
         updates: Vec<BootUpdate>,
@@ -363,9 +370,10 @@ impl Folded {
             },
             FoldedKind::Moved { text, to, .. } => moved_row(text, to, self.first_ms),
             // As the record loader shows a command the user ran.
-            FoldedKind::Command(command) => MessageData {
+            FoldedKind::Command(command, dir) => MessageData {
                 timestamp_ms: at,
                 command: Some(command.clone()),
+                command_dir: dir,
                 ..MessageData::new(MessageRole::User, command)
             },
             FoldedKind::Boot { id, updates, at_ms } => boot_message(
@@ -455,11 +463,11 @@ pub(crate) fn record(agent: AgentId, command: &UiCommand) {
     }
 }
 
-/// Keep `command`, typed in `agent`'s terminal, among its notes when
-/// notes are kept.
-pub(crate) fn record_command(agent: AgentId, command: &str) {
+/// Keep `command`, typed in `agent`'s terminal in `dir`, among its notes
+/// when notes are kept.
+pub(crate) fn record_command(agent: AgentId, command: &str, dir: &Path) {
     if let Some(notes) = NOTES.get() {
-        notes.record_command(agent, command);
+        notes.record_command(agent, command, dir);
     }
 }
 

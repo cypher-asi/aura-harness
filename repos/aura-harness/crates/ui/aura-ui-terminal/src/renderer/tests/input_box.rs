@@ -377,6 +377,15 @@ fn test_terminal_types_at_the_input_line_after_the_shell_prompt() {
     app.handle_key(KeyEvent::from(KeyCode::Backspace));
     app.handle_key(KeyEvent::from(KeyCode::Backspace));
     let rows = render_rows(&mut app, 120);
+    let screen = rows.join("\n");
+    assert_eq!(
+        screen.matches("]$ ").count(),
+        1,
+        "Backspace stays: {screen}"
+    );
+
+    app.handle_key(KeyEvent::from(KeyCode::Esc));
+    let rows = render_rows(&mut app, 120);
     let input_row = &rows[rows.len() - INPUT_FROM_BOTTOM];
     assert!(input_row.contains("+  "), "{input_row:?}");
     assert!(!rows.join("\n").contains("]$ "));

@@ -110,7 +110,7 @@ fn sections() -> Vec<(&'static str, crate::App)> {
         ("CHANNELS", channel_info_app(None)),
         ("AGENTS", agents_app()),
         ("ARCHIVE", archive_app()),
-        ("WORKFLOWS", workflow_app()),
+        ("FLOWS", workflow_app()),
     ]
 }
 

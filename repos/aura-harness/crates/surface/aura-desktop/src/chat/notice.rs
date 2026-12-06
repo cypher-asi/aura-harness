@@ -20,7 +20,7 @@ impl Cursor<'_, '_> {
         let hang = match &view.label {
             Some(label) => {
                 let spans = rich_spans(std::slice::from_ref(label), muted);
-                let metrics = self.pen.space.prose(f32::INFINITY);
+                let metrics = self.pen.space.message(f32::INFINITY);
                 let layout = self.lay(0, &spans, metrics);
                 bottom += self.write(&layout, 0.0, Some(0));
                 // The label's spot ends where it does, short of the words.

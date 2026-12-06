@@ -110,3 +110,84 @@ These are the choices made for this change. Each can be revisited.
 10. **Follow-up replies fold.** A follow-up with no todo adds to the work
     it followed up, so the sender gets one report for both instead of a
     second message for the same turn.
+
+## Messages and running commands
+
+The input drain is the only place a running turn reads a message, so a
+message used to wait for the tool call in front of it. A command that
+prints nothing for minutes (a `sleep 590`, a poll, a long build) held a
+user's "stop and commit" until it ended, and the agent looked deaf.
+
+11. **A user's message that reaches a running turn cuts that turn's
+    foreground command short.** Send Now, Enter on the empty prompt and
+    Send Now on one queue row put the message into the turn
+    (`delivery::steer`), then stop the commands the agent's tool calls
+    run (`aura_exec_tools::interrupt_commands`). The call returns what
+    the command printed so far, with an `[INTERRUPTED]` note and the
+    `interrupted_by_message` metadata, and the model reads the message
+    in the same step. A cloud member gets the same: the hub sends the
+    message as `turn_input` with `stop_commands`, and the node stops the
+    turn's commands once its agent loop has the text. The desktop app
+    and the terminal share this event loop, so both behave the same.
+12. **`inject` and harness notices still wait for the step** (decision
+    2): a tool call is never cut for them, and a cloud turn gets them
+    without `stop_commands`. `interrupt` needs nothing new; it cancels
+    the turn, which ends the call at once.
+13. **A message the user types still waits in the queue by default.**
+    The queue panel can edit, reorder and remove it while it waits.
+    Enter again, or Send Now, sends it in now, and that now also wakes
+    the agent from a long command.
+14. **Long waits are not capped; they are interruptible.** Builds and
+    test runs take many minutes, and a cap would push agents into sleep
+    loops. A foreground command stops for the user's Stop, for a user's
+    message and for a cancelled turn. `run_command`'s description tells
+    agents so, and to end their turn instead of sleeping while they wait
+    for other agents, whose replies start their next turn: a sleeping
+    coordinator also holds back its members' replies.
+15. **Only commands an agent's tool call started are cut.** The user's
+    own terminal lines (registered without a `tool_use_id`), background
+    jobs and a foreground `task` subagent keep running: stopping a
+    subagent would lose its work, and Cancel still stops everything.
+
+## A force-sent message reaches the model at once
+
+After the change above a force-sent message (Send Now, Enter on the
+empty prompt, Send Now on one queue row) still took 7 to 10 seconds to
+reach the model. Where the time went:
+
+| Where | Wait before | After |
+| --- | --- | --- |
+| The model call under way (thinking, writing a reply or a tool call) | Until the call ended: the input drain only runs between calls. This was the 7 to 10 seconds, the length of a typical thinking call. | The call stops at once. |
+| Opening the call (time to first token) and the backoff before a retry | Until the stream opened, or the backoff ended | Stops at once |
+| A foreground `run_command` | Until it ended | Cut short (decision 11) |
+| UI to event loop, event loop to the turn, hub to node (`turn_input`) | Milliseconds: channels and one websocket frame, no polling | Unchanged |
+| Other tools still running (a `task` subagent, a fetch, a call waiting for approval) | Until they end | Unchanged (decision 15) |
+
+Measured by the tests, with a model call held open: before, the model
+was told the message only when the call ended (2 s in the node test,
+which holds each call 2 s; never, in the app test, whose call waits for
+the test); after, about 10 ms (the tests poll every 10 ms), local and
+cloud alike. The tests assert under a second:
+`a_force_sent_message_reaches_a_thinking_model_within_a_second` (app),
+`a_user_s_input_stops_the_model_call_under_way` (node) and
+`urgent_input::*` (agent loop).
+
+16. **A user's message sent into a turn is urgent.** The app's steering
+    (`Steering::send`) and the node (`turn_input` with `stop_commands`)
+    send it with `AgentRunnerHandle::send_urgent_input`. The stream
+    pump races urgent input against opening the stream, the retry
+    backoff and every streamed event (`stream_pump::urgent_input`), and
+    stops the call when it comes. Notices and other agents' follow-ups
+    are not urgent and still wait for the step (decision 12).
+17. **A stopped call keeps what it finished and nothing else.** Text and
+    thinking blocks it closed stay in the conversation; each tool call
+    it finished writing is paired with an `[INTERRUPTED] Not run`
+    result (tools only start once the stream ends, so none ran); the
+    block it was still writing is dropped. A call that finished nothing
+    leaves no trace. The chat's streamed reply ends with "Stopped to
+    read your message", and the turn's next model call reads the
+    message and answers it: no nudge is needed.
+18. **Tools already running are not raced.** They may have side
+    effects; `run_command` is cut short by the app (decision 11), and the
+    rest end as before. A turn that no longer takes input, or a message
+    with attachments, still stops the turn and runs next (decision 4).

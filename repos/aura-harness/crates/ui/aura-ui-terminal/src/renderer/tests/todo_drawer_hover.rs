@@ -4,7 +4,7 @@
 
 use super::todo_drawer_merges::drawer_app;
 use super::*;
-use crate::ContentRun;
+use crate::CellRun;
 use crossterm::event::MouseEventKind;
 use ratatui::buffer::Buffer;
 
@@ -16,7 +16,7 @@ const HEIGHT: u16 = 40;
 #[derive(Debug, PartialEq, Eq)]
 struct Text {
     rows: Vec<String>,
-    runs: Vec<ContentRun>,
+    runs: Vec<CellRun>,
 }
 
 /// The screen drawn, its text and its cells.

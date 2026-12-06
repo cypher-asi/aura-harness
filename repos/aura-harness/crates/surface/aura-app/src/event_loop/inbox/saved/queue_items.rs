@@ -9,8 +9,8 @@
 //! chat says so ([`dropped_images_note`]).
 
 use super::file::{SavedQueued, SavedRequest, SavedWorkKind};
-use crate::event_loop::turns::{Prompt, Request, Work};
-use aura_core_types::AgentId;
+use crate::event_loop::turns::{inbox_origin, Prompt, Request, Work};
+use aura_core_types::{AgentId, PromptOrigin};
 
 /// `items`, each agent's queue oldest first, as the file keeps them.
 pub(super) fn saved_items(items: &[(AgentId, &Work)]) -> Vec<SavedQueued> {
@@ -34,6 +34,7 @@ fn saved_item(agent: AgentId, work: &Work) -> SavedQueued {
             attachments: prompt.attachments.clone(),
             topic: prompt.topic.clone(),
             urgent: prompt.urgent,
+            origin: Some(prompt.origin.clone()),
             ..SavedQueued::default()
         },
         Work::Command { command, cols } => SavedQueued {
@@ -64,6 +65,7 @@ pub(super) fn work_of(saved: SavedQueued) -> Work {
     match saved.work {
         SavedWorkKind::Prompt => Work::Prompt {
             prompt: Prompt {
+                origin: saved_origin(&saved),
                 text: saved.text,
                 mentions: saved.mentions,
                 attachments: saved.attachments,
@@ -118,6 +120,17 @@ pub(super) fn dropped_images_note(dropped: usize) -> String {
     )
 }
 
+/// Who the prompt `saved` keeps is from: as the file says, else (a file
+/// from before origins were kept) the user for a message the user typed,
+/// which alone has mentions, and as an inbox prompt reads for the rest.
+fn saved_origin(saved: &SavedQueued) -> PromptOrigin {
+    match &saved.origin {
+        Some(origin) => origin.clone(),
+        None if saved.mentions => PromptOrigin::User,
+        None => inbox_origin(&saved.text),
+    }
+}
+
 const fn saved_request(request: Request) -> SavedRequest {
     match request {
         Request::New => SavedRequest::New,
@@ -131,5 +144,63 @@ const fn request_of(request: SavedRequest) -> Request {
         SavedRequest::New => Request::New,
         SavedRequest::Build => Request::Build,
         SavedRequest::Resume => Request::Resume,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prompt_of(work: Work) -> Prompt {
+        match work {
+            Work::Prompt { prompt, .. } => prompt,
+            _ => panic!("not a prompt"),
+        }
+    }
+
+    #[test]
+    fn a_prompts_origin_survives_a_restart() {
+        let agent = AgentId::new([1; 32]);
+        let origins = [
+            PromptOrigin::User,
+            PromptOrigin::Harness,
+            PromptOrigin::agent(Some("ab".into()), "COO7", "coordinator"),
+        ];
+        for origin in origins {
+            let work = Work::Prompt {
+                prompt: Prompt {
+                    origin: origin.clone(),
+                    ..Prompt::notice("Harness notice:\nx".to_string())
+                },
+                shown: false,
+            };
+            let [saved] = saved_items(&[(agent, &work)]).try_into().unwrap();
+            let json = serde_json::to_string(&saved).unwrap();
+            let back: SavedQueued = serde_json::from_str(&json).unwrap();
+            assert_eq!(prompt_of(work_of(back)).origin, origin);
+        }
+    }
+
+    #[test]
+    fn a_file_from_before_origins_reads_them_from_what_it_keeps() {
+        let typed = SavedQueued {
+            text: "(inbox message 1 from COO2, coordinator)".to_string(),
+            mentions: true,
+            ..SavedQueued::default()
+        };
+        assert_eq!(prompt_of(work_of(typed)).origin, PromptOrigin::User);
+        let mail = SavedQueued {
+            text: "COO2: Footer\n(inbox message 1 from COO2, coordinator)\n\nGo.".to_string(),
+            ..SavedQueued::default()
+        };
+        assert_eq!(
+            prompt_of(work_of(mail)).origin,
+            PromptOrigin::agent(None, "COO2", "coordinator")
+        );
+        let notice = SavedQueued {
+            text: "Harness notice:\nDone.".to_string(),
+            ..SavedQueued::default()
+        };
+        assert_eq!(prompt_of(work_of(notice)).origin, PromptOrigin::Harness);
     }
 }

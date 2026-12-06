@@ -7,12 +7,13 @@
 //! primitive: a quad's (`fill(`, `fill_round(`, `Quad::solid(`,
 //! `Quad {`, `icon_in(`, `stamp(`, `.write(&mut`) or a cell's
 //! (`render_widget`, `render_stateful_widget`, `set_string`, `set_line`,
-//! `set_span`, `cell_mut`, `set_symbol`). A file of the backend, which
-//! turns display lists into quads and cells, is exempt ([`BACKEND`]).
+//! `set_span`, `cell_mut`, `set_symbol`, a buffer's `set_style`). A
+//! file of the backend, which turns display lists into quads and cells,
+//! is exempt ([`BACKEND`]).
 //! Every other file that paints must be on the [`allowlist`], each entry
 //! tagged with the migration batch that moves it onto zui; and every
 //! file on it must still paint, so the list only shrinks. Batch 11
-//! empties it.
+//! emptied it, and it stays empty.
 
 mod allowlist;
 mod scan;
@@ -151,6 +152,9 @@ fn the_scan_finds_painting_calls_and_skips_tests_and_lookalikes() {
     assert!(scan::paints("    fill(&mut out, 0.0, 0.0, w, h, ink);"));
     assert!(scan::paints("text.write(&mut out.over, &label, at);"));
     assert!(scan::paints("frame.render_widget(block, area);"));
+    assert!(scan::paints("    buffer.set_style(area, lit);"));
+    assert!(scan::paints("frame.buffer_mut().set_style(cells, lit);"));
+    assert!(!scan::paints("cell_lines::ground(buffer, area, lit);"));
     assert!(scan::paints("    shapes::stamp(out, atlas, key);"));
     assert!(!scan::paints("Declarations::new().fill(COLOR_ACCENT)"));
     assert!(!scan::paints("pen.fill(outline);"));

@@ -9,6 +9,7 @@ mod history;
 mod remote;
 mod restore;
 mod snapshot;
+mod tool;
 
 /// The member the tests checkpoint for.
 pub(super) const MEMBER: &str = "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34";

@@ -27,6 +27,41 @@ fn test_keypress_clears_copy_notice() {
 }
 
 #[test]
+fn the_copy_notice_counts_characters_with_thousands_separators() {
+    let cases = [
+        (None, 1, "Copied 1 character"),
+        (None, 999, "Copied 999 characters"),
+        (None, 1_000, "Copied 1,000 characters"),
+        (None, 12_345, "Copied 12,345 characters"),
+        (None, 1_234_567, "Copied 1,234,567 characters"),
+        (
+            Some("the code"),
+            1_234,
+            "Copied the code (1,234 characters)",
+        ),
+    ];
+    for (what, chars, want) in cases {
+        let mut app = App::new();
+        app.select.copy_label = what.map(str::to_string);
+        app.notify_copied(chars, &Ok(()));
+        assert_eq!(
+            app.notification().map(|(text, _)| text.as_str()),
+            Some(want),
+            "{chars}"
+        );
+    }
+}
+
+#[test]
+fn copied_chat_text_keeps_its_numbers_as_the_chat_shows_them() {
+    let mut app = App::new();
+    let shown = "1000 files in PR #738 (q1270), port 8080, 2024, `let n = 12345;`";
+    app.copy_chat_text(shown.to_string());
+    let buffer = ratatui::buffer::Buffer::empty(Rect::new(0, 0, 10, 2));
+    assert_eq!(app.take_copy_text(&buffer).as_deref(), Some(shown));
+}
+
+#[test]
 fn test_notification_expires_and_a_new_one_starts_its_own_timer() {
     let mut app = App::new();
     app.notifications

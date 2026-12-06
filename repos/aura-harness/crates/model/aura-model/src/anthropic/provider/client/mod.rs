@@ -70,6 +70,7 @@ impl AnthropicProvider {
         let ping_url = format!("{}/", self.config.base_url.trim_end_matches('/'));
         let result = self
             .client
+            .get()
             .get(ping_url)
             .timeout(Duration::from_secs(5))
             .send()

@@ -11,6 +11,15 @@ use aura_ui::events::{AgentSummary, ChannelSummary, QueuedItemView, TodoState, T
 use aura_ui_terminal::{AgentsTab, SidePanelTab};
 use ratatui::layout::Rect;
 
+/// How far a fold is `since` it started, 0 to 1, on the fold's curve
+/// (`design::FOLD_MOTION`).
+pub(super) fn fold_progress(since: std::time::Duration) -> f32 {
+    let motion = aura_ui::design::FOLD_MOTION;
+    motion
+        .easing
+        .apply(since.as_secs_f32() / motion.duration.as_secs_f32())
+}
+
 /// What a probe saw at the four moments of a fold, and whether the one
 /// fold motion was running a third of the way in and once `FOLD` was over.
 #[derive(Debug)]

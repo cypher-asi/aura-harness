@@ -34,7 +34,9 @@ fn a_popups_corner_cells_paint_no_square_background() {
         .collect();
     let mut text = TextSystem::new();
     let mut out = Layers::default();
-    crate::paint::paint_cells(&mut text, (metrics, palette), 0.0, &cells, &mut out);
+    let mut buffer = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, 3, 1));
+    buffer.content = cells;
+    crate::paint::paint_cells(&mut text, (metrics, palette), 0.0, &mut buffer, &mut out);
 
     let fill = crate::geom::rgba(crate::grid::color(card, palette.bg));
     #[allow(clippy::cast_possible_truncation)]

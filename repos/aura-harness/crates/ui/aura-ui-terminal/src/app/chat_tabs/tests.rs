@@ -142,7 +142,7 @@ fn background_output_leaves_the_tab_on_screen_alone() {
 
     for command in [
         UiCommand::TurnStarted {
-            prompt: Some("ask bb".to_string()),
+            prompt: Some(aura_ui::events::ShownPrompt::user("ask bb".to_string())),
         },
         UiCommand::StartStreaming,
         UiCommand::AppendText("x".into()),

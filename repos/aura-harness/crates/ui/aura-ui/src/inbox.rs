@@ -4,8 +4,10 @@
 //! drawn from its [`Parts`].
 
 mod parts;
+mod quote;
 
 pub use parts::{parts, Parts};
+pub use quote::{origin_of, quote_body, MARKERS};
 
 /// What an inbox message is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +45,17 @@ const NAME_OPEN: &str = "(inbox ";
 /// The line the harness's own messages to an agent open with: its
 /// notices, and other agents' messages it sends into a running turn.
 pub const HARNESS_LABEL: &str = "Harness notice:\n";
+
+/// The line a message the user sent into a running turn opens with.
+pub const USER_STEER_LABEL: &str = "The user sent this message while you were working:\n";
+
+/// The line another agent's inbox message sent into a running turn opens
+/// with.
+pub const FOLLOW_UP_LABEL: &str =
+    "Follow-up on the work you are on, sent while you were working:\n";
+
+/// The line the turn an interrupting follow-up starts opens with.
+pub const INTERRUPT_LABEL: &str = "Your last turn was stopped so you read this follow-up first:\n";
 
 /// The first two lines of message `id` of `kind` from the agent with code
 /// `from_code` (`from_name` in full), about `subject`:

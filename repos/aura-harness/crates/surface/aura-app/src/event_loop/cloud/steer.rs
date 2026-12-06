@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use aura_agent::took_input;
+use aura_core_protocol::TurnInput;
 use aura_core_types::AgentId;
 use aura_model::Message;
 use parking_lot::Mutex;
@@ -44,7 +45,8 @@ impl CloudState {
 }
 
 /// Whether `text` from `source` went into `agent`'s running cloud turn:
-/// its node takes input mid-turn, and the hub streams the turn.
+/// its node takes input mid-turn, and the hub streams the turn. A user's
+/// message also cuts short the commands the turn runs ([`turn_input`]).
 pub(in crate::event_loop) fn steered(
     state: &LoopState<'_>,
     agent: AgentId,
@@ -55,7 +57,7 @@ pub(in crate::event_loop) fn steered(
         return false;
     };
     let wrapped = format!("{}{text}", source.prefix());
-    if !hub.send_into_turn(agent, wrapped.clone()) {
+    if !hub.send_into_turn(agent, turn_input(source, text, wrapped.clone())) {
         return false;
     }
     state
@@ -63,6 +65,18 @@ pub(in crate::event_loop) fn steered(
         .note_steered(agent, source, wrapped, text.to_string());
     info!(%agent, ?source, "Sent a message into the running cloud turn");
     true
+}
+
+/// The input that gives a cloud turn `wrapped`, the message `text` from
+/// `source`, saying who it is from. Only a user's message cuts short the
+/// foreground commands the turn runs, so its next step reads it; notices
+/// and follow-ups wait for the step.
+fn turn_input(source: SteerSource, text: &str, wrapped: String) -> TurnInput {
+    TurnInput {
+        content: wrapped,
+        origin: Some(source.origin(text).into()),
+        stop_commands: source == SteerSource::User,
+    }
 }
 
 /// Put the messages sent into `agent`'s turn, which just ended, that its
@@ -113,6 +127,21 @@ mod tests {
             .iter()
             .map(|text| (SteerSource::Harness, (*text).to_string()))
             .collect()
+    }
+
+    #[test]
+    fn only_a_user_s_message_stops_the_turn_s_commands() {
+        let cases = [
+            (SteerSource::User, true),
+            (SteerSource::Harness, false),
+            (SteerSource::Inbox, false),
+        ];
+        for (source, stops) in cases {
+            let input = turn_input(source, "text", "wrapped".into());
+            assert_eq!(input.content, "wrapped");
+            assert!(input.origin.is_some(), "{source:?}");
+            assert_eq!(input.stop_commands, stops, "{source:?}");
+        }
     }
 
     #[test]

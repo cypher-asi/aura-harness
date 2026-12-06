@@ -130,7 +130,7 @@ async fn commands_left_for_want_of_time_go_before_the_inbox() {
     let reply = |text: &str| UiCommand::AppendText(text.to_string());
     let turn = [
         UiCommand::TurnStarted {
-            prompt: Some("go".to_string()),
+            prompt: Some(aura_ui::events::ShownPrompt::user("go".to_string())),
         },
         UiCommand::StartStreaming,
         reply("one "),
@@ -242,7 +242,7 @@ async fn the_frame_that_shows_a_key_goes_before_the_commands_waiting() {
     assert!(pacer.next(&stage.shell, now, true).1);
     assert!(pacer.frame(&mut stage.shell, shown()).is_some());
     let said = |text: &str| UiCommand::TurnStarted {
-        prompt: Some(text.to_string()),
+        prompt: Some(aura_ui::events::ShownPrompt::user(text.to_string())),
     };
     // Typed text, as a key's event can't be made outside winit.
     let typed = WindowEvent::Ime(Ime::Commit("a".to_string()));
@@ -288,7 +288,7 @@ async fn the_frame_that_shows_composing_goes_before_the_commands_waiting() {
     // is the input.
     let composing = Ime::Preedit("\u{306b}".to_string(), Some((3, 3)));
     tx.send(UiCommand::TurnStarted {
-        prompt: Some("go".to_string()),
+        prompt: Some(aura_ui::events::ShownPrompt::user("go".to_string())),
     })
     .await
     .unwrap();

@@ -119,7 +119,10 @@ impl App {
     /// Run `item` of a docked row's menu on `row`.
     pub(super) fn run_dock_item(&mut self, item: MenuItem, row: DockRow, copy: Option<ChatCopy>) {
         match (item, row) {
-            (MenuItem::Copy, _) => self.run_text_item(MenuItem::Copy, TextTarget::Chat(copy)),
+            (MenuItem::Copy, _) => {
+                let target = TextTarget::Chat { copy, reply: None };
+                self.run_text_item(MenuItem::Copy, target);
+            }
             (MenuItem::Edit, DockRow::Queued(id)) => self.start_queue_edit(id),
             (MenuItem::Edit, DockRow::Todo { id }) => self.ask_todo_edit(id),
             (MenuItem::Delete, row) => self.request_dock_delete(row),

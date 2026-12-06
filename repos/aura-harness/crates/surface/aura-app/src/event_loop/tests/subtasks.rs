@@ -90,13 +90,10 @@ async fn a_task_under_gate_runs_on_the_model_gate_picks_for_it() {
     )
     .await;
 
-    assert!(
-        matches!(result.exit, SubagentExit::Completed),
-        "{:?}",
-        result.exit
-    );
+    assert_eq!(result.exit, SubagentExit::Completed);
     let child = result.child_agent_id.unwrap();
     let (prompts, outcomes) = record(&fixture, child);
+    let from_parent = crate::event_loop::origin::agent_origin(&state.hub, first);
     assert_eq!(
         prompts,
         [PromptPayload {
@@ -106,7 +103,7 @@ async fn a_task_under_gate_runs_on_the_model_gate_picks_for_it() {
             kind: Some("reviewer".to_string()),
             difficulty: Some(Difficulty::Medium),
             assessment: Some(mock_assessment("debugging", Difficulty::Medium)),
-            ..PromptPayload::new("fix the flaky parser test")
+            ..PromptPayload::new("fix the flaky parser test").from_origin(Some(from_parent))
         }],
         "medium debugging starts on the standard tier, as for turns"
     );

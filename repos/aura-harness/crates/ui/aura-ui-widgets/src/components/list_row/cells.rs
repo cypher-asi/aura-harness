@@ -38,24 +38,54 @@ pub struct CellStyle {
 
 /// Marks a cell as content-face text: the desktop sets it in the
 /// proportional face. Not a drawn underline, and never combined with
-/// [`Modifier::UNDERLINED`]. The terminal UI clears it after recording
-/// the run, so a terminal never shows it.
-pub const CONTENT_MARK: Color = Color::Rgb(0, 1, 2);
+/// [`Modifier::UNDERLINED`]. The terminal UI takes the run out of the
+/// cells and clears the mark (`zui_look::regions::collect`), so a
+/// terminal never shows it.
+pub(crate) const CONTENT_MARK: Color = Color::Rgb(0, 1, 2);
 
 /// Marks a row's one-column icon glyph (an agent's dot, the spinner, a
 /// `#` or `@` mark) for a front end that draws icons itself: it centres
 /// the glyph across the two-cell icon column, where it draws a two-cell
 /// icon such as the fold chevron, so the two line up. Not a drawn
-/// underline. The terminal UI clears it unless the front end draws the
-/// icons, so a terminal never shows it.
-pub const ICON_MARK: Color = Color::Rgb(0, 1, 4);
+/// underline. The terminal UI takes the run out of the cells and clears
+/// the mark (`zui_look::regions::collect`), so a terminal never shows it.
+pub(crate) const ICON_MARK: Color = Color::Rgb(0, 1, 4);
 
 /// Marks a cell as terminal-face text inside prose: an identifier or
 /// inline code (`design::terminal_text`). A front end that sets prose in
 /// a proportional face keeps these cells monospace. Not a drawn
 /// underline. The terminal UI clears it before a frame is shown, so a
 /// terminal never shows it.
-pub const TERMINAL_MARK: Color = Color::Rgb(0, 1, 5);
+pub(crate) const TERMINAL_MARK: Color = Color::Rgb(0, 1, 5);
+
+/// Whether `style` is content-face text, set in the proportional face by
+/// a front end that has one.
+#[must_use]
+pub fn is_content(style: Style) -> bool {
+    style.underline_color == Some(CONTENT_MARK)
+}
+
+/// `style` tagged as content-face text: the frame hands its cells on as a
+/// content run (`zui_look::regions`).
+#[must_use]
+pub const fn content_face(style: Style) -> Style {
+    style.underline_color(CONTENT_MARK)
+}
+
+/// `style` tagged as a one-column icon glyph to be centred across the
+/// icon column: the frame hands its cell on as a centred-icon run
+/// (`zui_look::regions`).
+#[must_use]
+pub const fn centred_icon(style: Style) -> Style {
+    style.underline_color(ICON_MARK)
+}
+
+/// Whether `style` marks a row's one-column icon glyph to be centred
+/// across the icon column ([`StatusIcon::hosted`](super::StatusIcon::hosted)).
+#[must_use]
+pub fn is_centred_icon(style: Style) -> bool {
+    style.underline_color == Some(ICON_MARK)
+}
 
 /// Content-face text in a list's first tier: what an item is.
 #[must_use]

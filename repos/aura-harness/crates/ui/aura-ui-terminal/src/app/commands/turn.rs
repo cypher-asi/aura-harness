@@ -3,7 +3,8 @@
 use crate::app::{App, AppState, NotificationType, MAX_MESSAGES};
 use crate::components::{Activity, BootConsole, Message, MessageRole};
 use crate::events::{
-    MessageData, UiCommand, UploadOutcome, ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX,
+    MessageData, ShownPrompt, UiCommand, UploadOutcome, ERROR_PREFIX, SUCCESS_PREFIX,
+    WARNING_PREFIX,
 };
 
 impl App {
@@ -68,9 +69,13 @@ impl App {
         }
     }
 
-    fn cmd_turn_started(&mut self, prompt: Option<String>) {
-        if let Some(prompt) = prompt {
-            let message = Message::new(MessageRole::User, &prompt);
+    fn cmd_turn_started(&mut self, prompt: Option<ShownPrompt>) {
+        if let Some(ShownPrompt {
+            text: prompt,
+            origin,
+        }) = prompt
+        {
+            let message = Message::new(MessageRole::User, &prompt).with_origin(Some(origin));
             let message = match self.take_queued(&prompt) {
                 Some(queued) => message
                     .with_images(queued.previews)
@@ -102,11 +107,18 @@ impl App {
             } else if let Some(activity) = &data.activity {
                 Message::activity(Activity::from(activity), self.chat.activity_expanded)
             } else if let Some(command) = data.command.as_deref() {
-                let mut msg = Message::shell(command);
+                // A command kept before folders were shows after the
+                // terminal's prompt of the moment.
+                let mut msg = match &data.command_dir {
+                    Some(dir) => {
+                        Message::shell_at(command, &crate::app::shell_prompt::for_dir(dir))
+                    }
+                    None => Message::shell(command),
+                };
                 msg.finish_shell("", None);
                 msg
             } else {
-                Message::new(data.role, &data.content)
+                Message::new(data.role, &data.content).with_origin(data.origin.clone())
             };
             if let Some(ts) = data
                 .timestamp_ms

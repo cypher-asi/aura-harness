@@ -182,7 +182,9 @@ fn edit_args(turn: usize, bytes: usize) -> String {
 /// last of those a large write.
 fn live_turn(bench: &mut Bench, steps: usize) {
     bench.app.process_command(UiCommand::TurnStarted {
-        prompt: Some("Refactor the renderer and write the new modules".into()),
+        prompt: Some(aura_ui::events::ShownPrompt::user(
+            "Refactor the renderer and write the new modules",
+        )),
     });
     for i in 0..steps {
         let id = format!("live-{i}");

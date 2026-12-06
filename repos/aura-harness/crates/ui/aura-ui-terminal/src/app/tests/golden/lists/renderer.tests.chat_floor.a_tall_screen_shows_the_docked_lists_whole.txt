@@ -1,6 +1,6 @@
   AURA CLI                                                                                                          ☰   
  ┌────┬────┬───┬───┬──┬──┬──┐ ┌──────────┬──────────┬──────────┬──────────┬──────────┬───┐ ┌───┬───┬───┬───┬───┬──────┐ 
- │CHN │PRJ │AGT│WFL│📦 │🔌 │🔧 │ │   CHAT   │ TERMINAL │  GRAPH   │   TIME   │   LOG    │ ⤢ │ │KRN│MEM│POL│INB│MMR│      │ 
+ │CHN │PRJ │AGT│FLW│📦 │🔌 │🔧 │ │   CHAT   │ TERMINAL │  GRAPH   │   TIME   │   LOG    │ ⤢ │ │KRN│MEM│POL│INB│MMR│      │ 
  └────┴────┴───┴───┴──┴──┴──┘ └──────────┴──────────┴──────────┴──────────┴──────────┴───┘ └───┴───┴───┴───┴───┴──────┘ 
  ┌──────────────────────────┐ ┌──────────────────────────────────────────────────────────┐ ┌──────────────────────────┐ 
  │ ⌕  Search projects     + │ │            note 33                                       │ │  No records yet.         │ 
@@ -47,7 +47,7 @@
  │                          │ ├──────────────────────────────────────────────────────────┤ │                          │ 
  │                          │ │ +  Add a follow-up                                       │ │                          │ 
  └──────────────────────────┘ └──────────────────────────────────────────────────────────┘ └──────────────────────────┘ 
-   ⌂    ☺    ⚙                 qwen3:4b · auto · LO · 3 queued          ● Ready  💻  local                               
+   ⌂    ☺    λ    ⚙            qwen3:4b · auto · LO · 3 queued          ● Ready  💻  local                               
 --
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset
@@ -422,6 +422,7 @@
 49 3..5 Rgb(1, 244, 203) Reset NONE Reset
 49 8..10 Rgb(128, 128, 128) Reset NONE Reset
 49 13..15 Rgb(128, 128, 128) Reset NONE Reset
+49 18..20 Rgb(128, 128, 128) Reset NONE Reset
 49 31..39 Rgb(128, 128, 128) Reset NONE Reset
 49 39..42 Rgb(90, 90, 90) Reset NONE Reset
 49 42..46 Rgb(128, 128, 128) Reset NONE Reset

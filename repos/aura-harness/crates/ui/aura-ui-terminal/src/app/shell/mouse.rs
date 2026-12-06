@@ -3,13 +3,14 @@
 //! event is theirs: a click picks an area or works a row, and the wheel
 //! picks the area or row above or below.
 
-use super::{App, ScreenFocus, ShellHover, Step};
+use super::{App, ScreenFocus, ShellApp, ShellHover, Step};
 use crate::app::contains;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 impl App {
     /// What takes the pointer before the panels, after a modal: the
-    /// mention picker drawn over the chat, a channel
+    /// mention picker drawn over the chat, the reply card's close button
+    /// (`app/reply`), a channel
     /// group's name being edited, a list's search row, then the dock and Profile or Settings,
     /// then an open workflow or an integration's page. Returns whether one took it.
     pub(in crate::app) fn mouse_before_panels(&mut self, mouse: MouseEvent) -> bool {
@@ -19,6 +20,7 @@ impl App {
             return false;
         }
         self.mention_menu_mouse(mouse)
+            || self.reply_card_mouse(mouse)
             || self.group_rename_mouse(mouse)
             || self.list_search_mouse(mouse)
             || self.shell_mouse(mouse)
@@ -84,6 +86,9 @@ impl App {
                     screen.focus = ScreenFocus::List;
                 }
             }
+            Some(ShellHover::Row(index)) if self.shell.app == ShellApp::Dev => {
+                self.pick_feed_entry(index);
+            }
             Some(ShellHover::Row(index)) => self.work_shell_row(index, Step::Next),
             Some(ShellHover::Dock(app)) => self.switch_shell_app(app),
             None => {}
@@ -91,7 +96,7 @@ impl App {
     }
 
     /// The wheel over the left panel's column picks the next or previous
-    /// area.
+    /// area; over Dev's feed it moves the pick.
     fn wheel_shell(&mut self, column: u16, down: bool) {
         let over_list = self
             .shell
@@ -100,6 +105,9 @@ impl App {
             .first()
             .is_some_and(|&(rect, _)| column >= rect.x && column < rect.right());
         if !over_list {
+            if self.shell.app == ShellApp::Dev {
+                self.wheel_feed(down);
+            }
             return;
         }
         let area = self.shell_screen().map_or(0, |screen| screen.area);

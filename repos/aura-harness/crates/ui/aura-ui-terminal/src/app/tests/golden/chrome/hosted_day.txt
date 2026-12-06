@@ -41,14 +41,17 @@
  │ 🗁  AGENT 18                 + │ ├───────────────────────────────────────────────────────────┤ │                                        │ 
  │    Agent 18                   │ │ +  Ask anything                                           │ │                                        │ 
  └───────────────────────────────┘ └───────────────────────────────────────────────────────────┘ └────────────────────────────────────────┘ 
-   ⌂    ☺    ⚙                      2 queued                                  ● Ready  💻  local                                             
+   ⌂    ☺    λ    ⚙                 2 queued                                  ● Ready  💻  local                                             
 --
 0 1..34 Rgb(196, 196, 196) Reset NONE Reset
 0 35..96 Rgb(196, 196, 196) Reset NONE Reset
 0 97..139 Rgb(196, 196, 196) Reset NONE Reset
-1 1..34 Rgb(196, 196, 196) Reset NONE Reset
-1 35..96 Rgb(196, 196, 196) Reset NONE Reset
-1 97..139 Rgb(196, 196, 196) Reset NONE Reset
+1 1..2 Rgb(196, 196, 196) Reset NONE Reset
+1 33..34 Rgb(196, 196, 196) Reset NONE Reset
+1 35..36 Rgb(196, 196, 196) Reset NONE Reset
+1 95..96 Rgb(196, 196, 196) Reset NONE Reset
+1 97..98 Rgb(196, 196, 196) Reset NONE Reset
+1 138..139 Rgb(196, 196, 196) Reset NONE Reset
 2 1..34 Rgb(196, 196, 196) Reset NONE Reset
 2 35..96 Rgb(196, 196, 196) Reset NONE Reset
 2 97..139 Rgb(196, 196, 196) Reset NONE Reset
@@ -213,7 +216,8 @@
 23 33..34 Rgb(196, 196, 196) Reset NONE Reset
 23 35..36 Rgb(196, 196, 196) Reset NONE Reset
 23 95..96 Rgb(196, 196, 196) Reset NONE Reset
-23 97..139 Rgb(196, 196, 196) Reset NONE Reset
+23 97..98 Rgb(196, 196, 196) Reset NONE Reset
+23 138..139 Rgb(196, 196, 196) Reset NONE Reset
 24 1..2 Rgb(196, 196, 196) Reset NONE Reset
 24 3..5 Rgb(110, 110, 110) Reset NONE Reset
 24 6..14 Rgb(110, 110, 110) Reset NONE Reset
@@ -385,6 +389,7 @@
 43 3..5 Rgb(0, 133, 115) Reset NONE Reset
 43 8..10 Rgb(110, 110, 110) Reset NONE Reset
 43 13..15 Rgb(110, 110, 110) Reset NONE Reset
+43 18..20 Rgb(110, 110, 110) Reset NONE Reset
 43 36..44 Rgb(17, 17, 17) Reset NONE Reset
 43 78..80 Rgb(0, 133, 115) Reset NONE Reset
 43 80..85 Rgb(110, 110, 110) Reset NONE Reset

@@ -256,32 +256,6 @@ impl GhForge {
             .await
             .map_err(|e| ForgeError::Failed(format!("gh {what}: {e}")))
     }
-
-    async fn list_open(&self, request: &PrRequest<'_>) -> Result<Option<PullRequest>, ForgeError> {
-        let repo = self.slug.to_string();
-        let listed = self
-            .gh(
-                &[
-                    "pr",
-                    "list",
-                    "--repo",
-                    &repo,
-                    "--head",
-                    request.branch,
-                    "--base",
-                    request.target,
-                    "--state",
-                    "open",
-                    "--limit",
-                    "1",
-                    "--json",
-                    PR_FIELDS,
-                ],
-                None,
-            )
-            .await?;
-        Ok(parse_prs(&listed)?.into_iter().next())
-    }
 }
 
 #[async_trait]
@@ -338,6 +312,14 @@ impl Forge for GhForge {
             body: "",
         };
         self.list_open(&request).await
+    }
+
+    async fn merged_pr(
+        &self,
+        branch: &str,
+        target: &str,
+    ) -> Result<Option<PullRequest>, ForgeError> {
+        self.list_in_state(branch, target, "merged").await
     }
 
     async fn pr(&self, number: u64) -> Result<PullRequest, ForgeError> {
@@ -477,6 +459,7 @@ impl Forge for GhForge {
 }
 
 mod default_branch;
+mod list;
 mod read;
 mod token;
 

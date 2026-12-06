@@ -6,7 +6,7 @@
 
 use super::member_card::{app, cell_of, hovering, zode};
 use super::*;
-use crate::components::CONTENT_MARK;
+use crate::components::is_content;
 use crate::events::{AgentSummary, TodoState, UiCommand};
 use crate::member_card::{MemberCard, MemberTaskView};
 use crate::renderer::member_card::card_lines;
@@ -104,7 +104,7 @@ fn content_face(lines: &[Line<'static>], needle: &str) -> bool {
         .flat_map(|line| &line.spans)
         .find(|span| span.content.contains(needle))
         .unwrap_or_else(|| panic!("no {needle:?} on the card"));
-    span.style.underline_color == Some(CONTENT_MARK)
+    is_content(span.style)
 }
 
 #[test]

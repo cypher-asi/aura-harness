@@ -7,7 +7,7 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Fill, Layers, Quad};
 use crate::text::TextSystem;
 use aura_ui::design::ICON_BUTTON_RADIUS;
-use aura_ui_terminal::components::{Button, ButtonContent, CONTENT_MARK};
+use aura_ui_terminal::components::{Button, ButtonContent};
 use aura_ui_terminal::design::ButtonSize;
 use aura_ui_terminal::{Icon, Theme};
 use ratatui::buffer::Buffer;
@@ -358,12 +358,13 @@ fn a_lit_copy_button_lights_its_icon_the_gap_and_its_label() {
 
 /// `labelled_copy` written from column 2 with its words `Copy` as
 /// content-face text, as a queued message's Send Now is: those cells
-/// hold the content mark in place of the button's; and their columns.
+/// as the frame's regions leave them, their tag taken out into a content
+/// run, in place of the button's; and their columns.
 fn content_copy(hovered: bool) -> (Buffer, std::ops::Range<usize>) {
     let mut buffer = row_with(&labelled_copy(hovered), 2, None);
     let (_, label) = copy_columns();
     for x in label..label + 4 {
-        buffer[(x, 0)].underline_color = CONTENT_MARK;
+        buffer[(x, 0)].underline_color = ratatui::style::Color::Reset;
     }
     let start = usize::from(label);
     (buffer, start..start + 4)

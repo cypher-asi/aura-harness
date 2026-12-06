@@ -12,7 +12,7 @@
 //! pieces of the panels beside it as they were.
 
 use crate::geom::{rgba, Color};
-use aura_ui_terminal::ProseRow;
+use aura_ui_terminal::{CellRun, ProseRow};
 use ratatui::buffer::Cell;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::collections::hash_map::Entry;
@@ -358,6 +358,8 @@ struct CachedRow {
     flow: Option<Flow>,
     /// Content-face columns of the screen row, cut to the piece
     content: Vec<Range<usize>>,
+    /// The row's centred icons and held shimmers
+    marks: Vec<CellRun>,
     /// With the row's top at 0
     quads: Layers,
     /// The frame that last drew the row
@@ -370,14 +372,18 @@ impl CachedRow {
         start: usize,
         cells: &[Cell],
         prose: Option<&ProseRow>,
-        content: &[Range<usize>],
+        (content, marks): (&[Range<usize>], &[CellRun]),
     ) -> bool {
         let same_flow = match (&self.flow, prose) {
             (None, None) => true,
             (Some(flow), Some(prose)) => flow.is(prose),
             _ => false,
         };
-        same_flow && self.start == start && self.cells == cells && self.content == content
+        same_flow
+            && self.start == start
+            && self.cells == cells
+            && self.content == content
+            && self.marks == marks
     }
 }
 
@@ -412,13 +418,14 @@ impl RowCache {
     /// The quads of a piece of a row from column `start`, holding `cells`
     /// and `prose`, with the row's top at 0: `build` makes them the first
     /// time. `content` is the screen row's content-face columns; only the
-    /// ones inside the piece count.
+    /// ones inside the piece count. `marks` are the row's centred icons
+    /// and held shimmers, which change how its cells are painted.
     pub fn row(
         &mut self,
         start: usize,
         cells: &[Cell],
         prose: Option<&ProseRow>,
-        content: &[Range<usize>],
+        (content, marks): (&[Range<usize>], &[CellRun]),
         build: impl FnOnce(&mut Layers),
     ) -> &Layers {
         let end = start + cells.len();
@@ -432,6 +439,7 @@ impl RowCache {
         start.hash(&mut hasher);
         cells.hash(&mut hasher);
         content.hash(&mut hasher);
+        marks.hash(&mut hasher);
         if let Some(prose) = prose {
             (prose.x, prose.width, prose.indent, &prose.code).hash(&mut hasher);
         }
@@ -439,7 +447,7 @@ impl RowCache {
 
         let frame = self.frame;
         let row = match self.rows.entry(key) {
-            Entry::Occupied(entry) if entry.get().holds(start, cells, prose, content) => {
+            Entry::Occupied(entry) if entry.get().holds(start, cells, prose, (content, marks)) => {
                 entry.into_mut()
             }
             entry => {
@@ -452,6 +460,7 @@ impl RowCache {
                         cells: cells.to_vec(),
                         flow: prose.map(Flow::of),
                         content: content.to_vec(),
+                        marks: marks.to_vec(),
                         quads,
                         used: frame,
                     })
