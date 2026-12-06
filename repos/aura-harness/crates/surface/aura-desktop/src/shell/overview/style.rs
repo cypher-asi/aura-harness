@@ -1,8 +1,8 @@
-//! The overview's look: the row's cards on the page's colour, the `+`
-//! card lit as an icon box is under the pointer, the desktops' numbers
-//! in the label type (the front one's in the page's ink, the others
-//! muted), a placeholder's number twice as large, and a faint ring round
-//! the desktop under the pointer. The desktop in front has no ring: it
+//! The overview's look: the row's cards on the page's colour, the
+//! desktops' numbers in the label type (the front one's in the page's
+//! ink, the others muted), a placeholder's number twice as large, and a
+//! faint ring round the desktop or the `+` card under the pointer, the
+//! one hover look both share. The desktop in front has no ring: it
 //! stands out by being drawn larger ([`super::layout::FRONT_SCALE`]).
 
 use crate::grid::{Metrics, Palette};
@@ -10,12 +10,11 @@ use crate::tab_bar::label_size;
 use crate::tab_bar::style::FG;
 use crate::text::LABEL_LINE_EM;
 use zui::style::token::{
-    BORDER_WIDTH, COLOR_BACKGROUND, COLOR_SURFACE_HOVER, COLOR_TEXT_MUTED, RADIUS_CARD, TYPE_LABEL,
+    BORDER_WIDTH, COLOR_BACKGROUND, COLOR_TEXT_MUTED, RADIUS_CARD, TYPE_LABEL,
 };
 use zui::style::{
     Declarations, Selector, StyleSheet, TextAlign, TextStyle, Token, TokenValue, Tokens,
 };
-use zui::State;
 
 /// A placeholder's number.
 pub const BIG_NUMBER: Token = Token::new("aura.type.overview-number");
@@ -60,10 +59,6 @@ pub fn rules() -> StyleSheet {
             Declarations::new()
                 .fill(COLOR_BACKGROUND)
                 .radius(RADIUS_CARD),
-        )
-        .rule(
-            Selector::class("overview-new").on(State::Hover),
-            Declarations::new().fill(COLOR_SURFACE_HOVER).text(FG),
         )
         .rule(
             Selector::class("overview-hover-ring"),
