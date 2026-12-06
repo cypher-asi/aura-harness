@@ -65,6 +65,7 @@ mod fetch;
 mod first;
 mod land;
 mod merging;
+mod outside;
 mod pipeline;
 mod pull_request;
 mod remote;
@@ -246,6 +247,9 @@ pub struct GitIntegrator {
     lock_scope: LockScope,
     /// What the run under way saw, for its record ([`Integrator::take_facts`])
     facts: std::sync::Mutex<crate::runs::RunFacts>,
+    /// Which entries the forge was asked about, for a PR merged outside
+    /// the queue ([`outside`])
+    outside: std::sync::Mutex<outside::OutsideMemo>,
 }
 
 impl GitIntegrator {
@@ -266,6 +270,7 @@ impl GitIntegrator {
             feed: crate::live::Feed::recording(repo.run_logs()),
             lock_scope: LockScope::QueueOwned,
             facts: std::sync::Mutex::default(),
+            outside: std::sync::Mutex::default(),
             repo,
         }
     }
