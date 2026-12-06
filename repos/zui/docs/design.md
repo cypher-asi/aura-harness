@@ -555,6 +555,31 @@ channel, project, permanent agent, workflow and vault secret) and the
 channel form's edit open through it (`app/form_modal`), its body painted
 by the cell painter inside the ratatui frame, which batch 8 still swaps.
 
+Batch 8 landed (q1272). Batch 11 closes the migration:
+
+- **One scrollbar.** `components::scrollbar` (the chrome's thumb
+  arithmetic and a heavy thumb over an optional light track, as display
+  list lines) is the panels', the popup card's and the dialog's; the
+  terminal's scrollbar widget is gone. Each keeps its colours.
+- **Regions instead of marks.** The cell tags for content-face words,
+  centred icons and held shimmers are taken out of a frame as
+  `CellRun`s (`zui_look::regions::collect`) on every path a frame
+  travels (the live frame, the lifted popups, a panel list's own
+  buffer, a row the native chat lays in cells); the desktop's brush
+  reads the runs, and the row cache keys on them. `ICON_MARK` and
+  `SHIMMER_MARK` are private to `aura-ui-widgets`.
+- **The app's own motion is gone.** `FoldMotion`, `fold_progress` and
+  `jump_flash_strength` gave way to zui's `Transition` and `Flash` on
+  `FOLD_MOTION`; the popup's edges no longer go through ratatui's border
+  set, and a fade over drawn cells is `cells::fade`.
+- **The allowlist is empty**, and `docs/design-system.md` is rewritten
+  around zui.
+- **Goldens trimmed by one rule:** each watched test module keeps one
+  witnessed screen, its first test's by name (named goldens are kept
+  whole). The cell goldens went from about 12 MB in 595 files to
+  3.6 MB in 166; `the_witnessed_goldens_keep_one_screen_per_module`
+  enforces it and `AURA_TRIM_GOLDENS=1` applies it.
+
 ## 8. Decisions
 
 These were open; each is the conventional choice, and can be changed.
