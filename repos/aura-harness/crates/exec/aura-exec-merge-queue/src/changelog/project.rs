@@ -1,10 +1,10 @@
 //! Which project of the mono-repo a changelog belongs to.
 //!
-//! The repo holds four projects under `repos/` (`docs/monorepo.md`), each
+//! The repo holds five projects under `repos/` (`docs/monorepo.md`), each
 //! with its own changelog and fragment folder: the harness in
 //! `repos/aura-harness`, the gateway in `repos/aura-gateway`, the
-//! Postgres data layer in `repos/aura-db` and the UI component framework
-//! in `repos/zui`, each with a `changelog.d/` and a `CHANGELOG.md` of its
+//! Postgres data layer in `repos/aura-db`, the UI component framework
+//! in `repos/zui` and the billing service in `repos/aura-billing`, each with a `changelog.d/` and a `CHANGELOG.md` of its
 //! own. A file outside `repos/` (the company docs,
 //! `.github/`, `.aura/`) counts as the harness's. A change files its
 //! entry with the project whose files it changes, and a change to both
@@ -62,6 +62,15 @@ impl Project {
         root: "repos/zui",
     };
 
+    /// The billing service (imported from z-billing), in
+    /// `repos/aura-billing`.
+    pub const BILLING: Self = Self {
+        name: "aura-billing",
+        fragment_dir: "repos/aura-billing/changelog.d",
+        changelog: "repos/aura-billing/CHANGELOG.md",
+        root: "repos/aura-billing",
+    };
+
     /// The project called `name`, as `aura changelog --project` takes it.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
@@ -102,11 +111,12 @@ impl Project {
 }
 
 /// Every project of the repo, the harness first.
-pub const PROJECTS: [Project; 4] = [
+pub const PROJECTS: [Project; 5] = [
     Project::HARNESS,
     Project::GATEWAY,
     Project::DB,
     Project::ZUI,
+    Project::BILLING,
 ];
 
 #[cfg(test)]
@@ -129,6 +139,11 @@ mod tests {
             ("aura-db/x.rs", Project::HARNESS),
             ("repos/zui/crates/zui/src/lib.rs", Project::ZUI),
             ("repos/zuix/a.rs", Project::HARNESS),
+            (
+                "repos/aura-billing/crates/z-billing-core/src/lib.rs",
+                Project::BILLING,
+            ),
+            ("repos/aura-billingx/a.rs", Project::HARNESS),
         ] {
             assert_eq!(Project::of_path(path), project, "{path}");
         }
@@ -155,5 +170,8 @@ mod tests {
         assert_eq!(Project::named("zui"), Some(Project::ZUI));
         assert!(Project::ZUI.is_fragment_path("repos/zui/changelog.d/x.md"));
         assert!(!harness.is_fragment_path("repos/zui/changelog.d/x.md"));
+        assert_eq!(Project::named("aura-billing"), Some(Project::BILLING));
+        assert!(Project::BILLING.is_fragment_path("repos/aura-billing/changelog.d/x.md"));
+        assert!(!harness.is_fragment_path("repos/aura-billing/changelog.d/x.md"));
     }
 }

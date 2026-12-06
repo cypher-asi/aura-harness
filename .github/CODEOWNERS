@@ -15,3 +15,5 @@
 /repos/aura-db/        @real-n3o
 # zui, the UI component framework.
 /repos/zui/            @real-n3o
+# aura-billing, the billing service (imported from z-billing).
+/repos/aura-billing/   @real-n3o

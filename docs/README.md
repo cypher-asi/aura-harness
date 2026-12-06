@@ -17,3 +17,6 @@ Each project's docs:
 - [`repos/aura-db/README.md`](../repos/aura-db/README.md): aura-db's.
 - [`repos/zui/docs/design.md`](../repos/zui/docs/design.md): zui's, the
   UI component framework.
+- [`repos/aura-billing/README.md`](../repos/aura-billing/README.md) and
+  [`repos/aura-billing/docs/`](../repos/aura-billing/docs/): the billing
+  service's (formerly z-billing).

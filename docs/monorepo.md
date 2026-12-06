@@ -3,7 +3,8 @@
 Status: **the `repos/` layout is in place** (section 10): the harness is
 in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
 `repos/aura-db/`, zui (the UI component framework, 10.7a) in `repos/zui/`,
-and the company docs in `docs/`. Sections 1 to 9 tell
+aura-billing (the billing service, imported from z-billing, 10.7b) in
+`repos/aura-billing/`, and the company docs in `docs/`. Sections 1 to 9 tell
 how the gateway came in and still name it `gateway/`; read that as
 `repos/aura-gateway/`. What is left waits for the user (Progress, and
 10.9 to 10.11).
@@ -349,6 +350,10 @@ Left, each waiting for the user or for someone with the access:
   drifting from `gateway/`; re-sync any fix that lands there meanwhile.
   Archive it once Render deploys from here.
 - **The repo rename (D2).** Not now; ask later.
+- **aura-billing (10.7b).** Imported; left for the user: freezing and
+  archiving `cypher-asi/z-billing`, and its Render service's switch to
+  `repos/aura-billing`. The rename to `aura-billing-*` and a full review
+  are their own tasks.
 - **The CI workflows.** `paths-ignore: ['gateway/**']` on the harness's
   `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, a
   `gateway.yml` of the gateway's own, and `eval-live.yml` passing its
@@ -375,7 +380,8 @@ hold, with `gateway/` read as `repos/aura-gateway/`.
 │   ├── aura-harness/   everything at the root today, but what is listed in 10.3
 │   ├── aura-gateway/   today's gateway/
 │   ├── aura-db/        new: the Postgres data layer (10.7)
-│   └── zui/            new: the UI component framework (10.7a)
+│   ├── zui/            new: the UI component framework (10.7a)
+│   └── aura-billing/   imported: the billing service, formerly z-billing (10.7b)
 ├── docs/               company-wide docs
 ├── .aura/  .github/  .cursor/
 ├── .gitignore  README.md  rust-toolchain.toml
@@ -750,6 +756,65 @@ list.
   changelog is `repos/zui/changelog.d/` (`aura changelog --project zui`),
   and CODEOWNERS names `/repos/zui/`.
 
+### 10.7b `aura-billing`
+
+`aura-billing` is z-billing (`cypher-asi/z-billing`), AURA's credit
+billing service, imported with its history. The gateway calls it on
+every model call to check a balance and debit credits
+(`Z_BILLING_URL`, `Z_BILLING_API_KEY`); the Profile app's Billing
+section and its subscribe and cancel actions build on it.
+
+| | |
+|---|---|
+| Source | `cypher-asi/z-billing`, `master` at `6015af2` (93 commits), imported 2026-12-06. Upstream's default branch is `master`; its `codex/*` branches and open PRs stay there |
+| Language and build | Rust 2021 only: one Cargo workspace with its own `Cargo.lock`, about 17k lines. axum **0.7**, sqlx 0.8 (Postgres, no `query!` macros), rocksdb 0.22, reqwest 0.12, jsonwebtoken 9 |
+| Crates | `z-billing-core` (accounts, plans, subscriptions, credits, usage events, the LLM rate cards), `z-billing-store` (the `Store` trait; Postgres and RocksDB backends, sqlx migrations), `z-billing-service` (the HTTP API, binary `z-billing-service`; Stripe, Lago, Mixpanel, the Anthropic cost sync), `z-billing-client` (the client other services use), `z-billing-lago` (Lago deployment through Docker Compose) |
+| Plans | Mortal (free), Pro ($20/month), Crusader ($60), Sage ($200), plus legacy aliases; 1 Z credit = $0.01 |
+| APIs | `/v1/accounts`, `/v1/credits/*` (balance, transactions, purchase, auto-refill, grants), `/v1/subscriptions/{checkout,portal,me}`, `/v1/payments`, `/v1/usage{,/batch,/quote,/check}` (services), `/api/subscriptions/{zero-pro,status,cancel}`, `/webhooks/{stripe,lago}`, `/ws/balance`, `/health` |
+| Auth | User JWTs (RS256 through JWKS, or HS256 with `AUTH_COOKIE_SECRET`); services with `X-API-Key` (`SERVICE_API_KEY`); admin with `X-Admin-Key` |
+| Config | Environment only; see `repos/aura-billing/README.md`. Running it needs `DATABASE_URL` (or the RocksDB `DATA_DIR`) and `SERVICE_API_KEY`; Stripe, Lago, Mixpanel, zos and the Anthropic admin key are optional |
+| Deploy | Render (`LISTEN_ADDR=0.0.0.0:10000`), from `cypher-asi/z-billing`, until the user switches it |
+
+**How it came in**, as the gateway did (section 4): a fresh clone of
+`master`, `git filter-repo --to-subdirectory-filter repos/aura-billing`,
+merged with `--allow-unrelated-histories` as a normal merge commit. Then,
+each in a commit of its own: `cargo fmt`, `cargo clippy --fix`, and the
+changes that get the gates passing:
+
+- **Names kept.** The crates stay `z-billing-*` and the binary
+  `z-billing-service`: the Render service and the gateway's `Z_BILLING_*`
+  settings name them. A rename like the gateway's (D8) is a later
+  decision.
+- **`--all-features` everywhere** (the queue, CI, by hand). Its HTTP
+  tests sign in through a bypass compiled only with the `test-auth`
+  feature; `.cursor/rules.md` 1.6 would compile test helpers in always,
+  which for an auth bypass is wrong. The review decides.
+- **No `clippy.toml` yet.** The workspace turns on `clippy::pedantic`; the
+  repo's 50-line limit on top would fail dozens of functions, so it keeps
+  clippy's default of 100 until the review. The few functions over 100
+  lines carry an `allow` with a reason.
+- **MSRV** `rust-version = "1.88.0"`, inherited by every crate (it was an
+  unused `1.75`), and the client's unused `z-billing-core` dependency
+  dropped.
+- Files over 500 lines split into modules, moving code only; the
+  remaining clippy warnings fixed (docs, `#[ignore]` reasons, the rest as
+  clippy suggests); three usage tests expect the long-context price their
+  1M-token requests now get.
+
+**What needs secrets or services.** Stripe's tests (`#[ignore]`, they
+need keys) and `live_api` (`#[ignore]`, against a running service) don't
+run in the queue; nothing tests `PgStore` against a live Postgres yet.
+RocksDB builds from source and needs clang, which the queue's machines
+have. The README names a `.env.example` and a `docs/api.md` that
+z-billing never had.
+
+**The queue** checks a change there with `cargo fmt --check` and its own
+build or test with `--all-features` (`.aura/queue-check.sh`); no other
+project builds with it. Its changelog is `repos/aura-billing/changelog.d/`
+(`aura changelog --project aura-billing`), CODEOWNERS names
+`/repos/aura-billing/`, and `.github/ci-workflows/aura-billing.yml` is its
+CI (10.10).
+
 ### 10.8 Decided (COO2, for the user)
 
 The user handed the open decisions to COO2, who settled them:
@@ -865,6 +930,7 @@ as a whole can't be ignored):
 | `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
 | `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
+| `aura-billing.yml` (new) | `repos/aura-billing`; fmt, clippy with `-D warnings` and tests, all with `--all-features`; installs clang for RocksDB | aura-billing, the toolchain |
 
 Each workflow also runs when its own file changes. The image builds
 from the repo's top, not `repos/aura-harness` as D18 first said:
