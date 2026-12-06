@@ -21,6 +21,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         }
         UiEvent::ArchiveAgent(agent) => agents::handle_archive_agent(state, &agent).await,
         UiEvent::RestoreAgent(agent) => agents::handle_restore_agent(state, &agent).await,
+        UiEvent::RetryAgent(agent) => agents::handle_retry_agent(state, &agent).await,
         UiEvent::RemoveProject(project) => agents::handle_remove_project(state, &project).await,
         UiEvent::RefreshAgents => agents::handle_refresh_agents(state).await,
         UiEvent::InstantiateDefinition(name) => {

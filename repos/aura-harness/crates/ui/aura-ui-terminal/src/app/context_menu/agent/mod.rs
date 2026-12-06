@@ -4,14 +4,25 @@
 //!
 //! The items are the [`AgentAction`]s that apply to the agent as the app
 //! last heard of it ([`AgentFacts`]); the rest are left out, not drawn
-//! faint. Each runs an operation the app already has: `Cancel` for Stop,
-//! `ArchiveAgent` and `RestoreAgent`, a `HostAction` on the agent's own
-//! cloud machine, and `SetPlacement` to bring it back to this machine.
+//! faint. Each runs an operation the app has: `Cancel` for Stop,
+//! `ArchiveAgent` and `RestoreAgent`, `RetryAgent` for a held agent (a
+//! coordinator's `manage_members` retry, on the same once-per-10-minutes
+//! limit), a `HostAction` on the agent's own cloud machine, and
+//! `SetPlacement` to bring it back to this machine.
 //!
 //! Stop and Archive ask for `y` first, as archiving a channel does.
-//! Destroy machine asks twice in the agent's chat, the app's own
-//! confirmation, the first time listing the work it would lose. The menu
-//! keeps the agent's id, not a row, so the lists may change under it.
+//! Destroy machine and Replace machine ask twice in the agent's chat, the
+//! app's own confirmation: Destroy names the work it would lose; Replace
+//! (a coordinator's `cloud_replace`) says what it does, then refuses a
+//! machine holding uncommitted files or unpushed commits and lists them.
+//! The menu keeps the agent's id, not a row, so the lists may change
+//! under it.
+//!
+//! Retry and Replace are UI events like the others, routed by the app's
+//! `ui_events` to the same code the coordinator's tools run: Retry as
+//! `UiEvent::RetryAgent` (a roster event, beside archive and restore),
+//! Replace as `HostAction::Replace` through `UiEvent::HostAction`, with
+//! the machine's other commands.
 
 mod places;
 mod run;
@@ -31,6 +42,9 @@ pub(crate) enum AgentAction {
     OpenChat,
     /// Stop the turn it is on, or its start
     Stop,
+    /// Let its hold go now: a plan limit, a refused sign-in, a failed
+    /// turn or start
+    Retry,
     /// Move it, and the agents under it, to the Archive
     Archive,
     /// Bring it back from the Archive
@@ -45,6 +59,9 @@ pub(crate) enum AgentAction {
     MachineStatus,
     /// Bring it back from its cloud machine to this one
     RunHere,
+    /// Destroy its cloud machine and start it on a fresh one, after the
+    /// app's own confirmation
+    ReplaceMachine,
     /// Destroy its cloud machine, after the app's own confirmation
     DestroyMachine,
 }
@@ -55,6 +72,7 @@ impl AgentAction {
         match self {
             Self::OpenChat => "Open chat",
             Self::Stop => "Stop",
+            Self::Retry => "Retry",
             Self::Archive => "Archive",
             Self::Unarchive => "Unarchive",
             Self::PullChanges => "Pull changes",
@@ -62,6 +80,7 @@ impl AgentAction {
             Self::WakeMachine => "Wake machine",
             Self::MachineStatus => "Machine status",
             Self::RunHere => "Run on this machine",
+            Self::ReplaceMachine => "Replace machine",
             Self::DestroyMachine => "Destroy machine",
         }
     }
@@ -88,6 +107,8 @@ pub(crate) struct AgentFacts {
     pub(crate) archived: bool,
     /// Whether it works now: a turn, a command, its start or a reconnect
     pub(crate) busy: bool,
+    /// Whether the app holds it to try again later
+    pub(crate) held: bool,
     /// Whether it coordinates a channel, which archiving would leave
     /// without one
     pub(crate) coordinator: bool,
@@ -112,6 +133,9 @@ pub(crate) fn agent_actions(facts: &AgentFacts) -> Vec<AgentAction> {
     if facts.busy {
         actions.push(AgentAction::Stop);
     }
+    if facts.held {
+        actions.push(AgentAction::Retry);
+    }
     let foreign = facts.cloud.is_some_and(|cloud| !cloud.own);
     if !facts.coordinator && !foreign {
         actions.push(AgentAction::Archive);
@@ -134,6 +158,7 @@ fn machine_actions(facts: &AgentFacts, cloud: CloudFacts) -> Vec<AgentAction> {
         .into_iter()
         .chain(status.then_some(AgentAction::MachineStatus))
         .chain((!facts.busy).then_some(AgentAction::RunHere))
+        .chain((!facts.busy).then_some(AgentAction::ReplaceMachine))
         .chain([AgentAction::DestroyMachine])
         .collect()
 }
@@ -175,6 +200,7 @@ impl App {
         Some(AgentFacts {
             archived,
             busy,
+            held: agent.held,
             coordinator: self.channels().iter().any(|c| c.coordinator_id == id),
             on_screen,
             host_tab_here: !self.channel_app(),

@@ -107,6 +107,7 @@ fn a_members_row_offers_what_fits_its_state() {
     };
     let held = AgentSummary {
         held_on_plan_limit: true,
+        held: true,
         ..member("hd", "HD7", "Held")
     };
     let (_dir, mut app, _rx) = channel_app(vec![running, held], Vec::new());
@@ -123,7 +124,14 @@ fn a_members_row_offers_what_fits_its_state() {
     app.handle_key(key(KeyCode::Esc));
 
     right_click_member(&mut app, "HD7");
-    assert_eq!(actions(&app), [AgentAction::OpenChat, AgentAction::Archive]);
+    assert_eq!(
+        actions(&app),
+        [
+            AgentAction::OpenChat,
+            AgentAction::Retry,
+            AgentAction::Archive
+        ]
+    );
     app.handle_key(key(KeyCode::Esc));
 
     // The coordinator keeps its channel: no Archive.
@@ -170,11 +178,13 @@ fn a_cloud_members_machine_commands_go_to_that_member() {
             AgentAction::PullChanges,
             AgentAction::WakeMachine,
             AgentAction::RunHere,
+            AgentAction::ReplaceMachine,
             AgentAction::DestroyMachine,
         ]
     );
     for (action, expected) in [
         (AgentAction::WakeMachine, HostAction::Wake),
+        (AgentAction::ReplaceMachine, HostAction::Replace),
         (AgentAction::DestroyMachine, HostAction::Destroy),
     ] {
         right_click_member(&mut app, "RE36");
@@ -198,6 +208,25 @@ fn a_cloud_members_machine_commands_go_to_that_member() {
             UiEvent::SetPlacement { agent_id, placement: PlacementView::Local } if agent_id == "re"
         )),
         "{events:?}"
+    );
+}
+
+#[test]
+fn retry_sends_the_held_members_retry_at_once() {
+    let held = AgentSummary {
+        held: true,
+        ..member("hd", "HD7", "Held")
+    };
+    let (_dir, mut app, mut rx) = channel_app(vec![held], Vec::new());
+    right_click_member(&mut app, "HD7");
+    drain(&mut rx);
+    app.pick_menu_item(MenuItem::AgentAction(AgentAction::Retry));
+    let events = drain(&mut rx);
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, UiEvent::RetryAgent(id) if id == "hd")),
+        "no y to wait for: {events:?}"
     );
 }
 

@@ -69,7 +69,7 @@ fn domain_of(event: &UiEvent) -> Domain {
     match event {
         E::Quit | E::PowerStop(_) => Domain::Quit,
         E::UserMessage { .. } | E::RunCommand { .. } | E::Cancel(_) => Domain::Chat,
-        E::CondenseNow { .. } => Domain::Chat,
+        E::CondenseNow(_) => Domain::Chat,
         E::StopCommand(_) | E::Compact { .. } | E::BuildPlan { .. } => Domain::Chat,
         E::SendQueuedNow(_) | E::RemoveQueued { .. } | E::EditQueued { .. } => Domain::Queue,
         E::MoveQueued { .. } | E::SendQueuedItemNow { .. } => Domain::Queue,
@@ -90,6 +90,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::SelectAgent(_) | E::FocusAgent(_) | E::CreateAgent(_) => Domain::Roster,
         E::CreateProject { .. } | E::AddAgentToProject(_) | E::ReorderProjects(_) => Domain::Roster,
         E::ReorderAgents { .. } | E::ArchiveAgent(_) | E::RestoreAgent(_) => Domain::Roster,
+        E::RetryAgent(_) => Domain::Roster,
         E::RemoveProject(_) | E::RefreshAgents | E::InstantiateDefinition(_) => Domain::Roster,
         E::AddDefinitionToProject(_) | E::EditDefinition(_) => Domain::Roster,
         E::CreateDefinition(_) | E::DeleteDefinition(_) | E::DefinitionEdited(_) => Domain::Roster,

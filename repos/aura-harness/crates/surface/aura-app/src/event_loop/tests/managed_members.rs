@@ -1,7 +1,8 @@
 //! A coordinator's `manage_members` on the loop: a member it archives
 //! owes it nothing and tells it nothing, and comes back; a held member it
 //! retries carries on, once in a while; a working one is stopped, not
-//! archived, again without a word to the coordinator.
+//! archived, again without a word to the coordinator. The user's Retry,
+//! from the agent's menu, is the same retry, on the same rate limit.
 
 use super::inbox::{assign_footer_asking, channel_with_member, code};
 use super::*;
@@ -120,4 +121,40 @@ async fn a_held_member_is_retried_once_in_a_while_and_a_working_one_is_stopped_n
     }
     assert_eq!(state.hub.inbox.owed_by(member), 0, "taken back");
     assert!(notices.try_recv().is_err(), "no turn for the coordinator");
+}
+
+#[tokio::test]
+async fn the_users_retry_lets_a_held_member_go_on_the_coordinators_limit() {
+    let (fixture, mut commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "fix it").await;
+    let _assignment = notices.try_recv().unwrap();
+    let retry = || UiEvent::RetryAgent(member.to_hex());
+
+    handle_ui_event(&mut state, retry(), &links).await;
+    let shown = format!("{:?}", drain(&mut commands));
+    assert!(
+        shown.contains("Could not retry") && shown.contains("isn't held"),
+        "{shown}"
+    );
+
+    let spent = Trouble::PlanLimit(LIMIT.to_string());
+    assert!(recover::hold_turn(&state, member, &spent).await);
+    handle_ui_event(&mut state, retry(), &links).await;
+    assert!(state.hub.recovery.plan_wait(member).is_none(), "let go");
+    assert!(state.hub.is_running(member), "it carries on");
+    let shown = format!("{:?}", drain(&mut commands));
+    assert!(shown.contains("Retried"), "{shown}");
+
+    let again = act(&mut state, coordinator, MemberAction::Retry, &[member]).await;
+    let soon = again[0].as_ref().unwrap_err();
+    assert!(
+        soon.contains("try again in 10 min"),
+        "one limit for both: {soon}"
+    );
 }
