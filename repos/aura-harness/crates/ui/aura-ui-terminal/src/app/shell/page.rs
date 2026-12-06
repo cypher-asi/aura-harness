@@ -1,4 +1,4 @@
-//! What Profile and Settings show: a list of areas in the left panel and
+//! What Profile, Dev and Settings show: a list of areas in the left panel and
 //! the chosen area's page of rows in the main panel, and what working a
 //! row does.
 //!
@@ -151,6 +151,7 @@ impl App {
         match self.shell.app {
             ShellApp::Home => &[],
             ShellApp::Profile => super::super::profile::AREAS,
+            ShellApp::Dev => super::super::dev::AREAS,
             ShellApp::Settings => super::super::settings::SettingsArea::NAMES,
         }
     }
@@ -161,7 +162,9 @@ impl App {
             return Vec::new();
         };
         match self.shell.app {
-            ShellApp::Home => Vec::new(),
+            // Features is the release feed, drawn by its own component,
+            // not rows of a page.
+            ShellApp::Home | ShellApp::Dev => Vec::new(),
             ShellApp::Profile => self.profile_rows(screen.area),
             ShellApp::Settings => self.settings_rows(screen.area),
         }

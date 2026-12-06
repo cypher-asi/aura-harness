@@ -1,5 +1,5 @@
-//! The app shell in the window: the dock and the shortcuts reach Profile
-//! and Settings, whose screens show no chat.
+//! The app shell in the window: the dock and the shortcuts reach
+//! Profile, Dev and Settings, whose screens show no chat.
 
 use super::super::keys::Press;
 use super::stage;
@@ -44,7 +44,14 @@ fn the_dock_sits_in_the_footer_lane_under_the_agents_panel() {
     stage.shell.frame(stage.now);
     let tui = &stage.shell.tabs.front().tui;
     let cells = tui.dock_chrome();
-    assert_eq!(cells.len(), 3);
+    assert_eq!(cells.len(), ShellApp::COUNT);
+    // Dev's icon is the one just left of Settings'.
+    let (dev, settings) = (
+        cells[ShellApp::Dev.index()],
+        cells[ShellApp::Settings.index()],
+    );
+    assert_eq!((dev.app, settings.app), (ShellApp::Dev, ShellApp::Settings));
+    assert!(dev.area.right() < settings.area.x);
     let agents = tui
         .pane_chrome()
         .iter()
@@ -68,6 +75,71 @@ fn the_dock_sits_in_the_footer_lane_under_the_agents_panel() {
         assert!(!lane.contains(app.label()), "{lane:?}");
     }
     assert!(!lane.contains(['┌', '└', '│', '─']), "{lane:?}");
+}
+
+/// A landed change, `landed_ms` after the epoch, as the release feed
+/// keeps it.
+fn landed(
+    commit: &str,
+    landed_ms: u64,
+    kind: aura_core_types::release_feed::ReleaseKind,
+) -> aura_core_types::release_feed::ReleaseRecord {
+    aura_core_types::release_feed::ReleaseRecord {
+        merge_commit: commit.into(),
+        landed_ms,
+        repo: "aura".into(),
+        target: "main".into(),
+        kind,
+        title: format!("Shipped {commit}"),
+        summary: "What it changed.".into(),
+        area: "desktop".into(),
+        pr: Some(7),
+        branch: None,
+        author: None,
+        entry: None,
+        classified: aura_core_types::release_feed::Classification::Fallback {
+            reason: "backfill".into(),
+        },
+        reclassify: None,
+    }
+}
+
+#[test]
+fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
+    use aura_core_types::release_feed::{ReleaseFeedPage, ReleaseFeedQuery, ReleaseKind};
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
+    stage
+        .shell
+        .key_pressed(&Press::chord("d", "D", "D"), stage.now);
+    stage.shell.modifiers = ModifiersState::empty();
+    assert_eq!(stage.shell.tabs.front().tui.shell_app(), ShellApp::Dev);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    assert!(text.contains("Features"), "{text}");
+    assert!(text.contains("Loading what shipped"), "{text}");
+    stage.shell.commands([aura_ui::UiCommand::ReleaseFeed(
+        aura_ui::events::ReleaseFeedUpdate::Page {
+            query: ReleaseFeedQuery::newest(None),
+            page: ReleaseFeedPage {
+                records: vec![
+                    landed("aaa1111", 1_000, ReleaseKind::Fix),
+                    landed("bbb2222", 2_000, ReleaseKind::Feature),
+                ],
+                next: None,
+            },
+        },
+    )]);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    let (newer, older) = (text.find("Shipped bbb2222"), text.find("Shipped aaa1111"));
+    assert!(newer.is_some() && older.is_some(), "{text}");
+    assert!(newer < older, "newest first:\n{text}");
+    assert!(
+        text.contains("bug fix") && text.contains("feature"),
+        "{text}"
+    );
 }
 
 #[test]

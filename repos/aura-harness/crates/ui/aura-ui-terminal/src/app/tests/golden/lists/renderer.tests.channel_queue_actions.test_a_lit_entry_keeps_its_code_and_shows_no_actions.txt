@@ -57,7 +57,7 @@
  │                               │ ├────────────────────────────────────────────────────────────────────┤ ├───────────────────────────────┤ 
  │                               │ │ +  Message #zode                                                   │ │    Merges into main  he… ▶  ⌫ │ 
  └───────────────────────────────┘ └────────────────────────────────────────────────────────────────────┘ └───────────────────────────────┘ 
-   ⌂    ☺    ⚙                                                                         ● Ready  💻  local                                    
+   ⌂    ☺    λ    ⚙                                                                    ● Ready  💻  local                                    
 --
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset
@@ -473,6 +473,7 @@
 59 3..5 Rgb(1, 244, 203) Reset NONE Reset
 59 8..10 Rgb(128, 128, 128) Reset NONE Reset
 59 13..15 Rgb(128, 128, 128) Reset NONE Reset
+59 18..20 Rgb(128, 128, 128) Reset NONE Reset
 59 87..89 Rgb(1, 244, 203) Reset NONE Reset
 59 89..94 Rgb(128, 128, 128) Reset NONE Reset
 59 96..97 Rgb(128, 128, 128) Reset NONE Reset

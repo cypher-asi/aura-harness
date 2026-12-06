@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! └──────────────┘ └──────────────────────────────────────┘
-//!   ⌂▓   ☺    ⚙     qwen3:4b · auto        ● Ready
+//!   ⌂▓   ☺    λ    ⚙     qwen3:4b · auto        ● Ready
 //! ```
 //!
 //! Each cell is the design system's square icon-only button
@@ -60,8 +60,8 @@ pub(in crate::renderer) fn split(column: Rect, lane_rows: u16) -> (Rect, Option<
 /// The cells on the lane's first row, one per app, left-aligned
 /// [`LEAD`] columns in from each edge; a cell that doesn't fit is left
 /// out.
-fn cells(lane: Rect) -> [Option<Rect>; 3] {
-    let mut out = [None; 3];
+fn cells(lane: Rect) -> [Option<Rect>; ShellApp::COUNT] {
+    let mut out = [None; ShellApp::COUNT];
     if lane.height == 0 {
         return out;
     }
@@ -146,6 +146,18 @@ mod tests {
         assert_eq!(got[0], Some(Rect::new(3, 29, 2, 1)));
         assert_eq!(got[1], Some(Rect::new(8, 29, 2, 1)));
         assert_eq!(got[2], Some(Rect::new(13, 29, 2, 1)));
+        assert_eq!(got[3], Some(Rect::new(18, 29, 2, 1)));
+    }
+
+    #[test]
+    fn dev_has_the_cell_just_left_of_settings() {
+        let got = cells(Rect::new(1, 29, 30, 1));
+        let (dev, settings) = (
+            got[ShellApp::Dev.index()].expect("dev's cell"),
+            got[ShellApp::Settings.index()].expect("settings' cell"),
+        );
+        assert_eq!(dev.right() + CELL_GAP, settings.x);
+        assert_eq!(ShellApp::ALL[ShellApp::Dev.index() + 1], ShellApp::Settings);
     }
 
     #[test]
@@ -161,9 +173,9 @@ mod tests {
     fn a_narrow_lane_leaves_out_the_cells_that_dont_fit() {
         let got = cells(Rect::new(0, 0, 11, 1));
         assert!(got[0].is_some() && got[1].is_some(), "{got:?}");
-        assert_eq!(got[2], None);
-        assert_eq!(cells(Rect::new(0, 0, 5, 1)), [None; 3]);
-        assert_eq!(cells(Rect::new(0, 0, 30, 0)), [None; 3]);
+        assert_eq!((got[2], got[3]), (None, None));
+        assert_eq!(cells(Rect::new(0, 0, 5, 1)), [None; ShellApp::COUNT]);
+        assert_eq!(cells(Rect::new(0, 0, 30, 0)), [None; ShellApp::COUNT]);
     }
 
     #[test]
@@ -184,6 +196,7 @@ mod tests {
         }
         assert_eq!(cell_button(ShellApp::Home).text(false), "⌂ ");
         assert_eq!(cell_button(ShellApp::Profile).text(false), "☺ ");
+        assert_eq!(cell_button(ShellApp::Dev).text(false), "λ ");
         assert_eq!(cell_button(ShellApp::Settings).text(false), "⚙ ");
         let home = aura_ui::icon::Icon::Home.hosted();
         assert_eq!(cell_button(ShellApp::Home).text(true), format!("{home} "));
