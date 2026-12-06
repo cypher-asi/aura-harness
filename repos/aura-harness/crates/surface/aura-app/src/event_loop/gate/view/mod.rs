@@ -38,7 +38,8 @@ pub(crate) async fn show(state: &LoopState<'_>) {
     let live = &state.hub.gate;
     let candidates = state.models.gate_candidates();
     let recent = live.recent();
-    let pinned = (!state.models.is_gate()).then(|| state.models.current());
+    let models = state.dispatch_models(state.active);
+    let pinned = (!models.is_gate()).then(|| models.current());
     let delegation = delegation_of(&state.hub, state.active);
     let text = live.with_stats(|stats| {
         GateView {

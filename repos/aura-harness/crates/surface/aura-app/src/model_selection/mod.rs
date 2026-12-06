@@ -58,8 +58,12 @@ struct RouterLimits {
 }
 
 /// Model selection state owned by the terminal event loop.
+#[derive(Clone)]
 pub struct ModelSelection {
     current: String,
+    // Chat picks are session-local; never persist one as the startup default.
+    picks: Arc<std::collections::HashMap<aura_core_types::AgentId, String>>,
+    shown: Option<String>,
     default_local: String,
     local_url: String,
     local_status: LocalServerStatus,
@@ -108,6 +112,8 @@ impl ModelSelection {
             local_url: model_catalog::local_base_url(),
             local_status: LocalServerStatus::Unreachable,
             auth,
+            picks: Default::default(),
+            shown: None,
             plan_models: Vec::new(),
             dropped: BTreeSet::new(),
             router_limits: RouterLimits {
@@ -141,6 +147,8 @@ impl ModelSelection {
             local_url: model_catalog::local_base_url(),
             local_status: LocalServerStatus::Unreachable,
             auth,
+            picks: Default::default(),
+            shown: None,
             plan_models: Vec::new(),
             dropped: BTreeSet::new(),
             router_limits: RouterLimits {
@@ -162,7 +170,36 @@ impl ModelSelection {
 
     /// Selected model id, [`GATE_MODEL_ID`] when Gate picks the model.
     pub fn current(&self) -> &str {
-        &self.current
+        self.shown.as_deref().unwrap_or(&self.current)
+    }
+
+    pub(crate) fn pick(&self, agent: aura_core_types::AgentId) -> Option<&str> {
+        self.picks.get(&agent).map(String::as_str)
+    }
+
+    pub(crate) fn show_choice(&mut self, choice: Option<String>) {
+        self.shown = choice;
+    }
+
+    /// A target's selection, sharing the live catalog but not the focused chat.
+    pub(crate) fn for_choice(&self, choice: Option<&str>) -> Self {
+        let mut target = self.clone();
+        target.shown = None;
+        if let Some(choice) = choice {
+            choice.clone_into(&mut target.current);
+        }
+        target
+    }
+
+    pub(crate) fn select_for(
+        &mut self,
+        agent: aura_core_types::AgentId,
+        typed: &str,
+    ) -> Result<(), String> {
+        let id = self.validated(typed)?;
+        Arc::make_mut(&mut self.picks).insert(agent, id.clone());
+        self.shown = Some(id);
+        Ok(())
     }
 
     /// Whether Gate picks the model of each turn.

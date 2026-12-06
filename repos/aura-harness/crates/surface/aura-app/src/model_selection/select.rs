@@ -48,6 +48,9 @@ impl ModelSelection {
 
     /// `UiCommand::SetModels` payload for the current state.
     pub fn ui_command(&self) -> aura_ui::UiCommand {
+        if self.shown.is_some() {
+            return self.for_choice(self.shown.as_deref()).ui_command();
+        }
         aura_ui::UiCommand::SetModels {
             options: self.options(),
             current: self.current.clone(),
@@ -109,6 +112,12 @@ impl ModelSelection {
     /// unless it is a listed label. Returns a user-facing problem when the
     /// switch is refused.
     pub fn use_for_run(&mut self, config: &mut AgentLoopConfig, id: &str) -> Result<(), String> {
+        let id = self.validated(id)?;
+        self.apply(config, &id);
+        Ok(())
+    }
+
+    pub(super) fn validated(&self, id: &str) -> Result<String, String> {
         let typed = id.trim();
         if typed.is_empty() {
             return Err("Model id is empty".to_string());
@@ -131,8 +140,7 @@ impl ModelSelection {
                 format!("\"{typed}\" matches {id}: {reason}")
             });
         }
-        self.apply(config, &id);
-        Ok(())
+        Ok(id)
     }
 
     /// The model id `query` names among Gate and the listed models: an
@@ -166,9 +174,9 @@ impl ModelSelection {
             }))
             .collect();
         let resolved = if may_be_alias(query) {
-            resolve_alias(query, &candidates, &self.current)
+            resolve_alias(query, &candidates, self.current())
         } else {
-            resolve_exact(query, &candidates, &self.current)
+            resolve_exact(query, &candidates, self.current())
         };
         resolved.map(str::to_string)
     }

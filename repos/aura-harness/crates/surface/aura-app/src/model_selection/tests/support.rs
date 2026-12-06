@@ -14,6 +14,8 @@ pub(super) fn selection_on(auth: AuthSummary, model: &str) -> (ModelSelection, A
     let mut config = AgentLoopConfig::for_agent("seed");
     let mut selection = ModelSelection {
         current: String::new(),
+        picks: Default::default(),
+        shown: None,
         default_local: LOCAL.to_string(),
         local_url: "http://127.0.0.1:9".to_string(),
         local_status: LocalServerStatus::Ready {
