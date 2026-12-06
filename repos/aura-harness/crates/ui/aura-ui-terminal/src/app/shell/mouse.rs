@@ -8,7 +8,8 @@ use crate::app::contains;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 impl App {
-    /// What takes the pointer before the panels, after a modal: a channel
+    /// What takes the pointer before the panels, after a modal: the
+    /// mention picker drawn over the chat, a channel
     /// group's name being edited, a list's search row, then the dock and Profile or Settings,
     /// then an open workflow or an integration's page. Returns whether one took it.
     pub(in crate::app) fn mouse_before_panels(&mut self, mouse: MouseEvent) -> bool {
@@ -17,7 +18,8 @@ impl App {
         if self.on_context_menu(mouse.column, mouse.row) {
             return false;
         }
-        self.group_rename_mouse(mouse)
+        self.mention_menu_mouse(mouse)
+            || self.group_rename_mouse(mouse)
             || self.list_search_mouse(mouse)
             || self.shell_mouse(mouse)
             || self.workflow_mouse(mouse)

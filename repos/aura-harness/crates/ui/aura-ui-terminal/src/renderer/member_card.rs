@@ -37,13 +37,17 @@
 //! (`App::placement_state_of`), when it is the agent placed on one. With none of them the card says so: `No task`,
 //! `No todos`, `Nothing queued`, `No model calls yet`, `No repo or
 //! branch`. The session's time is counted to the clock of the frame.
+//!
+//! A click on the member's name opens this card as a dialog over the chat
+//! (`modals::member_card`), built by the same [`card_of`] and
+//! [`card_lines`], so the two cannot drift apart.
 
 use super::hover_card::{self, place, FRAME_COLUMNS, FRAME_ROWS, MAX_WIDTH, MIN_WIDTH};
 use super::plans::{marker, marker_color, todo_style};
 use crate::app::hud::SessionStats;
 use crate::app::MemberCardSpot;
 use crate::components::{truncate_line, wrap_title};
-use crate::events::TodoState;
+use crate::events::{AgentSummary, TodoState};
 use crate::member_card::{
     MemberCard, MemberFact, MemberTaskView, MemberUsage, DONE_MARK, FACT_LABEL_COLUMNS, NO_TASK,
 };
@@ -65,16 +69,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect
         return None;
     }
     let spot = app.hovered_channel_member_card()?;
-    let hud = app.hud_of(&spot.member.id);
-    let todos = hud.map_or(&[][..], |hud| hud.todos.as_slice());
-    let queued = hud.map_or(0, |hud| hud.queue.len());
-    let usage = hud.and_then(|hud| usage_of(&hud.stats));
-    let placed = app.placement_state_of(&spot.member.id);
-    let machine = placed.and_then(|state| state.machine_cost.clone());
-    let asleep = placed.is_some_and(|state| state.asleep);
-    let card = MemberCard::new(spot.member, todos, queued)
-        .with_usage(usage)
-        .with_machine(machine, asleep);
+    let card = card_of(app, spot.member);
     let screen = frame.area();
     let width = card_width(screen, spot.rows);
     let now_ms = aura_core_types::time::now_ms();
@@ -87,6 +82,24 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect
     let area = area_of(screen, &spot, size);
     hover_card::draw(frame, area, lines, app, theme);
     Some(area)
+}
+
+/// The card of `member`: its todos, queue and usage from the HUD the UI
+/// keeps for it (`App::hud_of`), its machine's cost from its placement
+/// (`App::placement_state_of`), the rest from its row. The hover card
+/// and the member card dialog (`modals::member_card`) both draw this, so
+/// the two say the same.
+pub(super) fn card_of(app: &App, member: &AgentSummary) -> MemberCard {
+    let hud = app.hud_of(&member.id);
+    let todos = hud.map_or(&[][..], |hud| hud.todos.as_slice());
+    let queued = hud.map_or(0, |hud| hud.queue.len());
+    let usage = hud.and_then(|hud| usage_of(&hud.stats));
+    let placed = app.placement_state_of(&member.id);
+    let machine = placed.and_then(|state| state.machine_cost.clone());
+    let asleep = placed.is_some_and(|state| state.asleep);
+    MemberCard::new(member, todos, queued)
+        .with_usage(usage)
+        .with_machine(machine, asleep)
 }
 
 /// The card's columns, borders included: [`MAX_WIDTH`], or the room left

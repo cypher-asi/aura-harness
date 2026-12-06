@@ -91,8 +91,9 @@ pub(super) struct QueueLook<'a> {
     pub now: DateTime<Local>,
     pub hovered_link: Option<QueueLink>,
     pub hovered_time: Option<usize>,
-    /// The agent each entry's agent label opens, by label, with the code
-    /// it is shown by; an entry whose label isn't here shows it plain
+    /// The agent that pushed it, by entry id ([`agents::targets`]): the
+    /// code it is shown by and the agent it opens; an entry not here
+    /// shows its label plain
     pub agents: Option<&'a HashMap<String, agents::QueueAgent>>,
     /// The spinner's frame a merge under test shows for its dot; `None`
     /// draws the dot

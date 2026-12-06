@@ -5,7 +5,7 @@
 // Pixel positions are small enough for an f32.
 #![allow(clippy::cast_precision_loss)]
 
-use super::support::{cell_point, click_on};
+use super::support::{cell_point, click_on, click_under};
 use super::*;
 use crate::shell::tests::afresh;
 use aura_ui::design::FOLD;
@@ -342,10 +342,11 @@ fn programmed_stage() -> Stage {
     stage
 }
 
-/// Click `needle`, drawing that frame, then a third of a [`FOLD`] on:
+/// Click the MEMBERS row of `needle`, under its name, drawing that frame,
+/// then a third of a [`FOLD`] on:
 /// how far the box is hidden at each.
 fn click_part_way(stage: &mut Stage, needle: &str) -> (f32, f32) {
-    click_on(stage, needle);
+    click_under(stage, needle);
     assert!(
         stage.shell.input_slides.sliding(stage.now),
         "{needle}: a slide"

@@ -194,7 +194,7 @@ fn member_item(
     theme: &Theme,
 ) -> (ListItem, MemberNote) {
     let member = &members[index];
-    let (hovered, code_hovered) = member_hover(app, index);
+    let (hovered, code_hovered, name_hovered) = member_hover(app, index);
     let state = CellState::of(selected, hovered);
     let guides = spawn_guides(members, index);
     let mark = super::agents::cloud_mark(app, member);
@@ -211,6 +211,7 @@ fn member_item(
             column: code_width,
         }),
         code_underlined: code_hovered,
+        name_underlined: name_hovered,
         cloud: cloud.map(|cloud| ItemCloud {
             text: cloud.text.to_owned(),
             color: cloud.color,
@@ -236,14 +237,16 @@ fn member_item(
     (item, note)
 }
 
-/// Whether the pointer is on member `index`'s row, which lights it, and
+/// Whether the pointer is on member `index`'s row, which lights it;
 /// whether on its code, which also underlines the code and opens its
-/// card (`App::hovered_channel_member_card`).
-fn member_hover(app: &App, index: usize) -> (bool, bool) {
+/// card (`App::hovered_channel_member_card`); and whether on its name,
+/// which underlines the name as the link to its card's modal.
+fn member_hover(app: &App, index: usize) -> (bool, bool, bool) {
     match app.hover() {
-        Some(HoverTarget::ChannelMemberCode(at)) if at == index => (true, true),
-        Some(HoverTarget::ChannelMemberRow(at)) if at == index => (true, false),
-        _ => (false, false),
+        Some(HoverTarget::ChannelMemberCode(at)) if at == index => (true, true, false),
+        Some(HoverTarget::ChannelMemberName(at)) if at == index => (true, false, true),
+        Some(HoverTarget::ChannelMemberRow(at)) if at == index => (true, false, false),
+        _ => (false, false, false),
     }
 }
 

@@ -109,6 +109,9 @@ impl Stage {
         self.shell.commands([
             UiCommand::SetAgents(vec![agent("a1", "agent01", running)]),
             UiCommand::SetActiveAgent("a1".into()),
+            // As a session says once it read the agent's plans, which
+            // shows the chat bar's end.
+            UiCommand::SetPlan(None),
         ]);
     }
 

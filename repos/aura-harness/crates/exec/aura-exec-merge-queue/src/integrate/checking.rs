@@ -58,6 +58,7 @@ impl GitIntegrator {
         let config = self.checks_at(target, &worktree).await?;
         self.note_merge(&worktree).await;
         let log = self.repo.check_log();
+        let env = self.check_env(target);
         let mut passed = Vec::new();
         let mut remarks = Vec::new();
         let mut notes = Vec::new();
@@ -66,7 +67,7 @@ impl GitIntegrator {
                 continue;
             };
             let checked = self
-                .followed_check(name, (&worktree, &log), (command, &config), target)
+                .followed_check(name, (&worktree, &log), (command, &config), &env)
                 .await;
             if let Err(failure) = checked {
                 let check = Check {
@@ -112,7 +113,7 @@ impl GitIntegrator {
 
     /// Note the commit checked out in `worktree` as the one the run's
     /// checks test, for its record; one that can't be read stays unknown.
-    async fn note_merge(&self, worktree: &Path) {
+    pub(super) async fn note_merge(&self, worktree: &Path) {
         match git::run(worktree, &["rev-parse", "HEAD"], self.config.git_timeout).await {
             Ok(out) if out.ok => self.facts().merge = Some(out.stdout.trim().to_string()),
             Ok(_) => tracing::debug!("The checked commit has no HEAD to read"),
@@ -121,14 +122,14 @@ impl GitIntegrator {
     }
 
     /// Run check `name`, `command` of `config`, in `worktree` with its
-    /// output in `log`, as a step of the run's feed whose lines it
-    /// follows ([`crate::live`]).
-    async fn followed_check(
+    /// output in `log` and `env` set, as a step of the run's feed whose
+    /// lines it follows ([`crate::live`]).
+    pub(super) async fn followed_check(
         &self,
         name: &str,
         (worktree, log): (&Path, &Path),
         (command, config): (&str, &QueueConfig),
-        target: &str,
+        env: &[(String, String)],
     ) -> Result<(), crate::checks::CheckFailure> {
         let stage = if name == "build" {
             Stage::Build
@@ -142,8 +143,7 @@ impl GitIntegrator {
             tracing::trace!(%error, "No check log to clear");
         }
         let tail = LogTail::follow(log.to_path_buf(), self.feed.clone());
-        let env = self.check_env(target);
-        let checked = run_check_on(worktree, command, config.check_timeout, log, &env).await;
+        let checked = run_check_on(worktree, command, config.check_timeout, log, env).await;
         tail.finish().await;
         checked
     }

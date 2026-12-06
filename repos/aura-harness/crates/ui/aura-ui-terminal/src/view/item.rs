@@ -52,6 +52,9 @@ pub struct ListItem {
     /// The pointer is on the code at the row's end ([`RowEnd::Code`]),
     /// which underlines it as a link
     pub code_underlined: bool,
+    /// The pointer is on the name, which a click follows as a link, as a
+    /// channel member's opens its card: underlined as a link
+    pub name_underlined: bool,
     /// Buttons drawn left of the end while the pointer is on the row,
     /// as PROJECTS' archive button
     pub buttons: Vec<ItemButton>,
@@ -176,6 +179,7 @@ impl ListItem {
             badge: None,
             end: None,
             code_underlined: false,
+            name_underlined: false,
             buttons: Vec::new(),
             icons: false,
             cloud: None,
@@ -224,7 +228,8 @@ impl ListItem {
     }
 
     /// The name's style: the list's first tier, a failure's or the
-    /// accent's color when it has one, struck through when it is.
+    /// accent's color when it has one, struck through when it is, and
+    /// underlined as a link under the pointer when it is one.
     fn name_style(&self, theme: &Theme) -> Style {
         let mut text = match self.name_color {
             Some(color) => Style::default().fg(color),
@@ -233,7 +238,7 @@ impl ListItem {
         if self.struck {
             text = text.add_modifier(Modifier::CROSSED_OUT);
         }
-        text
+        design::link_style(text, self.name_underlined)
     }
 
     /// The name wrapped over [`Self::titles`].

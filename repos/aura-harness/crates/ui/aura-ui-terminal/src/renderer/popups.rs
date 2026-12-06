@@ -25,6 +25,7 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
         let overlay = power_menu(frame, app, theme);
         app.set_overlay(overlay);
         app.set_context_card(None);
+        app.set_mention_menu_area(None);
         return;
     }
     // What the popups hide, before any of them is drawn over it.
@@ -38,10 +39,15 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     areas.extend(card.map(|(area, _)| area));
     // The menus open over the input box; with the box minimized on SWARM
     // there is nothing under them to type into.
-    if home && !app.input_hidden() {
+    let menus = home && !app.input_hidden();
+    if menus {
         areas.extend(slash_menu::render_slash_menu(frame, chat, app, theme));
-        areas.extend(mention_menu::render_mention_menu(frame, chat, app, theme));
     }
+    let mention = menus
+        .then(|| mention_menu::render_mention_menu(frame, chat, app, theme))
+        .flatten();
+    app.set_mention_menu_area(mention);
+    areas.extend(mention);
     areas.extend(channel_active_card::render(frame, app, theme));
     areas.extend(member_card::render(frame, app, theme));
     areas.extend(context_menu::render_context_menu(frame, app, theme));

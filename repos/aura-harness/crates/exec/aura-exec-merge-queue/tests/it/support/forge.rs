@@ -54,6 +54,8 @@ pub struct FakeForge {
     created: AtomicUsize,
     /// PR creations refused: no commits between the branch and its base
     refused: AtomicUsize,
+    /// The branches made the repo's default, in order
+    pub default_branches: Mutex<Vec<String>>,
 }
 
 impl FakeForge {
@@ -69,6 +71,7 @@ impl FakeForge {
             stale_reads: AtomicUsize::new(0),
             created: AtomicUsize::new(0),
             refused: AtomicUsize::new(0),
+            default_branches: Mutex::default(),
         }
     }
 
@@ -279,6 +282,15 @@ impl Forge for FakeForge {
             .iter_mut()
             .find(|pr| pr.branch == branch && pr.target == target && pr.state == PrState::Open);
         Ok(open.map(|pr| self.view(pr)))
+    }
+
+    async fn set_default_branch(&self, branch: &str) -> Result<(), ForgeError> {
+        self.up()?;
+        self.default_branches
+            .lock()
+            .unwrap()
+            .push(branch.to_string());
+        Ok(())
     }
 
     async fn open_pulls(&self, target: &str) -> Result<Vec<OpenPull>, ForgeError> {

@@ -7,7 +7,18 @@
 //! shipped, `origin`'s merge queue target, else the local target branch,
 //! or at the repository's HEAD when it has neither
 //! ([`provision_member_worktree`]). A project folder below the
-//! repository's top maps to the same folder inside the worktree. When the
+//! repository's top maps to the same folder inside the worktree.
+//!
+//! A repository with no commit at all (an empty remote, a fresh `git
+//! init`) still gives each member a worktree: its branch starts at the
+//! start commit, one fixed empty root ([`start`]). A member left in the
+//! user's folder could not commit, as git tools refuse the user's own
+//! checkout, and members started as orphans would share no history; the
+//! start commit gives every member, and the target the merge queue makes
+//! from the first entry it lands, one shared root. Only objects and the
+//! member's branch are written: the user's checkout stays on its unborn
+//! branch, its index and files as they were. When the
+
 //! member is archived its worktree is removed if it holds no uncommitted
 //! work; its branch, with every commit, stays ([`remove_member_worktree`])
 //! until the local git worker's sweep finds another ref holds all its
@@ -39,7 +50,8 @@
 //!
 //! The git commands here are local only (`rev-parse`, `worktree add`,
 //! `worktree list`, `worktree move`, `worktree prune`, `worktree remove`,
-//! `status`) and blocking: callers run them on a blocking thread or where
+//! `status`, and `mktree` and `commit-tree` for the start commit) and
+//! blocking: callers run them on a blocking thread or where
 //! the registry's own synchronous writes run. This file is a declared §1
 //! exception (docs/invariants.md).
 
@@ -47,6 +59,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use super::IsolationError;
+
+mod start;
 
 /// Where a member's worktree goes, under the app's data directory.
 #[must_use]
@@ -109,7 +123,7 @@ pub(crate) fn shared_checkouts<'a>(folders: impl IntoIterator<Item = &'a Path>) 
 /// The folder a new local channel member `agent_hex` (an instance of
 /// `definition`) works in: its own worktree of the repository `shared`
 /// is in. `Ok(None)` (it works in `shared`) when `shared` is in no
-/// repository, or one without a commit yet.
+/// repository.
 ///
 /// # Errors
 /// The worktree can't be made; the caller decides whether the member
@@ -133,17 +147,17 @@ pub(crate) fn member_folder(
 }
 
 /// Make `worktree` a worktree of the repository `folder` is in, on
-/// `branch` (made at `origin`'s merge queue target when new, else at the
-/// repository's HEAD), and return the folder the member works in:
+/// `branch` (made when new at `origin`'s merge queue target, else the
+/// local target, else the repository's HEAD, else, with no commit at
+/// all, the start commit), and return the folder the member works in:
 /// `folder`'s place inside it. A `worktree` folder without a `.git` of
 /// its own is repaired first (see the module's invariant). `None` when
-/// `folder` is in no repository, or one without a commit yet: the member
-/// works in `folder` then.
+/// `folder` is in no repository: the member works in `folder` then.
 ///
 /// # Errors
-/// [`IsolationError::Git`] when git fails to add the worktree, or the
-/// added worktree isn't a checkout of its own; [`IsolationError::Io`]
-/// when a stray folder can't be moved aside.
+/// [`IsolationError::Git`] when git fails to add the worktree or write
+/// the start commit, or the added worktree isn't a checkout of its own;
+/// [`IsolationError::Io`] when a stray folder can't be moved aside.
 pub(crate) fn provision_member_worktree(
     folder: &Path,
     worktree: &Path,
@@ -171,9 +185,6 @@ pub(crate) fn provision_member_worktree_from(
     let Some(top) = git_out(&folder, &["rev-parse", "--show-toplevel"]).map(PathBuf::from) else {
         return Ok(None);
     };
-    if git_out(&top, &["rev-parse", "--verify", "-q", "HEAD"]).is_none() {
-        return Ok(None);
-    }
     let inside = folder
         .canonicalize()
         .ok()
@@ -183,7 +194,12 @@ pub(crate) fn provision_member_worktree_from(
     if !worktree.join(".git").exists() {
         add_worktree(&top, &worktree, branch)?;
     }
-    Ok(Some(worktree.join(inside)))
+    let member_folder = worktree.join(inside);
+    // A start point may lack the project's folder (the start commit's
+    // empty tree lacks every folder); the member must still be handed
+    // a folder that is there.
+    std::fs::create_dir_all(&member_folder)?;
+    Ok(Some(member_folder))
 }
 
 /// `path` taken from `base` when it is relative, without its `.` parts:
@@ -223,11 +239,16 @@ fn add_worktree(top: &Path, worktree: &Path, branch: &str) -> Result<(), Isolati
         ],
     )
     .is_some();
-    let start = start_point(top);
-    let args: Vec<&str> = if exists {
-        vec!["worktree", "add", "-q", &target, branch]
+    // Only a new branch needs a start point; looking for one may write
+    // the start commit.
+    let start = if exists {
+        None
     } else {
-        vec![
+        Some(start::start_point(top)?)
+    };
+    let args: Vec<&str> = match &start {
+        None => vec!["worktree", "add", "-q", &target, branch],
+        Some(start) => vec![
             "worktree",
             "add",
             "-q",
@@ -235,8 +256,8 @@ fn add_worktree(top: &Path, worktree: &Path, branch: &str) -> Result<(), Isolati
             "-b",
             branch,
             &target,
-            &start,
-        ]
+            start,
+        ],
     };
     git_ok(top, &args)?;
     check_own_top(worktree)
@@ -378,41 +399,6 @@ fn check_own_top(worktree: &Path) -> Result<(), IsolationError> {
             )
         ))),
     }
-}
-
-/// Where a new member branch of the repository at `top` starts: what is
-/// shipped, `origin`'s merge queue target, when the repository has it;
-/// else the local target branch; else its HEAD. Never the shared
-/// checkout's HEAD while either target exists: that is often another
-/// member's task branch, with commits `origin` lacks that the new
-/// member's ships would carry.
-fn start_point(top: &Path) -> String {
-    let target = queue_target(top);
-    [
-        format!("refs/remotes/origin/{target}"),
-        format!("refs/heads/{target}"),
-    ]
-    .into_iter()
-    .find(|reference| {
-        git_out(
-            top,
-            &[
-                "rev-parse",
-                "--verify",
-                "-q",
-                &format!("{reference}^{{commit}}"),
-            ],
-        )
-        .is_some()
-    })
-    .unwrap_or_else(|| "HEAD".to_string())
-}
-
-/// The merge queue target of the repository at `top`, as everything else
-/// resolves it: the channel's setting, the committed config, else
-/// origin's default branch (`aura_exec_merge_queue::resolve_target`).
-fn queue_target(top: &Path) -> String {
-    aura_exec_merge_queue::resolve_target_blocking(top)
 }
 
 /// What [`remove_member_worktree`] did.

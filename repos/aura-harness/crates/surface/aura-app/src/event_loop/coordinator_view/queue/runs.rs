@@ -134,6 +134,7 @@ mod tests {
             }],
             base: Some("0123456789abcdef".to_string()),
             merge: Some("fedcba9876543210".to_string()),
+            created_target: false,
             landed: None,
             landed_entries: 0,
             started_at,
