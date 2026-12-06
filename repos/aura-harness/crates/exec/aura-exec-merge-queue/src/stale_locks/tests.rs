@@ -2,6 +2,7 @@
 
 use super::procs::{is_live_git, state_of, Process};
 use super::*;
+use std::io::{BufRead as _, Write as _};
 
 /// A repo's common dir laid out with locks in every place the scopes
 /// tell apart, and the queue's worktree linked to it.
@@ -155,20 +156,32 @@ async fn a_git_at_work_in_the_repo_keeps_its_locks_until_it_ends() {
         return;
     }
     let layout = layout();
-    // `git hash-object --stdin` waits on its open input, in the repo.
+    // `git hash-object --stdin-paths` hashes each path it reads and waits
+    // on its open input, in the repo. Its first hash shows it runs as
+    // git: `spawn` returns before the kernel names the new process, and
+    // a scan in that gap would rightly not count it as git at work.
     let mut git = std::process::Command::new("git")
-        .args(["hash-object", "--stdin"])
+        .args(["hash-object", "--stdin-paths"])
         .current_dir(&layout.repo.top)
+        .env("GIT_FLUSH", "1")
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
+    let mut input = git.stdin.take().unwrap();
+    let mut output = std::io::BufReader::new(git.stdout.take().unwrap());
+    let some_file = layout.repo.common.join(KEPT[2]);
+    writeln!(input, "{}", some_file.display()).unwrap();
+    let mut hash = String::new();
+    output.read_line(&mut hash).unwrap();
+    assert_eq!(hash.trim().len(), 40, "{hash:?}");
+
     let busy = clear(&layout.repo, LockScope::QueueOwned, Duration::ZERO).await;
     assert_eq!(busy, Cleanup::Busy { pid: git.id() });
     let lock = layout.repo.common.join(QUEUE_LOCKS[0]);
     assert!(lock.exists());
 
-    drop(git.stdin.take());
+    drop(input);
     git.wait().unwrap();
     let cleared = clear(&layout.repo, LockScope::QueueOwned, Duration::ZERO).await;
     assert!(matches!(cleared, Cleanup::Cleared(ref removed) if removed.contains(&lock)));

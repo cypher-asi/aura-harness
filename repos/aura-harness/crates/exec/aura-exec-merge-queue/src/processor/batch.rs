@@ -127,6 +127,8 @@ impl Processor {
         };
         let run = self.begin_run(kind, &entries);
         let (outcome, timed_out) = self.integrate_batch(&entries, segment).await;
+        // Its end is known: a stop from here on waits until it is saved.
+        let _recording = self.queue.recording();
         let ids: Vec<EntryId> = entries.iter().map(|entry| entry.id.clone()).collect();
         let verdict = attribute::batch(&outcome, timed_out);
         let steps = self.steps_of(ids.iter());

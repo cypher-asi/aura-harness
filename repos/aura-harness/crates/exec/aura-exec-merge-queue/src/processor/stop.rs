@@ -16,6 +16,11 @@
 //!   git or GitHub call killed half way can leave a ref locked, and a
 //!   landing push under way is recorded rather than redone. It is cut
 //!   off as soon as its checks start, or when it ends.
+//! - A run whose integrator returned goes on, within the same grace,
+//!   until its record and its entries' end are saved ([`Recording`]):
+//!   its integrator ends the feed's run before it returns, so the feed
+//!   alone would call a landing that reached the target "no git work",
+//!   and the stop would drop it unrecorded and put it back uncharged.
 //! - Checks are dropped at once: their processes go with them
 //!   (`checks.rs`), and the run starts over from its merge next time. A
 //!   run cut off after its landing reached the target is found there by
@@ -36,6 +41,7 @@ use crate::runs::RunCause;
 use chrono::Utc;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Longest a step outside its checks may go on after a planned stop:
@@ -58,16 +64,42 @@ fn in_git_work(phase: Option<(Option<Stage>, Duration)>) -> bool {
     }
 }
 
+/// Held from the moment a run's integrator returns until its record and
+/// its entries' end are saved: a stop meanwhile lets the step finish
+/// ([`MergeQueue::settle_for_stop`]). Dropped with its step, so a step
+/// cut off clears it too.
+#[must_use = "the run counts as being recorded only while this is held"]
+pub(super) struct Recording<'a>(&'a AtomicBool);
+
+impl Drop for Recording<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 impl MergeQueue {
-    /// After a planned stop, poll `step` on while it is in git or GitHub
-    /// work, for up to [`STOP_GRACE`]. Its end when it ended meanwhile;
-    /// `None` when it is to be dropped: in its checks (or in none), or
-    /// out of time.
+    /// Mark the run under way as ended and being recorded, until the
+    /// guard drops.
+    pub(super) fn recording(&self) -> Recording<'_> {
+        self.inner.recording.store(true, Ordering::SeqCst);
+        Recording(&self.inner.recording)
+    }
+
+    /// Whether the step under way should go on after a planned stop:
+    /// its run is being recorded, or is in git or GitHub work.
+    fn goes_on_after_stop(&self) -> bool {
+        self.inner.recording.load(Ordering::SeqCst) || in_git_work(self.inner.feed.phase())
+    }
+
+    /// After a planned stop, poll `step` on while its run is being
+    /// recorded or is in git or GitHub work, for up to [`STOP_GRACE`].
+    /// Its end when it ended meanwhile; `None` when it is to be dropped:
+    /// in its checks (or in none), or out of time.
     pub(super) async fn settle_for_stop<F: Future>(
         &self,
         mut step: Pin<&mut F>,
     ) -> Option<F::Output> {
-        if !in_git_work(self.inner.feed.phase()) {
+        if !self.goes_on_after_stop() {
             return None;
         }
         tracing::info!(
@@ -80,7 +112,7 @@ impl MergeQueue {
                 ended = step.as_mut() => return Some(ended),
                 () = tokio::time::sleep(LOOK) => {}
             }
-            if !in_git_work(self.inner.feed.phase()) {
+            if !self.goes_on_after_stop() {
                 return None;
             }
             if tokio::time::Instant::now() >= deadline {
