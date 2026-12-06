@@ -96,6 +96,30 @@ fn typing_goes_to_the_prompt_after_the_output_and_enter_runs_it() {
     assert!(!rows[ls + 1].contains("$ ls"), "{:?}", rows[ls + 1]);
 }
 
+/// As a shell session reads: `[.. proj]$ cd code`, then a `[.. code]$ `
+/// prompt under it.
+#[test]
+fn after_cd_the_typed_line_keeps_its_prompt_and_the_next_names_the_new_folder() {
+    let mut app = app_with_model(None);
+    app.process_command(UiCommand::SetShellDir("/home/n3o/proj".into()));
+    submit_message(&mut app, "$cd code");
+    app.process_command(UiCommand::SetShellDir("/home/n3o/proj/code".into()));
+    app.process_command(UiCommand::CommandFinished {
+        output: String::new(),
+        exit_code: None,
+    });
+    app.process_command(UiCommand::Complete);
+
+    let rows = render_rows(&mut app, 120);
+    let screen = rows.join("\n");
+    let typed = rows
+        .iter()
+        .position(|row| row.contains(" proj]$ cd code"))
+        .unwrap_or_else(|| panic!("the line keeps the prompt it was typed at:\n{screen}"));
+    assert!(rows[typed + 1].contains(" code]$ "), "{screen}");
+    assert!(!screen.contains(" code]$ cd code"), "{screen}");
+}
+
 #[test]
 fn the_pointer_finds_the_input_on_the_inline_prompt() {
     let mut app = app_with_model(None);

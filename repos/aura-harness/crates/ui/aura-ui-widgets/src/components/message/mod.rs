@@ -106,6 +106,10 @@ pub struct DiffBlock {
 pub struct ShellRun {
     /// Command line as typed
     pub command: String,
+    /// The prompt it was typed at, which it keeps when the terminal moves
+    /// to another folder; `None` is drawn with the terminal's prompt of
+    /// the moment
+    pub prompt: Option<String>,
     /// Terminal output (may contain ANSI styling); `None` while running
     pub output: Option<String>,
     /// Exit code of a failed command
@@ -296,10 +300,21 @@ impl Message {
         let mut message = Self::new(MessageRole::User, command);
         message.shell = Some(ShellRun {
             command: command.to_string(),
+            prompt: None,
             output: None,
             exit_code: None,
             live: LiveOutput::default(),
         });
+        message
+    }
+
+    /// [`Self::shell`], typed at `prompt`.
+    #[must_use]
+    pub fn shell_at(command: &str, prompt: &str) -> Self {
+        let mut message = Self::shell(command);
+        if let Some(run) = &mut message.shell {
+            run.prompt = Some(prompt.to_string());
+        }
         message
     }
 

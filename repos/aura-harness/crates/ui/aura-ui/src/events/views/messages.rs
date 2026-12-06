@@ -53,6 +53,10 @@ pub struct MessageData {
     /// Shell command the user ran, shown as a terminal prompt line
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// The folder the terminal was in when `command` was typed, for the
+    /// prompt it is shown after
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_dir: Option<std::path::PathBuf>,
     /// Agent step (thinking or a tool call), shown as a collapsible block
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<ActivityData>,
@@ -88,6 +92,7 @@ impl MessageData {
             is_streaming: false,
             timestamp_ms: None,
             command: None,
+            command_dir: None,
             activity: None,
             model: None,
             usage: None,

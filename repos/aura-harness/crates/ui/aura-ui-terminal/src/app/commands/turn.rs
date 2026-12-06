@@ -102,7 +102,14 @@ impl App {
             } else if let Some(activity) = &data.activity {
                 Message::activity(Activity::from(activity), self.chat.activity_expanded)
             } else if let Some(command) = data.command.as_deref() {
-                let mut msg = Message::shell(command);
+                // A command kept before folders were shows after the
+                // terminal's prompt of the moment.
+                let mut msg = match &data.command_dir {
+                    Some(dir) => {
+                        Message::shell_at(command, &crate::app::shell_prompt::for_dir(dir))
+                    }
+                    None => Message::shell(command),
+                };
                 msg.finish_shell("", None);
                 msg
             } else {

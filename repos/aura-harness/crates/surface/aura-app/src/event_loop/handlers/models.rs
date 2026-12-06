@@ -13,6 +13,7 @@ pub(crate) fn system_message(content: String) -> UiCommand {
         is_streaming: false,
         timestamp_ms: None,
         command: None,
+        command_dir: None,
         activity: None,
         model: None,
         usage: None,
