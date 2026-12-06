@@ -56,7 +56,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> ModalAr
         total,
         first,
     });
-    let area = modal.render(frame.buffer_mut(), screen, lines);
+    let area = modal.render(frame.buffer_mut(), screen, &lines);
     let rows = clickable_rows(hits, area);
     app.keep_model_picker_scroll(cursor_row, first);
     app.set_model_picker_layout(PickerLayout {

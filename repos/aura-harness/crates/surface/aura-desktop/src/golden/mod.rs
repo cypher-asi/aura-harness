@@ -49,6 +49,23 @@ pub fn check_scene(name: &str, scene: &Scene, text: &TextSystem) {
     check_pixels(name, (scene.width, scene.height), &pixels);
 }
 
+/// Check the part `[left, top, right, bottom]` of `pixels`, a page
+/// `size` RGBA, against golden `name`: a piece of a whole window, whose
+/// rest (a clock, the other panes) no golden of the piece holds. The
+/// part is cut to the page.
+pub fn check_crop(name: &str, (width, height): (u32, u32), pixels: &[u8], part: [u32; 4]) {
+    let [left, top, right, bottom] = part;
+    let (right, bottom) = (right.min(width), bottom.min(height));
+    let (left, top) = (left.min(right), top.min(bottom));
+    let row_bytes = width as usize * 4;
+    let mut out = Vec::with_capacity((right - left) as usize * (bottom - top) as usize * 4);
+    for y in top..bottom {
+        let start = y as usize * row_bytes;
+        out.extend_from_slice(&pixels[start + left as usize * 4..start + right as usize * 4]);
+    }
+    check_pixels(name, (right - left, bottom - top), &out);
+}
+
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/golden")
 }
