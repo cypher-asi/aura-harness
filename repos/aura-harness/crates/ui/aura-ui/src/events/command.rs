@@ -183,7 +183,8 @@ pub enum UiCommand {
 
     /// A message the user sent to a busy agent went into its running turn
     UserSteered(String),
-
+    /// Another agent's inbox message reached this agent's running turn
+    MailSteered(SteeredMail),
     /// How storing the attachments of the user's oldest message still
     /// sending went
     Uploads(UploadOutcome),

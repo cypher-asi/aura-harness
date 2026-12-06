@@ -66,7 +66,7 @@ impl App {
     fn text_items(&mut self, target: &TextTarget) -> (Vec<MenuItem>, Vec<MenuItem>) {
         let offers: Vec<(MenuItem, bool)> = match target {
             TextTarget::Field(id) => {
-                let copyable = self.field_selection(*id).is_some();
+                let copyable = self.field_selection(*id).is_some() && !self.field_is_secret(*id);
                 let all = self.field_all_selected(*id);
                 let pasteable = self.peek_clipboard() != crate::clipboard::Peek::Empty;
                 vec![

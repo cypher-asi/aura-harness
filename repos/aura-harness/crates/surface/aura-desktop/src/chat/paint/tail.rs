@@ -11,7 +11,9 @@
 //! (`paint::runway_of`).
 //!
 //! It is painted in cells, out of the blocks' spots, so where it went and
-//! its one clickable row are kept here, for the pointer.
+//! its clickable rows are kept here, for the pointer: the working line,
+//! which opens or folds the running tool call while one runs
+//! (`HostedChat::tool`), and the thought's row.
 
 use super::super::block::Pen;
 use super::super::hits::ChatHit;
@@ -56,13 +58,17 @@ pub(super) fn paint(
         return TailPainted::default();
     };
     let height = pen.mono(&view.tail, top, drawn);
+    let (column, cell) = ((pen.left, pen.width), pen.space.cell_h);
+    let thought = (view.thought).map(|row| (row.row, ChatHit::Thought { block: row.block }));
+    let tool = (view.tool).map(|row| (row.row, ChatHit::RunningTool { block: row.block }));
     TailPainted {
         band: Some((top, top + height)),
-        thought: ThoughtSpot::of(view, (pen.left, pen.width), top, pen.space.cell_h),
+        thought: TailSpot::of(thought, column, top, cell),
+        tool: TailSpot::of(tool, column, top, cell),
     }
 }
 
-/// The tail as last painted: the band it took and its thought's row.
+/// The tail as last painted: the band it took and its clickable rows.
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct TailPainted {
     /// Its top and bottom in the window; `None` when it was not painted.
@@ -70,35 +76,44 @@ pub(super) struct TailPainted {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) band: Option<(f32, f32)>,
     /// The row that opens or folds the running thought
-    pub(super) thought: ThoughtSpot,
+    pub(super) thought: TailSpot,
+    /// The working line while a tool call runs, which opens or folds it
+    pub(super) tool: TailSpot,
 }
 
-/// The thought's toggle row as last painted: its left, top, right and
-/// bottom in the window, and the block it opens or folds.
-#[derive(Debug, Default, Clone, Copy)]
-pub(super) struct ThoughtSpot(Option<([f32; 4], u64)>);
+impl TailPainted {
+    /// What of the tail is at `at`, in the window.
+    pub(super) fn hit(&self, at: Point) -> Option<ChatHit> {
+        self.thought.hit(at).or_else(|| self.tool.hit(at))
+    }
+}
 
-impl ThoughtSpot {
-    /// The toggle row of `view`'s tail, painted from `tail_top` in rows
-    /// `row` pixels tall across the text column from `left`, `width`
-    /// pixels wide.
+/// A clickable row of the tail as last painted: its left, top, right and
+/// bottom in the window, and what a click on it asks.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct TailSpot(Option<([f32; 4], ChatHit)>);
+
+impl TailSpot {
+    /// Row `row` of a tail painted from `tail_top` in rows `cell` pixels
+    /// tall across the text column from `left`, `width` pixels wide, that
+    /// gives `hit`; nothing when there is no such row.
     #[allow(clippy::cast_precision_loss)]
     pub(super) fn of(
-        view: &HostedChat,
+        row: Option<(usize, ChatHit)>,
         (left, width): (f32, f32),
         tail_top: f32,
-        row: f32,
+        cell: f32,
     ) -> Self {
-        Self(view.thought.map(|thought| {
-            let top = tail_top + thought.row as f32 * row;
-            ([left, top, left + width, top + row], thought.block)
+        Self(row.map(|(row, hit)| {
+            let top = tail_top + row as f32 * cell;
+            ([left, top, left + width, top + cell], hit)
         }))
     }
 
-    /// The toggle at `at`, in the window, when the row is there.
+    /// What the row gives at `at`, in the window, when it is there.
     pub(super) fn hit(self, at: Point) -> Option<ChatHit> {
-        let ([x0, y0, x1, y1], block) = self.0?;
-        ((x0..x1).contains(&at.x) && (y0..y1).contains(&at.y)).then_some(ChatHit::Thought { block })
+        let ([x0, y0, x1, y1], hit) = self.0?;
+        ((x0..x1).contains(&at.x) && (y0..y1).contains(&at.y)).then_some(hit)
     }
 
     /// A point on the row, a cell in from its left, when it was painted.

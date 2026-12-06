@@ -1,7 +1,7 @@
 //! The Integrations app's list: a row per integration, its state's dot in
 //! the icon column, then its name where every list's names start, nothing
-//! more. What can be done with one is in its menu
-//! (`app/apps/integrations.rs`). The manifest's glyph is not drawn.
+//! more. A click shows its page, a right click its menu
+//! (`app/apps/integrations`). The manifest's glyph is not drawn.
 //!
 //! ```text
 //!  ⌕  Search integrations
@@ -18,7 +18,8 @@
 //! connected `Ok` (success), not connected `Off` (a hollow `○`, muted), failed
 //! `Failed` (error), a Connect or Test running `Busy` (warning), and a row
 //! whose status is still being checked `Waiting` (a quiet muted `●`). The row
-//! under the pointer, and the row whose menu is open, are lit.
+//! under the pointer, and the row whose menu is open, are lit; the row
+//! whose page the main panel shows is selected, as the open channel is.
 
 mod vault;
 
@@ -78,6 +79,7 @@ pub(super) fn render_integrations(
 /// with none, whether they are still loading.
 fn integrations_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> ListView {
     let menu_target = app.context_menu().map(|menu| &menu.target);
+    let page = app.integration_page_id();
     let shown = app.shown_integrations();
     let rows = shown
         .iter()
@@ -87,15 +89,12 @@ fn integrations_list(app: &App, (first, visible): (usize, usize), theme: &Theme)
         .map(|(index, view)| {
             let hovered = app.hover() == Some(HoverTarget::IntegrationRow(index))
                 || matches!(menu_target, Some(MenuTarget::Integration(id)) if *id == view.id);
-            ListRow::Item(row_item(view, CellState::of(false, hovered), theme))
+            let picked = page == Some(view.id.as_str());
+            ListRow::Item(row_item(view, CellState::of(picked, hovered), theme))
         })
         .collect();
     let total = app.integrations().len();
-    let empty = if app.integrations_loaded() {
-        "No integrations."
-    } else {
-        "Loading…"
-    };
+    let empty = app.integrations_empty_text();
     let vault_hovered = app.hover() == Some(HoverTarget::IntegrationRow(total));
     let vault = ListItem::new(
         CellState::of(false, vault_hovered),

@@ -3,6 +3,7 @@
 
 use crate::design::is_terminal_text;
 use crate::renderer::text::{display_width, Measure};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, text::Line};
 use std::ops::Range;
 
@@ -61,11 +62,12 @@ pub(in crate::renderer) fn pack_prose_mapped(
         .map(|(_, style)| is_terminal_text(*style))
         .collect();
     let (cell, cells) = pack_runs(buffer, runs, (row, indent), measure);
-    for x in cell..row.width {
-        if let Some(slot) = buffer.cell_mut((row.x + x, row.y)) {
-            slot.reset();
-        }
-    }
+    let rest = Rect {
+        x: row.x.saturating_add(cell),
+        width: row.width.saturating_sub(cell),
+        ..row
+    };
+    aura_ui_widgets::zui_look::frame::clear(buffer, rest);
     let code = cells
         .iter()
         .zip(code_runs)
@@ -186,9 +188,11 @@ fn pack_runs(
         .min(row.width);
         if end <= start {
             // Past the edge: the rest joins the last cell.
-            if let Some(cell) = last.and_then(|x| buffer.cell_mut((x, row.y))) {
+            let held = last.and_then(|x| Some((x, buffer.cell((x, row.y))?)));
+            if let Some((x, cell)) = held {
                 let joined = format!("{}{}", cell.symbol(), symbols.concat());
-                cell.set_symbol(&joined);
+                let style = cell.style();
+                cell_lines::pack(buffer, (x, row.y), &joined, style);
             }
             packed.push(cell..cell);
             continue;
@@ -196,10 +200,8 @@ fn pack_runs(
         let cells = usize::from(end - start);
         for i in 0..cells {
             let share = &symbols[i * symbols.len() / cells..(i + 1) * symbols.len() / cells];
-            if let Some(slot) = buffer.cell_mut((row.x + start + i as u16, row.y)) {
-                slot.reset();
-                slot.set_symbol(&share.concat()).set_style(style);
-            }
+            let at = (row.x + start + i as u16, row.y);
+            cell_lines::pack(buffer, at, &share.concat(), style);
         }
         packed.push(start..end);
         last = Some(row.x + end - 1);

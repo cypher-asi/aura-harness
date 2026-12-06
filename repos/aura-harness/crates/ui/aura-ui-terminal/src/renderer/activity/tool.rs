@@ -125,9 +125,10 @@ impl ToolParts {
     }
 }
 
-/// What an open tool step shows under its header: the policy that let it
-/// run, its diff or arguments, then what it returned, each cut where
-/// `shown` says; and the rows that show more of them.
+/// What an open tool step shows under its header: the tool it called,
+/// the policy that let it run, its diff or arguments, then what it
+/// printed while it runs or what it returned, each cut where `shown`
+/// says; and the rows that show more of them.
 fn tool_body(
     step: &ToolStep,
     diff: Option<&DiffView>,
@@ -137,6 +138,8 @@ fn tool_body(
 ) -> (Vec<Line<'static>>, MoreRows) {
     let mut more = MoreRows::new();
     let mut lines = Vec::new();
+    let muted = Style::default().fg(theme.colors.muted);
+    body.push_wrapped(&mut lines, &format!("tool: {}", step.name), muted, theme);
     push_policy(&mut lines, step, body, theme);
     if let Some(view) = diff {
         push_diff(&mut lines, &mut more, view, body, shown.diff, theme);
@@ -194,16 +197,35 @@ fn push_diff(
     }
 }
 
-/// The last lines a running step printed.
+/// Says that earlier output of a running step is not shown.
+const EARLIER_OUTPUT: &str = "… earlier output not shown";
+
+/// Says that a running step has printed nothing yet.
+const NO_OUTPUT_YET: &str = "No output yet.";
+
+/// The last [`LIVE_OUTPUT_LINES`] lines a running step printed, after a
+/// note when it printed more, or that it printed nothing yet. A call
+/// waiting for approval has not started, so it says neither.
 fn push_live_output(lines: &mut Vec<Line<'static>>, step: &ToolStep, body: &Body, theme: &Theme) {
-    if step.status == ToolStatus::Running && !step.live.is_empty() {
-        if !lines.is_empty() {
-            lines.push(body.line(String::new(), Style::default(), theme));
-        }
-        let style = Style::default().fg(theme.colors.foreground);
-        for line in step.live.tail(LIVE_OUTPUT_LINES) {
-            body.push_wrapped(lines, &line, style, theme);
-        }
+    if step.status != ToolStatus::Running || step.awaiting_approval {
+        return;
+    }
+    if !lines.is_empty() {
+        lines.push(body.line(String::new(), Style::default(), theme));
+    }
+    let muted = Style::default().fg(theme.colors.muted);
+    let mut printed = step.live.tail(LIVE_OUTPUT_LINES + 1);
+    if printed.is_empty() {
+        body.push_wrapped(lines, NO_OUTPUT_YET, muted, theme);
+        return;
+    }
+    if printed.len() > LIVE_OUTPUT_LINES {
+        printed.remove(0);
+        body.push_wrapped(lines, EARLIER_OUTPUT, muted, theme);
+    }
+    let style = Style::default().fg(theme.colors.foreground);
+    for line in printed {
+        body.push_wrapped(lines, &line, style, theme);
     }
 }
 

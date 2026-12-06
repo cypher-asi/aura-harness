@@ -15,8 +15,10 @@
 pub mod cells;
 pub mod glyphs;
 mod painter;
+mod quads;
 
 pub use painter::{boxes, paint, shapes, Canvas, Images, NoImages};
+pub use quads::{centred_square, icon, rgba_box, rgba_quad, rgba_quads, rgba_rect};
 
 use crate::geom::{rgba, Color as WinColor, Rectangle};
 use crate::grid::{Metrics, Palette};

@@ -9,7 +9,11 @@
 
 use super::prose::ColumnMap;
 use crate::app::{HoverTarget, LinkHit};
-use ratatui::{buffer::Buffer, layout::Rect, style::Modifier};
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Modifier, Style},
+};
 
 /// The rows of `hits` among the `height` from conversation line `start`,
 /// each on a packed row (by its row on screen, in `packed`) moved to the
@@ -64,11 +68,8 @@ pub(super) fn underline_hovered(
             height: 1,
         }
         .intersection(padded);
-        for x in cells.left()..cells.right() {
-            if let Some(cell) = buffer.cell_mut((x, cells.y)) {
-                cell.modifier.insert(Modifier::UNDERLINED);
-            }
-        }
+        let underlined = Style::default().add_modifier(Modifier::UNDERLINED);
+        buffer.set_style(cells.intersection(buffer.area), underlined);
     }
 }
 

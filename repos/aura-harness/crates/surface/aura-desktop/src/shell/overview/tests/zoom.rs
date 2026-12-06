@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::scene::{Fill, Zoom};
+use aura_ui::design::FOLD_MOTION;
+use zui::motion::{Easing, MotionSpec};
 
 /// The scene's zooms after a frame: the live desktop's and the row's.
 fn zooms(stage: &Stage) -> [Option<Zoom>; 2] {
@@ -115,7 +117,11 @@ fn closing_scales_the_desktop_picked_back_up_from_its_slot() {
     let [Some(live), Some(row)] = zooms(&stage) else {
         panic!("both zooms while closing: {:?}", zooms(&stage));
     };
-    assert!(near(row.from.rect(), slot), "it grows out of its own slot");
+    assert_eq!(stage.slot(2), slot, "the row holds still as it closes");
+    assert!(
+        near(row.from.rect(), slot),
+        "it grows out of the slot it is in"
+    );
     let area = stage.shell.overview_area();
     let to = live.to.rect();
     let between = |a: f32, b: f32, x: f32| a.min(b) - 0.01 <= x && x <= a.max(b) + 0.01;
@@ -139,7 +145,7 @@ fn closing_scales_the_desktop_picked_back_up_from_its_slot() {
 fn turning_round_midway_goes_back_from_where_it_got_to() {
     let mut stage = three_desktops();
     stage.click(Hit::Overview, MouseButton::Left);
-    stage.frames_for(Duration::from_millis(48));
+    stage.frames_for(ZOOM_MOTION.duration / 2);
     let opened = openness(&stage);
     assert!(opened > 0.2 && opened < 0.9, "{opened}");
 
@@ -158,8 +164,46 @@ fn turning_round_midway_goes_back_from_where_it_got_to() {
     );
     stage.frames_for(Duration::from_millis(16));
     assert!(openness(&stage) > closed_some);
-    stage.frames_for(Duration::from_millis(300));
+    stage.frames_for(SETTLE);
     assert!(stage.shell.overview.is_at_rest_open(stage.now));
+}
+
+/// The zoom takes 350 ms on cubic ease-in-out both ways, on a fixed
+/// clock: it starts gently, is halfway at half its time, lands gently,
+/// and closing runs the same curve back. The glide stays on the fold's
+/// quicker motion.
+#[test]
+fn the_zoom_eases_in_and_out_over_its_own_longer_motion() {
+    let spec = MotionSpec::new(Duration::from_millis(350), Easing::CubicInOut);
+    assert_eq!(ZOOM_MOTION, spec);
+    let length = ZOOM_MOTION.duration;
+    let mut stage = three_desktops();
+    assert_eq!(stage.shell.overview.glide.spec(), FOLD_MOTION);
+
+    stage.click(Hit::Overview, MouseButton::Left);
+    let start = stage.now;
+    let overview = &stage.shell.overview;
+    let at = |share: f64| overview.openness(start + length.mul_f64(share));
+    assert!(at(0.1) < 0.02, "a gentle start: {}", at(0.1));
+    assert!((at(0.5) - 0.5).abs() < 0.02, "halfway: {}", at(0.5));
+    assert!(at(0.9) > 0.97, "nearly there: {}", at(0.9));
+    assert!(!overview.is_at_rest_open(start + length.mul_f64(0.9)));
+    assert!(overview.is_at_rest_open(start + length));
+    let opening = [at(0.25), at(0.75)];
+
+    stage.frames_for(length);
+    stage.press_key(NamedKey::Escape);
+    let start = stage.now;
+    let overview = &stage.shell.overview;
+    let at = |share: f64| overview.openness(start + length.mul_f64(share));
+    assert!(at(0.1) > 0.98, "a gentle start back: {}", at(0.1));
+    assert!((at(0.5) - 0.5).abs() < 0.02, "halfway back: {}", at(0.5));
+    let closing = [1.0 - at(0.25), 1.0 - at(0.75)];
+    for (opened, closed) in opening.into_iter().zip(closing) {
+        assert!((opened - closed).abs() < 1e-3, "{opened} {closed}");
+    }
+    assert!(overview.presence.is_visible(start + length.mul_f64(0.9)));
+    assert!(!overview.presence.is_visible(start + length));
 }
 
 #[test]
@@ -170,8 +214,7 @@ fn the_first_frame_of_opening_is_the_desktop_as_it_was() {
     let opening = stage.pixels();
     let (width, height) = (stage.shell.window.width, stage.shell.window.height);
     let bar = crate::tab_bar::height(&stage.shell.metrics);
-    // The accent outline starts round the whole desktop; inside it the
-    // desktop is drawn at its own size.
+    // Inside the window's edges the desktop is drawn at its own size.
     let edge = 8.0;
     let (left, right) = (edge as usize, (width - edge) as usize);
     let (top, bottom) = ((bar + edge) as usize, (height - edge) as usize);

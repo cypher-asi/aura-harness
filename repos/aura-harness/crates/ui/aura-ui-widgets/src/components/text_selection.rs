@@ -3,13 +3,12 @@
 //! `on_text_selection` on it), the rest in its own style. The input box,
 //! a dialog's field, a heading being renamed and a search field draw it
 //! through [`selected_style`]; a drag over the grid's cells marks them
-//! with [`select_cell`].
+//! with [`selected_cell_style`].
 //!
 //! [`ThemeColors::text_selection`]: crate::themes::ThemeColors::text_selection
 
 use crate::themes::Theme;
 use ratatui::{
-    buffer::Cell,
     style::{Modifier, Style},
     text::{Line, Span},
 };
@@ -24,16 +23,20 @@ pub fn selected_style(style: Style, theme: &Theme) -> Style {
     style.fg(ink).bg(fill)
 }
 
-/// Mark a drawn cell as selected text. The colors are stored the other
-/// way round (`fg` the fill, `bg` the ink) under `REVERSED`, so that a
-/// terminal and a front end that applies reverse video both show the
-/// accent behind black text; `REVERSED` stays the mark a front end tells
-/// selected cells by. `DIM` is dropped so the ink stays solid.
-pub fn select_cell(cell: &mut Cell, theme: &Theme) {
+/// The patch that marks a drawn cell as selected text, laid over it with
+/// `Buffer::set_style`. The colors are stored the other way round (`fg`
+/// the fill, `bg` the ink) under `REVERSED`, so that a terminal and a
+/// front end that applies reverse video both show the accent behind
+/// black text; `REVERSED` stays the mark a front end tells selected cells
+/// by. `DIM` is dropped so the ink stays solid.
+#[must_use]
+pub fn selected_cell_style(theme: &Theme) -> Style {
     let (fill, ink) = theme.colors.text_selection();
-    cell.set_fg(fill).set_bg(ink);
-    cell.modifier.remove(Modifier::DIM);
-    cell.modifier.insert(Modifier::REVERSED);
+    Style::default()
+        .fg(fill)
+        .bg(ink)
+        .add_modifier(Modifier::REVERSED)
+        .remove_modifier(Modifier::DIM)
 }
 
 /// `part`, the bytes of a text from `offset` on, in `style`, with what of
@@ -101,6 +104,7 @@ pub fn selection_line<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::buffer::Cell;
     use ratatui::style::Color;
 
     fn pieces(spans: &[Span<'_>], theme: &Theme) -> Vec<(String, bool)> {
@@ -129,7 +133,7 @@ mod tests {
         let mut cell = Cell::new("x");
         cell.set_fg(Color::Red).set_bg(Color::Blue);
         cell.modifier.insert(Modifier::DIM | Modifier::BOLD);
-        select_cell(&mut cell, &theme);
+        cell.set_style(selected_cell_style(&theme));
         let (fill, ink) = theme.colors.text_selection();
         // Stored swapped, so reverse video shows the fill behind the ink.
         assert_eq!((cell.fg, cell.bg), (fill, ink));
