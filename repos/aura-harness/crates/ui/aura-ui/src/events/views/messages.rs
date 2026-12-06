@@ -1,6 +1,6 @@
 //! Chat messages, tool cards, file diffs and the model selector.
 
-use crate::events::{AttachmentView, BootHistory, CallUsage, SourceUsage};
+use crate::events::{AttachmentView, BootHistory, CallUsage, MovedTo, SourceUsage};
 #[cfg(doc)]
 use crate::events::{UiCommand, UiEvent};
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,10 @@ pub struct MessageData {
     /// Files and images attached to a user message
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentView>,
+    /// Where a user message the user sent to another channel went; its
+    /// row stays, greyed and marked
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<MovedTo>,
 }
 
 impl MessageData {
@@ -90,6 +94,7 @@ impl MessageData {
             sources: Vec::new(),
             boot: None,
             attachments: Vec::new(),
+            moved: None,
         }
     }
 }

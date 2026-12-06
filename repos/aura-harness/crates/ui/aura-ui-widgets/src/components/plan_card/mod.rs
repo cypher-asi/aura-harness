@@ -309,6 +309,36 @@ impl PlanCard {
         ])
     }
 
+    /// The to-do drawn on row `row` of `lines`, the rows [`Self::lines`]
+    /// drew for this card open: each to-do's rows start with the row its
+    /// words begin on, and run to the next one's. `None` above the first
+    /// to-do, on the bottom border and on a folded card.
+    #[must_use]
+    pub fn todo_at_row(&self, lines: &[Line<'_>], row: usize) -> Option<usize> {
+        if lines.len() <= PLAN_CARD_ROWS || row + 1 >= lines.len() {
+            return None;
+        }
+        let text = |line: &Line<'_>| -> String {
+            line.spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect()
+        };
+        let mut found = None;
+        let mut next = 0;
+        for line in lines.iter().take(row + 1).skip(PLAN_CARD_ROWS - 1) {
+            let Some(todo) = self.todos.get(next) else {
+                break;
+            };
+            let start: String = todo.content.chars().take(12).collect();
+            if !start.trim().is_empty() && text(line).contains(start.trim()) {
+                found = Some(next);
+                next += 1;
+            }
+        }
+        found
+    }
+
     /// Light a row of a card drawn by [`Self::lines`] as the pointer on
     /// it does: its fill becomes the hover fill and its chevron comes up
     /// to the item gray, as a button under the pointer does.

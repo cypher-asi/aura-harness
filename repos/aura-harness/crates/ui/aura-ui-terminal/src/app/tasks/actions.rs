@@ -194,10 +194,14 @@ impl App {
         let plan = !matches!(target, TaskRow::Plan { plan: None, .. });
         let task = matches!(target, TaskRow::Todo { .. } | TaskRow::Item { .. });
         let offered = [(MenuItem::OpenPlan, plan), (MenuItem::GoToTask, task)];
-        let items = offered
+        let mut items: Vec<MenuItem> = offered
             .into_iter()
-            .filter_map(|(item, offer)| offer.then_some(item));
-        Some((MenuTarget::Task(target), items.collect()))
+            .filter_map(|(item, offer)| offer.then_some(item))
+            .collect();
+        let target = MenuTarget::Task(target);
+        // The row menu greys out what runs ([`App::open_row_menu`]).
+        self.add_move_items(&target, &mut items, &mut Vec::new());
+        Some((target, items))
     }
 
     /// Run `item` of TASKS row `row`'s menu, on that row where it is now.
@@ -209,6 +213,7 @@ impl App {
         match item {
             MenuItem::OpenPlan => self.open_selected_row_plan(),
             MenuItem::GoToTask => self.jump_to_todo_task(),
+            MenuItem::Stop => self.stop_moving_item(&MenuTarget::Task(row)),
             _ => {}
         }
     }

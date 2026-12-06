@@ -1,0 +1,321 @@
+  AURA CLI                                                                                                                                                  􏀍   
+ ┌──────────┬──────────┬──────────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬───┐ 
+ │   CHAT   │ TERMINAL │  SWARM   │                                                                                                        Zode website   │ ⤡ │ 
+ └──────────┴──────────┴──────────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴───┘ 
+ ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐ 
+ │ List  Graph                                                                                                                          drag or scroll to pan │ 
+ │                                                       ╭─ 􏀟  this computer ────────────────────────╮                                                        │ 
+ │                                                       │ ●  CO  coordinator                        │                                                        │ 
+ │                                                       │    idle                                   │                                                        │ 
+ │                                                       │                                           │                                                        │ 
+ │                                                       │   ●  LE  lead                             │                                                        │ 
+ │                                                       │      idle                                 │                                                        │ 
+ │                                                       │                                           │                                                        │ 
+ │                                                       │ ●  S2  subagent                           │                                                        │ 
+ │                                                       │    idle                                   │                                                        │ 
+ │                                                       │    ← R3                                   │                                                        │ 
+ │                                                       ╰─────────────────────┬─────────────────────╯                                                        │ 
+ │                                                                             │                                                                              │ 
+ │                             ┌───────────────────────────────────────────────┼───────────────────────────────────────────────┐                              │ 
+ │                             ▼                                               ▼                                               ▼                              │ 
+ │       ╭─ 􏀐  aura-r1 · ready ──────────────────────╮   ╭─ 􏀐  aura-r2 · ready ──────────────────────╮   ╭─ 􏀐  aura-r3 · ready ──────────────────────╮        │ 
+ │       │ ⠼  R1  rust-engineer                      │   │ ●  R2  rust-engineer                      │   │ ●  R3  rust-engineer                      │        │ 
+ │       │    working                                │   │    idle                                   │   │    held                                   │        │ 
+ │       │    ← LE · Footer · building 2/5 · testing │   │    ← LE · ✓ Header                        │   │    ← CO · Waiting for sign-in             │        │ 
+ │       │                                           │   ╰───────────────────────────────────────────╯   ╰───────────────────────────────────────────╯        │ 
+ │       │   ●  S1  subagent                         │                                                                                                        │ 
+ │       │      idle                                 │                                                                                                        │ 
+ │       ╰─────────────────────┬─────────────────────╯                                                                                                        │ 
+ │                             │                                                                                                                              │ 
+ │                             └───────────────────────────────────────────────┐                                                                              │ 
+ │                                                                             ▼                                                                              │ 
+ │                                                       ╭─ 􏀦  aura/q1 ──────────────────────────────╮                                                        │ 
+ │                                                       │ ⠧  q1                                     │                                                        │ 
+ │                                                       │    testing                                │                                                        │ 
+ │                                                       │    R1                                     │                                                        │ 
+ │                                                       ╰─────────────────────┬─────────────────────╯                                                        │ 
+ │                                                                             │                                                                              │ 
+ │                                                                             │                                                                              │ 
+ │                                                                             ▼                                                                              │ 
+ │                                                       ╭─ 􏀟  merge queue · this computer ──────────╮                                                        │ 
+ │                                                       │ ⠧  runner                                 │                                                        │ 
+ │                                                       │    working                                │                                                        │ 
+ │                                                       │    testing                                │                                                        │ 
+ │                                                       │                                           │                                                        │ 
+ │                                                       │ ⠧  q1  aura/q1                            │                                                        │ 
+ │                                                       │    testing                                │                                                        │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                                             ● Ready  􏀟  local  
+--
+0 2..6 White Reset NONE Reset
+0 6..10 Rgb(128, 128, 128) Reset NONE Reset
+0 155..158 Rgb(128, 128, 128) Reset NONE Rgb(0, 2, 49)
+1 1..23 Rgb(90, 90, 90) Reset NONE Reset
+1 23..35 Rgb(1, 244, 203) Reset NONE Reset
+1 35..159 Rgb(90, 90, 90) Reset NONE Reset
+2 1..2 Rgb(90, 90, 90) Reset NONE Reset
+2 2..12 Rgb(128, 128, 128) Reset NONE Reset
+2 12..13 Rgb(90, 90, 90) Reset NONE Reset
+2 13..23 Rgb(128, 128, 128) Reset NONE Reset
+2 23..24 Rgb(1, 244, 203) Reset NONE Reset
+2 24..34 Rgb(242, 242, 242) Reset NONE Reset
+2 34..35 Rgb(1, 244, 203) Reset NONE Reset
+2 139..151 Rgb(128, 128, 128) Reset NONE Reset
+2 154..155 Rgb(90, 90, 90) Reset NONE Reset
+2 155..158 Rgb(128, 128, 128) Reset NONE Reset
+2 158..159 Rgb(90, 90, 90) Reset NONE Reset
+3 1..23 Rgb(90, 90, 90) Reset NONE Reset
+3 23..35 Rgb(1, 244, 203) Reset NONE Reset
+3 35..159 Rgb(90, 90, 90) Reset NONE Reset
+4 1..159 Rgb(90, 90, 90) Reset NONE Reset
+5 1..2 Rgb(90, 90, 90) Reset NONE Reset
+5 2..8 Rgb(128, 128, 128) Reset NONE Reset
+5 8..15 Rgb(242, 242, 242) Reset NONE Reset
+5 136..157 Rgb(128, 128, 128) Reset NONE Reset
+5 158..159 Rgb(90, 90, 90) Reset NONE Reset
+6 1..2 Rgb(90, 90, 90) Reset NONE Reset
+6 57..60 Rgb(90, 90, 90) Reset NONE Reset
+6 60..61 Rgb(128, 128, 128) Reset NONE Reset
+6 61..63 Rgb(90, 90, 90) Reset NONE Reset
+6 63..76 Rgb(179, 179, 179) Reset NONE Reset
+6 76..102 Rgb(90, 90, 90) Reset NONE Reset
+6 158..159 Rgb(90, 90, 90) Reset NONE Reset
+7 1..2 Rgb(90, 90, 90) Reset NONE Reset
+7 57..58 Rgb(90, 90, 90) Reset NONE Reset
+7 59..60 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+7 62..66 Rgb(179, 179, 179) Reset NONE Reset
+7 66..77 Rgb(128, 128, 128) Reset NONE Reset
+7 101..102 Rgb(90, 90, 90) Reset NONE Reset
+7 158..159 Rgb(90, 90, 90) Reset NONE Reset
+8 1..2 Rgb(90, 90, 90) Reset NONE Reset
+8 57..58 Rgb(90, 90, 90) Reset NONE Reset
+8 62..66 Rgb(128, 128, 128) Reset NONE Reset
+8 101..102 Rgb(90, 90, 90) Reset NONE Reset
+8 158..159 Rgb(90, 90, 90) Reset NONE Reset
+9 1..2 Rgb(90, 90, 90) Reset NONE Reset
+9 57..58 Rgb(90, 90, 90) Reset NONE Reset
+9 101..102 Rgb(90, 90, 90) Reset NONE Reset
+9 158..159 Rgb(90, 90, 90) Reset NONE Reset
+10 1..2 Rgb(90, 90, 90) Reset NONE Reset
+10 57..58 Rgb(90, 90, 90) Reset NONE Reset
+10 61..62 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+10 64..68 Rgb(179, 179, 179) Reset NONE Reset
+10 68..72 Rgb(128, 128, 128) Reset NONE Reset
+10 101..102 Rgb(90, 90, 90) Reset NONE Reset
+10 158..159 Rgb(90, 90, 90) Reset NONE Reset
+11 1..2 Rgb(90, 90, 90) Reset NONE Reset
+11 57..58 Rgb(90, 90, 90) Reset NONE Reset
+11 64..68 Rgb(128, 128, 128) Reset NONE Reset
+11 101..102 Rgb(90, 90, 90) Reset NONE Reset
+11 158..159 Rgb(90, 90, 90) Reset NONE Reset
+12 1..2 Rgb(90, 90, 90) Reset NONE Reset
+12 57..58 Rgb(90, 90, 90) Reset NONE Reset
+12 101..102 Rgb(90, 90, 90) Reset NONE Reset
+12 158..159 Rgb(90, 90, 90) Reset NONE Reset
+13 1..2 Rgb(90, 90, 90) Reset NONE Reset
+13 57..58 Rgb(90, 90, 90) Reset NONE Reset
+13 59..60 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+13 62..66 Rgb(179, 179, 179) Reset NONE Reset
+13 66..74 Rgb(128, 128, 128) Reset NONE Reset
+13 101..102 Rgb(90, 90, 90) Reset NONE Reset
+13 158..159 Rgb(90, 90, 90) Reset NONE Reset
+14 1..2 Rgb(90, 90, 90) Reset NONE Reset
+14 57..58 Rgb(90, 90, 90) Reset NONE Reset
+14 62..66 Rgb(128, 128, 128) Reset NONE Reset
+14 101..102 Rgb(90, 90, 90) Reset NONE Reset
+14 158..159 Rgb(90, 90, 90) Reset NONE Reset
+15 1..2 Rgb(90, 90, 90) Reset NONE Reset
+15 57..58 Rgb(90, 90, 90) Reset NONE Reset
+15 62..66 Rgb(128, 128, 128) Reset NONE Reset
+15 101..102 Rgb(90, 90, 90) Reset NONE Reset
+15 158..159 Rgb(90, 90, 90) Reset NONE Reset
+16 1..2 Rgb(90, 90, 90) Reset NONE Reset
+16 57..79 Rgb(90, 90, 90) Reset NONE Reset
+16 79..80 Rgb(128, 128, 128) Reset NONE Reset
+16 80..102 Rgb(90, 90, 90) Reset NONE Reset
+16 158..159 Rgb(90, 90, 90) Reset NONE Reset
+17 1..2 Rgb(90, 90, 90) Reset NONE Reset
+17 79..80 Rgb(128, 128, 128) Reset NONE Reset
+17 158..159 Rgb(90, 90, 90) Reset NONE Reset
+18 1..2 Rgb(90, 90, 90) Reset NONE Reset
+18 31..128 Rgb(128, 128, 128) Reset NONE Reset
+18 158..159 Rgb(90, 90, 90) Reset NONE Reset
+19 1..2 Rgb(90, 90, 90) Reset NONE Reset
+19 31..32 Rgb(128, 128, 128) Reset NONE Reset
+19 79..80 Rgb(128, 128, 128) Reset NONE Reset
+19 127..128 Rgb(128, 128, 128) Reset NONE Reset
+19 158..159 Rgb(90, 90, 90) Reset NONE Reset
+20 1..2 Rgb(90, 90, 90) Reset NONE Reset
+20 9..12 Rgb(90, 90, 90) Reset NONE Reset
+20 12..13 Rgb(128, 128, 128) Reset NONE Reset
+20 13..15 Rgb(90, 90, 90) Reset NONE Reset
+20 15..22 Rgb(179, 179, 179) Reset NONE Reset
+20 22..30 Rgb(128, 128, 128) Reset NONE Reset
+20 30..54 Rgb(90, 90, 90) Reset NONE Reset
+20 57..60 Rgb(90, 90, 90) Reset NONE Reset
+20 60..61 Rgb(128, 128, 128) Reset NONE Reset
+20 61..63 Rgb(90, 90, 90) Reset NONE Reset
+20 63..70 Rgb(179, 179, 179) Reset NONE Reset
+20 70..78 Rgb(128, 128, 128) Reset NONE Reset
+20 78..102 Rgb(90, 90, 90) Reset NONE Reset
+20 105..108 Rgb(90, 90, 90) Reset NONE Reset
+20 108..109 Rgb(128, 128, 128) Reset NONE Reset
+20 109..111 Rgb(90, 90, 90) Reset NONE Reset
+20 111..118 Rgb(179, 179, 179) Reset NONE Reset
+20 118..126 Rgb(128, 128, 128) Reset NONE Reset
+20 126..150 Rgb(90, 90, 90) Reset NONE Reset
+20 158..159 Rgb(90, 90, 90) Reset NONE Reset
+21 1..2 Rgb(90, 90, 90) Reset NONE Reset
+21 9..10 Rgb(90, 90, 90) Reset NONE Reset
+21 11..12 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+21 14..18 Rgb(179, 179, 179) Reset NONE Reset
+21 18..31 Rgb(128, 128, 128) Reset NONE Reset
+21 53..54 Rgb(90, 90, 90) Reset NONE Reset
+21 57..58 Rgb(90, 90, 90) Reset NONE Reset
+21 59..60 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+21 62..66 Rgb(179, 179, 179) Reset NONE Reset
+21 66..79 Rgb(128, 128, 128) Reset NONE Reset
+21 101..102 Rgb(90, 90, 90) Reset NONE Reset
+21 105..106 Rgb(90, 90, 90) Reset NONE Reset
+21 107..108 Rgb(1, 244, 203) Reset NONE Rgb(0, 1, 4)
+21 110..114 Rgb(179, 179, 179) Reset NONE Reset
+21 114..127 Rgb(128, 128, 128) Reset NONE Reset
+21 149..150 Rgb(90, 90, 90) Reset NONE Reset
+21 158..159 Rgb(90, 90, 90) Reset NONE Reset
+22 1..2 Rgb(90, 90, 90) Reset NONE Reset
+22 9..10 Rgb(90, 90, 90) Reset NONE Reset
+22 14..21 Rgb(1, 244, 203) Reset NONE Reset
+22 53..54 Rgb(90, 90, 90) Reset NONE Reset
+22 57..58 Rgb(90, 90, 90) Reset NONE Reset
+22 62..66 Rgb(128, 128, 128) Reset NONE Reset
+22 101..102 Rgb(90, 90, 90) Reset NONE Reset
+22 105..106 Rgb(90, 90, 90) Reset NONE Reset
+22 110..114 Rgb(1, 244, 203) Reset NONE Reset
+22 149..150 Rgb(90, 90, 90) Reset NONE Reset
+22 158..159 Rgb(90, 90, 90) Reset NONE Reset
+23 1..2 Rgb(90, 90, 90) Reset NONE Reset
+23 9..10 Rgb(90, 90, 90) Reset NONE Reset
+23 14..52 Rgb(128, 128, 128) Reset NONE Reset
+23 53..54 Rgb(90, 90, 90) Reset NONE Reset
+23 57..58 Rgb(90, 90, 90) Reset NONE Reset
+23 62..77 Rgb(128, 128, 128) Reset NONE Reset
+23 101..102 Rgb(90, 90, 90) Reset NONE Reset
+23 105..106 Rgb(90, 90, 90) Reset NONE Reset
+23 110..136 Rgb(1, 244, 203) Reset NONE Reset
+23 149..150 Rgb(90, 90, 90) Reset NONE Reset
+23 158..159 Rgb(90, 90, 90) Reset NONE Reset
+24 1..2 Rgb(90, 90, 90) Reset NONE Reset
+24 9..10 Rgb(90, 90, 90) Reset NONE Reset
+24 53..54 Rgb(90, 90, 90) Reset NONE Reset
+24 57..102 Rgb(90, 90, 90) Reset NONE Reset
+24 105..150 Rgb(90, 90, 90) Reset NONE Reset
+24 158..159 Rgb(90, 90, 90) Reset NONE Reset
+25 1..2 Rgb(90, 90, 90) Reset NONE Reset
+25 9..10 Rgb(90, 90, 90) Reset NONE Reset
+25 13..14 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+25 16..20 Rgb(179, 179, 179) Reset NONE Reset
+25 20..28 Rgb(128, 128, 128) Reset NONE Reset
+25 53..54 Rgb(90, 90, 90) Reset NONE Reset
+25 158..159 Rgb(90, 90, 90) Reset NONE Reset
+26 1..2 Rgb(90, 90, 90) Reset NONE Reset
+26 9..10 Rgb(90, 90, 90) Reset NONE Reset
+26 16..20 Rgb(128, 128, 128) Reset NONE Reset
+26 53..54 Rgb(90, 90, 90) Reset NONE Reset
+26 158..159 Rgb(90, 90, 90) Reset NONE Reset
+27 1..2 Rgb(90, 90, 90) Reset NONE Reset
+27 9..31 Rgb(90, 90, 90) Reset NONE Reset
+27 31..32 Rgb(128, 128, 128) Reset NONE Reset
+27 32..54 Rgb(90, 90, 90) Reset NONE Reset
+27 158..159 Rgb(90, 90, 90) Reset NONE Reset
+28 1..2 Rgb(90, 90, 90) Reset NONE Reset
+28 31..32 Rgb(128, 128, 128) Reset NONE Reset
+28 158..159 Rgb(90, 90, 90) Reset NONE Reset
+29 1..2 Rgb(90, 90, 90) Reset NONE Reset
+29 31..80 Rgb(128, 128, 128) Reset NONE Reset
+29 158..159 Rgb(90, 90, 90) Reset NONE Reset
+30 1..2 Rgb(90, 90, 90) Reset NONE Reset
+30 79..80 Rgb(128, 128, 128) Reset NONE Reset
+30 158..159 Rgb(90, 90, 90) Reset NONE Reset
+31 1..2 Rgb(90, 90, 90) Reset NONE Reset
+31 57..60 Rgb(90, 90, 90) Reset NONE Reset
+31 60..61 Rgb(128, 128, 128) Reset NONE Reset
+31 61..63 Rgb(90, 90, 90) Reset NONE Reset
+31 63..70 Rgb(179, 179, 179) Reset NONE Reset
+31 70..102 Rgb(90, 90, 90) Reset NONE Reset
+31 158..159 Rgb(90, 90, 90) Reset NONE Reset
+32 1..2 Rgb(90, 90, 90) Reset NONE Reset
+32 57..58 Rgb(90, 90, 90) Reset NONE Reset
+32 59..60 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+32 62..64 Rgb(179, 179, 179) Reset NONE Reset
+32 101..102 Rgb(90, 90, 90) Reset NONE Reset
+32 158..159 Rgb(90, 90, 90) Reset NONE Reset
+33 1..2 Rgb(90, 90, 90) Reset NONE Reset
+33 57..58 Rgb(90, 90, 90) Reset NONE Reset
+33 62..69 Rgb(1, 244, 203) Reset NONE Reset
+33 101..102 Rgb(90, 90, 90) Reset NONE Reset
+33 158..159 Rgb(90, 90, 90) Reset NONE Reset
+34 1..2 Rgb(90, 90, 90) Reset NONE Reset
+34 57..58 Rgb(90, 90, 90) Reset NONE Reset
+34 62..64 Rgb(128, 128, 128) Reset NONE Reset
+34 101..102 Rgb(90, 90, 90) Reset NONE Reset
+34 158..159 Rgb(90, 90, 90) Reset NONE Reset
+35 1..2 Rgb(90, 90, 90) Reset NONE Reset
+35 57..79 Rgb(90, 90, 90) Reset NONE Reset
+35 79..80 Rgb(128, 128, 128) Reset NONE Reset
+35 80..102 Rgb(90, 90, 90) Reset NONE Reset
+35 158..159 Rgb(90, 90, 90) Reset NONE Reset
+36 1..2 Rgb(90, 90, 90) Reset NONE Reset
+36 79..80 Rgb(128, 128, 128) Reset NONE Reset
+36 158..159 Rgb(90, 90, 90) Reset NONE Reset
+37 1..2 Rgb(90, 90, 90) Reset NONE Reset
+37 79..80 Rgb(128, 128, 128) Reset NONE Reset
+37 158..159 Rgb(90, 90, 90) Reset NONE Reset
+38 1..2 Rgb(90, 90, 90) Reset NONE Reset
+38 79..80 Rgb(128, 128, 128) Reset NONE Reset
+38 158..159 Rgb(90, 90, 90) Reset NONE Reset
+39 1..2 Rgb(90, 90, 90) Reset NONE Reset
+39 57..60 Rgb(90, 90, 90) Reset NONE Reset
+39 60..61 Rgb(128, 128, 128) Reset NONE Reset
+39 61..63 Rgb(90, 90, 90) Reset NONE Reset
+39 63..74 Rgb(179, 179, 179) Reset NONE Reset
+39 74..90 Rgb(128, 128, 128) Reset NONE Reset
+39 90..102 Rgb(90, 90, 90) Reset NONE Reset
+39 158..159 Rgb(90, 90, 90) Reset NONE Reset
+40 1..2 Rgb(90, 90, 90) Reset NONE Reset
+40 57..58 Rgb(90, 90, 90) Reset NONE Reset
+40 59..60 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+40 62..68 Rgb(128, 128, 128) Reset NONE Reset
+40 101..102 Rgb(90, 90, 90) Reset NONE Reset
+40 158..159 Rgb(90, 90, 90) Reset NONE Reset
+41 1..2 Rgb(90, 90, 90) Reset NONE Reset
+41 57..58 Rgb(90, 90, 90) Reset NONE Reset
+41 62..69 Rgb(1, 244, 203) Reset NONE Reset
+41 101..102 Rgb(90, 90, 90) Reset NONE Reset
+41 158..159 Rgb(90, 90, 90) Reset NONE Reset
+42 1..2 Rgb(90, 90, 90) Reset NONE Reset
+42 57..58 Rgb(90, 90, 90) Reset NONE Reset
+42 62..69 Rgb(128, 128, 128) Reset NONE Reset
+42 101..102 Rgb(90, 90, 90) Reset NONE Reset
+42 158..159 Rgb(90, 90, 90) Reset NONE Reset
+43 1..2 Rgb(90, 90, 90) Reset NONE Reset
+43 57..58 Rgb(90, 90, 90) Reset NONE Reset
+43 101..102 Rgb(90, 90, 90) Reset NONE Reset
+43 158..159 Rgb(90, 90, 90) Reset NONE Reset
+44 1..2 Rgb(90, 90, 90) Reset NONE Reset
+44 57..58 Rgb(90, 90, 90) Reset NONE Reset
+44 59..60 Rgb(128, 128, 128) Reset NONE Rgb(0, 1, 4)
+44 62..66 Rgb(179, 179, 179) Reset NONE Reset
+44 66..73 Rgb(128, 128, 128) Reset NONE Reset
+44 101..102 Rgb(90, 90, 90) Reset NONE Reset
+44 158..159 Rgb(90, 90, 90) Reset NONE Reset
+45 1..2 Rgb(90, 90, 90) Reset NONE Reset
+45 57..58 Rgb(90, 90, 90) Reset NONE Reset
+45 62..69 Rgb(1, 244, 203) Reset NONE Reset
+45 101..102 Rgb(90, 90, 90) Reset NONE Reset
+45 158..159 Rgb(90, 90, 90) Reset NONE Reset
+46 1..159 Rgb(90, 90, 90) Reset NONE Reset
+47 141..143 Rgb(1, 244, 203) Reset NONE Reset
+47 143..148 Rgb(128, 128, 128) Reset NONE Reset
+47 149..150 Reset Reset NONE Rgb(1, 3, 10)
+47 150..158 Rgb(128, 128, 128) Reset NONE Rgb(1, 3, 10)
+47 158..159 Reset Reset NONE Rgb(1, 3, 10)

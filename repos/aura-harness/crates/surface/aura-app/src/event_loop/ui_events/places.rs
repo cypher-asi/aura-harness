@@ -75,6 +75,7 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
         }
         UiEvent::OpenChannel(channel_id) => channels::handle_open(state, &channel_id).await,
         UiEvent::CloseChannel => channels::handle_close(state),
+        UiEvent::SendToChannel(moved) => channels::handle_move(state, moved).await,
         event @ (UiEvent::LoadOlderMerges { .. } | UiEvent::QueueAction { .. }) => {
             queue_event(state, event);
         }

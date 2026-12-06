@@ -170,12 +170,19 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
 - **`MemberCard`** (`ui/aura-ui/src/member_card.rs`, drawn by
   `renderer/member_card.rs`): what a channel member is doing. Its code
   in `muted` and its permanent agent (else its name) in `text`; its task
-  title in bold `text` (after a `✓`, `DONE_MARK`, in a completed todo's
-  `marker_color` once the member reported it finished) with what was
-  asked in `muted` under it, at most 4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
+  title whole, wrapped onto as many rows as it takes and never cut, in
+  bold `text` (after a `✓`, `DONE_MARK`, in a completed todo's
+  `marker_color` once the member reported it finished, its later rows
+  hanging under the title's first word) with what was asked in
+  `list_secondary` under it, at most 4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
   marker in its state's color (`plans::marker`, `marker_color`) and its
   text in `todo_style`, at most `MAX_TODOS` and a muted `+N more`; then
   how many messages wait in its queue. A blank row parts each section.
+  Its prose (the title, the description and each todo's text) is on the
+  content face (`chat_content`, `list_secondary`), so the desktop sets
+  it in the proportional face; its data (the code and kind, the
+  `Todos ·` and queue lines, the markers, the placeholders and the
+  facts) stays on the terminal face, so the facts' columns line up.
   With nothing to show it says `No task`, `No todos` and `Nothing
   queued`, in `muted`. The task comes from the member's row
   (`MemberTaskView` on `AgentSummary::task`), its title by the one rule
