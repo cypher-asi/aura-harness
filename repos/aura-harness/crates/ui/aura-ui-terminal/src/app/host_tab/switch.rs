@@ -123,7 +123,7 @@ impl App {
 
     /// Ask for the agent on screen to run at `placement`, and show the
     /// move on the switch at once.
-    pub(super) fn request_placement(&mut self, placement: PlacementView) {
+    pub(in crate::app) fn request_placement(&mut self, placement: PlacementView) {
         let current = self.placement();
         if let Some(owner) = foreign_owner(&current) {
             let note = format!("Placed by {owner}; sign in as {owner} to manage it");

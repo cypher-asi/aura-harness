@@ -148,9 +148,17 @@ impl App {
             self.request_placement(self.placement().placement.flipped());
             return;
         }
+        let agent_id = self.active_agent_id.clone();
+        self.request_host_action_of(&agent_id, action);
+    }
+
+    /// Work a HOST button for agent `agent_id`, on screen or not, as its
+    /// menu does. A flip is no button here: it moves only the agent on
+    /// screen (see [`Self::request_placement`]).
+    pub(in crate::app) fn request_host_action_of(&mut self, agent_id: &str, action: HostAction) {
         if let Some(tx) = &self.link.event_tx {
             let _ = tx.try_send(UiEvent::HostAction {
-                agent_id: self.active_agent_id.clone(),
+                agent_id: agent_id.to_string(),
                 action,
             });
         }

@@ -292,7 +292,7 @@ impl App {
     /// Whether `tab` shows an agent with all its chat tabs. CHANNELS shows
     /// CHAT and TERMINAL once a channel is open, and BENCH shows
     /// benchmarks, but for an agent of one.
-    fn has_agent_tabs(&self, tab: AgentsTab) -> bool {
+    pub(in crate::app) fn has_agent_tabs(&self, tab: AgentsTab) -> bool {
         match tab {
             AgentsTab::Channels | AgentsTab::Integrations | AgentsTab::Workflows => false,
             AgentsTab::Bench => self.bench.shown_agent().is_some(),
@@ -326,6 +326,7 @@ impl App {
         self.pending.delete = None;
         self.pending.remove_project = None;
         self.pending.archive_channel = None;
+        self.pending.agent_action = None;
         self.pending.clear_queue_history = None;
     }
 

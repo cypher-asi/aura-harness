@@ -329,6 +329,8 @@ fn render_input_stack(frame: &mut Frame, chat_column: &[Rect; 7], app: &mut App,
     todo_drawer::render(frame, chat_column[2], app, theme);
     bench_panel::render(frame, chat_column[3], app, theme);
     queue_panel::render(frame, chat_column[4], app, theme);
+    // Whichever list comes first under the chat keeps clear of its line.
+    app.clear_chat_line(chat_column[0]);
     // The terminal's prompt was drawn in the chat panel's body. A box
     // minimized on SWARM gets no rows, so it is drawn nowhere and leaves
     // no area, cursor or button behind.

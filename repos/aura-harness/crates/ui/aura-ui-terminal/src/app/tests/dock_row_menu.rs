@@ -117,6 +117,13 @@ fn delete_takes_the_todo_off_and_tells_the_session() {
     let at = cell_of(&mut app, "Review the parser");
     right_click(&mut app, at);
     app.pick_menu_item(MenuItem::Delete);
+    let asked = app.notification().map(|(text, _)| text.clone());
+    assert_eq!(
+        asked.as_deref(),
+        Some("Delete to-do \"Review the parser\"? Press y to confirm")
+    );
+    assert!(events(&mut rx).is_empty(), "nothing before y");
+    app.handle_key(KeyEvent::from(KeyCode::Char('y')));
     let sent = events(&mut rx);
     assert!(
         matches!(
@@ -184,10 +191,25 @@ fn a_queued_message_offers_edit_and_delete_and_runs_them() {
         "work that isn't typed"
     );
     app.pick_menu_item(MenuItem::Delete);
+    app.handle_key(KeyEvent::from(KeyCode::Char('y')));
     let sent = events(&mut rx);
     assert!(
         sent.iter()
             .any(|event| matches!(event, UiEvent::RemoveQueued { id: 2, .. })),
         "{sent:?}"
     );
+}
+
+#[test]
+fn any_key_but_y_keeps_what_delete_was_asked_for() {
+    let queue = vec![queued(1, "first", true)];
+    let (mut app, mut rx) = docked_app(vec![todo("1", "Review the parser")], queue);
+    for needle in ["Review the parser", "first"] {
+        let at = cell_of(&mut app, needle);
+        right_click(&mut app, at);
+        app.pick_menu_item(MenuItem::Delete);
+        app.handle_key(KeyEvent::from(KeyCode::Char('n')));
+        assert!(drawn_text(&mut app).contains(needle), "{needle} stays");
+    }
+    assert!(events(&mut rx).is_empty());
 }

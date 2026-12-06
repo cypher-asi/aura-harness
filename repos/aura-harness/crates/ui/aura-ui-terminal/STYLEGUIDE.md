@@ -1336,8 +1336,10 @@ under a fold arrow, then the timeline, newest first.
   bottom line, and a list docked under the chat (the to-do drawer, the
   queue) keeps its header, `+N more` and its buttons on the row under
   it, never on the line: a front end painting the list at a taller
-  pitch starts it under that row while the label shows, rather than on
-  the stroke, so a clear gap parts the label from the header. A
+  pitch starts it under that row, rather than on the stroke, whether
+  or not the label shows, so a clear gap parts the label from the
+  header and the label coming or going moves neither the list nor its
+  rows. A
   conversation shorter than the body
   starts a gap under its top. The TERMINAL tab keeps no runway: its
   output runs flush from its top down to its prompt, as a shell's

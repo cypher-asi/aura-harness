@@ -46,7 +46,7 @@ impl App {
     }
 
     /// The link of the avatar at a screen cell, from the last frame.
-    pub(super) fn avatar_link_at(&self, column: u16, row: u16) -> Option<&LinkHit> {
+    pub(in crate::app) fn avatar_link_at(&self, column: u16, row: u16) -> Option<&LinkHit> {
         let at = ratatui::layout::Position::new(column, row);
         (self.chat.avatar_links.iter())
             .find(|shown| shown.cells.contains(at))
