@@ -33,7 +33,7 @@ Within a layer, crates are listed leaves first.
 | model    | LLM provider trait and streaming completions. | `aura-model` |
 | context  | Read-only context assembly: prompts, compaction, skills, memory. | `aura-context-prompts`, `aura-context-compaction`, `aura-context-skills`, `aura-context-memory` |
 | plugin   | Plugin manifests and install, the in-process API, hooks, MCP, connectors. | `aura-plugin-hooks`, `aura-plugin` |
-| exec     | Tool seam traits, the HTTP `DomainApi`, the tool catalog and executor. | `aura-exec-traits`, `aura-exec-domain-http`, `aura-exec-tools` |
+| exec     | Tool seam traits, the HTTP `DomainApi`, the tool catalog and executor; the merge queue and the release feed. | `aura-exec-traits`, `aura-exec-domain-http`, `aura-exec-tools`, `aura-exec-merge-queue`, `aura-exec-release-feed` |
 | agent    | One agent: kernel, turn loop, steering, subagent derivation, run traces. | `aura-agent-subagent`, `aura-agent-steering`, `aura-agent-kernel`, `aura-agent`, `aura-agent-trace` |
 | gate     | Gate, the router behind the `gate` model id: routing, evidence, follow-ups, judges, the attempt log, `/compare` arithmetic, the lead's limits, and Gate while the app runs. | `aura-gate-evidence`, `aura-gate-route`, `aura-gate-followup`, `aura-gate-judge`, `aura-gate-attempts`, `aura-gate-compare`, `aura-gate-lead`, `aura-gate-live`, `aura-gate` |
 | auth     | Sign-in: zOS identity, linked ChatGPT and Claude plans, linked OpenRouter account, credential storage. | `aura-auth-kit`, `aura-auth-zos`, `aura-auth-chatgpt`, `aura-auth-claude`, `aura-auth-openrouter`, `aura-auth` |

@@ -59,7 +59,7 @@ pub mod look;
 mod tests;
 
 pub use dropdown::Dropdown;
-pub use layout::{place_menu, place_submenu, row_at, row_y};
+pub use layout::{place_hosted_menu, place_menu, place_submenu, row_at, row_y};
 
 /// What of a menu the front end draws itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

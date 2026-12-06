@@ -67,6 +67,7 @@
 //! the footer's approval level is one.
 
 mod agent;
+mod channel_move;
 mod dock;
 mod groups;
 mod input;
@@ -89,51 +90,8 @@ pub(crate) use dock::DockRow;
 pub(crate) use lists::RowMenu;
 use ratatui::layout::{Position, Rect};
 pub(crate) use text::TextTarget;
-
-/// Where a project is to go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkspaceTarget {
-    /// The workspace at this index of the labels given to
-    /// [`App::set_workspaces`](super::App::set_workspaces)
-    Existing(usize),
-    /// A workspace of its own, to be opened for it
-    New,
-}
-
-/// A project the user asked to move to another workspace, from the
-/// projects list's right-click menu.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkspaceMove {
-    /// Key of the project (see [`crate::events::AgentSummary::project_key`])
-    pub project: String,
-    /// Where it goes
-    pub to: WorkspaceTarget,
-}
-
-/// The workspaces the host has, as it last told.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Workspaces {
-    /// Each workspace's title, in order; may be empty
-    labels: Vec<String>,
-    /// Index of the workspace this UI is
-    current: usize,
-}
-
-impl Workspaces {
-    /// What the submenu offers: every other workspace, then a new one
-    /// when `offer_new`. Nothing without workspaces, so a plain terminal
-    /// has no such menu.
-    fn targets(&self, offer_new: bool) -> Vec<WorkspaceTarget> {
-        if self.labels.is_empty() {
-            return Vec::new();
-        }
-        (0..self.labels.len())
-            .filter(|&index| index != self.current)
-            .map(WorkspaceTarget::Existing)
-            .chain(offer_new.then_some(WorkspaceTarget::New))
-            .collect()
-    }
-}
+pub(crate) use workspace::Workspaces;
+pub use workspace::{WorkspaceMove, WorkspaceTarget};
 
 /// An entry of a submenu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,6 +108,8 @@ pub(crate) enum SubmenuEntry {
     Vault(crate::app::apps::vault::VaultPick),
     /// A permanent agent "Add agent" puts on the workflow canvas, by name
     Definition(String),
+    /// A channel "Send to channel" moves the item to, by id
+    Channel(String),
 }
 
 /// The list an item with a submenu opens beside the menu: workspaces for
@@ -263,6 +223,15 @@ pub(crate) enum MenuTarget {
     CanvasNode(String),
     /// An edge of the open workflow's canvas, by its two nodes' ids
     CanvasEdge { from: String, to: String },
+    /// A message the user sent, in the chat on screen, by its id, with
+    /// what Copy copies (see `channel_move/`)
+    Sent {
+        message: u64,
+        copy: Option<text::ChatCopy>,
+    },
+    /// A to-do of a plan card in the chat on screen: the card's message
+    /// id and the to-do's index on it (see `channel_move/`)
+    PlanTodo { message: u64, todo: usize },
 }
 
 /// An entry of the menu.
@@ -361,6 +330,8 @@ pub(crate) enum MenuItem {
     QueueAction(EntryAction),
     /// Something done to an agent from its menu, read by its label
     AgentAction(AgentAction),
+    /// Opens the submenu of the channels to move a message or to-do to
+    SendToChannel,
 }
 
 impl MenuItem {
@@ -374,6 +345,7 @@ impl MenuItem {
                 | Self::MoveToGroup
                 | Self::VaultAccess
                 | Self::VaultCloud
+                | Self::SendToChannel
         )
     }
 }
@@ -476,10 +448,12 @@ impl ContextMenu {
         }
     }
 
+    /// Whether the highlighted item opens a submenu now: it has one and
+    /// isn't disabled.
     fn highlights_submenu_item(&self) -> bool {
         self.items
             .get(self.selected)
-            .is_some_and(|item| item.has_submenu())
+            .is_some_and(|&item| item.has_submenu() && !self.is_disabled(item))
     }
 }
 

@@ -502,6 +502,7 @@ dependencies = [
  "aura-engine-registry",
  "aura-engine-workflows",
  "aura-exec-merge-queue",
+ "aura-exec-release-feed",
  "aura-exec-tools",
  "aura-gate",
  "aura-model",
@@ -1110,6 +1111,26 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+ "tracing",
+ "workspace-hack",
+]
+
+[[package]]
+name = "aura-exec-release-feed"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aura-context-prompts",
+ "aura-core-types",
+ "aura-exec-merge-queue",
+ "aura-store-db",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-util",
  "tracing",
  "workspace-hack",
 ]

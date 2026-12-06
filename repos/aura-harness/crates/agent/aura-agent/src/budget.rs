@@ -1,4 +1,28 @@
 //! Budget tracking — exploration, token, and credit budget management.
+//!
+//! # What "budget" means here
+//!
+//! The iteration budget is [`crate::AgentLoopConfig::max_iterations`]: a
+//! cap on the *model calls* of one turn, by default
+//! [`aura_core_types::MAX_TURNS`] (300). It has nothing to do with the
+//! context window, which the loop compacts on its own before each model
+//! call once it passes `compaction_trigger` (`compact_if_needed` in
+//! `agent_loop/context.rs`, tiers and summaries in
+//! `aura-context-compaction`), and nothing to do with money: the only
+//! spend limits are [`crate::AgentLoopConfig::credit_budget`] (tokens)
+//! and the terminal's `AURA_TUI_MAX_TURN_COST_USD`, whose stops name
+//! themselves.
+//!
+//! A channel member once reported "my budget is almost gone, so I'm
+//! stopping here" halfway through a multi-batch task. It ran on a cloud
+//! machine, whose node kept the 300-call default while the hub's own
+//! members run uncapped, and at 60% of it this module told the model to
+//! "wrap up immediately ... and stop". Two fixes followed: the hub now
+//! asks a cloud member's node for no step limit (as the terminal does),
+//! so the warnings never fire for members, and no warning tells an agent
+//! to stop. Agents that keep a cap, such as `task` subagents with a
+//! `SubagentBudget`, are told it is a cap on model calls, not context,
+//! and to finish the change in hand. The hard stop at the cap stays.
 
 /// Budget tracking state.
 #[derive(Debug, Default)]
@@ -26,6 +50,11 @@ pub struct ExplorationState {
 }
 
 /// Check if a budget warning should be injected, returning the message if so.
+///
+/// Each warning names the limit as the turn's cap on model calls and
+/// says context is not the issue: an agent told its "budget" is low
+/// otherwise reads it as context or money and hands its work back. None
+/// tells the agent to stop; the loop stops on its own at the cap.
 pub fn check_budget_warning(
     budget: &mut BudgetState,
     utilization: f64,
@@ -34,11 +63,11 @@ pub fn check_budget_warning(
     let thresholds = aura_config::agent().thinking;
     if utilization >= thresholds.budget_warning_60 && !budget.warned_60 {
         budget.warned_60 = true;
-        return Some(
-            "WARNING: You have used over 60% of your iteration budget. \
-             Wrap up immediately. Complete your current changes and stop."
-                .to_string(),
-        );
+        return Some(format!(
+            "NOTE: You have used over 60% of this turn's iteration limit (a cap on model \
+             calls; {CONTEXT_NOT_THE_LIMIT}). Finish the change you are making before you \
+             start anything new."
+        ));
     }
 
     if utilization >= thresholds.budget_warning_40_no_write
@@ -46,24 +75,28 @@ pub fn check_budget_warning(
         && !budget.warned_40_no_write
     {
         budget.warned_40_no_write = true;
-        return Some(
-            "CRITICAL WARNING: You have used 40% of your budget without making ANY writes. \
-             Stop exploring and start implementing immediately with what you know."
-                .to_string(),
-        );
+        return Some(format!(
+            "WARNING: You have used 40% of this turn's iteration limit (a cap on model \
+             calls; {CONTEXT_NOT_THE_LIMIT}) without making ANY writes. Move from \
+             exploring to implementing with what you know."
+        ));
     }
 
     if utilization >= thresholds.budget_warning_30 && !budget.warned_30 {
         budget.warned_30 = true;
-        return Some(
-            "NOTE: You have used 30% of your iteration budget. \
-             Prioritize implementing your solution over further exploration."
-                .to_string(),
-        );
+        return Some(format!(
+            "NOTE: You have used 30% of this turn's iteration limit (a cap on model calls; \
+             {CONTEXT_NOT_THE_LIMIT}). Prioritize implementing your solution over further \
+             exploration."
+        ));
     }
 
     None
 }
+
+/// What every iteration-limit warning says about context.
+const CONTEXT_NOT_THE_LIMIT: &str =
+    "context is not the limit, it is compacted automatically as it fills";
 
 /// Check if the budget has been exceeded and the loop should stop.
 ///
@@ -203,6 +236,34 @@ mod tests {
         let msg = check_budget_warning(&mut budget, 0.65, true);
         assert!(msg.is_some());
         assert!(msg.unwrap().contains("60%"));
+    }
+
+    #[test]
+    fn no_warning_tells_the_agent_to_stop_and_each_names_the_iteration_limit() {
+        // (utilization, had_any_write, which warning)
+        let cases = [
+            (0.31, true, "30%"),
+            (0.41, false, "40%"),
+            (0.61, true, "60%"),
+        ];
+        for (utilization, had_any_write, expected) in cases {
+            let mut budget = BudgetState {
+                warned_30: expected != "30%",
+                ..BudgetState::default()
+            };
+            let msg = check_budget_warning(&mut budget, utilization, had_any_write)
+                .unwrap_or_else(|| panic!("no warning at {utilization}"));
+            assert!(msg.contains(expected), "{msg}");
+            assert!(msg.contains("iteration limit"), "{msg}");
+            assert!(msg.contains("context is not the limit"), "{msg}");
+            let lower = msg.to_lowercase();
+            for word in ["stop", "wrap up", "hand back", "budget"] {
+                assert!(
+                    !lower.contains(word),
+                    "{expected} warning says `{word}`: {msg}"
+                );
+            }
+        }
     }
 
     #[test]

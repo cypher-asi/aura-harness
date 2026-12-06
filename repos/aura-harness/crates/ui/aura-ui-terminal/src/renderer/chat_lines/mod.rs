@@ -8,6 +8,7 @@ mod inbox;
 mod layout;
 mod live_groups;
 mod message;
+mod moved;
 mod notes;
 mod plan_card;
 pub(crate) mod senders;
@@ -437,6 +438,25 @@ impl ChatLineCache {
             row += gap;
             if *at == key {
                 return Some((row, block.lines.len()));
+            }
+            row += block.lines.len();
+        }
+        None
+    }
+
+    /// The block drawn on row `line`, counted from the chat's first, as
+    /// of the last [`Self::update`]: its key, the row within it and its
+    /// lines.
+    pub(crate) fn block_at(&self, line: usize) -> Option<(u64, usize, &BlockLines)> {
+        let gap = self.block_gap();
+        let mut row = 0;
+        for key in &self.order {
+            let Some(block) = self.entries.get(key) else {
+                continue;
+            };
+            row += gap;
+            if let Some(within) = line.checked_sub(row).filter(|&at| at < block.lines.len()) {
+                return Some((*key, within, block));
             }
             row += block.lines.len();
         }

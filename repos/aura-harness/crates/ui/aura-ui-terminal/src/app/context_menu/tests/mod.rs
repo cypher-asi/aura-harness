@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 mod support;
 use support::*;
 
+mod channel_moves;
 mod labels;
 mod menus;
 mod popups;

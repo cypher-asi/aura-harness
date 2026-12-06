@@ -228,7 +228,7 @@ impl Brush<'_> {
         let flow = prose.map_or(columns.end..columns.end, |p| {
             prose_columns(p, row.cells.len())
         });
-        let found = buttons::Found::of(row, &columns, &flow, self.palette.bg);
+        let found = buttons::Found::of(row, (&columns, &flow), content, self.palette.bg);
         let hidden = found.hidden(row.looks);
         let marked = row;
         let row = &Row {

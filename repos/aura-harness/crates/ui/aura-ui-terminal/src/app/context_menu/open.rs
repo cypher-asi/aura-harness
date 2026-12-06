@@ -54,6 +54,7 @@ impl App {
     /// What an item reads, for the target it was opened on.
     pub(crate) fn menu_label(&self, menu: &ContextMenu, item: MenuItem) -> &'static str {
         match item {
+            MenuItem::SendToChannel => "Send to channel",
             item if menu.target.is_dock() => super::dock::label(item),
             MenuItem::AddAgent | MenuItem::AddNode => "Add agent",
             MenuItem::Info => "Project info",
@@ -105,7 +106,7 @@ impl App {
     /// menu's item for where the agent runs now, else nothing.
     pub(crate) fn menu_detail(&self, menu: &ContextMenu, item: MenuItem) -> &'static str {
         let MenuTarget::Placement(id) = &menu.target else {
-            return "";
+            return self.move_detail(menu, item);
         };
         let here = match item {
             MenuItem::RunLocal => PlacementView::Local,
