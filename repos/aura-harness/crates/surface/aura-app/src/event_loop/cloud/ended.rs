@@ -9,10 +9,23 @@ use crate::event_loop::{agents, channels, inbox, swarm_log};
 /// member whose task the turn finished ([`agents::archive_finished`]),
 /// then start what it queued meanwhile where it runs now.
 pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended: Ended) {
+    if let Ended::Restored(agent) = ended {
+        // A member's worktree restore held its work: start it now.
+        state.cloud.free(ended);
+        crate::event_loop::start_next(state, agent).await;
+        return;
+    }
+    settle_ended(state, ended).await;
+}
+
+/// [`handle_ended`] of a turn or a move.
+async fn settle_ended(state: &mut LoopState<'_>, ended: Ended) {
     let turn_ended = matches!(ended, Ended::Turn(..));
     let (agent, outcome) = state.cloud.free(ended);
     if turn_ended {
         requeue_unseen(state, agent, outcome.as_ref());
+        let why = crate::event_loop::checkpoints::Why::TurnEnd;
+        crate::event_loop::checkpoints::trigger(&state.hub, agent, why);
     }
     // A new member whose machine didn't start fails: nothing it was sent
     // runs here instead.

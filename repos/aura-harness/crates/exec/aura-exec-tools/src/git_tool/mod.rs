@@ -76,6 +76,7 @@ use crate::error::ToolError;
 
 mod branches;
 mod checkout;
+pub mod checkpoint;
 mod commit;
 mod commit_push;
 mod executor;

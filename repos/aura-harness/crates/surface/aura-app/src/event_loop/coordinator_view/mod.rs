@@ -50,6 +50,8 @@ pub(crate) struct Coordinated {
     pub(crate) keep_going: super::keep_going::KeepGoing,
     /// The channels' target branches, for the channel form
     pub(crate) channel_targets: super::channel_target::ChannelTargets,
+    /// Members' checkpoints of their unshipped work
+    pub(crate) checkpoints: super::checkpoints::Checkpoints,
 }
 
 use super::subagents::{lock, AgentHub};
@@ -304,6 +306,10 @@ async fn member_stages(hub: &AgentHub, channel: &str) -> Vec<tasks::MemberStage>
     let members = super::channels::member_ids(hub, channel)
         .await
         .unwrap_or_default();
+    let mut works: std::collections::HashMap<AgentId, serde_json::Value> = members
+        .iter()
+        .filter_map(|&agent| Some((agent, super::checkpoints::work_json(hub, agent)?)))
+        .collect();
     let registry = lock(&hub.registry);
     members
         .into_iter()
@@ -324,6 +330,7 @@ async fn member_stages(hub: &AgentHub, channel: &str) -> Vec<tasks::MemberStage>
                 stage: hub.factory_flows.stage_of(agent),
                 plan,
                 progress,
+                work: works.remove(&agent),
             }
         })
         .collect()
