@@ -64,26 +64,13 @@ pub const fn plan_host(kind: ProviderKind) -> Option<&'static str> {
 }
 
 mod credentials;
+mod status;
 
 pub use credentials::PlanCredentials;
+pub use status::PlanStatus;
 
 /// One secret of a plan: the plan and the account's place (from 0).
 type Slot = (ProviderKind, usize);
-
-/// One plan's state for an owner, for the HOST tab.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlanStatus {
-    /// The plan.
-    pub kind: ProviderKind,
-    /// Whether its secret holds a token (not [`UNLINKED`]).
-    pub linked: bool,
-    /// When its secret was last set, Unix milliseconds.
-    pub synced_ms: Option<u64>,
-    /// The host it is bound to.
-    pub host: &'static str,
-    /// The last sync error, if the last sync failed.
-    pub error: Option<String>,
-}
 
 #[derive(Default)]
 struct OwnerState {
@@ -237,12 +224,17 @@ impl PlanSync {
         if let Some(state) = self.owners.lock().get_mut(&tag) {
             state.retry_at = None;
         }
-        self.sync_owner(owner, true, true).await
+        self.sync_owner(owner, true, true).await?;
+        Ok(())
     }
 
     /// Rotate every listed owner's secrets whose token changed. Owners
     /// that failed recently are skipped until their backoff ends.
-    pub async fn tick(&self, owners: &[Owner]) {
+    /// Returns the owners with a secret that holds another value now:
+    /// their running machines are to be told ([`crate::hub::CloudHub`]
+    /// sends their nodes their routes again).
+    pub async fn tick(&self, owners: &[Owner]) -> Vec<Owner> {
+        let mut changed = Vec::new();
         for owner in owners {
             let tag = names::owner_tag(owner);
             let waiting = self
@@ -254,10 +246,15 @@ impl PlanSync {
             if waiting {
                 continue;
             }
-            if let Err(err) = self.sync_owner(owner, false, false).await {
-                tracing::warn!(owner = %tag, error = %err, "plan secrets sync failed; backing off");
+            match self.sync_owner(owner, false, false).await {
+                Ok(true) => changed.push(owner.clone()),
+                Ok(false) => {}
+                Err(err) => {
+                    tracing::warn!(owner = %tag, error = %err, "plan secrets sync failed; backing off");
+                }
             }
         }
+        changed
     }
 
     /// Point `owner`'s `kind` secrets at [`UNLINKED`] now (they signed out
@@ -290,45 +287,20 @@ impl PlanSync {
         Ok(())
     }
 
-    /// `owner`'s plans as the HOST tab shows them.
-    #[must_use]
-    pub fn status(&self, owner: &Owner) -> Vec<PlanStatus> {
-        let tag = names::owner_tag(owner);
-        let owners = self.owners.lock();
-        let state = owners.get(&tag);
-        PLAN_KINDS
-            .iter()
-            .filter_map(|kind| {
-                let host = plan_host(*kind)?;
-                let unlinked = hash(host, UNLINKED);
-                let holds_token = |slot| {
-                    state
-                        .and_then(|s| s.hashes.get(&(*kind, slot)))
-                        .is_some_and(|h| *h != unlinked)
-                };
-                Some(PlanStatus {
-                    kind: *kind,
-                    linked: (0..names::plan_slots(*kind)).any(holds_token),
-                    synced_ms: state.and_then(|s| s.synced_ms.get(&(*kind, 0)).copied()),
-                    host,
-                    error: state.and_then(|s| s.error.clone()),
-                })
-            })
-            .collect()
-    }
-
     fn gate(&self, tag: &str) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(self.gates.lock().entry(tag.to_string()).or_default())
     }
 
     /// Sync `owner`'s secrets; `strict` returns boxd's refusal rather than
     /// backing off, and `force` sets even those that hold their value.
-    async fn sync_owner(&self, owner: &Owner, strict: bool, force: bool) -> CloudResult<()> {
+    /// Returns whether any secret holds another value than before.
+    async fn sync_owner(&self, owner: &Owner, strict: bool, force: bool) -> CloudResult<bool> {
         let tag = names::owner_tag(owner);
         let gate = self.gate(&tag);
         let _one = gate.lock().await;
         let linked = self.credentials.linked(owner);
         let mut first_error: Option<String> = None;
+        let mut changed = false;
         for kind in PLAN_KINDS {
             let accounts = self.slots_of(owner, kind, &linked);
             for slot in 0..names::plan_slots(kind) {
@@ -344,17 +316,21 @@ impl PlanSync {
                     }
                     None => zeroize::Zeroizing::new(UNLINKED.to_string()),
                 };
-                if let Err(err) = self.set(&tag, (kind, slot), &value, force).await {
-                    self.fail(&tag, err.to_string());
-                    if strict {
+                match self.set(&tag, (kind, slot), &value, force).await {
+                    Ok(new) => changed |= new,
+                    Err(err) if strict => {
+                        self.fail(&tag, err.to_string());
                         return Err(err);
                     }
-                    return Ok(());
+                    Err(err) => {
+                        self.fail(&tag, err.to_string());
+                        return Ok(changed);
+                    }
                 }
             }
         }
         self.note_synced(tag, first_error);
-        Ok(())
+        Ok(changed)
     }
 
     /// What `owner`'s secret `slot` holds while they have its plan linked:
@@ -429,14 +405,15 @@ impl PlanSync {
     }
 
     /// Set `tag`'s secret `slot` to `value` unless it already holds it
-    /// and the set isn't `forced`.
-    async fn set(&self, tag: &str, slot: Slot, value: &str, forced: bool) -> CloudResult<()> {
+    /// and the set isn't `forced`. Returns whether it holds another
+    /// value than before.
+    async fn set(&self, tag: &str, slot: Slot, value: &str, forced: bool) -> CloudResult<bool> {
         let kind = slot.0;
         let Some(name) = names::plan_slot_secret(tag, &self.install, kind, slot.1) else {
-            return Ok(());
+            return Ok(false);
         };
         let Some(host) = plan_host(kind) else {
-            return Ok(());
+            return Ok(false);
         };
         let digest = hash(host, value);
         let unchanged = self
@@ -446,7 +423,7 @@ impl PlanSync {
             .and_then(|s| s.hashes.get(&slot))
             .is_some_and(|h| *h == digest);
         if unchanged && !forced {
-            return Ok(());
+            return Ok(false);
         }
         self.provider
             .set_secret(&HostSecret {
@@ -461,7 +438,7 @@ impl PlanSync {
         let state = owners.entry(tag.to_string()).or_default();
         state.hashes.insert(slot, digest);
         state.synced_ms.insert(slot, now_ms());
-        Ok(())
+        Ok(!unchanged)
     }
 }
 

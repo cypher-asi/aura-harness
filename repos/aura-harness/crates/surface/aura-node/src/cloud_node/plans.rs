@@ -7,9 +7,16 @@ use super::*;
 /// proxy swaps for the owner's real token on the way to the provider.
 /// Before a claim, and for plans without a placeholder, it answers
 /// "not linked".
+///
+/// Every claim counts as new routes ([`Self::set`]), also one naming the
+/// same placeholders: the hub sends one whenever a token behind them
+/// changed, and the model layer then leaves the connections boxd's proxy
+/// may have tied to the token before.
 #[derive(Default)]
 pub struct PlanResolver {
     inner: RwLock<(Option<String>, Vec<aura_core_protocol::cloud::PlanTemplate>)>,
+    /// How many times the routes were set.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for PlanResolver {
@@ -40,6 +47,8 @@ impl PlanResolver {
             "cloud node plans set"
         );
         *self.inner.write().unwrap_or_else(PoisonError::into_inner) = (owner, usable);
+        self.generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 
     /// The owner tag the plans belong to.
@@ -115,6 +124,14 @@ impl aura_core_auth::CredentialResolver for PlanResolver {
         account: &str,
     ) -> Result<aura_core_auth::InferenceCredential, aura_core_auth::AuthError> {
         self.credential_where(provider, |plan| plan.account.as_deref() == Some(account))
+    }
+
+    fn routes_generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn swapped_in_transit(&self) -> bool {
+        true
     }
 }
 

@@ -391,3 +391,30 @@ fn a_vault_entry_keeps_only_its_owners_placeholder() {
     };
     fill_placeholders(&mut foreign, |_| Some("bxds_abc".into())).expect_err("not a vault secret");
 }
+
+#[test]
+fn every_claim_gives_the_model_layer_new_routes_the_same_ones_too() {
+    use aura_core_auth::CredentialResolver;
+    let node = CloudNode::new(&NodeConfig {
+        cloud_node: true,
+        ..NodeConfig::default()
+    });
+    let plans = Arc::new(PlanResolver::default());
+    node.attach_plans(Arc::clone(&plans));
+    assert!(
+        plans.swapped_in_transit(),
+        "boxd puts the tokens in: a refused call is tried on a new connection"
+    );
+    let mut claim = claim_with("a11ce000", "AURA_A11CE000_INST01_CLAUDE");
+    claim.plans[0].placeholder = Some("bxds_abc".into());
+    let before = plans.routes_generation();
+
+    node.apply_claim(claim.clone(), 8080);
+    let first = plans.routes_generation();
+    assert_ne!(first, before);
+
+    // The hub sends the same routes again after a token was renewed:
+    // the placeholder stays, the token behind it changed.
+    node.apply_claim(claim, 8080);
+    assert_ne!(plans.routes_generation(), first);
+}
