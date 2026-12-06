@@ -12,7 +12,7 @@ It is a field of the **Edit channel** dialog, where a channel's settings
 are edited. The desktop app and the terminal UI draw the same dialog.
 
 1. In the channels list, right-click the channel and pick
-   **Edit channel…**.
+   **Edit channel**.
 2. **Target branch** is the last field, under **Agents run**. Tab or
    Enter moves down to it.
 3. Type a branch and press **Save**. Leave it empty to detect the

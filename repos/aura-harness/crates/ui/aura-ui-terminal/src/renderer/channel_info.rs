@@ -14,7 +14,7 @@
 //! that opens it too (`channel_info_repo`). No
 //! blank row sits between one section's content and the next heading.
 //! Nothing is bold. A right click anywhere in it opens the
-//! channel's menu, whose "Edit channel…" changes the project and where
+//! channel's menu, whose "Edit channel" changes the project and where
 //! agents run.
 //!
 //! ```text
@@ -299,7 +299,7 @@ fn project_lines(info: &mut Info<'_>, channel: &ChannelSummary) {
         ),
         None => info.text(NO_PROJECT, Value::Quiet),
     }
-    // Read only: "Edit channel…" changes it.
+    // Read only: "Edit channel" changes it.
     if let Some(target) = &channel.target {
         let branch = format!("Target branch {}", target.branch);
         info.item(&branch, None);

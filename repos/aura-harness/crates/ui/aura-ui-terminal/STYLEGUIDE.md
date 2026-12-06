@@ -678,9 +678,9 @@ WORKFLOWS behaves like the other apps:
   with it, as from BENCH, and the workflow waits there.
 - **No keys or hints of its own.** A click opens a workflow, a click
   on `+` makes one, asking for its name on the input line. A row's
-  right-click menu holds `Open`, `Rename…` (asking for the name the
+  right-click menu holds `Open`, `Rename` (asking for the name the
   same way), `Duplicate`, `Turn on` or `Turn off`, `Run now` and
-  `Delete…`, which asks `Delete "name"? y/N` on the input line and
+  `Delete`, which asks `Delete "name"? y/N` on the input line and
   deletes only on `y`. The chat says `Pick a workflow on the left to
   open it.` with nothing open, and the input's placeholder `A workflow
   has no chat; / runs a command` with one open, as BENCH's does. The
@@ -719,10 +719,10 @@ back mid-drag.
 
 Everything else is in the right-click menus, the standard menu:
 
-- A group heading: `Rename…`, `New group`, `Remove group`.
-- A channel: `Edit channel…`, `Move to group` with a `›` and a submenu of
+- A group heading: `Rename`, `New group`, `Remove group`.
+- A channel: `Edit channel`, `Move to group` with a `›` and a submenu of
   the other groups and `New group`, `Remove from group` while it is in
-  one, `Archive channel…`.
+  one, `Archive channel`.
 - The list's empty part or a gap: `New group`.
 
 A group is renamed in place, never in a dialog: its heading turns into
@@ -857,7 +857,7 @@ icon does.
 ```
 
 What can be done with one is in its menu, as for a project: a click or
-a right click opens it at the pointer. It holds `Connect…`, `Settings`
+a right click opens it at the pointer. It holds `Connect`, `Settings`
 with a `›` and a submenu of
 the settings, each with its current value, `Test` and `Disconnect`,
 only those that apply. No letter key runs an action. Connect asks for
@@ -1895,6 +1895,22 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
   which opens beside it. Up and Down wrap, Enter runs, Esc
   closes, a click outside closes. A new menu adds its items to the app's
   `ContextMenu` and never draws a box of its own.
+- **Menu sizing** (`components::menu::look`): a menu is a card with
+  room to breathe. A row's words keep `PAD` (2 columns, a large
+  button's padding) from each side of the frame, a label keeps at least
+  `MARK_GAP` (4 columns, the name column's start) before the `›`, and
+  the inside of the frame is at least `MIN_WIDTH` (24 columns, 26 with
+  the frame), wider when a row needs it. The desktop paints the same
+  columns, so its card is as wide. On a screen too narrow for that the
+  menu first drops to `TIGHT_PAD` and `TIGHT_MARK_GAP` (1 column each),
+  then cuts its labels with `…`, a submenu row keeping its `›` and a
+  row's detail cut before its label; it still moves left and up to stay
+  on screen, its submenu too.
+- **Menu labels never end in `…`**: an item that opens a dialog or asks
+  first is still a plain verb (`Edit channel`, `Archive channel`,
+  `Rename`, `Delete`, `Connect`, `Force quit`). Users read a trailing
+  `…` as text cut short, so in a menu `…` only ever marks a label cut
+  because the window is too narrow.
 - **List headings** are one component (`components::ListHeading`): a
   plain one is a label in capitals from the icon column (INTEGRATIONS'
   vault sections); a foldable one has its chevron in the icon column

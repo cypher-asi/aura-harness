@@ -139,7 +139,7 @@ fn test_a_click_or_a_right_click_on_a_row_opens_its_menu_there() {
     assert_eq!(app.selected_integration(), 1);
     let drawn = drawn_text(&mut app);
     assert!(
-        drawn.contains("Connect…") && drawn.contains("Test"),
+        drawn.contains("Connect") && drawn.contains("Test"),
         "{drawn}"
     );
 
