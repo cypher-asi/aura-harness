@@ -1,759 +1,600 @@
   AURA CLI                                                                                                                                                            ☰   
- ┌─────┬─────┬─────┬─────┬────┬────┬────┐ ┌──────────┬──────────┬──────────┬───────────────────────────────────────────────┬───┐ ┌───────┬───────┬───────┬───────┬──────┐ 
- │ CHN │ PRJ │ AGT │FLOWS│ 📦  │ 🔌  │ 🔧  │ │   CHAT   │ TERMINAL │  SWARM   │                                Zode website   │ ⤢ │ │MEMBERS│ QUEUE │ TASKS │ INFO  │ HIS  │ 
- └─────┴─────┴─────┴─────┴────┴────┴────┘ └──────────┴──────────┴──────────┴───────────────────────────────────────────────┴───┘ └───────┴───────┴───────┴───────┴──────┘ 
- ┌──────────────────────────────────────┐ ┌────────────────────────────────────────────────────────────────────────────────────┐ ┌──────────────────────────────────────┐ 
- │ ⌕  Search channels                 + │ │ List  Graph                                                                        │ │ ▾  ACTIVE                          8 │ 
- │ ⠧  zode                            1 │ │                             ╭─ 💻  this computer ─────╮                             │ │ ●  coordinator                    CO │ 
- │                                      │ │                             │ ●  CO coordinator idle │                             │ │    Idle                              │ 
- │                                      │ │                             │    Idle                │                             │ │ ⠇  lead                           LE │ 
- │                                      │ │                             │   ●  LE lead      idle │                             │ │    Idle                              │ 
- │                                      │ │                             │      Idle              │                             │ │ ▸  rust-engineer              ☁   R3 │ 
- │                                      │ │                             │ ●  S2 subagent    idle │                             │ │    Waiting for sign-in               │ 
- │                                      │ │                             │    ← R3 · Idle         │                             │ │ ●  mr                             MR │ 
- │                                      │ │                             ╰────────────┬───────────╯                             │ │    Idle                              │ 
- │                                      │ │                                          │                                         │ │ ▸  ARCHIVED                        2 │ 
- │                                      │ │             ┌────────────────────────────┼────────────────────────────┐            │ │                                      │ 
- │                                      │ │             ▼                            ▼                            ▼            │ │                                      │ 
- │                                      │ │╭─ ☁ aura-r1 · ready ────╮   ╭─ ☁ aura-r2 · ready ────╮   ╭─ ☁ aura-r3 · ready ────╮│ │                                      │ 
- │                                      │ ││ ⠼  R1 rust-en… working │   │ ●  R2 rust-engin… idle │   │ ●  R3 rust-engin… held ││ │                                      │ 
- │                                      │ ││    ← LE · Footer · bu… │   │    ← LE · ✓ Header · … │   │    ← CO · Waiting for… ││ │                                      │ 
- │                                      │ ││   ●  S1 subagent  idle │   ╰────────────┬───────────╯   ╰────────────────────────╯│ │                                      │ 
- │                                      │ ││      Idle              │                │                                         │ │                                      │ 
- │                                      │ │╰────────────┬───────────╯                │                                         │ │                                      │ 
- │                                      │ │             │                            │                                         │ │                                      │ 
- │                                      │ │             └─────────────┐              └─────────────┐                           │ │                                      │ 
- │                                      │ │                           ▼                            ▼                           │ │                                      │ 
- │                                      │ │              ╭─ ⎇ aura/q1 ────────────╮   ╭─ ⎇ aura/q2 ────────────╮               │ │                                      │ 
- │                                      │ │              │ ⠧  q1 a1b2c3d  testing │   │ ●  q2 a1b2c3d   queued │               │ │                                      │ 
- │                                      │ │              │    R1                  │   │    R2                  │               │ │                                      │ 
- │                                      │ │              ╰────────────┬───────────╯   ╰────────────┬───────────╯               │ │                                      │ 
- │                                      │ │                           │                            │                           │ │                                      │ 
- │                                      │ │                           └──────────────┬─────────────┘                           │ │                                      │ 
- │                                      │ │                                          ▼                                         │ │                                      │ 
- │                                      │ │                             ╭─ 💻  merge queue · th… ─╮                             │ │                                      │ 
- │                                      │ │                             │ ⠧  runner      working │                             │ │                                      │ 
- │                                      │ │                             │    testing · 1 queued  │                             │ │                                      │ 
- │                                      │ │                             │ ⠧  q1 aura/q1  testing │                             │ │                                      │ 
- │                                      │ │                             │    R1                  │                             │ │                                      │ 
- │                                      │ │                             ╰────────────┬───────────╯                             │ │                                      │ 
- │                                      │ │                                          │                                         │ │                                      │ 
- │                                      │ │                                          │                                         │ │                                      │ 
- │                                      │ │                                          ▼                                         │ │                                      │ 
- │                                      │ │                             ╭─ ⎇ main ───────────────╮                             │ │                                      │ 
- │                                      │ │                             │ ●  o/r            open │                             │ │                                      │ 
- │                                      │ │                             │    2 on the way        │                             │ │                                      │ 
- │                                      │ │                             │ ●  q0 R1               │                             │ │                                      │ 
- │                                      │ │                             │    abe1adc0 · aura/q0  │                             │ │                                      │ 
- │                                      │ │                             ╰────────────────────────╯                             │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- │                                      │ │                                                                                    │ │                                      │ 
- └──────────────────────────────────────┘ └────────────────────────────────────────────────────────────────────────────────────┘ └──────────────────────────────────────┘ 
-   ⌂    ☺    ⚙                                                                                                ● Ready  💻  local                                           
+ ┌──────────┬──────────┬──────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┬───┐ 
+ │   CHAT   │ TERMINAL │  SWARM   │                                                                                                                  Zode website   │ ⤡ │ 
+ └──────────┴──────────┴──────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┴───┘ 
+ ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐ 
+ │ List  Graph                                                                                                                                    drag or scroll to pan │ 
+ │                                                            ╭─ 💻  this computer ────────────────────────╮                                                             │ 
+ │                                                            │ ●  CO  coordinator                        │                                                             │ 
+ │                                                            │    idle                                   │                                                             │ 
+ │                                                            │                                           │                                                             │ 
+ │                                                            │   ●  LE  lead                             │                                                             │ 
+ │                                                            │      idle                                 │                                                             │ 
+ │                                                            │                                           │                                                             │ 
+ │                                                            │ ●  S2  subagent                           │                                                             │ 
+ │                                                            │    idle                                   │                                                             │ 
+ │                                                            │    ← R3                                   │                                                             │ 
+ │                                                            ╰─────────────────────┬─────────────────────╯                                                             │ 
+ │                                                                                  │                                                                                   │ 
+ │                                  ┌───────────────────────────────────────────────┼───────────────────────────────────────────────┐                                   │ 
+ │                                  ▼                                               ▼                                               ▼                                   │ 
+ │            ╭─ ☁  aura-r1 · ready ──────────────────────╮   ╭─ ☁  aura-r2 · ready ──────────────────────╮   ╭─ ☁  aura-r3 · ready ──────────────────────╮             │ 
+ │            │ ⠼  R1  rust-engineer                      │   │ ●  R2  rust-engineer                      │   │ ●  R3  rust-engineer                      │             │ 
+ │            │    working                                │   │    idle                                   │   │    held                                   │             │ 
+ │            │    ← LE · Footer · building 2/5 · testing │   │    ← LE · ✓ Header · queued               │   │    ← CO · Waiting for sign-in             │             │ 
+ │            │                                           │   ╰─────────────────────┬─────────────────────╯   ╰───────────────────────────────────────────╯             │ 
+ │            │   ●  S1  subagent                         │                         │                                                                                   │ 
+ │            │      idle                                 │                         │                                                                                   │ 
+ │            ╰─────────────────────┬─────────────────────╯                         │                                                                                   │ 
+ │                                  │                                               │                                                                                   │ 
+ │                                  └───────────────────────┐                       └───────────────────────┐                                                           │ 
+ │                                                          ▼                                               ▼                                                           │ 
+ │                                    ╭─ ⎇  aura/q1 ──────────────────────────────╮   ╭─ ⎇  aura/q2 ──────────────────────────────╮                                     │ 
+ │                                    │ ⠧  q1  a1b2c3d                            │   │ ●  q2  a1b2c3d                            │                                     │ 
+ │                                    │    testing                                │   │    queued                                 │                                     │ 
+ │                                    │    R1                                     │   │    R2                                     │                                     │ 
+ │                                    ╰─────────────────────┬─────────────────────╯   ╰─────────────────────┬─────────────────────╯                                     │ 
+ │                                                          │                                               │                                                           │ 
+ │                                                          └───────────────────────┬───────────────────────┘                                                           │ 
+ │                                                                                  ▼                                                                                   │ 
+ │                                                            ╭─ 💻  merge queue · this computer ──────────╮                                                             │ 
+ │                                                            │ ⠧  runner                                 │                                                             │ 
+ │                                                            │    working                                │                                                             │ 
+ │                                                            │    testing · 1 queued                     │                                                             │ 
+ │                                                            │                                           │                                                             │ 
+ │                                                            │ ⠧  q1  aura/q1                            │                                                             │ 
+ │                                                            │    testing                                │                                                             │ 
+ │                                                            │    R1                                     │                                                             │ 
+ │                                                            ╰─────────────────────┬─────────────────────╯                                                             │ 
+ │                                                                                  │                                                                                   │ 
+ │                                                                                  │                                                                                   │ 
+ │                                                                                  ▼                                                                                   │ 
+ │                                                            ╭─ ⎇  main ─────────────────────────────────╮                                                             │ 
+ │                                                            │ ●  o/r                                    │                                                             │ 
+ │                                                            │    open                                   │                                                             │ 
+ │                                                            │    2 on the way                           │                                                             │ 
+ │                                                            │                                           │                                                             │ 
+ │                                                            │ ●  q0  R1                                 │                                                             │ 
+ │                                                            │    abe1adc0 · aura/q0                     │                                                             │ 
+ │                                                            ╰───────────────────────────────────────────╯                                                             │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ │                                                                                                                                                                      │ 
+ └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                                                       ● Ready  💻  local  
 --
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset
 0 165..168 Rgb(128, 128, 128) Reset NONE Reset
-1 1..8 Rgb(1, 244, 203) Reset NONE Reset
-1 8..41 Rgb(90, 90, 90) Reset NONE Reset
-1 42..64 Rgb(90, 90, 90) Reset NONE Reset
-1 64..76 Rgb(1, 244, 203) Reset NONE Reset
-1 76..128 Rgb(90, 90, 90) Reset NONE Reset
-1 129..138 Rgb(1, 244, 203) Reset NONE Reset
-1 138..169 Rgb(90, 90, 90) Reset NONE Reset
-2 1..2 Rgb(1, 244, 203) Reset NONE Reset
-2 2..7 Rgb(242, 242, 242) Reset NONE Reset
-2 7..8 Rgb(1, 244, 203) Reset NONE Reset
-2 8..13 Rgb(128, 128, 128) Reset NONE Reset
-2 13..14 Rgb(90, 90, 90) Reset NONE Reset
-2 14..19 Rgb(128, 128, 128) Reset NONE Reset
-2 19..20 Rgb(90, 90, 90) Reset NONE Reset
-2 20..25 Rgb(128, 128, 128) Reset NONE Reset
-2 25..26 Rgb(90, 90, 90) Reset NONE Reset
-2 26..28 Rgb(128, 128, 128) Reset NONE Reset
-2 29..30 Rgb(128, 128, 128) Reset NONE Reset
-2 30..31 Rgb(90, 90, 90) Reset NONE Reset
-2 31..33 Rgb(128, 128, 128) Reset NONE Reset
-2 34..35 Rgb(128, 128, 128) Reset NONE Reset
-2 35..36 Rgb(90, 90, 90) Reset NONE Reset
-2 36..38 Rgb(128, 128, 128) Reset NONE Reset
-2 39..40 Rgb(128, 128, 128) Reset NONE Reset
-2 40..41 Rgb(90, 90, 90) Reset NONE Reset
-2 42..43 Rgb(90, 90, 90) Reset NONE Reset
-2 43..53 Rgb(128, 128, 128) Reset NONE Reset
-2 53..54 Rgb(90, 90, 90) Reset NONE Reset
-2 54..64 Rgb(128, 128, 128) Reset NONE Reset
-2 64..65 Rgb(1, 244, 203) Reset NONE Reset
-2 65..75 Rgb(242, 242, 242) Reset NONE Reset
-2 75..76 Rgb(1, 244, 203) Reset NONE Reset
-2 108..120 Rgb(128, 128, 128) Reset NONE Reset
-2 123..124 Rgb(90, 90, 90) Reset NONE Reset
-2 124..127 Rgb(128, 128, 128) Reset NONE Reset
-2 127..128 Rgb(90, 90, 90) Reset NONE Reset
-2 129..130 Rgb(1, 244, 203) Reset NONE Reset
-2 130..137 Rgb(242, 242, 242) Reset NONE Reset
-2 137..138 Rgb(1, 244, 203) Reset NONE Reset
-2 138..145 Rgb(128, 128, 128) Reset NONE Reset
-2 145..146 Rgb(90, 90, 90) Reset NONE Reset
-2 146..153 Rgb(128, 128, 128) Reset NONE Reset
-2 153..154 Rgb(90, 90, 90) Reset NONE Reset
-2 154..161 Rgb(128, 128, 128) Reset NONE Reset
-2 161..162 Rgb(90, 90, 90) Reset NONE Reset
-2 162..168 Rgb(128, 128, 128) Reset NONE Reset
+1 1..23 Rgb(90, 90, 90) Reset NONE Reset
+1 23..35 Rgb(1, 244, 203) Reset NONE Reset
+1 35..169 Rgb(90, 90, 90) Reset NONE Reset
+2 1..2 Rgb(90, 90, 90) Reset NONE Reset
+2 2..12 Rgb(128, 128, 128) Reset NONE Reset
+2 12..13 Rgb(90, 90, 90) Reset NONE Reset
+2 13..23 Rgb(128, 128, 128) Reset NONE Reset
+2 23..24 Rgb(1, 244, 203) Reset NONE Reset
+2 24..34 Rgb(242, 242, 242) Reset NONE Reset
+2 34..35 Rgb(1, 244, 203) Reset NONE Reset
+2 149..161 Rgb(128, 128, 128) Reset NONE Reset
+2 164..165 Rgb(90, 90, 90) Reset NONE Reset
+2 165..168 Rgb(128, 128, 128) Reset NONE Reset
 2 168..169 Rgb(90, 90, 90) Reset NONE Reset
-3 1..8 Rgb(1, 244, 203) Reset NONE Reset
-3 8..41 Rgb(90, 90, 90) Reset NONE Reset
-3 42..64 Rgb(90, 90, 90) Reset NONE Reset
-3 64..76 Rgb(1, 244, 203) Reset NONE Reset
-3 76..128 Rgb(90, 90, 90) Reset NONE Reset
-3 129..138 Rgb(1, 244, 203) Reset NONE Reset
-3 138..169 Rgb(90, 90, 90) Reset NONE Reset
-4 1..41 Rgb(90, 90, 90) Reset NONE Reset
-4 42..128 Rgb(90, 90, 90) Reset NONE Reset
-4 129..169 Rgb(90, 90, 90) Reset NONE Reset
+3 1..23 Rgb(90, 90, 90) Reset NONE Reset
+3 23..35 Rgb(1, 244, 203) Reset NONE Reset
+3 35..169 Rgb(90, 90, 90) Reset NONE Reset
+4 1..169 Rgb(90, 90, 90) Reset NONE Reset
 5 1..2 Rgb(90, 90, 90) Reset NONE Reset
-5 3..5 Rgb(128, 128, 128) Reset NONE Reset
-5 6..21 Rgb(128, 128, 128) Reset NONE Reset
-5 37..40 Rgb(128, 128, 128) Reset NONE Reset
-5 40..41 Rgb(90, 90, 90) Reset NONE Reset
-5 42..43 Rgb(90, 90, 90) Reset NONE Reset
-5 43..49 Rgb(128, 128, 128) Reset NONE Reset
-5 49..56 Rgb(242, 242, 242) Reset NONE Reset
-5 127..128 Rgb(90, 90, 90) Reset NONE Reset
-5 129..130 Rgb(90, 90, 90) Reset NONE Reset
-5 131..132 Rgb(128, 128, 128) Reset NONE Reset
-5 134..140 Rgb(128, 128, 128) Reset NONE Reset
-5 166..167 Rgb(128, 128, 128) Reset NONE Reset
+5 2..8 Rgb(128, 128, 128) Reset NONE Reset
+5 8..15 Rgb(242, 242, 242) Reset NONE Reset
+5 146..167 Rgb(128, 128, 128) Reset NONE Reset
 5 168..169 Rgb(90, 90, 90) Reset NONE Reset
 6 1..2 Rgb(90, 90, 90) Reset NONE Reset
-6 2..3 Reset Rgb(56, 56, 56) NONE Reset
-6 3..4 White Rgb(56, 56, 56) NONE Reset
-6 4..6 Reset Rgb(56, 56, 56) NONE Reset
-6 6..10 White Rgb(56, 56, 56) NONE Reset
-6 10..37 Reset Rgb(56, 56, 56) NONE Reset
-6 37..40 White Rgb(56, 56, 56) NONE Reset
-6 40..41 Rgb(90, 90, 90) Reset NONE Reset
-6 42..43 Rgb(90, 90, 90) Reset NONE Reset
-6 72..75 Rgb(90, 90, 90) Reset NONE Reset
-6 75..76 Rgb(128, 128, 128) Reset NONE Reset
-6 77..78 Rgb(90, 90, 90) Reset NONE Reset
-6 78..91 Rgb(179, 179, 179) Reset NONE Reset
-6 91..98 Rgb(90, 90, 90) Reset NONE Reset
-6 127..128 Rgb(90, 90, 90) Reset NONE Reset
-6 129..130 Rgb(90, 90, 90) Reset NONE Reset
-6 130..131 Rgb(90, 90, 90) Rgb(56, 56, 56) NONE Reset
-6 131..132 White Rgb(56, 56, 56) NONE Reset
-6 132..134 Reset Rgb(56, 56, 56) NONE Reset
-6 134..145 White Rgb(56, 56, 56) NONE Reset
-6 145..164 Reset Rgb(56, 56, 56) NONE Reset
-6 164..168 White Rgb(56, 56, 56) NONE Reset
+6 62..65 Rgb(90, 90, 90) Reset NONE Reset
+6 65..66 Rgb(128, 128, 128) Reset NONE Reset
+6 67..68 Rgb(90, 90, 90) Reset NONE Reset
+6 68..81 Rgb(179, 179, 179) Reset NONE Reset
+6 81..107 Rgb(90, 90, 90) Reset NONE Reset
 6 168..169 Rgb(90, 90, 90) Reset NONE Reset
 7 1..2 Rgb(90, 90, 90) Reset NONE Reset
-7 40..41 Rgb(90, 90, 90) Reset NONE Reset
-7 42..43 Rgb(90, 90, 90) Reset NONE Reset
-7 72..73 Rgb(90, 90, 90) Reset NONE Reset
-7 74..75 Rgb(128, 128, 128) Reset NONE Reset
-7 77..80 Rgb(179, 179, 179) Reset NONE Reset
-7 80..91 Rgb(128, 128, 128) Reset NONE Reset
-7 92..96 Rgb(128, 128, 128) Reset NONE Reset
-7 97..98 Rgb(90, 90, 90) Reset NONE Reset
-7 127..128 Rgb(90, 90, 90) Reset NONE Reset
-7 129..130 Rgb(90, 90, 90) Reset NONE Reset
-7 130..134 Rgb(90, 90, 90) Rgb(56, 56, 56) NONE Reset
-7 134..138 White Rgb(56, 56, 56) NONE Reset
-7 138..168 Reset Rgb(56, 56, 56) NONE Reset
+7 62..63 Rgb(90, 90, 90) Reset NONE Reset
+7 64..65 Rgb(128, 128, 128) Reset NONE Reset
+7 67..71 Rgb(179, 179, 179) Reset NONE Reset
+7 71..82 Rgb(128, 128, 128) Reset NONE Reset
+7 106..107 Rgb(90, 90, 90) Reset NONE Reset
 7 168..169 Rgb(90, 90, 90) Reset NONE Reset
 8 1..2 Rgb(90, 90, 90) Reset NONE Reset
-8 40..41 Rgb(90, 90, 90) Reset NONE Reset
-8 42..43 Rgb(90, 90, 90) Reset NONE Reset
-8 72..73 Rgb(90, 90, 90) Reset NONE Reset
-8 77..81 Rgb(128, 128, 128) Reset NONE Reset
-8 97..98 Rgb(90, 90, 90) Reset NONE Reset
-8 127..128 Rgb(90, 90, 90) Reset NONE Reset
-8 129..131 Rgb(90, 90, 90) Reset NONE Reset
-8 131..132 Rgb(128, 128, 128) Reset NONE Reset
-8 134..138 Rgb(179, 179, 179) Reset NONE Reset
-8 164..168 Rgb(128, 128, 128) Reset NONE Reset
+8 62..63 Rgb(90, 90, 90) Reset NONE Reset
+8 67..71 Rgb(128, 128, 128) Reset NONE Reset
+8 106..107 Rgb(90, 90, 90) Reset NONE Reset
 8 168..169 Rgb(90, 90, 90) Reset NONE Reset
 9 1..2 Rgb(90, 90, 90) Reset NONE Reset
-9 40..41 Rgb(90, 90, 90) Reset NONE Reset
-9 42..43 Rgb(90, 90, 90) Reset NONE Reset
-9 72..73 Rgb(90, 90, 90) Reset NONE Reset
-9 76..77 Rgb(128, 128, 128) Reset NONE Reset
-9 79..82 Rgb(179, 179, 179) Reset NONE Reset
-9 82..86 Rgb(128, 128, 128) Reset NONE Reset
-9 92..96 Rgb(128, 128, 128) Reset NONE Reset
-9 97..98 Rgb(90, 90, 90) Reset NONE Reset
-9 127..128 Rgb(90, 90, 90) Reset NONE Reset
-9 129..134 Rgb(90, 90, 90) Reset NONE Reset
-9 134..138 Rgb(128, 128, 128) Reset NONE Reset
+9 62..63 Rgb(90, 90, 90) Reset NONE Reset
+9 106..107 Rgb(90, 90, 90) Reset NONE Reset
 9 168..169 Rgb(90, 90, 90) Reset NONE Reset
 10 1..2 Rgb(90, 90, 90) Reset NONE Reset
-10 40..41 Rgb(90, 90, 90) Reset NONE Reset
-10 42..43 Rgb(90, 90, 90) Reset NONE Reset
-10 72..73 Rgb(90, 90, 90) Reset NONE Reset
-10 79..83 Rgb(128, 128, 128) Reset NONE Reset
-10 97..98 Rgb(90, 90, 90) Reset NONE Reset
-10 127..128 Rgb(90, 90, 90) Reset NONE Reset
-10 129..131 Rgb(90, 90, 90) Reset NONE Reset
-10 131..132 Rgb(128, 128, 128) Reset NONE Reset
-10 134..147 Rgb(179, 179, 179) Reset NONE Reset
-10 160..168 Rgb(128, 128, 128) Reset NONE Reset
+10 62..63 Rgb(90, 90, 90) Reset NONE Reset
+10 66..67 Rgb(128, 128, 128) Reset NONE Reset
+10 69..73 Rgb(179, 179, 179) Reset NONE Reset
+10 73..77 Rgb(128, 128, 128) Reset NONE Reset
+10 106..107 Rgb(90, 90, 90) Reset NONE Reset
 10 168..169 Rgb(90, 90, 90) Reset NONE Reset
 11 1..2 Rgb(90, 90, 90) Reset NONE Reset
-11 40..41 Rgb(90, 90, 90) Reset NONE Reset
-11 42..43 Rgb(90, 90, 90) Reset NONE Reset
-11 72..73 Rgb(90, 90, 90) Reset NONE Reset
-11 74..75 Rgb(128, 128, 128) Reset NONE Reset
-11 77..80 Rgb(179, 179, 179) Reset NONE Reset
-11 80..88 Rgb(128, 128, 128) Reset NONE Reset
-11 92..96 Rgb(128, 128, 128) Reset NONE Reset
-11 97..98 Rgb(90, 90, 90) Reset NONE Reset
-11 127..128 Rgb(90, 90, 90) Reset NONE Reset
-11 129..134 Rgb(90, 90, 90) Reset NONE Reset
-11 134..153 Rgb(1, 244, 203) Reset NONE Reset
+11 62..63 Rgb(90, 90, 90) Reset NONE Reset
+11 69..73 Rgb(128, 128, 128) Reset NONE Reset
+11 106..107 Rgb(90, 90, 90) Reset NONE Reset
 11 168..169 Rgb(90, 90, 90) Reset NONE Reset
 12 1..2 Rgb(90, 90, 90) Reset NONE Reset
-12 40..41 Rgb(90, 90, 90) Reset NONE Reset
-12 42..43 Rgb(90, 90, 90) Reset NONE Reset
-12 72..73 Rgb(90, 90, 90) Reset NONE Reset
-12 77..88 Rgb(128, 128, 128) Reset NONE Reset
-12 97..98 Rgb(90, 90, 90) Reset NONE Reset
-12 127..128 Rgb(90, 90, 90) Reset NONE Reset
-12 129..131 Rgb(90, 90, 90) Reset NONE Reset
-12 131..132 Rgb(128, 128, 128) Reset NONE Reset
-12 134..136 Rgb(179, 179, 179) Reset NONE Reset
-12 164..168 Rgb(128, 128, 128) Reset NONE Reset
+12 62..63 Rgb(90, 90, 90) Reset NONE Reset
+12 106..107 Rgb(90, 90, 90) Reset NONE Reset
 12 168..169 Rgb(90, 90, 90) Reset NONE Reset
 13 1..2 Rgb(90, 90, 90) Reset NONE Reset
-13 40..41 Rgb(90, 90, 90) Reset NONE Reset
-13 42..43 Rgb(90, 90, 90) Reset NONE Reset
-13 72..85 Rgb(90, 90, 90) Reset NONE Reset
-13 85..86 Rgb(128, 128, 128) Reset NONE Reset
-13 86..98 Rgb(90, 90, 90) Reset NONE Reset
-13 127..128 Rgb(90, 90, 90) Reset NONE Reset
-13 129..134 Rgb(90, 90, 90) Reset NONE Reset
-13 134..138 Rgb(128, 128, 128) Reset NONE Reset
+13 62..63 Rgb(90, 90, 90) Reset NONE Reset
+13 64..65 Rgb(128, 128, 128) Reset NONE Reset
+13 67..71 Rgb(179, 179, 179) Reset NONE Reset
+13 71..79 Rgb(128, 128, 128) Reset NONE Reset
+13 106..107 Rgb(90, 90, 90) Reset NONE Reset
 13 168..169 Rgb(90, 90, 90) Reset NONE Reset
 14 1..2 Rgb(90, 90, 90) Reset NONE Reset
-14 40..41 Rgb(90, 90, 90) Reset NONE Reset
-14 42..43 Rgb(90, 90, 90) Reset NONE Reset
-14 85..86 Rgb(128, 128, 128) Reset NONE Reset
-14 127..128 Rgb(90, 90, 90) Reset NONE Reset
-14 129..130 Rgb(90, 90, 90) Reset NONE Reset
-14 131..132 Rgb(128, 128, 128) Reset NONE Reset
-14 134..142 Rgb(128, 128, 128) Reset NONE Reset
-14 166..167 Rgb(128, 128, 128) Reset NONE Reset
+14 62..63 Rgb(90, 90, 90) Reset NONE Reset
+14 67..71 Rgb(128, 128, 128) Reset NONE Reset
+14 106..107 Rgb(90, 90, 90) Reset NONE Reset
 14 168..169 Rgb(90, 90, 90) Reset NONE Reset
 15 1..2 Rgb(90, 90, 90) Reset NONE Reset
-15 40..41 Rgb(90, 90, 90) Reset NONE Reset
-15 42..43 Rgb(90, 90, 90) Reset NONE Reset
-15 56..115 Rgb(128, 128, 128) Reset NONE Reset
-15 127..128 Rgb(90, 90, 90) Reset NONE Reset
-15 129..130 Rgb(90, 90, 90) Reset NONE Reset
+15 62..63 Rgb(90, 90, 90) Reset NONE Reset
+15 67..71 Rgb(128, 128, 128) Reset NONE Reset
+15 106..107 Rgb(90, 90, 90) Reset NONE Reset
 15 168..169 Rgb(90, 90, 90) Reset NONE Reset
 16 1..2 Rgb(90, 90, 90) Reset NONE Reset
-16 40..41 Rgb(90, 90, 90) Reset NONE Reset
-16 42..43 Rgb(90, 90, 90) Reset NONE Reset
-16 56..57 Rgb(128, 128, 128) Reset NONE Reset
-16 85..86 Rgb(128, 128, 128) Reset NONE Reset
-16 114..115 Rgb(128, 128, 128) Reset NONE Reset
-16 127..128 Rgb(90, 90, 90) Reset NONE Reset
-16 129..130 Rgb(90, 90, 90) Reset NONE Reset
+16 62..84 Rgb(90, 90, 90) Reset NONE Reset
+16 84..85 Rgb(128, 128, 128) Reset NONE Reset
+16 85..107 Rgb(90, 90, 90) Reset NONE Reset
 16 168..169 Rgb(90, 90, 90) Reset NONE Reset
 17 1..2 Rgb(90, 90, 90) Reset NONE Reset
-17 40..41 Rgb(90, 90, 90) Reset NONE Reset
-17 42..46 Rgb(90, 90, 90) Reset NONE Reset
-17 46..47 Rgb(128, 128, 128) Reset NONE Reset
-17 47..48 Rgb(90, 90, 90) Reset NONE Reset
-17 48..55 Rgb(179, 179, 179) Reset NONE Reset
-17 55..63 Rgb(128, 128, 128) Reset NONE Reset
-17 63..69 Rgb(90, 90, 90) Reset NONE Reset
-17 72..75 Rgb(90, 90, 90) Reset NONE Reset
-17 75..76 Rgb(128, 128, 128) Reset NONE Reset
-17 76..77 Rgb(90, 90, 90) Reset NONE Reset
-17 77..84 Rgb(179, 179, 179) Reset NONE Reset
-17 84..92 Rgb(128, 128, 128) Reset NONE Reset
-17 92..98 Rgb(90, 90, 90) Reset NONE Reset
-17 101..104 Rgb(90, 90, 90) Reset NONE Reset
-17 104..105 Rgb(128, 128, 128) Reset NONE Reset
-17 105..106 Rgb(90, 90, 90) Reset NONE Reset
-17 106..113 Rgb(179, 179, 179) Reset NONE Reset
-17 113..121 Rgb(128, 128, 128) Reset NONE Reset
-17 121..128 Rgb(90, 90, 90) Reset NONE Reset
-17 129..130 Rgb(90, 90, 90) Reset NONE Reset
+17 84..85 Rgb(128, 128, 128) Reset NONE Reset
 17 168..169 Rgb(90, 90, 90) Reset NONE Reset
 18 1..2 Rgb(90, 90, 90) Reset NONE Reset
-18 40..41 Rgb(90, 90, 90) Reset NONE Reset
-18 42..44 Rgb(90, 90, 90) Reset NONE Reset
-18 45..46 Rgb(128, 128, 128) Reset NONE Reset
-18 48..51 Rgb(179, 179, 179) Reset NONE Reset
-18 51..59 Rgb(128, 128, 128) Reset NONE Reset
-18 60..67 Rgb(1, 244, 203) Reset NONE Reset
-18 68..69 Rgb(90, 90, 90) Reset NONE Reset
-18 72..73 Rgb(90, 90, 90) Reset NONE Reset
-18 74..75 Rgb(128, 128, 128) Reset NONE Reset
-18 77..80 Rgb(179, 179, 179) Reset NONE Reset
-18 80..91 Rgb(128, 128, 128) Reset NONE Reset
-18 92..96 Rgb(128, 128, 128) Reset NONE Reset
-18 97..98 Rgb(90, 90, 90) Reset NONE Reset
-18 101..102 Rgb(90, 90, 90) Reset NONE Reset
-18 103..104 Rgb(1, 244, 203) Reset NONE Reset
-18 106..109 Rgb(179, 179, 179) Reset NONE Reset
-18 109..120 Rgb(128, 128, 128) Reset NONE Reset
-18 121..125 Rgb(1, 244, 203) Reset NONE Reset
-18 126..128 Rgb(90, 90, 90) Reset NONE Reset
-18 129..130 Rgb(90, 90, 90) Reset NONE Reset
+18 36..133 Rgb(128, 128, 128) Reset NONE Reset
 18 168..169 Rgb(90, 90, 90) Reset NONE Reset
 19 1..2 Rgb(90, 90, 90) Reset NONE Reset
-19 40..41 Rgb(90, 90, 90) Reset NONE Reset
-19 42..44 Rgb(90, 90, 90) Reset NONE Reset
-19 48..67 Rgb(128, 128, 128) Reset NONE Reset
-19 68..69 Rgb(90, 90, 90) Reset NONE Reset
-19 72..73 Rgb(90, 90, 90) Reset NONE Reset
-19 77..96 Rgb(128, 128, 128) Reset NONE Reset
-19 97..98 Rgb(90, 90, 90) Reset NONE Reset
-19 101..102 Rgb(90, 90, 90) Reset NONE Reset
-19 106..125 Rgb(1, 244, 203) Reset NONE Reset
-19 126..128 Rgb(90, 90, 90) Reset NONE Reset
-19 129..130 Rgb(90, 90, 90) Reset NONE Reset
+19 36..37 Rgb(128, 128, 128) Reset NONE Reset
+19 84..85 Rgb(128, 128, 128) Reset NONE Reset
+19 132..133 Rgb(128, 128, 128) Reset NONE Reset
 19 168..169 Rgb(90, 90, 90) Reset NONE Reset
 20 1..2 Rgb(90, 90, 90) Reset NONE Reset
-20 40..41 Rgb(90, 90, 90) Reset NONE Reset
-20 42..44 Rgb(90, 90, 90) Reset NONE Reset
-20 47..48 Rgb(128, 128, 128) Reset NONE Reset
-20 50..53 Rgb(179, 179, 179) Reset NONE Reset
-20 53..61 Rgb(128, 128, 128) Reset NONE Reset
-20 63..67 Rgb(128, 128, 128) Reset NONE Reset
-20 68..69 Rgb(90, 90, 90) Reset NONE Reset
-20 72..85 Rgb(90, 90, 90) Reset NONE Reset
-20 85..86 Rgb(128, 128, 128) Reset NONE Reset
-20 86..98 Rgb(90, 90, 90) Reset NONE Reset
-20 101..128 Rgb(90, 90, 90) Reset NONE Reset
-20 129..130 Rgb(90, 90, 90) Reset NONE Reset
+20 14..17 Rgb(90, 90, 90) Reset NONE Reset
+20 17..18 Rgb(128, 128, 128) Reset NONE Reset
+20 18..20 Rgb(90, 90, 90) Reset NONE Reset
+20 20..27 Rgb(179, 179, 179) Reset NONE Reset
+20 27..35 Rgb(128, 128, 128) Reset NONE Reset
+20 35..59 Rgb(90, 90, 90) Reset NONE Reset
+20 62..65 Rgb(90, 90, 90) Reset NONE Reset
+20 65..66 Rgb(128, 128, 128) Reset NONE Reset
+20 66..68 Rgb(90, 90, 90) Reset NONE Reset
+20 68..75 Rgb(179, 179, 179) Reset NONE Reset
+20 75..83 Rgb(128, 128, 128) Reset NONE Reset
+20 83..107 Rgb(90, 90, 90) Reset NONE Reset
+20 110..113 Rgb(90, 90, 90) Reset NONE Reset
+20 113..114 Rgb(128, 128, 128) Reset NONE Reset
+20 114..116 Rgb(90, 90, 90) Reset NONE Reset
+20 116..123 Rgb(179, 179, 179) Reset NONE Reset
+20 123..131 Rgb(128, 128, 128) Reset NONE Reset
+20 131..155 Rgb(90, 90, 90) Reset NONE Reset
 20 168..169 Rgb(90, 90, 90) Reset NONE Reset
 21 1..2 Rgb(90, 90, 90) Reset NONE Reset
-21 40..41 Rgb(90, 90, 90) Reset NONE Reset
-21 42..44 Rgb(90, 90, 90) Reset NONE Reset
-21 50..54 Rgb(128, 128, 128) Reset NONE Reset
-21 68..69 Rgb(90, 90, 90) Reset NONE Reset
-21 85..86 Rgb(128, 128, 128) Reset NONE Reset
-21 127..128 Rgb(90, 90, 90) Reset NONE Reset
-21 129..130 Rgb(90, 90, 90) Reset NONE Reset
+21 14..15 Rgb(90, 90, 90) Reset NONE Reset
+21 16..17 Rgb(128, 128, 128) Reset NONE Reset
+21 19..23 Rgb(179, 179, 179) Reset NONE Reset
+21 23..36 Rgb(128, 128, 128) Reset NONE Reset
+21 58..59 Rgb(90, 90, 90) Reset NONE Reset
+21 62..63 Rgb(90, 90, 90) Reset NONE Reset
+21 64..65 Rgb(128, 128, 128) Reset NONE Reset
+21 67..71 Rgb(179, 179, 179) Reset NONE Reset
+21 71..84 Rgb(128, 128, 128) Reset NONE Reset
+21 106..107 Rgb(90, 90, 90) Reset NONE Reset
+21 110..111 Rgb(90, 90, 90) Reset NONE Reset
+21 112..113 Rgb(1, 244, 203) Reset NONE Reset
+21 115..119 Rgb(179, 179, 179) Reset NONE Reset
+21 119..132 Rgb(128, 128, 128) Reset NONE Reset
+21 154..155 Rgb(90, 90, 90) Reset NONE Reset
 21 168..169 Rgb(90, 90, 90) Reset NONE Reset
 22 1..2 Rgb(90, 90, 90) Reset NONE Reset
-22 40..41 Rgb(90, 90, 90) Reset NONE Reset
-22 42..56 Rgb(90, 90, 90) Reset NONE Reset
-22 56..57 Rgb(128, 128, 128) Reset NONE Reset
-22 57..69 Rgb(90, 90, 90) Reset NONE Reset
-22 85..86 Rgb(128, 128, 128) Reset NONE Reset
-22 127..128 Rgb(90, 90, 90) Reset NONE Reset
-22 129..130 Rgb(90, 90, 90) Reset NONE Reset
+22 14..15 Rgb(90, 90, 90) Reset NONE Reset
+22 19..26 Rgb(1, 244, 203) Reset NONE Reset
+22 58..59 Rgb(90, 90, 90) Reset NONE Reset
+22 62..63 Rgb(90, 90, 90) Reset NONE Reset
+22 67..71 Rgb(128, 128, 128) Reset NONE Reset
+22 106..107 Rgb(90, 90, 90) Reset NONE Reset
+22 110..111 Rgb(90, 90, 90) Reset NONE Reset
+22 115..119 Rgb(1, 244, 203) Reset NONE Reset
+22 154..155 Rgb(90, 90, 90) Reset NONE Reset
 22 168..169 Rgb(90, 90, 90) Reset NONE Reset
 23 1..2 Rgb(90, 90, 90) Reset NONE Reset
-23 40..41 Rgb(90, 90, 90) Reset NONE Reset
-23 42..43 Rgb(90, 90, 90) Reset NONE Reset
-23 56..57 Rgb(128, 128, 128) Reset NONE Reset
-23 85..86 Rgb(128, 128, 128) Reset NONE Reset
-23 127..128 Rgb(90, 90, 90) Reset NONE Reset
-23 129..130 Rgb(90, 90, 90) Reset NONE Reset
+23 14..15 Rgb(90, 90, 90) Reset NONE Reset
+23 19..57 Rgb(128, 128, 128) Reset NONE Reset
+23 58..59 Rgb(90, 90, 90) Reset NONE Reset
+23 62..63 Rgb(90, 90, 90) Reset NONE Reset
+23 67..91 Rgb(128, 128, 128) Reset NONE Reset
+23 106..107 Rgb(90, 90, 90) Reset NONE Reset
+23 110..111 Rgb(90, 90, 90) Reset NONE Reset
+23 115..141 Rgb(1, 244, 203) Reset NONE Reset
+23 154..155 Rgb(90, 90, 90) Reset NONE Reset
 23 168..169 Rgb(90, 90, 90) Reset NONE Reset
 24 1..2 Rgb(90, 90, 90) Reset NONE Reset
-24 40..41 Rgb(90, 90, 90) Reset NONE Reset
-24 42..43 Rgb(90, 90, 90) Reset NONE Reset
-24 56..71 Rgb(128, 128, 128) Reset NONE Reset
-24 85..100 Rgb(128, 128, 128) Reset NONE Reset
-24 127..128 Rgb(90, 90, 90) Reset NONE Reset
-24 129..130 Rgb(90, 90, 90) Reset NONE Reset
+24 14..15 Rgb(90, 90, 90) Reset NONE Reset
+24 58..59 Rgb(90, 90, 90) Reset NONE Reset
+24 62..84 Rgb(90, 90, 90) Reset NONE Reset
+24 84..85 Rgb(128, 128, 128) Reset NONE Reset
+24 85..107 Rgb(90, 90, 90) Reset NONE Reset
+24 110..155 Rgb(90, 90, 90) Reset NONE Reset
 24 168..169 Rgb(90, 90, 90) Reset NONE Reset
 25 1..2 Rgb(90, 90, 90) Reset NONE Reset
-25 40..41 Rgb(90, 90, 90) Reset NONE Reset
-25 42..43 Rgb(90, 90, 90) Reset NONE Reset
-25 70..71 Rgb(128, 128, 128) Reset NONE Reset
-25 99..100 Rgb(128, 128, 128) Reset NONE Reset
-25 127..128 Rgb(90, 90, 90) Reset NONE Reset
-25 129..130 Rgb(90, 90, 90) Reset NONE Reset
+25 14..15 Rgb(90, 90, 90) Reset NONE Reset
+25 18..19 Rgb(128, 128, 128) Reset NONE Reset
+25 21..25 Rgb(179, 179, 179) Reset NONE Reset
+25 25..33 Rgb(128, 128, 128) Reset NONE Reset
+25 58..59 Rgb(90, 90, 90) Reset NONE Reset
+25 84..85 Rgb(128, 128, 128) Reset NONE Reset
 25 168..169 Rgb(90, 90, 90) Reset NONE Reset
 26 1..2 Rgb(90, 90, 90) Reset NONE Reset
-26 40..41 Rgb(90, 90, 90) Reset NONE Reset
-26 42..43 Rgb(90, 90, 90) Reset NONE Reset
-26 57..60 Rgb(90, 90, 90) Reset NONE Reset
-26 60..61 Rgb(128, 128, 128) Reset NONE Reset
-26 61..62 Rgb(90, 90, 90) Reset NONE Reset
-26 62..69 Rgb(179, 179, 179) Reset NONE Reset
-26 69..83 Rgb(90, 90, 90) Reset NONE Reset
-26 86..89 Rgb(90, 90, 90) Reset NONE Reset
-26 89..90 Rgb(128, 128, 128) Reset NONE Reset
-26 90..91 Rgb(90, 90, 90) Reset NONE Reset
-26 91..98 Rgb(179, 179, 179) Reset NONE Reset
-26 98..112 Rgb(90, 90, 90) Reset NONE Reset
-26 127..128 Rgb(90, 90, 90) Reset NONE Reset
-26 129..130 Rgb(90, 90, 90) Reset NONE Reset
+26 14..15 Rgb(90, 90, 90) Reset NONE Reset
+26 21..25 Rgb(128, 128, 128) Reset NONE Reset
+26 58..59 Rgb(90, 90, 90) Reset NONE Reset
+26 84..85 Rgb(128, 128, 128) Reset NONE Reset
 26 168..169 Rgb(90, 90, 90) Reset NONE Reset
 27 1..2 Rgb(90, 90, 90) Reset NONE Reset
-27 40..41 Rgb(90, 90, 90) Reset NONE Reset
-27 42..43 Rgb(90, 90, 90) Reset NONE Reset
-27 57..58 Rgb(90, 90, 90) Reset NONE Reset
-27 59..60 Rgb(128, 128, 128) Reset NONE Reset
-27 62..65 Rgb(179, 179, 179) Reset NONE Reset
-27 65..72 Rgb(128, 128, 128) Reset NONE Reset
-27 74..81 Rgb(1, 244, 203) Reset NONE Reset
-27 82..83 Rgb(90, 90, 90) Reset NONE Reset
-27 86..87 Rgb(90, 90, 90) Reset NONE Reset
-27 88..89 Rgb(128, 128, 128) Reset NONE Reset
-27 91..94 Rgb(179, 179, 179) Reset NONE Reset
-27 94..101 Rgb(128, 128, 128) Reset NONE Reset
-27 104..110 Rgb(128, 128, 128) Reset NONE Reset
-27 111..112 Rgb(90, 90, 90) Reset NONE Reset
-27 127..128 Rgb(90, 90, 90) Reset NONE Reset
-27 129..130 Rgb(90, 90, 90) Reset NONE Reset
+27 14..36 Rgb(90, 90, 90) Reset NONE Reset
+27 36..37 Rgb(128, 128, 128) Reset NONE Reset
+27 37..59 Rgb(90, 90, 90) Reset NONE Reset
+27 84..85 Rgb(128, 128, 128) Reset NONE Reset
 27 168..169 Rgb(90, 90, 90) Reset NONE Reset
 28 1..2 Rgb(90, 90, 90) Reset NONE Reset
-28 40..41 Rgb(90, 90, 90) Reset NONE Reset
-28 42..43 Rgb(90, 90, 90) Reset NONE Reset
-28 57..58 Rgb(90, 90, 90) Reset NONE Reset
-28 62..64 Rgb(128, 128, 128) Reset NONE Reset
-28 82..83 Rgb(90, 90, 90) Reset NONE Reset
-28 86..87 Rgb(90, 90, 90) Reset NONE Reset
-28 91..93 Rgb(128, 128, 128) Reset NONE Reset
-28 111..112 Rgb(90, 90, 90) Reset NONE Reset
-28 127..128 Rgb(90, 90, 90) Reset NONE Reset
-28 129..130 Rgb(90, 90, 90) Reset NONE Reset
+28 36..37 Rgb(128, 128, 128) Reset NONE Reset
+28 84..85 Rgb(128, 128, 128) Reset NONE Reset
 28 168..169 Rgb(90, 90, 90) Reset NONE Reset
 29 1..2 Rgb(90, 90, 90) Reset NONE Reset
-29 40..41 Rgb(90, 90, 90) Reset NONE Reset
-29 42..43 Rgb(90, 90, 90) Reset NONE Reset
-29 57..70 Rgb(90, 90, 90) Reset NONE Reset
-29 70..71 Rgb(128, 128, 128) Reset NONE Reset
-29 71..83 Rgb(90, 90, 90) Reset NONE Reset
-29 86..99 Rgb(90, 90, 90) Reset NONE Reset
-29 99..100 Rgb(128, 128, 128) Reset NONE Reset
-29 100..112 Rgb(90, 90, 90) Reset NONE Reset
-29 127..128 Rgb(90, 90, 90) Reset NONE Reset
-29 129..130 Rgb(90, 90, 90) Reset NONE Reset
+29 36..61 Rgb(128, 128, 128) Reset NONE Reset
+29 84..109 Rgb(128, 128, 128) Reset NONE Reset
 29 168..169 Rgb(90, 90, 90) Reset NONE Reset
 30 1..2 Rgb(90, 90, 90) Reset NONE Reset
-30 40..41 Rgb(90, 90, 90) Reset NONE Reset
-30 42..43 Rgb(90, 90, 90) Reset NONE Reset
-30 70..71 Rgb(128, 128, 128) Reset NONE Reset
-30 99..100 Rgb(128, 128, 128) Reset NONE Reset
-30 127..128 Rgb(90, 90, 90) Reset NONE Reset
-30 129..130 Rgb(90, 90, 90) Reset NONE Reset
+30 60..61 Rgb(128, 128, 128) Reset NONE Reset
+30 108..109 Rgb(128, 128, 128) Reset NONE Reset
 30 168..169 Rgb(90, 90, 90) Reset NONE Reset
 31 1..2 Rgb(90, 90, 90) Reset NONE Reset
-31 40..41 Rgb(90, 90, 90) Reset NONE Reset
-31 42..43 Rgb(90, 90, 90) Reset NONE Reset
-31 70..100 Rgb(128, 128, 128) Reset NONE Reset
-31 127..128 Rgb(90, 90, 90) Reset NONE Reset
-31 129..130 Rgb(90, 90, 90) Reset NONE Reset
+31 38..41 Rgb(90, 90, 90) Reset NONE Reset
+31 41..42 Rgb(128, 128, 128) Reset NONE Reset
+31 42..44 Rgb(90, 90, 90) Reset NONE Reset
+31 44..51 Rgb(179, 179, 179) Reset NONE Reset
+31 51..83 Rgb(90, 90, 90) Reset NONE Reset
+31 86..89 Rgb(90, 90, 90) Reset NONE Reset
+31 89..90 Rgb(128, 128, 128) Reset NONE Reset
+31 90..92 Rgb(90, 90, 90) Reset NONE Reset
+31 92..99 Rgb(179, 179, 179) Reset NONE Reset
+31 99..131 Rgb(90, 90, 90) Reset NONE Reset
 31 168..169 Rgb(90, 90, 90) Reset NONE Reset
 32 1..2 Rgb(90, 90, 90) Reset NONE Reset
-32 40..41 Rgb(90, 90, 90) Reset NONE Reset
-32 42..43 Rgb(90, 90, 90) Reset NONE Reset
-32 85..86 Rgb(128, 128, 128) Reset NONE Reset
-32 127..128 Rgb(90, 90, 90) Reset NONE Reset
-32 129..130 Rgb(90, 90, 90) Reset NONE Reset
+32 38..39 Rgb(90, 90, 90) Reset NONE Reset
+32 40..41 Rgb(128, 128, 128) Reset NONE Reset
+32 43..47 Rgb(179, 179, 179) Reset NONE Reset
+32 47..54 Rgb(128, 128, 128) Reset NONE Reset
+32 82..83 Rgb(90, 90, 90) Reset NONE Reset
+32 86..87 Rgb(90, 90, 90) Reset NONE Reset
+32 88..89 Rgb(128, 128, 128) Reset NONE Reset
+32 91..95 Rgb(179, 179, 179) Reset NONE Reset
+32 95..102 Rgb(128, 128, 128) Reset NONE Reset
+32 130..131 Rgb(90, 90, 90) Reset NONE Reset
 32 168..169 Rgb(90, 90, 90) Reset NONE Reset
 33 1..2 Rgb(90, 90, 90) Reset NONE Reset
-33 40..41 Rgb(90, 90, 90) Reset NONE Reset
-33 42..43 Rgb(90, 90, 90) Reset NONE Reset
-33 72..75 Rgb(90, 90, 90) Reset NONE Reset
-33 75..76 Rgb(128, 128, 128) Reset NONE Reset
-33 77..78 Rgb(90, 90, 90) Reset NONE Reset
-33 78..89 Rgb(179, 179, 179) Reset NONE Reset
-33 89..95 Rgb(128, 128, 128) Reset NONE Reset
-33 95..98 Rgb(90, 90, 90) Reset NONE Reset
-33 127..128 Rgb(90, 90, 90) Reset NONE Reset
-33 129..130 Rgb(90, 90, 90) Reset NONE Reset
+33 38..39 Rgb(90, 90, 90) Reset NONE Reset
+33 43..50 Rgb(1, 244, 203) Reset NONE Reset
+33 82..83 Rgb(90, 90, 90) Reset NONE Reset
+33 86..87 Rgb(90, 90, 90) Reset NONE Reset
+33 91..97 Rgb(128, 128, 128) Reset NONE Reset
+33 130..131 Rgb(90, 90, 90) Reset NONE Reset
 33 168..169 Rgb(90, 90, 90) Reset NONE Reset
 34 1..2 Rgb(90, 90, 90) Reset NONE Reset
-34 40..41 Rgb(90, 90, 90) Reset NONE Reset
-34 42..43 Rgb(90, 90, 90) Reset NONE Reset
-34 72..73 Rgb(90, 90, 90) Reset NONE Reset
-34 74..75 Rgb(128, 128, 128) Reset NONE Reset
-34 77..83 Rgb(128, 128, 128) Reset NONE Reset
-34 89..96 Rgb(1, 244, 203) Reset NONE Reset
-34 97..98 Rgb(90, 90, 90) Reset NONE Reset
-34 127..128 Rgb(90, 90, 90) Reset NONE Reset
-34 129..130 Rgb(90, 90, 90) Reset NONE Reset
+34 38..39 Rgb(90, 90, 90) Reset NONE Reset
+34 43..45 Rgb(128, 128, 128) Reset NONE Reset
+34 82..83 Rgb(90, 90, 90) Reset NONE Reset
+34 86..87 Rgb(90, 90, 90) Reset NONE Reset
+34 91..93 Rgb(128, 128, 128) Reset NONE Reset
+34 130..131 Rgb(90, 90, 90) Reset NONE Reset
 34 168..169 Rgb(90, 90, 90) Reset NONE Reset
 35 1..2 Rgb(90, 90, 90) Reset NONE Reset
-35 40..41 Rgb(90, 90, 90) Reset NONE Reset
-35 42..43 Rgb(90, 90, 90) Reset NONE Reset
-35 72..73 Rgb(90, 90, 90) Reset NONE Reset
-35 77..95 Rgb(128, 128, 128) Reset NONE Reset
-35 97..98 Rgb(90, 90, 90) Reset NONE Reset
-35 127..128 Rgb(90, 90, 90) Reset NONE Reset
-35 129..130 Rgb(90, 90, 90) Reset NONE Reset
+35 38..60 Rgb(90, 90, 90) Reset NONE Reset
+35 60..61 Rgb(128, 128, 128) Reset NONE Reset
+35 61..83 Rgb(90, 90, 90) Reset NONE Reset
+35 86..108 Rgb(90, 90, 90) Reset NONE Reset
+35 108..109 Rgb(128, 128, 128) Reset NONE Reset
+35 109..131 Rgb(90, 90, 90) Reset NONE Reset
 35 168..169 Rgb(90, 90, 90) Reset NONE Reset
 36 1..2 Rgb(90, 90, 90) Reset NONE Reset
-36 40..41 Rgb(90, 90, 90) Reset NONE Reset
-36 42..43 Rgb(90, 90, 90) Reset NONE Reset
-36 72..73 Rgb(90, 90, 90) Reset NONE Reset
-36 74..75 Rgb(128, 128, 128) Reset NONE Reset
-36 77..80 Rgb(179, 179, 179) Reset NONE Reset
-36 80..87 Rgb(128, 128, 128) Reset NONE Reset
-36 89..96 Rgb(1, 244, 203) Reset NONE Reset
-36 97..98 Rgb(90, 90, 90) Reset NONE Reset
-36 127..128 Rgb(90, 90, 90) Reset NONE Reset
-36 129..130 Rgb(90, 90, 90) Reset NONE Reset
+36 60..61 Rgb(128, 128, 128) Reset NONE Reset
+36 108..109 Rgb(128, 128, 128) Reset NONE Reset
 36 168..169 Rgb(90, 90, 90) Reset NONE Reset
 37 1..2 Rgb(90, 90, 90) Reset NONE Reset
-37 40..41 Rgb(90, 90, 90) Reset NONE Reset
-37 42..43 Rgb(90, 90, 90) Reset NONE Reset
-37 72..73 Rgb(90, 90, 90) Reset NONE Reset
-37 77..79 Rgb(128, 128, 128) Reset NONE Reset
-37 97..98 Rgb(90, 90, 90) Reset NONE Reset
-37 127..128 Rgb(90, 90, 90) Reset NONE Reset
-37 129..130 Rgb(90, 90, 90) Reset NONE Reset
+37 60..109 Rgb(128, 128, 128) Reset NONE Reset
 37 168..169 Rgb(90, 90, 90) Reset NONE Reset
 38 1..2 Rgb(90, 90, 90) Reset NONE Reset
-38 40..41 Rgb(90, 90, 90) Reset NONE Reset
-38 42..43 Rgb(90, 90, 90) Reset NONE Reset
-38 72..85 Rgb(90, 90, 90) Reset NONE Reset
-38 85..86 Rgb(128, 128, 128) Reset NONE Reset
-38 86..98 Rgb(90, 90, 90) Reset NONE Reset
-38 127..128 Rgb(90, 90, 90) Reset NONE Reset
-38 129..130 Rgb(90, 90, 90) Reset NONE Reset
+38 84..85 Rgb(128, 128, 128) Reset NONE Reset
 38 168..169 Rgb(90, 90, 90) Reset NONE Reset
 39 1..2 Rgb(90, 90, 90) Reset NONE Reset
-39 40..41 Rgb(90, 90, 90) Reset NONE Reset
-39 42..43 Rgb(90, 90, 90) Reset NONE Reset
-39 85..86 Rgb(128, 128, 128) Reset NONE Reset
-39 127..128 Rgb(90, 90, 90) Reset NONE Reset
-39 129..130 Rgb(90, 90, 90) Reset NONE Reset
+39 62..65 Rgb(90, 90, 90) Reset NONE Reset
+39 65..66 Rgb(128, 128, 128) Reset NONE Reset
+39 67..68 Rgb(90, 90, 90) Reset NONE Reset
+39 68..79 Rgb(179, 179, 179) Reset NONE Reset
+39 79..95 Rgb(128, 128, 128) Reset NONE Reset
+39 95..107 Rgb(90, 90, 90) Reset NONE Reset
 39 168..169 Rgb(90, 90, 90) Reset NONE Reset
 40 1..2 Rgb(90, 90, 90) Reset NONE Reset
-40 40..41 Rgb(90, 90, 90) Reset NONE Reset
-40 42..43 Rgb(90, 90, 90) Reset NONE Reset
-40 85..86 Rgb(128, 128, 128) Reset NONE Reset
-40 127..128 Rgb(90, 90, 90) Reset NONE Reset
-40 129..130 Rgb(90, 90, 90) Reset NONE Reset
+40 62..63 Rgb(90, 90, 90) Reset NONE Reset
+40 64..65 Rgb(128, 128, 128) Reset NONE Reset
+40 67..73 Rgb(128, 128, 128) Reset NONE Reset
+40 106..107 Rgb(90, 90, 90) Reset NONE Reset
 40 168..169 Rgb(90, 90, 90) Reset NONE Reset
 41 1..2 Rgb(90, 90, 90) Reset NONE Reset
-41 40..41 Rgb(90, 90, 90) Reset NONE Reset
-41 42..43 Rgb(90, 90, 90) Reset NONE Reset
-41 85..86 Rgb(128, 128, 128) Reset NONE Reset
-41 127..128 Rgb(90, 90, 90) Reset NONE Reset
-41 129..130 Rgb(90, 90, 90) Reset NONE Reset
+41 62..63 Rgb(90, 90, 90) Reset NONE Reset
+41 67..74 Rgb(1, 244, 203) Reset NONE Reset
+41 106..107 Rgb(90, 90, 90) Reset NONE Reset
 41 168..169 Rgb(90, 90, 90) Reset NONE Reset
 42 1..2 Rgb(90, 90, 90) Reset NONE Reset
-42 40..41 Rgb(90, 90, 90) Reset NONE Reset
-42 42..43 Rgb(90, 90, 90) Reset NONE Reset
-42 72..75 Rgb(90, 90, 90) Reset NONE Reset
-42 75..76 Rgb(128, 128, 128) Reset NONE Reset
-42 76..77 Rgb(90, 90, 90) Reset NONE Reset
-42 77..81 Rgb(179, 179, 179) Reset NONE Reset
-42 81..98 Rgb(90, 90, 90) Reset NONE Reset
-42 127..128 Rgb(90, 90, 90) Reset NONE Reset
-42 129..130 Rgb(90, 90, 90) Reset NONE Reset
+42 62..63 Rgb(90, 90, 90) Reset NONE Reset
+42 67..85 Rgb(128, 128, 128) Reset NONE Reset
+42 106..107 Rgb(90, 90, 90) Reset NONE Reset
 42 168..169 Rgb(90, 90, 90) Reset NONE Reset
 43 1..2 Rgb(90, 90, 90) Reset NONE Reset
-43 40..41 Rgb(90, 90, 90) Reset NONE Reset
-43 42..43 Rgb(90, 90, 90) Reset NONE Reset
-43 72..73 Rgb(90, 90, 90) Reset NONE Reset
-43 74..75 Rgb(128, 128, 128) Reset NONE Reset
-43 77..80 Rgb(128, 128, 128) Reset NONE Reset
-43 92..96 Rgb(128, 128, 128) Reset NONE Reset
-43 97..98 Rgb(90, 90, 90) Reset NONE Reset
-43 127..128 Rgb(90, 90, 90) Reset NONE Reset
-43 129..130 Rgb(90, 90, 90) Reset NONE Reset
+43 62..63 Rgb(90, 90, 90) Reset NONE Reset
+43 106..107 Rgb(90, 90, 90) Reset NONE Reset
 43 168..169 Rgb(90, 90, 90) Reset NONE Reset
 44 1..2 Rgb(90, 90, 90) Reset NONE Reset
-44 40..41 Rgb(90, 90, 90) Reset NONE Reset
-44 42..43 Rgb(90, 90, 90) Reset NONE Reset
-44 72..73 Rgb(90, 90, 90) Reset NONE Reset
-44 77..89 Rgb(128, 128, 128) Reset NONE Reset
-44 97..98 Rgb(90, 90, 90) Reset NONE Reset
-44 127..128 Rgb(90, 90, 90) Reset NONE Reset
-44 129..130 Rgb(90, 90, 90) Reset NONE Reset
+44 62..63 Rgb(90, 90, 90) Reset NONE Reset
+44 64..65 Rgb(128, 128, 128) Reset NONE Reset
+44 67..71 Rgb(179, 179, 179) Reset NONE Reset
+44 71..78 Rgb(128, 128, 128) Reset NONE Reset
+44 106..107 Rgb(90, 90, 90) Reset NONE Reset
 44 168..169 Rgb(90, 90, 90) Reset NONE Reset
 45 1..2 Rgb(90, 90, 90) Reset NONE Reset
-45 40..41 Rgb(90, 90, 90) Reset NONE Reset
-45 42..43 Rgb(90, 90, 90) Reset NONE Reset
-45 72..73 Rgb(90, 90, 90) Reset NONE Reset
-45 74..75 Rgb(1, 244, 203) Reset NONE Reset
-45 77..80 Rgb(179, 179, 179) Reset NONE Reset
-45 80..82 Rgb(128, 128, 128) Reset NONE Reset
-45 97..98 Rgb(90, 90, 90) Reset NONE Reset
-45 127..128 Rgb(90, 90, 90) Reset NONE Reset
-45 129..130 Rgb(90, 90, 90) Reset NONE Reset
+45 62..63 Rgb(90, 90, 90) Reset NONE Reset
+45 67..74 Rgb(1, 244, 203) Reset NONE Reset
+45 106..107 Rgb(90, 90, 90) Reset NONE Reset
 45 168..169 Rgb(90, 90, 90) Reset NONE Reset
 46 1..2 Rgb(90, 90, 90) Reset NONE Reset
-46 40..41 Rgb(90, 90, 90) Reset NONE Reset
-46 42..43 Rgb(90, 90, 90) Reset NONE Reset
-46 72..73 Rgb(90, 90, 90) Reset NONE Reset
-46 77..95 Rgb(128, 128, 128) Reset NONE Reset
-46 97..98 Rgb(90, 90, 90) Reset NONE Reset
-46 127..128 Rgb(90, 90, 90) Reset NONE Reset
-46 129..130 Rgb(90, 90, 90) Reset NONE Reset
+46 62..63 Rgb(90, 90, 90) Reset NONE Reset
+46 67..69 Rgb(128, 128, 128) Reset NONE Reset
+46 106..107 Rgb(90, 90, 90) Reset NONE Reset
 46 168..169 Rgb(90, 90, 90) Reset NONE Reset
 47 1..2 Rgb(90, 90, 90) Reset NONE Reset
-47 40..41 Rgb(90, 90, 90) Reset NONE Reset
-47 42..43 Rgb(90, 90, 90) Reset NONE Reset
-47 72..98 Rgb(90, 90, 90) Reset NONE Reset
-47 127..128 Rgb(90, 90, 90) Reset NONE Reset
-47 129..130 Rgb(90, 90, 90) Reset NONE Reset
+47 62..84 Rgb(90, 90, 90) Reset NONE Reset
+47 84..85 Rgb(128, 128, 128) Reset NONE Reset
+47 85..107 Rgb(90, 90, 90) Reset NONE Reset
 47 168..169 Rgb(90, 90, 90) Reset NONE Reset
 48 1..2 Rgb(90, 90, 90) Reset NONE Reset
-48 40..41 Rgb(90, 90, 90) Reset NONE Reset
-48 42..43 Rgb(90, 90, 90) Reset NONE Reset
-48 127..128 Rgb(90, 90, 90) Reset NONE Reset
-48 129..130 Rgb(90, 90, 90) Reset NONE Reset
+48 84..85 Rgb(128, 128, 128) Reset NONE Reset
 48 168..169 Rgb(90, 90, 90) Reset NONE Reset
 49 1..2 Rgb(90, 90, 90) Reset NONE Reset
-49 40..41 Rgb(90, 90, 90) Reset NONE Reset
-49 42..43 Rgb(90, 90, 90) Reset NONE Reset
-49 127..128 Rgb(90, 90, 90) Reset NONE Reset
-49 129..130 Rgb(90, 90, 90) Reset NONE Reset
+49 84..85 Rgb(128, 128, 128) Reset NONE Reset
 49 168..169 Rgb(90, 90, 90) Reset NONE Reset
 50 1..2 Rgb(90, 90, 90) Reset NONE Reset
-50 40..41 Rgb(90, 90, 90) Reset NONE Reset
-50 42..43 Rgb(90, 90, 90) Reset NONE Reset
-50 127..128 Rgb(90, 90, 90) Reset NONE Reset
-50 129..130 Rgb(90, 90, 90) Reset NONE Reset
+50 84..85 Rgb(128, 128, 128) Reset NONE Reset
 50 168..169 Rgb(90, 90, 90) Reset NONE Reset
 51 1..2 Rgb(90, 90, 90) Reset NONE Reset
-51 40..41 Rgb(90, 90, 90) Reset NONE Reset
-51 42..43 Rgb(90, 90, 90) Reset NONE Reset
-51 127..128 Rgb(90, 90, 90) Reset NONE Reset
-51 129..130 Rgb(90, 90, 90) Reset NONE Reset
+51 62..65 Rgb(90, 90, 90) Reset NONE Reset
+51 65..66 Rgb(128, 128, 128) Reset NONE Reset
+51 66..68 Rgb(90, 90, 90) Reset NONE Reset
+51 68..72 Rgb(179, 179, 179) Reset NONE Reset
+51 72..107 Rgb(90, 90, 90) Reset NONE Reset
 51 168..169 Rgb(90, 90, 90) Reset NONE Reset
 52 1..2 Rgb(90, 90, 90) Reset NONE Reset
-52 40..41 Rgb(90, 90, 90) Reset NONE Reset
-52 42..43 Rgb(90, 90, 90) Reset NONE Reset
-52 127..128 Rgb(90, 90, 90) Reset NONE Reset
-52 129..130 Rgb(90, 90, 90) Reset NONE Reset
+52 62..63 Rgb(90, 90, 90) Reset NONE Reset
+52 64..65 Rgb(128, 128, 128) Reset NONE Reset
+52 67..70 Rgb(128, 128, 128) Reset NONE Reset
+52 106..107 Rgb(90, 90, 90) Reset NONE Reset
 52 168..169 Rgb(90, 90, 90) Reset NONE Reset
 53 1..2 Rgb(90, 90, 90) Reset NONE Reset
-53 40..41 Rgb(90, 90, 90) Reset NONE Reset
-53 42..43 Rgb(90, 90, 90) Reset NONE Reset
-53 127..128 Rgb(90, 90, 90) Reset NONE Reset
-53 129..130 Rgb(90, 90, 90) Reset NONE Reset
+53 62..63 Rgb(90, 90, 90) Reset NONE Reset
+53 67..71 Rgb(128, 128, 128) Reset NONE Reset
+53 106..107 Rgb(90, 90, 90) Reset NONE Reset
 53 168..169 Rgb(90, 90, 90) Reset NONE Reset
 54 1..2 Rgb(90, 90, 90) Reset NONE Reset
-54 40..41 Rgb(90, 90, 90) Reset NONE Reset
-54 42..43 Rgb(90, 90, 90) Reset NONE Reset
-54 127..128 Rgb(90, 90, 90) Reset NONE Reset
-54 129..130 Rgb(90, 90, 90) Reset NONE Reset
+54 62..63 Rgb(90, 90, 90) Reset NONE Reset
+54 67..79 Rgb(128, 128, 128) Reset NONE Reset
+54 106..107 Rgb(90, 90, 90) Reset NONE Reset
 54 168..169 Rgb(90, 90, 90) Reset NONE Reset
 55 1..2 Rgb(90, 90, 90) Reset NONE Reset
-55 40..41 Rgb(90, 90, 90) Reset NONE Reset
-55 42..43 Rgb(90, 90, 90) Reset NONE Reset
-55 127..128 Rgb(90, 90, 90) Reset NONE Reset
-55 129..130 Rgb(90, 90, 90) Reset NONE Reset
+55 62..63 Rgb(90, 90, 90) Reset NONE Reset
+55 106..107 Rgb(90, 90, 90) Reset NONE Reset
 55 168..169 Rgb(90, 90, 90) Reset NONE Reset
 56 1..2 Rgb(90, 90, 90) Reset NONE Reset
-56 40..41 Rgb(90, 90, 90) Reset NONE Reset
-56 42..43 Rgb(90, 90, 90) Reset NONE Reset
-56 127..128 Rgb(90, 90, 90) Reset NONE Reset
-56 129..130 Rgb(90, 90, 90) Reset NONE Reset
+56 62..63 Rgb(90, 90, 90) Reset NONE Reset
+56 64..65 Rgb(1, 244, 203) Reset NONE Reset
+56 67..71 Rgb(179, 179, 179) Reset NONE Reset
+56 71..73 Rgb(128, 128, 128) Reset NONE Reset
+56 106..107 Rgb(90, 90, 90) Reset NONE Reset
 56 168..169 Rgb(90, 90, 90) Reset NONE Reset
 57 1..2 Rgb(90, 90, 90) Reset NONE Reset
-57 40..41 Rgb(90, 90, 90) Reset NONE Reset
-57 42..43 Rgb(90, 90, 90) Reset NONE Reset
-57 127..128 Rgb(90, 90, 90) Reset NONE Reset
-57 129..130 Rgb(90, 90, 90) Reset NONE Reset
+57 62..63 Rgb(90, 90, 90) Reset NONE Reset
+57 67..85 Rgb(128, 128, 128) Reset NONE Reset
+57 106..107 Rgb(90, 90, 90) Reset NONE Reset
 57 168..169 Rgb(90, 90, 90) Reset NONE Reset
 58 1..2 Rgb(90, 90, 90) Reset NONE Reset
-58 40..41 Rgb(90, 90, 90) Reset NONE Reset
-58 42..43 Rgb(90, 90, 90) Reset NONE Reset
-58 127..128 Rgb(90, 90, 90) Reset NONE Reset
-58 129..130 Rgb(90, 90, 90) Reset NONE Reset
+58 62..107 Rgb(90, 90, 90) Reset NONE Reset
 58 168..169 Rgb(90, 90, 90) Reset NONE Reset
 59 1..2 Rgb(90, 90, 90) Reset NONE Reset
-59 40..41 Rgb(90, 90, 90) Reset NONE Reset
-59 42..43 Rgb(90, 90, 90) Reset NONE Reset
-59 127..128 Rgb(90, 90, 90) Reset NONE Reset
-59 129..130 Rgb(90, 90, 90) Reset NONE Reset
 59 168..169 Rgb(90, 90, 90) Reset NONE Reset
 60 1..2 Rgb(90, 90, 90) Reset NONE Reset
-60 40..41 Rgb(90, 90, 90) Reset NONE Reset
-60 42..43 Rgb(90, 90, 90) Reset NONE Reset
-60 127..128 Rgb(90, 90, 90) Reset NONE Reset
-60 129..130 Rgb(90, 90, 90) Reset NONE Reset
 60 168..169 Rgb(90, 90, 90) Reset NONE Reset
 61 1..2 Rgb(90, 90, 90) Reset NONE Reset
-61 40..41 Rgb(90, 90, 90) Reset NONE Reset
-61 42..43 Rgb(90, 90, 90) Reset NONE Reset
-61 127..128 Rgb(90, 90, 90) Reset NONE Reset
-61 129..130 Rgb(90, 90, 90) Reset NONE Reset
 61 168..169 Rgb(90, 90, 90) Reset NONE Reset
 62 1..2 Rgb(90, 90, 90) Reset NONE Reset
-62 40..41 Rgb(90, 90, 90) Reset NONE Reset
-62 42..43 Rgb(90, 90, 90) Reset NONE Reset
-62 127..128 Rgb(90, 90, 90) Reset NONE Reset
-62 129..130 Rgb(90, 90, 90) Reset NONE Reset
 62 168..169 Rgb(90, 90, 90) Reset NONE Reset
 63 1..2 Rgb(90, 90, 90) Reset NONE Reset
-63 40..41 Rgb(90, 90, 90) Reset NONE Reset
-63 42..43 Rgb(90, 90, 90) Reset NONE Reset
-63 127..128 Rgb(90, 90, 90) Reset NONE Reset
-63 129..130 Rgb(90, 90, 90) Reset NONE Reset
 63 168..169 Rgb(90, 90, 90) Reset NONE Reset
 64 1..2 Rgb(90, 90, 90) Reset NONE Reset
-64 40..41 Rgb(90, 90, 90) Reset NONE Reset
-64 42..43 Rgb(90, 90, 90) Reset NONE Reset
-64 127..128 Rgb(90, 90, 90) Reset NONE Reset
-64 129..130 Rgb(90, 90, 90) Reset NONE Reset
 64 168..169 Rgb(90, 90, 90) Reset NONE Reset
 65 1..2 Rgb(90, 90, 90) Reset NONE Reset
-65 40..41 Rgb(90, 90, 90) Reset NONE Reset
-65 42..43 Rgb(90, 90, 90) Reset NONE Reset
-65 127..128 Rgb(90, 90, 90) Reset NONE Reset
-65 129..130 Rgb(90, 90, 90) Reset NONE Reset
 65 168..169 Rgb(90, 90, 90) Reset NONE Reset
 66 1..2 Rgb(90, 90, 90) Reset NONE Reset
-66 40..41 Rgb(90, 90, 90) Reset NONE Reset
-66 42..43 Rgb(90, 90, 90) Reset NONE Reset
-66 127..128 Rgb(90, 90, 90) Reset NONE Reset
-66 129..130 Rgb(90, 90, 90) Reset NONE Reset
 66 168..169 Rgb(90, 90, 90) Reset NONE Reset
 67 1..2 Rgb(90, 90, 90) Reset NONE Reset
-67 40..41 Rgb(90, 90, 90) Reset NONE Reset
-67 42..43 Rgb(90, 90, 90) Reset NONE Reset
-67 127..128 Rgb(90, 90, 90) Reset NONE Reset
-67 129..130 Rgb(90, 90, 90) Reset NONE Reset
 67 168..169 Rgb(90, 90, 90) Reset NONE Reset
 68 1..2 Rgb(90, 90, 90) Reset NONE Reset
-68 40..41 Rgb(90, 90, 90) Reset NONE Reset
-68 42..43 Rgb(90, 90, 90) Reset NONE Reset
-68 127..128 Rgb(90, 90, 90) Reset NONE Reset
-68 129..130 Rgb(90, 90, 90) Reset NONE Reset
 68 168..169 Rgb(90, 90, 90) Reset NONE Reset
 69 1..2 Rgb(90, 90, 90) Reset NONE Reset
-69 40..41 Rgb(90, 90, 90) Reset NONE Reset
-69 42..43 Rgb(90, 90, 90) Reset NONE Reset
-69 127..128 Rgb(90, 90, 90) Reset NONE Reset
-69 129..130 Rgb(90, 90, 90) Reset NONE Reset
 69 168..169 Rgb(90, 90, 90) Reset NONE Reset
-70 1..41 Rgb(90, 90, 90) Reset NONE Reset
-70 42..128 Rgb(90, 90, 90) Reset NONE Reset
-70 129..169 Rgb(90, 90, 90) Reset NONE Reset
-71 3..5 Rgb(1, 244, 203) Reset NONE Reset
-71 8..10 Rgb(128, 128, 128) Reset NONE Reset
-71 13..15 Rgb(128, 128, 128) Reset NONE Reset
-71 110..112 Rgb(1, 244, 203) Reset NONE Reset
-71 112..117 Rgb(128, 128, 128) Reset NONE Reset
-71 119..120 Rgb(128, 128, 128) Reset NONE Reset
-71 121..127 Rgb(128, 128, 128) Reset NONE Reset
+70 1..2 Rgb(90, 90, 90) Reset NONE Reset
+70 168..169 Rgb(90, 90, 90) Reset NONE Reset
+71 1..2 Rgb(90, 90, 90) Reset NONE Reset
+71 168..169 Rgb(90, 90, 90) Reset NONE Reset
+72 1..2 Rgb(90, 90, 90) Reset NONE Reset
+72 168..169 Rgb(90, 90, 90) Reset NONE Reset
+73 1..2 Rgb(90, 90, 90) Reset NONE Reset
+73 168..169 Rgb(90, 90, 90) Reset NONE Reset
+74 1..2 Rgb(90, 90, 90) Reset NONE Reset
+74 168..169 Rgb(90, 90, 90) Reset NONE Reset
+75 1..2 Rgb(90, 90, 90) Reset NONE Reset
+75 168..169 Rgb(90, 90, 90) Reset NONE Reset
+76 1..2 Rgb(90, 90, 90) Reset NONE Reset
+76 168..169 Rgb(90, 90, 90) Reset NONE Reset
+77 1..2 Rgb(90, 90, 90) Reset NONE Reset
+77 168..169 Rgb(90, 90, 90) Reset NONE Reset
+78 1..2 Rgb(90, 90, 90) Reset NONE Reset
+78 168..169 Rgb(90, 90, 90) Reset NONE Reset
+79 1..2 Rgb(90, 90, 90) Reset NONE Reset
+79 168..169 Rgb(90, 90, 90) Reset NONE Reset
+80 1..2 Rgb(90, 90, 90) Reset NONE Reset
+80 168..169 Rgb(90, 90, 90) Reset NONE Reset
+81 1..2 Rgb(90, 90, 90) Reset NONE Reset
+81 168..169 Rgb(90, 90, 90) Reset NONE Reset
+82 1..2 Rgb(90, 90, 90) Reset NONE Reset
+82 168..169 Rgb(90, 90, 90) Reset NONE Reset
+83 1..2 Rgb(90, 90, 90) Reset NONE Reset
+83 168..169 Rgb(90, 90, 90) Reset NONE Reset
+84 1..2 Rgb(90, 90, 90) Reset NONE Reset
+84 168..169 Rgb(90, 90, 90) Reset NONE Reset
+85 1..2 Rgb(90, 90, 90) Reset NONE Reset
+85 168..169 Rgb(90, 90, 90) Reset NONE Reset
+86 1..2 Rgb(90, 90, 90) Reset NONE Reset
+86 168..169 Rgb(90, 90, 90) Reset NONE Reset
+87 1..2 Rgb(90, 90, 90) Reset NONE Reset
+87 168..169 Rgb(90, 90, 90) Reset NONE Reset
+88 1..2 Rgb(90, 90, 90) Reset NONE Reset
+88 168..169 Rgb(90, 90, 90) Reset NONE Reset
+89 1..2 Rgb(90, 90, 90) Reset NONE Reset
+89 168..169 Rgb(90, 90, 90) Reset NONE Reset
+90 1..2 Rgb(90, 90, 90) Reset NONE Reset
+90 168..169 Rgb(90, 90, 90) Reset NONE Reset
+91 1..2 Rgb(90, 90, 90) Reset NONE Reset
+91 168..169 Rgb(90, 90, 90) Reset NONE Reset
+92 1..2 Rgb(90, 90, 90) Reset NONE Reset
+92 168..169 Rgb(90, 90, 90) Reset NONE Reset
+93 1..2 Rgb(90, 90, 90) Reset NONE Reset
+93 168..169 Rgb(90, 90, 90) Reset NONE Reset
+94 1..2 Rgb(90, 90, 90) Reset NONE Reset
+94 168..169 Rgb(90, 90, 90) Reset NONE Reset
+95 1..2 Rgb(90, 90, 90) Reset NONE Reset
+95 168..169 Rgb(90, 90, 90) Reset NONE Reset
+96 1..2 Rgb(90, 90, 90) Reset NONE Reset
+96 168..169 Rgb(90, 90, 90) Reset NONE Reset
+97 1..2 Rgb(90, 90, 90) Reset NONE Reset
+97 168..169 Rgb(90, 90, 90) Reset NONE Reset
+98 1..2 Rgb(90, 90, 90) Reset NONE Reset
+98 168..169 Rgb(90, 90, 90) Reset NONE Reset
+99 1..2 Rgb(90, 90, 90) Reset NONE Reset
+99 168..169 Rgb(90, 90, 90) Reset NONE Reset
+100 1..2 Rgb(90, 90, 90) Reset NONE Reset
+100 168..169 Rgb(90, 90, 90) Reset NONE Reset
+101 1..2 Rgb(90, 90, 90) Reset NONE Reset
+101 168..169 Rgb(90, 90, 90) Reset NONE Reset
+102 1..2 Rgb(90, 90, 90) Reset NONE Reset
+102 168..169 Rgb(90, 90, 90) Reset NONE Reset
+103 1..2 Rgb(90, 90, 90) Reset NONE Reset
+103 168..169 Rgb(90, 90, 90) Reset NONE Reset
+104 1..2 Rgb(90, 90, 90) Reset NONE Reset
+104 168..169 Rgb(90, 90, 90) Reset NONE Reset
+105 1..2 Rgb(90, 90, 90) Reset NONE Reset
+105 168..169 Rgb(90, 90, 90) Reset NONE Reset
+106 1..2 Rgb(90, 90, 90) Reset NONE Reset
+106 168..169 Rgb(90, 90, 90) Reset NONE Reset
+107 1..2 Rgb(90, 90, 90) Reset NONE Reset
+107 168..169 Rgb(90, 90, 90) Reset NONE Reset
+108 1..2 Rgb(90, 90, 90) Reset NONE Reset
+108 168..169 Rgb(90, 90, 90) Reset NONE Reset
+109 1..2 Rgb(90, 90, 90) Reset NONE Reset
+109 168..169 Rgb(90, 90, 90) Reset NONE Reset
+110 1..2 Rgb(90, 90, 90) Reset NONE Reset
+110 168..169 Rgb(90, 90, 90) Reset NONE Reset
+111 1..2 Rgb(90, 90, 90) Reset NONE Reset
+111 168..169 Rgb(90, 90, 90) Reset NONE Reset
+112 1..2 Rgb(90, 90, 90) Reset NONE Reset
+112 168..169 Rgb(90, 90, 90) Reset NONE Reset
+113 1..2 Rgb(90, 90, 90) Reset NONE Reset
+113 168..169 Rgb(90, 90, 90) Reset NONE Reset
+114 1..2 Rgb(90, 90, 90) Reset NONE Reset
+114 168..169 Rgb(90, 90, 90) Reset NONE Reset
+115 1..2 Rgb(90, 90, 90) Reset NONE Reset
+115 168..169 Rgb(90, 90, 90) Reset NONE Reset
+116 1..2 Rgb(90, 90, 90) Reset NONE Reset
+116 168..169 Rgb(90, 90, 90) Reset NONE Reset
+117 1..2 Rgb(90, 90, 90) Reset NONE Reset
+117 168..169 Rgb(90, 90, 90) Reset NONE Reset
+118 1..169 Rgb(90, 90, 90) Reset NONE Reset
+119 151..153 Rgb(1, 244, 203) Reset NONE Reset
+119 153..158 Rgb(128, 128, 128) Reset NONE Reset
+119 160..161 Rgb(128, 128, 128) Reset NONE Reset
+119 162..168 Rgb(128, 128, 128) Reset NONE Reset

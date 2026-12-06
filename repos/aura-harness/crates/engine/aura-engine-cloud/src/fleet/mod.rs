@@ -37,6 +37,7 @@
 //! `error` row. Usage calls refused for a non-admin key are remembered,
 //! and costs fall back to the estimate.
 
+mod build_fetch;
 mod build_upload;
 mod claim;
 mod configure;
@@ -51,6 +52,7 @@ mod update;
 mod usage;
 mod wake;
 
+pub use self::build_fetch::BUILD_SOURCE_FACT;
 pub use self::revive::Revival;
 pub use self::update::{build_digest, NodeUpdate, INSTALL_BINARY};
 pub use self::wake::{IdleMachine, WorkGuard};
@@ -335,6 +337,8 @@ pub struct VmFleet {
     build_uploads: tokio::sync::Semaphore,
     /// The build packed last, packed again only when it changes.
     packed_build: tokio::sync::Mutex<build_upload::PackedBuild>,
+    /// The runner's cached build the hub's build may be fetched as.
+    cached_builds: build_fetch::CachedBuilds,
 }
 
 fn random_token() -> BoxdToken {
@@ -362,6 +366,7 @@ impl VmFleet {
             wakes: Mutex::new(HashMap::new()),
             build_uploads: tokio::sync::Semaphore::new(build_upload::BUILD_UPLOADS_AT_ONCE),
             packed_build: tokio::sync::Mutex::new(None),
+            cached_builds: build_fetch::CachedBuilds::default(),
         }
     }
 

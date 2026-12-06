@@ -34,6 +34,7 @@
 mod graph;
 mod node;
 mod pen;
+mod slot;
 mod strip;
 
 use super::chrome::{body_block, Body, ScrollView};

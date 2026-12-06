@@ -44,8 +44,6 @@ pub const BIG_FLOW_LANES: usize = 4;
 
 /// Cells kept clear around the selected card when the view follows it.
 const ROOM: f32 = 2.0;
-/// Columns one turn of the wheel pans sideways.
-const WHEEL_COLUMNS: f32 = 8.0;
 /// How far the view zooms out and in.
 pub use crate::canvas::viewport::{MAX_ZOOM, MIN_ZOOM};
 /// What one press of `+` or `-` zooms by.

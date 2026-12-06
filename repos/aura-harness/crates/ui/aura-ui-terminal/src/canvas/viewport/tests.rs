@@ -116,3 +116,38 @@ fn the_marks_left_uncovered_become_the_clip() {
     viewport.take_marks(&mut buffer);
     assert!(viewport.clip().is_empty());
 }
+
+#[test]
+fn a_wheel_notch_pans_rows_down_and_columns_sideways() {
+    use MouseEventKind::{Moved, ScrollDown, ScrollLeft, ScrollRight, ScrollUp};
+    let cases = [
+        (ScrollUp, false, Some((0.0, -3.0))),
+        (ScrollDown, false, Some((0.0, 3.0))),
+        (ScrollUp, true, Some((-WHEEL_COLUMNS, 0.0))),
+        (ScrollDown, true, Some((WHEEL_COLUMNS, 0.0))),
+        (ScrollLeft, false, Some((-WHEEL_COLUMNS, 0.0))),
+        (ScrollRight, true, Some((WHEEL_COLUMNS, 0.0))),
+        (Moved, false, None),
+    ];
+    for (kind, sideways, want) in cases {
+        assert_eq!(wheel_pan(kind, sideways, 3.0), want, "{kind:?} {sideways}");
+    }
+}
+
+#[test]
+fn cell_runs_merge_rows_of_the_same_run() {
+    let area = Rect::new(1, 1, 4, 3);
+    // Everything but column 2 of the middle row.
+    let runs = cell_runs(area, |x, y| !(x == 2 && y == 2));
+    assert_eq!(
+        runs,
+        [
+            Rect::new(1, 1, 4, 1),
+            Rect::new(1, 2, 1, 1),
+            Rect::new(3, 2, 2, 1),
+            Rect::new(1, 3, 4, 1),
+        ]
+    );
+    assert!(cell_runs(area, |_, _| false).is_empty());
+    assert_eq!(cell_runs(area, |_, _| true), [area]);
+}
