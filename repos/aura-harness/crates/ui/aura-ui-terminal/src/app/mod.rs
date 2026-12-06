@@ -31,7 +31,7 @@ mod frame_notes;
 #[doc(hidden)]
 pub use frame_notes::{FrameNotes, LayoutNotes};
 mod host_chat;
-pub(crate) use host_chat::{Composing, HandOver};
+pub(crate) use host_chat::{Composing, HandOver, HandedTail};
 mod host_chrome;
 mod host_tab;
 mod hosted_canvas;

@@ -57,7 +57,7 @@ pub use views::integrations::{
     IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
     LoginLabels,
 };
-pub use views::mail::MailView;
+pub use views::mail::{MailDelivery, MailView, SteeredMail};
 pub use views::merge_live::{
     FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, Quiet, StageView, FEED_LINES,
     QUIET_AFTER, STUCK_AFTER,

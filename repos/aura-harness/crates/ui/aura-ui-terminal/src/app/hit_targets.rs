@@ -173,6 +173,9 @@ pub(crate) enum ToggleTarget {
     /// The `show all thinking` / `hide thinking` row under the working
     /// line, by the running thought's block (`App::running_thought`)
     Thought(u64),
+    /// The working line while a tool call runs, by the running call's
+    /// block (`App::running_tool_fold`): it opens or folds the call
+    RunningTool(u64),
     /// The `… more lines` row of a part of a message cut short, by
     /// message id
     More(u64, MoreSection),

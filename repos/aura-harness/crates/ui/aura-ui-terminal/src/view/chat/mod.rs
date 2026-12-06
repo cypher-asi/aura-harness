@@ -302,6 +302,9 @@ pub struct HostedChat {
     /// The row of `tail` that opens or folds the running thought, while
     /// the model thinks
     pub thought: Option<ThoughtRow>,
+    /// The row of `tail` that opens or folds the running tool call, while
+    /// one runs: the working line
+    pub tool: Option<ToolRow>,
     /// The block a jump from HISTORY just landed on, while it flashes
     pub flash: Option<ChatFlash>,
     /// The code block whose copy button shows it copied, for
@@ -321,6 +324,17 @@ pub struct ThoughtRow {
     /// Its row in the tail
     pub row: usize,
     /// The block the running thought is in, which opens or folds with it
+    pub block: u64,
+}
+
+/// The working line under the last block ([`HostedChat::tail`]) while a
+/// tool call runs: a click on it asks for
+/// [`ChatAction::ToggleRunningTool`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolRow {
+    /// Its row in the tail
+    pub row: usize,
+    /// The block the running tool call is in, which opens or folds with it
     pub block: u64,
 }
 
@@ -396,6 +410,9 @@ pub enum ChatAction {
     /// and their group (block `block`) in the conversation, or fold them
     /// when open ([`HostedChat::thought`])
     ToggleThought { block: u64 },
+    /// Open the running tool call and its group (block `block`) in the
+    /// conversation, or fold them when open ([`HostedChat::tool`])
+    ToggleRunningTool { block: u64 },
     /// Scroll the chat
     Scroll(ChatScrollRequest),
 }
