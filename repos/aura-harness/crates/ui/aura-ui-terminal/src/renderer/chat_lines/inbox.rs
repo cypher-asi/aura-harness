@@ -17,6 +17,11 @@
 //! ([`Parts::shown_body`]). The desktop builds its [`Element::Inbox`]
 //! from the same [`headline`].
 //!
+//! A message given to the agent's running turn ([`Message::mail`]) says
+//! how it went after its headline (` · added to the running turn`), and
+//! open, a muted line of facts comes before its body: who sent it, how it
+//! was delivered and when it arrived ([`delivery_facts`]).
+//!
 //! [`Element::Inbox`]: crate::view::chat::Element::Inbox
 
 use super::message::content_lines;
@@ -24,6 +29,7 @@ use super::stream::Laid;
 use crate::app::{ToggleRow, ToggleTarget};
 use crate::components::{IconView, Message, MessageRole};
 use crate::design::{icon_color, terminal_text};
+use crate::events::MailDelivery;
 use crate::inbox::{parts, Parts};
 use crate::renderer::markdown::wrap_spans;
 use crate::renderer::text::Measure;
@@ -59,6 +65,41 @@ pub(crate) fn headline(parts: &Parts<'_>, theme: &Theme) -> Vec<Span<'static>> {
     ]
 }
 
+/// The headline of `message`, taken apart as `parts`: [`headline`], then
+/// for a message given to a running turn, how that went, muted.
+pub(crate) fn mail_headline(
+    message: &Message,
+    parts: &Parts<'_>,
+    theme: &Theme,
+) -> Vec<Span<'static>> {
+    let mut spans = headline(parts, theme);
+    if let Some(delivery) = message.mail_delivery() {
+        spans.push(Span::styled(
+            format!(" · {}", delivery.outcome()),
+            Style::default().fg(theme.colors.muted),
+        ));
+    }
+    spans
+}
+
+/// The facts line of `message` once open, when it was given to a running
+/// turn: `From COO7, coordinator · delivery: inject · arrived 14:02:33`.
+pub(crate) fn mail_facts(message: &Message) -> Option<String> {
+    let delivery = message.mail_delivery()?;
+    let sender = crate::inbox::sender(message.content());
+    Some(delivery_facts(sender, delivery, &message.timestamp_local()))
+}
+
+/// Who sent a message (`sender`, as its naming line says), how it was
+/// `delivery`ed and when it arrived (`at`, a local time), as one line.
+pub(crate) fn delivery_facts(sender: Option<&str>, delivery: MailDelivery, at: &str) -> String {
+    let from = sender.map_or_else(
+        || "From an agent".to_string(),
+        |from| format!("From {from}"),
+    );
+    format!("{from} · delivery: {} · arrived {at}", delivery.mode())
+}
+
 /// The lines of `message`, taken apart as `parts`: its headline after
 /// the fold chevron, wrapped to `width` under its first word, every row
 /// of it opening or closing the message; then its body once open.
@@ -73,7 +114,7 @@ pub(super) fn inbox_lines(
     let first = [chevron.span(measure.icons(), Style::default())];
     let rest = [Span::raw(" ".repeat(chevron.width()))];
     let lines = wrap_spans(
-        &headline(parts, theme),
+        &mail_headline(message, parts, theme),
         width,
         (&first, &rest),
         Measure::GRID,
@@ -86,6 +127,12 @@ pub(super) fn inbox_lines(
         })
         .collect();
     let mut laid = Laid::of(lines);
+    if let Some(facts) = mail_facts(message).filter(|_| open) {
+        // Flush with the body under it.
+        let muted = [Span::styled(facts, Style::default().fg(theme.colors.muted))];
+        let rows = wrap_spans(&muted, width, (&[], &[]), Measure::GRID);
+        laid.add(Laid::of(rows));
+    }
     let body = parts.shown_body();
     if open && !body.is_empty() {
         laid.add(content_lines(
