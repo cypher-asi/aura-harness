@@ -7,6 +7,8 @@ use uuid::Uuid;
 pub struct Account {
     #[serde(default)]
     pub location: Option<Location>,
+    #[serde(default)]
+    pub requested_location: Location,
     pub coordinator: String,
     #[serde(default)]
     pub projects: Vec<aura_ui::events::ProjectSummary>,

@@ -6,7 +6,7 @@
 FROM rust:1.86-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libclang-dev llvm-dev cmake pkg-config libdbus-1-dev \
+        libclang-dev llvm-dev cmake pkg-config libdbus-1-dev protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
@@ -23,6 +23,9 @@ COPY repos/aura-db/crates/          repos/aura-db/crates/
 COPY repos/aura-harness/Cargo.toml repos/aura-harness/Cargo.lock repos/aura-harness/
 COPY repos/aura-harness/src/        repos/aura-harness/src/
 COPY repos/aura-harness/crates/     repos/aura-harness/crates/
+COPY repos/aura-harness/platforms/ios/bridge/ repos/aura-harness/platforms/ios/bridge/
+COPY repos/zui/Cargo.toml repos/zui/
+COPY repos/zui/crates/ repos/zui/crates/
 COPY repos/aura-harness/workspace-hack/ repos/aura-harness/workspace-hack/
 
 WORKDIR /build/repos/aura-harness

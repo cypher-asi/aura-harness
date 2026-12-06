@@ -52,3 +52,11 @@ pub async fn start(svc: &Shared, agent: String) {
         let _ = svc.events.send(event(&agent, desired)).await;
     }
 }
+
+pub fn configured(dir: &Path) -> anyhow::Result<Host> {
+    match std::env::var("AURA_ACCOUNT_HOST").as_deref() {
+        Ok("workstation") => Host::workstation(dir),
+        Ok("cloud") | Err(_) => Ok(Host::cloud()),
+        Ok(_) => anyhow::bail!("AURA_ACCOUNT_HOST must be cloud or workstation"),
+    }
+}

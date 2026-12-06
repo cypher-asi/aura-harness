@@ -67,6 +67,7 @@ fn cmd(action: Action) -> Command {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // One ordered two-device and service-restart scenario.
 async fn two_devices_share_state_retry_and_authorization() {
     let dir = tempfile::tempdir().unwrap();
     let (desktop, svc, mut events, server) = instance(&dir).await;
@@ -167,3 +168,5 @@ async fn two_devices_share_state_retry_and_authorization() {
         2
     );
 }
+
+mod harness;

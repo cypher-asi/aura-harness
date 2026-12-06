@@ -129,6 +129,9 @@ async fn start_with(
                 open_session(args, requested_mode, store, ui_rx, cmd_tx, local_api).await?;
             SessionTask::running(running)
         }
+        StoreOpening::Locked(locked) if !local_api => {
+            anyhow::bail!("Cannot open the account store: {}. Unlock the host keyring or configure AURA_STATE_KEY_FILE.", locked.reason());
+        }
         StoreOpening::Locked(locked) => {
             let session = keyring_gate::Deferred {
                 local_api,

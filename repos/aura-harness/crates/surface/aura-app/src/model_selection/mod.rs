@@ -40,9 +40,9 @@ mod tests;
 pub use limits::{routed_effort, ModelLimits};
 use saved::*;
 
-/// Persisted terminal preferences (`AURA_HOME/tui.json`).
+/// Persisted account model preferences (`AURA_HOME/model-preferences.json`).
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct TuiPrefs {
+struct ModelPrefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
     /// Wire name of the pinned [`ThinkingEffort`]; absent for `auto`.

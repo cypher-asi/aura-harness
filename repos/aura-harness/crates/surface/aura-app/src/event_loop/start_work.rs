@@ -444,7 +444,7 @@ pub(super) async fn local_model_unavailable(state: &mut LoopState<'_>, ui: &Agen
         return false;
     };
     info!("Skipping local turn; model server is not ready");
-    ui.send(handlers::system_message(hint)).await;
+    ui.send(UiCommand::ShowError(hint)).await;
     ui.send(UiCommand::Complete).await;
     true
 }

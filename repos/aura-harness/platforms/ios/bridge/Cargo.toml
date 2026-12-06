@@ -16,3 +16,6 @@ serde_json.workspace = true
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+
+[dependencies]
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }

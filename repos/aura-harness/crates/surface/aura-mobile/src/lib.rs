@@ -2,6 +2,8 @@
 mod demo;
 #[cfg(not(target_os = "ios"))]
 pub mod desktop;
+#[cfg(test)]
+mod tests;
 pub mod view;
 mod worker;
 
@@ -59,6 +61,7 @@ pub struct App {
     conflicts: BTreeSet<String>,
     send_after_save: Option<(String, String)>,
     save_at: BTreeMap<String, Instant>,
+    retry_at: Option<Instant>,
     pub compact: bool,
     pub list: bool,
     pub work: bool,
@@ -90,6 +93,7 @@ impl App {
             conflicts: BTreeSet::new(),
             send_after_save: None,
             save_at: BTreeMap::new(),
+            retry_at: None,
             compact,
             list: false,
             work: false,
@@ -128,6 +132,7 @@ impl App {
                     self.conflicts.clear();
                     self.send_after_save = None;
                     self.save_at.clear();
+                    self.retry_at = None;
                     self.field = Some(Field::Email);
                     self.notice.clear();
                 }
@@ -139,6 +144,7 @@ impl App {
                 }
                 Update::Accepted(id) => self.accepted(id),
                 Update::Conflict(cmd) => self.conflict(&cmd),
+                Update::Failed(id, retry, why) => self.failed(id, retry, why),
                 Update::Error(e) => {
                     self.notice = e;
                 }
@@ -152,10 +158,24 @@ impl App {
         changed
     }
 
+    fn failed(&mut self, id: Uuid, retry: bool, why: String) {
+        self.notice = why;
+        if self.pending.as_ref().is_some_and(|(c, _)| c.id == id) {
+            if retry {
+                self.retry_at = Some(Instant::now() + Duration::from_secs(4));
+            } else {
+                self.pending = None;
+                self.send_after_save = None;
+                self.retry_at = None;
+            }
+        }
+    }
+
     fn accepted(&mut self, id: Uuid) {
         if !self.pending.as_ref().is_some_and(|(c, _)| c.id == id) {
             return;
         }
+        self.retry_at = None;
         let Some((cmd, text)) = self.pending.take() else {
             return;
         };
@@ -203,6 +223,7 @@ impl App {
         if self.pending.as_ref().is_some_and(|(c, _)| c.id == cmd.id) {
             self.pending = None;
             self.send_after_save = None;
+            self.retry_at = None;
             self.conflicts.insert(cmd.agent.clone());
             self.save_at.remove(&cmd.agent);
             self.notice = "Review the shared draft and conversation before continuing.".into();
@@ -213,7 +234,11 @@ impl App {
 
     /// Offer locally edited drafts to the account after typing pauses.
     pub fn flush(&mut self, immediately: bool) {
-        if self.pending.is_some() {
+        if let Some((cmd, _)) = &self.pending {
+            if self.retry_at.is_some_and(|t| t <= Instant::now()) {
+                self.retry_at = None;
+                let _ = self.worker.send.send(Work::Act(cmd.clone()));
+            }
             return;
         }
         let agent = self
@@ -293,19 +318,7 @@ impl App {
             Tap::Logout => {
                 let _ = self.worker.send.send(Work::Logout);
             }
-            Tap::Place(target) => {
-                if let Some(proof) = &self.local_key {
-                    let cmd = Command {
-                        id: Uuid::new_v4(),
-                        agent: self.account.coordinator.clone(),
-                        action: Action::Place {
-                            target,
-                            proof: proof.clone(),
-                        },
-                    };
-                    let _ = self.worker.send.send(Work::Act(cmd));
-                }
-            }
+            Tap::Place(target) => self.place(target),
             Tap::Preview => {
                 self.compact = !self.compact;
                 self.list = false;
@@ -335,20 +348,34 @@ impl App {
                 self.conflicts.remove(&self.agent);
                 self.save_at.remove(&self.agent);
             }
-            Tap::KeepEdit => {
-                if let (Some(d), Some(chat)) = (
-                    self.edits.get_mut(&self.agent),
-                    self.account.agents.get(&self.agent),
-                ) {
-                    d.version = chat.draft.version;
-                }
-                self.conflicts.remove(&self.agent);
-                self.composer(true);
-            }
+            Tap::KeepEdit => self.keep_edit(),
             Tap::Save | Tap::Send => self.composer(matches!(tap, Tap::Save)),
         }
     }
 
+    fn keep_edit(&mut self) {
+        if let (Some(d), Some(chat)) = (
+            self.edits.get_mut(&self.agent),
+            self.account.agents.get(&self.agent),
+        ) {
+            d.version = chat.draft.version;
+        }
+        self.conflicts.remove(&self.agent);
+        self.composer(true);
+    }
+    fn place(&mut self, target: aura_client::Location) {
+        if let Some(proof) = &self.local_key {
+            let cmd = Command {
+                id: Uuid::new_v4(),
+                agent: self.account.coordinator.clone(),
+                action: Action::Place {
+                    target,
+                    proof: proof.clone(),
+                },
+            };
+            let _ = self.worker.send.send(Work::Act(cmd));
+        }
+    }
     fn composer(&mut self, save: bool) {
         if self.conflicts.contains(&self.agent) {
             return;

@@ -453,6 +453,7 @@ dependencies = [
  "aura-app",
  "aura-auth-zos",
  "aura-client",
+ "aura-exec-merge-queue",
  "aura-ui",
  "axum",
  "blake3",
@@ -462,7 +463,9 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "tracing-subscriber",
  "uuid",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -826,6 +829,7 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -1445,6 +1449,7 @@ dependencies = [
  "aura-ui-wgpu",
  "serde_json",
  "wgpu",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -1463,6 +1468,7 @@ dependencies = [
  "tokio",
  "uuid",
  "winit",
+ "workspace-hack",
  "zeroize",
  "zui",
 ]
@@ -1735,6 +1741,7 @@ dependencies = [
  "rustc-hash 2.1.1",
  "tracing",
  "wgpu",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -9428,6 +9435,9 @@ dependencies = [
  "cc",
  "chrono",
  "cipher",
+ "compact_str",
+ "core-foundation 0.10.1",
+ "core-foundation-sys",
  "crc32fast",
  "crossbeam-utils",
  "crypto-common",
@@ -9438,17 +9448,21 @@ dependencies = [
  "form_urlencoded",
  "futures-channel",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "futures-task",
  "futures-util",
  "getrandom 0.2.16",
  "getrandom 0.3.4",
+ "hashbrown 0.15.5",
  "hashbrown 0.16.1",
  "hmac",
  "hyper",
  "hyper-util",
+ "indexmap",
  "inout",
  "itertools 0.14.0",
+ "kasuari",
  "libc",
  "linux-raw-sys 0.11.0",
  "log",
@@ -9466,6 +9480,7 @@ dependencies = [
  "rand 0.9.4",
  "rand_chacha 0.9.0",
  "rand_core 0.6.4",
+ "ratatui-core",
  "regex",
  "regex-automata",
  "regex-syntax",
@@ -9480,10 +9495,14 @@ dependencies = [
  "simd-adler32",
  "similar",
  "smallvec",
+ "smol_str",
  "sqlx-core",
  "sqlx-postgres",
+ "strum",
+ "subtle",
  "syn 2.0.114",
  "syn 3.0.10",
+ "thiserror 2.0.18",
  "time",
  "tokio",
  "tokio-rustls",
@@ -9494,7 +9513,10 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-core",
+ "ttf-parser",
  "tungstenite",
+ "unicode-bidi",
+ "unicode-truncate",
  "url",
  "uuid",
  "winapi",
@@ -9502,6 +9524,8 @@ dependencies = [
  "windows-sys 0.59.0",
  "windows-sys 0.60.2",
  "windows-sys 0.61.2",
+ "x11rb",
+ "x11rb-protocol",
  "zerocopy",
  "zeroize",
  "zstd-sys",

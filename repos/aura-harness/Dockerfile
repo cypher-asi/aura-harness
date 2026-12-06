@@ -5,7 +5,7 @@
 FROM rust:1.86-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libclang-dev llvm-dev cmake pkg-config libdbus-1-dev \
+        libclang-dev llvm-dev cmake pkg-config libdbus-1-dev protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
@@ -22,12 +22,32 @@ COPY repos/aura-db/crates/          repos/aura-db/crates/
 COPY repos/aura-harness/Cargo.toml repos/aura-harness/Cargo.lock repos/aura-harness/
 COPY repos/aura-harness/src/        repos/aura-harness/src/
 COPY repos/aura-harness/crates/     repos/aura-harness/crates/
+COPY repos/aura-harness/platforms/ios/bridge/ repos/aura-harness/platforms/ios/bridge/
+COPY repos/zui/Cargo.toml repos/zui/
+COPY repos/zui/crates/ repos/zui/crates/
 COPY repos/aura-harness/workspace-hack/ repos/aura-harness/workspace-hack/
 
 WORKDIR /build/repos/aura-harness
 
 RUN cargo build --release --bin aura --no-default-features \
     && strip target/release/aura
+
+# Optional target for one ZOS account's always-on coordinator.
+FROM builder AS account-builder
+RUN cargo build --locked --release -p aura-account && strip target/release/aura-account
+
+FROM debian:bookworm-slim AS account
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git libdbus-1-3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 1000 --create-home aura \
+    && install -d -o aura -g aura -m 700 /data /data/workspace /data/home /data/records
+COPY --from=account-builder /build/repos/aura-harness/target/release/aura-account /usr/local/bin/aura-account
+ENV AURA_HOME=/data/home AURA_DATA_DIR=/data/records AURA_STATE_KEY_FILE=/data/store.key AURA_ACCOUNT_LISTEN=0.0.0.0:8787
+WORKDIR /data/workspace
+USER aura
+EXPOSE 8787
+HEALTHCHECK --interval=20s --timeout=4s --start-period=30s CMD curl -fsS http://127.0.0.1:8787/health || exit 1
+ENTRYPOINT ["aura-account"]
 
 # ── Runtime ─────────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim

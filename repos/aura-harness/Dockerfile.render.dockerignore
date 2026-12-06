@@ -10,6 +10,9 @@
 !repos/aura-harness/src/
 !repos/aura-harness/crates/
 !repos/aura-harness/workspace-hack/
+!repos/aura-harness/platforms/ios/bridge/
+!repos/zui/Cargo.toml
+!repos/zui/crates/
 **/target/
 **/.data/
 **/.env

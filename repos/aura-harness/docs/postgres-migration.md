@@ -80,7 +80,7 @@ under H. Only `aura-node` writes those families.
 | `.aura-store-id`, `.aura-store-key`, `.aura-sealed`, `.aura-seal.lock` | Store key id, fallback key, marker, lock | once | D | key |
 | `agents.json.migrated`, `agent_identity.txt` | The old registry, already in RocksDB | once | D | no |
 | `credentials.json`, `auth/index.json`, `auth/<slot>.json`, `auth/vault.key`, `auth/locks/` (+ OS keychain) | Sign-in tokens, vault key, refresh locks (#199) | on sign-in and refresh | H | yes |
-| `tui.json`, `plan_models.json`, `chatgpt_models.json`, `openrouter_models.json`, `ui_selection.json` | Model picks, last channel and agent | on change | H | no |
+| `model-preferences.json` (legacy `tui.json`), `plan_models.json`, `chatgpt_models.json`, `openrouter_models.json`, `ui_selection.json` | Model picks, last channel and agent | on change | H | no |
 | `<name>.md`, `skills/` | Permanent agent definitions, skills | rare | H | no |
 | `runs/<id>/...`, `blobs/` | Trace run bundles (CLI and evals) | per step; large | H | no |
 | `logs/<agent>/log.json` | Run log, rebuilt from traces on request | per request | H | no |

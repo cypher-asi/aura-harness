@@ -1,5 +1,6 @@
 //! The same layout and hit targets in desktop, compact preview and UIKit.
 //! Coordinates exposed to either host are logical points.
+#![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // Convert layout points to raster pixels.
 use crate::{App, Field, Tap};
 mod content;
 use aura_ui_wgpu::{
@@ -76,6 +77,25 @@ impl View {
         let left = (width - pane) / 2.;
         let area = Rect::new(left, 0., pane, height);
         self.block(area, [19, 20, 22], 0);
+        self.header(app, left, pane, preview_control);
+        if app.work && app.signed_in {
+            self.work(app, area);
+        } else if !app.signed_in {
+            self.login(app, area);
+        } else {
+            self.account(app, area);
+        }
+        if !app.notice.is_empty() {
+            self.label(
+                &app.notice,
+                Rect::new(left + 16., height - 45., pane - 32., 42.),
+                13.,
+                false,
+            );
+        }
+    }
+
+    fn header(&mut self, app: &App, left: f32, pane: f32, preview_control: bool) {
         self.label("AURA", Rect::new(left + 16., 12., 100., 32.), 20., true);
         if preview_control && app.local_key.is_some() && app.signed_in {
             let (label, target) = if app.account.location == Some(aura_client::Location::Local) {
@@ -107,37 +127,13 @@ impl View {
                 Tap::Work,
             );
         }
-        if app.work && app.signed_in {
-            self.work(app, area);
-        } else if !app.signed_in {
-            self.login(app, area);
-        } else {
-            self.account(app, area);
-        }
-        if !app.notice.is_empty() {
-            self.label(
-                &app.notice,
-                Rect::new(left + 16., height - 45., pane - 32., 42.),
-                13.,
-                false,
-            );
-        }
     }
-
     fn login(&mut self, app: &App, area: Rect) {
         let w = (area.w - 32.).min(400.);
         let x = area.x + (area.w - w) / 2.;
         let y = (area.h * 0.18).clamp(58., 160.);
         self.label("Connect to AURA", Rect::new(x, y, w, 40.), 26., true);
-        if !app.connected {
-            self.field(
-                app,
-                Field::Origin,
-                Rect::new(x, y + 60., w, 50.),
-                "Account service URL",
-            );
-            self.button(Rect::new(x, y + 125., w, 48.), "Connect", Tap::Connect);
-        } else {
+        if app.connected {
             self.field(
                 app,
                 Field::Email,
@@ -155,6 +151,14 @@ impl View {
                 "Sign in with ZOS",
                 Tap::Login,
             );
+        } else {
+            self.field(
+                app,
+                Field::Origin,
+                Rect::new(x, y + 60., w, 50.),
+                "Account service URL",
+            );
+            self.button(Rect::new(x, y + 125., w, 48.), "Connect", Tap::Connect);
         }
     }
 
@@ -172,6 +176,29 @@ impl View {
         if compact {
             self.button(Rect::new(x + 8., 52., 100., 44.), "Agents", Tap::List);
         }
+        self.chat_title(app, x, w, compact);
+        let bottom = area.h - if app.notice.is_empty() { 12. } else { 48. };
+        let Some(chat) = app.account.agents.get(&app.agent) else {
+            return;
+        };
+        let controls_y = bottom - 44.;
+        self.composer(app, x, w, controls_y, chat.busy);
+        let mut floor = controls_y - 68.;
+        if app.conflicts.contains(&app.agent) {
+            floor -= 56.;
+            let shared = format!("Shared draft: {}", chat.draft.text);
+            let rect = Rect::new(x + 16., floor, w - 32., 54.);
+            self.label(&shared, rect, 14., false);
+            self.reading.push(ReaderItem { rect, text: shared });
+        }
+        floor = self.approval(chat, x, w, floor);
+        self.transcript(
+            app,
+            Rect::new(x + 16., 106., w - 32., (floor - 106.).max(0.)),
+        );
+    }
+
+    fn chat_title(&mut self, app: &App, x: f32, w: f32, compact: bool) {
         let title = app
             .account
             .agents
@@ -180,48 +207,35 @@ impl View {
         let inset = if compact { 118. } else { 16. };
         self.label(
             title,
-            Rect::new(x + inset, 62., w - inset - 12., 36.),
+            Rect::new(x + inset, 54., w - inset - 12., 26.),
             18.,
             true,
         );
-        let bottom = area.h - if app.notice.is_empty() { 12. } else { 48. };
-        let Some(chat) = app.account.agents.get(&app.agent) else {
-            return;
-        };
-        let controls_y = bottom - 44.;
-        if app.conflicts.contains(&app.agent) {
-            self.button(
-                Rect::new(x + 12., controls_y, 130., 44.),
-                "Use shared",
-                Tap::UseShared,
-            );
-            self.button(
-                Rect::new(x + 150., controls_y, 130., 44.),
-                "Keep mine",
-                Tap::KeepEdit,
-            );
-        } else {
-            self.button(Rect::new(x + 12., controls_y, 65., 44.), "Save", Tap::Save);
-            if chat.busy {
-                self.button(
-                    Rect::new(x + 84., controls_y, 64., 44.),
-                    "Stop",
-                    Tap::Cancel,
-                );
-            }
-            self.button(
-                Rect::new(x + w - 87., controls_y, 75., 44.),
-                "Send",
-                Tap::Send,
-            );
+
+        if app.agent == app.account.coordinator && !app.agent.is_empty() {
+            use aura_client::Location::{Cloud, Local};
+            let place = match (app.account.location, app.account.requested_location) {
+                (Some(Cloud), Cloud) => "Cloud",
+                (Some(Local), Local) => "Workstation",
+                (_, Cloud) => "Waiting for cloud",
+                (_, Local) => "Waiting for workstation",
+            };
+            let rect = Rect::new(x + inset, 80., w - inset - 12., 22.);
+            self.label(place, rect, 13., false);
+            self.reading.push(ReaderItem {
+                rect,
+                text: place.to_owned(),
+            });
         }
-        self.field(
-            app,
-            Field::Composer,
-            Rect::new(x + 12., controls_y - 58., w - 24., 50.),
-            "Message",
-        );
-        let mut floor = controls_y - 68.;
+    }
+
+    fn approval(
+        &mut self,
+        chat: &aura_client::Conversation,
+        x: f32,
+        w: f32,
+        mut floor: f32,
+    ) -> f32 {
         if let Some((id, approval)) = chat.approvals.first_key_value() {
             floor -= 102.;
             self.label(
@@ -241,9 +255,40 @@ impl View {
                 Tap::Respond(id.clone(), false),
             );
         }
-        self.transcript(
+        floor
+    }
+    fn composer(&mut self, app: &App, x: f32, w: f32, controls_y: f32, busy: bool) {
+        if app.conflicts.contains(&app.agent) {
+            self.button(
+                Rect::new(x + 12., controls_y, 130., 44.),
+                "Use shared",
+                Tap::UseShared,
+            );
+            self.button(
+                Rect::new(x + 150., controls_y, 130., 44.),
+                "Keep mine",
+                Tap::KeepEdit,
+            );
+        } else {
+            self.button(Rect::new(x + 12., controls_y, 65., 44.), "Save", Tap::Save);
+            if busy {
+                self.button(
+                    Rect::new(x + 84., controls_y, 64., 44.),
+                    "Stop",
+                    Tap::Cancel,
+                );
+            }
+            self.button(
+                Rect::new(x + w - 87., controls_y, 75., 44.),
+                "Send",
+                Tap::Send,
+            );
+        }
+        self.field(
             app,
-            Rect::new(x + 16., 106., w - 32., (floor - 106.).max(0.)),
+            Field::Composer,
+            Rect::new(x + 12., controls_y - 58., w - 24., 50.),
+            "Message",
         );
     }
 
@@ -420,7 +465,7 @@ mod tests {
         let mut gpu = aura_ui_wgpu::gpu::Offscreen::new().unwrap();
         let pixels = gpu.read(&view.scene, view.text.atlas_mut());
         assert_eq!(pixels.len(), 393 * 852 * 4);
-        assert!(pixels.chunks_exact(4).any(|p| p[0] > 170));
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 170));
         if let Some(path) = std::env::var_os("AURA_PREVIEW_IMAGE") {
             image::save_buffer(path, &pixels, 393, 852, image::ColorType::Rgba8).unwrap();
         }

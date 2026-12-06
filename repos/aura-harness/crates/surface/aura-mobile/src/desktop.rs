@@ -1,10 +1,12 @@
 //! Desktop host and live compact preview. The same App and View survive resize.
+mod touch;
 use crate::{view::View, App, Field, Tap};
 use aura_ui_wgpu::gpu::Gpu;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use touch::{Gesture, TouchInput};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition},
@@ -27,7 +29,9 @@ pub fn run(
     let key = std::fs::read_to_string(dir.join("native-local-control")).ok();
     let origin = if select_local {
         anyhow::ensure!(key.is_some(), "Start the account hub on this workstation with AURA_ACCOUNT_HOST=workstation and use its data directory to select local execution");
-        std::env::var("AURA_LOCAL_ACCOUNT_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into())
+        std::env::var("AURA_ACCOUNT_URL")
+            .or_else(|_| std::env::var("AURA_LOCAL_ACCOUNT_URL"))
+            .unwrap_or_else(|_| "http://127.0.0.1:8787".into())
     } else {
         std::env::var("AURA_ACCOUNT_URL").unwrap_or_default()
     };
@@ -55,6 +59,7 @@ pub fn run(
         cursor: PhysicalPosition::default(),
         failure: None,
         ime: false,
+        touch: TouchInput::default(),
     };
     events.run_app(&mut host)?;
     if let Some(error) = host.failure {
@@ -71,9 +76,66 @@ struct Host {
     cursor: PhysicalPosition<f64>,
     failure: Option<anyhow::Error>,
     ime: bool,
+    touch: TouchInput,
 }
 
 impl Host {
+    #[allow(clippy::cast_possible_truncation)] // winit uses f64 for logical pixels and wgpu uses f32.
+    fn redraw(&mut self, el: &ActiveEventLoop, w: &Window) {
+        let scale = w.scale_factor();
+        let s = w.inner_size();
+        if s.width == 0 || s.height == 0 {
+            return;
+        }
+        if let Some(gpu) = &mut self.gpu {
+            if let Err(e) = self
+                .view
+                .paint(&self.app, gpu, s.width, s.height, scale as f32, true)
+            {
+                self.failure = Some(e);
+                el.exit();
+            }
+        }
+    }
+    fn click(&mut self, w: &Window) {
+        let scale = w.scale_factor();
+        let p = self.cursor.to_logical::<f32>(scale);
+        if let Some(t) = self.view.hit(p.x, p.y) {
+            if matches!(t, Tap::Preview)
+                && self.app.compact
+                && f64::from(w.inner_size().width) / scale < 670.
+            {
+                let _ = w.request_inner_size(LogicalSize::new(1060., 740.));
+            }
+            self.app.activate(t);
+        }
+    }
+
+    fn touch_event(&mut self, w: &Window, contact: winit::event::Touch) {
+        let scale = w.scale_factor();
+        let p = contact.location.to_logical::<f32>(scale);
+        match self.touch.handle(contact.id, p, contact.phase) {
+            Some(Gesture::Tap) => {
+                self.cursor = contact.location;
+                self.click(w);
+            }
+            Some(Gesture::Scroll(dy)) => self.scroll(dy),
+            None => {}
+        }
+    }
+
+    fn scroll(&mut self, dy: f32) {
+        self.app.scroll = (self.app.scroll + dy).clamp(0., self.view.scroll_limit);
+    }
+    fn commit_text(&mut self, s: &str) {
+        self.ime = false;
+        if let Some(f) = self.app.field {
+            let mut v = self.app.value(f).to_owned();
+            v.push_str(s);
+            self.app.edit(f, v);
+        }
+    }
+
     fn key(&mut self, key: &Key, text: Option<&str>) {
         if matches!(key, Key::Named(NamedKey::Tab)) {
             self.app.field = Some(match self.app.field {
@@ -159,19 +221,7 @@ impl ApplicationHandler for Host {
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {}
             WindowEvent::RedrawRequested => {
-                let s = w.inner_size();
-                if s.width == 0 || s.height == 0 {
-                    return;
-                }
-                if let Some(gpu) = &mut self.gpu {
-                    if let Err(e) =
-                        self.view
-                            .paint(&self.app, gpu, s.width, s.height, scale as f32, true)
-                    {
-                        self.failure = Some(e);
-                        el.exit();
-                    }
-                }
+                self.redraw(el, &w);
                 return;
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -183,37 +233,29 @@ impl ApplicationHandler for Host {
                 button: MouseButton::Left,
                 ..
             } => {
-                let p = self.cursor.to_logical::<f32>(scale);
-                if let Some(t) = self.view.hit(p.x, p.y) {
-                    if matches!(t, Tap::Preview)
-                        && self.app.compact
-                        && w.inner_size().width as f64 / scale < 670.
-                    {
-                        let _ = w.request_inner_size(LogicalSize::new(1060., 740.));
-                    }
-                    self.app.activate(t);
+                if !self
+                    .touch
+                    .synthetic_mouse(self.cursor.to_logical::<f32>(scale))
+                {
+                    self.click(&w);
                 }
+            }
+            WindowEvent::Touch(contact) => {
+                self.touch_event(&w, contact);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y * 34.,
-                    MouseScrollDelta::PixelDelta(p) => (p.y / scale) as f32,
+                    MouseScrollDelta::PixelDelta(p) => p.to_logical::<f32>(scale).y,
                 };
-                self.app.scroll = (self.app.scroll + dy).clamp(0., self.view.scroll_limit);
+                self.scroll(dy);
             }
             WindowEvent::Ime(Ime::Preedit(s, _)) => self.ime = !s.is_empty(),
-            WindowEvent::Ime(Ime::Commit(s)) => {
-                self.ime = false;
-                if let Some(f) = self.app.field {
-                    let mut v = self.app.value(f).to_owned();
-                    v.push_str(&s);
-                    self.app.edit(f, v);
-                }
-            }
+            WindowEvent::Ime(Ime::Commit(s)) => self.commit_text(&s),
             WindowEvent::KeyboardInput { event, .. }
                 if event.state == ElementState::Pressed && !self.ime =>
             {
-                self.key(&event.logical_key, event.text.as_deref())
+                self.key(&event.logical_key, event.text.as_deref());
             }
             _ => return,
         }

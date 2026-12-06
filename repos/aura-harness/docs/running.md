@@ -61,7 +61,7 @@ The strip along the top holds the tabs, numbered from 1, a `+` box, and a wide b
 
 Turn alerts follow the terminal's settings; where the terminal rings the bell, the window asks for attention instead.
 
-Text is set in Geist Mono, bundled (SIL Open Font License, [`assets/fonts/OFL.txt`](../crates/surface/aura-desktop/assets/fonts/OFL.txt)).
+Text is set in Geist Mono, bundled (SIL Open Font License, [`assets/fonts/OFL.txt`](../crates/ui/aura-ui-wgpu/assets/fonts/OFL.txt)).
 
 | Variable | Effect |
 |---|---|
@@ -86,7 +86,7 @@ The terminal UI starts on `gate`, which with nothing signed in sends every turn 
 - `/login` inside the chat unlocks the aura-router cloud models. Picking a model on the "Sign in" tab starts its sign-in and switches to that model once it succeeds. `/logout` switches a cloud model back to `gate`.
 - `/login openrouter` links your OpenRouter account through the browser (`/login openrouter paste` on a headless machine, which also accepts an existing `sk-or-…` key). Its `openrouter/<vendor>/<model>` models are billed to your OpenRouter credits. `/logout openrouter` unlinks it.
 - `/unlock-keyring` (or Unlock keyring in the `/` menu) shows the OS keyring's unlock prompt. Only this command shows it: aura's own keyring reads never do. Use it when the app says the keyring is locked, for example after an auto-login desktop started gnome-keyring locked. The encrypted database and your agents open once it is unlocked, and saved sign-ins are read again, with no restart.
-- The last choice is saved to `AURA_HOME/tui.json`. `AURA_DEFAULT_MODEL` overrides it.
+- The last choice is saved to `AURA_HOME/model-preferences.json`. Existing installations also read the earlier `tui.json` until a choice is saved. `AURA_DEFAULT_MODEL` overrides it.
 - Other local options: `qwen3:1.7b` for very small machines, or `qwen3:8b` / `qwen2.5-coder:7b` for better quality. Set `AURA_LOCAL_MODEL` to change the default.
 
 The headless node and `aura-node` are router-only.

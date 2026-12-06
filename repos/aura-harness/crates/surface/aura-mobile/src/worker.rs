@@ -18,6 +18,7 @@ pub enum Update {
     State(Snapshot),
     Accepted(uuid::Uuid),
     Conflict(Command),
+    Failed(uuid::Uuid, bool, String),
     Error(String),
 }
 
@@ -164,29 +165,39 @@ async fn dispatch(
                 ZosClient::new()?.logout(&token).await;
             }
         }
-        Work::Act(cmd) => {
-            let token = r
-                .token
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("Sign in with ZOS"))?;
-            if let Err(e) = r.endpoint.command(token, &cmd).await {
-                if e.downcast_ref::<reqwest::Error>()
-                    .and_then(reqwest::Error::status)
-                    == Some(reqwest::StatusCode::CONFLICT)
-                {
-                    if let Some(s) = r.endpoint.snapshot(token, None).await? {
-                        r.revision = Some(s.revision);
-                        let _ = tx.send(Update::State(s));
-                    }
-                    let _ = tx.send(Update::Conflict(cmd));
-                    return Ok(());
-                }
-                return Err(e);
-            }
-            let _ = tx.send(Update::Accepted(cmd.id));
-            r.revision = None;
-        }
+        Work::Act(cmd) => apply_command(r, cmd, tx).await?,
         Work::Connect(_) => {}
     }
+    Ok(())
+}
+
+async fn apply_command(
+    r: &mut Remote,
+    cmd: Command,
+    tx: &mpsc::Sender<Update>,
+) -> anyhow::Result<()> {
+    let token = r
+        .token
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("Sign in with ZOS"))?;
+    if let Err(e) = r.endpoint.command(token, &cmd).await {
+        let status = e
+            .downcast_ref::<reqwest::Error>()
+            .and_then(reqwest::Error::status);
+        if status == Some(reqwest::StatusCode::CONFLICT) {
+            if let Some(s) = r.endpoint.snapshot(token, None).await? {
+                r.revision = Some(s.revision);
+                let _ = tx.send(Update::State(s));
+            }
+            let _ = tx.send(Update::Conflict(cmd));
+            return Ok(());
+        }
+        let retry = status
+            .is_none_or(|s| s.is_server_error() || s == reqwest::StatusCode::TOO_MANY_REQUESTS);
+        let _ = tx.send(Update::Failed(cmd.id, retry, e.to_string()));
+        return Ok(());
+    }
+    let _ = tx.send(Update::Accepted(cmd.id));
+    r.revision = None;
     Ok(())
 }

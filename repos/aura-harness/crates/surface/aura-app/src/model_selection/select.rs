@@ -258,7 +258,7 @@ impl ModelSelection {
         let Some(path) = &self.prefs_path else {
             return;
         };
-        let prefs = TuiPrefs {
+        let prefs = ModelPrefs {
             model: Some(self.current.clone()),
             thinking: self
                 .thinking
@@ -269,7 +269,13 @@ impl ModelSelection {
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| {
                 let json = serde_json::to_vec_pretty(&prefs).map_err(std::io::Error::other)?;
-                std::fs::write(path, json)
+                use std::io::Write;
+                let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+                let mut file = tempfile::NamedTempFile::new_in(dir)?;
+                file.write_all(&json)?;
+                file.as_file().sync_all()?;
+                file.persist(path)?;
+                Ok(())
             });
         if let Err(e) = result {
             warn!(error = %e, path = %path.display(), "Failed to persist model selection");

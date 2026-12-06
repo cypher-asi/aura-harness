@@ -9,6 +9,7 @@ anyhow.workspace = true
 async-trait.workspace = true
 blake3.workspace = true
 subtle = "2"
+aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
 aura-app = { path = "../aura-app" }
 aura-auth-zos = { path = "../../auth/aura-auth-zos" }
 aura-client = { path = "../aura-client" }
@@ -17,8 +18,10 @@ axum.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+tracing-subscriber.workspace = true
 tokio.workspace = true
 uuid.workspace = true
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [lints]
 workspace = true

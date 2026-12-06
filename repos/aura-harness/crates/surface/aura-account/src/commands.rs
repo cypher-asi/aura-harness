@@ -93,62 +93,7 @@ pub(super) async fn command(
         return Ok(StatusCode::NO_CONTENT);
     }
     let mut next = journal.clone();
-    let event = {
-        let view = svc.state.borrow();
-        let conversation = view
-            .account
-            .agents
-            .get(&cmd.agent)
-            .ok_or(StatusCode::NOT_FOUND)?;
-        match &cmd.action {
-            Action::Place { target, proof } => {
-                if !svc.host.owns(proof) {
-                    return Err(StatusCode::FORBIDDEN);
-                }
-                if cmd.agent != view.account.coordinator || conversation.busy {
-                    return Err(StatusCode::CONFLICT);
-                }
-                next.desired = *target;
-                Some(super::placement::event(&cmd.agent, *target))
-            }
-            Action::SaveDraft { text, version } => {
-                update_draft(&mut next, &cmd.agent, *version, text)?;
-                None
-            }
-            Action::Send {
-                text,
-                draft_version,
-            } => {
-                if cmd.agent == view.account.coordinator
-                    && view.account.location != Some(journal.desired)
-                {
-                    return Err(StatusCode::SERVICE_UNAVAILABLE);
-                }
-                if text.trim().is_empty() {
-                    return Err(StatusCode::BAD_REQUEST);
-                }
-                update_draft(&mut next, &cmd.agent, *draft_version, "")?;
-                Some(UiEvent::UserMessage {
-                    agent_id: cmd.agent.clone(),
-                    text: text.clone(),
-                    shown: false,
-                    attachments: vec![],
-                })
-            }
-            Action::Respond { request, allow } => {
-                if !conversation.approvals.contains_key(request) {
-                    return Err(StatusCode::CONFLICT);
-                }
-                Some(if *allow {
-                    UiEvent::Approve(request.clone())
-                } else {
-                    UiEvent::Deny(request.clone())
-                })
-            }
-            Action::Cancel => Some(UiEvent::Cancel(cmd.agent.clone())),
-            Action::Open => Some(UiEvent::SelectAgent(cmd.agent.clone())),
-        }
-    };
+    let event = prepare(&svc, &cmd, &mut next)?;
     let reserved = match event {
         Some(event) => Some((
             svc.events
@@ -171,7 +116,13 @@ pub(super) async fn command(
     if let Some((slot, event)) = reserved {
         slot.send(event);
     }
+    publish_command(&svc, &cmd, &journal);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn publish_command(svc: &Shared, cmd: &Command, journal: &Journal) {
     svc.state.send_modify(|s| {
+        s.account.requested_location = journal.desired;
         if let Some(chat) = s.account.agents.get_mut(&cmd.agent) {
             if let Some(draft) = journal.drafts.get(&cmd.agent) {
                 chat.draft.clone_from(draft);
@@ -182,9 +133,70 @@ pub(super) async fn command(
         }
         s.revision = Uuid::new_v4();
     });
-    Ok(StatusCode::NO_CONTENT)
 }
 
+fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiEvent>, StatusCode> {
+    let view = svc.state.borrow();
+    let conversation = view
+        .account
+        .agents
+        .get(&cmd.agent)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Ok(match &cmd.action {
+        Action::Place { target, proof } => {
+            if !svc.host.owns(proof) {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            if cmd.agent != view.account.coordinator || conversation.busy {
+                return Err(StatusCode::CONFLICT);
+            }
+            next.desired = *target;
+            Some(super::placement::event(&cmd.agent, *target))
+        }
+        Action::SaveDraft { text, version } => {
+            update_draft(next, &cmd.agent, *version, text)?;
+            None
+        }
+        Action::Send {
+            text,
+            draft_version,
+        } => prepare_send(&view.account, cmd, next, text, *draft_version)?,
+        Action::Respond { request, allow } => {
+            if !conversation.approvals.contains_key(request) {
+                return Err(StatusCode::CONFLICT);
+            }
+            Some(if *allow {
+                UiEvent::Approve(request.clone())
+            } else {
+                UiEvent::Deny(request.clone())
+            })
+        }
+        Action::Cancel => Some(UiEvent::Cancel(cmd.agent.clone())),
+        Action::Open => Some(UiEvent::SelectAgent(cmd.agent.clone())),
+    })
+}
+
+fn prepare_send(
+    account: &aura_client::Account,
+    cmd: &Command,
+    next: &mut Journal,
+    text: &str,
+    draft_version: u64,
+) -> Result<Option<UiEvent>, StatusCode> {
+    if cmd.agent == account.coordinator && account.location != Some(next.desired) {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    if text.trim().is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    update_draft(next, &cmd.agent, draft_version, "")?;
+    Ok(Some(UiEvent::UserMessage {
+        agent_id: cmd.agent.clone(),
+        text: text.to_owned(),
+        shown: false,
+        attachments: vec![],
+    }))
+}
 fn update_draft(
     journal: &mut Journal,
     agent: &str,

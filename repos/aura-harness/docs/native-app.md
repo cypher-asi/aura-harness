@@ -16,6 +16,15 @@ export AURA_STATE_KEY_FILE=/srv/aura/user/keys/store.key
 cargo run --locked -p aura-account
 ```
 
+The same service is available as an image build target. From the repository root, build and run it with a persistent named volume. Publish the loopback port through your HTTPS proxy.
+
+```sh
+docker build --target account -f repos/aura-harness/Dockerfile -t aura-account .
+docker run -d --name aura-account --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v aura-account-data:/data \
+  -e AURA_ACCOUNT_OWNER aura-account
+```
+
 The service listens on 127.0.0.1:8787 by default. Forward HTTPS to it and allow a long poll to wait 20 seconds. A fresh cloud deployment runs the coordinator on that host. It does not need a desktop or a terminal process. Protect the account volume, including the owner-only draft and receipt journal. A lost command response can be retried with its original UUID. After a server restart an ambiguous execution returns a conflict so the user can inspect history before sending again.
 
 For existing data, stop the previous writer, back up the home, data directory and sealing key, and open the same store under its owner. Preserve worktree paths and provider credentials or restore them on the destination. On first attach the service anchors the registry's opening agent as the coordinator. Subsequent device selections do not change its identity. Fresh registries call that agent Coordinator.
@@ -33,7 +42,7 @@ The account publishes the agent roster, transcripts, streaming replies, approval
 
 ### Explicit workstation execution
 
-For a workstation-owned account hub, set `AURA_ACCOUNT_HOST=workstation`, configure the existing Boxd integration, then start the service. The hub requests cloud placement on startup. Run `aura desktop --local` on that same workstation with the same `AURA_DATA_DIR` to select local execution. In the loopback desktop client **Run in cloud** moves it back. Other clients attach to the hub through its HTTPS endpoint and see the same coordinator. Mobile has no placement control. A sleeping workstation hub is unreachable. A separately hosted cloud account does not yet enroll remote workstation executors.
+For a workstation-owned account hub, set `AURA_ACCOUNT_HOST=workstation`, configure the existing Boxd integration, then start the service. The hub requests cloud placement on startup. Run `AURA_ACCOUNT_URL=http://127.0.0.1:8787 aura desktop --local` on that same workstation with the same `AURA_DATA_DIR` to select local execution. In the loopback desktop client **Run in cloud** moves it back. Other clients attach to the hub through its HTTPS endpoint and see the same coordinator. Mobile has no placement control. A sleeping workstation hub is unreachable. A separately hosted cloud account does not yet enroll remote workstation executors.
 
 ## iOS
 

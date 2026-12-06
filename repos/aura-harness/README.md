@@ -2,7 +2,7 @@
 
 AURA is a runtime for AI agents. You give an agent a task; it thinks with a language model, acts through tools (reading and writing files, running commands, calling services), and writes every step it takes to its own permanent log. Afterwards you can read that log to see exactly what the agent saw, decided and did. Many agents can run at the same time without getting in each other's way.
 
-You can use AURA from a terminal UI on your machine, or run it as a server that other apps (such as `aura-os`) drive over HTTP and WebSocket.
+The native desktop app, iPhone app, account service, terminal UI and agent runtime live in this repository. Native clients share one ZOS-authenticated account across devices. External clients can also drive the harness over HTTP and WebSocket.
 
 The harness is one of the projects of this repo, in `repos/aura-harness`, beside [aura-gateway](../aura-gateway/README.md) and [aura-db](../aura-db/README.md); [docs/monorepo.md](../../docs/monorepo.md) maps them. Run every command below from this folder.
 

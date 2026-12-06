@@ -148,3 +148,20 @@ fn deepseek_alias_picks_the_best_live_openrouter_deepseek() {
         .expect("OpenRouter DeepSeek");
     assert_eq!(selection.current(), "openrouter/deepseek/deepseek-v3.2");
 }
+
+#[test]
+fn shared_preferences_read_the_legacy_file_until_a_new_choice_is_saved() {
+    let home = tempfile::tempdir().unwrap();
+    let native = home.path().join("model-preferences.json");
+    let legacy = home.path().join("tui.json");
+    std::fs::write(&legacy, r#"{"model":"legacy"}"#).unwrap();
+    assert_eq!(
+        load_prefs(&native).unwrap().model.as_deref(),
+        Some("legacy")
+    );
+    std::fs::write(&native, r#"{"model":"shared"}"#).unwrap();
+    assert_eq!(
+        load_prefs(&native).unwrap().model.as_deref(),
+        Some("shared")
+    );
+}

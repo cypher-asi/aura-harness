@@ -46,6 +46,9 @@ pub fn apply(state: &mut Account, focus: &mut String, command: UiCommand) -> boo
             true
         }
         UiCommand::SetAgents(agents) => {
+            let listed: std::collections::BTreeSet<_> =
+                agents.iter().map(|a| a.id.as_str()).collect();
+            state.agents.retain(|id, _| listed.contains(id.as_str()));
             for agent in agents {
                 let conversation = state.agents.entry(agent.id).or_default();
                 conversation.name = agent.name;
@@ -71,7 +74,7 @@ fn chat(state: &mut Conversation, command: UiCommand) -> bool {
             state.plans.push(plan);
         }
         UiCommand::LoadConversation(rows) => {
-            state.messages = rows.into_iter().filter_map(message).collect()
+            state.messages = rows.into_iter().filter_map(message).collect();
         }
         UiCommand::ShowMessage(row) => {
             let Some(row) = message(row) else {
@@ -92,6 +95,13 @@ fn chat(state: &mut Conversation, command: UiCommand) -> bool {
                 });
             }
         }
+        other => return activity(state, other),
+    }
+    true
+}
+
+fn activity(state: &mut Conversation, command: UiCommand) -> bool {
+    match command {
         UiCommand::RequestApproval {
             id,
             tool,

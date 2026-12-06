@@ -41,6 +41,20 @@ impl View {
             }
         }
     }
+    fn clip_rows(&mut self, start: usize, area: Rect) {
+        let clipped = self
+            .scene
+            .quads
+            .drain(start..)
+            .filter_map(|q| {
+                q.clipped(
+                    (area.y * self.scale) as i32,
+                    ((area.y + area.h) * self.scale) as i32,
+                )
+            })
+            .collect::<Vec<_>>();
+        self.scene.quads.extend(clipped);
+    }
     pub(super) fn transcript(&mut self, app: &App, area: Rect) {
         use aura_client::Message;
         let Some(chat) = app.account.agents.get(&app.agent) else {
@@ -70,18 +84,7 @@ impl View {
                     &body,
                     Point::new(area.x * self.scale, (top + 21.) * self.scale),
                 );
-                let clipped = self
-                    .scene
-                    .quads
-                    .drain(start..)
-                    .filter_map(|q| {
-                        q.clipped(
-                            (area.y * self.scale) as i32,
-                            ((area.y + area.h) * self.scale) as i32,
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                self.scene.quads.extend(clipped);
+                self.clip_rows(start, area);
                 self.reading.push(ReaderItem {
                     rect: Rect::new(
                         area.x,

@@ -1,15 +1,24 @@
-//! Terminal preferences and the model lists saved beside them.
+//! Account model preferences and the model lists saved beside them.
 
 use super::*;
 
 pub(super) fn prefs_path() -> Option<PathBuf> {
     aura_config::AuraHome::resolve()
         .ok()
-        .map(|home| home.path.join("tui.json"))
+        .map(|home| home.path.join("model-preferences.json"))
 }
 
-pub(super) fn load_prefs(path: &std::path::Path) -> Option<TuiPrefs> {
-    let bytes = std::fs::read(path).ok()?;
+pub(super) fn load_prefs(path: &std::path::Path) -> Option<ModelPrefs> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && path.ends_with("model-preferences.json") =>
+        {
+            std::fs::read(path.with_file_name("tui.json")).ok()?
+        }
+        Err(_) => return None,
+    };
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -25,7 +34,7 @@ pub(super) fn publish_listed_info(backend: ModelBackend, entries: &[(ModelOption
 }
 
 /// Publish the limits and prices of the OpenRouter and ChatGPT listings
-/// saved beside `prefs` (`tui.json`), so their calls are priced and
+/// saved beside `prefs` (`model-preferences.json`), so their calls are priced and
 /// sized from the start: a fresh listing is fetched only when the model
 /// lists are refreshed, and a run on a model named in full never
 /// refreshes them. Nothing is published for a backend with no list
@@ -39,7 +48,7 @@ pub(super) fn publish_saved_listed_info(prefs: &std::path::Path) {
     }
 }
 
-/// Beside `tui.json`: the Claude plan's model list as it last loaded,
+/// Beside `model-preferences.json`: the Claude plan's model list as it last loaded,
 /// used when it can't be loaded. The built-in list is older and would
 /// leave Gate routing among models the plan has since replaced.
 pub(super) const PLAN_MODELS_FILE: &str = "plan_models.json";
@@ -87,12 +96,12 @@ pub(super) fn load_plan_models(path: &std::path::Path) -> Vec<ModelOption> {
         .collect()
 }
 
-/// Beside `tui.json`: the OpenRouter account's model list as it last
+/// Beside `model-preferences.json`: the OpenRouter account's model list as it last
 /// loaded, with the limits and prices it gave, used when it can't be
 /// loaded.
 pub(super) const OPENROUTER_MODELS_FILE: &str = "openrouter_models.json";
 
-/// Beside `tui.json`: the ChatGPT plan's model list as it last loaded,
+/// Beside `model-preferences.json`: the ChatGPT plan's model list as it last loaded,
 /// with the context windows it gave, used when it can't be loaded.
 pub(super) const CHATGPT_MODELS_FILE: &str = "chatgpt_models.json";
 

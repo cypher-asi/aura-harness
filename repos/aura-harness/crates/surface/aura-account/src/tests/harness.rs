@@ -1,0 +1,128 @@
+//! A fresh process for each boot also exercises the real persisted records.
+//! Only the identity provider and model are substituted.
+use super::*;
+use std::{path::Path, time::Duration};
+
+#[test]
+fn closed_clients_and_server_restart_preserve_a_turn() {
+    let root = tempfile::tempdir().unwrap();
+    for phase in ["send", "reopen"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::harness::isolated_boot", "--nocapture"])
+            .current_dir(root.path())
+            .env("AURA_ACCOUNT_TEST_PHASE", phase)
+            .env("AURA_DEFAULT_MODEL", "mock/echo")
+            .env("AURA_HOME", root.path().join("home"))
+            .env("AURA_STATE_KEY_FILE", root.path().join("store.key"))
+            .env("AURA_DATA_DIR", root.path().join("data"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{phase}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)] // This child performs one complete boot against a persisted harness store.
+async fn isolated_boot() {
+    let Ok(phase) = std::env::var("AURA_ACCOUNT_TEST_PHASE") else {
+        return;
+    };
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_max_level(tracing_subscriber::filter::LevelFilter::INFO)
+        .try_init();
+    let dir = std::env::current_dir().unwrap().join("data");
+    let (svc, task) = boot(&dir).await;
+    let mut snapshots = svc.state.subscribe();
+    let agent = tokio::time::timeout(
+        Duration::from_secs(20),
+        snapshots.wait_for(|s| !s.account.coordinator.is_empty()),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .account
+    .coordinator
+    .clone();
+    if phase == "send" {
+        std::fs::write(dir.join("expected-id"), &agent).unwrap();
+        let req = Command {
+            id: Uuid::new_v4(),
+            agent: agent.clone(),
+            action: Action::Send {
+                text: "Native account test".into(),
+                draft_version: 0,
+            },
+        };
+        commands::command(State(svc.clone()), axum::Json(req))
+            .await
+            .unwrap();
+    } else {
+        assert_eq!(
+            std::fs::read_to_string(dir.join("expected-id")).unwrap(),
+            agent
+        );
+    }
+    let finished = tokio::time::timeout(
+        Duration::from_secs(25),
+        snapshots.wait_for(|s| {
+            s.account.agents.get(&agent).is_some_and(|c| {
+                !c.busy
+                    && c.messages
+                        .iter()
+                        .any(|m| m.author == "AURA" && !m.text.is_empty())
+            })
+        }),
+    )
+    .await;
+    assert!(
+        finished.is_ok(),
+        "No completed reply: {:?}",
+        svc.state.borrow().account.agents[&agent]
+    );
+    drop(finished);
+    assert_eq!(
+        svc.state.borrow().account.agents[&agent]
+            .messages
+            .iter()
+            .filter(|m| m.author == "You" && m.text == "Native account test")
+            .count(),
+        1
+    );
+    task.finish().await.unwrap();
+}
+
+async fn boot(dir: &Path) -> (Shared, session::SessionTask) {
+    let file = dir.join("native-account.json");
+    let journal = commands::Journal::load(&file).unwrap();
+    let opts = SessionOptions {
+        dir: Some(dir.to_owned()),
+        provider: "mock".into(),
+        approval: Some(ApprovalLevel::Ask),
+        open_on: journal.coordinator.clone().map(session::OpenOn::Agent),
+        ..Default::default()
+    };
+    let session = session::start_account(&opts).await.unwrap();
+    let (state, _) = watch::channel(Snapshot {
+        revision: Uuid::new_v4(),
+        account: Account {
+            location: Some(Location::Cloud),
+            ..Default::default()
+        },
+    });
+    let svc = Arc::new(Service {
+        epoch: Uuid::new_v4(),
+        owner: auth::Owner::new("a".into(), Box::new(Identities)),
+        host: placement::Host::cloud(),
+        events: session.events,
+        state,
+        journal: Mutex::new(journal),
+        file,
+    });
+    tokio::spawn(project(svc.clone(), session.commands));
+    (svc, session.task)
+}

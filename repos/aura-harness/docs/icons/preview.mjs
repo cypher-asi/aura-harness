@@ -21,7 +21,7 @@ const require = createRequire(join(process.cwd(), "noop.js"));
 const { Resvg } = require("@resvg/resvg-js");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FONTS = join(HERE, "../../crates/surface/aura-desktop/assets/fonts");
+const FONTS = join(HERE, "../../crates/ui/aura-ui-wgpu/assets/fonts");
 const CDN = "https://cdn.jsdelivr.net/npm";
 
 // The cyber theme (aura-ui-widgets/src/themes/cyber.rs).
