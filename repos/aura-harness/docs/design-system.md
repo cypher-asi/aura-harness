@@ -112,12 +112,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `fold_chevron` is its chevron for an item row that folds.
 - **`list_row`** and friends (`list_row.rs`): every item row, with the
   icon column and name column above.
-- **Led band** (`aura-ui-terminal` `App::list_items_led`): a list
-  headed by one single-line row over items of another height, as
-  QUEUE's `Merges into main` over its four-row entries. Head and items
-  are one band whose first row is a heading's (`ListBand::heads` `[0]`,
-  `ListBand::single`), so at a taller pitch the head is a single-line
-  row and the first item starts at its bottom.
+- **Led band** (`aura-ui-terminal` `App::shape_list_band`,
+  `App::dock_band`): a list whose heading rows sit among items of
+  another height, as QUEUE's day headings over its four-row entries
+  (`renderer/channel_queue/drawn.rs`) and the queued-messages panel's
+  header and `Show less` row (`renderer/queue_panel/`). Heads and items
+  are one band whose heading rows are listed (`ListBand::heads`, one a
+  `ListBand::single` row tall), so at a taller pitch a head stays a
+  single-line row and the item after it starts at its bottom.
 - **`IconView`** (`icon_view.rs`): an `Icon` at `IconSize::Small` or
   `Large`, padded to its columns, the hosted private-use character where
   the front end draws icons.
@@ -209,7 +211,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   over it, and not at all while a modal is open. The CHANNELS card of
   agents at work and the MEMBERS card of a member use it; the desktop
   shows its cells over the chat.
-- **`MemberCard`** (`ui/aura-ui/src/member_card.rs`, drawn by
+- **`MemberCard`** (`ui/aura-ui/src/member_card/`, drawn by
   `renderer/member_card.rs`): what a channel member is doing. Its code
   in `muted` and its permanent agent (else its name) in `text`; its task
   title whole, wrapped onto as many rows as it takes and never cut, in
@@ -247,6 +249,26 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   one `No repo or branch` for both; a value alone unknown leaves its
   line out. The branch is text, not a link, since the card closes as
   the pointer leaves the code.
+- **`Modal`** (`modal/`): every dialog, over the emptied screen
+  (`backdrop`, a box in the background colour): a framed box in the
+  middle, its title from the left end of the top border and its meta
+  at the right end (`zui_look::frame::draw_titled`), its lines, its
+  status under them, and a scrollbar on its right border beside a
+  scrolled list (`Modal::scroll`). The `/` and `@` menus are a box of
+  the same border (`draw_popup_menu`), their key hint at the right end
+  of the bottom border.
+- **Popup card** (`popup.rs`): the frame every card that opens over the
+  screen shares (`render_popup`, `render_popup_scrolled`): `card_border`
+  round `card_fill`, a blank column inside each side, the rounded box
+  characters in a terminal and the edges' private-use characters where
+  the front end draws them. A card with more lines than rows shows the
+  scrollbar's thumb in the blank column inside its right border.
+- **Scrollbar** (`scrollbar.rs`): every scrollbar, a panel's, a popup
+  card's and a dialog's. The thumb is a heavy line as long as the share
+  of the list that shows (`thumb`, never shorter than a row), over a
+  light track where the owner wants one, both display list lines
+  merged into the column's border; each owner gives its colours
+  (`ScrollbarLook`).
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
@@ -255,18 +277,24 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   viewer's `n of N`) ends it a rule before the button.
 - **Context menu** (`components/menu/`): every right-click menu, and
   any menu opened from a row, through one self-contained component.
-  `look.rs` holds the whole look: the popup card's frame (a 1 px border
+  It is drawn as the popup card is (`popup::draw_card`: a 1 px border
   with 3 px rounded corners where the front end draws shapes, the
-  rounded box characters in a terminal), the card fill, and the
-  highlight in the card's hover fill, full bleed across the frame's
-  sides. `layout.rs` places it (`place_menu`, `place_submenu`) and
+  rounded box characters in a terminal), its rows through zui's line
+  bridge; `look.rs` holds its fill and the highlight in the card's
+  hover fill, laid full bleed over the frame's sides
+  (`cell_lines::ground`). `layout.rs` places it (`place_menu`,
+  `place_submenu`, and `place_hosted_menu` where the front end paints a
+  card taller than its cells, `card_rows` tall), lays its width out
+  through zui (the kit's `menu` rule and `size.menu-min-width`), and
   finds the row under the pointer (`row_at`, which counts the frame's
   side cells as the row's). On the desktop the card is painted by the
-  pixel (`surface/aura-desktop/src/paint/menu_card.rs`): items
+  pixel (`surface/aura-desktop/src/paint/menu_card.rs`), its border,
+  fill and lit band as zui display list boxes: items
   `HOSTED_ROW_PITCH` cells tall with their words in the middle, and
   `HOSTED_PAD` of a cell blank above the first and below the last; the
   pointer over the card is mapped back to the cells the terminal UI
-  hit-tests. A disabled item reads in `faint` and is never lit.
+  hit-tests. Pixel goldens (`menu-rest`, `menu-submenu`,
+  `menu-disabled`) pin the card. A disabled item reads in `faint` and is never lit.
   `look.rs` also holds the sizing: `PAD` (2 columns of blank each side
   of a row's words), `MARK_GAP` (at least 4 columns between a label and
   the submenu mark) and `MIN_WIDTH` (at least 24 columns inside the
@@ -299,7 +327,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   or Kitty pixels over them. With the chat hosted the App draws nothing
   of it on the grid and hands the image over with the whole screen
   (`App::hosted_image`), and the desktop shows it as a **lightbox**
-  (`viewer/lightbox.rs`): the whole window, tab bar included, under
+  (`viewer/lightbox/`, a zui component: its logic in `mod.rs`, its
+  nodes in `view.rs`, its rules in `style.rs`): the whole window, tab bar included, under
   black at 72%, the image as large as the window less two rows on each
   side allows, its shape kept and never enlarged, centered, and one
   `muted` line under it: name, `n of N`, type and size. It fades in and
@@ -341,7 +370,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `WorkflowTab` (HISTORY, NODE), handed to the desktop as
   `PaneTab::Workflow`.
 - **Workflow panel** (`aura-ui-terminal` `renderer/workflow_panel/`,
-  `app/workflow/panel.rs`): the right column while a workflow is open,
+  `app/workflow/panel.rs`): the right column while a workflow (the
+  FLOWS app's) is open,
   built only from the components above. HISTORY's runs are `ListItem`s
   of two rows (`Body::items`, `RUN_ROWS`), a run's detail and NODE are
   `Info` documents (`side_panel().list_headings()`), the back button is
@@ -373,7 +403,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   same opening and closing), whenever a click
   changes a control's extent, whatever its chevron did, and the rows
   move from where the frame before the click painted them
-  (`paint/fold.rs`), so a list whose rows change height with it moves
+  (`paint/fold/`), so a list whose rows change height with it moves
   too. A new collapsible drawn with these components animates with no
   work of its own. A chevron that flips on a row no component records
   still starts it. `shell/pointer/tests/fold_motion.rs` checks the
@@ -577,6 +607,15 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   its factory stage (`AgentSummary::factory`, filled by the hub's
   channels list), its todos and queue (`App::hud_of`) and the merge
   queue (`merge.rs`). `rows.rs` flattens it with what the user folded.
+  A strip above it (`renderer/swarm/strip.rs`, the tabs component)
+  switches between this list and a graph (`app/swarm/graph/`,
+  `renderer/swarm/graph.rs`): a box a machine (this computer, each cloud
+  machine) with its agents' slots, wired from the machines of
+  coordinators and leads to those of the members they run, then the
+  stops their work passes on the way to the target branch (each
+  agent's branch with its queue entry, the queue's tree of checks, its
+  runner, the target), drawn into the grid on a canvas of cells that
+  pans; the desktop paints its box characters as shapes.
 
   ```text
    ◐  #zode  Zode website
