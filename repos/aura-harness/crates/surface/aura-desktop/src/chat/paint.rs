@@ -107,8 +107,9 @@ pub struct ChatPainter {
     /// The conversation as painted this frame while it rides on a fold,
     /// drawn over the rows the fold moves rather than moved with them
     riding: Layers,
-    /// The tail's row that opens or folds the running thought
-    thought: tail::ThoughtSpot,
+    /// The live tail as last painted, with its row that opens or folds
+    /// the running thought
+    tail: tail::TailPainted,
 }
 
 impl ChatPainter {
@@ -195,7 +196,7 @@ impl ChatPainter {
     fn forget_view(&mut self) {
         self.riding.clear();
         self.travel = None;
-        self.thought = tail::ThoughtSpot::default();
+        self.tail = tail::TailPainted::default();
         self.shown.clear();
         self.open.clear();
         self.body = (0.0, 0.0);
@@ -231,7 +232,7 @@ impl ChatPainter {
             thumbs: &mut self.thumbs,
         };
         let mut drawn = Layers::default();
-        let tail = pen.mono(&view.tail, 0.0, &mut Layers::default());
+        let tail = tail::height(view, space);
         let runway = runway_of((top, bottom), tail, space.gap);
         let (scroll, edge) = ride::window((top, bottom, runway), canvas);
         let (blocks, laid, folds, now) =
@@ -251,8 +252,9 @@ impl ChatPainter {
             (&mut pen, now),
             &mut drawn,
         );
-        let tail_top = working_top(end, (top, bottom), tail, space.gap);
-        self.thought = tail::paint(&mut pen, view, tail_top, &mut drawn);
+        // The tail scrolls with the conversation, a gap under its end.
+        let start = tail::start(view, (&placed, end), top, space.gap);
+        self.tail = tail::paint(&mut pen, view, (start, bottom), &mut drawn);
         self.mark((view, canvas), (&placed, metrics.font_size), &mut drawn);
         self.body = (top, bottom);
         let into = if edge.is_some() { None } else { Some(out) };
@@ -296,7 +298,7 @@ impl ChatPainter {
         if !open {
             return None;
         }
-        if let Some(hit) = self.thought.hit(at) {
+        if let Some(hit) = self.tail.thought.hit(at) {
             return Some(hit);
         }
         let (id, top) = self.shown.iter().rev().find(|(_, top)| *top <= at.y)?;
@@ -456,13 +458,6 @@ fn draw_placed(
     }
     super::code::mark_copied(copied, (kept, placed), pen, drawn);
     end
-}
-
-/// Where the working line, `tail` pixels tall, starts: a `gap` under the
-/// last block, which ends at `end` (a gap under the `top` with none),
-/// and never lower than ends it on the `bottom`.
-fn working_top(end: Option<f32>, (top, bottom): (f32, f32), tail: f32, gap: f32) -> f32 {
-    end.map_or(top + gap, |end| end + gap).min(bottom - tail)
 }
 
 /// The runway kept blank under the last block, following the chat's
