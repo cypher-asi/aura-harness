@@ -211,6 +211,9 @@ impl App {
             self.open_text_menu(TextTarget::Input, at);
             return true;
         }
+        if self.open_dock_row_menu(column, row) {
+            return true;
+        }
         let on_chat =
             self.panel_at(column, row) == Some(Pane::Chat) && !self.on_notice(column, row);
         // The rows docked under the chat offer the chat's menu: Copy.

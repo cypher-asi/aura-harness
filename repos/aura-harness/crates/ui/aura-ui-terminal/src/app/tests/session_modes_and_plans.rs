@@ -15,6 +15,7 @@ fn sample_plan() -> crate::events::PlanView {
         path: ".aura/plans/auth_0a1b2c3d.plan.md".to_string(),
         name: "Auth".to_string(),
         todos: vec![TodoView {
+            id: None,
             content: "Add login".to_string(),
             state: TodoState::Pending,
             assignee: None,

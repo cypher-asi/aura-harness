@@ -1,0 +1,139 @@
+//! The menu of a row docked under the chat: an item of the to-do drawer
+//! or an entry of the queued-messages panel. A right click on one opens
+//! it there with Copy first while text is selected (as the chat's text
+//! menu does), then Edit and Delete:
+//!
+//! - A queued entry: Edit loads the message into the input, as its `✎`
+//!   does, and only a message the user may edit has it; Delete removes
+//!   the entry, as its `✕` does.
+//! - A to-do with an id on its agent's list: Edit opens EDIT TO-DO on its
+//!   text (`form_modal/todo.rs`), Delete takes it off the list. Either
+//!   shows at once and goes to the agent as [`UiEvent::EditTodo`]; the
+//!   list the agent sends back settles it.
+//!
+//! A merge of the drawer, an item with no id and the drawer's other rows
+//! keep the chat's text menu. The labels end in no "…", and the menu is
+//! sized by the shared menu component, as every right-click menu is.
+
+use super::text::{ChatCopy, TextTarget};
+use super::{ContextMenu, MenuItem, MenuTarget};
+use crate::app::form_modal::{FormKind, TodoForm};
+use crate::app::queue_panel::QueueSpot;
+use crate::app::todo_drawer::TodoHit;
+use crate::app::App;
+use crate::events::{TodoChange, TodoEdit, UiEvent};
+use ratatui::layout::Position;
+
+/// A row docked under the chat that has a menu of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DockRow {
+    /// An item of the to-do drawer, by its id on its agent's list
+    Todo { id: String },
+    /// An entry of the queued-messages panel, by its id
+    Queued(u64),
+}
+
+/// What an item of a docked row's menu reads.
+pub(super) const fn label(item: MenuItem) -> &'static str {
+    match item {
+        MenuItem::Copy => "Copy",
+        MenuItem::Edit => "Edit",
+        _ => "Delete",
+    }
+}
+
+impl MenuTarget {
+    /// Whether the menu was opened on a row docked under the chat.
+    pub(crate) const fn is_dock(&self) -> bool {
+        matches!(self, Self::Dock { .. })
+    }
+}
+
+impl App {
+    /// The docked row with a menu at a screen cell, and whether it can be
+    /// edited.
+    fn dock_row_at(&self, column: u16, row: u16) -> Option<(DockRow, bool)> {
+        if let Some(QueueSpot::Row { id, .. }) = self.queue_spot_at(column, row) {
+            let editable = (self.queue().iter()).any(|item| item.id == id && item.editable);
+            return Some((DockRow::Queued(id), editable));
+        }
+        match self.todo_hit_at(column, row)? {
+            TodoHit::Item { id: Some(id), .. } => Some((DockRow::Todo { id: id.clone() }, true)),
+            _ => None,
+        }
+    }
+
+    /// A right click on a docked row with a menu: its menu there. Returns
+    /// whether one opened.
+    pub(in crate::app) fn open_dock_row_menu(&mut self, column: u16, row: u16) -> bool {
+        let Some((target, editable)) = self.dock_row_at(column, row) else {
+            return false;
+        };
+        // The selection stays on screen while the menu is open.
+        let copy = (self.select.selection.clone())
+            .filter(|selection| !selection.is_empty())
+            .map(ChatCopy::Grid);
+        let items = (copy.as_ref().map(|_| MenuItem::Copy).into_iter())
+            .chain(editable.then_some(MenuItem::Edit))
+            .chain([MenuItem::Delete])
+            .collect();
+        self.hover = None;
+        let target = MenuTarget::Dock { row: target, copy };
+        self.context_menu = Some(ContextMenu::new(target, items, Position::new(column, row)));
+        true
+    }
+
+    /// Run `item` of a docked row's menu on `row`.
+    pub(super) fn run_dock_item(&mut self, item: MenuItem, row: DockRow, copy: Option<ChatCopy>) {
+        match (item, row) {
+            (MenuItem::Copy, _) => self.run_text_item(MenuItem::Copy, TextTarget::Chat(copy)),
+            (MenuItem::Edit, DockRow::Queued(id)) => self.start_queue_edit(id),
+            (MenuItem::Delete, DockRow::Queued(id)) => self.remove_queued(id),
+            (MenuItem::Edit, DockRow::Todo { id }) => self.ask_todo_edit(id),
+            (MenuItem::Delete, DockRow::Todo { id }) => {
+                let edit = TodoEdit {
+                    agent_id: self.active_agent_id.clone(),
+                    todo_id: id,
+                    change: TodoChange::Delete,
+                };
+                self.note_todo_edit(&edit);
+                self.try_send_event(UiEvent::EditTodo(edit));
+            }
+            _ => {}
+        }
+    }
+
+    /// Open EDIT TO-DO on to-do `id` of the list on screen.
+    fn ask_todo_edit(&mut self, id: String) {
+        let Some(todo) = (self.hud.todos.iter()).find(|todo| todo.id.as_deref() == Some(&id))
+        else {
+            return;
+        };
+        let form = TodoForm::new(self.active_agent_id.clone(), id, todo.own_content());
+        self.open_form_dialog(FormKind::Todo(form));
+    }
+
+    /// Show `edit` on the list on screen ahead of the agent's answer.
+    pub(in crate::app) fn note_todo_edit(&mut self, edit: &TodoEdit) {
+        let mut todos = self.hud.todos.clone();
+        let Some(at) = (todos.iter()).position(|todo| todo.id.as_ref() == Some(&edit.todo_id))
+        else {
+            return;
+        };
+        match &edit.change {
+            TodoChange::Delete => {
+                todos.remove(at);
+            }
+            TodoChange::Content(text) => {
+                if let Some(todo) = todos.get_mut(at) {
+                    // What only the user can do for it stays after its text.
+                    let own = todo.own_content().len();
+                    let rest = todo.content.get(own..).unwrap_or_default();
+                    todo.content = format!("{}{rest}", text.trim());
+                }
+            }
+        }
+        self.cmd_set_todos(todos);
+        self.ticks.redraw = true;
+    }
+}

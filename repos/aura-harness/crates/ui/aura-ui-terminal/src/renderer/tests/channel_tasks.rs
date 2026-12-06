@@ -7,6 +7,7 @@ use crate::events::{PlanView, TodoState, TodoView, UiCommand};
 /// `#zode` open, with a plan in its folder whose first todo is done.
 pub(super) fn channel_tasks_app() -> crate::App {
     let todo = |content: &str, state| TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

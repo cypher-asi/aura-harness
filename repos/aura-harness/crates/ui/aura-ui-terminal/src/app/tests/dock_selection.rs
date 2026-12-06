@@ -12,6 +12,7 @@ use ratatui::style::Modifier;
 
 fn item(content: &str, assignee: Option<&str>) -> TodoView {
     TodoView {
+        id: None,
         content: content.to_string(),
         state: TodoState::Pending,
         assignee: assignee.map(str::to_string),

@@ -14,9 +14,13 @@ use crate::error::ToolError;
 use crate::tool::{Tool, ToolContext};
 
 mod assigned;
+mod by_user;
 mod reports;
 mod waits;
 pub use assigned::{assigned_member, name_assignee, ASSIGNED_TO};
+pub use by_user::{
+    delete_todo, reword_todo, todo_deleted_line, todo_edited_line, user_edit_note, UserEdit,
+};
 pub use reports::{
     apply_reports, cancel_task, fail_branch, land_branch, prove_marked, queue_failed_line,
     queue_failures, queue_landed_line, queue_landings, report_task, reported_pushes,

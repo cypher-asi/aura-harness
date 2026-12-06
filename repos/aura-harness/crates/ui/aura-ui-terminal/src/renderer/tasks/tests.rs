@@ -76,6 +76,7 @@ fn coder_tasks() -> Vec<TaskView> {
             title: "Build it".into(),
             agent_name: "Lead".into(),
             items: vec![TodoView {
+                id: None,
                 content: "Write the parser".into(),
                 state: TodoState::InProgress,
                 assignee: Some("coder".into()),
@@ -205,6 +206,7 @@ const ROUND_PLAN: &str = ".aura/plans/ch.plan.md";
 
 fn round_todo(content: &str, state: TodoState, task: Option<&str>) -> TodoView {
     TodoView {
+        id: None,
         content: content.into(),
         state,
         assignee: None,

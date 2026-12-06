@@ -136,6 +136,7 @@ fn shown(dump: &str) -> String {
 
 fn todo(content: &str, state: TodoState) -> TodoView {
     TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

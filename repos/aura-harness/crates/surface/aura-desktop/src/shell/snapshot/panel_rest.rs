@@ -115,6 +115,7 @@ fn tasks_paint_from_their_view() {
             path: ".aura/plans/auth.plan.md".into(),
             name: "Auth rework".into(),
             todos: vec![TodoView {
+                id: None,
                 content: "Write the login handler and the session table".into(),
                 state: TodoState::InProgress,
                 assignee: Some("coder".into()),

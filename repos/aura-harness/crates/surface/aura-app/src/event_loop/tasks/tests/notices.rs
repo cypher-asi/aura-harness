@@ -190,6 +190,7 @@ async fn a_task_left_running_with_its_list_marked_done_is_closed_not_open() {
     use aura_ui::events::{TodoState, TodoView};
     let dir = tempfile::tempdir().unwrap();
     let item = |state| TodoView {
+        id: None,
         content: "step".to_string(),
         state,
         assignee: None,
