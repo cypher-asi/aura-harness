@@ -1,0 +1,408 @@
+//! One Rust application for the desktop window, compact preview and iPhone.
+mod demo;
+#[cfg(not(target_os = "ios"))]
+pub mod desktop;
+pub mod view;
+mod worker;
+
+use aura_client::{Account, Action, Command, Draft};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+use worker::{Update, Work, Worker};
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Origin,
+    Email,
+    Password,
+    Composer,
+}
+#[derive(Clone)]
+pub enum Tap {
+    Field(Field),
+    Connect,
+    Login,
+    Logout,
+    Send,
+    Save,
+    UseShared,
+    KeepEdit,
+    Cancel,
+    Select(String),
+    Respond(String, bool),
+    List,
+    Work,
+    Preview,
+    Place(aura_client::Location),
+}
+
+pub struct App {
+    worker: Worker,
+    demo: bool,
+    local_key: Option<String>,
+    request_local: bool,
+    pub origin: String,
+    pub email: String,
+    password: Zeroizing<String>,
+    pub field: Option<Field>,
+    pub signed_in: bool,
+    pub connected: bool,
+    pub account: Account,
+    pub agent: String,
+    pub notice: String,
+    edits: BTreeMap<String, Draft>,
+    pending: Option<(Command, String)>,
+    conflicts: BTreeSet<String>,
+    send_after_save: Option<(String, String)>,
+    save_at: BTreeMap<String, Instant>,
+    pub compact: bool,
+    pub list: bool,
+    pub work: bool,
+    pub scroll: f32,
+}
+
+impl App {
+    pub fn new(origin: String, compact: bool) -> Self {
+        let worker = Worker::new();
+        if !origin.is_empty() {
+            let _ = worker.send.send(Work::Connect(origin.clone()));
+        }
+        Self {
+            worker,
+            demo: false,
+            local_key: None,
+            request_local: false,
+            origin,
+            email: String::new(),
+            password: Default::default(),
+            field: None,
+            signed_in: false,
+            connected: false,
+            account: Account::default(),
+            agent: String::new(),
+            notice: String::new(),
+            edits: BTreeMap::new(),
+            pending: None,
+            conflicts: BTreeSet::new(),
+            send_after_save: None,
+            save_at: BTreeMap::new(),
+            compact,
+            list: false,
+            work: false,
+            scroll: 0.0,
+        }
+    }
+
+    pub fn preview() -> Self {
+        let mut app = Self::new(String::new(), true);
+        app.demo = true;
+        app.connected = true;
+        app.signed_in = true;
+        app.account = demo::account();
+        app.agent.clone_from(&app.account.coordinator);
+        app
+    }
+
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok(update) = self.worker.receive.try_recv() {
+            changed = true;
+            match update {
+                Update::Connected => {
+                    self.signed_in = true;
+                    self.connected = true;
+                    self.notice.clear();
+                    self.field = None;
+                }
+                Update::SignedOut => {
+                    self.signed_in = false;
+                    self.connected = true;
+                    self.agent.clear();
+                    self.account = Account::default();
+                    self.pending = None;
+                    self.edits.clear();
+                    self.conflicts.clear();
+                    self.send_after_save = None;
+                    self.save_at.clear();
+                    self.field = Some(Field::Email);
+                    self.notice.clear();
+                }
+                Update::State(s) => {
+                    self.account = s.account;
+                    if !self.account.agents.contains_key(&self.agent) {
+                        self.agent.clone_from(&self.account.coordinator);
+                    }
+                }
+                Update::Accepted(id) => self.accepted(id),
+                Update::Conflict(cmd) => self.conflict(&cmd),
+                Update::Error(e) => {
+                    self.notice = e;
+                }
+            }
+        }
+        if self.request_local && !self.account.coordinator.is_empty() {
+            self.request_local = false;
+            self.activate(Tap::Place(aura_client::Location::Local));
+        }
+        self.flush(false);
+        changed
+    }
+
+    fn accepted(&mut self, id: Uuid) {
+        if !self.pending.as_ref().is_some_and(|(c, _)| c.id == id) {
+            return;
+        }
+        let Some((cmd, text)) = self.pending.take() else {
+            return;
+        };
+        let (version, stored) = match cmd.action {
+            Action::SaveDraft { version, text } => (version, text),
+            Action::Send { draft_version, .. } => (draft_version, String::new()),
+            _ => return,
+        };
+        let version = version.saturating_add(1);
+        if let Some(chat) = self.account.agents.get_mut(&cmd.agent) {
+            if chat.draft.version < version {
+                chat.draft = Draft {
+                    version,
+                    text: stored,
+                };
+            }
+        }
+        if let Some(edit) = self.edits.get_mut(&cmd.agent) {
+            if edit.text == text {
+                self.edits.remove(&cmd.agent);
+            } else {
+                edit.version = version;
+            }
+        }
+        if let Some((agent, body)) = self.send_after_save.take() {
+            if let Some(chat) = self.account.agents.get(&agent) {
+                let current = self.edits.get(&agent).unwrap_or(&chat.draft);
+                if current.text == body {
+                    let version = current.version;
+                    self.save_at.remove(&agent);
+                    self.submit_for(
+                        agent,
+                        Action::Send {
+                            text: body,
+                            draft_version: version,
+                        },
+                    );
+                }
+            }
+        }
+        self.notice.clear();
+    }
+
+    fn conflict(&mut self, cmd: &Command) {
+        if self.pending.as_ref().is_some_and(|(c, _)| c.id == cmd.id) {
+            self.pending = None;
+            self.send_after_save = None;
+            self.conflicts.insert(cmd.agent.clone());
+            self.save_at.remove(&cmd.agent);
+            self.notice = "Review the shared draft and conversation before continuing.".into();
+        } else {
+            self.notice = "This action has already changed. Check the updated conversation.".into();
+        }
+    }
+
+    /// Offer locally edited drafts to the account after typing pauses.
+    pub fn flush(&mut self, immediately: bool) {
+        if self.pending.is_some() {
+            return;
+        }
+        let agent = self
+            .save_at
+            .iter()
+            .find(|(id, at)| {
+                !self.conflicts.contains(*id) && (immediately || **at <= Instant::now())
+            })
+            .map(|(id, _)| id.clone());
+        if let Some(id) = agent {
+            self.save_at.remove(&id);
+            if let Some(d) = self.edits.get(&id).cloned() {
+                self.submit_for(
+                    id,
+                    Action::SaveDraft {
+                        version: d.version,
+                        text: d.text,
+                    },
+                );
+            }
+        }
+    }
+
+    pub fn value(&self, field: Field) -> &str {
+        match field {
+            Field::Origin => &self.origin,
+            Field::Email => &self.email,
+            Field::Password => &self.password,
+            Field::Composer => self
+                .edits
+                .get(&self.agent)
+                .or_else(|| self.account.agents.get(&self.agent).map(|c| &c.draft))
+                .map_or("", |d| &d.text),
+        }
+    }
+
+    pub fn edit(&mut self, field: Field, text: String) {
+        match field {
+            Field::Origin => self.origin = text,
+            Field::Email => self.email = text,
+            Field::Password => self.password = Zeroizing::new(text),
+            Field::Composer => {
+                self.save_at.insert(
+                    self.agent.clone(),
+                    Instant::now() + Duration::from_millis(700),
+                );
+                let base = self
+                    .account
+                    .agents
+                    .get(&self.agent)
+                    .map_or(0, |c| c.draft.version);
+                self.edits
+                    .entry(self.agent.clone())
+                    .or_insert_with(|| Draft {
+                        version: base,
+                        text: String::new(),
+                    })
+                    .text = text;
+            }
+        }
+    }
+
+    pub fn activate(&mut self, tap: Tap) {
+        self.notice.clear();
+        match tap {
+            Tap::Field(f) => self.field = Some(f),
+            Tap::Connect => {
+                let _ = self.worker.send.send(Work::Connect(self.origin.clone()));
+            }
+            Tap::Login => {
+                self.notice = "Signing in…".into();
+                let _ = self.worker.send.send(Work::Login(
+                    self.email.clone(),
+                    std::mem::take(&mut self.password),
+                ));
+            }
+            Tap::Logout => {
+                let _ = self.worker.send.send(Work::Logout);
+            }
+            Tap::Place(target) => {
+                if let Some(proof) = &self.local_key {
+                    let cmd = Command {
+                        id: Uuid::new_v4(),
+                        agent: self.account.coordinator.clone(),
+                        action: Action::Place {
+                            target,
+                            proof: proof.clone(),
+                        },
+                    };
+                    let _ = self.worker.send.send(Work::Act(cmd));
+                }
+            }
+            Tap::Preview => {
+                self.compact = !self.compact;
+                self.list = false;
+                self.field = None;
+            }
+            Tap::Work => {
+                self.work = !self.work;
+                self.list = false;
+                self.scroll = 0.;
+                self.field = None;
+            }
+            Tap::List => {
+                self.work = false;
+                self.list = !self.list;
+                self.field = None;
+            }
+            Tap::Select(id) => {
+                self.agent = id;
+                self.list = false;
+                self.scroll = 0.;
+                self.submit(Action::Open);
+            }
+            Tap::Cancel => self.submit(Action::Cancel),
+            Tap::Respond(request, allow) => self.submit(Action::Respond { request, allow }),
+            Tap::UseShared => {
+                self.edits.remove(&self.agent);
+                self.conflicts.remove(&self.agent);
+                self.save_at.remove(&self.agent);
+            }
+            Tap::KeepEdit => {
+                if let (Some(d), Some(chat)) = (
+                    self.edits.get_mut(&self.agent),
+                    self.account.agents.get(&self.agent),
+                ) {
+                    d.version = chat.draft.version;
+                }
+                self.conflicts.remove(&self.agent);
+                self.composer(true);
+            }
+            Tap::Save | Tap::Send => self.composer(matches!(tap, Tap::Save)),
+        }
+    }
+
+    fn composer(&mut self, save: bool) {
+        if self.conflicts.contains(&self.agent) {
+            return;
+        }
+        if let Some((pending, _)) = &self.pending {
+            if pending.agent == self.agent {
+                if !save && matches!(pending.action, Action::SaveDraft { .. }) {
+                    self.send_after_save =
+                        Some((self.agent.clone(), self.value(Field::Composer).to_owned()));
+                }
+                // Reuse the request ID after a lost response. A pending autosave
+                // must complete before a send can consume its draft version.
+                let _ = self.worker.send.send(Work::Act(pending.clone()));
+                self.notice = "Waiting for the account to confirm the previous change.".into();
+            }
+            return;
+        }
+        self.save_at.remove(&self.agent);
+        let text = self.value(Field::Composer).to_owned();
+        let draft = self
+            .edits
+            .get(&self.agent)
+            .or_else(|| self.account.agents.get(&self.agent).map(|c| &c.draft));
+        let version = draft.map_or(0, |d| d.version);
+        if save {
+            self.submit(Action::SaveDraft { text, version });
+        } else if !text.trim().is_empty() {
+            self.submit(Action::Send {
+                text,
+                draft_version: version,
+            });
+        }
+    }
+
+    fn submit(&mut self, action: Action) {
+        self.submit_for(self.agent.clone(), action);
+    }
+
+    fn submit_for(&mut self, agent: String, action: Action) {
+        if self.demo {
+            if let Some(chat) = self.account.agents.get_mut(&agent) {
+                demo::apply(chat, action);
+                self.edits.remove(&agent);
+            }
+            return;
+        }
+        let cmd = Command {
+            id: Uuid::new_v4(),
+            agent,
+            action,
+        };
+        if let Action::SaveDraft { text, .. } | Action::Send { text, .. } = &cmd.action {
+            self.pending = Some((cmd.clone(), text.clone()));
+        }
+        let _ = self.worker.send.send(Work::Act(cmd));
+    }
+}

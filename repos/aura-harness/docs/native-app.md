@@ -1,0 +1,60 @@
+# Native AURA app
+
+## Desktop and account service
+
+The default desktop window attaches to one always-on account. Its coordinator keeps working when a client exits. Set the same HTTPS origin on each device and sign in with the same ZOS identity. The app sends passwords directly to ZOS. The account service verifies access tokens against the immutable ZOS user ID. Choose an endpoint you control because it receives that bearer token.
+
+Provision a separate process, OS account or isolated container, working directory, persistent data volume and AURA home for each owner. The working directory is where the coordinator can use tools. Configure the usual harness model/provider credentials there. A production deployment needs HTTPS, account-to-origin routing and backups of both data and encryption keys. The owner-scoped API and app are in this repository. Automatic account provisioning is separate.
+
+From the Cargo workspace on the account machine, with persistent paths owned by the service user, run:
+
+```sh
+export AURA_ACCOUNT_OWNER='<immutable ZOS user ID>'
+export AURA_HOME=/srv/aura/user/home
+export AURA_DATA_DIR=/srv/aura/user/data
+export AURA_STATE_KEY_FILE=/srv/aura/user/keys/store.key
+cargo run --locked -p aura-account
+```
+
+The service listens on 127.0.0.1:8787 by default. Forward HTTPS to it and allow a long poll to wait 20 seconds. A fresh cloud deployment runs the coordinator on that host. It does not need a desktop or a terminal process. Protect the account volume, including the owner-only draft and receipt journal. A lost command response can be retried with its original UUID. After a server restart an ambiguous execution returns a conflict so the user can inspect history before sending again.
+
+For existing data, stop the previous writer, back up the home, data directory and sealing key, and open the same store under its owner. Preserve worktree paths and provider credentials or restore them on the destination. On first attach the service anchors the registry's opening agent as the coordinator. Subsequent device selections do not change its identity. Fresh registries call that agent Coordinator.
+
+```sh
+export AURA_ACCOUNT_URL=https://your-account.example
+cargo run --locked
+cargo run --locked -- desktop --mobile-preview
+cargo run --locked -p aura-mobile --bin aura-mobile-preview -- --demo
+```
+
+Choose **Phone view** in the running desktop app to constrain the same screen to phone width. **Desktop view** expands it again. The live preview shares the connected session. Demo starts with an in-memory conversation and an approval.
+
+The account publishes the agent roster, transcripts, streaming replies, approvals, draft revisions and work summaries. Drafts autosave after typing pauses. A concurrent edit presents **Use shared** and **Keep mine**. Navigation, keyboard focus and scroll position belong to each window. The original workstation panels and terminal interface are available with `aura desktop --standalone` and `aura --terminal`. Those standalone sessions use the workstation store.
+
+### Explicit workstation execution
+
+For a workstation-owned account hub, set `AURA_ACCOUNT_HOST=workstation`, configure the existing Boxd integration, then start the service. The hub requests cloud placement on startup. Run `aura desktop --local` on that same workstation with the same `AURA_DATA_DIR` to select local execution. In the loopback desktop client **Run in cloud** moves it back. Other clients attach to the hub through its HTTPS endpoint and see the same coordinator. Mobile has no placement control. A sleeping workstation hub is unreachable. A separately hosted cloud account does not yet enroll remote workstation executors.
+
+## iOS
+
+The native target embeds the same Rust state, layout, font atlas and wgpu renderer in a UIKit view backed by CAMetalLayer. UIKit supplies text entry, safe areas, keyboard geometry, accessibility elements and lifecycle. iOS uses Keychain for the account's ZOS session. App suspension pauses drawing. Reopening refreshes state from the account.
+
+On an Apple Silicon Mac with Xcode and its iOS simulator runtime installed, from the Cargo workspace:
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+open platforms/ios/Aura.xcodeproj
+xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+Select the Aura scheme and an iPhone simulator to run it. Enter the account URL on first launch or supply the `AURA_ACCOUNT_URL` Xcode build setting. A real iPhone needs a reachable HTTPS origin and your development team and bundle ID. Choose the team under Signing & Capabilities before archiving for TestFlight.
+
+## Acceptance
+
+1. Open the same account on two desktops or a desktop and an iPhone. A saved draft appears in both. Edit concurrently and verify that resolving the conflict is explicit.
+2. Send once from either device and verify both see the same reply and approval. Decide on one device. The pending approval disappears on both.
+3. Close both clients during a turn, reopen, and check the transcript on the same coordinator. Restart the service with its original volume and verify coordinator identity and drafts.
+4. Switch the desktop between wide and phone views mid-conversation. On iPhone, exercise typing, rotation, background/foreground and VoiceOver on real controls.
+5. Run `cargo test -p aura-account -p aura-client -p aura-mobile -p aura-ui-wgpu`. On a graphics-enabled runner run `cargo test -p aura-mobile --lib render_phone_frame -- --ignored`. The macOS CI workflow source builds an unsigned device app and launches the simulator app. Install it through the repository workflow installer.

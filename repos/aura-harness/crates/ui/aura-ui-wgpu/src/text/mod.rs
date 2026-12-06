@@ -15,7 +15,7 @@ use cosmic_text::{
     fontdb, Attrs, Buffer, CacheKey, Family as FontFamily, FontSystem, LayoutGlyph, Metrics, Style,
     SwashCache, SwashContent, Weight, Wrap,
 };
-use ratatui::style::Modifier;
+use ratatui_core::style::Modifier;
 use rustc_hash::FxHasher;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
@@ -27,7 +27,7 @@ mod rich;
 
 pub use atlas::{Atlas, AtlasRows, Bitmap, Pixels, ShapeKey, Slot};
 pub use cosmic_text::Shaping;
-pub(crate) use lru::Lru;
+pub use lru::Lru;
 pub use rich::{RichLayout, RichLine, RichMetrics, RichSpan};
 
 /// Shaped runs kept.
@@ -135,6 +135,12 @@ pub struct Measurer {
     widths: Lru<(Box<str>, Face, u32), f32>,
 }
 
+impl Default for Measurer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Measurer {
     /// A measurer of its own, for a thread that lays text out.
     pub fn new() -> Self {
@@ -214,6 +220,12 @@ pub struct TextSystem {
     swash: SwashCache,
     runs: Lru<RunKey, Arc<Run>>,
     atlas: Atlas,
+}
+
+impl Default for TextSystem {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TextSystem {
@@ -388,7 +400,7 @@ impl TextSystem {
     }
 }
 
-pub(crate) fn hash_of(key: &impl Hash) -> u64 {
+pub fn hash_of(key: &impl Hash) -> u64 {
     let mut hasher = FxHasher::default();
     key.hash(&mut hasher);
     hasher.finish()

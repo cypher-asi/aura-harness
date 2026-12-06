@@ -121,6 +121,11 @@ impl ZosClient {
         })
     }
 
+    /// Resolve a device credential to its immutable ZOS account id.
+    pub async fn account_id(&self, token: &str) -> Result<String, ZosError> {
+        Ok(self.fetch_user_info(token).await?.id)
+    }
+
     /// Fetch the current user's profile using a Bearer token.
     async fn fetch_user_info(&self, token: &str) -> Result<ZosUserResponse, ZosError> {
         debug!("Fetching user info from zOS API");

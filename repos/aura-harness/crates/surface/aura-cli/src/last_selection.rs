@@ -8,7 +8,7 @@
 //! Closing waits for that writer, then saves once more, so the last save
 //! is the selection the app closed on.
 
-use aura_ui_terminal::LastSelection;
+use aura_ui::selection::LastSelection;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use tokio::task::JoinHandle;

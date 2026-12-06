@@ -1,0 +1,27 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+ A00000000000000000000001 = {isa = PBXProject; attributes = {LastSwiftUpdateCheck = 1600;}; buildConfigurationList = A0000000000000000000000A; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000002; productRefGroup = A00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000004); };
+ A00000000000000000000002 = {isa = PBXGroup; children = (A00000000000000000000005,A00000000000000000000011,A00000000000000000000012,A00000000000000000000003); sourceTree = "<group>"; };
+ A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000006); name = Products; sourceTree = "<group>"; };
+ A00000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = A0000000000000000000000B; buildPhases = (A00000000000000000000009,A00000000000000000000008); buildRules = (); dependencies = (); name = Aura; productName = Aura; productReference = A00000000000000000000006; productType = "com.apple.product-type.application"; };
+ A00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Aura/App.swift; sourceTree = "<group>"; };
+ A00000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Aura.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ A00000000000000000000007 = {isa = PBXBuildFile; fileRef = A00000000000000000000005; };
+ A00000000000000000000008 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000007); runOnlyForDeploymentPostprocessing = 0; };
+ A00000000000000000000009 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); name = "Build Rust"; inputPaths = (); outputPaths = ("$(BUILT_PRODUCTS_DIR)/libaura_ios.a"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "\"$SRCROOT/build-rust.sh\""; };
+ A0000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000C,A0000000000000000000000D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ A0000000000000000000000B = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000E,A0000000000000000000000F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ A0000000000000000000000C = {isa = XCBuildConfiguration; buildSettings = {}; name = Debug; };
+ A0000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = {}; name = Release; };
+ A0000000000000000000000E = {isa = XCBuildConfiguration; baseConfigurationReference = A00000000000000000000010; buildSettings = {ONLY_ACTIVE_ARCH = YES;}; name = Debug; };
+ A0000000000000000000000F = {isa = XCBuildConfiguration; baseConfigurationReference = A00000000000000000000010; buildSettings = {}; name = Release; };
+ A00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Aura.xcconfig; sourceTree = "<group>"; };
+ A00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Aura/Bridge.h; sourceTree = "<group>"; };
+ A00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Aura/Info.plist; sourceTree = "<group>"; };
+ };
+ rootObject = A00000000000000000000001;
+}

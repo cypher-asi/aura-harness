@@ -123,6 +123,8 @@ impl Offscreen {
     }
 
     /// Wait for `buffer` and take its rows without their padding.
+    // The offscreen readback is used only by pixel verification tests.
+    #[allow(clippy::expect_used)]
     fn mapped(&self, buffer: &wgpu::Buffer, stride: u32, (width, height): (u32, u32)) -> Vec<u8> {
         buffer.slice(..).map_async(wgpu::MapMode::Read, |result| {
             result.expect("mapping the readback buffer");

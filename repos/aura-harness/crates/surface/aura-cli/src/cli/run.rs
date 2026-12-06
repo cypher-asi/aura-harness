@@ -63,6 +63,16 @@ impl RunArgs {
 /// Options for the desktop window (`aura desktop`, or `aura` alone).
 #[derive(Args, Debug, Clone)]
 pub struct DesktopArgs {
+    /// Select local execution for the shared coordinator on this workstation.
+    #[arg(long, conflicts_with = "mobile_preview")]
+    pub local: bool,
+    /// Open the standalone workstation UI with its local data directory.
+    #[arg(long, conflicts_with_all = ["local", "mobile_preview"])]
+    pub standalone: bool,
+    /// Open the shared mobile layout on this desktop.
+    #[arg(long)]
+    pub mobile_preview: bool,
+
     /// Folder the agent works in (default: the current directory)
     #[arg(short, long)]
     pub workspace: Option<PathBuf>,
@@ -96,6 +106,9 @@ pub struct DesktopArgs {
 impl Default for DesktopArgs {
     fn default() -> Self {
         Self {
+            local: false,
+            standalone: false,
+            mobile_preview: false,
             workspace: None,
             dir: None,
             provider: "anthropic".to_string(),

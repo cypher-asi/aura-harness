@@ -1,4 +1,3 @@
-mod encoding;
 mod zoom;
 
 use super::Offscreen;

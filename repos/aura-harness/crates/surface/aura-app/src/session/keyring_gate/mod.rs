@@ -40,6 +40,7 @@ const LOCKED_STATUS: &str = "Keyring locked: /unlock-keyring";
 
 /// The session to open once the keyring is unlocked.
 pub(super) struct Deferred {
+    pub(super) local_api: bool,
     pub(super) args: SessionOptions,
     pub(super) requested_mode: Option<aura_core_modes::AgentMode>,
     pub(super) events: mpsc::Receiver<UiEvent>,
@@ -53,6 +54,7 @@ pub(super) fn spawn(locked: LockedStore, session: Deferred) -> SessionTask {
     let gate_quit = quit.clone();
     let opening = tokio::spawn(async move {
         let Deferred {
+            local_api,
             args,
             requested_mode,
             mut events,
@@ -62,7 +64,16 @@ pub(super) fn spawn(locked: LockedStore, session: Deferred) -> SessionTask {
             return Ok(None);
         };
         let _ = commands.send(UiCommand::SetStatus(String::new())).await;
-        match open_session(&args, requested_mode, store, events, commands.clone()).await {
+        match open_session(
+            &args,
+            requested_mode,
+            store,
+            events,
+            commands.clone(),
+            local_api,
+        )
+        .await
+        {
             Ok(running) => Ok(Some(running)),
             Err(e) => {
                 let said = format!("Could not open the session after the unlock: {e:#}");

@@ -16,6 +16,7 @@ aura-core-workflows = { path = "../../core/aura-core-workflows" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tracing.workspace = true
 zeroize = { workspace = true }
 # The UI component framework (repos/zui): its motion and style tokens.
 zui = { path = "../../../../zui/crates/zui" }

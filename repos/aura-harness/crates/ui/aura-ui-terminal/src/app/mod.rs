@@ -55,7 +55,7 @@ mod input_state;
 mod intake;
 mod kernel_link;
 mod keys;
-mod last_selection;
+use aura_ui::selection as last_selection;
 mod line_edit;
 mod line_field;
 pub(crate) use line_field::{FieldCells, FieldId};

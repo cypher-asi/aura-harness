@@ -21,8 +21,10 @@ fn main() -> anyhow::Result<ExitCode> {
 
     #[cfg(feature = "desktop")]
     if let Some(desktop) = aura_cli::desktop_launch(&cli) {
-        if let Some(exit) = aura_desktop::supervise::parent() {
-            return Ok(exit);
+        if desktop.standalone || (desktop.demo && !desktop.mobile_preview) {
+            if let Some(exit) = aura_desktop::supervise::parent() {
+                return Ok(exit);
+            }
         }
         let options = aura_desktop::DesktopOptions {
             approval: cli.approval.map(Into::into),
@@ -41,6 +43,9 @@ fn main() -> anyhow::Result<ExitCode> {
 #[cfg(feature = "desktop")]
 fn desktop_options(args: aura_cli::cli::DesktopArgs) -> aura_desktop::DesktopOptions {
     aura_desktop::DesktopOptions {
+        local: args.local,
+        standalone: args.standalone,
+        mobile_preview: args.mobile_preview,
         workspace: args.workspace,
         dir: args.dir,
         provider: args.provider,

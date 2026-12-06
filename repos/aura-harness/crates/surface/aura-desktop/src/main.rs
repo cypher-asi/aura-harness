@@ -9,6 +9,16 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(name = "aura-desktop", about = "AURA in a native desktop window")]
 struct Args {
+    /// Select local execution for the shared coordinator on this workstation.
+    #[arg(long, conflicts_with = "mobile_preview")]
+    local: bool,
+    /// Open the standalone workstation UI with its local data directory.
+    #[arg(long, conflicts_with_all = ["local", "mobile_preview"])]
+    standalone: bool,
+    /// Open the shared mobile layout on this desktop.
+    #[arg(long)]
+    mobile_preview: bool,
+
     /// Session mode; overrides `AURA_DEFAULT_MODE`
     #[arg(long, value_enum)]
     mode: Option<Mode>,
@@ -76,6 +86,9 @@ fn main() -> anyhow::Result<()> {
     let _ = aura_config::env_file::load();
     let args = Args::parse();
     let options = DesktopOptions {
+        local: args.local,
+        standalone: args.standalone,
+        mobile_preview: args.mobile_preview,
         workspace: args.workspace,
         dir: args.dir,
         provider: args.provider,

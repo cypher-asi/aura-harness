@@ -1,0 +1,20 @@
+[package]
+name = "aura-ui-wgpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+offscreen = []
+
+[dependencies]
+anyhow.workspace = true
+cosmic-text = "0.15"
+futures = "0.3"
+ratatui-core = "0.1"
+rustc-hash.workspace = true
+tracing.workspace = true
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal", "dx12"] }
+
+[lints]
+workspace = true

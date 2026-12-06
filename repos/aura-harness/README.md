@@ -20,10 +20,11 @@ Each session also runs in a mode (`agent`, `plan`, `ask` or `debug`) that limits
 You need Rust and LLVM/Clang (Linux also needs `libdbus-1-dev` and `pkg-config`; see [running](docs/running.md)).
 
 ```sh
-ollama pull qwen3:4b        # one-time; the UI defaults to this local model
-cargo run                   # desktop window (no account needed)
-cargo run -- --terminal     # the same UI in this terminal
-cargo run -- --mode plan    # desktop window in plan mode
+cargo run                   # shared account app, sign in with ZOS
+cargo run -- desktop --mobile-preview   # compact view of the same account
+cargo run -- desktop --mobile-preview --demo   # interactive preview without an account
+cargo run -- desktop --standalone   # original workstation interface
+cargo run -- --terminal     # terminal interface
 cargo run -- login          # optional: unlock cloud models (or /login in the UI)
 cargo run -- run --ui none  # headless server on 127.0.0.1:8080
 ```
@@ -40,6 +41,7 @@ docker build -t aura . && docker run -p 8080:8080 aura
 
 | Page | What's in it |
 |------|--------------|
+| [Native desktop and iOS app](docs/native-app.md) | Account setup, shared state, phone preview and iOS builds. |
 | [Running and deployment](docs/running.md) | Prerequisites, build commands, Docker, hosted (Render) setup. |
 | [API](docs/api.md) | Every HTTP and WebSocket endpoint, starting with `POST /v1/run`. |
 | [CLI](docs/cli.md) | The `aura` and `aura-node` binaries, commands and flags. |

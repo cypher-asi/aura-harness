@@ -17,7 +17,7 @@ mod chat;
 mod chrome;
 mod context;
 mod demo;
-mod geom;
+use aura_ui_wgpu::geom;
 #[cfg(test)]
 mod golden;
 mod gpu;
@@ -31,8 +31,8 @@ mod shell;
 pub mod supervise;
 mod tab;
 mod tab_bar;
-mod text;
-mod theme;
+use aura_ui_wgpu::text;
+use aura_ui_wgpu::theme;
 mod viewer;
 pub mod zui_paint;
 
@@ -47,6 +47,9 @@ use tracing_subscriber::EnvFilter;
 /// Settings for the desktop window and the session behind it.
 #[derive(Debug, Clone)]
 pub struct DesktopOptions {
+    pub local: bool,
+    pub standalone: bool,
+    pub mobile_preview: bool,
     /// Folder the agent works in (default: the current directory)
     pub workspace: Option<PathBuf>,
     /// Data directory for agents and records (default: `AURA_DATA_DIR` or
@@ -72,6 +75,9 @@ pub struct DesktopOptions {
 impl Default for DesktopOptions {
     fn default() -> Self {
         Self {
+            local: false,
+            standalone: false,
+            mobile_preview: false,
             workspace: None,
             dir: None,
             provider: "anthropic".to_string(),
@@ -88,8 +94,8 @@ impl Default for DesktopOptions {
 /// saved selection before the session starts, so that chat comes first
 /// and once. Returns the selection file.
 fn open_on_last(options: &mut SessionOptions) -> std::path::PathBuf {
-    let file = aura_ui_terminal::LastSelection::file_in(&aura_app::session::data_dir(options));
-    let saved = aura_ui_terminal::LastSelection::load(&file);
+    let file = aura_ui::selection::LastSelection::file_in(&aura_app::session::data_dir(options));
+    let saved = aura_ui::selection::LastSelection::load(&file);
     options.open_on = aura_app::session::OpenOn::from_last(
         saved.channels_in_front,
         saved.channel.as_deref(),
@@ -111,6 +117,9 @@ fn open_on_last(options: &mut SessionOptions) -> std::path::PathBuf {
 /// Fails when the workspace can't be opened, the session doesn't start,
 /// the window can't be created, or a restart can't start the app.
 pub fn run(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<()> {
+    if !args.standalone && (!args.demo || args.mobile_preview) {
+        return aura_mobile::desktop::run(args.mobile_preview, args.local, args.demo, args.dir);
+    }
     // Before the window moves into its workspace: a restart starts where
     // this app started.
     let relaunch = aura_app::power::Relaunch::capture();

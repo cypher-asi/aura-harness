@@ -14,6 +14,7 @@ aura-core-modes = { path = "../../core/aura-core-modes" }
 aura-config = { path = "../../config/aura-config" }
 aura-app = { path = "../aura-app" }
 aura-core-types = { path = "../../core/aura-core-types" }
+aura-ui = { path = "../../ui/aura-ui" }
 aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
 aura-model = { path = "../../model/aura-model" }
 aura-exec-tools = { path = "../../exec/aura-exec-tools" }

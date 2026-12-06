@@ -34,6 +34,7 @@ pub mod reply;
 pub mod repo;
 pub mod run_log;
 pub mod sandbox;
+pub mod selection;
 pub mod workspace;
 pub mod workspace_group;
 pub mod zui_look;

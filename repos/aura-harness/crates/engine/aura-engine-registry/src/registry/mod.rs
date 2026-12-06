@@ -43,7 +43,8 @@ const DESKTOP_TABS_FILE: &str = "desktop_tabs";
 /// listed. From version 4 a channel's coordinator is named `coordinator`
 /// rather than `#<slug> coordinator`.
 const REGISTRY_VERSION: u32 = 4;
-const DEFAULT_AGENT_NAME: &str = "Terminal Agent";
+const DEFAULT_AGENT_NAME: &str = "Coordinator";
+const LEGACY_DEFAULT_AGENT_NAME: &str = "Terminal Agent";
 /// Name of the agent created with a new project.
 const DEFAULT_PROJECT_AGENT: &str = "Agent";
 /// ZNS id of the agent `aura -p` runs as. Fixed, so every headless run in
@@ -308,7 +309,10 @@ impl RegisteredAgent {
 /// Names the registry gives agents nobody named: [`DEFAULT_AGENT_NAME`],
 /// [`DEFAULT_PROJECT_AGENT`] and `Agent N`.
 fn is_placeholder_name(name: &str) -> bool {
-    if name == DEFAULT_AGENT_NAME || name == DEFAULT_PROJECT_AGENT {
+    if matches!(
+        name,
+        DEFAULT_AGENT_NAME | LEGACY_DEFAULT_AGENT_NAME | DEFAULT_PROJECT_AGENT
+    ) {
         return true;
     }
     name.strip_prefix(DEFAULT_PROJECT_AGENT)

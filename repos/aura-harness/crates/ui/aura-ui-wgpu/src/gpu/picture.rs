@@ -61,7 +61,7 @@ impl Renderer {
     }
 
     /// The size of the picture the texture holds, if it holds one.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "offscreen"))]
     pub(super) const fn picture_size(&self) -> Option<(u32, u32)> {
         match self.picture.key {
             Some(_) => Some(self.picture.texture.size),

@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Most groups kept; later ones in a file are dropped.
-pub(crate) const MAX_GROUPS: usize = 64;
+pub const MAX_GROUPS: usize = 64;
 
 /// Most characters of a group's name; a longer name is cut.
 const MAX_GROUP_NAME: usize = 48;
@@ -30,7 +30,7 @@ pub struct ChannelGroup {
 }
 
 /// `name` trimmed and cut to [`MAX_GROUP_NAME`] characters.
-pub(crate) fn clean_name(name: &str) -> String {
+pub fn clean_name(name: &str) -> String {
     name.trim().chars().take(MAX_GROUP_NAME).collect::<String>()
 }
 
@@ -38,7 +38,7 @@ pub(crate) fn clean_name(name: &str) -> String {
 /// name, or an id already seen, dropped; each name cleaned; a channel
 /// kept in its first group only; at most [`MAX_GROUPS`] groups and
 /// [`MAX_GROUPED`] channels in all.
-pub(crate) fn normalized_groups(groups: Vec<ChannelGroup>) -> Vec<ChannelGroup> {
+pub fn normalized_groups(groups: Vec<ChannelGroup>) -> Vec<ChannelGroup> {
     let mut kept: Vec<ChannelGroup> = Vec::with_capacity(groups.len().min(MAX_GROUPS));
     let mut grouped = 0usize;
     for mut group in groups {

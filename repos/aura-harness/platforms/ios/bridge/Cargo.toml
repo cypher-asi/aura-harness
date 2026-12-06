@@ -1,0 +1,18 @@
+[package]
+name = "aura-ios"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[target.'cfg(target_os = "ios")'.dependencies]
+aura-mobile = { path = "../../../crates/surface/aura-mobile" }
+aura-ui-wgpu = { path = "../../../crates/ui/aura-ui-wgpu" }
+wgpu = { version = "27", default-features = false, features = ["std","metal","wgsl"] }
+serde_json.workspace = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

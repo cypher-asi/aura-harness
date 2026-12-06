@@ -34,7 +34,17 @@ impl Gpu {
         let surface = instance
             .create_surface(window)
             .context("creating the window's surface")?;
-        let (adapter, device, queue) = device(&instance, Some(&surface))?;
+        Self::from_surface(&instance, surface, width, height)
+    }
+
+    /// Attach the renderer to a surface supplied by a platform host.
+    pub fn from_surface(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+    ) -> anyhow::Result<Self> {
+        let (adapter, device, queue) = device(instance, Some(&surface))?;
         let info = adapter.get_info();
 
         let capabilities = surface.get_capabilities(&adapter);

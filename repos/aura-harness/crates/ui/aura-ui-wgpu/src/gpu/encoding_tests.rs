@@ -1,8 +1,8 @@
 //! The bytes the shader reads: quads, the frame uniform, and the runs
 //! of quads that go up.
 
-use super::super::frame::{changed_runs, encode, frame_uniform};
-use super::super::{FRAME_BYTES, INSTANCE};
+use super::frame::{changed_runs, encode, frame_uniform};
+use super::{FRAME_BYTES, INSTANCE};
 use crate::scene::{Fill, Motion, Quad};
 
 #[test]

@@ -102,6 +102,19 @@ pub async fn start(
     args: &SessionOptions,
     requested_mode: Option<aura_core_modes::AgentMode>,
 ) -> anyhow::Result<UiSession> {
+    start_with(args, requested_mode, true).await
+}
+
+/// Start a remotely accessible account session without the desktop's loopback file server.
+pub async fn start_account(args: &SessionOptions) -> anyhow::Result<UiSession> {
+    start_with(args, None, false).await
+}
+
+async fn start_with(
+    args: &SessionOptions,
+    requested_mode: Option<aura_core_modes::AgentMode>,
+    local_api: bool,
+) -> anyhow::Result<UiSession> {
     let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>(100);
     let (cmd_tx, cmd_rx) = mpsc::channel::<UiCommand>(UI_COMMANDS);
     let data_dir = data_dir(args);
@@ -112,11 +125,13 @@ pub async fn start(
         .with_context(|| format!("opening {}", store_path.display()))?;
     let task = match opening {
         StoreOpening::Open(store) => {
-            let running = open_session(args, requested_mode, store, ui_rx, cmd_tx).await?;
+            let running =
+                open_session(args, requested_mode, store, ui_rx, cmd_tx, local_api).await?;
             SessionTask::running(running)
         }
         StoreOpening::Locked(locked) => {
             let session = keyring_gate::Deferred {
+                local_api,
                 args: args.clone(),
                 requested_mode,
                 events: ui_rx,
@@ -141,9 +156,12 @@ async fn open_session(
     store: Arc<aura_store_db::RocksStore>,
     events: mpsc::Receiver<UiEvent>,
     cmd_tx: mpsc::Sender<UiCommand>,
+    local_api: bool,
 ) -> anyhow::Result<Running> {
     let (workspace, opening) = open_workspace(args, store, &cmd_tx).await?;
-    api_server::start_api_server(cmd_tx.clone(), workspace.root.clone()).await;
+    if local_api {
+        api_server::start_api_server(cmd_tx.clone(), workspace.root.clone()).await;
+    }
     let (side, run, inbox) = agent_side(args, requested_mode, &cmd_tx, &workspace)?;
     let history = workspace.data_dir.join(PROCESS_HISTORY_FILE);
     let harness = build_hub(hub_setup(workspace, side, &run, &cmd_tx));

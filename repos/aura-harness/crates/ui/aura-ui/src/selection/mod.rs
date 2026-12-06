@@ -23,17 +23,18 @@
 //! The terminal and the desktop run on one data directory at once each
 //! write the whole file, so the last to write wins, groups included.
 
-use super::swarm::view::SwarmView;
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod swarm_view;
+pub use swarm_view::SwarmView;
 mod groups;
 #[cfg(test)]
 mod tests;
 
 pub use groups::ChannelGroup;
-pub(crate) use groups::{clean_name, normalized_groups, MAX_GROUPS};
+pub use groups::{clean_name, normalized_groups, MAX_GROUPS};
 
 /// Name of the file in the data directory.
 pub const SELECTION_FILE: &str = "ui_selection.json";
@@ -174,7 +175,7 @@ impl LastSelection {
 
 /// Put `agent` first in `picks` as `project`'s, replacing the project's
 /// earlier pick.
-pub(crate) fn note_pick(picks: &mut Vec<ProjectPick>, project: &str, agent: &str) {
+pub fn note_pick(picks: &mut Vec<ProjectPick>, project: &str, agent: &str) {
     if project.is_empty() || agent.is_empty() {
         return;
     }

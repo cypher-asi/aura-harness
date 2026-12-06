@@ -16,6 +16,8 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+aura-mobile = { path = "../aura-mobile" }
+aura-ui-wgpu = { path = "../../ui/aura-ui-wgpu" }
 aura-ui = { path = "../../ui/aura-ui" }
 aura-app = { path = "../aura-app" }
 aura-core-modes = { path = "../../core/aura-core-modes" }
@@ -61,6 +63,7 @@ serde_json = { workspace = true }
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
+aura-ui-wgpu = { path = "../../ui/aura-ui-wgpu", features = ["offscreen"] }
 # Homes of their own for the supervisor's process tests.
 tempfile = { workspace = true }
 

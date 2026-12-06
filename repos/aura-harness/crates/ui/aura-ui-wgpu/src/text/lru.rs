@@ -4,14 +4,14 @@ use rustc_hash::FxHashMap;
 
 /// A least-recently-used store. Entries are found by a hash of their key
 /// and checked against it, so a lookup allocates nothing.
-pub(crate) struct Lru<K, V> {
+pub struct Lru<K, V> {
     entries: FxHashMap<u64, (K, V, u64)>,
     clock: u64,
     limit: usize,
 }
 
 impl<K, V> Lru<K, V> {
-    pub(crate) fn new(limit: usize) -> Self {
+    pub fn new(limit: usize) -> Self {
         Self {
             entries: FxHashMap::default(),
             clock: 0,
@@ -19,7 +19,7 @@ impl<K, V> Lru<K, V> {
         }
     }
 
-    pub(crate) fn get(&mut self, hash: u64, is: impl FnOnce(&K) -> bool) -> Option<&V> {
+    pub fn get(&mut self, hash: u64, is: impl FnOnce(&K) -> bool) -> Option<&V> {
         self.clock += 1;
         let (key, value, used) = self.entries.get_mut(&hash)?;
         if !is(key) {
@@ -30,7 +30,7 @@ impl<K, V> Lru<K, V> {
     }
 
     /// Store `value`, dropping the half used longest ago when full.
-    pub(crate) fn put(&mut self, hash: u64, key: K, value: V) {
+    pub fn put(&mut self, hash: u64, key: K, value: V) {
         if self.entries.len() >= self.limit {
             let mut used: Vec<u64> = self.entries.values().map(|entry| entry.2).collect();
             used.sort_unstable();
@@ -41,8 +41,13 @@ impl<K, V> Lru<K, V> {
         self.entries.insert(hash, (key, value, self.clock));
     }
 
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
+    #[cfg(any(test, feature = "offscreen"))]
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[cfg(any(test, feature = "offscreen"))]
+    pub fn len(&self) -> usize {
         self.entries.len()
     }
 }
