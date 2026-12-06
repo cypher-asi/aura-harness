@@ -856,12 +856,24 @@ CI (10.10).
   a Postgres, and neither passes `--all-features` any more.
 - `.env.example` and `docs/api.md` now exist.
 
-Left for a decision: auto-refill is guarded per process only, so several
-instances could each charge once. The CORS default `*` mirrors any
-origin. Concurrent profile writes (a webhook and a settings change) can
-overwrite each other's profile field, though no money moves. Render still
-builds from `cypher-asi/z-billing`; if its build passes
-`--features rocksdb-backend`, that flag has to go when it moves here.
+The three items the review left open were closed by RUS621 (2026-12-06;
+`repos/z-billing/docs/api.md`, "Changes after the review"):
+
+- **Auto-refill charges once per refill across instances.** The refill
+  is claimed under the account's row lock before the card is charged
+  (migration `0006_auto_refill_claims.sql`), and the charge carries a
+  Stripe `Idempotency-Key` per refill. An unknown outcome keeps its key
+  for the retry, and a paid refill is credited once.
+- **`CORS_ORIGINS` is validated.** Unset, it still allows any origin but
+  warns at startup; the user sets the real list when Render moves here.
+- **Settings edits are row-locked.** Handlers change an account through
+  `Store::edit_account`, which applies the edit to the locked row and
+  writes only the profile fields, never the balance, so a webhook and a
+  user change at once keep each other.
+
+Still open: Render builds from `cypher-asi/z-billing`; if its build
+passes `--features rocksdb-backend`, that flag has to go when it moves
+here.
 
 ### 10.8 Decided (COO2, for the user)
 
