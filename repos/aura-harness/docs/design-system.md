@@ -91,7 +91,7 @@ which re-exports the rest.
 | `button_hover` | `list_primary` on `surface_hover` | A button under the pointer. |
 | `button_done` | `success` | A button that just worked, such as a copy button's check. |
 | `attachment_token` | `success`, underlined as a chip | An attachment token in the chat input: an `[image N]` or `[file N]` whose attachment waits under it. A chip typed with nothing under it stays the text color. The desktop paints the colour the App hands it, on the chip shade. |
-| `terminal_text` | `secondary`, terminal face (`TERMINAL_MARK`) | Identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent (the no-shade rule now covers identifiers only); `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`), and every header's far-right count or fact, `design::header_fact`: a list heading's count, a panel bar's info cell (`128 LINES`, `AGENT/ASK`); its title keeps its own look. |
+| `terminal_text` | `secondary`, terminal face | Identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent (the no-shade rule now covers identifiers only); `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`), and every header's far-right count or fact, `design::header_fact`: a list heading's count, a panel bar's info cell (`128 LINES`, `AGENT/ASK`); its title keeps its own look. |
 | `inline_code` | `terminal_text` on `surface` | Backticked inline code in chat prose, on the code box's gray. The terminal fills its cells; the desktop chat draws a rounded box 4px above the code's capitals and 4px below its baseline at 14pt, 2px past each side, scaled with the font size (`theme::inline_code_box`), with message lines tall enough that boxes on adjacent lines stay a pixel apart (`theme::chat_line`, 20px at 14pt). This reverses the Dec 4 decision (86049b6599) to draw inline code with no shade, at the user's request. |
 | `card_fill` | `surface` | A card's inside, a shade lighter than the chat: the plan card. |
 | `card_hover` | `surface_hover` | A card's inside under the pointer, the fill a button lights with. |
@@ -1172,7 +1172,7 @@ These were open questions, settled here. Change them here first.
   panel's title bar: the border that changes is the rule on the box's
   top, which on TERMINAL becomes the column's bottom corners. It slides
   with the box rather than fading in place; the tab accent above it
-  already swipes (`TabSwipe`). The new tab's content shows at once;
+  already swipes (the kit `Tabs` accent, `TabsAccent`). The new tab's content shows at once;
   only the box and the stack above it move, with no cross-fade between
   the two tabs' bodies.
 - Only a switch slides the box: the same window tab, agent or channel
