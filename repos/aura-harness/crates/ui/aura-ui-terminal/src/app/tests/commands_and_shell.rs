@@ -353,7 +353,10 @@ fn test_backspace_on_empty_line_or_esc_leaves_terminal_prompt() {
     app.handle_key(key(KeyCode::Esc));
     assert!(!app.input_is_command());
     assert!(!app.terminal_pane(), "back to the chat pane");
-    assert_eq!(app.input(), "l");
+    assert_eq!(app.input(), "", "the command stays with TERMINAL");
+    app.handle_key(key(KeyCode::Char('$')));
+    assert!(app.input_is_command());
+    assert_eq!(app.input(), "l", "and comes back with it");
 }
 
 #[test]
