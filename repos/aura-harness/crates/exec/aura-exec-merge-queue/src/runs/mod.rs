@@ -108,6 +108,9 @@ pub enum RunCause {
     Runner,
     /// A person cancelled it
     Cancelled,
+    /// A push from outside the queue: the target moved under the run, or
+    /// some of its entries landed or lost their branch without it
+    Outside,
     /// Anything else: a git error, a missing branch
     Other,
     /// Written by a newer queue, or not known
@@ -134,6 +137,7 @@ impl RunCause {
             Self::Restart => "restart",
             Self::Runner => "runner",
             Self::Cancelled => "cancelled",
+            Self::Outside => "outside",
             Self::Other => "other",
             Self::Unknown => "unknown",
         }

@@ -27,6 +27,7 @@
 //! What comes after the first failing batch was tested on top of it, so
 //! its results are thrown away and it goes back, uncharged.
 
+use crate::entry::EntryId;
 use crate::report::{Failure, Hold};
 use crate::state::RunOutcome;
 
@@ -89,9 +90,18 @@ pub enum BatchOutcome {
     /// Not the entries' fault: they go back, uncharged, and the queue
     /// holds as the hold says.
     Held(Hold),
+    /// Some entries need no run: each landed outside the queue (a push
+    /// to the target it didn't make, a PR merged by hand) or lost its
+    /// branch, and ends as its [`RunOutcome`] says. Nothing was tested;
+    /// the others go back and are batched again at once.
+    Settled(Vec<(EntryId, RunOutcome)>),
+    /// The target (or a PR) moved under every try, by pushes from
+    /// outside the queue. Nothing landed and nobody is at fault: the
+    /// entries go back and are batched again.
+    Moved,
     /// No combination of two or more could be built or landed (a
-    /// conflict, a moved branch, a closed PR, a batch size of one). Nothing
-    /// landed; the first entry runs on its own next.
+    /// conflict, a batch size of one). Nothing landed; the first entry
+    /// runs on its own next.
     Single,
 }
 
@@ -112,7 +122,13 @@ pub struct Planner {
     single: bool,
     /// Runs so far narrowing down the failure `failing` names
     round: u32,
+    /// Runs in a row that ended with the target moved under them
+    moved: u32,
 }
+
+/// Runs in a row that may end with the target moved under them before
+/// the queue stops taking it for outside pushes ([`Planner::moved`]).
+pub const MOVED_RUNS: u32 = 3;
 
 impl Default for Planner {
     fn default() -> Self {
@@ -121,6 +137,7 @@ impl Default for Planner {
             size: MAX_BATCH,
             single: false,
             round: 0,
+            moved: 0,
         }
     }
 }
@@ -142,6 +159,7 @@ impl Planner {
     /// The first `count` entries landed (alone, or as a batch).
     pub fn landed(&mut self, count: usize) {
         self.single = false;
+        self.moved = 0;
         self.failing = self
             .failing
             .and_then(|failing| failing.checked_sub(count))
@@ -155,6 +173,7 @@ impl Planner {
             self.round = 0;
         }
         self.single = false;
+        self.moved = 0;
         self.failing = Some(tried.max(1));
         self.size = (self.size / 2).max(1);
     }
@@ -163,8 +182,25 @@ impl Planner {
     /// was known about the prefix with it no longer holds.
     pub fn single_failed(&mut self) {
         self.single = false;
+        self.moved = 0;
         self.failing = None;
         self.size = (self.size / 2).max(1);
+    }
+
+    /// A run ended with the target moved under every try of it, and its
+    /// entries went back. Returns whether that kept happening
+    /// ([`MOVED_RUNS`] runs in a row, each of several tries): then it is
+    /// no longer taken for outside pushes, so a queue that wrongly sees
+    /// the target move can't run the same entries for good. The caller
+    /// falls back to what it did before (a batch to one entry, an entry
+    /// alone to a failure), and the count starts over.
+    pub fn moved(&mut self) -> bool {
+        self.moved += 1;
+        if self.moved < MOVED_RUNS {
+            return false;
+        }
+        self.moved = 0;
+        true
     }
 
     /// No batch could be built: run the next entry on its own.
@@ -240,6 +276,22 @@ mod tests {
         planner.landed(1);
         planner.landed(1);
         assert_eq!(planner.next(8), 3);
+    }
+
+    #[test]
+    fn runs_that_keep_ending_moved_are_counted_until_one_lands_or_fails() {
+        let mut planner = Planner::default();
+        assert!(!planner.moved());
+        assert!(!planner.moved());
+        assert_eq!(planner.next(4), 4, "a moved target changes no size");
+        assert!(planner.moved(), "the third in a row");
+        assert!(!planner.moved(), "the count starts over");
+        assert!(!planner.moved());
+        planner.landed(1);
+        assert!(!planner.moved(), "a landing ends the streak");
+        assert!(!planner.moved());
+        planner.failed(2);
+        assert!(!planner.moved(), "so does a failure");
     }
 
     #[test]

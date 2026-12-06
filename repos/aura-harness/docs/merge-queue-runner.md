@@ -720,13 +720,21 @@ batches off the same way.
   is out, the entries before and after it are tested together again and
   land; with a culprit at the front, the two behind it land as their own
   batch (`tests/it/batch.rs`, a culprit in the middle and at the front).
+- **What happened outside the queue is settled first.** Right after a
+  batch's fetch, an entry whose head the target already holds, whose PR
+  was merged on GitHub, or whose branch is gone leaves the batch with
+  its own record, and the others are batched again at once, at the same
+  size (§10, "Pushes from outside the queue").
 - **What isn't the entries' fault is decided first.** A conflict, a
-  commit gone, an entry already on the target, a moved branch or a
-  closed PR cuts the chain before anything is tested, and that entry
-  runs on its own next. A failing test is rerun on the target (a broken
+  commit gone or a closed PR cuts the chain before anything is tested,
+  and that entry runs on its own next. A failing test is rerun on the target (a broken
   target parks the queue) and on the batch tip (a flaky test passes),
-  as for one entry. A batch that runs past the entry timeout lands
-  nothing more and the next entry runs alone.
+  as for one entry. Tests that passed on the target's current tip when
+  rerun there aren't rerun there again: every round narrowing down one
+  failure runs on the same tip until something lands, and each of those
+  reruns checked the target out and ran them on it (q1260 on 2026-12-06:
+  three rounds of 12 to 14 minutes). A batch that runs past the entry
+  timeout lands nothing more and the next entry runs alone.
 - **Repeated failures fall back to one at a time.** Every failed run
   halves the size tried next and every pass grows it by one, so a run of
   failures soon tests entries alone.
@@ -1149,8 +1157,30 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |
 | Clock skew | Affects only when an expired lease may be taken (2-minute margin); never safety. |
 | Cache corrupt | A check that fails on `T` alone with build errors is diagnosed as a broken target, which parks the queue; deleting the cache folder on the machine and a cold rebuild clear it. |
+| Someone pushes to the target while a run is checked | The landing push is never forced, so it is rejected (with the lease: the whole atomic push, read as "moved", not as a lost lease). The run starts again from the fetch on the new target, up to 3 times, then its entries go back uncharged and run again at once, as a batch of the same size (`BatchOutcome::Moved`, `RunOutcome::Requeued`; run cause `outside`). Only after 3 such runs in a row does a batch fall back to one entry and an entry alone fail, saying so. |
 | Batch tip passes, a PR closed before landing | The batch is cut before that entry, and the prefix is tested before it lands (§7). |
 | Broken target | Detected before bisection; the queue parks as today until the target moves. |
+
+### Pushes from outside the queue
+
+The target also moves by pushes the queue didn't make: the user's own,
+another member's, a PR merged with GitHub's button. The queue takes
+them as they come (`integrate/outside.rs`, `integrate/batch/fetch.rs`,
+`tests/it/outside_pushes.rs`, `tests/it/outside_moves.rs`):
+
+| What happened outside | What the queue does |
+|---|---|
+| A push brought a waiting entry's commits onto the target (GitHub then marks its PR merged and deletes its branch) | Right after the next batch's fetch the entry is recorded merged, "landed outside the queue", with the commit that brought it in. Nothing is tested for it, and its owner hears as for any landing. |
+| A PR was merged by squash or rebase, so its head never reaches the target | The queue asks GitHub for the branch's merged PR and records the entry merged when that PR's head is the entry's. It asks once per entry and head, and again only after the target moved by a push that wasn't the queue's, so a steady queue pays one read per new entry. |
+| A waiting entry's branch was deleted and nothing says it landed | The entry is removed (failed, "branch … was deleted … push it again to queue it") and its owner is told. |
+| Any of these for one entry of a batch | Only that entry leaves. Git refuses a whole fetch that names a missing branch, so the queue asks the remote once which of the batch's branches it has and fetches the others again. The rest are batched again at once; the batch size doesn't change. |
+| The target moved while a run was checked | See the table above: tested again on the new target, never the entries' fault. |
+| A PR was pushed to or merged by hand while its batch was checked | Read as a moved target: the batch is built again from the fetch, which settles the merged one and tests the other at its new head. A PR closed by hand still ends the batch and its entry runs alone. |
+
+Before this (2026-12-06, 03:34Z to 04:13Z) a hand push that held two
+waiting entries left them in line as ghosts: every batch with one failed
+its fetch in under a second, the queue fell back to one entry per run,
+and each ghost cleared only when it reached the front alone.
 
 ## 11. Work plan
 
