@@ -94,6 +94,7 @@ fn coder_tasks() -> Vec<TaskView> {
 fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
     let mut app = App::new();
     app.process_command(UiCommand::SetTasks(coder_tasks()));
+    app.task_list.open_every_plan();
     let screen = drawn(&mut app);
     let lines: Vec<&str> = screen.lines().collect();
     let column = |line: &str, glyph: char| {
@@ -174,6 +175,7 @@ fn a_long_title_wraps_in_the_first_tier_clear_of_the_time_then_its_detail_in_the
     tasks[0].updated_ms = detail::now_ms();
     let mut app = App::new();
     app.process_command(UiCommand::SetTasks(tasks));
+    app.task_list.open_every_plan();
     let buffer = buffer_of(&mut app, 14);
     let screen = text_of(&buffer);
     let lines: Vec<&str> = screen.lines().collect();
@@ -329,6 +331,7 @@ fn work_of_today_goes_under_today_in_heading_capitals_at_the_icon_column() {
         })
         .collect();
     app.process_command(UiCommand::SetTasks(tasks));
+    app.task_list.open_every_plan();
     let buffer = buffer_of(&mut app, 4);
     let screen = text_of(&buffer);
     let lines: Vec<&str> = screen.lines().collect();

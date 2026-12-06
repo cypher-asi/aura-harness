@@ -39,6 +39,7 @@ fn open_plan_opens_a_tasks_plan_at_its_todo_and_says_when_there_is_none() {
         handed,
         request("r", "lead", vec![item("x", Todo, None)]),
     ]));
+    app.task_list.open_every_plan();
     assert_eq!(shape(app.task_list()), ["=Earlier", "-No Plan", "x", "@pa"]);
 
     open_plan(&mut app, 1);
