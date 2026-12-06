@@ -1,6 +1,9 @@
 use super::*;
 use ratatui::layout::Position;
 use ratatui::style::Color;
+use unicode_width::UnicodeWidthStr;
+
+mod sizing;
 
 fn screen() -> Rect {
     Rect::new(0, 0, 80, 24)
@@ -8,6 +11,12 @@ fn screen() -> Rect {
 
 fn rows(labels: &[&str]) -> Vec<MenuRow> {
     labels.iter().map(|&label| MenuRow::new(label)).collect()
+}
+
+/// The lines of a menu of `rows` at the width it asks for.
+fn lines_of(rows: &[MenuRow], selected: usize, icons: bool) -> Vec<Line<'static>> {
+    let inner = fit::natural_inner(rows);
+    menu_lines(rows, inner, (selected, icons), &Theme::cyber())
 }
 
 fn text(line: &Line<'_>) -> String {
@@ -19,14 +28,15 @@ fn text(line: &Line<'_>) -> String {
 
 #[test]
 fn a_menu_opens_below_and_right_of_the_cell_clicked() {
-    let area = place_menu(Position::new(10, 5), screen(), &rows(&["Open", "Delete…"]));
-    // Seven columns of the widest label, a gutter each side, the border.
-    assert_eq!(area, Rect::new(10, 6, 7 + 2 + 2, 4));
+    let area = place_menu(Position::new(10, 5), screen(), &rows(&["Open", "Delete"]));
+    // Short labels: the least width inside, then the border.
+    let width = u16::try_from(look::MIN_WIDTH + 2).unwrap();
+    assert_eq!(area, Rect::new(10, 6, width, 4));
 }
 
 #[test]
 fn a_menu_moves_left_and_up_to_stay_on_screen() {
-    let items = rows(&["Open", "Delete…"]);
+    let items = rows(&["Open", "Delete"]);
     let area = place_menu(Position::new(78, 22), screen(), &items);
     assert_eq!(area.right(), 80, "moved left: {area:?}");
     assert_eq!(area.bottom(), 22, "drawn above the cell: {area:?}");
@@ -82,31 +92,25 @@ fn keys_move_the_highlight_and_wrap_at_the_ends() {
 
 #[test]
 fn a_row_with_a_submenu_ends_in_the_mark_and_rows_are_one_width() {
-    let theme = Theme::cyber();
-    let items = vec![MenuRow::new("Rename…"), MenuRow::submenu("Move to group")];
-    let lines = menu_lines(&items, (0, false), &theme);
-    let texts: Vec<String> = lines.iter().map(text).collect();
-    assert!(texts[1].ends_with("› "), "{texts:?}");
+    let items = vec![MenuRow::new("Rename"), MenuRow::submenu("Move to group")];
+    let texts: Vec<String> = lines_of(&items, 0, false).iter().map(text).collect();
+    assert!(texts[1].ends_with("›  "), "{texts:?}");
     assert_eq!(texts[0].width(), texts[1].width());
     assert_eq!(row_y(Rect::new(3, 4, 10, 4), 1), 6);
 }
 
 #[test]
 fn a_hosted_submenu_mark_takes_the_glyphs_cell_and_nothing_else_moves() {
-    let theme = Theme::cyber();
-    let items = vec![MenuRow::new("Rename…"), MenuRow::submenu("Move to group")];
-    let texts = |icons| -> Vec<String> {
-        let lines = menu_lines(&items, (1, icons), &theme);
-        lines.iter().map(text).collect()
-    };
+    let items = vec![MenuRow::new("Rename"), MenuRow::submenu("Move to group")];
+    let texts = |icons| -> Vec<String> { lines_of(&items, 1, icons).iter().map(text).collect() };
     let (plain, hosted) = (texts(false), texts(true));
     assert_eq!(plain[0], hosted[0]);
     let mark = Icon::Submenu;
     assert_eq!(plain[1].replace(mark.fallback(), mark.hosted()), hosted[1]);
     assert_eq!(plain[1].width(), hosted[1].width());
     assert!(
-        hosted[1].ends_with(&format!("{} ", mark.hosted())),
-        "a blank after it"
+        hosted[1].ends_with(&format!("{}  ", mark.hosted())),
+        "the padding after it"
     );
 }
 
@@ -118,7 +122,7 @@ fn rows_read_in_two_tiers_and_the_highlight_is_lit_across() {
         MenuRow::with_detail("Workspace 1", "  notes / cc"),
         MenuRow::new("New workspace"),
     ];
-    let lines = menu_lines(&entries, (1, false), &theme);
+    let lines = lines_of(&entries, 1, false);
     let spans: Vec<(String, Option<Color>)> = lines[0]
         .spans
         .iter()
@@ -127,8 +131,8 @@ fn rows_read_in_two_tiers_and_the_highlight_is_lit_across() {
     assert_eq!(
         spans,
         [
-            (" Workspace 1".to_string(), Some(colors.list_primary)),
-            ("  notes / cc ".to_string(), Some(colors.list_secondary)),
+            ("  Workspace 1".to_string(), Some(colors.list_primary)),
+            ("  notes / cc  ".to_string(), Some(colors.list_secondary)),
         ]
     );
     assert!(lines[1]
@@ -157,7 +161,7 @@ fn a_disabled_row_reads_faint_and_is_never_lit() {
     let theme = Theme::cyber();
     let colors = &theme.colors;
     let entries = vec![MenuRow::new("Cut").disabled(true), MenuRow::new("Paste")];
-    let lines = menu_lines(&entries, (0, false), &theme);
+    let lines = lines_of(&entries, 0, false);
     assert!(lines[0]
         .spans
         .iter()

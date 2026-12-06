@@ -211,6 +211,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `HOSTED_PAD` of a cell blank above the first and below the last; the
   pointer over the card is mapped back to the cells the terminal UI
   hit-tests. A disabled item reads in `faint` and is never lit.
+  `look.rs` also holds the sizing: `PAD` (2 columns of blank each side
+  of a row's words), `MARK_GAP` (at least 4 columns between a label and
+  the submenu mark) and `MIN_WIDTH` (at least 24 columns inside the
+  frame), with `TIGHT_PAD` and `TIGHT_MARK_GAP` (1 each) for a screen
+  too narrow for them. `fit.rs` lays each row into the columns the menu
+  really got: the comfortable spacing when its widest row fits, else the
+  tight one, and only then a label cut with `…`. Labels never end in
+  `…` themselves, so the mark always means a cut.
 - **Dropdown** (`components::Dropdown`, `components/menu/dropdown.rs`):
   the menu a button opens to pick one of a few choices. It is the
   standard menu, one row a choice, the current one with `  current`

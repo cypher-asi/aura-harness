@@ -36,7 +36,7 @@ fn the_submenus_bottom_border_over_the_menu_runs_nothing() {
 fn an_entry_over_the_menu_still_picks_its_workspace() {
     let (mut app, _rx) = workspace_app();
     let (_, sub) = open_submenu_over_the_menu(&mut app);
-    // The second entry sits on "Remove project…".
+    // The second entry sits on "Remove project".
     let entry = (sub.x + 1, sub.y + 2);
     assert_eq!(item_under(&app, entry), Some(MenuItem::RemoveProject));
     hover(&mut app, entry);

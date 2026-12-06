@@ -2,7 +2,7 @@
 //! box below and right of the cell clicked, a submenu beside its row,
 //! and the row a cell is on.
 
-use super::look::GUTTER;
+use super::fit::natural_inner;
 use super::MenuRow;
 use ratatui::layout::{Position, Rect};
 
@@ -25,14 +25,11 @@ pub fn row_at(area: Option<Rect>, len: usize, column: u16, row: u16) -> Option<u
     (index < len).then_some(index)
 }
 
-/// Columns inside the border of a box holding `rows`.
-pub(super) fn inner_width(rows: &[MenuRow]) -> usize {
-    rows.iter().map(MenuRow::width).max().unwrap_or(0) + 2 * GUTTER.len()
-}
-
-/// The width and height of a box holding `rows`, kept within `screen`.
+/// The width and height of a box holding `rows`, kept within `screen`:
+/// as wide as its widest row with the comfortable spacing, at least
+/// `look::MIN_WIDTH` inside the frame, and no wider than the screen.
 fn box_size(screen: Rect, rows: &[MenuRow]) -> (u16, u16) {
-    let width = u16::try_from(inner_width(rows) + 2)
+    let width = u16::try_from(natural_inner(rows) + 2)
         .unwrap_or(u16::MAX)
         .min(screen.width);
     let height = u16::try_from(rows.len() + 2)
@@ -47,7 +44,10 @@ fn box_size(screen: Rect, rows: &[MenuRow]) -> (u16, u16) {
 #[must_use]
 pub fn place_menu(anchor: Position, screen: Rect, rows: &[MenuRow]) -> Rect {
     let (width, height) = box_size(screen, rows);
-    let x = anchor.x.min(screen.right().saturating_sub(width));
+    let x = anchor
+        .x
+        .min(screen.right().saturating_sub(width))
+        .max(screen.x);
     let below = anchor.y.saturating_add(1);
     let y = if below.saturating_add(height) <= screen.bottom() {
         below

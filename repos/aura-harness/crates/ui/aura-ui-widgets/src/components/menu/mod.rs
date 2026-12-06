@@ -26,33 +26,38 @@
 //! `faint`, is never lit and is passed over by the keys ([`step_over`]):
 //! a menu shows every action it has, and which of them apply.
 //!
+//! Every row keeps [`look::PAD`] blank columns from each side of the
+//! frame and a label [`look::MARK_GAP`] from the submenu mark; the inside
+//! is at least [`look::MIN_WIDTH`] columns. On a screen too narrow for
+//! that the menu falls back to the tight spacing, and only then cuts a
+//! label with `…` (`fit.rs`). Labels themselves never end in `…`, so one
+//! seen there was cut.
+//!
 //! ```text
-//!  ╭──────────────────────╮
-//!  │ Rename…              │
-//!  │ Move to group      › │
-//!  │ Remove group         │
-//!  ╰──────────────────────╯
+//!  ╭────────────────────────╮
+//!  │  Rename                │
+//!  │  Move to group      ›  │
+//!  │  Remove group          │
+//!  ╰────────────────────────╯
 //! ```
 
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
-use look::{GUTTER, MARK_GAP};
 use ratatui::{
     layout::Rect,
     text::{Line, Span},
     widgets::{Clear, Paragraph},
     Frame,
 };
-use unicode_width::UnicodeWidthStr;
 
 mod dropdown;
+mod fit;
 pub mod layout;
 pub mod look;
 #[cfg(test)]
 mod tests;
 
 pub use dropdown::Dropdown;
-use layout::inner_width;
 pub use layout::{place_menu, place_submenu, row_at, row_y};
 
 /// What of a menu the front end draws itself.
@@ -116,12 +121,6 @@ impl MenuRow {
         self.disabled = disabled;
         self
     }
-
-    /// Columns its words take, the submenu mark and its gap included.
-    fn width(&self) -> usize {
-        let mark = if self.opens_submenu { MARK_GAP + 1 } else { 0 };
-        self.label.width() + self.detail.width() + mark
-    }
 }
 
 /// A key that moves a menu's highlight.
@@ -171,30 +170,26 @@ pub fn step_over(
     first
 }
 
-/// The lines of a menu of `rows` with row `selected` lit across, the
-/// submenu mark the icon's private-use character when the front end draws
-/// `icons` ([`Icon::hosted`]).
+/// The lines of a menu of `rows` laid into `inner` columns inside its
+/// frame, row `selected` lit across, the submenu mark the icon's
+/// private-use character when the front end draws `icons`
+/// ([`Icon::hosted`]). Each line is `inner` columns wide; a label is cut
+/// with `…` only when `inner` cannot hold it even at the tight spacing.
 #[must_use]
 pub fn menu_lines(
     rows: &[MenuRow],
+    inner: usize,
     (selected, icons): (usize, bool),
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let inner = inner_width(rows);
+    let spacing = fit::spacing(rows, inner);
     let mark = Icon::Submenu.glyph(icons);
     rows.iter()
         .enumerate()
         .map(|(index, row)| {
-            let label = format!("{GUTTER}{}", row.label);
-            let rest = if row.opens_submenu {
-                let pad = inner.saturating_sub(row.label.width() + 2 * GUTTER.len() + 1);
-                format!("{}{mark}{GUTTER}", " ".repeat(pad))
-            } else {
-                let used = row.label.width() + row.detail.width() + GUTTER.len();
-                format!("{}{}", row.detail, " ".repeat(inner.saturating_sub(used)))
-            };
+            let words = fit::fit_row(row, inner, spacing, mark);
             let state = (index == selected && !row.disabled, row.disabled);
-            row_line(theme, (label, rest), state)
+            row_line(theme, words, state)
         })
         .collect()
 }
@@ -225,7 +220,8 @@ pub fn render_menu(
     theme: &Theme,
 ) {
     frame.render_widget(Clear, area);
-    let lines = menu_lines(rows, (selected, hosting.icons), theme);
+    let inner = usize::from(area.width.saturating_sub(2));
+    let lines = menu_lines(rows, inner, (selected, hosting.icons), theme);
     let block = look::frame(hosting.frame, theme);
     frame.render_widget(Paragraph::new(lines).block(block), area);
     // Full bleed: the highlight runs over the frame's sides.

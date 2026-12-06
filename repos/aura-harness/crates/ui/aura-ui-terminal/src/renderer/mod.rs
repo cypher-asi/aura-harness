@@ -354,11 +354,16 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.take_chat_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
-    app.lower_overlay(frame.buffer_mut());
     // Only a front end that draws buttons' hover fills as its own shapes
     // reads their marks; a terminal, icon font or not, shows the plain
-    // cells.
-    if !app.front_end_draws_icons() {
+    // cells. Cleared before the popups go back too, so a button a menu
+    // covers is kept under it as the frame without the menu has it.
+    let plain = !app.front_end_draws_icons();
+    if plain {
+        crate::components::clear_button_marks(frame.buffer_mut());
+    }
+    app.lower_overlay(frame.buffer_mut());
+    if plain {
         crate::components::clear_button_marks(frame.buffer_mut());
     }
 }

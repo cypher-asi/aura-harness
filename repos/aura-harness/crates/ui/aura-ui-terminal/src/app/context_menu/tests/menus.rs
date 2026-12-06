@@ -13,7 +13,7 @@ fn right_clicking_a_project_lists_its_actions() {
     let rows = screen(&mut app, 30);
     press(&mut app, MouseButton::Right, cell_of(&rows, "CC"));
     let rows = screen(&mut app, 30);
-    for label in ["Add agent", "Project info", "Collapse", "Remove project…"] {
+    for label in ["Add agent", "Project info", "Collapse", "Remove project"] {
         assert!(
             rows.iter().any(|row| row.contains(label)),
             "{label}:\n{}",
@@ -239,5 +239,5 @@ fn the_menu_stays_on_screen_near_the_bottom() {
         area.bottom() <= near_bottom,
         "opens upward over the list: {area:?}"
     );
-    assert!(rows.iter().any(|row| row.contains("Remove project…")));
+    assert!(rows.iter().any(|row| row.contains("Remove project")));
 }

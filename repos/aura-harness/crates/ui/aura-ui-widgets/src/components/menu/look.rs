@@ -2,6 +2,11 @@
 //! highlight, the blank around the words, and the sizes a front end that
 //! paints the menu by the pixel lays it out with.
 //!
+//! - A row's words keep [`PAD`] blank columns from each side of the
+//!   frame, a label keeps [`MARK_GAP`] from the submenu mark, and the
+//!   inside of the frame is at least [`MIN_WIDTH`] columns. On a screen
+//!   too narrow for that, the menu falls back to [`TIGHT_PAD`] and
+//!   [`TIGHT_MARK_GAP`], and only then cuts a label with `…`.
 //! - The frame is the popup card's ([`popup_border`]): in a terminal the
 //!   rounded box characters; where the front end draws shapes itself, a
 //!   border [`BORDER_WIDTH`] thick on the frame cells' outer side with
@@ -25,10 +30,22 @@ use ratatui::{
 
 pub use aura_ui::popup::{BORDER_WIDTH, CORNER_RADIUS};
 
-/// Blank space on each side of a row's words, inside the frame.
-pub(super) const GUTTER: &str = " ";
-/// Least space between a label and the submenu mark.
-pub(super) const MARK_GAP: usize = 2;
+/// Blank columns on each side of a row's words, inside the frame: a
+/// large button's padding (`ButtonSize::Large`), so the words breathe.
+pub const PAD: usize = 2;
+/// Least columns inside the frame, padding included, so a menu of short
+/// labels is still a comfortable card rather than a sliver.
+pub const MIN_WIDTH: usize = 24;
+/// Least blank columns between a label and the submenu mark: the
+/// name column's start (`NAME_COLUMN`), so the mark reads apart from the
+/// words.
+pub const MARK_GAP: usize = 4;
+/// [`PAD`] when the screen is too narrow for the comfortable menu.
+pub const TIGHT_PAD: usize = 1;
+/// [`MARK_GAP`] when the screen is too narrow for the comfortable menu.
+pub const TIGHT_MARK_GAP: usize = 1;
+/// Columns the submenu mark takes (`Icon::Submenu`, one cell).
+pub(super) const MARK_WIDTH: usize = 1;
 
 /// How tall a row is, in cell heights, where the front end paints the
 /// menu by the pixel: taller than a cell, so the rows have room above
