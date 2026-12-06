@@ -815,8 +815,9 @@ have. The README names a `.env.example` and a `docs/api.md` that
 z-billing never had.
 
 **The queue** checks a change there with `cargo fmt --check` and its own
-build or test with `--all-features` (`.aura/queue-check.sh`); no other
-project builds with it. Its changelog is `repos/z-billing/changelog.d/`
+build or test (`.aura/queue-check.sh`), plain since the review (no
+features are left), and gives its test check the throwaway Postgres for
+the store's live tests; no other project builds with it. Its changelog is `repos/z-billing/changelog.d/`
 (`aura changelog --project z-billing`), CODEOWNERS names
 `/repos/z-billing/`, and `.github/ci-workflows/z-billing.yml` is its
 CI (10.10).
@@ -850,8 +851,9 @@ CI (10.10).
 - **`PgStore` is tested against a real Postgres**:
   `crates/z-billing-store/tests/it` runs on `Z_BILLING_TEST_DATABASE_URL`,
   else `AURA_DB_TEST_URL` (the queue's throwaway Postgres), and skips
-  without one. A second change points the queue (`.aura/queue-check.sh`)
-  and CI at a Postgres for it and drops `--all-features`.
+  without one. The queue (`.aura/queue-check.sh`) and CI
+  (`.github/ci-workflows/z-billing.yml`, a `postgres:17` service) give it
+  a Postgres, and neither passes `--all-features` any more.
 - `.env.example` and `docs/api.md` now exist.
 
 Left for a decision: auto-refill is guarded per process only, so several
