@@ -294,6 +294,7 @@ fn accumulate_turn_usage(session: &mut Session, loop_result: &AgentLoopResult) {
     cumulative.output_tokens += loop_result.total_output_tokens;
     cumulative.cache_creation_input_tokens += loop_result.total_cache_creation_input_tokens;
     cumulative.cache_read_input_tokens += loop_result.total_cache_read_input_tokens;
+    let price = super::turn_price::turn_price(&session.model, loop_result);
     session.usage.add(&aura_agent::checkpoint::SessionUsage {
         calls: u32::try_from(loop_result.iterations).unwrap_or(u32::MAX),
         input_tokens: loop_result.total_input_tokens,
@@ -301,11 +302,13 @@ fn accumulate_turn_usage(session: &mut Session, loop_result: &AgentLoopResult) {
         cache_write_tokens: loop_result.total_cache_creation_input_tokens,
         output_tokens: loop_result.total_output_tokens,
         context_tokens: loop_result.estimated_context_tokens,
+        cost_usd: price.cost_usd,
+        priced: price.priced,
+        unpriced_calls: price.unpriced_calls,
         models: (!session.model.is_empty())
             .then(|| session.model.clone())
             .into_iter()
             .collect(),
-        ..aura_agent::checkpoint::SessionUsage::default()
     });
 }
 

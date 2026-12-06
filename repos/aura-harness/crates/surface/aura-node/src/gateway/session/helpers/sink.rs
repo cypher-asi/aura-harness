@@ -5,7 +5,10 @@ use crate::protocol::{
     ToolResultMsg, ToolUseStart,
 };
 use async_trait::async_trait;
-use aura_agent::{map_agent_loop_event, AgentLoopEvent, DebugEvent, TurnEventSink};
+use aura_agent::{
+    map_agent_loop_event, AgentLoopEvent, DebugEvent, ModelCallNotice, TurnEventSink,
+    PROGRESS_MODEL_CALL,
+};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio::time::{timeout, timeout_at, Duration, Instant};
@@ -312,12 +315,24 @@ impl TurnEventSink for OutboundMessageSink<'_> {
         .await;
     }
 
-    // The following variants are intentional no-ops on the WS wire —
-    // `ToolComplete`, `ThinkingComplete`, `StepComplete`, `Warning`,
-    // `Debug`. The trait defaults cover them, but the mapper's
-    // exhaustive match still forces a decision here whenever the event
-    // enum changes.
-    async fn on_debug(&mut self, _event: DebugEvent) {}
+    // `ToolComplete`, `ThinkingComplete`, `StepComplete` and `Warning`
+    // are intentional no-ops on the WS wire, as is every `Debug` frame
+    // but a completed call. The trait defaults cover them, but the
+    // mapper's exhaustive match still forces a decision here whenever
+    // the event enum changes.
+    /// A completed model call goes up as a [`PROGRESS_MODEL_CALL`]
+    /// progress frame, so the hub counts its tokens and cost while the
+    /// turn runs; other debug frames stay off the wire.
+    async fn on_debug(&mut self, event: DebugEvent) {
+        let Some(notice) = ModelCallNotice::from_debug(&event) else {
+            return;
+        };
+        let Ok(message) = serde_json::to_string(&notice) else {
+            return;
+        };
+        self.on_progress(PROGRESS_MODEL_CALL.to_string(), None, None, Some(message))
+            .await;
+    }
 }
 
 pub(in crate::gateway::session) async fn forward_events_to_ws(

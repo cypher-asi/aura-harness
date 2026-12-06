@@ -62,6 +62,10 @@ fn map_progress(progress: ProgressMsg) -> Option<RemoteEvent> {
         aura_agent::PROGRESS_TODOS_UPDATED => {
             RemoteEvent::Todos(serde_json::from_str(&message).ok()?)
         }
+        // What a model call of the turn used.
+        aura_agent::PROGRESS_MODEL_CALL => {
+            RemoteEvent::ModelCall(serde_json::from_str(&message).ok()?)
+        }
         _ => return None,
     })
 }

@@ -261,12 +261,15 @@ impl CloudHub {
         }
     }
 
-    /// Stop the timers and close every socket. Machines keep running, and
+    /// Record each machine's running cost, stop the timers and close
+    /// every socket. Machines keep running, and
     /// the turns on them: the next hub follows those to their end
     /// ([`Self::unfinished_turns`]). An idle machine hibernates on boxd's
     /// backstop ([`crate::fleet::AUTO_HIBERNATE_BACKSTOP_SECS`]).
     pub fn shutdown(&self) {
         self.stop.cancel();
+        // A few small appends, so the next hub starts from this total.
+        self.record_accrued_now();
         for (_, link) in self.links.lock().drain() {
             link.stop.cancel();
         }
@@ -357,6 +360,7 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
             _ = tick.tick() => {
                 let Some(hub) = hub.upgrade() else { return };
                 hub.sleep_idle_machines().await;
+                hub.seed_meters().await;
             }
             _ = sweep.tick() => {
                 let Some(hub) = hub.upgrade() else { return };
@@ -371,6 +375,7 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
             _ = usage.tick() => {
                 let Some(hub) = hub.upgrade() else { return };
                 hub.fleet.record_usage().await;
+                hub.record_accrued().await;
             }
             _ = plans.tick() => {
                 let Some(hub) = hub.upgrade() else { return };

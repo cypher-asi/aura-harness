@@ -109,6 +109,17 @@ impl App {
         self.host.cloud.host_scroll.sync(total, visible)
     }
 
+    /// Whether placing `agent_id` as `state` changes nothing the app
+    /// shows: the state it has, cloud mode set up or not the same.
+    pub(in crate::app) fn placement_unchanged(
+        &self,
+        agent_id: &str,
+        state: &PlacementState,
+    ) -> bool {
+        state.cloud_ready == self.host.cloud.cloud_ready
+            && self.placement_state_of(agent_id) == Some(state)
+    }
+
     pub(super) fn cmd_set_placement(&mut self, agent_id: String, state: PlacementState) {
         self.host.cloud.cloud_ready = state.cloud_ready;
         let woke = !state.asleep && agent_id == self.active_agent_id && self.machine_asleep();
