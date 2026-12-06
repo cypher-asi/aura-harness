@@ -3,9 +3,13 @@
 //! branch, and hand the push to the merge queue (the result's marker).
 //!
 //! Invariants:
-//! - The shipped branch is never one of [`PROTECTED_BRANCHES`]; that is
-//!   checked before anything is committed, so shipping from `main`
-//!   changes nothing.
+//! - The shipped branch is never one of [`PROTECTED_BRANCHES`] or the
+//!   queue's target; that is checked before anything is committed, so
+//!   shipping from `main` changes nothing. The one exception moves the
+//!   work rather than pushing `main`: while `origin` has neither that
+//!   branch nor the target (an empty repo), the work is moved to the
+//!   agent's own branch first and that ships ([`super::first_ship`]),
+//!   and the merge queue creates the target from it.
 //! - A pull that conflicts leaves no merge in progress (`merge --abort`)
 //!   and pushes nothing; the agent's commit stays on its branch.
 //! - Without `origin` nothing is fetched or pushed, and the local branch
@@ -172,13 +176,11 @@ pub(super) async fn git_ship_hooked(
 ) -> Result<Shipped, GitToolError> {
     let deadline = Instant::now() + budget;
     check_target_name(request.target)?;
-    let current = current_branch(workspace, request.timeout).await?;
-    let branch = resolve_branch(request.push, current.as_deref())?;
-    super::check_not_queue_target(workspace, &branch).await?;
     // Ships of one folder run one at a time: two at once would race on
     // its index and commit each other's half-staged work.
     let folder_lock = ship_lock(workspace);
     let _shipping = folder_lock.lock().await;
+    let branch = branch_to_ship(workspace, &request).await?;
     let commit =
         git_commit_credited(workspace, request.message, request.credit, request.timeout).await?;
     let branch = match follow_up(workspace, &branch, &request).await? {
@@ -222,6 +224,21 @@ pub(super) async fn git_ship_hooked(
         pushed: Some(pushed),
         preship,
     })
+}
+
+/// The branch the ship commits on and pushes: the current one, after a
+/// first ship's work moved off a target `origin` lacks
+/// ([`super::first_ship`]); refused when it is protected, the queue's
+/// target, pinned away or detached.
+async fn branch_to_ship(
+    workspace: &Path,
+    request: &ShipRequest<'_>,
+) -> Result<String, GitToolError> {
+    super::first_ship::move_off_unstarted_target(workspace, request).await?;
+    let current = current_branch(workspace, request.timeout).await?;
+    let branch = resolve_branch(request.push, current.as_deref())?;
+    super::check_not_queue_target(workspace, &branch).await?;
+    Ok(branch)
 }
 
 /// What must hold before `branch`, merged with the target as `pulled`

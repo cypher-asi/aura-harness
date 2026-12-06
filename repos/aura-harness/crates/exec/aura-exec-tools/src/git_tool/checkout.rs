@@ -14,7 +14,9 @@
 //!   sits there, and `git add -A` would commit it.
 //! - Under a guard, nothing is committed while `HEAD` is on a
 //!   [`super::PROTECTED_BRANCHES`] branch or the queue's target
-//!   ([`GitToolError::ProtectedBranch`]).
+//!   ([`GitToolError::ProtectedBranch`]). `git_ship` checks that itself,
+//!   guarded or not, after moving a first ship's work off a target
+//!   `origin` lacks ([`super::first_ship`]).
 //! - Every refusal comes before anything is staged, committed, pushed or
 //!   branched.
 
