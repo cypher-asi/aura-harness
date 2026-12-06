@@ -160,12 +160,12 @@ async fn pump_stream_event_timeout_surfaces_typed_error() {
     let (outcome, _) = drive(&config, &executor, stream).await;
     assert!(
         matches!(
-            outcome,
+            &outcome,
             StreamPumpOutcome::Stalled {
-                error: AgentError::StreamTimeout { elapsed_ms: 5_000 },
+                error,
                 partial_tool_use: None,
                 ..
-            }
+            } if matches!(**error, AgentError::StreamTimeout { elapsed_ms: 5_000 })
         ),
         "nothing ran yet, so the stall is retryable: {outcome:?}"
     );
@@ -199,12 +199,15 @@ async fn an_open_tool_input_may_stay_silent_for_four_minutes() {
     let (outcome, _) = drive(&config, &executor, stream).await;
     assert_eq!(started.elapsed(), Duration::from_secs(240));
     let StreamPumpOutcome::Stalled {
-        error: AgentError::StreamTimeout { elapsed_ms },
+        error,
         partial_tool_use: Some(partial),
         ..
     } = outcome
     else {
         panic!("expected a retryable stall naming the tool: {outcome:?}");
+    };
+    let AgentError::StreamTimeout { elapsed_ms } = *error else {
+        panic!("expected a stream timeout: {error:?}");
     };
     assert_eq!(elapsed_ms, 240_000);
     assert_eq!(partial.tool_name, "run_command");

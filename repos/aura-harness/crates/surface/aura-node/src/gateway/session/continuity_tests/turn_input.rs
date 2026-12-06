@@ -212,3 +212,46 @@ async fn a_notice_into_the_turn_leaves_its_running_command_alone() {
     let agent = AgentId::new([12; 32]);
     assert!(!cuts_the_command(agent, input(INPUT)).await);
 }
+
+/// How long each model call of [`a_user_s_input_stops_the_model_call_under_way`]
+/// takes: long enough that waiting for it would show.
+const LONG_CALL_MS: u64 = 2_000;
+
+#[tokio::test]
+async fn a_user_s_input_stops_the_model_call_under_way() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = Arc::new(RocksStore::open(dir.path().join("db"), false).expect("store"));
+    let responses = ["Working on it.", "Stopping, committing now."];
+    let provider = Arc::new(Recording {
+        script: MockProvider::new()
+            .with_responses(responses.iter().map(|r| MockResponse::text(*r)).collect())
+            .with_latency(LONG_CALL_MS),
+        requests: Mutex::default(),
+    });
+    let agent = AgentId::new([13; 32]);
+
+    let (handle, registry) = start(node(dir.path(), &store, &provider), agent).await;
+    send(&handle, prompt("Fix the build.")).await;
+    asked(&provider).await;
+    let sent = std::time::Instant::now();
+    send(&handle, stopping_input("Stop and commit.")).await;
+    let read_after = loop {
+        if provider
+            .requests
+            .lock()
+            .iter()
+            .any(|r| says(r, "Stop and commit."))
+        {
+            break sent.elapsed();
+        }
+        assert!(sent.elapsed() < Duration::from_secs(5), "never read");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    wait_for_turn_end(&handle).await;
+    stop(&handle, &registry).await;
+
+    assert!(
+        read_after < Duration::from_secs(1),
+        "the model got the message after {read_after:?}, not after its {LONG_CALL_MS} ms call"
+    );
+}

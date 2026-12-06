@@ -11,9 +11,10 @@ export type TurnInput = { content: string,
  */
 origin: MessageOrigin | null, 
 /**
- * Cut short the foreground commands the turn's tool calls run, so
- * the turn's next step reads the text instead of waiting for them:
- * set for a message of the user, not for notices or other agents'
- * follow-ups. A node that predates the field ignores it.
+ * The text is urgent, a message of the user (not a notice or
+ * another agent's follow-up): stop the turn's model call under way
+ * and cut short the foreground commands its tool calls run, so the
+ * model reads the text at once instead of after them. A node that
+ * predates the field ignores it.
  */
 stop_commands: boolean, };
