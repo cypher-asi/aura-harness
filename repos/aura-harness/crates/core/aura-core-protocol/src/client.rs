@@ -165,13 +165,19 @@ pub struct UserMessage {
 
 /// Payload for `turn_input`: text for the turn under way, as the model
 /// is to see it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(TS), ts(export))]
 pub struct TurnInput {
     pub content: String,
     /// Who the text is from, as the hub says ([`UserMessage::origin`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::MessageOrigin>,
+    /// Cut short the foreground commands the turn's tool calls run, so
+    /// the turn's next step reads the text instead of waiting for them:
+    /// set for a message of the user, not for notices or other agents'
+    /// follow-ups. A node that predates the field ignores it.
+    #[serde(default)]
+    pub stop_commands: bool,
 }
 
 /// A user-supplied attachment (image or file) sent with a message.
@@ -318,5 +324,29 @@ mod prompt_cache_key_tests {
         let a = clamp_prompt_cache_key(format!("agent:{}", "a".repeat(150)));
         let b = clamp_prompt_cache_key(format!("agent:{}", "b".repeat(150)));
         assert_ne!(a, b);
+    }
+}
+
+#[cfg(test)]
+mod turn_input_tests {
+    use super::TurnInput;
+
+    #[test]
+    fn input_without_stop_commands_reads_as_not_stopping() {
+        let json = serde_json::json!({ "content": "rebase first" });
+        let input: TurnInput = serde_json::from_value(json).unwrap();
+        assert!(!input.stop_commands);
+    }
+
+    #[test]
+    fn stop_commands_round_trips() {
+        let input = TurnInput {
+            content: "stop and commit".into(),
+            origin: Some(crate::MessageOrigin::User),
+            stop_commands: true,
+        };
+        let json = serde_json::to_value(&input).unwrap();
+        assert_eq!(json["stop_commands"], serde_json::json!(true));
+        assert_eq!(serde_json::from_value::<TurnInput>(json).unwrap(), input);
     }
 }

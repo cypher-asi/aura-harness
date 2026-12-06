@@ -35,20 +35,22 @@ impl TurnInputs {
         self.handle.clone()
     }
 
-    /// Send `content` from `origin` into the turn of `session`.
+    /// Send `content` from `origin` into the turn of `session`. Returns
+    /// whether the turn took it.
     pub(super) async fn send(
         &mut self,
         content: String,
         origin: Option<PromptOrigin>,
         session: &Session,
-    ) {
+    ) -> bool {
         let input = UserInput::Message(content.clone());
         if self.handle.send_user_input(input).await.is_err() {
             dropped(session);
-            return;
+            return false;
         }
         info!(session_id = %session.session_id, chars = content.len(), "Input sent into the running turn");
         self.sent.push((content, origin));
+        true
     }
 
     /// Stop taking input, and record through the turn's `kernel` what of
@@ -80,4 +82,18 @@ pub(super) fn dropped(session: &Session) {
             session.session_id
         )),
     );
+}
+
+/// Cut short the foreground commands the tool calls of `session`'s agent
+/// run, after input asking so (a user's message) went into its turn: the
+/// input is queued first, so the drain after the tool returns takes it.
+/// Signalling runs `kill`, so it goes on a blocking thread.
+pub(super) async fn interrupt_commands(session: &Session) {
+    let hex = session.agent_id.to_hex();
+    let stopped = tokio::task::spawn_blocking(move || aura_exec_tools::interrupt_commands(&hex))
+        .await
+        .unwrap_or(0);
+    if stopped > 0 {
+        info!(session_id = %session.session_id, stopped, "Cut short running commands for new input");
+    }
 }
