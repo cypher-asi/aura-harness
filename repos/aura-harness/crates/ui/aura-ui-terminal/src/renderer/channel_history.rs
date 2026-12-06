@@ -178,6 +178,8 @@ pub(super) fn shown_text(item: &HistoryItem, room: usize) -> String {
         .as_deref()
         .filter(|_| wants_summary(&item.text))
         .unwrap_or(&item.text);
+    // A channel's mention reads as its `#slug`, not its markdown.
+    let text = aura_ui::channel_mention::plain(text);
     let folded = text.split_whitespace().collect::<Vec<_>>().join(" ");
     // Without a summary, a long message is cut by the threshold too, so
     // a wide panel doesn't show what the summary would replace.
