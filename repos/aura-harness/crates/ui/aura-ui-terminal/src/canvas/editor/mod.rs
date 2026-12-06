@@ -9,15 +9,19 @@
 //! press on an edge selects it, and a press on nothing
 //! clears the selection and pans. The wheel pans (zooms with Ctrl) and
 //! never selects anything; the hover only changes when the pointer moves.
+//! A held node follows the pointer, snaps to the others and drags its
+//! edges along live (`drag.rs`).
 //! The pointer's part is in `pointer.rs`, with the reach `pick.rs` gives
 //! it: a press near an in-pin with edges into it picks up the last of
 //! them (or the selected one) by its end, to end it on another node. What
 //! a right click offers is in `actions.rs`.
 
+mod drag;
 mod pointer;
 
 use super::graph::{Edit, EditError, Graph, Node, NodeKind};
 use super::index::{Hit, Index};
+use super::snap::Guide;
 use super::view::View;
 
 /// What is selected.
@@ -32,12 +36,18 @@ pub enum Selected {
 /// What the pointer is doing with the left button held.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gesture {
-    /// Moving node `index`, grabbed `grip` canvas cells from its corner;
-    /// it is drawn at `at` until dropped there
+    /// Moving node `index`, held `grip` canvas cells from its corner. Its
+    /// corner is drawn at `pos`, fractions and all, and drops on cell
+    /// `at`, where the index has it meanwhile; `guides` are the lines it
+    /// snapped to. `precise` once the front end gives the pointer in
+    /// fractions of a cell ([`Editor::drag_node_to`])
     Move {
         index: usize,
-        grip: (u16, u16),
+        grip: (f32, f32),
+        pos: (f32, f32),
         at: (u16, u16),
+        guides: Vec<Guide>,
+        precise: bool,
     },
     /// Drawing an edge from node `from`'s out-pin, its loose end at canvas
     /// cell `to`; `target` is the node it would end on if let go, when an
@@ -133,6 +143,7 @@ impl Editor {
         self.refused = applied.err();
         applied?;
         self.index = Index::new(&self.graph);
+        self.keep_held_in_index();
         self.edits.push(edit);
         Ok(())
     }

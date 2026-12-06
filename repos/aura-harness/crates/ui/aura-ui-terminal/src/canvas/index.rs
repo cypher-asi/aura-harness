@@ -4,7 +4,9 @@
 //! visible, not what is there.
 //!
 //! The index is built from the graph; an edit that moves, adds or removes
-//! a node or an edge builds it again ([`Index::new`] is linear).
+//! a node or an edge builds it again ([`Index::new`] is linear). While a
+//! node is dragged, [`Index::move_node`] moves just it and re-routes just
+//! its edges, so they follow it live at the cost of what it touches.
 
 use super::graph::Graph;
 use super::route::{route, Route};
@@ -38,6 +40,10 @@ pub struct Index {
     routes: Vec<Route>,
     /// Whether each node has an in-pin: all but the ignition
     in_pins: Vec<bool>,
+    /// Each edge's source and target node, when both are in the graph
+    ends: Vec<Option<(usize, usize)>>,
+    /// Each node's edges, in or out
+    node_edges: Vec<Vec<usize>>,
     nodes: HashMap<(u16, u16), Vec<usize>>,
     edges: HashMap<(u16, u16), Vec<usize>>,
     bounds: CanvasRect,
@@ -60,6 +66,7 @@ impl Index {
         let rects: Vec<CanvasRect> = graph.nodes.iter().map(|n| CanvasRect::node(n.at)).collect();
         let mut index = Self {
             bounds: bounds(&rects),
+            node_edges: vec![Vec::new(); rects.len()],
             ..Self::default()
         };
         for (i, rect) in rects.iter().enumerate() {
@@ -67,27 +74,107 @@ impl Index {
                 index.nodes.entry(bucket).or_default().push(i);
             }
         }
-        for (i, edge) in graph.edges.iter().enumerate() {
-            let (Some(from), Some(to)) = (graph.index_of(&edge.from), graph.index_of(&edge.to))
-            else {
-                index.routes.push(Route::default());
-                continue;
-            };
-            let path = route(rects[from], rects[to]);
-            for bucket in path
-                .cells()
-                .flat_map(|cell| buckets(CanvasRect::node(cell).at_cell()))
-            {
-                let list = index.edges.entry(bucket).or_default();
-                if list.last() != Some(&i) {
-                    list.push(i);
-                }
-            }
-            index.routes.push(path);
+        // By id once, so the edges find their nodes in linear time.
+        let by_id: HashMap<&str, usize> = graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(i, node)| (node.id.as_str(), i))
+            .collect();
+        for edge in &graph.edges {
+            let from = by_id.get(edge.from.as_str()).copied();
+            let to = by_id.get(edge.to.as_str()).copied();
+            index.ends.push(from.zip(to));
         }
         index.rects = rects;
+        for edge in 0..index.ends.len() {
+            index.routes.push(Route::default());
+            index.place_edge(edge);
+        }
         index.in_pins = graph.nodes.iter().map(|n| !n.is_ignition()).collect();
         index
+    }
+
+    /// Move node `node`'s rectangle to have its corner at `at`, as a drag
+    /// shows it before the drop: it changes buckets, its edges are routed
+    /// again and the bounds grow to hold it. It costs the node's buckets
+    /// and its edges' routes, not the graph's.
+    pub fn move_node(&mut self, node: usize, at: (u16, u16)) {
+        let Some(&old) = self.rects.get(node) else {
+            return;
+        };
+        let rect = CanvasRect::node(at);
+        if rect == old {
+            return;
+        }
+        for bucket in buckets(old) {
+            if let Some(list) = self.nodes.get_mut(&bucket) {
+                list.retain(|&i| i != node);
+            }
+        }
+        for bucket in buckets(rect) {
+            self.nodes.entry(bucket).or_default().push(node);
+        }
+        self.rects[node] = rect;
+        self.bounds = bounds(&[self.bounds, rect]);
+        let edges = self.node_edges.get(node).cloned().unwrap_or_default();
+        for edge in edges {
+            self.unplace_edge(edge);
+            self.place_edge(edge);
+        }
+    }
+
+    /// Route edge `edge` between its nodes' rectangles and bucket it;
+    /// one whose nodes are missing has an empty route.
+    fn place_edge(&mut self, edge: usize) {
+        let Some((from, to)) = self.ends.get(edge).copied().flatten() else {
+            return;
+        };
+        let path = route(self.rects[from], self.rects[to]);
+        for bucket in path
+            .cells()
+            .flat_map(|cell| buckets(CanvasRect::node(cell).at_cell()))
+        {
+            let list = self.edges.entry(bucket).or_default();
+            if list.last() != Some(&edge) {
+                list.push(edge);
+            }
+        }
+        for node in [from, to] {
+            let list = &mut self.node_edges[node];
+            if !list.contains(&edge) {
+                list.push(edge);
+            }
+        }
+        self.routes[edge] = path;
+    }
+
+    /// Take edge `edge` out of the buckets its route is in.
+    fn unplace_edge(&mut self, edge: usize) {
+        let Some(path) = self.routes.get(edge) else {
+            return;
+        };
+        let cells: BTreeSet<(u16, u16)> = path
+            .cells()
+            .flat_map(|cell| buckets(CanvasRect::node(cell).at_cell()))
+            .collect();
+        for bucket in cells {
+            if let Some(list) = self.edges.get_mut(&bucket) {
+                list.retain(|&i| i != edge);
+            }
+        }
+    }
+
+    /// The edges that start or end at node `node`.
+    #[must_use]
+    pub fn edges_of(&self, node: usize) -> &[usize] {
+        self.node_edges.get(node).map_or(&[], Vec::as_slice)
+    }
+
+    /// The nodes edge `edge` runs from and to.
+    #[must_use]
+    pub fn ends(&self, edge: usize) -> Option<(usize, usize)> {
+        self.ends.get(edge).copied().flatten()
     }
 
     /// Node `index`'s rectangle.
