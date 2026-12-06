@@ -63,7 +63,7 @@ impl App {
     /// Give up on sending the edited text of a message that already ran:
     /// it goes into the input history, where Up finds it, and the draft
     /// set aside comes back.
-    pub(super) fn drop_parked_edit(&mut self) {
+    pub(in crate::app) fn drop_parked_edit(&mut self) {
         let Some(draft) = self.queue_panel.parked.take() else {
             return;
         };

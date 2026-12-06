@@ -28,7 +28,7 @@ fn test_backspace_on_an_empty_terminal_line_stays_in_the_terminal() {
 }
 
 #[test]
-fn test_esc_leaves_the_terminal_prompt_and_keeps_the_draft() {
+fn test_esc_leaves_the_terminal_prompt_and_its_draft_waits_there() {
     let mut app = App::new();
     app.handle_key(key(KeyCode::Char('$')));
     app.handle_key(key(KeyCode::Char('l')));
@@ -36,7 +36,10 @@ fn test_esc_leaves_the_terminal_prompt_and_keeps_the_draft() {
     assert!(!app.input_is_command());
     assert!(!app.terminal_pane(), "back to the chat pane");
     assert_eq!(app.chat_tab(), ChatTab::Chat);
-    assert_eq!(app.input(), "l");
+    assert_eq!(app.input(), "", "the command stays with TERMINAL");
+    app.handle_key(key(KeyCode::Char('$')));
+    assert!(in_terminal(&app));
+    assert_eq!(app.input(), "l", "and comes back with it");
 }
 
 /// Backspace on an empty CHAT line deletes nothing and opens nothing:
