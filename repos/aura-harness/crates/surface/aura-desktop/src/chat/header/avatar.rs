@@ -10,6 +10,7 @@
 
 use crate::chat::look::ChatColors;
 use crate::scene::Quad;
+use crate::zui_paint;
 use aura_ui::avatar::{Avatar, Kind, Layout, Shade, BORDER};
 
 /// The chat color of `shade`: the theme's grays of the same names.
@@ -44,12 +45,10 @@ pub(super) fn quads(
     let layout = Layout::of(side);
     let square = |at: u32, size: u32, shade: Shade| {
         let (left, top) = (x0 + px(at), y0 + px(at));
-        Quad::solid(
-            left,
-            top,
-            left + px(size),
-            top + px(size),
+        zui_paint::rgba_quad(
+            [left, top, left + px(size), top + px(size)],
             color(shade, colors),
+            0,
         )
     };
     let mut out = Vec::new();
@@ -70,12 +69,10 @@ pub(super) fn quads(
     for bit in avatar.bits(&layout) {
         let (left, top) = (x0 + px(bit.x), y0 + px(bit.y));
         let shade = avatar.shade(bit.tier);
-        out.extend(Quad::solid(
-            left,
-            top,
-            left + px(bit.side),
-            top + px(bit.side),
+        out.extend(zui_paint::rgba_quad(
+            [left, top, left + px(bit.side), top + px(bit.side)],
             color(shade, colors),
+            0,
         ));
     }
     out

@@ -2,11 +2,8 @@
 
 use crate::themes::Theme;
 use ratatui::{
-    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Wrap},
-    Frame,
 };
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
@@ -212,42 +209,6 @@ impl DiffView {
             }
         }
         out
-    }
-
-    /// Render the diff view.
-    pub fn render(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
-        let title = format!(" DIFF: {} ", self.path);
-
-        let block = Block::default()
-            .title(Span::styled(
-                &title,
-                Style::default().fg(theme.colors.secondary),
-            ))
-            .borders(Borders::ALL)
-            .border_type(theme.border_style.to_border_type())
-            .border_style(Style::default().fg(theme.colors.secondary));
-
-        let mut render_lines = self.styled_lines(theme, 0);
-
-        // Add summary line
-        render_lines.push(Line::from(""));
-        render_lines.push(Line::from(vec![
-            Span::styled(
-                format!("  +{} additions", self.additions),
-                Style::default().fg(theme.colors.success),
-            ),
-            Span::styled("   ", Style::default()),
-            Span::styled(
-                format!("-{} deletions", self.deletions),
-                Style::default().fg(theme.colors.error),
-            ),
-        ]));
-
-        let paragraph = Paragraph::new(render_lines)
-            .block(block)
-            .wrap(Wrap { trim: false });
-
-        frame.render_widget(paragraph, area);
     }
 }
 
