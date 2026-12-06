@@ -49,6 +49,8 @@
 //!   commit-and-push pair the dev-loop relies on).
 //! - [`mod@ship`] — `git_ship_impl` (commit, pull the target branch,
 //!   push, queue: how an agent finishes a task).
+//! - [`mod@first_ship`] — moving a first ship's work off `main` onto the
+//!   agent's own branch while `origin` has no target yet.
 //! - [`mod@sandbox`] — `ToolContext` bridging helpers
 //!   (`workspace_timeout`, `push_policy_for`, `push_branch_for`,
 //!   `str_arg`, `opt_str`, `opt_bool`).
@@ -74,9 +76,11 @@ use crate::error::ToolError;
 
 mod branches;
 mod checkout;
+pub mod checkpoint;
 mod commit;
 mod commit_push;
 mod executor;
+mod first_ship;
 mod fragments;
 mod preship;
 mod push;
@@ -85,6 +89,7 @@ mod sandbox;
 mod seed;
 mod ship;
 mod tools;
+mod tools_checkpoint;
 mod tools_ship;
 mod tools_start;
 
@@ -99,6 +104,7 @@ pub use preship::PreshipHook;
 pub use push::git_push_impl;
 pub use ship::{git_ship_impl, git_ship_with, ShipRequest, Shipped, SHIP_BUDGET};
 pub use tools::{GitCommitPushTool, GitCommitTool, GitPushTool};
+pub use tools_checkpoint::{GitCheckpointTool, GIT_CHECKPOINT_TOOL_NAME};
 pub use tools_ship::GitShipTool;
 pub use tools_start::GitStartTaskTool;
 
@@ -490,4 +496,5 @@ pub const GIT_TOOL_NAMES: &[&str] = &[
     "git_commit_push",
     "git_ship",
     "git_start_task",
+    "git_checkpoint",
 ];

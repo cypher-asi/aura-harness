@@ -48,7 +48,8 @@ const NOT_COORDINATOR: &str = "only a channel's coordinator acts on its members"
 pub(crate) fn definition() -> ToolDefinition {
     ToolDefinition::new(
         MANAGE_MEMBERS_TOOL_NAME,
-        "Act on members of your channel: `archive` finished or still-starting ones, \
+        "Act on members of your channel: `archive` finished or still-starting ones (unshipped \
+         work is saved first; if that fails, refused unless `accept_loss`, the user's yes), \
          `unarchive`, `stop` a turn or a start at any step (its machine is let go; your work \
          for it is taken back), `retry` a held one now, `fallback_zos` let one go on with zOS \
          credits at its Claude plan's limit (costs money: only with `user_approved` once the \
@@ -59,7 +60,8 @@ pub(crate) fn definition() -> ToolDefinition {
                 "action": {"type": "string", "enum": MemberAction::NAMES},
                 "members": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_MEMBERS},
                 "reason": {"type": "string"},
-                "user_approved": {"type": "boolean"}
+                "user_approved": {"type": "boolean"},
+                "accept_loss": {"type": "boolean"}
             },
             "required": ["action", "members"]
         }),
@@ -74,6 +76,8 @@ struct Args {
     reason: Option<String>,
     #[serde(default)]
     user_approved: bool,
+    #[serde(default)]
+    accept_loss: bool,
 }
 
 /// `manage_members`.
@@ -135,12 +139,35 @@ async fn run(hub: &Arc<AgentHub>, caller: AgentId, args: &Args) -> Result<Value,
             Err(why) => outcomes.push((target.to_string(), Err(why))),
         }
     }
+    if args.action == MemberAction::Archive {
+        found = saved_first(hub, found, args.accept_loss, &mut outcomes).await;
+    }
     if !found.is_empty() {
         let members = found.iter().map(|(member, _)| *member).collect();
         let done = ask_loop(hub, caller, args, members).await?;
         outcomes.extend(found.into_iter().map(|(_, name)| name).zip(done));
     }
     Ok(json!({"action": args.action.as_str(), "results": grouped(&outcomes)}))
+}
+
+/// The members of `found` whose unshipped work is checkpointed on the
+/// remote, or nothing of it at stake, or its loss accepted (R2); the
+/// others' refusals go to `outcomes`.
+async fn saved_first(
+    hub: &AgentHub,
+    found: Vec<(AgentId, String)>,
+    accept_loss: bool,
+    outcomes: &mut Vec<(String, Result<String, String>)>,
+) -> Vec<(AgentId, String)> {
+    use crate::event_loop::checkpoints::{guard, Transition};
+    let mut kept = Vec::with_capacity(found.len());
+    for (member, name) in found {
+        match guard(hub, member, Transition::Archive, accept_loss).await {
+            Ok(_) => kept.push((member, name)),
+            Err(blocked) => outcomes.push((name, Err(blocked.describe()))),
+        }
+    }
+    kept
 }
 
 /// Why the call is refused before any member is looked up.

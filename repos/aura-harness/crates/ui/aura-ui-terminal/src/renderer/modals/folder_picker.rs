@@ -55,7 +55,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
         total: picker.rows().len(),
         first,
     });
-    Some(modal.render(frame.buffer_mut(), screen, lines))
+    Some(modal.render(frame.buffer_mut(), screen, &lines))
 }
 
 /// One row of the browser: its glyph and label, the label in the list's

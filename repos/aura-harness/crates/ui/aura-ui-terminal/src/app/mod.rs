@@ -14,6 +14,7 @@ mod apps;
 mod areas;
 pub(crate) mod bench_progress;
 pub(crate) mod channel_form;
+mod chat_drafts;
 mod chat_tabs;
 mod chat_waiting;
 mod commands;

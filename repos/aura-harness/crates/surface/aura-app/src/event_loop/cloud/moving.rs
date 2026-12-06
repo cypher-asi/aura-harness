@@ -31,6 +31,24 @@ impl Drop for MoveMark {
     }
 }
 
+/// Hold `agent`'s work, as a move does, while `restore` brings its
+/// checkpoint into its worktree here; the loop then starts what it
+/// queued meanwhile (R3.1).
+pub(in crate::event_loop) fn hold_for_restore(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    restore: impl std::future::Future<Output = ()> + Send + 'static,
+) {
+    let shared = Arc::clone(&state.cloud.shared);
+    shared.moving.lock().insert(agent);
+    tokio::spawn(async move {
+        restore.await;
+        if !shared.tell_loop(Ended::Restored(agent)) {
+            shared.moving.lock().remove(&agent);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

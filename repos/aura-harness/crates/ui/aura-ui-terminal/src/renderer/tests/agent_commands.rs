@@ -349,6 +349,7 @@ fn tasks_tab_rows() -> Vec<String> {
         },
     ]));
     app.select_pane_tab(PaneTab::Side(SidePanelTab::Tasks));
+    app.task_list.open_every_plan();
     render_rows_sized(&mut app, 200, 60)
 }
 

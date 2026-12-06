@@ -356,7 +356,8 @@ pub(in crate::renderer) fn cloud_mark(
         text,
         owner: owner.map(|owner| format!("  {owner}")),
         update_failed,
-        low_disk: agent.low_disk.is_some(),
+        // Unshipped work at risk warns in the same colour as a low disk.
+        low_disk: agent.low_disk.is_some() || agent.work_at_risk.is_some(),
     })
 }
 

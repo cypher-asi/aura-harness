@@ -93,6 +93,34 @@ const WATCHED: &[(&str, &str)] = &[
     ("app::tests::image_tokens", "chat"),
 ];
 
+/// The test modules whose first screen with a menu or a dialog open is
+/// witnessed, in the `menus` folder: what batch 8 moves.
+const OVERLAID: &[&str] = &[
+    "app::context_menu::",
+    "app::power::",
+    "app::images::viewer_tests",
+    "app::workflow::menu_tests",
+    "app::tests::modals",
+    "app::tests::form_modal",
+    "app::tests::model_selector",
+    "app::tests::channel_menu",
+    "app::tests::agent_menu",
+    "app::tests::dock_row_menu",
+    "app::tests::chat_text_menu",
+    "app::tests::slash_commands",
+    "app::tests::channel_form",
+    "app::tests::channel_mentions",
+    "app::tests::approvals_and_mentions",
+    "app::tests::dialog_survives_updates",
+    "renderer::modals::",
+    "renderer::context_menu::",
+    "renderer::tests::modals",
+    "renderer::tests::member_card_modal",
+    "renderer::tests::context_panel",
+    "renderer::tests::input_overlays",
+    "renderer::tests::footer_model_button",
+];
+
 /// Watched tests whose first screen hangs on a timer (a flash, a slide)
 /// rather than the clock's face: drawn a moment later, it differs.
 const TIMED: &[&str] =
@@ -101,14 +129,33 @@ const TIMED: &[&str] =
 thread_local! {
     /// Whether this test's first screen was witnessed already.
     static WITNESSED: Cell<bool> = const { Cell::new(false) };
+    /// Whether this test's first screen with a menu or dialog open was
+    /// witnessed already.
+    static OVERLAY_WITNESSED: Cell<bool> = const { Cell::new(false) };
+    /// Whether the screen being drawn has a menu or a dialog open.
+    static OVERLAY: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Check the first screen a watched test draws against its golden.
+/// Note that the screen being drawn has a menu or a dialog open.
+pub(crate) fn note_overlay() {
+    OVERLAY.set(true);
+}
+
+/// Check the first screen a watched test draws against its golden, and
+/// the first with a menu or dialog open of an overlaid one.
 pub(crate) fn witness(buf: &Buffer) {
+    let overlaid = OVERLAY.replace(false);
     let thread = std::thread::current();
     let Some(test) = thread.name() else {
         return;
     };
+    if overlaid
+        && OVERLAID.iter().any(|module| test.starts_with(module))
+        && !OVERLAY_WITNESSED.replace(true)
+        && !shows_the_clock(&rows(buf))
+    {
+        check_in("menus", &test.replace("::", "."), buf);
+    }
     let Some((_, folder)) = WATCHED.iter().find(|(module, _)| test.starts_with(module)) else {
         return;
     };

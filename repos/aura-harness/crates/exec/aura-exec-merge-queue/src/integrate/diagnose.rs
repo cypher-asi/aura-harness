@@ -80,7 +80,7 @@ impl GitIntegrator {
         if run_check_on(
             &worktree,
             command,
-            config.check_timeout,
+            config.check_limits(),
             &log,
             &self.check_env(target),
         )
@@ -136,9 +136,15 @@ impl GitIntegrator {
         if let Err(error) = checked_out {
             return Stop::from(error);
         }
-        if run_check_on(&worktree, rerun.command(), config.check_timeout, &log, &env)
-            .await
-            .is_ok()
+        if run_check_on(
+            &worktree,
+            rerun.command(),
+            config.check_limits(),
+            &log,
+            &env,
+        )
+        .await
+        .is_ok()
         {
             failure.reason = format!(
                 "{} fail on the merge and pass on {} at {}: {}",

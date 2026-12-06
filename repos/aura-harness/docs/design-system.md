@@ -50,7 +50,7 @@ which re-exports the rest.
 | `button_hover` | `list_primary` on `surface_hover` | A button under the pointer. |
 | `button_done` | `success` | A button that just worked, such as a copy button's check. |
 | `attachment_token` | `success`, underlined as a chip | An attachment token in the chat input: an `[image N]` or `[file N]` whose attachment waits under it. A chip typed with nothing under it stays the text color. The desktop paints the colour the App hands it, on the chip shade. |
-| `terminal_text` | `secondary`, terminal face (`TERMINAL_MARK`) | Inline code and identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent; `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`). |
+| `terminal_text` | `secondary`, terminal face (`TERMINAL_MARK`) | Inline code and identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent; `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`), and every header's far-right count or fact, `design::header_fact`: a list heading's count, a panel bar's info cell (`128 LINES`, `AGENT/ASK`); its title keeps its own look. |
 | `card_fill` | `surface` | A card's inside, a shade lighter than the chat: the plan card. |
 | `card_hover` | `surface_hover` | A card's inside under the pointer, the fill a button lights with. |
 | `card_border` | `faint` | A card's rounded border. |
@@ -806,7 +806,7 @@ These were open questions, settled here. Change them here first.
   and shared by every desktop tab.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
-  the content face at item size. A heading's count stays `muted`.
+  the content face at item size. A heading's count is secondary terminal text (`design::header_fact`).
 - Headings, items and the search row share one leading
   column: the desktop centres a one-column mark (an agent's dot, the
   spinner, `#`, `@`) across the two-cell icon column, where it draws the
