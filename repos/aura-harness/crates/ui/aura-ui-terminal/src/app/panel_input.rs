@@ -144,7 +144,8 @@ impl App {
                     || self.open_row_menu(Pane::Side, column, row)
             }
             Some(Pane::Records) => self.open_row_menu(Pane::Records, column, row),
-            Some(Pane::Chat) | None => false,
+            Some(Pane::Chat) => self.open_chat_agent_menu(column, row),
+            None => false,
         }
     }
 

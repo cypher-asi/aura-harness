@@ -10,6 +10,7 @@ use winit::dpi::PhysicalPosition;
 use winit::keyboard::{ModifiersState, NamedKey};
 use winit::window::CursorIcon;
 
+mod agent_menu;
 mod archived_holds_still;
 mod attach_button;
 mod bench_rows;

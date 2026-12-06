@@ -64,6 +64,10 @@ use aura_ui_widgets::graphics;
 
 // Re-exports for convenience
 pub use alerts::AlertSettings;
+/// The agent a chat link opens, for a front end that finds the link under
+/// a right click itself and opens that agent's menu
+/// ([`App::open_agent_menu`]).
+pub use app::agent_links::agent_link_id;
 /// What copying a file link puts on the clipboard, for a front end that
 /// copies links itself.
 pub use app::file_links::link_copy_text;

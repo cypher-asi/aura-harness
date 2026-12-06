@@ -104,7 +104,7 @@ impl App {
 
     /// The link at a screen cell, using the last frame. A view over the
     /// chat hides the links.
-    fn link_at(&self, column: u16, row: u16) -> Option<&LinkHit> {
+    pub(in crate::app) fn link_at(&self, column: u16, row: u16) -> Option<&LinkHit> {
         if self.detail.view.is_some() {
             return None;
         }
