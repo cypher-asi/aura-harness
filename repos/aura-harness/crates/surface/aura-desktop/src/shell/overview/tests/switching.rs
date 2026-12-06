@@ -126,7 +126,7 @@ fn the_desktop_brought_forward_elsewhere_is_followed() {
     let mut stage = three_desktops();
     stage.open_overview();
     stage.click(Hit::Tab(2), MouseButton::Left);
-    stage.frames_for(Duration::from_millis(300));
+    stage.frames_for(SETTLE);
     let overview = &stage.shell.overview;
     assert!(overview.is_open());
     assert!((overview.glide.target() - 2.0).abs() < f32::EPSILON);
