@@ -84,6 +84,7 @@ mod plan;
 mod project_repos;
 mod prompt;
 mod rename;
+mod repo_setup;
 pub(crate) mod summaries;
 pub(crate) mod surface;
 mod update;
@@ -93,9 +94,9 @@ pub(crate) use chat::{
     drop_unanswered, drop_unanswered_from, is_relayed, post_note, post_plan_request, post_replies,
     post_replies_from, route_user_message, send_posts_of, take_digest, ChannelChat,
 };
-pub(crate) use create::create_channel;
+pub(crate) use create::{create_channel, repo_folder};
 pub(super) use handlers::{
-    handle_archive, handle_close, handle_create, handle_open, handle_update,
+    handle_archive, handle_close, handle_create, handle_open, handle_repo_set_up, handle_update,
 };
 #[cfg(test)]
 pub(crate) use join::join_parent_channel;
@@ -122,6 +123,7 @@ pub(crate) use prompt::{
     channel_prompt, code_or_name, is_channel_agent, is_coordinator, members_now, state_word,
 };
 pub(crate) use rename::SlugRefused;
+pub(crate) use repo_setup::{RepoSetups, SetUpDone};
 pub(crate) use update::{archive_channel, update_channel, ChannelEdit, CoordinatorBusy};
 
 /// The channel placement the UI's `placement` stands for.

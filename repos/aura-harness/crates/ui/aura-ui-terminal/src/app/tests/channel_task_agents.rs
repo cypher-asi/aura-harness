@@ -148,6 +148,7 @@ fn test_opening_a_plans_todo_opens_the_agent_of_its_task() {
     use crate::events::PlanView;
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
     app.process_command(UiCommand::SetPlans(vec![PlanView {
+        step: None,
         path: "auth.plan.md".to_string(),
         name: "auth".to_string(),
         todos: vec![TodoView {

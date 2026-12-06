@@ -91,10 +91,15 @@ run_band() {
 #   - the gate replay (`headless/gate_replay/`), an offline evaluation
 #     that asks a judge about recorded runs and writes its answers to its
 #     own log; it runs no agent and records nothing for one
+#   - the OS keyring thread (`aura-auth/src/vault/os_keyring/worker.rs`),
+#     whose `reply.complete(...)` is its own `Reply::complete` handing a
+#     keyring answer to the callers waiting on it, not a model call:
+#     aura-auth does not depend on aura-model, so it can't reach a
+#     provider. Only this file, not the crate.
 #   - any *test* file (unit, integration, harness shims)
 run_band "§1/§3" "direct ModelProvider::complete call outside the recording seam" \
     '\.complete\(' \
-    '^(crates/surface/aura-app/src/event_loop/titles/|crates/surface/aura-app/src/headless/gate_replay/|crates/agent/aura-agent-kernel/|crates/agent/aura-agent/src/kernel_gateway\.rs|crates/agent/aura-agent/src/recording_stream\.rs|crates/agent/aura-agent/src/agent_loop/|crates/agent/aura-agent/src/event_sequence_tests\.rs|crates/model/aura-model/|crates/engine/aura-engine-automaton/|crates/context/aura-context-memory/|crates/agent/aura-agent-trace/src/replay\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/surface/aura-app/src/event_loop/titles/|crates/auth/aura-auth/src/vault/os_keyring/worker\.rs|crates/surface/aura-app/src/headless/gate_replay/|crates/agent/aura-agent-kernel/|crates/agent/aura-agent/src/kernel_gateway\.rs|crates/agent/aura-agent/src/recording_stream\.rs|crates/agent/aura-agent/src/agent_loop/|crates/agent/aura-agent/src/event_sequence_tests\.rs|crates/model/aura-model/|crates/engine/aura-engine-automaton/|crates/context/aura-context-memory/|crates/agent/aura-agent-trace/src/replay\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
 
 # §2 — direct store append functions bypass the per-agent kernel's
 # seq/context-hash pipeline unless they are inside:
@@ -185,7 +190,9 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     Declared exception in docs/invariants.md.
 #   * `crates/exec/aura-exec-merge-queue/src/git.rs` — the merge queue
 #     landing pushes in a worktree of its own: fetch into private refs,
-#     rebase, non-forced push of the checked result to the target branch.
+#     rebase, non-forced push of the checked result to the target branch;
+#     `mktree` / `commit-tree` of the start commit (objects only, no ref),
+#     which `start_commit.rs` runs through it, blocking callers included.
 #     Closed subcommand allowlist; declared exception in docs/invariants.md.
 #   * `crates/surface/aura-app/build.rs` — the build script stamps the
 #     binary with the commit it is built from (`AURA_GIT_SHA`): `rev-parse
@@ -194,10 +201,16 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     no agent can reach it, and only reads. Exactly this file (not build
 #     scripts in general; `automaton/build.rs` is runtime code), its calls
 #     pinned by the check after this band. Declared in docs/invariants.md.
+#   * `crates/surface/aura-app/src/event_loop/channels/repo_setup/git.rs` —
+#     a new channel's repo, set up from the new-channel form before the
+#     channel or any agent exists: `init`, `clone` into an empty folder,
+#     `remote add origin`, `fetch origin`, an empty first commit and reads.
+#     Closed allowlist of whole command shapes; no push. Declared in
+#     docs/invariants.md.
 #   * Test files.
 run_band "§1" "Command::new(\"git\") outside the GitExecutor / declared exceptions" \
     'Command::new\("git"\)' \
-    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/event_loop/channels/repo_setup/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
 
 # §1 — aura-app's build script reads git and nothing else. It holds one
 # `Command::new("git")`, inside its `git` helper, which takes its arguments

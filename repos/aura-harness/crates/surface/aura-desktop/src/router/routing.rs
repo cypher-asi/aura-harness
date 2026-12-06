@@ -1,6 +1,6 @@
 //! Commands from the session, routed to the tabs they are for.
 use super::{Tabs, MAX_HELD};
-use aura_ui::events::{AgentSummary, UiCommand};
+use aura_ui::events::{AgentSummary, ChannelCommand, UiCommand};
 
 impl Tabs {
     /// Apply a command from the session to the tabs it is for.
@@ -65,6 +65,8 @@ impl Tabs {
             | UiCommand::SetApiStatus { .. }
             | UiCommand::SetDbSync(_)
             | UiCommand::PowerProgress(_) => self.deliver_to_all(command),
+            // Every tab's CHANNELS lists the repos being set up.
+            UiCommand::Channel(ChannelCommand::RepoSetups(_)) => self.broadcast(command),
             other => self.deliver_to_active(other),
         }
     }

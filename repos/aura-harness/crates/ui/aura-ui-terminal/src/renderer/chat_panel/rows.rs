@@ -355,19 +355,28 @@ impl BlockHits {
 }
 
 /// Add the rows of `tail` starting at `tail_start` that toggle
-/// something: the working line's, which opens the turn's records, and
-/// the running thought's. Returns them by their row in `tail`.
+/// something: the working line's, which opens the running tool call
+/// while one runs and the turn's records otherwise, and the running
+/// thought's. Returns them by their row in `tail`.
 fn push_tail_toggles(
     toggle_rows: &mut Vec<ToggleRow>,
     app: &App,
     tail: &LiveTail,
     tail_start: usize,
 ) -> Vec<(usize, ToggleTarget)> {
+    let tool = (tail.tool_row).map(|toggle| {
+        (
+            toggle.row,
+            ToggleTarget::RunningTool(toggle.block),
+            toggle.open,
+        )
+    });
     let records = (app.turn_started_ms().zip(tail.status_row))
         .map(|(started, row)| (row, ToggleTarget::TurnRecords(started), false));
+    let working = tool.or(records);
     let thought = (tail.thought_row)
         .map(|toggle| (toggle.row, ToggleTarget::Thought(toggle.block), toggle.open));
-    let rows: Vec<(usize, ToggleTarget, bool)> = records.into_iter().chain(thought).collect();
+    let rows: Vec<(usize, ToggleTarget, bool)> = working.into_iter().chain(thought).collect();
     toggle_rows.extend(rows.iter().map(|&(row, target, open)| ToggleRow {
         line: tail_start + row,
         target,

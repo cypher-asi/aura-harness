@@ -411,6 +411,7 @@ async fn a_plan_shows_in_the_tasks_of_the_agent_on_screen_in_its_folder() {
     let (tasks, mut rx, shown) = board();
     let coordinator = agent(1);
     let plan = PlanView {
+        step: None,
         path: ".aura/plans/auth.plan.md".to_string(),
         name: "Auth".to_string(),
         todos: vec![item("Add the table", TodoState::Completed)],

@@ -176,6 +176,7 @@ pub(crate) fn view_of(
     changed: Option<SystemTime>,
 ) -> PlanView {
     PlanView {
+        step: None,
         path: path.to_string(),
         name: plan.meta.name,
         changed_ms: changed.and_then(epoch_ms),
@@ -272,13 +273,12 @@ pub(super) async fn send_plan_of(state: &LoopState<'_>, agent_id: AgentId) {
 }
 
 /// `view` with where the software factory stands with `agent`'s work, if
-/// the factory builds it: the drawer's plan row says so.
+/// the factory builds it: the drawer's plan row says so. It keeps the
+/// share of its step under way the row showed last.
 fn with_stage(state: &LoopState<'_>, agent: AgentId, mut view: PlanView) -> PlanView {
-    view.stage = state
-        .hub
-        .factory_flows
-        .stage(agent)
-        .map(|stage| format!("{stage:?}"));
+    let flows = &state.hub.factory_flows;
+    view.stage = flows.stage(agent).map(|stage| format!("{stage:?}"));
+    view.step = flows.step_work.last(agent, &view.path, &view.todos);
     view
 }
 

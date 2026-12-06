@@ -35,7 +35,7 @@ pub use aura_ui::popup::{BORDER_WIDTH, CORNER_RADIUS};
 pub const PAD: usize = 2;
 /// Least columns inside the frame, padding included, so a menu of short
 /// labels is still a comfortable card rather than a sliver.
-pub const MIN_WIDTH: usize = 24;
+pub const MIN_WIDTH: usize = aura_ui::design::MENU_MIN_WIDTH;
 /// Least blank columns between a label and the submenu mark: the
 /// name column's start (`NAME_COLUMN`), so the mark reads apart from the
 /// words.

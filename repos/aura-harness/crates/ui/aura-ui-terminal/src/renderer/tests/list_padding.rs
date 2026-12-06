@@ -255,6 +255,7 @@ fn a_channels_tasks_members_and_history_share_one_pitch_so_the_day_heading_stays
     let now = aura_core_types::time::now_ms();
     let mut app = super::channel_tasks::channel_tasks_app();
     app.process_command(UiCommand::SetPlans(vec![crate::events::PlanView {
+        step: None,
         path: ".aura/plans/auth.plan.md".to_string(),
         name: "Auth rework".to_string(),
         todos: Vec::new(),
@@ -300,6 +301,7 @@ fn every_channel_tab_starts_with_its_first_heading_on_the_same_row_and_height() 
     let now = aura_core_types::time::now_ms();
     let mut app = super::channel_tasks::channel_tasks_app();
     app.process_command(UiCommand::SetPlans(vec![crate::events::PlanView {
+        step: None,
         path: ".aura/plans/auth.plan.md".to_string(),
         name: "Auth rework".to_string(),
         todos: Vec::new(),

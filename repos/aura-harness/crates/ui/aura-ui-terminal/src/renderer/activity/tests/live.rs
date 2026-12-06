@@ -66,7 +66,8 @@ fn running_command(output: &str) -> Activity {
 
 #[test]
 fn a_closed_running_command_is_its_header_alone_and_opened_shows_its_last_lines() {
-    let output: String = (1..=30).map(|n| format!("line {n}\n")).collect();
+    let last = LIVE_OUTPUT_LINES + 10;
+    let output: String = (1..=last).map(|n| format!("line {n}\n")).collect();
     let activity = running_command(&output);
 
     let collapsed = texts(&activity_lines(
@@ -91,7 +92,67 @@ fn a_closed_running_command_is_its_header_alone_and_opened_shows_its_last_lines(
     let shown: Vec<&String> = open.iter().filter(|l| l.contains("│ line ")).collect();
     assert_eq!(shown.len(), LIVE_OUTPUT_LINES, "{open:?}");
     assert!(shown[0].ends_with("line 11"), "{open:?}");
-    assert!(open.last().unwrap().ends_with("line 30"), "{open:?}");
+    assert!(
+        open.last().unwrap().ends_with(&format!("line {last}")),
+        "{open:?}"
+    );
+    let note = open
+        .iter()
+        .position(|l| l.ends_with("│ … earlier output not shown"));
+    let first = open.iter().position(|l| l.ends_with("│ line 11"));
+    assert_eq!(
+        note.map(|at| at + 1),
+        first,
+        "the note, then the lines: {open:?}"
+    );
+}
+
+#[test]
+fn an_open_running_call_shows_its_tool_and_folder_and_says_when_it_printed_nothing() {
+    let open = |output: &str| {
+        texts(&activity_lines(
+            &running_command(output),
+            true,
+            None,
+            "⠋",
+            80,
+            &Theme::default(),
+        ))
+    };
+    let quiet = open("");
+    assert_eq!(
+        quiet[1..],
+        [
+            "   │ tool: run_command",
+            "   │ $ cargo test",
+            "   │ in the workspace root",
+            "   │ ",
+            "   │ No output yet.",
+        ]
+    );
+    let printed = open("one\ntwo\n");
+    assert_eq!(printed[5..], ["   │ one", "   │ two"], "{printed:?}");
+    assert!(
+        !printed.iter().any(|l| l.contains("earlier output")),
+        "{printed:?}"
+    );
+
+    let mut waiting = running_command("");
+    if let Activity::Tool(step) = &mut waiting {
+        step.awaiting_approval = true;
+    }
+    let waiting = texts(&activity_lines(
+        &waiting,
+        true,
+        None,
+        "⠋",
+        80,
+        &Theme::default(),
+    ));
+    assert!(
+        !waiting.iter().any(|l| l.contains("No output yet.")),
+        "{waiting:?}"
+    );
 }
 
 #[test]

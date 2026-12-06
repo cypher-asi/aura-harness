@@ -43,6 +43,7 @@ fn plans_of_other_agents_only_say_so_when_no_task_is_hidden() {
     app.process_command(UiCommand::SetAgents(vec![agent("a"), agent("b")]));
     app.process_command(UiCommand::SetActiveAgent("a".into()));
     app.process_command(UiCommand::SetPlans(vec![PlanView {
+        step: None,
         path: ".aura/plans/b.plan.md".into(),
         name: "b".into(),
         todos: vec![round_todo("step", TodoState::Pending, Some("tb"))],
@@ -246,6 +247,7 @@ fn round_build(id: &str, items: Vec<TodoView>) -> TaskView {
 fn two_rounds() -> App {
     let mut app = App::new();
     app.process_command(UiCommand::SetPlans(vec![PlanView {
+        step: None,
         path: ROUND_PLAN.into(),
         name: "ch".into(),
         todos: vec![round_todo("new", TodoState::Pending, None)],

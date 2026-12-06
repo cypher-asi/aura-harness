@@ -22,6 +22,11 @@ impl App {
             UiCommand::FinishThinking => self.cmd_finish_thinking(),
             UiCommand::ShowMessage(data) => self.cmd_show_message(&data),
             UiCommand::UserSteered(text) => self.cmd_user_steered(&text),
+            // Shown as a line of the harness's, it goes below a reply
+            // still streaming, which streams on into the reply above it.
+            UiCommand::MailSteered(mail) => {
+                self.add_message(Message::mail(&mail.prompt, mail.delivery));
+            }
             other => return Some(other),
         }
         None

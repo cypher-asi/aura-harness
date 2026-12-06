@@ -210,6 +210,9 @@ tokens! {
     SIZE_ROW = "size.row";
     /// A text input's height
     SIZE_INPUT = "size.input";
+    /// The least width of a menu, so a menu of short labels is still a
+    /// card rather than a sliver
+    SIZE_MENU_MIN_WIDTH = "size.menu-min-width";
     TYPE_BODY = "type.body";
     TYPE_LABEL = "type.label";
     TYPE_HEADING = "type.heading";
