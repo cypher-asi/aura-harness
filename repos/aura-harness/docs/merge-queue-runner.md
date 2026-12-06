@@ -714,12 +714,16 @@ batches off the same way.
   land; with a culprit at the front, the two behind it land as their own
   batch (`tests/it/batch.rs`, a culprit in the middle and at the front).
 - **What isn't the entries' fault is decided first.** A conflict, a
-  commit gone, an entry already on the target, a moved branch or a
-  closed PR cuts the chain before anything is tested, and that entry
-  runs on its own next. A failing test is rerun on the target (a broken
-  target parks the queue) and on the batch tip (a flaky test passes),
-  as for one entry. A batch that runs past the entry timeout lands
-  nothing more and the next entry runs alone.
+  commit gone, a moved branch or a closed PR cuts the chain before
+  anything is tested, and that entry runs on its own next. A failing
+  test is rerun on the target (a broken target parks the queue) and on
+  the batch tip (a flaky test passes), as for one entry. Tests that
+  passed on the target's current tip when rerun there aren't rerun
+  there again: every round narrowing down one failure runs on the same
+  tip until something lands, and each of those reruns checked the target
+  out and ran them on it (q1260 on 2026-12-06: three rounds of 12 to 14
+  minutes). A batch that runs past the entry timeout lands nothing more
+  and the next entry runs alone.
 - **Repeated failures fall back to one at a time.** Every failed run
   halves the size tried next and every pass grows it by one, so a run of
   failures soon tests entries alone.
@@ -739,9 +743,19 @@ T ── M1 ── M2 ── M3 ── M4        Mi = merge(M(i-1), head of entr
      e1    e2    e3    e4
 ```
 
-An entry that conflicts with the chain, is already on the target, or
-moved since it was claimed **cuts the chain**: only the entries before it
-are tested, and it runs next on its own, exactly as today.
+A claimed entry whose commit the target holds already (it landed outside
+the queue, and its branch was often deleted with its PR) leaves the
+batch before it is built (`processor/settle.rs`): it runs on its own
+first, which records it merged in a moment and tests nothing, and the
+others are built into the chain without it. One fetch of the target
+tells them all.
+
+An entry that conflicts with the chain, or moved since it was claimed,
+**cuts the chain**: only the entries before it are tested, and it runs
+next on its own, exactly as today. So does an entry whose branch is gone
+from the remote: the batch's one fetch of every branch fails whole on a
+missing one, so it is fetched again without the branches `ls-remote`
+doesn't list, and their entries have no commit to join.
 
 ### Testing and landing
 
@@ -1142,6 +1156,7 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | Clock skew | Affects only when an expired lease may be taken (2-minute margin); never safety. |
 | Cache corrupt | A check that fails on `T` alone with build errors is diagnosed as a broken target, which parks the queue; deleting the cache folder on the machine and a cold rebuild clear it. |
 | Batch tip passes, a PR closed before landing | The batch is cut before that entry, and the prefix is tested before it lands (§7). |
+| An entry's commit reaches the target outside the queue (main pushed by hand) | GitHub marks its PR merged and deletes its branch, while the entry still waits. A batch's one fetch of every branch failed on the missing one, so every batch holding it ran only its first entry, until it reached the front and ran alone (2026-12-06: `2c73f6bab` put q1255's and q1259's commits on main at 03:34Z, and eight batches in a row, 03:47Z to 04:13Z, landed one entry each while about 18 entries an hour arrived). Now such an entry runs on its own before its batch is built and is recorded merged, and the others are tested together; a branch gone without landing ends the chain at its entry (§7, "Building a batch"). |
 | Broken target | Detected before bisection; the queue parks as today until the target moves. |
 
 ## 11. Work plan

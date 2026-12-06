@@ -3,6 +3,7 @@
 //! file here as a module, not as a file of its own in `tests/`.
 
 mod batch;
+mod batch_landed;
 mod broken_target;
 mod check_timeout;
 mod conflict_probe;

@@ -42,7 +42,7 @@
 use crate::batch::BatchOutcome;
 use crate::config::{Landing, QueueConfig};
 use crate::credentials::GitCredentials;
-use crate::entry::MergeEntry;
+use crate::entry::{EntryId, MergeEntry};
 use crate::error::QueueError;
 use crate::forge::Forge;
 use crate::lease::{Ownership, RemoteLease};
@@ -89,6 +89,12 @@ pub trait Integrator: Send + Sync {
     /// entry landed; `None` when it doesn't or that can't be told.
     async fn landed(&self, _entry: &MergeEntry) -> Option<String> {
         None
+    }
+
+    /// The ids of those of `entries` (one remote's) whose commit the
+    /// target holds: each landed already. None unless it can tell.
+    async fn already_landed(&self, _entries: &[MergeEntry]) -> Vec<EntryId> {
+        Vec::new()
     }
 
     /// The target's tip now, read from `remote` (else the local branch);
@@ -229,6 +235,10 @@ pub struct GitIntegrator {
     /// The broken target this integrator found last: an entry failing
     /// the same tests on the same tip parks without running them again
     known_broken: std::sync::Mutex<Option<Hold>>,
+    /// The target tip the failing tests last passed on when run there
+    /// again, and those tests: a later failure of them on the same tip
+    /// is the merge's without running them there again
+    known_green: std::sync::Mutex<Option<(String, Vec<String>)>>,
     /// The lease every push to the remote target is fenced on, when shared
     lease: Option<Arc<RemoteLease>>,
     /// The GitHub login its fetches and pushes use ([`remote`])
@@ -258,6 +268,7 @@ impl GitIntegrator {
             credit: None,
             last_green: std::sync::Mutex::new(None),
             known_broken: std::sync::Mutex::new(None),
+            known_green: std::sync::Mutex::new(None),
             lease: None,
             credentials: None,
             check_env: Vec::new(),
@@ -390,6 +401,10 @@ impl Integrator for GitIntegrator {
                 self.holds(&branch, &entry.head).await
             }
         }
+    }
+
+    async fn already_landed(&self, entries: &[MergeEntry]) -> Vec<EntryId> {
+        self.landed_among(entries).await
     }
 
     async fn target_tip(&self, remote: Option<&str>) -> Option<String> {

@@ -431,6 +431,7 @@ mod page;
 mod recovery_tests;
 mod retarget;
 mod runs;
+mod settle;
 mod single;
 mod stop;
 mod supervise;

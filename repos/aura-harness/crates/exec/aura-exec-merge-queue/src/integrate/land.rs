@@ -3,7 +3,7 @@
 
 use super::access::push_failed;
 use super::{GitIntegrator, Step, Stop, TARGET_REF};
-use crate::entry::MergeEntry;
+use crate::entry::{EntryId, MergeEntry};
 use crate::git;
 use crate::lease::{Fenced, RemoteLease};
 use crate::report::{FailureKind, Hold, HoldKind};
@@ -139,6 +139,33 @@ impl GitIntegrator {
         let args = [&git::FETCH_ARGS[..], &[remote, &spec]].concat();
         self.remote_ok(&args).await.ok()?;
         self.holds(TARGET_REF, commit).await
+    }
+
+    /// The ids of `entries` whose commit the target holds, with one fetch
+    /// of the target for all of them (they share the first's remote);
+    /// none when it can't be fetched.
+    pub(super) async fn landed_among(&self, entries: &[MergeEntry]) -> Vec<EntryId> {
+        let Some(first) = entries.first() else {
+            return Vec::new();
+        };
+        let reference = match first.remote.as_deref() {
+            Some(remote) => {
+                let spec = format!("+refs/heads/{}:{TARGET_REF}", self.config.target);
+                let args = [&git::FETCH_ARGS[..], &[remote, &spec]].concat();
+                if self.remote_ok(&args).await.is_err() {
+                    return Vec::new();
+                }
+                TARGET_REF.to_string()
+            }
+            None => format!("refs/heads/{}", self.config.target),
+        };
+        let mut landed = Vec::new();
+        for entry in entries {
+            if self.holds(&reference, &entry.head).await.is_some() {
+                landed.push(entry.id.clone());
+            }
+        }
+        landed
     }
 
     /// The commit of the target's tip `tip` that brought `head` onto it
