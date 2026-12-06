@@ -25,15 +25,16 @@
 
 use super::{Brush, Look, Row};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
-use crate::scene::{fill_round, Layers};
-use crate::shapes::icon::{
-    boxed_size, button_side, fill_button, icon_in, line_width, text_button_box,
-};
+use crate::scene::Layers;
+use crate::shapes::icon::{button_side, line_width, text_button_box};
+use crate::zui_paint::{self, Canvas, NoImages};
 use aura_ui::design::ICON_BUTTON_RADIUS;
+use aura_ui::zui_look::icon_key;
 use aura_ui_terminal::components::{icon_button_mark, text_button_mark};
 use aura_ui_terminal::Icon;
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
+use zui::paint::{DisplayList, Item};
 
 /// An icon-only button on a row.
 #[derive(Debug, Clone, PartialEq)]
@@ -206,6 +207,22 @@ fn hidden(looks: &[Look], buttons: &[IconButton]) -> Vec<Look> {
     looks
 }
 
+/// A button's square or lit box `rect` in `fill`, its corners rounded
+/// as every button's are.
+fn square_item(rect: Rectangle, fill: Option<Color>) -> Item {
+    let fill = fill.map(|color| {
+        let [r, g, b, a] = rgba(color);
+        zui::Color::rgba(r, g, b, a)
+    });
+    Item::Rect {
+        rect: zui::Rect::new(rect.x, rect.y, rect.width, rect.height),
+        fill,
+        border: None,
+        radius: f32::from(ICON_BUTTON_RADIUS),
+        shadow: None,
+    }
+}
+
 impl Brush<'_> {
     /// `button`'s hover fill while it is lit: as tall as the icon square
     /// and centred on the row as it is, its corners rounded the same,
@@ -220,39 +237,62 @@ impl Brush<'_> {
             self.x_at(button.columns.end),
         );
         let lit = text_button_box(&self.metrics, cells, 0.0);
-        fill_button(&mut out.under, lit, bg);
+        zui_paint::boxes(&[square_item(lit, Some(bg))], &mut out.under);
     }
 
-    /// `button` of `row` as its square: the hover fill while it is lit,
-    /// then its icon, or its glyph when that is not one of the icons.
-    pub(super) fn icon_button(&mut self, out: &mut Layers, row: &Row<'_>, button: &IconButton) {
-        let look = row.looks[button.glyph];
+    /// The middle of `columns`, across.
+    fn middle(&self, columns: &Range<usize>) -> f32 {
+        (self.x_at(columns.start) + self.x_at(columns.end)) / 2.0
+    }
+
+    /// The square of an icon button whose cells' middle is at `middle`:
+    /// [`button_side`] across, centred there and on the row, on whole
+    /// pixels.
+    fn square(&self, middle: f32) -> Rectangle {
         let side = button_side(&self.metrics);
-        let (left, right) = (
-            self.x_at(button.columns.start),
-            self.x_at(button.columns.end),
-        );
-        let middle = (left + right) / 2.0;
-        let square = Rectangle::new(
+        Rectangle::new(
             Point::new(
                 (middle - side / 2.0).round(),
                 ((self.metrics.cell.height - side) / 2.0).round(),
             ),
             Size::new(side, side),
-        );
+        )
+    }
+
+    /// `button` of `row` as its square, through zui: the hover fill
+    /// while it is lit, then its icon, or its glyph when that is not one
+    /// of the icons.
+    pub(super) fn icon_button(&mut self, out: &mut Layers, row: &Row<'_>, button: &IconButton) {
+        let look = row.looks[button.glyph];
+        let middle = self.middle(&button.columns);
+        let square = self.square(middle);
+        let mut list = DisplayList::default();
         if look.bg != button.around {
-            let (x, y, bg) = (square.x, square.y, look.bg);
-            fill_round(&mut out.under, x, y, side, side, bg, ICON_BUTTON_RADIUS);
-        }
-        if look.hidden {
-            return;
+            list.items.push(square_item(square, Some(look.bg)));
         }
         let symbol = row.cells[button.glyph].symbol();
         let mut chars = symbol.chars();
-        if let (Some(icon), None) = (chars.next().and_then(Icon::from_char), chars.next()) {
-            let size = boxed_size(square, line_width(&self.metrics));
-            let atlas = self.text.atlas_mut();
-            icon_in(&mut out.under, atlas, icon, square, size, rgba(look.fg));
+        let icon = match (chars.next().and_then(Icon::from_char), chars.next()) {
+            (Some(icon), None) if !look.hidden => Some(icon),
+            _ => None,
+        };
+        let line = line_width(&self.metrics);
+        if let Some(icon) = icon {
+            let [r, g, b, a] = rgba(look.fg);
+            list.items.push(Item::Icon {
+                rect: zui_paint::icon_at(square, line),
+                name: icon_key(icon),
+                color: zui::Color::rgba(r, g, b, a),
+            });
+        }
+        let text = &mut *self.text;
+        let canvas = &mut Canvas {
+            text,
+            images: &mut NoImages,
+            line,
+        };
+        zui_paint::paint(&list, canvas, out);
+        if look.hidden || icon.is_some() {
             return;
         }
         #[allow(clippy::cast_precision_loss)] // a glyph is a cell or two

@@ -70,6 +70,7 @@ mod plan_card;
 mod plan_folds;
 mod plan_review;
 mod plan_step;
+mod primitive_goldens;
 mod programmed_roster;
 mod projects_and_agent_buttons;
 mod reply_interrupted;
