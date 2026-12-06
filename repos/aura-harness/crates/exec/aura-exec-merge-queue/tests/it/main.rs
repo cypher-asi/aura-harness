@@ -8,6 +8,7 @@ mod check_timeout;
 mod conflict_probe;
 mod conflicts;
 mod credit;
+mod diagnose_rounds;
 mod drain;
 mod empty_remote;
 mod fetch_refs;

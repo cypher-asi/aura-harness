@@ -729,8 +729,12 @@ batches off the same way.
   commit gone or a closed PR cuts the chain before anything is tested,
   and that entry runs on its own next. A failing test is rerun on the target (a broken
   target parks the queue) and on the batch tip (a flaky test passes),
-  as for one entry. A batch that runs past the entry timeout lands
-  nothing more and the next entry runs alone.
+  as for one entry. Tests that passed on the target's current tip when
+  rerun there aren't rerun there again: every round narrowing down one
+  failure runs on the same tip until something lands, and each of those
+  reruns checked the target out and ran them on it (q1260 on 2026-12-06:
+  three rounds of 12 to 14 minutes). A batch that runs past the entry
+  timeout lands nothing more and the next entry runs alone.
 - **Repeated failures fall back to one at a time.** Every failed run
   halves the size tried next and every pass grows it by one, so a run of
   failures soon tests entries alone.
