@@ -287,6 +287,6 @@ mod tests {
     #[test]
     fn test_parse_empty_output() {
         let services = parse_compose_ps_output("");
-        assert!(services.is_empty());
+        assert_eq!(services, Vec::new());
     }
 }
