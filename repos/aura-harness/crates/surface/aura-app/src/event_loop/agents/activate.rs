@@ -296,9 +296,17 @@ pub(super) async fn show_active_agent(
 /// (its session makes it a worktree again when it opens). A cloud
 /// agent's workspace is on its machine, which the panel lists, as is an
 /// agent's spawned there.
+///
+/// The chat's terminal prompt follows the same folder: the folder the
+/// agent's terminal is in ([`crate::event_loop::user_terminal`]), which
+/// moves to the workspace when that changed.
 pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
     if state.cloud.machine_of(state.active).is_some() {
         let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
+        let _ = state
+            .commands
+            .send(UiCommand::SetShellDir(root.clone()))
+            .await;
         let _ = state.commands.send(UiCommand::SetSandboxRemote(root)).await;
         return;
     }
@@ -315,6 +323,8 @@ pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
             warn!(path = %workspace.display(), error = %e, "Failed to create agent workspace");
         }
     }
+    let shell_dir = state.terminals.dir(state.active, &workspace);
+    let _ = state.commands.send(UiCommand::SetShellDir(shell_dir)).await;
     let _ = state
         .commands
         .send(UiCommand::SetSandboxRoot(workspace))

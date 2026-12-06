@@ -1,4 +1,4 @@
-//! Updating and archiving channels, directly and staged into a batch.
+//! Updating and archiving channels, alone and with another store's rows.
 
 use super::support::*;
 use crate::agents::{AgentRecord, AgentStore, RegistryDiff};
@@ -32,13 +32,8 @@ fn create_in_project(channels: &ChannelStore) -> ChannelRecord {
         .unwrap()
 }
 
-/// Stages a joining agent's row and a retitle with a project at `ts(5)`
-/// into `batch`.
-fn stage_joiner_and_update(
-    store: &RocksStore,
-    channel_id: &str,
-    batch: &mut WriteBatch,
-) -> (AgentRecord, ChannelRecord) {
+/// Stages a joining agent's row into `batch`, for an `update_with`.
+fn stage_joiner(store: &RocksStore, batch: &mut WriteBatch) -> AgentRecord {
     let joiner = agent("zns-joiner", 1);
     AgentStore::for_store(store)
         .stage(
@@ -49,19 +44,16 @@ fn stage_joiner_and_update(
             batch,
         )
         .unwrap();
-    let staged = ChannelStore::for_store(store)
-        .stage_update(
-            channel_id,
-            ChannelUpdate {
-                title: Some("Staged".to_string()),
-                project_id: Some(Some("proj-a".to_string())),
-                ..ChannelUpdate::default()
-            },
-            ts(5),
-            batch,
-        )
-        .unwrap();
-    (joiner, staged)
+    joiner
+}
+
+/// A retitle with a project.
+fn staged_update() -> ChannelUpdate {
+    ChannelUpdate {
+        title: Some("Staged".to_string()),
+        project_id: Some(Some("proj-a".to_string())),
+        ..ChannelUpdate::default()
+    }
 }
 
 #[test]
@@ -226,7 +218,7 @@ fn update_rejects_blank_project_ids_and_writes_nothing() {
                         description: Some("Nor this".to_string()),
                         project_id: Some(Some(bad.to_string())),
                         placement: Some(ChannelPlacement::Cloud),
-                        target_branch: None,
+                        ..ChannelUpdate::default()
                     },
                     ts(9),
                 )
@@ -246,102 +238,72 @@ fn update_rejects_blank_project_ids_and_writes_nothing() {
 }
 
 #[test]
-fn stage_update_lands_with_an_agent_row_only_when_written() {
+fn update_with_lands_another_stores_rows_with_the_record() {
     for (mode, store, _dir) in stores() {
         let channels = ChannelStore::for_store(&store);
         let coord = agent("zns-coord", 0);
         let ch = channels.create(new_channel("zode"), &coord, ts(1)).unwrap();
 
-        let mut batch = WriteBatch::default();
-        let (joiner, staged) = stage_joiner_and_update(&store, &ch.id, &mut batch);
-        assert_eq!(staged.title, "Staged", "{mode}");
-        assert_eq!(staged.project_id.as_deref(), Some("proj-a"), "{mode}");
-        assert_eq!(staged.updated_at, ts(5), "{mode}");
-        assert_eq!(staged.created_at, ts(1), "{mode}");
-
-        // Staging writes nothing.
-        assert_eq!(channels.get(&ch.id).unwrap(), Some(ch.clone()), "{mode}");
-        assert_eq!(agent_ids(&store), vec![coord.agent_id], "{mode}");
-
-        channels.write(batch).unwrap();
-        assert_eq!(
-            channels.get(&ch.id).unwrap(),
-            Some(staged.clone()),
-            "{mode}"
-        );
+        let mut joiner = None;
+        let updated = channels
+            .update_with(&ch.id, staged_update(), ts(5), |batch| {
+                joiner = Some(stage_joiner(&store, batch));
+                Ok::<(), ChannelError>(())
+            })
+            .unwrap();
+        assert_eq!(updated.title, "Staged", "{mode}");
+        assert_eq!(updated.project_id.as_deref(), Some("proj-a"), "{mode}");
+        assert_eq!(updated.updated_at, ts(5), "{mode}");
+        assert_eq!(updated.created_at, ts(1), "{mode}");
+        assert_eq!(channels.get(&ch.id).unwrap(), Some(updated), "{mode}");
         assert_eq!(
             agent_ids(&store),
-            vec![coord.agent_id, joiner.agent_id],
+            vec![coord.agent_id, joiner.unwrap().agent_id],
             "{mode}"
         );
     }
 }
 
 #[test]
-fn stage_update_whose_batch_is_dropped_leaves_the_record() {
+fn update_with_writes_nothing_when_the_other_rows_fail() {
     for (mode, store, _dir) in stores() {
         let channels = ChannelStore::for_store(&store);
-        let ch = create_channel(&channels, "zode", "zns-coord", 0);
-        let mut batch = WriteBatch::default();
-        let (_, staged) = stage_joiner_and_update(&store, &ch.id, &mut batch);
-        channels.write(batch).unwrap();
-
-        let mut dropped = WriteBatch::default();
-        let unwritten = channels
-            .stage_update(&ch.id, set_project(None), ts(6), &mut dropped)
-            .unwrap();
-        assert_eq!(unwritten.project_id, None, "{mode}");
-        assert!(!dropped.is_empty(), "{mode}");
-        drop(dropped);
-        assert_eq!(
-            channels.get(&ch.id).unwrap(),
-            Some(staged.clone()),
-            "{mode}"
-        );
-    }
-}
-
-#[test]
-fn stage_update_error_leaves_an_empty_batch_empty() {
-    for (mode, store, _dir) in stores() {
-        let channels = ChannelStore::for_store(&store);
-        let ch = create_in_project(&channels);
-        let mut empty = WriteBatch::default();
+        let coord = agent("zns-coord", 0);
+        let ch = channels.create(new_channel("zode"), &coord, ts(1)).unwrap();
+        let before = raw_values(&store, cf::CHANNELS);
         let err = channels
-            .stage_update(&ch.id, set_project(Some("")), ts(2), &mut empty)
+            .update_with(&ch.id, staged_update(), ts(5), |batch| {
+                stage_joiner(&store, batch);
+                Err(ChannelError::UnknownChannel("staging failed".to_string()))
+            })
             .unwrap_err();
         assert!(
-            matches!(err, ChannelError::InvalidProjectId(_)),
+            matches!(&err, ChannelError::UnknownChannel(why) if why == "staging failed"),
             "{mode}: {err:?}"
         );
-        assert_eq!(empty.len(), 0, "{mode}");
+        assert_eq!(raw_values(&store, cf::CHANNELS), before, "{mode}");
+        assert_eq!(agent_ids(&store), vec![coord.agent_id], "{mode}");
     }
 }
 
 #[test]
-fn stage_update_error_keeps_exactly_another_stores_rows() {
+fn update_with_a_refused_update_stages_and_writes_nothing() {
     for (mode, store, _dir) in stores() {
         let channels = ChannelStore::for_store(&store);
+        let coord = agent("zns-coord", 0);
         let ch = create_in_project(&channels);
-        let mut batch = WriteBatch::default();
-        AgentStore::for_store(&store)
-            .stage(
-                &RegistryDiff {
-                    agents_put: vec![agent("zns-joiner", 1)],
-                    ..RegistryDiff::default()
-                },
-                &mut batch,
-            )
-            .unwrap();
-        let staged_len = batch.len();
         let failures: [(&str, ChannelUpdate); 3] = [
             (ch.id.as_str(), set_project(Some("  "))),
             ("no-such-channel", set_project(Some("proj-b"))),
             ("bad/id", set_project(Some("proj-b"))),
         ];
         for (id, update) in failures {
+            let mut staged = false;
             let err = channels
-                .stage_update(id, update, ts(3), &mut batch)
+                .update_with(id, update, ts(3), |_| {
+                    staged = true;
+                    Ok::<(), ChannelError>(())
+                })
                 .unwrap_err();
             assert!(
                 matches!(
@@ -352,9 +314,10 @@ fn stage_update_error_keeps_exactly_another_stores_rows() {
                 ),
                 "{mode} {id}: {err:?}"
             );
-            assert_eq!(batch.len(), staged_len, "{mode} {id}");
+            assert!(!staged, "{mode} {id}: the other rows are not staged");
         }
         assert_eq!(channels.get(&ch.id).unwrap(), Some(ch), "{mode}");
+        assert_eq!(agent_ids(&store), vec![coord.agent_id], "{mode}");
     }
 }
 

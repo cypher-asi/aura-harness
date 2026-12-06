@@ -72,6 +72,7 @@ pub(super) fn update(
 ) -> UiEvent {
     UiEvent::UpdateChannel {
         channel_id: channel_id.to_string(),
+        slug: String::new(),
         title: title.to_string(),
         description: description.to_string(),
         project_id: project_id.map(str::to_string),

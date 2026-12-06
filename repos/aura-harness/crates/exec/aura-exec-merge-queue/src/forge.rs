@@ -180,4 +180,14 @@ pub trait Forge: Send + Sync {
         let _ = target;
         Ok(Vec::new())
     }
+
+    /// Make `branch` the repo's default branch. The queue calls it once it
+    /// created the target on a remote that had no branch but agents'
+    /// (`integrate::first`): GitHub makes the first branch pushed to an
+    /// empty repo its default, which there is an agent's branch. The
+    /// default does nothing, for forges without one.
+    async fn set_default_branch(&self, branch: &str) -> Result<(), ForgeError> {
+        let _ = branch;
+        Ok(())
+    }
 }

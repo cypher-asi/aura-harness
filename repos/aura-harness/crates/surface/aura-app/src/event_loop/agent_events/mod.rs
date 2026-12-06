@@ -59,6 +59,11 @@ impl AgentUi {
         self.agent_id
     }
 
+    /// What streams a command's output to this agent's chat while it runs.
+    pub(crate) fn command_output(&self) -> super::TerminalCommandOutput {
+        super::TerminalCommandOutput::new(self.commands.clone(), self.agent_id)
+    }
+
     /// Let [`Self::send_if_shown`] know which agent is on screen.
     #[must_use]
     pub(crate) fn with_shown(mut self, shown: RecordPanelAgent) -> Self {

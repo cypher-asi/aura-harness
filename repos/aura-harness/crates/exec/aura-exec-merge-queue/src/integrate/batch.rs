@@ -176,7 +176,9 @@ impl GitIntegrator {
             let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
             args.push(remote);
             args.extend(specs.iter().map(String::as_str));
-            self.remote_ok(&args).await?;
+            if let Err(error) = self.remote_ok(&args).await {
+                return Err(batch_fetch_failed(error, target));
+            }
         }
         let tip = self.resolve(&reference).await?.ok_or_else(|| {
             Stop::fail(
@@ -394,6 +396,22 @@ async fn name_flaky(forge: &dyn Forge, chain: &[Link], checked: &str) {
             tracing::warn!(%error, "Could not name the flaky tests on the PR");
         }
     }
+}
+
+/// How a batch fetch that failed with `error` stops: a `target` the
+/// remote lacks fails the batch, so its first entry runs on its own,
+/// which creates the target on a remote that has none yet
+/// ([`super::first`]) or holds; anything else as any git error.
+fn batch_fetch_failed(error: crate::error::QueueError, target: &str) -> Stop {
+    if let crate::error::QueueError::Git { reason, .. } = &error {
+        if super::trouble::lacks_ref(reason, &format!("refs/heads/{target}")) {
+            return Stop::fail(
+                crate::report::FailureKind::Other,
+                format!("the remote has no branch {target}; the entries run one at a time"),
+            );
+        }
+    }
+    Stop::from(error)
 }
 
 /// What each entry of the landed `chain` records: its own link as the

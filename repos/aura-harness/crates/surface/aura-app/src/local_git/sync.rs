@@ -127,7 +127,12 @@ pub(crate) fn decide(seen: &Observation) -> Decision {
 /// [`decide`], recovering a diverged target when `recover`.
 pub(crate) fn decide_with(seen: &Observation, recover: bool) -> Decision {
     let Some(remote) = &seen.remote else {
-        return Decision::Unavailable(format!("origin has no {} branch", seen.target));
+        // The merge queue makes the target on an origin without it from
+        // the first entry it lands; until then there is nothing to follow.
+        return Decision::Unavailable(format!(
+            "origin has no {} yet; the merge queue creates it with the first entry it lands",
+            seen.target
+        ));
     };
     let Some(local) = &seen.local else {
         return Decision::FastForwardRef;
