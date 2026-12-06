@@ -17,7 +17,9 @@ pub(in crate::event_loop) async fn handle_create(state: &mut LoopState<'_>, new:
 
 /// `UiEvent::UpdateChannel`: change the channel, then send the agent list
 /// (and the channels with it), as a project change moves its members in
-/// or out of the Projects tree. A project change is refused while the
+/// or out of the Projects tree and a rename changes how it is listed. A
+/// refused slug goes back to the edit form ([`SlugRefused`]). A project
+/// change is refused while the
 /// coordinator runs a turn; once it is made, the coordinator's session,
 /// which works in the old folder, is dropped so its next turn opens in
 /// the new one.
@@ -29,6 +31,10 @@ pub(in crate::event_loop) async fn handle_update(
     let updated = match update_channel(&state.hub, channel_id, edit).await {
         Ok(updated) => updated,
         Err(error) => {
+            if let Some(refused) = error.downcast_ref::<SlugRefused>() {
+                send_slug_refused(state, channel_id, refused.clone()).await;
+                return;
+            }
             let message = match error.downcast_ref::<CoordinatorBusy>() {
                 Some(busy) => busy.to_string(),
                 None => format!("Could not update the channel: {error:#}"),
@@ -44,6 +50,17 @@ pub(in crate::event_loop) async fn handle_update(
     if updated.moved || updated.retargeted {
         crate::event_loop::channel_target::handle_edit(state, channel_id, updated.retargeted).await;
     }
+}
+
+/// Tell the UI the slug of its edit of `channel_id` was refused, so the
+/// edit form opens again saying why.
+async fn send_slug_refused(state: &LoopState<'_>, channel_id: &str, refused: SlugRefused) {
+    let command = aura_ui::events::ChannelCommand::SlugRefused {
+        channel_id: channel_id.to_string(),
+        slug: refused.slug,
+        reason: refused.reason,
+    };
+    let _ = state.commands.send(UiCommand::Channel(command)).await;
 }
 
 /// Drop the idle session of `coordinator`, opened in the folder it had

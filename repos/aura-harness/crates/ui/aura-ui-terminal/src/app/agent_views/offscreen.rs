@@ -3,8 +3,10 @@
 //! them is raised as an alert or notification.
 
 use super::{is_busy, AgentView};
+use crate::app::hud::{Hud, SessionStats};
+use crate::app::notifications::Notifications;
 use crate::app::{App, NotificationType, SidePanelTab};
-use crate::events::{QueuedItemView, TraceNode, UiCommand};
+use crate::events::{QueuedItemView, TodoView, TraceNode, UiCommand};
 use crate::renderer::format_elapsed;
 use crate::PermissionMode;
 use std::time::Instant;
@@ -113,6 +115,8 @@ impl App {
         let state = self.chat_state;
         let parked = std::mem::take(&mut self.notifications);
         let redraw = self.ticks.redraw;
+        // The card open over this agent shows its HUD: what it was.
+        let carded = self.card_shows(agent_id).then(|| CardFacts::of(&view.hud));
         let was_busy = view.busy;
         self.swap_chat(&mut view);
         self.chat_state = self.chat_state_for(was_busy);
@@ -129,13 +133,26 @@ impl App {
         self.chat_state = state;
         self.swap_chat(&mut view);
         view.busy = busy;
+        let card_changed = carded.is_some_and(|before| before != CardFacts::of(&view.hud));
         self.switching.views.insert(key, view);
         if !busy {
             self.shed_views(Some(agent_id));
         }
-        self.ticks.redraw = redraw;
+        self.ticks.redraw = redraw || card_changed;
         self.notifications = parked;
+        self.notice_offscreen(agent_id, &produced, asks, (was_busy, busy));
+    }
 
+    /// Show what came of a command for the chat of `agent_id` off
+    /// screen: the notice it `produced`, that it `asks` for approval, or
+    /// that it finished, as it went from busy to not.
+    fn notice_offscreen(
+        &mut self,
+        agent_id: &str,
+        produced: &Notifications,
+        asks: bool,
+        (was_busy, busy): (bool, bool),
+    ) {
         // The agent's name only for a notice: most commands raise none.
         let name = || self.agent_name(agent_id);
         let noticed = match produced.current().cloned() {
@@ -153,6 +170,12 @@ impl App {
             self.notifications.show(Some((text, kind)));
             self.ticks.redraw = true;
         }
+    }
+
+    /// Whether the member card open over the frame is `agent_id`'s.
+    fn card_shows(&self, agent_id: &str) -> bool {
+        self.hovered_channel_member_card()
+            .is_some_and(|spot| spot.member.id == agent_id)
     }
 
     /// Display name of the agent with hex id `agent_id`.
@@ -187,6 +210,7 @@ fn shows_active_agent_only(command: &UiCommand) -> bool {
             | UiCommand::ClearRecords
             | UiCommand::SetRecords(_)
             | UiCommand::SetSandboxRoot(_)
+            | UiCommand::SetShellDir(_)
             | UiCommand::SetSandboxRemote(_)
             | UiCommand::SandboxListing { .. }
             | UiCommand::SandboxFile { .. }
@@ -196,4 +220,23 @@ fn shows_active_agent_only(command: &UiCommand) -> bool {
             | UiCommand::UpsertTask(_)
             | UiCommand::UpsertPlan(_)
     )
+}
+
+/// What a member's card shows of its HUD: usage, todos and queue. A
+/// command that leaves them as they were draws no frame for the card.
+#[derive(PartialEq)]
+struct CardFacts {
+    stats: SessionStats,
+    todos: Vec<TodoView>,
+    queued: usize,
+}
+
+impl CardFacts {
+    fn of(hud: &Hud) -> Self {
+        Self {
+            stats: hud.stats.clone(),
+            todos: hud.todos.clone(),
+            queued: hud.queue.len(),
+        }
+    }
 }

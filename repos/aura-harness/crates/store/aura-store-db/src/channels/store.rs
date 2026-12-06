@@ -1,4 +1,5 @@
-//! Channel records: create, read, list, update and archive, the
+//! Channel records: create, read, list, update (renames are in
+//! `rename`) and archive, the
 //! coordinator's last-read marker, and the fault-injected create.
 
 use super::keys::{channel_key, seen_key, slug_key, CHANNEL_PREFIX};
@@ -14,7 +15,8 @@ use chrono::{DateTime, Utc};
 use rocksdb::WriteBatch;
 use std::sync::{Arc, Mutex};
 
-/// Apply the fields `update` sets to `record`.
+/// Apply the fields `update` sets to `record`, but its slug, which
+/// [`ChannelStore::stage_slug`] moves.
 fn apply_update(record: &mut ChannelRecord, update: ChannelUpdate) {
     if let Some(title) = update.title {
         record.title = title;
@@ -105,6 +107,7 @@ impl ChannelStore {
             project_id: new.project_id,
             placement: new.placement,
             target_branch: new.target_branch,
+            created_slug: None,
         };
         let member = MemberRecord {
             agent_id: agent,
@@ -228,53 +231,58 @@ impl ChannelStore {
         Ok(channels)
     }
 
-    /// Change the title, description, project and/or placement of channel
-    /// `id`, stamping `updated_at` with `now`.
+    /// Change the slug, title, description, project, placement and/or
+    /// target branch of channel `id`, stamping `updated_at` with `now`.
+    ///
+    /// A new slug must be free: see [`Self::update_with`].
     ///
     /// # Errors
-    /// [`ChannelError::InvalidProjectId`] for an empty or blank project
-    /// id, [`ChannelError::InvalidId`], [`ChannelError::UnknownChannel`];
-    /// store, sealing and encoding failures. Nothing is written on error.
+    /// As [`Self::update_with`]. Nothing is written on error.
     pub fn update(
         &self,
         id: &str,
         update: ChannelUpdate,
         now: DateTime<Utc>,
     ) -> Result<ChannelRecord, ChannelError> {
-        validate_update(&update)?;
-        self.modify(id, now, |record| apply_update(record, update))
+        self.update_with(id, update, now, |_| Ok::<(), ChannelError>(()))
     }
 
-    /// Apply `update` to channel `channel_id` as [`Self::update`] does,
-    /// but put the changed `c/` row into `batch` instead of writing it,
-    /// for a caller committing it together with rows of another store
-    /// (e.g. the coordinator's agent row), then [`Self::write`]. Returns
-    /// the record as it will be once `batch` is written.
+    /// Apply `update` to channel `id` as [`Self::update`] does, with the
+    /// rows `extra` stages (another store's, e.g. agents a project change
+    /// moves) in the same batch. Returns the record as written.
     ///
-    /// Takes no lock, like [`Self::stage_member`]: the record is read now
-    /// and written whenever the caller commits, so an [`Self::update`] or
-    /// [`Self::archive`] committed in between is overwritten. The caller
-    /// must serialize its channel changes (aura-app runs them one at a
-    /// time from its event loop). Holding the store's write lock here
-    /// would not help, since it can't be held until the caller's write.
-    /// On error `batch` is left as it was.
+    /// Holds the write lock from reading the record to the commit, as
+    /// [`Self::create`] does, so a rename's check that its slug is free
+    /// and its write can't interleave with another rename, a create or an
+    /// archive. A new slug is free when no channel has it, or it is one
+    /// the channel itself had; the old slug keeps leading to the channel
+    /// (see the [module docs](super#invariants)).
     ///
     /// # Errors
-    /// As [`Self::update`].
-    pub fn stage_update(
+    /// [`ChannelError::InvalidSlug`], [`ChannelError::SlugTaken`],
+    /// [`ChannelError::InvalidProjectId`] for an empty or blank project
+    /// id, [`ChannelError::InvalidId`], [`ChannelError::UnknownChannel`];
+    /// store, sealing and encoding failures; whatever `extra` returns.
+    /// Nothing is written on error.
+    pub fn update_with<E: From<ChannelError>>(
         &self,
-        channel_id: &str,
-        update: ChannelUpdate,
+        id: &str,
+        mut update: ChannelUpdate,
         now: DateTime<Utc>,
-        batch: &mut WriteBatch,
-    ) -> Result<ChannelRecord, ChannelError> {
+        extra: impl FnOnce(&mut WriteBatch) -> Result<(), E>,
+    ) -> Result<ChannelRecord, E> {
         validate_update(&update)?;
-        self.stage_change(
-            channel_id,
-            now,
-            |record| apply_update(record, update),
-            batch,
-        )
+        let _guard = lock(&self.write_lock);
+        let mut record = self.require_channel(id)?;
+        let mut batch = WriteBatch::default();
+        if let Some(slug) = update.slug.take() {
+            self.stage_slug(&mut record, &slug, &mut batch)?;
+        }
+        apply_update(&mut record, update);
+        self.stage_record(&mut record, now, &mut batch)?;
+        extra(&mut batch)?;
+        self.commit(batch, &format!("channel {id}"))?;
+        Ok(record)
     }
 
     /// Move channel `id` to the Archive. It keeps its slug and members.
@@ -283,39 +291,28 @@ impl ChannelStore {
     /// [`ChannelError::UnknownChannel`]; store, sealing and encoding
     /// failures.
     pub fn archive(&self, id: &str, now: DateTime<Utc>) -> Result<ChannelRecord, ChannelError> {
-        self.modify(id, now, |record| record.archived = true)
-    }
-
-    /// Read channel `id`, `change` it and commit it, under the write lock.
-    fn modify(
-        &self,
-        id: &str,
-        now: DateTime<Utc>,
-        change: impl FnOnce(&mut ChannelRecord),
-    ) -> Result<ChannelRecord, ChannelError> {
         let _guard = lock(&self.write_lock);
+        let mut record = self.require_channel(id)?;
+        record.archived = true;
         let mut batch = WriteBatch::default();
-        let record = self.stage_change(id, now, change, &mut batch)?;
+        self.stage_record(&mut record, now, &mut batch)?;
         self.commit(batch, &format!("channel {id}"))?;
         Ok(record)
     }
 
-    /// Read channel `id`, `change` it, stamp `updated_at` and put it into
-    /// `batch`. Takes no lock; `batch` is untouched on error.
-    fn stage_change(
+    /// Stamp `record`'s `updated_at` with `now` and put its `c/` row into
+    /// `batch`. `batch` is untouched on error.
+    fn stage_record(
         &self,
-        id: &str,
+        record: &mut ChannelRecord,
         now: DateTime<Utc>,
-        change: impl FnOnce(&mut ChannelRecord),
         batch: &mut WriteBatch,
-    ) -> Result<ChannelRecord, ChannelError> {
-        let mut record = self.require_channel(id)?;
-        change(&mut record);
+    ) -> Result<(), ChannelError> {
         record.updated_at = now;
-        let value = self.encode(&record, &format!("channel {id}"))?;
+        let value = self.encode(record, &format!("channel {}", record.id))?;
         let channels = self.cf(cf::CHANNELS)?;
-        batch.put_cf(&channels, channel_key(id), value);
-        Ok(record)
+        batch.put_cf(&channels, channel_key(&record.id), value);
+        Ok(())
     }
 
     /// When the coordinator of channel `channel_id` last read the

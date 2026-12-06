@@ -21,10 +21,12 @@ use aura_ui::host::{
 };
 
 mod links;
+mod machine_cost;
 mod sections;
 mod sync;
 
 pub use links::link_rows;
+pub use machine_cost::machine_cost_view;
 use sections::resource_sections;
 pub use sync::add_sync;
 
@@ -255,9 +257,11 @@ fn cost_section(view: &MachineView, cost: &CostEstimate) -> HostSection {
 fn events_section(rows: &[VmPayload]) -> HostSection {
     HostSection {
         title: "EVENTS".into(),
+        // A running total is a figure, not something that happened.
         facts: rows
             .iter()
             .rev()
+            .filter(|row| row.event != aura_core_types::VmEvent::Accrued)
             .take(8)
             .map(|row| {
                 HostFact::new(

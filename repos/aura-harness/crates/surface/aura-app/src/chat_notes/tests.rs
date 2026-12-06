@@ -1,5 +1,5 @@
 use super::*;
-use aura_ui::events::BootStageState;
+use aura_ui::events::{BootLogLine, BootStageState};
 
 fn boot(id: &str, update: BootUpdate) -> UiCommand {
     UiCommand::Boot {
@@ -267,4 +267,21 @@ fn notes_go_among_the_history_by_time() {
         ["a", "b", "n2", "c", "n3"],
         "newest 5 of n1 a b n2 c n3"
     );
+}
+
+/// A command typed in the terminal runs beside the record, so a rebuilt
+/// chat lists it from the notes, as the record loader would.
+#[test]
+fn a_typed_command_comes_back_as_a_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = AgentId::generate();
+    let notes = ChatNotes::new(dir.path());
+    notes.record_command(agent, "cd .. && ls");
+
+    let chat = ChatNotes::new(dir.path()).chat(agent);
+
+    assert_eq!(chat.len(), 1);
+    assert_eq!(chat[0].command.as_deref(), Some("cd .. && ls"));
+    assert_eq!(chat[0].role, MessageRole::User);
+    assert!(chat[0].timestamp_ms.is_some());
 }

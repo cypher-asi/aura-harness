@@ -12,6 +12,7 @@
 
 mod agents_tabs;
 mod channel_active;
+mod edit_dialog;
 mod first_heading;
 mod fixtures;
 mod flows;

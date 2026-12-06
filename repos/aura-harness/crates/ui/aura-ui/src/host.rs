@@ -92,6 +92,23 @@ pub struct PlacementState {
     /// is another agent: it was spawned there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs_on: Option<String>,
+    /// What its cloud machine has cost so far and costs now, on the
+    /// agent placed on that machine only, so it is counted once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_cost: Option<MachineCostView>,
+}
+
+/// A cloud machine's cost as a member's card shows it, written out by
+/// the app ([`format_money`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MachineCostView {
+    /// What it has cost so far (`€0.4210`): boxd's meter plus the
+    /// estimate since, recorded on the machine's ledger.
+    pub total: String,
+    /// What it costs now, per hour (`€0.0510/h`); `None` while asleep or
+    /// before two samples.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_hour: Option<String>,
 }
 
 /// One labelled fact in the HOST tab.

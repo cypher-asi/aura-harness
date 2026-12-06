@@ -128,8 +128,11 @@ pub(super) fn remote_context_view(
     }
 }
 
-/// `usage` of the session started at `started_ms` as the UI shows it.
+/// `usage` of the session started at `started_ms` as the UI shows it,
+/// priced when a node that priced nothing copied it
+/// ([`super::hud_pricing::priced_copy`]).
 pub(super) fn session_totals(usage: &SessionUsage, started_ms: u64) -> SessionTotals {
+    let usage = &super::hud_pricing::priced_copy(usage);
     SessionTotals {
         calls: usage.calls,
         input_tokens: usage.input_tokens,
