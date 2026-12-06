@@ -5,6 +5,15 @@
 use super::AgentsTab;
 use crate::app::{App, NotificationType};
 
+/// What the chat says in INTEGRATIONS with no integration picked.
+pub(crate) const PICK_INTEGRATION: &str = "Pick an integration on the left to edit its details.";
+
+/// What INTEGRATIONS says with none listed, in its list and the chat.
+pub(crate) const NO_INTEGRATIONS: &str = "No integrations.";
+
+/// What INTEGRATIONS says until its list comes, in its list and the chat.
+pub(crate) const INTEGRATIONS_LOADING: &str = "Loading…";
+
 /// What the empty input says while a workflow is open, as BENCH's does:
 /// the app has no keys of its own to list there.
 const WORKFLOW_NO_CHAT_PLACEHOLDER: &str = "A workflow has no chat; / runs a command";
@@ -22,7 +31,7 @@ impl App {
             AgentsTab::Roster => !self.roster_shows_instance(),
             AgentsTab::Bench => !self.bench.showing(),
             AgentsTab::Archive => !self.is_archived_agent(&self.active_agent_id),
-            AgentsTab::Integrations => true,
+            AgentsTab::Integrations => !self.integration_draws_center(),
             AgentsTab::Workflows => !self.workflow_draws_center(),
         }
     }
@@ -32,7 +41,10 @@ impl App {
     /// column, queue, stop button, todos and benchmark progress stay away.
     #[must_use]
     pub(crate) fn no_agent_on_screen(&self) -> bool {
-        self.bench_draws_center() || self.workflow_draws_center() || self.app_empty()
+        self.bench_draws_center()
+            || self.workflow_draws_center()
+            || self.integration_draws_center()
+            || self.app_empty()
     }
 
     /// Whether the app in front does not show the agent's full chat tabs:
@@ -102,9 +114,13 @@ impl App {
                 "Pick an archived agent on the left to open its chat.".to_string()
             }
             AgentsTab::Projects => String::new(),
-            AgentsTab::Integrations => {
-                "Pick an integration on the left to connect, set up or test it.".to_string()
+            AgentsTab::Integrations if !self.integrations_loaded() => {
+                INTEGRATIONS_LOADING.to_string()
             }
+            AgentsTab::Integrations if self.integrations().is_empty() => {
+                NO_INTEGRATIONS.to_string()
+            }
+            AgentsTab::Integrations => PICK_INTEGRATION.to_string(),
             AgentsTab::Workflows if self.workflows().is_empty() => {
                 "No workflows yet. Make one with the + in the search row on the left.".to_string()
             }

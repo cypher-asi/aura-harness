@@ -64,6 +64,7 @@ mod form_modal;
 mod image_tokens;
 mod input_pointer;
 mod input_selection;
+mod integration_page;
 mod integrations;
 mod modals;
 mod model_selector;

@@ -3,7 +3,7 @@
 //! action, confirms or cancels. What it leaves edits the focused text
 //! field as every line of the app is edited (`line_edit`).
 
-use super::{FieldText, FormAction, FormKind, OpenForm};
+use super::{FieldText, FormAction, FormKind, FormPlace, OpenForm};
 use crate::app::line_edit::{edit_line, LineEdit};
 use crate::app::line_select::{replace, selected};
 use crate::app::App;
@@ -12,7 +12,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::Instant;
 use zui::event::{Key, KeyCode as ZuiKey, Modifiers};
 use zui::{Component, Cx, Event};
-use zui_kit::{Modal, ModalMessage};
+use zui_kit::{FormPanel, FormPanelProps, Modal, ModalMessage};
 
 /// What the app does after a key, a paste or a press on a dialog.
 #[derive(Debug, Clone)]
@@ -81,7 +81,8 @@ impl OpenForm {
         self.kind.form().action(self.focused_field()?)
     }
 
-    /// Feed `event` to the modal, at its last frame's layout.
+    /// Feed `event` to the modal, or to the form panel for a page, at its
+    /// last frame's layout.
     pub(crate) fn feed(&mut self, event: Option<Event>) -> Option<ModalMessage> {
         let event = event?;
         let theme = zui_kit::theme::theme();
@@ -91,7 +92,17 @@ impl OpenForm {
             Some(drawn) => cx.with_frame(&drawn.frame),
             None => cx,
         };
-        Modal::update(&props, &mut self.modal, &event, &cx)
+        match self.place {
+            FormPlace::Dialog => Modal::update(&props, &mut self.modal, &event, &cx),
+            FormPlace::Page => {
+                let panel = FormPanelProps {
+                    form: props,
+                    facts: Vec::new(),
+                    changed: self.kind.form().changed(),
+                };
+                FormPanel::update(&panel, &mut self.modal, &event, &cx)
+            }
+        }
     }
 
     /// Do what the modal said.
@@ -201,6 +212,8 @@ impl App {
                 }
             }
             FormOutcome::Run(FormAction::BrowseFolder) => self.browse_folder_for_form(),
+            // Only an integration's page offers these.
+            FormOutcome::Run(FormAction::Test | FormAction::Disconnect) => {}
         }
         self.ticks.redraw = true;
     }

@@ -6,5 +6,6 @@
 
 mod canvas_pick;
 mod chat_load_perf;
+mod integration_page;
 mod ui_load;
 mod workflow_drag;

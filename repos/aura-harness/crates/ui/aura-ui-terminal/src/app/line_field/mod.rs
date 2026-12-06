@@ -1,6 +1,7 @@
 //! The single-line fields on the shared line editor, named and placed
 //! for the pointer and the text menu: a list's search row, the heading
-//! of a group being renamed, and the text fields of a dialog.
+//! of a group being renamed, and the text fields of a dialog and of an
+//! integration's page. A secret field's text is never copied or cut.
 //!
 //! Each renderer records where it drew its field's text this frame
 //! ([`FieldCells`]): the first column, the row, the columns it has and
@@ -29,6 +30,9 @@ pub(crate) enum FieldId {
     GroupRename,
     /// A text field of the open dialog (`form_modal`), by its row
     Form(usize),
+    /// A text field of the integration's page on screen
+    /// (`apps::integrations::page`), by its row
+    Page(usize),
 }
 
 /// Where a field's text was drawn this frame.
@@ -138,6 +142,7 @@ impl App {
             }
             FieldId::GroupRename => self.group_rename_parts(),
             FieldId::Form(field) => self.form_line_parts(field),
+            FieldId::Page(field) => self.page_line_parts(field),
         }
     }
 
@@ -150,6 +155,10 @@ impl App {
             }
             FieldId::GroupRename => self.leave_list_search(),
             FieldId::Form(field) => self.focus_form_field(field),
+            FieldId::Page(field) => {
+                self.finish_group_rename(true);
+                self.focus_page_field(field);
+            }
         }
         self.clear_selection();
         // Ctrl+C copies what was selected last.
@@ -169,8 +178,14 @@ impl App {
         if self.group_rename().is_some() {
             return Some(FieldId::GroupRename);
         }
-        let list = self.searches.focused?;
-        (self.searched_list() == Some(list)).then_some(FieldId::Search(list))
+        let search = self
+            .searches
+            .focused
+            .filter(|&list| self.searched_list() == Some(list));
+        match search {
+            Some(list) => Some(FieldId::Search(list)),
+            None => self.focused_page_field().map(FieldId::Page),
+        }
     }
 
     /// `id`'s text changed: a search filters its list again.
@@ -178,6 +193,7 @@ impl App {
         match id {
             FieldId::Search(list) => self.list_search_changed(list),
             FieldId::Form(field) => self.form_field_edited(field),
+            FieldId::Page(field) => self.page_field_edited(field),
             FieldId::GroupRename => {}
         }
         self.ticks.redraw = true;
@@ -189,8 +205,22 @@ impl App {
         selected(parts.text, *parts.cursor, parts.selection.as_ref())
     }
 
-    /// The selected text of `id`, if any.
+    /// Whether `id` holds a secret, shown as dots.
+    pub(crate) fn field_is_secret(&self, id: FieldId) -> bool {
+        match id {
+            FieldId::Form(field) => self
+                .open_form()
+                .is_some_and(|open| open.kind.form().is_secret(field)),
+            FieldId::Page(field) => self.page_field_is_secret(field),
+            FieldId::Search(_) | FieldId::GroupRename => false,
+        }
+    }
+
+    /// The selected text of `id`, if any; never a secret's.
     pub(crate) fn field_selected_text(&mut self, id: FieldId) -> Option<String> {
+        if self.field_is_secret(id) {
+            return None;
+        }
         let range = self.field_selection(id)?;
         let parts = self.line_field_parts(id)?;
         parts.text.get(range).map(str::to_owned)

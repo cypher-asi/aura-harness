@@ -8,6 +8,7 @@
 
 use super::hits::{Spot, SpotKind};
 use crate::scene::Quad;
+use crate::zui_paint;
 
 /// Underline link `link` of the block whose `spots` are painted with
 /// its top at `top`, `thickness` pixels thick, into `out`.
@@ -27,12 +28,10 @@ pub fn underline_link(
                 continue;
             };
             let bottom = y + line.top + line.height - thickness;
-            out.extend(Quad::solid(
-                x + run.left,
-                bottom - thickness,
-                x + run.right,
-                bottom,
+            out.extend(zui_paint::rgba_quad(
+                [x + run.left, bottom - thickness, x + run.right, bottom],
                 run.color,
+                0,
             ));
         }
     }

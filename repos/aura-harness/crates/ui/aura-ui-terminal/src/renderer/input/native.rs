@@ -55,12 +55,7 @@ pub(super) fn hosted(
         height: u16::try_from(shown.visible).unwrap_or(u16::MAX),
     }
     .intersection(buffer.area);
-    for position in area.positions() {
-        if let Some(cell) = buffer.cell_mut(position) {
-            cell.reset();
-            cell.set_skip(true);
-        }
-    }
+    aura_ui_widgets::zui_look::cell_lines::host(buffer, area);
     HostedInput {
         text: area,
         rows,

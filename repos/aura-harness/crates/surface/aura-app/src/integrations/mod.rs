@@ -43,6 +43,7 @@ pub mod cloud;
 mod cloud_tools;
 mod credit;
 mod panel;
+mod save;
 mod secrets;
 mod transfers;
 mod ui;
