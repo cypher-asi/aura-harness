@@ -2,6 +2,7 @@ mod folds;
 mod hover;
 mod icon_column;
 mod pitch;
+mod send_now;
 mod show_less;
 
 use crate::events::{QueuedItemView, UiCommand};
