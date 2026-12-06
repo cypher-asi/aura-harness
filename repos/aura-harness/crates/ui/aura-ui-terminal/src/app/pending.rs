@@ -31,6 +31,9 @@ pub(crate) struct Pending {
     pub(crate) delete: Option<String>,
     /// Agent whose project waits for `y` to confirm removing it
     pub(crate) remove_project: Option<String>,
+    /// The channel edit last sent, opened again should the session
+    /// refuse its slug (`channel_form::app`)
+    pub(crate) sent_channel_edit: Option<Box<super::channel_form::ChannelForm>>,
     /// Id of the channel waiting for `y` to be archived
     pub(crate) archive_channel: Option<String>,
     /// Id of the channel whose merge queue history waits for `y` to be

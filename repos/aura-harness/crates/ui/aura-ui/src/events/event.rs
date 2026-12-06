@@ -459,10 +459,12 @@ pub enum UiEvent {
         id: Option<String>,
     },
 
-    /// User edited a channel: title, description and project
+    /// User edited a channel: slug, title, description and project
     UpdateChannel {
         /// Channel id
         channel_id: String,
+        /// New slug; the session refuses one another channel has or had
+        slug: String,
         /// New title
         title: String,
         /// New description

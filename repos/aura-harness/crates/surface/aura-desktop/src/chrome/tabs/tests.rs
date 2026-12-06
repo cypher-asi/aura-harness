@@ -41,6 +41,7 @@ fn styled(active: usize, accent: Option<AccentSpan>, style: TabStyle) -> Chrome 
         scope: None,
         title_style: aura_ui_terminal::TitleStyle::Boxed,
         plan: false,
+        end: aura_ui_terminal::BarEnd::Shown,
     };
     let mut chrome = Chrome::default();
     chrome.update(

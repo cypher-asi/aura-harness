@@ -63,17 +63,16 @@ pub(crate) async fn create_channel(
     Ok(channel)
 }
 
-/// Fail if a channel named `slug` exists already.
+/// Fail if a channel has `slug`, now or before a rename, saying which.
 async fn ensure_free_slug(store: &ChannelStore, slug: &str) -> anyhow::Result<()> {
-    if blocking(store, {
+    let holder = blocking(store, {
         let slug = slug.to_string();
         move |store| store.by_slug(&slug)
     })
     .await
-    .with_context(|| format!("checking whether #{slug} exists"))?
-    .is_some()
-    {
-        bail!("a channel named #{slug} already exists");
+    .with_context(|| format!("checking whether #{slug} exists"))?;
+    if let Some(holder) = holder {
+        bail!("{}", super::rename::taken_reason(slug, &holder));
     }
     Ok(())
 }

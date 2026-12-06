@@ -1,6 +1,6 @@
 //! Metered usage of the machines.
 
-use crate::provider::MachineInfo;
+use crate::provider::{MachineInfo, UsageReading};
 use aura_core_types::{VmEvent, VmPayload};
 use std::time::Duration;
 
@@ -43,6 +43,24 @@ impl VmFleet {
                 }
             }
         }
+    }
+
+    /// Write `agent`'s machine's running total, `reading`, as an
+    /// `accrued` row on its ledger, which a later hub starts from.
+    pub fn record_accrued(&self, agent: &str, reading: UsageReading) {
+        let found = (self.machines.lock().get(agent))
+            .map(|entry| (entry.machine.clone(), entry.ledger.clone()));
+        let Some((machine, ledger)) = found else {
+            return;
+        };
+        self.row(
+            &ledger,
+            &VmPayload {
+                usage: Some(reading.usage),
+                currency: Some(reading.currency),
+                ..Self::base_row(VmEvent::Accrued, &machine)
+            },
+        );
     }
 
     /// Whether boxd refused usage calls.

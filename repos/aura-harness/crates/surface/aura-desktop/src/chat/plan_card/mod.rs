@@ -5,7 +5,8 @@
 //! is written the label's glyphs carry the working line's shimmer
 //! ([`Motion::Shimmer`]), which `paint/motion.rs` sweeps each frame. An
 //! open card shows the plan's overview and its to-dos under the title,
-//! the card grown to hold them, and its chevron points down. The chevron
+//! as TASKS lists them and grouped by phase (`body.rs`), the card grown
+//! to hold them, and its chevron points down. The chevron
 //! (`chat/chevron.rs`) turns as the card folds or opens, with the one
 //! fold motion (`chat/fold.rs`). It
 //! is a spot of its own ([`SpotKind::PlanFold`]) a click folds or opens
@@ -20,14 +21,18 @@ use super::hits::{Spot, SpotKind};
 use super::look::{plain, ChatColors, SANS};
 use crate::geom::Point;
 use crate::scene::{Motion, Quad};
-use crate::text::RichLayout;
+use crate::shapes;
 use crate::text::RichMetrics;
 use crate::zui_paint;
-use aura_ui_terminal::components::{PlanCard, TODO_MARK};
-use std::sync::Arc;
+use aura_ui_terminal::components::PlanCard;
+use body::PlanBody;
 
 #[cfg(test)]
 mod tests;
+
+mod body;
+#[cfg(test)]
+mod body_tests;
 
 /// Cells from the card's sides to its text and its chevron.
 const INSET: f32 = 2.0;
@@ -57,11 +62,15 @@ impl Cursor<'_, '_> {
         let pad_y = space.line * 0.6;
         let head = top + pad_y + label.height + space.line * 0.2 + title.height + pad_y;
         let body_width = (width - 2.0 * pad).max(space.cell_w);
-        let (body, bottom) = if card.open {
+        let body = if card.open {
             self.plan_body(card, Point::new(left + pad, head), body_width)
         } else {
-            (Vec::new(), head)
+            PlanBody {
+                bottom: head,
+                ..PlanBody::default()
+            }
         };
+        let bottom = body.bottom;
         let right = left + width;
         self.out.under.extend(card_quads(
             [left, top, right, bottom],
@@ -76,8 +85,12 @@ impl Cursor<'_, '_> {
         }
         let at = Point::new(left + pad, at.y + label.height + space.line * 0.2);
         self.pen.text.write_rich(&mut self.out.over, &title, at);
-        for (layout, at) in &body {
+        for (layout, at) in &body.texts {
             self.pen.text.write_rich(&mut self.out.over, layout, *at);
+        }
+        for &(glyph, cell, color) in &body.marks {
+            let atlas = self.pen.text.atlas_mut();
+            shapes::draw(&mut self.out.over, atlas, glyph, cell, color);
         }
         self.fold_and_spots([left, top, right, bottom], head, card.open);
         self.y = bottom + space.line / 2.0;
@@ -101,39 +114,6 @@ impl Cursor<'_, '_> {
             rect: [left, top, right, bottom],
             kind: SpotKind::Plan,
         });
-    }
-
-    /// An open card's overview (part 2) and its to-dos (parts 3 on), one
-    /// under the other from `at`, `width` wide, and where to write each;
-    /// and the card's bottom under them.
-    fn plan_body(
-        &mut self,
-        card: &PlanCard,
-        at: Point,
-        width: f32,
-    ) -> (Vec<(Arc<RichLayout>, Point)>, f32) {
-        let (space, colors) = (self.pen.space, self.pen.colors);
-        let size = metrics(space.prose, width);
-        let mut laid = Vec::new();
-        if !card.overview.is_empty() {
-            laid.push(self.lay(2, &[plain(&card.overview, SANS, colors.text)], size));
-        }
-        for (index, todo) in card.todos.iter().enumerate() {
-            let mark = format!("{TODO_MARK} ");
-            let spans = [
-                plain(&mark, SANS, colors.muted),
-                plain(todo, SANS, colors.text),
-            ];
-            laid.push(self.lay(3 + index, &spans, size));
-        }
-        let mut y = at.y;
-        let mut placed = Vec::with_capacity(laid.len());
-        for layout in laid {
-            let height = layout.height;
-            placed.push((layout, Point::new(at.x, y)));
-            y += height + space.line * 0.3;
-        }
-        (placed, y + space.line * 0.3)
     }
 }
 

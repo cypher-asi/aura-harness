@@ -252,6 +252,7 @@ fn render_member_bar(
     let agent = header::AgentBar {
         plan: app.header_plan().is_some(),
         title: TitleStyle::AgentHeader,
+        end: app.bar_end(),
     };
     header::show_agent(
         frame,
@@ -317,6 +318,7 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
     let agent = header::AgentBar {
         plan: app.header_plan().is_some(),
         title: TitleStyle::Boxed,
+        end: app.bar_end(),
     };
     header::show_agent(
         frame,

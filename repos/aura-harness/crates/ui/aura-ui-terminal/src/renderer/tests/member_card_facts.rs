@@ -1,9 +1,11 @@
 //! The last block of a channel member's card: the models its session
 //! used, its tokens, its cost, how long its session has run, and its repo
-//! and branch; and what the card says while those aren't known.
+//! and branch, what its cloud machine cost; what the card says while
+//! those aren't known; and how it keeps up while it is open.
 
 use super::member_card::{app, for_agent, hovering, zode};
-use crate::events::{SessionTotals, UiCommand};
+use crate::events::{CallStats, SessionTotals, UiCommand};
+use crate::host::{MachineCostView, PlacementState, PlacementView};
 use crate::workspace::WorkspaceView;
 
 /// `RUS433`'s row placed in `aura/member-card` of `cypher-asi/aura-harness`.
@@ -95,4 +97,71 @@ fn a_session_with_no_price_or_start_leaves_them_out() {
         assert!(card.contains(text), "no {text:?} on the card:\n{screen}");
     }
     assert!(!card.contains("Session"), "no start known:\n{screen}");
+}
+
+/// `RUS433` placed on a cloud machine that cost €0.42 so far.
+fn on_a_machine(asleep: bool) -> UiCommand {
+    UiCommand::SetPlacement {
+        agent_id: "m1".into(),
+        state: PlacementState {
+            placement: PlacementView::Cloud,
+            asleep,
+            machine_cost: Some(MachineCostView {
+                total: "€0.4210".into(),
+                per_hour: Some("€0.0510/h".into()),
+            }),
+            ..PlacementState::default()
+        },
+    }
+}
+
+#[test]
+fn a_cloud_member_shows_what_its_machine_cost() {
+    let mut app = app();
+    app.process_command(totals());
+    app.process_command(on_a_machine(false));
+    let (screen, card) = hovering(&mut app, "RUS433");
+    assert!(card.contains("Cost     $1.24"), "{screen}");
+    assert!(card.contains("Machine  €0.4210 · €0.0510/h"), "{screen}");
+
+    app.process_command(on_a_machine(true));
+    let (screen, card) = hovering(&mut app, "RUS433");
+    assert!(card.contains("Machine  €0.4210 · asleep"), "{screen}");
+}
+
+/// The card of a member off screen takes each new figure as it comes
+/// and asks for a frame for it, and for nothing that changes nothing.
+#[test]
+fn an_open_card_updates_live_and_draws_only_for_a_change() {
+    let mut app = app();
+    app.process_command(totals());
+    app.process_command(on_a_machine(false));
+    hovering(&mut app, "RUS433");
+    app.take_redraw();
+
+    app.process_command(for_agent(
+        "m1",
+        UiCommand::CallStats(CallStats {
+            model: "claude-opus-4-1".into(),
+            input_tokens: 1_000,
+            output_tokens: 900,
+            cost_usd: Some(0.5),
+            ..CallStats::default()
+        }),
+    ));
+    assert!(
+        app.take_redraw(),
+        "a new figure on the open card draws a frame"
+    );
+    let (screen, card) = hovering(&mut app, "RUS433");
+    assert!(card.contains("Tokens   13.4k in · 4.0k out"), "{screen}");
+    assert!(card.contains("Cost     $1.74"), "{screen}");
+
+    app.take_redraw();
+    app.process_command(on_a_machine(false));
+    assert!(!app.take_redraw(), "the same placement draws nothing");
+    app.process_command(totals());
+    app.take_redraw();
+    app.process_command(totals());
+    assert!(!app.take_redraw(), "the same totals draw nothing");
 }

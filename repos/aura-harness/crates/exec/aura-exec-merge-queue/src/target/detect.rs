@@ -1,7 +1,9 @@
 //! The remote's default branch, for a repo whose target nothing names.
 //!
 //! [`remote_default`] only reads refs: `refs/remotes/origin/HEAD`, which
-//! a clone sets to the branch the forge serves by default, else which of
+//! a clone sets to the branch the forge serves by default (unless that
+//! is an agent's `aura/...` branch, which GitHub makes the default of an
+//! empty repo it is pushed to first), else which of
 //! `main` and `master` the repo has. [`learn_remote_default`] fills in a
 //! missing `origin/HEAD` by asking the remote (`git remote set-head
 //! origin --auto`), at most once every [`LEARN_EVERY`] per repo, so a
@@ -46,7 +48,10 @@ pub(super) async fn remote_default(dir: &Path) -> Option<String> {
     None
 }
 
-/// The branch `origin/HEAD` points at, when it points at one that exists.
+/// The branch `origin/HEAD` points at, when it points at one that exists
+/// and isn't an agent's. GitHub makes the first branch pushed to an empty
+/// repo its default, which there is an agent's `aura/...` branch, never a
+/// target; the queue creates the real one with its first landing.
 async fn origin_head(dir: &Path) -> Option<String> {
     let out = git::run(dir, &["symbolic-ref", "-q", REMOTE_HEAD], GIT_TIMEOUT)
         .await
@@ -54,7 +59,8 @@ async fn origin_head(dir: &Path) -> Option<String> {
         .filter(|out| out.ok)?;
     let pointed = out.stdout.trim();
     let branch = pointed.strip_prefix("refs/remotes/origin/")?;
-    if branch.is_empty() || branch == "HEAD" || !has_ref(dir, pointed).await {
+    let agents = branch.starts_with(crate::scan::AGENT_BRANCH_PREFIX);
+    if branch.is_empty() || branch == "HEAD" || agents || !has_ref(dir, pointed).await {
         return None;
     }
     Some(branch.to_string())

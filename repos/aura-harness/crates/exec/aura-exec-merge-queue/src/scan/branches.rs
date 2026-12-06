@@ -220,8 +220,16 @@ pub async fn fetch_facts(
     }
     let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
     args.extend(["--no-write-fetch-head", remote]);
-    args.extend(specs.iter().map(String::as_str));
-    let fetched = git::ok(top, &args, timeout).await;
+    let mut fetched = git::ok(top, &[&args[..], &as_strs(&specs)].concat(), timeout).await;
+    if fetched
+        .as_ref()
+        .is_err_and(|error| lacks_target(error, target))
+    {
+        // A remote with no target yet (the queue creates it with its
+        // first landing): its heads are on no target, so fetch them alone.
+        let heads = specs.get(1..).unwrap_or_default();
+        fetched = git::ok(top, &[&args[..], &as_strs(heads)].concat(), timeout).await;
+    }
     let facts = match fetched {
         Ok(_) => Ok(read_facts(top, &target_ref, candidates, timeout).await),
         Err(error) => Err(error),
@@ -231,6 +239,22 @@ pub async fn fetch_facts(
         let _ = git::run(top, &["update-ref", "-d", reference], timeout).await;
     }
     facts
+}
+
+/// `specs` as the `&str`s git's arguments take.
+fn as_strs(specs: &[String]) -> Vec<&str> {
+    specs.iter().map(String::as_str).collect()
+}
+
+/// Whether a fetch failed with `error` because the remote lacks `target`.
+fn lacks_target(error: &QueueError, target: &str) -> bool {
+    let QueueError::Git { reason, .. } = error else {
+        return false;
+    };
+    let wanted = format!("refs/heads/{target}");
+    reason
+        .lines()
+        .any(|line| line.contains("couldn't find remote ref") && line.trim_end().ends_with(&wanted))
 }
 
 async fn read_facts(

@@ -8,8 +8,10 @@ use super::panels::{list_of, on_row, same_both_ways, view_of};
 use crate::geom::Point;
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{
-    AgentSummary, ChannelSummary, QueuedItemView, SessionTotals, TodoState, TodoView, UiCommand,
+    AgentSummary, CallStats, ChannelSummary, QueuedItemView, SessionTotals, TodoState, TodoView,
+    UiCommand,
 };
+use aura_ui::host::{MachineCostView, PlacementState, PlacementView};
 use aura_ui::member_card::MemberTaskView;
 use aura_ui::popup::PopupEdge;
 use aura_ui::workspace::WorkspaceView;
@@ -252,4 +254,54 @@ fn the_card_shows_the_members_usage_and_branch_or_says_they_are_unknown() {
     }
     assert!(!grid_says(&h, "No model calls yet"));
     same_both_ways("channel-member-card-facts", &mut h);
+}
+
+/// The worker placed on a cloud machine that cost €0.42 so far.
+fn on_a_machine() -> UiCommand {
+    UiCommand::SetPlacement {
+        agent_id: "a2".into(),
+        state: PlacementState {
+            placement: PlacementView::Cloud,
+            machine_cost: Some(MachineCostView {
+                total: "€0.4210".into(),
+                per_hour: Some("€0.0510/h".into()),
+            }),
+            ..PlacementState::default()
+        },
+    }
+}
+
+#[test]
+fn the_open_card_shows_the_machines_cost_and_keeps_up_with_new_calls() {
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    worker_at_work(&mut h);
+    h.shell.pointer_moved(on_code(&h));
+    h.shell.frame(h.now);
+    assert!(card_open(&h));
+
+    // No pointer move: what the session sends asks for the frame.
+    h.shell.commands([
+        on_a_machine(),
+        for_worker(UiCommand::CallStats(CallStats {
+            model: "claude-opus-4-1".into(),
+            input_tokens: 1_000,
+            output_tokens: 900,
+            cost_usd: Some(0.5),
+            ..CallStats::default()
+        })),
+    ]);
+    assert!(
+        h.shell.dirty(),
+        "the open card's new figures ask for a frame"
+    );
+    h.shell.frame(h.now);
+    for text in [
+        "Tokens   13.4k in · 4.0k out",
+        "Cost     $1.74",
+        "Machine  €0.4210 · €0.0510/h",
+    ] {
+        assert!(grid_says(&h, text), "no {text:?} in the card");
+    }
 }

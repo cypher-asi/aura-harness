@@ -27,7 +27,8 @@ use tokio::process::Command;
 /// lands from its tree, the same way on every run (`integrate/stamp.rs`).
 /// `mktree` and `commit-tree` make the landing
 /// lease's commits, which `push` moves `refs/aura-queue/lease` to with a
-/// compare-and-swap ([`crate::lease`]). `merge-tree` dry-runs an entry's
+/// compare-and-swap ([`crate::lease`]), and the start commit
+/// ([`crate::start_commit`]). `merge-tree` dry-runs an entry's
 /// merge to warn of a conflict early ([`crate::conflict_probe`]).
 /// `config`, `symbolic-ref` and `check-ref-format` read and write the
 /// channel's target setting and read the remote's default branch

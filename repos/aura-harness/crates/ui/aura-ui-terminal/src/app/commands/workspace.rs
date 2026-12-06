@@ -10,6 +10,10 @@ impl App {
     pub(super) fn workspace_ui_command(&mut self, cmd: UiCommand) -> Option<UiCommand> {
         match cmd {
             UiCommand::SetSandboxRoot(root) => self.set_sandbox_root(root),
+            UiCommand::SetShellDir(dir) => {
+                self.shell_prompt = crate::app::shell_prompt::for_dir(&dir);
+                self.ticks.redraw = true;
+            }
             UiCommand::SetSandboxRemote(root) => self.set_sandbox_remote(root),
             UiCommand::SandboxListing { dir, entries } => self.set_sandbox_listing(dir, entries),
             UiCommand::SandboxFile { path, text } => self.show_sandbox_file(&path, text),
@@ -64,5 +68,6 @@ impl App {
         }
         self.task_list.set_current_plan(plan.as_ref());
         self.account.active_plan = plan;
+        self.note_plan();
     }
 }

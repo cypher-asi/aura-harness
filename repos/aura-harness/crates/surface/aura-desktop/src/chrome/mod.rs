@@ -26,7 +26,10 @@
 //! the fill's corners rounded (`aura_ui::design::ICON_BUTTON_RADIUS`).
 //!
 //! The chat's bar over an agent with a plan has a PLAN box left of the
-//! others at its right end, which opens the plan over the chat. Over a
+//! others at its right end, which opens the plan over the chat. Until the
+//! terminal UI knows whether the agent has a plan, the bar's end, the
+//! info and that box, is held back; it then fades in together through a
+//! zui opacity layer, laid out where it stays (`PaneChrome::end`). Over a
 //! channel member's chat the whole bar is an agent's header: filled with
 //! the theme's accent out to the frame's outer edges, down to the body's
 //! top rule, and everything on it, the member's name in the middle with
@@ -51,7 +54,7 @@ mod view;
 
 use crate::geom::{Color, Point, Rectangle};
 use crate::grid::{Metrics, Palette};
-use aura_ui_terminal::{Pane, PaneChrome, PaneSplits, PaneTab, TitleStyle};
+use aura_ui_terminal::{BarEnd, Pane, PaneChrome, PaneSplits, PaneTab, TitleStyle};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -185,6 +188,9 @@ struct BarLayout {
     scope: Option<(Rectangle, bool)>,
     /// The PLAN box, for bars over an agent with a plan
     plan: Option<Rectangle>,
+    /// How the info and the PLAN box show: held back while the agent's
+    /// plan is not known, then faded in where they stay
+    end: BarEnd,
 }
 
 #[derive(Debug, Clone, PartialEq)]

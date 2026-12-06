@@ -93,6 +93,12 @@ const WATCHED: &[(&str, &str)] = &[
     ("app::tests::image_tokens", "chat"),
 ];
 
+/// Watched tests whose first screen hangs on a timer (a flash, a slide)
+/// rather than the clock's face: drawn a moment later, it differs.
+const TIMED: &[&str] = &[
+    "renderer::tests::copy_buttons::clicking_copy_log_copies_the_log_and_says_so",
+];
+
 thread_local! {
     /// Whether this test's first screen was witnessed already.
     static WITNESSED: Cell<bool> = const { Cell::new(false) };
@@ -107,7 +113,7 @@ pub(crate) fn witness(buf: &Buffer) {
     let Some((_, folder)) = WATCHED.iter().find(|(module, _)| test.starts_with(module)) else {
         return;
     };
-    if WITNESSED.replace(true) {
+    if WITNESSED.replace(true) || TIMED.contains(&test) {
         return;
     }
     let rows = rows(buf);

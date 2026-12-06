@@ -19,10 +19,13 @@ pub(crate) struct CoordinatorBusy {
     slug: String,
 }
 
-/// A channel's title, description, project and placement, as the edit
-/// form sends them: every one, each time.
+/// A channel's slug, title, description, project and placement, as the
+/// edit form sends them: every one, each time.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ChannelEdit {
+    /// New slug; a blank one keeps the old slug. Another channel's slug,
+    /// now or before a rename, is refused ([`SlugRefused`])
+    pub(crate) slug: String,
     /// New title; a blank one keeps the old title
     pub(crate) title: String,
     /// New description
@@ -36,8 +39,14 @@ pub(crate) struct ChannelEdit {
     pub(crate) target_branch: Option<String>,
 }
 
-/// Give channel `channel_id` the title, description, project and
+/// Give channel `channel_id` the slug, title, description, project and
 /// placement of `edit`.
+///
+/// A new slug is checked and written with the rest of the edit under
+/// the channel store's write lock ([`ChannelStore::update_with`]), so it
+/// can't race another rename or a new channel taking it. The old slug
+/// keeps leading to the channel, and the channel's folder keeps its
+/// first slug's name ([`ChannelRecord::slug_at_creation`]).
 ///
 /// When the project changes, the coordinator moves: into the new project
 /// (working in its folder), or, without one, back to the launch project
@@ -53,7 +62,8 @@ pub(crate) struct ChannelEdit {
 /// ([`join_parent_channel`]) never interleave.
 ///
 /// # Errors
-/// Returns an error if the channel is unknown or archived, the project
+/// Returns [`SlugRefused`] for a slug that is malformed or another
+/// channel's; an error if the channel is unknown or archived, the project
 /// would change while the coordinator is running a turn
 /// ([`CoordinatorBusy`]), the new project is unknown or removed, the
 /// channel's folder cannot be made, or the channel or the agents cannot
@@ -65,7 +75,9 @@ pub(crate) async fn update_channel(
 ) -> anyhow::Result<ChannelUpdated> {
     store_of(hub)?;
     let title = edit.title.trim();
+    let slug = super::rename::checked_slug(&edit.slug)?;
     let update = ChannelUpdate {
+        slug,
         title: (!title.is_empty()).then(|| title.to_string()),
         description: Some(edit.description.trim().to_string()),
         project_id: None,
@@ -90,16 +102,17 @@ fn apply_update(
     project_id: Option<&str>,
 ) -> anyhow::Result<ChannelUpdated> {
     let store = store_of(hub)?;
-    // A channel's slug and coordinator never change, so the busy check
-    // and the folder a cleared project needs can come before the lock.
-    // Turns start from the event loop, which waits for this update.
+    // A channel's coordinator and its first slug, which names its folder,
+    // never change, so the busy check and the folder a cleared project
+    // needs can come before the lock. Turns start from the event loop,
+    // which waits for this update.
     let before = open_record(store, channel_id)?;
     if before.project_id.as_deref() != project_id && hub.is_running(before.coordinator) {
         return Err(CoordinatorBusy { slug: before.slug }.into());
     }
     let folder = match project_id {
         Some(_) => None,
-        None => Some(make_folder(hub, &before.slug)?),
+        None => Some(make_folder(hub, before.slug_at_creation())?),
     };
 
     let mut registry = lock(&hub.registry);
@@ -110,9 +123,11 @@ fn apply_update(
         retargeted: update.target_branch.as_ref() != Some(&channel.target_branch),
     };
     if channel.project_id.as_deref() == project_id {
-        store
+        let updated = store
             .update(channel_id, update, chrono::Utc::now())
+            .map_err(|error| super::rename::refused(store, error.into()))
             .with_context(|| format!("updating channel {channel_id}"))?;
+        super::rename::log_rename(&channel, &updated);
         return Ok(unchanged);
     }
     let home = new_home(&registry, channel_id, project_id, folder)?;
@@ -121,7 +136,8 @@ fn apply_update(
         .with_context(|| format!("reading the members of channel {channel_id}"))?;
     let placements = move_placements(&mut registry, channel.coordinator, &members, home)?;
     update.project_id = Some(project_id.map(str::to_string));
-    write_moved(store, &mut registry, &channel.id, update, &placements)?;
+    let updated = write_moved(store, &mut registry, &channel.id, update, &placements)?;
+    super::rename::log_rename(&channel, &updated);
     update_hidden(hub, &members, project_id.is_some());
     drop(registry);
     info!(
@@ -140,28 +156,26 @@ fn apply_update(
 }
 
 /// Write `update` of channel `channel_id` and the rows of the agents
-/// `placements` move in one batch.
+/// `placements` move in one batch, under the channel store's write lock.
 fn write_moved(
     store: &ChannelStore,
     registry: &mut AgentRegistry,
     channel_id: &str,
     update: ChannelUpdate,
     placements: &[AgentPlacement],
-) -> anyhow::Result<()> {
+) -> anyhow::Result<ChannelRecord> {
     registry.place_agents(placements, |agents, rows| {
-        let mut batch = WriteBatch::default();
         store
-            .stage_update(channel_id, update, chrono::Utc::now(), &mut batch)
-            .with_context(|| format!("staging the update of channel {channel_id}"))?;
-        stage_rows(agents, rows, &mut batch)?;
-        store
-            .write(batch)
+            .update_with(channel_id, update, chrono::Utc::now(), |batch| {
+                stage_rows(agents, rows, batch)
+            })
+            .map_err(|error| super::rename::refused(store, error))
             .with_context(|| format!("moving channel {channel_id} to its new project"))
-    })?;
-    Ok(())
+    })
 }
 
-/// Make the folder of channel `slug`, for a channel without a project.
+/// Make the folder of the channel made as `slug`, for a channel without
+/// a project.
 fn make_folder(hub: &AgentHub, slug: &str) -> anyhow::Result<PathBuf> {
     let folder = channel_folder(lock(&hub.registry).data_dir(), slug);
     std::fs::create_dir_all(&folder)

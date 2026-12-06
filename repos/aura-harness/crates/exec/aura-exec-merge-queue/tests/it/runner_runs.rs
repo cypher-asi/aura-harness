@@ -69,6 +69,7 @@ fn run(seq: u64, outcome: RunResult, cause: RunCause) -> RunRecord {
         entries: Vec::new(),
         base: Some(format!("base{seq}")),
         merge: None,
+        created_target: false,
         landed: None,
         landed_entries: 0,
         started_at,

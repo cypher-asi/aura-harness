@@ -116,3 +116,31 @@ pub(super) fn owner_of(hub: &AgentHub, code: &str) -> Option<Origin> {
         .map(|agent| agent.agent_id())?;
     Some(super::service::origin_of(hub, agent))
 }
+
+/// What a queue entry calls its agent: its code (`RUS515`), which the
+/// Queue tab, the merge's credit and the chat's outcome lines all show;
+/// its name (`rust-engineer #515`) only when it has no code.
+pub(super) fn owner_label(code: Option<&str>, name: &str) -> String {
+    code.map(str::trim)
+        .filter(|code| !code.is_empty())
+        .unwrap_or(name)
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::owner_label;
+
+    #[test]
+    fn an_owner_is_labelled_by_its_code_else_its_name() {
+        let cases = [
+            (Some("RUS515"), "rust-engineer #515", "RUS515"),
+            (Some(" ENG30 "), "engineer #30", "ENG30"),
+            (Some(""), "rust-engineer #7", "rust-engineer #7"),
+            (None, "Agent 2", "Agent 2"),
+        ];
+        for (code, name, label) in cases {
+            assert_eq!(owner_label(code, name), label, "{code:?} {name}");
+        }
+    }
+}

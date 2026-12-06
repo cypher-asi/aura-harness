@@ -20,7 +20,9 @@ are edited. The desktop app and the terminal UI draw the same dialog.
    `master (origin's default branch)`.
 
 The line under the field says which branch the channel's merge queue
-lands on. It also warns when origin has no such branch, or when another
+lands on. It also warns when origin has no such branch (on a repo with
+no branch yet it says the queue creates it with its first landing), or
+when another
 channel on the same repo set a different one. The channel's **INFO** tab
 shows the branch too, read only, under its project.
 
@@ -96,3 +98,46 @@ target changed keeps the old one until it is placed again.
 The runner's clone gets the target when it is cloned or fetched at start.
 An edit writes the new target there too (best effort; a failure is
 logged), and the runner's queue follows it on its next turn.
+
+## A repo with no main yet
+
+A project whose GitHub repo is empty has no target branch to land on.
+Nobody needs to push one by hand: the merge queue creates it with the
+first entry it lands.
+
+1. **Members start anyway.** A member's checkout or cloud clone of a
+   repo with no commit at all starts at the **start commit**: an empty
+   tree with the message `Start`, made the same way everywhere, so it has
+   the same id on every machine (`aura_exec_merge_queue::start_commit`).
+   Every member's branch shares that root. Making it writes two git
+   objects and no ref, so the user's folder keeps its unborn branch. A
+   repo with commits only in the user's folder (a first commit made
+   there, never pushed) starts members from that branch, so they carry
+   those commits. `git_start_task` and `git_ship` work while origin has
+   no target: the first starts from `HEAD` (or the start commit), and
+   the second skips its pull.
+2. **The queue creates the target.** When the target's fetch finds the
+   branch missing and the remote has no branch other than agents'
+   `aura/...` ones, the remote is unstarted. The queue runs the checks
+   the entry's own `.aura/merge-queue.toml` sets (else the inferred ones)
+   on the entry's head in its own worktree. If they pass, it pushes that
+   head to `refs/heads/<target>`, unforced and fenced on the landing
+   lease. On GitHub it then makes the target the repo's default branch,
+   since GitHub made the first branch pushed, an agent's, the default.
+   The entry's detail reads `created main on origin, which had no branch
+   to merge into yet; ...`, and its run record has `created_target`
+   set and no base. A failing check fails the entry and creates nothing.
+3. **Every later entry lands as usual**, merged with the new target.
+
+Members never push the target, and nothing commits, pushes or creates a
+branch in the user's folder: the queue fetches into its own refs, checks
+in its own worktree and pushes from there. A queue with no remote (local
+entries) never creates a branch.
+
+A remote that lacks the target but has another branch (`master`,
+`develop`, a mistyped target) is not unstarted. There the queue holds
+with "origin has no branch main to merge onto, and it has other
+branches, so the queue won't create it; set the channel's target
+branch", since a target made next to real history would split it. An
+agent branch that GitHub made the default is never read as the target:
+`origin/HEAD` pointing under `aura/` is ignored.

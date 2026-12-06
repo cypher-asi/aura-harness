@@ -22,8 +22,13 @@ impl GitIntegrator {
         };
         let target = &self.config.target;
         if lacks_ref(reason, &format!("refs/heads/{target}")) {
+            // The fetch asked whether the remote is unstarted first
+            // (`super::super::fetch`): it has other branches.
             return Stop::Hold(Box::new(runner_hold(
-                format!("{remote} has no branch {target} to merge onto"),
+                format!(
+                    "{remote} has no branch {target} to merge onto, and it has other branches, \
+                     so the queue won't create it; set the channel's target branch"
+                ),
                 None,
                 Some(reason.clone()),
             )));

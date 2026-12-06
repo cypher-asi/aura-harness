@@ -146,6 +146,7 @@ fn channel_tabs(font_size: f32) -> (Chrome, Palette) {
         scope: None,
         title_style: aura_ui_terminal::TitleStyle::Boxed,
         plan: false,
+        end: aura_ui_terminal::BarEnd::Shown,
     };
     let theme = Theme::by_name("cyber").with_tab_style(TabStyle::Bottom);
     let palette = Palette::from_theme(&theme);
