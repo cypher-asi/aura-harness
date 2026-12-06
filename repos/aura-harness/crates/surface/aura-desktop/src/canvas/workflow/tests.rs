@@ -86,7 +86,6 @@ fn quads(app: &App, zoom: f32) -> (Layers, Metrics, ratatui::layout::Rect) {
     let canvas = WorkflowCanvas {
         hosted,
         colors: colors(),
-        pointer: None,
     };
     let metrics = Metrics::new(14.0);
     let mut out = Layers::default();
@@ -282,46 +281,4 @@ fn zoomed_far_out_text_is_bars_and_only_icons_stay_shapes() {
     );
 }
 
-#[test]
-fn a_dragged_node_follows_the_pointer_between_cells() {
-    let mut app = app();
-    let area = app.hosted_workflow().unwrap().area;
-    let press = |kind, column| MouseEvent {
-        kind,
-        column,
-        row: area.y + 3,
-        modifiers: KeyModifiers::NONE,
-    };
-    // Grab the agent at cell (43, 3), three cells in from its corner.
-    app.handle_mouse(press(MouseEventKind::Down(MouseButton::Left), area.x + 43));
-    app.handle_mouse(press(MouseEventKind::Drag(MouseButton::Left), area.x + 45));
-    draw(&mut app);
-    let hosted = app.hosted_workflow().unwrap();
-    let metrics = Metrics::new(14.0);
-    let colors = colors();
-    let card_left = |pointer_x: f32| {
-        let canvas = WorkflowCanvas {
-            hosted,
-            colors,
-            pointer: Some(Point::new(
-                pointer_x,
-                (f32::from(area.y) + 3.5) * metrics.cell.height,
-            )),
-        };
-        let mut out = Layers::default();
-        crate::text::with(|text| canvas.quads(text, metrics, Point::new(0.0, 0.0), &mut out));
-        color_of(&out.under, colors.card_fill)
-            .iter()
-            .map(|q| q.x)
-            .filter(|&x| x > (f32::from(area.x + 20) * metrics.cell.width) as i32)
-            .min()
-    };
-    let cell = metrics.cell.width;
-    let here = card_left((f32::from(area.x) + 45.5) * cell).expect("drawn");
-    let a_third_on = card_left((f32::from(area.x) + 45.5 + 0.33) * cell).expect("drawn");
-    let moved = a_third_on - here;
-    assert!(
-        moved > 0 && (moved as f32) < cell,
-        "a fraction of a cell: {moved}px"
-    );
-}
+mod drag;

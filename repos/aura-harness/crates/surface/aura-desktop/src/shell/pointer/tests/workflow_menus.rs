@@ -8,7 +8,7 @@ use aura_ui_terminal::{AgentsTab, WorkflowGraph};
 
 /// A stage with a workflow open on the front tab: its ignition at (2, 2)
 /// and a reviewer at (40, 2), joined when `joined`.
-fn workflow_stage_with(joined: bool) -> Stage {
+pub(super) fn workflow_stage_with(joined: bool) -> Stage {
     let mut stage = stage();
     stage.seed(false);
     let mut graph = Graph::new(Trigger::Manual);
@@ -44,7 +44,7 @@ fn workflow_stage() -> Stage {
 
 /// The window point over the middle of canvas cell `(x, y)` of the open
 /// workflow, unpanned.
-fn cell_point(stage: &Stage, (x, y): (u16, u16)) -> Point {
+pub(super) fn cell_point(stage: &Stage, (x, y): (u16, u16)) -> Point {
     let area = stage
         .shell
         .tabs
