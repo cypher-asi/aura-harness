@@ -1,6 +1,6 @@
-//! Keys of the shell: Alt+Shift+H, P and S bring an app to the front
-//! wherever the keys are, and while Profile or Settings is in front every
-//! key is theirs.
+//! Keys of the shell: Alt+Shift+H, P, D and S bring an app to the front
+//! wherever the keys are, and while Profile, Dev or Settings is in front
+//! every key is theirs. Dev's feed has keys of its own (`app::dev`).
 //!
 //! - In the list of areas: Up and Down (or `k` and `j`) pick an area,
 //!   Enter, Right or Tab move into its page, Esc or `q` go back to Home.
@@ -46,8 +46,11 @@ impl App {
         let Some(screen) = self.shell_screen() else {
             return false;
         };
+        let dev = self.shell.app == ShellApp::Dev;
         match screen.focus {
+            ScreenFocus::List if dev && self.dev_list_key(key) => {}
             ScreenFocus::List => self.shell_list_key(key),
+            ScreenFocus::Page if dev => self.dev_page_key(key),
             ScreenFocus::Page => self.shell_page_key(key),
         }
         true

@@ -28,6 +28,7 @@ mod plan_card;
 mod popup;
 mod progress;
 mod relative_time;
+pub mod release_feed;
 mod row_badge;
 mod search_field;
 mod status;

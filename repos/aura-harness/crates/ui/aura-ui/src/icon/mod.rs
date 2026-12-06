@@ -30,6 +30,60 @@ pub const GRID: f32 = 32.0;
 /// (from U+10FE00) and context ring (from U+10FF00) use.
 const FIRST_CODEPOINT: u32 = 0x10_F000;
 
+/// Every icon's [`Icon::hosted`] text, in [`Icon::ALL`] order: its
+/// codepoint, and a space after it where its fallback is two columns.
+const HOSTED: [&str; Icon::ALL.len()] = [
+    "\u{10F000}", // Add
+    "\u{10F001}", // Close
+    "\u{10F002}", // Send
+    "\u{10F003}", // Stop
+    "\u{10F004}", // Edit
+    "\u{10F005}", // Copy
+    "\u{10F006}", // Folder
+    "\u{10F007}", // FolderOpen
+    "\u{10F008}", // Inbox
+    "\u{10F009} ", // Archive
+    "\u{10F00A} ", // Tools
+    "\u{10F00B} ", // Plug
+    "\u{10F00C}", // Computer
+    "\u{10F00D}", // Menu
+    "\u{10F00E}", // Maximize
+    "\u{10F00F}", // Restore
+    "\u{10F010}", // Cloud
+    "\u{10F011}", // Home
+    "\u{10F012}", // Attach
+    "\u{10F013}", // File
+    "\u{10F014}", // Image
+    "\u{10F015}", // Settings
+    "\u{10F016}", // Search
+    "\u{10F017}", // Agent
+    "\u{10F018}", // Key
+    "\u{10F019}", // Power
+    "\u{10F01A}", // User
+    "\u{10F01B}", // Subtract
+    "\u{10F01C}", // FoldClosed
+    "\u{10F01D}", // FoldOpen
+    "\u{10F01E}", // Submenu
+    "\u{10F01F} ", // Laptop
+    "\u{10F020}", // Pause
+    "\u{10F021}", // Play
+    "\u{10F022}", // TrashCan
+    "\u{10F023}", // Checkmark
+    "\u{10F024}", // Activity
+    "\u{10F025}", // Launch
+    "\u{10F026}", // Branch
+    "\u{10F027} ", // Ignition
+    "\u{10F028}", // InProgress
+    "\u{10F029}", // Succeeded
+    "\u{10F02A}", // Failed
+    "\u{10F02B}", // Pending
+    "\u{10F02C}", // Idle
+    "\u{10F02D}", // Pin
+    "\u{10F02E}", // WireEnd
+    "\u{10F02F}", // Back
+    "\u{10F030}", // Code
+];
+
 /// An icon, by what it means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -132,11 +186,13 @@ pub enum Icon {
     WireEnd,
     /// Back to the list a detail came from (Carbon `arrow--left`)
     Back,
+    /// Code: the Dev app, in the dock (Carbon `code`)
+    Code,
 }
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 49] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -185,6 +241,7 @@ impl Icon {
         Self::Pin,
         Self::WireEnd,
         Self::Back,
+        Self::Code,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
@@ -238,6 +295,7 @@ impl Icon {
             Self::Pin => "\u{25cf}",
             Self::WireEnd => "\u{25b8}",
             Self::Back => "\u{2190}",
+            Self::Code => "\u{3bb}",
         }
     }
 
@@ -248,56 +306,7 @@ impl Icon {
     /// next, which must be blank.
     #[must_use]
     pub const fn hosted(self) -> &'static str {
-        match self {
-            Self::Add => "\u{10F000}",
-            Self::Close => "\u{10F001}",
-            Self::Send => "\u{10F002}",
-            Self::Stop => "\u{10F003}",
-            Self::Edit => "\u{10F004}",
-            Self::Copy => "\u{10F005}",
-            Self::Folder => "\u{10F006}",
-            Self::FolderOpen => "\u{10F007}",
-            Self::Inbox => "\u{10F008}",
-            Self::Archive => "\u{10F009} ",
-            Self::Tools => "\u{10F00A} ",
-            Self::Plug => "\u{10F00B} ",
-            Self::Computer => "\u{10F00C}",
-            Self::Menu => "\u{10F00D}",
-            Self::Maximize => "\u{10F00E}",
-            Self::Restore => "\u{10F00F}",
-            Self::Cloud => "\u{10F010}",
-            Self::Home => "\u{10F011}",
-            Self::Attach => "\u{10F012}",
-            Self::File => "\u{10F013}",
-            Self::Image => "\u{10F014}",
-            Self::Settings => "\u{10F015}",
-            Self::Search => "\u{10F016}",
-            Self::Agent => "\u{10F017}",
-            Self::Key => "\u{10F018}",
-            Self::Power => "\u{10F019}",
-            Self::User => "\u{10F01A}",
-            Self::Subtract => "\u{10F01B}",
-            Self::FoldClosed => "\u{10F01C}",
-            Self::FoldOpen => "\u{10F01D}",
-            Self::Submenu => "\u{10F01E}",
-            Self::Laptop => "\u{10F01F} ",
-            Self::Pause => "\u{10F020}",
-            Self::Play => "\u{10F021}",
-            Self::TrashCan => "\u{10F022}",
-            Self::Checkmark => "\u{10F023}",
-            Self::Activity => "\u{10F024}",
-            Self::Launch => "\u{10F025}",
-            Self::Branch => "\u{10F026}",
-            Self::Ignition => "\u{10F027} ",
-            Self::InProgress => "\u{10F028}",
-            Self::Succeeded => "\u{10F029}",
-            Self::Failed => "\u{10F02A}",
-            Self::Pending => "\u{10F02B}",
-            Self::Idle => "\u{10F02C}",
-            Self::Pin => "\u{10F02D}",
-            Self::WireEnd => "\u{10F02E}",
-            Self::Back => "\u{10F02F}",
-        }
+        HOSTED[self as usize]
     }
 
     /// [`Icon::hosted`] when the front end draws icons itself, else
@@ -379,6 +388,7 @@ impl Icon {
             Self::Pin => "dot-mark",
             Self::WireEnd => "caret--right",
             Self::Back => "arrow--left",
+            Self::Code => "code",
         }
     }
 
@@ -432,6 +442,7 @@ impl Icon {
             Self::Pin => carbon::DOT_MARK,
             Self::WireEnd => carbon::CARET_RIGHT,
             Self::Back => carbon::ARROW_LEFT,
+            Self::Code => carbon::CODE,
         }
     }
 
