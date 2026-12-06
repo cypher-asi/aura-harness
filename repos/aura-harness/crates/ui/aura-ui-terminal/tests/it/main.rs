@@ -5,4 +5,5 @@
 //! every test sharing its binary would add to the weight.
 
 mod chat_load_perf;
+mod integration_page;
 mod ui_load;

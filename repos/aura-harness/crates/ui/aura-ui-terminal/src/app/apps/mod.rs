@@ -73,6 +73,8 @@ pub(crate) use channels::{
 };
 #[cfg(test)]
 pub(crate) use channels::{LandedMerge, PLANNER_GONE};
+#[cfg(test)]
+pub(crate) use empty::PICK_INTEGRATION;
 
 use super::{contains, tab_at, App, ChatTab, HoverTarget, LastSelection, Pane, ProjectPick};
 use ratatui::layout::Rect;

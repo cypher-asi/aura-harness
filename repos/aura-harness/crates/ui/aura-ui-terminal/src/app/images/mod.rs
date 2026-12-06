@@ -273,6 +273,7 @@ impl App {
         if self.detail.view.is_some()
             || self.paste_into_group_rename(text)
             || self.paste_into_list_search(text)
+            || self.paste_into_integration_page(text)
         {
             return;
         }

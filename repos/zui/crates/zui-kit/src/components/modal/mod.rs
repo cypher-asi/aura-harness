@@ -29,6 +29,9 @@ mod view;
 mod tests;
 
 pub use style::rules;
+/// A field's row, for [`crate::FormPanel`], which lays the modal's
+/// fields out in a panel.
+pub(crate) use view::field_row;
 
 use zui::behavior::Interaction;
 use zui::{Component, Cx, Event, Key, Node, ViewCx};
