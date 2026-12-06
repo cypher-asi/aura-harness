@@ -9,6 +9,7 @@ mod places;
 mod queue;
 mod roster;
 mod session;
+pub(super) mod todos;
 mod views;
 
 use super::approvals::Answer;
@@ -24,6 +25,7 @@ enum Domain {
     Quit,
     Chat,
     Queue,
+    Todos,
     Permissions,
     Views,
     Session,
@@ -49,6 +51,7 @@ pub(super) async fn handle_ui_event(
         }
         Domain::Chat => chat::handle(state, event).await,
         Domain::Queue => queue::handle(state, event).await,
+        Domain::Todos => todos::handle(state, event).await,
         Domain::Permissions => permissions::handle(state, event).await,
         Domain::Views => views::handle(state, event).await,
         Domain::Session => session::handle(state, event).await,
@@ -70,6 +73,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::StopCommand(_) | E::Compact { .. } | E::BuildPlan { .. } => Domain::Chat,
         E::SendQueuedNow(_) | E::RemoveQueued { .. } | E::EditQueued { .. } => Domain::Queue,
         E::MoveQueued { .. } | E::SendQueuedItemNow { .. } => Domain::Queue,
+        E::EditTodo(_) => Domain::Todos,
         E::Approve(_) | E::ApproveAlways(_) | E::Deny(_) => Domain::Permissions,
         E::SetMode { .. } | E::SetApproval { .. } | E::CycleApproval(_) => Domain::Permissions,
         E::TogglePlan(_) | E::RequestPolicies(_) => Domain::Permissions,

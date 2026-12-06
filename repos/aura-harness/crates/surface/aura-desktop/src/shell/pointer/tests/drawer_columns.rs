@@ -104,6 +104,7 @@ fn assert_one_column(stage: &mut Stage, labels: &[&str], what: &str) {
 /// "Finished to-dos" shows under them.
 fn todos() -> Stage {
     let todo = |content: &str, state: TodoState| TodoView {
+        id: None,
         content: content.into(),
         state,
         assignee: None,

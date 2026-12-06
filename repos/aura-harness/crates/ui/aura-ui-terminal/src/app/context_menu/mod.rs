@@ -39,12 +39,20 @@
 //! Paste and Select all in the input box, Copy in the chat, each enabled
 //! only where it applies ([`ContextMenu::disabled`]).
 //!
+//! A to-do of the drawer under the chat, or a queued message, has Edit
+//! and Delete instead, after Copy while text is selected (see `dock.rs`).
+//!
 //! The panels take no keys, so what a list's rows do beyond a click is
 //! in their menu too: a workflow's, a permanent agent's, BENCH's, a
 //! member's, an INBOX thread's, a process's, a REPO row's, a TASKS row's
 //! and a TRACE step's (see `lists.rs`). A QUEUE entry's is its actions
 //! (run next, cancel, queue again, let run), then Open agent and Open PR
 //! page (see `apps/channels/queue_menu.rs`).
+//!
+//! An agent's menu opens on a member's row in a channel's MEMBERS, on an
+//! agent's code or avatar in the chat, and on the bar over an agent's
+//! chat: Open chat, Stop, Archive or Unarchive, and its own cloud
+//! machine's commands, each only where it applies (see `agent/`).
 //!
 //! On an open workflow's canvas a right click opens the canvas's menu:
 //! "Add agent" on the empty canvas, Edit, Duplicate, Disconnect and
@@ -58,6 +66,8 @@
 //! with a row a choice and the current one marked (see `dropdown.rs`):
 //! the footer's approval level is one.
 
+mod agent;
+mod dock;
 mod groups;
 mod input;
 mod lists;
@@ -73,6 +83,7 @@ use super::EntryAction;
 use crate::components::menu::{self, row_at};
 use crate::components::Dropdown;
 use crate::components::MenuStep;
+pub(crate) use agent::AgentAction;
 use crossterm::event::KeyCode;
 pub(crate) use lists::RowMenu;
 use ratatui::layout::{Position, Rect};
@@ -227,6 +238,8 @@ pub(crate) enum MenuTarget {
     Repo(Option<String>),
     /// A row of the TASKS tab
     Task(TaskRow),
+    /// An agent, by id, from a channel's MEMBERS or its chat (see `agent`)
+    AgentActions(String),
     /// An entry of a channel's QUEUE tab, by the merge's id
     Merge(String),
     /// A step of the TRACE tab, by its run's id and its node's
@@ -237,6 +250,11 @@ pub(crate) enum MenuTarget {
     Dropdown(DropdownKind),
     /// Text: the input box, or the chat (see `text.rs`)
     Text(TextTarget),
+    /// A row docked under the chat, with what Copy copies (`dock.rs`)
+    Dock {
+        row: dock::DockRow,
+        copy: Option<text::ChatCopy>,
+    },
     /// The open workflow's canvas away from any node or edge, at the
     /// canvas cell clicked (see `app/workflow/menu.rs`)
     Canvas { at: (u16, u16) },
@@ -340,6 +358,8 @@ pub(crate) enum MenuItem {
     Choice(usize),
     /// Something done to a QUEUE entry by hand, read by its label
     QueueAction(EntryAction),
+    /// Something done to an agent from its menu, read by its label
+    AgentAction(AgentAction),
 }
 
 impl MenuItem {

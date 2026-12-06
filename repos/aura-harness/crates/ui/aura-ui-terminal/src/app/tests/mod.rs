@@ -20,6 +20,7 @@ use support::*;
 
 mod activity_blocks;
 mod agent_chats;
+mod agent_menu;
 mod agent_records;
 mod appearance_commands;
 mod approvals_and_mentions;
@@ -49,6 +50,7 @@ mod command_intake;
 mod commands_and_shell;
 mod ctrl_g_editor;
 mod dock_drag_scroll;
+mod dock_row_menu;
 mod dock_selection;
 mod drag_and_click;
 mod field_pointer;

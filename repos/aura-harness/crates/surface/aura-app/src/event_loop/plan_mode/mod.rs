@@ -185,6 +185,7 @@ pub(crate) fn view_of(
             .todos
             .into_iter()
             .map(|todo| TodoView {
+                id: Some(todo.id.clone()),
                 content: todo.content,
                 state: todo_state(todo.status),
                 assignee: todo.assignee,

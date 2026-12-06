@@ -316,6 +316,7 @@ fn tasks_tab_rows() -> Vec<String> {
     use crate::events::{TaskState, TaskView, TodoState, TodoView, UiCommand};
 
     let todo = |content: &str, state, assignee: Option<&str>| TodoView {
+        id: None,
         content: content.into(),
         state,
         assignee: assignee.map(str::to_string),

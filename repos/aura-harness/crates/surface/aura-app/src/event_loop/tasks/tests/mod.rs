@@ -6,6 +6,7 @@ mod superseded;
 
 fn item(content: &str, state: TodoState) -> TodoView {
     TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

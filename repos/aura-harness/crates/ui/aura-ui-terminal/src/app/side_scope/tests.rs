@@ -41,6 +41,7 @@ fn plan(path: &str, todo_task: Option<&str>) -> PlanView {
         path: path.into(),
         name: path.into(),
         todos: vec![TodoView {
+            id: None,
             content: "step".into(),
             state: TodoState::Pending,
             assignee: None,
@@ -297,6 +298,7 @@ fn app_with_cross_agent_tasks() -> App {
     let mut app = app();
     let mut tn = task("tn", "b", None, None);
     tn.items = vec![TodoView {
+        id: None,
         content: "tn's".into(),
         state: TodoState::Pending,
         assignee: None,

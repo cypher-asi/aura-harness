@@ -12,6 +12,7 @@ mod power;
 mod rewind;
 #[cfg(test)]
 mod tests;
+mod todo_edit;
 mod views;
 
 pub use crate::benchmarks::{
@@ -31,6 +32,7 @@ pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
 pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};
 pub use rewind::RewindScope;
+pub use todo_edit::{TodoChange, TodoEdit};
 pub use views::account::{masked_token, LinkedPlanStatus, LinkedPlanView, ZosAccountView};
 pub use views::agents::{
     empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, FactoryStage,
