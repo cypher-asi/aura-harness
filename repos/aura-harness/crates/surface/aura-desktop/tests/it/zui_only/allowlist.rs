@@ -138,9 +138,7 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-terminal/src/renderer/workflow_run_bar.rs",
         6,
     ),
-    ("crates/ui/aura-ui-widgets/src/animation/fade.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/diff.rs", 10),
-    ("crates/ui/aura-ui-widgets/src/components/header.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/input.rs", 10),
     ("crates/ui/aura-ui-widgets/src/components/menu/look.rs", 8),
     (
@@ -151,9 +149,6 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-widgets/src/components/modal/backdrop.rs",
         8,
     ),
-    ("crates/ui/aura-ui-widgets/src/components/notice.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/popup.rs", 9),
-    ("crates/ui/aura-ui-widgets/src/components/progress.rs", 5),
-    ("crates/ui/aura-ui-widgets/src/components/status.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/tool_card.rs", 10),
 ];

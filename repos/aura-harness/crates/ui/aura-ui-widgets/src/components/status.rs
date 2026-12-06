@@ -1,11 +1,11 @@
 //! Status bar component.
 
 use crate::themes::Theme;
+use crate::zui_look::frame::{draw_box, BoxLook, Outline};
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
     Frame,
 };
 
@@ -61,13 +61,11 @@ impl StatusBar {
         spans.extend(self.stat_spans(theme));
 
         let line = Line::from(spans);
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(theme.border_style.to_border_type())
-            .border_style(Style::default().fg(theme.colors.muted));
-
-        let paragraph = Paragraph::new(line).block(block);
-        frame.render_widget(paragraph, area);
+        let look = BoxLook {
+            outline: Some(Outline::of(theme.border_style, theme.colors.muted)),
+            covers: false,
+        };
+        draw_box(frame.buffer_mut(), area, look, &[line]);
     }
 
     /// The status icon and message, colored by whether it is ready.

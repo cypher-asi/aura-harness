@@ -7,15 +7,16 @@
 //! does not set as the cell has it; icons write their glyph. Clips cut
 //! what follows; a layer moves what it holds by its offset, rounded to
 //! cells, and hides it once faded below half, as a terminal can't fade.
-//! Radii and shadows are a pixel front end's.
+//! A box with a radius has round corners (`╭`); a border 2 wide is a
+//! heavy line. Shadows are a pixel front end's.
 
-use super::border;
+use super::border::{self, Stroke};
 use super::TermColors;
 use aura_ui::icon::Icon;
 use aura_ui::zui_look::icon_named;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect as Area;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color as TermColor, Modifier, Style};
 use unicode_width::UnicodeWidthStr;
 use zui::component::{Marks, Run};
 use zui::paint::{DisplayList, Item};
@@ -68,12 +69,31 @@ pub fn paint_in(list: &DisplayList, buf: &mut Buffer, area: Area, colors: &TermC
     }
 }
 
+/// A layer's opacity in cells, over content drawn already: each cell of
+/// `area` in the colours `blend` makes of its own, as a fading layer is
+/// drawn toward the ground under it.
+pub fn fade(buf: &mut Buffer, area: Area, blend: impl Fn(TermColor) -> TermColor) {
+    let area = area.intersection(buf.area);
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.fg = blend(cell.fg);
+                cell.bg = blend(cell.bg);
+            }
+        }
+    }
+}
+
 /// Draw one box, text, line of runs or icon.
 fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
     match item {
         Item::Rect {
-            rect, fill, border, ..
-        } => draw_box(buf, cx, (*rect, *fill, *border), colors),
+            rect,
+            fill,
+            border,
+            radius,
+            ..
+        } => draw_box(buf, cx, (*rect, *fill, *border, *radius), colors),
         Item::Text {
             rect,
             text,
@@ -105,7 +125,7 @@ fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
 fn draw_box(
     buf: &mut Buffer,
     cx: Context,
-    (rect, fill, line): (Rect, Option<zui::Color>, Option<Border>),
+    (rect, fill, line, radius): (Rect, Option<zui::Color>, Option<Border>, f32),
     colors: &TermColors,
 ) {
     let at = to_area(rect, cx.offset, cx.area);
@@ -124,11 +144,17 @@ fn draw_box(
         }
     }
     if let Some(line) = line {
-        let heavy = line.width >= 2.0;
+        let stroke = if line.width >= 2.0 {
+            Stroke::Heavy
+        } else if radius > 0.0 {
+            Stroke::Rounded
+        } else {
+            Stroke::Light
+        };
         border::draw(
             buf,
             (area_of(at), area_of(cx.clip)),
-            (line.sides, heavy),
+            (line.sides, stroke),
             colors.term(line.color),
         );
     }
