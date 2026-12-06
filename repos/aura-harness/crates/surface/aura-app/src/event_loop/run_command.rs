@@ -1,22 +1,30 @@
-//! Run a shell command typed in the TUI as a `run_command` tool call.
+//! Commands the user types in a chat's TERMINAL tab.
 //!
-//! The command becomes a `ToolProposal` transaction (source `user`) that
-//! goes through the agent's inbox and `Kernel::process_dequeued`, so it
-//! gets the same policy check, sandboxed execution and record entries
-//! (proposal, policy decision, execution) as a tool call proposed by the
-//! model. It runs in a pseudo-terminal as wide
-//! as the chat, so the TUI can show its output as a terminal would. The
-//! call and its result (without ANSI styling) are then appended to the
-//! conversation as a tool-use / tool-result pair.
+//! A typed line runs in the user's own shell, in the chat's terminal
+//! ([`super::user_terminal`]): in the folder the chat works in, with `cd`
+//! carried over between lines. It is the user's command, not an agent's
+//! tool call, so it doesn't go through the agent's kernel and none of
+//! the agents' `run_command` policy (allowlist, sandbox, push guard)
+//! applies; agents' own calls keep all of it. It runs in a
+//! pseudo-terminal as wide as the chat, so the TUI can show its output as
+//! a terminal would. The call and its result (without ANSI styling) are
+//! then appended to the conversation as a tool-use / tool-result pair, so
+//! the agent sees what the user ran, and the command line is kept in the
+//! chat's notes so a chat rebuilt from the record still lists it.
+//!
+//! [`process_user_proposal`] still runs a user-made proposal through the
+//! kernel, for the task checks (`super::task_check`).
 
 use super::agent_events::AgentUi;
 use super::agents::AgentSession;
-use super::turns::drain_stale_inbox;
+use super::user_terminal::{Ran, Terminals};
 use aura_agent_kernel::{Kernel, KernelError, ProcessResult};
 use aura_core_types::{ToolProposal, Transaction};
+use aura_exec_tools::{LiveOutput, UserCommandRun};
 use aura_model::{ContentBlock, Message, Role, ToolResultContent};
 use aura_ui::{ansi::strip_ansi, UiCommand};
 use serde_json::{json, Value};
+use std::sync::Arc;
 use tracing::{error, info};
 
 /// Tool used for commands typed by the user.
@@ -145,40 +153,44 @@ pub(crate) fn model_content(content: &str) -> String {
     envelope.to_string()
 }
 
-/// Run `command`, typed in `session`'s chat, in a terminal `cols` wide.
+/// What streamed output says of a command the user stopped.
+const STOPPED_LINE: &str = "[STOPPED] The command was stopped before it finished.";
+
+/// Run `command`, typed in `session`'s chat, in the chat's terminal of
+/// `terminals`, `cols` wide.
 pub(super) async fn run_user_command(
     session: &mut AgentSession,
+    terminals: &Terminals,
     command: &str,
     cols: u16,
     ui: &AgentUi,
 ) {
     info!(command = %command, cols, "Running user command");
-
-    drain_stale_inbox(session).await;
-
+    let agent = session.agent_id();
+    crate::chat_notes::record_command(agent, command);
     let proposal = user_command_proposal(command, Some(cols));
-    let (_, result) = match process_user_proposal(&session.kernel, &proposal).await {
-        Ok(processed) => processed,
-        Err(e) => {
-            error!(error = %e, "Failed to process user command via kernel");
+    let output = LiveOutput::new(Arc::new(ui.command_output()), proposal.tool_use_id.clone());
+    let home = session.kernel.agent_workspace();
+    let ran = terminals.run(agent, &home, command, cols, output).await;
+    let (content, is_error) = match ran {
+        Ok(ran) => {
+            ui.send_if_shown(UiCommand::SetShellDir(ran.cwd.clone()))
+                .await;
+            let (output, exit_code) = shown_output(&ran.run);
+            ui.send(UiCommand::CommandFinished { output, exit_code })
+                .await;
+            (envelope(&ran), ran.run.exit_code != 0)
+        }
+        Err(why) => {
+            error!(%agent, error = %why, "The user's command did not run");
             ui.send(UiCommand::CommandFinished {
-                output: format!("aura: kernel error: {e}\n"),
+                output: format!("aura: {why}\n"),
                 exit_code: None,
             })
             .await;
-            ui.send(UiCommand::Complete).await;
-            return;
+            (why, true)
         }
     };
-
-    let (content, is_error) = result.tool_output.map_or_else(
-        || ("No output from kernel".to_string(), true),
-        |o| (o.content, o.is_error),
-    );
-
-    let (output, exit_code) = terminal_output(&content, is_error);
-    ui.send(UiCommand::CommandFinished { output, exit_code })
-        .await;
 
     session.messages.push(Message::new(
         Role::Assistant,
@@ -195,6 +207,34 @@ pub(super) async fn run_user_command(
     )]));
 
     ui.send(UiCommand::Complete).await;
+}
+
+/// What the terminal shows of `run`: its output, with a line saying it
+/// was stopped when it was, and its exit code when it failed.
+fn shown_output(run: &UserCommandRun) -> (String, Option<i32>) {
+    let mut output = run.output.clone();
+    if run.stopped {
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str(STOPPED_LINE);
+        output.push('\n');
+    }
+    (output, (run.exit_code != 0).then_some(run.exit_code))
+}
+
+/// The agent's copy of what a typed line did, in the `run_command`
+/// result envelope, with the folder the terminal is in after it.
+fn envelope(ran: &Ran) -> String {
+    let (stdout, _) = shown_output(&ran.run);
+    json!({
+        "ok": ran.run.exit_code == 0,
+        "exit_code": ran.run.exit_code,
+        "stdout": stdout,
+        "stderr": "",
+        "cwd": ran.cwd.display().to_string(),
+    })
+    .to_string()
 }
 
 #[cfg(test)]
