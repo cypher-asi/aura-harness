@@ -188,6 +188,7 @@ impl App {
     async fn change_project(&mut self, channel: &ChannelSummary, project_id: &str) {
         self.send(UiEvent::UpdateChannel {
             channel_id: channel.id.clone(),
+            slug: channel.slug.clone(),
             title: channel.title.clone(),
             description: channel.description.clone(),
             project_id: Some(project_id.to_string()),
