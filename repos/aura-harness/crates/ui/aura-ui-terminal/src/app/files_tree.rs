@@ -28,8 +28,8 @@ pub(crate) const READING_MACHINE: &str = "Reading the machine's files…";
 pub(crate) struct FilesTrees {
     /// By project id
     by_project: HashMap<String, (SandboxTree, usize)>,
-    /// When the tree on screen started waiting for its files, from the
-    /// first frame that drew it waiting
+    /// When the tree on screen started waiting for its files: the time
+    /// of the first frame that drew it waiting, on the frame's clock
     waiting_since: Option<Instant>,
     /// Whether the frame that says it is loading was asked for
     said_loading: bool,
@@ -47,13 +47,13 @@ impl FilesTrees {
         self.said_loading = false;
     }
 
-    /// Whether the tree on screen has waited long enough to say it is
-    /// loading. A `held` wait never has.
-    fn waited_long(&self, held: bool) -> bool {
+    /// Whether the tree on screen has waited long enough by `now` to say
+    /// it is loading. A `held` wait never has.
+    fn waited_long(&self, held: bool, now: Instant) -> bool {
         !held
             && self
                 .waiting_since
-                .is_some_and(|since| since.elapsed() >= LOADING_DELAY)
+                .is_some_and(|since| now.saturating_duration_since(since) >= LOADING_DELAY)
     }
 }
 
@@ -120,15 +120,19 @@ impl App {
     /// is blank. A tree whose files are being read is blank for
     /// [`LOADING_DELAY`], from the first frame it is drawn waiting, then
     /// says it is loading; it never says it is empty before it is read.
+    ///
+    /// The wait runs on the frame's clock ([`Self::frame_now`]), not the
+    /// system's: a frame shows the same text however long it took to
+    /// draw, and frames drawn at one time all show the same.
     pub(crate) fn files_empty_text(&mut self) -> Option<String> {
         if !self.files_loading() {
             self.switching.files.restart_wait();
             return Some(self.files_settled_text());
         }
-        let held = self.switching.waits_held;
+        let (held, now) = (self.switching.waits_held, self.frame_now());
         let files = &mut self.switching.files;
-        files.waiting_since.get_or_insert_with(Instant::now);
-        if !files.waited_long(held) {
+        files.waiting_since.get_or_insert(now);
+        if !files.waited_long(held, now) {
             return None;
         }
         let text = if self.sandbox.is_remote() {
@@ -154,11 +158,13 @@ impl App {
     }
 
     /// Whether the FILES tab, blank while its files are read, is due to
-    /// say it is loading: once, so the screen is drawn again for it.
+    /// say it is loading: once, so the screen is drawn again for it. Asked
+    /// between frames, so by the time the next frame would be drawn at
+    /// ([`Self::next_frame_time`]).
     pub(super) fn take_files_loading_due(&mut self) -> bool {
-        let held = self.switching.waits_held;
+        let (held, now) = (self.switching.waits_held, self.next_frame_time());
         let files = &mut self.switching.files;
-        let due = !files.said_loading && files.waited_long(held);
+        let due = !files.said_loading && files.waited_long(held, now);
         files.said_loading |= due;
         due
     }
@@ -168,8 +174,9 @@ impl App {
     /// wait that long shows without sleeping.
     #[doc(hidden)]
     pub fn backdate_files_wait(&mut self, by: std::time::Duration) {
+        let now = self.frame_now();
         let files = &mut self.switching.files;
-        let since = files.waiting_since.unwrap_or_else(Instant::now);
+        let since = files.waiting_since.unwrap_or(now);
         files.waiting_since = Some(since.checked_sub(by).unwrap_or(since));
     }
 }
