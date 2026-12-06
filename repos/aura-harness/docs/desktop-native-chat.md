@@ -712,9 +712,9 @@ the reason is given.
     `ChatPainter::forget_frame` drops the input painted in an earlier
     frame once nothing of the chat is painted, so a click or the input
     method's window never goes where an input was frames ago. The
-    terminal's prompt is set in the chat's prose face (Inter) as the
-    box's text is; a monospace face for shell commands is a possible
-    follow-up. Tests: `terminal/app/host_chat/states_tests.rs` (each
+    terminal's prompt was set in the chat's prose face (Inter) as the
+    box's text is; decision 28 sets it in the terminal's own. Tests:
+    `terminal/app/host_chat/states_tests.rs` (each
     state hands its input over and wraps a composition in it; with the
     hosting off, as in the terminal app, the grid draws it) and
     `desktop/shell/window/ime/tests/states.rs` (the first message
@@ -744,6 +744,26 @@ the reason is given.
     where the grid lays the rows out (`chat_panel/text_area.rs::
     chat_column`), for the grid's chat too, which draws a 4 by 2 box of
     border glyphs in it.
+
+28. **The terminal's prompt in the terminal's face.** Text typed at the
+    TERMINAL tab's prompt was set in the chat's prose face (Inter, a
+    step larger, in `text`), while the prompt, the commands and their
+    output around it are painted by the grid's brush in Geist Mono at
+    the grid's size, `fg` its default ink, so what was typed changed
+    font, size and color the moment it left the prompt. The App now
+    says which face its input belongs to (`HostedInput::face`,
+    `InputFace::Terminal` whenever the terminal pane shows, else
+    `Prose`), and the desktop takes terminal input's look from the
+    grid's own metrics and palette (`chat/look.rs::TypedLook`): the
+    monospace face at `Metrics::font_size` on a `cell.height` line, a
+    span with no color in `palette.fg`, its bold and italic kept as the
+    brush keeps a cell's. One source for both, so they cannot drift
+    apart; each character takes its cell, so the caret and clicks land
+    on the App's columns. The chat's box keeps the prose face. Tests:
+    `terminal/app/host_chat/input_tests.rs` (the face handed over per
+    tab), `desktop/chat/look.rs` (the terminal look is the brush's) and
+    `desktop/shell/window/ime/tests/states.rs` (typed text at the
+    terminal's prompt is as wide as its cells, the box's is not).
 
 ## 7. Progress
 

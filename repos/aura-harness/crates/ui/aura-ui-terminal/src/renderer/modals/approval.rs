@@ -26,7 +26,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Moda
     }
     let modal = with_notice(modal, app, theme);
     let lines = approval_lines(approval, modal.body_width(screen), theme);
-    Some(modal.render(frame.buffer_mut(), screen, lines))
+    Some(modal.render(frame.buffer_mut(), screen, &lines))
 }
 
 /// The tool, its description cut to a few lines, and the answers.
