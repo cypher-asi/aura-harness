@@ -9,7 +9,7 @@ use ratatui::layout::Rect;
 /// `chat_column_rows`), the chat panel's `body` being the area under its
 /// header bar; `None` where Home's chat column is not drawn.
 pub(super) fn input_slot(app: &App, column: &[Rect; 7], body: Rect) -> Option<InputSlot> {
-    if !app.shell_app().is_home() || app.workflow_on_screen() {
+    if app.page_in_chat_column() || app.workflow_on_screen() {
         return None;
     }
     let [chat, .., input, footer] = *column;
