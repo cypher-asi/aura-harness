@@ -179,13 +179,15 @@ async fn a_key_from_the_hubs_environment_works_without_a_vault_entry() {
 }
 
 #[test]
-fn of_the_built_ins_runpod_and_render_network_run_for_cloud_agents() {
+fn built_ins_that_run_tools_on_the_hub_for_cloud_agents() {
     use aura_engine_integrations::builtin::{builtin, BuiltinOptions};
     let on_hub: Vec<String> = builtin(BuiltinOptions::default())
         .iter()
         .filter(|integration| integration.manifest().cloud_tools == CloudTools::OnHub)
         .map(|integration| integration.manifest().id.to_string())
         .collect();
-    // Render Network since R4 (`docs/render-network-and-vault.md`).
-    assert_eq!(on_hub, ["runpod", "render-network"]);
+    assert_eq!(
+        on_hub,
+        ["runpod", "render-network", "render-hosting", "vercel"]
+    );
 }
