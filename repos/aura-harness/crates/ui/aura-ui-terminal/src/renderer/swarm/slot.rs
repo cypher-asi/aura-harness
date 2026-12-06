@@ -9,7 +9,7 @@
 //!
 //! The icon sits in the list rows' icon column: a one-column dot or
 //! spinner carries the mark a front end that draws icons centres it
-//! across the column by (`StatusIcon::mark`), as list rows do, and
+//! across the column by (`components::centred_icon`), as list rows do, and
 //! the words start after the column and its gap. Then the code and the
 //! agent, the state's word in its color, and what the slot does, wrapped
 //! as the layout wrapped it.
@@ -18,7 +18,7 @@ use super::node::node_line;
 use super::pen::{columns, fit, Pen};
 use crate::app::swarm::graph::model::{Slot, SlotFill, SlotState};
 use crate::app::swarm::graph::text::{self, CODE_GAP, ICON_AT, WORDS_AT};
-use crate::components::{StatusDot, StatusIcon};
+use crate::components::{centred_icon, StatusDot, StatusIcon};
 use crate::design::ICON_COLUMNS;
 use crate::{App, Theme};
 use ratatui::buffer::Buffer;
@@ -39,7 +39,10 @@ pub(super) fn draw_slot(
     let words_x = rect.x.saturating_add(WORDS_AT + indent);
     let room = rect.right().saturating_sub(1).saturating_sub(words_x);
     let icon = slot_icon(app, slot, theme).hosted(app.host_icons());
-    let icon_style = icon.mark(Style::default().fg(icon.color()));
+    let mut icon_style = Style::default().fg(icon.color());
+    if icon.is_centred() {
+        icon_style = centred_icon(icon_style);
+    }
     let icon_room = u16::try_from(ICON_COLUMNS).unwrap_or(u16::MAX);
     pen.write(buf, (icon_x, rect.y), (icon.glyph(), icon_room), icon_style);
     draw_head(buf, pen, (slot, words_x, rect.y), room, theme);

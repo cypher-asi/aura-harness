@@ -9,7 +9,7 @@
 
 use super::RowLook;
 use crate::app::queue_panel::QueuePart;
-use crate::components::{in_content_face, Button, ButtonContent};
+use crate::components::{content_face, Button, ButtonContent};
 use crate::design::ButtonSize;
 use crate::{Icon, Theme};
 use ratatui::{
@@ -118,7 +118,7 @@ fn content_words(button: Span<'static>, words: &str, fg: Color) -> Vec<Span<'sta
     let style = button.style;
     vec![
         Span::styled(before.to_owned(), style),
-        Span::styled(words.to_owned(), in_content_face(style.fg(fg))),
+        Span::styled(words.to_owned(), content_face(style.fg(fg))),
         Span::styled(after.to_owned(), style),
     ]
 }
