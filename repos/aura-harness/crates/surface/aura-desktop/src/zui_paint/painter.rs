@@ -75,6 +75,24 @@ pub fn paint(list: &DisplayList, canvas: &mut Canvas<'_>, out: &mut Layers) {
     }
 }
 
+/// Paint the boxes of `items` into `out`, in order, for a caller whose
+/// list holds boxes alone and whose glyphs are written apart, as the
+/// cell brush's backgrounds and lines are.
+pub fn boxes(items: &[Item], out: &mut Vec<Quad>) {
+    for item in items {
+        if let Item::Rect {
+            rect,
+            fill,
+            border,
+            radius,
+            ..
+        } = item
+        {
+            draw_box(out, *rect, (*fill, *border), *radius);
+        }
+    }
+}
+
 pub(super) fn rectangle(rect: Rect) -> Rectangle {
     Rectangle::new(
         WinPoint::new(rect.x, rect.y),

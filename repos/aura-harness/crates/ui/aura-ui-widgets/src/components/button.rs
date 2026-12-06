@@ -39,7 +39,7 @@
 //! cleared ([`clear_button_marks`]) and shows the cells as they are.
 
 use super::icon_view::IconView;
-use crate::design::{self, ButtonSize, IconSize, ICON_COLUMNS, ICON_GAP};
+use crate::design::{ButtonSize, IconSize, ICON_COLUMNS, ICON_GAP};
 use crate::themes::Theme;
 use aura_ui::icon::Icon;
 use ratatui::buffer::{Buffer, Cell};
@@ -223,22 +223,6 @@ impl Button {
         }
     }
 
-    /// Its style: at rest, lit or done, with its [`Self::mark`].
-    #[must_use]
-    pub fn style(&self, theme: &Theme) -> Style {
-        let base = if self.hovered {
-            design::button_hover(theme)
-        } else {
-            design::button_text(theme)
-        };
-        let base = if self.done {
-            base.patch(design::button_done(theme))
-        } else {
-            base
-        };
-        self.marked(base)
-    }
-
     /// `style` with the button's [`Self::mark`], for a caller that colors
     /// the button itself, such as on a selected row.
     #[must_use]
@@ -302,6 +286,8 @@ pub fn clear_button_marks(buffer: &mut Buffer) {
         }
     }
 }
+
+mod look;
 
 #[cfg(test)]
 mod tests;

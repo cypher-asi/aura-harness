@@ -9,13 +9,14 @@ mod selected;
 
 use crate::geom::{rgba, Color, Point};
 use crate::grid::{self, Metrics, Palette};
-use crate::scene::{fill, Layers};
+use crate::scene::{Layers, Quad};
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
+use crate::zui_paint::{self, cells::Shimmer};
 use aura_ui_terminal::animation::SHIMMER_MARK;
 use aura_ui_terminal::components::ICON_MARK;
 use aura_ui_terminal::{ContentRun, ProseRow};
-use glyphs::{sweep_span, tag_shimmer};
+use glyphs::sweep_span;
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -167,6 +168,25 @@ fn is_popup_corner(cell: &Cell) -> bool {
         (chars.next(), chars.next()),
         (Some(c), None) if crate::shapes::popup_corner(c).is_some()
     )
+}
+
+/// A box at `x`, `y`, `width` across and `height` down in `color`, its
+/// corners rounded to `radius`, painted as a display list's box.
+pub(super) fn solid(
+    out: &mut Vec<Quad>,
+    (x, y, width, height): (f32, f32, f32, f32),
+    color: Color,
+    radius: f32,
+) {
+    let [r, g, b, a] = rgba(color);
+    let item = zui::paint::Item::Rect {
+        rect: zui::Rect::new(x, y, width, height),
+        fill: Some(zui::Color::rgba(r, g, b, a)),
+        border: None,
+        radius,
+        shadow: None,
+    };
+    zui_paint::boxes(std::slice::from_ref(&item), out);
 }
 
 /// One row of the screen as it is painted.
@@ -350,21 +370,15 @@ impl Brush<'_> {
         let top = (baseline - above).round().max(0.0);
         let bottom = (baseline + below).round().min(self.metrics.cell.height);
         if bg != self.palette.bg && x1 > x0 && bottom > top {
-            fill(&mut out.under, x0, top, x1 - x0, bottom - top, bg);
+            solid(&mut out.under, (x0, top, x1 - x0, bottom - top), bg, 0.0);
         }
     }
 
     pub(super) fn background(&self, out: &mut Layers, bg: Color, x0: f32, x1: f32) {
         if bg != self.palette.bg && x1 > x0 {
-            crate::scene::fill_round(
-                &mut out.under,
-                x0,
-                0.0,
-                x1 - x0,
-                self.metrics.cell.height,
-                bg,
-                self.corner,
-            );
+            let height = self.metrics.cell.height;
+            let corner = f32::from(self.corner);
+            solid(&mut out.under, (x0, 0.0, x1 - x0, height), bg, corner);
         }
     }
 
@@ -403,22 +417,25 @@ impl Brush<'_> {
             color: rgba(look.fg),
             on_row: true,
         };
-        let start = out.over.len();
-        self.text.write(&mut out.over, &label, at);
-        if let Some((index, len)) = look.sweep_at {
-            tag_shimmer(&mut out.over[start..], content, index, len, look);
-        }
+        let shimmer = look.sweep_at.map(|(index, len)| Shimmer {
+            index,
+            len,
+            base: rgba(look.fg),
+            hi: rgba(look.hi),
+        });
+        zui_paint::cells::write(self.text, &mut out.over, (&label, at), shimmer);
     }
 
     pub(super) fn decorate(&self, out: &mut Layers, look: &Look, x0: f32, x1: f32) {
         let cell = self.metrics.cell;
         let t = theme::underline_thickness(self.metrics.font_size);
         if let Some(color) = look.underline {
-            fill(&mut out.under, x0, cell.height - 2.0 * t, x1 - x0, t, color);
+            let line = (x0, cell.height - 2.0 * t, x1 - x0, t);
+            solid(&mut out.under, line, color, 0.0);
         }
         if look.strike {
             let mid = (cell.height / 2.0).round();
-            fill(&mut out.under, x0, mid, x1 - x0, t, look.fg);
+            solid(&mut out.under, (x0, mid, x1 - x0, t), look.fg, 0.0);
         }
     }
 }
