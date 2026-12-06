@@ -6,9 +6,10 @@
 //! under it.
 //!
 //! A card with more lines than rows shows them from a first line
-//! ([`render_popup_scrolled`]) and a `┃` thumb in `muted` in the blank
-//! column inside its right border, where the thumb's share of the column
-//! is the share of the lines shown. The border stays the popup's own.
+//! ([`render_popup_scrolled`]) and the scrollbar's thumb
+//! ([`super::scrollbar`]), in `muted`, in the blank column inside its
+//! right border, where the thumb's share of the column is the share of
+//! the lines shown. The border stays the popup's own.
 //!
 //! A terminal shows the rounded box characters. A front end that draws
 //! shapes itself (`hosted`) gets [`PopupEdge::hosted`] in the same cells
@@ -23,6 +24,7 @@
 //! ╰──────────────────────────╯
 //! ```
 
+use super::scrollbar::{draw_list_scrollbar, ScrollbarLook};
 use crate::design::{card_border, card_fill};
 use crate::themes::Theme;
 use crate::zui_look::{cell_lines, lines};
@@ -33,7 +35,6 @@ use ratatui::{
     style::Style,
     symbols::border,
     text::Line,
-    widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget},
     Frame,
 };
 
@@ -118,23 +119,20 @@ pub(crate) fn draw_card(buf: &mut Buffer, area: Rect, hosted: bool, theme: &Them
 }
 
 /// The thumb of `total` lines shown from `first` in the blank column
-/// inside `area`'s right border; none when every line fits.
+/// inside `area`'s right border, in `muted` on no track; none when every
+/// line fits ([`super::scrollbar`]).
 fn thumb(frame: &mut Frame, area: Rect, (total, first): (usize, usize), theme: &Theme) {
     let rows = usize::from(area.height).saturating_sub(POPUP_FRAME_ROWS);
     if total <= rows || rows == 0 || area.width < 3 {
         return;
     }
     let column = Rect::new(area.right() - 2, area.y + 1, 1, area.height - 2);
-    let mut state = ScrollbarState::new(total - rows + 1)
-        .position(first.min(total - rows))
-        .viewport_content_length(rows);
-    Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(None)
-        .end_symbol(None)
-        .track_symbol(None)
-        .thumb_symbol("┃")
-        .thumb_style(Style::default().fg(theme.colors.muted))
-        .render(column, frame.buffer_mut(), &mut state);
+    let look = ScrollbarLook {
+        track: None,
+        thumb: theme.colors.muted,
+    };
+    let first = first.min(total - rows);
+    draw_list_scrollbar(frame.buffer_mut(), column, (total, rows, first), look);
 }
 
 #[cfg(test)]

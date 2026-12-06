@@ -17,6 +17,7 @@
 //! the columns of a list.
 
 use crate::app::scrollbar::{ScrollTarget, ScrollbarArea};
+use crate::components::scrollbar::{draw_list_scrollbar, ScrollbarLook};
 use crate::components::{InfoDoc, ROW_INSET};
 use crate::view::{BodyView, DocView, ListView, PaneView};
 use crate::{App, PaneTab, Theme};
@@ -359,7 +360,7 @@ pub(super) struct ScrollView {
 
 /// A scrollbar on `panel`'s right border, beside the `rows` a list is drawn
 /// in, when the list is longer than fits: a `muted` thumb on a track of
-/// the border's color ([`view::draw_scrollbar`]). A list that fits keeps
+/// the border's color (`components::scrollbar`). A list that fits keeps
 /// the plain border. With the panels' borders off there is no track,
 /// only the thumb.
 pub(super) fn render_scrollbar(
@@ -372,9 +373,12 @@ pub(super) fn render_scrollbar(
     let Some(column) = scrollbar_track(panel, rows, view) else {
         return;
     };
-    let track = (view.total, view.visible, view.first);
-    let thumb = view::thumb(column.height, track);
-    view::draw_scrollbar(frame.buffer_mut(), column, thumb, theme);
+    let look = ScrollbarLook {
+        track: theme.panel_borders.then_some(theme.colors.faint),
+        thumb: theme.colors.muted,
+    };
+    let shown = (view.total, view.visible, view.first);
+    draw_list_scrollbar(frame.buffer_mut(), column, shown, look);
 }
 
 /// The column [`render_scrollbar`] draws on, when it draws one.

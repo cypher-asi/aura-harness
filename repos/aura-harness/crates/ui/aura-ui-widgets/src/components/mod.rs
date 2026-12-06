@@ -29,6 +29,7 @@ mod popup;
 mod progress;
 mod relative_time;
 mod row_badge;
+pub mod scrollbar;
 mod search_field;
 mod status;
 mod status_dot;
