@@ -61,6 +61,7 @@ mod member_card;
 pub(crate) mod output_rows;
 mod queue;
 mod queue_menu;
+mod queue_owner;
 pub(crate) mod queue_rows;
 mod rename;
 mod rows;

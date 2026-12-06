@@ -482,11 +482,11 @@ async fn runner_changed(runner: Option<&super::runner::RunnerHook>) {
     }
 }
 
-/// Who `agent` is, for its queue entries.
+/// Who `agent` is, for its queue entries: its code where it has one.
 pub(super) fn origin_of(hub: &AgentHub, agent: AgentId) -> Origin {
     let agent_name = lock(&hub.registry)
         .find(agent)
-        .map(|found| found.name.clone());
+        .map(|found| super::scan::owner_label(found.code.as_deref(), &found.name));
     let channel = hub
         .channels
         .as_ref()
