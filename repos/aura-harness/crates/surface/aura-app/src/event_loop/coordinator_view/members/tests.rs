@@ -8,12 +8,13 @@ use aura_exec_tools::{Sandbox, ToolConfig};
 use aura_store_db::NewChannel;
 
 #[test]
-fn the_two_new_definitions_stay_within_1200_chars_together() {
+fn the_two_new_definitions_stay_within_1300_chars_together() {
     let size: usize = [definition(), super::super::member_log::definition()]
         .iter()
         .map(|def| def.description.len() + def.input_schema.to_string().len())
         .sum();
-    assert!(size <= 1_200, "{size} chars");
+    // 1 200 before `archive` learned `accept_loss` (unshipped work).
+    assert!(size <= 1_300, "{size} chars");
 }
 
 #[test]
@@ -45,6 +46,7 @@ fn args(action: MemberAction, members: &[&str], user_approved: bool) -> Args {
         members: members.iter().map(|m| (*m).to_string()).collect(),
         reason: None,
         user_approved,
+        accept_loss: false,
     }
 }
 

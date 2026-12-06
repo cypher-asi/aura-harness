@@ -12,8 +12,12 @@ use crate::input::InputHistory;
 /// The input box's text, cursor, history, menus, images and scroll.
 #[derive(Debug, Default)]
 pub(crate) struct InputState {
-    /// Current input text
+    /// Current input text: the draft of the kind the chat tab on screen
+    /// types (`chat_drafts`)
     pub(crate) text: String,
+    /// The drafts of the agent on screen not on the line: the command
+    /// while a message is typed, the message while a command is
+    pub(crate) aside: super::chat_drafts::AgentDrafts,
     /// Input history for navigation
     pub(crate) history: InputHistory,
     /// Cursor position in input
