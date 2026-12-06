@@ -266,7 +266,18 @@ async fn saved_or_gated(
         info!(member = %member.to_hex(), sha = %saved.sha, "A replace goes ahead: the member's work is checkpointed");
         return Ok(unsaved);
     }
+    let head = match &checkpoint {
+        Some(Err(failed)) => failed.head.as_deref(),
+        _ => None,
+    };
     if let Err(why) = loss_gate(&unsaved, accept_loss) {
+        crate::event_loop::checkpoints::guard::log_refused(
+            &member.to_hex(),
+            Transition::Replace.as_str(),
+            head,
+            &unsaved.unpushed,
+            unsaved.uncommitted.len(),
+        );
         let failed = match &checkpoint {
             Some(Err(failed)) => format!(
                 " Its checkpoint to the remote failed too ({}: {}).",
@@ -281,7 +292,7 @@ async fn saved_or_gated(
         }));
     }
     if accept_loss && !unsaved.is_clean() {
-        warn!(member = %member.to_hex(), unpushed = ?unsaved.unpushed, uncommitted = unsaved.uncommitted.len(), "accept_loss: a machine replace goes ahead with the member's work unsaved");
+        warn!(member = %member.to_hex(), head = head.unwrap_or("-"), unpushed = ?unsaved.unpushed, uncommitted = unsaved.uncommitted.len(), "accept_loss: a machine replace goes ahead with the member's work unsaved");
     }
     Ok(unsaved)
 }

@@ -228,7 +228,7 @@ async fn recover(
         Some(into) => inbox::channel_member(hub, caller, into).await?.0,
         None => member,
     };
-    let saved = if pick == WORKTREE {
+    let result = if pick == WORKTREE {
         let worktree = kept.first().ok_or("it has no kept worktree")?;
         checkpoint(worktree, &CheckpointRequest::new(into.to_hex())).await
     } else {
@@ -243,8 +243,10 @@ async fn recover(
             aura_core_types::time::now_ms(),
         )
         .await
-    }
-    .map_err(|failed| format!("not recovered: {}", checkpoints::unsaved_text(&failed)))?;
+    };
+    audit_recover(member, into, pick, &result);
+    let saved = result
+        .map_err(|failed| format!("not recovered: {}", checkpoints::unsaved_text(&failed)))?;
     let restored = restore_next(hub, into).await;
     Ok(json!({
         "recovered": saved.sha,
@@ -252,6 +254,22 @@ async fn recover(
         "into": lock(&hub.registry).find(into).map(|a| a.name.clone()),
         "restore": restored,
     }))
+}
+
+/// Write a recovery of `from`'s work, `pick`, into `into` to the app log
+/// of both (R8): the checkpoint it made `into`'s newest, or why not.
+pub(crate) fn audit_recover(
+    from: AgentId,
+    into: AgentId,
+    pick: &str,
+    result: &aura_engine_cloud::hub::CheckpointResult,
+) {
+    checkpoints::audit(into, Why::Recover, result);
+    let sha = result.as_ref().map_or("-", |saved| saved.sha.as_str());
+    tracing::info!(
+        member = %into.to_hex(), from = %from.to_hex(), pick, sha, recovered = result.is_ok(),
+        "recover_work: a member's work was recovered into a member"
+    );
 }
 
 /// `name`'s checkpoints and kept worktrees.
@@ -286,3 +304,6 @@ async fn restore_next(hub: &AgentHub, member: AgentId) -> String {
         None => "restored when it next starts on a machine or worktree".to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests;

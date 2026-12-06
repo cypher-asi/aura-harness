@@ -208,3 +208,57 @@ fn only_landings_after_the_first_look_are_cleaned_once_each() {
     assert_eq!(landings.new_landings(top, &all), ["aura/new"]);
     assert!(landings.new_landings(top, &all).is_empty(), "once");
 }
+
+#[test]
+fn the_recovery_window_ends_after_keep_days() {
+    use super::config::past_window;
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-06T12:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let ago = |hours: i64| Some(now - chrono::Duration::hours(hours));
+    let cases = [
+        ("no archive time", None, 7, true),
+        ("inside the window", ago(6 * 24), 7, false),
+        ("an hour short", ago(7 * 24 - 1), 7, false),
+        ("exactly at the end", ago(7 * 24), 7, true),
+        ("past it", ago(8 * 24), 7, true),
+        ("no window", ago(0), 0, true),
+        ("a huge window", ago(365 * 24), u64::MAX, false),
+    ];
+    for (what, at, keep, past) in cases {
+        assert_eq!(past_window(at, keep, now), past, "{what}");
+    }
+}
+
+#[test]
+fn the_book_keeps_the_last_tip_it_read() {
+    let book = CheckpointBook::default();
+    let member = AgentId::new([9; 32]);
+    let config = CheckpointConfig::default();
+    let tip = Saved {
+        head: "1111111111".into(),
+        ..saved("abc", 1)
+    };
+    book.record(member, &Ok(tip), 1, config);
+    assert_eq!(
+        book.entry(member).unwrap().head.as_deref(),
+        Some("1111111111")
+    );
+    let unread = Failed::new(FailKind::Network, "down");
+    book.record(member, &Err(unread), 2, config);
+    assert_eq!(
+        book.entry(member).unwrap().head.as_deref(),
+        Some("1111111111"),
+        "a failure that read nothing keeps it"
+    );
+    let read = Failed {
+        branch: Some("aura/x".into()),
+        head: Some("2222222222".into()),
+        ..Failed::new(FailKind::Auth, "denied")
+    };
+    book.record(member, &Err(read), 3, config);
+    assert_eq!(
+        book.entry(member).unwrap().head.as_deref(),
+        Some("2222222222")
+    );
+}
