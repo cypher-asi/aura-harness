@@ -154,6 +154,7 @@ mod tests {
 
     fn plan(path: &str, states: &[TodoState]) -> PlanView {
         PlanView {
+            step: None,
             path: format!(".aura/plans/{path}.plan.md"),
             name: path.to_string(),
             todos: states

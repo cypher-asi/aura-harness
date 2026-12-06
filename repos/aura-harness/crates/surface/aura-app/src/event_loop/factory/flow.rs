@@ -167,6 +167,9 @@ pub(crate) struct Flows {
     /// The plan each cloud member builds, with its steps' progress, for
     /// its plan row ([`super::plan_row`])
     pub(crate) progress: super::plan_row::PlanProgress,
+    /// The finished sub-work of the step under way of each member's
+    /// plan ([`super::step_work`])
+    pub(crate) step_work: super::step_work::StepWork,
     /// The review of each member's plan-only work ([`review`])
     reviews: Mutex<HashMap<AgentId, ReviewMark>>,
     /// Goes up on each change of a review, for the UI to follow
