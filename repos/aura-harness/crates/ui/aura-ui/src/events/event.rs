@@ -494,12 +494,5 @@ pub enum UiEvent {
 
     /// A working agent's status line is longer than its row. Ask the title
     /// model for a shorter one for this step.
-    CondenseNow {
-        /// Agent the line is about (hex id)
-        agent_id: String,
-        /// The tool use id the line names
-        step: String,
-        /// The whole line, before the row cuts it
-        text: String,
-    },
+    CondenseNow(crate::events::CondenseRequest),
 }

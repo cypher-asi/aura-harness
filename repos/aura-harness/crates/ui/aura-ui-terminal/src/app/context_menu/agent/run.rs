@@ -54,11 +54,15 @@ impl App {
             AgentAction::Stop => {
                 self.try_send_event(UiEvent::Cancel(id.to_string()));
             }
+            AgentAction::Retry => {
+                self.try_send_event(UiEvent::RetryAgent(id.to_string()));
+            }
             AgentAction::Archive => self.archive_agent(id.to_string()),
             AgentAction::Unarchive => self.unarchive_menu_agent(id),
             AgentAction::PullChanges => self.request_host_action_of(id, HostAction::Pull),
             AgentAction::SleepMachine => self.request_host_action_of(id, HostAction::Sleep),
             AgentAction::WakeMachine => self.request_host_action_of(id, HostAction::Wake),
+            AgentAction::ReplaceMachine => self.request_host_action_of(id, HostAction::Replace),
             AgentAction::DestroyMachine => self.request_host_action_of(id, HostAction::Destroy),
             AgentAction::MachineStatus => self.show_side_tab(SidePanelTab::Host),
             AgentAction::RunHere => self.run_menu_agent_here(id),

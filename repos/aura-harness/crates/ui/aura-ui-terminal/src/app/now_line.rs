@@ -433,11 +433,11 @@ impl App {
         if self.now.asked(agent, step) {
             return;
         }
-        let sent = self.try_send_event(UiEvent::CondenseNow {
+        let sent = self.try_send_event(UiEvent::CondenseNow(crate::events::CondenseRequest {
             agent_id: agent.to_string(),
             step: step.to_string(),
             text: text.to_string(),
-        });
+        }));
         if sent {
             self.now.remember(agent, step, None);
         }

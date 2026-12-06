@@ -138,7 +138,10 @@ async fn the_users_retry_lets_a_held_member_go_on_the_coordinators_limit() {
 
     handle_ui_event(&mut state, retry(), &links).await;
     let shown = format!("{:?}", drain(&mut commands));
-    assert!(shown.contains("Could not retry") && shown.contains("isn't held"), "{shown}");
+    assert!(
+        shown.contains("Could not retry") && shown.contains("isn't held"),
+        "{shown}"
+    );
 
     let spent = Trouble::PlanLimit(LIMIT.to_string());
     assert!(recover::hold_turn(&state, member, &spent).await);
@@ -150,5 +153,8 @@ async fn the_users_retry_lets_a_held_member_go_on_the_coordinators_limit() {
 
     let again = act(&mut state, coordinator, MemberAction::Retry, &[member]).await;
     let soon = again[0].as_ref().unwrap_err();
-    assert!(soon.contains("try again in 10 min"), "one limit for both: {soon}");
+    assert!(
+        soon.contains("try again in 10 min"),
+        "one limit for both: {soon}"
+    );
 }

@@ -6,6 +6,7 @@
 
 mod channel_command;
 mod command;
+mod condense;
 mod event;
 mod notice;
 mod power;
@@ -28,6 +29,7 @@ pub use crate::run_log::{
 };
 pub use channel_command::ChannelCommand;
 pub use command::UiCommand;
+pub use condense::CondenseRequest;
 pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
 pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};

@@ -329,6 +329,7 @@ impl AgentHub {
         row.waiting_for_sign_in = false;
         row.held_on_plan_limit = false;
         row.held_account = None;
+        row.held = self.recovery.is_held(agent_id);
         // Beside what it does: an old node still runs its turns.
         row.update_failed = self.status.update_failed(agent_id);
         row.low_disk = self.status.low_disk(agent_id);

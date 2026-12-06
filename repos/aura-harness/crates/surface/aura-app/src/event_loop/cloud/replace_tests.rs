@@ -343,8 +343,14 @@ async fn the_users_replace_swaps_a_clean_machine_and_posts_to_no_channel() {
     let world = world(CLEAN).await;
     let posts = world.posts();
     let answer = world.replace_by(Replacer::User, false).await;
-    assert!(matches!(answer, ReplaceAnswer::Started { .. }), "{answer:?}");
-    assert!(world.fake.machine(MACHINE).is_none(), "the old machine is gone");
+    assert!(
+        matches!(answer, ReplaceAnswer::Started { .. }),
+        "{answer:?}"
+    );
+    assert!(
+        world.fake.machine(MACHINE).is_none(),
+        "the old machine is gone"
+    );
     assert_eq!(world.posts(), posts, "only the agent's chat hears of it");
 }
 
@@ -357,8 +363,16 @@ async fn the_users_replace_refuses_unsaved_work_and_lists_it() {
     };
     assert!(world.fake.machine(MACHINE).is_some(), "the machine is kept");
     let note = super::user_replace::refusal_note(&why, unsaved.as_ref());
-    for part in ["Uncommitted files (1):", "- M src/lib.rs", "Unpushed commits (1):", "- 1a2b3c4 wip"] {
+    for part in [
+        "Uncommitted files (1):",
+        "- M src/lib.rs",
+        "Unpushed commits (1):",
+        "- 1a2b3c4 wip",
+    ] {
         assert!(note.contains(part), "{part}:\n{note}");
     }
-    assert!(!note.contains("accept_loss"), "no tool talk for the user: {note}");
+    assert!(
+        !note.contains("accept_loss"),
+        "no tool talk for the user: {note}"
+    );
 }

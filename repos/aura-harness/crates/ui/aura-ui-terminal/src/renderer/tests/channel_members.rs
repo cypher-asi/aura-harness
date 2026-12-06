@@ -254,13 +254,8 @@ fn asked(
     render_rows(app, 140);
     let mut asked = Vec::new();
     while let Ok(event) = events.try_recv() {
-        if let crate::events::UiEvent::CondenseNow {
-            agent_id,
-            step,
-            text,
-        } = event
-        {
-            asked.push((agent_id, step, text));
+        if let crate::events::UiEvent::CondenseNow(condense) = event {
+            asked.push((condense.agent_id, condense.step, condense.text));
         }
     }
     asked

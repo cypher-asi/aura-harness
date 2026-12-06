@@ -69,7 +69,7 @@ fn domain_of(event: &UiEvent) -> Domain {
     match event {
         E::Quit | E::PowerStop(_) => Domain::Quit,
         E::UserMessage { .. } | E::RunCommand { .. } | E::Cancel(_) => Domain::Chat,
-        E::CondenseNow { .. } => Domain::Chat,
+        E::CondenseNow(_) => Domain::Chat,
         E::StopCommand(_) | E::Compact { .. } | E::BuildPlan { .. } => Domain::Chat,
         E::SendQueuedNow(_) | E::RemoveQueued { .. } | E::EditQueued { .. } => Domain::Queue,
         E::MoveQueued { .. } | E::SendQueuedItemNow { .. } => Domain::Queue,

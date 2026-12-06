@@ -264,7 +264,9 @@ pub(crate) async fn handle_retry_agent(state: &mut LoopState<'_>, agent_hex: &st
     match retry_held(state, agent, recover::Retrier::User).await {
         Ok(()) => {
             AgentUi::new(state.commands.clone(), agent)
-                .send(system_message("Retried at your word: it goes on now.".to_string()))
+                .send(system_message(
+                    "Retried at your word: it goes on now.".to_string(),
+                ))
                 .await;
             show_success(state, format!("Retried {name}")).await;
         }

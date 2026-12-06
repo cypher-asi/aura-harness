@@ -29,7 +29,12 @@ const LISTED: usize = 20;
 pub(super) async fn handle(state: &mut LoopState<'_>, hub: &Arc<CloudHub>, agent: AgentId) {
     if let Some(why) = replace_refusal(&facts_of(state, hub, agent)) {
         state.cloud.shared.confirms.take(agent, Confirm::Replace);
-        system(state, agent, format!("The machine was not replaced: {why}.")).await;
+        system(
+            state,
+            agent,
+            format!("The machine was not replaced: {why}."),
+        )
+        .await;
         return;
     }
     if !state.cloud.shared.confirms.take(agent, Confirm::Replace) {
@@ -64,9 +69,10 @@ pub(super) async fn handle(state: &mut LoopState<'_>, hub: &Arc<CloudHub>, agent
 
 /// The first ask: say what a replace does, and how to confirm it.
 async fn warn(state: &LoopState<'_>, hub: &CloudHub, agent: AgentId) {
-    let machine = hub
-        .loss_without_copy(agent)
-        .map_or_else(|| "its machine".to_string(), |(machine, _)| format!("machine {machine}"));
+    let machine = hub.loss_without_copy(agent).map_or_else(
+        || "its machine".to_string(),
+        |(machine, _)| format!("machine {machine}"),
+    );
     state.cloud.shared.confirms.warned(agent, Confirm::Replace);
     let note = format!(
         "This destroys {machine} and starts the agent on a fresh one, keeping its identity, \
@@ -97,7 +103,9 @@ pub(super) fn refusal_note(why: &str, unsaved: Option<&UnsavedWork>) -> String {
     );
     listed(&mut note, "Uncommitted files", &work.uncommitted);
     listed(&mut note, "Unpushed commits", &work.unpushed);
-    note.push_str("\n\nCommit and push it, or bring the agent home with `/local`, then replace again.");
+    note.push_str(
+        "\n\nCommit and push it, or bring the agent home with `/local`, then replace again.",
+    );
     note
 }
 
@@ -132,7 +140,10 @@ mod tests {
 
     #[test]
     fn a_refusal_lists_the_uncommitted_files_and_unpushed_commits() {
-        let held = work(&[" M src/lexer.rs", "?? notes.md"], &["a1b2c3d Fix escapes"]);
+        let held = work(
+            &[" M src/lexer.rs", "?? notes.md"],
+            &["a1b2c3d Fix escapes"],
+        );
         let note = refusal_note("would lose work", Some(&held));
         for part in [
             "aura-rus37-1a2b",
@@ -152,7 +163,10 @@ mod tests {
         let files: Vec<&str> = files.iter().map(String::as_str).collect();
         let note = refusal_note("would lose work", Some(&work(&files, &[])));
         assert!(note.contains("Uncommitted files (25):"), "{note}");
-        assert!(note.contains("- ?? f19") && !note.contains("- ?? f20"), "{note}");
+        assert!(
+            note.contains("- ?? f19") && !note.contains("- ?? f20"),
+            "{note}"
+        );
         assert!(note.contains("- and 5 more"), "{note}");
         assert!(!note.contains("Unpushed commits"), "{note}");
     }
