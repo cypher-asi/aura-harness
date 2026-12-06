@@ -1,6 +1,11 @@
 //! The integrations the Integrations panel lists (see
 //! `docs/integrations.md`).
 
+mod changes;
+mod field_kind;
+
+pub use changes::{IntegrationChanges, IntegrationCredentials, IntegrationFieldValue};
+pub use field_kind::IntegrationFieldKind;
 use serde::{Deserialize, Serialize};
 
 /// Whether an integration is ready.
@@ -30,6 +35,9 @@ pub struct IntegrationFieldView {
     /// Value set, or its default
     #[serde(default)]
     pub value: Option<String>,
+    /// The values it takes
+    #[serde(default)]
+    pub kind: IntegrationFieldKind,
 }
 
 /// One integration as the panel shows it.
@@ -130,6 +138,11 @@ pub enum IntegrationAction {
     Test,
     /// Remove the stored key
     Disconnect,
+    /// Apply what its page changed: each setting, then the sign-in
+    Save {
+        /// What changed; its secrets never shown in `Debug`
+        changes: IntegrationChanges,
+    },
 }
 
 impl std::fmt::Debug for IntegrationAction {
@@ -145,6 +158,7 @@ impl std::fmt::Debug for IntegrationAction {
                 .finish(),
             Self::Test => f.write_str("Test"),
             Self::Disconnect => f.write_str("Disconnect"),
+            Self::Save { changes } => f.debug_struct("Save").field("changes", changes).finish(),
         }
     }
 }
@@ -157,6 +171,19 @@ mod tests {
     fn a_connect_never_shows_its_key() {
         let action = IntegrationAction::Connect {
             secret: "ghp_secret".to_string(),
+        };
+        assert!(!format!("{action:?}").contains("ghp_secret"));
+    }
+
+    #[test]
+    fn a_save_never_shows_its_key() {
+        let action = IntegrationAction::Save {
+            changes: IntegrationChanges {
+                config: Vec::new(),
+                credentials: Some(IntegrationCredentials::Key {
+                    secret: "ghp_secret".to_string(),
+                }),
+            },
         };
         assert!(!format!("{action:?}").contains("ghp_secret"));
     }

@@ -45,7 +45,7 @@ project.
 | Crate | What it holds |
 |---|---|
 | `zui` (`crates/zui`) | The core: `geom`, `style`, `motion`, `behavior`, `component`, `layout`, `paint`, `event` |
-| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input`, `modal` |
+| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input`, `modal`, `form_panel` |
 
 The merge queue (`.aura/queue-check.sh`) checks a change under
 `repos/zui/` with `cargo fmt --check` and zui's own build or test, and,

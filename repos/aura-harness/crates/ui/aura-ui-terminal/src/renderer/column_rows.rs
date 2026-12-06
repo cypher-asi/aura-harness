@@ -43,7 +43,7 @@ fn chat_floor(app: &App) -> u16 {
 /// Split the Chat `column` into the chat, plan bar, to-do drawer,
 /// benchmarks, queue, input and footer rows.
 pub(super) fn chat_column_rows(content: Rect, column: Rect, app: &App) -> [Rect; 7] {
-    if !app.shell_app().is_home() {
+    if app.page_in_chat_column() {
         return shell_column_rows(column);
     }
     // The chat keeps its floor and the input its first row; the rest is
