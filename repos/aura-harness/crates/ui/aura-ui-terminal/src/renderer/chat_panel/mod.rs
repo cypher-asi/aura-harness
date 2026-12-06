@@ -40,7 +40,7 @@ use rows::{render_chat_lines, ChatRows};
 
 pub(crate) use live_tail::format_elapsed;
 pub(super) use prose::{pack_prose, prose_columns};
-pub(super) use text_area::{chat_text_column, terminal_text_area};
+pub(super) use text_area::{chat_text_column, terminal_text_area, TextInset};
 
 /// Render the Chat panel: a CHAT | TERMINAL | GRAPH header bar over the
 /// conversation, the terminal (its commands and output, then its prompt),
@@ -70,7 +70,7 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
     };
 
     let terminal = app.terminal_pane() && !empty;
-    let padded = terminal_text_area(body, terminal);
+    let padded = terminal_text_area(body, text_inset(app, terminal));
     app.set_chat_width(padded.width);
     if app.terminal_inline() {
         terminal::render_terminal(frame, (area, body, padded), app, theme);
@@ -98,6 +98,18 @@ pub(super) fn render_chat_panel(frame: &mut Frame, area: Rect, app: &mut App, th
             };
             render_conversation(frame, app, place, (terminal, &tail), theme);
         }
+    }
+}
+
+/// Whose text the body shows: the `terminal`'s, a channel's chat while
+/// the open channel's coordinator is on screen, else an agent's chat.
+fn text_inset(app: &App, terminal: bool) -> TextInset {
+    if terminal {
+        TextInset::Terminal
+    } else if app.coordinated_channel().is_some() {
+        TextInset::Channel
+    } else {
+        TextInset::Agent
     }
 }
 
