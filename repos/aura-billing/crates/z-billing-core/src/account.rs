@@ -191,7 +191,6 @@ pub enum Plan {
 
     // Legacy variants for backwards compatibility with existing serialized data.
     // These deserialize correctly but map to the equivalent new tier.
-
     /// Legacy: maps to Mortal.
     #[serde(alias = "free")]
     Free,
@@ -320,6 +319,9 @@ mod tests {
         assert_eq!(Plan::Enterprise.normalized(), Plan::Sage);
         // Legacy plans have same credits as their normalized equivalents
         assert_eq!(Plan::Free.monthly_credits(), Plan::Mortal.monthly_credits());
-        assert_eq!(Plan::Standard.monthly_credits(), Plan::Pro.monthly_credits());
+        assert_eq!(
+            Plan::Standard.monthly_credits(),
+            Plan::Pro.monthly_credits()
+        );
     }
 }

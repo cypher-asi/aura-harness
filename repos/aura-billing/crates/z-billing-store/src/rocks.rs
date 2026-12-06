@@ -708,12 +708,7 @@ mod tests {
         store.put_account(&Account::new(user_with)).unwrap();
         store.put_account(&Account::new(user_without)).unwrap();
 
-        let tx = CreditTransaction::referral_bonus(
-            user_with,
-            500,
-            500,
-            "Referral bonus".into(),
-        );
+        let tx = CreditTransaction::referral_bonus(user_with, 500, 500, "Referral bonus".into());
         store.put_transaction(&tx).unwrap();
 
         assert!(store.has_referral_bonus(&user_with).unwrap());

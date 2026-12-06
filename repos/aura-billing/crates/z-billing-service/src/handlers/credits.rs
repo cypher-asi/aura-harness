@@ -67,9 +67,7 @@ pub async fn get_balance(
     }
 
     // Lazy daily grant: if not yet granted today, issue daily credits
-    if let Some(new_balance) =
-        try_daily_grant(state.store.as_ref(), &state.balance_tx, &account)?
-    {
+    if let Some(new_balance) = try_daily_grant(state.store.as_ref(), &state.balance_tx, &account)? {
         account.balance_cents = new_balance;
     }
 
@@ -231,10 +229,7 @@ pub async fn purchase_credits(
     );
 
     // Create Stripe checkout session
-    let success_url = format!(
-        "{}/checkout/success",
-        state.config.frontend_url
-    );
+    let success_url = format!("{}/checkout/success", state.config.frontend_url);
     let cancel_url = format!("{}/checkout/cancelled", state.config.frontend_url);
 
     let session = stripe
@@ -423,9 +418,7 @@ pub async fn admin_add_credits(
         .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
 
     if body.amount_cents <= 0 {
-        return Err(ApiError::BadRequest(
-            "amount_cents must be positive".into(),
-        ));
+        return Err(ApiError::BadRequest("amount_cents must be positive".into()));
     }
 
     // Get account
@@ -586,10 +579,10 @@ fn daily_grant_amount(plan: &z_billing_core::Plan) -> i64 {
         _ => "DAILY_GRANT_MORTAL",
     };
     let default = match normalized {
-        z_billing_core::Plan::Mortal => 50,       // $0.50
-        z_billing_core::Plan::Pro => 100,         // $1.00
-        z_billing_core::Plan::Crusader => 200,    // $2.00
-        z_billing_core::Plan::Sage => 400,        // $4.00
+        z_billing_core::Plan::Mortal => 50,    // $0.50
+        z_billing_core::Plan::Pro => 100,      // $1.00
+        z_billing_core::Plan::Crusader => 200, // $2.00
+        z_billing_core::Plan::Sage => 400,     // $4.00
         _ => 50,
     };
     std::env::var(env_key)
@@ -640,7 +633,9 @@ pub fn try_daily_grant(
     let balance = store.add_credits(&user_id, amount, &tx)?;
 
     // Update last_daily_grant_at
-    let mut updated = store.get_account(&user_id)?.unwrap_or_else(|| account.clone());
+    let mut updated = store
+        .get_account(&user_id)?
+        .unwrap_or_else(|| account.clone());
     updated.last_daily_grant_at = Some(chrono::Utc::now());
     updated.updated_at = chrono::Utc::now();
     store.put_account(&updated)?;
@@ -737,7 +732,9 @@ pub fn try_monthly_allowance(
     let balance = store.add_credits(&user_id, amount, &tx)?;
 
     // Update last_monthly_grant_at
-    let mut updated = store.get_account(&user_id)?.unwrap_or_else(|| account.clone());
+    let mut updated = store
+        .get_account(&user_id)?
+        .unwrap_or_else(|| account.clone());
     updated.last_monthly_grant_at = Some(now);
     updated.updated_at = now;
     store.put_account(&updated)?;
@@ -850,7 +847,9 @@ pub async fn referral_grant(
         .map_err(|_| ApiError::BadRequest("Invalid invitee user ID".into()))?;
 
     if inviter_id == invitee_id {
-        return Err(ApiError::BadRequest("Inviter and invitee cannot be the same user".into()));
+        return Err(ApiError::BadRequest(
+            "Inviter and invitee cannot be the same user".into(),
+        ));
     }
 
     // Get or create invitee account
@@ -883,7 +882,9 @@ pub async fn referral_grant(
         invitee_new_balance,
         format!("Referral bonus — invited by {}", body.inviter_user_id),
     );
-    let invitee_balance = state.store.add_credits(&invitee_id, invitee_amount, &invitee_tx)?;
+    let invitee_balance = state
+        .store
+        .add_credits(&invitee_id, invitee_amount, &invitee_tx)?;
 
     // Broadcast invitee balance update
     #[allow(clippy::cast_precision_loss)]
@@ -915,9 +916,14 @@ pub async fn referral_grant(
         inviter_id,
         inviter_amount,
         inviter_new_balance,
-        format!("Referral bonus — {} signed up with your invite", body.invitee_user_id),
+        format!(
+            "Referral bonus — {} signed up with your invite",
+            body.invitee_user_id
+        ),
     );
-    let inviter_balance = state.store.add_credits(&inviter_id, inviter_amount, &inviter_tx)?;
+    let inviter_balance = state
+        .store
+        .add_credits(&inviter_id, inviter_amount, &inviter_tx)?;
 
     // Broadcast inviter balance update
     #[allow(clippy::cast_precision_loss)]

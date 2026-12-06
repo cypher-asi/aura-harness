@@ -31,21 +31,14 @@ pub async fn ws_balance(
         .await
         .map_err(|_| ApiError::Unauthorized)?;
 
-    let user_id = claims
-        .user_id()
-        .ok_or(ApiError::Unauthorized)?
-        .to_string();
+    let user_id = claims.user_id().ok_or(ApiError::Unauthorized)?.to_string();
 
     let rx = state.balance_tx.subscribe();
 
     Ok(ws.on_upgrade(|socket| handle_ws(socket, rx, user_id)))
 }
 
-async fn handle_ws(
-    mut socket: WebSocket,
-    mut rx: broadcast::Receiver<String>,
-    user_id: String,
-) {
+async fn handle_ws(mut socket: WebSocket, mut rx: broadcast::Receiver<String>, user_id: String) {
     let mut ping_interval = tokio::time::interval(PING_INTERVAL);
 
     loop {

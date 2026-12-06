@@ -353,7 +353,12 @@ mod tests {
     #[test]
     fn referral_bonus_transaction() {
         let user_id = UserId::generate();
-        let tx = CreditTransaction::referral_bonus(user_id, 5000, 10000, "Referral from user xyz".into());
+        let tx = CreditTransaction::referral_bonus(
+            user_id,
+            5000,
+            10000,
+            "Referral from user xyz".into(),
+        );
 
         assert_eq!(tx.amount_cents, 5000);
         assert_eq!(tx.transaction_type, TransactionType::ReferralBonus);

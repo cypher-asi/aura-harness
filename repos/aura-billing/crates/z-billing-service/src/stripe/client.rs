@@ -401,8 +401,13 @@ impl StripeClient {
     ) -> Result<serde_json::Value, StripeError> {
         // Attach payment method to customer
         let params = [("customer", customer_id.to_string())];
-        let attach_resp = self.client
-            .post(format!("{}/payment_methods/{}/attach", Self::BASE_URL, payment_method_id))
+        let attach_resp = self
+            .client
+            .post(format!(
+                "{}/payment_methods/{}/attach",
+                Self::BASE_URL,
+                payment_method_id
+            ))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()
@@ -441,8 +446,14 @@ impl StripeClient {
             ("items[0][price]", price_id.to_string()),
             ("default_payment_method", payment_method_id.to_string()),
             ("payment_behavior", "default_incomplete".to_string()),
-            ("payment_settings[payment_method_types][]", "card".to_string()),
-            ("payment_settings[save_default_payment_method]", "on_subscription".to_string()),
+            (
+                "payment_settings[payment_method_types][]",
+                "card".to_string(),
+            ),
+            (
+                "payment_settings[save_default_payment_method]",
+                "on_subscription".to_string(),
+            ),
             ("metadata[user_id]", user_id.to_string()),
             ("expand[]", "latest_invoice.payment_intent".to_string()),
         ];
@@ -473,7 +484,11 @@ impl StripeClient {
 
         let response = self
             .client
-            .post(format!("{}/subscriptions/{}", Self::BASE_URL, subscription_id))
+            .post(format!(
+                "{}/subscriptions/{}",
+                Self::BASE_URL,
+                subscription_id
+            ))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()

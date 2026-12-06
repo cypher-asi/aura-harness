@@ -81,13 +81,16 @@ pub async fn checkout(
 ) -> Result<Json<CheckoutResponse>, ApiError> {
     let price_id = stripe_price_id_for_plan(&body.plan)?;
 
-    let stripe = state.stripe.as_ref().ok_or_else(|| {
-        ApiError::Internal("Stripe not configured".into())
-    })?;
+    let stripe = state
+        .stripe
+        .as_ref()
+        .ok_or_else(|| ApiError::Internal("Stripe not configured".into()))?;
 
     // Check if user already has a Stripe customer ID
     let account = state.store.get_account(&auth.user_id)?;
-    let customer_id = account.as_ref().and_then(|a| a.stripe_customer_id.as_deref());
+    let customer_id = account
+        .as_ref()
+        .and_then(|a| a.stripe_customer_id.as_deref());
 
     // Prevent duplicate subscriptions — if user has any subscription (active or
     // cancelling but not yet expired), they should use the Customer Portal instead.
@@ -99,10 +102,7 @@ pub async fn checkout(
         }
     }
 
-    let success_url = format!(
-        "{}/checkout/success",
-        state.config.frontend_url
-    );
+    let success_url = format!("{}/checkout/success", state.config.frontend_url);
     let cancel_url = format!("{}/checkout/cancelled", state.config.frontend_url);
 
     let session = stripe
@@ -116,9 +116,9 @@ pub async fn checkout(
         .await
         .map_err(|e| ApiError::Internal(format!("Stripe checkout failed: {e}")))?;
 
-    let url = session.url.ok_or_else(|| {
-        ApiError::Internal("Stripe returned no checkout URL".into())
-    })?;
+    let url = session
+        .url
+        .ok_or_else(|| ApiError::Internal("Stripe returned no checkout URL".into()))?;
 
     tracing::info!(
         user_id = %auth.user_id,
@@ -136,9 +136,10 @@ pub async fn portal(
     State(state): State<Arc<AppState>>,
     auth: AuthUser,
 ) -> Result<Json<CheckoutResponse>, ApiError> {
-    let stripe = state.stripe.as_ref().ok_or_else(|| {
-        ApiError::Internal("Stripe not configured".into())
-    })?;
+    let stripe = state
+        .stripe
+        .as_ref()
+        .ok_or_else(|| ApiError::Internal("Stripe not configured".into()))?;
 
     let account = state
         .store
@@ -177,10 +178,9 @@ pub async fn status(
 
     let plan = account.current_plan();
     let is_subscribed = account.subscription.is_some()
-        && account
-            .subscription
-            .as_ref()
-            .map_or(false, |s| s.status == z_billing_core::SubscriptionStatus::Active);
+        && account.subscription.as_ref().map_or(false, |s| {
+            s.status == z_billing_core::SubscriptionStatus::Active
+        });
 
     let period_end = account
         .subscription
@@ -261,9 +261,10 @@ pub async fn subscribe_zero_pro(
     auth: AuthUser,
     Json(body): Json<ZosSubscribeRequest>,
 ) -> Result<Json<ZosSubscribeResponse>, ApiError> {
-    let stripe = state.stripe.as_ref().ok_or_else(|| {
-        ApiError::Internal("Stripe not configured".into())
-    })?;
+    let stripe = state
+        .stripe
+        .as_ref()
+        .ok_or_else(|| ApiError::Internal("Stripe not configured".into()))?;
 
     // Check for existing subscription
     let account = state.store.get_account(&auth.user_id)?;
@@ -279,7 +280,10 @@ pub async fn subscribe_zero_pro(
     let price_id = stripe_price_id_for_plan("pro")?;
 
     // Get or create Stripe customer
-    let customer_id = if let Some(cid) = account.as_ref().and_then(|a| a.stripe_customer_id.as_deref()) {
+    let customer_id = if let Some(cid) = account
+        .as_ref()
+        .and_then(|a| a.stripe_customer_id.as_deref())
+    {
         cid.to_string()
     } else {
         let customer = stripe
@@ -317,8 +321,16 @@ pub async fn subscribe_zero_pro(
         .await
         .map_err(|e| ApiError::Internal(format!("Failed to create subscription: {e}")))?;
 
-    let subscription_id = sub.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let status = sub.get("status").and_then(|v| v.as_str()).unwrap_or("incomplete").to_string();
+    let subscription_id = sub
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let status = sub
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("incomplete")
+        .to_string();
 
     // Extract client_secret from expanded latest_invoice.payment_intent
     let client_secret = sub
@@ -348,23 +360,22 @@ pub async fn status_zero_pro(
 ) -> Result<Json<ZosStatusResponse>, ApiError> {
     let account = state.store.get_account(&auth.user_id)?;
 
-    let subscription = account
-        .and_then(|acc| {
-            acc.subscription.map(|sub| {
-                let status = match sub.status {
-                    z_billing_core::SubscriptionStatus::Active => "active",
-                    z_billing_core::SubscriptionStatus::Cancelled => "cancelled",
-                    z_billing_core::SubscriptionStatus::PastDue => "past_due",
-                };
+    let subscription = account.and_then(|acc| {
+        acc.subscription.map(|sub| {
+            let status = match sub.status {
+                z_billing_core::SubscriptionStatus::Active => "active",
+                z_billing_core::SubscriptionStatus::Cancelled => "cancelled",
+                z_billing_core::SubscriptionStatus::PastDue => "past_due",
+            };
 
-                ZosSubscriptionInfo {
-                    status: status.to_string(),
-                    sub_type: "ZERO".to_string(),
-                    stripe_subscription_id: sub.stripe_subscription_id.unwrap_or_default(),
-                    current_period_end: Some(sub.current_period_end.to_rfc3339()),
-                }
-            })
-        });
+            ZosSubscriptionInfo {
+                status: status.to_string(),
+                sub_type: "ZERO".to_string(),
+                stripe_subscription_id: sub.stripe_subscription_id.unwrap_or_default(),
+                current_period_end: Some(sub.current_period_end.to_rfc3339()),
+            }
+        })
+    });
 
     Ok(Json(ZosStatusResponse { subscription }))
 }
@@ -389,9 +400,10 @@ pub async fn cancel_zero_pro(
         .as_deref()
         .ok_or_else(|| ApiError::BadRequest("No Stripe subscription ID".into()))?;
 
-    let stripe = state.stripe.as_ref().ok_or_else(|| {
-        ApiError::Internal("Stripe not configured".into())
-    })?;
+    let stripe = state
+        .stripe
+        .as_ref()
+        .ok_or_else(|| ApiError::Internal("Stripe not configured".into()))?;
 
     stripe
         .cancel_subscription_at_period_end(sub_id)
