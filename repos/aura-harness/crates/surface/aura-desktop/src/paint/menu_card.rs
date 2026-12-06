@@ -4,7 +4,8 @@
 //! a cell with their words in the middle, and the highlighted item lit
 //! full bleed, from border to border. The sizes are the menu
 //! component's (`components::menu::look`); this only lays them out in
-//! pixels.
+//! pixels, and paints the card and the lit band as zui display list
+//! boxes (`zui_paint::rgba_quads`), the words through the cell brush.
 //!
 //! The terminal UI still lays the menu out in cells and hit-tests it
 //! there. A menu painted taller than its cells would put its items under
@@ -16,8 +17,9 @@
 use super::brush::{Brush, Look, Row};
 use super::overlay::OverlayLayer;
 use crate::geom::{rgba, Point, Size};
-use crate::scene::{Layers, Quad};
+use crate::scene::Layers;
 use crate::shapes::light_stroke;
+use crate::zui_paint::rgba_quads;
 use aura_ui_terminal::components::menu::look::{
     BORDER_WIDTH, CORNER_RADIUS, HOSTED_PAD, HOSTED_ROW_PITCH,
 };
@@ -204,13 +206,8 @@ pub(super) fn paint_menu(
         let side = look_at(layer, brush, area.x, y).map_or(inside.bg, |side| side.bg);
         if side != inside.bg {
             let (left, right) = (frame.left + border, frame.right - border);
-            out.under.extend(Quad::solid(
-                left,
-                band,
-                right,
-                band + frame.pitch,
-                rgba(side),
-            ));
+            let corners = [left, band, right, band + frame.pitch];
+            out.under.extend(rgba_quads(corners, rgba(side), 0.0));
         }
         paint_item(brush, layer, frame, (y, band), out);
     }
@@ -223,7 +220,8 @@ fn look_at(layer: &OverlayLayer, brush: &Brush<'_>, x: u16, y: u16) -> Option<Lo
 }
 
 /// The card of `frame`, its border and fill in `colors`, `bar` pixels
-/// down the window. Returns the border's width.
+/// down the window: the outer box in the border's colour and the fill's
+/// box inside it, as zui display list boxes. Returns the border's width.
 fn paint_card(
     frame: &MenuFrame,
     (edge, inside): ([u8; 4], [u8; 4]),
@@ -235,12 +233,12 @@ fn paint_card(
     let radius = CORNER_RADIUS * line;
     let (left, right) = (frame.left, frame.right);
     let (top, bottom) = (frame.top + bar, frame.bottom() + bar);
-    let outer = Quad::solid(left, top, right, bottom, edge);
-    out.under.extend(outer.map(|q| q.rounded(round(radius))));
-    let (x0, y0, x1, y1) = (left + border, top + border, right - border, bottom - border);
-    let inner = Quad::solid(x0, y0, x1, y1, inside);
+    let corner = |pixels: f32| f32::from(round(pixels));
+    let outer = [left, top, right, bottom];
+    out.under.extend(rgba_quads(outer, edge, corner(radius)));
+    let inner = [left + border, top + border, right - border, bottom - border];
     out.under
-        .extend(inner.map(|q| q.rounded(round(radius - border))));
+        .extend(rgba_quads(inner, inside, corner(radius - border)));
     border
 }
 

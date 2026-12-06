@@ -150,6 +150,7 @@ mod branches;
 mod checkout;
 mod commit;
 mod credit;
+mod first_ship;
 mod fragments;
 mod moved_folders;
 mod preship;

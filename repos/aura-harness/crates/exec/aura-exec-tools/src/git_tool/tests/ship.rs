@@ -124,6 +124,9 @@ async fn shipping_from_a_protected_branch_is_refused_before_committing() {
         return;
     }
     let (_parent, repo, _origin) = repo_with_bare_origin().await;
+    // Origin has `main`: an empty one moves the work off it instead
+    // (`tests::first_ship`).
+    git(&repo, &["push", "-q", "origin", "HEAD:refs/heads/main"]).await;
     git(&repo, &["checkout", "-q", "-b", "main"]).await;
     std::fs::write(repo.join("c.txt"), b"c").unwrap();
     let err = git_ship_impl(&repo, request("on main")).await.unwrap_err();
@@ -175,6 +178,7 @@ async fn the_queue_target_a_repo_configures_is_protected_too() {
         matches!(&err, GitToolError::ProtectedBranch { branch } if branch == "trunk"),
         "{err:?}"
     );
+    git(&repo, &["push", "-q", "origin", "HEAD:refs/heads/trunk"]).await;
     git(&repo, &["checkout", "-q", "-b", "trunk"]).await;
     let err = git_ship_impl(&repo, request("on trunk")).await.unwrap_err();
     assert!(
