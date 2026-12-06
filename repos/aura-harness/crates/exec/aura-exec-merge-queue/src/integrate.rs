@@ -13,7 +13,10 @@
 //!
 //! - The target branch only ever fast-forwards: the remote push never
 //!   forces, and a local target moves with a compare-and-swap
-//!   `update-ref` or a `merge --ff-only` of a clean checkout.
+//!   `update-ref` or a `merge --ff-only` of a clean checkout. The one
+//!   push that doesn't move it creates it: on a remote with no branch but
+//!   agents', the first entry's checked head becomes the target
+//!   ([`first`]).
 //! - Nothing lands unless every check passed on exactly the commit that
 //!   lands. The checks are those of the target's own config file
 //!   ([`QueueConfig::with_checks`]), read per entry.
@@ -29,8 +32,10 @@
 //! ([`crate::resolve`]). Any other conflict, a failed check, a branch
 //! gone from the remote or a force-pushed commit fails the entry with its
 //! reason. The runner's or the network's trouble (a git error it
-//! recognizes, a target the remote lacks, a check that can't start or
-//! link on the plain target either) holds the queue instead ([`trouble`]).
+//! recognizes, a target the remote lacks while it has other branches, a
+//! check that can't start or link on the plain target either) holds the
+//! queue instead ([`trouble`]). A target the remote lacks while it has no
+//! branch but agents' is created from the entry ([`first`]).
 //! A target that moved while the entry
 //! was checked is retried from the fetch, up to [`LAND_ATTEMPTS`] times.
 
@@ -40,7 +45,6 @@ use crate::credentials::GitCredentials;
 use crate::entry::MergeEntry;
 use crate::error::QueueError;
 use crate::forge::Forge;
-use crate::git;
 use crate::lease::{Ownership, RemoteLease};
 use crate::report::{Failure, FailureKind, Hold};
 use crate::stale_locks::LockScope;
@@ -57,6 +61,8 @@ mod agent_head;
 mod batch;
 mod checking;
 mod diagnose;
+mod fetch;
+mod first;
 mod land;
 mod merging;
 mod pipeline;
@@ -329,7 +335,9 @@ impl GitIntegrator {
     }
 
     async fn attempt(&self, entry: &MergeEntry) -> Step<RunOutcome> {
-        let target = self.fetch(entry).await?;
+        let Some(target) = self.fetch(entry).await? else {
+            return self.attempt_first(entry).await;
+        };
         self.prepare_worktree(&target).await?;
         if let Some(forge) = self.forge_for(entry, &target).await? {
             return self.attempt_pr(forge.as_ref(), entry, &target).await;
@@ -369,47 +377,6 @@ impl GitIntegrator {
                 "the repo lands through pull requests, but the queue has no GitHub repo for it",
             )),
         }
-    }
-
-    /// Fetch the target and the entry's branch; returns the target's tip.
-    async fn fetch(&self, entry: &MergeEntry) -> Step<String> {
-        let top = &self.repo.top;
-        let timeout = self.config.git_timeout;
-        let target = &self.config.target;
-        let target_ref = if let Some(remote) = entry.remote.as_deref() {
-            let target_spec = format!("+refs/heads/{target}:{TARGET_REF}");
-            let entry_spec = format!("+refs/heads/{}:{ENTRY_REF}", entry.branch);
-            let args = [&git::FETCH_ARGS[..], &[remote, &target_spec, &entry_spec]].concat();
-            if let Err(error) = self.remote_ok(&args).await {
-                return Err(self.fetch_failed(entry, remote, error).await);
-            }
-            TARGET_REF.to_string()
-        } else {
-            format!("refs/heads/{target}")
-        };
-        let tip = git::run(
-            top,
-            &["rev-parse", "--verify", "--quiet", &target_ref],
-            timeout,
-        )
-        .await?;
-        if !tip.ok {
-            return Err(self.no_local_target());
-        }
-        let commit = format!("{}^{{commit}}", entry.head);
-        let head = git::run(top, &["rev-parse", "--verify", "--quiet", &commit], timeout).await?;
-        if !head.ok {
-            return Err(Stop::fail(
-                FailureKind::Other,
-                format!(
-                    "commit {} of {} is gone (was the branch force-pushed?)",
-                    entry.short_head(),
-                    entry.branch
-                ),
-            ));
-        }
-        self.facts().base = Some(tip.stdout.clone());
-        Ok(tip.stdout)
     }
 }
 

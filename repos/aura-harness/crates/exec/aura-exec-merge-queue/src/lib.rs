@@ -38,6 +38,8 @@
 //! - [`overlap`]: the files the work in flight changes, and where it overlaps.
 //! - [`processor`]: the queue at work.
 //! - `stale_locks`: clearing the git locks a crashed run left behind.
+//! - [`start_commit`]: the one root members of a repo with no commit yet
+//!   branch from, the same on every machine.
 //! - [`lease`]: which of several queues of a repo may land.
 //! - [`runner`]: a repo's queue on a machine of its own, the cloud runner.
 //! - [`batch`]: several entries tested as one merge, when a repo's config
@@ -90,6 +92,7 @@ pub mod runner;
 pub mod runs;
 pub mod scan;
 mod stale_locks;
+pub mod start_commit;
 mod state;
 mod store;
 mod target;

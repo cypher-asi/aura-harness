@@ -45,6 +45,21 @@ fn decide_follows_origin_only_by_a_safe_fast_forward() {
 }
 
 #[test]
+fn a_target_origin_lacks_waits_for_the_queue_to_make_it() {
+    let none = Observation {
+        remote: None,
+        ..behind(None)
+    };
+    assert_eq!(
+        decide(&none),
+        Decision::Unavailable(
+            "origin has no main yet; the merge queue creates it with the first entry it lands"
+                .to_string()
+        )
+    );
+}
+
+#[test]
 fn decide_blocks_what_would_clash_or_lose_work() {
     let clash = Observation {
         dirty: vec!["src/lib.rs".to_string()],

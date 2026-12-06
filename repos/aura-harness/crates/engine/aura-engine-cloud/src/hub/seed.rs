@@ -331,29 +331,63 @@ fn report_pull(stdout: &str, boot: &BootReporter) {
 }
 
 /// The project in `dir` packed for a machine whose snapshot is at `base`:
-/// its commits up to `from` (a ref; HEAD when `None` or `dir` lacks it).
+/// its commits up to `from` (a ref; HEAD when `None` or `dir` lacks it,
+/// the start commit when `dir` has no commit yet either).
 fn pack_project(dir: &Path, base: &str, from: Option<&str>) -> CloudResult<PackedProject> {
+    let local = delta::resolve_commit(dir, "HEAD");
     let target = from.and_then(|name| {
         delta::has_commit(dir, name)
             .then(|| delta::resolve_commit(dir, name))
             .flatten()
             .map(|commit| (name, commit))
     });
-    let (rev, head) = match target {
-        Some((name, commit)) => (name, commit),
-        None => ("HEAD", delta::head_commit(dir)?),
+    let (head, bundle) = match (target, local.as_deref()) {
+        (Some((name, commit)), _) => {
+            let bundle = bundle_since(dir, name, &commit, base)?;
+            (commit, bundle)
+        }
+        (None, Some(local)) => (local.to_string(), bundle_since(dir, "HEAD", local, base)?),
+        (None, None) => start_head(dir, base)?,
     };
-    let bundle = if head == base {
-        None
-    } else {
-        delta::bundle_since_rev(dir, rev, base)?
+    // What stays on the hub uncommitted, against its own HEAD. With no
+    // commit yet there is no HEAD to compare with, and machines never get
+    // uncommitted work anyway.
+    let changed = match local {
+        Some(local) => {
+            let changes = delta::collect(dir, &local)?;
+            changes.files.len() + changes.deleted.len()
+        }
+        None => 0,
     };
-    // What stays on the hub uncommitted, against its own HEAD.
-    let changes = delta::collect(dir, &delta::head_commit(dir)?)?;
-    let changed = changes.files.len() + changes.deleted.len();
     Ok(PackedProject {
         head,
         bundle,
         changed,
     })
 }
+
+/// The commits `rev` (at `head`) has that `base` lacks; none when `head`
+/// is `base`.
+fn bundle_since(dir: &Path, rev: &str, head: &str, base: &str) -> CloudResult<Option<Vec<u8>>> {
+    if head == base {
+        return Ok(None);
+    }
+    delta::bundle_since_rev(dir, rev, base)
+}
+
+/// For a `dir` with no commit and no target: the start commit, which
+/// every member of such a project starts from. Bundled (from a scratch
+/// repo, as no ref here holds it) only when the snapshot holds another
+/// commit.
+fn start_head(dir: &Path, base: &str) -> CloudResult<(String, Option<Vec<u8>>)> {
+    let head = delta::start_commit(dir)?;
+    let bundle = if head == base {
+        None
+    } else {
+        Some(delta::bundle_start(dir, &head)?.bytes)
+    };
+    Ok((head, bundle))
+}
+
+#[cfg(test)]
+mod tests;
