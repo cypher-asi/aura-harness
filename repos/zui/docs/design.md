@@ -555,10 +555,7 @@ channel, project, permanent agent, workflow and vault secret) and the
 channel form's edit open through it (`app/form_modal`), its body painted
 by the cell painter inside the ratatui frame, which batch 8 still swaps.
 
-Batch 8 landed (q1272). Batch 11 closes the migration; it landed merged
-with main through `aura/zui-land-batches-8-and-11-rus587`, as its own
-entry (q1283) no longer merged once main's Send Now (q1261), member
-card title and SWARM slots used the cell marks it makes private:
+Batch 8 landed (q1272). Batch 11 closes the migration (q1305):
 
 - **One scrollbar.** `components::scrollbar` (the chrome's thumb
   arithmetic and a heavy thumb over an optional light track, as display
