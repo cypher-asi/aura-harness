@@ -1,7 +1,28 @@
 //! Where the chat's and the terminal's text sits in the panel's body.
 
-use crate::renderer::chrome::pad_sides;
+use crate::renderer::chrome::{body_block, pad_sides};
+use crate::Theme;
 use ratatui::layout::Rect;
+
+/// The columns of `rows` the chat's text takes in the chat `panel`: its
+/// side padding, width cap and centering. A view over the chat with no
+/// avatars (a plan, a programmed agent's panel) sits there, so its text
+/// is inset as far as an agent's chat and does not move sideways when it
+/// opens over the chat.
+pub(in crate::renderer) fn chat_text_column(
+    panel: Rect,
+    rows: Rect,
+    hosted: bool,
+    theme: &Theme,
+) -> Rect {
+    let inner = body_block(hosted, theme).inner(panel);
+    let column = terminal_text_area(inner, false);
+    Rect {
+        x: column.x,
+        width: column.width,
+        ..rows
+    }
+}
 
 /// The text area of the chat and the terminal in `area`, the body's rows.
 /// The terminal keeps to the panel's side

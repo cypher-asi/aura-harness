@@ -4,7 +4,7 @@
 //! - One flag, [`PanelLayout::side_open`], says whether the column is
 //!   open, for every section of the left panel and every app of the
 //!   shell. The button sits over all of them, so they share it.
-//! - Only the hamburger slides the column. It takes [`TAB_SWIPE`], 150 ms,
+//! - Only the hamburger slides the column. It takes [`ACCENT_SWIPE`], 150 ms,
 //!   eased out like the tab swipe and the fold chevrons, on the frame clock
 //!   the tab swipes run on, so a front end and a test drive it the same way.
 //! - The column keeps to the right edge and narrows or widens with the
@@ -18,7 +18,7 @@
 //! [`PanelLayout::side_open`]: super::panel_layout::PanelLayout
 
 use super::App;
-use crate::animation::{swipe_progress, TAB_SWIPE};
+use crate::animation::{ACCENT_MOTION, ACCENT_SWIPE};
 use std::time::Instant;
 
 /// The column on its way open or closed.
@@ -40,14 +40,17 @@ impl SideSlide {
             return self.from;
         };
         let target = if self.open { 1.0 } else { 0.0 };
-        let share = swipe_progress(now.saturating_duration_since(started));
+        let elapsed = now.saturating_duration_since(started).as_secs_f32();
+        let share = ACCENT_MOTION
+            .easing
+            .apply((elapsed / ACCENT_SWIPE.as_secs_f32()).min(1.0));
         self.from + (target - self.from) * share
     }
 
     /// Whether it has come to rest by `now`.
     fn done(&self, now: Instant) -> bool {
         self.started
-            .is_some_and(|started| now.saturating_duration_since(started) >= TAB_SWIPE)
+            .is_some_and(|started| now.saturating_duration_since(started) >= ACCENT_SWIPE)
     }
 }
 
@@ -252,8 +255,8 @@ mod tests {
         assert!(at(50) < 0.5, "eased out: most of the way early, {}", at(50));
         assert!(at(100) < at(50) && at(100) > 0.0);
         assert!(at(150).abs() < f32::EPSILON, "the end");
-        assert!(closing.done(t0 + TAB_SWIPE));
-        assert!(!closing.done(t0 + TAB_SWIPE - Duration::from_millis(1)));
+        assert!(closing.done(t0 + ACCENT_SWIPE));
+        assert!(!closing.done(t0 + ACCENT_SWIPE - Duration::from_millis(1)));
     }
 
     #[test]
@@ -261,6 +264,6 @@ mod tests {
         let t0 = Instant::now();
         let opening = slide(0.4, true, Some(t0));
         assert!((opening.openness(t0) - 0.4).abs() < f32::EPSILON);
-        assert!((opening.openness(t0 + TAB_SWIPE) - 1.0).abs() < f32::EPSILON);
+        assert!((opening.openness(t0 + ACCENT_SWIPE) - 1.0).abs() < f32::EPSILON);
     }
 }

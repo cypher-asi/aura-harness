@@ -10,6 +10,7 @@ mod canvas;
 mod chat;
 mod chat_select;
 mod cursor;
+mod divider;
 mod edge;
 mod fold;
 mod input_select;
@@ -21,7 +22,9 @@ mod tests;
 mod turn;
 
 use super::{glide, Effect, Shell};
-use crate::chrome::{self, Divider};
+use crate::chrome;
+#[cfg(test)]
+use crate::chrome::Divider;
 use crate::geom::Point;
 use crate::tab_bar::{self, Hit};
 use crossterm::event::{MouseButton as Button, MouseEvent, MouseEventKind};
@@ -70,7 +73,7 @@ pub struct Pointer {
     /// Where it is while over the tab bar
     pub(super) on_bar: Option<Point>,
     /// The divider being dragged
-    dragging: Option<Divider>,
+    dragging: Option<divider::DividerDrag>,
     /// The tab being dragged along the tab bar, by id: moves its menus
     /// ask for may close tabs mid-drag and shift the rest
     pub(super) tab_drag: Option<u64>,
@@ -127,8 +130,8 @@ impl Shell {
             self.dirty |= hovers.0.is_some();
             return;
         }
-        if let Some(divider) = self.pointer.dragging {
-            self.drag_divider(divider, in_grid);
+        if self.pointer.dragging.is_some() {
+            self.drag_divider(in_grid);
             return;
         }
         if self.pointer.canvas.is_some() {
@@ -165,10 +168,16 @@ impl Shell {
         self.dirty |= self.tabs.front_mut().tui.hover_canvas_at(None);
     }
 
-    /// The pointer moved to `in_grid` while dragging `divider`.
-    fn drag_divider(&mut self, divider: Divider, in_grid: Point) {
+    /// The pointer moved to `in_grid` while dragging a divider: its edge
+    /// goes as far as the drag moved it.
+    fn drag_divider(&mut self, in_grid: Point) {
+        let Some(drag) = &mut self.pointer.dragging else {
+            return;
+        };
+        let edge = drag.moved(in_grid);
+        let divider = drag.band;
         let tui = &mut self.tabs.front_mut().tui;
-        let splits = self.chrome.drag(divider, in_grid, tui.pane_splits());
+        let splits = self.chrome.drag(divider, edge, tui.pane_splits());
         tui.set_pane_splits(splits);
         self.dirty = true;
     }

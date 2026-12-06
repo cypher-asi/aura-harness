@@ -1,17 +1,25 @@
 //! The cell painter: a zui display list drawn into a ratatui buffer, one
-//! unit a cell. Boxes fill their cells' background, text and icons write
-//! their cells; clips cut what follows; a layer moves what it holds by
-//! its offset, rounded to cells, and hides it once faded below half, as a
-//! terminal can't fade. Borders, radii and shadows are a pixel front
-//! end's: a box border in the terminal is drawn by the widget around it.
+//! unit a cell. A filled box covers what was in its cells, as a box
+//! covers what is under it on a screen, and its border
+//! as box-drawing lines merged into the cells ([`super::border`]); text
+//! colours its row of the box and writes its cells; a line of runs
+//! writes each run in the look its data gives it, leaving what a run
+//! does not set as the cell has it; icons write their glyph. Clips cut
+//! what follows; a layer moves what it holds by its offset, rounded to
+//! cells, and hides it once faded below half, as a terminal can't fade.
+//! Radii and shadows are a pixel front end's.
 
+use super::border;
 use super::TermColors;
 use aura_ui::icon::Icon;
 use aura_ui::zui_look::icon_named;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect as Area;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
+use unicode_width::UnicodeWidthStr;
+use zui::component::{Marks, Run};
 use zui::paint::{DisplayList, Item};
+use zui::style::{Border, TextAlign};
 use zui::{Point, Rect};
 
 /// Where painting is: what shows, the clip and the offset.
@@ -60,32 +68,26 @@ pub fn paint_in(list: &DisplayList, buf: &mut Buffer, area: Area, colors: &TermC
     }
 }
 
-/// Draw one box, text or icon.
+/// Draw one box, text, line of runs or icon.
 fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
-    let area = cx.area;
     match item {
         Item::Rect {
-            rect,
-            fill: Some(fill),
-            ..
-        } => {
-            let Some(cut) = to_area(*rect, cx.offset, area).intersect(cx.clip) else {
-                return;
-            };
-            buf.set_style(area_of(cut), Style::default().bg(colors.term(*fill)));
-        }
+            rect, fill, border, ..
+        } => draw_box(buf, cx, (*rect, *fill, *border), colors),
         Item::Text {
             rect,
             text,
             color,
             align,
             ..
-        } => write(
-            buf,
-            cx,
-            (aligned(*rect, text, *align), text),
-            Style::default().fg(colors.term(*color)),
-        ),
+        } => {
+            let style = Style::default().fg(colors.term(*color));
+            color_row(buf, cx, *rect, style);
+            write(buf, cx, (aligned(*rect, text, *align), text), style);
+        }
+        Item::Runs {
+            rect, runs, align, ..
+        } => write_runs(buf, cx, (*rect, runs, *align), colors),
         Item::Icon { rect, name, color } => {
             let glyph = icon_named(name).map_or("?", |icon: Icon| icon.fallback());
             write(
@@ -99,15 +101,48 @@ fn draw(item: &Item, cx: Context, buf: &mut Buffer, colors: &TermColors) {
     }
 }
 
+/// A box's fill, covering its cells, then its border.
+fn draw_box(
+    buf: &mut Buffer,
+    cx: Context,
+    (rect, fill, line): (Rect, Option<zui::Color>, Option<Border>),
+    colors: &TermColors,
+) {
+    let at = to_area(rect, cx.offset, cx.area);
+    if let Some(fill) = fill {
+        if let Some(cut) = at.intersect(cx.clip) {
+            let bg = colors.term(fill);
+            let cut = area_of(cut).intersection(buf.area);
+            for y in cut.top()..cut.bottom() {
+                for x in cut.left()..cut.right() {
+                    if let Some(cell) = buf.cell_mut((x, y)) {
+                        cell.reset();
+                        cell.bg = bg;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(line) = line {
+        let heavy = line.width >= 2.0;
+        border::draw(
+            buf,
+            (area_of(at), area_of(cx.clip)),
+            (line.sides, heavy),
+            colors.term(line.color),
+        );
+    }
+}
+
 /// Where `text` starts in `rect` when it sits there by `align`: whole
 /// cells in from the left, never left of it.
 #[allow(clippy::cast_precision_loss)]
-fn aligned(rect: Rect, text: &str, align: zui::style::TextAlign) -> Rect {
-    let spare = (rect.w - unicode_width::UnicodeWidthStr::width(text) as f32).max(0.0);
+fn aligned(rect: Rect, text: &str, align: TextAlign) -> Rect {
+    let spare = (rect.w - text.width() as f32).max(0.0);
     let shift = match align {
-        zui::style::TextAlign::Start => 0.0,
-        zui::style::TextAlign::Center => (spare / 2.0).floor(),
-        zui::style::TextAlign::End => spare,
+        TextAlign::Start => 0.0,
+        TextAlign::Center => (spare / 2.0).floor(),
+        TextAlign::End => spare,
     };
     Rect {
         x: rect.x + shift,
@@ -116,14 +151,35 @@ fn aligned(rect: Rect, text: &str, align: zui::style::TextAlign) -> Rect {
     }
 }
 
+/// The row `rect`'s text goes on, on the buffer.
+fn text_row(rect: Rect, cx: Context) -> Option<(Rect, f32)> {
+    let at = to_area(rect, cx.offset, cx.area);
+    let row = (at.y + (at.h - 1.0).max(0.0) / 2.0).floor();
+    (row >= cx.clip.y && row < cx.clip.bottom()).then_some((at, row))
+}
+
+/// Give the cells of `rect`'s text row `style`: a label owns its cells,
+/// the blank ones around its words too.
+fn color_row(buf: &mut Buffer, cx: Context, rect: Rect, style: Style) {
+    let Some((at, row)) = text_row(rect, cx) else {
+        return;
+    };
+    let start = at.x.max(cx.clip.x);
+    let end = at.right().min(cx.clip.right());
+    if end > start {
+        buf.set_style(
+            Area::new(cells(start), cells(row), cells(end - start), 1),
+            style,
+        );
+    }
+}
+
 /// Write `text` from the left of `rect`, on its middle row, inside the
 /// clip.
 fn write(buf: &mut Buffer, cx: Context, (rect, text): (Rect, &str), style: Style) {
-    let at = to_area(rect, cx.offset, cx.area);
-    let row = (at.y + (at.h - 1.0).max(0.0) / 2.0).floor();
-    if row < cx.clip.y || row >= cx.clip.bottom() {
+    let Some((at, row)) = text_row(rect, cx) else {
         return;
-    }
+    };
     let start = at.x.max(cx.clip.x);
     let skip = cells(start - at.x);
     let room = cells(cx.clip.right().min(at.right()) - start);
@@ -132,6 +188,73 @@ fn write(buf: &mut Buffer, cx: Context, (rect, text): (Rect, &str), style: Style
     }
     let shown: String = text.chars().skip(usize::from(skip)).collect();
     buf.set_stringn(cells(start), cells(row), shown, usize::from(room), style);
+}
+
+/// Write a line of runs, each after the last, placed across `rect` by
+/// `align` as a terminal paragraph places a line: centred on the middle
+/// of the row, rounded down on both sides.
+fn write_runs(
+    buf: &mut Buffer,
+    cx: Context,
+    (rect, runs, align): (Rect, &[Run], TextAlign),
+    colors: &TermColors,
+) {
+    let width: usize = runs.iter().map(|run| run.text.width()).sum();
+    let width = f32::from(u16::try_from(width).unwrap_or(u16::MAX));
+    let room = rect.w.max(0.0);
+    let shift = match align {
+        TextAlign::Start => 0.0,
+        TextAlign::Center => ((room / 2.0).floor() - (width / 2.0).floor()).max(0.0),
+        TextAlign::End => (room - width).max(0.0),
+    };
+    let mut x = rect.x + shift;
+    for run in runs {
+        let end = rect.right();
+        if x >= end {
+            break;
+        }
+        let at = Rect {
+            x,
+            w: end - x,
+            ..rect
+        };
+        write(buf, cx, (at, &run.text), style_of(run, colors));
+        x += f32::from(u16::try_from(run.text.width()).unwrap_or(u16::MAX));
+    }
+}
+
+/// The style a run writes its cells with: only what it sets.
+fn style_of(run: &Run, colors: &TermColors) -> Style {
+    let mut style = Style::default().add_modifier(modifier(run.marks));
+    if let Some(color) = run.color {
+        style = style.fg(colors.term(color));
+    }
+    if let Some(backdrop) = run.backdrop {
+        style = style.bg(colors.term(backdrop));
+    }
+    if let Some(line) = run.decoration {
+        style = style.underline_color(colors.term(line));
+    }
+    style
+}
+
+/// The terminal's modifiers for `marks`.
+#[must_use]
+pub fn modifier(marks: Marks) -> Modifier {
+    let mut out = Modifier::empty();
+    for (on, bit) in [
+        (marks.bold, Modifier::BOLD),
+        (marks.italic, Modifier::ITALIC),
+        (marks.underline, Modifier::UNDERLINED),
+        (marks.dim, Modifier::DIM),
+        (marks.reversed, Modifier::REVERSED),
+        (marks.crossed_out, Modifier::CROSSED_OUT),
+    ] {
+        if on {
+            out |= bit;
+        }
+    }
+    out
 }
 
 /// `rect` moved by `offset` and the area's origin, in cells.

@@ -2,7 +2,7 @@
 //! [`Value`]. A rule sets any subset; the cascade lays them over each
 //! other ([`Declarations::merge`]).
 
-use super::computed::TextAlign;
+use super::computed::{Sides, TextAlign};
 use super::token::{Shadow, TextStyle, Token, TokenKind};
 use super::value::Value;
 use crate::geom::Color;
@@ -29,6 +29,8 @@ pub struct Declarations {
     pub fill: Option<Value<Color>>,
     pub text: Option<Value<Color>>,
     pub border: Option<BorderValue>,
+    /// The sides the border runs along; all four when no rule says
+    pub border_sides: Option<Sides>,
     pub radius: Option<Value<f32>>,
     /// Top, right, bottom, left
     pub padding: [Option<Value<f32>>; 4],
@@ -71,6 +73,14 @@ impl Declarations {
             width: width.into(),
             color: color.into(),
         });
+        self
+    }
+
+    /// The sides the border runs along, as CSS's per-side borders: a
+    /// rule is a box with one side, a frame open at the bottom three.
+    #[must_use]
+    pub const fn border_sides(mut self, sides: Sides) -> Self {
+        self.border_sides = Some(sides);
         self
     }
 
@@ -180,6 +190,7 @@ impl Declarations {
         take(&mut self.fill, over.fill);
         take(&mut self.text, over.text);
         take(&mut self.border, over.border);
+        take(&mut self.border_sides, over.border_sides);
         take(&mut self.radius, over.radius);
         for (into, from) in self.padding.iter_mut().zip(over.padding) {
             take(into, from);

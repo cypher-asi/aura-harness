@@ -6,4 +6,5 @@ mod independence;
 mod layout;
 mod motion;
 mod placed;
+mod rich;
 mod style;

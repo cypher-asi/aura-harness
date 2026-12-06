@@ -133,7 +133,9 @@ fn test_a_finished_run_shows_its_last_lines_and_counts_the_rest() {
     let mut app = panel_app();
     let many: String = (1..=100).map(|n| format!("line {n}\n")).collect();
     output(&mut app, "q2", &many);
-    let rows = render_rows_sized(&mut app, 140, 200);
+    // Wide enough that the chat's text column holds the whole `OUTPUT`
+    // line.
+    let rows = render_rows_sized(&mut app, 200, 200);
     let shown = crate::renderer::merge_runner::FINISHED_LINES;
     let left_out = 100 - shown;
     find(
