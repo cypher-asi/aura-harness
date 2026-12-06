@@ -124,3 +124,21 @@ fn clips_cut_and_layers_move_and_fade() {
     assert_eq!((quads[0].x, quads[0].y), (8, 3));
     assert_eq!(quads[0].color[3], alpha / 2 + alpha % 2);
 }
+
+#[test]
+fn a_listed_box_paints_as_the_fill_it_stands_for() {
+    let ink = crate::geom::Color::from_rgb8(0x12, 0x34, 0x56);
+    let mut want = Vec::new();
+    fill_round(&mut want, 3.0, 1.0, 20.0, 9.0, ink, 4);
+    let [r, g, b, a] = rgba(ink);
+    let item = zui::paint::Item::Rect {
+        rect: Rect::new(3.0, 1.0, 20.0, 9.0),
+        fill: Some(Color::rgba(r, g, b, a)),
+        border: None,
+        radius: 4.0,
+        shadow: None,
+    };
+    let mut got = Vec::new();
+    boxes(&[item, zui::paint::Item::PopClip], &mut got);
+    assert_eq!(got, want);
+}

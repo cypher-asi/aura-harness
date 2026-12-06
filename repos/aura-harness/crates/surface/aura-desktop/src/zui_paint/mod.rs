@@ -12,10 +12,11 @@
 //! rules (the title bar, the lightbox, the overview), each from its
 //! `style` module.
 
+pub mod cells;
 pub mod glyphs;
 mod painter;
 
-pub use painter::{paint, Canvas, Images, NoImages};
+pub use painter::{boxes, paint, Canvas, Images, NoImages};
 
 use crate::geom::{rgba, Color as WinColor, Rectangle};
 use crate::grid::{Metrics, Palette};
