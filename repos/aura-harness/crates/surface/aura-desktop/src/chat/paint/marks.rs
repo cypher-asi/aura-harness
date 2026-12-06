@@ -8,7 +8,8 @@ use crate::chat::hits::SpotKind;
 use crate::chat::hover::underline_link;
 use crate::chat::plan_card::light_card;
 use crate::chat::select::{ink_selected, ink_toward, light};
-use crate::scene::{Layers, Quad};
+use crate::scene::Layers;
+use crate::zui_paint;
 use aura_ui_terminal::view::chat::{AttachmentItem, HostedChat};
 
 /// Pixels the flash on a block a jump landed on reaches past its text.
@@ -48,7 +49,7 @@ impl ChatPainter {
         let (x0, x1) = (left - FLASH_MARGIN, left + width + FLASH_MARGIN);
         let (y0, y1) = (top - FLASH_MARGIN, top + kept.painted.height + FLASH_MARGIN);
         let banded = drawn.under.len();
-        let band = Quad::solid(x0, y0, x1, y1, [r, g, b, alpha]);
+        let band = zui_paint::rgba_quad([x0, y0, x1, y1], [r, g, b, alpha], 0);
         drawn.under.extend(band.map(|quad| quad.rounded(6)));
         let band = drawn.under.get(banded..).unwrap_or_default();
         ink_toward(&mut drawn.over, band, (colors.selected_text, strength));

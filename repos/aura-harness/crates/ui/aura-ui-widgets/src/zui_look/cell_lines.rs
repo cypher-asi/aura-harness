@@ -61,6 +61,17 @@ pub fn host(buf: &mut Buffer, area: Area) {
     }
 }
 
+/// Set the one cell at `at` to hold `symbol` in `style`, however many
+/// characters it has: a run of text packed into fewer cells than its
+/// characters, for a front end that draws it in a face of its own and
+/// reads each cell's characters back.
+pub fn pack(buf: &mut Buffer, at: (u16, u16), symbol: &str, style: Style) {
+    if let Some(cell) = buf.cell_mut(at) {
+        cell.reset();
+        cell.set_symbol(symbol).set_style(style);
+    }
+}
+
 /// Lay the cells of `from` in `area` into `buf` with their top left at
 /// `to`, as they are: a view drawn into a grid of its own and shown in
 /// part of the screen. Cells off either buffer are left out.

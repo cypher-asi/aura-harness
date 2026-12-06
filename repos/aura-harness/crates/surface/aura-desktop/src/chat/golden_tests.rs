@@ -7,7 +7,7 @@
 
 use super::input::InputCanvas;
 use super::select::Mark;
-use super::tests::{exchange_with_content, hosted, CODE};
+use super::tests::{hosted, CODE};
 use super::*;
 use crate::geom::{rgba, Point};
 use crate::golden::{check_layers, Page};
@@ -17,9 +17,19 @@ use aura_core_types::attachments::AttachmentKind;
 use aura_ui::events::AttachmentView;
 use aura_ui_terminal::view::chat::{ChatFlash, Element, HostedChat, RowCopied};
 use aura_ui_terminal::{App, Message, MessageRole, Theme};
+use chrono::{TimeZone, Utc};
 use ratatui::text::Line;
 use std::sync::Arc;
 use std::time::Instant;
+
+/// `text` from `role`, sent at a fixed moment: a header shows its time.
+fn message(role: MessageRole, text: &str) -> Message {
+    let at = Utc
+        .timestamp_opt(1_780_000_000, 0)
+        .single()
+        .expect("a moment");
+    Message::new(role, text).with_timestamp(at)
+}
 
 /// What a golden changes of the canvas.
 #[derive(Default)]
@@ -106,7 +116,7 @@ fn attachment(kind: AttachmentKind, name: &str) -> AttachmentView {
 fn code_chat() -> App {
     let mut app = App::new();
     let reply = format!("{CODE}\n\n---\n\nThat is all.");
-    app.add_message(Message::new(MessageRole::Assistant, &reply));
+    app.add_message(message(MessageRole::Assistant, &reply));
     hosted(&mut app);
     app
 }
@@ -114,14 +124,13 @@ fn code_chat() -> App {
 /// A message with an image and a file, and a reply with a link.
 fn attachments_chat() -> App {
     let mut app = App::new();
-    let sent =
-        Message::new(MessageRole::User, "see [image 1] and [file 1]").with_attachments(vec![
-            attachment(AttachmentKind::Image, "shot.png"),
-            attachment(AttachmentKind::File, "notes.txt"),
-        ]);
+    let sent = message(MessageRole::User, "see [image 1] and [file 1]").with_attachments(vec![
+        attachment(AttachmentKind::Image, "shot.png"),
+        attachment(AttachmentKind::File, "notes.txt"),
+    ]);
     app.add_message(sent);
     let reply = "Read [the docs](https://example.com/docs) first.";
-    app.add_message(Message::new(MessageRole::Assistant, reply));
+    app.add_message(message(MessageRole::Assistant, reply));
     hosted(&mut app);
     app
 }
@@ -203,7 +212,18 @@ fn a_selection_across_the_chat_and_a_jumps_flash() {
 
 #[test]
 fn steps_rows_with_a_row_copy_just_copied() {
-    let mut app = exchange_with_content();
+    let mut app = App::new();
+    app.add_message(message(MessageRole::User, "see this please"));
+    let tool = aura_ui_terminal::Activity::tool("c1", "read_file", "{\"path\":\"a.rs\"}");
+    let mut step = Message::activity(tool, false);
+    step.update_activity(|activity| activity.finish("read"));
+    let at = Utc
+        .timestamp_opt(1_780_000_000, 0)
+        .single()
+        .expect("a moment");
+    app.add_message(step.with_timestamp(at));
+    let reply = "Some words of prose.\n\n- read it\n\n```rust\nfn main() {}\n```";
+    app.add_message(message(MessageRole::Assistant, reply));
     hosted(&mut app);
     let mut view = view(&app);
     if let Some(block) = view

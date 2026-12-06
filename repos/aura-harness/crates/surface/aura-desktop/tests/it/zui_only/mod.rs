@@ -80,6 +80,10 @@ const BACKEND: &[(&str, &str)] = &[
         "the overview's images: the thumbnails' quads",
     ),
     (
+        "crates/surface/aura-desktop/src/chat/attach/picture.rs",
+        "the chat's thumbnails: their picture quads",
+    ),
+    (
         "crates/surface/aura-desktop/src/shell/overview/compose.rs",
         "the overview's scene: the live desktop's page under its zoom",
     ),

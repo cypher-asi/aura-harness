@@ -40,7 +40,7 @@ pub use aura_ui::events;
 pub use aura_ui::host;
 pub use aura_ui::icon;
 pub use aura_ui::inbox;
-pub use aura_ui_widgets::{animation, ansi, components, design, themes};
+pub use aura_ui_widgets::{animation, ansi, components, design, themes, zui_look};
 pub mod input;
 pub use aura_ui::repo;
 pub mod layout;
