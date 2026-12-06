@@ -31,13 +31,21 @@ impl App {
             return false;
         };
         let hit = self
-            .todo_drawer
+            .todo_hit_at(column, row)
+            .cloned()
+            .map(HeldClick::TodoItem);
+        self.start_dock_selection((Some(DockList::TodoDrawer), body), at, hit);
+        true
+    }
+
+    /// The item or merge whose rows were drawn at a screen cell in the
+    /// last frame.
+    pub(in crate::app) fn todo_hit_at(&self, column: u16, row: u16) -> Option<&TodoHit> {
+        self.todo_drawer
             .item_hits
             .iter()
             .find(|(area, _)| contains(Some(*area), column, row))
-            .map(|(_, hit)| HeldClick::TodoItem(hit.clone()));
-        self.start_dock_selection((Some(DockList::TodoDrawer), body), at, hit);
-        true
+            .map(|(_, hit)| hit)
     }
 
     /// Open what a click on a drawer row opens: an item the agent it was
@@ -45,7 +53,7 @@ impl App {
     /// given to no agent, or to one not listed, opens nothing.
     pub(in crate::app) fn open_todo_hit(&mut self, hit: TodoHit) {
         match hit {
-            TodoHit::Item(assignee) => {
+            TodoHit::Item { assignee, .. } => {
                 if let Some((id, name)) = assignee.as_deref().and_then(|a| self.assignee_agent(a)) {
                     self.open_assigned_agent(&id, &name);
                 }

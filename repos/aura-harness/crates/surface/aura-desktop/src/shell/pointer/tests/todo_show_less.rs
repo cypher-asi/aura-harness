@@ -12,6 +12,7 @@ fn eight_todos(host_chat: bool) -> Stage {
 
     let todos = (0..8)
         .map(|i| TodoView {
+            id: None,
             content: format!("Item {i} "),
             state: if i == 0 {
                 TodoState::InProgress

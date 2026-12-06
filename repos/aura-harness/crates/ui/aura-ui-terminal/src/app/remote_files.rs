@@ -343,6 +343,7 @@ mod tests {
         use crate::events::{PlanView, TodoState, TodoView};
         let (mut app, _rx) = app();
         let step = |content: &str, state| TodoView {
+            id: None,
             content: content.into(),
             state,
             assignee: None,

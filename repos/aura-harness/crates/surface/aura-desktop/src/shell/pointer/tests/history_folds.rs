@@ -24,6 +24,7 @@ fn steps() -> [Duration; 4] {
 
 fn todo(content: &str, state: TodoState, assignee: Option<&str>) -> TodoView {
     TodoView {
+        id: None,
         content: content.into(),
         state,
         assignee: assignee.map(Into::into),

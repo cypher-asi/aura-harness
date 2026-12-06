@@ -190,6 +190,9 @@ impl App {
             FormOutcome::Close => self.close_form(),
             FormOutcome::Send(event) => {
                 self.close_form();
+                if let UiEvent::EditTodo(edit) = &event {
+                    self.note_todo_edit(edit);
+                }
                 if self.try_send_event(event) && secret {
                     self.vault_entry_sent();
                 }

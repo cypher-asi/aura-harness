@@ -8,6 +8,7 @@ use crate::events::{MergeEntryView, MergeStateView, TodoState, TodoView};
 
 fn item(content: &str, state: TodoState) -> TodoView {
     TodoView {
+        id: None,
         content: content.to_owned(),
         state,
         assignee: Some("RUS403".to_owned()),

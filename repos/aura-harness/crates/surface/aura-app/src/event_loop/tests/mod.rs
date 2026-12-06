@@ -94,6 +94,7 @@ mod stalls;
 mod startup_steps;
 mod subtasks;
 pub(in crate::event_loop) mod support;
+mod todo_edits;
 mod typed_tasks;
 mod wind_down;
 mod withdrawn_work;

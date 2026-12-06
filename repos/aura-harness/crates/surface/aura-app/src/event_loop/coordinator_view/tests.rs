@@ -237,6 +237,7 @@ fn queue_status_reports_a_hold_made_by_hand() {
 #[test]
 fn channel_tasks_lists_the_drawer_and_each_members_stage() {
     let item = |state| TodoView {
+        id: None,
         content: "x".into(),
         state,
         assignee: None,

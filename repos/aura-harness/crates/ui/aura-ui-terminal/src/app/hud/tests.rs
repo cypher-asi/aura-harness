@@ -222,6 +222,7 @@ fn context_report_lists_instruction_files() {
 #[test]
 fn todo_progress_skips_cancelled_items() {
     let todo = |content: &str, state| TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

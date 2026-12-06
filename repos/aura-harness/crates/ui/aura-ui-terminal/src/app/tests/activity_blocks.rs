@@ -157,6 +157,7 @@ fn test_the_todo_drawer_folds_and_an_emptied_list_opens_it_again() {
     // A new list keeps the fold; an emptied one opens the next list.
     app.toggle_todo_drawer();
     app.process_command(UiCommand::SetTodos(vec![TodoView {
+        id: None,
         content: "next".to_string(),
         state: TodoState::Pending,
         assignee: None,

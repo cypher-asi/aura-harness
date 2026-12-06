@@ -23,6 +23,7 @@ pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
     todos
         .iter()
         .map(|todo| TodoView {
+            id: Some(todo.id.clone()),
             content: shown_content(todo),
             state: todo_state(todo.status),
             assignee: todo.assignee.clone(),

@@ -36,6 +36,7 @@ fn first_mark(line: &Line<'_>) -> (String, Option<Color>) {
 /// A to-do reading `content`, in `state`, proved by `proof`.
 fn todo(content: &str, state: TodoState, proof: Option<TodoProof>) -> TodoView {
     TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: Some("RUS312".to_string()),

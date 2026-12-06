@@ -73,6 +73,7 @@ fn perf_task_record(task: u64, todo_ids: &[String], words: &str) -> TaskRecord {
             items: todo_ids
                 .iter()
                 .map(|id| TodoView {
+                    id: None,
                     content: format!("{id}: {words}"),
                     state: TodoState::Completed,
                     assignee: None,

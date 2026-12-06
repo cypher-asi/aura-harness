@@ -397,7 +397,7 @@ impl Drawn {
             }
             rows::Entry::Open(todo) | rows::Entry::Closed(todo) => {
                 if let Some(area) = area {
-                    self.hits.push((area, TodoHit::Item(todo.assignee.clone())));
+                    self.hits.push((area, TodoHit::item(todo)));
                 }
             }
             rows::Entry::Merge(entry) => {

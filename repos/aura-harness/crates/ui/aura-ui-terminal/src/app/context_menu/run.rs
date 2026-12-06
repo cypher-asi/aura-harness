@@ -85,6 +85,7 @@ impl App {
             MenuTarget::Agent(id) => self.run_agent_item(item, id),
             MenuTarget::Integration(id) => self.run_integration_item(item, &id),
             MenuTarget::Text(target) => self.run_text_item(item, target),
+            MenuTarget::Dock { row, copy } => self.run_dock_item(item, row, copy),
             target @ (MenuTarget::Vault | MenuTarget::VaultEntry(_)) => {
                 self.run_vault_item(item, target);
             }

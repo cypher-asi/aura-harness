@@ -42,6 +42,7 @@ pub(super) fn with_notes(todos: bool) -> Stage {
     stage.shell.commands(notes);
     if todos {
         let todos = (0..3).map(|i| TodoView {
+            id: None,
             content: format!("Item {i} "),
             state: TodoState::Pending,
             assignee: None,

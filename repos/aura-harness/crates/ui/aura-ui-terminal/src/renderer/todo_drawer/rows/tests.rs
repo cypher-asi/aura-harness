@@ -9,6 +9,7 @@ use std::time::Duration;
 
 fn todo(state: TodoState) -> TodoView {
     TodoView {
+        id: None,
         content: "Fix the redirect".to_string(),
         state,
         assignee: Some("FEN6".to_string()),
