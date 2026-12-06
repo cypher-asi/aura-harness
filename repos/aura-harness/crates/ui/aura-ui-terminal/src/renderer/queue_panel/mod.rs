@@ -65,11 +65,11 @@ use crate::app::DockList;
 use crate::components::{detail_row, icon_lead, list_primary, StatusDot, StatusIcon, ROW_INSET};
 use crate::{App, FoldExtent, Theme};
 use actions::{action_rects, action_spans, ACTIONS_WIDTH};
+use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -156,7 +156,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     }
     let block = stacked_block(theme);
     let inner = block.inner(area);
-    frame.render_widget(Clear, area);
+    zui_frame::clear(frame.buffer_mut(), area);
     block.draw(frame.buffer_mut(), area, theme);
     join_divider(frame, area, theme);
 
@@ -255,13 +255,12 @@ fn render_less(
     };
     let hovered = app.queue_hover() == Some(QueueSpot::Less);
     let line = list_drawer::show_less_line(hovered, theme);
-    let paragraph = Paragraph::new(line);
-    let paragraph = if hovered {
-        paragraph.style(Style::default().bg(theme.colors.surface_hover))
+    let ground = if hovered {
+        Style::default().bg(theme.colors.surface_hover)
     } else {
-        paragraph
+        Style::default()
     };
-    frame.render_widget(paragraph, row);
+    cell_lines::paragraph_on(frame.buffer_mut(), row, line, ground);
     list_drawer::note_drawer_hit(app, LABEL, (header, row), extent(app));
     Some(row)
 }

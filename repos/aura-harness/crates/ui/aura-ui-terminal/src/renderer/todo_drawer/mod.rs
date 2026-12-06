@@ -71,13 +71,8 @@ use crate::app::{AppState, DockList, DockView, TodoHit};
 use crate::components::Button;
 use crate::events::MergeStateView;
 use crate::{App, FoldExtent, Icon, Theme};
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    text::Line,
-    widgets::{Clear, Paragraph},
-    Frame,
-};
+use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
+use ratatui::{layout::Rect, style::Style, text::Line, Frame};
 
 /// What the drawer's heading reads, drawn TO-DO.
 const LABEL: &str = "To-do";
@@ -151,7 +146,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     let block = stacked_block(theme);
     let inner = block.inner(area);
     app.set_todo_drawer_body(Some(inner));
-    frame.render_widget(Clear, area);
+    zui_frame::clear(frame.buffer_mut(), area);
     block.draw(frame.buffer_mut(), area, theme);
     join_divider(frame, area, theme);
 
@@ -427,18 +422,15 @@ impl Drawn {
             if self.y >= bottom {
                 break;
             }
-            let paragraph = Paragraph::new(line);
-            let paragraph = match lit.filter(|&(_, from)| at >= from) {
-                Some((theme, _)) => {
-                    paragraph.style(Style::default().bg(theme.colors.surface_hover))
-                }
-                None => paragraph,
+            let ground = match lit.filter(|&(_, from)| at >= from) {
+                Some((theme, _)) => Style::default().bg(theme.colors.surface_hover),
+                None => Style::default(),
             };
             let row = Rect {
                 y: self.y,
                 ..self.header
             };
-            frame.render_widget(paragraph, row);
+            cell_lines::paragraph_on(frame.buffer_mut(), row, line, ground);
             self.y += 1;
         }
         (self.y > top).then(|| Rect {

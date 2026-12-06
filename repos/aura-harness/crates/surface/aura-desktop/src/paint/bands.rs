@@ -40,8 +40,9 @@ use super::brush::{Brush, Row};
 use super::{Painted, Painter};
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;
-use crate::scene::{fill, Layers, RowCache};
+use crate::scene::{Layers, RowCache};
 use crate::shapes::Side;
+use crate::zui_paint::solid;
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
@@ -325,7 +326,7 @@ impl Painter {
             let width = brush.x_at(columns.end).round() - left;
             let (y, height) = (row.top as f32, brush.metrics.cell.height);
             let bg = brush.palette.bg;
-            fill(&mut self.top.under, left, y, width, height, bg);
+            solid(&mut self.top.under, (left, y, width, height), bg, 0.0);
             let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &row.content);
             self.top.extend_lowered(quads, row.top);
         }

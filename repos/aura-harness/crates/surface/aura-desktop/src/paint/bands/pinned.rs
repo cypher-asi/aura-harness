@@ -9,7 +9,7 @@ use super::{is_pinned_row, piece_quads, source};
 use crate::paint::bleed::Borders;
 use crate::paint::brush::Brush;
 use crate::paint::{Painted, Painter};
-use crate::scene::fill;
+use crate::zui_paint::solid;
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use std::ops::Range;
@@ -62,14 +62,8 @@ impl Painter {
             let left = brush.x_at(columns.start).round();
             let width = brush.x_at(columns.end).round() - left;
             let (y, height) = (row.top as f32, brush.metrics.cell.height);
-            fill(
-                &mut self.top.under,
-                left,
-                y,
-                width,
-                height,
-                brush.palette.bg,
-            );
+            let ground = (left, y, width, height);
+            solid(&mut self.top.under, ground, brush.palette.bg, 0.0);
             let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &row.content);
             self.top.extend_lowered(quads, row.top);
         }

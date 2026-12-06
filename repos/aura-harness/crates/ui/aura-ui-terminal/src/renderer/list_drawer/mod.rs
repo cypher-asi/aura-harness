@@ -46,11 +46,11 @@ use super::text::display_width;
 use crate::components::{icon_lead, Button, ButtonContent, ListHeading, StatusIcon};
 use crate::design::ButtonSize;
 use crate::{App, FoldControl, FoldExtent, FoldKey, Icon, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{
     layout::{Position, Rect},
     style::{Color, Style},
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 
@@ -198,7 +198,7 @@ impl Header {
     ) -> HeaderCells {
         let label = self.label;
         let (line, cells) = self.line(row.width, theme);
-        frame.render_widget(Paragraph::new(line), row);
+        cell_lines::paragraph(frame.buffer_mut(), row, line, (0, false));
         note_drawer_hit(app, label, (row, row), extent);
         cells
     }
@@ -257,12 +257,8 @@ pub(crate) fn draw_item(
             height: 1,
             ..area
         };
-        let paragraph = Paragraph::new(line);
-        let paragraph = match bg {
-            Some(bg) => paragraph.style(Style::default().bg(bg)),
-            None => paragraph,
-        };
-        frame.render_widget(paragraph, row);
+        let ground = bg.map_or_else(Style::default, |bg| Style::default().bg(bg));
+        cell_lines::paragraph_on(frame.buffer_mut(), row, line, ground);
         y += 1;
     }
     (y > area.y).then(|| Rect {
