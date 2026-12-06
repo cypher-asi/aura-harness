@@ -94,7 +94,7 @@ fn every_search_row_is_the_search_icon_in_the_icon_gray_then_its_placeholder() {
         (AgentsTab::Channels, "Search channels"),
         (AgentsTab::Projects, "Search projects"),
         (AgentsTab::Roster, "Search agents"),
-        (AgentsTab::Workflows, "Search workflows"),
+        (AgentsTab::Workflows, "Search flows"),
         (AgentsTab::Bench, "Search benchmarks"),
         (AgentsTab::Archive, "Search archive"),
         (AgentsTab::Integrations, "Search integrations"),
