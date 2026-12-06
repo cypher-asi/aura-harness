@@ -175,6 +175,7 @@ fn test_opening_a_members_task_opens_its_chat_in_the_channel() {
         spawned("tx", "xx"),
     ]));
     app.show_side_tab(SidePanelTab::Tasks);
+    app.task_list.open_every_plan();
     open_task(&mut app, "tr");
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
     assert!(app.channel_open());

@@ -42,6 +42,7 @@ fn channel_with_items() -> (tempfile::TempDir, App, mpsc::Receiver<UiEvent>) {
     };
     app.process_command(UiCommand::SetTasks(vec![request, orphan]));
     app.show_side_tab(SidePanelTab::Tasks);
+    app.task_list.open_every_plan();
     while rx.try_recv().is_ok() {}
     (dir, app, rx)
 }
