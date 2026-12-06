@@ -115,8 +115,11 @@ async fn prepare_turn_context(
     // After the kernel: stored attachments go in its agent's workspace.
     let user = build_user_message(&msg, &kernel.agent_workspace()).await?;
     session.messages.push(user.message);
+    // Who the prompt is from, as the hub (or the node's own caller) says;
+    // none from callers that don't say.
     let prompt = aura_core_types::PromptPayload {
         attachments: user.attachments,
+        origin: msg.origin.clone().map(Into::into),
         ..aura_core_types::PromptPayload::new(msg.content.clone())
     };
     record_user_prompt(&kernel, session, &prompt).await?;

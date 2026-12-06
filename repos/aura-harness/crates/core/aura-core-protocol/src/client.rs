@@ -157,6 +157,10 @@ pub struct UserMessage {
     /// Optional image, text and file attachments (base64-encoded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<MessageAttachment>>,
+    /// Who the message is from, as the hub says; `None` from callers that
+    /// don't say, which the node records with no origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::MessageOrigin>,
 }
 
 /// Payload for `turn_input`: text for the turn under way, as the model
@@ -165,6 +169,9 @@ pub struct UserMessage {
 #[cfg_attr(feature = "typescript", derive(TS), ts(export))]
 pub struct TurnInput {
     pub content: String,
+    /// Who the text is from, as the hub says ([`UserMessage::origin`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::MessageOrigin>,
     /// Cut short the foreground commands the turn's tool calls run, so
     /// the turn's next step reads the text instead of waiting for them:
     /// set for a message of the user, not for notices or other agents'
@@ -335,6 +342,7 @@ mod turn_input_tests {
     fn stop_commands_round_trips() {
         let input = TurnInput {
             content: "stop and commit".into(),
+            origin: Some(crate::MessageOrigin::User),
             stop_commands: true,
         };
         let json = serde_json::to_value(&input).unwrap();

@@ -13,6 +13,7 @@ const INPUT: &str = "[harness] main moved: rebase first.";
 fn input() -> aura_core_protocol::TurnInput {
     aura_core_protocol::TurnInput {
         content: INPUT.into(),
+        origin: None,
         stop_commands: false,
     }
 }

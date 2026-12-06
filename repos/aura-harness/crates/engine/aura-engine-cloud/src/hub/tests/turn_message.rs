@@ -43,4 +43,28 @@ fn a_turn_without_attachments_sends_none() {
         ..TurnAsk::default()
     });
     assert!(json.get("attachments").is_none(), "{json}");
+    assert!(json.get("origin").is_none(), "{json}");
+}
+
+#[test]
+fn a_turn_tells_the_node_who_its_prompt_is_from() {
+    let json = sent(TurnAsk {
+        prompt: "Harness notice:\n2 messages arrived while you worked.".into(),
+        origin: Some(aura_core_types::PromptOrigin::Harness),
+        ..TurnAsk::default()
+    });
+    assert_eq!(json["origin"], serde_json::json!({"from": "harness"}));
+    let json = sent(TurnAsk {
+        prompt: "COO7: PQ\n(inbox message 1 from COO7, coordinator)".into(),
+        origin: Some(aura_core_types::PromptOrigin::agent(
+            Some("ab".into()),
+            "COO7",
+            "coordinator",
+        )),
+        ..TurnAsk::default()
+    });
+    assert_eq!(
+        json["origin"],
+        serde_json::json!({"from": "agent", "agent_id": "ab", "code": "COO7", "name": "coordinator"})
+    );
 }

@@ -139,19 +139,17 @@ fn prompt_text(exchange: &[Message]) -> String {
         .unwrap_or_default()
 }
 
-/// Who `asked` is from: an inbox sender's code, the harness, or the user.
+/// Who `asked` is from: an inbox sender's code, the harness, or the user,
+/// read from how the harness framed it ([`legacy_origin`]): the model's
+/// copy of a conversation keeps no origin.
+///
+/// [`legacy_origin`]: aura_ui::provenance::legacy_origin
 fn who(asked: &str) -> String {
-    let mut lines = asked.lines();
-    let first = lines.next().unwrap_or("").trim();
-    let second = lines.next().unwrap_or("");
-    if second.contains("(inbox ") {
-        let name = first.split(':').next().unwrap_or(first).trim();
-        return name.strip_suffix(" replied").unwrap_or(name).to_string();
+    match aura_ui::provenance::legacy_origin(asked) {
+        aura_core_types::PromptOrigin::User => "user".to_string(),
+        aura_core_types::PromptOrigin::Harness => "harness".to_string(),
+        aura_core_types::PromptOrigin::Agent { code, .. } => code,
     }
-    if first == "Harness notice:" {
-        return "harness".to_string();
-    }
-    "user".to_string()
 }
 
 fn reply_of(exchange: &[Message], asked: &str) -> String {

@@ -6,6 +6,9 @@
 //!
 //! - The user's messages and the user's channel posts are from the
 //!   signed-in user's name, or [`YOU`] with nobody signed in.
+//! - A prompt is from whom its origin names ([`PromptOrigin`]): the user,
+//!   another agent by its code, or the harness. Only a prompt restored
+//!   without one is read from its framing.
 //! - A post from an agent is from its author label (`RE36 ↩`), so any
 //!   member's post is headed the same way.
 //! - An inbox message folded into rows is from its sender's code, the
@@ -22,12 +25,17 @@
 use super::doc::is_rows;
 use super::timeline::is_notice;
 use crate::components::{Message, MessageRole};
+use aura_ui::provenance::PromptOrigin;
 
 /// What the user is called with nobody signed in.
 pub(crate) const YOU: &str = "You";
 
 /// What an inbox message with no sender is from.
 const INBOX: &str = "Inbox";
+
+/// What a prompt the harness wrote, that reads as no notice, is from: it
+/// is never the user's.
+const HARNESS: &str = "Harness";
 
 /// The longest quiet, in milliseconds, after which a message from the
 /// open group's author opens a group of its own. Slack's is about five
@@ -79,7 +87,10 @@ pub(crate) struct Heading {
 type Sender = (String, bool);
 
 /// Who the block of `members` is from; `None` for the harness's notices
-/// and errors.
+/// and errors. A prompt is headed by the origin the harness gave it, never
+/// by what its text claims; only a prompt without one (from an older
+/// record) is read from its framing, which never makes the harness's or
+/// another agent's message the user's.
 pub(super) fn sender_of(members: &[&Message], names: &Names) -> Option<Sender> {
     let message = members.first()?;
     if message.harness_notice().is_some() || members.iter().all(|m| is_notice(m)) {
@@ -92,6 +103,9 @@ pub(super) fn sender_of(members: &[&Message], names: &Names) -> Option<Sender> {
         });
     }
     if message.inbox_fold().is_some() {
+        if let Some(PromptOrigin::Agent { code, .. }) = message.origin() {
+            return Some((code.clone(), false));
+        }
         let code = aura_ui::inbox::sender(message.content())
             .and_then(|from| from.split(',').next())
             .map(str::trim)
@@ -100,9 +114,20 @@ pub(super) fn sender_of(members: &[&Message], names: &Names) -> Option<Sender> {
     }
     match message.role() {
         _ if is_rows(message) => Some((names.agent.clone(), false)),
-        MessageRole::User => Some((names.user.clone(), true)),
+        MessageRole::User if message.shell_run().is_some() => Some((names.user.clone(), true)),
+        MessageRole::User => Some(prompt_sender(message, names)),
         MessageRole::Assistant => Some((names.agent.clone(), false)),
         MessageRole::System => None,
+    }
+}
+
+/// Who the prompt `message` is from, by its origin.
+fn prompt_sender(message: &Message, names: &Names) -> Sender {
+    match message.sender_origin() {
+        PromptOrigin::User => (names.user.clone(), true),
+        PromptOrigin::Agent { code, .. } if !code.is_empty() => (code, false),
+        PromptOrigin::Agent { .. } => (INBOX.to_string(), false),
+        PromptOrigin::Harness => (HARNESS.to_string(), false),
     }
 }
 

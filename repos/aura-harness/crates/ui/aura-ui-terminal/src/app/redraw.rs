@@ -9,18 +9,19 @@ impl App {
         self.notifications.show(None);
     }
 
-    /// Move the notice's border and fades forward to now, for a frame
-    /// that draws the border afresh.
+    /// Move the notice's border and fades forward to the frame's time,
+    /// for a frame that draws the border afresh.
     pub(crate) fn stage_notification(&mut self) {
-        self.notifications.stage();
+        let now = self.frame_now();
+        self.notifications.stage(now);
         self.notifications.lifted = None;
     }
 
-    /// How long the notification on screen has been showing; zero before
-    /// its timer starts.
+    /// How long the notification on screen has been showing as of the
+    /// frame being drawn; zero before its timer starts.
     #[must_use]
     pub(crate) fn notification_age(&self) -> Duration {
-        self.notifications.age()
+        self.notifications.age(self.frame_now())
     }
 
     /// Keep the notification on screen until it has scrolled for `read`,
@@ -90,7 +91,8 @@ impl App {
     /// tick draws out.
     fn start_tick(&mut self) -> bool {
         let shown = self.notifications.busy();
-        self.notifications.stage();
+        // A notice lets go on the system's clock, frame or no frame.
+        self.notifications.stage(Instant::now());
         self.scroll_held_selection();
         shown
     }
@@ -184,7 +186,7 @@ impl App {
                 .iter()
                 .rev()
                 .any(|message| message.is_live_boot())
-            || self.log.fading().is_some()
+            || self.log.fading(self.frame_now()).is_some()
             || self.placement_switch_animating()
             || self.selection_scrolling()
             || self.status_sliding()

@@ -9,6 +9,7 @@ use super::turn::record_user_prompt;
 use crate::gateway::session::Session;
 use aura_agent::{took_input, AgentRunnerHandle, SessionId, UserInput};
 use aura_agent_kernel::Kernel;
+use aura_core_types::PromptOrigin;
 use aura_model::Message;
 use tokio_util::sync::CancellationToken;
 use tracing::info;
@@ -16,8 +17,8 @@ use tracing::info;
 /// What an agent turn was sent while it ran.
 pub(super) struct TurnInputs {
     handle: AgentRunnerHandle,
-    /// Oldest first.
-    sent: Vec<String>,
+    /// Oldest first, each with who it is from as its sender said.
+    sent: Vec<(String, Option<PromptOrigin>)>,
 }
 
 impl TurnInputs {
@@ -34,16 +35,21 @@ impl TurnInputs {
         self.handle.clone()
     }
 
-    /// Send `content` into the turn of `session`. Returns whether the
-    /// turn took it.
-    pub(super) async fn send(&mut self, content: String, session: &Session) -> bool {
+    /// Send `content` from `origin` into the turn of `session`. Returns
+    /// whether the turn took it.
+    pub(super) async fn send(
+        &mut self,
+        content: String,
+        origin: Option<PromptOrigin>,
+        session: &Session,
+    ) -> bool {
         let input = UserInput::Message(content.clone());
         if self.handle.send_user_input(input).await.is_err() {
             dropped(session);
             return false;
         }
         info!(session_id = %session.session_id, chars = content.len(), "Input sent into the running turn");
-        self.sent.push(content);
+        self.sent.push((content, origin));
         true
     }
 
@@ -56,9 +62,9 @@ impl TurnInputs {
         session: &Session,
     ) {
         self.handle.close();
-        for content in std::mem::take(&mut self.sent) {
+        for (content, origin) in std::mem::take(&mut self.sent) {
             if took_input(messages, &content) {
-                let prompt = aura_core_types::PromptPayload::new(content);
+                let prompt = aura_core_types::PromptPayload::new(content).from_origin(origin);
                 // A failure is logged where it happens; the turn ends either way.
                 let _ = record_user_prompt(kernel, session, &prompt).await;
             }

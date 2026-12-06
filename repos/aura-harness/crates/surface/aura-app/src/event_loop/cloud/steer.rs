@@ -57,7 +57,7 @@ pub(in crate::event_loop) fn steered(
         return false;
     };
     let wrapped = format!("{}{text}", source.prefix());
-    if !hub.send_into_turn(agent, turn_input(source, wrapped.clone())) {
+    if !hub.send_into_turn(agent, turn_input(source, text, wrapped.clone())) {
         return false;
     }
     state
@@ -67,12 +67,14 @@ pub(in crate::event_loop) fn steered(
     true
 }
 
-/// The input that gives a cloud turn `wrapped` from `source`. Only a
-/// user's message cuts short the foreground commands the turn runs, so
-/// its next step reads it; notices and follow-ups wait for the step.
-fn turn_input(source: SteerSource, wrapped: String) -> TurnInput {
+/// The input that gives a cloud turn `wrapped`, the message `text` from
+/// `source`, saying who it is from. Only a user's message cuts short the
+/// foreground commands the turn runs, so its next step reads it; notices
+/// and follow-ups wait for the step.
+fn turn_input(source: SteerSource, text: &str, wrapped: String) -> TurnInput {
     TurnInput {
         content: wrapped,
+        origin: Some(source.origin(text).into()),
         stop_commands: source == SteerSource::User,
     }
 }
@@ -135,8 +137,9 @@ mod tests {
             (SteerSource::Inbox, false),
         ];
         for (source, stops) in cases {
-            let input = turn_input(source, "wrapped".into());
+            let input = turn_input(source, "text", "wrapped".into());
             assert_eq!(input.content, "wrapped");
+            assert!(input.origin.is_some(), "{source:?}");
             assert_eq!(input.stop_commands, stops, "{source:?}");
         }
     }

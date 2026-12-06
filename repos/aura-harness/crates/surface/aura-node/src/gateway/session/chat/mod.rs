@@ -359,7 +359,8 @@ async fn handle_msg_during_agent_turn(
 ) {
     match msg {
         InboundMessage::TurnInput(input) => {
-            let taken = agent.input.send(input.content, session).await;
+            let origin = input.origin.map(Into::into);
+            let taken = agent.input.send(input.content, origin, session).await;
             if taken && input.stop_commands {
                 input::interrupt_commands(session).await;
             }

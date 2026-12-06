@@ -3,7 +3,8 @@
 use crate::app::{App, AppState, NotificationType, MAX_MESSAGES};
 use crate::components::{Activity, BootConsole, Message, MessageRole};
 use crate::events::{
-    MessageData, UiCommand, UploadOutcome, ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX,
+    MessageData, ShownPrompt, UiCommand, UploadOutcome, ERROR_PREFIX, SUCCESS_PREFIX,
+    WARNING_PREFIX,
 };
 
 impl App {
@@ -68,9 +69,13 @@ impl App {
         }
     }
 
-    fn cmd_turn_started(&mut self, prompt: Option<String>) {
-        if let Some(prompt) = prompt {
-            let message = Message::new(MessageRole::User, &prompt);
+    fn cmd_turn_started(&mut self, prompt: Option<ShownPrompt>) {
+        if let Some(ShownPrompt {
+            text: prompt,
+            origin,
+        }) = prompt
+        {
+            let message = Message::new(MessageRole::User, &prompt).with_origin(Some(origin));
             let message = match self.take_queued(&prompt) {
                 Some(queued) => message
                     .with_images(queued.previews)
@@ -106,7 +111,7 @@ impl App {
                 msg.finish_shell("", None);
                 msg
             } else {
-                Message::new(data.role, &data.content)
+                Message::new(data.role, &data.content).with_origin(data.origin.clone())
             };
             if let Some(ts) = data
                 .timestamp_ms

@@ -31,7 +31,16 @@ fn running(_: &MergeQueue, entries: &[MergeEntry]) -> bool {
 
 /// Run `queue`'s processor until `ready`, then stop it as a restart does.
 async fn run_then_stop(queue: &MergeQueue, ready: fn(&MergeQueue, &[MergeEntry]) -> bool) {
-    let cancel = CancellationToken::new();
+    run_then_cancel(queue, ready, CancellationToken::new()).await;
+}
+
+/// [`run_then_stop`] with `cancel` as the stop: an integrator waiting on
+/// it goes on exactly when the stop comes.
+async fn run_then_cancel(
+    queue: &MergeQueue,
+    ready: fn(&MergeQueue, &[MergeEntry]) -> bool,
+    cancel: CancellationToken,
+) {
     let task = tokio::spawn({
         let (queue, cancel) = (queue.clone(), cancel.clone());
         async move { queue.run(cancel).await }
@@ -80,9 +89,10 @@ async fn a_run_aborted_without_a_clean_stop_still_counts() {
     assert_eq!((entry.status, entry.attempts), (MergeStatus::Queued, 1));
 }
 
-/// Lands slowly: in its landing step for a moment, then merged.
+/// In its landing step until the queue is stopped, then merged.
 struct SlowLanding {
     feed: Feed,
+    stopped: CancellationToken,
 }
 
 #[async_trait]
@@ -90,7 +100,7 @@ impl Integrator for SlowLanding {
     async fn integrate(&self, entry: &MergeEntry) -> RunOutcome {
         self.feed.begin(std::slice::from_ref(entry));
         self.feed.stage(Stage::Land, "landing on main");
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.stopped.cancelled().await;
         self.feed.end(true);
         RunOutcome::Merged {
             merged: format!("m-{}", entry.branch),
@@ -111,18 +121,65 @@ fn landing(queue: &MergeQueue, _: &[MergeEntry]) -> bool {
 #[tokio::test]
 async fn a_landing_under_way_at_a_stop_finishes_and_is_recorded() {
     let dir = tempfile::tempdir().unwrap();
-    let integrator = Arc::new(SlowLanding { feed: Feed::new() });
+    let stopped = CancellationToken::new();
+    let integrator = Arc::new(SlowLanding {
+        feed: Feed::new(),
+        stopped: stopped.clone(),
+    });
     let queue = open(dir.path(), integrator).await;
     queue.enqueue(request("a")).await.unwrap();
-    run_then_stop(&queue, landing).await;
+    run_then_cancel(&queue, landing, stopped).await;
 
     let entry = &queue.entries().await[0];
     assert_eq!((entry.status, entry.attempts), (MergeStatus::Merged, 1));
 }
 
-/// Merges for a moment, then tests for good.
+/// A step that ended its run in the feed but is still saving its end is
+/// let finish: a stop right then neither drops a landing that reached
+/// the target nor puts it back uncharged. Paused time makes the stop's
+/// look at the feed come before the save ends.
+#[tokio::test(start_paused = true)]
+async fn a_run_still_being_recorded_at_a_stop_is_waited_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let feed = Feed::new();
+    let stopped = CancellationToken::new();
+    let integrator = SlowLanding {
+        feed: feed.clone(),
+        stopped,
+    };
+    let queue = open(dir.path(), Arc::new(integrator)).await;
+    queue.enqueue(request("a")).await.unwrap();
+    let saving = LOOK * 5;
+
+    // The stop comes in its landing; it ends and saves meanwhile.
+    feed.begin(&queue.entries().await);
+    feed.stage(Stage::Land, "landing on main");
+    let step = std::pin::pin!(async {
+        feed.end(true);
+        let _recording = queue.recording();
+        tokio::time::sleep(saving).await;
+        "saved"
+    });
+    assert_eq!(queue.settle_for_stop(step).await, Some("saved"));
+
+    // The stop comes after it ended, while it saves.
+    let recording = queue.recording();
+    let step = std::pin::pin!(async move {
+        tokio::time::sleep(saving).await;
+        drop(recording);
+        "saved"
+    });
+    assert_eq!(queue.settle_for_stop(step).await, Some("saved"));
+
+    // Nothing ended or saving: dropped at once.
+    let step = std::pin::pin!(std::future::pending::<&str>());
+    assert_eq!(queue.settle_for_stop(step).await, None);
+}
+
+/// Merges until the queue is stopped, then tests for good.
 struct MergesThenTests {
     feed: Feed,
+    stopped: CancellationToken,
     tested: std::sync::atomic::AtomicBool,
 }
 
@@ -131,7 +188,7 @@ impl Integrator for MergesThenTests {
     async fn integrate(&self, entry: &MergeEntry) -> RunOutcome {
         self.feed.begin(std::slice::from_ref(entry));
         self.feed.stage(Stage::Merge, "merging");
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.stopped.cancelled().await;
         self.feed.stage(Stage::Test, "testing");
         self.tested.store(true, std::sync::atomic::Ordering::SeqCst);
         std::future::pending().await
@@ -149,13 +206,15 @@ fn merging(queue: &MergeQueue, _: &[MergeEntry]) -> bool {
 #[tokio::test]
 async fn a_merge_under_way_at_a_stop_runs_on_until_its_checks_then_waits_uncharged() {
     let dir = tempfile::tempdir().unwrap();
+    let stopped = CancellationToken::new();
     let integrator = Arc::new(MergesThenTests {
         feed: Feed::new(),
+        stopped: stopped.clone(),
         tested: std::sync::atomic::AtomicBool::new(false),
     });
     let queue = open(dir.path(), integrator.clone()).await;
     queue.enqueue(request("a")).await.unwrap();
-    run_then_stop(&queue, merging).await;
+    run_then_cancel(&queue, merging, stopped).await;
 
     assert!(
         integrator.tested.load(std::sync::atomic::Ordering::SeqCst),
