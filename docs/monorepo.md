@@ -821,6 +821,16 @@ project builds with it. Its changelog is `repos/z-billing/changelog.d/`
 `/repos/z-billing/`, and `.github/ci-workflows/z-billing.yml` is its
 CI (10.10).
 
+**Decided** (the user and COO2, 2026-12-06):
+
+- The folder is `repos/z-billing`: the user kept the project's name.
+- The crates and the binary keep their `z-billing-*` names; the Render
+  service and the gateway's `Z_BILLING_*` settings use them.
+- Left to the review that follows the import, not done here: the
+  repo's 50-line function limit (`clippy.toml`), the `test-auth` login
+  bypass, the missing `.env.example` and `docs/api.md`, and tests of
+  `PgStore` against a live Postgres.
+
 ### 10.8 Decided (COO2, for the user)
 
 The user handed the open decisions to COO2, who settled them:
