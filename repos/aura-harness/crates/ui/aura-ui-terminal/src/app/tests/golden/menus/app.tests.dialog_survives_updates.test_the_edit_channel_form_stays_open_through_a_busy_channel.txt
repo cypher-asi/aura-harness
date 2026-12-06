@@ -10,7 +10,7 @@
                   │      Zode release 2                                          │                  
                   │    Description                                               │                  
                   │      Ship the zode crate                                     │                  
-                  │    Project                                                   │                  
+                  │    Folder                                                    │                  
                   │      ‹ beta ›                                                │                  
                   │      /src/beta                                               │                  
                   │    Agents run                                                │                  
@@ -92,8 +92,8 @@
 12 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
 12 19..21 Reset Rgb(25, 25, 25) NONE Reset
 12 21..23 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
-12 23..30 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
-12 30..81 Reset Rgb(25, 25, 25) NONE Reset
+12 23..29 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+12 29..81 Reset Rgb(25, 25, 25) NONE Reset
 12 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
 12 82..100 Reset Rgb(25, 25, 25) NONE Reset
 13 0..18 Reset Rgb(25, 25, 25) NONE Reset
