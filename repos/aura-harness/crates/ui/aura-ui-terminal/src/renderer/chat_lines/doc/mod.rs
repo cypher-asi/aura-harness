@@ -21,6 +21,8 @@ mod codes;
 mod content;
 mod inbox;
 #[cfg(test)]
+mod meta_tests;
+#[cfg(test)]
 mod notice_tests;
 mod source;
 #[cfg(test)]
@@ -233,7 +235,7 @@ fn build_block(
                 let items = crate::view::chat::attachment_items(message.attachments());
                 elements.push(Element::Attachments(items));
             }
-            elements.extend(source.meta.clone().map(Element::Meta));
+            push_meta(&mut elements, source.meta.clone());
             text.links
         }
     };
@@ -261,7 +263,7 @@ fn lone_text(source: &BlockSource<'_>, theme: &Theme, codes: &AgentCodes) -> Opt
             ..card
         };
         let mut elements = vec![Element::PlanCard(card)];
-        elements.extend(source.meta.clone().map(Element::Meta));
+        push_meta(&mut elements, source.meta.clone());
         return Some(DocText {
             elements,
             links: Vec::new(),
@@ -269,6 +271,19 @@ fn lone_text(source: &BlockSource<'_>, theme: &Theme, codes: &AgentCodes) -> Opt
     }
     let parts = inbox_parts(message)?;
     Some(inbox::inbox_text(message, &parts, theme, codes))
+}
+
+/// Put the turn's `meta` after `elements`, one blank line under them, as
+/// the terminal leaves a blank row over its footer, whatever the block
+/// ends with. No second blank line when they already end in one.
+fn push_meta(elements: &mut Vec<Element>, meta: Option<String>) {
+    let Some(meta) = meta else {
+        return;
+    };
+    if !matches!(elements.last(), None | Some(Element::Space)) {
+        elements.push(Element::Space);
+    }
+    elements.push(Element::Meta(meta));
 }
 
 /// The copy buttons a block of `role` hands over: those drawn in its

@@ -195,6 +195,7 @@ fn a_headed_reply_starts_with_its_sender_and_ends_with_the_turns_meta() {
         [
             Element::Header { sender, at_ms: Some(5), user: false, link: None },
             Element::Paragraph(_),
+            Element::Space,
             Element::Meta(meta),
         ] if sender == "CO1" && meta == "claude \u{b7} 2k tok"
     ));
