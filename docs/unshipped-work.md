@@ -244,9 +244,18 @@ keep_machines = "unsaved"    # machines kept for keep_days: unsaved, all, none
   never blocks the sleep.
 - **The book is not persisted.** Each member is checkpointed once per app
   run, which refills it.
-- **Old builds block.** A cloud build without `aura node checkpoint`
-  counts as unconfirmed; its transitions need `accept_loss` until it
-  updates.
+- **Old builds checkpoint with the hub's build beside them.** A machine
+  keeps the aura its snapshot had until its node is updated, which waits
+  for a moment no turn runs there, so a member that works without a
+  break could have no checkpoint for hours (seen live: "unrecognized
+  subcommand 'checkpoint'"). When the installed aura lacks the
+  subcommand, the hub puts its own cloud build at
+  `/var/tmp/aura-checkpoint-<digest>` (once per build, fetched or
+  uploaded as an update's is, under the agent's update lock, checked to
+  start) and runs the checkpoint or restore with it. Nothing restarts and
+  the installed aura is left alone. Only when the hub has no cloud build,
+  or the machine can't take it, is the checkpoint unconfirmed; its
+  transitions then need `accept_loss` until the node updates.
 - **Refs on a remote that refuses them** are not cleaned up locally:
   there is nothing to clean.
 - **Which machines are kept** (`keep_machines`). By default only a
