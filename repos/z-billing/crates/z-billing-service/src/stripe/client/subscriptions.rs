@@ -48,7 +48,7 @@ impl StripeClient {
 
         let response = self
             .client
-            .post(format!("{}/checkout/sessions", Self::BASE_URL))
+            .post(format!("{}/checkout/sessions", self.base_url))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()
@@ -75,7 +75,7 @@ impl StripeClient {
 
         let response = self
             .client
-            .post(format!("{}/billing_portal/sessions", Self::BASE_URL))
+            .post(format!("{}/billing_portal/sessions", self.base_url))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()
@@ -96,8 +96,7 @@ impl StripeClient {
             .client
             .post(format!(
                 "{}/payment_methods/{}/attach",
-                Self::BASE_URL,
-                payment_method_id
+                self.base_url, payment_method_id
             ))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
@@ -112,7 +111,7 @@ impl StripeClient {
         )];
         let response = self
             .client
-            .post(format!("{}/customers/{}", Self::BASE_URL, customer_id))
+            .post(format!("{}/customers/{}", self.base_url, customer_id))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()
@@ -157,7 +156,7 @@ impl StripeClient {
 
         let response = self
             .client
-            .post(format!("{}/subscriptions", Self::BASE_URL))
+            .post(format!("{}/subscriptions", self.base_url))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()
@@ -177,8 +176,7 @@ impl StripeClient {
             .client
             .post(format!(
                 "{}/subscriptions/{}",
-                Self::BASE_URL,
-                subscription_id
+                self.base_url, subscription_id
             ))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)

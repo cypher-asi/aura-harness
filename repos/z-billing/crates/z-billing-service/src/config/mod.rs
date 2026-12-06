@@ -2,7 +2,10 @@
 
 use z_billing_core::PricingConfig;
 
+mod cors;
 mod secrets;
+
+pub use cors::CorsOrigins;
 
 /// Service configuration loaded from environment variables.
 ///
@@ -48,8 +51,8 @@ pub struct ServiceConfig {
     /// Frontend URL for checkout redirects.
     pub frontend_url: String,
 
-    /// CORS allowed origins.
-    pub cors_origins: Vec<String>,
+    /// CORS allowed origins (`CORS_ORIGINS`).
+    pub cors_origins: CorsOrigins,
 
     /// Maximum request body size in bytes.
     pub max_body_bytes: usize,
@@ -100,10 +103,7 @@ impl ServiceConfig {
             stripe_api_key: stripe.api_key,
             stripe_webhook_secret: stripe.webhook_secret,
             frontend_url: env_or("FRONTEND_URL", defaults.frontend_url),
-            cors_origins: env_or("CORS_ORIGINS", "*".into())
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .collect(),
+            cors_origins: CorsOrigins::parse(env_opt("CORS_ORIGINS").as_deref()),
             max_body_bytes: env_parse("MAX_BODY_BYTES", defaults.max_body_bytes),
             request_timeout_seconds: env_parse(
                 "REQUEST_TIMEOUT_SECONDS",
@@ -156,7 +156,7 @@ impl Default for ServiceConfig {
             stripe_api_key: None,
             stripe_webhook_secret: None,
             frontend_url: "http://localhost:3000".into(),
-            cors_origins: vec!["*".into()],
+            cors_origins: CorsOrigins::Unset,
             max_body_bytes: 1024 * 1024,
             request_timeout_seconds: 30,
             pricing: PricingConfig::default(),

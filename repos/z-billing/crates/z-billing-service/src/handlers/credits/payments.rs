@@ -10,6 +10,8 @@ use z_billing_core::{
     AutoRefill, DEFAULT_AUTO_REFILL_AMOUNT_CENTS, DEFAULT_AUTO_REFILL_TRIGGER_CENTS,
 };
 
+use z_billing_store::StoreError;
+
 use crate::auth::AuthUser;
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -161,14 +163,14 @@ pub async fn configure_auto_refill(
     Json(body): Json<AutoRefillRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let settings = body.settings()?;
-    let mut account = state
+    let account = state
         .store
-        .get_account(&auth.user_id)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
-    account.auto_refill = Some(settings);
-    account.updated_at = chrono::Utc::now();
-    state.store.put_account(&account).await?;
+        .edit_account(&auth.user_id, &|a| a.auto_refill = Some(settings.clone()))
+        .await
+        .map_err(|e| match e {
+            StoreError::NotFound { .. } => ApiError::NotFound("Account not found".into()),
+            e => e.into(),
+        })?;
     tracing::info!(user_id = %auth.user_id, enabled = %body.enabled, "Auto-refill configured");
     Ok(Json(serde_json::json!({
         "auto_refill": account.auto_refill

@@ -1,6 +1,6 @@
 //! The `accounts` table.
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use z_billing_core::{Account, UserId};
 
 use super::rows::{json_column, AccountRow};
@@ -72,6 +72,60 @@ pub(super) async fn create(pool: &PgPool, account: &Account) -> Result<bool> {
 pub(super) async fn put(pool: &PgPool, account: &Account) -> Result<()> {
     insert(pool, account, UPDATE_PROFILE, "put_account").await?;
     Ok(())
+}
+
+/// Run `edit` on the locked row and write back its profile columns only;
+/// returns the row as written.
+pub(super) async fn edit(
+    pool: &PgPool,
+    user_id: &UserId,
+    edit: &(dyn for<'a> Fn(&'a mut Account) + Send + Sync),
+) -> Result<Account> {
+    const OP: &str = "edit_account";
+    let mut db = pool.begin().await.map_err(StoreError::db(OP))?;
+    let mut account =
+        sqlx::query_as::<_, AccountRow>("SELECT * FROM accounts WHERE user_id = $1 FOR UPDATE")
+            .bind(user_id.as_uuid())
+            .fetch_optional(&mut *db)
+            .await
+            .map_err(StoreError::db(OP))?
+            .ok_or_else(|| StoreError::NotFound {
+                entity: "account",
+                id: user_id.to_string(),
+            })?
+            .into_account();
+    edit(&mut account);
+    let row = write_profile(&mut db, user_id, &account).await?;
+    db.commit().await.map_err(StoreError::db(OP))?;
+    Ok(row.into_account())
+}
+
+/// Write the profile columns of `account` to `user_id`'s row.
+async fn write_profile(
+    db: &mut PgConnection,
+    user_id: &UserId,
+    account: &Account,
+) -> Result<AccountRow> {
+    sqlx::query_as::<_, AccountRow>(
+        r"
+        UPDATE accounts
+        SET subscription = $2, auto_refill = $3, lago_customer_id = $4,
+            stripe_customer_id = $5, is_zero_pro = $6, referred_by = $7,
+            updated_at = NOW()
+        WHERE user_id = $1
+        RETURNING *
+        ",
+    )
+    .bind(user_id.as_uuid())
+    .bind(json_column(account.subscription.as_ref())?)
+    .bind(json_column(account.auto_refill.as_ref())?)
+    .bind(&account.lago_customer_id)
+    .bind(&account.stripe_customer_id)
+    .bind(account.is_zero_pro)
+    .bind(&account.referred_by)
+    .fetch_one(db)
+    .await
+    .map_err(StoreError::db("edit_account"))
 }
 
 pub(super) async fn get(pool: &PgPool, user_id: &UserId) -> Result<Option<Account>> {

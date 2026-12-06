@@ -44,10 +44,10 @@ async fn link_subscription_customer(
     let (Some(user_id), Some(customer_id)) = (user_id, str_field(data, "customer")) else {
         return Ok(());
     };
-    let mut account = state.store.get_or_create_account(&user_id).await?;
-    account.stripe_customer_id = Some(customer_id.to_string());
-    account.updated_at = chrono::Utc::now();
-    state.store.put_account(&account).await?;
+    state.store.get_or_create_account(&user_id).await?;
+    let link =
+        |a: &mut z_billing_core::Account| a.stripe_customer_id = Some(customer_id.to_string());
+    state.store.edit_account(&user_id, &link).await?;
     tracing::info!(user_id = %user_id, customer_id = %customer_id, "Subscription checkout completed — customer ID saved");
     Ok(())
 }

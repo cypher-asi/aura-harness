@@ -28,6 +28,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         stripe_configured = %config.stripe_api_key.is_some(),
         "Service configuration loaded"
     );
+    for warning in config.cors_origins.warnings() {
+        tracing::warn!(setting = "CORS_ORIGINS", "{warning}");
+    }
 
     let database_url = config
         .database_url
