@@ -359,7 +359,12 @@ fn cells_arrow(element: usize, lines: &[Line<'static>]) -> Option<Arrow> {
     let line = lines.first()?;
     let width = u16::try_from(line.width()).unwrap_or(u16::MAX).max(1);
     let mut row = Buffer::empty(Rect::new(0, 0, width, 1));
-    row.set_line(0, 0, line, width);
+    aura_ui_terminal::zui_look::cell_lines::paragraph(
+        &mut row,
+        Rect::new(0, 0, width, 1),
+        line.clone(),
+        (0, false),
+    );
     row.content.iter().zip(0..).find_map(|(cell, column)| {
         let (down, face) = shapes::fold_arrow(cell.symbol())?;
         Some(Arrow {

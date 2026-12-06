@@ -4,6 +4,7 @@ pub mod button;
 pub mod collapsible;
 pub mod copy_button;
 pub mod divider;
+pub mod form_panel;
 pub mod icon_button;
 pub mod list;
 pub mod list_heading;
@@ -20,6 +21,7 @@ pub use button::{Button, ButtonMessage, ButtonProps, ButtonSize};
 pub use collapsible::{Collapsible, CollapsibleMessage, CollapsibleProps, CollapsibleState};
 pub use copy_button::{CopyButton, CopyButtonProps};
 pub use divider::{Divider, DividerMessage, DividerOrientation, DividerProps, DividerState};
+pub use form_panel::{Fact, FactTone, FormPanel, FormPanelProps};
 pub use icon_button::{IconButton, IconButtonProps};
 pub use list::{List, ListMessage, ListProps, ListState};
 pub use list_heading::{ListHeading, ListHeadingMessage, ListHeadingProps, ListHeadingState};
@@ -55,4 +57,5 @@ pub const RULES: &[fn() -> StyleSheet] = &[
     tooltip::rules,
     text_input::rules,
     modal::rules,
+    form_panel::rules,
 ];

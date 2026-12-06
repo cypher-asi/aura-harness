@@ -2,7 +2,7 @@
 //! selection's colors, and nowhere else than unselected.
 
 use super::*;
-use aura_ui_terminal::components::select_cell;
+use aura_ui_terminal::components::selected_cell_style;
 use aura_ui_terminal::ContentRun;
 
 #[test]
@@ -15,7 +15,7 @@ fn a_selected_cell_paints_black_text_on_the_accent() {
         .add_modifier(Modifier::DIM);
     stage.buffer.set_string(2, 1, "hi", dim);
     for x in 2..4 {
-        select_cell(&mut stage.buffer[(x, 1)], &theme);
+        stage.buffer[(x, 1)].set_style(selected_cell_style(&theme));
     }
     let mut painter = Painter::default();
     let scene = painter.paint_with(&stage.view(), &mut text);
@@ -50,7 +50,7 @@ fn content_quads(text: &mut TextSystem, selected: Range<u16>) -> (Vec<Quad>, Pal
     let muted = Style::default().fg(TermColor::Rgb(150, 150, 150));
     stage.buffer.set_string(0, 0, WORDS, muted);
     for x in selected {
-        select_cell(&mut stage.buffer[(x, 0)], &theme);
+        stage.buffer[(x, 0)].set_style(selected_cell_style(&theme));
     }
     let width = u16::try_from(WORDS.len()).unwrap_or(COLS);
     let content = [ContentRun { y: 0, x: 0, width }];
@@ -114,7 +114,7 @@ fn a_selection_leaves_the_room_a_content_run_may_run_on_to() {
         let mut stage = Stage::new();
         stage.buffer.set_string(0, 0, "AURA    +", Style::default());
         for x in selected {
-            select_cell(&mut stage.buffer[(x, 0)], &theme);
+            stage.buffer[(x, 0)].set_style(selected_cell_style(&theme));
         }
         let cells = &stage.buffer.content[..usize::from(COLS)];
         let looks: Vec<_> = cells
