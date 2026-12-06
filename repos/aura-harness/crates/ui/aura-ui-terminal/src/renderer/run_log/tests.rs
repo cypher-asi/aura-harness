@@ -88,6 +88,15 @@ fn view() -> LogView {
     }
 }
 
+/// An app whose frames are drawn on a clock stopped now: a log or a
+/// notice arriving later always shows the first frame of its fade, the
+/// colours the goldens hold, however long the test takes to draw it.
+fn pinned_app() -> App {
+    let mut app = App::new();
+    app.set_frame_time(Some(Instant::now()));
+    app
+}
+
 fn screen(app: &mut App) -> String {
     let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
     terminal
@@ -123,7 +132,7 @@ fn rule_row(screen: &str) -> usize {
 
 #[test]
 fn shows_the_run_the_copy_button_and_nested_subagents() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.process_command(UiCommand::LogView(Box::new(view())));
     app.run_log_mut().toggle(&LogPanel::Step("1a-x".into(), 2));
     let text = screen(&mut app);
@@ -157,7 +166,7 @@ fn shows_the_run_the_copy_button_and_nested_subagents() {
 
 #[test]
 fn steps_read_as_calls_and_results_with_their_columns_lined_up() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.process_command(UiCommand::LogView(Box::new(view())));
     let text = screen(&mut app);
     let model = row(&text, "read_file src/parser.rs · run_command cargo test");
@@ -214,9 +223,10 @@ fn color_of(app: &mut App, needle: &str) -> ratatui::style::Color {
 
 #[test]
 fn a_step_reads_its_label_in_the_first_tier_and_its_summary_in_the_second() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.process_command(UiCommand::LogView(Box::new(view())));
-    app.run_log_mut().revealed_at = Instant::now().checked_sub(crate::app::run_log::FADE_IN);
+    let revealed = app.run_log().revealed_at.expect("the log fades in");
+    app.set_frame_time(Some(revealed + crate::app::run_log::FADE_IN));
     let colors = Theme::default().colors;
     assert_eq!(color_of(&mut app, "↳ read_file"), colors.faint);
     assert_eq!(
@@ -233,8 +243,40 @@ fn a_step_reads_its_label_in_the_first_tier_and_its_summary_in_the_second() {
 }
 
 #[test]
+fn a_log_fades_in_on_the_frame_clock_not_the_systems() {
+    use crate::app::run_log::FADE_IN;
+    let mut app = pinned_app();
+    app.process_command(UiCommand::LogView(Box::new(view())));
+    // The log came a second ago on the system clock, as when a loaded
+    // machine holds the test between the log arriving and the draw; the
+    // frame is timed when it arrived.
+    let arrived = Instant::now()
+        .checked_sub(std::time::Duration::from_secs(1))
+        .expect("a second after boot");
+    app.run_log_mut().revealed_at = Some(arrived);
+    app.set_frame_time(Some(arrived));
+    assert_eq!(app.run_log().fading(app.frame_now()), Some((0, 180)));
+    let faded = color_of(&mut app, "fix the parser");
+
+    app.set_frame_time(Some(arrived + FADE_IN));
+    assert_eq!(
+        app.run_log().fading(app.frame_now()),
+        None,
+        "it has faded in"
+    );
+    let full = color_of(&mut app, "fix the parser");
+    let theme = Theme::default();
+    assert_ne!(faded, full, "the first frame is not yet in colour");
+    assert_eq!(
+        faded,
+        crate::animation::fade_color(full, (0, 180), &theme),
+        "the first frame starts from the background"
+    );
+}
+
+#[test]
 fn the_details_start_shut_and_hold_the_files() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.process_command(UiCommand::LogView(Box::new(view())));
     let text = screen(&mut app);
     assert!(row(&text, "Details").contains('▸'), "{text}");
@@ -254,7 +296,7 @@ fn a_long_title_is_cut_so_the_header_keeps_three_lines() {
     log.runs[0].title = "remember the tab selected with each agent, and default to the chat \
             tab when none was selected before, in the terminal and the desktop app"
         .into();
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.process_command(UiCommand::LogView(Box::new(log)));
     let text = screen(&mut app);
     let lines: Vec<&str> = text.lines().collect();
@@ -267,7 +309,7 @@ fn a_long_title_is_cut_so_the_header_keeps_three_lines() {
 
 #[test]
 fn a_notice_comes_alone_and_fades_in() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.process_command(UiCommand::LogNotice {
         agent_id: String::new(),
         notice: "This agent has no run log yet; send it a prompt".into(),
@@ -275,12 +317,12 @@ fn a_notice_comes_alone_and_fades_in() {
     let text = screen(&mut app);
     assert!(!text.contains("Run log"), "{text}");
     assert!(!text.contains("esc back"), "no keys without a log: {text}");
-    assert!(app.run_log().fading().is_some());
+    assert!(app.run_log().fading(app.frame_now()).is_some());
 }
 
 #[test]
 fn coming_back_draws_neither_the_old_log_nor_an_old_notice() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.select_pane_tab(crate::PaneTab::Chat(crate::ChatTab::Log));
     app.process_command(UiCommand::LogView(Box::new(view())));
     app.select_pane_tab(crate::PaneTab::Chat(crate::ChatTab::Chat));
@@ -301,7 +343,7 @@ fn coming_back_draws_neither_the_old_log_nor_an_old_notice() {
 
 #[test]
 fn says_why_there_is_no_log() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.process_command(UiCommand::LogNotice {
         agent_id: String::new(),
         notice: "This agent has no run log yet; send it a prompt".into(),
@@ -314,7 +356,7 @@ fn says_why_there_is_no_log() {
 
 #[test]
 fn nothing_is_drawn_before_the_log_arrives() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.run_log_mut().loading_since = Instant::now().checked_sub(std::time::Duration::from_secs(5));
     let text = screen(&mut app);
     let inside: String = text
@@ -331,12 +373,15 @@ fn nothing_is_drawn_before_the_log_arrives() {
     app.process_command(UiCommand::LogView(Box::new(view())));
     let text = screen(&mut app);
     assert!(text.contains("fix the parser"), "{text}");
-    assert!(app.run_log().fading().is_some(), "the log fades in");
+    assert!(
+        app.run_log().fading(app.frame_now()).is_some(),
+        "the log fades in"
+    );
 }
 
 #[test]
 fn the_log_of_another_agent_is_never_drawn() {
-    let mut app = App::new();
+    let mut app = pinned_app();
     app.run_log_mut().view = Some(LogView {
         agent_id: "someone-else".into(),
         ..view()
@@ -350,7 +395,7 @@ fn the_log_of_another_agent_is_never_drawn() {
 #[test]
 fn a_hosted_rows_chevrons_take_the_cells_of_the_drawn_ones() {
     let shown = |hosted: bool| {
-        let mut app = App::new();
+        let mut app = pinned_app();
         app.set_host_icons(hosted);
         app.process_command(UiCommand::LogView(Box::new(view())));
         app.run_log_mut().toggle(&LogPanel::Step("1a-x".into(), 2));

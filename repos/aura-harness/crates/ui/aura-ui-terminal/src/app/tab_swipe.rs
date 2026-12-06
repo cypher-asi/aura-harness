@@ -34,6 +34,9 @@ pub(crate) struct TabSwipes {
     /// The time the front end set for the next frames, in place of the
     /// system clock
     clock: Option<Instant>,
+    /// Whether `clock` is held still for a test ([`App::hold_frame_time`]):
+    /// time between frames stands still too
+    held: bool,
     /// Swipes the next frame starts land at once ([`App::settle_tab_swipes`])
     settle_next: bool,
     /// Swipes this frame starts land at once
@@ -124,6 +127,30 @@ impl App {
     /// the right column's slide runs on too.
     pub(crate) fn frame_now(&self) -> Instant {
         self.tab_swipes.now()
+    }
+
+    /// The time a frame drawn now would be at, for what a tick between
+    /// frames checks is due: the system clock's, or the held clock's
+    /// ([`Self::hold_frame_time`]). A clock the front end sets frame by
+    /// frame is the last frame's time and says nothing of now.
+    pub(crate) fn next_frame_time(&self) -> Instant {
+        let swipes = &self.tab_swipes;
+        swipes
+            .clock
+            .filter(|_| swipes.held)
+            .unwrap_or_else(Instant::now)
+    }
+
+    /// Hold the frame clock still, at the time set for it or else at the
+    /// system clock's now: every frame drawn from here on is at that one
+    /// time, and no time passes between them, however long the machine
+    /// takes. For tests that compare frames; [`Self::set_frame_time`]
+    /// moves the held clock.
+    #[doc(hidden)]
+    pub fn hold_frame_time(&mut self) {
+        let swipes = &mut self.tab_swipes;
+        swipes.clock.get_or_insert_with(Instant::now);
+        swipes.held = true;
     }
 
     /// Run the tab bars' swipes on the front end's clock: each frame
