@@ -82,21 +82,30 @@ impl Ways {
 
 /// A cell of a border: where it is, the ways its line goes, and those of
 /// them that run out to a side's end.
-type Stroke = ((u16, u16), Ways, Ways);
+type Segment = ((u16, u16), Ways, Ways);
 
-/// The cells the `sides` of the box over `at` run through.
-fn strokes(at: Area, sides: Sides) -> Vec<Stroke> {
-    let mut cells: Vec<Stroke> = Vec::new();
-    let mut add = |x: u16, y: u16, ways: Ways, ends: Ways| match cells
-        .iter_mut()
-        .find(|(at, _, _)| *at == (x, y))
-    {
+/// Add `segment` to `cells`, joining the ways of a cell already there.
+fn add_to(cells: &mut Vec<Segment>, (at, ways, ends): Segment) {
+    match cells.iter_mut().find(|(held_at, _, _)| *held_at == at) {
         Some((_, held, out)) => {
             *held = held.union(ways);
             *out = out.union(ends);
         }
-        None => cells.push(((x, y), ways, ends)),
+        None => cells.push((at, ways, ends)),
+    }
+}
+
+/// The cells the `sides` of the box over `at` run through. A box one
+/// row tall shows its top, one column wide its left, as a
+/// terminal's box cut short does.
+fn segments(at: Area, sides: Sides) -> Vec<Segment> {
+    let sides = Sides {
+        bottom: sides.bottom && !(at.height == 1 && sides.top),
+        right: sides.right && !(at.width == 1 && sides.left),
+        ..sides
     };
+    let mut cells: Vec<Segment> = Vec::new();
+    let mut add = |x: u16, y: u16, ways: Ways, ends: Ways| add_to(&mut cells, ((x, y), ways, ends));
     let (right, bottom) = (at.right() - 1, at.bottom() - 1);
     for (on, y) in [(sides.top, at.y), (sides.bottom, bottom)] {
         for x in (at.left()..at.right()).filter(|_| on) {
@@ -133,29 +142,57 @@ fn strokes(at: Area, sides: Sides) -> Vec<Stroke> {
     cells
 }
 
+/// How a border's line is drawn in cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stroke {
+    /// A light line, merged into the lines it meets
+    Light,
+    /// A heavy line, laid over what is there
+    Heavy,
+    /// A light line whose own corners are round: a box with a radius
+    Rounded,
+}
+
+/// The round corner standing for the square one `symbol`, if it is one.
+fn rounded(symbol: &'static str) -> &'static str {
+    match symbol {
+        "┌" => "╭",
+        "┐" => "╮",
+        "└" => "╰",
+        "┘" => "╯",
+        other => other,
+    }
+}
+
 /// Draw the `sides` of the box over the cells of `at`, in `color`,
 /// only where `clip` lets it.
 pub(super) fn draw(
     buf: &mut Buffer,
     (at, clip): (Area, Area),
-    (sides, heavy): (Sides, bool),
+    (sides, stroke): (Sides, Stroke),
     color: TermColor,
 ) {
+    let heavy = stroke == Stroke::Heavy;
     if at.width == 0 || at.height == 0 {
         return;
     }
-    let cells = strokes(at, sides);
+    let cells = segments(at, sides);
     for ((x, y), ways, ends) in cells {
         if !clip.contains((x, y).into()) {
             continue;
         }
         if let Some(cell) = buf.cell_mut((x, y)) {
-            let symbol = cell.symbol();
-            let rounded = matches!(symbol, "╭" | "╮" | "╰" | "╯");
-            let joins = !heavy && (rounded || Ways::of(symbol).is_some());
+            let held = cell.symbol();
+            let round = matches!(held, "╭" | "╮" | "╰" | "╯");
+            let joins = !heavy && (round || Ways::of(held).is_some());
             let ways = if joins { ways.without(ends) } else { ways };
             let Some(symbol) = ways.symbol(heavy) else {
                 continue;
+            };
+            let symbol = if stroke == Stroke::Rounded && !joins {
+                rounded(symbol)
+            } else {
+                symbol
             };
             if heavy {
                 cell.set_symbol(symbol);
@@ -185,7 +222,12 @@ mod tests {
         let area = Area::new(0, 0, 6, 4);
         let mut buf = Buffer::empty(area);
         for &(at, sides) in boxes {
-            draw(&mut buf, (at, area), (sides, false), TermColor::Gray);
+            draw(
+                &mut buf,
+                (at, area),
+                (sides, Stroke::Light),
+                TermColor::Gray,
+            );
         }
         rows(&buf)
     }
@@ -225,12 +267,35 @@ mod tests {
     fn a_line_laid_along_another_keeps_its_joints_and_takes_its_colour() {
         let area = Area::new(0, 0, 6, 2);
         let mut buf = Buffer::empty(area);
-        draw(&mut buf, (area, area), (Sides::ALL, false), TermColor::Gray);
+        draw(
+            &mut buf,
+            (area, area),
+            (Sides::ALL, Stroke::Light),
+            TermColor::Gray,
+        );
         let lit = Area::new(0, 0, 3, 1);
-        draw(&mut buf, (lit, area), (Sides::TOP, false), TermColor::Cyan);
+        draw(
+            &mut buf,
+            (lit, area),
+            (Sides::TOP, Stroke::Light),
+            TermColor::Cyan,
+        );
         assert_eq!(rows(&buf), ["┌────┐", "└────┘"]);
         assert_eq!(buf[(0, 0)].fg, TermColor::Cyan);
         assert_eq!(buf[(3, 0)].fg, TermColor::Gray);
+    }
+
+    #[test]
+    fn a_rounded_box_rounds_its_own_corners() {
+        let area = Area::new(0, 0, 3, 2);
+        let mut buf = Buffer::empty(area);
+        draw(
+            &mut buf,
+            (area, area),
+            (Sides::ALL, Stroke::Rounded),
+            TermColor::Gray,
+        );
+        assert_eq!(rows(&buf), ["╭─╮", "╰─╯"]);
     }
 
     #[test]
@@ -240,14 +305,14 @@ mod tests {
         draw(
             &mut buf,
             (area, area),
-            (Sides::LEFT, false),
+            (Sides::LEFT, Stroke::Light),
             TermColor::Gray,
         );
         let thumb = Area::new(0, 1, 1, 1);
         draw(
             &mut buf,
             (thumb, area),
-            (Sides::LEFT, true),
+            (Sides::LEFT, Stroke::Heavy),
             TermColor::White,
         );
         assert_eq!(rows(&buf), ["│", "┃"]);

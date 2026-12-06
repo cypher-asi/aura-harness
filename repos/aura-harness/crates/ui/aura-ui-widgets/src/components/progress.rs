@@ -5,7 +5,6 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 use serde::{Deserialize, Serialize};
@@ -126,8 +125,7 @@ impl ProgressBar {
         };
 
         let line = Line::from(Span::styled(text, Style::default().fg(color)));
-        let paragraph = Paragraph::new(line);
-        frame.render_widget(paragraph, area);
+        crate::zui_look::lines::draw(frame.buffer_mut(), area, &[line]);
     }
 }
 

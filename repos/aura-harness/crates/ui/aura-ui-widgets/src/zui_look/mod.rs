@@ -10,8 +10,10 @@
 mod border;
 pub mod cells;
 mod colors;
+pub mod frame;
 pub mod lines;
 
+pub use border::Stroke;
 pub use colors::TermColors;
 
 use crate::themes::Theme;

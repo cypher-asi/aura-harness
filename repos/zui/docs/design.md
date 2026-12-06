@@ -316,9 +316,18 @@ Batch 4a landed (q1190). Batch 5, primitives, is split too:
   measures with `unicode-width` and keeps the spans in the aura theme,
   so every field (search rows, a heading renamed in place, the channel
   form) and its click-to-character tests are as before.
-- **5b, left**: Button, IconView, CopyButton, StatusDot, RowBadge,
-  Progress, RelativeTime, DropMark, SearchField and Status rendered
-  through zui into cells, and the button marks replaced by hit regions.
+- **5b, the terminal's bordered widgets**: the header bar, status bar,
+  progress bar and notice box draw through `zui_look::frame` (a box
+  covering its cells, its outline in the theme's border style and the
+  lines inside), and a fade over drawn cells is the cell painter's
+  (`cells::fade`). A box with a radius has round corners in cells, a
+  border 2 wide is heavy, and a box one row tall shows its top, as a
+  terminal's box cut short does. A double border is drawn as a light
+  one, zui's borders being one line.
+- **5c, left**: Button, IconView, CopyButton, StatusDot, RowBadge,
+  RelativeTime, DropMark and SearchField as zui nodes in the terminal,
+  the desktop's cell brush (`paint/brush`) through `zui_paint`, and the
+  button marks replaced by hit regions.
 
 Batch 4b landed the terminal's panel chrome on zui:
 
