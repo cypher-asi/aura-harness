@@ -29,9 +29,10 @@ pub struct AppState {
     /// Broadcast channel for real-time balance updates.
     pub balance_tx: tokio::sync::broadcast::Sender<String>,
 
-    /// Users with an auto-refill charge in flight, so a burst of usage
-    /// below the threshold charges the card once (see
-    /// `handlers::usage::side_effects`). Per process only.
+    /// Users with an auto-refill running in this instance: spares the
+    /// database a burst of refill claims from one instance. The guarantee
+    /// of one charge per refill is the database claim
+    /// (`handlers::usage::auto_refill`).
     pub refills_in_flight: Arc<Mutex<HashSet<UserId>>>,
 }
 

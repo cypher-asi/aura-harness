@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use chrono::Duration;
-use z_billing_core::{Account, CreditTransaction, Plan, UserId};
+use z_billing_core::{Account, AutoRefill, CreditTransaction, Plan, UserId};
 use z_billing_store::{CreditRequest, Store, StoreError};
 
 use super::race;
@@ -100,4 +100,66 @@ pub async fn delete_account_refuses_history(store: Arc<dyn Store>) {
     let clean = new_account(&store).await;
     store.delete_account(&clean).await.unwrap();
     assert!(store.get_account(&clean).await.unwrap().is_none());
+}
+
+/// 20 edits, each adding 1 to the refill trigger, race 20 credits: every
+/// edit lands on the row as the others left it, and none moves money.
+pub async fn concurrent_edits_keep_each_other(store: Arc<dyn Store>) {
+    let user_id = new_account(&store).await;
+    store
+        .edit_account(&user_id, &|a| a.auto_refill = Some(refill(100)))
+        .await
+        .unwrap();
+    race(&store, 40, move |store, i| async move {
+        if i % 2 == 0 {
+            let bump = |a: &mut Account| {
+                let trigger = a.auto_refill.as_ref().map_or(0, |r| r.trigger_below_cents);
+                a.auto_refill = Some(refill(trigger + 1));
+            };
+            store.edit_account(&user_id, &bump).await.unwrap();
+        } else {
+            let tx = CreditTransaction::bonus(user_id, 10, 0, "race".into());
+            store.add_credits(&tx).await.unwrap();
+        }
+    })
+    .await;
+    let stored = store.get_account(&user_id).await.unwrap().unwrap();
+    assert_eq!(stored.auto_refill.unwrap().trigger_below_cents, 120);
+    assert_eq!(stored.balance_cents, 200);
+    assert_eq!(stored.lifetime_granted_cents, 200);
+}
+
+/// An edit saves the profile fields and nothing else.
+pub async fn edit_account_saves_profile_only(store: Arc<dyn Store>) {
+    let missing = store.edit_account(&UserId::generate(), &|_| {}).await;
+    assert!(matches!(missing, Err(StoreError::NotFound { .. })));
+
+    let user_id = funded_account(&store, 700).await;
+    let before = store.get_account(&user_id).await.unwrap().unwrap();
+    let edited = store
+        .edit_account(&user_id, &|a| {
+            a.balance_cents = 99_999;
+            a.lifetime_used_cents = 5;
+            a.signup_grant_at = Some(fixed_time());
+            a.is_zero_pro = true;
+            a.stripe_customer_id = Some("cus_edit".into());
+        })
+        .await
+        .unwrap();
+    let stored = store.get_account(&user_id).await.unwrap().unwrap();
+    assert_eq!(json(&edited), json(&stored));
+    assert_eq!(stored.balance_cents, 700);
+    assert_eq!(stored.lifetime_used_cents, 0);
+    assert!(stored.signup_grant_at.is_none());
+    assert!(stored.is_zero_pro);
+    assert_eq!(stored.stripe_customer_id.as_deref(), Some("cus_edit"));
+    assert!(stored.updated_at >= before.updated_at);
+}
+
+fn refill(trigger_below_cents: i64) -> AutoRefill {
+    AutoRefill {
+        enabled: true,
+        trigger_below_cents,
+        refill_amount_cents: 2500,
+    }
 }

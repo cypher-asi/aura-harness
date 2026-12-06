@@ -344,10 +344,9 @@ async fn zos_customer_id(
         )
         .await
         .map_err(|e| ApiError::Internal(format!("Failed to create customer: {e}")))?;
-    let mut acc = account.unwrap_or_else(|| z_billing_core::Account::new(auth.user_id));
-    acc.stripe_customer_id = Some(customer.id.clone());
-    acc.updated_at = chrono::Utc::now();
-    state.store.put_account(&acc).await?;
+    state.store.get_or_create_account(&auth.user_id).await?;
+    let link = |a: &mut z_billing_core::Account| a.stripe_customer_id = Some(customer.id.clone());
+    state.store.edit_account(&auth.user_id, &link).await?;
     Ok(customer.id)
 }
 

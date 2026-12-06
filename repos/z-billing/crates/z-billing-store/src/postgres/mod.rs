@@ -19,11 +19,13 @@ use z_billing_core::{Account, CreditTransaction, TransactionId, UsageEvent, User
 
 use crate::error::{Result, StoreError};
 use crate::guard::CreditRequest;
+use crate::refill::{RefillClaim, RefillOutcome};
 use crate::Store;
 
 mod accounts;
 mod ledger;
 mod queries;
+mod refills;
 mod rows;
 mod webhooks;
 
@@ -103,6 +105,14 @@ impl Store for PgStore {
         accounts::put(&self.pool, account).await
     }
 
+    async fn edit_account(
+        &self,
+        user_id: &UserId,
+        edit: &(dyn for<'a> Fn(&'a mut Account) + Send + Sync),
+    ) -> Result<Account> {
+        accounts::edit(&self.pool, user_id, edit).await
+    }
+
     async fn get_account(&self, user_id: &UserId) -> Result<Option<Account>> {
         accounts::get(&self.pool, user_id).await
     }
@@ -163,6 +173,22 @@ impl Store for PgStore {
         now: DateTime<Utc>,
     ) -> Result<bool> {
         webhooks::claim(&self.pool, event_id, source, now).await
+    }
+
+    async fn claim_auto_refill(
+        &self,
+        user_id: &UserId,
+        now: DateTime<Utc>,
+    ) -> Result<Option<RefillClaim>> {
+        refills::claim(&self.pool, user_id, now).await
+    }
+
+    async fn finish_auto_refill(
+        &self,
+        claim: &RefillClaim,
+        outcome: &RefillOutcome,
+    ) -> Result<Option<i64>> {
+        refills::finish(&self.pool, claim, outcome).await
     }
 
     async fn complete_webhook_event(&self, event_id: &str) -> Result<()> {

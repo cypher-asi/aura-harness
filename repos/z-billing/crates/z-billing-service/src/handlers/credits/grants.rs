@@ -98,11 +98,12 @@ async fn record_signup_profile(
     user_id: &UserId,
     body: &SignupGrantRequest,
 ) -> Result<(), ApiError> {
-    let mut account = state.store.get_or_create_account(user_id).await?;
-    account.is_zero_pro = body.is_zero_pro;
-    account.referred_by.clone_from(&body.referred_by);
-    account.updated_at = Utc::now();
-    state.store.put_account(&account).await?;
+    state.store.get_or_create_account(user_id).await?;
+    let profile = |a: &mut Account| {
+        a.is_zero_pro = body.is_zero_pro;
+        a.referred_by.clone_from(&body.referred_by);
+    };
+    state.store.edit_account(user_id, &profile).await?;
     Ok(())
 }
 

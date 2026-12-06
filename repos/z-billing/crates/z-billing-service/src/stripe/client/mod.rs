@@ -16,8 +16,10 @@ pub enum StripeError {
     Http(#[from] reqwest::Error),
 
     /// Stripe API returned an error.
-    #[error("Stripe API error: {error_type} - {message}")]
+    #[error("Stripe API error ({status}): {error_type} - {message}")]
     Api {
+        /// The HTTP status Stripe answered with.
+        status: u16,
         /// Error type.
         error_type: String,
         /// Error message.
@@ -46,17 +48,57 @@ pub enum StripeError {
     Configuration(String),
 }
 
+impl StripeError {
+    /// Whether a payment request that failed this way may still have
+    /// charged the card: no answer (a transport error or timeout), an
+    /// answer that didn't decode, a 5xx, a 409 (the same idempotency key
+    /// in flight), a 429, or an idempotency error. Retry such a request
+    /// with the same idempotency key; never treat it as declined.
+    #[must_use]
+    pub fn may_have_charged(&self) -> bool {
+        match self {
+            Self::Http(_) | Self::Serialization(_) => true,
+            Self::Api {
+                status, error_type, ..
+            } => {
+                *status >= 500
+                    || *status == 409
+                    || *status == 429
+                    || error_type == "idempotency_error"
+            }
+            Self::InvalidSignature | Self::StaleSignature { .. } | Self::Configuration(_) => false,
+        }
+    }
+}
+
 /// Stripe API client.
 #[derive(Debug, Clone)]
 pub struct StripeClient {
     client: Client,
     api_key: String,
     webhook_secret: Option<String>,
+    base_url: String,
 }
 
 impl StripeClient {
     /// Stripe API base URL.
     const BASE_URL: &'static str = "https://api.stripe.com/v1";
+
+    /// A client of the Stripe API at `base_url` (a mock, in tests).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the HTTP client cannot be built.
+    #[doc(hidden)]
+    pub fn with_base_url(
+        api_key: impl Into<String>,
+        webhook_secret: Option<String>,
+        base_url: impl Into<String>,
+    ) -> Result<Self, StripeError> {
+        let mut client = Self::new(api_key, webhook_secret)?;
+        client.base_url = base_url.into();
+        Ok(client)
+    }
 
     /// Create a new Stripe client.
     ///
@@ -81,6 +123,7 @@ impl StripeClient {
             client,
             api_key: api_key.into(),
             webhook_secret,
+            base_url: Self::BASE_URL.to_string(),
         })
     }
 
@@ -109,7 +152,7 @@ impl StripeClient {
 
         let response = self
             .client
-            .post(format!("{}/customers", Self::BASE_URL))
+            .post(format!("{}/customers", self.base_url))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()
@@ -122,7 +165,7 @@ impl StripeClient {
     pub async fn get_customer(&self, customer_id: &str) -> Result<Option<Customer>, StripeError> {
         let response = self
             .client
-            .get(format!("{}/customers/{}", Self::BASE_URL, customer_id))
+            .get(format!("{}/customers/{}", self.base_url, customer_id))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .send()
             .await?;
@@ -184,7 +227,7 @@ impl StripeClient {
 
         let response = self
             .client
-            .post(format!("{}/checkout/sessions", Self::BASE_URL))
+            .post(format!("{}/checkout/sessions", self.base_url))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .form(&params)
             .send()
@@ -202,8 +245,7 @@ impl StripeClient {
             .client
             .get(format!(
                 "{}/checkout/sessions/{}",
-                Self::BASE_URL,
-                session_id
+                self.base_url, session_id
             ))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .send()
@@ -227,7 +269,7 @@ impl StripeClient {
 
         let response = self
             .client
-            .get(format!("{}/payment_intents", Self::BASE_URL))
+            .get(format!("{}/payment_intents", self.base_url))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .query(&[("customer", customer_id), ("limit", &limit.to_string())])
             .send()
@@ -245,8 +287,7 @@ impl StripeClient {
             .client
             .get(format!(
                 "{}/payment_intents/{}",
-                Self::BASE_URL,
-                payment_intent_id
+                self.base_url, payment_intent_id
             ))
             .basic_auth(&self.api_key, Option::<&str>::None)
             .send()
@@ -261,16 +302,26 @@ impl StripeClient {
     ///
     /// * `customer_id` - Stripe customer ID (must have a default payment method)
     /// * `amount_cents` - Amount to charge in cents
+    /// * `idempotency_key` - Sent as `Idempotency-Key`: Stripe answers a
+    ///   repeat of the key (within 24 hours) with the first answer instead
+    ///   of charging again
     ///
     /// # Returns
     ///
     /// The payment intent with its status. If `status` is "succeeded", the payment
     /// completed immediately. Other statuses (like `requires_action`) indicate
     /// additional customer action is needed.
+    ///
+    /// # Errors
+    ///
+    /// When Stripe refuses the payment or can't be reached; see
+    /// [`StripeError::may_have_charged`] for which errors may still have
+    /// charged.
     pub async fn create_auto_refill_payment(
         &self,
         customer_id: &str,
         amount_cents: i64,
+        idempotency_key: &str,
     ) -> Result<PaymentIntent, StripeError> {
         let params = [
             ("amount", amount_cents.to_string()),
@@ -290,8 +341,9 @@ impl StripeClient {
 
         let response = self
             .client
-            .post(format!("{}/payment_intents", Self::BASE_URL))
+            .post(format!("{}/payment_intents", self.base_url))
             .basic_auth(&self.api_key, Option::<&str>::None)
+            .header("Idempotency-Key", idempotency_key)
             .form(&params)
             .send()
             .await?;
@@ -335,11 +387,13 @@ impl StripeClient {
 
         match error_body {
             Ok(stripe_error) => Err(StripeError::Api {
+                status: status.as_u16(),
                 error_type: stripe_error.error.error_type,
                 message: stripe_error.error.message,
                 code: stripe_error.error.code,
             }),
             Err(_) => Err(StripeError::Api {
+                status: status.as_u16(),
                 error_type: "unknown".to_string(),
                 message: format!("HTTP {status}"),
                 code: None,
