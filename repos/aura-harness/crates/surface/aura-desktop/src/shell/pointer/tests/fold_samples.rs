@@ -1,6 +1,6 @@
 //! A sample of the collapsibles, each folded and opened again by a click:
 //! both ways the rows move smoothly, through the one fold motion
-//! (`aura_ui::design::FoldMotion`, running a third of the way in and over
+//! (`aura_ui::design::FOLD_MOTION`, running a third of the way in and over
 //! once `FOLD` is), and the collapsible the component recorded under the
 //! click (`FoldControl`) changed how far it is open. The rest of the index
 //! (`aura-ui-terminal/COLLAPSIBLES.md`) is covered by `fold_motion.rs`,

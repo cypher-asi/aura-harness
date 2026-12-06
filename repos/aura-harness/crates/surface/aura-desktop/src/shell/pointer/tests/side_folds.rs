@@ -1,11 +1,11 @@
 //! Every collapsible header on the side panel opens and closes with the
-//! one fold motion (`aura_ui::design::FOLD`, eased by
-//! `design::fold_progress`): MEMBERS' ACTIVE and ARCHIVED, an archived
-//! day, and INFO's sections.
+//! one fold motion (`aura_ui::design::FOLD_MOTION`): MEMBERS' ACTIVE and
+//! ARCHIVED, an archived day, and INFO's sections.
 
+use super::fold_motion::fold_progress;
 use super::support::{click_on, row_of};
 use super::*;
-use aura_ui::design::{fold_progress, FOLD};
+use aura_ui::design::FOLD;
 use aura_ui::events::{AgentSummary, ChannelSummary};
 use aura_ui_terminal::{AgentsTab, SidePanelTab};
 

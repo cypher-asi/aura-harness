@@ -17,7 +17,7 @@
 //! `-------- ROW_INSET
 //! ```
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zui::motion::{Easing, MotionSpec};
 
 /// The blank a row or a heading starts with inside its panel's border,
@@ -72,81 +72,6 @@ pub const COPIED_FLASH: Duration = Duration::from_secs(2);
 /// own. A front end that cannot fade (a terminal) shows it whole for
 /// this long.
 pub const JUMP_FLASH: Duration = FOLD.saturating_mul(2);
-
-/// How strong a jump's flash is `since` it started, 1 to 0: whole for
-/// one [`FOLD`], then fading out on the fold's curve, gone from
-/// [`JUMP_FLASH`] on.
-#[must_use]
-pub fn jump_flash_strength(since: Duration) -> f32 {
-    if since >= JUMP_FLASH {
-        return 0.0;
-    }
-    since
-        .checked_sub(FOLD)
-        .map_or(1.0, |fading| 1.0 - fold_progress(fading))
-}
-
-/// How far along a fold is `since` it started, 0 to 1, easing out
-/// (cubic): quick at first, settling into place.
-#[must_use]
-pub fn fold_progress(since: Duration) -> f32 {
-    FOLD_MOTION
-        .easing
-        .apply(since.as_secs_f32() / FOLD.as_secs_f32())
-}
-
-/// One collapsible opening or closing: the shared fold motion every
-/// front end that animates a fold runs on. Opening and closing are the
-/// same motion, [`FOLD`] long and eased by [`fold_progress`]; only which
-/// end is `from` differs. It reads no clock: each call is told the time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FoldMotion {
-    started: Instant,
-}
-
-impl FoldMotion {
-    /// A fold starting at `now`.
-    #[must_use]
-    pub const fn starting(now: Instant) -> Self {
-        Self { started: now }
-    }
-
-    /// How far along it is at `now`, 0 to 1, eased.
-    #[must_use]
-    pub fn progress(self, now: Instant) -> f32 {
-        fold_progress(now.saturating_duration_since(self.started))
-    }
-
-    /// Whether it is still moving at `now`.
-    #[must_use]
-    pub fn running(self, now: Instant) -> bool {
-        now.saturating_duration_since(self.started) < FOLD
-    }
-
-    /// The value going from `from` to `to` at `now`: a height, an
-    /// angle, a row's top.
-    #[must_use]
-    pub fn between(self, from: f32, to: f32, now: Instant) -> f32 {
-        from + (to - from) * self.progress(now)
-    }
-
-    /// The same fold turned back at `now`, as a click on a collapsible
-    /// still opening or closing does: the motion back from where this one
-    /// has got to, on the same curve, `1 - progress` along at `now` so
-    /// nothing jumps, and over by [`FOLD`] after it started back, sooner
-    /// the less way it has to go.
-    #[must_use]
-    pub fn reversed(self, now: Instant) -> Self {
-        let done = self.progress(now);
-        // Back `1 - done` along the curve: where it is `1 - done` along,
-        // as zui's `Transition` turns round.
-        let back = FOLD_MOTION.easing.invert(1.0 - done);
-        let elapsed = FOLD.mul_f32(back.clamp(0.0, 1.0));
-        Self {
-            started: now.checked_sub(elapsed).unwrap_or(now),
-        }
-    }
-}
 
 /// The side, in whole pixels, of every icon button's square in a front
 /// end that draws pixels, for cells `cell_h` pixels tall: 14/9 of a row
@@ -250,88 +175,8 @@ mod tests {
     }
 
     #[test]
-    fn fold_progress_eases_out_from_zero_to_one_over_fold() {
-        assert!(fold_progress(Duration::ZERO).abs() < f32::EPSILON);
-        let quarter = fold_progress(FOLD / 4);
-        let half = fold_progress(FOLD / 2);
-        assert!(quarter > 0.25 && half > 0.5, "eases out: {quarter} {half}");
-        assert!(half > quarter);
-        assert!((fold_progress(FOLD) - 1.0).abs() < f32::EPSILON);
-        assert!((fold_progress(FOLD * 3) - 1.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn opening_and_closing_mirror_each_other_on_one_curve() {
-        let t0 = Instant::now();
-        let motion = FoldMotion::starting(t0);
-        for ms in (0..=180).step_by(10) {
-            let now = t0 + Duration::from_millis(ms);
-            let opening = motion.between(0.0, 1.0, now);
-            let closing = motion.between(1.0, 0.0, now);
-            assert!((opening + closing - 1.0).abs() < 1e-6, "{ms} ms");
-            assert!((opening - fold_progress(Duration::from_millis(ms))).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn a_fold_runs_for_exactly_fold_either_way() {
-        let t0 = Instant::now();
-        let motion = FoldMotion::starting(t0);
-        assert!(motion.running(t0));
-        assert!(motion.running(t0 + FOLD - Duration::from_millis(1)));
-        assert!(!motion.running(t0 + FOLD));
-        assert!((motion.between(90.0, 0.0, t0 + FOLD)).abs() < f32::EPSILON);
-        assert!((motion.between(0.0, 90.0, t0 + FOLD) - 90.0).abs() < f32::EPSILON);
-        assert!(motion.between(0.0, 90.0, t0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn a_fold_turned_back_goes_back_from_where_it_got_to() {
-        let t0 = Instant::now();
-        let motion = FoldMotion::starting(t0);
-        for ms in (0..=160).step_by(10) {
-            let at = t0 + Duration::from_millis(ms);
-            let back = motion.reversed(at);
-            let (done, undone) = (motion.progress(at), back.progress(at));
-            assert!(
-                (done + undone - 1.0).abs() < 1e-3,
-                "{ms} ms: {done} {undone}"
-            );
-            let later = back.progress(at + Duration::from_millis(5));
-            assert!(later >= undone, "{ms} ms: it keeps going back");
-            assert!(!back.running(at + FOLD), "{ms} ms: over within FOLD");
-            assert!((back.progress(at + FOLD) - 1.0).abs() < f32::EPSILON);
-        }
-        let fresh = motion.reversed(t0);
-        assert!(
-            !fresh.running(t0),
-            "turned back before it moved: nothing to go"
-        );
-        let over = motion.reversed(t0 + FOLD);
-        assert!(
-            over.progress(t0 + FOLD).abs() < 1e-6,
-            "turned back once over: all the way"
-        );
-        assert!(over.running(t0 + FOLD));
-    }
-
-    #[test]
-    fn a_jump_flash_holds_one_fold_then_fades_out_over_one_more() {
+    fn a_jump_flash_lasts_two_folds() {
         assert_eq!(JUMP_FLASH, FOLD * 2);
-        assert!((jump_flash_strength(Duration::ZERO) - 1.0).abs() < f32::EPSILON);
-        let held = FOLD - Duration::from_millis(1);
-        assert!((jump_flash_strength(held) - 1.0).abs() < f32::EPSILON);
-        let mut last = 1.0;
-        for ms in (0..=150).step_by(10) {
-            let strength = jump_flash_strength(FOLD + Duration::from_millis(ms));
-            assert!(strength <= last, "only fades: {ms} ms");
-            assert!((0.0..=1.0).contains(&strength));
-            last = strength;
-        }
-        let midway = jump_flash_strength(FOLD + FOLD / 2);
-        assert!(midway > 0.0 && midway < 1.0, "{midway}");
-        assert!(jump_flash_strength(JUMP_FLASH).abs() < f32::EPSILON);
-        assert!(jump_flash_strength(JUMP_FLASH * 4).abs() < f32::EPSILON);
     }
 
     #[test]

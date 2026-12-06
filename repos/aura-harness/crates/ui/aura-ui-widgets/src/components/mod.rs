@@ -81,9 +81,7 @@ pub use plan_card::{
     with_phases, PlanCard, PlanCardState, PlanCardTodo, TodoGroup, CREATED_LABEL, CREATING_LABEL,
     FOLD_COLUMNS, PLAN_CARD_ROWS, PLAN_TOOL,
 };
-pub use popup::{
-    popup_border, render_popup, render_popup_scrolled, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS,
-};
+pub use popup::{render_popup, render_popup_scrolled, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS};
 pub use progress::ProgressBar;
 pub use relative_time::{
     clock_time, clock_time_changes, exact_time, parse_time, relative_time, relative_time_changes,

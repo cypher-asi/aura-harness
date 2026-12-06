@@ -1,7 +1,8 @@
 //! A fold chevron turning on a click, and the list under it opening or
 //! closing with the turn. A click that changes how far a collapsible is
 //! open, as the component drawing it records ([`FoldControl`]), moves
-//! the rows around it with the one fold motion ([`FoldMotion`]), whether a
+//! the rows around it with the one fold motion (a [`Transition`] from 0 to
+//! 1 on [`FOLD_MOTION`]), whether a
 //! chevron flipped or a drawer's `+N more`, `less`, maximize or `Show
 //! less` did it. When a click on a grid row flips the arrow on it between
 //! `▸` and `▾`, or between Carbon's fold icons where a heading writes
@@ -15,12 +16,13 @@ use super::fold::{likeness, spinner, ListFold, Prior};
 use crate::paint::Fold;
 use crate::shapes;
 use crate::shell::Shell;
-use aura_ui::design::FoldMotion;
+use aura_ui::design::FOLD_MOTION;
 use aura_ui_terminal::{FoldControl, FoldExtent};
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
 use std::cmp::Reverse;
 use std::time::{Duration, Instant};
+use zui::motion::Transition;
 
 /// How long after a press its row is watched for an arrow that flips: a
 /// click may fold a row only once the button comes up.
@@ -46,13 +48,13 @@ struct Turn {
     cell: Position,
     from: f32,
     to: f32,
-    motion: FoldMotion,
+    motion: Transition<f32>,
 }
 
 impl Turn {
     /// How far round it is at `now`.
     fn degrees(&self, now: Instant) -> f32 {
-        self.motion.between(self.from, self.to, now)
+        self.from + (self.to - self.from) * self.motion.progress(now)
     }
 
     /// Whether it ends pointing down.
@@ -67,7 +69,7 @@ impl Turn {
 pub(in crate::shell) struct Turning {
     press: Option<Press>,
     turn: Option<Turn>,
-    fold: Option<(ListFold, FoldMotion)>,
+    fold: Option<(ListFold, Transition<f32>)>,
 }
 
 impl Turning {
@@ -90,7 +92,7 @@ impl Turning {
 
     /// The fold motion the rows move with, while they move.
     #[cfg(test)]
-    pub(in crate::shell) fn motion(&self) -> Option<FoldMotion> {
+    pub(in crate::shell) fn motion(&self) -> Option<Transition<f32>> {
         self.fold.as_ref().map(|(_, motion)| *motion)
     }
 }
@@ -193,7 +195,7 @@ impl Shell {
             self.start_turn(flipped, back, now);
         }
         if flipped.is_some() || changed.is_some() || fold.is_some() {
-            let motion = back.unwrap_or_else(|| FoldMotion::starting(now));
+            let motion = back.unwrap_or_else(|| Transition::new(0.0, 1.0, now, FOLD_MOTION));
             self.pointer.turning.fold = fold.map(|fold| (fold, motion));
         } else if now.saturating_duration_since(press.at) < WATCH {
             self.pointer.turning.press = Some(press);
@@ -202,10 +204,14 @@ impl Shell {
 
     /// The motion back of the fold still running at `now` that `fold`
     /// undoes, from where it got to.
-    fn turned_back(&self, fold: Option<&ListFold>, now: Instant) -> Option<FoldMotion> {
+    fn turned_back(&self, fold: Option<&ListFold>, now: Instant) -> Option<Transition<f32>> {
         let (running, motion) = self.pointer.turning.fold.as_ref()?;
         let undoes = motion.running(now) && fold?.reverses(running);
-        undoes.then(|| motion.reversed(now))
+        undoes.then(|| {
+            let mut back = *motion;
+            back.retarget(motion.origin(), now);
+            back
+        })
     }
 
     /// Turn the chevron at `cell`, which now points down when `opens`. On
@@ -215,7 +221,7 @@ impl Shell {
     fn start_turn(
         &mut self,
         (cell, opens): (Position, bool),
-        back: Option<FoldMotion>,
+        back: Option<Transition<f32>>,
         now: Instant,
     ) {
         let (rest, to) = if opens { (0.0, 90.0) } else { (90.0, 0.0) };
@@ -232,7 +238,7 @@ impl Shell {
                     cell,
                     from: under_way.map_or(rest, |turn| turn.degrees(now)),
                     to,
-                    motion: FoldMotion::starting(now),
+                    motion: Transition::new(0.0, 1.0, now, FOLD_MOTION),
                 }
             }
         };
@@ -372,7 +378,7 @@ mod tests {
             cell: Position::new(0, 0),
             from: 0.0,
             to: 90.0,
-            motion: FoldMotion::starting(started),
+            motion: Transition::new(0.0, 1.0, started, FOLD_MOTION),
         };
         let at = |ms: u64| turn.degrees(started + Duration::from_millis(ms));
         assert!(at(0).abs() < f32::EPSILON);
