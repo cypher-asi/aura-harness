@@ -284,3 +284,17 @@ fn test_the_attached_strips_box_is_recorded_while_it_is_drawn() {
     render_rows(&mut app, 120);
     assert_eq!(app.attached_strip(), None, "gone with the image");
 }
+
+#[test]
+fn a_picked_channel_is_a_chip_and_an_unpicked_hash_is_text() {
+    let theme = test_theme();
+    let chips = |live: &[String]| {
+        let spans = super::super::input::prose_spans("in #zode, #ops and #123", &theme, live);
+        (spans.iter())
+            .filter(|s| s.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|s| s.content.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(chips(&["#zode".to_string()]), ["#zode"], "its comma is not");
+    assert!(chips(&[]).is_empty(), "never picked, plain text");
+}

@@ -37,6 +37,7 @@ mod channel_info_repo;
 mod channel_member_chat;
 mod channel_member_folds;
 mod channel_members;
+mod channel_mention_links;
 mod channel_queue;
 mod channel_queue_actions;
 mod channel_queue_agents;
