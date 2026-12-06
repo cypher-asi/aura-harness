@@ -32,6 +32,9 @@ pub(super) fn rows(app: &mut App) -> Vec<String> {
 /// The text of each row of a screen 160 wide and `height` tall, `app`
 /// drawn on it.
 pub(super) fn rows_in(app: &mut App, height: u16) -> Vec<String> {
+    // On a held clock: frames compared whole show the same FILES tab
+    // wait, however long the machine takes between them.
+    app.hold_frame_time();
     let backend = ratatui::backend::TestBackend::new(160, height);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal

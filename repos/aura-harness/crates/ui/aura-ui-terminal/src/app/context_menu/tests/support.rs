@@ -30,6 +30,9 @@ pub(super) fn draw(app: &mut App, height: u16) -> ratatui::buffer::Buffer {
 /// Draw the app `width` columns wide and `height` rows tall.
 pub(super) fn draw_sized(app: &mut App, width: u16, height: u16) -> ratatui::buffer::Buffer {
     use ratatui::{backend::TestBackend, Terminal};
+    // On a held clock, from a test's first frame: frames compared whole
+    // show the same FILES tab wait, however long the machine takes.
+    app.hold_frame_time();
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     let theme = crate::Theme::cyber();
     terminal
