@@ -164,13 +164,22 @@ impl App {
                 Some(rename) => (rename.edit.caret, rename.edit.text.len()),
                 None => return false,
             },
-            FieldId::Form(field) => match self.open_form() {
-                Some(open) => match open.kind.form().text(*field) {
+            FieldId::Form(field) => {
+                match self
+                    .open_form()
+                    .and_then(|open| open.kind.form().text(*field))
+                {
                     Some(value) => (value.cursor, value.text.len()),
                     None => return false,
-                },
-                None => return false,
-            },
+                }
+            }
+            FieldId::Page(field) => {
+                let page = self.integration_page().map(|page| &page.form);
+                match page.and_then(|open| open.kind.form().text(*field)) {
+                    Some(value) => (value.cursor, value.text.len()),
+                    None => return false,
+                }
+            }
         };
         if back {
             cursor > 0

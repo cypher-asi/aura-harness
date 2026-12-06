@@ -9,7 +9,7 @@ use crate::events::{
 // INTEGRATIONS: a row's menu, its settings, the key prompt and results
 // ========================================================================
 
-fn view(id: &str, name: &str) -> IntegrationView {
+pub(super) fn view(id: &str, name: &str) -> IntegrationView {
     IntegrationView {
         id: id.to_string(),
         name: name.to_string(),
@@ -19,17 +19,18 @@ fn view(id: &str, name: &str) -> IntegrationView {
     }
 }
 
-fn field(key: &str, label: &str, value: Option<&str>) -> IntegrationFieldView {
+pub(super) fn field(key: &str, label: &str, value: Option<&str>) -> IntegrationFieldView {
     IntegrationFieldView {
         key: key.to_string(),
         label: label.to_string(),
         value: value.map(str::to_string),
+        ..IntegrationFieldView::default()
     }
 }
 
 /// GitHub signed in with its CLI, boxd not connected, and Runpod
 /// connected with a stored key and two settings.
-fn views() -> Vec<IntegrationView> {
+pub(super) fn views() -> Vec<IntegrationView> {
     vec![
         IntegrationView {
             state: IntegrationState::Connected,
@@ -55,7 +56,7 @@ fn views() -> Vec<IntegrationView> {
 }
 
 /// INTEGRATIONS in front, drawn, listing [`views`].
-fn integrations_app() -> (App, mpsc::Receiver<UiEvent>) {
+pub(super) fn integrations_app() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, mut rx) = mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
     app.show_agents_tab(AgentsTab::Integrations);
@@ -67,7 +68,7 @@ fn integrations_app() -> (App, mpsc::Receiver<UiEvent>) {
 }
 
 /// The first cell showing `text` on screen.
-fn cell_with(app: &mut App, text: &str) -> (u16, u16) {
+pub(super) fn cell_with(app: &mut App, text: &str) -> (u16, u16) {
     let drawn = drawn_text(app);
     let (row, line) = drawn
         .lines()
@@ -83,7 +84,7 @@ fn open_menu_on(app: &mut App, index: usize) {
     app.open_integration_menu(index, ratatui::layout::Position::new(0, 0));
 }
 
-fn sent(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(String, IntegrationAction)> {
+pub(super) fn sent(rx: &mut mpsc::Receiver<UiEvent>) -> Option<(String, IntegrationAction)> {
     match rx.try_recv() {
         Ok(UiEvent::Integration { id, action }) => Some((id, action)),
         _ => None,
@@ -127,16 +128,18 @@ fn test_a_row_still_being_checked_offers_no_disconnect() {
 }
 
 #[test]
-fn test_a_click_or_a_right_click_on_a_row_opens_its_menu_there() {
+fn test_a_right_click_on_a_row_opens_its_menu_there() {
     let (mut app, _rx) = integrations_app();
     let at = cell_with(&mut app, "boxd");
     app.handle_mouse(mouse(MouseEventKind::Moved, at.0, at.1));
     assert_eq!(app.hover(), Some(HoverTarget::IntegrationRow(1)));
-    click_at(&mut app, at);
-    let menu = app.context_menu().expect("a click opens the menu");
+    let right = MouseEventKind::Down(MouseButton::Right);
+    app.handle_mouse(mouse(right, at.0, at.1));
+    let menu = app.context_menu().expect("a right click opens the menu");
     assert_eq!(menu.target, MenuTarget::Integration("boxd".to_string()));
     assert_eq!((menu.anchor.x, menu.anchor.y), at);
     assert_eq!(app.selected_integration(), 1);
+    assert_eq!(app.integration_page_id(), None, "no page for a menu");
     let drawn = drawn_text(&mut app);
     assert!(
         drawn.contains("Connect") && drawn.contains("Test"),

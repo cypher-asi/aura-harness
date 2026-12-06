@@ -26,6 +26,7 @@ const COMPONENT_CLASSES: &[&str] = &[
     "tooltip",
     "text-input",
     "modal",
+    "form-panel",
     "text-selection",
     "caret",
 ];
