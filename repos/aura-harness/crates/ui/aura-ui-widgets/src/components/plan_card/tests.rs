@@ -281,3 +281,24 @@ fn a_lit_open_card_lights_its_down_chevron() {
     let chevron = (row.spans.iter()).find(|span| span.content.starts_with('▾'));
     assert_eq!(chevron.unwrap().style.fg, Some(theme.colors.list_primary));
 }
+
+#[test]
+fn an_open_cards_todo_rows_name_their_todos() {
+    let args = r#"{"name":"Plan","overview":"Many agents at once.","todos":[{"content":"Shard"},{"content":"Test"}]}"#;
+    let mut card = PlanCard::of(&step(args, ToolStatus::Success)).unwrap();
+    card.open = true;
+    let lines = card.lines(40, &Theme::default(), (None, false));
+    let row = |needle: &str| {
+        (lines.iter())
+            .position(|line| line.spans.iter().any(|span| span.content.contains(needle)))
+            .unwrap()
+    };
+    assert_eq!(card.todo_at_row(&lines, row("Shard")), Some(0));
+    assert_eq!(card.todo_at_row(&lines, row("Test")), Some(1));
+    assert_eq!(
+        card.todo_at_row(&lines, lines.len() - 1),
+        None,
+        "the border"
+    );
+    assert_eq!(card.todo_at_row(&lines, 2), None, "the title");
+}
