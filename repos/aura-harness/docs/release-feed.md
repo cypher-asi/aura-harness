@@ -18,8 +18,14 @@ Status: **built.**
   repo queue beside its live feed (`event_loop/release_feed/hook.rs`),
   asking through `KernelClassifier` (`event_loop/release_feed/classifier.rs`).
   `AURA_RELEASE_FEED=0` turns it off.
-- Not built yet: the Dev app's Features page, and the Postgres copy of
-  the family (D6).
+- The Dev app's Features page is built: `aura-ui-terminal`'s `app/dev`
+  holds the pages read (`ReleaseFeedState`: newest first, one record
+  per merge commit, live changes in their place) and asks for the next
+  page near the end; `renderer/shell/features.rs` draws it with the
+  `ReleaseFeed` zui component (`aura-ui-widgets`
+  `components/release_feed/`), in the terminal and the desktop app
+  (`docs/design-system.md`).
+- Not built yet: the Postgres copy of the family (D6).
 
 ## 1. How a landing becomes a record
 
