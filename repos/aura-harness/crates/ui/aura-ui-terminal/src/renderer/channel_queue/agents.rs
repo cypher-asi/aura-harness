@@ -1,38 +1,27 @@
-//! QUEUE's agent links: which entry's agent the app can open, the code
-//! it is shown by, and where it is on screen in an entry's detail. The
-//! link itself is a chat agent link (`aura-agent:<id>`, #175), so its
-//! click and hover are the chat's, and a click opens the agent in the
-//! main panel as a code in the chat does.
+//! QUEUE's agent links: the code each entry's agent is shown by, which
+//! agent it opens, and where it is on screen in an entry's detail. The
+//! code is [`App::queue_owner`]'s, so the row, the detail and the modal
+//! show the same one MEMBERS and the chat do. The link itself is a chat
+//! agent link (`aura-agent:<id>`, #175), so its click and hover are the
+//! chat's, and a click opens the agent in the main panel as a code in the
+//! chat does.
 
+use crate::events::MergeEntryView;
 use crate::renderer::text::display_width;
 use crate::App;
 use ratatui::{layout::Rect, text::Line};
 use std::collections::HashMap;
 
-/// An agent an entry's label names, as the app knows it.
+/// The agent that pushed an entry, as the queue shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::renderer) struct QueueAgent {
-    /// The agent's id, which its link opens
-    pub id: String,
-    /// The agent's code (`RUS376`), when it has one
-    pub code: Option<String>,
+    /// What the queue shows: the agent's code (`RUS376`), else its label
+    pub code: String,
+    /// The agent's id, which its link opens, when the app can open it
+    pub id: Option<String>,
 }
 
-impl QueueAgent {
-    /// What the queue shows for the agent `label` names: its code, so a
-    /// local agent's name (`rust-engineer #376`) reads as the code other
-    /// lists show it by; else the label itself.
-    pub(in crate::renderer) fn shown<'a>(&'a self, label: &'a str) -> &'a str {
-        self.code
-            .as_deref()
-            .map(str::trim)
-            .filter(|code| !code.is_empty())
-            .unwrap_or_else(|| label.trim())
-    }
-}
-
-/// The agent each entry's agent label opens, by label, for the entries
-/// of the open channel's queue whose agent the app can open.
+/// The agent of each entry of the open channel's queue, by entry id.
 pub(super) fn targets(app: &App) -> HashMap<String, QueueAgent> {
     let Some(queue) = app.open_channel_queue() else {
         return HashMap::new();
@@ -40,13 +29,29 @@ pub(super) fn targets(app: &App) -> HashMap<String, QueueAgent> {
     queue
         .entries
         .iter()
-        .filter_map(|entry| entry.agent.as_deref())
-        .filter_map(|label| {
-            let id = app.agent_link_target(label)?;
-            let code = app.known_agent(&id).and_then(|agent| agent.code.clone());
-            Some((label.to_string(), QueueAgent { id, code }))
+        .filter_map(|entry| {
+            let owner = app.queue_owner(entry)?;
+            let agent = QueueAgent {
+                code: owner.code,
+                id: owner.agent_id,
+            };
+            Some((entry.id.clone(), agent))
         })
         .collect()
+}
+
+/// What `entry`'s agent is shown by, and the agent it opens: from
+/// from `agents` ([`targets`]) when it has the entry, else its label as
+/// given, plain. `None` for an entry that names no agent.
+pub(super) fn owner_of<'a>(
+    agents: Option<&'a HashMap<String, QueueAgent>>,
+    entry: &'a MergeEntryView,
+) -> Option<(&'a str, Option<&'a str>)> {
+    if let Some(agent) = agents.and_then(|agents| agents.get(&entry.id)) {
+        return Some((agent.code.as_str(), agent.id.as_deref()));
+    }
+    let label = entry.agent.as_deref().map(str::trim)?;
+    (!label.is_empty()).then_some((label, None))
 }
 
 /// Where the pointer takes the link on document line `line` in `area`:

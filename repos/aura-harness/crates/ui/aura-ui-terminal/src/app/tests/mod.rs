@@ -35,6 +35,7 @@ mod channel_member_archive;
 mod channel_member_chat;
 mod channel_member_chat_edges;
 mod channel_member_folds;
+mod channel_mentions;
 mod channel_menu;
 mod channel_rename;
 mod channel_scroll;

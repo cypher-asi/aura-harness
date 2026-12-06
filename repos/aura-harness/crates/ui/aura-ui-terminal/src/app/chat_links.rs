@@ -5,13 +5,16 @@
 //! target is whatever the agent or another user wrote, and the opener
 //! would as readily open a file, run a program or hand an odd scheme to
 //! whatever handles it, so any other link is drawn as one but is not
-//! clickable. Agent codes and file paths are the app's own links: they
-//! open an agent's chat, or a file of the workspace over the chat (see
-//! `agent_links` and `file_links`), and never reach the opener. A GitHub
+//! clickable. Agent codes, `#` channel mentions and file paths are the
+//! app's own links: they open an agent's chat, a channel (by the id its
+//! mention holds; `aura_ui::channel_mention`), or a file of the workspace
+//! over the chat (see `agent_links` and `file_links`), and never reach
+//! the opener. A GitHub
 //! repo's `owner/repo` link reaches it only as the repo's `https` page,
 //! when the workspace holds nothing of it (`file_links::repo`).
 
 use super::{contains, App, HoverTarget, LinkHit, NotificationType};
+use aura_ui::channel_mention;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 
@@ -151,6 +154,7 @@ impl App {
                     | HoverTarget::WorkflowLink(_)
                     | HoverTarget::ChannelInfoRepoLink
                     | HoverTarget::ChannelInfoRepoArrow
+                    | HoverTarget::ChannelMemberName(_)
             )
         )
     }
@@ -184,13 +188,16 @@ impl App {
         true
     }
 
-    /// Follow a link of the chat: an agent code opens its agent, a file
+    /// Follow a link of the chat: an agent code opens its agent, a `#`
+    /// mention its channel, a file
     /// path its file over the chat, a GitHub repo its file or folder of
     /// the workspace or else its page, a web or mail link the system's
     /// opener.
     pub(in crate::app) fn follow_link(&mut self, url: &str) {
         if let Some(agent_id) = super::agent_links::agent_link_id(url) {
             self.open_agent_link(agent_id);
+        } else if let Some(channel_id) = channel_mention::channel_id(url) {
+            self.open_channel_link(channel_id);
         } else if let Some(target) = super::file_links::file_link_target(url) {
             self.open_file_link(&target);
         } else if let Some(slug) = super::file_links::repo_link_target(url) {
@@ -213,13 +220,15 @@ impl App {
     /// Copy the full address of the web link at a screen cell, as it is
     /// opened: from the link, not the screen, so one that wraps comes out
     /// whole with no line breaks; a file's path as written. An agent code
-    /// is not copied. Returns
+    /// or a channel's mention is not copied. Returns
     /// whether there was a link to copy.
     fn copy_link_at(&mut self, column: u16, row: u16) -> bool {
         let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
             return false;
         };
-        if super::agent_links::agent_link_id(&url).is_some() {
+        if super::agent_links::agent_link_id(&url).is_some()
+            || channel_mention::channel_id(&url).is_some()
+        {
             return false;
         }
         // A file's link copies its path as written, not the link.
@@ -229,6 +238,21 @@ impl App {
         self.select.copy_label = Some(label.to_string());
         self.ticks.redraw = true;
         true
+    }
+
+    /// Open channel `id`, whose `#` mention was clicked in the chat. The
+    /// link goes by id, never by the slug it shows, so a renamed channel
+    /// still opens and a slug another channel took since never opens the
+    /// wrong one; one no longer listed (deleted or archived) says so.
+    fn open_channel_link(&mut self, id: &str) {
+        if !self.channels().iter().any(|channel| channel.id == id) {
+            self.notifications.show(Some((
+                "That channel is no longer here".to_string(),
+                NotificationType::Warning,
+            )));
+            return;
+        }
+        self.open_channel_by_id(id);
     }
 
     /// Hand `url` to the system's opener, saying so when it fails.
