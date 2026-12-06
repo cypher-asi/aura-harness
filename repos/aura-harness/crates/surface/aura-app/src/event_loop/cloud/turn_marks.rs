@@ -37,6 +37,7 @@ impl WaitingMark {
     pub(super) async fn see(&self, event: &RemoteEvent) {
         self.note(says_waiting(event), says_reconnecting(event))
             .await;
+        self.follow_helpers(event).await;
         if let RemoteEvent::ToolStart { name, .. } = event {
             // The turn did something: it is a task now.
             super::board::touch(&self.hub, self.agent).await;
@@ -49,6 +50,30 @@ impl WaitingMark {
                     info!(agent = %self.agent, tool = %name, "A cloud turn asked to plan implements; it builds, out of plan mode");
                 }
             }
+        }
+    }
+
+    /// Follow the helper tasks the turn hands out while the factory
+    /// builds its plan, and show its plan row again when one finishing
+    /// moves its step under way ([`plan_row::sub_work_moved`]).
+    ///
+    /// [`plan_row::sub_work_moved`]: crate::event_loop::factory::plan_row::sub_work_moved
+    async fn follow_helpers(&self, event: &RemoteEvent) {
+        use crate::event_loop::factory::plan_row;
+        let flows = &self.hub.factory_flows;
+        if !plan_row::follows_sub_work(flows, self.agent) {
+            return;
+        }
+        let work = &flows.step_work;
+        match event {
+            RemoteEvent::ToolStart { id, name } => work.call_started(self.agent, id, name),
+            RemoteEvent::ToolInput { id, input } => work.call_input(self.agent, id, input),
+            RemoteEvent::ToolResult { id, is_error, .. }
+                if work.call_ended(self.agent, id, !is_error) =>
+            {
+                plan_row::sub_work_moved(&self.hub, self.agent).await;
+            }
+            _ => {}
         }
     }
 }

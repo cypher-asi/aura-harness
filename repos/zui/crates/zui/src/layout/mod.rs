@@ -77,6 +77,8 @@ pub struct Styled<'a> {
     pub children: Vec<Styled<'a>>,
     /// Its size from its content, before `reveal`
     pub(crate) hug: Size,
+    /// Its width from its content alone, before its `min_width`
+    pub(crate) natural_w: f32,
 }
 
 /// `node`'s tree styled by `theme`, under a parent of look `parent`.
@@ -96,6 +98,7 @@ pub fn style_tree<'a>(node: &'a Node, theme: &Theme, parent: &ComputedStyle) -> 
         style,
         children,
         hug: Size::default(),
+        natural_w: 0.0,
     }
 }
 

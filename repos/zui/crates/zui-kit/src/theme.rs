@@ -65,6 +65,7 @@ fn sizes() -> Tokens {
         .with(SIZE_ICON_BUTTON, length(2.0))
         .with(SIZE_ROW, length(1.0))
         .with(SIZE_INPUT, length(1.0))
+        .with(SIZE_MENU_MIN_WIDTH, length(24.0))
         .with(TYPE_BODY, text(1.0, Family::Mono, Weight::Regular, false))
         .with(TYPE_LABEL, text(1.0, Family::Mono, Weight::Regular, false))
         .with(TYPE_HEADING, text(1.0, Family::Mono, Weight::Regular, true))

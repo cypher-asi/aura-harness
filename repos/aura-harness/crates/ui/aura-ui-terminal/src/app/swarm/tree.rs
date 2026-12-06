@@ -15,7 +15,7 @@
 //! - Archived members are nodes of their own list, never in the tree.
 
 use super::merge::{merge_badges, MergeBadge};
-use crate::events::{AgentSummary, ChannelSummary, FactoryStage, MergeQueueView};
+use crate::events::{AgentSummary, ChannelSummary, FactoryStage, MergeQueueView, StepShare};
 use crate::member_card::shown_title;
 use std::collections::HashMap;
 
@@ -91,6 +91,9 @@ pub struct SwarmNode {
     pub stage: Option<FactoryStage>,
     /// `(done, total)` steps of its plan or todos
     pub progress: Option<(usize, usize)>,
+    /// The share of its plan's step under way, when `progress` is its
+    /// plan's ([`crate::events::StepShare`])
+    pub step: Option<StepShare>,
     pub cloud: bool,
     pub state: NodeState,
     pub queued: usize,
@@ -244,6 +247,9 @@ fn node_of(
         (Some(title.to_owned()), done)
     });
     let factory = member.factory;
+    // A plan whose step under way has a share is counted by its steps,
+    // so the share follows the count it belongs to.
+    let plan_share = factory.and_then(|factory| factory.progress.zip(factory.step));
     SwarmNode {
         id: member.id.clone(),
         member: index,
@@ -257,10 +263,11 @@ fn node_of(
         stage: factory
             .map(|factory| factory.stage)
             .or_else(|| member.plan_mode.then_some(FactoryStage::Planning)),
-        progress: live
-            .todos
-            .filter(|(_, total)| *total > 0)
+        progress: plan_share
+            .map(|(progress, _)| progress)
+            .or_else(|| live.todos.filter(|(_, total)| *total > 0))
             .or_else(|| factory.and_then(|factory| factory.progress)),
+        step: plan_share.map(|(_, step)| step),
         cloud: live.cloud || member.cloud_machine,
         state: state_of(member, live.working, done),
         queued: live.queued,

@@ -461,6 +461,18 @@ a notice's ground and a status line's slide.
   pointer, selection and a jump's flash, steps and a row's copy, the
   input), its messages sent at a fixed moment.
 
+Batch 10 landed (q1240). Batch 8's first part gives zui a minimum
+width:
+
+- **A minimum width gives way to the room.** `Declarations::min_width`
+  widens a hugging box, as CSS's `min-width` does, but never past the
+  room its parent gives it, down to its content's width: a menu on a
+  narrow screen falls back to its words. The kit's `menu` rule takes
+  `size.menu-min-width`; the aura theme sets it to
+  `aura_ui::design::MENU_MIN_WIDTH` and the frame in cells (the desktop
+  in pixels), and the context menu's box is laid out through zui
+  (`menu::layout::box_size`). The spacing (`fit.rs`) is unchanged.
+
 Batch 4b landed the terminal's panel chrome on zui:
 
 - **Bridge pieces every terminal batch uses.** A border runs along the

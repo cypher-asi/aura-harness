@@ -112,6 +112,7 @@ fn tasks_paint_from_their_view() {
     seed(&mut h);
     h.apply([
         UiCommand::SetPlans(vec![PlanView {
+            step: None,
             path: ".aura/plans/auth.plan.md".into(),
             name: "Auth rework".into(),
             todos: vec![TodoView {
