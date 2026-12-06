@@ -104,7 +104,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::ReleaseFeed(_) => Domain::Places,
         E::LoginCredentials { .. } | E::Logout | E::Whoami | E::ShowLogPath => Domain::Account,
         E::LinkSubscription { .. } | E::LinkCode(_) | E::Unlink(_) => Domain::Account,
-        E::UnlockKeyring => Domain::Account,
+        E::UnlockKeyring | E::Billing(_) => Domain::Account,
     }
 }
 

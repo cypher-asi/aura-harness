@@ -96,7 +96,8 @@ impl App {
     }
 
     /// The wheel over the left panel's column picks the next or previous
-    /// area; over Dev's feed it moves the pick.
+    /// area; over Dev's feed it moves the pick, and over Billing's page
+    /// it scrolls the page.
     fn wheel_shell(&mut self, column: u16, down: bool) {
         let over_list = self
             .shell
@@ -107,6 +108,8 @@ impl App {
         if !over_list {
             if self.shell.app == ShellApp::Dev {
                 self.wheel_feed(down);
+            } else if self.is_billing_page() {
+                self.scroll_billing(if down { 3 } else { -3 });
             }
             return;
         }

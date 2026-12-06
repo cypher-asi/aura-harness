@@ -46,6 +46,9 @@ impl App {
         let Some(focus) = self.shell_screen().map(|screen| screen.focus) else {
             return false;
         };
+        if self.is_billing_page() && self.billing_key(key, focus) {
+            return true;
+        }
         let dev = self.shell.app == ShellApp::Dev;
         match focus {
             ScreenFocus::List if dev && self.dev_list_key(key) => {}

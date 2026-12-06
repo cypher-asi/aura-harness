@@ -146,6 +146,8 @@ pub(crate) struct ShellState {
     pub(crate) profile: Screen,
     pub(crate) dev: Screen,
     pub(crate) settings: Screen,
+    /// Profile › Billing's read and scroll
+    pub(crate) billing: crate::app::profile::billing::BillingPage,
     /// What Dev's Features page holds: the release feed
     pub(crate) feed: super::dev::DevState,
     pub(crate) areas: ShellAreas,
@@ -178,6 +180,7 @@ impl App {
         if app == ShellApp::Dev {
             self.open_release_feed();
         }
+        self.show_billing();
         self.request_redraw();
     }
 

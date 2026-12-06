@@ -47,6 +47,10 @@ pub use views::agents::{
 pub use views::attachments::{
     Attachment, AttachmentKind, AttachmentView, UploadOutcome, UploadState,
 };
+pub use views::billing::{
+    BillingRequest, BillingSnapshot, BillingUpdate, CreditKind, CreditTransactionView, CreditsView,
+    PaymentView, PaymentsView, SubscriptionState, SubscriptionView, UsageView, UsageWindow,
+};
 pub use views::boot::{BootHistory, BootLogLine, BootPlanStep, BootStageState, BootUpdate};
 pub use views::channels::{
     is_typed_prompt, merge_timeline, nest_members, prompt_key, wants_summary, ChannelPostAuthor,

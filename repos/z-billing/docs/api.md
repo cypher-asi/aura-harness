@@ -154,7 +154,7 @@ Usage rules:
 |---|---|---|
 | `POST /v1/subscriptions/checkout` | `{"plan": "pro" \| "crusader" \| "sage"}` | `{"url"}`: a Stripe Checkout session for the plan. 400 if the user already has a subscription; use the portal to change plans. |
 | `POST /v1/subscriptions/portal` | | `{"url"}`: the Stripe Customer Portal. 400 without a Stripe customer. |
-| `GET /v1/subscriptions/me` | | `{"plan", "is_subscribed", "monthly_credits", "current_period_end"?}`. 404 without an account. |
+| `GET /v1/subscriptions/me` | | `{"plan", "is_subscribed", "monthly_credits", "monthly_price_cents", "status"?, "current_period_start"?, "current_period_end"?}`. `status` (`active`, `cancelled` until the period ends, `past_due`) and the period are there only with a subscription; `monthly_price_cents` is 0 on the free plan. 404 without an account. |
 
 zOS-compatible routes (camelCase, as the zOS billing module expects):
 
