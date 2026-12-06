@@ -56,6 +56,8 @@ pub struct FakeForge {
     refused: AtomicUsize,
     /// The branches made the repo's default, in order
     pub default_branches: Mutex<Vec<String>>,
+    /// How many times the queue asked for a branch's merged PR
+    pub merged_asks: AtomicUsize,
 }
 
 impl FakeForge {
@@ -72,6 +74,7 @@ impl FakeForge {
             created: AtomicUsize::new(0),
             refused: AtomicUsize::new(0),
             default_branches: Mutex::default(),
+            merged_asks: AtomicUsize::new(0),
         }
     }
 
@@ -103,6 +106,34 @@ impl FakeForge {
             fork: false,
         });
         number
+    }
+
+    /// GitHub's "Squash and merge" of PR `number`: one new commit on its
+    /// base with the branch's tree, the branch kept. Returns that commit.
+    pub fn squash_merge(&self, number: u64) -> String {
+        let mut prs = self.prs.lock().unwrap();
+        let pr = prs.iter_mut().find(|pr| pr.number == number).unwrap();
+        let head = self.tip(&pr.branch).unwrap();
+        let tip = self.tip(&pr.target).unwrap();
+        let out = Command::new("git")
+            .args(["merge-tree", "--write-tree", &tip, &head])
+            .current_dir(&self.origin)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "the squash conflicts");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let tree = stdout.lines().next().unwrap().to_string();
+        let message = format!("Squashed #{number}");
+        let commit = git(
+            &self.origin,
+            &["commit-tree", &tree, "-p", &tip, "-m", &message],
+        );
+        let branch = format!("refs/heads/{}", pr.target);
+        git(&self.origin, &["update-ref", &branch, &commit, &tip]);
+        pr.head = head;
+        pr.state = PrState::Merged;
+        pr.merge_commit = Some(commit.clone());
+        commit
     }
 
     pub fn pr_of(&self, branch: &str) -> FakePr {
@@ -282,6 +313,27 @@ impl Forge for FakeForge {
             .iter_mut()
             .find(|pr| pr.branch == branch && pr.target == target && pr.state == PrState::Open);
         Ok(open.map(|pr| self.view(pr)))
+    }
+
+    async fn merged_pr(
+        &self,
+        branch: &str,
+        target: &str,
+    ) -> Result<Option<PullRequest>, ForgeError> {
+        self.up()?;
+        self.merged_asks.fetch_add(1, Ordering::SeqCst);
+        let mut prs = self.prs.lock().unwrap();
+        let mut newest = None;
+        for pr in prs
+            .iter_mut()
+            .filter(|pr| pr.branch == branch && pr.target == target)
+        {
+            let view = self.view(pr);
+            if view.state == PrState::Merged {
+                newest = Some(view);
+            }
+        }
+        Ok(newest)
     }
 
     async fn set_default_branch(&self, branch: &str) -> Result<(), ForgeError> {

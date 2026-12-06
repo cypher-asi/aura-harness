@@ -125,6 +125,9 @@ pub(crate) fn single(outcome: &RunOutcome, facts: &RunFacts, timed_out: bool) ->
             }
         }
         RunOutcome::Held(hold) => held(hold),
+        RunOutcome::Requeued(why) => {
+            Verdict::new(RunResult::Requeued, RunCause::Outside, why.clone())
+        }
     }
 }
 
@@ -146,6 +149,20 @@ pub(crate) fn batch(outcome: &BatchOutcome, timed_out: bool) -> Verdict {
         } => Verdict::batch_failed(RunResult::Partly, failure).with_landed(landed),
         BatchOutcome::Failed { failure, .. } => Verdict::batch_failed(RunResult::Split, failure),
         BatchOutcome::Held(hold) => held(hold),
+        BatchOutcome::Settled(settled) => Verdict::new(
+            RunResult::Requeued,
+            RunCause::Outside,
+            format!(
+                "{} of the batch landed or lost their branch outside the queue; the others are \
+                 batched again",
+                settled.len()
+            ),
+        ),
+        BatchOutcome::Moved => Verdict::new(
+            RunResult::Requeued,
+            RunCause::Outside,
+            "the target moved under every try of the batch; it is batched again",
+        ),
         BatchOutcome::Single if timed_out => Verdict::new(
             RunResult::Requeued,
             RunCause::Timeout,

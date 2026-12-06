@@ -17,7 +17,7 @@ mod write;
 pub use cmd::{
     cmd_run_with_threshold, cmd_spawn, command_was_stopped, commands_past_deadline, kill_commands,
     output_to_tool_result, register_past_deadline, run_user_command, stop_commands, CmdRunTool,
-    LiveOutput, OverdueCommand, PastDeadline, ProcessTags, ThresholdResult, UserCommand,
+    LiveOutput, OverdueCommand, PastDeadline, ProcessTags, ShellEnv, ThresholdResult, UserCommand,
     UserCommandRun, AGENT_ID_VAR, HARNESS_PID_VAR, TOOL_USE_ID_VAR,
 };
 pub use delete::FsDeleteTool;

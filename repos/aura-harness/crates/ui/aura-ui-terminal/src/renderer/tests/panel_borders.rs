@@ -9,6 +9,9 @@ use crate::components::{Message, MessageRole};
 const LINES: &str = "│─┌┐└┘├┤┬┴┼╭╮╰╯";
 
 fn screen(app: &mut crate::App, borders: bool, size: (u16, u16)) -> Vec<Vec<String>> {
+    // On a held clock: frames compared whole show the same FILES tab
+    // wait, however long the machine takes between them.
+    app.hold_frame_time();
     let theme = Theme::cyber().with_panel_borders(borders);
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(size.0, size.1)).unwrap();

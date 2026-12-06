@@ -10,6 +10,9 @@ use crate::{BorderPanel, PanelBorders};
 const LINES: &str = "│─┌┐└┘├┤┬┴┼╭╮╰╯";
 
 fn screen(app: &mut crate::App, borders: PanelBorders) -> Vec<Vec<String>> {
+    // On a held clock: frames compared whole show the same FILES tab
+    // wait, however long the machine takes between them.
+    app.hold_frame_time();
     let theme = Theme::cyber().with_borders(borders);
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 44)).unwrap();
     terminal

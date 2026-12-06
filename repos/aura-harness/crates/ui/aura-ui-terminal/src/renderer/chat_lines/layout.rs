@@ -245,10 +245,12 @@ impl Layout<'_> {
         }
         let shell = members[0].shell_run().filter(|_| self.terminal);
         match (shell, block.view) {
-            (Some(run), _) => Body::of((
-                Laid::of(shell_lines(run, self.prompt, self.width, self.theme)),
-                Vec::new(),
-            )),
+            // A line keeps the prompt it was typed at.
+            (Some(run), _) => {
+                let prompt = run.prompt.as_deref().unwrap_or(self.prompt);
+                let lines = shell_lines(run, prompt, self.width, self.theme);
+                Body::of((Laid::of(lines), Vec::new()))
+            }
             (None, Some(view)) => self.group_body(block, view, before),
             (None, None) if members.len() > 1 => Body::of(self.run_lines(members)),
             (None, None) if self.streams(block, before.as_ref()) => self.stream_body(block, before),

@@ -77,6 +77,9 @@ fn assert_menu_is_an_overlay(app: &mut App, at: (u16, u16)) {
 /// cells after a packed prose row's two-column symbols as they were).
 fn frame(app: &mut App) -> Buffer {
     use ratatui::{backend::TestBackend, Terminal};
+    // On a held clock: frames compared whole show the same FILES tab
+    // wait, however long the machine takes between them.
+    app.hold_frame_time();
     let mut terminal = Terminal::new(TestBackend::new(120, HEIGHT)).unwrap();
     let theme = crate::Theme::cyber();
     let drawn = terminal

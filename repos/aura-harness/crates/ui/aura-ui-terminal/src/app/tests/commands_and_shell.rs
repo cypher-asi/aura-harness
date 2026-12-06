@@ -393,3 +393,54 @@ fn test_the_terminal_prompt_follows_the_terminals_folder() {
     app.process_command(UiCommand::SetShellDir("/home/n3o/code/zer0/docs".into()));
     assert!(app.shell_prompt().ends_with(" docs]$ "));
 }
+
+/// `cd code`: the next prompt names `code`, and the line that was typed
+/// keeps the prompt it was typed at.
+#[test]
+fn test_cd_moves_the_prompt_and_the_typed_line_keeps_its_own() {
+    let mut app = App::new();
+    app.process_command(UiCommand::SetShellDir("/home/n3o/proj".into()));
+    submit(&mut app, "$cd code");
+    app.process_command(UiCommand::SetShellDir("/home/n3o/proj/code".into()));
+    app.process_command(UiCommand::CommandFinished {
+        output: String::new(),
+        exit_code: None,
+    });
+    app.process_command(UiCommand::Complete);
+
+    assert!(app.shell_prompt().ends_with(" code]$ "));
+    let typed_at: Vec<&str> = app
+        .messages
+        .iter()
+        .filter_map(|m| m.shell_run())
+        .filter_map(|run| run.prompt.as_deref())
+        .collect();
+    assert_eq!(typed_at.len(), 1);
+    assert!(typed_at[0].ends_with(" proj]$ "), "{typed_at:?}");
+}
+
+/// A chat rebuilt from what was kept shows each command after the
+/// prompt of the folder it ran in.
+#[test]
+fn test_a_reloaded_command_shows_the_folder_it_ran_in() {
+    use crate::events::{MessageData, MessageRole};
+    let mut app = App::new();
+    let command = |line: &str, dir: Option<&str>| MessageData {
+        command: Some(line.to_string()),
+        command_dir: dir.map(Into::into),
+        ..MessageData::new(MessageRole::User, line)
+    };
+    app.process_command(UiCommand::LoadConversation(vec![
+        command("cd code", Some("/home/n3o/proj")),
+        command("ls", None),
+    ]));
+    let prompts: Vec<Option<&str>> = app
+        .messages
+        .iter()
+        .filter_map(|m| m.shell_run())
+        .map(|run| run.prompt.as_deref())
+        .collect();
+    assert_eq!(prompts.len(), 2);
+    assert!(prompts[0].is_some_and(|p| p.ends_with(" proj]$ ")));
+    assert_eq!(prompts[1], None, "kept without a folder");
+}

@@ -175,6 +175,11 @@ pub(crate) async fn send_channels(hub: &AgentHub) {
 /// [`send_channels`] with the member rows already laid out. Unless
 /// `even_empty`, an empty list is not sent: the agent list refreshes it
 /// on every change, and most sessions have no channels.
+///
+/// Lists are made from many tasks, and filling one in waits on git: a
+/// list begun before a later one may be ready after it. Only the list
+/// begun last is sent, so the UI never goes back to an older one (a
+/// channel shown in the project it just left).
 pub(crate) async fn send_channels_with(
     hub: &AgentHub,
     rows: HashMap<AgentId, AgentSummary>,
@@ -183,12 +188,16 @@ pub(crate) async fn send_channels_with(
     if hub.channels.is_none() {
         return;
     }
+    let begun = &hub.channel_chat.lists_begun;
+    let turn = begun.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     match summaries_with(hub, rows).await {
         Ok(summaries) if summaries.is_empty() && !even_empty => {}
         Ok(mut summaries) => {
             super::workspaces::fill(hub, &mut summaries).await;
             super::project_repos::fill(&mut summaries).await;
-            let _ = hub.commands().send(UiCommand::SetChannels(summaries)).await;
+            if begun.load(std::sync::atomic::Ordering::SeqCst) == turn {
+                let _ = hub.commands().send(UiCommand::SetChannels(summaries)).await;
+            }
         }
         Err(error) => warn!(error = %format!("{error:#}"), "Could not list the channels"),
     }

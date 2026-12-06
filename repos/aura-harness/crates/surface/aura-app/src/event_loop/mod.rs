@@ -366,6 +366,8 @@ impl<'a> LoopState<'a> {
             cloud_store,
         } = ctx;
         let active = session.agent_id();
+        let terminals =
+            user_terminal::Terminals::kept_under(subagents::lock(&hub.registry).data_dir());
         let state = LoopState {
             commands,
             events,
@@ -390,7 +392,7 @@ impl<'a> LoopState<'a> {
             flow,
             cloud: cloud::CloudState::new(cloud_store),
             open_channel: None,
-            terminals: Arc::default(),
+            terminals: Arc::new(terminals),
             side_panels: None,
             idle_order: std::collections::VecDeque::new(),
         };
