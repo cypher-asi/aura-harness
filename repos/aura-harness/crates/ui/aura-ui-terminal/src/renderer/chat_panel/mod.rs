@@ -28,12 +28,12 @@ use crate::{
     },
     App, Theme,
 };
+use aura_ui_widgets::zui_look::cell_lines;
 use live_tail::{live_tail, LiveTail};
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 use rows::{render_chat_lines, ChatRows};
@@ -463,12 +463,7 @@ fn render_lines_below_hint(frame: &mut Frame, panel: Rect, below: usize, theme: 
         width: panel.width - 2,
         height: 1,
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            label,
-            Style::default().fg(theme.colors.muted),
-        )))
-        .alignment(ratatui::layout::Alignment::Right),
-        border_row,
-    );
+    let hint =
+        Line::from(Span::styled(label, Style::default().fg(theme.colors.muted))).right_aligned();
+    cell_lines::paragraph(frame.buffer_mut(), border_row, hint, (0, false));
 }

@@ -8,13 +8,8 @@ use crate::{
     app::{ChatScroll, ProseRow},
     App, Theme,
 };
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    text::Line,
-    widgets::{Paragraph, Widget},
-    Frame,
-};
+use aura_ui_widgets::zui_look::cell_lines;
+use ratatui::{buffer::Buffer, layout::Rect, text::Line, Frame};
 
 /// What the smooth scroll draws of the row below the screen.
 pub(super) struct BelowRow {
@@ -85,7 +80,7 @@ fn row_below(
         return (buffer, None);
     };
     let prose_line = prose.map(|indent| (indent, line.clone()));
-    Paragraph::new(line).render(row, &mut buffer);
+    cell_lines::paragraph(&mut buffer, row, line, (0, false));
     let prose = prose_line.map(|(indent, line)| {
         let (width, code) = if measure.is_grid() {
             prose_columns(&line, row)

@@ -23,6 +23,7 @@ use crate::geom::Point;
 use crate::scene::{Motion, Quad};
 use crate::shapes;
 use crate::text::RichMetrics;
+use crate::zui_paint;
 use aura_ui_terminal::components::PlanCard;
 use body::PlanBody;
 
@@ -144,8 +145,8 @@ fn metrics(size: f32, width: f32) -> RichMetrics {
 /// `border`, then its fill a pixel in.
 pub(super) fn card_quads(rect: [f32; 4], border: [u8; 4], fill: [u8; 4]) -> Vec<Quad> {
     let [x0, y0, x1, y1] = rect;
-    let edge = Quad::solid(x0, y0, x1, y1, border).map(|quad| quad.rounded(CARD_RADIUS));
-    let inside = Quad::solid(x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0, fill);
+    let edge = zui_paint::rgba_quad([x0, y0, x1, y1], border, CARD_RADIUS);
+    let inside = zui_paint::rgba_quad([x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0], fill, 0);
     edge.into_iter()
         .chain(inside.map(|quad| quad.rounded(CARD_RADIUS - 1)))
         .collect()
@@ -155,8 +156,11 @@ pub(super) fn card_quads(rect: [f32; 4], border: [u8; 4], fill: [u8; 4]) -> Vec<
 /// pointer is filled: inside its border, under its text.
 pub(super) fn light_card(rect: [f32; 4], colors: ChatColors) -> Option<Quad> {
     let [x0, y0, x1, y1] = rect;
-    Quad::solid(x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0, colors.card)
-        .map(|quad| quad.rounded(CARD_RADIUS - 1))
+    zui_paint::rgba_quad(
+        [x0 + 1.0, y0 + 1.0, x1 - 1.0, y1 - 1.0],
+        colors.card,
+        CARD_RADIUS - 1,
+    )
 }
 
 /// Tag `glyphs`, those `label` was written as, with the working line's
