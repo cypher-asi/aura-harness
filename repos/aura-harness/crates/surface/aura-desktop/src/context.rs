@@ -71,7 +71,7 @@ pub(crate) fn paint(
         on_row: false,
     };
     let middle = Point::new(at.x + columns * cell.width, at.y + cell.height / 2.0);
-    text.write(&mut out.over, &share, middle);
+    crate::zui_paint::cells::write(text, &mut out.over, (&share, middle), None);
 }
 
 #[cfg(test)]

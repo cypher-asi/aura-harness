@@ -408,6 +408,22 @@ bands and the desktop's panel lists, pinned rows and chevron turns.
   lists' test modules were witnessed as goldens (`golden/lists`)
   before anything moved; screens that show the clock are left out.
 
+Batch 7 landed (q1221). Batch 9 moves the popups and cards: the popup
+card every hover card, member card and context card draws in, the
+footer and its notice, the ATTACHED box, the context ring's room, the
+SWARM tab's canvas and strip, and on the desktop the context ring's
+share and the popups' layer.
+
+- **A popup card is a covering box with its edges and lines.** Its
+  fill covers what was under it, its edges are the popup's characters
+  (the hosted ones a pixel front end rounds) written in the card's
+  border colour, and its lines are a paragraph inside, scrolled as
+  before. The thumb beside long cards is still the terminal's
+  scrollbar arithmetic, as the chrome's is.
+- **Goldens skip the clock.** A witnessed screen that shows the time of
+  day or a time since a fixed moment is not recorded or compared: the
+  minute it was drawn in is not the design's.
+
 Batch 4b landed the terminal's panel chrome on zui:
 
 - **Bridge pieces every terminal batch uses.** A border runs along the
