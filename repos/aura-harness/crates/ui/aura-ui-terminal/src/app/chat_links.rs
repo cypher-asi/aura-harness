@@ -154,6 +154,7 @@ impl App {
                     | HoverTarget::WorkflowLink(_)
                     | HoverTarget::ChannelInfoRepoLink
                     | HoverTarget::ChannelInfoRepoArrow
+                    | HoverTarget::ChannelMemberName(_)
             )
         )
     }

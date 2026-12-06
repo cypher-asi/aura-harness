@@ -241,12 +241,15 @@ impl App {
         self.channels.set_member_selected(selected);
     }
 
-    /// Clicking a member's fold marker folds or opens it; clicking it
+    /// Clicking a member's fold marker folds or opens it; clicking its
+    /// name opens its card as a modal over the chat; clicking it
     /// elsewhere highlights it and opens its chat, or the channel's on the
     /// coordinator's row.
     pub(in crate::app) fn click_channel_member(&mut self, column: u16, row: u16) {
         if let Some(index) = self.channel_fold_marker_at(column, row) {
             self.toggle_channel_member(index);
+        } else if let Some(index) = self.channel_member_name_at(column, row) {
+            self.open_member_card(index);
         } else if let Some(index) = self.channel_member_row_at(column, row) {
             if self.channels.section_header(index) {
                 self.toggle_channel_section(index);
