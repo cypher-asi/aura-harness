@@ -14,9 +14,11 @@
 //! - In a single-line field (a list's search, a group being renamed, a
 //!   text field of the channel form): the same four, by the same rules,
 //!   acting on that field.
-//! - In the chat: Copy, of what was selected when the menu opened. The
-//!   selection is kept in the menu's target because every key drops the
-//!   screen's selection before the menu sees it. On the TERMINAL tab,
+//! - In the chat: Reply, on a message (see `app/reply/`), then Copy, of
+//!   what was selected when the menu opened. The selection, and the
+//!   quote Reply starts, are kept in the menu's target: every key drops
+//!   the screen's selection before the menu sees it, and the chat may
+//!   change while the menu is open. On the TERMINAL tab, no Reply, and
 //!   Paste too, into its prompt (`app/paste_routes.rs`).
 //!
 //! A right click on a web link in the chat still copies the link, and on
@@ -34,8 +36,13 @@ use ratatui::layout::Position;
 pub(crate) enum TextTarget {
     /// The input box: Cut, Copy, Paste and Select all
     Input,
-    /// The chat: Copy, of what was selected when it opened
-    Chat(Option<ChatCopy>),
+    /// The chat: Reply, when it opened on a message, and Copy, of what
+    /// was selected when it opened
+    Chat {
+        copy: Option<ChatCopy>,
+        /// What Reply quotes; `None` off a message
+        reply: Option<Box<aura_ui::reply::ReplyTo>>,
+    },
     /// A single-line field: Cut, Copy, Paste and Select all
     Field(crate::app::FieldId),
 }
@@ -56,6 +63,7 @@ pub(super) const fn label(item: MenuItem) -> &'static str {
         MenuItem::Cut => "Cut",
         MenuItem::Copy => "Copy",
         MenuItem::Paste => "Paste",
+        MenuItem::Reply => "Reply",
         _ => "Select all",
     }
 }
@@ -88,14 +96,17 @@ impl App {
                 ]
             }
             // The TERMINAL tab pastes into its prompt from anywhere in it.
-            TextTarget::Chat(copy) if self.terminal_pane() => {
+            TextTarget::Chat { copy, .. } if self.terminal_pane() => {
                 let pasteable = self.peek_clipboard() != crate::clipboard::Peek::Empty;
                 vec![
                     (MenuItem::Copy, copy.is_some()),
                     (MenuItem::Paste, pasteable),
                 ]
             }
-            TextTarget::Chat(copy) => vec![(MenuItem::Copy, copy.is_some())],
+            TextTarget::Chat { copy, reply } => (reply.as_ref().map(|_| (MenuItem::Reply, true)))
+                .into_iter()
+                .chain([(MenuItem::Copy, copy.is_some())])
+                .collect(),
         };
         let disabled = (offers.iter())
             .filter(|(_, enabled)| !enabled)
@@ -113,14 +124,21 @@ impl App {
     }
 
     /// A right click in the chat the front end draws itself, at screen
-    /// cell `column`, `row`: the chat's text menu there, copying
+    /// cell `column`, `row`, over `block` of its doc: the chat's text
+    /// menu there, replying to the block when it is a message and copying
     /// `selected`, the text selected in it, if any.
-    pub fn open_chat_text_menu(&mut self, column: u16, row: u16, selected: Option<String>) {
+    pub fn open_chat_text_menu(
+        &mut self,
+        (column, row): (u16, u16),
+        block: Option<u64>,
+        selected: Option<String>,
+    ) {
         if !matches!(self.state(), AppState::Idle | AppState::Processing) {
             return;
         }
         let copy = selected.filter(|text| !text.is_empty()).map(ChatCopy::Text);
-        self.open_text_menu(TextTarget::Chat(copy), Position::new(column, row));
+        let reply = block.and_then(|block| self.reply_to_block(block));
+        self.open_text_menu(TextTarget::Chat { copy, reply }, Position::new(column, row));
         self.ticks.redraw = true;
     }
 
@@ -133,14 +151,32 @@ impl App {
             (TextTarget::Input, MenuItem::Copy) => {
                 self.copy_input_selection();
             }
-            (TextTarget::Input | TextTarget::Chat(_), MenuItem::Paste) => self.request_paste(),
+            (TextTarget::Input | TextTarget::Chat { .. }, MenuItem::Paste) => self.request_paste(),
             (TextTarget::Input, MenuItem::SelectAll) => self.select_all_input(),
-            (TextTarget::Chat(Some(ChatCopy::Grid(selection))), MenuItem::Copy) => {
+            (
+                TextTarget::Chat {
+                    reply: Some(reply), ..
+                },
+                MenuItem::Reply,
+            ) => self.start_reply(*reply),
+            (
+                TextTarget::Chat {
+                    copy: Some(ChatCopy::Grid(selection)),
+                    ..
+                },
+                MenuItem::Copy,
+            ) => {
                 self.select.selection = Some(selection);
                 self.select.copy_requested = true;
                 self.ticks.redraw = true;
             }
-            (TextTarget::Chat(Some(ChatCopy::Text(text))), MenuItem::Copy) => {
+            (
+                TextTarget::Chat {
+                    copy: Some(ChatCopy::Text(text)),
+                    ..
+                },
+                MenuItem::Copy,
+            ) => {
                 self.copy_chat_text(text);
             }
             (TextTarget::Field(id), item) => self.run_field_item(id, item),
@@ -227,7 +263,10 @@ impl App {
         let copy = (self.select.selection.clone())
             .filter(|selection| !selection.is_empty())
             .map(ChatCopy::Grid);
-        self.open_text_menu(TextTarget::Chat(copy), at);
+        let reply = (on_chat.then(|| self.chat_block_at(column, row)))
+            .flatten()
+            .and_then(|block| self.reply_to_block(block));
+        self.open_text_menu(TextTarget::Chat { copy, reply }, at);
         true
     }
 

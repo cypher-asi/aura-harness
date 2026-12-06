@@ -36,7 +36,7 @@ fn right_clicking_the_chat_offers_copy_of_its_selection() {
     let menu = app.context_menu().expect("the chat's text menu");
     assert!(matches!(
         menu.target,
-        MenuTarget::Text(TextTarget::Chat(Some(_)))
+        MenuTarget::Text(TextTarget::Chat { copy: Some(_), .. })
     ));
     assert_eq!(menu.items, [MenuItem::Copy]);
     assert!(menu.disabled.is_empty());
@@ -70,13 +70,13 @@ fn with_nothing_selected_copy_is_shown_but_does_nothing() {
 #[test]
 fn the_chat_a_front_end_draws_gets_the_same_menu() {
     let (mut app, buffer) = chat_app();
-    app.open_chat_text_menu(40, 8, Some("drawn natively".to_string()));
+    app.open_chat_text_menu((40, 8), None, Some("drawn natively".to_string()));
     app.pick_menu_item(MenuItem::Copy);
     assert_eq!(
         app.take_copy_text(&buffer).as_deref(),
         Some("drawn natively")
     );
-    app.open_chat_text_menu(40, 8, None);
+    app.open_chat_text_menu((40, 8), None, None);
     let menu = app.context_menu().expect("opened with nothing selected");
     assert_eq!(menu.disabled, [MenuItem::Copy]);
 }

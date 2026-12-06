@@ -61,6 +61,7 @@ mod processes;
 mod programmed;
 mod queue_panel;
 mod record_panel;
+mod reply_card;
 mod repo_tab;
 mod review_bar;
 mod run_log;
@@ -152,6 +153,8 @@ struct FrameLayout {
     /// The Chat column's rows: chat, plan bar, to-do drawer, benchmarks,
     /// queue, input and footer
     chat_column: [Rect; 7],
+    /// The reply card's rows, above the drawer or the input
+    reply_card: Rect,
     /// The footer row under the right column, when it is shown
     under_right: Option<Rect>,
 }
@@ -178,7 +181,9 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     let colored = syntax::colored();
     let ((), plain) = syntax::noting_plain(|| {
         let layout = frame_layout(frame.area(), app);
-        let themes = PanelThemes::new(theme, &layout.chat_column[1..=4]);
+        let [_, plan, drawer, bench, queue, ..] = layout.chat_column;
+        let sections = [plan, drawer, bench, queue, layout.reply_card];
+        let themes = PanelThemes::new(theme, &sections);
         let main = &themes.main;
         app.set_prose_rows(Vec::new());
         app.start_status_frame();
@@ -238,7 +243,7 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
         Some((panel, dock)) => (Some(panel), dock),
         None => (None, None),
     };
-    let chat_column = chat_column_rows(content, column, app);
+    let (chat_column, reply_card) = chat_column_rows(content, column, app);
     let under_right = right.map(|side| Rect {
         y: side.bottom().saturating_sub(hud::FOOTER_ROWS),
         height: hud::FOOTER_ROWS.min(side.height),
@@ -259,6 +264,7 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
         dock,
         right: right.map(above_footer),
         chat_column,
+        reply_card,
         under_right,
     }
 }
@@ -283,7 +289,11 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
 /// notice. Under a modal the notice is the modal's status instead.
 fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, theme: &Theme) {
     let chat_column = &layout.chat_column;
-    if !app.page_in_chat_column() {
+    if app.page_in_chat_column() {
+        app.set_reply_close(None);
+    } else {
+        // Before the parts under it, which join their top to its bottom.
+        reply_card::render(frame, layout.reply_card, app, theme);
         render_input_stack(frame, chat_column, app, theme);
     }
     let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[6]));

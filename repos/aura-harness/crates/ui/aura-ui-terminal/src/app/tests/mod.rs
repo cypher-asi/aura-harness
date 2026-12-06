@@ -10,6 +10,7 @@ use tokio::sync::mpsc;
 mod panel_drag_scroll;
 mod panel_select_steady;
 mod picker_wheel;
+mod reply;
 mod right_panels;
 mod support;
 mod text_cursor;
