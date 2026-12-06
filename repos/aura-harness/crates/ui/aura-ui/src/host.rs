@@ -214,6 +214,11 @@ pub enum HostAction {
     /// (it runs here until `/cloud` places it again). Asked twice: the
     /// first shows what it loses.
     Destroy,
+    /// Replace the agent's machine: destroy it and start the agent on a
+    /// fresh one, as a coordinator's `cloud_replace` does. Asked twice,
+    /// as [`Self::Destroy`]; refused while the machine holds uncommitted
+    /// or unpushed work, or can't be read.
+    Replace,
 }
 
 impl HostAction {
@@ -228,6 +233,7 @@ impl HostAction {
             Self::StopRunner => "stop queue runner",
             Self::MoveAnyway => "move anyway",
             Self::Destroy => "destroy machine",
+            Self::Replace => "replace machine",
         }
     }
 }

@@ -8,7 +8,7 @@ use super::*;
 use crate::cloud::hub::test_support as hooks;
 use crate::cloud::hub::PlacedAgent;
 use crate::event_loop::channels::{add_agent, create_channel};
-use crate::event_loop::coordinator_view::machines::desk::{ReplaceAnswer, ReplaceAsk};
+use crate::event_loop::coordinator_view::machines::desk::{ReplaceAnswer, ReplaceAsk, Replacer};
 use crate::event_loop::inbox::{assign, AssignArgs};
 use crate::event_loop::subagents::tests::{fixture, Fixture};
 use aura_engine_cloud::fleet::CLAIM_COMMAND;
@@ -189,8 +189,11 @@ impl World {
             ask: ReplaceAsk {
                 member: self.member,
                 member_name: "RUS200".into(),
-                by: (self.coordinator, "COO2".into()),
-                channel_id: self.channel_id.clone(),
+                by: Replacer::Coordinator {
+                    id: self.coordinator,
+                    name: "COO2".into(),
+                    channel_id: self.channel_id.clone(),
+                },
                 reason: "every claim ends with connection refused".into(),
                 accept_loss,
                 reply,

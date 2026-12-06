@@ -192,6 +192,11 @@ pub enum UiEvent {
     /// User brought the agent with this hex id back from the Archive
     RestoreAgent(String),
 
+    /// User asked the held agent with this hex id (on a plan limit, a
+    /// refused sign-in, or a failed turn or start) to try again now, as
+    /// a coordinator's `manage_members` retry does
+    RetryAgent(String),
+
     /// User confirmed taking the project with this id off the projects list
     RemoveProject(String),
 

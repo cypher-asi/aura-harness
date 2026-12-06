@@ -1,11 +1,13 @@
 //! A coordinator's `cloud_replace`, `cloud_status` and `member_log` of a
 //! machine, on the event loop's side
-//! ([`crate::event_loop::coordinator_view::machines`]).
+//! ([`crate::event_loop::coordinator_view::machines`]), and the user's
+//! Replace machine, which `user_replace` confirms and hands here.
 //!
 //! A replace is `/cloud destroy` confirmed, then a member's start on a
 //! fresh machine, in one step: the same [`destroy_reported`] and
 //! [`place_reported`], so the member keeps its id, records, owed reports
-//! and project.
+//! and project. A coordinator's replace is posted to its channel; the
+//! user's is said only in the agent's chat.
 //!
 //! ## Invariants
 //!
@@ -25,7 +27,7 @@ use super::placement::{place_reported, place_request, Placing};
 use super::*;
 use crate::event_loop::channels::post_note;
 use crate::event_loop::coordinator_view::machines::desk::{
-    loss_gate, replace_refusal, MachineAsk, ReplaceAnswer, ReplaceAsk, ReplaceFacts,
+    loss_gate, replace_refusal, MachineAsk, ReplaceAnswer, ReplaceAsk, ReplaceFacts, Replacer,
 };
 use crate::event_loop::coordinator_view::machines::unsaved_json;
 use crate::event_loop::handlers::system_message;
@@ -68,7 +70,7 @@ fn begin_log(
 }
 
 /// Check what the loop owns for `ask`, then replace on a task of its own.
-fn begin_replace(state: &mut LoopState<'_>, ask: ReplaceAsk) {
+pub(super) fn begin_replace(state: &mut LoopState<'_>, ask: ReplaceAsk) {
     let member = ask.member;
     let Some(hub) = state.cloud.hub() else {
         let _ = ask.reply.send(ReplaceAnswer::refused(NO_CLOUD));
@@ -166,10 +168,10 @@ impl ReplaceJob {
             start: Start::Member,
             cancel: None,
         };
-        let (ok, note) = swap(&agents, ui, (destroying, placing), request, &said.reason).await;
+        let (ok, note) = swap(&agents, ui, (destroying, placing), request, &said).await;
         let outcome = if ok { "done" } else { "failed" };
         let text = format!("{}'s machine replace {outcome}: {note}", said.member_name);
-        post_note(&agents, &commands, &said.channel_id, said.authors(), text).await;
+        said.post(&agents, &commands, text).await;
         drop(mark);
     }
 }
@@ -178,16 +180,28 @@ impl ReplaceJob {
 struct Approved {
     member: AgentId,
     member_name: String,
-    by: (AgentId, String),
-    channel_id: String,
+    by: Replacer,
     reason: String,
     machine: String,
 }
 
 impl Approved {
-    /// The channel post's author, the coordinator, naming the member.
-    fn authors(&self) -> (AgentId, Vec<AgentId>) {
-        (self.by.0, vec![self.member])
+    /// Post `text` to the coordinator's channel, by the coordinator and
+    /// naming the member; nothing for the user's replace.
+    async fn post(&self, agents: &AgentHub, commands: &mpsc::Sender<UiCommand>, text: String) {
+        if let Replacer::Coordinator { id, channel_id, .. } = &self.by {
+            post_note(agents, commands, channel_id, (*id, vec![self.member]), text).await;
+        }
+    }
+
+    /// Why the machine is destroyed, as its console and log say.
+    fn why(&self) -> String {
+        match self.by {
+            Replacer::Coordinator { .. } => {
+                format!("replaced at a coordinator's word: {}", self.reason)
+            }
+            Replacer::User => "replaced at the user's word".to_string(),
+        }
     }
 }
 
@@ -198,7 +212,6 @@ async fn approve(hub: &CloudHub, agents: &AgentHub, ask: ReplaceAsk) -> Option<A
         member,
         member_name,
         by,
-        channel_id,
         reason,
         accept_loss,
         reply,
@@ -221,7 +234,7 @@ async fn approve(hub: &CloudHub, agents: &AgentHub, ask: ReplaceAsk) -> Option<A
         .machines
         .note_replaced(member, Instant::now());
     let machine = unsaved.machine.clone();
-    info!(%member, %machine, by = %by.1, %reason, "A coordinator replaces a member's cloud machine");
+    info!(%member, %machine, by = by.name(), %reason, "Replacing an agent's cloud machine");
     let _ = reply.send(ReplaceAnswer::Started {
         machine: machine.clone(),
         unsaved,
@@ -230,7 +243,6 @@ async fn approve(hub: &CloudHub, agents: &AgentHub, ask: ReplaceAsk) -> Option<A
         member,
         member_name,
         by,
-        channel_id,
         reason,
         machine,
     })
@@ -244,13 +256,13 @@ async fn announce(
     ui: &AgentUi,
     said: &Approved,
 ) {
-    let line = format!("Machine replaced by {}: {}", said.by.1, said.reason);
+    let line = format!("Machine replaced by {}: {}", said.by.name(), said.reason);
     ui.send(system_message(line.clone())).await;
     let text = format!(
         "{}: {line}. Machine {} goes; a fresh one starts.",
         said.member_name, said.machine
     );
-    post_note(agents, commands, &said.channel_id, said.authors(), text).await;
+    said.post(agents, commands, text).await;
     agents.status.begin_start(said.member);
     agents.send_agent_list().await;
 }
@@ -262,16 +274,16 @@ async fn swap(
     ui: AgentUi,
     (destroying, placing): (Destroying, Placing),
     request: PlaceRequest,
-    reason: &str,
+    said: &Approved,
 ) -> (bool, String) {
     let member = destroying.agent;
     let console = BootConsoleUi::new(ui, BootKind::Replace)
         .tracking_start(Arc::clone(agents), member)
-        .cause("coordinator");
+        .cause(said.by.cause());
     console.begin().await;
     let (boot, events) = BootReporter::channel();
     let shown = console.pump(events);
-    let why = format!("replaced at a coordinator's word: {reason}");
+    let why = said.why();
     let swapping = async {
         match destroy_reported(destroying, &why, &boot).await {
             Ok(saved) => {

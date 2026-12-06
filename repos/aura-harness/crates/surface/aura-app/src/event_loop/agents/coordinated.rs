@@ -3,6 +3,11 @@
 //! unarchive, stop, retry and plan-limit fallbacks of its channel's
 //! members. Each member's chat says what was done to it; the coordinator
 //! hears only the tool's answer.
+//!
+//! The user's Retry, from an agent's menu ([`UiEvent::RetryAgent`]), is
+//! the same retry ([`retry_held`]), its outcome shown as a notice.
+//!
+//! [`UiEvent::RetryAgent`]: aura_ui::UiEvent::RetryAgent
 
 use super::*;
 use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk, RETRY_EVERY};
@@ -208,11 +213,25 @@ async fn stop(state: &mut LoopState<'_>, by: AgentId, member: AgentId) -> Result
     Ok("stopped; your work for it was taken back: assign again to go on".to_string())
 }
 
-/// Let `member`'s hold go now, at most once per [`RETRY_EVERY`]. A cloud
-/// member's node gets its plan routes again first, its machine's secrets
-/// read again, so the turn runs with every account linked. A hold after
-/// it is news to the coordinator.
+/// Let `member`'s hold go now, for its coordinator.
 async fn retry(state: &mut LoopState<'_>, member: AgentId) -> Result<String, String> {
+    retry_held(state, member, recover::Retrier::Coordinator).await?;
+    Ok("retried now; you'll hear if it is held again".to_string())
+}
+
+/// Let `member`'s hold go now at the ask of `by`, at most once per
+/// [`RETRY_EVERY`], the coordinator's retries and the user's counted
+/// together. A cloud member's node gets its plan routes again first, its
+/// machine's secrets read again, so the turn runs with every account
+/// linked. A hold after it is news to the coordinator.
+///
+/// # Errors
+/// Why it wasn't retried: too soon after the last retry, or not held.
+pub(crate) async fn retry_held(
+    state: &mut LoopState<'_>,
+    member: AgentId,
+    by: recover::Retrier,
+) -> Result<(), String> {
     let now = Instant::now();
     if let Err(wait) = state.hub.coordinated.members.may_retry(member, now) {
         return Err(format!(
@@ -224,12 +243,33 @@ async fn retry(state: &mut LoopState<'_>, member: AgentId) -> Result<String, Str
     if let Some(hub) = state.cloud.hub() {
         hub.fleet().refresh_plans(&member.to_hex());
     }
-    if !recover::retry_now(state, member).await {
+    if !recover::retry_now_for(state, member, by).await {
         return Err("it isn't held, so nothing waits to be retried".to_string());
     }
     state.hub.coordinated.members.note_retried(member, now);
     state.hub.coordinated.troubles.cleared(member);
-    Ok("retried now; you'll hear if it is held again".to_string())
+    Ok(())
+}
+
+/// The user's retry of the held agent `agent_hex`, from its menu: what a
+/// coordinator's retry does, its outcome a notice, and a line in the
+/// agent's chat when it went on.
+pub(crate) async fn handle_retry_agent(state: &mut LoopState<'_>, agent_hex: &str) {
+    let Some(agent) = super::handlers::parse_agent(state, agent_hex).await else {
+        return;
+    };
+    let name = lock(&state.hub.registry)
+        .find(agent)
+        .map_or_else(|| agent_hex.to_string(), |a| a.display_name().into_owned());
+    match retry_held(state, agent, recover::Retrier::User).await {
+        Ok(()) => {
+            AgentUi::new(state.commands.clone(), agent)
+                .send(system_message("Retried at your word: it goes on now.".to_string()))
+                .await;
+            show_success(state, format!("Retried {name}")).await;
+        }
+        Err(why) => show_error(state, format!("Could not retry {name}: {why}")).await,
+    }
 }
 
 /// Make `fallback` `member`'s own. With zOS, a member held on a plan
