@@ -3,7 +3,7 @@
 //!
 //! It lays the tabs out ([`TabLayout`]), lights the shown one and the one
 //! under the pointer ([`tab_style`]), and draws the accent border around
-//! the shown tab, swiping from tab to tab ([`crate::animation::TabSwipe`]).
+//! the shown tab, swiping from tab to tab ([`crate::animation::TabsAccent`]).
 //!
 //! ```text
 //! ┌──────────┬──────────┬──────────┐
@@ -20,14 +20,32 @@
 //! only the line under the shown one; under `Borderless` no line takes
 //! it, and the shown tab's label is in the accent.
 
-mod draw;
+mod view;
 
 use crate::animation::AccentSpan;
 use crate::app::tab_bar::TabLayout;
 #[cfg(doc)]
 use crate::app::{AgentsTab, SidePanelTab};
-pub(super) use draw::{draw_accent, draw_tabs, outline_cell, tab_style};
 use ratatui::layout::Rect;
+pub(super) use view::{draw_tabs, place_accent, place_outline, place_tabs};
+#[cfg(test)]
+use {crate::Theme, ratatui::style::Style};
+
+/// A tab cell's look, as a front end that draws its own tabs takes it:
+/// the selected tab in `text` with no fill, its accent border drawn
+/// around the cell; a tab under the pointer shaded. The `tab` rules of
+/// the chrome's style give the cells the same.
+#[cfg(test)]
+pub(in crate::renderer) fn tab_style(active: bool, hovered: bool, theme: &Theme) -> Style {
+    let colors = &theme.colors;
+    if active {
+        Style::default().fg(colors.text)
+    } else if hovered {
+        Style::default().bg(colors.surface_hover).fg(colors.muted)
+    } else {
+        Style::default().fg(colors.muted)
+    }
+}
 
 /// A tab a bar draws as its icon, after its other tabs: lit as they are
 /// when shown or under the pointer.

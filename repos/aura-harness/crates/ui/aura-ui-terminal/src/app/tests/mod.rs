@@ -44,6 +44,7 @@ mod chat_scrollbar;
 mod chat_switching_and_channels_tab;
 mod chat_text_menu;
 mod chat_waiting;
+mod chrome_goldens;
 mod command_intake;
 mod commands_and_shell;
 mod ctrl_g_editor;

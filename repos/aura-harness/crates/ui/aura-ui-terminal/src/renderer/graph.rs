@@ -153,7 +153,7 @@ fn render_frame(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect
     let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     inner
 }
 

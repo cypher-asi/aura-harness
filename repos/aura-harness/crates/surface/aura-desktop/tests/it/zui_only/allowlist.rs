@@ -35,7 +35,6 @@ pub const LEFT: &[(&str, u8)] = &[
     ("crates/ui/aura-ui-terminal/src/app/selection.rs", 10),
     ("crates/ui/aura-ui-terminal/src/canvas/term.rs", 6),
     ("crates/ui/aura-ui-terminal/src/canvas/viewport.rs", 6),
-    ("crates/ui/aura-ui-terminal/src/renderer/app_header.rs", 4),
     (
         "crates/ui/aura-ui-terminal/src/renderer/bench_panel/mod.rs",
         6,
@@ -76,7 +75,6 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-terminal/src/renderer/chat_panel/waiting.rs",
         10,
     ),
-    ("crates/ui/aura-ui-terminal/src/renderer/chrome/mod.rs", 4),
     (
         "crates/ui/aura-ui-terminal/src/renderer/context_indicator.rs",
         9,
@@ -89,7 +87,6 @@ pub const LEFT: &[(&str, u8)] = &[
         6,
     ),
     ("crates/ui/aura-ui-terminal/src/renderer/graph.rs", 6),
-    ("crates/ui/aura-ui-terminal/src/renderer/header/draw.rs", 4),
     ("crates/ui/aura-ui-terminal/src/renderer/host_tab/mod.rs", 6),
     ("crates/ui/aura-ui-terminal/src/renderer/hud/mod.rs", 9),
     ("crates/ui/aura-ui-terminal/src/renderer/hud/notice.rs", 9),
@@ -110,7 +107,6 @@ pub const LEFT: &[(&str, u8)] = &[
         8,
     ),
     ("crates/ui/aura-ui-terminal/src/renderer/modals/image.rs", 8),
-    ("crates/ui/aura-ui-terminal/src/renderer/plan_bar/mod.rs", 4),
     ("crates/ui/aura-ui-terminal/src/renderer/plan_doc/mod.rs", 6),
     (
         "crates/ui/aura-ui-terminal/src/renderer/queue_panel/mod.rs",
@@ -120,14 +116,11 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-terminal/src/renderer/repo_tab/strip.rs",
         6,
     ),
-    ("crates/ui/aura-ui-terminal/src/renderer/review_bar.rs", 4),
     ("crates/ui/aura-ui-terminal/src/renderer/run_log/mod.rs", 6),
     ("crates/ui/aura-ui-terminal/src/renderer/side_list.rs", 7),
     ("crates/ui/aura-ui-terminal/src/renderer/slash_menu.rs", 8),
-    ("crates/ui/aura-ui-terminal/src/renderer/swarm/mod.rs", 9),
     ("crates/ui/aura-ui-terminal/src/renderer/swarm/pen.rs", 9),
     ("crates/ui/aura-ui-terminal/src/renderer/swarm/strip.rs", 9),
-    ("crates/ui/aura-ui-terminal/src/renderer/tabs/draw.rs", 4),
     (
         "crates/ui/aura-ui-terminal/src/renderer/todo_drawer/mod.rs",
         7,
@@ -145,10 +138,7 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-terminal/src/renderer/workflow_run_bar.rs",
         6,
     ),
-    ("crates/ui/aura-ui-terminal/src/view.rs", 6),
-    ("crates/ui/aura-ui-widgets/src/animation/fade.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/diff.rs", 10),
-    ("crates/ui/aura-ui-widgets/src/components/header.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/input.rs", 10),
     ("crates/ui/aura-ui-widgets/src/components/menu/look.rs", 8),
     (
@@ -159,9 +149,6 @@ pub const LEFT: &[(&str, u8)] = &[
         "crates/ui/aura-ui-widgets/src/components/modal/backdrop.rs",
         8,
     ),
-    ("crates/ui/aura-ui-widgets/src/components/notice.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/popup.rs", 9),
-    ("crates/ui/aura-ui-widgets/src/components/progress.rs", 5),
-    ("crates/ui/aura-ui-widgets/src/components/status.rs", 5),
     ("crates/ui/aura-ui-widgets/src/components/tool_card.rs", 10),
 ];

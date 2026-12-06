@@ -13,7 +13,7 @@ impl Shell {
             return icon;
         }
         let hover = self.chrome.hover();
-        let divider = self.pointer.dragging.or(match hover {
+        let divider = self.pointer.dragging.map(|drag| drag.band).or(match hover {
             Some(chrome::Hit::Divider(divider)) => Some(divider),
             _ => None,
         });

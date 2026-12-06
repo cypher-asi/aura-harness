@@ -189,6 +189,28 @@ fn clicking_a_runner_opens_its_runner_panel_and_the_supervisor_its_own() {
 }
 
 #[test]
+fn a_programmed_agents_panel_sits_in_the_chats_text_column() {
+    let (mut app, _rx) = programmed_app();
+    let rows = render_rows(&mut app, 200);
+    let chat = app.areas.chat_text.expect("the chat is drawn");
+    // The chat's text starts right of the avatars' gutter; a panel has
+    // no avatars and starts at the gutter's left, as a plan does.
+    let left = chat.x - crate::view::chat::AVATAR_GUTTER;
+    for (needle, open) in [("desktop app", "SUP1"), ("aura-harness", "runner")] {
+        click(&mut app, &rows, needle);
+        render_rows(&mut app, 200);
+        let panel = app.areas.chat_rows.expect("the panel's rows");
+        assert_eq!(panel.x, left, "{open} starts where the chat's column does");
+        assert_eq!(
+            panel.right(),
+            chat.right(),
+            "{open} ends where the chat's text does"
+        );
+    }
+    assert!(app.runner_panel().is_some());
+}
+
+#[test]
 fn a_programmed_agent_with_no_instance_says_how_one_starts() {
     let (mut app, _rx) = programmed_app();
     app.process_command(UiCommand::SetProgrammedInstances(Vec::new()));

@@ -275,7 +275,7 @@ fn panel_tabs_and_dividers_belong_to_the_window() {
 
 #[test]
 fn clicking_a_panel_tab_swipes_its_accent_frame_by_frame_until_it_rests() {
-    use aura_ui_terminal::animation::{AccentSpan, TAB_SWIPE};
+    use aura_ui_terminal::animation::{AccentSpan, ACCENT_SWIPE};
 
     let mut stage = stage();
     stage.seed(false);
@@ -301,7 +301,7 @@ fn clicking_a_panel_tab_swipes_its_accent_frame_by_frame_until_it_rests() {
     assert!(midway.start > 0.0 && midway.start < 1.0, "{midway:?}");
     assert!(stage.shell.dirty());
 
-    stage.now += TAB_SWIPE;
+    stage.now += ACCENT_SWIPE;
     stage.draw();
     assert_eq!(stage.chat().accent, Some(AccentSpan::on(1)));
     assert!(!stage.shell.dirty(), "at rest, no more frames");

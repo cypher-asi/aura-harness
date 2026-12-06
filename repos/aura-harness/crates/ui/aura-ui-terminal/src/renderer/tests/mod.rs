@@ -83,6 +83,7 @@ mod left_panel_design;
 mod lines_below_clear;
 mod list_padding;
 mod list_rows;
+mod live_tail_scroll;
 mod low_disk;
 mod member_card;
 mod member_card_facts;

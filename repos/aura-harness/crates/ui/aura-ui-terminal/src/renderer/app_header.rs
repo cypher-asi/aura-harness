@@ -24,10 +24,11 @@ pub(super) fn render_header(frame: &mut Frame, area: Rect, app: &mut App, theme:
     let toggle = (area.width >= 40 && area.height > 0)
         .then(|| Rect::new(area.right() - width, area.y, width, 1));
     app.set_side_toggle_area(toggle);
+    let mut scene = chrome::Scene::new(area, theme);
     if let Some(cell) = toggle {
         if !app.host_chrome() {
             let span = button.span(theme, app.host_icons(), Style::default());
-            frame.render_widget(Paragraph::new(span), cell);
+            scene.lines(cell, &[Line::from(span)]);
         }
     }
     let title_area = Rect {
@@ -40,5 +41,6 @@ pub(super) fn render_header(frame: &mut Frame, area: Rect, app: &mut App, theme:
         Span::styled("AURA", Style::default().fg(theme.colors.foreground)),
         Span::styled(" CLI", Style::default().fg(theme.colors.muted)),
     ]);
-    frame.render_widget(Paragraph::new(title), title_area);
+    scene.lines(title_area, &[title]);
+    scene.draw(frame.buffer_mut());
 }

@@ -70,7 +70,10 @@ impl Shell {
             chrome::Hit::Scope(pane) => tui.toggle_pane_scope(pane),
             chrome::Hit::Plan(pane) => tui.open_pane_plan(pane),
             chrome::Hit::Bar(_) => tui.clear_selection(),
-            chrome::Hit::Divider(divider) => self.pointer.dragging = Some(divider),
+            chrome::Hit::Divider(divider) => {
+                let at = self.pointer.on_grid.unwrap_or_default();
+                self.pointer.dragging = Some(super::divider::DividerDrag::start(divider, at));
+            }
         }
     }
 }

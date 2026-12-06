@@ -316,9 +316,56 @@ Batch 4a landed (q1190). Batch 5, primitives, is split too:
   measures with `unicode-width` and keeps the spans in the aura theme,
   so every field (search rows, a heading renamed in place, the channel
   form) and its click-to-character tests are as before.
-- **5b, left**: Button, IconView, CopyButton, StatusDot, RowBadge,
-  Progress, RelativeTime, DropMark, SearchField and Status rendered
-  through zui into cells, and the button marks replaced by hit regions.
+- **5b, the terminal's bordered widgets**: the header bar, status bar,
+  progress bar and notice box draw through `zui_look::frame` (a box
+  covering its cells, its outline in the theme's border style and the
+  lines inside), and a fade over drawn cells is the cell painter's
+  (`cells::fade`). A box with a radius has round corners in cells, a
+  border 2 wide is heavy, and a box one row tall shows its top, as a
+  terminal's box cut short does. A double border is drawn as a light
+  one, zui's borders being one line.
+- **5c, left**: Button, IconView, CopyButton, StatusDot, RowBadge,
+  RelativeTime, DropMark and SearchField as zui nodes in the terminal,
+  the desktop's cell brush (`paint/brush`) through `zui_paint`, and the
+  button marks replaced by hit regions.
+
+Batch 4b landed the terminal's panel chrome on zui:
+
+- **Bridge pieces every terminal batch uses.** A border runs along the
+  sides a rule names (`Sides`, `Declarations::border_sides`); the cell
+  painter draws each side as box-drawing lines merged into what a cell
+  holds (ratatui's exact strategy), so corners and joints (`┌ ├ ┬ ┼`)
+  come out of the merge; a side's end that lands on a line stops there
+  and joins it, and a line 2 wide is heavy and lies over what is there
+  (the scrollbar's thumb). Rich text (`Content::Rich`, `Run`, `Marks`,
+  `Item::Runs`) carries the look a line's data gives it. The line bridge
+  (`aura_ui_widgets::zui_look::lines`) turns ratatui `Line`s into runs and
+  places them on their rows; `TermColors::color` gives every terminal
+  colour (named, indexed, `Reset`) a zui colour of its own, so cells
+  paint back exactly. A filled box covers its cells, as `Clear` did.
+- **The chrome as nodes.** `renderer/chrome/` holds the logic (`Body`,
+  the scrollbar's track and thumb math) in its root, `view.rs` (the
+  panel frame `PanelBox`, rules between parts, joints, the scrollbar),
+  `style.rs` (its rules over the aura theme's colours) and `scene.rs`
+  (placed nodes over cells, rendered and painted into the frame). The
+  header bar (`header/view.rs`) and the tabs (`tabs/view.rs`) place their
+  frame, dividers, labels, buttons, info and accent the same way;
+  `header/draw.rs` and `tabs/draw.rs` are gone. `app_header`, `plan_bar`,
+  `review_bar`, `view.rs`'s `draw_lines` and `swarm`'s frame draw
+  through it, and every panel that drew a ratatui `Block` draws a
+  `PanelBox`.
+- **The accent is kit `Tabs`'.** `zui_kit::TabsAccent` and `AccentSpan`
+  (the accent in tab-index space on a `Transition` of its left edge, on
+  the standard motion) replace `aura-ui-widgets`' `TabSwipe`, which is
+  deleted; `TabsState` keeps one. The terminal and the desktop light
+  each tab over the share the accent covers, as before.
+- **Dividers drag on `Drag`.** The desktop's pointer holds a
+  `zui_kit::DividerState` while a divider is dragged and moves its edge
+  by each `Moved`; the splits come out as before.
+- Cell goldens recorded before (`aura-ui-terminal/src/app/tests/golden`:
+  bars at rest and mid-swipe in every tab style, borders on and off,
+  hosted bodies, the plan and review bars) pass after; a blank cell's
+  foreground colour, which no terminal shows, is left out of them.
 
 Batch 8 has begun with the dialogs that make or change something:
 zui-kit's `modal` is the one form dialog (title, field rows, error lines,
@@ -379,6 +426,17 @@ These were open; each is the conventional choice, and can be changed.
   panel's info in the colour of what it counts. Every design colour
   still comes from the theme; a tint is to colour what a placed
   rectangle is to size.
+- **Terminal lines go through zui as runs placed on their rows.** A
+  list's rows are laid out in cells by their builders already and drawn
+  every frame, so the line bridge writes `Item::Runs` per row rather
+  than laying a tree out; the chrome around them is nodes. A row
+  builder's spans keep their looks as data (`Run`), as a tint does.
+- **A run leaves what it doesn't set.** A run without a colour or
+  backdrop takes what is under it: the node's colour on the GPU, the
+  cell's own in a terminal, as ratatui patches a cell's style.
+- **The scrollbar's thumb is a terminal's.** Its rows follow ratatui's
+  scrollbar arithmetic (`chrome::view::thumb`), not `Scroll`'s pixel
+  thumb, so the cells stay as they were.
 - **A character's width is the backend's.** The text input's column
   logic takes a `fn(char) -> usize`, so a terminal measures East Asian
   wide characters as two cells with its own tables while zui stays on

@@ -3,7 +3,7 @@
 //! second switch partway through.
 
 use super::*;
-use crate::animation::TAB_SWIPE;
+use crate::animation::ACCENT_SWIPE;
 use ratatui::buffer::Buffer;
 use std::time::{Duration, Instant};
 
@@ -89,10 +89,10 @@ fn a_key_swipes_the_accent_from_the_old_tab_to_the_new_one() {
     assert!(middle.last() < projects.last(), "MEMBERS fills: {middle:?}");
     assert!(app.take_redraw());
 
-    let end = lit(&frame_at(&mut app, t0 + TAB_SWIPE));
+    let end = lit(&frame_at(&mut app, t0 + ACCENT_SWIPE));
     assert_eq!(end, projects, "the end");
     let _ = app.take_redraw();
-    frame_at(&mut app, t0 + TAB_SWIPE + ms(16));
+    frame_at(&mut app, t0 + ACCENT_SWIPE + ms(16));
     assert!(!app.tabs_swiping(), "at rest");
 }
 
@@ -112,7 +112,7 @@ fn a_switch_during_a_swipe_goes_on_from_where_the_accent_is() {
     assert_eq!(before, after, "the second key does not jump");
     assert!(before[0] > channels[0], "{before:?}");
 
-    let projects = lit(&frame_at(&mut app, midway + TAB_SWIPE));
+    let projects = lit(&frame_at(&mut app, midway + ACCENT_SWIPE));
     assert!(projects[0] > channels[0] && projects.last() < roster.last());
     assert_eq!(projects.first(), channels.last(), "back on MEMBERS");
 }

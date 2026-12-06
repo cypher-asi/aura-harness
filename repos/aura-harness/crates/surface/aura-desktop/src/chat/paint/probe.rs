@@ -100,7 +100,13 @@ impl ChatPainter {
     /// A point of the window on the tail's row that opens or folds the
     /// running thought, as last painted.
     pub fn thought_point(&self) -> Option<Point> {
-        self.thought.point()
+        self.tail.thought.point()
+    }
+
+    /// The top and bottom of the live tail as last painted, in the
+    /// window; `None` when it was not painted.
+    pub const fn tail_band(&self) -> Option<(f32, f32)> {
+        self.tail.band
     }
 
     /// A point of the window where `want` is under the pointer, scanning

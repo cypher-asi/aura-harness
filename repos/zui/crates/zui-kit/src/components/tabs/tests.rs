@@ -172,3 +172,113 @@ fn its_view_names_classes_and_states_only() {
 fn its_rules_name_only_the_kits_tokens() {
     assert!(theme().check().is_empty());
 }
+
+mod accent {
+    use super::super::{AccentSpan, TabsAccent, ACCENT_SWIPE};
+    use std::time::{Duration, Instant};
+
+    const fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    fn swiping(from: usize, to: usize, t0: Instant) -> TabsAccent {
+        let mut accent = TabsAccent::rest(from);
+        accent.retarget(to, t0);
+        accent
+    }
+
+    #[test]
+    fn at_rest_the_accent_covers_its_tab_alone() {
+        let span = AccentSpan::on(2);
+        assert_eq!(span.cover(2), Some((0.0, 1.0)));
+        assert_eq!(span.cover(1), None, "touching its left edge lights nothing");
+        assert_eq!(span.cover(3), None, "nor its right edge");
+    }
+
+    #[test]
+    fn a_swipe_starts_on_the_old_tab_and_ends_on_the_new_one() {
+        let t0 = Instant::now();
+        let accent = swiping(0, 1, t0);
+        assert_eq!(accent.span(t0), AccentSpan::on(0), "the start");
+        assert!(accent.moving(t0));
+        assert_eq!(accent.span(t0 + ACCENT_SWIPE), AccentSpan::on(1), "the end");
+        assert!(!accent.moving(t0 + ACCENT_SWIPE));
+        assert_eq!(accent.span(t0 + ms(400)), AccentSpan::on(1), "and it stays");
+    }
+
+    #[test]
+    fn midway_the_old_tab_drains_toward_the_new_one_as_it_fills() {
+        let t0 = Instant::now();
+        let span = swiping(0, 1, t0).span(t0 + ms(40));
+        let (old_from, old_to) = span.cover(0).expect("the old tab still lit");
+        let (new_from, new_to) = span.cover(1).expect("the new tab lit");
+        assert!(
+            old_from > 0.0,
+            "drained from the side away from the new tab"
+        );
+        assert!(close(old_to, 1.0), "lit up to the new tab");
+        assert!(close(new_from, 0.0), "filled from the near side");
+        assert!(new_to < 1.0);
+        assert!(close(1.0 - old_from + new_to, 1.0), "one tab long, no gap");
+        let left = swiping(3, 2, t0).span(t0 + ms(50));
+        let (from, to) = left.cover(2).expect("lit");
+        assert!(
+            from > 0.0 && close(to, 1.0),
+            "swiping left fills from the right"
+        );
+    }
+
+    #[test]
+    fn the_accent_eases_out_and_never_lights_two_whole_tabs() {
+        let t0 = Instant::now();
+        let accent = swiping(0, 2, t0);
+        assert!(
+            accent.span(t0 + ms(50)).start > 1.2,
+            "most of the way by a third"
+        );
+        let mut last = 0.0;
+        for step in 0..=30 {
+            let span = accent.span(t0 + ms(step * 5));
+            assert!(close(span.end - span.start, 1.0), "step {step}: {span:?}");
+            assert!(span.start >= last, "never back");
+            last = span.start;
+            let whole = (0..4)
+                .filter(|&i| span.cover(i) == Some((0.0, 1.0)))
+                .count();
+            assert!(whole <= 1, "step {step}: {span:?}");
+        }
+    }
+
+    #[test]
+    fn an_interrupted_swipe_goes_on_from_where_it_is() {
+        let t0 = Instant::now();
+        let mut accent = swiping(0, 2, t0);
+        let midway = t0 + ms(30);
+        let before = accent.span(midway);
+        accent.retarget(1, midway);
+        assert_eq!(accent.span(midway), before, "no jump on the second click");
+        assert_eq!(accent.target(), 1);
+        assert_eq!(accent.span(midway + ACCENT_SWIPE), AccentSpan::on(1));
+        let later = midway + ms(20);
+        let going = accent.span(later);
+        accent.retarget(1, later);
+        assert_eq!(
+            accent.span(later),
+            going,
+            "showing its target keeps it going"
+        );
+    }
+
+    #[test]
+    fn a_settled_swipe_rests_at_once() {
+        let t0 = Instant::now();
+        let mut accent = swiping(0, 3, t0);
+        accent.settle();
+        assert_eq!(accent.span(t0), AccentSpan::on(3));
+        assert!(!accent.moving(t0));
+    }
+}
