@@ -100,15 +100,34 @@ impl Shell {
 
     /// The chat's text menu at `in_grid`, copying what is selected in the
     /// chat, if anything; else, on a link, the whole address it goes to,
-    /// which a notice may show short.
+    /// which a notice may show short. On an agent's code or avatar it is
+    /// that agent's menu instead.
     fn open_chat_menu(&mut self, in_grid: Point) {
         let cell = self.cell_at(in_grid);
+        if let Some(agent) = self.chat_agent_at(in_grid) {
+            let tui = &mut self.tabs.front_mut().tui;
+            if tui.open_agent_menu(&agent, cell.x, cell.y) {
+                self.dirty = true;
+                return;
+            }
+        }
         let selected = self
             .chat_selection_text()
             .or_else(|| self.chat_link_url(in_grid));
         let tui = &mut self.tabs.front_mut().tui;
         tui.open_chat_text_menu(cell.x, cell.y, selected);
         self.dirty = true;
+    }
+
+    /// The agent whose code or avatar is the chat's link at `in_grid`.
+    fn chat_agent_at(&self, in_grid: Point) -> Option<String> {
+        let ChatHit::Link { block, link } = self.chat_hit(in_grid)? else {
+            return None;
+        };
+        let view = self.tabs.front().tui.chat_view()?;
+        let block = view.doc.blocks.iter().find(|shown| shown.id == block)?;
+        let url = block.links.get(link)?;
+        aura_ui_terminal::agent_link_id(url).map(str::to_string)
     }
 
     /// Where the chat's link at `in_grid` goes, if one is there, as a

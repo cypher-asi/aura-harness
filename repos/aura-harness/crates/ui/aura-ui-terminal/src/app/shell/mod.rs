@@ -221,6 +221,7 @@ impl App {
         self.pending.delete = None;
         self.pending.remove_project = None;
         self.pending.archive_channel = None;
+        self.pending.agent_action = None;
         self.pending.clear_queue_history = None;
     }
 }

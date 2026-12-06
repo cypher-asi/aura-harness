@@ -54,6 +54,7 @@ impl App {
             SidePanelTab::Tasks => self.task_menu_at(column, row),
             SidePanelTab::Trace => self.step_menu_at(column, row),
             SidePanelTab::ChannelQueue => self.queue_menu_at(column, row),
+            SidePanelTab::ChannelMembers => self.channel_member_menu_at(column, row),
             _ => None,
         }
     }
@@ -72,6 +73,9 @@ impl App {
             (MenuTarget::Repo(_), MenuItem::Reload) => self.request_repo(true),
             (MenuTarget::Task(row), _) => self.run_task_item(item, row),
             (MenuTarget::Merge(id), _) => self.run_merge_item(item, &id),
+            (MenuTarget::AgentActions(id), MenuItem::AgentAction(action)) => {
+                self.run_agent_action(action, &id);
+            }
             (MenuTarget::Step { run_id, node_id }, MenuItem::OpenInGraph) => {
                 self.open_step_in_graph(run_id, &node_id);
             }
