@@ -40,7 +40,7 @@ use rows::{render_chat_lines, ChatRows};
 
 pub(crate) use live_tail::format_elapsed;
 pub(super) use prose::{pack_prose, prose_columns};
-pub(super) use text_area::terminal_text_area;
+pub(super) use text_area::{chat_text_column, terminal_text_area};
 
 /// Render the Chat panel: a CHAT | TERMINAL | GRAPH header bar over the
 /// conversation, the terminal (its commands and output, then its prompt),

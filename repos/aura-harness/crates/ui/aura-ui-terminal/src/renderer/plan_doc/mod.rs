@@ -33,7 +33,7 @@
 //! [`PlanDoc`]; each is exactly one screen row, so the view scrolls by
 //! row.
 
-use super::chat_panel::{pack_prose, prose_columns, terminal_text_area};
+use super::chat_panel::{chat_text_column, pack_prose, prose_columns};
 use super::chrome::{body_block, render_scrollbar, ScrollView};
 use super::markdown::{parse_content_segments, render_markdown_flow, ContentSegment};
 use super::plans::{marker, todo_style};
@@ -270,19 +270,6 @@ pub(super) struct DrawnPlan {
     pub(super) column: Rect,
 }
 
-/// The columns of `rows` the plan's text takes in the chat `panel`: the
-/// chat's own text column (its side padding, width cap and centering),
-/// so the text does not move sideways when a plan opens over the chat.
-fn text_column(panel: Rect, rows: Rect, hosted: bool, theme: &Theme) -> Rect {
-    let inner = body_block(hosted, theme).inner(panel);
-    let column = terminal_text_area(inner, false);
-    Rect {
-        x: column.x,
-        width: column.width,
-        ..rows
-    }
-}
-
 /// Draw the open plan over `area`, the chat panel, on the detail view's
 /// `rows` in the chat's text column, and publish its prose rows. `None`
 /// when no plan is open.
@@ -293,7 +280,7 @@ pub(super) fn draw_plan(
     theme: &Theme,
 ) -> Option<DrawnPlan> {
     let measure = Measure::prose(app.prose_measure()).with_icons(app.host_icons());
-    let rows = text_column(area, rows, hosted, theme);
+    let rows = chat_text_column(area, rows, hosted, theme);
     let facts = app.plan_view().map(|doc| {
         let now = doc
             .now
