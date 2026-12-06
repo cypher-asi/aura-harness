@@ -45,6 +45,8 @@ pub(super) struct Sent {
     pub(super) system: String,
     /// Its prompt-cache scope
     pub(super) cache_salt: Option<String>,
+    /// The text of its last message, what the model was last told
+    pub(super) said: String,
 }
 
 /// The requests the fixture's kernels sent, oldest first.
@@ -68,6 +70,11 @@ impl ModelProvider for GatedProvider {
             agent: self.agent,
             system: request.system.clone(),
             cache_salt: request.cache_salt.clone(),
+            said: request
+                .messages
+                .last()
+                .map(aura_model::Message::text_content)
+                .unwrap_or_default(),
         });
         if request.model.as_str() == REFUSING_MODEL {
             return Err(ReasonerError::Api {

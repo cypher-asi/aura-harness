@@ -125,3 +125,55 @@ fn a_members_terminal_runs_the_line_on_its_machine_not_as_a_message() {
         );
     }
 }
+
+/// A cloud member's terminal follows its `cd` on its machine: the prompt
+/// drawn under the line names the new folder, and the line keeps the
+/// prompt it was typed at.
+#[test]
+fn a_cloud_members_terminal_draws_the_folder_its_cd_moved_to() {
+    let mut stage = channel_stage(true);
+    click_under(&mut stage, "Agent m2");
+    stage.shell.commands([
+        UiCommand::SetActiveAgent("m2".into()),
+        UiCommand::ForAgent {
+            agent_id: "m2".into(),
+            command: Box::new(UiCommand::LoadConversation(Vec::new())),
+        },
+        UiCommand::SetShellDir("/workspace".into()),
+    ]);
+    stage.draw();
+    stage.asked();
+
+    click_chat_tab(&mut stage, ChatTab::Terminal);
+    stage.type_text("cd src");
+    stage.key(ModifiersState::empty(), Press::of(NamedKey::Enter));
+    let asked = stage.asked();
+    assert!(
+        asked
+            .iter()
+            .any(|event| event.contains("RunCommand") && event.contains("\"cd src\"")),
+        "{asked:?}"
+    );
+    let finished = [
+        UiCommand::CommandFinished {
+            output: String::new(),
+            exit_code: None,
+        },
+        UiCommand::Complete,
+    ];
+    stage
+        .shell
+        .commands([UiCommand::SetShellDir("/workspace/src".into())]);
+    stage
+        .shell
+        .commands(finished.map(|command| UiCommand::ForAgent {
+            agent_id: "m2".into(),
+            command: Box::new(command),
+        }));
+    stage.draw();
+    stage.draw();
+
+    let shown = stage.shell.shown_text();
+    assert!(shown.contains("workspace]$ cd src"), "{shown}");
+    assert!(shown.contains("src]$"), "{shown}");
+}

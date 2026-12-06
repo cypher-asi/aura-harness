@@ -1,246 +1,155 @@
-//! `RocksDB` storage layer for z-billing.
+//! Storage layer for z-billing.
 //!
-//! This crate provides persistent storage for accounts, transactions, and usage events
-//! using `RocksDB` with column families for efficient indexing.
+//! [`Store`] is the persistence boundary: accounts, the credit ledger,
+//! usage events (for idempotency) and processed webhooks. [`PgStore`] is
+//! the production backend; [`MemoryStore`] keeps everything in memory for
+//! tests and local runs.
 //!
-//! # Architecture
+//! # Invariants
 //!
-//! The storage uses the following column families:
-//!
-//! - `accounts`: Primary account records, keyed by `user_id`
-//! - `transactions`: Credit transactions, keyed by `transaction_id` (ULID)
-//! - `transactions_by_user`: Index for listing transactions by user
-//! - `usage_events`: Usage events for idempotency checking, keyed by `event_id`
-//!
-//! # Example
-//!
-//! ```no_run
-//! use z_billing_store::{RocksStore, Store};
-//! use z_billing_core::{UserId, Account};
-//!
-//! let store = RocksStore::open("/tmp/z-billing-db").unwrap();
-//!
-//! // Create an account
-//! let user_id = UserId::generate();
-//! let account = Account::new(user_id);
-//! store.put_account(&account).unwrap();
-//!
-//! // Get balance
-//! let retrieved = store.get_account(&user_id).unwrap();
-//! ```
+//! - A balance changes only through [`Store::credit`] and
+//!   [`Store::process_usage`], each of which locks the account, writes the
+//!   ledger row with the balance it produced, and commits both or neither.
+//! - [`Store::put_account`] never changes money: on an existing account it
+//!   writes only the profile fields (subscription, auto-refill, Lago and
+//!   Stripe ids, `is_zero_pro`, `referred_by`, `updated_at`). Balances,
+//!   lifetime counters and grant stamps are left alone.
+//! - A grant's guard ([`CreditGuard`]) is checked under the account's lock,
+//!   so a guarded grant happens at most once however many requests race.
+//! - A usage event is debited at most once: a second event with the same
+//!   id fails with [`StoreError::DuplicateEvent`].
+//! - A webhook is claimed before it's handled; a claim never completed
+//!   can be taken again after [`WEBHOOK_CLAIM_TTL`].
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-#![warn(clippy::all)]
-#![warn(clippy::pedantic)]
 
 pub mod error;
+pub mod guard;
+pub mod memory;
 pub mod postgres;
 
-#[cfg(feature = "rocksdb-backend")]
-pub mod keys;
-#[cfg(feature = "rocksdb-backend")]
-pub mod rocks;
-#[cfg(feature = "rocksdb-backend")]
-pub mod schema;
-
-pub use error::{Result, StoreError};
-pub use postgres::PgStore;
-
-#[cfg(feature = "rocksdb-backend")]
-pub use rocks::RocksStore;
-
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use z_billing_core::{Account, CreditTransaction, TransactionId, UsageEvent, UserId};
 
-/// The storage trait defining all database operations.
-///
-/// This trait abstracts the storage layer, allowing for different implementations
-/// (e.g., `RocksDB`, in-memory for testing).
-pub trait Store: Send + Sync {
-    // =========================================================================
-    // Account Operations
-    // =========================================================================
+pub use error::{Result, StoreError};
+pub use guard::{CreditGuard, CreditRequest, GrantStamps, GrantState};
+pub use memory::MemoryStore;
+pub use postgres::PgStore;
 
-    /// Insert or update an account record.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn put_account(&self, account: &Account) -> Result<()>;
+/// How long a webhook claim that was never completed blocks a retry: after
+/// it, the handler is taken to have crashed and the event can be claimed
+/// again.
+pub const WEBHOOK_CLAIM_TTL: chrono::TimeDelta = chrono::TimeDelta::minutes(10);
+
+/// The storage operations z-billing needs.
+#[async_trait]
+pub trait Store: Send + Sync {
+    /// Insert the account if no account exists for its user. Returns
+    /// whether it was inserted.
+    async fn create_account(&self, account: &Account) -> Result<bool>;
+
+    /// Insert the account, or update an existing one's profile fields
+    /// (never its balance, lifetime counters or grant stamps).
+    async fn put_account(&self, account: &Account) -> Result<()>;
 
     /// Get an account by user ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn get_account(&self, user_id: &UserId) -> Result<Option<Account>>;
+    async fn get_account(&self, user_id: &UserId) -> Result<Option<Account>>;
 
     /// Find an account by its Stripe customer ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn find_account_by_stripe_customer(&self, customer_id: &str) -> Result<Option<Account>>;
+    async fn find_account_by_stripe_customer(&self, customer_id: &str) -> Result<Option<Account>>;
 
-    /// Delete an account by user ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns `StoreError::NotFound` if the account doesn't exist.
-    fn delete_account(&self, user_id: &UserId) -> Result<()>;
+    /// Delete an account. Fails with [`StoreError::NotFound`] when it
+    /// doesn't exist and [`StoreError::HasHistory`] when it has ledger rows.
+    async fn delete_account(&self, user_id: &UserId) -> Result<()>;
 
-    /// Update account balance by delta.
-    ///
-    /// Returns the new balance after the update.
-    ///
-    /// # Warning
-    ///
-    /// This operation is NOT atomic under concurrent access and bypasses the
-    /// transaction audit trail. For production use, prefer [`Self::add_credits`]
-    /// or [`Self::process_usage`] which provide atomic operations with proper
-    /// transaction recording.
-    ///
-    /// # Errors
-    ///
-    /// Returns `StoreError::NotFound` if the account doesn't exist.
-    ///
-    /// # Deprecation
-    ///
-    /// This method is deprecated and may be removed in a future version.
-    /// Use `add_credits` or `process_usage` instead.
-    #[deprecated(
-        since = "0.2.0",
-        note = "Use `add_credits` or `process_usage` for atomic operations with transaction recording"
-    )]
-    fn update_balance(&self, user_id: &UserId, delta_cents: i64) -> Result<i64>;
+    /// Get a ledger row by ID.
+    async fn get_transaction(&self, id: &TransactionId) -> Result<Option<CreditTransaction>>;
 
-    // =========================================================================
-    // Transaction Operations
-    // =========================================================================
-
-    /// Insert a credit transaction.
-    ///
-    /// This also maintains the user index.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn put_transaction(&self, transaction: &CreditTransaction) -> Result<()>;
-
-    /// Get a transaction by ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn get_transaction(&self, transaction_id: &TransactionId) -> Result<Option<CreditTransaction>>;
-
-    /// List transactions for a user, ordered by time (newest first).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn list_transactions_by_user(
+    /// List a user's ledger rows, newest first.
+    async fn list_transactions_by_user(
         &self,
         user_id: &UserId,
         limit: usize,
         offset: usize,
     ) -> Result<Vec<CreditTransaction>>;
 
-    /// Sum the `amount_cents` of `monthly_allowance` transactions for a user
-    /// at or after the given timestamp.
-    ///
-    /// Used by the mid-cycle proration math to determine how much of the
-    /// monthly credit allowance has already been granted in the current
-    /// billing period.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn sum_monthly_allowance_since(
+    /// Sum the `monthly_allowance` credits a user got at or after `since`.
+    async fn sum_monthly_allowance_since(
         &self,
         user_id: &UserId,
-        since: chrono::DateTime<chrono::Utc>,
+        since: DateTime<Utc>,
     ) -> Result<i64>;
 
-    /// Whether the user has ever received a `referral_bonus` transaction.
-    ///
-    /// Used to dedupe referral grants — a referred user should receive their
-    /// referral bonus at most once. Returns true on the first match.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn has_referral_bonus(&self, user_id: &UserId) -> Result<bool>;
+    /// Whether the user ever received a `referral_bonus` credit.
+    async fn has_referral_bonus(&self, user_id: &UserId) -> Result<bool>;
 
-    // =========================================================================
-    // Usage Event Operations (for idempotency)
-    // =========================================================================
+    /// Get a processed usage event by ID.
+    async fn get_usage_event(&self, event_id: &str) -> Result<Option<UsageEvent>>;
 
-    /// Check if a usage event has already been processed.
+    /// Record a usage event and debit its cost, atomically. Returns the
+    /// new balance.
     ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn has_usage_event(&self, event_id: &str) -> Result<bool>;
-
-    /// Record a usage event for idempotency.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn put_usage_event(&self, event: &UsageEvent) -> Result<()>;
-
-    /// Get a usage event by ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn get_usage_event(&self, event_id: &str) -> Result<Option<UsageEvent>>;
-
-    // =========================================================================
-    // Webhook Idempotency
-    // =========================================================================
-
-    /// Check if a webhook event has already been processed.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn has_webhook_event(&self, event_id: &str) -> Result<bool>;
-
-    /// Record a webhook event as processed for replay protection.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the database operation fails.
-    fn record_webhook_event(&self, event_id: &str, source: &str) -> Result<()>;
-
-    // =========================================================================
-    // Compound Operations
-    // =========================================================================
-
-    /// Process a usage event: deduct credits and record transaction atomically.
-    ///
-    /// Returns the new balance after deduction.
-    ///
-    /// # Errors
-    ///
-    /// - `StoreError::NotFound` if the account doesn't exist.
-    /// - `StoreError::InsufficientCredits` if balance is too low.
-    /// - `StoreError::DuplicateEvent` if the event was already processed.
-    fn process_usage(&self, event: &UsageEvent, transaction: &CreditTransaction) -> Result<i64>;
-
-    /// Add credits to an account and record transaction atomically.
-    ///
-    /// Returns the new balance after addition.
-    ///
-    /// # Errors
-    ///
-    /// - `StoreError::NotFound` if the account doesn't exist.
-    fn add_credits(
+    /// Fails with [`StoreError::DuplicateEvent`] when the event ID was
+    /// seen before, [`StoreError::InsufficientCredits`] when the balance is
+    /// below the cost (nothing is written), [`StoreError::NotFound`] without
+    /// an account and [`StoreError::InvalidAmount`] for a negative cost.
+    async fn process_usage(
         &self,
-        user_id: &UserId,
-        amount_cents: i64,
+        event: &UsageEvent,
         transaction: &CreditTransaction,
     ) -> Result<i64>;
+
+    /// Credit an account if the request's guard allows it, atomically with
+    /// its ledger row and grant stamp. Returns the new balance, or `None`
+    /// when the guard said no (nothing is written).
+    ///
+    /// Fails with [`StoreError::NotFound`] without an account and
+    /// [`StoreError::InvalidAmount`] unless the amount is positive.
+    async fn credit(&self, request: &CreditRequest) -> Result<Option<i64>>;
+
+    /// Claim a webhook event before handling it, at time `now`. Returns
+    /// `false` when it was completed already or another handler holds a
+    /// claim younger than [`WEBHOOK_CLAIM_TTL`].
+    async fn claim_webhook_event(
+        &self,
+        event_id: &str,
+        source: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool>;
+
+    /// Mark a claimed webhook event as handled.
+    async fn complete_webhook_event(&self, event_id: &str) -> Result<()>;
+
+    /// Drop a claim that was never completed, so the sender's retry is
+    /// handled.
+    async fn release_webhook_event(&self, event_id: &str) -> Result<()>;
+
+    /// Get the account, creating it with a zero balance when it doesn't
+    /// exist. Safe under concurrent calls: all of them get the same account.
+    async fn get_or_create_account(&self, user_id: &UserId) -> Result<Account> {
+        if let Some(account) = self.get_account(user_id).await? {
+            return Ok(account);
+        }
+        if self.create_account(&Account::new(*user_id)).await? {
+            tracing::info!(user_id = %user_id, "Auto-created billing account");
+        }
+        self.get_account(user_id)
+            .await?
+            .ok_or_else(|| StoreError::NotFound {
+                entity: "account",
+                id: user_id.to_string(),
+            })
+    }
+
+    /// Credit `transaction` unconditionally. Returns the new balance.
+    async fn add_credits(&self, transaction: &CreditTransaction) -> Result<i64> {
+        let request = CreditRequest::always(transaction.clone());
+        // `CreditGuard::Always` never refuses; a `None` here would be a
+        // store bug, reported rather than unwrapped.
+        self.credit(&request)
+            .await?
+            .ok_or_else(|| StoreError::Serialization("unguarded credit was refused".into()))
+    }
 }

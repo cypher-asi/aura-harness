@@ -212,7 +212,7 @@ pub(super) async fn run_user_command(
 
 /// What the terminal shows of `run`: its output, with a line saying it
 /// was stopped when it was, and its exit code when it failed.
-fn shown_output(run: &UserCommandRun) -> (String, Option<i32>) {
+pub(crate) fn shown_output(run: &UserCommandRun) -> (String, Option<i32>) {
     let mut output = run.output.clone();
     if run.stopped {
         if !output.is_empty() && !output.ends_with('\n') {

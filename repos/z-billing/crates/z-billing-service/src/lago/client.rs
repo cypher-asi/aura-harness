@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::types::{
     metrics, CreateCustomerRequest, CreateEventRequest, CreateSubscriptionRequest, Customer,
     CustomerInput, CustomerResponse, Event, EventInput, EventResponse, LagoErrorResponse,
-    Subscription, SubscriptionInput, SubscriptionResponse,
+    LlmTokenUsage, Subscription, SubscriptionInput, SubscriptionResponse,
 };
 
 /// Error type for Lago operations.
@@ -186,59 +186,39 @@ impl LagoClient {
         Ok(results)
     }
 
-    /// Send LLM token usage event.
-    ///
-    /// This is a convenience method for the common LLM usage case.
-    #[allow(clippy::too_many_arguments)]
+    /// Send LLM token usage: one event for the input tokens and one for
+    /// the output tokens, each only when non-zero.
     pub async fn send_llm_usage(
         &self,
         transaction_id: &str,
         customer_id: &str,
-        provider: &str,
-        model: &str,
-        agent_id: Option<&str>,
-        input_tokens: u64,
-        output_tokens: u64,
+        usage: &LlmTokenUsage<'_>,
     ) -> Result<(), LagoError> {
         // Lago expects Unix timestamp (seconds)
         let timestamp = chrono::Utc::now().timestamp().to_string();
-
-        // Send input tokens event
-        if input_tokens > 0 {
+        let sides = [
+            ("input", metrics::LLM_INPUT_TOKENS, usage.input_tokens),
+            ("output", metrics::LLM_OUTPUT_TOKENS, usage.output_tokens),
+        ];
+        for (suffix, code, tokens) in sides {
+            if tokens == 0 {
+                continue;
+            }
             self.send_event(EventInput {
-                transaction_id: format!("{transaction_id}_input"),
+                transaction_id: format!("{transaction_id}_{suffix}"),
                 external_customer_id: customer_id.to_string(),
-                code: metrics::LLM_INPUT_TOKENS.to_string(),
+                code: code.to_string(),
                 timestamp: timestamp.clone(),
                 properties: Some(serde_json::json!({
-                    "tokens": input_tokens,
-                    "provider": provider,
-                    "model": model,
-                    "agent_id": agent_id,
+                    "tokens": tokens,
+                    "provider": usage.provider,
+                    "model": usage.model,
+                    "agent_id": usage.agent_id,
                 })),
                 external_subscription_id: None,
             })
             .await?;
         }
-
-        // Send output tokens event
-        if output_tokens > 0 {
-            self.send_event(EventInput {
-                transaction_id: format!("{transaction_id}_output"),
-                external_customer_id: customer_id.to_string(),
-                code: metrics::LLM_OUTPUT_TOKENS.to_string(),
-                timestamp,
-                properties: Some(serde_json::json!({
-                    "tokens": output_tokens,
-                    "provider": provider,
-                    "model": model,
-                    "agent_id": agent_id,
-                })),
-                external_subscription_id: None,
-            })
-            .await?;
-        }
-
         Ok(())
     }
 

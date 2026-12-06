@@ -1,4 +1,4 @@
-//! Credit balance and transaction handlers.
+//! Credit balance, transaction history and admin credits.
 
 use std::sync::Arc;
 
@@ -6,39 +6,29 @@ use axum::extract::{Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use z_billing_core::{
-    AutoRefill, CreditTransaction, DEFAULT_AUTO_REFILL_AMOUNT_CENTS,
-    DEFAULT_AUTO_REFILL_TRIGGER_CENTS,
-};
+use z_billing_core::CreditTransaction;
 
 use crate::auth::{AdminAuth, AuthUser};
 use crate::error::ApiError;
-use crate::state::AppState;
-use crate::stripe::PaymentResponse;
+use crate::state::{format_cents, AppState};
 
 mod grants;
+mod payments;
 mod referral;
 pub use grants::{
-    daily_grant, signup_grant, try_daily_grant, try_monthly_allowance, DailyGrantRequest,
-    SignupGrantRequest,
+    apply_lazy_grants, daily_grant, signup_grant, try_daily_grant, try_monthly_allowance,
+    DailyGrantRequest, SignupGrantRequest,
 };
-pub use referral::{referral_grant, referral_grant_amount, ReferralGrantRequest};
+pub use payments::{
+    configure_auto_refill, list_payments, purchase_credits, AutoRefillRequest, ListPaymentsQuery,
+    ListPaymentsResponse, PurchaseCreditsRequest, PurchaseCreditsResponse,
+};
+pub use referral::{
+    grant_referral, referral_grant, referral_grant_amount, ReferralBalances, ReferralGrantRequest,
+};
 
-// ============================================================================
-// Constants
-// ============================================================================
-
-/// Minimum credit purchase amount in USD.
-const MIN_PURCHASE_USD: f64 = 5.0;
-
-/// Maximum credit purchase amount in USD.
-const MAX_PURCHASE_USD: f64 = 1000.0;
-
-/// Minimum auto-refill trigger threshold in cents ($1).
-const MIN_AUTO_REFILL_TRIGGER_CENTS: i64 = 100;
-
-/// Minimum auto-refill amount in cents ($5).
-const MIN_AUTO_REFILL_AMOUNT_CENTS: i64 = 500;
+/// Longest page of transactions a request may ask for.
+const MAX_TRANSACTIONS_PAGE: usize = 100;
 
 /// Balance response.
 #[derive(Debug, Serialize)]
@@ -51,37 +41,20 @@ pub struct BalanceResponse {
     pub plan: String,
 }
 
-/// Get current credit balance.
-#[allow(clippy::cast_precision_loss)]
+/// Get the current credit balance, after the lazy monthly and daily grants.
 pub async fn get_balance(
     State(state): State<Arc<AppState>>,
     auth: AuthUser,
 ) -> Result<Json<BalanceResponse>, ApiError> {
-    let mut account = state
+    let account = state
         .store
-        .get_account(&auth.user_id)?
+        .get_account(&auth.user_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
-
-    // Lazy monthly allowance: if not granted in the last 30 days, issue monthly credits
-    if let Some(new_balance) =
-        try_monthly_allowance(state.store.as_ref(), &state.balance_tx, &account)?
-    {
-        account.balance_cents = new_balance;
-        // Re-read account to get updated last_monthly_grant_at for daily check
-        if let Some(refreshed) = state.store.get_account(&auth.user_id)? {
-            account = refreshed;
-        }
-    }
-
-    // Lazy daily grant: if not yet granted today, issue daily credits
-    if let Some(new_balance) = try_daily_grant(state.store.as_ref(), &state.balance_tx, &account)? {
-        account.balance_cents = new_balance;
-    }
-
+    let account = apply_lazy_grants(&state, account).await?;
     Ok(Json(BalanceResponse {
         balance_cents: account.balance_cents,
-        #[allow(clippy::cast_precision_loss)]
-        balance_formatted: format!("${:.2}", account.balance_cents as f64 / 100.0),
+        balance_formatted: format_cents(account.balance_cents),
         plan: format!("{:?}", account.current_plan()).to_lowercase(),
     }))
 }
@@ -89,7 +62,7 @@ pub async fn get_balance(
 /// Transaction list query parameters.
 #[derive(Debug, Deserialize)]
 pub struct ListTransactionsQuery {
-    /// Maximum number of transactions to return (default: 50).
+    /// Maximum number of transactions to return (default: 50, max: 100).
     #[serde(default = "default_limit")]
     pub limit: usize,
     /// Offset for pagination (default: 0).
@@ -108,7 +81,9 @@ pub struct TransactionResponse {
     pub id: String,
     /// Amount in cents (positive = credit, negative = debit).
     pub amount_cents: i64,
-    /// Transaction type.
+    /// Transaction type: the Rust variant name in lower case, without
+    /// separators (`signupgrant`, `dailygrant`, `monthlyallowance`, ...),
+    /// as this API has always sent it.
     pub transaction_type: String,
     /// Balance after this transaction.
     pub balance_after_cents: i64,
@@ -146,257 +121,27 @@ pub async fn list_transactions(
     auth: AuthUser,
     Query(query): Query<ListTransactionsQuery>,
 ) -> Result<Json<ListTransactionsResponse>, ApiError> {
-    // Verify account exists
     state
         .store
-        .get_account(&auth.user_id)?
+        .get_account(&auth.user_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
 
     // Fetch one more than requested to determine has_more
-    let limit = query.limit.min(100);
-    let transactions =
-        state
-            .store
-            .list_transactions_by_user(&auth.user_id, limit + 1, query.offset)?;
-
+    let limit = query.limit.min(MAX_TRANSACTIONS_PAGE);
+    let transactions = state
+        .store
+        .list_transactions_by_user(&auth.user_id, limit + 1, query.offset)
+        .await?;
     let has_more = transactions.len() > limit;
-    let transactions: Vec<_> = transactions
+    let transactions = transactions
         .iter()
         .take(limit)
         .map(TransactionResponse::from)
         .collect();
-
     Ok(Json(ListTransactionsResponse {
         transactions,
         has_more,
-    }))
-}
-
-/// Purchase credits request.
-#[derive(Debug, Deserialize)]
-pub struct PurchaseCreditsRequest {
-    /// Amount in dollars to purchase.
-    pub amount_usd: f64,
-}
-
-/// Purchase credits response.
-#[derive(Debug, Serialize)]
-pub struct PurchaseCreditsResponse {
-    /// Stripe checkout session URL.
-    pub checkout_url: String,
-    /// Session ID for tracking.
-    pub session_id: String,
-}
-
-/// Initiate a credit purchase via Stripe.
-#[allow(clippy::cast_precision_loss)]
-pub async fn purchase_credits(
-    State(state): State<Arc<AppState>>,
-    auth: AuthUser,
-    Json(body): Json<PurchaseCreditsRequest>,
-) -> Result<Json<PurchaseCreditsResponse>, ApiError> {
-    // Validate amount
-    if body.amount_usd < MIN_PURCHASE_USD {
-        return Err(ApiError::BadRequest(format!(
-            "Minimum purchase is ${MIN_PURCHASE_USD}"
-        )));
-    }
-    if body.amount_usd > MAX_PURCHASE_USD {
-        return Err(ApiError::BadRequest(format!(
-            "Maximum purchase is ${MAX_PURCHASE_USD}"
-        )));
-    }
-
-    // Verify Stripe is configured
-    let stripe = state
-        .stripe
-        .as_ref()
-        .ok_or_else(|| ApiError::ExternalService("Stripe not configured".into()))?;
-
-    // Verify account exists
-    let account = state
-        .store
-        .get_account(&auth.user_id)?
-        .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
-
-    // Convert to cents (no tier discount — 20% markup across the board)
-    #[allow(clippy::cast_possible_truncation)]
-    let amount_cents = (body.amount_usd * 100.0).round() as i64;
-
-    // Credits are 1:1 with cents
-    #[allow(clippy::cast_possible_truncation)]
-    let credits_amount = (body.amount_usd * 100.0).round() as i64;
-
-    tracing::info!(
-        user_id = %auth.user_id,
-        amount_usd = %body.amount_usd,
-        amount_cents = %amount_cents,
-        credits_amount = %credits_amount,
-        "Initiating credit purchase"
-    );
-
-    // Create Stripe checkout session
-    let success_url = format!("{}/checkout/success", state.config.frontend_url);
-    let cancel_url = format!("{}/checkout/cancelled", state.config.frontend_url);
-
-    let session = stripe
-        .create_checkout_session(
-            account.stripe_customer_id.as_deref(),
-            &auth.user_id.to_string(),
-            amount_cents,
-            credits_amount,
-            &success_url,
-            &cancel_url,
-        )
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "Failed to create Stripe checkout session");
-            ApiError::ExternalService(format!("Failed to create checkout session: {e}"))
-        })?;
-
-    let checkout_url = session
-        .url
-        .ok_or_else(|| ApiError::ExternalService("Stripe returned no checkout URL".into()))?;
-
-    tracing::info!(
-        user_id = %auth.user_id,
-        session_id = %session.id,
-        "Stripe checkout session created"
-    );
-
-    Ok(Json(PurchaseCreditsResponse {
-        checkout_url,
-        session_id: session.id,
-    }))
-}
-
-/// Auto-refill configuration request.
-#[derive(Debug, Deserialize)]
-pub struct AutoRefillRequest {
-    /// Whether to enable auto-refill.
-    pub enabled: bool,
-    /// Trigger when balance drops below this (in cents).
-    pub trigger_below_cents: Option<i64>,
-    /// Amount to refill (in cents).
-    pub refill_amount_cents: Option<i64>,
-}
-
-/// Configure auto-refill settings.
-pub async fn configure_auto_refill(
-    State(state): State<Arc<AppState>>,
-    auth: AuthUser,
-    Json(body): Json<AutoRefillRequest>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let mut account = state
-        .store
-        .get_account(&auth.user_id)?
-        .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
-
-    // Validate amounts
-    if let Some(trigger) = body.trigger_below_cents {
-        if trigger < MIN_AUTO_REFILL_TRIGGER_CENTS {
-            return Err(ApiError::BadRequest(format!(
-                "Trigger threshold must be at least {MIN_AUTO_REFILL_TRIGGER_CENTS} cents (${})",
-                MIN_AUTO_REFILL_TRIGGER_CENTS / 100
-            )));
-        }
-    }
-    if let Some(amount) = body.refill_amount_cents {
-        if amount < MIN_AUTO_REFILL_AMOUNT_CENTS {
-            return Err(ApiError::BadRequest(format!(
-                "Refill amount must be at least {MIN_AUTO_REFILL_AMOUNT_CENTS} cents (${})",
-                MIN_AUTO_REFILL_AMOUNT_CENTS / 100
-            )));
-        }
-    }
-
-    account.auto_refill = Some(AutoRefill {
-        enabled: body.enabled,
-        trigger_below_cents: body
-            .trigger_below_cents
-            .unwrap_or(DEFAULT_AUTO_REFILL_TRIGGER_CENTS),
-        refill_amount_cents: body
-            .refill_amount_cents
-            .unwrap_or(DEFAULT_AUTO_REFILL_AMOUNT_CENTS),
-    });
-    account.updated_at = chrono::Utc::now();
-
-    state.store.put_account(&account)?;
-
-    tracing::info!(
-        user_id = %auth.user_id,
-        enabled = %body.enabled,
-        "Auto-refill configured"
-    );
-
-    Ok(Json(serde_json::json!({
-        "auto_refill": account.auto_refill
-    })))
-}
-
-/// Payment history query parameters.
-#[derive(Debug, Deserialize)]
-pub struct ListPaymentsQuery {
-    /// Maximum number of payments to return (default: 10, max: 100).
-    #[serde(default = "default_payments_limit")]
-    pub limit: u32,
-}
-
-fn default_payments_limit() -> u32 {
-    10
-}
-
-/// Payment history response.
-#[derive(Debug, Serialize)]
-pub struct ListPaymentsResponse {
-    /// List of payments.
-    pub payments: Vec<PaymentResponse>,
-    /// Whether there are more payments.
-    pub has_more: bool,
-}
-
-/// List payment history from Stripe.
-pub async fn list_payments(
-    State(state): State<Arc<AppState>>,
-    auth: AuthUser,
-    Query(query): Query<ListPaymentsQuery>,
-) -> Result<Json<ListPaymentsResponse>, ApiError> {
-    // Verify Stripe is configured
-    let stripe = state
-        .stripe
-        .as_ref()
-        .ok_or_else(|| ApiError::ExternalService("Stripe not configured".into()))?;
-
-    // Get account
-    let account = state
-        .store
-        .get_account(&auth.user_id)?
-        .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
-
-    // Get Stripe customer ID
-    let customer_id = account
-        .stripe_customer_id
-        .ok_or_else(|| ApiError::NotFound("No Stripe customer linked to account".into()))?;
-
-    // List payment intents
-    let limit = query.limit.min(100);
-    let payment_list = stripe
-        .list_payment_intents(&customer_id, Some(limit))
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "Failed to list payment intents");
-            ApiError::ExternalService(format!("Failed to fetch payment history: {e}"))
-        })?;
-
-    let payments: Vec<PaymentResponse> = payment_list
-        .data
-        .iter()
-        .map(PaymentResponse::from)
-        .collect();
-
-    Ok(Json(ListPaymentsResponse {
-        payments,
-        has_more: payment_list.has_more,
     }))
 }
 
@@ -419,40 +164,19 @@ pub async fn admin_add_credits(
     admin: AdminAuth,
     Json(body): Json<AdminAddCreditsRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let user_id = body
-        .user_id
-        .parse()
-        .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
-
+    let user_id = grants::parse_user_id(&body.user_id, "user ID")?;
     if body.amount_cents <= 0 {
         return Err(ApiError::BadRequest("amount_cents must be positive".into()));
     }
-
-    // Get account
-    let account = state
+    state
         .store
-        .get_account(&user_id)?
+        .get_account(&user_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
 
-    // Create transaction
-    let new_balance = account.balance_cents + body.amount_cents;
-    let tx = CreditTransaction::bonus(user_id, body.amount_cents, new_balance, body.reason.clone());
-
-    // Add credits
-    let balance = state.store.add_credits(&user_id, body.amount_cents, &tx)?;
-
-    // Broadcast balance update to WebSocket clients
-    #[allow(clippy::cast_precision_loss)]
-    let _ = state.balance_tx.send(
-        serde_json::json!({
-            "type": "balance.updated",
-            "userId": user_id.to_string(),
-            "balanceCents": balance,
-            "balanceFormatted": format!("${:.2}", balance as f64 / 100.0),
-        })
-        .to_string(),
-    );
-
+    let tx = CreditTransaction::bonus(user_id, body.amount_cents, 0, body.reason.clone());
+    let balance = state.store.add_credits(&tx).await?;
+    state.broadcast_balance(&user_id, balance);
     tracing::info!(
         admin_id = %admin.admin_id,
         user_id = %user_id,
@@ -461,7 +185,6 @@ pub async fn admin_add_credits(
         new_balance = %balance,
         "Admin added credits"
     );
-
     Ok(Json(serde_json::json!({
         "balance_cents": balance,
         "transaction_id": tx.id.to_string()

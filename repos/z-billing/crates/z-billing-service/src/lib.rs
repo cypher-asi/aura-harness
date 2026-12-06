@@ -16,11 +16,9 @@
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-#![warn(clippy::all)]
-#![warn(clippy::pedantic)]
-// Allow some pedantic lints that are noisy for Axum handler functions
-#![allow(clippy::missing_errors_doc)] // Axum handlers all return Result
-#![allow(clippy::unused_async)] // Webhook handlers need async for consistency
+// Axum handlers all return `Result<_, ApiError>`; documenting each error
+// case on every handler would repeat `error.rs`.
+#![allow(clippy::missing_errors_doc)]
 
 pub mod anthropic_cost;
 pub mod auth;
@@ -30,6 +28,7 @@ pub mod error;
 pub mod handlers;
 pub mod lago;
 pub mod mixpanel;
+pub mod outbound;
 pub mod routes;
 pub mod state;
 pub mod stripe;

@@ -1,4 +1,4 @@
-//! Usage event handlers.
+//! Usage event handlers: the gateway's balance checks and debits.
 
 use std::sync::Arc;
 
@@ -6,33 +6,19 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use z_billing_core::{Account, AgentId, CreditTransaction, UsageEvent, UsageSource, UserId};
-use z_billing_store::Store;
-
 use crate::auth::ServiceAuth;
 use crate::error::ApiError;
+use crate::handlers::credits::apply_lazy_grants;
 use crate::state::AppState;
 
+mod charge;
 mod processing;
 mod side_effects;
-use processing::{
-    append_cost_observability_properties, calculate_cost, convert_metric, format_usage_description,
-    maybe_forward_to_lago, maybe_trigger_auto_refill, process_single_usage, usage_zero_pro_user,
-};
-use side_effects::{forward_to_lago_with_retry, trigger_auto_refill};
-
-/// Get an account by user ID, creating it with zero balance if it doesn't exist.
-fn get_or_create_account(store: &dyn Store, user_id: &UserId) -> Result<Account, ApiError> {
-    if let Some(account) = store.get_account(user_id)? {
-        return Ok(account);
-    }
-
-    // Auto-create account with zero balance
-    let account = Account::new(*user_id);
-    store.put_account(&account)?;
-    tracing::info!(user_id = %user_id, "Auto-created billing account");
-    Ok(account)
-}
+use charge::{parse_user_id, prepare_charge, process_single_usage, track_usage};
+#[cfg(test)]
+use processing::append_cost_observability_properties;
+use processing::calculate_cost;
+use side_effects::{maybe_forward_to_lago, maybe_trigger_auto_refill};
 
 // ============================================================================
 // Constants
@@ -53,6 +39,9 @@ const LAGO_MAX_BACKOFF_MS: u64 = 5000;
 /// - 1000 API calls = 1 credit
 /// - Minimum charge is always 1 credit
 const API_CALLS_PER_CREDIT: u64 = 1000;
+
+/// Longest event ID accepted, in bytes.
+const MAX_EVENT_ID_LEN: usize = 256;
 
 /// Usage event request from services.
 #[derive(Debug, Deserialize)]
@@ -173,143 +162,38 @@ pub async fn quote_usage(
     }))
 }
 
-/// Report a single usage event.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one usage event's checks, charge and side effects, in order"
-)]
+/// Report a single usage event: debit its cost from the user's balance.
+///
+/// The account is created with a zero balance if it doesn't exist. An event
+/// ID seen before gives 409 `duplicate_event`; too few credits give 402.
 pub async fn report_usage(
     State(state): State<Arc<AppState>>,
     auth: ServiceAuth,
     Json(body): Json<UsageRequest>,
 ) -> Result<Json<UsageResponse>, ApiError> {
-    tracing::debug!(
-        service = %auth.service_name,
-        event_id = %body.event_id,
-        user_id = %body.user_id,
-        "Processing usage event"
-    );
+    tracing::debug!(service = %auth.service_name, event_id = %body.event_id, user_id = %body.user_id, "Processing usage event");
+    let user_id = parse_user_id(&body.user_id)?;
+    let account = state.store.get_or_create_account(&user_id).await?;
+    let charge = prepare_charge(&state, &auth.service_name, &body, user_id)?;
+    let balance = state.store.process_usage(&charge.event, &charge.tx).await?;
+    let cost_cents = charge.event.cost_cents;
+    tracing::info!(service = %auth.service_name, event_id = %body.event_id, user_id = %user_id, cost_cents = %cost_cents, new_balance = %balance, "Usage processed");
 
-    let user_id = body
-        .user_id
-        .parse()
-        .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
-
-    // Clone agent_id string before consuming it for parsing
-    let agent_id_str = body.agent_id.clone();
-    let agent_id = agent_id_str
-        .as_ref()
-        .map(|id| id.parse::<AgentId>())
-        .transpose()
-        .map_err(|_| ApiError::BadRequest("Invalid agent ID".into()))?;
-
-    // Get or create account before processing usage so balance/account state exists.
-    let account = get_or_create_account(state.store.as_ref(), &user_id)?;
-    let zero_pro_user = usage_zero_pro_user(&body);
-
-    // Calculate cost if not provided
-    let cost_cents = body
-        .cost_cents
-        .unwrap_or_else(|| calculate_cost(&state.config.pricing, zero_pro_user, &body.metric));
-
-    if cost_cents < 0 {
-        return Err(ApiError::BadRequest(
-            "cost_cents must not be negative".into(),
-        ));
-    }
-
-    // Build usage event
-    let (metric, quantity) = convert_metric(&body.metric);
-    let event = UsageEvent {
-        event_id: body.event_id.clone(),
-        user_id,
-        agent_id,
-        source: UsageSource::Custom(auth.service_name.clone()),
-        metric,
-        quantity,
-        cost_cents,
-        timestamp: chrono::Utc::now(),
-        metadata: body.metadata.clone(),
-    };
-
-    let new_balance = account.balance_cents - cost_cents;
-
-    // Create transaction
-    let description = format_usage_description(&body.metric, &auth.service_name);
-    let tx = CreditTransaction::usage(
+    track_usage(
+        &state,
+        &auth.service_name,
+        &body,
         user_id,
         cost_cents,
-        new_balance,
-        description,
-        body.metadata.clone(),
+        balance,
     );
-
-    // Process usage atomically
-    let balance = state.store.process_usage(&event, &tx)?;
-
-    tracing::info!(
-        service = %auth.service_name,
-        event_id = %body.event_id,
-        user_id = %user_id,
-        cost_cents = %cost_cents,
-        new_balance = %balance,
-        "Usage processed"
-    );
-
-    {
-        let mut props = serde_json::json!({
-            "cost_cents": cost_cents,
-            "billed_cost_cents": cost_cents,
-            "balance_after": balance,
-            "service": auth.service_name.clone(),
-        });
-        if let UsageMetricRequest::LlmTokens {
-            ref provider,
-            ref model,
-            input_tokens,
-            output_tokens,
-        } = body.metric
-        {
-            props["provider"] = serde_json::json!(provider);
-            props["model"] = serde_json::json!(model);
-            props["input_tokens"] = serde_json::json!(input_tokens);
-            props["output_tokens"] = serde_json::json!(output_tokens);
-        }
-        append_cost_observability_properties(
-            &mut props,
-            &body.metadata,
-            cost_cents,
-            &auth.service_name,
-        );
-        crate::mixpanel::track(
-            state.config.mixpanel_token.as_deref(),
-            "tokens_consumed",
-            &user_id.to_string(),
-            props,
-        );
-    }
-
-    // Broadcast balance update to WebSocket clients
-    #[allow(clippy::cast_precision_loss)]
-    let _ = state.balance_tx.send(
-        serde_json::json!({
-            "type": "balance.updated",
-            "userId": user_id.to_string(),
-            "balanceCents": balance,
-            "balanceFormatted": format!("${:.2}", balance as f64 / 100.0),
-        })
-        .to_string(),
-    );
-
-    // Check for auto-refill trigger (async, non-blocking)
+    state.broadcast_balance(&user_id, balance);
     maybe_trigger_auto_refill(&state, &account, user_id, balance);
-
-    // Forward to Lago for analytics (async, non-blocking, with retries)
     maybe_forward_to_lago(
         &state,
         &body.event_id,
         user_id,
-        agent_id_str.as_deref(),
+        body.agent_id.as_deref(),
         &body.metric,
     );
 
@@ -317,7 +201,7 @@ pub async fn report_usage(
         success: true,
         balance_cents: balance,
         cost_cents,
-        transaction_id: tx.id.to_string(),
+        transaction_id: charge.tx.id.to_string(),
     }))
 }
 
@@ -354,42 +238,35 @@ pub struct BatchUsageResult {
     pub cost_cents: Option<i64>,
 }
 
-/// Report multiple usage events.
+/// Report multiple usage events. Each is processed on its own: one that
+/// fails is reported in `results` and the rest go on. Unlike the single
+/// endpoint, an account must exist.
 pub async fn report_usage_batch(
     State(state): State<Arc<AppState>>,
     auth: ServiceAuth,
     Json(body): Json<BatchUsageRequest>,
 ) -> Result<Json<BatchUsageResponse>, ApiError> {
     let mut results = Vec::with_capacity(body.events.len());
-    let mut processed = 0;
-    let mut failed = 0;
-
     for event_req in body.events {
         let event_id = event_req.event_id.clone();
-
-        // Process each event
-        match process_single_usage(&state, &auth.service_name, event_req).await {
-            Ok(cost_cents) => {
-                results.push(BatchUsageResult {
-                    event_id,
-                    success: true,
-                    error: None,
-                    cost_cents: Some(cost_cents),
-                });
-                processed += 1;
-            }
-            Err(e) => {
-                results.push(BatchUsageResult {
-                    event_id,
-                    success: false,
-                    error: Some(e.to_string()),
-                    cost_cents: None,
-                });
-                failed += 1;
-            }
-        }
+        let result = match process_single_usage(&state, &auth.service_name, &event_req).await {
+            Ok(cost_cents) => BatchUsageResult {
+                event_id,
+                success: true,
+                error: None,
+                cost_cents: Some(cost_cents),
+            },
+            Err(e) => BatchUsageResult {
+                event_id,
+                success: false,
+                error: Some(e.to_string()),
+                cost_cents: None,
+            },
+        };
+        results.push(result);
     }
-
+    let processed = results.iter().filter(|r| r.success).count();
+    let failed = results.len() - processed;
     Ok(Json(BatchUsageResponse {
         results,
         processed,
@@ -444,43 +321,21 @@ fn effective_required_cents(
 
 /// Check if a user has sufficient balance.
 ///
-/// Also triggers a lazy daily credit grant if the user hasn't received
-/// one today — credits appear on first use of the day.
+/// Creates the account if needed, and runs the lazy monthly and daily
+/// grants first, so credits appear on first use of the day.
 pub async fn check_balance(
     State(state): State<Arc<AppState>>,
     _auth: ServiceAuth,
     Json(body): Json<CheckBalanceRequest>,
 ) -> Result<Json<CheckBalanceResponse>, ApiError> {
-    let user_id = body
-        .user_id
-        .parse()
-        .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
-
-    let mut account = get_or_create_account(state.store.as_ref(), &user_id)?;
-
-    // Lazy monthly allowance: if not granted in the last 30 days, issue monthly credits
-    if let Some(new_balance) =
-        super::credits::try_monthly_allowance(state.store.as_ref(), &state.balance_tx, &account)?
-    {
-        account.balance_cents = new_balance;
-        if let Some(refreshed) = state.store.get_account(&user_id)? {
-            account = refreshed;
-        }
-    }
-
-    // Lazy daily grant: if not yet granted today, issue daily credits
-    if let Some(new_balance) =
-        super::credits::try_daily_grant(state.store.as_ref(), &state.balance_tx, &account)?
-    {
-        account.balance_cents = new_balance;
-    }
-
+    let user_id = parse_user_id(&body.user_id)?;
+    let account = state.store.get_or_create_account(&user_id).await?;
+    let account = apply_lazy_grants(&state, account).await?;
     let required_cents = effective_required_cents(
         &state.config.pricing,
         body.zero_pro_user.unwrap_or(false),
         &body,
     );
-
     Ok(Json(CheckBalanceResponse {
         sufficient: account.balance_cents >= required_cents,
         balance_cents: account.balance_cents,

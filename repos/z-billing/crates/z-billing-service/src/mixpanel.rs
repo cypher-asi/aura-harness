@@ -26,9 +26,9 @@ pub fn track(token: Option<&str>, event: &str, distinct_id: &str, extra: serde_j
             "properties": serde_json::Value::Object(properties),
         }]);
 
-        let client = reqwest::Client::new();
-        match client
+        match crate::outbound::client()
             .post("https://api.mixpanel.com/track")
+            .timeout(crate::outbound::OUTBOUND_TIMEOUT)
             .header("Content-Type", "application/json")
             .header("Accept", "text/plain")
             .json(&payload)

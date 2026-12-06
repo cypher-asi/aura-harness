@@ -84,15 +84,19 @@ impl Steering {
     /// Send `text` into the running turn, with the model getting `body`:
     /// the text itself, or the text with mentioned files appended. A
     /// message the model never got runs next as `text`, so it is expanded
-    /// again then. Returns `false` when the turn already stopped taking
-    /// input.
+    /// again then. A user's message is urgent: it stops the turn's model
+    /// call under way, so the turn reads it at once instead of after the
+    /// call ([`AgentRunnerHandle::send_urgent_input`]). Returns `false`
+    /// when the turn already stopped taking input.
     pub(crate) async fn send(&self, source: SteerSource, text: String, body: String) -> bool {
         let wrapped = format!("{}{body}", source.prefix());
-        let delivered = self
-            .handle
-            .send_user_input(UserInput::Message(wrapped.clone()))
-            .await
-            .is_ok();
+        let input = UserInput::Message(wrapped.clone());
+        let sent = if source == SteerSource::User {
+            self.handle.send_urgent_input(input).await
+        } else {
+            self.handle.send_user_input(input).await
+        };
+        let delivered = sent.is_ok();
         if delivered {
             lock(&self.sent).push(Sent {
                 source,

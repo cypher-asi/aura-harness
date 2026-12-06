@@ -1,0 +1,30 @@
+# Local Postgres for z-billing: the service's DATABASE_URL and the store's
+# live tests (Z_BILLING_TEST_DATABASE_URL).
+#
+#   docker compose -f dev-postgres/compose.yaml up -d
+#   DATABASE_URL=postgres://zbilling:zbilling@127.0.0.1:5433/zbilling
+#
+# Port 5433, so it runs beside aura-db's dev Postgres on 5432. Bound to
+# loopback only; the password is for this local database alone.
+name: z-billing-dev-postgres
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zbilling
+      POSTGRES_PASSWORD: zbilling
+      POSTGRES_DB: zbilling
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - z-billing-dev-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zbilling -d zbilling"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  z-billing-dev-postgres:

@@ -18,7 +18,10 @@
 mod cancel;
 mod drain;
 mod events;
+mod interrupt;
 mod tool_dispatch;
+
+pub(in crate::agent_loop::stream_pump) use interrupt::stopped_before_output;
 
 use std::ops::ControlFlow;
 use std::pin::Pin;
@@ -30,7 +33,6 @@ use aura_model::{
 use futures_util::stream::FuturesUnordered;
 use futures_util::StreamExt;
 use tokio::time::timeout;
-use tokio_util::sync::CancellationToken;
 
 use crate::console;
 use crate::events::AgentLoopEvent;
@@ -232,10 +234,10 @@ impl<'a> StreamDrive<'a> {
     ) -> Result<Option<StopReason>, StreamPumpOutcome> {
         loop {
             let silence_allowed = self.silence_allowed();
-            let next_step =
-                next_stream_step(stream, silence_allowed, self.ctx.cancellation_token).await;
+            let next_step = next_stream_step(stream, silence_allowed, self.ctx).await;
             match next_step {
                 StreamStep::Cancelled => return Err(self.cancelled_mid_stream(model_name)),
+                StreamStep::Interrupted => return Err(self.stopped_for_input(model_name)),
                 StreamStep::TimedOut => return Err(self.timed_out(silence_allowed)),
                 StreamStep::TransportErr(err) => return Err(self.interrupted(err)),
                 StreamStep::End => {
@@ -286,11 +288,13 @@ impl<'a> StreamDrive<'a> {
             return StreamPumpOutcome::Error(error);
         }
         StreamPumpOutcome::Stalled {
-            error,
-            partial_tool_use: self.open_tool.as_ref().map(|tool| PartialToolUse {
-                tool_use_id: tool.id.clone(),
-                tool_name: tool.name.clone(),
-                partial_json: tool.input_json.clone(),
+            error: Box::new(error),
+            partial_tool_use: self.open_tool.as_ref().map(|tool| {
+                Box::new(PartialToolUse {
+                    tool_use_id: tool.id.clone(),
+                    tool_name: tool.name.clone(),
+                    partial_json: tool.input_json.clone(),
+                })
             }),
             text_bytes: self.text_bytes,
             thinking_bytes: self.thinking_bytes,
@@ -329,7 +333,7 @@ fn interrupted_outcome(
             partial_tool_use,
         } if no_tools_admitted => StreamPumpOutcome::AbortedWithPartial {
             reason,
-            partial_tool_use,
+            partial_tool_use: partial_tool_use.map(Box::new),
             text_bytes,
             thinking_bytes,
         },
@@ -341,6 +345,8 @@ enum StreamStep {
     Event(ResponseEvent),
     End,
     Cancelled,
+    /// Urgent input waits ([`super::urgent_input`]).
+    Interrupted,
     TimedOut,
     TransportErr(aura_model::StreamError),
 }
@@ -348,20 +354,22 @@ enum StreamStep {
 async fn next_stream_step(
     stream: &mut ResponseEventStream,
     stream_event_timeout: Duration,
-    cancellation_token: Option<&CancellationToken>,
+    ctx: super::StreamPumpCtx<'_>,
 ) -> StreamStep {
-    let polled = if let Some(token) = cancellation_token {
-        // `biased` ensures cancellation observed alongside an event
-        // always wins (Rule 6.3 cancellation precedence). Even if the
-        // stream and the token are both ready, we route to the
-        // cancellation arm.
-        tokio::select! {
-            biased;
-            () = token.cancelled() => return StreamStep::Cancelled,
-            polled = timeout(stream_event_timeout, stream.next()) => polled,
+    let cancelled = async {
+        match ctx.cancellation_token {
+            Some(token) => token.cancelled().await,
+            None => std::future::pending().await,
         }
-    } else {
-        timeout(stream_event_timeout, stream.next()).await
+    };
+    // `biased` ensures cancellation observed alongside an event always
+    // wins (Rule 6.3 cancellation precedence), then urgent input: even
+    // if the stream is ready too, the call stops for it.
+    let polled = tokio::select! {
+        biased;
+        () = cancelled => return StreamStep::Cancelled,
+        () = super::urgent_input(ctx.input_queue) => return StreamStep::Interrupted,
+        polled = timeout(stream_event_timeout, stream.next()) => polled,
     };
 
     match polled {

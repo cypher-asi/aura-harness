@@ -85,7 +85,7 @@ pub async fn checkout(
         .ok_or_else(|| ApiError::Internal("Stripe not configured".into()))?;
 
     // Check if user already has a Stripe customer ID
-    let account = state.store.get_account(&auth.user_id)?;
+    let account = state.store.get_account(&auth.user_id).await?;
     let customer_id = account
         .as_ref()
         .and_then(|a| a.stripe_customer_id.as_deref());
@@ -141,7 +141,8 @@ pub async fn portal(
 
     let account = state
         .store
-        .get_account(&auth.user_id)?
+        .get_account(&auth.user_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
 
     let customer_id = account.stripe_customer_id.as_deref().ok_or_else(|| {
@@ -171,7 +172,8 @@ pub async fn status(
 ) -> Result<Json<SubscriptionStatusResponse>, ApiError> {
     let account = state
         .store
-        .get_account(&auth.user_id)?
+        .get_account(&auth.user_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
 
     let plan = account.current_plan();
@@ -281,52 +283,20 @@ pub async fn subscribe_zero_pro(
         .stripe
         .as_ref()
         .ok_or_else(|| ApiError::Internal("Stripe not configured".into()))?;
-
-    // Check for existing subscription
-    let account = state.store.get_account(&auth.user_id)?;
-    if let Some(ref acc) = account {
-        if acc.subscription.is_some() {
-            return Err(ApiError::BadRequest(
-                "You already have a subscription.".into(),
-            ));
-        }
+    let account = state.store.get_account(&auth.user_id).await?;
+    if account.as_ref().is_some_and(|a| a.subscription.is_some()) {
+        return Err(ApiError::BadRequest(
+            "You already have a subscription.".into(),
+        ));
     }
-
-    // Get the Pro price (standard $20 for new signups)
+    // The Pro price (standard $20 for new signups).
     let price_id = stripe_price_id_for_plan("pro")?;
-
-    // Get or create Stripe customer
-    let customer_id = if let Some(cid) = account
-        .as_ref()
-        .and_then(|a| a.stripe_customer_id.as_deref())
-    {
-        cid.to_string()
-    } else {
-        let customer = stripe
-            .create_customer(
-                &auth.user_id.to_string(),
-                body.billing_details.email.as_deref(),
-                body.billing_details.name.as_deref(),
-            )
-            .await
-            .map_err(|e| ApiError::Internal(format!("Failed to create customer: {e}")))?;
-
-        // Save customer ID
-        let mut acc = account.unwrap_or_else(|| z_billing_core::Account::new(auth.user_id));
-        acc.stripe_customer_id = Some(customer.id.clone());
-        acc.updated_at = chrono::Utc::now();
-        state.store.put_account(&acc)?;
-
-        customer.id
-    };
-
-    // Attach payment method and set as default
+    let customer_id =
+        zos_customer_id(&state, stripe, &auth, account, &body.billing_details).await?;
     stripe
         .attach_payment_method(&body.payment_method_id, &customer_id)
         .await
         .map_err(|e| ApiError::Internal(format!("Failed to attach payment method: {e}")))?;
-
-    // Create subscription with expanded payment intent
     let sub = stripe
         .create_inline_subscription(
             &customer_id,
@@ -336,37 +306,53 @@ pub async fn subscribe_zero_pro(
         )
         .await
         .map_err(|e| ApiError::Internal(format!("Failed to create subscription: {e}")))?;
+    let response = ZosSubscribeResponse::from_subscription(&sub);
+    tracing::info!(user_id = %auth.user_id, subscription_id = %response.subscription_id, "zOS Zero Pro subscription created");
+    Ok(Json(response))
+}
 
-    let subscription_id = sub
-        .get("id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let status = sub
-        .get("status")
-        .and_then(|v| v.as_str())
-        .unwrap_or("incomplete")
-        .to_string();
+/// The account's Stripe customer, created (and saved) if it has none.
+async fn zos_customer_id(
+    state: &AppState,
+    stripe: &crate::stripe::StripeClient,
+    auth: &AuthUser,
+    account: Option<z_billing_core::Account>,
+    billing: &ZosBillingDetails,
+) -> Result<String, ApiError> {
+    if let Some(cid) = account.as_ref().and_then(|a| a.stripe_customer_id.clone()) {
+        return Ok(cid);
+    }
+    let customer = stripe
+        .create_customer(
+            &auth.user_id.to_string(),
+            billing.email.as_deref(),
+            billing.name.as_deref(),
+        )
+        .await
+        .map_err(|e| ApiError::Internal(format!("Failed to create customer: {e}")))?;
+    let mut acc = account.unwrap_or_else(|| z_billing_core::Account::new(auth.user_id));
+    acc.stripe_customer_id = Some(customer.id.clone());
+    acc.updated_at = chrono::Utc::now();
+    state.store.put_account(&acc).await?;
+    Ok(customer.id)
+}
 
-    // Extract client_secret from expanded latest_invoice.payment_intent
-    let client_secret = sub
-        .get("latest_invoice")
-        .and_then(|inv| inv.get("payment_intent"))
-        .and_then(|pi| pi.get("client_secret"))
-        .and_then(|cs| cs.as_str())
-        .map(std::string::ToString::to_string);
-
-    tracing::info!(
-        user_id = %auth.user_id,
-        subscription_id = %subscription_id,
-        "zOS Zero Pro subscription created"
-    );
-
-    Ok(Json(ZosSubscribeResponse {
-        subscription_id,
-        client_secret,
-        status,
-    }))
+impl ZosSubscribeResponse {
+    /// The response for a Stripe subscription created with its
+    /// `latest_invoice.payment_intent` expanded.
+    fn from_subscription(sub: &serde_json::Value) -> Self {
+        let field = |name: &str| sub.get(name).and_then(serde_json::Value::as_str);
+        Self {
+            subscription_id: field("id").unwrap_or_default().to_string(),
+            status: field("status").unwrap_or("incomplete").to_string(),
+            client_secret: sub
+                .get("latest_invoice")
+                .and_then(|inv| inv.get("payment_intent"))
+                .and_then(|pi| pi.get("client_secret"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string),
+        }
+    }
 }
 
 /// Get subscription status (zos-compatible response shape).
@@ -374,7 +360,7 @@ pub async fn status_zero_pro(
     State(state): State<Arc<AppState>>,
     auth: AuthUser,
 ) -> Result<Json<ZosStatusResponse>, ApiError> {
-    let account = state.store.get_account(&auth.user_id)?;
+    let account = state.store.get_account(&auth.user_id).await?;
 
     let subscription = account.and_then(|acc| {
         acc.subscription.map(|sub| {
@@ -403,7 +389,8 @@ pub async fn cancel_zero_pro(
 ) -> Result<Json<ZosCancelResponse>, ApiError> {
     let account = state
         .store
-        .get_account(&auth.user_id)?
+        .get_account(&auth.user_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
 
     let sub = account
