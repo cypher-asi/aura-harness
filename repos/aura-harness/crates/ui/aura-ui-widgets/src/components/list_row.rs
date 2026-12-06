@@ -79,6 +79,12 @@ impl StatusIcon {
         &self.glyph
     }
 
+    /// The glyph's color.
+    #[must_use]
+    pub const fn color(&self) -> Color {
+        self.color
+    }
+
     /// The glyph's span in `style`, carrying [`ICON_MARK`] when centred.
     fn span(self, style: Style) -> Span<'static> {
         let style = if self.centred {

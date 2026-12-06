@@ -135,7 +135,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`surface/aura-desktop/src/chat/plan_card/`), its label's glyphs
   tagged `Motion::Shimmer` while it is written, the chevron centred
   between label and title. A click on any of it opens the plan dialog
-  (`Dialog::Plan`, `ChatAction::OpenPlan`).
+  (`Dialog::Plan`, `ChatAction::OpenPlan`). Open, it shows the plan's
+  overview, then its to-dos a line under it as TASKS lists them: the
+  shared to-do mark (`TaskMark`, `components/task_mark.rs`) for the
+  status the call gave, and the words in `list_primary` wrapped beside
+  it, every further line starting where the first line's words start.
+  To-dos are grouped under a bold header per phase: a todo's explicit
+  `phase` (a `create_plan` field), else a `Phase N:` prefix of its
+  words (`plan_card/phases.rs`); a plan without phases lists them flat.
 - **`WorkspaceBlock`** (`ui/aura-ui/src/workspace.rs`, drawn by
   `workspace_block_lines` in `components/workspace_block.rs`): where an
   agent works, as two rows. `Icon::Branch` and the repo (`owner/name`

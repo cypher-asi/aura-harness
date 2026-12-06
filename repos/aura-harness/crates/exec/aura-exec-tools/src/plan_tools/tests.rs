@@ -145,6 +145,7 @@ fn todo(id: &str, content: &str, status: TodoStatus) -> PlanTodo {
         content: content.into(),
         status,
         assignee: None,
+        phase: None,
     }
 }
 
@@ -384,6 +385,7 @@ fn plan_of(todos: &[(&str, &str)]) -> PlanFile {
                     content: (*content).to_string(),
                     status: TodoStatus::Pending,
                     assignee: None,
+                    phase: None,
                 })
                 .collect(),
             ..PlanMeta::default()
