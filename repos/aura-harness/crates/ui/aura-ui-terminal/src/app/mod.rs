@@ -98,6 +98,7 @@ pub(crate) mod queue_panel;
 mod record_list;
 mod remote_files;
 pub(crate) mod reorder;
+mod reply;
 pub(crate) mod repo_tab;
 pub mod run_log;
 pub mod tasks;
@@ -404,6 +405,8 @@ pub struct App {
     pub(super) plan_reviews: plan_review::PlanReviews,
     /// The to-do drawer under the Chat body
     pub(super) todo_drawer: todo_drawer::TodoDrawer,
+    /// The reply being written, shown as a card over the input
+    pub(super) reply: reply::ReplyState,
     /// The panel below the Record panel: its tab, scope, processes and
     /// scroll positions
     pub(super) side: SidePanel,
