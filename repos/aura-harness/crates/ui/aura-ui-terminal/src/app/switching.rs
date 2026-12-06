@@ -111,8 +111,10 @@ impl App {
         if !back.is_empty() && back != self.active_agent_id {
             self.apply_active_agent(&back);
             // The session sends nothing more for the agent it kept, so a
-            // chat of it still waiting shows what it holds.
+            // chat of it still waiting shows what it holds, and so does
+            // its bar's end.
             self.switching.chat_loading_since = None;
+            self.reveal_plan_end();
         }
     }
 
@@ -166,6 +168,9 @@ impl App {
         }
         self.mark_active_agent();
         if switched {
+            // Whether its bar has a PLAN button is known once the session
+            // sends its plan; the bar's end waits for it.
+            self.wait_for_plan();
             // Switching to an agent folded out of sight opens the agents
             // above it; a folded project stays folded.
             if let Some(index) = self.agents.iter().position(|a| a.id == agent_id) {

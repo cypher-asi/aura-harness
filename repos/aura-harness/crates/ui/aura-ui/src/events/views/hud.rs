@@ -7,7 +7,7 @@ pub use aura_core_types::TodoProof;
 use serde::{Deserialize, Serialize};
 
 /// Status of a todo item.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TodoState {
     /// Not started

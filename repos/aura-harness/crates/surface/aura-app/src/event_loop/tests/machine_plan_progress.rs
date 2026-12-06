@@ -66,6 +66,7 @@ fn pending_text(name: &str, steps: &[(&str, &str)]) -> String {
                     content: (*content).to_string(),
                     status: TodoStatus::Pending,
                     assignee: None,
+                    phase: None,
                 })
                 .collect(),
             ..PlanMeta::default()

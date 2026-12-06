@@ -12,8 +12,8 @@
 //!       RUS200 · working
 //! ```
 
-use super::mark::TaskMark;
 use crate::app::tasks::{TaskList, TaskRow};
+use crate::components::TaskMark;
 use crate::events::{TaskState, TaskView, TodoView};
 
 /// Now, in Unix milliseconds, for how long ago an item moved on.

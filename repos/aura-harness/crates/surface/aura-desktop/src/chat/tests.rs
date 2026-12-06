@@ -20,7 +20,7 @@ pub(super) fn hosted(app: &mut App) {
 }
 
 /// `app` drawn with the chat hosted, `width` by 40 cells.
-fn hosted_at(app: &mut App, width: u16) {
+pub(super) fn hosted_at(app: &mut App, width: u16) {
     app.set_host_chat(true);
     let theme = Theme::by_name("cyber");
     let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();
