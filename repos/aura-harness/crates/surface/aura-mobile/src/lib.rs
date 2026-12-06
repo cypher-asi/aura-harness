@@ -1,4 +1,6 @@
 //! One Rust application for the desktop window, compact preview and iPhone.
+//!
+//! Layer: surface
 mod demo;
 #[cfg(not(target_os = "ios"))]
 pub mod desktop;

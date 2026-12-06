@@ -1,4 +1,6 @@
 //! An account's always-on harness. Deploy one isolated process and volume per
+//!
+//! Layer: surface
 //! owner, behind HTTPS. All devices attach to the same running session.
 use anyhow::{ensure, Context};
 use aura_app::session::{self, SessionOptions};

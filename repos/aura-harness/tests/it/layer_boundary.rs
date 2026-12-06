@@ -43,6 +43,9 @@ const LAYER_ORDER: &[&str] = &[
 const KNOWN_CRATES: &[(&str, &str)] = &[
     ("aura", "surface"),
     ("aura-app", "surface"),
+    ("aura-account", "surface"),
+    ("aura-client", "surface"),
+    ("aura-mobile", "surface"),
     ("aura-cli", "surface"),
     ("aura-node", "surface"),
     ("aura-desktop", "surface"),

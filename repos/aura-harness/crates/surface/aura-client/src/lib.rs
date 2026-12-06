@@ -1,4 +1,6 @@
 //! Account state shared by native clients and the harness account service.
+//!
+//! Layer: surface
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
