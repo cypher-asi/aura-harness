@@ -2,23 +2,30 @@ use super::*;
 use tempfile::TempDir;
 
 #[test]
-fn a_terminal_keeps_its_folder_until_its_home_moves() {
+fn a_terminal_keeps_its_folder_until_its_home_or_machine_moves() {
     let (a, b) = (Path::new("/p/a"), Path::new("/p/b"));
     let in_a = |cwd: &str| Place {
         cwd: PathBuf::from(cwd),
         env: aura_exec_tools::ShellEnv::parse(b"FOO=bar\0"),
         ..Place::new(a)
     };
-    // (before, the chat's folder now, after)
+    let here = Machine::Here;
+    // (before, the chat's folder now and its machine, after)
     let cases = [
-        (Place::new(a), a, Place::new(a)),
-        (in_a("/p/a/src"), a, in_a("/p/a/src")),
-        (in_a("/p/a/src"), b, Place::new(b)),
-        (in_a("/tmp"), b, Place::new(b)),
+        (Place::new(a), a, here, Place::new(a)),
+        (in_a("/p/a/src"), a, here, in_a("/p/a/src")),
+        (in_a("/p/a/src"), b, here, Place::new(b)),
+        (in_a("/tmp"), b, here, Place::new(b)),
+        (
+            in_a("/p/a/src"),
+            a,
+            Machine::Cloud,
+            Place::on(Machine::Cloud, a),
+        ),
     ];
-    for (mut place, home, after) in cases {
-        place.follow(home);
-        assert_eq!(place, after, "following {}", home.display());
+    for (mut place, home, machine, after) in cases {
+        place.follow(machine, home);
+        assert_eq!(place, after, "following {} on {machine:?}", home.display());
     }
 }
 

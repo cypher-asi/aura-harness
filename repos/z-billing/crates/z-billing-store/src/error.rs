@@ -6,11 +6,21 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 /// Errors that can occur in storage operations.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    /// Database operation failed.
-    #[error("database error: {0}")]
-    Database(String),
+    /// A database query failed; `op` names the store operation.
+    #[error("database error in {op}: {source}")]
+    Database {
+        /// The store operation that failed, such as `credit`.
+        op: &'static str,
+        /// The driver's error.
+        #[source]
+        source: sqlx::Error,
+    },
 
-    /// Serialization/deserialization failed.
+    /// Running the schema migrations failed.
+    #[error("migration failed: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+
+    /// A stored value could not be encoded or decoded.
     #[error("serialization error: {0}")]
     Serialization(String),
 
@@ -38,4 +48,28 @@ pub enum StoreError {
         /// The event ID that was duplicated.
         event_id: String,
     },
+
+    /// A credit must be positive and a usage cost must not be negative.
+    #[error("invalid amount: {amount_cents} cents for {operation}")]
+    InvalidAmount {
+        /// What was asked for, such as `credit`.
+        operation: &'static str,
+        /// The rejected amount.
+        amount_cents: i64,
+    },
+
+    /// The account has ledger rows, which are kept for the audit trail,
+    /// so it can't be deleted.
+    #[error("account {user_id} has transaction history and can't be deleted")]
+    HasHistory {
+        /// The account's user ID.
+        user_id: String,
+    },
+}
+
+impl StoreError {
+    /// A `map_err` adapter naming the operation a query belonged to.
+    pub(crate) fn db(op: &'static str) -> impl FnOnce(sqlx::Error) -> Self {
+        move |source| Self::Database { op, source }
+    }
 }

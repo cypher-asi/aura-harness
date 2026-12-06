@@ -1,9 +1,10 @@
 use super::grants::{daily_grant_amount, period_already_granted, signup_grant_amount};
 use super::*;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use z_billing_core::Plan;
-#[cfg(feature = "rocksdb-backend")]
-use z_billing_store::Store;
+use z_billing_store::MemoryStore;
+
+use crate::config::ServiceConfig;
 
 // Env var tests must run sequentially to avoid pollution
 static ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -116,11 +117,12 @@ fn period_already_granted_boundary_end_equals_now_allows() {
 }
 
 // ----- try_monthly_allowance end-to-end (store-backed) -----
-// Reproduces the exact double-grant scenario against a real store.
-// Gated on the rocksdb-backend feature (run: cargo test -p z-billing-service
-// --features rocksdb-backend).
+// Reproduces the exact double-grant scenario against a store.
 
-#[cfg(feature = "rocksdb-backend")]
+fn memory_state() -> AppState {
+    AppState::new(Arc::new(MemoryStore::new()), ServiceConfig::default())
+}
+
 fn crusader_account_open_period(
     now: chrono::DateTime<chrono::Utc>,
     period_end: chrono::DateTime<chrono::Utc>,
@@ -142,73 +144,79 @@ fn crusader_account_open_period(
     account
 }
 
-#[cfg(feature = "rocksdb-backend")]
-#[test]
-fn try_monthly_allowance_skips_when_open_period_already_granted() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let store = z_billing_store::RocksStore::open(dir.path()).unwrap();
-    let (tx, _rx) = tokio::sync::broadcast::channel::<String>(16);
-    let now = chrono::Utc::now();
+/// Store the account with one monthly allowance already in its period;
+/// returns the stored account.
+async fn stored_with_allowance(
+    state: &AppState,
+    account: &z_billing_core::Account,
+) -> z_billing_core::Account {
+    let user_id = account.user_id;
+    state.store.put_account(account).await.unwrap();
+    let tx = CreditTransaction::monthly_allowance(user_id, 12_000, 0);
+    state.store.add_credits(&tx).await.unwrap();
+    state.store.get_account(&user_id).await.unwrap().unwrap()
+}
 
+#[tokio::test]
+async fn try_monthly_allowance_skips_when_open_period_already_granted() {
+    let state = memory_state();
+    let now = chrono::Utc::now();
     // Period still OPEN (ends in 5 days) and already granted this period.
     let account = crusader_account_open_period(now, now + chrono::Duration::days(5));
-    let user_id = account.user_id;
-    store.put_account(&account).unwrap();
-    store
-        .add_credits(
-            &user_id,
-            12_000,
-            &CreditTransaction::monthly_allowance(user_id, 12_000, 12_000),
-        )
-        .unwrap();
-
-    let account = store.get_account(&user_id).unwrap().unwrap();
+    let account = stored_with_allowance(&state, &account).await;
     let before = account.balance_cents;
-    let result = try_monthly_allowance(&store, &tx, &account).unwrap();
 
+    let result = try_monthly_allowance(&state, &account).await.unwrap();
     assert_eq!(
         result, None,
         "must not re-grant an already-granted open period"
     );
-    assert_eq!(
-        store.get_account(&user_id).unwrap().unwrap().balance_cents,
-        before,
-        "balance must be unchanged",
-    );
+    let after = state
+        .store
+        .get_account(&account.user_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.balance_cents, before, "balance must be unchanged");
 }
 
-#[cfg(feature = "rocksdb-backend")]
-#[test]
-fn try_monthly_allowance_grants_backstop_when_period_ended() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let store = z_billing_store::RocksStore::open(dir.path()).unwrap();
-    let (tx, _rx) = tokio::sync::broadcast::channel::<String>(16);
+#[tokio::test]
+async fn try_monthly_allowance_grants_backstop_when_period_ended() {
+    let state = memory_state();
     let now = chrono::Utc::now();
-
     // Period ENDED (renewal not processed) — the genuine dropped-invoice case.
     // Even a grant recorded against the ended period must not block the backstop.
     let account = crusader_account_open_period(now, now - chrono::Duration::days(1));
-    let user_id = account.user_id;
-    store.put_account(&account).unwrap();
-    store
-        .add_credits(
-            &user_id,
-            12_000,
-            &CreditTransaction::monthly_allowance(user_id, 12_000, 12_000),
-        )
-        .unwrap();
-
-    let account = store.get_account(&user_id).unwrap().unwrap();
+    let account = stored_with_allowance(&state, &account).await;
     let before = account.balance_cents;
-    let result = try_monthly_allowance(&store, &tx, &account).unwrap();
 
+    let result = try_monthly_allowance(&state, &account).await.unwrap();
     assert_eq!(
         result,
         Some(before + 12_000),
         "backstop must still cover a dropped renewal"
     );
-    assert_eq!(
-        store.get_account(&user_id).unwrap().unwrap().balance_cents,
-        before + 12_000,
-    );
+    // A second call, with the stale account, grants nothing.
+    assert_eq!(try_monthly_allowance(&state, &account).await.unwrap(), None);
+    let after = state
+        .store
+        .get_account(&account.user_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.balance_cents, before + 12_000);
+}
+
+#[tokio::test]
+async fn try_daily_grant_grants_once_per_day_even_with_a_stale_account() {
+    let state = memory_state();
+    let now = chrono::Utc::now();
+    let mut account = z_billing_core::Account::new(z_billing_core::UserId::generate());
+    account.signup_grant_at = Some(now - chrono::Duration::days(2));
+    state.store.put_account(&account).await.unwrap();
+
+    let first = try_daily_grant(&state, &account).await.unwrap();
+    assert!(first.is_some());
+    // `account` still says no grant today; the store's guard refuses.
+    assert_eq!(try_daily_grant(&state, &account).await.unwrap(), None);
 }
