@@ -329,12 +329,17 @@ fn body(
         }
         _ => {
             *settled = None;
+            let moved = message.moved().filter(|_| role == BlockRole::User);
             let style = match role {
+                BlockRole::User if moved.is_some() => style(theme.colors.muted, Breaks::Lines),
                 BlockRole::User => style(theme.colors.foreground, Breaks::Lines),
                 _ => style(theme.colors.text, Breaks::Paragraphs),
             };
             let lines: Vec<&str> = content.lines().collect();
             content::build(&mut text, &lines, style, false);
+            if let Some(to) = moved {
+                super::moved::add_mark(&mut text, to, theme);
+            }
             text
         }
     }

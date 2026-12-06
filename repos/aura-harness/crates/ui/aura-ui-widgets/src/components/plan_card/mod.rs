@@ -261,6 +261,19 @@ impl PlanCard {
         ])
     }
 
+    /// The to-do drawn on row `row` of a card [`Self::lines`] drew in
+    /// `rows` rows: an open card's to-dos are its last rows but its
+    /// bottom border. `None` on any other row, and on a folded card.
+    #[must_use]
+    pub fn todo_at_row(&self, row: usize, rows: usize) -> Option<usize> {
+        if rows <= PLAN_CARD_ROWS {
+            return None;
+        }
+        let first = rows.checked_sub(1 + self.todos.len())?;
+        let index = row.checked_sub(first)?;
+        (index < self.todos.len()).then_some(index)
+    }
+
     /// Light a row of a card drawn by [`Self::lines`] as the pointer on
     /// it does: its fill becomes the hover fill and its chevron comes up
     /// to the item gray, as a button under the pointer does.

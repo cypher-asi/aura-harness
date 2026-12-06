@@ -14,6 +14,7 @@
 use super::{contains, App, HoverTarget, LinkHit, NotificationType};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
+use std::sync::Arc;
 
 /// Schemes a link may open with, matched without regard to case.
 const OPENABLE_SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
@@ -62,6 +63,24 @@ pub(crate) fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Optio
 pub(crate) struct ShownLink {
     hit: LinkHit,
     symbols: String,
+}
+
+/// Where a channel's link goes, before the channel's id: it never
+/// reaches the system's opener, [`App::follow_link`] opens the channel.
+pub(crate) const CHANNEL_LINK_SCHEME: &str = "aura-channel:";
+
+/// What a moved message's mark reads before the channel's `#slug`.
+pub(crate) const MOVED_MARK: &str = "↪ moved to ";
+
+/// The link that opens channel `id`.
+pub(crate) fn channel_link_url(id: &str) -> Arc<str> {
+    Arc::from(format!("{CHANNEL_LINK_SCHEME}{id}"))
+}
+
+/// The channel id an `aura-channel:` link goes to, if `url` is one.
+pub(crate) fn channel_link_id(url: &str) -> Option<&str> {
+    url.strip_prefix(CHANNEL_LINK_SCHEME)
+        .filter(|id| !id.is_empty())
 }
 
 impl App {
@@ -191,6 +210,8 @@ impl App {
     pub(in crate::app) fn follow_link(&mut self, url: &str) {
         if let Some(agent_id) = super::agent_links::agent_link_id(url) {
             self.open_agent_link(agent_id);
+        } else if let Some(id) = channel_link_id(url) {
+            self.open_channel_link(id);
         } else if let Some(target) = super::file_links::file_link_target(url) {
             self.open_file_link(&target);
         } else if let Some(slug) = super::file_links::repo_link_target(url) {
@@ -219,7 +240,7 @@ impl App {
         let Some(url) = self.link_at(column, row).map(|hit| hit.url.clone()) else {
             return false;
         };
-        if super::agent_links::agent_link_id(&url).is_some() {
+        if super::agent_links::agent_link_id(&url).is_some() || channel_link_id(&url).is_some() {
             return false;
         }
         // A file's link copies its path as written, not the link.

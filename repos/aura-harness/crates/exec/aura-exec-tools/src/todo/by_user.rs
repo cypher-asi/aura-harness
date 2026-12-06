@@ -63,6 +63,9 @@ pub(super) fn apply_user_line(current: &[TodoItem], line: &str) -> Option<Vec<To
     if let Some(id) = deleted_in(line) {
         return delete_todo(current, &id);
     }
+    if let Some(next) = super::moves::apply_move_line(current, line) {
+        return Some(next);
+    }
     let (id, content) = edited_in(line)?;
     reword_todo(current, &id, &content)
 }
@@ -107,7 +110,7 @@ fn edited_in(line: &str) -> Option<(String, String)> {
 }
 
 /// `text` on one line, with `&` and `"` written as entities.
-fn escaped(text: &str) -> String {
+pub(super) fn escaped(text: &str) -> String {
     let one_line: Vec<&str> = text.lines().map(str::trim).collect();
     one_line
         .join(" ")
@@ -116,11 +119,11 @@ fn escaped(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn unescaped(text: &str) -> String {
+pub(super) fn unescaped(text: &str) -> String {
     text.replace("&quot;", "\"").replace("&amp;", "&")
 }
 
-fn unquoted(text: &str) -> String {
+pub(super) fn unquoted(text: &str) -> String {
     text.chars().filter(|c| *c != '"').collect()
 }
 

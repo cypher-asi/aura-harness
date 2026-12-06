@@ -78,6 +78,14 @@ impl Cursor<'_, '_> {
         for (layout, at) in &body {
             self.pen.text.write_rich(&mut self.out.over, layout, *at);
         }
+        // Each to-do is a spot of its own before the card's, for its menu.
+        let first_todo = body.len().saturating_sub(card.todos.len());
+        for (index, (layout, at)) in body.iter().skip(first_todo).enumerate() {
+            self.spots.push(Spot {
+                rect: [left, at.y, right, at.y + layout.height],
+                kind: SpotKind::PlanTodo { index },
+            });
+        }
         self.fold_and_spots([left, top, right, bottom], head, card.open);
         self.y = bottom + space.line / 2.0;
     }

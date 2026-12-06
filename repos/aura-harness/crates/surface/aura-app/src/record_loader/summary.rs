@@ -22,6 +22,7 @@ pub(super) fn history_message(tx: &Transaction) -> Option<MessageData> {
         sources: Vec::new(),
         boot: None,
         attachments: prompt_attachments(tx),
+        moved: None,
     })
 }
 
@@ -51,6 +52,7 @@ fn user_command_message(tx: &Transaction) -> Option<MessageData> {
         sources: Vec::new(),
         boot: None,
         attachments: Vec::new(),
+        moved: None,
     })
 }
 

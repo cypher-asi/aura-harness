@@ -1,5 +1,5 @@
 use super::*;
-use aura_ui::events::BootStageState;
+use aura_ui::events::{BootLogLine, BootStageState};
 
 fn boot(id: &str, update: BootUpdate) -> UiCommand {
     UiCommand::Boot {
@@ -267,4 +267,45 @@ fn notes_go_among_the_history_by_time() {
         ["a", "b", "n2", "c", "n3"],
         "newest 5 of n1 a b n2 c n3"
     );
+}
+
+#[test]
+fn a_rebuilt_chat_keeps_the_marks_of_moved_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = AgentId::generate();
+    let to = MovedTo {
+        channel_id: "c2".into(),
+        slug: "release".into(),
+    };
+    let moved = |text: &str, at_ms| {
+        UiCommand::Channel(ChannelCommand::Moved {
+            text: text.into(),
+            at_ms,
+            to: to.clone(),
+        })
+    };
+    let notes = ChatNotes::new(dir.path());
+    notes.record_at(agent, &moved("ship it", Some(1_500)), 50_000);
+    notes.record_at(agent, &moved("queued words", None), 60_000);
+
+    let history = vec![at("hello", 1_000), at("ship it", 1_200), at("bye", 70_000)];
+    let chat = ChatNotes::new(dir.path()).merged(agent, history, 10);
+    let rows: Vec<(&str, Option<&str>)> = (chat.iter())
+        .map(|m| {
+            (
+                m.content.as_str(),
+                m.moved.as_ref().map(|t| t.slug.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("hello", None),
+            ("ship it", Some("release")),
+            ("queued words", Some("release")),
+            ("bye", None),
+        ]
+    );
+    assert!(chat.iter().all(|m| m.role == MessageRole::User));
 }

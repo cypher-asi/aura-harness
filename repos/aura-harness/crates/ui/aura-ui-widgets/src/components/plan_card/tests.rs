@@ -229,3 +229,20 @@ fn a_lit_open_card_lights_its_down_chevron() {
     let chevron = (row.spans.iter()).find(|span| span.content.starts_with('▾'));
     assert_eq!(chevron.unwrap().style.fg, Some(theme.colors.list_primary));
 }
+
+#[test]
+fn an_open_cards_todo_rows_name_their_todos() {
+    let card = PlanCard {
+        title: "Plan".into(),
+        state: PlanCardState::Created,
+        overview: "Many agents at once.".into(),
+        todos: vec!["Shard".into(), "Test".into()],
+        open: true,
+    };
+    let rows = card.lines(40, &Theme::default(), (None, false)).len();
+    assert_eq!(card.todo_at_row(rows - 3, rows), Some(0));
+    assert_eq!(card.todo_at_row(rows - 2, rows), Some(1));
+    assert_eq!(card.todo_at_row(rows - 1, rows), None, "the bottom border");
+    assert_eq!(card.todo_at_row(2, rows), None, "the title");
+    assert_eq!(card.todo_at_row(2, PLAN_CARD_ROWS), None, "a folded card");
+}

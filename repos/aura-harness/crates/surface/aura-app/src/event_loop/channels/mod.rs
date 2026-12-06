@@ -73,6 +73,7 @@ mod load;
 mod member_stages;
 mod member_tasks;
 mod model_context;
+mod moves;
 mod open_todos;
 mod plan;
 mod project_repos;
@@ -106,6 +107,9 @@ use load::load_members;
 pub(crate) use load::{load_channels, ChannelSets};
 use load::{move_placements, stage_rows};
 pub(crate) use model_context::{join_preamble, prepare_model_context};
+pub(super) use moves::handle_move;
+#[cfg(test)]
+pub(super) use moves::{STOP_MESSAGE_FIRST, STOP_TODO_FIRST};
 pub(crate) use open_todos::{members_on_todos, open_todos_block};
 pub(crate) use plan::{is_coordinator_agent, plan_in_channel, start_planner};
 #[cfg(test)]

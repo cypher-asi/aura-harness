@@ -103,6 +103,14 @@ impl TodoView {
     pub fn waits_on_user(&self) -> bool {
         !self.state.is_closed() && self.content.contains(NEEDS_YOU)
     }
+
+    /// The slug of the channel the user moved the item to, when its text
+    /// says so ([`crate::events::moved_content`]); such an item is closed
+    /// here and done there.
+    #[must_use]
+    pub fn moved_to(&self) -> Option<&str> {
+        crate::events::moved_slug(&self.content)
+    }
 }
 
 /// A background job an agent started.

@@ -52,6 +52,9 @@ pub enum SpotKind {
     Plan,
     /// The chevron of the plan card the block is, which folds or opens it
     PlanFold,
+    /// To-do `index` of the open plan card the block is: a click opens
+    /// the plan, as the card does; a right click opens the to-do's menu
+    PlanTodo { index: usize },
     /// The avatar beside a header whose sender's name is link `link` of
     /// the block, which opens what the name does
     Avatar { link: usize },
@@ -87,6 +90,11 @@ pub enum ChatHit {
     PlanFold {
         block: u64,
     },
+    /// To-do `index` of the plan card that is block `block`
+    PlanTodo {
+        block: u64,
+        index: usize,
+    },
     /// The tail's `show all thinking` / `hide thinking` row, for the
     /// running thought in block `block`
     Thought {
@@ -112,7 +120,9 @@ impl ChatHit {
             Self::RowCopy { block, index } => Some(ChatAction::CopyRow { block, index }),
             Self::Toggle { block } => Some(ChatAction::ToggleGroup { block }),
             Self::Attachment { block, index } => Some(ChatAction::OpenAttachment { block, index }),
-            Self::Plan { block } => Some(ChatAction::OpenPlan { block }),
+            Self::Plan { block } | Self::PlanTodo { block, .. } => {
+                Some(ChatAction::OpenPlan { block })
+            }
             Self::PlanFold { block } => Some(ChatAction::TogglePlan { block }),
             Self::Thought { block } => Some(ChatAction::ToggleThought { block }),
             Self::Text { .. } => None,
@@ -151,6 +161,7 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
             SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
             SpotKind::Plan => Some(ChatHit::Plan { block }),
             SpotKind::PlanFold => Some(ChatHit::PlanFold { block }),
+            SpotKind::PlanTodo { index } => Some(ChatHit::PlanTodo { block, index }),
             SpotKind::Avatar { link } => Some(ChatHit::Link { block, link }),
             SpotKind::Text { .. } | SpotKind::Cells { .. } => None,
         };

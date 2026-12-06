@@ -54,7 +54,7 @@ fn menu_rows(app: &App, menu: &ContextMenu) -> Vec<MenuRow> {
         .iter()
         .map(|&item| {
             let label = app.menu_label(menu, item);
-            let row = if item.has_submenu() {
+            let row = if item.has_submenu() && !menu.is_disabled(item) {
                 MenuRow::submenu(label)
             } else {
                 MenuRow::with_detail(label, app.menu_detail(menu, item))
@@ -105,6 +105,7 @@ fn entry_label(app: &App, target: &MenuTarget, entry: &SubmenuEntry) -> (String,
         SubmenuEntry::NewGroup => ("New group".to_string(), String::new()),
         SubmenuEntry::Vault(pick) => app.vault_pick_label(pick, target),
         SubmenuEntry::Definition(name) => (truncate(name, MAX_TITLE), String::new()),
+        SubmenuEntry::Channel(id) => (channel_label(app, id), String::new()),
     }
 }
 
@@ -154,6 +155,14 @@ pub(super) const fn menu_hosting(app: &App) -> MenuHosting {
         icons: app.host_icons(),
         frame: app.front_end_draws_icons(),
     }
+}
+
+/// `#release`: what a channel "Send to channel" offers reads.
+fn channel_label(app: &App, id: &str) -> String {
+    let slug = (app.channels().iter())
+        .find(|channel| channel.id == id)
+        .map_or(id, |channel| channel.slug.as_str());
+    truncate(&format!("#{slug}"), MAX_TITLE)
 }
 
 #[cfg(test)]

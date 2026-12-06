@@ -216,6 +216,9 @@ impl App {
         }
         let on_chat =
             self.panel_at(column, row) == Some(Pane::Chat) && !self.on_notice(column, row);
+        if on_chat && self.open_chat_block_menu_at(column, row) {
+            return true;
+        }
         // The rows docked under the chat offer the chat's menu: Copy.
         if !on_chat && !self.dock_text_at(column, row) {
             return false;

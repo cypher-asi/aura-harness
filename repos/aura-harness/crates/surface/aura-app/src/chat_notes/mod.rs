@@ -19,11 +19,13 @@
 
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
-use aura_ui::events::{BootHistory, BootLogLine, BootUpdate, MessageData, MessageRole};
+use aura_ui::events::{BootHistory, BootUpdate, ChannelCommand, MessageData, MessageRole, MovedTo};
 use aura_ui::UiCommand;
+use console::OpenConsole;
+use moved::{apply_marks, moved_row, MovedMark};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -60,100 +62,14 @@ enum Note {
     Notice { text: String },
     /// An update of boot console `id`
     Boot { id: String, update: BootUpdate },
-}
-
-/// The log lines of a running console not written yet, and what its
-/// running steps show of the moment.
-#[derive(Debug, Default)]
-struct OpenConsole {
-    lines: VecDeque<BootLogLine>,
-    /// Lines that came and went before being written
-    dropped: usize,
-    /// By step key
-    moment: BTreeMap<String, StepMoment>,
-}
-
-/// A running step's latest progress and its wait, each with when it came
-/// (ms since the epoch); a wait reworded keeps when it began.
-#[derive(Debug, Default)]
-struct StepMoment {
-    progress: Option<(u64, BootUpdate)>,
-    waiting: Option<(u64, BootUpdate)>,
-}
-
-impl OpenConsole {
-    /// Hold what `update`, sent at `ts_ms`, shows of the moment. A step
-    /// changing state drops its own: its wait has ended, and progress
-    /// shows only while it runs and starts over when it runs again.
-    fn note_moment(&mut self, update: &BootUpdate, ts_ms: u64) {
-        match update {
-            BootUpdate::Progress { key, .. } => {
-                self.moment.entry(key.clone()).or_default().progress =
-                    Some((ts_ms, update.clone()));
-            }
-            BootUpdate::Waiting {
-                key, what: Some(_), ..
-            } => {
-                let step = self.moment.entry(key.clone()).or_default();
-                let since = step.waiting.as_ref().map_or(ts_ms, |(at, _)| *at);
-                step.waiting = Some((since, update.clone()));
-            }
-            BootUpdate::Waiting {
-                key, what: None, ..
-            } => {
-                if let Some(step) = self.moment.get_mut(key) {
-                    step.waiting = None;
-                }
-            }
-            BootUpdate::Stage { key, .. } => {
-                self.moment.remove(key);
-            }
-            _ => {}
-        }
-    }
-
-    /// What the running steps show of the moment, oldest first.
-    fn moment(&self) -> Vec<(u64, BootUpdate)> {
-        let mut updates: Vec<(u64, BootUpdate)> = self
-            .moment
-            .values()
-            .flat_map(|step| step.progress.iter().chain(&step.waiting).cloned())
-            .collect();
-        updates.sort_by_key(|(at, _)| *at);
-        updates
-    }
-
-    fn keep(&mut self, lines: &[BootLogLine]) {
-        self.lines.extend(lines.iter().cloned());
-        while self.lines.len() > KEPT_LOG_LINES {
-            self.lines.pop_front();
-            self.dropped += 1;
-        }
-    }
-
-    /// The lines waiting, with a line saying how many were not kept.
-    fn pending(&self) -> Option<Vec<BootLogLine>> {
-        if self.lines.is_empty() && self.dropped == 0 {
-            return None;
-        }
-        let skipped = (self.dropped > 0).then(|| BootLogLine {
-            stderr: false,
-            text: format!("… {} earlier lines not kept", self.dropped),
-        });
-        Some(
-            skipped
-                .into_iter()
-                .chain(self.lines.iter().cloned())
-                .collect(),
-        )
-    }
-
-    fn take(&mut self) -> Option<Vec<BootLogLine>> {
-        let pending = self.pending();
-        self.lines.clear();
-        self.dropped = 0;
-        pending
-    }
+    /// A message the user moved to another channel: a sent one, shown
+    /// sent at `sent_at_ms`, or a queued one the chat never showed
+    Moved {
+        text: String,
+        to: MovedTo,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sent_at_ms: Option<u64>,
+    },
 }
 
 /// Where the notes of every agent's chat are kept.
@@ -190,6 +106,11 @@ impl ChatNotes {
         let mut open = self.open.lock();
         let notes = match command {
             UiCommand::Boot { id, update } => boot_notes(&mut open, id, update, ts_ms),
+            UiCommand::Channel(ChannelCommand::Moved { text, at_ms, to }) => vec![Note::Moved {
+                text: text.clone(),
+                to: to.clone(),
+                sent_at_ms: *at_ms,
+            }],
             _ => match command.chat_notice() {
                 Some(text) => vec![Note::Notice { text }],
                 None => return,
@@ -211,10 +132,17 @@ impl ChatNotes {
     /// [`MAX_NOTES`] of them.
     #[must_use]
     pub fn chat(&self, agent: AgentId) -> Vec<MessageData> {
+        self.read(agent).0
+    }
+
+    /// `agent`'s notes as [`Self::chat`] gives them, and apart from them
+    /// the marks of the sent messages it moved, which go on messages of
+    /// the record.
+    fn read(&self, agent: AgentId) -> (Vec<MessageData>, Vec<MovedMark>) {
         let open = self.open.lock();
         let path = self.file(agent);
         let Ok(text) = std::fs::read_to_string(&path) else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let entries: Vec<Entry> = text
             .lines()
@@ -228,11 +156,37 @@ impl ChatNotes {
             }
         }
         let skip = folded.len().saturating_sub(MAX_NOTES);
-        folded
-            .into_iter()
-            .skip(skip)
-            .map(|note| note.into_message(&open))
-            .collect()
+        let mut marks = Vec::new();
+        let mut messages = Vec::new();
+        for note in folded.into_iter().skip(skip) {
+            match note.kind {
+                FoldedKind::Moved {
+                    text,
+                    to,
+                    sent_at_ms: Some(sent_at_ms),
+                } => marks.push(MovedMark {
+                    text,
+                    to,
+                    sent_at_ms,
+                }),
+                _ => messages.push(note.into_message(&open)),
+            }
+        }
+        (messages, marks)
+    }
+
+    /// `history` with `agent`'s notes among it, the newest `limit` kept,
+    /// and the marks of the messages it moved on theirs.
+    pub(crate) fn merged(
+        &self,
+        agent: AgentId,
+        history: Vec<MessageData>,
+        limit: usize,
+    ) -> Vec<MessageData> {
+        let (messages, marks) = self.read(agent);
+        let mut chat = interleave(history, messages, limit);
+        apply_marks(&mut chat, marks);
+        chat
     }
 }
 
@@ -325,6 +279,11 @@ enum FoldedKind {
         /// When each of `updates` came
         at_ms: Vec<u64>,
     },
+    Moved {
+        text: String,
+        to: MovedTo,
+        sent_at_ms: Option<u64>,
+    },
 }
 
 /// `entries` as notes, in the order each began.
@@ -337,6 +296,20 @@ fn fold(entries: &[Entry]) -> Vec<Folded> {
                 first_ms: entry.ts_ms,
                 last_ms: entry.ts_ms,
                 kind: FoldedKind::Notice(text.clone()),
+                entries: vec![at],
+            }),
+            Note::Moved {
+                text,
+                to,
+                sent_at_ms,
+            } => folded.push(Folded {
+                first_ms: entry.ts_ms,
+                last_ms: entry.ts_ms,
+                kind: FoldedKind::Moved {
+                    text: text.clone(),
+                    to: to.clone(),
+                    sent_at_ms: *sent_at_ms,
+                },
                 entries: vec![at],
             }),
             Note::Boot { id, update } => {
@@ -378,6 +351,7 @@ impl Folded {
                 timestamp_ms: at,
                 ..MessageData::new(MessageRole::System, text)
             },
+            FoldedKind::Moved { text, to, .. } => moved_row(text, to, self.first_ms),
             FoldedKind::Boot {
                 id,
                 mut updates,
@@ -470,14 +444,12 @@ pub(crate) fn record(agent: AgentId, command: &UiCommand) {
 #[must_use]
 pub fn with_notes(agent: AgentId, history: Vec<MessageData>) -> Vec<MessageData> {
     match NOTES.get() {
-        Some(notes) => interleave(
-            history,
-            notes.chat(agent),
-            crate::record_loader::HISTORY_MESSAGE_LIMIT,
-        ),
+        Some(notes) => notes.merged(agent, history, crate::record_loader::HISTORY_MESSAGE_LIMIT),
         None => history,
     }
 }
 
+mod console;
+mod moved;
 #[cfg(test)]
 mod tests;
