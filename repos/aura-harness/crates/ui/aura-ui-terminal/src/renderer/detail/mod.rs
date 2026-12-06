@@ -12,7 +12,7 @@ mod output_copy;
 mod source;
 mod wrap;
 
-use super::chat_panel::chat_scrollbar;
+use super::chat_panel::{chat_scrollbar, chat_text_column};
 use super::chrome::{body_block, pad_sides, render_scrollbar, ScrollView};
 use super::header::{HeaderInfo, Title};
 use super::inbox::thread_lines;
@@ -177,14 +177,27 @@ fn draw_text_view(
     } else if matches!(app.detail_view(), Some(DetailView::MergeEntry(_))) {
         merge_entry::draw_entry(frame, (area, rows, hosted), app, theme)
     } else {
+        if sits_in_chat_column(app.detail_view()) {
+            text = chat_text_column(area, rows, hosted, theme);
+        }
         match app.file_view_mut() {
             Some((file, scroll)) => {
                 Some(draw_file(frame, (area, rows, hosted), file, scroll, theme))
             }
-            None => draw_record(frame, (area, rows, hosted), app, theme),
+            None => draw_record(frame, (area, text, hosted), app, theme),
         }
     };
     (text, bounds)
+}
+
+/// Whether `view` lays its text out in the chat's text column, as inset
+/// as an agent's chat: the programmed agents' panels, which stand in for
+/// an agent's chat.
+const fn sits_in_chat_column(view: Option<&DetailView>) -> bool {
+    matches!(
+        view,
+        Some(DetailView::MergeRunner(_) | DetailView::Instance(_))
+    )
 }
 
 /// Tell `app` where the view was drawn: its bounds, rows and scrollbar.
