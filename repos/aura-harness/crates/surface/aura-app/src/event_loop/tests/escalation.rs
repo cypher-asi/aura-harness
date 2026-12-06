@@ -5,7 +5,7 @@
 //! refuses the user's sign-in.
 
 use super::*;
-use aura_core_types::{CompareRun, CompareStatus, Difficulty};
+use aura_core_types::{CompareRun, CompareStatus, Difficulty, PromptOrigin};
 use aura_ui::events::MessageRole;
 
 const HAIKU: &str = "aura-claude-haiku-4-5";
@@ -113,6 +113,7 @@ fn on_haiku(text: &str) -> PromptPayload {
         led: Some(false),
         difficulty: Some(Difficulty::Easy),
         assessment: Some(mock_assessment("debugging", Difficulty::Easy)),
+        origin: Some(PromptOrigin::User),
         ..PromptPayload::new(text)
     }
 }
@@ -122,6 +123,7 @@ fn taken_over(text: &str) -> PromptPayload {
     PromptPayload {
         category: Some(PromptCategory::Debugging),
         route: Route::turn(SONNET, RouteReason::Escalate).at_effort("medium"),
+        origin: Some(PromptOrigin::Harness),
         ..PromptPayload::new(text)
     }
 }
@@ -241,6 +243,7 @@ async fn a_refused_sign_in_records_shows_and_sends_its_reroute_byte_for_byte() {
         led: Some(false),
         difficulty: Some(Difficulty::Medium),
         assessment: Some(mock_assessment("question", Difficulty::Medium)),
+        origin: Some(PromptOrigin::User),
         ..PromptPayload::new("hello")
     };
     assert_eq!(seen.prompts, [asked]);
@@ -282,6 +285,8 @@ async fn a_compare_gate_run_records_shows_and_sends_its_move_up_byte_for_byte() 
     let (prompts, outcomes) = recorded(&compare_runs::entries(&state, run.agent_id));
     let first = PromptPayload {
         route: Route::turn(HAIKU, RouteReason::Compare).at_effort("medium"),
+        // A compare run's prompts come from its spec: the harness's.
+        origin: Some(PromptOrigin::Harness),
         ..on_haiku(text)
     };
     let takeover = PromptPayload {
@@ -354,6 +359,7 @@ fn assert_gate_run_re_routed(
         led: Some(false),
         difficulty: Some(Difficulty::Medium),
         assessment: Some(mock_assessment("question", Difficulty::Medium)),
+        origin: Some(PromptOrigin::Harness),
         ..PromptPayload::new("hello")
     };
     assert_eq!(prompts, [asked]);

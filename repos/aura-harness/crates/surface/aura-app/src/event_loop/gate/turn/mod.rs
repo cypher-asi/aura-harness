@@ -46,6 +46,7 @@ pub(crate) async fn run(
     let gate = turn.gate.take();
     let mut label = Label::new(prompt.text.clone(), &turn.routing, turn.agent_loop.config());
     label.prompt.attachments.clone_from(&prompt.attachments);
+    label.prompt.origin = Some(prompt.origin.clone());
     let category = match label.classify(session).await {
         Ok(category) => category,
         Err(problem) => return fail(turn, problem).await,

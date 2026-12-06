@@ -38,8 +38,8 @@ use board::{begin_task, end_request};
 use compact::run_compact;
 pub(super) use messages::{begin_files, model_message};
 pub(crate) use record::{drain_stale_inbox, record_prompt};
-pub(super) use record::{record_turn_prompt, record_user_prompt};
-pub(super) use work::{Prompt, Request, Work};
+pub(super) use record::{record_steered_prompt, record_turn_prompt};
+pub(super) use work::{inbox_origin, Prompt, Request, Work};
 
 /// Work ready to run.
 pub(super) enum Task {
@@ -288,6 +288,7 @@ async fn run_pinned(
     let recorded = PromptPayload {
         route: Route::turn(model, RouteReason::Pinned),
         attachments: prompt.attachments.clone(),
+        origin: Some(prompt.origin.clone()),
         ..PromptPayload::new(prompt.text.clone())
     };
     if let Err(problem) = record_turn_prompt(session, &recorded).await {

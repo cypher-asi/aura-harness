@@ -23,6 +23,7 @@ fn message(content: &str, attachments: Vec<MessageAttachment>) -> UserMessage {
         content: content.to_string(),
         tool_hints: None,
         attachments: Some(attachments),
+        origin: None,
     }
 }
 

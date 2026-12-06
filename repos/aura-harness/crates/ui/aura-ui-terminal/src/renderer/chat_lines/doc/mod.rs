@@ -166,6 +166,9 @@ pub(in crate::renderer::chat_lines) fn role_of(members: &[&Message]) -> BlockRol
         // Another agent's message reads as an agent's text.
         [message] if message.inbox_fold().is_some() => BlockRole::Agent,
         [message] if !is_rows(message) => match message.role() {
+            // A prompt the harness wrote, or another agent's, is never
+            // drawn as the user's.
+            MessageRole::User if !message.sender_origin().is_user() => BlockRole::System,
             MessageRole::User => BlockRole::User,
             MessageRole::Assistant => BlockRole::Agent,
             MessageRole::System => BlockRole::System,

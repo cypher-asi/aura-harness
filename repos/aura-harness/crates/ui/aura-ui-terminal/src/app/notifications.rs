@@ -11,6 +11,12 @@
 //! starts where the last left off, so a key pressed partway through a
 //! fade, or a notice posted while the border is on its way down, never
 //! makes the band jump.
+//!
+//! The motion is drawn on the frame's clock ([`super::App::frame_now`]),
+//! and a notice's border starts to move on the first frame drawn after it
+//! was posted: that frame always shows the start of the motion, however
+//! long the frame took to come. Ticks still let a notice go on the
+//! system's clock.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -83,7 +89,8 @@ pub(crate) struct Notifications {
     /// Notices posted while one is up, oldest first.
     queue: VecDeque<Notice>,
     phase: Phase,
-    /// When the phase started.
+    /// When the phase started. `None` while the border waits for the
+    /// first frame to start moving.
     started: Option<Instant>,
     /// Rows the band was open in the last frame drawn, part rows included.
     lift: f32,
@@ -106,9 +113,14 @@ impl Notifications {
     /// `notice` is `None`. A notice posted while one is up waits behind
     /// it, and the one on screen goes after a glance.
     pub(crate) fn show(&mut self, notice: Option<Notice>) {
+        self.show_at(notice, Instant::now());
+    }
+
+    /// [`Self::show`] at `now`, the moment a dismissed notice starts to go.
+    fn show_at(&mut self, notice: Option<Notice>, now: Instant) {
         match notice {
             Some(notice) => self.raise(notice),
-            None => self.dismiss(),
+            None => self.dismiss(now),
         }
     }
 
@@ -129,9 +141,8 @@ impl Notifications {
         self.visible.as_ref()
     }
 
-    /// Take the steps of the border and the fades that are due.
-    pub(crate) fn stage(&mut self) {
-        let now = Instant::now();
+    /// Take the steps of the border and the fades that are due by `now`.
+    pub(crate) fn stage(&mut self, now: Instant) {
         for _ in 0..8 {
             if !self.advance(now) {
                 break;
@@ -141,10 +152,13 @@ impl Notifications {
 
     /// Rows the band is open this frame, part rows included, for a box
     /// `need` rows tall around the visible notice: none when the right
-    /// column has no room for one. The renderer asks once a frame. A move
-    /// to where the border already is ends at once.
-    pub(crate) fn band(&mut self, need: u16) -> f32 {
-        let now = Instant::now();
+    /// column has no room for one. The renderer asks once a frame, at the
+    /// frame's time `now`: a move waiting for its first frame starts then.
+    /// A move to where the border already is ends at once.
+    pub(crate) fn band(&mut self, need: u16, now: Instant) -> f32 {
+        if self.phase == Phase::Moving && self.started.is_none() {
+            self.started = Some(now);
+        }
         let to = if self.visible.is_some() {
             f32::from(need)
         } else {
@@ -190,25 +204,26 @@ impl Notifications {
         matches!(self.phase, Phase::Enter | Phase::Hold | Phase::Leave)
     }
 
-    /// How far the box has faded in, `part` of `whole`, from hidden to
-    /// shown.
+    /// How far the box has faded in at `now`, `part` of `whole`, from
+    /// hidden to shown.
     #[must_use]
-    pub(crate) fn fade(&self) -> (usize, usize) {
+    pub(crate) fn fade(&self, now: Instant) -> (usize, usize) {
         const WHOLE: usize = 1000;
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             clippy::cast_precision_loss
         )]
-        let part = (self.opacity(Instant::now()) * WHOLE as f32).round() as usize;
+        let part = (self.opacity(now) * WHOLE as f32).round() as usize;
         (part, WHOLE)
     }
 
-    /// How long the notice on screen has been showing; zero before it
-    /// has faded in.
+    /// How long the notice on screen has been showing at `now`; zero
+    /// before it has faded in.
     #[must_use]
-    pub(crate) fn age(&self) -> Duration {
-        self.since.map_or(Duration::ZERO, |since| since.elapsed())
+    pub(crate) fn age(&self, now: Instant) -> Duration {
+        self.since
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
     }
 
     /// Keep the notice on screen until it has scrolled for `read`, and
@@ -225,7 +240,7 @@ impl Notifications {
     /// Jump to the notice [`Self::current`] reports, held, for a test
     /// that checks the open band.
     pub(crate) fn settle(&mut self) {
-        self.stage();
+        self.stage(Instant::now());
         let Some(notice) = self.current().cloned() else {
             return;
         };
@@ -235,10 +250,14 @@ impl Notifications {
     }
 
     /// Move the phase clock back by `by`, so a test can draw a frame
-    /// partway through the motion.
+    /// partway through the motion. A move waiting for its first frame
+    /// starts `by` before now.
     #[cfg(test)]
     pub(crate) fn rewind(&mut self, by: Duration) {
         let back = |t: &mut Instant| *t = t.checked_sub(by).unwrap_or(*t);
+        if self.phase == Phase::Moving && self.started.is_none() {
+            self.started = Some(Instant::now());
+        }
         if let Some(started) = &mut self.started {
             back(started);
         }
@@ -260,9 +279,9 @@ impl Notifications {
             return;
         }
         // Closed, or on its way down: the border goes up for this one
-        // from where it is.
+        // from where it is, from the next frame drawn.
         self.visible = Some(notice);
-        self.move_border(Instant::now());
+        self.move_border(None);
     }
 
     /// End the hold of the notice on screen a glance after it faded in.
@@ -272,14 +291,13 @@ impl Notifications {
         }
     }
 
-    fn dismiss(&mut self) {
+    fn dismiss(&mut self, now: Instant) {
         self.queue.clear();
-        let now = Instant::now();
         match self.phase {
             Phase::Closed | Phase::Leave => {}
             Phase::Moving => {
                 if self.visible.take().is_some() {
-                    self.move_border(now);
+                    self.move_border(Some(now));
                 }
             }
             // Fade back out from as far as the box came in.
@@ -309,10 +327,11 @@ impl Notifications {
         true
     }
 
-    /// Start moving the border, from where the last frame drew it.
-    fn move_border(&mut self, at: Instant) {
+    /// Start moving the border at `at`, from where the last frame drew
+    /// it; `None` starts it on the next frame drawn.
+    fn move_border(&mut self, at: Option<Instant>) {
         self.phase = Phase::Moving;
-        self.started = Some(at);
+        self.started = at;
         self.from = self.lift;
         self.shown = None;
         self.since = None;
@@ -358,7 +377,7 @@ impl Notifications {
     /// down.
     fn next(&mut self, at: Instant) {
         self.visible = self.queue.pop_front();
-        self.move_border(at);
+        self.move_border(Some(at));
     }
 
     /// How far the box has faded in at `now`, from 0 to 1.

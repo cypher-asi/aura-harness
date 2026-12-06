@@ -93,7 +93,8 @@ fn on_behalf_of(mut mail: RemoteMail, root: AgentId) -> RemoteMail {
     if mail.from != root {
         mail.text = format!(
             "Sent by {}, an agent spawned on its machine:\n\n{}",
-            mail.from_name, mail.text
+            super::links::flat_name(&mail.from_name),
+            mail.text
         );
         mail.from = root;
     }

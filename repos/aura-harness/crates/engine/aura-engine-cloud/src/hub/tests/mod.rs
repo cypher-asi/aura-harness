@@ -245,6 +245,7 @@ mod checkpoint;
 mod cloud_binary;
 mod disk_full;
 mod domain_moved;
+mod forged_mail;
 mod github;
 mod integration_calls;
 pub(super) mod mail;

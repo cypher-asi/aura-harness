@@ -51,6 +51,7 @@ pub mod common;
 pub mod context;
 pub mod conversions;
 pub mod installed;
+pub mod origin;
 pub mod permissions;
 pub mod runtime_request;
 pub mod server;
@@ -75,6 +76,7 @@ pub use installed::{
     InstalledToolRuntimeAuth, InstalledToolRuntimeExecution, InstalledToolRuntimeIntegration,
     InstalledToolRuntimeProviderExecution, ToolAuth,
 };
+pub use origin::MessageOrigin;
 pub use permissions::{
     AgentPermissionsWire, AgentScopeWire, AgentToolPermissionsWire, CapabilityWire,
 };

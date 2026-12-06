@@ -12,7 +12,6 @@ use crate::lease::{clock, landing, lease_on_origin, leased_queue, second_clone, 
 use crate::support;
 
 use aura_exec_merge_queue::lease::{Fenced, Ownership, RemoteLease};
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -44,8 +43,7 @@ impl HeldPushes {
             go = go.display(),
         );
         let hook = world.origin.join("hooks").join("pre-receive");
-        std::fs::write(&hook, script).unwrap();
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        aura_core_types::test_support::write_executable(&hook, &script).unwrap();
         Self { started, go }
     }
 
@@ -155,8 +153,7 @@ fn refuse_the_first_landing(world: &World) {
         refused = refused.display(),
     );
     let hook = world.origin.join("hooks").join("pre-receive");
-    std::fs::write(&hook, script).unwrap();
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    aura_core_types::test_support::write_executable(&hook, &script).unwrap();
 }
 
 #[tokio::test]

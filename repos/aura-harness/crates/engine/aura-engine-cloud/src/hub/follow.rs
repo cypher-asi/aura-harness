@@ -30,7 +30,7 @@ use crate::{CloudError, CloudResult};
 use super::node_client::NodeClient;
 use super::outbound::map_outbound;
 use super::turn::{connect_run, NodeSocket, RemoteEvent};
-use super::turn_input::input_frame;
+use super::turn_input::{input_frame, TurnText};
 use super::{CloudHub, MIRROR_EVERY, TURN_TIMEOUT};
 use replay::{CaughtUpBy, Showing};
 
@@ -145,7 +145,7 @@ impl RunWatch<'_> {
     pub(super) async fn follow(
         &self,
         socket: Option<NodeSocket>,
-        input: &mut mpsc::UnboundedReceiver<String>,
+        input: &mut mpsc::UnboundedReceiver<TurnText>,
         mut shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,
@@ -304,7 +304,7 @@ impl RunWatch<'_> {
     async fn relay(
         &self,
         socket: NodeSocket,
-        input: &mut mpsc::UnboundedReceiver<String>,
+        input: &mut mpsc::UnboundedReceiver<TurnText>,
         shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,
@@ -336,10 +336,10 @@ impl RunWatch<'_> {
                         return Relayed::Ended(end);
                     }
                 }
-                Some(text) = input.recv() => {
+                Some(sent) = input.recv() => {
                     // Text a failed write loses is missing from the
                     // conversation the turn's end copies.
-                    let _ = sink.send(input_frame(text)).await;
+                    let _ = sink.send(input_frame(sent)).await;
                 }
                 frame = stream.next() => {
                     settle.as_mut().reset(replay::settles_at(opened, Instant::now()));

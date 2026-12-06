@@ -20,6 +20,7 @@ fn prompt_payload_round_trips_with_string_forms() {
             pitfalls: vec![Pitfall::Concurrency],
         }),
         attachments: Vec::new(),
+        origin: None,
     };
     let bytes = payload.to_bytes();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -126,6 +127,27 @@ fn subtask_prompt_payload_records_its_kind_and_level() {
 #[test]
 fn raw_text_is_not_a_prompt_payload() {
     assert!(PromptPayload::from_bytes(b"hello").is_err());
+}
+
+#[test]
+fn a_prompts_origin_round_trips_and_older_payloads_have_none() {
+    use crate::provenance::PromptOrigin;
+    let plain = PromptPayload::new("hi");
+    let bytes = plain.to_bytes();
+    assert!(
+        !String::from_utf8_lossy(&bytes).contains("origin"),
+        "a payload without an origin is stored as before, so its hash holds"
+    );
+    assert_eq!(PromptPayload::from_bytes(&bytes).unwrap().origin, None);
+    for origin in [
+        PromptOrigin::User,
+        PromptOrigin::Harness,
+        PromptOrigin::agent(Some("ab".into()), "COO7", "coordinator"),
+    ] {
+        let payload = PromptPayload::new("hi").from_origin(Some(origin.clone()));
+        let back = PromptPayload::from_bytes(&payload.to_bytes()).unwrap();
+        assert_eq!(back.origin, Some(origin));
+    }
 }
 
 #[test]
