@@ -1,25 +1,47 @@
 //! Signup, daily and monthly credit grants.
+//!
+//! Each grant is one guarded store credit ([`CreditGuard`]): the store
+//! checks the grant's stamp and sets it under the account's lock, so a
+//! grant happens at most once however many requests race. The checks
+//! here before the credit only skip the store call on the common path.
+
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::Json;
+use chrono::{DateTime, NaiveTime, Utc};
+use serde::Deserialize;
+use z_billing_core::{Account, CreditTransaction, Plan, UserId};
+use z_billing_store::{CreditGuard, CreditRequest};
 
 use crate::error::ApiError;
 use crate::state::AppState;
-use axum::extract::State;
-use axum::Json;
-use serde::Deserialize;
-use std::sync::Arc;
-use z_billing_core::CreditTransaction;
-use z_billing_store::Store;
+
+/// How long after a monthly allowance the lazy backstop may grant again.
+const MONTHLY_INTERVAL_DAYS: i64 = 30;
+
+/// An integer setting from the environment, else `default`.
+pub(super) fn env_amount(name: &str, default: i64) -> i64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+/// The signup grant (`SIGNUP_GRANT_CREDITS`, default 5000 credits = $50).
+pub(super) fn signup_grant_amount() -> i64 {
+    env_amount("SIGNUP_GRANT_CREDITS", 5000)
+}
+
+/// Parse a user ID from a request body.
+pub(super) fn parse_user_id(raw: &str, what: &str) -> Result<UserId, ApiError> {
+    raw.parse()
+        .map_err(|_| ApiError::BadRequest(format!("Invalid {what}")))
+}
 
 // ============================================================================
 // Signup Grant
 // ============================================================================
-
-/// Default signup grant amount if env var is not set (5000 credits = $50).
-pub(super) fn signup_grant_amount() -> i64 {
-    std::env::var("SIGNUP_GRANT_CREDITS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(5000)
-}
 
 /// Request body for the signup grant endpoint.
 #[derive(Debug, Deserialize)]
@@ -36,74 +58,33 @@ pub struct SignupGrantRequest {
 
 /// Grant one-time signup credits to a new user.
 ///
-/// Idempotent: if the user has already received a signup grant, returns
-/// `granted: false`. Uses `signup_grant_at` timestamp on the account for
-/// O(1) duplicate detection.
-///
-/// Requires service-to-service auth via `X-API-Key` header.
+/// Idempotent: a user who already received it gets `granted: false`
+/// (`reason: already_granted`). Requires service auth (`X-API-Key`).
 pub async fn signup_grant(
     State(state): State<Arc<AppState>>,
     _auth: crate::auth::ServiceAuth,
     Json(body): Json<SignupGrantRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let user_id = body
-        .user_id
-        .parse()
-        .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
-
+    let user_id = parse_user_id(&body.user_id, "user ID")?;
+    let account = state.store.get_or_create_account(&user_id).await?;
     let amount = signup_grant_amount();
-
-    // Get or create account
-    let account = if let Some(a) = state.store.get_account(&user_id)? {
-        a
+    let granted = if account.signup_grant_at.is_none() && amount > 0 {
+        let tx = CreditTransaction::signup_grant(user_id, amount, 0);
+        let request = CreditRequest::guarded(tx, CreditGuard::SignupOnce);
+        state.store.credit(&request).await?
     } else {
-        let new_account = z_billing_core::Account::new(user_id);
-        state.store.put_account(&new_account)?;
-        new_account
+        None
     };
-
-    // Check if already granted
-    if account.signup_grant_at.is_some() {
+    let Some(balance) = granted else {
         return Ok(Json(serde_json::json!({
             "granted": false,
             "reason": "already_granted",
             "balance_cents": account.balance_cents,
         })));
-    }
-
-    // Grant credits
-    let new_balance = account.balance_cents + amount;
-    let tx = CreditTransaction::signup_grant(user_id, amount, new_balance);
-
-    let balance = state.store.add_credits(&user_id, amount, &tx)?;
-
-    // Mark signup grant as issued and store referral + Zero Pro status
-    let mut updated = state.store.get_account(&user_id)?.unwrap_or(account);
-    updated.signup_grant_at = Some(chrono::Utc::now());
-    updated.is_zero_pro = body.is_zero_pro;
-    updated.referred_by.clone_from(&body.referred_by);
-    updated.updated_at = chrono::Utc::now();
-    state.store.put_account(&updated)?;
-
-    // Broadcast balance update
-    #[allow(clippy::cast_precision_loss)]
-    let _ = state.balance_tx.send(
-        serde_json::json!({
-            "type": "balance.updated",
-            "userId": user_id.to_string(),
-            "balanceCents": balance,
-            "balanceFormatted": format!("${:.2}", balance as f64 / 100.0),
-        })
-        .to_string(),
-    );
-
-    tracing::info!(
-        user_id = %user_id,
-        amount_cents = %amount,
-        new_balance = %balance,
-        "Signup credit grant issued"
-    );
-
+    };
+    record_signup_profile(&state, &user_id, &body).await?;
+    state.broadcast_balance(&user_id, balance);
+    tracing::info!(user_id = %user_id, amount_cents = %amount, new_balance = %balance, "Signup credit grant issued");
     Ok(Json(serde_json::json!({
         "granted": true,
         "amount_cents": amount,
@@ -111,103 +92,74 @@ pub async fn signup_grant(
     })))
 }
 
+/// Store the ZERO Pro flag and the referrer the signup came with.
+async fn record_signup_profile(
+    state: &AppState,
+    user_id: &UserId,
+    body: &SignupGrantRequest,
+) -> Result<(), ApiError> {
+    let mut account = state.store.get_or_create_account(user_id).await?;
+    account.is_zero_pro = body.is_zero_pro;
+    account.referred_by.clone_from(&body.referred_by);
+    account.updated_at = Utc::now();
+    state.store.put_account(&account).await?;
+    Ok(())
+}
+
 // ============================================================================
 // Daily Grant
 // ============================================================================
 
-/// Daily grant amount based on plan tier.
-pub(super) fn daily_grant_amount(plan: &z_billing_core::Plan) -> i64 {
-    let normalized = plan.normalized();
-    let env_key = match normalized {
-        z_billing_core::Plan::Pro => "DAILY_GRANT_PRO",
-        z_billing_core::Plan::Crusader => "DAILY_GRANT_CRUSADER",
-        z_billing_core::Plan::Sage => "DAILY_GRANT_SAGE",
+/// Daily grant amount based on plan tier (`DAILY_GRANT_<PLAN>`).
+pub(super) fn daily_grant_amount(plan: &Plan) -> i64 {
+    match plan.normalized() {
+        Plan::Pro => env_amount("DAILY_GRANT_PRO", 100), // $1.00
+        Plan::Crusader => env_amount("DAILY_GRANT_CRUSADER", 200), // $2.00
+        Plan::Sage => env_amount("DAILY_GRANT_SAGE", 400), // $4.00
         // Mortal, and anything `normalized()` leaves unmapped.
-        _ => "DAILY_GRANT_MORTAL",
-    };
-    let default = match normalized {
-        z_billing_core::Plan::Pro => 100,      // $1.00
-        z_billing_core::Plan::Crusader => 200, // $2.00
-        z_billing_core::Plan::Sage => 400,     // $4.00
-        _ => 50,                               // Mortal: $0.50
-    };
-    std::env::var(env_key)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
+        _ => env_amount("DAILY_GRANT_MORTAL", 50), // $0.50
+    }
 }
 
-/// Check if the account is eligible for a daily grant and issue it if so.
+/// The start of today, UTC.
+fn today_start(now: DateTime<Utc>) -> DateTime<Utc> {
+    now.date_naive().and_time(NaiveTime::MIN).and_utc()
+}
+
+/// Issue today's daily grant if the account hasn't had it.
 ///
-/// Returns the new balance if a grant was issued, or None if not eligible.
-/// Uses the lazy approach: credits are granted on first use of the day.
-/// Previous days' unused daily credits are NOT carried over — you only get
-/// today's grant when you show up.
-///
-/// This function is safe to call from multiple code paths — the
-/// `last_daily_grant_at` check prevents double-grants within the same day.
-pub fn try_daily_grant(
-    store: &dyn Store,
-    balance_tx: &tokio::sync::broadcast::Sender<String>,
-    account: &z_billing_core::Account,
-) -> Result<Option<i64>, ApiError> {
-    // Only activate daily grants for users who have received their signup grant.
-    // This prevents existing users from getting surprise credits on deploy.
-    if account.signup_grant_at.is_none() {
+/// Returns the new balance if a grant was issued. Credits appear on first
+/// use of the day and don't carry over. Only accounts that received their
+/// signup grant get daily grants.
+pub async fn try_daily_grant(state: &AppState, account: &Account) -> Result<Option<i64>, ApiError> {
+    let day_start = today_start(Utc::now());
+    let guard = CreditGuard::DailyOnce { day_start };
+    if account.signup_grant_at.is_none()
+        || account.last_daily_grant_at.is_some_and(|t| t >= day_start)
+    {
         return Ok(None);
     }
-
-    let today = chrono::Utc::now().date_naive();
-
-    // Check if already granted today
-    if let Some(last_grant) = account.last_daily_grant_at {
-        if last_grant.date_naive() >= today {
-            return Ok(None);
-        }
-    }
-
     let plan = account.current_plan();
     let amount = daily_grant_amount(&plan);
     if amount <= 0 {
         return Ok(None);
     }
-
-    let user_id = account.user_id;
-    let new_balance = account.balance_cents + amount;
-    let tx = CreditTransaction::daily_grant(user_id, amount, new_balance);
-
-    let balance = store.add_credits(&user_id, amount, &tx)?;
-
-    // Update last_daily_grant_at
-    let mut updated = store
-        .get_account(&user_id)?
-        .unwrap_or_else(|| account.clone());
-    updated.last_daily_grant_at = Some(chrono::Utc::now());
-    updated.updated_at = chrono::Utc::now();
-    store.put_account(&updated)?;
-
-    // Broadcast balance update
-    #[allow(clippy::cast_precision_loss)]
-    let _ = balance_tx.send(
-        serde_json::json!({
-            "type": "balance.updated",
-            "userId": user_id.to_string(),
-            "balanceCents": balance,
-            "balanceFormatted": format!("${:.2}", balance as f64 / 100.0),
-        })
-        .to_string(),
-    );
-
-    tracing::info!(
-        user_id = %user_id,
-        plan = ?plan,
-        amount_cents = %amount,
-        new_balance = %balance,
-        "Daily credit grant issued"
-    );
-
+    let tx = CreditTransaction::daily_grant(account.user_id, amount, 0);
+    let Some(balance) = state
+        .store
+        .credit(&CreditRequest::guarded(tx, guard))
+        .await?
+    else {
+        return Ok(None);
+    };
+    state.broadcast_balance(&account.user_id, balance);
+    tracing::info!(user_id = %account.user_id, plan = ?plan, amount_cents = %amount, new_balance = %balance, "Daily credit grant issued");
     Ok(Some(balance))
 }
+
+// ============================================================================
+// Monthly Allowance
+// ============================================================================
 
 /// Whether the lazy monthly backstop must skip because the current billing
 /// period has already received a monthly allowance.
@@ -221,92 +173,82 @@ pub fn try_daily_grant(
 /// the period has ended — a renewal we have not processed yet — the backstop is
 /// allowed to fire so a genuinely dropped renewal is still covered.
 pub(super) fn period_already_granted(
-    now: chrono::DateTime<chrono::Utc>,
-    period_end: chrono::DateTime<chrono::Utc>,
+    now: DateTime<Utc>,
+    period_end: DateTime<Utc>,
     granted_in_period_cents: i64,
 ) -> bool {
     period_end > now && granted_in_period_cents > 0
 }
 
-/// Check if the account is eligible for a monthly credit allowance and issue it if so.
+/// Issue the monthly allowance if the last one was 30 or more days ago.
 ///
-/// Returns the new balance if a grant was issued, or None if not eligible.
-/// Checks `last_monthly_grant_at` — grants if it's been more than 30 days.
-pub fn try_monthly_allowance(
-    store: &dyn Store,
-    balance_tx: &tokio::sync::broadcast::Sender<String>,
-    account: &z_billing_core::Account,
+/// Returns the new balance if a grant was issued.
+pub async fn try_monthly_allowance(
+    state: &AppState,
+    account: &Account,
 ) -> Result<Option<i64>, ApiError> {
-    // Only activate monthly grants for users who have received their signup grant.
-    if account.signup_grant_at.is_none() {
+    let now = Utc::now();
+    let cutoff = now - chrono::Duration::days(MONTHLY_INTERVAL_DAYS);
+    if account.signup_grant_at.is_none()
+        || account.last_monthly_grant_at.is_some_and(|t| t > cutoff)
+    {
         return Ok(None);
     }
-
-    let now = chrono::Utc::now();
-
-    // Check if already granted this month (within last 30 days)
-    if let Some(last_grant) = account.last_monthly_grant_at {
-        let days_since = (now - last_grant).num_days();
-        if days_since < 30 {
-            return Ok(None);
-        }
-    }
-
     let plan = account.current_plan();
     let amount = plan.monthly_credits();
-    if amount <= 0 {
+    if amount <= 0 || current_period_granted(state, account, now).await? {
         return Ok(None);
     }
-
-    // Guard against a second grant within the same billing period. The 30-day
-    // check above can pass while a >30-day billing cycle has not yet rolled
-    // over, in which case the renewal's invoice.paid would grant again for the
-    // same period. This query only runs on the rare path (>30 days since the
-    // last grant), so the hot path is unaffected.
-    if let Some(sub) = account.subscription.as_ref() {
-        let granted =
-            store.sum_monthly_allowance_since(&account.user_id, sub.current_period_start)?;
-        if period_already_granted(now, sub.current_period_end, granted) {
-            return Ok(None);
-        }
-    }
-
-    let user_id = account.user_id;
-    let new_balance = account.balance_cents + amount;
-    let tx = CreditTransaction::monthly_allowance(user_id, amount, new_balance);
-
-    let balance = store.add_credits(&user_id, amount, &tx)?;
-
-    // Update last_monthly_grant_at
-    let mut updated = store
-        .get_account(&user_id)?
-        .unwrap_or_else(|| account.clone());
-    updated.last_monthly_grant_at = Some(now);
-    updated.updated_at = now;
-    store.put_account(&updated)?;
-
-    // Broadcast balance update
-    #[allow(clippy::cast_precision_loss)]
-    let _ = balance_tx.send(
-        serde_json::json!({
-            "type": "balance.updated",
-            "userId": user_id.to_string(),
-            "balanceCents": balance,
-            "balanceFormatted": format!("${:.2}", balance as f64 / 100.0),
-        })
-        .to_string(),
-    );
-
-    tracing::info!(
-        user_id = %user_id,
-        plan = ?plan,
-        amount_cents = %amount,
-        new_balance = %balance,
-        "Monthly credit allowance granted"
-    );
-
+    let tx = CreditTransaction::monthly_allowance(account.user_id, amount, 0);
+    let guard = CreditGuard::MonthlyAfter { cutoff };
+    let Some(balance) = state
+        .store
+        .credit(&CreditRequest::guarded(tx, guard))
+        .await?
+    else {
+        return Ok(None);
+    };
+    state.broadcast_balance(&account.user_id, balance);
+    tracing::info!(user_id = %account.user_id, plan = ?plan, amount_cents = %amount, new_balance = %balance, "Monthly credit allowance granted");
     Ok(Some(balance))
 }
+
+/// Whether the subscription's open billing period already got its
+/// allowance (see [`period_already_granted`]). Only runs on the rare path,
+/// more than 30 days after the last grant.
+async fn current_period_granted(
+    state: &AppState,
+    account: &Account,
+    now: DateTime<Utc>,
+) -> Result<bool, ApiError> {
+    let Some(sub) = account.subscription.as_ref() else {
+        return Ok(false);
+    };
+    let granted = state
+        .store
+        .sum_monthly_allowance_since(&account.user_id, sub.current_period_start)
+        .await?;
+    Ok(period_already_granted(now, sub.current_period_end, granted))
+}
+
+/// Run the lazy monthly and daily grants for an account and return it with
+/// its balance after them.
+pub async fn apply_lazy_grants(state: &AppState, account: Account) -> Result<Account, ApiError> {
+    let mut account = account;
+    if try_monthly_allowance(state, &account).await?.is_some() {
+        if let Some(refreshed) = state.store.get_account(&account.user_id).await? {
+            account = refreshed;
+        }
+    }
+    if let Some(balance) = try_daily_grant(state, &account).await? {
+        account.balance_cents = balance;
+    }
+    Ok(account)
+}
+
+// ============================================================================
+// Explicit daily grant
+// ============================================================================
 
 /// Request body for the daily grant endpoint.
 #[derive(Debug, Deserialize)]
@@ -324,17 +266,13 @@ pub async fn daily_grant(
     _auth: crate::auth::ServiceAuth,
     Json(body): Json<DailyGrantRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let user_id = body
-        .user_id
-        .parse()
-        .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
-
+    let user_id = parse_user_id(&body.user_id, "user ID")?;
     let account = state
         .store
-        .get_account(&user_id)?
+        .get_account(&user_id)
+        .await?
         .ok_or_else(|| ApiError::NotFound("Account not found".into()))?;
-
-    match try_daily_grant(state.store.as_ref(), &state.balance_tx, &account)? {
+    match try_daily_grant(&state, &account).await? {
         Some(balance) => Ok(Json(serde_json::json!({
             "granted": true,
             "amount_cents": daily_grant_amount(&account.current_plan()),

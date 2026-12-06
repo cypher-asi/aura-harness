@@ -18,8 +18,6 @@
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
-#![warn(clippy::all)]
-#![warn(clippy::pedantic)]
 
 pub mod account;
 pub mod credits;
@@ -38,4 +36,4 @@ pub use credits::{CreditTransaction, TransactionType};
 pub use error::{BillingError, Result};
 pub use ids::{AgentId, IdError, TransactionId, UserId};
 pub use pricing::{maker_for_model, LlmPricing, Maker, ModelKey, PricingConfig};
-pub use usage::{LlmProvider, TokenDirection, UsageEvent, UsageMetric, UsageSource};
+pub use usage::{LlmProvider, LlmTokenCount, TokenDirection, UsageEvent, UsageMetric, UsageSource};

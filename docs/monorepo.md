@@ -831,6 +831,36 @@ CI (10.10).
   bypass, the missing `.env.example` and `docs/api.md`, and tests of
   `PgStore` against a live Postgres.
 
+**The review** (RUS612, 2026-12-06) settled what the import left open:
+
+- **The `test-auth` bypass is deleted**, not hidden behind a feature: the
+  tests sign real HS256 tokens with a test `AUTH_COOKIE_SECRET`, so no
+  build can reach a bypass.
+- **The RocksDB backend is removed.** Production runs on Postgres; the
+  tests use an in-memory `MemoryStore`. Plain `cargo test` builds and runs
+  every test, and nothing needs clang.
+- **The credit paths are race-free.** The `Store` trait is async, and each
+  balance change is one Postgres transaction under the account's row lock
+  (grants through guards). Webhooks are claimed before they're handled.
+  `docs/api.md`, "Changes in this review", lists the behaviour changes.
+- **`clippy.toml` sets the 50-line limit**, with `unwrap_used`,
+  `expect_used` and `too_many_lines` on for the workspace and no
+  `too_many_lines` allow left. Each crate's integration tests are one
+  `tests/it/` binary.
+- **`PgStore` is tested against a real Postgres**:
+  `crates/z-billing-store/tests/it` runs on `Z_BILLING_TEST_DATABASE_URL`,
+  else `AURA_DB_TEST_URL` (the queue's throwaway Postgres), and skips
+  without one. A second change points the queue (`.aura/queue-check.sh`)
+  and CI at a Postgres for it and drops `--all-features`.
+- `.env.example` and `docs/api.md` now exist.
+
+Left for a decision: auto-refill is guarded per process only, so several
+instances could each charge once. The CORS default `*` mirrors any
+origin. Concurrent profile writes (a webhook and a settings change) can
+overwrite each other's profile field, though no money moves. Render still
+builds from `cypher-asi/z-billing`; if its build passes
+`--features rocksdb-backend`, that flag has to go when it moves here.
+
 ### 10.8 Decided (COO2, for the user)
 
 The user handed the open decisions to COO2, who settled them:

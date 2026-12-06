@@ -41,18 +41,31 @@ pub struct UsageEvent {
     pub metadata: serde_json::Value,
 }
 
+/// The tokens an LLM usage event counts.
+#[derive(Debug, Clone)]
+pub struct LlmTokenCount {
+    /// Which LLM provider.
+    pub provider: LlmProvider,
+    /// Model name.
+    pub model: String,
+    /// Input or output tokens.
+    pub direction: TokenDirection,
+    /// How many tokens.
+    pub tokens: u64,
+}
+
 impl UsageEvent {
     /// Create a new LLM usage event.
     #[must_use]
-    #[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "token counts stay far below 2^52"
+    )]
     pub fn llm(
         event_id: String,
         user_id: UserId,
         agent_id: Option<AgentId>,
-        provider: LlmProvider,
-        model: String,
-        direction: TokenDirection,
-        tokens: u64,
+        count: LlmTokenCount,
         cost_cents: i64,
     ) -> Self {
         Self {
@@ -61,11 +74,11 @@ impl UsageEvent {
             agent_id,
             source: UsageSource::AuraRuntime,
             metric: UsageMetric::LlmTokens {
-                provider,
-                model,
-                direction,
+                provider: count.provider,
+                model: count.model,
+                direction: count.direction,
             },
-            quantity: tokens as f64,
+            quantity: count.tokens as f64,
             cost_cents,
             timestamp: Utc::now(),
             metadata: serde_json::Value::Null,
@@ -233,10 +246,12 @@ mod tests {
             "evt_123".to_string(),
             user_id,
             None,
-            LlmProvider::Anthropic,
-            "claude-3-5-sonnet".to_string(),
-            TokenDirection::Output,
-            1500,
+            LlmTokenCount {
+                provider: LlmProvider::Anthropic,
+                model: "claude-3-5-sonnet".to_string(),
+                direction: TokenDirection::Output,
+                tokens: 1500,
+            },
             15,
         );
 

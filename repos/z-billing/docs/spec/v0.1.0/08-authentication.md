@@ -101,18 +101,12 @@ pub async fn get_account(
 }
 ```
 
-### Test Token Format
+### Tests
 
-For development/testing, a simplified token format is supported:
-
-```
-Authorization: Bearer test-token:<user-uuid>
-```
-
-Example:
-```
-Authorization: Bearer test-token:550e8400-e29b-41d4-a716-446655440000
-```
+There is no test token format: `Bearer test-token:<user-uuid>` is an
+invalid token and gets 401. Tests sign real zOS-style HS256 tokens (the
+self-signed `kid`, a test `AUTH_COOKIE_SECRET`) and go through the
+production path; see `crates/z-billing-service/tests/it/common.rs`.
 
 ## Service API Key Authentication
 

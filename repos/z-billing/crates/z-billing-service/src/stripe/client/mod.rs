@@ -4,10 +4,7 @@ use reqwest::Client;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use super::types::{
-    CheckoutLineItem, CheckoutSession, Customer, PaymentIntent, PriceData, ProductData,
-    StripeErrorResponse, StripeList,
-};
+use super::types::{CheckoutSession, Customer, PaymentIntent, StripeErrorResponse, StripeList};
 
 mod subscriptions;
 
@@ -36,6 +33,13 @@ pub enum StripeError {
     /// Invalid webhook signature.
     #[error("Invalid webhook signature")]
     InvalidSignature,
+
+    /// A valid signature on a delivery older than the tolerance: a replay.
+    #[error("Webhook signature timestamp is {age_secs}s old")]
+    StaleSignature {
+        /// How old the signed timestamp is, in seconds.
+        age_secs: i64,
+    },
 
     /// Configuration error.
     #[error("Configuration error: {0}")]
@@ -140,7 +144,6 @@ impl StripeClient {
     /// * `credits_amount` - Number of credits being purchased (for display)
     /// * `success_url` - URL to redirect on success
     /// * `cancel_url` - URL to redirect on cancel
-    #[allow(clippy::too_many_arguments)] // Required for Stripe checkout parameters
     pub async fn create_checkout_session(
         &self,
         customer_id: Option<&str>,
@@ -150,20 +153,6 @@ impl StripeClient {
         success_url: &str,
         cancel_url: &str,
     ) -> Result<CheckoutSession, StripeError> {
-        let line_item = CheckoutLineItem {
-            price_data: PriceData {
-                currency: "usd".to_string(),
-                product_data: ProductData {
-                    name: "Z Credits".to_string(),
-                    description: Some(format!("{credits_amount} Z Credits for Aura Swarm")),
-                },
-                unit_amount: amount_cents,
-            },
-            quantity: 1,
-        };
-
-        let line_items_json = serde_json::to_string(&[line_item])?;
-
         let mut params = vec![
             ("mode", "payment".to_string()),
             ("success_url", success_url.to_string()),
@@ -191,13 +180,7 @@ impl StripeClient {
             params.push(("customer", cid.to_string()));
         }
 
-        // Log for debugging (redacted in production)
-        tracing::debug!(
-            user_id = %user_id,
-            amount_cents = %amount_cents,
-            line_items = %line_items_json,
-            "Creating Stripe checkout session"
-        );
+        tracing::debug!(user_id = %user_id, amount_cents = %amount_cents, "Creating Stripe checkout session");
 
         let response = self
             .client
@@ -316,61 +299,24 @@ impl StripeClient {
         self.handle_response(response).await
     }
 
-    /// Verify a webhook signature and parse the event.
+    /// Verify a webhook's `Stripe-Signature` header against the raw body,
+    /// at `now` (Unix seconds). See [`verify_stripe_signature`].
     ///
-    /// # Arguments
+    /// # Errors
     ///
-    /// * `payload` - Raw request body
-    /// * `signature` - Value of the `Stripe-Signature` header
-    ///
-    /// # Returns
-    ///
-    /// The verified webhook event, or an error if signature is invalid.
+    /// When no webhook secret is configured or the signature doesn't
+    /// verify.
     pub fn verify_webhook_signature(
         &self,
         payload: &str,
         signature: &str,
+        now: i64,
     ) -> Result<(), StripeError> {
         let secret = self
             .webhook_secret
-            .as_ref()
+            .as_deref()
             .ok_or_else(|| StripeError::Configuration("Webhook secret not configured".into()))?;
-
-        // Parse the signature header
-        // Format: t=timestamp,v1=signature,v1=signature2,...
-        let mut timestamp: Option<&str> = None;
-        let mut signatures: Vec<&str> = Vec::new();
-
-        for part in signature.split(',') {
-            let mut kv = part.splitn(2, '=');
-            match (kv.next(), kv.next()) {
-                (Some("t"), Some(ts)) => timestamp = Some(ts),
-                (Some("v1"), Some(sig)) => signatures.push(sig),
-                _ => {}
-            }
-        }
-
-        let timestamp =
-            timestamp.ok_or_else(|| StripeError::Configuration("Missing timestamp".into()))?;
-
-        if signatures.is_empty() {
-            return Err(StripeError::InvalidSignature);
-        }
-
-        // Compute expected signature
-        let signed_payload = format!("{timestamp}.{payload}");
-        let expected = compute_hmac_sha256(secret, &signed_payload);
-
-        // Check if any signature matches (constant-time comparison)
-        let valid = signatures
-            .iter()
-            .any(|sig| constant_time_eq(&expected, sig));
-
-        if valid {
-            Ok(())
-        } else {
-            Err(StripeError::InvalidSignature)
-        }
+        verify_stripe_signature(secret, payload, signature, now)
     }
 
     /// Handle API response and convert errors.
@@ -402,8 +348,53 @@ impl StripeClient {
     }
 }
 
-// Re-export crypto functions from shared module
-use crate::crypto::{constant_time_eq, hmac_sha256_hex as compute_hmac_sha256};
+/// How old a webhook's signed timestamp may be, in seconds: Stripe's own
+/// libraries default to five minutes. Older deliveries are replays.
+pub const SIGNATURE_TOLERANCE_SECS: i64 = 300;
+
+/// Verify a `Stripe-Signature` header (`t=<unix>,v1=<hex>,...`) for
+/// `payload` under `secret` at `now`: one `v1` signature must be the
+/// HMAC-SHA256 of `"{t}.{payload}"`, and `t` no more than
+/// [`SIGNATURE_TOLERANCE_SECS`] old.
+///
+/// # Errors
+///
+/// [`StripeError::InvalidSignature`] for a malformed header or no matching
+/// signature, [`StripeError::StaleSignature`] for an old timestamp.
+pub fn verify_stripe_signature(
+    secret: &str,
+    payload: &str,
+    header: &str,
+    now: i64,
+) -> Result<(), StripeError> {
+    let mut timestamp: Option<&str> = None;
+    let mut signatures: Vec<&str> = Vec::new();
+    for part in header.split(',') {
+        match part.trim().split_once('=') {
+            Some(("t", ts)) => timestamp = Some(ts),
+            Some(("v1", sig)) => signatures.push(sig),
+            _ => {}
+        }
+    }
+    let timestamp = timestamp.ok_or(StripeError::InvalidSignature)?;
+    let signed_at: i64 = timestamp
+        .parse()
+        .map_err(|_| StripeError::InvalidSignature)?;
+    let signed_payload = format!("{timestamp}.{payload}");
+    let valid = signatures.iter().any(|sig| {
+        hex::decode(sig).is_ok_and(|bytes| verify_hmac_sha256(secret, &signed_payload, &bytes))
+    });
+    if !valid {
+        return Err(StripeError::InvalidSignature);
+    }
+    let age_secs = now.saturating_sub(signed_at);
+    if age_secs > SIGNATURE_TOLERANCE_SECS {
+        return Err(StripeError::StaleSignature { age_secs });
+    }
+    Ok(())
+}
+
+use crate::crypto::verify_hmac_sha256;
 
 #[cfg(test)]
 mod tests;
