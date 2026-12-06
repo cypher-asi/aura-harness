@@ -49,6 +49,11 @@
 //! (run next, cancel, queue again, let run), then Open agent and Open PR
 //! page (see `apps/channels/queue_menu.rs`).
 //!
+//! An agent's menu opens on a member's row in a channel's MEMBERS, on an
+//! agent's code or avatar in the chat, and on the bar over an agent's
+//! chat: Open chat, Stop, Archive or Unarchive, and its own cloud
+//! machine's commands, each only where it applies (see `agent/`).
+//!
 //! On an open workflow's canvas a right click opens the canvas's menu:
 //! "Add agent" on the empty canvas, Edit, Duplicate, Disconnect and
 //! Delete on a node, Delete on an edge (see `app/workflow/menu.rs`).
@@ -61,6 +66,7 @@
 //! with a row a choice and the current one marked (see `dropdown.rs`):
 //! the footer's approval level is one.
 
+mod agent;
 mod dock;
 mod groups;
 mod input;
@@ -77,6 +83,7 @@ use super::EntryAction;
 use crate::components::menu::{self, row_at};
 use crate::components::Dropdown;
 use crate::components::MenuStep;
+pub(crate) use agent::AgentAction;
 use crossterm::event::KeyCode;
 pub(crate) use lists::RowMenu;
 use ratatui::layout::{Position, Rect};
@@ -231,6 +238,8 @@ pub(crate) enum MenuTarget {
     Repo(Option<String>),
     /// A row of the TASKS tab
     Task(TaskRow),
+    /// An agent, by id, from a channel's MEMBERS or its chat (see `agent`)
+    AgentActions(String),
     /// An entry of a channel's QUEUE tab, by the merge's id
     Merge(String),
     /// A step of the TRACE tab, by its run's id and its node's
@@ -349,6 +358,8 @@ pub(crate) enum MenuItem {
     Choice(usize),
     /// Something done to a QUEUE entry by hand, read by its label
     QueueAction(EntryAction),
+    /// Something done to an agent from its menu, read by its label
+    AgentAction(AgentAction),
 }
 
 impl MenuItem {

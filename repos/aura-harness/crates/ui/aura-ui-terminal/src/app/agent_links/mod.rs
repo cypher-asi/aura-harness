@@ -36,7 +36,7 @@ pub(crate) fn agent_link_url(id: &str) -> Arc<str> {
 const REPLY_MARK: &str = " ↩";
 
 /// The agent id an `aura-agent:` link goes to, if `url` is one.
-pub(crate) fn agent_link_id(url: &str) -> Option<&str> {
+pub fn agent_link_id(url: &str) -> Option<&str> {
     url.strip_prefix(AGENT_LINK_SCHEME)
         .filter(|id| !id.is_empty())
 }
