@@ -80,7 +80,7 @@ pub use views::plan_review::{
     is_plan_request, plan_request, plan_request_body, PlanDecision, PlanReviewAnswer,
     PlanReviewView, PLAN_REQUEST_WORD,
 };
-pub use views::plans::{PlanView, TaskState, TaskView};
+pub use views::plans::{progress_label, PlanView, StepShare, TaskState, TaskView};
 pub use views::policies::{PolicyView, ToolPolicyState, ToolPolicyView};
 pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
 pub use views::programmed::{

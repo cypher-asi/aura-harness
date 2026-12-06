@@ -15,6 +15,11 @@
 //! too, as a local member's plan is, so the channel's tasks panel follows
 //! its steps.
 //!
+//! While a step runs, its finished sub-work moves the row too: the share
+//! of the step under way ([`super::step_work`]) rides on it as
+//! [`PlanView::step`], sent again as the share moves
+//! ([`sub_work_moved`]), so a long step does not look stuck.
+//!
 //! The row is sent again each time the flow's stage moves
 //! ([`stage_moved`]). While the member is in the flow the row stays, at
 //! N/N while it ships; once the flow ends a finished plan leaves the
@@ -101,6 +106,19 @@ pub(crate) fn with_stage(flows: Option<&Flows>, agent: AgentId, mut view: PlanVi
     view
 }
 
+/// Whether the flow builds `agent`'s plan now, so its sub-work counts.
+pub(crate) fn follows_sub_work(flows: &Flows, agent: AgentId) -> bool {
+    builds(flows.stage(agent))
+}
+
+/// `view`, the row of the plan `agent` builds, with the share of its
+/// step under way; and whether that share moved since the last look.
+pub(crate) fn with_step(flows: &Flows, agent: AgentId, mut view: PlanView) -> (PlanView, bool) {
+    let (step, moved) = flows.step_work.share(agent, &view.path, &view.todos);
+    view.step = step;
+    (view, moved)
+}
+
 /// `built` as its row shows it, with `stage`.
 fn row_of(built: BuiltPlan, stage: Option<Stage>) -> PlanView {
     let mut view = view_of(&built.path, built.plan, &PlanTasks::default(), None);
@@ -111,24 +129,59 @@ fn row_of(built: BuiltPlan, stage: Option<Stage>) -> PlanView {
 /// The row of the plan cloud member `agent` builds, with its stage.
 pub(crate) fn tracked_view(flows: &Flows, agent: AgentId) -> Option<PlanView> {
     let built = flows.progress.get(agent)?;
-    Some(row_of(built, flows.stage(agent)))
+    Some(with_step(flows, agent, row_of(built, flows.stage(agent))).0)
 }
 
 /// Cloud member `agent`'s machine streamed its todo list, `items`: while
-/// it builds, its plan's steps follow it, and its row shows them.
+/// it builds, its plan's steps follow it, its items that are none of
+/// them count as the sub-work of the step under way, and its row shows
+/// both.
 pub(crate) async fn todos_updated(
     hub: &AgentHub,
     ui: &AgentUi,
     agent: AgentId,
     items: &[TodoItem],
 ) {
-    if !builds(hub.factory_flows.stage(agent)) || !hub.factory_flows.progress.follow(agent, items) {
+    let flows = &hub.factory_flows;
+    if !builds(flows.stage(agent)) {
         return;
     }
-    if let Some(view) = tracked_view(&hub.factory_flows, agent) {
+    let followed = flows.progress.follow(agent, items);
+    let Some(built) = flows.progress.get(agent) else {
+        return;
+    };
+    let view = row_of(built, flows.stage(agent));
+    flows.step_work.note_todos(agent, &view.todos, items);
+    let (view, shared) = with_step(flows, agent, view);
+    if followed || shared {
         show_on_board(hub, agent, &view).await;
         ui.send(UiCommand::SetPlan(Some(view))).await;
     }
+    if shared {
+        crate::event_loop::channels::send_channels(hub).await;
+    }
+}
+
+/// A helper task cloud member `agent` handed out finished: show its row
+/// again if the share of its step under way moved, on the board, under
+/// its chat and in SWARM.
+pub(crate) async fn sub_work_moved(hub: &AgentHub, agent: AgentId) {
+    let flows = &hub.factory_flows;
+    let Some(built) = flows
+        .progress
+        .get(agent)
+        .filter(|_| builds(flows.stage(agent)))
+    else {
+        return;
+    };
+    let (view, shared) = with_step(flows, agent, row_of(built, flows.stage(agent)));
+    if !shared {
+        return;
+    }
+    show_on_board(hub, agent, &view).await;
+    let ui = AgentUi::new(hub.commands().clone(), agent);
+    ui.send(UiCommand::SetPlan(Some(view))).await;
+    crate::event_loop::channels::send_channels(hub).await;
 }
 
 /// Show `view`, the plan cloud member `agent` builds, in the TASKS tab of
@@ -181,7 +234,7 @@ pub(crate) async fn stage_moved(
     };
     let (closed, total) = built.plan.progress();
     let name = built.plan.meta.name.clone();
-    let view = row_of(built, after);
+    let view = with_step(&state.hub.factory_flows, agent, row_of(built, after)).0;
     show_on_board(&state.hub, agent, &view).await;
     if after.is_none() && total > 0 && closed == total {
         ui.send(system_message(format!("Plan complete: {name}")))
@@ -200,7 +253,7 @@ fn local_view(state: &LoopState<'_>, agent: AgentId, stage: Option<Stage>) -> Op
     let workspace = state.idle.get(&agent)?.kernel.agent_workspace();
     let mut view = plan_view(&workspace, &path)?;
     view.stage = Some(stage_label(stage));
-    Some(view)
+    Some(with_step(&state.hub.factory_flows, agent, view).0)
 }
 
 /// Cloud member `agent`'s plans as read on its machine (`plans`, path and

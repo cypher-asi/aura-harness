@@ -6,11 +6,16 @@
 //! The rule is `channel_tasks`'s (`coordinator_view::member_stages`): the
 //! followed plan counts only while it is the plan the flow builds, or the
 //! last one when the flow names none. Only the flows' locks are taken,
-//! briefly; nothing is read from disk.
+//! briefly; nothing is read from disk. The plan's count carries the
+//! share of its step under way as its row showed it last
+//! ([`crate::event_loop::factory::step_work`]).
 
 use super::*;
-use crate::event_loop::factory::Stage;
-use aura_ui::events::{FactoryStage, MemberFactoryView};
+use crate::event_loop::factory::plan_row::BuiltPlan;
+use crate::event_loop::factory::{Flows, Stage};
+use crate::event_loop::plan_mode::view_of;
+use crate::event_loop::tasks::PlanTasks;
+use aura_ui::events::{FactoryStage, MemberFactoryView, StepShare};
 
 /// Each member in the factory, by agent.
 type Stages = HashMap<AgentId, MemberFactoryView>;
@@ -39,13 +44,23 @@ fn stages_of(hub: &AgentHub, summaries: &[ChannelSummary]) -> Stages {
         let plan = flows
             .plan_of(agent)
             .or_else(|| built.as_ref().map(|built| built.path.clone()));
-        let progress = built
-            .filter(|built| plan.as_deref() == Some(built.path.as_str()))
-            .map(|built| built.plan.progress());
-        let stage = stage_view(stage);
-        stages.insert(agent, MemberFactoryView { stage, progress });
+        let built = built.filter(|built| plan.as_deref() == Some(built.path.as_str()));
+        let progress = built.as_ref().map(|built| built.plan.progress());
+        let view = MemberFactoryView {
+            stage: stage_view(stage),
+            progress,
+            step: built.and_then(|built| step_of(flows, agent, built)),
+        };
+        stages.insert(agent, view);
     }
     stages
+}
+
+/// The share of the step under way of `built`, the plan `agent` builds,
+/// as its row showed it last.
+fn step_of(flows: &Flows, agent: AgentId, built: BuiltPlan) -> Option<StepShare> {
+    let view = view_of(&built.path, built.plan, &PlanTasks::default(), None);
+    flows.step_work.last(agent, &view.path, &view.todos)
 }
 
 /// The UI's name for `stage`.
@@ -89,6 +104,7 @@ mod tests {
             ..ChannelSummary::default()
         }];
         let building = MemberFactoryView {
+            step: None,
             stage: stage_view(Stage::Building),
             progress: Some((2, 5)),
         };

@@ -25,6 +25,7 @@ pub(crate) fn channel() -> ChannelSummary {
     let r1 = AgentSummary {
         running: true,
         factory: Some(MemberFactoryView {
+            step: None,
             stage: FactoryStage::Building,
             progress: Some((2, 5)),
         }),
@@ -174,6 +175,7 @@ fn stage_comes_from_the_factory_else_plan_mode_and_progress_from_the_todos_first
     let mut channel = channel();
     channel.members[4].plan_mode = true;
     channel.members[5].factory = Some(MemberFactoryView {
+        step: None,
         stage: FactoryStage::Shipping,
         progress: Some((5, 5)),
     });
@@ -264,4 +266,24 @@ fn each_member_shows_its_own_merge() {
     ));
     assert_eq!(node(&tree, "r2").merge, Some(MergeBadge::Landed));
     assert_eq!(node(&tree, "r3").merge, None);
+}
+
+#[test]
+fn a_plan_with_a_share_of_its_step_is_counted_by_its_steps() {
+    let mut channel = channel();
+    let share = StepShare {
+        step: 3,
+        percent: 40,
+    };
+    channel.members[2].factory = Some(MemberFactoryView {
+        step: Some(share),
+        stage: FactoryStage::Building,
+        progress: Some((2, 5)),
+    });
+    let tree = build(&channel, None);
+    let r1 = node(&tree, "r1");
+    assert_eq!(r1.progress, Some((2, 5)), "the plan's, with its share");
+    assert_eq!(r1.step, Some(share));
+    let r3 = node(&tree, "r3");
+    assert_eq!(r3.step, None, "no share");
 }

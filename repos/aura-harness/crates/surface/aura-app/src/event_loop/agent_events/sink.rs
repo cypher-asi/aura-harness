@@ -87,7 +87,7 @@ impl UiCommandSink {
 
     /// `view` with where the software factory stands with the agent's
     /// work, so the plan row keeps its stage as the turn moves it on.
-    fn staged(&self, view: aura_ui::events::PlanView) -> aura_ui::events::PlanView {
+    pub(super) fn staged(&self, view: aura_ui::events::PlanView) -> aura_ui::events::PlanView {
         let hub = self.plan.hub.hub();
         let flows = hub.as_deref().map(|hub| &hub.factory_flows);
         crate::event_loop::factory::plan_row::with_stage(flows, self.plan.agent, view)
@@ -102,7 +102,7 @@ impl UiCommandSink {
             Ok(false) => {}
             Ok(true) => {
                 if let Some(view) = plan_view(&self.plan.workspace, path) {
-                    let view = self.staged(view);
+                    let view = self.stepped(self.staged(view)).0;
                     self.plan
                         .tasks
                         .show_plan(&self.plan.workspace, view.clone())
@@ -210,6 +210,7 @@ impl TurnEventSink for UiCommandSink {
     }
 
     async fn on_tool_start(&mut self, id: String, name: String) {
+        self.helper_started(&id, &name);
         self.finish_thinking_if_active().await;
         self.finish_streaming_if_active().await;
         self.plan.tasks.touch(self.plan.agent).await;
@@ -224,6 +225,7 @@ impl TurnEventSink for UiCommandSink {
     }
 
     async fn on_tool_input_snapshot(&mut self, id: String, _name: String, input: String) {
+        self.helper_input(&id, &input);
         self.ui
             .send(UiCommand::UpdateToolArgs { id, args: input })
             .await;
@@ -238,6 +240,7 @@ impl TurnEventSink for UiCommandSink {
         _image: Option<aura_core_types::ToolResultImage>,
     ) {
         self.open_tools.retain(|id| *id != tool_use_id);
+        self.helper_ended(&tool_use_id, !is_error).await;
         let plan_output =
             (!is_error && tool_name == CREATE_PLAN_TOOL_NAME).then(|| content.clone());
         self.ui
@@ -278,6 +281,7 @@ impl TurnEventSink for UiCommandSink {
         reason: String,
     ) {
         self.open_tools.retain(|id| *id != tool_use_id);
+        self.helper_ended(&tool_use_id, false).await;
         self.ui
             .send(UiCommand::CompleteTool {
                 id: tool_use_id,
@@ -294,6 +298,7 @@ impl TurnEventSink for UiCommandSink {
         _thinking_bytes: usize,
     ) {
         debug!(reason = %reason, "Stream reset received");
+        self.helpers_dropped();
         self.finish_streaming_if_active().await;
         self.finish_thinking_if_active().await;
         self.state.had_text = false;
