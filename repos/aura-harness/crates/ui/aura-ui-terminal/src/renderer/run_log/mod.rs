@@ -19,13 +19,13 @@ use crate::app::CopyKey;
 use crate::components::{CopyButton, CopyVariant};
 use crate::design::ButtonSize;
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use body::prose_wrap;
 use header::{column_heads, header_lines};
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 use rows::document;
@@ -80,7 +80,7 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
         if let Some(progress) = fade {
             fade_in(&mut lines, progress, theme);
         }
-        frame.render_widget(Paragraph::new(lines), padded);
+        cell_lines::paragraph(frame.buffer_mut(), padded, lines, (0, false));
         app.set_chat_rows(None);
         app.run_log_mut().set_hits(Vec::new(), None);
         return;
@@ -98,7 +98,7 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
     let scroll = follow_scroll(state, selected_line, lines.len(), usize::from(body.height));
     let hits = visible_hits(owners, scroll, body);
     let offset = u16::try_from(scroll).unwrap_or(u16::MAX);
-    frame.render_widget(Paragraph::new(lines).scroll((offset, 0)), body);
+    cell_lines::paragraph(frame.buffer_mut(), body, lines, (offset, false));
 
     app.set_chat_rows(Some((body, scroll)));
     let state = app.run_log_mut();
@@ -141,20 +141,24 @@ fn heading_area(padded: Rect) -> Rect {
 /// top of `padded`; returns the rect under them, for the panels.
 fn draw_top(frame: &mut Frame, padded: Rect, mut top: Vec<Line<'static>>) -> Rect {
     let heads = top.split_off(usize::from(HEADER_LINES).min(top.len()));
-    frame.render_widget(
-        Paragraph::new(top),
+    cell_lines::paragraph(
+        frame.buffer_mut(),
         Rect {
             height: HEADER_LINES,
             ..heading_area(padded)
         },
+        top,
+        (0, false),
     );
-    frame.render_widget(
-        Paragraph::new(heads),
+    cell_lines::paragraph(
+        frame.buffer_mut(),
         Rect {
             y: padded.y + HEADER_LINES,
             height: TOP_LINES - HEADER_LINES,
             ..padded
         },
+        heads,
+        (0, false),
     );
     Rect {
         y: padded.y + TOP_LINES,

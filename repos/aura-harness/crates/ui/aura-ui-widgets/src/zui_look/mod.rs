@@ -8,6 +8,7 @@
 //! stood for, and the terminal shows exactly what it did before.
 
 mod border;
+pub mod cell_lines;
 pub mod cells;
 mod colors;
 pub mod frame;

@@ -19,7 +19,7 @@
 
 use super::{Color, Pen, Point};
 use crate::canvas::pen::fit;
-use crate::scene::fill;
+use crate::zui_paint::solid;
 use aura_ui::design::{ICON_COLUMNS, ICON_GAP};
 use aura_ui::icon::Icon;
 use aura_ui_terminal::canvas::{Gesture, Hit, Node, NodeKind, Placement, RunStatus, Selected};
@@ -89,14 +89,44 @@ impl Pen<'_, '_> {
         let round = edge.max(2.0);
         let inside = self.canvas.colors.card_fill;
         let out = &mut self.out.under;
-        fill(out, left + round, top, width - 2.0 * round, height, inside);
-        fill(out, left, top + round, width, height - 2.0 * round, inside);
-        fill(out, left + round, top, width - 2.0 * round, edge, border);
+        solid(
+            out,
+            (left + round, top, width - 2.0 * round, height),
+            inside,
+            0.0,
+        );
+        solid(
+            out,
+            (left, top + round, width, height - 2.0 * round),
+            inside,
+            0.0,
+        );
+        solid(
+            out,
+            (left + round, top, width - 2.0 * round, edge),
+            border,
+            0.0,
+        );
         let bottom = top + height - edge;
-        fill(out, left + round, bottom, width - 2.0 * round, edge, border);
-        fill(out, left, top + round, edge, height - 2.0 * round, border);
+        solid(
+            out,
+            (left + round, bottom, width - 2.0 * round, edge),
+            border,
+            0.0,
+        );
+        solid(
+            out,
+            (left, top + round, edge, height - 2.0 * round),
+            border,
+            0.0,
+        );
         let right = left + width - edge;
-        fill(out, right, top + round, edge, height - 2.0 * round, border);
+        solid(
+            out,
+            (right, top + round, edge, height - 2.0 * round),
+            border,
+            0.0,
+        );
     }
 
     /// The node's rows, each an icon then words: what it is and its

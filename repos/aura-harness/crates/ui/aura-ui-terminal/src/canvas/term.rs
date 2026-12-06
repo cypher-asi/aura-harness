@@ -28,6 +28,7 @@ use super::run::RunStatus;
 use super::view::{CanvasRect, Detail, View};
 use crate::Theme;
 use aura_ui::icon::Icon;
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
@@ -118,8 +119,8 @@ fn screen(view: View, at: (u16, u16)) -> Option<(u16, u16)> {
 
 /// Set `symbol` at canvas cell `at`, if it is on screen.
 fn put(buf: &mut Buffer, view: View, at: (u16, u16), symbol: &str, style: Style) {
-    if let Some(cell) = screen(view, at).and_then(|at| buf.cell_mut(at)) {
-        cell.set_symbol(symbol).set_style(style);
+    if let Some(at) = screen(view, at) {
+        cell_lines::plot(buf, at, symbol, style);
     }
 }
 
@@ -189,10 +190,11 @@ fn draw_node(
             let width = view.area.right().saturating_sub(x);
             let room = usize::from(width.min(super::view::NODE_W / 2));
             let text = format!("{} {}", mark(node), title(node));
-            buf.set_stringn(x, y, &text, room.saturating_sub(2), border);
+            let shown = u16::try_from(room.saturating_sub(2)).unwrap_or(u16::MAX);
+            cell_lines::write(buf, (x, y), &text, shown, border);
             let end = x + u16::try_from(room.saturating_sub(1)).unwrap_or(0);
-            if let Some(cell) = buf.cell_mut((end, y)) {
-                cell.set_symbol(glyph).set_fg(color);
+            if end < buf.area.right() && y < buf.area.bottom() {
+                cell_lines::plot(buf, (end, y), glyph, Style::default().fg(color));
             }
         }
         Detail::Full => draw_card(buf, view, (node, at), (status, border), theme),

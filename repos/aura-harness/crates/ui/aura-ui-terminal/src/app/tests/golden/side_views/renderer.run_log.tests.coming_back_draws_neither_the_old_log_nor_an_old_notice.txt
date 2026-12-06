@@ -1,0 +1,89 @@
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+│                                                                                                            │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+--
+0 0..110 Rgb(90, 90, 90) Reset NONE Reset
+1 0..1 Rgb(90, 90, 90) Reset NONE Reset
+1 109..110 Rgb(90, 90, 90) Reset NONE Reset
+2 0..1 Rgb(90, 90, 90) Reset NONE Reset
+2 109..110 Rgb(90, 90, 90) Reset NONE Reset
+3 0..1 Rgb(90, 90, 90) Reset NONE Reset
+3 109..110 Rgb(90, 90, 90) Reset NONE Reset
+4 0..1 Rgb(90, 90, 90) Reset NONE Reset
+4 109..110 Rgb(90, 90, 90) Reset NONE Reset
+5 0..1 Rgb(90, 90, 90) Reset NONE Reset
+5 109..110 Rgb(90, 90, 90) Reset NONE Reset
+6 0..1 Rgb(90, 90, 90) Reset NONE Reset
+6 109..110 Rgb(90, 90, 90) Reset NONE Reset
+7 0..1 Rgb(90, 90, 90) Reset NONE Reset
+7 109..110 Rgb(90, 90, 90) Reset NONE Reset
+8 0..1 Rgb(90, 90, 90) Reset NONE Reset
+8 109..110 Rgb(90, 90, 90) Reset NONE Reset
+9 0..1 Rgb(90, 90, 90) Reset NONE Reset
+9 109..110 Rgb(90, 90, 90) Reset NONE Reset
+10 0..1 Rgb(90, 90, 90) Reset NONE Reset
+10 109..110 Rgb(90, 90, 90) Reset NONE Reset
+11 0..1 Rgb(90, 90, 90) Reset NONE Reset
+11 109..110 Rgb(90, 90, 90) Reset NONE Reset
+12 0..1 Rgb(90, 90, 90) Reset NONE Reset
+12 109..110 Rgb(90, 90, 90) Reset NONE Reset
+13 0..1 Rgb(90, 90, 90) Reset NONE Reset
+13 109..110 Rgb(90, 90, 90) Reset NONE Reset
+14 0..1 Rgb(90, 90, 90) Reset NONE Reset
+14 109..110 Rgb(90, 90, 90) Reset NONE Reset
+15 0..1 Rgb(90, 90, 90) Reset NONE Reset
+15 109..110 Rgb(90, 90, 90) Reset NONE Reset
+16 0..1 Rgb(90, 90, 90) Reset NONE Reset
+16 109..110 Rgb(90, 90, 90) Reset NONE Reset
+17 0..1 Rgb(90, 90, 90) Reset NONE Reset
+17 109..110 Rgb(90, 90, 90) Reset NONE Reset
+18 0..1 Rgb(90, 90, 90) Reset NONE Reset
+18 109..110 Rgb(90, 90, 90) Reset NONE Reset
+19 0..1 Rgb(90, 90, 90) Reset NONE Reset
+19 109..110 Rgb(90, 90, 90) Reset NONE Reset
+20 0..1 Rgb(90, 90, 90) Reset NONE Reset
+20 109..110 Rgb(90, 90, 90) Reset NONE Reset
+21 0..1 Rgb(90, 90, 90) Reset NONE Reset
+21 109..110 Rgb(90, 90, 90) Reset NONE Reset
+22 0..1 Rgb(90, 90, 90) Reset NONE Reset
+22 109..110 Rgb(90, 90, 90) Reset NONE Reset
+23 0..1 Rgb(90, 90, 90) Reset NONE Reset
+23 109..110 Rgb(90, 90, 90) Reset NONE Reset
+24 0..1 Rgb(90, 90, 90) Reset NONE Reset
+24 109..110 Rgb(90, 90, 90) Reset NONE Reset
+25 0..1 Rgb(90, 90, 90) Reset NONE Reset
+25 109..110 Rgb(90, 90, 90) Reset NONE Reset
+26 0..1 Rgb(90, 90, 90) Reset NONE Reset
+26 109..110 Rgb(90, 90, 90) Reset NONE Reset
+27 0..1 Rgb(90, 90, 90) Reset NONE Reset
+27 109..110 Rgb(90, 90, 90) Reset NONE Reset
+28 0..1 Rgb(90, 90, 90) Reset NONE Reset
+28 109..110 Rgb(90, 90, 90) Reset NONE Reset
+29 0..110 Rgb(90, 90, 90) Reset NONE Reset

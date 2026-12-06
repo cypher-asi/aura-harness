@@ -12,13 +12,10 @@ mod table;
 use super::chrome::{body_block, pad_sides};
 use crate::app::{BenchMode, FormField};
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use detail::detail_lines;
 use form::form_layout;
-use ratatui::{
-    layout::Rect,
-    widgets::{Paragraph, Wrap},
-    Frame,
-};
+use ratatui::{layout::Rect, Frame};
 use table::muted_line;
 
 pub(super) use format::{fit, money, setup_counts, short_model, task_prefix, under_way};
@@ -63,11 +60,7 @@ pub(super) fn render_benchmarks(frame: &mut Frame, area: Rect, app: &mut App, th
     set_form_rows(app, padded, form_rows.unwrap_or_default());
     app.clamp_bench_scroll(scroll);
     app.set_chat_rows(Some((inner, usize::from(scroll))));
-    let mut paragraph = Paragraph::new(lines).scroll((scroll, 0));
-    if wrap {
-        paragraph = paragraph.wrap(Wrap { trim: false });
-    }
-    frame.render_widget(paragraph, padded);
+    cell_lines::paragraph(frame.buffer_mut(), padded, lines, (scroll, wrap));
 }
 
 /// Hand the pointer the form's field `rows`, each the line of `padded`

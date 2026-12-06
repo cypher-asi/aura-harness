@@ -35,11 +35,11 @@ use crate::components::{Button, ButtonContent, Info, Value};
 use crate::design::ButtonSize;
 use crate::host::{HostAction, HostView, PlacementState, PlacementView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 
@@ -73,7 +73,7 @@ pub(super) fn split_footer(frame: &mut Frame, row: Rect, app: &App, theme: &Them
         .buffer_mut()
         .set_style(button, mark.marked(Style::default()));
     let spans = switch_spans(&state, label, (app, lit), theme);
-    frame.render_widget(Paragraph::new(Line::from(spans)), rect);
+    cell_lines::paragraph(frame.buffer_mut(), rect, Line::from(spans), (0, false));
     Rect {
         width: row.width.saturating_sub(rect.width + SWITCH_GAP),
         ..row

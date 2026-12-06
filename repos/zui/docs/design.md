@@ -361,6 +361,36 @@ Decisions of 5c:
   boxes: their spans reach the cells through the line bridge (`Run`s)
   as each batch moves the rows holding them, as 4b's and 5b's did.
 
+Batch 5c landed (q1213). Batch 6 moves the side views: the GRAPH and
+TIME tabs (flow cards, minimap, timeline, the tree), the workflow editor
+and its run bar, BENCH, the benchmarks page, HOST, the plan document,
+the REPO strip and the run log, in the terminal and on the desktop's
+canvases.
+
+- **Canvases plot cells through the line bridge.** A canvas plots its
+  cells one at a time and reads back what it plotted, so
+  `zui_look::cell_lines::plot` and `write` draw one run into the cells
+  they name at once, as setting a cell's symbol and `set_stringn` did
+  (a wide symbol leaves the cell after it as setting a symbol does).
+  Cells left to a front end that draws the canvas itself are
+  `cell_lines::host`.
+- **A paragraph's layout stays the terminal's.** A wrapped or scrolled
+  paragraph is laid out by ratatui's own rules in a scratch grid and
+  each row it wrote is drawn through the line bridge
+  (`cell_lines::paragraph`), leaving unset what it left unset and the
+  cells under a wide symbol as they were; words break where they
+  always did. A cleared area is `frame::clear`.
+- **The desktop's canvases fill through display lists.** Their boxes,
+  wires and highlights are `zui_paint::solid` (one `Rect` item), their
+  icons `Icon` items (`zui_paint::shapes`, one layer), and their text
+  and fold chevrons the cell pen's (`zui_paint::cells`).
+- **Screens are witnessed.** Before anything moved, every screen
+  `crate::render` draws in the side views' test modules was recorded
+  as a golden (`golden_tests::witness`, the first screen of each test,
+  in `golden/side_views`), with the GRAPH tab at each zoom, folded,
+  hosted, and the TIME tab; they pass unchanged. Later batches watch
+  their modules the same way.
+
 Batch 4b landed the terminal's panel chrome on zui:
 
 - **Bridge pieces every terminal batch uses.** A border runs along the

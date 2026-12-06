@@ -60,15 +60,7 @@ pub(super) fn render_workflow_canvas(
     if hosted {
         // Blank and marked: the front end draws the canvas where nothing
         // is drawn over these cells (`App::hosted_workflow`).
-        let buffer = frame.buffer_mut();
-        for y in body.top()..body.bottom() {
-            for x in body.left()..body.right() {
-                if let Some(cell) = buffer.cell_mut((x, y)) {
-                    cell.reset();
-                    cell.set_skip(true);
-                }
-            }
-        }
+        aura_ui_widgets::zui_look::cell_lines::host(frame.buffer_mut(), body);
     } else {
         let run = workflow.shown_run().cloned();
         let status = move |node: &Node| run.as_ref().and_then(|run| run.status_of(&node.id));
