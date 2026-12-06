@@ -8,9 +8,15 @@
 //! Cache    1.2M read · 84.0k write
 //! Cost     $1.24
 //! Session  1h 12m
+//! Machine  €0.4210 · €0.0510/h
 //! Repo     cypher-asi/aura-harness
 //! Branch   aura/member-card
 //! ```
+//!
+//! `Machine` is what the member's cloud machine has cost so far, in the
+//! currency boxd bills in (not added to the models' Cost, priced in
+//! USD), then what it costs per hour, or `asleep`; a member placed on
+//! no machine has no such line.
 //!
 //! What isn't known says so instead of a number: [`NO_CALLS`] in place
 //! of the usage lines before the UI knows of a model call, [`NOT_PRICED`]
@@ -21,6 +27,7 @@
 
 use super::MemberCard;
 use crate::format::{format_duration, format_tokens};
+use crate::host::MachineCostView;
 use crate::workspace::WorkspaceView;
 
 /// What a member's session used, as its card shows it: the HUD's totals
@@ -95,6 +102,10 @@ impl MemberCard {
             Some(usage) => usage_facts(usage, now_ms),
             None => vec![MemberFact::placeholder(NO_CALLS)],
         };
+        facts.extend(
+            (self.machine.as_ref())
+                .map(|machine| MemberFact::new("Machine", machine_value(machine, self.asleep))),
+        );
         facts.extend(workspace_facts(self.workspace.as_ref()));
         facts
     }
@@ -135,6 +146,16 @@ fn usage_facts(usage: &MemberUsage, now_ms: u64) -> Vec<MemberFact> {
         facts.push(MemberFact::new("Session", format_duration(seconds)));
     }
     facts
+}
+
+/// `€0.4210 · €0.0510/h` while it runs, `€0.4210 · asleep` while it
+/// sleeps, else the total alone.
+fn machine_value(machine: &MachineCostView, asleep: bool) -> String {
+    match (&machine.per_hour, asleep) {
+        (_, true) => format!("{} · asleep", machine.total),
+        (Some(per_hour), false) => format!("{} · {per_hour}", machine.total),
+        (None, false) => machine.total.clone(),
+    }
 }
 
 /// Repo and Branch of `workspace`, each when known; [`NO_WORKSPACE`]

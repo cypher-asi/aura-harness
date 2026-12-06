@@ -31,6 +31,7 @@ mod gather;
 pub(crate) mod handlers;
 pub(crate) mod host;
 pub(crate) mod hud;
+mod hud_pricing;
 mod idle_sessions;
 pub(crate) mod inbox;
 pub(crate) mod keep_going;

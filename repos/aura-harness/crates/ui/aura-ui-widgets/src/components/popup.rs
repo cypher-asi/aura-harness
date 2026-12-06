@@ -25,16 +25,15 @@
 
 use crate::design::{card_border, card_fill};
 use crate::themes::Theme;
+use crate::zui_look::{cell_lines, lines};
 use aura_ui::popup::PopupEdge;
 use ratatui::{
+    buffer::Buffer,
     layout::Rect,
     style::Style,
     symbols::border,
     text::Line,
-    widgets::{
-        Block, Borders, Clear, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
-        StatefulWidget,
-    },
+    widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget},
     Frame,
 };
 
@@ -81,17 +80,41 @@ pub fn render_popup_scrolled(
     hosted: bool,
     theme: &Theme,
 ) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_set(popup_border(hosted))
-        .border_style(Style::default().fg(card_border(theme)))
-        .style(Style::default().bg(card_fill(theme)))
-        .padding(Padding::horizontal(1));
     let total = lines.len();
     let offset = u16::try_from(first).unwrap_or(u16::MAX);
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).block(block).scroll((offset, 0)), area);
+    let buf = frame.buffer_mut();
+    draw_card(buf, area, hosted, theme);
+    let inside = Rect {
+        x: area.x.saturating_add(2),
+        y: area.y.saturating_add(1),
+        width: area.width.saturating_sub(4),
+        height: area.height.saturating_sub(2),
+    };
+    cell_lines::paragraph(buf, inside, lines, (offset, false));
     thumb(frame, area, (total, first), theme);
+}
+
+/// A popup card's box over `area`: its fill covering what was under it
+/// and its edges, the hosted characters when `hosted`, in the card's
+/// border colour.
+fn draw_card(buf: &mut Buffer, area: Rect, hosted: bool, theme: &Theme) {
+    lines::draw_styled(buf, area, &[], Style::default().bg(card_fill(theme)));
+    if area.width < 2 || area.height < 2 {
+        return;
+    }
+    let edge = Style::default().fg(card_border(theme));
+    let set = popup_border(hosted);
+    let across = usize::from(area.width - 2);
+    let rule =
+        |left: &str, line: &str, right: &str| format!("{left}{}{right}", line.repeat(across));
+    let top = rule(set.top_left, set.horizontal_top, set.top_right);
+    let bottom = rule(set.bottom_left, set.horizontal_bottom, set.bottom_right);
+    cell_lines::write(buf, (area.x, area.y), &top, area.width, edge);
+    for y in area.y + 1..area.bottom() - 1 {
+        cell_lines::write(buf, (area.x, y), set.vertical_left, 1, edge);
+        cell_lines::write(buf, (area.right() - 1, y), set.vertical_right, 1, edge);
+    }
+    cell_lines::write(buf, (area.x, area.bottom() - 1), &bottom, area.width, edge);
 }
 
 /// The thumb of `total` lines shown from `first` in the blank column

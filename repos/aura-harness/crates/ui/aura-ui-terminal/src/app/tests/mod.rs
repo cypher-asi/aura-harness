@@ -49,6 +49,7 @@ mod chrome_goldens;
 mod command_intake;
 mod commands_and_shell;
 mod ctrl_g_editor;
+mod dialog_survives_updates;
 mod dock_drag_scroll;
 mod dock_row_menu;
 mod dock_selection;

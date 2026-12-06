@@ -13,11 +13,7 @@ use crate::app::format::format_tokens;
 use crate::app::hud::context_usage::{ContextSource, ContextUsage};
 use crate::app::{ContextIndicator, HoverTarget};
 use crate::{App, Theme};
-use ratatui::{
-    layout::Rect,
-    style::{Color, Style},
-    Frame,
-};
+use ratatui::{layout::Rect, style::Color, Frame};
 
 /// Columns kept between the placement switch and the ring.
 const GAP: u16 = 2;
@@ -67,11 +63,7 @@ fn anchor(footer: Rect, width: u16) -> Option<Rect> {
 
 /// Blank `area`, so a front end can draw the ring over it.
 fn clear(frame: &mut Frame, area: Rect) {
-    for position in area.positions() {
-        if let Some(cell) = frame.buffer_mut().cell_mut(position) {
-            cell.set_symbol(" ").set_style(Style::reset());
-        }
-    }
+    aura_ui_widgets::zui_look::frame::clear(frame.buffer_mut(), area);
 }
 
 /// What the front end draws for `indicator`.

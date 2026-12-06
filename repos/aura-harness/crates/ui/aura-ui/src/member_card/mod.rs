@@ -27,6 +27,7 @@
 //! Cache    1.2M read · 84.0k write
 //! Cost     $1.24
 //! Session  1h 12m
+//! Machine  €0.4210 · €0.0510/h
 //! Repo     cypher-asi/aura-harness
 //! Branch   aura/member-card
 //! ```
@@ -35,6 +36,7 @@
 //! those cells.
 
 use crate::events::{AgentSummary, TodoState, TodoView};
+use crate::host::MachineCostView;
 use crate::workspace::WorkspaceView;
 use serde::{Deserialize, Serialize};
 
@@ -91,6 +93,10 @@ pub struct MemberCard {
     pub usage: Option<MemberUsage>,
     /// Its repo and branch, from its row
     pub workspace: Option<WorkspaceView>,
+    /// What its cloud machine cost, when it is the agent placed on one
+    pub machine: Option<MachineCostView>,
+    /// Whether that machine is asleep
+    pub asleep: bool,
 }
 
 impl MemberCard {
@@ -116,6 +122,19 @@ impl MemberCard {
             queued,
             usage: None,
             workspace: member.workspace.clone(),
+            machine: None,
+            asleep: false,
+        }
+    }
+
+    /// The card with what the member's cloud machine cost, and whether
+    /// it is `asleep`; `None` for a member placed on no machine.
+    #[must_use]
+    pub fn with_machine(self, machine: Option<MachineCostView>, asleep: bool) -> Self {
+        Self {
+            machine,
+            asleep,
+            ..self
         }
     }
 

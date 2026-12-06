@@ -91,6 +91,11 @@ pub enum RemoteEvent {
     PlanFallback(aura_agent::PlanFallbackNotice),
     /// The agent's whole todo list, after a change to it.
     Todos(Vec<aura_exec_tools::todo::TodoItem>),
+    /// A model call of the turn completed, with what it used, so its
+    /// tokens and cost count while the turn runs. Not sent for calls
+    /// replayed to a socket attached again: the copy at the turn's end
+    /// has them.
+    ModelCall(aura_agent::ModelCallNotice),
 }
 
 impl CloudHub {

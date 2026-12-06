@@ -28,13 +28,13 @@ use crate::app::format::format_count;
 use crate::app::hud::{Hud, SessionStats};
 use crate::mode_command::PermissionMode;
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use buttons::ButtonParts;
 use notice::MIN_NOTICE_WIDTH;
 use ratatui::{
     layout::{Alignment, Rect},
     style::{Color, Style},
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 
@@ -221,11 +221,9 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
     let (parts, buttons) = footer_parts(app, theme);
     let (stats, placed) = fitting(parts, room, theme);
     let stats_width = spans_width(&stats);
-    frame.render_widget(Paragraph::new(Line::from(stats)), row);
-    frame.render_widget(
-        Paragraph::new(Line::from(status)).alignment(Alignment::Right),
-        row,
-    );
+    cell_lines::paragraph(frame.buffer_mut(), row, Line::from(stats), (0, false));
+    let status = Line::from(status).alignment(Alignment::Right);
+    cell_lines::paragraph(frame.buffer_mut(), row, status, (0, false));
     buttons::draw_buttons(frame, row, &placed, buttons, app, theme);
 
     let left_of_status = Rect {
