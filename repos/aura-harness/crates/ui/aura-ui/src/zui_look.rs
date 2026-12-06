@@ -8,12 +8,15 @@
 //! so a zui component folds, slides and fades as every fold of the app
 //! does.
 
-use crate::design::{COPIED_FLASH, FOLD, FOLD_MOTION, ICON_COLUMNS, ICON_GAP, ROW_INSET};
+use crate::design::{
+    COPIED_FLASH, FOLD, FOLD_MOTION, ICON_COLUMNS, ICON_GAP, MENU_MIN_WIDTH, ROW_INSET,
+};
 use crate::icon::Icon;
 use std::time::Duration;
 use zui::style::token::{
     DURATION_COPIED, DURATION_FOLD, DURATION_TOOLTIP_DELAY, EASING_STANDARD, RADIUS_BUTTON,
-    RADIUS_CARD, SIZE_ICON, SIZE_ICON_BUTTON, SIZE_INPUT, SIZE_ROW, SPACE_M, SPACE_S, SPACE_XS,
+    RADIUS_CARD, SIZE_ICON, SIZE_ICON_BUTTON, SIZE_INPUT, SIZE_MENU_MIN_WIDTH, SIZE_ROW, SPACE_M,
+    SPACE_S, SPACE_XS,
 };
 use zui::style::{TokenValue, Tokens};
 
@@ -36,6 +39,8 @@ pub fn tokens() -> Tokens {
         .with(SIZE_ICON_BUTTON, cells(ICON_COLUMNS))
         .with(SIZE_ROW, cells(1))
         .with(SIZE_INPUT, cells(1))
+        // The inside's least columns and the frame's two.
+        .with(SIZE_MENU_MIN_WIDTH, cells(MENU_MIN_WIDTH + 2))
         .with(RADIUS_BUTTON, cells(0))
         .with(RADIUS_CARD, cells(0))
         .with(DURATION_FOLD, TokenValue::Duration(FOLD_MOTION.duration))

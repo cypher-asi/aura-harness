@@ -22,6 +22,7 @@ fn busy_channel() -> Stage {
     let now_ms = u64::try_from(now.timestamp_millis()).unwrap_or(0);
     h.apply([
         UiCommand::SetPlans(vec![PlanView {
+            step: None,
             path: ".aura/plans/auth.plan.md".into(),
             name: "Auth rework".into(),
             todos: Vec::new(),

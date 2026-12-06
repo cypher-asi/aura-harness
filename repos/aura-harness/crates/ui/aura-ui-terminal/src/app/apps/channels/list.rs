@@ -251,6 +251,8 @@ impl App {
                 let id = id.clone();
                 self.toggle_channel_group(&id);
             }
+            // Its channel opens once its repo is set up.
+            Some(ChannelRow::Setup(_)) => {}
             None => self.start_new_channel(),
         }
     }

@@ -130,3 +130,33 @@ fn a_plan_a_turn_shows_keeps_the_factorys_stage() {
     assert_eq!(building.stage.as_deref(), Some("Building"));
     assert_eq!(with_stage(None, agent, view()).stage, None);
 }
+
+#[test]
+fn the_cloud_row_carries_the_share_of_the_step_under_way() {
+    let flows = Flows::default();
+    let agent = AgentId::generate();
+    let statuses = [
+        TodoStatus::Completed,
+        TodoStatus::InProgress,
+        TodoStatus::Pending,
+    ];
+    flows.progress.start(agent, PATH, plan(&statuses));
+    flows.assign(agent);
+    flows.build_unplanned(agent);
+    assert!(follows_sub_work(&flows, agent));
+    let row = tracked_view(&flows, agent).expect("the plan it builds");
+    assert_eq!(
+        (row.progress(), row.step),
+        ((1, 3), None),
+        "nothing finished"
+    );
+    flows.step_work.call_started(agent, "call-1", "task");
+    assert!(flows.step_work.call_ended(agent, "call-1", true));
+    let row = tracked_view(&flows, agent).expect("the plan it builds");
+    let share = aura_ui::events::StepShare {
+        step: 2,
+        percent: 50,
+    };
+    assert_eq!((row.progress(), row.step), ((1, 3), Some(share)));
+    assert_eq!(row.progress_label(), "1/3 · 50%");
+}
