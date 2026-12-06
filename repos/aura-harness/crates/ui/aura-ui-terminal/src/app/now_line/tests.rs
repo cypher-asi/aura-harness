@@ -15,20 +15,25 @@ fn frame(
     shown: &str,
 ) -> Option<(String, String, f32)> {
     now.start_frame();
-    now.advance(agent, named, shown.to_string(), true)
+    now.advance(agent, named, shown.to_string(), (true, t0()))
+}
+
+/// The time every frame of these tests is drawn at: time moves only as
+/// a test moves a swipe's start back.
+fn t0() -> Instant {
+    static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *T0.get_or_init(Instant::now)
 }
 
 fn ago(by: Duration) -> Instant {
-    Instant::now()
-        .checked_sub(by)
-        .expect("the clock goes back that far")
+    t0().checked_sub(by).expect("the clock goes back that far")
 }
 
 #[test]
 fn a_row_seen_first_starts_still() {
     let mut now = NowState::default();
     assert_eq!(frame(&mut now, "a", Some(&step("t1")), "Read a.rs"), None);
-    assert!(!now.sliding());
+    assert!(!now.sliding(t0()));
 }
 
 #[test]
@@ -38,7 +43,7 @@ fn a_new_step_slides_in_and_a_newer_one_restarts_from_the_line_coming_in() {
     let (from, to, t) = frame(&mut now, "a", Some(&step("t1")), "Read a.rs").expect("a swipe");
     assert_eq!((from.as_str(), to.as_str()), ("Working…", "Read a.rs"));
     assert!((0.0..1.0).contains(&t), "{t}");
-    assert!(now.sliding());
+    assert!(now.sliding(t0()));
 
     let (from, to, _) = frame(&mut now, "a", Some(&step("t2")), "Edit b.rs").expect("a swipe");
     assert_eq!((from.as_str(), to.as_str()), ("Read a.rs", "Edit b.rs"));
@@ -76,7 +81,7 @@ fn a_row_that_names_no_step_never_slides() {
         None,
         "out of one"
     );
-    assert!(!now.sliding());
+    assert!(!now.sliding(t0()));
 }
 
 #[test]
@@ -85,10 +90,15 @@ fn with_animations_off_the_line_snaps() {
     frame(&mut now, "a", Some(&step("t1")), "Read a.rs");
     now.start_frame();
     assert_eq!(
-        now.advance("a", Some(&step("t2")), "Edit b.rs".to_string(), false),
+        now.advance(
+            "a",
+            Some(&step("t2")),
+            "Edit b.rs".to_string(),
+            (false, t0())
+        ),
         None
     );
-    assert!(!now.sliding());
+    assert!(!now.sliding(t0()));
 }
 
 #[test]
@@ -106,14 +116,17 @@ fn a_swipe_keeps_frames_coming_until_one_shows_the_new_line_still() {
     frame(&mut now, "a", Some(&step("t1")), "Read a.rs");
     frame(&mut now, "a", Some(&step("t2")), "Edit b.rs").expect("a swipe");
     now.motion.get_mut("a").unwrap().started = ago(SLIDE);
-    assert!(now.sliding(), "no frame has shown the new line still yet");
+    assert!(
+        now.sliding(t0()),
+        "no frame has shown the new line still yet"
+    );
     assert_eq!(frame(&mut now, "a", Some(&step("t2")), "Edit b.rs"), None);
-    assert!(!now.sliding());
+    assert!(!now.sliding(t0()));
 
     // One no frame draws stops asking for them after twice the swipe.
     frame(&mut now, "a", Some(&step("t3")), "Ran tests").expect("a swipe");
     now.motion.get_mut("a").unwrap().started = ago(SLIDE * 2);
-    assert!(!now.sliding());
+    assert!(!now.sliding(t0()));
 }
 
 #[test]
