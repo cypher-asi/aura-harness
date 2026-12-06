@@ -787,14 +787,18 @@ underlines the code (in its own gray, as an agent code in the chat
 underlines) and opens the member's card left of the panel, its top on
 the row, in
 the same frame: its code in `muted` and its permanent agent, its task's
-title in bold with what was asked in `muted` under it (4 rows at most),
+whole title in bold, wrapped onto as many rows as it takes and never
+cut, with what was asked in `muted` under it (4 rows at most),
 its todos under `Todos · 1 of 3 done`, each with its marker, and how
 many messages wait for it. A member with none says `No task`, `No
 todos` and `Nothing queued`. The card's task title is the one the row's
 second line shows, by one rule (`aura_ui::member_card::shown_title`):
 once the member reported it finished, both keep it after a `✓`
-(`✓ Footer` on the row, a green `✓` before the bold title on the card)
-until new work comes. Its todos show from startup on, sent for every
+(`✓ Footer` on the row, a green `✓` before the bold title on the card,
+its later rows hanging under the title's first word)
+until new work comes. The title, the description and the todos' text
+are prose, on the content face, which the desktop sets in its
+proportional face; the rest of the card stays monospace. Its todos show from startup on, sent for every
 member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
 its name and its second row light it without the card.

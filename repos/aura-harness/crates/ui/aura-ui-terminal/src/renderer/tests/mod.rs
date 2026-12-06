@@ -92,6 +92,7 @@ mod low_disk;
 mod member_card;
 mod member_card_facts;
 mod member_card_modal;
+mod member_card_title;
 mod member_code_column;
 mod member_live_state;
 mod member_rotation;
