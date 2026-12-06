@@ -14,11 +14,14 @@
 //! ```
 //!
 //! The page scrolls so the picked entry shows, keeping the rows it was
-//! left on otherwise. Each entry's rows, cut to the body, go back to the
+//! left on otherwise; with the last entry picked, the line under it
+//! (an older page loading, or failing) shows too. Each entry's rows, cut to the body, go back to the
 //! shell for the pointer, by the entry's index.
 
 use super::super::zui_form::{cells, lay_out, paint_body};
-use crate::components::release_feed::{entry_key, rules, ReleaseFeed, ReleaseFeedProps};
+use crate::components::release_feed::{
+    entry_key, feed_key, rules, FeedBody, ReleaseFeed, ReleaseFeedProps,
+};
 use crate::{App, Theme};
 use aura_ui_widgets::zui_look;
 use ratatui::{layout::Rect, Frame};
@@ -39,23 +42,32 @@ pub(super) fn draw(frame: &mut Frame, inner: Rect, app: &mut App, theme: &Theme)
     };
     let node = ReleaseFeed::view(&props, &(), &ViewCx::new(Instant::now(), &look));
     let whole = lay_out(&node, &look, props.width, 0);
+    let height = cells(whole.bounds(&feed_key()).bottom());
+    let count = entries(&props);
+    // The last entry picked brings the line under it into view too.
     let picked = app
         .feed_picked()
-        .map(|index| whole.bounds(&entry_key(index)))
-        .filter(|bounds| bounds.h > 0.0)
-        .map(|bounds| (cells(bounds.y), cells(bounds.bottom())));
-    let height = cells(whole.bounds(&crate::components::release_feed::feed_key()).bottom());
+        .map(|index| (index, whole.bounds(&entry_key(index))))
+        .filter(|(_, bounds)| bounds.h > 0.0)
+        .map(|(index, bounds)| {
+            let bottom = if index + 1 == count {
+                height
+            } else {
+                cells(bounds.bottom())
+            };
+            (cells(bounds.y), bottom)
+        });
     let top = scroll_top(app.feed_scroll(), picked, height, inner.height);
     app.set_feed_scroll(top);
     let shown = lay_out(&node, &look, props.width, top);
     paint_body(frame.buffer_mut(), inner, &shown, theme);
-    entry_spots(&shown, entries(&props), inner)
+    entry_spots(&shown, count, inner)
 }
 
 /// How many entries the page shows.
 fn entries(props: &ReleaseFeedProps) -> usize {
     match &props.body {
-        crate::components::release_feed::FeedBody::Entries(list) => list.entries.len(),
+        FeedBody::Entries(list) => list.entries.len(),
         _ => 0,
     }
 }

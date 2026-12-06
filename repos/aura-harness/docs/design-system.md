@@ -562,6 +562,39 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   an agent with children, on `N finished` or on ARCHIVED folds or opens
   it. The wheel scrolls rows. While a merge under test is on screen the
   tab is drawn again every 2 s (`TESTING_REDRAW`) so its percent moves.
+- **`ReleaseFeed`** (`components/release_feed/`): the Dev app's
+  Features page, the release feed (`docs/release-feed.md`). A zui
+  component laid out as a zui-kit folder (`mod.rs` props and update,
+  `view.rs` its nodes, `style.rs` its `release-*` rules over zui
+  tokens only), drawn in the terminal's cells by the cell painter and so
+  in the window too (`renderer/shell/features.rs`, as an integration's
+  page is drawn).
+
+  ```text
+   feature   The Dev app shows what shipped                Jun 19, 2025
+             A new app left of Settings lists every change that
+             landed, newest first, each tagged by its kind.
+             PR #304 · f00d123 · desktop
+
+   bug fix   Scroll keeps its place in long chats          Jun 18, 2025
+  ```
+
+  Each entry is a card with the row inset (`SPACE_S`) each side and a
+  blank row (`SIZE_ROW`) after it: its **tag**, the title in bold and
+  the date in `COLOR_TEXT_FAINT` at the right end; the summary in
+  `COLOR_TEXT_MUTED`, wrapped under the title; the meta line (PR, the
+  merge commit's first seven characters, the area) in
+  `COLOR_TEXT_FAINT`. The tag (`release-tag`) is the kind's label in its
+  tone's colour, every tag `TAG_COLUMNS` (9) wide, so titles, summaries
+  and meta lines start in one column: `feature` the accent, `bug fix` the
+  failure colour, `perf` the warning colour, and `refactor`, `docs`,
+  `tests` and `chore` muted. An entry under the pointer takes
+  `COLOR_SURFACE` and the picked one `COLOR_SURFACE_HOVER`, the card
+  shades, not the list selection's white, which the tags' colours would
+  not read on. The title is cut with `…` to leave the date its room. The
+  loading, empty and failed bodies are one line each (`release-note`),
+  failed in the failure colour; under the entries the same line says an
+  older page is loading or failed.
 
 ## Decisions
 - A channel's agents at work are counted at the right end of its
@@ -1260,6 +1293,14 @@ Account details; `RowAction::is_command`) are Small `Button`s that light
 and take clicks on their own columns. The dock (`renderer/shell/dock.rs`)
 draws each icon as `Button::square`. Home has no page of its own: its
 panels are under the other sections.
+
+Dev (RUS568) is the dock's fourth app, just left of Settings, its icon
+Carbon's `code` (`Icon::Code`, `λ` in a terminal without the icon
+font), Alt+Shift+D or `/dev`. Its left panel lists one area, Features,
+whose page is the `ReleaseFeed` component rather than page rows: Enter
+moves into the feed, the arrows, Page Up/Down, Home and End pick an
+entry, Enter or `c` copies its merge commit, `r` reads the feed again,
+a click picks an entry and the wheel moves the pick.
 
 Profile › Plans (RUS419) lists each linked plan as a `ListHeading` (its
 provider and tier) over plain page rows: provider, plan, email, the

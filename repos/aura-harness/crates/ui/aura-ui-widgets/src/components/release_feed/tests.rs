@@ -119,6 +119,10 @@ fn entries_run_down_newest_first_a_blank_row_apart() {
     let first = frame.bounds(&entry_key(0));
     assert!((first.h - 4.0).abs() < f32::EPSILON, "{first:?}");
     assert!((tops[1] - 5.0).abs() < f32::EPSILON, "{tops:?}");
+    // The feed is as tall as its entries, whatever room it is given.
+    let feed = frame.bounds(&feed_key());
+    let last = frame.bounds(&entry_key(3));
+    assert!((feed.bottom() - last.bottom()).abs() < f32::EPSILON, "{feed:?}");
 }
 
 #[test]

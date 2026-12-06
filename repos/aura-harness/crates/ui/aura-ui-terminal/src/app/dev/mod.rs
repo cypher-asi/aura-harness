@@ -20,7 +20,7 @@ mod keys;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use feed::{feed_entry, kind_tag, landed_date, FeedStatus, ReleaseFeedState};
+pub(crate) use feed::{feed_entry, FeedStatus, ReleaseFeedState};
 
 use super::shell::{ScreenFocus, ShellApp, ShellHover};
 use super::App;

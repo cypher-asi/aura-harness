@@ -9,19 +9,18 @@ use unicode_width::UnicodeWidthStr;
 use zui::component::{Cursor, Marks, Run};
 use zui::{Key, Node, State};
 
-/// The page under the `release-feed` class: one note, or the entries
-/// with a blank row between each and the line under them.
+/// The page: under the `release-feed` class, one note, or the entries
+/// with a blank row between each and the line under them, as tall as
+/// they are at the top of the room it is given.
 pub(super) fn view(props: &ReleaseFeedProps) -> Node {
-    let feed = Node::column()
-        .key(feed_key())
-        .class("release-feed")
-        .fill_width();
-    match &props.body {
+    let feed = Node::column().key(feed_key()).class("release-feed");
+    let feed = match &props.body {
         FeedBody::Loading => feed.child(note(LOADING, false)),
         FeedBody::Empty => feed.child(note(EMPTY, false)),
         FeedBody::Failed(why) => feed.child(note(why, true)),
         FeedBody::Entries(list) => feed.children(entries(list, props.width)),
-    }
+    };
+    Node::column().fill_width().child(feed)
 }
 
 /// A line of the page's own, muted, or in the failure colour.

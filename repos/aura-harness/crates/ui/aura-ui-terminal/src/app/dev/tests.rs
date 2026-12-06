@@ -1,9 +1,10 @@
 //! Dev › Features: what is asked and when, the feed's order whatever
 //! the pages and live records come in, the kind tags, and the keys.
 
+use super::feed::{kind_tag, landed_date};
 use super::*;
 use crate::app::tests_support::{app_with_agents, screen};
-use crate::components::release_feed::TagTone;
+use crate::components::release_feed::{FeedMore, TagTone};
 use aura_core_types::release_feed::{
     Classification, FeedCursor, ReleaseFeedPage, ReleaseKind, ReleaseRecord,
 };
@@ -266,7 +267,8 @@ fn the_keys_pick_entries_copy_a_commit_and_r_reads_again() {
     assert_eq!(app.select.copy_pending_text.as_deref(), Some("b"));
     app.handle_key(key(KeyCode::Char('r')));
     assert!(asked(&mut rx).is_some_and(|q| q.before.is_none()));
-    assert!(screen(&mut app).contains("Change c"), "kept while it reads");
+    let drawn = screen(&mut app);
+    assert!(drawn.contains("Change c"), "kept while it reads:\n{drawn}");
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.feed_picked(), None);
     app.handle_key(key(KeyCode::Esc));

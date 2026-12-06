@@ -27,7 +27,7 @@
  │                          │ ├──────────────────────────────────────────────────────────┤ │ ! w0 w1 w2 w3 w4 w5 w6   │ 
  │                          │ │ +  Ask anything                                          │ │   w7 w8 w9 w10 w11 w12   │ 
  └──────────────────────────┘ └──────────────────────────────────────────────────────────┘ └──────────────────────────┘ 
-   ⌂    ☺    ⚙                 qwen3:4b · auto · LO                     ● Ready  💻  local                               
+   ⌂    ☺    λ    ⚙            qwen3:4b · auto · LO                     ● Ready  💻  local                               
 --
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset
@@ -262,6 +262,7 @@
 29 3..5 Rgb(1, 244, 203) Reset NONE Reset
 29 8..10 Rgb(128, 128, 128) Reset NONE Reset
 29 13..15 Rgb(128, 128, 128) Reset NONE Reset
+29 18..20 Rgb(128, 128, 128) Reset NONE Reset
 29 31..39 Rgb(128, 128, 128) Reset NONE Reset
 29 39..42 Rgb(90, 90, 90) Reset NONE Reset
 29 42..46 Rgb(128, 128, 128) Reset NONE Reset

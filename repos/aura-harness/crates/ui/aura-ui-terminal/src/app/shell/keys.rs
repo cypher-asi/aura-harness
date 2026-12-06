@@ -37,17 +37,17 @@ fn app_shortcut(key: KeyEvent) -> Option<ShellApp> {
 
 impl App {
     /// Handle `key` when it is the shell's: an app shortcut, or any key
-    /// while Profile or Settings is in front. Returns whether it was.
+    /// while Profile, Dev or Settings is in front. Returns whether it was.
     pub(in crate::app) fn shell_key(&mut self, key: KeyEvent) -> bool {
         if let Some(app) = app_shortcut(key) {
             self.switch_shell_app(app);
             return true;
         }
-        let Some(screen) = self.shell_screen() else {
+        let Some(focus) = self.shell_screen().map(|screen| screen.focus) else {
             return false;
         };
         let dev = self.shell.app == ShellApp::Dev;
-        match screen.focus {
+        match focus {
             ScreenFocus::List if dev && self.dev_list_key(key) => {}
             ScreenFocus::List => self.shell_list_key(key),
             ScreenFocus::Page if dev => self.dev_page_key(key),
