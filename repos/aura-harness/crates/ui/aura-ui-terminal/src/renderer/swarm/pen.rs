@@ -8,35 +8,40 @@ use ratatui::style::Style;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Where the canvas is drawn: the screen area, and the canvas cell at
-/// its top left.
+/// its top left, which may be left of or above the canvas.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Pen {
     pub area: Rect,
-    pub origin: (u16, u16),
+    pub origin: (i32, i32),
 }
 
 impl Pen {
     /// The screen cell of canvas cell `(x, y)`, when it is in the area.
     pub(super) fn screen(self, (x, y): (u16, u16)) -> Option<(u16, u16)> {
-        let column = self.area.x.checked_add(x.checked_sub(self.origin.0)?)?;
-        let row = self.area.y.checked_add(y.checked_sub(self.origin.1)?)?;
-        (column < self.area.right() && row < self.area.bottom()).then_some((column, row))
+        let shift = |at: u16, origin: i32, start: u16| {
+            u16::try_from(i64::from(at) - i64::from(origin) + i64::from(start)).ok()
+        };
+        let column = shift(x, self.origin.0, self.area.x)?;
+        let row = shift(y, self.origin.1, self.area.y)?;
+        let inside = (self.area.x..self.area.right()).contains(&column)
+            && (self.area.y..self.area.bottom()).contains(&row);
+        inside.then_some((column, row))
     }
 
     /// The screen cells of the canvas rectangle `rect` inside the area.
     pub(super) fn screen_rect(self, rect: Rect) -> Option<Rect> {
         let shift =
-            |at: u16, origin: u16, start: u16| i32::from(at) - i32::from(origin) + i32::from(start);
-        let left = shift(rect.x, self.origin.0, self.area.x).max(i32::from(self.area.x));
-        let top = shift(rect.y, self.origin.1, self.area.y).max(i32::from(self.area.y));
+            |at: u16, origin: i32, start: u16| i64::from(at) - i64::from(origin) + i64::from(start);
+        let left = shift(rect.x, self.origin.0, self.area.x).max(i64::from(self.area.x));
+        let top = shift(rect.y, self.origin.1, self.area.y).max(i64::from(self.area.y));
         let right =
-            shift(rect.right(), self.origin.0, self.area.x).min(i32::from(self.area.right()));
+            shift(rect.right(), self.origin.0, self.area.x).min(i64::from(self.area.right()));
         let bottom =
-            shift(rect.bottom(), self.origin.1, self.area.y).min(i32::from(self.area.bottom()));
+            shift(rect.bottom(), self.origin.1, self.area.y).min(i64::from(self.area.bottom()));
         if right <= left || bottom <= top {
             return None;
         }
-        let cell = |value: i32| u16::try_from(value).unwrap_or(u16::MAX);
+        let cell = |value: i64| u16::try_from(value).unwrap_or(u16::MAX);
         Some(Rect::new(
             cell(left),
             cell(top),

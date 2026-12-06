@@ -1,7 +1,8 @@
 //! The mouse over the GRAPH tab: wheel, clicks, drags and hovering.
 
-use super::{cells, FlowMode, WHEEL_COLUMNS};
+use super::{cells, FlowMode};
 use crate::app::App;
+use crate::canvas::viewport::wheel_pan;
 use crossterm::event::{KeyModifiers, MouseEventKind};
 
 impl App {
@@ -63,15 +64,8 @@ impl App {
             }
             return;
         }
-        let lines = cells(lines);
-        let (dx, dy) = match kind {
-            MouseEventKind::ScrollUp if sideways => (-WHEEL_COLUMNS, 0.0),
-            MouseEventKind::ScrollDown if sideways => (WHEEL_COLUMNS, 0.0),
-            MouseEventKind::ScrollUp => (0.0, -lines),
-            MouseEventKind::ScrollDown => (0.0, lines),
-            MouseEventKind::ScrollLeft => (-WHEEL_COLUMNS, 0.0),
-            MouseEventKind::ScrollRight => (WHEEL_COLUMNS, 0.0),
-            _ => return,
+        let Some((dx, dy)) = wheel_pan(kind, sideways, cells(lines)) else {
+            return;
         };
         self.flow.pan_by(dx, dy);
     }

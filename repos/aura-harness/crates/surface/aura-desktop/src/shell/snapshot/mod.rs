@@ -35,6 +35,7 @@ mod screens;
 mod side_bar_labels;
 mod support;
 mod swarm;
+mod swarm_graph;
 mod tabs;
 mod text_menu;
 mod workflow_panel;
