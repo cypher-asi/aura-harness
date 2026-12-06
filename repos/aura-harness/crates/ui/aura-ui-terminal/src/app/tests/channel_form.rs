@@ -194,7 +194,7 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
 fn test_agents_run_in_the_cloud_only_once_the_form_has_a_project() {
     use super::super::channel_form::ChannelField;
     let (mut app, mut rx) = app_with_channel_form_and_projects();
-    type_keys(&mut app, "zode");
+    type_keys(&mut app, "grid");
     for _ in 0..4 {
         app.handle_key(key(KeyCode::Tab));
     }
@@ -285,7 +285,7 @@ pub(super) fn new_project(app: &App) -> bool {
 #[test]
 fn test_new_project_picks_a_folder_and_the_form_selects_it() {
     let (mut app, mut rx) = app_with_channel_form_and_projects();
-    type_keys(&mut app, "zode");
+    type_keys(&mut app, "grid");
     focus_project(&mut app);
     app.handle_key(key(KeyCode::Left));
     assert!(new_project(&app));
@@ -336,7 +336,7 @@ fn test_new_project_picks_a_folder_and_the_form_selects_it() {
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::CreateChannel { slug, project_id: Some(project), .. })
-            if slug == "zode" && project == "p9"
+            if slug == "grid" && project == "p9"
     ));
 }
 

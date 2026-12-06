@@ -25,10 +25,11 @@
 //!   project (no folder of its own), so the coordinator and every agent
 //!   under it are listed in the Projects tree. A channel without one has
 //!   its coordinator in the launch project working in
-//!   `<data_dir>/channels/<slug>/`, and its members are left out of the
-//!   Projects tree ([`AgentHub::hidden_members`]). A channel naming a
-//!   project the registry doesn't list (unknown or removed) is treated as
-//!   having none.
+//!   `<data_dir>/channels/<slug>/`, named after the slug the channel was
+//!   made with, which a rename leaves ([`rename`]), and its members are
+//!   left out of the Projects tree ([`AgentHub::hidden_members`]). A
+//!   channel naming a project the registry doesn't list (unknown or
+//!   removed) is treated as having none.
 //! * Every member is in its coordinator's project. Every member but the
 //!   coordinator has a folder of its own, pinned when it joins (or when
 //!   the channel's project changes), so moving the coordinator never
@@ -38,6 +39,11 @@
 //!   in memory only once it landed ([`AgentRegistry::place_agents`]).
 //!   Joins and project changes read the channel under the registry lock,
 //!   so they serialize.
+//! * A rename checks and writes the new slug with the rest of the edit
+//!   under the channel store's write lock, so it can't race another
+//!   rename or a create. The old slug keeps leading to the channel for
+//!   what can't follow it ([`rename`]); a refused slug changes nothing
+//!   and comes back to the edit form ([`SlugRefused`]).
 //! * The registry lock is never held across an `await`; the channel
 //!   store is read and written off the async runtime, but for the short
 //!   synchronous joins and prompt reads documented on their functions.
@@ -77,6 +83,7 @@ mod open_todos;
 mod plan;
 mod project_repos;
 mod prompt;
+mod rename;
 pub(crate) mod summaries;
 pub(crate) mod surface;
 mod update;
@@ -114,6 +121,7 @@ pub(crate) use project_repos::fill as fill_project_repos;
 pub(crate) use prompt::{
     channel_prompt, code_or_name, is_channel_agent, is_coordinator, members_now, state_word,
 };
+pub(crate) use rename::SlugRefused;
 pub(crate) use update::{archive_channel, update_channel, ChannelEdit, CoordinatorBusy};
 
 /// The channel placement the UI's `placement` stands for.

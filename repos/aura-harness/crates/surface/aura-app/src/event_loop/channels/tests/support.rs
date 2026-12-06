@@ -25,6 +25,7 @@ pub(super) fn new_channel_in(slug: &str, project_id: &str) -> NewChannel {
 /// `description` and `project_id`.
 pub(super) fn edit(title: &str, description: &str, project_id: Option<String>) -> ChannelEdit {
     ChannelEdit {
+        slug: String::new(),
         title: title.to_string(),
         description: description.to_string(),
         project_id,
