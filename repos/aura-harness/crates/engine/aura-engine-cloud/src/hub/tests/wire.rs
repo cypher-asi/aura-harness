@@ -183,6 +183,12 @@ fn a_turn_carries_its_agents_plan_limit_fallback() {
 }
 
 #[test]
+fn a_cloud_turn_asks_its_node_for_no_step_limit() {
+    let request = chat_request(AgentId::new([1; 32]), &TurnAsk::default());
+    assert_eq!(request.model.max_turns, Some(u32::MAX));
+}
+
+#[test]
 fn urls_and_requests() {
     assert_eq!(
         ws_url("https://m.boxd.sh", "/v1/mesh"),

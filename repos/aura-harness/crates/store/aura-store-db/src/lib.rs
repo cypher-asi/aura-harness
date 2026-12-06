@@ -24,6 +24,7 @@ mod keys;
 pub mod migrate;
 pub mod processes;
 mod record_log_bridge;
+pub mod release_feed;
 mod rocks_store;
 pub mod seal;
 pub mod seal_key;
@@ -168,4 +169,11 @@ pub mod cf {
     /// number; values are JSON audit events holding no secret, sealed at
     /// rest in sealed mode.
     pub const VAULT_AUDIT: &str = "vault_audit";
+    /// The release feed: one classified record per landing on a repo's
+    /// target. Keys `c/{sha}` (a JSON
+    /// `aura_core_types::release_feed::ReleaseRecord`),
+    /// `t/{landed_ms:020}/{sha}`, `k/{kind}/{landed_ms:020}/{sha}` and
+    /// `p/{due_ms:020}/{sha}` (indexes, empty values); values sealed at
+    /// rest in sealed mode. See [`crate::release_feed`].
+    pub const RELEASE_FEED: &str = "release_feed";
 }

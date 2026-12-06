@@ -141,6 +141,41 @@ These are the choices made for this rule. Each can be changed.
 - **The coordinator's reply opens with the posted text**, so it knows exactly what the
   channel already has. Its channel activity digest lists member posts too.
 
+## Long tasks
+
+A member works a long or multi-part task through to the end in one turn. It is never told to
+stop because its "budget" is low.
+
+- **What the budget was.** A member once stopped halfway through a multi-batch task with
+  "my budget is almost gone, so I'm stopping here". That budget was the agent loop's
+  iteration cap, not context and not money: at most 300 model calls per turn
+  (`aura_core_types::MAX_TURNS`). Members on the user's computer already ran without it
+  (`LongRunSettings::apply`). Cloud members did not: the hub never sent `max_turns`, so the
+  node kept 300. At 60% of it, `budget::check_budget_warning` told the model to "wrap up
+  immediately ... and stop".
+- **Cloud turns have no step limit.** The hub's `chat_request` sends `max_turns: u32::MAX`.
+  The node then lifts the per-turn cap and both per-task caps (`Session::agent_loop_config`).
+  Other node clients keep the 300 default.
+- **Context is compacted, not a reason to stop.** Before each model call the loop compacts
+  history once it passes `AURA_COMPACTION_TRIGGER` (default 70% of the model's window),
+  summarizing older history when the window is nearly full (`compact_if_needed`,
+  `aura-context-compaction`). The member's `<channel>` block says so and tells it never to
+  stop or hand work back because context, tokens or budget seem low (`MEMBER_KEEP_GOING`).
+- **No notice says stop.** Agents that keep a cap, such as `task` subagents with a
+  `SubagentBudget`, still get warnings at 30%, 40% (no writes yet) and 60%. Each names the
+  limit as a cap on model calls, says context is not the limit, and asks the agent to
+  finish the change in hand. The hard stop at the cap is unchanged.
+- **Spend limits stay.** The per-turn cost cap `AURA_TUI_MAX_TURN_COST_USD` (off by default)
+  and a loop's `credit_budget` still stop a turn, and their stop messages name the limit. A
+  member stopped by one reports it by name.
+- **What still bounds a member's turn:** the hub's 6-hour turn timeout, the stall and
+  no-progress guards, cancellation, and the cost cap when it is set.
+
+Tests: `agent_loop/tests/long_turn.rs` in `aura-agent` (a member turn crosses the trigger,
+is compacted and finishes; 320 calls with no budget notice), the node's
+`unlimited_max_turns_lifts_every_step_limit`, and the hub's
+`a_cloud_turn_asks_its_node_for_no_step_limit`.
+
 ## Built-in skills
 
 The skills the built-in agents use live in `crates/engine/aura-engine-registry/skills/`,
