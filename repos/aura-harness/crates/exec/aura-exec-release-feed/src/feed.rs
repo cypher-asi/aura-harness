@@ -8,12 +8,13 @@ use crate::landing::Landing;
 use aura_core_types::release_feed::{Classification, Reclassify, ReleaseRecord};
 use aura_core_types::time::now_ms;
 use aura_store_db::release_feed::ReleaseFeedStore;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tracing::{debug, info, warn};
 
+mod known;
 mod retry;
 pub use retry::{backoff, MAX_ATTEMPTS};
 
@@ -64,6 +65,8 @@ pub struct ReleaseFeed {
     pub(crate) limits: Limits,
     /// Commits being classified now, by the hook or the worker
     in_flight: Mutex<HashSet<String>>,
+    /// What the queue's history says of past merge commits ([`Self::learn`])
+    known: Mutex<HashMap<String, known::Known>>,
 }
 
 /// Releases a commit's place in the in-flight set when dropped.
@@ -95,6 +98,7 @@ impl ReleaseFeed {
             on_change,
             limits,
             in_flight: Mutex::new(HashSet::new()),
+            known: Mutex::new(HashMap::new()),
         }
     }
 
@@ -129,14 +133,20 @@ impl ReleaseFeed {
 
     /// Store each of `landings` that has no record as a fallback due now,
     /// without asking a model: the backfill, and landings found by the
-    /// catch-up scan. Returns how many were stored.
+    /// catch-up scan. A landing that has a record only fills in the PR,
+    /// entry, branch or author it lacks ([`Self::learn`]), so running it
+    /// again changes nothing. Returns how many were stored new.
     pub async fn insert_fallbacks(&self, landings: &[Landing]) -> usize {
         let mut stored = 0;
         for landing in landings {
             let Some(_claim) = self.claim(&landing.commit) else {
                 continue;
             };
-            if self.stored(&landing.commit).await.is_some() {
+            let landing = &self.enriched(landing);
+            if let Some(existing) = self.stored(&landing.commit).await {
+                if let Some(repaired) = Self::repaired(&existing, landing) {
+                    self.write(repaired, false).await;
+                }
                 continue;
             }
             let input = self.input_of(landing).await;
