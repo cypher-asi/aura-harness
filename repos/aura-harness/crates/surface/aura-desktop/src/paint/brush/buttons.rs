@@ -13,7 +13,10 @@
 //! background or half-placed glyph is left.
 //!
 //! A button with words carries a mark of its own ([`text_button_mark`]):
-//! its width and the column of its first glyph. Its cells keep their
+//! its width and the column of its first glyph. Its words may be
+//! content-face text instead, as Send Now's are: those cells hold the
+//! content mark in place of the button's, and are taken as the button's
+//! all the same, set in the proportional face. Its cells keep their
 //! glyphs but take the fill around the button, and while it is lit its
 //! hover fill is painted under them as the icon square's height and
 //! corners, across its cells and past each side as far as a small icon
@@ -23,7 +26,7 @@
 //! A row painted taller than a cell, in a list band, keeps the same
 //! square: it is worked out from the font, not the row.
 
-use super::{Brush, Look, Row};
+use super::{is_content, Brush, Look, Row};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::scene::Layers;
 use crate::shapes::icon::{button_side, line_width, text_button_box};
@@ -65,18 +68,20 @@ pub(super) struct Found {
 }
 
 impl Found {
-    /// The buttons wholly inside `columns` of `row` and outside `flow`;
-    /// `bg` is the fill around a button with no plain cell beside it.
+    /// The buttons wholly inside `columns` of `row` and outside `flow`,
+    /// a button with words counting its cells in the `content` runs as
+    /// its own; `bg` is the fill around a button with no plain cell
+    /// beside it.
     pub(super) fn of(
         row: &Row<'_>,
-        columns: &Range<usize>,
-        flow: &Range<usize>,
+        (columns, flow): (&Range<usize>, &Range<usize>),
+        content: &[Range<usize>],
         bg: Color,
     ) -> Self {
         let outside = |c: &Range<usize>| c.end <= flow.start || flow.end <= c.start;
         let mut icons = find(row, columns, bg);
         icons.retain(|button| outside(&button.columns));
-        let mut texts = find_text(row, columns, bg);
+        let mut texts = find_text(row, columns, content, bg);
         texts.retain(|button| outside(&button.columns));
         Self { icons, texts }
     }
@@ -105,11 +110,16 @@ fn is_plain(row: &Row<'_>, at: usize) -> bool {
 
 /// The buttons with words wholly inside `columns` of `row`, left to
 /// right, each found by its first glyph.
-fn find_text(row: &Row<'_>, columns: &Range<usize>, bg: Color) -> Vec<TextButton> {
+fn find_text(
+    row: &Row<'_>,
+    columns: &Range<usize>,
+    content: &[Range<usize>],
+    bg: Color,
+) -> Vec<TextButton> {
     let mut found = Vec::new();
     let mut col = columns.start;
     while col < columns.end {
-        if let Some(button) = text_button_at(row, columns, col, bg) {
+        if let Some(button) = text_button_at(row, (columns, content), col, bg) {
             col = button.columns.end;
             found.push(button);
         } else {
@@ -120,10 +130,11 @@ fn find_text(row: &Row<'_>, columns: &Range<usize>, bg: Color) -> Vec<TextButton
 }
 
 /// The button with words whose first glyph is in column `col`, when it
-/// is one and every one of its cells carries its mark.
+/// is one and every one of its cells carries its mark or is one of its
+/// words set in the content face.
 fn text_button_at(
     row: &Row<'_>,
-    columns: &Range<usize>,
+    (columns, content): (&Range<usize>, &[Range<usize>]),
     col: usize,
     bg: Color,
 ) -> Option<TextButton> {
@@ -137,7 +148,8 @@ fn text_button_at(
     if start < columns.start || end > columns.end {
         return None;
     }
-    let whole = (start..end).all(|at| text_button_mark(&row.cells[at]) == Some(mark));
+    let whole = (start..end)
+        .all(|at| text_button_mark(&row.cells[at]) == Some(mark) || is_content(at, content));
     let around = around(row, columns, start..end).unwrap_or(bg);
     let fill = row.looks[col].bg;
     whole.then(|| TextButton {

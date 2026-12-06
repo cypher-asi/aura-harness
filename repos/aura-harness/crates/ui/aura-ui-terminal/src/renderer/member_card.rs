@@ -38,6 +38,14 @@
 //! `No todos`, `Nothing queued`, `No model calls yet`, `No repo or
 //! branch`. The session's time is counted to the clock of the frame.
 //!
+//! The task's title is shown whole, wrapped onto as many rows as it
+//! takes; the card grows to fit. Its prose (the title in bold, the
+//! description and each todo's text) is on the content face, which a
+//! front end that sets text in a proportional face draws there; its data
+//! (the code and kind, `Todos · 1 of 3 done`, the markers, the queue
+//! line, the placeholders and the facts) stays on the terminal face, so
+//! its columns line up.
+//!
 //! A click on the member's name opens this card as a dialog over the chat
 //! (`modals::member_card`), built by the same [`card_of`] and
 //! [`card_lines`], so the two cannot drift apart.
@@ -46,7 +54,7 @@ use super::hover_card::{self, place, FRAME_COLUMNS, FRAME_ROWS, MAX_WIDTH, MIN_W
 use super::plans::{marker, marker_color, todo_style};
 use crate::app::hud::SessionStats;
 use crate::app::MemberCardSpot;
-use crate::components::{truncate_line, wrap_title};
+use crate::components::{chat_content, list_secondary, truncate_line, wrap_title};
 use crate::events::{AgentSummary, TodoState};
 use crate::member_card::{
     MemberCard, MemberFact, MemberTaskView, MemberUsage, DONE_MARK, FACT_LABEL_COLUMNS, NO_TASK,
@@ -202,51 +210,64 @@ fn heading(card: &MemberCard, width: usize, theme: &Theme) -> Line<'static> {
     ])
 }
 
-/// The task's title in bold `text` (after a green `✓` once done), then
-/// what it asked in `muted`, at most [`DESCRIPTION_ROWS`] rows; else
-/// [`NO_TASK`] in `muted`.
+/// The task's title in full, bold, in the content face (after a green
+/// `✓` once done), then what it asked in the content face's second tier,
+/// at most [`DESCRIPTION_ROWS`] rows; else [`NO_TASK`] in `muted`, on
+/// the terminal face as the card's other placeholders are.
 fn task_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let muted = Style::default().fg(theme.colors.muted);
     let Some(task) = card.task.as_ref() else {
+        let muted = Style::default().fg(theme.colors.muted);
         return vec![Line::from(Span::styled(NO_TASK, muted))];
     };
     let mut lines = Vec::new();
     if !task.title.trim().is_empty() {
-        lines.push(title_line(task, width, theme));
+        lines.extend(title_lines(task, width, theme));
     }
     if !task.description.trim().is_empty() {
         let rows = wrap_title(task.description.trim(), width, DESCRIPTION_ROWS);
+        let prose = list_secondary(theme);
         lines.extend(
             rows.into_iter()
-                .map(|row| Line::from(Span::styled(row, muted))),
+                .map(|row| Line::from(Span::styled(row, prose))),
         );
     }
     lines
 }
 
-/// The task's title in bold `text`, `width` columns at most; a finished
-/// one starts with [`DONE_MARK`] in a completed todo's color, as its row
-/// starts with it.
-fn title_line(task: &MemberTaskView, width: usize, theme: &Theme) -> Line<'static> {
-    let bold = Style::default()
-        .fg(theme.colors.text)
-        .add_modifier(Modifier::BOLD);
+/// The task's whole title in bold `text` on the content face, wrapped at
+/// word boundaries to `width` columns on as many rows as it takes, never
+/// cut. A finished one starts with [`DONE_MARK`] in a completed todo's
+/// color, as its row starts with it, and its later rows hang under the
+/// title's first word.
+fn title_lines(task: &MemberTaskView, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let bold = chat_content(theme).add_modifier(Modifier::BOLD);
     let title = task.title.trim();
     if !task.done {
-        return Line::from(Span::styled(truncate_line(title, width), bold));
+        return wrap_title(title, width, usize::MAX)
+            .into_iter()
+            .map(|row| Line::from(Span::styled(row, bold)))
+            .collect();
     }
-    let room = width.saturating_sub(super::display_width(DONE_MARK) + 1);
+    let indent = super::display_width(DONE_MARK) + 1;
     let mark = Style::default().fg(marker_color(TodoState::Completed, theme));
-    Line::from(vec![
-        Span::styled(DONE_MARK, mark),
-        Span::raw(" "),
-        Span::styled(truncate_line(title, room), bold),
-    ])
+    wrap_title(title, width.saturating_sub(indent), usize::MAX)
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let lead = if index == 0 {
+                vec![Span::styled(DONE_MARK, mark), Span::raw(" ")]
+            } else {
+                vec![Span::raw(" ".repeat(indent))]
+            };
+            Line::from([lead, vec![Span::styled(row, bold)]].concat())
+        })
+        .collect()
 }
 
 /// `Todos · 1 of 3 done` in `muted`, then each todo's marker in its
-/// state's color and its text, then `+N more` for those left out; else
-/// `No todos` alone.
+/// state's color and its text on the content face, then `+N more` for
+/// those left out; else `No todos` alone. The heading, markers and count
+/// stay on the terminal face.
 fn todo_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let muted = Style::default().fg(theme.colors.muted);
     let mut lines = vec![Line::from(Span::styled(card.todos_heading(), muted))];
@@ -258,7 +279,7 @@ fn todo_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'stati
             Span::raw(" "),
             Span::styled(
                 truncate_line(&todo.content, room),
-                todo_style(todo.state, theme),
+                chat_content(theme).patch(todo_style(todo.state, theme)),
             ),
         ]));
     }

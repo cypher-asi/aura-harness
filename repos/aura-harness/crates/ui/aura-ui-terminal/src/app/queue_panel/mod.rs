@@ -257,7 +257,6 @@ impl App {
     }
 
     /// Where the panel was drawn in the last frame.
-    #[cfg(test)]
     pub(crate) const fn queue_areas(&self) -> &QueueAreas {
         &self.queue_panel.areas
     }
