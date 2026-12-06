@@ -248,7 +248,7 @@ fn a_chosen_project_that_drops_out_of_the_list_falls_back_to_none() {
 }
 
 #[test]
-fn editing_keeps_the_channels_own_project_and_skips_the_slug() {
+fn editing_keeps_the_channels_own_project_and_lets_the_slug_change() {
     let channel = ChannelSummary {
         id: "c1".into(),
         slug: "zode".into(),
@@ -261,26 +261,15 @@ fn editing_keeps_the_channels_own_project_and_skips_the_slug() {
     edit.set_projects(&[]);
     assert_eq!(chosen(&edit), Some("p9"));
     let mut open = open(edit);
-    assert_eq!(
-        focus(&open),
-        Some(ChannelField::Title),
-        "it starts on the title"
-    );
     open.modal.focus(ModalFocus::Confirm);
     press(&mut open, KeyCode::Tab);
     assert_eq!(
         focus(&open),
-        Some(ChannelField::Title),
-        "Tab skips the slug"
+        Some(ChannelField::Slug),
+        "Tab reaches the slug"
     );
-    open.paste("x");
-    go(&mut open, ChannelField::Slug);
-    open.paste("renamed");
-    assert_eq!(
-        form(&open).text(ChannelField::Slug),
-        "zode",
-        "the slug stays"
-    );
+    open.paste("-2");
+    assert_eq!(form(&open).text(ChannelField::Slug), "zode-2");
 }
 
 #[test]

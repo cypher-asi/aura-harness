@@ -139,3 +139,5 @@ fn a_shallow_clone_is_refused_with_what_to_do() {
     let err = bundle_head(shallow.path()).expect_err("shallow");
     assert!(err.to_string().contains("git fetch --unshallow"), "{err}");
 }
+
+mod start;

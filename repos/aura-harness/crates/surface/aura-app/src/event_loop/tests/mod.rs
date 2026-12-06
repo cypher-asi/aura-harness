@@ -33,6 +33,7 @@ mod channel_chat;
 mod channel_plan;
 mod channel_queue_clone;
 mod channel_queue_open;
+mod channel_rename;
 mod channel_repo_setup;
 mod channels_projects;
 mod channels_projects_zode;

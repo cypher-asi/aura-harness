@@ -340,6 +340,7 @@ pub(super) fn loop_state<'a>(fixture: &'a Fixture, b: &'a mut Borrowed) -> LoopS
         flow: None,
         cloud: crate::event_loop::cloud::CloudState::default(),
         open_channel: None,
+        terminals: Arc::default(),
         side_panels: None,
         idle_order: std::collections::VecDeque::new(),
     }

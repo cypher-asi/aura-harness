@@ -3,6 +3,7 @@
 //! again, or a turn followed after Aura restarted) has the chat rebuilt
 //! from the record as the hub copies it.
 
+use super::call_usage::counts_model_call;
 use super::tool_view::{failure_hint, show_tool};
 pub(super) use super::turn_marks::WaitingMark;
 use super::turn_marks::{console_kind, follows_todos, shows_plan_fallback, wakes};
@@ -243,7 +244,9 @@ pub(super) async fn forward(
             }
             continue;
         }
-        if shows_plan_fallback(ui, extras, &event).await || follows_todos(ui, extras, &event).await
+        if shows_plan_fallback(ui, extras, &event).await
+            || follows_todos(ui, extras, &event).await
+            || counts_model_call(ui, extras, &event).await
         {
             continue;
         }
@@ -406,8 +409,9 @@ impl<'a> TurnChat<'a> {
             | RemoteEvent::PlanFallback(_)
             | RemoteEvent::Todos(_)
             | RemoteEvent::CopyFailed(_) => {}
-            // `close_open` ended the reply the call wrote.
-            RemoteEvent::ModelCallEnd => {}
+            // `close_open` ended the reply the call wrote; its usage was
+            // counted before it was shown.
+            RemoteEvent::ModelCallEnd | RemoteEvent::ModelCall(_) => {}
             RemoteEvent::Text(text) => self.append_text(text).await,
             RemoteEvent::Thinking(text) => self.append_thinking(text).await,
             event @ (RemoteEvent::ToolStart { .. }

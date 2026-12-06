@@ -204,7 +204,7 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
 fn test_a_new_channel_needs_a_folder_and_says_so_once_refused() {
     use super::super::channel_form::{ChannelField, FOLDER_HINT, FOLDER_REQUIRED};
     let (mut app, mut rx) = app_with_channel_form_and_projects();
-    type_keys(&mut app, "zode");
+    type_keys(&mut app, "grid");
     let text = drawn_text(&mut app);
     assert!(text.contains(FOLDER_HINT), "{text}");
     assert!(!text.contains(FOLDER_REQUIRED), "not red on open:\n{text}");
@@ -296,7 +296,7 @@ pub(super) fn new_project(app: &App) -> bool {
 #[test]
 fn test_new_project_picks_a_folder_and_the_form_selects_it() {
     let (mut app, mut rx) = app_with_channel_form_and_projects();
-    type_keys(&mut app, "zode");
+    type_keys(&mut app, "grid");
     focus_project(&mut app);
     app.handle_key(key(KeyCode::Left));
     assert!(new_project(&app));
@@ -347,7 +347,7 @@ fn test_new_project_picks_a_folder_and_the_form_selects_it() {
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::CreateChannel { slug, project_id: Some(project), .. })
-            if slug == "zode" && project == "p9"
+            if slug == "grid" && project == "p9"
     ));
 }
 

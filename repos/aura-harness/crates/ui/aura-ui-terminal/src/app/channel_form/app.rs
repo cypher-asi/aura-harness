@@ -1,10 +1,11 @@
-//! Opening the channel form from the app, and keeping it in step with
-//! the projects the session lists. Its keys, pastes and pointer are the
-//! dialog host's (`form_modal`).
+//! Opening the channel form from the app, keeping it in step with the
+//! projects the session lists, and opening an edit again when the
+//! session refuses its slug. Its keys, pastes and pointer are the dialog
+//! host's (`form_modal`).
 
 use super::ChannelForm;
 use crate::app::form_modal::FormKind;
-use crate::app::App;
+use crate::app::{App, NotificationType};
 use crate::events::ProjectSummary;
 use std::path::Path;
 
@@ -12,19 +13,66 @@ impl App {
     /// Open the new-channel form, empty, on its slug: no folder, no repo,
     /// agents in the cloud.
     pub(crate) fn start_new_channel(&mut self) {
-        let form = ChannelForm::create(self.project_list.every());
+        let mut form = ChannelForm::create(self.project_list.every());
+        form.set_taken(self.slugs_but(""));
         self.open_form_dialog(FormKind::Channel(Box::new(form)));
     }
 
     /// Open the form on listed channel `channel_id`, filled with its
-    /// title, description, project and placement, to change them. Does
-    /// nothing for a channel that is not listed.
+    /// slug, title, description, project and placement, to change them,
+    /// on its title. Does nothing for a channel that is not listed.
     pub(crate) fn start_edit_channel(&mut self, channel_id: &str) {
         let Some(channel) = self.channels().iter().find(|c| c.id == channel_id) else {
             return;
         };
-        let form = ChannelForm::edit(channel, self.project_list.every());
+        let mut form = ChannelForm::edit(channel, self.project_list.every());
+        form.set_taken(self.slugs_but(channel_id));
+        let title = form.row_of(super::ChannelField::Title);
         self.open_form_dialog(FormKind::Channel(Box::new(form)));
+        // Most edits are of the title; the slug is a Shift+Tab away.
+        self.focus_form_field(title);
+    }
+
+    /// The slugs of the listed channels but `channel_id`.
+    fn slugs_but(&self, channel_id: &str) -> Vec<String> {
+        (self.channels().iter())
+            .filter(|channel| channel.id != channel_id)
+            .map(|channel| channel.slug.clone())
+            .collect()
+    }
+
+    /// The open dialog is about to send its edit of a channel: keep a
+    /// copy, to open again should the session refuse its slug.
+    pub(in crate::app) fn keep_sent_channel_edit(&mut self) {
+        let kept = match self.form.as_ref().map(|open| &open.kind) {
+            Some(FormKind::Channel(form)) if form.is_edit() => Some(form.clone()),
+            _ => None,
+        };
+        self.pending.sent_channel_edit = kept;
+    }
+
+    /// The session refused `slug` for the edit of channel `channel_id`:
+    /// open the edit sent again, on its slug and saying why, unless
+    /// another dialog is open or none was kept; then just say why.
+    pub(in crate::app) fn channel_slug_refused(
+        &mut self,
+        channel_id: &str,
+        slug: String,
+        reason: String,
+    ) {
+        let kept = (self.pending.sent_channel_edit.take())
+            .filter(|form| form.edits(channel_id) && self.dialog().is_none());
+        let Some(mut form) = kept else {
+            self.notifications
+                .show(Some((reason, NotificationType::Error)));
+            return;
+        };
+        form.set_projects(self.project_list.every());
+        form.set_taken(self.slugs_but(channel_id));
+        form.refuse_slug(slug, reason);
+        let slug_row = form.row_of(super::ChannelField::Slug);
+        self.open_form_dialog(FormKind::Channel(form));
+        self.focus_form_field(slug_row);
     }
 
     /// Every project of the session, for a front end whose projects list

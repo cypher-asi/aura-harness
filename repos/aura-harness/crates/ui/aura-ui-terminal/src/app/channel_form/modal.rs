@@ -1,9 +1,7 @@
 //! The channel form as the dialog host shows it: its fields as the
 //! modal's rows, what each says under it, and its choices.
 
-use super::{
-    ChannelField, ChannelForm, FormMode, FOLDER_HINT, FOLDER_REQUIRED, NEW_PROJECT_HINT, SLUG_HINT,
-};
+use super::{ChannelField, ChannelForm, FormMode, FOLDER_HINT, FOLDER_REQUIRED, NEW_PROJECT_HINT};
 use crate::app::form_modal::{CreateForm, FieldText, FormAction};
 use crate::events::{TargetBranchSource, UiEvent};
 use crate::host::PlacementView;
@@ -23,14 +21,11 @@ pub(crate) const fn placement_name(placement: PlacementView) -> &'static str {
 }
 
 impl ChannelForm {
-    /// The slug's row: refused while what is typed would be.
+    /// The slug's row: refused while what is typed would be, saying why.
     fn slug_field(&self) -> ModalField {
-        let refused =
-            !self.is_edit() && !self.slug_is_valid() && !self.text(ChannelField::Slug).is_empty();
         ModalField::text(ChannelField::Slug.label())
             .required()
-            .disabled(self.is_edit())
-            .error(refused.then(|| SLUG_HINT.to_string()))
+            .error(self.slug_refusal())
     }
 
     /// The title's row: an empty one shows what it becomes, the slug of

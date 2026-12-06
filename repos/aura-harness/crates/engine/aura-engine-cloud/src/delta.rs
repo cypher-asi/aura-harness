@@ -1,8 +1,10 @@
 //! The project a machine gets, and the commits it sends back.
 //!
 //! - A **snapshot build** gets the project's history: a `git bundle` of
-//!   HEAD ([`bundle_head`]), cloned on the builder
-//!   ([`crate::workspace::clone_snapshot`]).
+//!   HEAD ([`bundle_head`]) or `origin`'s target ([`bundle_source`]),
+//!   cloned on the builder ([`crate::workspace::clone_snapshot`]); a
+//!   project with no commit yet gets the start commit, bundled from a
+//!   scratch repo ([`bundle_start`]).
 //! - A **new agent machine** gets what the hub has on top of its
 //!   snapshot: a bundle of the commits since the snapshot's commit
 //!   ([`bundle_since`]), and the working tree's changes since HEAD
@@ -31,7 +33,8 @@ use crate::error::{CloudError, CloudResult};
 
 mod source;
 pub use source::{
-    build_source, bundle_source, dirs_at, fetch_commit, file_at, resolve_commit, BuildSource,
+    build_source, bundle_source, bundle_start, dirs_at, fetch_commit, file_at, resolve_commit,
+    start_commit, BuildSource,
 };
 
 /// Largest delta archive or history bundle uploaded to a machine.

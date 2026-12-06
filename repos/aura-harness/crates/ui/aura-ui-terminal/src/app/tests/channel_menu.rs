@@ -77,24 +77,23 @@ fn test_edit_channel_opens_the_form_filled_in_on_the_title() {
 }
 
 #[test]
-fn test_the_edit_form_never_focuses_the_slug() {
+fn test_the_edit_form_renames_the_channel_from_its_slug() {
     use super::super::channel_form::ChannelField;
-    let (mut app, _rx) = app_with_projects_channel();
+    let (mut app, mut rx) = app_with_projects_channel();
     open_edit_form(&mut app);
-    let mut seen = Vec::new();
-    for code in [KeyCode::Tab, KeyCode::Down, KeyCode::BackTab, KeyCode::Up] {
-        for _ in 0..ChannelField::EDIT.len() + 2 {
-            app.handle_key(key(code));
-            seen.extend(form_focus(&app));
-        }
-    }
-    assert!(!seen.contains(&ChannelField::Slug), "{seen:?}");
-    type_keys(&mut app, "x");
+    app.handle_key(key(KeyCode::BackTab));
     assert_eq!(
-        app.channel_form()
-            .map(|form| form.text(ChannelField::Slug).to_string()),
-        Some("zode".to_string())
+        form_focus(&app),
+        Some(ChannelField::Slug),
+        "a Shift+Tab away"
     );
+    type_keys(&mut app, "-v2");
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::UpdateChannel { channel_id, slug, title, .. })
+            if channel_id == "c1" && slug == "zode-v2" && title == "Zode release"
+    ));
 }
 
 #[test]

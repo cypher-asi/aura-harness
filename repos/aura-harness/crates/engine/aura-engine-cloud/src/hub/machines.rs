@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::cost::{latest_reading, CostEstimate, CostSample};
+use crate::cost::{CostEstimate, CostSample};
 use crate::{BootReporter, CloudError, CloudResult};
 use aura_core_protocol::cloud::HostStats;
 use aura_core_types::{AgentId, VmPayload};
@@ -31,6 +31,7 @@ impl CloudHub {
             link.stop.cancel();
         }
         self.fleet.provider().hibernate(&view.machine.name).await?;
+        self.pause_meter(&hex);
         if let Some(copied) = copied {
             self.note_slept(&hex, copied);
         }
@@ -80,22 +81,19 @@ impl CloudHub {
             .and_then(|t| t.latest.clone())
     }
 
-    /// `agent`'s machine cost: boxd's meter plus an estimate since.
+    /// `agent`'s machine cost: boxd's meter, or the total its ledger
+    /// recorded, plus what was priced since. Reads nothing from the
+    /// store: the ledger is read once, when the meter is seeded.
     #[must_use]
     pub fn cost(&self, agent: AgentId) -> Option<CostEstimate> {
         let hex = agent.to_hex();
         let view = self.fleet.view(&hex)?;
-        let samples = self
-            .tracks
-            .lock()
-            .get(&hex)
-            .map(|t| t.samples.clone())
-            .unwrap_or_default();
-        let metered = view
-            .usage
-            .clone()
-            .or_else(|| latest_reading(&self.ledger.rows(&view.ledger, 200)));
-        Some(self.costs.estimate(metered.as_ref(), &samples))
+        let mut tracks = self.tracks.lock();
+        let track = tracks.entry(hex).or_default();
+        if let Some(reading) = &view.usage {
+            track.meter.settle(&self.costs, reading, &track.samples);
+        }
+        Some(track.meter.estimate(&self.costs))
     }
 
     /// The last `limit` rows of `agent`'s machine ledger.
@@ -110,12 +108,14 @@ impl CloudHub {
     pub(super) fn track(&self, hex: &str, stats: HostStats) {
         let mut tracks = self.tracks.lock();
         let track = tracks.entry(hex.to_string()).or_default();
-        track.samples.push(CostSample {
+        let sample = CostSample {
             at_ms: stats.sampled_ms,
             cpu_busy_secs: stats.cpu_busy_secs,
             mem_used_bytes: stats.mem_used_bytes,
             disk_used_bytes: stats.disk_used_bytes,
-        });
+        };
+        track.meter.add(&self.costs, sample);
+        track.samples.push(sample);
         if track.samples.len() > MAX_SAMPLES {
             let excess = track.samples.len() - MAX_SAMPLES;
             track.samples.drain(..excess);

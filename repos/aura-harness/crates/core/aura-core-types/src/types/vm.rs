@@ -6,7 +6,8 @@
 //!   `usage` row with boxd's meter reading every 15 minutes, on a ledger
 //!   agent of its own per cloud agent (`0://cloud/vm/<agent zns>`). The
 //!   latest rows are the machine as it stands; the `usage` rows are what
-//!   it cost.
+//!   it cost. An `accrued` row holds the hub's running total of what the
+//!   machine cost (meter plus estimate), so it survives a restart.
 //! - [`PlacementPayload`] is the payload of a [`SystemKind::Placement`]
 //!   transaction on the agent's own record, written at the moment its
 //!   single writer moves between this machine and a cloud machine.
@@ -143,6 +144,9 @@ pub enum VmEvent {
     Usage,
     /// Destroyed; carries the final meter reading once boxd has it.
     Destroyed,
+    /// The hub's running total of the machine's cost through
+    /// `usage.until_ms`: boxd's reading plus its own estimate since.
+    Accrued,
     /// An operation on it failed.
     Error,
 }
@@ -162,6 +166,7 @@ impl VmEvent {
             Self::SnapshotSaved => "snapshot_saved",
             Self::Usage => "usage",
             Self::Destroyed => "destroyed",
+            Self::Accrued => "accrued",
             Self::Error => "error",
         }
     }
@@ -264,7 +269,8 @@ pub struct VmPayload {
     /// Why it happened (`idle`, `archived`, an error message, ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The meter reading, on `usage` and `destroyed`.
+    /// The meter reading, on `usage` and `destroyed`; the running total,
+    /// on `accrued`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<VmUsage>,
     /// Currency of `usage` (`eur` or `usd`).
@@ -403,6 +409,17 @@ mod tests {
         assert_eq!(json["event"], "created");
         assert_eq!(json["source"]["kind"], "snapshot");
         assert_eq!(VmPayload::from_bytes(&bytes), Some(payload));
+    }
+
+    #[test]
+    fn accrued_rows_are_named_accrued() {
+        let row = VmPayload::new(VmEvent::Accrued, "id", "m");
+        let json: serde_json::Value = serde_json::from_slice(&row.to_bytes()).expect("json");
+        assert_eq!(
+            (json["event"].as_str(), VmEvent::Accrued.as_str()),
+            (Some("accrued"), "accrued")
+        );
+        assert_eq!(VmPayload::from_bytes(&row.to_bytes()), Some(row));
     }
 
     #[test]

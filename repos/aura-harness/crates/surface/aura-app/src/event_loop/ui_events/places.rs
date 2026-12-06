@@ -77,23 +77,7 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
         event @ (UiEvent::LoadOlderMerges { .. } | UiEvent::QueueAction { .. }) => {
             queue_event(state, event);
         }
-        UiEvent::UpdateChannel {
-            channel_id,
-            title,
-            description,
-            project_id,
-            placement,
-            target_branch,
-        } => {
-            let edit = channels::ChannelEdit {
-                title,
-                description,
-                project_id,
-                placement: channels::channel_placement(placement),
-                target_branch,
-            };
-            channels::handle_update(state, &channel_id, edit).await;
-        }
+        event @ UiEvent::UpdateChannel { .. } => update_channel(state, event).await,
         UiEvent::ArchiveChannel(channel_id) => channels::handle_archive(state, &channel_id).await,
         event @ (UiEvent::PlanInChannel { .. } | UiEvent::ReviewPlan(_)) => {
             plan_event(state, event).await;
@@ -101,6 +85,32 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
         // `domain_of` routes no other event here.
         _ => {}
     }
+}
+
+/// The edit form's change of a channel: its slug, title, description,
+/// project, placement and target branch.
+async fn update_channel(state: &mut LoopState<'_>, event: UiEvent) {
+    let UiEvent::UpdateChannel {
+        channel_id,
+        slug,
+        title,
+        description,
+        project_id,
+        placement,
+        target_branch,
+    } = event
+    else {
+        return;
+    };
+    let edit = channels::ChannelEdit {
+        slug,
+        title,
+        description,
+        project_id,
+        placement: channels::channel_placement(placement),
+        target_branch,
+    };
+    channels::handle_update(state, &channel_id, edit).await;
 }
 
 /// `/plan` in a channel's chat, and the user's answer to a plan waiting

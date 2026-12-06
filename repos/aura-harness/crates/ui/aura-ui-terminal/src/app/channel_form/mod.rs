@@ -33,8 +33,9 @@
 //! The slug must match `[a-z0-9-]{1,40}`. Uppercase letters typed into it
 //! are lowercased as they are typed, so `Release` becomes `release`; any
 //! other character is kept, so the form can say why the slug is refused.
-//! A refused slug says so under it, and a submit with one sends nothing
-//! and puts the cursor back in the slug. An empty title becomes the slug.
+//! The slug of another listed channel is refused too. A refused slug
+//! says so under it, and a submit with one sends nothing and puts the
+//! cursor back in the slug. An empty title becomes the slug.
 //!
 //! # A new channel's defaults
 //!
@@ -63,15 +64,22 @@
 //! Submitting a new channel sends [`UiEvent::CreateChannel`] and closes
 //! the form; the session sets up its repo, then makes and opens it.
 //!
-//! Editing shows the slug but does not let it change: it is disabled, so
-//! Tab skips it and the cursor starts on the title. The channel's own
-//! project stays a choice even when the projects list leaves it out, so
-//! saving without touching it keeps it. An empty title keeps the one the
-//! channel has. Submitting sends [`UiEvent::UpdateChannel`] with every
-//! field, so "None" clears the project, but agents run in the cloud only
-//! in a project: a submit with "In the cloud" and none puts the cursor on
-//! the folder. Where agents run applies to the members the channel
-//! starts from then on; the ones it has stay where they are.
+//! Editing a channel can change its slug too, with the same checks; the
+//! form opens on the title, and the slug is a Shift+Tab away. The
+//! session has the last
+//! word: a slug another channel has, or had before a rename (an old slug
+//! keeps leading to its channel), comes back as
+//! [`ChannelCommand::SlugRefused`](crate::events::ChannelCommand). The
+//! app keeps a copy of the edit it sent, and reopens it on the slug with
+//! the reason under it and every other field as typed; with no such copy
+//! for that channel, or another dialog open, the reason shows as an
+//! error notice. The channel's own project stays a choice even when the
+//! projects list leaves it out, so saving without touching it keeps it.
+//! An empty title keeps the one the channel has. Submitting sends
+//! [`UiEvent::UpdateChannel`] with every field, so "None" clears the
+//! project, but agents run in the cloud only in a project: a submit with
+//! "In the cloud" and none puts the cursor on the folder. Where agents run applies to the members the channel starts
+//! from then on; the ones it has stay where they are.
 
 use super::form_modal::FieldText;
 #[cfg(doc)]
@@ -126,7 +134,7 @@ pub(crate) enum FormMode {
     Edit {
         /// Channel id
         channel_id: String,
-        /// Its slug, which does not change
+        /// Its slug when the form opened
         slug: String,
         /// Its title, kept when the title field is left empty
         title: String,
@@ -161,6 +169,15 @@ pub(crate) struct ChannelForm {
     repo: RepoPick,
     /// Whether a submit was tried, so a missing folder says so
     submit_tried: bool,
+    /// The slugs of the other listed channels, refused as they are typed
+    taken: Vec<String>,
+    /// A slug the session refused, and why, said while it is typed
+    refused: Option<(String, String)>,
+}
+
+/// What the form says under the slug of another listed channel.
+pub(crate) fn taken_reason(slug: &str) -> String {
+    format!("#{slug} is another channel's slug")
 }
 
 /// The projects list as the form offers it.
@@ -295,13 +312,44 @@ impl ChannelForm {
         self.placement == PlacementView::Cloud && self.project().is_none()
     }
 
-    /// Whether `field` takes the cursor: all but the slug of a channel
-    /// being edited, and the repo URL while no repo is chosen.
+    /// Whether `field` takes the cursor: all but the repo URL while no
+    /// repo is chosen.
     pub(crate) fn is_focusable(&self, field: ChannelField) -> bool {
-        match field {
-            ChannelField::Slug => !self.is_edit(),
-            ChannelField::RepoUrl => self.repo_url_enabled(),
-            _ => true,
+        field != ChannelField::RepoUrl || self.repo_url_enabled()
+    }
+
+    /// Whether it edits channel `channel_id`.
+    pub(crate) fn edits(&self, channel_id: &str) -> bool {
+        matches!(&self.mode, FormMode::Edit { channel_id: id, .. } if id == channel_id)
+    }
+
+    /// Refuse the slugs of the other listed channels, `taken`.
+    pub(crate) fn set_taken(&mut self, taken: Vec<String>) {
+        self.taken = taken;
+    }
+
+    /// The session refused `slug` for `reason`: say so while it is typed.
+    pub(crate) fn refuse_slug(&mut self, slug: String, reason: String) {
+        self.refused = Some((slug, reason));
+    }
+
+    /// Why the slug typed is refused, if it is: malformed, refused by
+    /// the session, or another listed channel's. Nothing while empty.
+    pub(crate) fn slug_refusal(&self) -> Option<String> {
+        let slug = self.text(ChannelField::Slug);
+        if slug.is_empty() {
+            return None;
+        }
+        if !is_valid_slug(slug) {
+            return Some(SLUG_HINT.to_string());
+        }
+        match &self.refused {
+            Some((refused, reason)) if refused == slug => Some(reason.clone()),
+            _ => self
+                .taken
+                .iter()
+                .any(|t| t == slug)
+                .then(|| taken_reason(slug)),
         }
     }
 
@@ -318,8 +366,8 @@ impl ChannelForm {
         self.fields.get_mut(field.text_index()?)
     }
 
-    /// The event the form sends, or the field to fix first: the slug of a
-    /// new channel while it is refused, its folder while it has none (or
+    /// The event the form sends, or the field to fix first: the slug
+    /// while it is empty or refused, a new channel's folder while it has none (or
     /// "New project" has no project yet), its repo URL while that is
     /// refused, and, editing, the project while "New project" has none
     /// yet or agents are to run in the cloud without one.
@@ -331,9 +379,9 @@ impl ChannelForm {
         let placement = self.placement;
         let target_branch = Some(self.text(ChannelField::TargetBranch).trim().to_string())
             .filter(|branch| !branch.is_empty());
+        let slug = self.text(ChannelField::Slug).to_string();
         Ok(match &self.mode {
             FormMode::Create => {
-                let slug = self.text(ChannelField::Slug).to_string();
                 let title = match typed_title {
                     "" => slug.clone(),
                     title => title.to_string(),
@@ -350,10 +398,7 @@ impl ChannelForm {
                 }
             }
             FormMode::Edit {
-                channel_id,
-                slug,
-                title,
-                ..
+                channel_id, title, ..
             } => {
                 let title = match (typed_title, title.trim()) {
                     ("", "") => slug.clone(),
@@ -362,6 +407,7 @@ impl ChannelForm {
                 };
                 UiEvent::UpdateChannel {
                     channel_id: channel_id.clone(),
+                    slug,
                     title,
                     description,
                     project_id,
@@ -377,13 +423,11 @@ impl ChannelForm {
     /// The repo to send once every field is good, else the field to fix
     /// first, in the order [`Self::submission`] says.
     fn checked_repo(&self) -> Result<crate::events::ChannelRepoSetup, ChannelField> {
-        if !self.is_edit() {
-            if !self.slug_is_valid() {
-                return Err(ChannelField::Slug);
-            }
-            if self.project().is_none() {
-                return Err(ChannelField::Project);
-            }
+        if !self.slug_is_valid() || self.slug_refusal().is_some() {
+            return Err(ChannelField::Slug);
+        }
+        if !self.is_edit() && self.project().is_none() {
+            return Err(ChannelField::Project);
         }
         let repo = self.repo_setup().map_err(|_| ChannelField::RepoUrl)?;
         if self.is_new_project() || self.cloud_without_project() {
@@ -421,6 +465,8 @@ mod chooser;
 mod create_tests;
 mod field;
 mod modal;
+#[cfg(test)]
+mod rename_tests;
 mod repo;
 #[cfg(test)]
 mod tests;
