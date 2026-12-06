@@ -9,14 +9,9 @@
 use super::agents::{ignition_text, last_run_text, next_run_text, nodes_text};
 use super::chrome::{body_block, pad_sides};
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use chrono::Local;
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    text::Line,
-    widgets::{Paragraph, Wrap},
-    Frame,
-};
+use ratatui::{layout::Rect, style::Style, text::Line, Frame};
 
 /// Draw the open workflow into `area`, the chat panel below its header
 /// bar.
@@ -50,5 +45,5 @@ pub(super) fn render_workflow(frame: &mut Frame, area: Rect, app: &mut App, them
         Line::default(),
         Line::styled("Opening its canvas…", muted),
     ];
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), padded);
+    cell_lines::paragraph(frame.buffer_mut(), padded, lines, (0, true));
 }

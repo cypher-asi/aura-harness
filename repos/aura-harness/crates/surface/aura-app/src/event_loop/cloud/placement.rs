@@ -334,15 +334,7 @@ pub(in crate::event_loop) async fn handle_host_action(
 ) {
     let agent = state.agent_or_active(agent_hex);
     if action == HostAction::StopRunner {
-        let ui = AgentUi::new(state.commands.clone(), agent);
-        tokio::spawn(async move {
-            let note = crate::event_loop::factory::runner::stop_all().await;
-            ui.send(UiCommand::ShowMessage(MessageData::new(
-                MessageRole::System,
-                note,
-            )))
-            .await;
-        });
+        stop_runner(state, agent);
         return;
     }
     let (Some(hub), Some(placed)) = (state.cloud.hub(), state.cloud.machine_of(agent)) else {
@@ -356,6 +348,12 @@ pub(in crate::event_loop) async fn handle_host_action(
     };
     if let Some(refusal) = foreign_owner(state, &hub, placed) {
         system(state, agent, refusal).await;
+        return;
+    }
+    if action == HostAction::Replace {
+        // The agent's own machine: one it was spawned on isn't its to
+        // replace, which the replace's checks say.
+        super::user_replace::handle(state, &hub, agent).await;
         return;
     }
     if matches!(action, HostAction::MoveAnyway | HostAction::Destroy) {
@@ -373,6 +371,19 @@ pub(in crate::event_loop) async fn handle_host_action(
         let Some(note) = tracing::Instrument::instrument(noting, span).await else {
             return;
         };
+        ui.send(UiCommand::ShowMessage(MessageData::new(
+            MessageRole::System,
+            note,
+        )))
+        .await;
+    });
+}
+
+/// Stop the merge queue's cloud runners, saying how in `agent`'s chat.
+fn stop_runner(state: &LoopState<'_>, agent: AgentId) {
+    let ui = AgentUi::new(state.commands.clone(), agent);
+    tokio::spawn(async move {
+        let note = crate::event_loop::factory::runner::stop_all().await;
         ui.send(UiCommand::ShowMessage(MessageData::new(
             MessageRole::System,
             note,
@@ -421,7 +432,8 @@ async fn host_action_note(
         HostAction::Flip
         | HostAction::StopRunner
         | HostAction::MoveAnyway
-        | HostAction::Destroy => return None,
+        | HostAction::Destroy
+        | HostAction::Replace => return None,
     };
     Some(note)
 }

@@ -1,6 +1,6 @@
-use super::{cloud, graph_with, split_places};
+use super::{cloud, graph_with, runner, split_places};
 use crate::app::swarm::graph::model::{
-    MachineKind, Place, RunnerSource, SlotFill, SlotState, SwarmGraph, LOCAL_NAME,
+    MachineKind, Place, SlotFill, SlotState, SwarmGraph, LOCAL_NAME,
 };
 use crate::app::swarm::tree::NodeState;
 use crate::events::{InstancePlace, InstanceState};
@@ -103,18 +103,8 @@ fn edges_join_a_parents_machine_to_its_childs_once() {
     assert_eq!(graph.edges, [(0, 1)]);
 }
 
-fn runner(place: InstancePlace, state: InstanceState) -> RunnerSource {
-    RunnerSource {
-        code: "MRU1".into(),
-        state,
-        place,
-        running: Some(("q17".into(), "aura/footer".into(), Some("R1".into()))),
-        queued: 2,
-    }
-}
-
 #[test]
-fn a_cloud_runner_has_a_machine_of_its_own_and_a_local_one_a_slot_here() {
+fn with_no_queue_known_a_cloud_runner_has_a_machine_of_its_own_and_a_local_one_a_slot_here() {
     let cloud_runner = InstancePlace::Cloud {
         machine: "aura-queue-1".into(),
     };

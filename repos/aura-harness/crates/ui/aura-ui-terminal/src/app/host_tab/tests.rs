@@ -97,6 +97,11 @@ fn cloud_and_local_commands_ask_for_a_move() {
     assert!(rx.try_recv().is_err(), "already local: nothing to do");
     app.handle_command("/cloud setup");
     assert!(matches!(rx.try_recv(), Ok(UiEvent::CloudSetup)));
+    app.handle_command("/cloud replace");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::HostAction { agent_id, action: HostAction::Replace }) if agent_id == "aa"
+    ));
 }
 
 #[test]

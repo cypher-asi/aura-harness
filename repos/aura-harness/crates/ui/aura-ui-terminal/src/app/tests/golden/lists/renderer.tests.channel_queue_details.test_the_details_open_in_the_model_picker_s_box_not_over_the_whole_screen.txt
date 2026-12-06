@@ -1,0 +1,183 @@
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                      ┌ SELECT MODEL ────────────────────────────────────────────────┐                                      
+                                      │                                                              │                                      
+                                      │  Ready (1)  Sign in (0)                                      │                                      
+                                      │                                                              │                                      
+                                      │                                                              │                                      
+                                      │  Gate                                                        │                                      
+                                      │  › ● Gate                                                    │                                      
+                                      │                                                              │                                      
+                                      └──────────────────────────────────────────────────────────────┘                                      
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+--
+0 0..140 Reset Rgb(25, 25, 25) NONE Reset
+1 0..140 Reset Rgb(25, 25, 25) NONE Reset
+2 0..140 Reset Rgb(25, 25, 25) NONE Reset
+3 0..140 Reset Rgb(25, 25, 25) NONE Reset
+4 0..140 Reset Rgb(25, 25, 25) NONE Reset
+5 0..140 Reset Rgb(25, 25, 25) NONE Reset
+6 0..140 Reset Rgb(25, 25, 25) NONE Reset
+7 0..140 Reset Rgb(25, 25, 25) NONE Reset
+8 0..140 Reset Rgb(25, 25, 25) NONE Reset
+9 0..140 Reset Rgb(25, 25, 25) NONE Reset
+10 0..140 Reset Rgb(25, 25, 25) NONE Reset
+11 0..140 Reset Rgb(25, 25, 25) NONE Reset
+12 0..140 Reset Rgb(25, 25, 25) NONE Reset
+13 0..140 Reset Rgb(25, 25, 25) NONE Reset
+14 0..140 Reset Rgb(25, 25, 25) NONE Reset
+15 0..140 Reset Rgb(25, 25, 25) NONE Reset
+16 0..140 Reset Rgb(25, 25, 25) NONE Reset
+17 0..140 Reset Rgb(25, 25, 25) NONE Reset
+18 0..140 Reset Rgb(25, 25, 25) NONE Reset
+19 0..140 Reset Rgb(25, 25, 25) NONE Reset
+20 0..140 Reset Rgb(25, 25, 25) NONE Reset
+21 0..140 Reset Rgb(25, 25, 25) NONE Reset
+22 0..140 Reset Rgb(25, 25, 25) NONE Reset
+23 0..140 Reset Rgb(25, 25, 25) NONE Reset
+24 0..140 Reset Rgb(25, 25, 25) NONE Reset
+25 0..140 Reset Rgb(25, 25, 25) NONE Reset
+26 0..140 Reset Rgb(25, 25, 25) NONE Reset
+27 0..140 Reset Rgb(25, 25, 25) NONE Reset
+28 0..140 Reset Rgb(25, 25, 25) NONE Reset
+29 0..140 Reset Rgb(25, 25, 25) NONE Reset
+30 0..38 Reset Rgb(25, 25, 25) NONE Reset
+30 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+30 39..53 Rgb(242, 242, 242) Rgb(25, 25, 25) NONE Reset
+30 53..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+30 102..140 Reset Rgb(25, 25, 25) NONE Reset
+31 0..38 Reset Rgb(25, 25, 25) NONE Reset
+31 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+31 39..101 Reset Rgb(25, 25, 25) NONE Reset
+31 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+31 102..140 Reset Rgb(25, 25, 25) NONE Reset
+32 0..38 Reset Rgb(25, 25, 25) NONE Reset
+32 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+32 39..41 Reset Rgb(25, 25, 25) NONE Reset
+32 41..50 Rgb(242, 242, 242) Rgb(25, 25, 25) UNDERLINED Reset
+32 50..52 Reset Rgb(25, 25, 25) NONE Reset
+32 52..63 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+32 63..101 Reset Rgb(25, 25, 25) NONE Reset
+32 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+32 102..140 Reset Rgb(25, 25, 25) NONE Reset
+33 0..38 Reset Rgb(25, 25, 25) NONE Reset
+33 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+33 39..101 Reset Rgb(25, 25, 25) NONE Reset
+33 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+33 102..140 Reset Rgb(25, 25, 25) NONE Reset
+34 0..38 Reset Rgb(25, 25, 25) NONE Reset
+34 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+34 39..101 Reset Rgb(25, 25, 25) NONE Reset
+34 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+34 102..140 Reset Rgb(25, 25, 25) NONE Reset
+35 0..38 Reset Rgb(25, 25, 25) NONE Reset
+35 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+35 39..41 Reset Rgb(25, 25, 25) NONE Reset
+35 41..45 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+35 45..101 Reset Rgb(25, 25, 25) NONE Reset
+35 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+35 102..140 Reset Rgb(25, 25, 25) NONE Reset
+36 0..38 Reset Rgb(25, 25, 25) NONE Reset
+36 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+36 39..41 Reset Rgb(25, 25, 25) NONE Reset
+36 41..99 White Rgb(56, 56, 56) NONE Reset
+36 99..101 Reset Rgb(25, 25, 25) NONE Reset
+36 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+36 102..140 Reset Rgb(25, 25, 25) NONE Reset
+37 0..38 Reset Rgb(25, 25, 25) NONE Reset
+37 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+37 39..101 Reset Rgb(25, 25, 25) NONE Reset
+37 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+37 102..140 Reset Rgb(25, 25, 25) NONE Reset
+38 0..38 Reset Rgb(25, 25, 25) NONE Reset
+38 38..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+38 102..140 Reset Rgb(25, 25, 25) NONE Reset
+39 0..140 Reset Rgb(25, 25, 25) NONE Reset
+40 0..140 Reset Rgb(25, 25, 25) NONE Reset
+41 0..140 Reset Rgb(25, 25, 25) NONE Reset
+42 0..140 Reset Rgb(25, 25, 25) NONE Reset
+43 0..140 Reset Rgb(25, 25, 25) NONE Reset
+44 0..140 Reset Rgb(25, 25, 25) NONE Reset
+45 0..140 Reset Rgb(25, 25, 25) NONE Reset
+46 0..140 Reset Rgb(25, 25, 25) NONE Reset
+47 0..140 Reset Rgb(25, 25, 25) NONE Reset
+48 0..140 Reset Rgb(25, 25, 25) NONE Reset
+49 0..140 Reset Rgb(25, 25, 25) NONE Reset
+50 0..140 Reset Rgb(25, 25, 25) NONE Reset
+51 0..140 Reset Rgb(25, 25, 25) NONE Reset
+52 0..140 Reset Rgb(25, 25, 25) NONE Reset
+53 0..140 Reset Rgb(25, 25, 25) NONE Reset
+54 0..140 Reset Rgb(25, 25, 25) NONE Reset
+55 0..140 Reset Rgb(25, 25, 25) NONE Reset
+56 0..140 Reset Rgb(25, 25, 25) NONE Reset
+57 0..140 Reset Rgb(25, 25, 25) NONE Reset
+58 0..140 Reset Rgb(25, 25, 25) NONE Reset
+59 0..140 Reset Rgb(25, 25, 25) NONE Reset
+60 0..140 Reset Rgb(25, 25, 25) NONE Reset
+61 0..140 Reset Rgb(25, 25, 25) NONE Reset
+62 0..140 Reset Rgb(25, 25, 25) NONE Reset
+63 0..140 Reset Rgb(25, 25, 25) NONE Reset
+64 0..140 Reset Rgb(25, 25, 25) NONE Reset
+65 0..140 Reset Rgb(25, 25, 25) NONE Reset
+66 0..140 Reset Rgb(25, 25, 25) NONE Reset
+67 0..140 Reset Rgb(25, 25, 25) NONE Reset
+68 0..140 Reset Rgb(25, 25, 25) NONE Reset
+69 0..140 Reset Rgb(25, 25, 25) NONE Reset

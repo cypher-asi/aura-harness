@@ -2,8 +2,8 @@
 
 use super::{fit, Colors, Pen, GREEK_BELOW};
 use crate::geom::Color;
-use crate::scene::fill;
 use crate::text::Align;
+use crate::zui_paint::solid;
 use aura_ui::events::{FlowKind, TraceNodeStatus};
 use aura_ui_terminal::flow_layout::CellRect;
 use std::collections::HashSet;
@@ -146,13 +146,11 @@ impl Pen<'_, '_> {
         let y = rect.bottom() as f32 - 1.0;
         let (top, bottom) = (self.y(y).round(), self.y(y + 1.0).round());
         let (x0, x1) = (self.x(left).round(), self.x(right + 1.0).round());
-        fill(
+        solid(
             &mut self.out.under,
-            x0,
-            top,
-            x1 - x0,
-            bottom - top,
+            (x0, top, x1 - x0, bottom - top),
             colors.bg,
+            0.0,
         );
         self.write(&label, (right, y), color, Align::Right);
     }
@@ -161,13 +159,11 @@ impl Pen<'_, '_> {
     fn highlight(&mut self, left: f32, right: f32, y: f32) {
         let (top, bottom) = (self.y(y).round(), self.y(y + 1.0).round());
         let color = self.colors().selection;
-        fill(
+        solid(
             &mut self.out.under,
-            left,
-            top,
-            right - left,
-            bottom - top,
+            (left, top, right - left, bottom - top),
             color,
+            0.0,
         );
     }
 
@@ -222,13 +218,11 @@ impl Pen<'_, '_> {
         let (left, right) = (self.x(x - 0.6).round(), self.x(x + 1.6).round());
         let (top, bottom) = (self.y(y + 0.05).round(), self.y(y + 0.95).round());
         let face = colors.muted.mix(colors.bg, 0.7);
-        fill(
+        solid(
             &mut self.out.under,
-            left,
-            top,
-            right - left,
-            bottom - top,
+            (left, top, right - left, bottom - top),
             face,
+            0.0,
         );
     }
 

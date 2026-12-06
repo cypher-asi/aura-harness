@@ -15,10 +15,17 @@
 //!   ╰──────────────────────╯  ╰──────────────────╯
 //! ```
 //!
+//! Under the machines come the stops their work passes on the way to the
+//! target branch, drawn as boxes of the same shape: each agent's branch
+//! with its entry in the merge queue, the leaves of the queue's tree of
+//! checks when it has one, the queue's runner with the entries under
+//! test, and the target with its newest landings
+//! (`app::swarm::graph::pipeline`).
+//!
 //! Wires go first, each cell joining every wire through it, then each
-//! machine's rounded frame with its title on the top border, then its
-//! slots, then the tee where a wire leaves a border and the arrow where
-//! it arrives. Each slot on screen is recorded for the pointer.
+//! box's rounded frame with its title on the top border, then its slots,
+//! then the tee where a wire leaves a border and the arrow where it
+//! arrives. Each slot on screen is recorded for the pointer.
 
 use super::node::node_line;
 use super::pen::{columns, fit, Pen};
@@ -27,6 +34,7 @@ use crate::app::swarm::graph::model::{Machine, MachineKind, Slot, SlotFill, Slot
 use crate::app::HoverTarget;
 use crate::components::StatusDot;
 use crate::host::PlacementView;
+use crate::icon::Icon;
 use crate::{App, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -58,7 +66,7 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
             continue;
         };
         let hovered = app.hover() == Some(HoverTarget::SwarmSlot(at));
-        if hovered && slot.fill != SlotFill::Empty {
+        if hovered && slot.fill.opens() {
             buf.set_style(on_screen, Style::default().bg(theme.colors.surface_hover));
         }
         draw_slot(buf, pen, (slot, rect), app, theme);
@@ -66,6 +74,9 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
     }
     draw_ends(buf, pen, layout, theme);
     app.swarm_graph_mut().set_drawn(drawn);
+    let testing = app.swarm_graph_testing();
+    app.swarm_mut()
+        .note_graph_due(testing, std::time::Instant::now());
 }
 
 /// Every wire's cells, each the box character joining the wires through
@@ -124,7 +135,9 @@ fn draw_frame(
     draw_title(buf, pen, (machine, rect), icons, theme);
 }
 
-/// ` 💻 this computer · ready ` on the top border, after `╭─`.
+/// ` 💻 this computer · ready ` on the top border, after `╭─`: a machine
+/// with its mark, a branch with a branch's, a leaf with none (it is a
+/// worker on the runner's machine).
 fn draw_title(
     buf: &mut Buffer,
     pen: Pen,
@@ -132,11 +145,12 @@ fn draw_title(
     icons: bool,
     theme: &Theme,
 ) {
-    let placement = match machine.kind {
-        MachineKind::Local => PlacementView::Local,
-        MachineKind::Cloud | MachineKind::Runner => PlacementView::Cloud,
+    let mark = match machine.kind {
+        MachineKind::Local | MachineKind::Queue => PlacementView::Local.mark(icons),
+        MachineKind::Cloud | MachineKind::Runner => PlacementView::Cloud.mark(icons),
+        MachineKind::Branch | MachineKind::Target => Icon::Branch.glyph(icons).to_owned(),
+        MachineKind::Leaf => String::new(),
     };
-    let mark = placement.mark(icons);
     let mark = mark.trim_end();
     let status = (machine.status.as_deref())
         .filter(|status| !status.is_empty())
@@ -148,12 +162,14 @@ fn draw_title(
     let mut used = pen.write(buf, (x, rect.y), (" ", room), Style::default());
     let mark_style = Style::default().fg(crate::design::icon_color(theme));
     used += pen.write(buf, (x + used, rect.y), (mark, room - used), mark_style);
-    used += pen.write(
-        buf,
-        (x + used, rect.y),
-        (" ", room.saturating_sub(used)),
-        Style::default(),
-    );
+    if !mark.is_empty() {
+        used += pen.write(
+            buf,
+            (x + used, rect.y),
+            (" ", room.saturating_sub(used)),
+            Style::default(),
+        );
+    }
     let left = room.saturating_sub(used);
     let name = fit(&machine.name, left);
     let name_style = Style::default().fg(theme.colors.list_primary);
@@ -172,7 +188,7 @@ fn draw_slot(buf: &mut Buffer, pen: Pen, (slot, rect): (&Slot, Rect), app: &App,
     let indent = u16::try_from(slot.depth * 2).unwrap_or(u16::MAX);
     let (x, y) = (rect.x + 1, rect.y);
     let end = rect.right().saturating_sub(1);
-    let word = slot.state.word();
+    let word = slot.said();
     let word_x = end.saturating_sub(columns(word));
     pen.write(
         buf,
@@ -232,7 +248,8 @@ fn draw_name(
 
 /// What a slot's second row says, and in which color: an agent's as its
 /// list row's, then `← CODE` when it is run from another machine; the
-/// runner's merge.
+/// runner's merge; an entry's progress and place; why the target is
+/// broken or held, in the color of that.
 fn slot_line(app: &App, slot: &Slot, theme: &Theme) -> (String, Color) {
     let (mut line, color) = match &slot.fill {
         SlotFill::Node(node) => app
@@ -242,7 +259,17 @@ fn slot_line(app: &App, slot: &Slot, theme: &Theme) -> (String, Color) {
             .get(*node)
             .and_then(|node| node_line(app, node, theme))
             .unwrap_or_else(|| (String::new(), theme.colors.muted)),
-        SlotFill::Runner { line } => (line.clone(), theme.colors.muted),
+        SlotFill::Target { line } => {
+            let color = match slot.state {
+                SlotState::Failed => crate::renderer::failure_color(theme),
+                SlotState::Held => theme.colors.warning,
+                _ => theme.colors.muted,
+            };
+            (line.clone(), color)
+        }
+        SlotFill::Runner { line } | SlotFill::Entry { line, .. } | SlotFill::Note { line } => {
+            (line.clone(), theme.colors.muted)
+        }
         SlotFill::Empty => (String::new(), theme.colors.muted),
     };
     if let Some(parent) = &slot.parent_code {
@@ -267,6 +294,7 @@ fn slot_icon(app: &App, slot: &Slot, theme: &Theme) -> (String, Color) {
         SlotState::Held => (StatusDot::Waiting.glyph().to_owned(), theme.colors.warning),
         SlotState::Failed => dot(StatusDot::Failed),
         SlotState::Idle => dot(StatusDot::Waiting),
+        SlotState::Landed => dot(StatusDot::Ok),
         SlotState::Empty => dot(StatusDot::Off),
     }
 }
@@ -278,7 +306,7 @@ fn word_style(state: SlotState, theme: &Theme) -> Style {
         SlotState::Starting => theme.colors.list_secondary,
         SlotState::Held => theme.colors.warning,
         SlotState::Failed => crate::renderer::failure_color(theme),
-        SlotState::Idle | SlotState::Empty => theme.colors.muted,
+        SlotState::Idle | SlotState::Landed | SlotState::Empty => theme.colors.muted,
     };
     Style::default().fg(color)
 }

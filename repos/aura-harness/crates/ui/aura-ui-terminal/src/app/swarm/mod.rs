@@ -185,6 +185,13 @@ impl SwarmState {
     pub(crate) fn note_due(&mut self, now: Instant) {
         self.due = self.shows_testing().then(|| now + TESTING_REDRAW);
     }
+
+    /// Note, once the graph is drawn at `now`, when it is to be drawn
+    /// again: soon while the queue has a merge under test (`testing`),
+    /// else never.
+    pub(crate) fn note_graph_due(&mut self, testing: bool, now: Instant) {
+        self.due = testing.then(|| now + TESTING_REDRAW);
+    }
 }
 
 impl App {

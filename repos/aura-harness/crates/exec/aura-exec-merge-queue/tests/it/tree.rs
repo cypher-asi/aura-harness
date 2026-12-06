@@ -9,6 +9,7 @@
 
 use crate::support;
 
+use aura_exec_merge_queue::tree::{PlaceAt, TreePlace};
 use aura_exec_merge_queue::{FailureKind, MergeEntry};
 use support::*;
 
@@ -128,11 +129,24 @@ async fn what_two_leaves_passed_is_checked_once_at_the_root_and_lands_in_one_mov
             .contains("waits for the root")),
         "{entries:?}"
     );
+    let mut places: Vec<Option<TreePlace>> = entries.iter().map(|e| e.place).collect();
+    places.sort_by_key(|place| place.and_then(|place| place.leaf));
+    let passed = |leaf| Some(TreePlace::on(leaf, PlaceAt::Passed));
+    assert_eq!(
+        places,
+        [passed(0), passed(0), passed(1), passed(1)],
+        "each says which leaf passed it"
+    );
 
     let second = processor.process_step().await.unwrap().unwrap();
     let mut landed: Vec<&str> = second.iter().map(|e| e.branch.as_str()).collect();
     landed.sort_unstable();
     assert_eq!(landed, ["aura/a", "aura/b", "aura/c", "aura/d"]);
+    let entries = queue.entries().await;
+    assert!(
+        entries.iter().all(|e| e.place.is_none()),
+        "landed: in no tree"
+    );
     assert_eq!(tested(&world).len(), 3, "the root checked once");
     let main = origin_main(&world);
     assert_eq!(tested(&world)[2], main);
@@ -166,6 +180,7 @@ async fn a_group_failing_on_its_leaf_is_narrowed_down_there_while_the_rest_lands
     assert_eq!(bad.status, MergeStatus::Failed);
     assert_eq!(bad.failure.as_ref().unwrap().kind, FailureKind::Check);
     assert_eq!(bad.attempts, 1, "only its run alone is charged");
+    assert_eq!(bad.place, None, "failed: in no tree");
     every_move_was_checked(&world, &before);
 }
 

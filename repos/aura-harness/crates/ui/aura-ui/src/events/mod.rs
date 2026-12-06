@@ -6,6 +6,7 @@
 
 mod channel_command;
 mod command;
+mod condense;
 mod event;
 mod notice;
 mod power;
@@ -28,6 +29,7 @@ pub use crate::run_log::{
 };
 pub use channel_command::ChannelCommand;
 pub use command::UiCommand;
+pub use condense::CondenseRequest;
 pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
 pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};
@@ -62,8 +64,8 @@ pub use views::merge_live::{
 };
 pub use views::merge_queue::{
     entry_details_url, parse_entry_details, parse_queue_action, pr_number, queue_action_url,
-    HistoryClearedView, MergeEntryView, MergeQueueView, MergeStateView, ENTRY_DETAILS_SCHEME,
-    QUEUE_ACTION_SCHEME,
+    HistoryClearedView, MergeEntryView, MergeQueueView, MergeStateView, TreeAtView, TreePlaceView,
+    ENTRY_DETAILS_SCHEME, QUEUE_ACTION_SCHEME,
 };
 pub use views::merge_runner::{MergeRunnerLogs, RunOutput, RunOutputView, RUN_LINES};
 pub use views::messages::{

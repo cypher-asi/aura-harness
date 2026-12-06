@@ -31,6 +31,7 @@ use crate::app::flow::{FlowMode, FlowState, FlowView};
 use crate::canvas::viewport::Viewport;
 use crate::components::{truncate_record_info, IconView};
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
@@ -171,9 +172,7 @@ impl Canvas<'_> {
 
     fn put(&mut self, x: usize, y: usize, symbol: &str, style: Style) {
         if let Some(at) = self.screen(x, y) {
-            if let Some(cell) = self.buffer.cell_mut(at) {
-                cell.set_symbol(symbol).set_style(style);
-            }
+            cell_lines::plot(self.buffer, at, symbol, style);
         }
     }
 

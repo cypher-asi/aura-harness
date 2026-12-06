@@ -26,6 +26,9 @@ pub(super) enum Confirm {
     MoveAnyway,
     /// `/cloud destroy` named its loss: asking again destroys it.
     Destroy,
+    /// Replace machine said what it does: asking again replaces it
+    /// (`user_replace`).
+    Replace,
 }
 
 /// The warnings shown, waiting for their second ask.
@@ -82,7 +85,7 @@ pub(super) async fn handle(
             Confirm::MoveAnyway => {
                 handle_set_placement(state, &agent.to_hex(), PlacementView::Local).await;
             }
-            Confirm::Destroy => warn_destroy(state, &hub, agent).await,
+            Confirm::Destroy | Confirm::Replace => warn_destroy(state, &hub, agent).await,
         }
         return;
     }
@@ -100,7 +103,7 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
     let ui = AgentUi::new(state.commands.clone(), agent);
     let kind = match what {
         Confirm::MoveAnyway => BootKind::MoveAnyway,
-        Confirm::Destroy => BootKind::Destroy,
+        Confirm::Destroy | Confirm::Replace => BootKind::Destroy,
     };
     let console = BootConsoleUi::new(ui.clone(), kind)
         .about(&state.hub)
@@ -175,7 +178,9 @@ pub(super) async fn destroy_reported(
 fn done_note(what: Confirm, outcome: &str) -> String {
     let next = match what {
         Confirm::MoveAnyway => "It runs on this machine now.",
-        Confirm::Destroy => "It runs here until `/cloud` places it on a fresh machine.",
+        Confirm::Destroy | Confirm::Replace => {
+            "It runs here until `/cloud` places it on a fresh machine."
+        }
     };
     format!("Machine destroyed: {outcome}. {next}")
 }

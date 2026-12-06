@@ -94,6 +94,7 @@ fn screen(app: &mut App) -> String {
         .draw(|frame| render_run_log(frame, frame.area(), app, &Theme::default()))
         .unwrap();
     let buffer = terminal.backend().buffer();
+    crate::golden_tests::witness(buffer);
     (0..buffer.area.height)
         .map(|y| {
             (0..buffer.area.width)

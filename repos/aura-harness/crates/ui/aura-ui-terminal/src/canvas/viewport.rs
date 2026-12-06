@@ -161,14 +161,7 @@ impl Viewport {
     /// to draw the canvas in: what [`Self::take_marks`] finds again once
     /// the frame is drawn.
     pub fn mark_hosted(buffer: &mut Buffer, area: Rect) {
-        for y in area.top()..area.bottom() {
-            for x in area.left()..area.right() {
-                if let Some(cell) = buffer.cell_mut((x, y)) {
-                    cell.reset();
-                    cell.set_skip(true);
-                }
-            }
-        }
+        aura_ui_widgets::zui_look::cell_lines::host(buffer, area);
     }
 
     /// Once the frame is drawn: which cells of a hosted canvas are still

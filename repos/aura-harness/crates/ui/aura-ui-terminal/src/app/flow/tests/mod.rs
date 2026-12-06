@@ -17,6 +17,7 @@ use support::*;
 mod bands;
 mod cards;
 mod folding;
+mod goldens;
 mod long_flows;
 mod navigation;
 mod opening;

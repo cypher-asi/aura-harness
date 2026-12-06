@@ -3,6 +3,7 @@
 
 use super::{start, QueueState};
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
+use crate::tree::TreePlace;
 use chrono::{DateTime, Utc};
 
 impl QueueState {
@@ -54,9 +55,27 @@ impl QueueState {
             entry.updated_at = Some(now);
             entry.attempts = entry.attempts.saturating_sub(1);
             entry.detail = Some(why.to_string());
+            entry.place = None;
             released += 1;
         }
         released
+    }
+
+    /// Record that the open entry `id` is at `place` in the queue's tree
+    /// ([`crate::tree::place`]), or nowhere in one. Returns whether that
+    /// changed it; a finished entry has no place.
+    pub fn set_place(&mut self, id: &EntryId, place: Option<TreePlace>) -> bool {
+        let open = self
+            .entries
+            .iter_mut()
+            .find(|entry| &entry.id == id && !entry.status.is_finished());
+        match open {
+            Some(entry) if entry.place != place => {
+                entry.place = place;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -98,6 +117,35 @@ mod tests {
             "one run at a time"
         );
         assert!(state.claim_next(Utc::now()).is_none());
+    }
+
+    #[test]
+    fn a_place_goes_when_its_entry_starts_goes_back_or_finishes() {
+        use crate::tree::{PlaceAt, TreePlace};
+        let mut state = QueueState::default();
+        let id = push(&mut state, "a", Some("origin"));
+        let passed = Some(TreePlace::on(1, PlaceAt::Passed));
+        assert!(state.set_place(&id, passed));
+        assert!(!state.set_place(&id, passed), "nothing new");
+        let place = |state: &QueueState| state.entries[0].place;
+        assert_eq!(place(&state), passed);
+
+        state.claim_batch(1, Utc::now());
+        assert_eq!(place(&state), None, "a run starts: its tree says anew");
+        state.set_place(&id, Some(TreePlace::on(1, PlaceAt::Root)));
+        state.release(std::slice::from_ref(&id), "not tried", Utc::now());
+        assert_eq!(place(&state), None, "put back by no tree");
+
+        state.claim_batch(1, Utc::now());
+        state.set_place(&id, Some(TreePlace::off(PlaceAt::Alone)));
+        let merged = RunOutcome::Merged {
+            merged: "m1".to_string(),
+            note: "landed".to_string(),
+            pr: None,
+        };
+        state.finish(&id, merged, Utc::now());
+        assert_eq!(place(&state), None);
+        assert!(!state.set_place(&id, passed), "a finished entry has none");
     }
 
     #[test]

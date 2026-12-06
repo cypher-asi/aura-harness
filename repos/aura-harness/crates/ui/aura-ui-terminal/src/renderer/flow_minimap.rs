@@ -17,12 +17,14 @@
 use crate::app::flow::{FlowState, MinimapView};
 use crate::events::TraceNodeStatus;
 use crate::{App, Theme};
+use aura_ui_widgets::themes::BorderStyle;
+use aura_ui_widgets::zui_look::frame::{self, BoxLook, Outline};
+use aura_ui_widgets::zui_look::{cell_lines, lines};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Color, Style},
-    text::Span,
-    widgets::{Block, Borders, Clear},
+    text::{Line, Span},
     Frame,
 };
 use std::ops::Range;
@@ -163,14 +165,22 @@ fn paint_cards(
 
 /// The map's box at `area`, cleared, with its title.
 fn frame_map(frame: &mut Frame, area: Rect, theme: &Theme) {
-    frame.render_widget(Clear, area);
     let border = Style::default().fg(theme.colors.muted);
-    frame.render_widget(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(border)
-            .title(Span::styled(" map ", border)),
-        area,
+    let look = BoxLook {
+        outline: Some(Outline::of(BorderStyle::Plain, theme.colors.muted)),
+        covers: true,
+    };
+    frame::draw_box(frame.buffer_mut(), area, look, &[]);
+    let title = Rect {
+        x: area.x.saturating_add(1),
+        width: area.width.saturating_sub(2),
+        height: area.height.min(1),
+        ..area
+    };
+    lines::draw(
+        frame.buffer_mut(),
+        title,
+        &[Line::from(Span::styled(" map ", border))],
     );
 }
 
@@ -197,11 +207,8 @@ fn draw_cells(
                 body.x + u16::try_from(column).unwrap_or(u16::MAX),
                 body.y + u16::try_from(row).unwrap_or(u16::MAX),
             );
-            if let Some(cell) = buffer.cell_mut(at) {
-                cell.set_symbol(symbol).set_style(style);
-                // A hosted canvas is not to be drawn under the map.
-                cell.set_skip(false);
-            }
+            // A hosted canvas is not to be drawn under the map.
+            cell_lines::plot_shown(buffer, at, symbol, style);
         }
     }
 }

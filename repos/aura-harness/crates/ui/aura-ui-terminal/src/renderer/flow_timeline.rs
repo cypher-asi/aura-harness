@@ -23,6 +23,7 @@ use crate::app::format::{format_cost, format_count};
 use crate::components::{truncate_record_info, IconView};
 use crate::events::TraceNodeStatus;
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
@@ -203,9 +204,7 @@ impl Draw<'_> {
     }
 
     fn put(&mut self, x: u16, y: u16, symbol: &str, style: Style) {
-        if let Some(cell) = self.buffer.cell_mut((x, y)) {
-            cell.set_symbol(symbol).set_style(style);
-        }
+        cell_lines::plot(self.buffer, (x, y), symbol, style);
     }
 
     /// `text` from `(x, y)`, in at most `width` columns. Returns the

@@ -28,9 +28,9 @@ use crate::components::{Info, StatusDot, Value};
 use crate::events::{MergeLiveView, MergeQueueView};
 use crate::renderer::chrome::{pad_sides, render_divider};
 use crate::Theme;
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use std::time::Duration;
 
@@ -67,7 +67,7 @@ pub(super) fn draw(
         height,
         ..inner
     };
-    frame.render_widget(Paragraph::new(lines), pad_sides(area));
+    cell_lines::paragraph(frame.buffer_mut(), pad_sides(area), lines, (0, false));
     // `most` is a third of `inner`, so a row is always left for the rule.
     let rule = area.y.saturating_sub(1).max(inner.y);
     render_divider(frame, (panel, inner), rule, theme);

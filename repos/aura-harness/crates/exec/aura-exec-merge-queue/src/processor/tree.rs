@@ -10,6 +10,9 @@
 //! - A round that runs past [`Limits::entry_timeout`] judges nothing: its
 //!   entries go back, and one that landed after all is found on the
 //!   target when its chain is next built, and runs on its own.
+//! - Every claimed entry says where the forest has it
+//!   ([`crate::tree::place`]): while the round runs, and again once it
+//!   is put back. The places are for views; nothing here reads them.
 //!
 //! [`QueueState::release`]: crate::QueueState::release
 //! [`Limits::entry_timeout`]: super::Limits::entry_timeout
@@ -19,7 +22,7 @@ use crate::entry::{EntryId, MergeEntry};
 use crate::error::QueueError;
 use crate::runs::{attribute, RunKind};
 use crate::tree::forest::{Applied, Forest};
-use crate::tree::{Round, RoundOutcome};
+use crate::tree::{PlaceAt, Round, RoundOutcome, TreePlace};
 use chrono::Utc;
 
 impl Processor {
@@ -43,6 +46,8 @@ impl Processor {
         if planned.round.is_empty() && planned.alone.is_empty() {
             return self.run_oldest(claimed).await.map(Some);
         }
+        let places = planned.places(&self.forest());
+        self.place(places).await?;
         let outcome = if planned.round.is_empty() {
             RoundOutcome::untested(&planned.round)
         } else {
@@ -111,9 +116,38 @@ impl Processor {
             .collect();
         self.put_back_noted(rest).await?;
         match oldest {
-            Some(entry) => Ok(self.run_one(entry).await?.into_iter().collect()),
+            Some(entry) => {
+                let alone = TreePlace::off(PlaceAt::Alone);
+                self.place(vec![(entry.id.clone(), alone)]).await?;
+                Ok(self.run_one(entry).await?.into_iter().collect())
+            }
             None => Ok(Vec::new()),
         }
+    }
+
+    /// Record where each entry of `places` is in the tree.
+    async fn place(&self, places: Vec<(EntryId, TreePlace)>) -> Result<(), QueueError> {
+        if places.is_empty() {
+            return Ok(());
+        }
+        self.queue
+            .change(move |state| {
+                for (id, place) in &places {
+                    state.set_place(id, Some(*place));
+                }
+            })
+            .await
+    }
+
+    /// `back` with where the forest has each of its entries now.
+    fn placed(&self, back: Vec<(EntryId, String)>) -> Vec<(EntryId, String, TreePlace)> {
+        let forest = self.forest();
+        back.into_iter()
+            .map(|(id, why)| {
+                let place = forest.place_of(&id);
+                (id, why, place)
+            })
+            .collect()
     }
 
     /// Record `applied`: finish what landed, and put every other entry of
@@ -126,8 +160,8 @@ impl Processor {
         let feed = self.queue.feed();
         let landed = applied.landed;
         let stages: Vec<_> = landed.iter().map(|(id, _)| feed.take_marks(id)).collect();
-        let back: Vec<(EntryId, String)> = applied.notes.into_iter().chain(idle).collect();
-        for (id, _) in &back {
+        let back = self.placed(applied.notes.into_iter().chain(idle).collect());
+        for (id, ..) in &back {
             feed.take_marks(id);
         }
         let finished = self
@@ -139,8 +173,9 @@ impl Processor {
                     state.set_stages(&id, stages);
                     finished.extend(state.finish(&id, outcome, now));
                 }
-                for (id, why) in &back {
+                for (id, why, place) in &back {
                     state.release(std::slice::from_ref(id), why, now);
+                    state.set_place(id, Some(*place));
                 }
                 finished
             })
@@ -158,14 +193,16 @@ impl Processor {
         if back.is_empty() {
             return Ok(());
         }
-        for (id, _) in &back {
+        let back = self.placed(back);
+        for (id, ..) in &back {
             self.queue.feed().take_marks(id);
         }
         self.queue
             .change(move |state| {
                 let now = Utc::now();
-                for (id, why) in &back {
+                for (id, why, place) in &back {
                     state.release(std::slice::from_ref(id), why, now);
+                    state.set_place(id, Some(*place));
                 }
             })
             .await?;

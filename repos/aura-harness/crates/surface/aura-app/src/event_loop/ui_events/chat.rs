@@ -46,11 +46,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             let agent_id = state.agent_or_active(&agent_id);
             submit(state, agent_id, Work::Build { path }).await;
         }
-        UiEvent::CondenseNow {
-            agent_id,
-            step,
-            text,
-        } => condense_now(state, agent_id, step, text),
+        UiEvent::CondenseNow(asked) => condense_now(state, asked.agent_id, asked.step, asked.text),
         // `domain_of` routes no other event here.
         _ => {}
     }

@@ -45,17 +45,49 @@ pub(crate) enum MachineAsk {
     },
 }
 
-/// A replace, as the coordinator asked it.
+/// Who asked for a replace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Replacer {
+    /// A channel's coordinator, with `cloud_replace`: its id, its code or
+    /// name, and the channel both it and the member are in, which hears
+    /// how the replace went
+    Coordinator {
+        id: AgentId,
+        name: String,
+        channel_id: String,
+    },
+    /// The user, from the agent's menu or `/cloud replace`: only the
+    /// agent's chat hears of it
+    User,
+}
+
+impl Replacer {
+    /// Who the agent's chat says replaced its machine.
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Coordinator { name, .. } => name,
+            Self::User => "you",
+        }
+    }
+
+    /// What the replace's console says caused it.
+    pub(crate) const fn cause(&self) -> &'static str {
+        match self {
+            Self::Coordinator { .. } => "coordinator",
+            Self::User => "user",
+        }
+    }
+}
+
+/// A replace, as the coordinator or the user asked it.
 #[derive(Debug)]
 pub(crate) struct ReplaceAsk {
     /// The member
     pub(crate) member: AgentId,
     /// Its code or name
     pub(crate) member_name: String,
-    /// The coordinator, and its code or name
-    pub(crate) by: (AgentId, String),
-    /// The channel both are in
-    pub(crate) channel_id: String,
+    /// Who asked
+    pub(crate) by: Replacer,
     /// Why, as the member's chat and the channel see it
     pub(crate) reason: String,
     /// Replace even when work would be lost, or can't be checked

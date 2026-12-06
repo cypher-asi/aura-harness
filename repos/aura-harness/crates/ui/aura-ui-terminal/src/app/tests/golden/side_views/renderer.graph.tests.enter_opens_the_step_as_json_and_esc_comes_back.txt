@@ -1,0 +1,53 @@
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│▾ ✓ run test-model                                                                                │
+│└─▾ ✓ turn 1: add a greeting                                                                      │
+│  ├─  ! ↔ steering/implement_now                                                                  │
+│  └─  ✓ model → write_file                                                                        │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--
+0 0..100 Rgb(90, 90, 90) Reset NONE Reset
+1 0..1 Rgb(90, 90, 90) Reset NONE Reset
+1 1..3 Rgb(128, 128, 128) Reset NONE Reset
+1 3..5 Rgb(1, 244, 203) Reset NONE Reset
+1 5..19 White Reset NONE Reset
+1 99..100 Rgb(90, 90, 90) Reset NONE Reset
+2 0..1 Rgb(90, 90, 90) Reset NONE Reset
+2 1..5 Rgb(128, 128, 128) Reset NONE Reset
+2 5..7 Rgb(1, 244, 203) Reset NONE Reset
+2 7..29 White Reset NONE Reset
+2 99..100 Rgb(90, 90, 90) Reset NONE Reset
+3 0..1 Rgb(90, 90, 90) Reset NONE Reset
+3 1..7 Rgb(128, 128, 128) Reset NONE Reset
+3 7..9 Rgb(1, 244, 203) Reset NONE Reset
+3 9..33 Rgb(128, 128, 128) Reset NONE Reset
+3 99..100 Rgb(90, 90, 90) Reset NONE Reset
+4 0..1 Rgb(90, 90, 90) Reset NONE Reset
+4 1..7 Rgb(128, 128, 128) Rgb(56, 56, 56) NONE Reset
+4 7..9 Rgb(1, 244, 203) Rgb(56, 56, 56) NONE Reset
+4 9..27 White Rgb(56, 56, 56) NONE Reset
+4 99..100 Rgb(90, 90, 90) Reset NONE Reset
+5 0..1 Rgb(90, 90, 90) Reset NONE Reset
+5 99..100 Rgb(90, 90, 90) Reset NONE Reset
+6 0..1 Rgb(90, 90, 90) Reset NONE Reset
+6 99..100 Rgb(90, 90, 90) Reset NONE Reset
+7 0..1 Rgb(90, 90, 90) Reset NONE Reset
+7 99..100 Rgb(90, 90, 90) Reset NONE Reset
+8 0..1 Rgb(90, 90, 90) Reset NONE Reset
+8 99..100 Rgb(90, 90, 90) Reset NONE Reset
+9 0..1 Rgb(90, 90, 90) Reset NONE Reset
+9 99..100 Rgb(90, 90, 90) Reset NONE Reset
+10 0..1 Rgb(90, 90, 90) Reset NONE Reset
+10 99..100 Rgb(90, 90, 90) Reset NONE Reset
+11 0..1 Rgb(90, 90, 90) Reset NONE Reset
+11 99..100 Rgb(90, 90, 90) Reset NONE Reset
+12 0..1 Rgb(90, 90, 90) Reset NONE Reset
+12 99..100 Rgb(90, 90, 90) Reset NONE Reset
+13 0..100 Rgb(90, 90, 90) Reset NONE Reset

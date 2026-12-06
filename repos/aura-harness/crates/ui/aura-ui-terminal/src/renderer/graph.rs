@@ -12,11 +12,11 @@ use crate::components::{truncate_record_info, IconView};
 use crate::design::ICON_COLUMNS;
 use crate::events::{TraceNode, TraceNodeStatus};
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -135,7 +135,7 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
     let visible = usize::from(tree.height);
     let first = app.graph_mut().sync_scroll(&rows, visible);
     let lines = tree_lines(app, &rows, first, visible, usize::from(tree.width), theme);
-    frame.render_widget(Paragraph::new(lines), tree);
+    cell_lines::paragraph(frame.buffer_mut(), tree, lines, (0, false));
     let view = ScrollView {
         total: rows.len(),
         visible,
@@ -152,7 +152,7 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
 fn render_frame(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) -> Rect {
     let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
-    frame.render_widget(Clear, area);
+    zui_frame::clear(frame.buffer_mut(), area);
     block.draw(frame.buffer_mut(), area, theme);
     inner
 }
@@ -213,6 +213,7 @@ mod tests {
             .draw(|frame| render_graph(frame, frame.area(), app, &theme))
             .unwrap();
         let buffer = terminal.backend().buffer();
+        crate::golden_tests::witness(buffer);
         (0..height)
             .map(|y| {
                 (0..width)

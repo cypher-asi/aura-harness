@@ -37,6 +37,9 @@ use crate::state::RunOutcome;
 
 pub mod assign;
 pub(crate) mod forest;
+pub mod place;
+
+pub use place::{PlaceAt, TreePlace};
 
 /// Most leaves, whatever the config says: each checks on a worker of its
 /// own, with its own worktree and build cache.

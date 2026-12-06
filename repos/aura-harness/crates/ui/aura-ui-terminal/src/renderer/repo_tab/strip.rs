@@ -10,6 +10,7 @@ use crate::design;
 use crate::renderer::tabs::{draw_tabs, Tabs};
 use crate::view::{BodyView, ListRow, ListView, PaneView};
 use crate::{App, PaneTab, SidePanelTab, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::text::{Line, Span};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 use std::ops::Range;
@@ -121,7 +122,7 @@ pub(super) fn render_strip(
     let mark = Style::default().fg(design::icon_color(theme));
     for (step, glyph) in [(back, "‹"), (on, "›")] {
         if let Some(cell) = step {
-            buf.set_string(cell.x, cell.y, glyph, mark);
+            cell_lines::write(buf, (cell.x, cell.y), glyph, u16::MAX, mark);
         }
     }
     app.set_repo_strip(chips, (back, on));
@@ -189,7 +190,8 @@ fn draw_pieces(
                 chips.push((Rect::new(x, y, width, 1), filter));
             }
             Piece::Bar => {
-                buf.set_string(x, y, "│", Style::default().fg(theme.colors.faint));
+                let bar = Style::default().fg(theme.colors.faint);
+                cell_lines::write(buf, (x, y), "│", u16::MAX, bar);
             }
         }
         x += width;

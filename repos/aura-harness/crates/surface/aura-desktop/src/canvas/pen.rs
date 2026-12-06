@@ -13,9 +13,9 @@
 
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::Metrics;
-use crate::scene::{fill, Fill, Layers, Quad};
-use crate::shapes;
+use crate::scene::{Fill, Layers, Quad};
 use crate::text::{Align, Face, Label, Shaping, TextSystem};
+use crate::zui_paint::{cells, solid};
 use ratatui::layout::Rect;
 use std::ops::Range;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -123,7 +123,7 @@ impl CanvasPen<'_> {
             };
             let top = at.y + ((self.size.1 - height) / 2.0).round();
             let color = color.mix(self.bg, 0.4);
-            fill(&mut self.out.over, left, top, width, height, color);
+            solid(&mut self.out.over, (left, top, width, height), color, 0.0);
             return;
         }
         let label = Label {
@@ -137,7 +137,7 @@ impl CanvasPen<'_> {
             color: rgba(color),
             on_row: false,
         };
-        self.text.write(&mut self.out.over, &label, at);
+        cells::write(self.text, &mut self.out.over, (&label, at), None);
     }
 
     /// The fold marker at canvas cell `(x, y)`: the lists' chevron,
@@ -153,8 +153,8 @@ impl CanvasPen<'_> {
             Point::new(self.x(x).round(), self.y(y).round()),
             Size::new(snap(self.size.0), snap(self.size.1)),
         );
-        let atlas = self.text.atlas_mut();
-        shapes::draw(&mut self.out.over, atlas, marker, cell, rgba(color));
+        let pen = (&mut *self.text, &mut self.out.over);
+        cells::shape(pen, marker, cell, (rgba(color), None));
     }
 
     /// A box from pixel column `left` to `right` and row `top` to
@@ -168,11 +168,11 @@ impl CanvasPen<'_> {
         (face, border): (Color, Color),
     ) {
         let out = &mut self.out.under;
-        fill(out, left, top, right - left, bottom - top, face);
-        fill(out, left, top, right - left, edge, border);
-        fill(out, left, bottom - edge, right - left, edge, border);
-        fill(out, left, top, edge, bottom - top, border);
-        fill(out, right - edge, top, edge, bottom - top, border);
+        solid(out, (left, top, right - left, bottom - top), face, 0.0);
+        solid(out, (left, top, right - left, edge), border, 0.0);
+        solid(out, (left, bottom - edge, right - left, edge), border, 0.0);
+        solid(out, (left, top, edge, bottom - top), border, 0.0);
+        solid(out, (right - edge, top, edge, bottom - top), border, 0.0);
     }
 
     /// A straight stretch of wire from pixel column `x0` to `x1`, on the
@@ -181,13 +181,11 @@ impl CanvasPen<'_> {
         if x1 > x0 {
             let top = y - (width / 2.0).floor();
             let left = x0 - (width / 2.0).floor();
-            fill(
+            solid(
                 &mut self.out.under,
-                left,
-                top,
-                x1 - x0 + width,
-                width,
+                (left, top, x1 - x0 + width, width),
                 color,
+                0.0,
             );
         }
     }
@@ -198,13 +196,11 @@ impl CanvasPen<'_> {
         if y1 > y0 {
             let left = x - (width / 2.0).floor();
             let top = y0 - (width / 2.0).floor();
-            fill(
+            solid(
                 &mut self.out.under,
-                left,
-                top,
-                width,
-                y1 - y0 + width,
+                (left, top, width, y1 - y0 + width),
                 color,
+                0.0,
             );
         }
     }

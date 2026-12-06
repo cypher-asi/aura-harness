@@ -19,6 +19,7 @@ const FOREIGN: CloudFacts = CloudFacts {
 const IDLE: AgentFacts = AgentFacts {
     archived: false,
     busy: false,
+    held: false,
     coordinator: false,
     on_screen: false,
     host_tab_here: false,
@@ -32,10 +33,11 @@ const CLOUD: AgentFacts = AgentFacts {
 };
 
 /// What the menu holds of a machine that is awake and idle, past Archive.
-const MACHINE: [A; 4] = [
+const MACHINE: [A; 5] = [
     A::PullChanges,
     A::SleepMachine,
     A::RunHere,
+    A::ReplaceMachine,
     A::DestroyMachine,
 ];
 
@@ -54,13 +56,9 @@ fn a_local_agent_offers_stop_only_while_busy() {
         ..IDLE
     };
     check(&[
+        ("idle", IDLE, vec![A::OpenChat, A::Archive]),
         (
-            "idle, or held between turns",
-            IDLE,
-            vec![A::OpenChat, A::Archive],
-        ),
-        (
-            "running, starting, or held mid-turn",
+            "running or starting",
             held_busy,
             vec![A::OpenChat, A::Stop, A::Archive],
         ),
@@ -82,6 +80,7 @@ fn an_own_cloud_agent_offers_its_machine_as_it_stands() {
         A::PullChanges,
         A::WakeMachine,
         A::RunHere,
+        A::ReplaceMachine,
         A::DestroyMachine,
     ];
     let busy = [A::PullChanges, A::SleepMachine, A::DestroyMachine];
@@ -90,7 +89,7 @@ fn an_own_cloud_agent_offers_its_machine_as_it_stands() {
         ("idle awake", CLOUD, [&idle[..], &MACHINE].concat()),
         ("asleep", asleep, [&idle[..], &wake].concat()),
         (
-            "running: moves only idle",
+            "running: moves and replaces only idle",
             running,
             [&[A::OpenChat, A::Stop, A::Archive][..], &busy].concat(),
         ),
@@ -113,6 +112,7 @@ fn machine_status_shows_only_on_screen_where_host_shows() {
         A::SleepMachine,
         A::MachineStatus,
         A::RunHere,
+        A::ReplaceMachine,
         A::DestroyMachine,
     ];
     check(&[
@@ -166,10 +166,38 @@ fn archived_foreign_and_coordinating_agents_offer_little() {
 }
 
 #[test]
+fn a_held_agent_offers_retry_and_an_archived_one_does_not() {
+    let held = AgentFacts { held: true, ..IDLE };
+    let held_cloud = AgentFacts {
+        held: true,
+        ..CLOUD
+    };
+    let held_archived = AgentFacts {
+        held: true,
+        archived: true,
+        ..IDLE
+    };
+    check(&[
+        ("held local", held, vec![A::OpenChat, A::Retry, A::Archive]),
+        (
+            "held on its own machine",
+            held_cloud,
+            [&[A::OpenChat, A::Retry, A::Archive][..], &MACHINE].concat(),
+        ),
+        (
+            "archived: nothing to retry",
+            held_archived,
+            vec![A::OpenChat, A::Unarchive],
+        ),
+    ]);
+}
+
+#[test]
 fn only_stop_and_archive_ask_first_and_no_label_trails_off() {
     let all = [
         A::OpenChat,
         A::Stop,
+        A::Retry,
         A::Archive,
         A::Unarchive,
         A::PullChanges,
@@ -177,6 +205,7 @@ fn only_stop_and_archive_ask_first_and_no_label_trails_off() {
         A::WakeMachine,
         A::MachineStatus,
         A::RunHere,
+        A::ReplaceMachine,
         A::DestroyMachine,
     ];
     for action in all {

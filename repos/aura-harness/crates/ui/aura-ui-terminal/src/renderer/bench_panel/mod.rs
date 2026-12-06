@@ -27,11 +27,11 @@ use crate::app::bench_progress::{BenchPanelAreas, BenchTabArea};
 use crate::components::Button;
 use crate::events::{BenchCost, BenchLiveRun, BenchPhase, BenchView};
 use crate::{App, Icon, Theme};
+use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -89,7 +89,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         (app.bench_panel_collapsed(), app.host_icons()),
         theme,
     );
-    frame.render_widget(Paragraph::new(line), header);
+    cell_lines::paragraph(frame.buffer_mut(), header, line, (0, false));
 
     let body = pad_sides(Rect {
         y: inner.y.saturating_add(1),
@@ -97,7 +97,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         ..inner
     });
     let lines = body_lines(&view, body, app.bench_panel_collapsed(), lit, theme);
-    frame.render_widget(Paragraph::new(lines), body);
+    cell_lines::paragraph(frame.buffer_mut(), body, lines, (0, false));
 
     app.set_bench_panel_areas(BenchPanelAreas {
         tabs: tab_areas,
@@ -111,7 +111,7 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 fn draw_border(frame: &mut Frame, area: Rect, theme: &Theme) -> Rect {
     let block = stacked_block(theme);
     let inner = block.inner(area);
-    frame.render_widget(Clear, area);
+    zui_frame::clear(frame.buffer_mut(), area);
     block.draw(frame.buffer_mut(), area, theme);
     join_divider(frame, area, theme);
     inner

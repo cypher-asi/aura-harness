@@ -1,12 +1,13 @@
 //! The graph in the app: the strip switches to it and back, the choice
 //! is kept with the selection, the wheel pans it, its slots open chats,
-//! and it follows the channel as it changes.
+//! entries, the runner's panel and the repo's page, and it follows the
+//! channel as it changes.
 
 use crate::app::swarm::graph::model::SlotFill;
 use crate::app::swarm::tests::{channel_app, draw};
 use crate::app::swarm::tree::tests::channel;
 use crate::app::{App, ChatTab, LastSelection, SwarmView};
-use crate::events::UiCommand;
+use crate::events::{ChannelCommand, MergeQueueView, MergeStateView, UiCommand};
 use crate::host::{PlacementState, PlacementView};
 use crossterm::event::{KeyModifiers, MouseEventKind};
 use ratatui::backend::TestBackend;
@@ -186,4 +187,73 @@ fn a_member_starting_work_shows_on_its_slot_at_the_next_draw() {
     app.process_command(UiCommand::SetChannels(vec![changed]));
     draw(&mut app);
     assert_eq!(state(&app).word(), "working");
+}
+
+/// The placed app on the graph, its queue landing `r1`'s `q1` on `main`
+/// of `o/r`, drawn on a screen tall enough for the whole pipeline.
+fn pipeline_app() -> App {
+    let mut app = placed_app();
+    let entry = crate::app::swarm::tree::tests::entry;
+    app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
+        channel_id: "c1".into(),
+        queue: MergeQueueView {
+            target: "main".into(),
+            web: Some("https://github.com/o/r".into()),
+            entries: vec![entry("q1", "r1", MergeStateView::Running)],
+            ..MergeQueueView::default()
+        },
+    }));
+    app.set_swarm_view(SwarmView::Graph);
+    draw_sized(&mut app, (170, 72));
+    app
+}
+
+/// Where the first slot whose fill is `wanted` was drawn.
+fn slot_where(app: &App, wanted: impl Fn(&SlotFill) -> bool) -> Rect {
+    let graph = &app.swarm.graph;
+    (graph.drawn.iter())
+        .find(|(_, at)| graph.fill_of(*at).is_some_and(&wanted))
+        .map(|(area, _)| *area)
+        .expect("the slot is drawn")
+}
+
+#[test]
+fn a_click_on_an_entry_opens_it_as_queue_does() {
+    let mut app = pipeline_app();
+    let branch = slot_where(&app, |fill| matches!(fill, SlotFill::Entry { .. }));
+    assert_eq!(
+        app.hovered_swarm(branch.x + 4, branch.y),
+        app.swarm_slot_at(branch.x + 4, branch.y)
+            .map(crate::app::HoverTarget::SwarmSlot),
+        "it lights"
+    );
+    assert!(app.click_swarm(branch.x + 4, branch.y));
+    assert_eq!(app.entry_modal_id(), Some("q1"));
+}
+
+#[test]
+fn a_click_on_the_runner_opens_its_panel_and_on_the_target_the_repos_page() {
+    let mut app = pipeline_app();
+    let target = slot_where(&app, |fill| matches!(fill, SlotFill::Target { .. }));
+    assert!(app.click_swarm(target.x + 4, target.y));
+    assert_eq!(app.opened_links(), ["https://github.com/o/r"]);
+    let runner = slot_where(&app, |fill| matches!(fill, SlotFill::Runner { .. }));
+    assert!(app.click_swarm(runner.x + 4, runner.y));
+    let panel = app.runner_panel().expect("the runner's panel");
+    assert_eq!(panel.channel_id, "c1");
+}
+
+#[test]
+fn the_graph_is_drawn_again_while_a_merge_is_under_test() {
+    let mut app = pipeline_app();
+    assert!(app.swarm.due.is_some(), "q1 is under test");
+    app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {
+        channel_id: "c1".into(),
+        queue: MergeQueueView {
+            target: "main".into(),
+            ..MergeQueueView::default()
+        },
+    }));
+    draw_sized(&mut app, (170, 72));
+    assert!(app.swarm.due.is_none(), "nothing under test");
 }

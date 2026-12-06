@@ -34,6 +34,7 @@ fn entry(branch: &str, head: &str, status: MergeStatus) -> MergeEntry {
         superseded_by: None,
         tested_by: None,
         stages: Vec::new(),
+        place: None,
     }
 }
 

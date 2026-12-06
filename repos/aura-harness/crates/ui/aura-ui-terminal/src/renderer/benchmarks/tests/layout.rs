@@ -84,6 +84,7 @@ fn bench_draws_a_cancelled_benchmark_its_errors_and_notes_in_the_accent() {
         .draw(|frame| render_benchmarks(frame, frame.area(), &mut app, &theme))
         .unwrap();
     let buffer = terminal.backend().buffer();
+    crate::golden_tests::witness(buffer);
     let screen = format!("{buffer:?}");
     assert!(screen.contains("note: one task has no checks"), "{screen}");
     assert!(screen.contains("timed out"), "{screen}");

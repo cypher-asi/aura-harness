@@ -193,6 +193,12 @@ impl MergeQueue {
         &self.inner.repo
     }
 
+    /// How many leaves the queue's tree has, as the target's config says
+    /// now ([`crate::tree`]): 1 is no tree.
+    pub async fn leaves(&self) -> usize {
+        self.inner.integrator.tree_limit().await.max(1)
+    }
+
     /// Record that entry `id` at `head` changes `files`
     /// ([`QueueState::record_files`]); returns whether it did.
     ///

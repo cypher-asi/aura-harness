@@ -397,3 +397,48 @@ fn a_failure_of_the_hubs_own_run_is_not_reopened_by_the_runner() {
         "its own result stays"
     );
 }
+
+#[test]
+fn a_mirrored_entry_says_where_the_runners_tree_has_it() {
+    use crate::tree::{PlaceAt, TreePlace};
+    let now = Utc::now();
+    let (mut hub, mut runner) = hub_and_runner(now);
+    let claimed = runner.claim_batch(3, now);
+    let a = claimed.iter().find(|e| e.branch == "a").unwrap().id.clone();
+    let checking = TreePlace::on(1, PlaceAt::Checking);
+    assert!(runner.set_place(&a, Some(checking)));
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert_eq!(by_branch(&hub, "a")[0].place, Some(checking));
+
+    // Its leaf passed it: it waits for the root, on the hub too.
+    let later = now + Duration::minutes(1);
+    let passed = TreePlace::on(1, PlaceAt::Passed);
+    runner.release(std::slice::from_ref(&a), "waits for the root", later);
+    runner.set_place(&a, Some(passed));
+    hub.mirror(runner.entries.clone(), OWNER, later);
+    let waiting = by_branch(&hub, "a")[0];
+    assert_eq!(waiting.status, MergeStatus::Queued);
+    assert_eq!(waiting.place, Some(passed));
+}
+
+#[test]
+fn a_run_the_runner_lost_has_no_place() {
+    use crate::tree::{PlaceAt, TreePlace};
+    let now = Utc::now();
+    let (mut hub, mut runner) = hub_and_runner(now);
+    let claimed = runner.claim_batch(3, now);
+    let a = claimed.iter().find(|e| e.branch == "a").unwrap().id.clone();
+    runner.set_place(&a, Some(TreePlace::on(0, PlaceAt::Root)));
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert!(by_branch(&hub, "a")[0].place.is_some());
+
+    // The runner no longer reports it at all.
+    let rest: Vec<MergeEntry> = (runner.entries.iter())
+        .filter(|entry| entry.branch != "a")
+        .cloned()
+        .collect();
+    hub.mirror(rest, OWNER, now + Duration::minutes(1));
+    let lost = by_branch(&hub, "a")[0];
+    assert_eq!(lost.status, MergeStatus::Queued);
+    assert_eq!(lost.place, None);
+}

@@ -23,12 +23,12 @@ use crate::app::scrollbar::ScrollTarget;
 use crate::app::{least_runway, DetailView};
 use crate::components::truncate_record_info;
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
 use file::draw_file;
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
 use source::{last_page_start, RunSource, Source};
@@ -363,9 +363,9 @@ fn draw_frame(
     theme: &Theme,
 ) {
     let block = body_block(hosted, theme).title_bottom(footer);
-    frame.render_widget(Clear, area);
+    zui_frame::clear(frame.buffer_mut(), area);
     block.draw(frame.buffer_mut(), area, theme);
-    frame.render_widget(Paragraph::new(lines), rows);
+    cell_lines::paragraph(frame.buffer_mut(), rows, lines, (0, false));
     render_scrollbar(frame, area, rows, view, theme);
 }
 

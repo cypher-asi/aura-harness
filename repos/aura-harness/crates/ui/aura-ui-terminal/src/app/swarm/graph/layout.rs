@@ -1,24 +1,26 @@
-//! Where SWARM's graph puts each machine, slot and wire, in canvas cells.
+//! Where SWARM's graph puts each box, slot and wire, in canvas cells.
 //! Pure: from a [`SwarmGraph`] and the panel's width.
 //!
-//! Machines are layered by a breadth-first walk along the edges: the
-//! machines nothing runs into first, with the runner's after them, then
-//! the machines their agents run, and so on. Every box is as wide as the
-//! widest layer lets it be in the panel, within [`MIN_BOX_W`] and
-//! [`MAX_BOX_W`]; a box is two rows of frame and [`SLOT_ROWS`] a slot.
-//! Under a layer, each machine whose agents run agents a layer down gets
-//! a lane of its own, and its wires go down from its bottom border to the
-//! lane, along it, and down to above each child's box.
+//! The machines agents run on are layered by a breadth-first walk along
+//! the edges between them: the machines nothing runs into first, then
+//! the machines their agents run, and so on. Under them come the bands of
+//! the merge pipeline, each a layer when it holds a box: the branches,
+//! the leaves, the runner, the target. Every box is as wide as the widest
+//! layer lets it be in the panel, within [`MIN_BOX_W`] and [`MAX_BOX_W`];
+//! a box is two rows of frame and [`SLOT_ROWS`] a slot. The wires run in
+//! the gaps between layers, and down a gutter right of the boxes where an
+//! edge skips layers ([`super::route`]).
 //!
 //! # Invariants
 //!
 //! - Boxes of one layer never overlap, and a later layer is wholly below
 //!   an earlier one.
-//! - Only edges from a layer to the next are wired; the others are left
-//!   to the slots, which name a parent on another machine.
+//! - A band of the pipeline is below every machine, and the bands keep
+//!   their order.
 //! - [`GraphLayout::size`] covers every box and wire.
 
 use super::model::{MachineKind, SwarmGraph};
+use super::route::{centre, Routes};
 use ratatui::layout::Rect;
 use std::collections::{HashMap, VecDeque};
 
@@ -36,13 +38,13 @@ pub const DOWN: u8 = 2;
 pub const LEFT: u8 = 4;
 pub const RIGHT: u8 = 8;
 
-/// A wire from a machine's box to the box of a machine its agents run.
+/// A wire from a box to one an edge of the graph joins it to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wire {
     pub from: usize,
     pub to: usize,
-    /// Its corners, from the parent's bottom border to the row right
-    /// above the child's box
+    /// Its corners, from the first box's bottom border to the row right
+    /// above the second
     pub points: Vec<(u16, u16)>,
 }
 
@@ -66,43 +68,30 @@ impl GraphLayout {
     pub fn new(graph: &SwarmGraph, width: u16) -> Self {
         let layer = layer_of(graph);
         let layers = ordered_layers(graph, &layer);
+        let mut routes = Routes::plan(graph, &layer, &layers);
+        let gutters = routes.gutter_width();
         let widest = layers.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        let box_w = box_width(widest, width);
-        let widest_w = span(widest, box_w);
-        let content_w = widest_w.max(width);
+        let room = width.saturating_sub(gutters);
+        let box_w = box_width(widest, room);
+        let content_w = span(widest, box_w).max(room);
+        routes.set_edge(content_w);
         let mut out = Self {
             boxes: vec![Rect::default(); graph.machines.len()],
             ..Self::default()
         };
+        let centres = centres(&layers, graph.machines.len(), (content_w, box_w));
         let mut y = 0u16;
         for (at, row) in layers.iter().enumerate() {
             let tall = out.place_layer(graph, row, (content_w, box_w, y));
-            let lanes = lanes_under(graph, &layer, row, at);
-            let gap = if lanes.is_empty() {
-                1
-            } else {
-                to_u16(lanes.len()).saturating_add(2)
-            };
-            for (lane, (from, to)) in lanes.iter().enumerate() {
-                let lane_y = y.saturating_add(tall).saturating_add(1 + to_u16(lane));
-                for &child in to {
-                    // The lane's row, until the boxes are all placed.
-                    let points = vec![(0, lane_y)];
-                    out.wires.push(Wire {
-                        from: *from,
-                        to: child,
-                        points,
-                    });
-                }
-            }
             y = y.saturating_add(tall);
             if at + 1 < layers.len() {
-                y = y.saturating_add(gap);
+                let lanes = routes.lay(at, &centres, y);
+                y = y.saturating_add(if lanes == 0 { 1 } else { lanes + 2 });
             }
         }
+        out.wires = routes.wires(&out.boxes);
         out.layers = layers;
-        out.route_wires();
-        out.size = (content_w, y);
+        out.size = (content_w.saturating_add(gutters), y);
         out
     }
 
@@ -114,7 +103,7 @@ impl GraphLayout {
         row: &[usize],
         (content_w, box_w, y): (u16, u16, u16),
     ) -> u16 {
-        let mut x = content_w.saturating_sub(span(row.len(), box_w)) / 2;
+        let mut x = left_of(row.len(), (content_w, box_w));
         let mut tall = 0;
         for &machine in row {
             let slots = graph
@@ -135,26 +124,6 @@ impl GraphLayout {
             x = x.saturating_add(box_w + GAP_X);
         }
         tall
-    }
-
-    /// Give every wire its corners, now that every box is placed.
-    fn route_wires(&mut self) {
-        for wire in &mut self.wires {
-            let (Some(from), Some(to)) = (self.boxes.get(wire.from), self.boxes.get(wire.to))
-            else {
-                continue;
-            };
-            let lane = wire.points.first().map_or(0, |&(_, y)| y);
-            let (px, py) = (centre(*from), from.bottom().saturating_sub(1));
-            let (cx, cy) = (centre(*to), to.y.saturating_sub(1));
-            let mut points: Vec<(u16, u16)> = Vec::with_capacity(4);
-            for point in [(px, py), (px, lane), (cx, lane), (cx, cy)] {
-                if points.last() != Some(&point) {
-                    points.push(point);
-                }
-            }
-            wire.points = points;
-        }
     }
 
     /// Every cell a wire runs through, with the directions it leaves it
@@ -214,13 +183,15 @@ fn mark_segment(cells: &mut HashMap<(u16, u16), u8>, from: (u16, u16), to: (u16,
     }
 }
 
-/// Each machine's layer: a breadth-first walk from the machines nothing
-/// runs into (the first when every one is), then from each machine the
-/// walk left out. The runner's machine is in the first.
+/// Each box's layer. The machines agents run on are walked breadth
+/// first along the edges between them, from the machines nothing runs
+/// into (the first when every one is), then from each machine the walk
+/// left out. The pipeline's boxes come under them, a layer for each band
+/// that holds one.
 fn layer_of(graph: &SwarmGraph) -> Vec<usize> {
     let count = graph.machines.len();
-    let walked = |m: usize| graph.machines[m].kind != MachineKind::Runner;
-    let has_parent = |m: usize| graph.edges.iter().any(|&(_, to)| to == m);
+    let walked = |m: usize| graph.machines[m].kind.holds_agents();
+    let has_parent = |m: usize| (graph.edges.iter()).any(|&(from, to)| to == m && walked(from));
     let mut layer: Vec<Option<usize>> = vec![None; count];
     let mut starts: Vec<usize> = (0..count)
         .filter(|&m| walked(m) && !has_parent(m))
@@ -234,7 +205,32 @@ fn layer_of(graph: &SwarmGraph) -> Vec<usize> {
             walk(graph, &[machine], &mut layer);
         }
     }
-    layer.into_iter().map(|l| l.unwrap_or(0)).collect()
+    let depth = layer.iter().flatten().max().map_or(0, |most| most + 1);
+    let raw: Vec<usize> = (0..count)
+        .map(|m| match band_of(graph.machines[m].kind) {
+            Some(band) => depth + band,
+            None => layer[m].unwrap_or(0),
+        })
+        .collect();
+    // A band that holds no box leaves no empty layer.
+    let mut used = raw.clone();
+    used.sort_unstable();
+    used.dedup();
+    raw.iter()
+        .map(|at| used.binary_search(at).unwrap_or(0))
+        .collect()
+}
+
+/// The band of the pipeline a box of `kind` is in, from the top; `None`
+/// for a machine agents run on.
+const fn band_of(kind: MachineKind) -> Option<usize> {
+    match kind {
+        MachineKind::Local | MachineKind::Cloud => None,
+        MachineKind::Branch => Some(0),
+        MachineKind::Leaf => Some(1),
+        MachineKind::Runner | MachineKind::Queue => Some(2),
+        MachineKind::Target => Some(3),
+    }
 }
 
 /// Walk the edges breadth first from `starts`, at layer 0, giving each
@@ -250,7 +246,8 @@ fn walk(graph: &SwarmGraph, starts: &[usize], layer: &mut [Option<usize>]) {
     while let Some(machine) = queue.pop_front() {
         let next = layer[machine].unwrap_or(0) + 1;
         for &(from, to) in &graph.edges {
-            if from == machine && layer[to].is_none() {
+            let agents = graph.machines[to].kind.holds_agents();
+            if from == machine && agents && layer[to].is_none() {
                 layer[to] = Some(next);
                 queue.push_back(to);
             }
@@ -258,9 +255,9 @@ fn walk(graph: &SwarmGraph, starts: &[usize], layer: &mut [Option<usize>]) {
     }
 }
 
-/// The machines of each layer, the first in the graph's order, each later
+/// The boxes of each layer, the first in the graph's order, each later
 /// one by where its leftmost parent is in the layer above, then the
-/// graph's order.
+/// graph's order. Leaves, the runner and the target keep the graph's.
 fn ordered_layers(graph: &SwarmGraph, layer: &[usize]) -> Vec<Vec<usize>> {
     let depth = layer.iter().copied().max().map_or(0, |most| most + 1);
     let mut layers: Vec<Vec<usize>> = vec![Vec::new(); depth];
@@ -276,28 +273,34 @@ fn ordered_layers(graph: &SwarmGraph, layer: &[usize]) -> Vec<Vec<usize>> {
                 .min()
                 .unwrap_or(usize::MAX)
         };
-        layers[at].sort_by_key(|&machine| (parent_at(machine), machine));
+        let kept = |machine: usize| matches!(band_of(graph.machines[machine].kind), Some(band) if band > 0);
+        if !layers[at].iter().copied().any(kept) {
+            layers[at].sort_by_key(|&machine| (parent_at(machine), machine));
+        }
     }
     layers
 }
 
-/// The machines of layer `row` (layer `at`) with wires to the next layer,
-/// left to right, each with the machines they go to.
-fn lanes_under(
-    graph: &SwarmGraph,
-    layer: &[usize],
-    row: &[usize],
-    at: usize,
-) -> Vec<(usize, Vec<usize>)> {
-    row.iter()
-        .filter_map(|&from| {
-            let to: Vec<usize> = (graph.edges.iter())
-                .filter(|&&(parent, child)| parent == from && layer.get(child) == Some(&(at + 1)))
-                .map(|&(_, child)| child)
-                .collect();
-            (!to.is_empty()).then_some((from, to))
-        })
-        .collect()
+/// The column a layer of `count` boxes starts at, centred across
+/// `content_w`.
+fn left_of(count: usize, (content_w, box_w): (u16, u16)) -> u16 {
+    content_w.saturating_sub(span(count, box_w)) / 2
+}
+
+/// The middle column of each of `count` boxes, by its index, before any
+/// has its rows: a lane is laid from the columns of the layer under it.
+fn centres(layers: &[Vec<usize>], count: usize, (content_w, box_w): (u16, u16)) -> Vec<u16> {
+    let mut out = vec![0; count];
+    for row in layers {
+        let mut x = left_of(row.len(), (content_w, box_w));
+        for &machine in row {
+            if let Some(middle) = out.get_mut(machine) {
+                *middle = centre(Rect::new(x, 0, box_w, 0));
+            }
+            x = x.saturating_add(box_w + GAP_X);
+        }
+    }
+    out
 }
 
 /// The box width that fits `widest` boxes in `width` columns.
@@ -312,11 +315,6 @@ fn span(count: usize, box_w: u16) -> u16 {
     let count = to_u16(count);
     let gaps = count.saturating_sub(1).saturating_mul(GAP_X);
     count.saturating_mul(box_w).saturating_add(gaps)
-}
-
-/// The column in the middle of `rect`.
-const fn centre(rect: Rect) -> u16 {
-    rect.x + rect.width / 2
 }
 
 fn to_u16(value: usize) -> u16 {

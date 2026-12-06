@@ -16,7 +16,7 @@ pub mod cells;
 pub mod glyphs;
 mod painter;
 
-pub use painter::{boxes, paint, Canvas, Images, NoImages};
+pub use painter::{boxes, paint, shapes, Canvas, Images, NoImages};
 
 use crate::geom::{rgba, Color as WinColor, Rectangle};
 use crate::grid::{Metrics, Palette};
@@ -172,6 +172,26 @@ pub fn draw(
     out: &mut Layers,
 ) -> Frame {
     draw_with(root, area, look, (text, &mut NoImages), out)
+}
+
+/// A box at `x`, `y`, `width` across and `height` down in `color`, its
+/// corners rounded to `radius`, painted as a display list's box: what the
+/// window's cell-drawn pieces (the grid's rows, the canvases) fill with.
+pub fn solid(
+    out: &mut Vec<crate::scene::Quad>,
+    (x, y, width, height): (f32, f32, f32, f32),
+    color: WinColor,
+    radius: f32,
+) {
+    let [r, g, b, a] = rgba(color);
+    let item = zui::paint::Item::Rect {
+        rect: zui::Rect::new(x, y, width, height),
+        fill: Some(zui::Color::rgba(r, g, b, a)),
+        border: None,
+        radius,
+        shadow: None,
+    };
+    boxes(std::slice::from_ref(&item), out);
 }
 
 /// `square`, its left, top and side, from the corner of `outer`: both lie

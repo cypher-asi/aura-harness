@@ -1,0 +1,160 @@
+  AURA CLI                                                                                                                              ☰   
+ ┌──────────────────────────┬──────────────────────────┬──────────────────────────┬─────────────────────────┬─────────────────────────┬───┐ 
+ │           CHAT           │         TERMINAL         │          GRAPH           │          TIME           │           LOG           │ ⤡ │ 
+ └──────────────────────────┴──────────────────────────┴──────────────────────────┴─────────────────────────┴─────────────────────────┴───┘ 
+ ┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐ 
+ │ agents                                      0ms          100ms        200ms        300ms         400ms        500ms      cost   time   │ 
+ │ ▾ ✓ Lead                                    ┃━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━          550ms   │ 
+ │   ▾ ✓ Compare #1                                                                                                                       │ 
+ │     ▾ ✗ t1 A 1/1 · B 0/1                         ─────────────────────────────                                         $0.500  1m01s   │ 
+ │       ▸ ✓ a-1 gate                               ◆━━━━━━━━━━━━━━                                                       $0.250  1m01s ✓ │ 
+ │         ✗ b-1 opus                                ┃━━━━━━✗━━━━━━━━━━━━━━━━━━━━                                         $0.250  1m01s ✗ │ 
+ │     ▾ ✓ t2 A 1/1 · B 1/1                                                                  ──────────────               $0.500  1m01s   │ 
+ │         ✓ a-2 gate                                                                        ┃━━━━━━━                     $0.250  1m01s ✓ │ 
+ │         ✓ b-2 opus                                                                        ┃━━━━━━━━━━━━━               $0.250  1m01s ✓ │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │                                                                                                                                        │ 
+ │  Lead · 1 turn · 0 calls · 550ms                                                                                                       │ 
+ │  turn 1 of 1 · benchmark it · 550ms                                                                                                    │ 
+ ├────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤ 
+ │ +  Ask anything                                                                                                                        │ 
+ └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘ 
+                                                                                                                         ● Ready  💻  local  
+--
+0 2..6 White Reset NONE Reset
+0 6..10 Rgb(128, 128, 128) Reset NONE Reset
+0 135..138 Rgb(128, 128, 128) Reset NONE Reset
+1 1..82 Rgb(90, 90, 90) Reset NONE Reset
+1 82..109 Rgb(1, 244, 203) Reset NONE Reset
+1 109..139 Rgb(90, 90, 90) Reset NONE Reset
+2 1..2 Rgb(90, 90, 90) Reset NONE Reset
+2 2..28 Rgb(128, 128, 128) Reset NONE Reset
+2 28..29 Rgb(90, 90, 90) Reset NONE Reset
+2 29..55 Rgb(128, 128, 128) Reset NONE Reset
+2 55..56 Rgb(90, 90, 90) Reset NONE Reset
+2 56..82 Rgb(128, 128, 128) Reset NONE Reset
+2 82..83 Rgb(1, 244, 203) Reset NONE Reset
+2 83..108 Rgb(242, 242, 242) Reset NONE Reset
+2 108..109 Rgb(1, 244, 203) Reset NONE Reset
+2 109..134 Rgb(128, 128, 128) Reset NONE Reset
+2 134..135 Rgb(90, 90, 90) Reset NONE Reset
+2 135..138 Rgb(128, 128, 128) Reset NONE Reset
+2 138..139 Rgb(90, 90, 90) Reset NONE Reset
+3 1..82 Rgb(90, 90, 90) Reset NONE Reset
+3 82..109 Rgb(1, 244, 203) Reset NONE Reset
+3 109..139 Rgb(90, 90, 90) Reset NONE Reset
+4 1..139 Rgb(90, 90, 90) Reset NONE Reset
+5 1..2 Rgb(90, 90, 90) Reset NONE Reset
+5 3..9 Rgb(128, 128, 128) Reset NONE Reset
+5 47..50 Rgb(128, 128, 128) Reset NONE Reset
+5 60..65 Rgb(128, 128, 128) Reset NONE Reset
+5 73..78 Rgb(128, 128, 128) Reset NONE Reset
+5 86..91 Rgb(128, 128, 128) Reset NONE Reset
+5 100..105 Rgb(128, 128, 128) Reset NONE Reset
+5 113..118 Rgb(128, 128, 128) Reset NONE Reset
+5 121..137 Rgb(128, 128, 128) Reset NONE Reset
+5 138..139 Rgb(90, 90, 90) Reset NONE Reset
+6 1..2 Rgb(90, 90, 90) Reset NONE Reset
+6 2..46 White Rgb(56, 56, 56) NONE Reset
+6 47..120 White Rgb(56, 56, 56) NONE Reset
+6 121..136 Rgb(128, 128, 128) Reset NONE Reset
+6 138..139 Rgb(90, 90, 90) Reset NONE Reset
+7 1..2 Rgb(90, 90, 90) Reset NONE Reset
+7 5..7 Rgb(128, 128, 128) Reset NONE Reset
+7 7..8 Rgb(1, 244, 203) Reset NONE Reset
+7 9..19 White Reset NONE Reset
+7 121..136 Rgb(128, 128, 128) Reset NONE Reset
+7 138..139 Rgb(90, 90, 90) Reset NONE Reset
+8 1..2 Rgb(90, 90, 90) Reset NONE Reset
+8 7..9 Rgb(128, 128, 128) Reset NONE Reset
+8 9..10 Rgb(224, 108, 117) Reset NONE Reset
+8 11..13 Rgb(128, 128, 128) Reset NONE Reset
+8 14..27 Rgb(128, 128, 128) Reset NONE Reset
+8 52..81 Rgb(128, 128, 128) Reset NONE Reset
+8 121..136 Rgb(128, 128, 128) Reset NONE Reset
+8 138..139 Rgb(90, 90, 90) Reset NONE Reset
+9 1..2 Rgb(90, 90, 90) Reset NONE Reset
+9 9..11 Rgb(128, 128, 128) Reset NONE Reset
+9 11..12 Rgb(1, 244, 203) Reset NONE Reset
+9 13..16 White Reset NONE Reset
+9 17..21 Rgb(128, 128, 128) Reset NONE Reset
+9 52..53 White Reset NONE Reset
+9 53..67 Rgb(128, 128, 128) Reset NONE Reset
+9 121..136 Rgb(128, 128, 128) Reset NONE Reset
+9 136..137 Rgb(1, 244, 203) Reset NONE Reset
+9 138..139 Rgb(90, 90, 90) Reset NONE Reset
+10 1..2 Rgb(90, 90, 90) Reset NONE Reset
+10 11..12 Rgb(224, 108, 117) Reset NONE Reset
+10 13..16 White Reset NONE Reset
+10 17..21 Rgb(128, 128, 128) Reset NONE Reset
+10 53..81 Rgb(224, 108, 117) Reset NONE Reset
+10 121..136 Rgb(128, 128, 128) Reset NONE Reset
+10 136..137 Rgb(224, 108, 117) Reset NONE Reset
+10 138..139 Rgb(90, 90, 90) Reset NONE Reset
+11 1..2 Rgb(90, 90, 90) Reset NONE Reset
+11 7..9 Rgb(128, 128, 128) Reset NONE Reset
+11 9..10 Rgb(1, 244, 203) Reset NONE Reset
+11 11..13 Rgb(128, 128, 128) Reset NONE Reset
+11 14..27 Rgb(128, 128, 128) Reset NONE Reset
+11 93..107 Rgb(128, 128, 128) Reset NONE Reset
+11 121..136 Rgb(128, 128, 128) Reset NONE Reset
+11 138..139 Rgb(90, 90, 90) Reset NONE Reset
+12 1..2 Rgb(90, 90, 90) Reset NONE Reset
+12 11..12 Rgb(1, 244, 203) Reset NONE Reset
+12 13..16 White Reset NONE Reset
+12 17..21 Rgb(128, 128, 128) Reset NONE Reset
+12 93..101 Rgb(128, 128, 128) Reset NONE Reset
+12 121..136 Rgb(128, 128, 128) Reset NONE Reset
+12 136..137 Rgb(1, 244, 203) Reset NONE Reset
+12 138..139 Rgb(90, 90, 90) Reset NONE Reset
+13 1..2 Rgb(90, 90, 90) Reset NONE Reset
+13 11..12 Rgb(1, 244, 203) Reset NONE Reset
+13 13..16 White Reset NONE Reset
+13 17..21 Rgb(128, 128, 128) Reset NONE Reset
+13 93..107 Rgb(128, 128, 128) Reset NONE Reset
+13 121..136 Rgb(128, 128, 128) Reset NONE Reset
+13 136..137 Rgb(1, 244, 203) Reset NONE Reset
+13 138..139 Rgb(90, 90, 90) Reset NONE Reset
+14 1..2 Rgb(90, 90, 90) Reset NONE Reset
+14 138..139 Rgb(90, 90, 90) Reset NONE Reset
+15 1..2 Rgb(90, 90, 90) Reset NONE Reset
+15 138..139 Rgb(90, 90, 90) Reset NONE Reset
+16 1..2 Rgb(90, 90, 90) Reset NONE Reset
+16 138..139 Rgb(90, 90, 90) Reset NONE Reset
+17 1..2 Rgb(90, 90, 90) Reset NONE Reset
+17 138..139 Rgb(90, 90, 90) Reset NONE Reset
+18 1..2 Rgb(90, 90, 90) Reset NONE Reset
+18 138..139 Rgb(90, 90, 90) Reset NONE Reset
+19 1..2 Rgb(90, 90, 90) Reset NONE Reset
+19 138..139 Rgb(90, 90, 90) Reset NONE Reset
+20 1..2 Rgb(90, 90, 90) Reset NONE Reset
+20 138..139 Rgb(90, 90, 90) Reset NONE Reset
+21 1..2 Rgb(90, 90, 90) Reset NONE Reset
+21 138..139 Rgb(90, 90, 90) Reset NONE Reset
+22 1..2 Rgb(90, 90, 90) Reset NONE Reset
+22 138..139 Rgb(90, 90, 90) Reset NONE Reset
+23 1..2 Rgb(90, 90, 90) Reset NONE Reset
+23 138..139 Rgb(90, 90, 90) Reset NONE Reset
+24 1..2 Rgb(90, 90, 90) Reset NONE Reset
+24 4..35 White Reset NONE Reset
+24 138..139 Rgb(90, 90, 90) Reset NONE Reset
+25 1..2 Rgb(90, 90, 90) Reset NONE Reset
+25 4..38 Rgb(128, 128, 128) Reset NONE Reset
+25 138..139 Rgb(90, 90, 90) Reset NONE Reset
+26 1..139 Rgb(90, 90, 90) Reset NONE Reset
+27 1..2 Rgb(90, 90, 90) Reset NONE Reset
+27 2..18 Rgb(128, 128, 128) Reset NONE Reset
+27 138..139 Rgb(90, 90, 90) Reset NONE Reset
+28 1..139 Rgb(90, 90, 90) Reset NONE Reset
+29 121..123 Rgb(1, 244, 203) Reset NONE Reset
+29 123..128 Rgb(128, 128, 128) Reset NONE Reset
+29 130..131 Rgb(128, 128, 128) Reset NONE Reset
+29 132..138 Rgb(128, 128, 128) Reset NONE Reset

@@ -98,7 +98,10 @@ fn key(entry: &MergeEntryView) -> (Option<u8>, &str) {
     (rank(entry), entry.changed())
 }
 
-fn badge_of(queue: &MergeQueueView, entry: &MergeEntryView, now: i64) -> Option<MergeBadge> {
+/// Where `entry` of `queue` is at `now` (Unix seconds); `None` for one
+/// superseded.
+#[must_use]
+pub fn badge_of(queue: &MergeQueueView, entry: &MergeEntryView, now: i64) -> Option<MergeBadge> {
     let live = queue.live_of(&entry.id);
     Some(match entry.state {
         MergeStateView::Running => {

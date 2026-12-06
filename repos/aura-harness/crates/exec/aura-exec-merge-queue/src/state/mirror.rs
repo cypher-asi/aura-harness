@@ -327,6 +327,7 @@ fn wait_again(entry: &mut MergeEntry, now: DateTime<Utc>) {
     entry.status = MergeStatus::Queued;
     entry.started_at = None;
     entry.tested_by = None;
+    entry.place = None;
     entry.updated_at = Some(now);
     entry.attempts = entry.attempts.saturating_sub(1);
     entry.detail = Some(LOST_RUN.to_string());

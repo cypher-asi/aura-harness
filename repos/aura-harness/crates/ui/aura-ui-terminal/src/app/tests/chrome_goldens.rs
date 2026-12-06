@@ -17,9 +17,9 @@ use crate::app::{ChatTab, SidePanelTab};
 use crate::events::{
     AgentSummary, ChannelCommand, PlanReviewView, PlanView, QueuedItemView, TodoState, TodoView,
 };
+pub(super) use crate::golden_tests::check_in;
 use crate::{BorderPanel, PanelBorders, TabStyle, Theme};
 use ratatui::buffer::Buffer;
-use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 const WIDTH: u16 = 140;
@@ -35,110 +35,9 @@ fn draw(app: &mut App, theme: &Theme, width: u16) -> Buffer {
     terminal.backend().buffer().clone()
 }
 
-/// Every cell's symbol, row by row, then each run of cells with a look
-/// other than the default's: its row, columns and look.
-fn dump(buf: &Buffer) -> String {
-    let area = buf.area;
-    let mut out = String::new();
-    for y in area.top()..area.bottom() {
-        let row: String = (area.left()..area.right())
-            .map(|x| buf[(x, y)].symbol())
-            .collect();
-        let _ = writeln!(out, "{row}");
-    }
-    out.push_str("--\n");
-    for y in area.top()..area.bottom() {
-        let mut x = area.left();
-        while x < area.right() {
-            let look = look(buf, x, y);
-            let start = x;
-            while x < area.right() && self::look(buf, x, y) == look {
-                x += 1;
-            }
-            if look != self::look(&Buffer::empty(ratatui::layout::Rect::new(0, 0, 1, 1)), 0, 0) {
-                let _ = writeln!(out, "{y} {start}..{x} {look}");
-            }
-        }
-    }
-    out
-}
-
-fn look(buf: &Buffer, x: u16, y: u16) -> String {
-    let cell = &buf[(x, y)];
-    format!(
-        "{:?} {:?} {:?} {:?}",
-        cell.fg, cell.bg, cell.modifier, cell.underline_color
-    )
-}
-
 /// Compare `buf` with the chrome's golden `name`.
 fn check(name: &str, buf: &Buffer) {
     check_in("chrome", name, buf);
-}
-
-/// Compare `buf` with the golden `name` of `folder`, writing it when it
-/// is missing or goldens are being recorded again.
-pub(super) fn check_in(folder: &str, name: &str, buf: &Buffer) {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src/app/tests/golden")
-        .join(folder);
-    let path = dir.join(format!("{name}.txt"));
-    let got = dump(buf);
-    let update = std::env::var_os("AURA_UPDATE_GOLDENS").is_some();
-    if update || !path.exists() {
-        std::fs::create_dir_all(&dir).expect("the goldens' folder");
-        std::fs::write(&path, &got).expect("the golden written");
-        return;
-    }
-    let want = shown(&std::fs::read_to_string(&path).expect("the golden read"));
-    let got = shown(&got);
-    if want != got {
-        let first = want
-            .lines()
-            .zip(got.lines())
-            .position(|(a, b)| a != b)
-            .unwrap_or(0);
-        panic!(
-            "{name} differs from its golden from line {first}:\nwant: {}\n got: {}",
-            want.lines().nth(first).unwrap_or_default(),
-            got.lines().nth(first).unwrap_or_default()
-        );
-    }
-}
-
-/// `dump` with the foreground colour of its blank cells left out, each
-/// cell's look on a line of its own.
-fn shown(dump: &str) -> String {
-    let (rows, runs) = dump.split_once("--\n").unwrap_or((dump, ""));
-    let rows: Vec<Vec<char>> = rows.lines().map(|row| row.chars().collect()).collect();
-    let mut out = rows
-        .iter()
-        .map(|row| row.iter().collect::<String>() + "\n")
-        .collect::<String>();
-    for run in runs.lines() {
-        let mut parts = run.splitn(3, ' ');
-        let (Some(y), Some(span), Some(look)) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        let y: usize = y.parse().unwrap_or_default();
-        let (from, to) = span.split_once("..").unwrap_or_default();
-        let (from, to): (usize, usize) = (from.parse().unwrap_or(0), to.parse().unwrap_or(0));
-        for x in from..to {
-            let blank = rows.get(y).and_then(|row| row.get(x)) == Some(&' ');
-            let rest = match look.strip_prefix("Rgb(") {
-                Some(rgb) => rgb.split_once(") ").map(|(_, rest)| rest),
-                None => look.split_once(' ').map(|(_, rest)| rest),
-            };
-            let look = match rest {
-                Some(rest) if blank => format!("_ {rest}"),
-                _ => look.to_string(),
-            };
-            if look != "_ Reset NONE Reset" {
-                let _ = writeln!(out, "{y} {x} {look}");
-            }
-        }
-    }
-    out
 }
 
 fn todo(content: &str, state: TodoState) -> TodoView {

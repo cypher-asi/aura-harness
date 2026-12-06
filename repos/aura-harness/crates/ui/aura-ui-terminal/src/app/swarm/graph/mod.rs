@@ -1,10 +1,13 @@
 //! SWARM's graph: the open channel's machines (this computer, each cloud
-//! machine, the merge queue's runner), the agents in each machine's
-//! slots, and wires from the machines of coordinators and leads to the
-//! machines of the members they run.
+//! machine), the agents in each machine's slots, and wires from the
+//! machines of coordinators and leads to the machines of the members they
+//! run; under them, how their work reaches the target branch: each
+//! agent's branch, the leaves of the merge queue's tree of checks when it
+//! has one, the queue's runner and the target, wired in that order.
 //!
-//! [`model`] groups the tree's agents by where they run, [`layout`] puts
-//! the machines on a canvas of cells. Both are rebuilt from what the app
+//! [`model`] groups the tree's agents by where they run, [`pipeline`]
+//! adds the stops of the merge queue, [`layout`] puts the boxes on a
+//! canvas of cells and [`route`] wires them. Both are rebuilt from what the app
 //! holds each time the tab is drawn ([`App::refresh_swarm_graph`]), as
 //! the list is, so the graph follows members as they start, move and
 //! finish. The canvas is drawn on the grid at zoom 1 (never hosted), and
@@ -12,6 +15,8 @@
 
 pub mod layout;
 pub mod model;
+pub mod pipeline;
+mod route;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -21,6 +26,7 @@ use crate::events::{MergeStateView, ProgrammedAgent};
 use crate::host::PlacementView;
 use layout::GraphLayout;
 use model::{GraphSources, Place, RunnerSource, SlotFill, SwarmGraph};
+use pipeline::PipelineSources;
 use ratatui::layout::Rect;
 
 /// The graph as last built and laid out, where it is looked at, and
@@ -169,16 +175,41 @@ impl App {
         &mut self.swarm.graph
     }
 
-    /// Build the graph again from the tree as last built and where the
-    /// app says each agent runs, laid out `width` columns wide.
+    /// Build the graph again from the tree as last built, where the app
+    /// says each agent runs and what the channel's merge queue holds,
+    /// laid out `width` columns wide.
     pub(crate) fn refresh_swarm_graph(&mut self, width: u16) {
         let place_of = |id: &str| self.swarm_place_of(id);
+        let agent_of = |label: &str| self.agent_link_target(label);
+        let branch_of = |id: &str| self.swarm_branch_of(id);
+        let queue = (self.open_channel_queue()).filter(|queue| !queue.target.trim().is_empty());
         let graph = SwarmGraph::build(&GraphSources {
             tree: &self.swarm.tree,
             place_of: &place_of,
             runner: self.swarm_runner(),
+            pipeline: queue.map(|queue| PipelineSources {
+                queue,
+                now: chrono::Utc::now().timestamp(),
+                agent_of: &agent_of,
+                branch_of: &branch_of,
+            }),
         });
         self.swarm.graph.rebuild(graph, width);
+    }
+
+    /// The branch the open channel's member `id` has checked out, as the
+    /// channels list says.
+    fn swarm_branch_of(&self, id: &str) -> Option<String> {
+        let members = &self.open_channel()?.members;
+        let member = members.iter().find(|member| member.id == id)?;
+        member.workspace.as_ref()?.branch.clone()
+    }
+
+    /// Whether the open channel's queue has an entry under test: the
+    /// graph is drawn again while it does, so its percent moves.
+    pub(crate) fn swarm_graph_testing(&self) -> bool {
+        self.open_channel_queue()
+            .is_some_and(|queue| !queue.running().is_empty())
     }
 
     /// Where the agent with hex id `id` runs: an agent the app placed

@@ -26,10 +26,12 @@ mod node;
 use super::{clipped, Colors, GREEK_BELOW};
 use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::Metrics;
-use crate::scene::{fill, Layers};
-use crate::shapes::icon::{cell_size, icon_in};
+use crate::scene::Layers;
+use crate::shapes::icon::cell_size;
 use crate::text::{Align, Face, Label, Shaping, TextSystem};
+use crate::zui_paint::{self, cells, solid, Canvas, NoImages};
 use aura_ui::icon::Icon;
+use aura_ui::zui_look::icon_key;
 use aura_ui_terminal::canvas::route::{route, Route};
 use aura_ui_terminal::canvas::{CanvasRect, Gesture, Selected};
 use aura_ui_terminal::HostedWorkflow;
@@ -188,13 +190,16 @@ impl Pen<'_, '_> {
             let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
             let (left, right) = (x0.min(x1).round(), x0.max(x1).round());
             let (top, bottom) = (y0.min(y1).round(), y0.max(y1).round());
-            fill(
+            solid(
                 &mut self.out.under,
-                left - half,
-                top - half,
-                right - left + width,
-                bottom - top + width,
+                (
+                    left - half,
+                    top - half,
+                    right - left + width,
+                    bottom - top + width,
+                ),
                 color,
+                0.0,
             );
         }
     }
@@ -225,14 +230,18 @@ impl Pen<'_, '_> {
             Point::new(centre.x - size / 2.0, centre.y - size / 2.0),
             Size::new(size, size),
         );
-        icon_in(
-            &mut self.out.over,
-            self.text.atlas_mut(),
-            icon,
-            rect,
-            size,
-            rgba(color),
-        );
+        let [r, g, b, a] = rgba(color);
+        let item = zui::paint::Item::Icon {
+            rect: zui::Rect::new(rect.x, rect.y, size, size),
+            name: icon_key(icon),
+            color: zui::Color::rgba(r, g, b, a),
+        };
+        let canvas = &mut Canvas {
+            text: &mut *self.text,
+            images: &mut NoImages,
+            line: 1.0,
+        };
+        zui_paint::shapes(&[item], canvas, &mut self.out.over);
     }
 
     /// `icon` across the two cells from pixel `(x, y)`, their top left,
@@ -251,7 +260,7 @@ impl Pen<'_, '_> {
             let height = (self.size.1 * 0.4).round().max(1.0);
             let top = at.y + ((self.size.1 - height) / 2.0).round();
             let color = color.mix(self.canvas.colors.card_fill, 0.4);
-            fill(&mut self.out.over, at.x, top, width, height, color);
+            solid(&mut self.out.over, (at.x, top, width, height), color, 0.0);
             return;
         }
         let label = Label {
@@ -265,7 +274,7 @@ impl Pen<'_, '_> {
             color: rgba(color),
             on_row: false,
         };
-        self.text.write(&mut self.out.over, &label, at);
+        cells::write(self.text, &mut self.out.over, (&label, at), None);
     }
 }
 

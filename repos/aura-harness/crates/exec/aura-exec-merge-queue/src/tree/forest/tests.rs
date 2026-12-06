@@ -5,6 +5,8 @@ use crate::state::QueueState;
 use crate::tree::LeafFate;
 use chrono::Utc;
 
+mod places;
+
 /// Running entries, one per `(branch, folder)`, each changing a file in
 /// its folder.
 fn entries(of: &[(&str, &str)]) -> Vec<MergeEntry> {

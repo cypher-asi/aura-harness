@@ -106,6 +106,54 @@ pub struct MergeEntryView {
     /// view goes to every channel on its repo, each showing its own
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// Where the queue's tree of checks has it, while it waits or runs
+    /// in one; `None` out of a tree, and in views from before it was sent
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<TreePlaceView>,
+}
+
+/// Where a tree of checks has an entry: the leaf that holds it, and how
+/// far it got there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TreePlaceView {
+    /// The leaf that holds it, counted from 0; `None` when it runs alone
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf: Option<usize>,
+    /// How far it got
+    pub at: TreeAtView,
+}
+
+/// How far an entry got in a tree of checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeAtView {
+    /// Held by its leaf, not checked yet
+    Waiting,
+    /// Its leaf is checking it
+    Checking,
+    /// Its leaf failed, and halves it to find which entry broke it
+    Narrowing,
+    /// Its leaf passed; it waits for the root
+    Passed,
+    /// The root checks it with the other leaves' entries, then lands it
+    Root,
+    /// It runs alone, out of the tree
+    Alone,
+}
+
+impl TreeAtView {
+    /// One lower-case word, as the SWARM graph shows it.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Checking => "checking",
+            Self::Narrowing => "narrowing",
+            Self::Passed => "passed",
+            Self::Root => "at the root",
+            Self::Alone => "alone",
+        }
+    }
 }
 
 /// A repo's merge queue.
@@ -149,6 +197,15 @@ pub struct MergeQueueView {
     /// When the cloud runner last answered a poll, Unix seconds
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_heard: Option<i64>,
+    /// How many leaves the queue's tree of checks has: 0 or 1 when it
+    /// checks one run at a time, and in views from before it was sent
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub leaves: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl MergeEntryView {
@@ -321,6 +378,30 @@ mod tests {
         );
         entry.changed_at = Some("2026-12-04T00:39:11Z".to_string());
         assert_eq!(entry.changed(), "2026-12-04T00:39:11Z");
+    }
+
+    #[test]
+    fn a_place_in_the_tree_is_sent_and_is_none_in_older_views() {
+        let old = r#"{"id":"q1","branch":"aura/x","head":"abc","state":"running",
+            "queued_at":"2026-12-03T23:00:00Z"}"#;
+        let mut entry: MergeEntryView = serde_json::from_str(old).unwrap();
+        assert_eq!(entry.place, None, "a view from before");
+        entry.place = Some(TreePlaceView {
+            leaf: Some(2),
+            at: TreeAtView::Passed,
+        });
+        let sent = serde_json::to_string(&entry).unwrap();
+        assert!(
+            sent.contains(r#""place":{"leaf":2,"at":"passed"}"#),
+            "{sent}"
+        );
+        let back: MergeEntryView = serde_json::from_str(&sent).unwrap();
+        assert_eq!(back, entry);
+
+        let queue: MergeQueueView =
+            serde_json::from_str(r#"{"target":"main","repo":"/r","entries":[]}"#).unwrap();
+        assert_eq!(queue.leaves, 0, "a view from before");
+        assert!(!serde_json::to_string(&queue).unwrap().contains("leaves"));
     }
 
     #[test]

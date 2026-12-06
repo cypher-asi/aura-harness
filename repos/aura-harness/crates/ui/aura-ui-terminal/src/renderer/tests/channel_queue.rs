@@ -80,6 +80,7 @@ pub(super) fn zode_queue() -> MergeQueueView {
         runner: None,
         runner_heard: None,
         live: Vec::new(),
+        leaves: 0,
     }
 }
 

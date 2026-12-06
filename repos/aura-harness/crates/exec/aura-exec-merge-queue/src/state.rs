@@ -239,6 +239,7 @@ impl QueueState {
             .find(|entry| &entry.id == id && entry.status == MergeStatus::Running)?;
         entry.finished_at = Some(now);
         entry.updated_at = Some(now);
+        entry.place = None;
         match outcome {
             RunOutcome::Merged { merged, note, pr } => {
                 entry.status = MergeStatus::Merged;
@@ -302,6 +303,7 @@ impl QueueState {
                 continue;
             }
             entry.updated_at = Some(now);
+            entry.place = None;
             if entry.attempts >= max_attempts {
                 entry.status = MergeStatus::Failed;
                 entry.finished_at = Some(now);
@@ -449,6 +451,7 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
         superseded_by: None,
         tested_by: None,
         stages: Vec::new(),
+        place: None,
     }
 }
 
@@ -461,6 +464,7 @@ fn start(entry: &mut MergeEntry, now: DateTime<Utc>) {
     entry.attempts += 1;
     entry.detail = None;
     entry.tested_by = None;
+    entry.place = None;
 }
 
 mod actions;

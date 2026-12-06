@@ -41,12 +41,12 @@ use super::segments::render_code_segment;
 use super::text::Measure;
 use crate::app::{PlanDoc, PlanFacts, ProseRow};
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Widget},
     Frame,
 };
 
@@ -304,7 +304,7 @@ pub(super) fn draw_plan(
     let shown = end - first;
 
     let footer = footer_line((first, shown, total), theme);
-    frame.render_widget(Clear, area);
+    zui_frame::clear(frame.buffer_mut(), area);
     body_block(hosted, theme)
         .title_bottom(footer)
         .draw(frame.buffer_mut(), area, theme);
@@ -360,7 +360,7 @@ fn draw_rows(
             height: 1,
             ..rows
         };
-        Paragraph::new(line.clone()).render(row, buffer);
+        cell_lines::paragraph(buffer, row, line.clone(), (0, false));
         let Some(indent) = prose.filter(|_| line.width() > 0) else {
             continue;
         };
