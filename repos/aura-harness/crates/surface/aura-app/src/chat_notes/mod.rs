@@ -455,28 +455,36 @@ pub fn install(notes: ChatNotes) {
     }
 }
 
+/// `f` of the notes kept, if notes are kept.
+fn with_kept<R>(f: impl FnOnce(&ChatNotes) -> R) -> Option<R> {
+    if let Some(notes) = test_notes::current() {
+        return Some(f(&notes));
+    }
+    NOTES.get().map(f)
+}
+
 /// Keep what `command` adds to `agent`'s chat, if it is a note and notes
 /// are kept.
 pub(crate) fn record(agent: AgentId, command: &UiCommand) {
-    if let Some(notes) = NOTES.get() {
-        notes.record(agent, command);
-    }
+    with_kept(|notes| notes.record(agent, command));
 }
 
 /// Keep `command`, typed in `agent`'s terminal in `dir`, among its notes
 /// when notes are kept.
 pub(crate) fn record_command(agent: AgentId, command: &str, dir: &Path) {
-    if let Some(notes) = NOTES.get() {
-        notes.record_command(agent, command, dir);
-    }
+    with_kept(|notes| notes.record_command(agent, command, dir));
 }
 
 /// `history`, `agent`'s chat rebuilt from its record, with its notes
 /// among it when notes are kept.
 #[must_use]
 pub fn with_notes(agent: AgentId, history: Vec<MessageData>) -> Vec<MessageData> {
+    let limit = crate::record_loader::HISTORY_MESSAGE_LIMIT;
+    if let Some(notes) = test_notes::current() {
+        return notes.merged(agent, history, limit);
+    }
     match NOTES.get() {
-        Some(notes) => notes.merged(agent, history, crate::record_loader::HISTORY_MESSAGE_LIMIT),
+        Some(notes) => notes.merged(agent, history, limit),
         None => history,
     }
 }
@@ -484,5 +492,6 @@ pub fn with_notes(agent: AgentId, history: Vec<MessageData>) -> Vec<MessageData>
 mod console;
 mod merge;
 mod moved;
+pub(crate) mod test_notes;
 #[cfg(test)]
 mod tests;

@@ -75,6 +75,8 @@ mod lost_reports;
 mod machine_plan_progress;
 mod managed_members;
 mod member_backlog;
+// The terminals run POSIX shell lines, a cloud machine's played by `sh`.
+#[cfg(unix)]
 mod member_terminal;
 mod memories;
 mod messages;
