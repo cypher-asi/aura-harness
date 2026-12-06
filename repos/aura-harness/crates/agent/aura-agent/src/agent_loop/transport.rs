@@ -216,7 +216,8 @@ impl ModelTransport for PumpTransport {
             StreamPumpOutcome::AbortedWithPartial { .. } => Err(LlmCallError::Unavailable(
                 "stream pump returned an unretried partial tool-use abort".to_string(),
             )),
-            StreamPumpOutcome::RetryableTransport { error, .. } => {
+            StreamPumpOutcome::RetryableTransport { error, .. }
+            | StreamPumpOutcome::Stalled { error, .. } => {
                 Err(LlmCallError::Unavailable(error.to_string()))
             }
         }

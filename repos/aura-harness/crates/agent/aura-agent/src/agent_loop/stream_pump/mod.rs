@@ -49,9 +49,10 @@
 //!   sampling driver then bails without running the post-execution
 //!   path, so the conversation history never half-writes a
 //!   partially-drained tool batch.
-//! - **Per-event timeout (Rule 6.2)**: each `stream.try_next()` call
+//! - **Per-event timeout (Rule 6.2)**: each `stream.next()` call
 //!   is wrapped with `tokio::time::timeout(stream_event_timeout, …)`
-//!   so a *genuinely* silent stream surfaces as
+//!   (at least `driver::TOOL_INPUT_SILENCE` while a tool input is
+//!   open) so a *genuinely* silent stream surfaces as
 //!   [`crate::AgentError::StreamTimeout`] instead of hanging. Pings
 //!   and intra-block deltas arrive as
 //!   [`aura_model::ResponseEvent::Keepalive`] and reset the
@@ -73,6 +74,42 @@
 //!   match on `Option<ResponseEvent>` arms. The handful of
 //!   `expect()` calls that remain inside `#[cfg(test)]` are
 //!   intentional — test fixtures are exempt per Rule 4.1.
+//!
+//! # Silent streams
+//!
+//! Found while chasing a cloud turn that failed twice on
+//! `stream event timeout after 90000ms` (RUS600, Dec 2026):
+//!
+//! - **What times out.** The response headers arrived (a slow or
+//!   refused open is `AnthropicConfig::timeout_ms`'s, 300 s), then no
+//!   frame came for `stream_event_timeout`. The hub only relays the
+//!   node's error; the silence is between the node and the provider:
+//!   the model API, boxd's egress proxy, or a legitimately quiet
+//!   stretch. Anthropic documents no ping cadence and buffers each
+//!   tool-input value until it is complete; only `write_file` /
+//!   `edit_file` (and HTTP tools) set `eager_input_streaming`, so a
+//!   long `run_command`, `task` or `create_plan` argument is silent
+//!   while it is written. That is why an open tool input gets
+//!   `driver::TOOL_INPUT_SILENCE` (240 s).
+//! - **Kept connections are not the cause.** Each stream holds its
+//!   own connection for its whole life; dropping an unfinished
+//!   stream closes it, so a retry never rides the stalled one. A dead
+//!   kept-alive connection fails at send or at the headers, which the
+//!   open path already retries. (Renewing the provider's clients when
+//!   cloud routes change does not bear on this.)
+//! - **How it is retried.** Before any completed tool call was
+//!   admitted nothing has run, so the driver returns
+//!   [`StreamPumpOutcome::Stalled`] and the request is sent again
+//!   after the short stream backoff, with a `StreamReset` and one
+//!   step lower thinking effort (the silence is past
+//!   `retry::LONG_ATTEMPT`). At most [`attempts::MAX_STALL_RETRIES`]
+//!   such retries per request; past that, or after a tool call was
+//!   admitted (tools may have side effects), the turn ends on
+//!   `StreamTimeout` and the app's turn-level recovery (1, 2, 4
+//!   minutes, then a "carry on" turn) takes over.
+//! - **Diagnosing one.** The node log's `← stream_event_timeout`
+//!   box names the last phase, the open tool if any, and how much
+//!   text and thinking had streamed.
 
 use aura_model::{ModelProvider, ModelRequest, ModelResponse, PartialToolUse};
 use tokio::sync::mpsc::Sender;
@@ -173,6 +210,17 @@ pub(super) enum StreamPumpOutcome {
         text_bytes: usize,
         thinking_bytes: usize,
     },
+    /// The stream sent nothing for the allowed silence before any
+    /// completed tool call was admitted. `run_stream_pump` retries it,
+    /// at most [`attempts::MAX_STALL_RETRIES`] times, before surfacing
+    /// `error` ([`AgentError::StreamTimeout`]).
+    Stalled {
+        error: AgentError,
+        /// The tool input being written when the stream went quiet.
+        partial_tool_use: Option<PartialToolUse>,
+        text_bytes: usize,
+        thinking_bytes: usize,
+    },
 }
 
 /// Drive one sampling request through the streaming pump.
@@ -204,7 +252,7 @@ pub(super) async fn run_stream_pump(
             }
         }
 
-        let attempt_started = std::time::Instant::now();
+        let attempt_started = tokio::time::Instant::now();
         let stream = match attempts
             .open(ctx, provider, &request, attempt_started)
             .await
@@ -252,6 +300,7 @@ impl std::fmt::Debug for StreamPumpOutcome {
             Self::Cancelled => write!(f, "Cancelled"),
             Self::Error(e) => write!(f, "Error({e:?})"),
             Self::RetryableTransport { error, .. } => write!(f, "RetryableTransport({error:?})"),
+            Self::Stalled { error, .. } => write!(f, "Stalled({error:?})"),
             Self::AbortedWithPartial { reason, .. } => f
                 .debug_struct("AbortedWithPartial")
                 .field("reason", reason)
