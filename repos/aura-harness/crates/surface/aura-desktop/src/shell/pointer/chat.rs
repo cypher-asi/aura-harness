@@ -139,6 +139,10 @@ impl Shell {
         let view = self.tabs.front().tui.chat_view()?;
         let block = view.doc.blocks.iter().find(|shown| shown.id == block)?;
         let url = block.links.get(link)?;
+        // A channel's mention opens its channel; its link is not an address.
+        if aura_ui::channel_mention::channel_id(url).is_some() {
+            return None;
+        }
         Some(aura_ui_terminal::link_copy_text(url))
     }
 

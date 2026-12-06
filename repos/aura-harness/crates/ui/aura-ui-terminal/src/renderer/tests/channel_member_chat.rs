@@ -114,7 +114,8 @@ fn test_a_hosted_member_chat_bar_is_closable() {
 }
 
 /// Click the worker's row on the side panel's MEMBERS tab, which names
-/// it by its role.
+/// it by its role: its second row, under that name, since a click on the
+/// name opens its card instead.
 pub(super) fn click_worker_row(app: &mut crate::App) {
     let rows = render_rows(app, 140);
     let side = usize::from(app.areas.sandbox.expect("the side panel").x);
@@ -127,7 +128,7 @@ pub(super) fn click_worker_row(app: &mut crate::App) {
                 .then(|| (side + char_column(&tail, "subagent"), y))
         })
         .unwrap_or_else(|| panic!("no worker row in:\n{}", rows.join("\n")));
-    click(app, x, y);
+    click(app, x, y + 1);
 }
 
 /// [`channels_app_with_events`] with the worker's chat opened by a click

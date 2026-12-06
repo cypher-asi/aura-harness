@@ -203,17 +203,21 @@ fn failure_first(info: &mut Info<'_>, entry: &MergeEntryView, theme: &Theme) {
     }
 }
 
-/// The `Agent` fact: a link to the agent that pushed the entry, by its
-/// code as the list shows it, when the app can open it; the label as the
-/// queue gave it, plain, otherwise.
-pub(super) fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>) {
-    let Some(known) = marks.look.agents.and_then(|agents| agents.get(agent)) else {
-        info.fact("Agent", agent, Value::Plain);
+/// The `Agent` fact: the code of the agent that pushed `entry`, as the
+/// list shows it ([`super::agents::owner_of`]), a link to the agent when
+/// the app can open it, plain otherwise. None for an entry that names no
+/// agent.
+pub(super) fn agent_fact(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_>) {
+    let agents = marks.look.agents;
+    let Some((shown, id)) = super::agents::owner_of(agents, entry) else {
+        return;
+    };
+    let Some(id) = id else {
+        info.fact("Agent", shown, Value::Plain);
         return;
     };
     let hovered = marks.next_hovered();
-    let line = info.agent_link_fact("Agent", known.shown(agent), hovered);
-    let id = &known.id;
+    let line = info.agent_link_fact("Agent", shown, hovered);
     marks.links.push((line, format!("{AGENT_LINK_SCHEME}{id}")));
 }
 
@@ -223,9 +227,7 @@ pub(super) fn agent_fact(info: &mut Info<'_>, agent: &str, marks: &mut Marks<'_>
 /// the target moved to, the other work that changes the same files, and
 /// what happened. None of it is colored.
 fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_>) {
-    if let Some(agent) = entry.agent.as_deref().filter(|agent| !agent.is_empty()) {
-        agent_fact(info, agent, marks);
-    }
+    agent_fact(info, entry, marks);
     if entry.found_on_github {
         info.fact("Found", "on GitHub", Value::Quiet);
     }

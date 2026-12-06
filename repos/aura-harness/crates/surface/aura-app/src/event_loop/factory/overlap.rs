@@ -110,7 +110,8 @@ async fn local_work(hub: &AgentHub, repo: &RepoPaths, target: &str) -> Vec<Work>
 }
 
 /// Each folder of the registry that exactly one live agent works in,
-/// with that agent and its name. A folder agents share has no one owner.
+/// with that agent and its code (its name without one). A folder agents
+/// share has no one owner.
 fn solo_folders(hub: &AgentHub) -> Vec<(PathBuf, AgentId, String)> {
     let registry = lock(&hub.registry);
     let mut by_folder: HashMap<PathBuf, Vec<(AgentId, String)>> = HashMap::new();
@@ -119,10 +120,10 @@ fn solo_folders(hub: &AgentHub) -> Vec<(PathBuf, AgentId, String)> {
             continue;
         }
         if let Some(folder) = &agent.folder {
-            by_folder
-                .entry(folder.clone())
-                .or_default()
-                .push((agent.agent_id(), agent.name.clone()));
+            by_folder.entry(folder.clone()).or_default().push((
+                agent.agent_id(),
+                super::scan::owner_label(agent.code.as_deref(), &agent.name),
+            ));
         }
     }
     by_folder
