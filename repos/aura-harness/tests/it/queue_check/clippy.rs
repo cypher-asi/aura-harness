@@ -13,7 +13,9 @@ const WARNS: (&str, &str) = ("QUEUE_CHECK_CLIPPY_WARNS", "1");
 /// The lint step of a project other than the harness: its manifest and
 /// its whole workspace.
 fn project_lint(dir: &str) -> String {
-    format!("clippy --all-targets --manifest-path repos/{dir}/Cargo.toml --workspace -- -D warnings")
+    format!(
+        "clippy --all-targets --manifest-path repos/{dir}/Cargo.toml --workspace -- -D warnings"
+    )
 }
 
 /// The harness beside the gateway, aura-db, zui and z-billing.
@@ -29,7 +31,10 @@ fn every_project() -> Repo {
 #[test]
 fn a_harness_change_lints_the_picked_crates_before_building_them() {
     let cases = [
-        ("build", "build --lib --bins --tests --examples -p app -p aura"),
+        (
+            "build",
+            "build --lib --bins --tests --examples -p app -p aura",
+        ),
         ("test", "test -p app -p aura"),
     ];
     for (check, then) in cases {
@@ -87,7 +92,11 @@ fn the_toolchain_pin_lints_every_project_first() {
 #[test]
 fn a_warning_fails_the_entry_with_the_fix_and_nothing_is_built() {
     let cases = [
-        ("crates/app/src/lib.rs", "harness", "` in repos/aura-harness"),
+        (
+            "crates/app/src/lib.rs",
+            "harness",
+            "` in repos/aura-harness",
+        ),
         (
             "z-billing/crates/z-billing-core/src/lib.rs",
             "z-billing",

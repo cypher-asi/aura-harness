@@ -1082,7 +1082,19 @@ test check alike:
   clippy` as the fix, which the queue reads as its runner's trouble;
   `rust-toolchain.toml` lists the component.
 - **What it costs** (measured on a 4-vCPU machine, warm build cache):
-  COST_LINE
+
+  | Entry | Lint | The build check after it |
+  |---|---|---|
+  | a leaf crate (`aura-cli`: lints `-p aura -p aura-cli`) | 31 s | 55 s |
+  | a core crate (`aura-core-modes`: nearly the whole harness) | 105 s | 307 s |
+  | the same commit again (the test check after the build check) | 1 s or less | |
+  | a warning in a leaf crate, failing (no build follows) | 50 s for the whole check | |
+
+  A cold cache lints the harness's dependencies once, about 3 to 4
+  minutes; the gateway takes about a minute, aura-db and z-billing
+  15 to 20 s, zui a second. So an entry's build check grows by 35 to
+  55% of its build time, less against the whole check (the tests take
+  minutes more), and the test check by about nothing.
 
 ### Decided (COO2, 2026-12-06)
 
