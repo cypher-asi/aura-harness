@@ -182,3 +182,22 @@ async fn command_with_width_runs_in_a_terminal() {
         );
     }
 }
+
+/// The user's terminal runs `cd`; an agent's own `run_command` is still
+/// held to the binary allowlist.
+#[tokio::test]
+async fn an_agents_cd_is_still_checked_against_the_allowlist() {
+    let (kernel, _store, _db, _ws) = tool_kernel();
+    let proposal = ToolProposal::new("toolu_cd", RUN_COMMAND_TOOL, command_args("cd ..", None));
+    let tx = Transaction::tool_proposal(kernel.agent_id, &proposal).unwrap();
+
+    let result = kernel.process_direct(tx).await.unwrap();
+
+    let output = result.tool_output.expect("tool output");
+    assert!(output.is_error, "{}", output.content);
+    assert!(
+        output.content.contains("binary_allowlist"),
+        "{}",
+        output.content
+    );
+}

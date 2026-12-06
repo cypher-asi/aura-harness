@@ -73,6 +73,7 @@ mod titles;
 pub(crate) mod trace;
 pub(crate) mod turns;
 mod ui_events;
+pub(crate) mod user_terminal;
 mod workflows;
 
 pub(crate) use agent_events::forward_agent_events;
@@ -206,6 +207,8 @@ pub(super) struct LoopState<'a> {
     /// Id of the channel on screen, between `UiEvent::OpenChannel` and
     /// `UiEvent::CloseChannel`.
     pub(super) open_channel: Option<String>,
+    /// The user's terminal of each chat (see [`user_terminal`])
+    pub(super) terminals: Arc<user_terminal::Terminals>,
     /// The job filling the panels beside the chat of the agent on screen
     /// (see [`side_panels`])
     side_panels: Option<tokio::task::JoinHandle<()>>,
@@ -381,6 +384,7 @@ impl<'a> LoopState<'a> {
             flow,
             cloud: cloud::CloudState::new(cloud_store),
             open_channel: None,
+            terminals: Arc::default(),
             side_panels: None,
             idle_order: std::collections::VecDeque::new(),
         };
