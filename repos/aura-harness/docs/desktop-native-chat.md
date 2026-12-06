@@ -165,7 +165,9 @@ revision like `BlockLines`, and each a list of elements:
   text. An attachment is an image (its id, pixel size and name) or a
   file (name, size, type), with its index in the message so a click can
   open it. Today's `Message::images` becomes the image case.
-- `Notice`, `Error`, `Meta` (the turn's model, tokens and cost line).
+- `Notice`, `Error`, `Meta` (the turn's model, tokens and cost line,
+  one `Space` under the block's last content, as the terminal leaves a
+  blank row over its footer).
 - `Mono(Vec<Line>)`, the escape hatch: rows already laid out in cells,
   as `ListRow::Lines` is for QUEUE. Tool steps and groups, diffs, shell
   runs and the boot console start here and look exactly as they do now.
