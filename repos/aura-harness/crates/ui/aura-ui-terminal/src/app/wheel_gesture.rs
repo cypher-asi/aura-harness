@@ -10,6 +10,10 @@
 //! is under the pointer now. A pause longer than the gap starts a new
 //! gesture.
 //!
+//! Notches are timed on `App::input_now`: the system clock for a front
+//! end, the held frame clock for a test, which ends a gesture by moving
+//! that clock past the gap rather than by sleeping.
+//!
 //! This is the one rule for every panel, as [`super::wheel_views`] is for
 //! keeping a list's highlight where it is.
 
@@ -96,7 +100,7 @@ impl App {
         if !is_wheel(mouse.kind) {
             return Some(mouse);
         }
-        let now = Instant::now();
+        let now = self.input_now();
         let ongoing = self
             .select
             .wheel
@@ -122,9 +126,10 @@ impl App {
     /// came less than [`GESTURE_GAP`] ago.
     #[must_use]
     pub(crate) fn wheel_gesture_on(&self, target: WheelTarget) -> bool {
-        self.select
-            .wheel
-            .is_some_and(|gesture| gesture.target == target && gesture.last.elapsed() < GESTURE_GAP)
+        let now = self.input_now();
+        self.select.wheel.is_some_and(|gesture| {
+            gesture.target == target && now.saturating_duration_since(gesture.last) < GESTURE_GAP
+        })
     }
 
     /// What the wheel at `column`, `row` scrolls, in the order the mouse

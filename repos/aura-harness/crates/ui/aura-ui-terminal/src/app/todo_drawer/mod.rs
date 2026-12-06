@@ -410,6 +410,7 @@ impl App {
     /// Note when the items of `agent`'s list `todos` went into progress,
     /// forgetting those that left it.
     pub(super) fn time_todos(&mut self, agent: &str, todos: &[TodoView]) {
+        let now = self.input_now();
         let started = &mut self.todo_drawer.started;
         started.retain(|(owner, content), _| {
             owner != agent
@@ -420,7 +421,7 @@ impl App {
         for todo in todos.iter().filter(|t| t.state == TodoState::InProgress) {
             started
                 .entry((agent.to_string(), todo.content.clone()))
-                .or_insert_with(Instant::now);
+                .or_insert(now);
         }
     }
 

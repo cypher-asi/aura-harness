@@ -141,6 +141,14 @@ impl App {
             .unwrap_or_else(Instant::now)
     }
 
+    /// The time of the input being handled: the system clock's now, or
+    /// the held clock's ([`Self::hold_frame_time`]), so a test times its
+    /// key presses and wheel notches on the clock it moves its frames by.
+    /// Front ends never hold the clock: for them it is `Instant::now()`.
+    pub(crate) fn input_now(&self) -> Instant {
+        self.next_frame_time()
+    }
+
     /// Hold the frame clock still, at the time set for it or else at the
     /// system clock's now: every frame drawn from here on is at that one
     /// time, and no time passes between them, however long the machine

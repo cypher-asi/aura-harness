@@ -137,7 +137,7 @@ impl App {
             tail: tail.lines.to_vec(),
             thought: tail.thought,
             tool: tail.tool,
-            flash: self.chat_flash(),
+            flash: self.chat_flash_at(self.frame_now()),
             copied: self.copied_native_code(),
             copied_row: self.copied_native_row(theme),
         });
