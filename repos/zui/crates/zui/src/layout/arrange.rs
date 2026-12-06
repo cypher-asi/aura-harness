@@ -73,6 +73,11 @@ fn sizings(child: &Styled<'_>, row: bool) -> ((Sizing, bool), (Sizing, bool)) {
 fn fixed_along(child: &Styled<'_>, inner_along: f32, row: bool) -> Option<f32> {
     let ((sizing, fixed), _) = sizings(child, row);
     let hug = axes(outer(child), row).0;
+    let hug = if row {
+        within(child, hug, inner_along)
+    } else {
+        hug
+    };
     match sizing {
         _ if fixed => Some(hug),
         Sizing::Hug => Some(hug),
@@ -86,6 +91,7 @@ fn across(child: &Styled<'_>, align: CrossAlign, inner: (f32, f32), row: bool) -
     let (_, (sizing, fixed)) = sizings(child, row);
     let (start, len) = inner;
     let hug = axes(outer(child), row).1;
+    let hug = if row { hug } else { within(child, hug, len) };
     let size = match sizing {
         _ if fixed => hug,
         Sizing::Fill(_) => len,
@@ -99,6 +105,16 @@ fn across(child: &Styled<'_>, align: CrossAlign, inner: (f32, f32), row: bool) -
         CrossAlign::End => start + len - size,
     };
     (at, size)
+}
+
+/// A child's hug width `hug` in a parent with `room` across: what its
+/// minimum width adds is given up where the parent lacks the room, down
+/// to its content's width.
+fn within(child: &Styled<'_>, hug: f32, room: f32) -> f32 {
+    match child.style.min_width {
+        Some(_) => hug.min(room).max(child.natural_w),
+        None => hug,
+    }
 }
 
 /// The lengths along the axis of `styled`'s children: fixed ones as

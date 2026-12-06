@@ -18,6 +18,7 @@ pub(super) fn channel_tasks_app() -> crate::App {
     let mut app = channels_app();
     app.open_channel_by_id("c1");
     app.process_command(UiCommand::SetPlans(vec![PlanView {
+        step: None,
         path: ".aura/plans/auth.plan.md".to_string(),
         name: "Auth rework".to_string(),
         todos: vec![

@@ -19,6 +19,10 @@ pub(super) fn hug(styled: &mut Styled<'_>, measure: &dyn TextMeasure) {
     if let Some(width) = styled.style.width {
         size.w = width;
     }
+    styled.natural_w = size.w;
+    if let Some(least) = styled.style.min_width {
+        size.w = size.w.max(least);
+    }
     if let Some(height) = styled.style.height {
         size.h = height;
     }

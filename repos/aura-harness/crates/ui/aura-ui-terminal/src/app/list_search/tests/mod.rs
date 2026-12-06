@@ -149,7 +149,7 @@ fn channel_slugs(app: &App) -> Vec<String> {
     rows.iter()
         .filter_map(|row| match row {
             crate::app::ChannelRow::Channel(at) => app.channels().get(*at),
-            crate::app::ChannelRow::Group(_) => None,
+            crate::app::ChannelRow::Group(_) | crate::app::ChannelRow::Setup(_) => None,
         })
         .map(|channel| channel.slug.clone())
         .collect()

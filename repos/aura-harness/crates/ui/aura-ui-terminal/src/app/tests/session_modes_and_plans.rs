@@ -12,6 +12,7 @@ fn app_with_events() -> (App, mpsc::Receiver<UiEvent>) {
 fn sample_plan() -> crate::events::PlanView {
     use crate::events::{PlanView, TodoState, TodoView};
     PlanView {
+        step: None,
         path: ".aura/plans/auth_0a1b2c3d.plan.md".to_string(),
         name: "Auth".to_string(),
         todos: vec![TodoView {

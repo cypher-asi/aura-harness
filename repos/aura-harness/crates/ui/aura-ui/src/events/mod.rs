@@ -5,6 +5,7 @@
 //! - `UiCommand`: Commands from the kernel to the UI (state updates)
 
 mod channel_command;
+mod channel_repo;
 mod command;
 mod condense;
 mod event;
@@ -28,6 +29,7 @@ pub use crate::run_log::{
     LogField, LogRequest, LogRunView, LogSection, LogStatus, LogStepView, LogTurnView, LogView,
 };
 pub use channel_command::ChannelCommand;
+pub use channel_repo::{parse_repo_url, ChannelRepoSetup, ChannelSetupView, RepoUrlError};
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
 pub use event::UiEvent;
@@ -76,7 +78,7 @@ pub use views::plan_review::{
     is_plan_request, plan_request, plan_request_body, PlanDecision, PlanReviewAnswer,
     PlanReviewView, PLAN_REQUEST_WORD,
 };
-pub use views::plans::{PlanView, TaskState, TaskView};
+pub use views::plans::{progress_label, PlanView, StepShare, TaskState, TaskView};
 pub use views::policies::{PolicyView, ToolPolicyState, ToolPolicyView};
 pub use views::processes::{ProcessKind, ProcessStatus, ProcessSummary};
 pub use views::programmed::{

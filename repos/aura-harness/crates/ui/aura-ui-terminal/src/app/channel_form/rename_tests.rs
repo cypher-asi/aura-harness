@@ -16,13 +16,13 @@ fn zode() -> ChannelSummary {
 /// The edit form of `#zode` with `slug` typed over its slug.
 fn renamed(slug: &str) -> ChannelForm {
     let mut form = ChannelForm::edit(&zode(), &[]);
-    form.fields[ChannelField::Slug.index()] = FieldText::at_end(slug);
+    form.fields[0] = FieldText::at_end(slug);
     form
 }
 
 /// What the form says under its slug.
 fn slug_error(form: &ChannelForm) -> Option<String> {
-    form.fields()[ChannelField::Slug.index()].error.clone()
+    form.fields()[form.row_of(ChannelField::Slug)].error.clone()
 }
 
 #[test]
@@ -65,13 +65,13 @@ fn another_listed_channels_slug_is_refused_as_it_is_typed() {
     form.set_taken(vec!["grid".into(), "mesh".into()]);
     assert_eq!(slug_error(&form), Some(taken_reason("grid")));
     assert!(matches!(form.submission(), Err(ChannelField::Slug)));
-    form.fields[ChannelField::Slug.index()] = FieldText::at_end("grid-2");
+    form.fields[0] = FieldText::at_end("grid-2");
     assert_eq!(slug_error(&form), None);
     assert!(form.submission().is_ok());
 
     let mut create = ChannelForm::default();
     create.set_taken(vec!["grid".into()]);
-    create.fields[ChannelField::Slug.index()] = FieldText::at_end("grid");
+    create.fields[0] = FieldText::at_end("grid");
     assert!(matches!(create.submission(), Err(ChannelField::Slug)));
 }
 
@@ -84,7 +84,7 @@ fn a_slug_the_session_refused_says_why_while_it_is_typed() {
         Some("#old belongs to an archived channel")
     );
     assert!(matches!(form.submission(), Err(ChannelField::Slug)));
-    form.fields[ChannelField::Slug.index()] = FieldText::at_end("new");
+    form.fields[0] = FieldText::at_end("new");
     assert_eq!(slug_error(&form), None);
     assert!(form.edits("c1") && !form.edits("c2"));
 }
@@ -96,7 +96,7 @@ fn an_edit_with_no_title_falls_back_to_the_new_slug() {
         ..zode()
     };
     let mut form = ChannelForm::edit(&channel, &[]);
-    form.fields[ChannelField::Slug.index()] = FieldText::at_end("grid");
+    form.fields[0] = FieldText::at_end("grid");
     assert!(matches!(
         form.submission(),
         Ok(UiEvent::UpdateChannel { title, .. }) if title == "grid"

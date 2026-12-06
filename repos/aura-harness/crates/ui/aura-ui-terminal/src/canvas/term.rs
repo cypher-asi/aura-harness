@@ -19,6 +19,10 @@
 //! [`Icon::Idle`] before a run reaches it) and a wire's head
 //! ([`Icon::WireEnd`]). The desktop window stamps the same icons.
 //!
+//! A node being moved is drawn where it is held, over the others, its
+//! edges routed to it there, and the lines it snapped to dotted in the
+//! accent (`┊` and `┈`) under the cards.
+//!
 //! Only the nodes and edges in view are drawn, found through the index.
 
 use super::editor::{Editor, Gesture, Selected};
@@ -43,8 +47,15 @@ pub type StatusOf<'a> = &'a dyn Fn(&Node) -> Option<RunStatus>;
 
 /// Draw `editor`'s canvas into `buf`, in `editor.view.area`.
 pub fn draw(buf: &mut Buffer, editor: &Editor, status: StatusOf<'_>, theme: &Theme) {
+    draw_edges(buf, editor, theme);
+    draw_guides(buf, editor, theme);
+    draw_nodes(buf, editor, status, theme);
+    draw_wire(buf, editor, theme);
+}
+
+/// The edges in view, from the index's routes: a moved node's follow it.
+fn draw_edges(buf: &mut Buffer, editor: &Editor, theme: &Theme) {
     let view = editor.view;
-    let visible = view.visible();
     let index = editor.index();
     let muted = Style::default().fg(theme.colors.muted);
     let rewired = match editor.gesture() {
@@ -53,7 +64,7 @@ pub fn draw(buf: &mut Buffer, editor: &Editor, status: StatusOf<'_>, theme: &The
     };
     // An edge picked up by its end is drawn as the gesture's wire.
     for edge in index
-        .edges_in(visible)
+        .edges_in(view.visible())
         .into_iter()
         .filter(|&e| Some(e) != rewired)
     {
@@ -68,22 +79,39 @@ pub fn draw(buf: &mut Buffer, editor: &Editor, status: StatusOf<'_>, theme: &The
             draw_route(buf, view, &route.points, style);
         }
     }
-    for node in index.nodes_in(visible) {
+}
+
+/// The nodes in view, each where the index has it.
+fn draw_nodes(buf: &mut Buffer, editor: &Editor, status: StatusOf<'_>, theme: &Theme) {
+    let (view, index) = (editor.view, editor.index());
+    // The node being moved is drawn where it is held, over the others.
+    let held = match editor.gesture() {
+        Some(&Gesture::Move { index, .. }) => Some(index),
+        _ => None,
+    };
+    let mut nodes = index.nodes_in(view.visible());
+    if let Some(at) = nodes.iter().position(|&n| Some(n) == held) {
+        let node = nodes.remove(at);
+        nodes.push(node);
+    }
+    for node in nodes {
+        let (Some(graph_node), Some(rect)) = (editor.graph().nodes.get(node), index.rect(node))
+        else {
+            continue;
+        };
         let looks = Looks {
             selected: editor.selected() == Some(Selected::Node(node)),
             hovered: matches!(editor.hover(), Some(Hit::Node(n) | Hit::Port(n) | Hit::InPort(n)) if n == node),
         };
-        let graph_node = &editor.graph().nodes[node];
         draw_node(
             buf,
             view,
-            (graph_node, graph_node.at),
+            (graph_node, (rect.x, rect.y)),
             status(graph_node),
             looks,
             theme,
         );
     }
-    draw_gesture(buf, editor, theme);
 }
 
 /// How a node is lit.
@@ -93,27 +121,46 @@ struct Looks {
     hovered: bool,
 }
 
-/// A moved node's ghost, or an edge being drawn.
-fn draw_gesture(buf: &mut Buffer, editor: &Editor, theme: &Theme) {
+/// An edge being drawn from an out-pin.
+fn draw_wire(buf: &mut Buffer, editor: &Editor, theme: &Theme) {
     let style = Style::default().fg(theme.colors.primary);
-    match editor.gesture() {
-        Some(Gesture::Move { index, at, .. }) if *at != editor.graph().nodes[*index].at => {
-            let node = &editor.graph().nodes[*index];
-            let looks = Looks {
-                selected: true,
-                hovered: false,
-            };
-            draw_node(buf, editor.view, (node, *at), None, looks, theme);
+    if let Some(Gesture::Connect { from, to, .. }) = editor.gesture() {
+        if let Some(rect) = editor.index().rect(*from) {
+            let start = (rect.right(), rect.y + rect.height / 2);
+            let points = [start, (to.0, start.1), *to];
+            draw_route(buf, editor.view, &points, style);
         }
-        Some(Gesture::Connect { from, to, .. }) => {
-            if let Some(rect) = editor.index().rect(*from) {
-                let start = (rect.right(), rect.y + rect.height / 2);
-                let points = [start, (to.0, start.1), *to];
-                draw_route(buf, editor.view, &points, style);
-            }
-        }
-        _ => {}
     }
+}
+
+/// The lines a moved node snapped to, dotted in the accent, along the
+/// cells of the borders or middles they join; the cards cover them.
+fn draw_guides(buf: &mut Buffer, editor: &Editor, theme: &Theme) {
+    let style = Style::default().fg(theme.colors.primary);
+    let visible = editor.view.visible();
+    for guide in editor.guides() {
+        let (low, high) = if guide.vertical {
+            (visible.y, visible.bottom())
+        } else {
+            (visible.x, visible.right())
+        };
+        let from = cell_of(guide.from).max(low);
+        let to = cell_of(guide.to.ceil()).min(high);
+        for along in from..to {
+            let (at, glyph) = if guide.vertical {
+                ((guide.cell, along), "\u{250a}")
+            } else {
+                ((along, guide.cell), "\u{2508}")
+            };
+            put(buf, editor.view, at, glyph, style);
+        }
+    }
+}
+
+/// Canvas position `value` as a cell, never below 0.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn cell_of(value: f32) -> u16 {
+    value.floor().clamp(0.0, f32::from(u16::MAX)) as u16
 }
 
 /// Screen cell of canvas cell `at`, when it is in the canvas's area.
