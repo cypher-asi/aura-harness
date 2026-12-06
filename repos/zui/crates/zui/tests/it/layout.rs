@@ -206,3 +206,36 @@ fn caps_set_text_in_capitals() {
     );
     assert_eq!(f.list.texts(), ["FILES"]);
 }
+
+#[test]
+fn a_minimum_width_widens_a_hugging_box_while_its_parent_has_the_room() {
+    let sheet =
+        StyleSheet::new().rule(Selector::class("card"), Declarations::new().min_width(12.0));
+    let theme = Theme::new("t", Tokens::new(), sheet);
+    let card = |text: &str| {
+        Node::column()
+            .key("card")
+            .class("card")
+            .child(Node::text(text))
+    };
+    let wide = Node::stack().child(card("abc"));
+    let f = render(&wide, &theme, AREA, &MonoMeasure::CELLS);
+    assert_eq!(at(&f, "card").w, 12.0, "the minimum, past its words");
+
+    let narrow = Rect::new(0.0, 0.0, 8.0, 10.0);
+    let f = render(&wide, &theme, narrow, &MonoMeasure::CELLS);
+    assert_eq!(at(&f, "card").w, 8.0, "no wider than the room");
+
+    let long = Node::stack().child(card("abcdefghijkl"));
+    let f = render(
+        &long,
+        &theme,
+        Rect::new(0.0, 0.0, 6.0, 10.0),
+        &MonoMeasure::CELLS,
+    );
+    assert_eq!(at(&f, "card").w, 12.0, "its words, which no room cuts");
+
+    let row = Node::row().child(card("ab"));
+    let f = render(&row, &theme, narrow, &MonoMeasure::CELLS);
+    assert_eq!(at(&f, "card").w, 8.0, "along a row too");
+}
