@@ -15,7 +15,7 @@ use std::time::Duration;
 use aura_core_types::AgentId;
 use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Report};
 
-use super::checkpoint::{CheckpointResult, AURA};
+use super::checkpoint::CheckpointResult;
 use super::CloudHub;
 use crate::fleet::KeptMachine;
 use crate::CloudResult;
@@ -59,8 +59,8 @@ impl CloudHub {
             }
         }
         let hex = into.to_hex();
-        let command = format!("{AURA} node checkpoint --member {hex} --max-mb {max_mb}");
-        let result = match self.run_in_workspace(machine, &command, timeout).await {
+        let args = format!("node checkpoint --member {hex} --max-mb {max_mb}");
+        let result = match self.run_aura(machine, machine, &args, timeout).await {
             Ok(Report::Saved(saved)) => Ok(saved),
             Ok(Report::Failed(failed)) | Err(failed) => Err(failed),
             Ok(Report::Restore(_)) => Err(Failed::new(

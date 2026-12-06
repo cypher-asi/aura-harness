@@ -167,7 +167,7 @@ pub(in crate::event_loop) async fn start_queued(state: &mut LoopState<'_>, agent
 async fn run(state: &mut LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, work: Work) {
     match work {
         Work::Prompt { prompt, shown } => run_prompt(state, hub, agent, prompt, shown).await,
-        Work::Command { command, .. } => terminal::run_command(state, hub, agent, command),
+        Work::Command { command, .. } => terminal::run_command(state, hub, agent, command).await,
         Work::Compact { .. } | Work::Build { .. } => {
             system(state, agent, "Cloud agents summarize and build plans on their own machine; send it as a message instead.").await;
         }

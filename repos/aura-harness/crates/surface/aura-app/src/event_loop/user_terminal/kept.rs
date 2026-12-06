@@ -5,6 +5,7 @@
 //! exported variables are not kept: they may hold secrets, and stay in
 //! memory. A file that is missing or doesn't read opens the terminal in
 //! its home; a failed write only costs the folder on the next start.
+//! A cloud agent's terminal is kept the same way, marked as its machine's.
 
 use aura_core_types::AgentId;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,10 @@ const FILE: &str = "terminal.json";
 /// What is kept of a terminal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct KeptPlace {
+    /// The computer its shell was on; files from before cloud terminals
+    /// were kept are this one's
+    #[serde(default)]
+    pub(super) machine: super::Machine,
     /// The chat's folder when it was written
     pub(super) home: PathBuf,
     /// The folder the terminal was in
@@ -28,10 +33,15 @@ fn file(root: &Path, agent: AgentId) -> PathBuf {
 }
 
 /// What is kept of `agent`'s terminal under `root`, when its folder is
-/// still there.
+/// still there. A folder on a cloud machine can't be looked at from
+/// here: a line run in one that is gone runs in the machine's project
+/// folder.
 pub(super) async fn read(root: &Path, agent: AgentId) -> Option<KeptPlace> {
     let text = tokio::fs::read_to_string(file(root, agent)).await.ok()?;
     let kept: KeptPlace = serde_json::from_str(&text).ok()?;
+    if kept.machine == super::Machine::Cloud {
+        return Some(kept);
+    }
     let is_dir = tokio::fs::metadata(&kept.cwd)
         .await
         .is_ok_and(|meta| meta.is_dir());

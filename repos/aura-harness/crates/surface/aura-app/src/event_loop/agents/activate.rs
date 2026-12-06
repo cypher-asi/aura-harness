@@ -303,10 +303,8 @@ pub(super) async fn show_active_agent(
 pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
     if state.cloud.machine_of(state.active).is_some() {
         let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
-        let _ = state
-            .commands
-            .send(UiCommand::SetShellDir(root.clone()))
-            .await;
+        let shell_dir = state.terminals.cloud_dir(state.active, &root).await;
+        let _ = state.commands.send(UiCommand::SetShellDir(shell_dir)).await;
         let _ = state.commands.send(UiCommand::SetSandboxRemote(root)).await;
         return;
     }
