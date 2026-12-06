@@ -69,11 +69,11 @@ pub(super) fn runner_header(
         .map_or(runner.preferred_abbreviation(), |instance| {
             instance.code.as_str()
         });
-    let info = HeaderInfo {
-        text: format!("{code} · programmed{slug}").to_uppercase(),
-        short: code.to_string(),
-        color: theme.colors.muted,
-    };
+    let info = HeaderInfo::fact(
+        format!("{code} · programmed{slug}").to_uppercase(),
+        code.to_string(),
+        theme,
+    );
     ("MERGE RUNNER".to_string(), Some(info))
 }
 
