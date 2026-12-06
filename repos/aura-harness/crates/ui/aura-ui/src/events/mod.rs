@@ -5,6 +5,7 @@
 //! - `UiCommand`: Commands from the kernel to the UI (state updates)
 
 mod channel_command;
+mod channel_repo;
 mod command;
 mod condense;
 mod event;
@@ -28,6 +29,7 @@ pub use crate::run_log::{
     LogField, LogRequest, LogRunView, LogSection, LogStatus, LogStepView, LogTurnView, LogView,
 };
 pub use channel_command::ChannelCommand;
+pub use channel_repo::{parse_repo_url, ChannelRepoSetup, RepoUrlError};
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
 pub use event::UiEvent;
@@ -58,7 +60,7 @@ pub use views::integrations::{
     IntegrationFieldValue, IntegrationFieldView, IntegrationNote, IntegrationState,
     IntegrationView, LoginLabels,
 };
-pub use views::mail::MailView;
+pub use views::mail::{MailDelivery, MailView, SteeredMail};
 pub use views::merge_live::{
     FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, Quiet, StageView, FEED_LINES,
     QUIET_AFTER, STUCK_AFTER,

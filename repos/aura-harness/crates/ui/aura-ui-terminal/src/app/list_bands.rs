@@ -134,6 +134,9 @@ pub struct ListBand {
     /// The band starts under the border row above it, never on its
     /// stroke: the list right under the chat's line (`App::clear_chat_line`)
     pub clears_top: bool,
+    /// The band ends over the border row under it, never on its stroke:
+    /// a folded drawer under the chat, so its header sits midway
+    pub clears_foot: bool,
     /// The band's cells as the panels drew them, row after row
     cells: Vec<Cell>,
     /// Spans drawn over the band later, by grid row
@@ -157,6 +160,7 @@ impl ListBand {
             pinned: false,
             keeps_pitch: false,
             clears_top: false,
+            clears_foot: false,
             cells: Vec::new(),
             covered: Vec::new(),
         }

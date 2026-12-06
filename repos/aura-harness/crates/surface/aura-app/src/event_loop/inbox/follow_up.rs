@@ -26,19 +26,9 @@
 use super::*;
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::delivery::{steer, stop_turn};
-use crate::event_loop::handlers::system_message;
 use crate::event_loop::steering::SteerSource;
-
-/// What a member's chat adds to the line of a follow-up injected into its
-/// running turn.
-pub(super) const INJECTED: &str = "added to the running turn";
-
-/// What it adds when the running turn could no longer take it.
-pub(super) const INJECT_MISSED: &str =
-    "its turn couldn't take it now, so it waits for the turn to end";
-
-/// What it adds when the follow-up stopped the running turn.
-pub(super) const INTERRUPTED: &str = "stopped the running turn to run this now";
+use aura_ui::events::{MailDelivery, SteeredMail};
+use aura_ui::UiCommand;
 
 /// The line the turn an interrupting follow-up starts opens with.
 pub(crate) const INTERRUPT_LABEL: &str =
@@ -107,10 +97,9 @@ fn is_busy(state: &LoopState<'_>, agent: AgentId) -> bool {
     state.hub.is_running(agent) || state.cloud.is_running(agent)
 }
 
-/// Give the inbox message `prompt`, shown in chats as `shown`, to `to`
-/// as `mode` says, when `to` is busy and `mode` doesn't just queue it.
-/// Returns whether it was given; when not, the caller queues it as any
-/// message.
+/// Give the inbox message `prompt`, logged as `shown`, to `to` as `mode`
+/// says, when `to` is busy and `mode` doesn't just queue it. Returns
+/// whether it was given; when not, the caller queues it as any message.
 pub(super) async fn deliver_busy(
     state: &mut LoopState<'_>,
     to: AgentId,
@@ -123,31 +112,35 @@ pub(super) async fn deliver_busy(
     }
     info!(agent = %to, %shown, mode = mode.as_str(), "Delivering a follow-up to a busy agent");
     match mode {
-        DeliveryMode::Inject => inject(state, to, prompt, shown).await,
+        DeliveryMode::Inject => inject(state, to, prompt).await,
         DeliveryMode::Interrupt => {
-            interrupt(state, to, prompt, shown).await;
+            interrupt(state, to, prompt).await;
             true
         }
         DeliveryMode::Queue => false,
     }
 }
 
-/// Send `prompt` into `to`'s running turn, saying so in its chat. Returns
-/// whether it went; when the turn no longer takes input, the chat says
-/// the message waits instead.
-async fn inject(state: &mut LoopState<'_>, to: AgentId, prompt: &str, shown: &str) -> bool {
+/// Send `prompt` into `to`'s running turn, showing it in its chat with
+/// how it went. Returns whether it went; when the turn no longer takes
+/// input, the chat says the message waits instead.
+async fn inject(state: &mut LoopState<'_>, to: AgentId, prompt: &str) -> bool {
     let sent = steer(state, to, SteerSource::Inbox, prompt).await;
     if sent {
         super::saved::keep_until_turn_ends(&state.hub, to, prompt);
     }
-    let how = if sent { INJECTED } else { INJECT_MISSED };
-    chat_line(state, to, shown, how).await;
+    let delivery = if sent {
+        MailDelivery::Injected
+    } else {
+        MailDelivery::Waiting
+    };
+    mail_line(state, to, prompt, delivery).await;
     sent
 }
 
 /// Put `prompt` at the front of `to`'s queue and stop its running turn,
-/// so its next turn opens on it, saying so in its chat.
-async fn interrupt(state: &mut LoopState<'_>, to: AgentId, prompt: &str, shown: &str) {
+/// so its next turn opens on it, showing it in its chat.
+async fn interrupt(state: &mut LoopState<'_>, to: AgentId, prompt: &str) {
     super::saved::delivered(&state.hub, to, prompt);
     let work = Work::Prompt {
         prompt: Prompt {
@@ -158,14 +151,19 @@ async fn interrupt(state: &mut LoopState<'_>, to: AgentId, prompt: &str, shown: 
     };
     state.queued.push_front(to, work);
     crate::event_loop::hud::send_queued(state, to).await;
-    chat_line(state, to, shown, INTERRUPTED).await;
+    mail_line(state, to, prompt, MailDelivery::Interrupted).await;
     stop_turn(state, to).await;
 }
 
-/// Show `shown`, a follow-up's line, in `to`'s chat with `how` it went.
-async fn chat_line(state: &LoopState<'_>, to: AgentId, shown: &str, how: &str) {
+/// Show the follow-up `prompt` in `to`'s chat, whole, folded to its
+/// headline with how it was `delivery`ed.
+async fn mail_line(state: &LoopState<'_>, to: AgentId, prompt: &str, delivery: MailDelivery) {
+    let mail = SteeredMail {
+        prompt: prompt.to_string(),
+        delivery,
+    };
     AgentUi::new(state.commands.clone(), to)
-        .send(system_message(format!("{shown} · {how}")))
+        .send(UiCommand::MailSteered(mail))
         .await;
 }
 
