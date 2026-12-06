@@ -29,6 +29,7 @@ pub mod member_card;
 pub mod mode_command;
 pub mod notice;
 pub mod popup;
+pub mod provenance;
 pub mod repo;
 pub mod run_log;
 pub mod sandbox;

@@ -22,6 +22,7 @@ pub(super) fn history_message(tx: &Transaction) -> Option<MessageData> {
         sources: Vec::new(),
         boot: None,
         attachments: prompt_attachments(tx),
+        origin: prompt_origin(tx),
     })
 }
 
@@ -34,6 +35,17 @@ fn prompt_attachments(tx: &Transaction) -> Vec<aura_ui::events::AttachmentView> 
     tx.prompt_payload()
         .map(|prompt| prompt.attachments.iter().map(Into::into).collect())
         .unwrap_or_default()
+}
+
+/// Who a `UserPrompt` is from: the origin its payload records, else (a
+/// record from before origins were kept) as its framing reads; `None` for
+/// anything else.
+fn prompt_origin(tx: &Transaction) -> Option<aura_core_types::PromptOrigin> {
+    if tx.tx_type != TransactionType::UserPrompt {
+        return None;
+    }
+    let recorded = tx.prompt_payload().and_then(|prompt| prompt.origin);
+    Some(recorded.unwrap_or_else(|| aura_ui::provenance::legacy_origin(&prompt_text(tx))))
 }
 
 /// The chat message of a command the user ran, if it has one.
@@ -51,6 +63,7 @@ fn user_command_message(tx: &Transaction) -> Option<MessageData> {
         sources: Vec::new(),
         boot: None,
         attachments: Vec::new(),
+        origin: Some(aura_core_types::PromptOrigin::User),
     })
 }
 
@@ -81,6 +94,21 @@ fn history_content(tx: &Transaction) -> Option<(MessageRole, String)> {
     Some(content)
 }
 
+/// Who the Record panel says wrote `tx`, of `label`'s kind: a prompt's
+/// sender by its origin (`USER`, the sending agent's code, or `HARNESS`),
+/// never the user for a message the harness or an agent wrote.
+fn record_sender(tx: &Transaction, label: &str) -> String {
+    if is_user_proposal(tx) {
+        return "USER".to_string();
+    }
+    match prompt_origin(tx) {
+        Some(aura_core_types::PromptOrigin::User) => "USER".to_string(),
+        Some(aura_core_types::PromptOrigin::Agent { code, .. }) => code,
+        Some(aura_core_types::PromptOrigin::Harness) => "HARNESS".to_string(),
+        None => label.to_string(),
+    }
+}
+
 /// Build the UI summary for a record entry. Shared by the history
 /// loader and the live record feed so both render identically.
 pub fn build_record_summary(
@@ -89,10 +117,8 @@ pub fn build_record_summary(
     entry: &RecordEntry,
     timestamp: String,
 ) -> RecordSummary {
-    let (tx_kind, mut sender) = tx_type_label(tx.tx_type);
-    if is_user_proposal(tx) {
-        sender = "USER";
-    }
+    let (tx_kind, sender) = tx_type_label(tx.tx_type);
+    let sender = record_sender(tx, sender);
 
     let message = record_message(&tx.payload);
     let (effect_status, status) = effect_status(entry);
@@ -100,7 +126,7 @@ pub fn build_record_summary(
 
     let full_hash = entry.context_hash.as_hex();
     let hash_suffix = full_hash[full_hash.len().saturating_sub(4)..].to_string();
-    let columns = record_columns(tx, entry, sender).unwrap_or_default();
+    let columns = record_columns(tx, entry, &sender).unwrap_or_default();
 
     RecordSummary {
         seq,
@@ -108,7 +134,7 @@ pub fn build_record_summary(
         full_hash,
         hash_suffix,
         tx_kind: tx_kind.to_string(),
-        sender: sender.to_string(),
+        sender,
         message,
         action_count: entry.actions.len(),
         effect_status,

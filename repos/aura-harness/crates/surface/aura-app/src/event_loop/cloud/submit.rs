@@ -149,7 +149,7 @@ async fn run(state: &mut LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, work
 /// Show `prompt` in `agent`'s chat `ui` unless it is `shown` already.
 async fn show_prompt(ui: &AgentUi, prompt: &Prompt, shown: bool) {
     if !shown {
-        let mut message = MessageData::new(MessageRole::User, prompt.text.clone());
+        let mut message = MessageData::prompt(prompt.text.clone(), prompt.origin.clone());
         message.attachments = prompt.attachments.iter().map(Into::into).collect();
         ui.send(UiCommand::ShowMessage(message)).await;
     }
@@ -226,6 +226,7 @@ async fn run_prompt(
     let attachments = node_attachments(state, agent, &prompt).await;
     let ask = TurnAsk {
         attachments,
+        origin: Some(prompt.origin),
         prompt: prompt.text,
         model,
         title_model,

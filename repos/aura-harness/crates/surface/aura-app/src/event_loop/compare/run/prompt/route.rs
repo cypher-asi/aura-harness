@@ -67,6 +67,7 @@ pub(super) async fn route<'a>(
         led: Some(led),
         difficulty,
         assessment: assessment.clone(),
+        origin: Some(aura_core_types::PromptOrigin::Harness),
         ..PromptPayload::new(text.to_string())
     };
     announce(parts, session, &prompt, &config, &model, category).await;
@@ -282,8 +283,12 @@ async fn announce(
             .register_root(session.agent_id(), &run.name, workdir, config);
         ctx.hub.send_agent_list().await;
     }
+    // A run's prompts come from its spec: the harness sends them.
     let started = UiCommand::TurnStarted {
-        prompt: Some(prompt.text.to_string()),
+        prompt: Some(aura_ui::events::ShownPrompt::new(
+            prompt.text,
+            aura_core_types::PromptOrigin::Harness,
+        )),
     };
     ui.send(started).await;
     let step = if prompt.of > 1 {

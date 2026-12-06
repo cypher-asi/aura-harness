@@ -76,10 +76,17 @@ async fn start_agent_message_turn(
     outbound_tx: &mpsc::Sender<OutboundMessage>,
     ctx: &WsContext,
 ) -> IdleAction {
+    // From the agent the host delivered it from, never from its text.
+    let origin = aura_core_protocol::MessageOrigin::Agent {
+        agent_id: Some(message.from.to_hex()),
+        code: message.from_name.clone(),
+        name: message.from_name.clone(),
+    };
     let msg = UserMessage {
         content: message.render(),
         tool_hints: None,
         attachments: None,
+        origin: Some(origin),
     };
     match start_turn(session, msg, outbound_tx, ctx).await {
         Some(turn) => IdleAction::StartTurn(ActiveTurn::Agent(turn)),

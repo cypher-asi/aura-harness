@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::components::{Activity, Message, MessageRole};
 use crate::events::{CallUsage, MessageData, SourceUsage, UiCommand};
+use aura_ui::provenance::PromptOrigin;
 
 impl App {
     /// Apply a command that streams a reply or thinking into the chat, or
@@ -131,7 +132,7 @@ impl App {
     }
 
     fn cmd_show_message(&mut self, data: &MessageData) {
-        let mut msg = Message::new(data.role, &data.content);
+        let mut msg = Message::new(data.role, &data.content).with_origin(data.origin.clone());
         if data.is_streaming {
             msg.set_streaming(true);
         }
@@ -190,7 +191,9 @@ impl App {
         if was_streaming {
             self.cmd_finish_streaming();
         }
-        self.add_message(Message::new(MessageRole::User, text));
+        self.add_message(
+            Message::new(MessageRole::User, text).with_origin(Some(PromptOrigin::User)),
+        );
         if was_streaming {
             self.cmd_start_streaming();
         }

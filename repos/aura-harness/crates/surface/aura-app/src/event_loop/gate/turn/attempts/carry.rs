@@ -58,7 +58,8 @@ impl Attempting<'_, '_> {
             message, notice, ..
         } = carry_on;
         self.commit(partial).await;
-        let prompt = PromptPayload::new(message);
+        let prompt =
+            PromptPayload::new(message).from_origin(Some(aura_core_types::PromptOrigin::Harness));
         let recorder = self.turn.recorder.as_deref();
         if let Err(problem) = record_message(self.session, &prompt, recorder).await {
             warn!(%problem, "Could not record Gate's message to the model");

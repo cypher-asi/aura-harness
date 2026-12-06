@@ -41,6 +41,7 @@ mod error;
 pub mod hash;
 mod ids;
 pub mod preview;
+pub mod provenance;
 mod registry;
 mod serde_helpers;
 #[doc(hidden)]
@@ -51,6 +52,7 @@ mod todo_proof;
 mod types;
 
 pub use access::Access;
+pub use provenance::PromptOrigin;
 pub use todo_proof::TodoProof;
 
 pub use ids::{RunId, SessionId, ToolCallId, TransactionId, TurnId, UserId};

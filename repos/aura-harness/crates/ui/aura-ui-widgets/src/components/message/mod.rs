@@ -4,10 +4,12 @@ use chrono::{DateTime, Local, Utc};
 
 use crate::components::{Activity, BootConsole, LiveOutput};
 use aura_ui::events::{CallUsage, FileDiffData, MailDelivery, MessageRole, SourceUsage};
+use aura_ui::provenance::PromptOrigin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod files;
 mod inbox;
+mod origin;
 
 use files::Attached;
 
@@ -55,6 +57,8 @@ pub struct Message {
     /// How it reached a running turn, when it is another agent's inbox
     /// message given to one ([`Self::mail`])
     delivery: Option<MailDelivery>,
+    /// Who a prompt is from, as the harness says ([`Self::with_origin`])
+    origin: Option<PromptOrigin>,
     /// Unique to this message, clones included
     id: u64,
     /// Bumped on every change
@@ -80,6 +84,7 @@ impl Clone for Message {
             attached: self.attached.clone(),
             author: self.author.clone(),
             delivery: self.delivery,
+            origin: self.origin.clone(),
             id: next_message_id(),
             revision: 0,
         }
@@ -156,6 +161,7 @@ impl Message {
             attached: Attached::default(),
             author: None,
             delivery: None,
+            origin: None,
             id: next_message_id(),
             revision: 0,
         }

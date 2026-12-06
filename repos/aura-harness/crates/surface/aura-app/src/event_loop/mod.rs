@@ -45,6 +45,7 @@ pub(crate) mod uploads;
 mod wind_down;
 pub(crate) use modes::Permissions;
 pub(crate) mod notices;
+pub(crate) mod origin;
 pub(crate) mod os_processes;
 mod pacing;
 pub(crate) mod plan_mode;

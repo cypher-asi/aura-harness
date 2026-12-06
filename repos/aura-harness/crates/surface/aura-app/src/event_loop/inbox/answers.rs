@@ -403,10 +403,13 @@ fn note_report(inbox: &Inbox, agent_id: AgentId, owed: &Owed, (ok, said): (bool,
 /// anything was, then what the agent `said`, capped.
 fn reply_body(posted: Option<String>, said: &str) -> String {
     let said = capped(said, REPLY_CHARS);
-    match posted {
+    let body = match posted {
         Some(posted) => format!("{posted}\n\n{said}"),
         None => said,
-    }
+    };
+    // The agent's words: a line that opens like the harness's framing is
+    // quoted ([`inbox::quote_body`]).
+    inbox::quote_body(&body)
 }
 
 /// The line telling a reply's reader what was posted in the channel under

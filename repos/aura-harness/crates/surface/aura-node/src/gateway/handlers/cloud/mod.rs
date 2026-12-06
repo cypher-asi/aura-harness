@@ -226,6 +226,15 @@ impl MeshNode {
             .unwrap_or_else(|| "unclaimed".to_string())
     }
 
+    /// What the hub's directory says of `agent`, if it lists it.
+    fn peer(&self, agent: AgentId) -> Option<MeshPeer> {
+        self.directory
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&agent)
+            .cloned()
+    }
+
     /// Send `frame` to the hub, or keep it until the hub reconnects. Mail
     /// is kept until the hub acks it ([`Self::unacked_mail`]).
     pub fn to_hub(&self, frame: MeshFrame) {
@@ -308,7 +317,12 @@ impl MeshNode {
 fn remote_mail(mail: &MeshMail) -> Result<RemoteMail, String> {
     Ok(RemoteMail {
         from: AgentId::from_hex(&mail.from).map_err(|e| format!("bad sender: {e}"))?,
-        from_name: mail.from_name.clone(),
+        // On one line: it is shown in the prompt the recipient gets.
+        from_name: mail
+            .from_name
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
         to: AgentId::from_hex(&mail.to).map_err(|e| format!("bad recipient: {e}"))?,
         kind: match mail.kind {
             MeshMailKind::Request => MessageKind::Request,

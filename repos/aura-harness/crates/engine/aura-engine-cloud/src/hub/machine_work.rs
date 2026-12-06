@@ -10,7 +10,7 @@ use aura_core_protocol::cloud::MeshProcess;
 use aura_core_types::AgentId;
 use tokio::sync::mpsc;
 
-use super::turn_input::StreamedRun;
+use super::turn_input::{StreamedRun, TurnText};
 use super::CloudHub;
 
 /// Most rows kept of what one machine says it has under way.
@@ -33,7 +33,7 @@ pub(super) struct StreamedTurn<'a> {
     hex: String,
     /// Text sent into the turn ([`CloudHub::send_into_turn`]), for the
     /// socket that follows it to write.
-    pub(super) input: mpsc::UnboundedReceiver<String>,
+    pub(super) input: mpsc::UnboundedReceiver<TurnText>,
 }
 
 impl Drop for StreamedTurn<'_> {
@@ -47,7 +47,7 @@ pub(super) struct HeldTurn {
     hub: Arc<CloudHub>,
     hex: String,
     /// Text sent into the turn, as [`StreamedTurn::input`].
-    pub(super) input: mpsc::UnboundedReceiver<String>,
+    pub(super) input: mpsc::UnboundedReceiver<TurnText>,
 }
 
 impl Drop for HeldTurn {
@@ -112,7 +112,7 @@ impl CloudHub {
 
     /// Note `hex`'s turn as streamed from `run`; returns where text sent
     /// into it comes.
-    fn register_streaming(&self, hex: &str, run: String) -> mpsc::UnboundedReceiver<String> {
+    fn register_streaming(&self, hex: &str, run: String) -> mpsc::UnboundedReceiver<TurnText> {
         let (sent, input) = mpsc::unbounded_channel();
         let streamed = StreamedRun { run, input: sent };
         self.streaming.lock().insert(hex.to_string(), streamed);
