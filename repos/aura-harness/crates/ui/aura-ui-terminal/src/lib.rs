@@ -86,6 +86,7 @@ pub use app::AgentsTab;
 pub use app::App;
 pub use app::AppState;
 pub use app::ArchiveRow;
+pub use app::BarEnd;
 pub use app::ChannelGroup;
 pub use app::ChatScroll;
 pub use app::ChatTab;

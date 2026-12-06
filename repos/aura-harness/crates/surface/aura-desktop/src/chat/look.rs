@@ -5,6 +5,7 @@ use crate::geom::rgba;
 use crate::grid::{color, Metrics, Palette};
 use crate::text::{Face, Family, RichMetrics, RichSpan};
 use crate::theme;
+use aura_ui_terminal::components::TaskMark;
 use aura_ui_terminal::view::chat::{Span, SpanStyle};
 use aura_ui_terminal::Theme;
 use ratatui::style::Color as TermColor;
@@ -30,6 +31,10 @@ pub struct ChatColors {
     /// Ink on selected text, over the accent
     pub selected_text: [u8; 4],
     pub error: [u8; 4],
+    /// A list item's words, its first tier, as TASKS sets them
+    pub list_primary: [u8; 4],
+    /// The color of each to-do mark, in [`TaskMark::ALL`]'s order
+    pub marks: [[u8; 4]; 7],
 }
 
 impl ChatColors {
@@ -46,7 +51,18 @@ impl ChatColors {
             accent: rgba(palette.accent),
             selected_text: rgba(palette.on_text_selection),
             error: term(theme.colors.error, palette.accent),
+            list_primary: term(theme.colors.list_primary, palette.text),
+            marks: TaskMark::ALL.map(|mark| term(mark.icon(theme).color(), palette.muted)),
         }
+    }
+
+    /// The color `mark` is drawn in, as TASKS draws it.
+    pub fn mark(&self, mark: TaskMark) -> [u8; 4] {
+        (TaskMark::ALL.iter())
+            .position(|each| *each == mark)
+            .and_then(|at| self.marks.get(at))
+            .copied()
+            .unwrap_or(self.muted)
     }
 
     /// A doc color as pixels; `None` is `default`.

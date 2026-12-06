@@ -799,6 +799,17 @@ member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
 its name and its second row light it without the card.
 
+The member's name on that first row is a link to the same card: under
+the pointer it is underlined, as the code is, and the row lights; a
+click opens the card in the app's standard dialog, titled `MEMBER`,
+with a close button, over the Chat panel only, so MEMBERS stays in view
+beside it. Its lines are the hover card's, built by the same code, and
+it scrolls when the card is longer than the room. Esc, a press off its
+box or its close button closes it. A click anywhere else on the row
+(its icon, past its name, its code, its second row) opens the member,
+as before. Archived members and the programmed rows have no card, so
+their names are no link.
+
 Its last block is the member's session and workspace, a fact a line,
 the label in `muted` padded to 9 columns and the value in `text`: the
 models its session's calls went to (`Model`, or `Models` for more than

@@ -7,6 +7,7 @@
 //! └──────────┴──────────┴───────────┘
 //! ```
 
+mod agent;
 mod view;
 
 use super::tabs::Tabs;
@@ -20,8 +21,9 @@ use crate::app::{
 use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
 use crate::renderer::text::display_width;
-use crate::{App, Icon, Theme};
-use ratatui::{layout::Rect, style::Color, Frame};
+use crate::Icon;
+pub(super) use agent::{show, show_agent, AgentBar};
+use ratatui::{layout::Rect, style::Color};
 pub(super) use view::render_panel_header;
 
 /// Rows of a framed header bar.
@@ -436,59 +438,8 @@ impl<T: HostTab> PanelHeader<'_, T> {
             scope: self.scope.map(|button| button.on),
             title_style: TitleStyle::Boxed,
             plan: false,
+            end: crate::app::BarEnd::Shown,
         }
-    }
-}
-
-/// What the chat bar over an agent hands the front end beside its
-/// header: whether it has a PLAN button, and how it shows its title.
-#[derive(Debug, Clone, Copy, Default)]
-pub(super) struct AgentBar {
-    pub plan: bool,
-    pub title: TitleStyle,
-}
-
-/// Draw the header of `pane`, which covers `area`, into `bar`; a hosted
-/// one is also handed to the front end to draw over its frame. The
-/// accent swipes to a tab shown since the last frame, and the screen is
-/// drawn again until it rests.
-pub(super) fn show<T: HostTab>(
-    frame: &mut Frame,
-    app: &mut App,
-    at: (Pane, Rect, Rect),
-    header: &PanelHeader<'_, T>,
-    theme: &Theme,
-) {
-    show_agent(frame, app, at, (header, AgentBar::default()), theme);
-}
-
-/// [`show`] for a bar over an agent, handing the front end `agent` too.
-pub(super) fn show_agent<T: HostTab>(
-    frame: &mut Frame,
-    app: &mut App,
-    (pane, area, bar): (Pane, Rect, Rect),
-    (header, agent): (&PanelHeader<'_, T>, AgentBar),
-    theme: &Theme,
-) {
-    let tabs = &header.tabs;
-    let order: Vec<PaneTab> = tabs
-        .order()
-        .into_iter()
-        .filter_map(HostTab::pane_tab)
-        .collect();
-    let active = tabs.active.and_then(HostTab::pane_tab);
-    let accent = app.tab_accent(pane, &order, active);
-    if accent != tabs.resting_accent() {
-        app.request_redraw();
-    }
-    render_panel_header(frame, bar, header, accent, theme);
-    if header.hosted {
-        let chrome = PaneChrome {
-            title_style: agent.title,
-            plan: agent.plan,
-            ..header.chrome((pane, area, bar), accent)
-        };
-        app.push_pane_chrome(chrome);
     }
 }
 

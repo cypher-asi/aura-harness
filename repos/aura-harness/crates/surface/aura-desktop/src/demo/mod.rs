@@ -174,6 +174,8 @@ impl Demo {
         }
         self.active.clone_from(&id);
         self.send(UiCommand::SetActiveAgent(id.clone())).await;
+        // The demo's agents have no plan; saying so shows the chat bar's end.
+        self.send(UiCommand::SetPlan(None)).await;
         self.send(UiCommand::ClearRecords).await;
         if reload {
             let command = if id == AGENT_ID {
@@ -237,6 +239,7 @@ impl Demo {
         self.send(self.models()).await;
         self.send(self.agent_list()).await;
         self.send(UiCommand::SetActiveAgent(AGENT_ID.into())).await;
+        self.send(UiCommand::SetPlan(None)).await;
         self.seed_definitions().await;
         self.send(UiCommand::SetApiStatus {
             url: Some("http://127.0.0.1:8787".into()),

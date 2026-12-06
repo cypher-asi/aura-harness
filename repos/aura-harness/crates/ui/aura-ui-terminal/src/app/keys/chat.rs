@@ -161,6 +161,7 @@ impl App {
         if self.terminal_mode {
             return self.run_terminal_command(text, busy, agent_id);
         }
+        let text = self.link_channel_picks(text);
 
         if let Some(message) = slash::strip_plan(&text) {
             // In a channel's chat the coordinator hands the request out
