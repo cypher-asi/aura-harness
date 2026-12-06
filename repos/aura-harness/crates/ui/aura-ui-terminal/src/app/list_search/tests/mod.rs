@@ -381,7 +381,7 @@ fn every_plus_opens_its_tabs_new_dialog() {
     app.show_agents_tab(AgentsTab::Workflows);
     let at = plus_cell(&mut app);
     press(&mut app, at);
-    assert_eq!(dialog_title(&app).as_deref(), Some("NEW WORKFLOW"));
+    assert_eq!(dialog_title(&app).as_deref(), Some("NEW FLOW"));
     app.handle_key(key(KeyCode::Esc));
 
     app.show_agents_tab(AgentsTab::Bench);

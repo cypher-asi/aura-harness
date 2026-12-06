@@ -14,9 +14,9 @@ pub(crate) const NO_INTEGRATIONS: &str = "No integrations.";
 /// What INTEGRATIONS says until its list comes, in its list and the chat.
 pub(crate) const INTEGRATIONS_LOADING: &str = "Loading…";
 
-/// What the empty input says while a workflow is open, as BENCH's does:
+/// What the empty input says while a flow is open, as BENCH's does:
 /// the app has no keys of its own to list there.
-const WORKFLOW_NO_CHAT_PLACEHOLDER: &str = "A workflow has no chat; / runs a command";
+const WORKFLOW_NO_CHAT_PLACEHOLDER: &str = "A flow has no chat; / runs a command";
 
 impl App {
     /// Whether the app in front has nothing to show: no channel open, no
@@ -122,9 +122,9 @@ impl App {
             }
             AgentsTab::Integrations => PICK_INTEGRATION.to_string(),
             AgentsTab::Workflows if self.workflows().is_empty() => {
-                "No workflows yet. Make one with the + in the search row on the left.".to_string()
+                "No flows yet. Make one with the + in the search row on the left.".to_string()
             }
-            AgentsTab::Workflows => "Pick a workflow on the left to open it.".to_string(),
+            AgentsTab::Workflows => "Pick a flow on the left to open it.".to_string(),
         }
     }
 
@@ -137,7 +137,7 @@ impl App {
             AgentsTab::Archive => "an archived agent",
             AgentsTab::Projects => "an agent",
             AgentsTab::Integrations => "an integration",
-            AgentsTab::Workflows => "a workflow",
+            AgentsTab::Workflows => "a flow",
         }
     }
 
@@ -167,7 +167,7 @@ impl App {
                 .to_string();
         }
         if self.workflow_draws_center() {
-            return "A workflow has no chat".to_string();
+            return "A flow has no chat".to_string();
         }
         format!("Pick {} to send a message", self.app_pick())
     }
