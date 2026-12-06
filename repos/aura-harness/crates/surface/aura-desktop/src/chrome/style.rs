@@ -8,7 +8,10 @@
 //! content gray once shown, or in the accent when there are no lines to
 //! mark it. An icon box has no border: filled with its corners rounded
 //! under the pointer, its ink brighter then, in the accent while it is
-//! on. The PLAN box is lined faintly and shaded under the pointer.
+//! on. The PLAN box is lined faintly and shaded under the pointer. The
+//! info at a bar's far right is in the terminal face (`TYPE_CODE`) in
+//! the colour the terminal UI gives it: the secondary gray for a count or
+//! fact (`design::header_fact`), a status's own colour for a status.
 //!
 //! An agent's header bar is filled with the accent and drawn in the
 //! theme of the palette on its accent (`quads::accent_palette`), so
@@ -18,7 +21,7 @@ use crate::grid::{Metrics, Palette};
 use crate::tab_bar::style::FG;
 use zui::style::token::{
     BORDER_WIDTH, COLOR_ACCENT, COLOR_ON_ACCENT, COLOR_SURFACE_HOVER, COLOR_TEXT, COLOR_TEXT_FAINT,
-    COLOR_TEXT_MUTED, RADIUS_BUTTON, TYPE_LABEL,
+    COLOR_TEXT_MUTED, RADIUS_BUTTON, TYPE_CODE, TYPE_LABEL,
 };
 use zui::style::{Declarations, Selector, StyleSheet, TextAlign, Tokens};
 use zui::State;
@@ -55,8 +58,10 @@ fn text_rules() -> StyleSheet {
             Declarations::new().text(COLOR_ON_ACCENT),
         )
         .rule(
+            // A count or fact at the bar's far right: secondary terminal
+            // text (`design::header_fact`), in its own colour.
             Selector::class("panel-info"),
-            label().text_align(TextAlign::End),
+            label().type_style(TYPE_CODE).text_align(TextAlign::End),
         )
         .rule(
             Selector::class("panel-info").variant("header"),

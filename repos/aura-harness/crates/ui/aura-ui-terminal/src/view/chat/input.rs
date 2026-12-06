@@ -7,7 +7,9 @@
 //! typed text's cells and the strip's thumbnails blank and hands them
 //! over here, so the front end sets each row in its own face and draws
 //! each thumbnail as pixels, while keys, clicks on the buttons, hover
-//! and the attachment rules stay the App's.
+//! and the attachment rules stay the App's. [`HostedInput::face`] says
+//! which face: what is typed into the terminal is set in the terminal's
+//! own, so it looks like the terminal's output.
 
 use super::Span;
 use crate::components::image_preview::ImagePreview;
@@ -28,6 +30,21 @@ pub struct HostedInput {
     pub caret: Option<(usize, usize)>,
     /// What the empty input says in place of text
     pub placeholder: Option<String>,
+    /// The face the typed text is set in: the chat's prose, or the
+    /// terminal's own while the TERMINAL tab shows
+    pub face: InputFace,
+}
+
+/// The face the input's typed text is set in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InputFace {
+    /// The chat's prose face, as the messages above the box are
+    #[default]
+    Prose,
+    /// The terminal's own face, size and ink, as the prompt, the
+    /// commands and their output around it are: what is typed into the
+    /// terminal looks like what the terminal prints
+    Terminal,
 }
 
 /// One row of the input as the App wrapped it.
