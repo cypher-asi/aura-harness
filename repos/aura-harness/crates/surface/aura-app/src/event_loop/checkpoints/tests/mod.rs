@@ -180,3 +180,31 @@ fn a_restore_note_names_the_checkpoint_its_time_and_what_changed() {
         None
     );
 }
+
+#[test]
+fn only_landings_after_the_first_look_are_cleaned_once_each() {
+    use aura_exec_merge_queue::{MergeEntry, MergeStatus};
+    let landings = super::cleanup::Landings::default();
+    let top = std::path::Path::new("/repo");
+    let entry = |id: u64, branch: &str, status: MergeStatus| {
+        let mut entry: MergeEntry = serde_json::from_value(serde_json::json!({
+            "id": format!("q{id}"), "branch": branch, "head": "abc", "origin": {},
+            "status": "queued", "enqueued_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap();
+        entry.status = status;
+        entry
+    };
+    let old = entry(1, "aura/old", MergeStatus::Merged);
+    assert!(
+        landings
+            .new_landings(top, std::slice::from_ref(&old))
+            .is_empty(),
+        "history is left alone"
+    );
+    let new = entry(2, "aura/new", MergeStatus::Merged);
+    let queued = entry(3, "aura/queued", MergeStatus::Queued);
+    let all = [old, new, queued];
+    assert_eq!(landings.new_landings(top, &all), ["aura/new"]);
+    assert!(landings.new_landings(top, &all).is_empty(), "once");
+}

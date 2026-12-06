@@ -3,9 +3,17 @@
 //! process dies, however it dies. Nothing has to refresh it, and no one
 //! can take it over from a holder that is still alive.
 //!
-//! - Unix: `flock(LOCK_EX)` on the open file.
+//! - Unix: `flock(LOCK_EX)` on the open file. The kernel ties that lock
+//!   to the open file description, not the descriptor, and frees it only
+//!   when the last descriptor sharing the description closes. A process
+//!   another thread is spawning holds a copy of every descriptor until it
+//!   execs (`O_CLOEXEC` closes it only then), so closing ours alone could
+//!   leave the lock held for that window. Dropping a [`FileLock`]
+//!   therefore unlocks (`LOCK_UN`) first, which releases it at once
+//!   whatever copies still exist.
 //! - Windows: the file opened with no sharing, which no other handle can
-//!   open until it is closed.
+//!   open until it is closed. Std opens handles non-inheritable, so
+//!   closing ours is the release.
 //!
 //! Everything here is blocking; async callers run it on a blocking
 //! thread.
@@ -21,8 +29,18 @@ const RETRY: Duration = Duration::from_millis(20);
 /// An exclusive lock on one file.
 #[derive(Debug)]
 pub struct FileLock {
-    // Held for the lock: closing the file releases it.
-    _file: File,
+    // Held for the lock: unlocked, then closed, on drop.
+    file: File,
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // On failure the lock still goes when the last copy of the
+        // descriptor closes, as without the unlock; nothing else to do.
+        if let Err(error) = os::unlock(&self.file) {
+            tracing::debug!(%error, "Could not unlock a file lock; closing the file releases it");
+        }
+    }
 }
 
 impl FileLock {
@@ -37,7 +55,7 @@ impl FileLock {
         }
         Ok(os::try_lock(path)
             .map_err(|e| QueueError::io(path, e))?
-            .map(|file| Self { _file: file }))
+            .map(|file| Self { file }))
     }
 
     /// Take the lock on `path`, waiting up to `wait` for its holder.
@@ -83,6 +101,10 @@ mod os {
             Err(e) => Err(e.into()),
         }
     }
+
+    pub(super) fn unlock(file: &File) -> std::io::Result<()> {
+        Ok(flock(file, FlockOperation::Unlock)?)
+    }
 }
 
 #[cfg(windows)]
@@ -108,6 +130,11 @@ mod os {
             Err(e) => Err(e),
         }
     }
+
+    /// Nothing to undo: closing the one handle is the release.
+    pub(super) fn unlock(_file: &File) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -120,6 +147,11 @@ mod os {
             std::io::ErrorKind::Unsupported,
             format!("no file locks on this platform for {}", path.display()),
         ))
+    }
+
+    /// No lock is ever taken here.
+    pub(super) fn unlock(_file: &File) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
@@ -159,5 +191,19 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         drop(held);
         assert!(waiter.join().unwrap());
+    }
+
+    /// A process being spawned holds a copy of every descriptor until it
+    /// execs; the clone stands in for that copy, deterministically.
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_lock_is_free_while_a_copy_of_its_descriptor_lives() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.lock");
+        let held = FileLock::try_exclusive(&path).unwrap().unwrap();
+        let copy = held.file.try_clone().unwrap();
+        drop(held);
+        assert!(FileLock::try_exclusive(&path).unwrap().is_some());
+        drop(copy);
     }
 }

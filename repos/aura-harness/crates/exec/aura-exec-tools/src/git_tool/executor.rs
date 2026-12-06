@@ -38,7 +38,8 @@ use crate::sandbox::strip_unc_prefix;
 /// a commit the hub's uncommitted work a cloud machine was seeded with
 /// ([`super::seed`]); it never moves a branch or touches the worktree.
 /// `update-ref` only ever runs as `update-ref -d refs/aura/base`, to
-/// retire that seed once the workspace moved off it.
+/// retire that seed once the workspace moved off it, or on
+/// `refs/aura/wip/*` and `refs/aura/displaced/*` ([`super::checkpoint`]).
 ///
 /// `show` only ever runs as `show FETCH_HEAD:.aura/merge-queue.toml`, to
 /// read the fetched target's pre-ship check ([`super::preship`]).
