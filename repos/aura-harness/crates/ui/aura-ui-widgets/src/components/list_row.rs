@@ -12,8 +12,8 @@ use ratatui::{
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub use cells::{
-    as_content, cell_style, chat_content, content_text, fill_style, is_centred_icon, is_content,
-    list_primary, list_secondary, CellState, CellStyle,
+    as_content, cell_style, chat_content, content_text, fill_style, in_content_face,
+    is_centred_icon, is_content, list_primary, list_secondary, CellState, CellStyle,
 };
 pub(crate) use cells::{CONTENT_MARK, ICON_MARK, TERMINAL_MARK};
 
