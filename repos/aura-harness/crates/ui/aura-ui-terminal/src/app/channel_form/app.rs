@@ -33,11 +33,13 @@ impl App {
         self.focus_form_field(title);
     }
 
-    /// The slugs of the listed channels but `channel_id`.
+    /// The slugs of the listed channels but `channel_id`, and of the new
+    /// channels whose repos are being set up.
     fn slugs_but(&self, channel_id: &str) -> Vec<String> {
         (self.channels().iter())
             .filter(|channel| channel.id != channel_id)
             .map(|channel| channel.slug.clone())
+            .chain(self.channel_setups().iter().map(|setup| setup.slug.clone()))
             .collect()
     }
 

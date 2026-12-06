@@ -30,17 +30,41 @@
 //!   it never pushes: the channel's merge queue starts `main` on the
 //!   remote when the first work lands.
 //!
-//! # Limits
+//! # Running off the loop
 //!
-//! It runs on the event loop, before the channel is made, which waits on
-//! it: a clone holds the loop for as long as it takes, up to
-//! [`git::CLONE_TIMEOUT`]. Running it on a task of its own that comes
-//! back through the loop, with progress in the UI, is the follow-up.
+//! A set-up runs on a task of its own ([`RepoSetups::start`]), so the
+//! event loop goes on taking events while git clones, for up to
+//! [`git::CLONE_TIMEOUT`]. The loop does only the quick part:
+//! `handle_create` checks the channel could be made (its slug valid and
+//! free, its project listed, `repo_folder`), notes the set-up on the
+//! desk ([`RepoSetups::begin`]), tells the UI which set-ups are under way
+//! (`ChannelCommand::RepoSetups`) and starts it. The set-up's end comes
+//! back to the loop as an arrival of its own (`SetUpDone`, "channel repo
+//! set up" in the loop's timings), and `handle_repo_set_up` makes the
+//! channel, or says "Could not set up the channel's repo: …" and makes
+//! none, then sends the set-ups under way again, after the channels.
+//!
+//! - **Working shows in CHANNELS**, as a spinning row with the slug and
+//!   `setting up` where the channel will be listed, not in the form: the
+//!   form closes on submit, as every dialog does.
+//! - **One set-up per slug and per folder tree.** A create with a slug
+//!   being set up is refused ("Could not create the channel: …"), repo
+//!   or not, and the new-channel form refuses that slug as taken. A
+//!   folder that is, holds or is inside one being set up is refused.
+//! - **The channel opens once it is made**, as before, even if the user
+//!   went elsewhere meanwhile: they asked for it.
+//! - **The repo is kept.** Should the slug be taken some other way (a
+//!   rename) or the project go while git runs, the channel is refused
+//!   ("Could not create the channel: …") and the repo set up stays.
+//! - **Quitting mid set-up** drops its task with the runtime, which
+//!   kills git (`kill_on_drop`); what a cut-short clone wrote stays in
+//!   the folder. Nothing is deleted for the user.
 //!
 //! Git runs only through [`git`], a declared §1 exception with a closed
 //! set of command shapes.
 
 mod git;
+mod running;
 #[cfg(test)]
 mod tests;
 
@@ -48,6 +72,7 @@ use anyhow::{bail, Context};
 use aura_exec_merge_queue::forge::RepoSlug;
 use aura_ui::events::ChannelRepoSetup;
 use git::{GitError, INITIAL_BRANCH, INITIAL_COMMIT};
+pub(crate) use running::{RepoSetups, SetUpDone};
 use std::path::{Path, PathBuf};
 
 /// Who makes a new repo's first commit when git has no `user.email`.

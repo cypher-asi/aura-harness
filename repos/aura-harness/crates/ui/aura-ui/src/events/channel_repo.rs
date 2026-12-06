@@ -32,6 +32,17 @@ pub enum ChannelRepoSetup {
     },
 }
 
+/// A new channel whose repo the session is setting up, off its event
+/// loop, before it makes the channel
+/// ([`ChannelCommand::RepoSetups`](super::ChannelCommand::RepoSetups)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelSetupView {
+    /// The slug the channel will have
+    pub slug: String,
+    /// The folder its repo is set up in
+    pub folder: String,
+}
+
 /// Why the form refuses a repo URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum RepoUrlError {
