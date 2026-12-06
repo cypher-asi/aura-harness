@@ -407,7 +407,7 @@ agent's `MODE/APPROVAL` on its right; the other tabs leave it empty and
 show no count of their rows. MEMORY's short
 label is `MMR`, since MEMBERS has `MEM`. Bars
 without tabs (a record or file shown over the chat, a member's chat, a
-benchmark or a workflow) show a title on the left of the info cell. An
+benchmark or a flow) show a title on the left of the info cell. An
 open channel's bar shows CHAT and TERMINAL from its left edge, with no
 `#channel` title before them, and the channel's title in its info cell.
 A title reads like a tab label, in capitals
@@ -577,7 +577,7 @@ labels (`FLS`, `RPO`, `TRC`, `TSK`). The tab boxes are exactly as tall
 as the icon buttons beside them: one label row in the terminal, the
 design system's icon button square (`icon_button_side`) in the desktop.
 
-The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and WORKFLOWS,
+The agents panel's bar labels CHANNELS, PROJECTS, AGENTS and FLOWS,
 then ends the same way in three icon tabs, each in a cell of its own:
 ARCHIVE's `📦`, INTEGRATIONS' `🔌`, then BENCH's `🔧` against the border.
 The icons are `Icon::Archive`, `Icon::Plug` and `Icon::Tools`, written
@@ -585,7 +585,7 @@ through `App::icon` (Carbon in a terminal whose font has it) and drawn
 as Carbon's outlines by the desktop. All light as the labelled tabs do
 when shown or under the pointer, and an icon tab shows no name under
 it. Alt+1 to Alt+7 keep their numbers (CHANNELS 1, PROJECTS 2, AGENTS 3,
-BENCH 4, ARCHIVE 5, INTEGRATIONS 6, WORKFLOWS 7), so a tab that turns
+BENCH 4, ARCHIVE 5, INTEGRATIONS 6, FLOWS 7), so a tab that turns
 into an icon keeps its key.
 
 AGENTS lists the programmed agents (`docs/programmed-agents.md`) among
@@ -594,7 +594,7 @@ running instances one level in under it: a status dot, what it serves,
 what it does now and its code (`MRU1`, `SUP1`).
 
 ```text
-│ CHN │ PRJ │AGT │WFL │ 📦 │ 🔌 │ 🔧 │
+│ CHN │ PRJ │AGT │FLW │ 📦 │ 🔌 │ 🔧 │
 ```
 
 Under the bar the panel shows the shown tab's list and nothing else: no
@@ -638,9 +638,13 @@ started (`components::relative_time`), cut with `…`.
 - In the desktop an item is 2.5 grid rows tall, its two lines 1.25
   each, as MEMBERS' are (see the list spacing at the end).
 
-### Workflows
+### Flows
 
-WORKFLOWS lists every workflow on two rows, as MEMBERS draws a member:
+The app was called Workflows; only its name on screen changed. In code
+it is still `AgentsTab::Workflows`, `app/workflow/` and the workflows
+store, so saved flows load as before.
+
+FLOWS lists every flow on two rows, as MEMBERS draws a member:
 the first a `list_row` with the shared `StatusDot` in the icon column
 (`◐` `success` while a run is under way, hollow `○` `muted` disabled,
 `●` `error` enabled with a failed last run, else `●` `success`), the
@@ -650,8 +654,8 @@ shared `relative_time` (`last run ok · 5 minutes ago`, `never run`).
 What starts it (`schedule · every 1h`, `webhook`) and when it runs next
 (`next 14:00`, `next Nov 29`, `—`) are not on the list: the main area
 says them, in its title and the view shown while its canvas opens. The
-search row on top ends in the `+` that makes a new workflow. Only the
-visible workflows' rows are built.
+search row on top ends in the `+` that makes a new flow. Only the
+visible flows' rows are built.
 
 ```text
 ●  nightly-build                           7 nodes
@@ -660,32 +664,32 @@ visible workflows' rows are built.
    never run
 ```
 
-WORKFLOWS behaves like the other apps:
+FLOWS behaves like the other apps:
 
-- **Something is always open.** Coming to WORKFLOWS, or its list
-  arriving while it is in front, opens the highlighted workflow, else
+- **Something is always open.** Coming to FLOWS, or its list
+  arriving while it is in front, opens the highlighted flow, else
   the last one listed, as CHANNELS opens its channel. The lit row is
-  the open workflow. A workflow just made (`+` or `Duplicate`) opens
+  the open flow. A flow just made (`+` or `Duplicate`) opens
   once listed. One deleted, here or elsewhere, closes with its canvas
   and the highlighted one opens in its place.
 - **It keeps its place.** Leaving for another app keeps the open
-  workflow, its canvas, view, panel and runs, out of sight: it takes no
+  flow, its canvas, view, panel and runs, out of sight: it takes no
   keys or pointer there and the desktop draws no canvas over the other
   app. Coming back shows it as it was left. It is remembered for the
   run only, as BENCH's view is; only CHANNELS and PROJECTS are saved
   for the next run. An agent the session puts on screen (a run log's
   `open chat`, a notification) brings PROJECTS, or ARCHIVE, forward
-  with it, as from BENCH, and the workflow waits there.
-- **No keys or hints of its own.** A click opens a workflow, a click
+  with it, as from BENCH, and the flow waits there.
+- **No keys or hints of its own.** A click opens a flow, a click
   on `+` makes one, asking for its name on the input line. A row's
   right-click menu holds `Open`, `Rename` (asking for the name the
   same way), `Duplicate`, `Turn on` or `Turn off`, `Run now` and
   `Delete`, which asks `Delete "name"? y/N` on the input line and
-  deletes only on `y`. The chat says `Pick a workflow on the left to
-  open it.` with nothing open, and the input's placeholder `A workflow
+  deletes only on `y`. The chat says `Pick a flow on the left to
+  open it.` with nothing open, and the input's placeholder `A flow
   has no chat; / runs a command` with one open, as BENCH's does. The
-  canvas keeps its own editing keys (see Workflow Canvas), as GRAPH
-  keeps the flow's; Esc never closes the workflow.
+  canvas keeps its own editing keys (see Flow Canvas), as GRAPH
+  keeps its own; Esc never closes the flow.
 
 ### Channel Groups
 
@@ -893,7 +897,7 @@ What the rows are depends on what the tab shows:
   a channel's MEMBERS) draw one `components::list_row` row per thing: its
   status glyph, its name and its details on the right. A click opens it,
   the wheel scrolls the list and a right click opens the row's menu.
-- **Both lines** of every list item (CHANNELS, PROJECTS, AGENTS, WORKFLOWS,
+- **Both lines** of every list item (CHANNELS, PROJECTS, AGENTS, FLOWS,
   ARCHIVE, MEMBERS, BENCH, HISTORY, QUEUE, INTEGRATIONS, the to-do
   drawer, the queued-messages panel, TASKS and the file lists) are in
   the content face and read in the two tiers: the name in
@@ -1804,11 +1808,11 @@ under a fold arrow, then the timeline, newest first.
 - Opening at a todo scrolls it near the top once. `s` shows the source in
   the file view, on that todo's checklist item.
 
-### Workflow Canvas
+### Flow Canvas
 
-An open workflow fills the chat column with its canvas and the right
-column with its panel while WORKFLOWS is in front; the agents panel
-stays. Another app in front hides it, as it was, until WORKFLOWS comes
+An open flow fills the chat column with its canvas and the right
+column with its panel while FLOWS is in front; the agents panel
+stays. Another app in front hides it, as it was, until FLOWS comes
 back.
 
 ```text
@@ -1841,13 +1845,13 @@ back.
   arrows pan, Alt+arrows move the selected node a cell, `+` and `-`
   zoom. **The wheel** pans (Shift sideways, Ctrl zooms about the
   pointer) and never selects; the hover waits for the pointer to move.
-- **The panel** in the right column is the Workflow Panel below. Esc
-  goes back to the runs; it never closes the workflow, which stays open
+- **The panel** in the right column is the Flow Panel below. Esc
+  goes back to the runs; it never closes the flow, which stays open
   until another is picked or it is deleted.
 
-### Workflow Panel
+### Flow Panel
 
-An open workflow's right column is a standard side panel: a header bar
+An open flow's right column is a standard side panel: a header bar
 of labelled tabs over the tab's body, drawn with the same components
 as the agent's and the channel's side panels. Every icon in it is the
 kit's (`Icon`); the tabs are labelled and the empty states are words.
@@ -1860,7 +1864,7 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
     01-02 18:40 · failed
 ```
 
-- **HISTORY** is shown whenever a workflow opens. Each run is a list
+- **HISTORY** is shown whenever a flow opens. Each run is a list
   item of two rows: its outcome icon (`Icon::Succeeded`, `Failed`,
   `InProgress`, `Pending` or `Idle`: `RunStatus::icon` in
   `RunStatus::color`, as the canvas draws it) in the icon column, what started it, and how long it took at the right end;
@@ -1896,7 +1900,7 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
 - **Selected item**: `selection` fill, `on_selection` text. No panel
   has the keys, so no list lights a highlight of its own. The agents
   panel's lists light what is on screen (the agent, channel, benchmark
-  or workflow); the RECORD and side panels light the row whose menu is
+  or flow); the RECORD and side panels light the row whose menu is
   open and the row whose view is open over the chat
 - **Hover state**: `surface_hover` fill
 - **Right-click menus** are one component (`components::menu`, in
@@ -2152,7 +2156,7 @@ a lit cell: `SearchField::caret_column`), the item pinned under it
 draws the view with the list widgets; the desktop
 (`App::set_host_panels`) gets the same views from `App::pane_views` and
 paints them itself:
-CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS, WORKFLOWS and BENCH
+CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS, FLOWS and BENCH
 on the left, KERNEL, MEMBERS and INBOX in the Kernel panel, a channel's
 MEMBERS, HISTORY, MEMORY and QUEUE, and SANDBOX, REPO, PROCESSES, TASKS
 and TRACE below it.
@@ -2198,7 +2202,7 @@ icons over the cells the grid leaves for them (`App::dock_chrome`) and
 takes their clicks through the same cells.
 
 The hamburger is one switch for the whole window: every section of the
-left panel (CHANNELS, PROJECTS, AGENTS, WORKFLOWS and the rest), Profile
+left panel (CHANNELS, PROJECTS, AGENTS, FLOWS and the rest), Profile
 and Settings, and every window tab share whether the right column is
 open (`App::side_column_open`). A press slides the column out or back
 over 150 ms, easing out, the timing of the tab swipe and the fold
@@ -2252,7 +2256,7 @@ or two, is half a grid row taller than its rows (`LIST_ITEM_GAP_EM =
 0.5` in `aura-desktop/src/theme.rs`, the one setting to tune). A
 single-line row (CHANNELS, PROJECTS, AGENTS, ARCHIVE, INTEGRATIONS and
 the lists of the side and Kernel panels) is 1.5 rows tall, a two-line
-item (a channel's MEMBERS and HISTORY, BENCH, WORKFLOWS) 2.5, each of
+item (a channel's MEMBERS and HISTORY, BENCH, FLOWS) 2.5, each of
 its lines 1.25, and a QUEUE entry 4.5, each of its four lines 1.125, so
 the gap between any two items is the same. Text stays
 centred in its row. A heading (`ListRow::Heading`), a list's search row
