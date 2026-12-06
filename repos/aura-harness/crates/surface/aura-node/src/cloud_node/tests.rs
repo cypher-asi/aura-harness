@@ -57,8 +57,13 @@ fn a_claimed_node_takes_its_tokens_only() {
         Ok(Caller::Hub)
     );
     assert_eq!(
-        node.authorize(&bearer("mesh-token-0123456789"), "/v1/mesh"),
+        node.authorize(&bearer("mesh-token-0123456789"), "/v1/mesh/mail"),
         Ok(Caller::Peer)
+    );
+    assert_eq!(
+        node.authorize(&bearer("mesh-token-0123456789"), "/v1/mesh"),
+        Err(StatusCode::UNAUTHORIZED),
+        "the hub's own socket takes the hub's token only"
     );
     assert_eq!(
         node.authorize(&bearer("mesh-token-0123456789"), "/v1/host"),

@@ -43,6 +43,7 @@ fn taken_over(text: String) -> PromptPayload {
         category: Some(PromptCategory::Debugging),
         route: Route::turn(GATE_OPUS, RouteReason::Escalate).at_effort("medium"),
         led: Some(false),
+        origin: Some(aura_core_types::PromptOrigin::Harness),
         ..PromptPayload::new(text)
     }
 }

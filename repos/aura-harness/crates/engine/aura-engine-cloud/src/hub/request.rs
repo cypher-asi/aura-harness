@@ -36,6 +36,9 @@ pub struct TurnAsk {
     /// What the user attached to the prompt: the node writes each to the
     /// agent's workspace and gives the images to the model.
     pub attachments: Vec<aura_core_protocol::MessageAttachment>,
+    /// Who the prompt is from, as the harness says: the node records it
+    /// with this sender. `None` for a caller that doesn't say.
+    pub origin: Option<aura_core_types::PromptOrigin>,
 }
 
 /// An agent's skills for its cloud turn ([`CloudHub::run_turn`](super::CloudHub::run_turn)).

@@ -2,20 +2,20 @@
 
 use super::*;
 
-/// Record `text` on `session` as a prompt from the user, not classified:
+/// Record `text` from `origin` on `session` as a prompt, not classified:
 /// a message sent into a running turn, which is part of that turn. The
 /// kernels' record observer shows the entry in the Record panel.
-pub(in crate::event_loop) async fn record_user_prompt(
+pub(in crate::event_loop) async fn record_steered_prompt(
     session: &AgentSession,
     text: String,
+    origin: aura_core_types::PromptOrigin,
 ) -> Result<(), String> {
-    record_prompt(session, &PromptPayload::new(text))
-        .await
-        .map(|_| ())
+    let prompt = PromptPayload::new(text).from_origin(Some(origin));
+    record_prompt(session, &prompt).await.map(|_| ())
 }
 
-/// Record `prompt` on `session` as a prompt from the user, returning the
-/// transaction and the record entry it became.
+/// Record `prompt` on `session` as a prompt from whom its origin names,
+/// returning the transaction and the record entry it became.
 pub(crate) async fn record_prompt(
     session: &AgentSession,
     prompt: &PromptPayload,

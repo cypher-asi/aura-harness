@@ -358,7 +358,10 @@ async fn handle_msg_during_agent_turn(
     outbound_tx: &mpsc::Sender<OutboundMessage>,
 ) {
     match msg {
-        InboundMessage::TurnInput(input) => agent.input.send(input.content, session).await,
+        InboundMessage::TurnInput(input) => {
+            let origin = input.origin.map(Into::into);
+            agent.input.send(input.content, origin, session).await;
+        }
         msg => handle_msg_during_turn(msg, &agent.cancel_token, session, outbound_tx),
     }
 }

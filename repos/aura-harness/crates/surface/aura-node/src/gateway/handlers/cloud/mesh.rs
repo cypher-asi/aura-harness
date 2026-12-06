@@ -2,18 +2,44 @@
 
 use super::*;
 
-/// Deliver one mesh message to the agent here it is for.
-fn accept_mail(state: &RouterState, mesh: &MeshNode, mail: &MeshMail) -> MeshFrame {
+/// Who sent a mesh message to this node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum From {
+    /// The hub, on its socket or with its node token
+    Hub,
+    /// A peer node, with the project's mesh token
+    Peer,
+}
+
+/// Deliver one mesh message, sent by `from`, to the agent here it is for.
+/// A peer's message names a sender the peer may send as
+/// ([`peer_forgery`]), else it is refused. The sender is shown by the
+/// directory's name for it, else the name it gave, on one line.
+pub(super) fn accept_mail(
+    state: &RouterState,
+    mesh: &MeshNode,
+    mail: &MeshMail,
+    from: From,
+) -> MeshFrame {
     let ack = |delivered: bool, error: Option<String>| MeshFrame::MailAck {
         from_node: mail.from_node.clone(),
         id: mail.id,
         delivered,
         error,
     };
+    if from == From::Peer {
+        if let Some(why) = peer_forgery(state, mesh, mail) {
+            tracing::warn!(from = %mail.from, node = %mail.from_node, %why, "refused a peer's mail");
+            return ack(false, Some(format!("refused: {why}")));
+        }
+    }
     if !mesh.seen.first_sight(mail) {
         return ack(true, None);
     }
-    let delivered = remote_mail(mail).and_then(|remote| {
+    let delivered = remote_mail(mail).and_then(|mut remote| {
+        if let Some(peer) = mesh.peer(remote.from) {
+            remote.from_name = peer.name;
+        }
         if state.cloud.is_sealed(&remote.to) {
             return Err(format!("agent {} is sealed on this node", remote.to));
         }
@@ -28,15 +54,48 @@ fn accept_mail(state: &RouterState, mesh: &MeshNode, mail: &MeshMail) -> MeshFra
     }
 }
 
-/// `POST /v1/mesh/mail`.
+/// Why `mail` from a peer node may not be taken from the sender it names:
+/// a peer never speaks for the hub, for an agent held here, or for one the
+/// directory says another node holds. `None` when it may.
+pub(super) fn peer_forgery(
+    state: &RouterState,
+    mesh: &MeshNode,
+    mail: &MeshMail,
+) -> Option<String> {
+    if mail.from_node == aura_engine_cloud::mesh::HUB_NODE {
+        return Some("a peer may not send as the hub".to_string());
+    }
+    let from = AgentId::from_hex(&mail.from).ok()?;
+    if state.agent_host.info(from).is_some() {
+        return Some(format!(
+            "agent {from} is held here, not by {}",
+            mail.from_node
+        ));
+    }
+    match mesh.peer(from) {
+        Some(peer) if peer.node_id != mail.from_node => Some(format!(
+            "agent {from} is held by {}, not {}",
+            peer.node_id, mail.from_node
+        )),
+        _ => None,
+    }
+}
+
+/// `POST /v1/mesh/mail`: from the hub (node token) or a peer (mesh token).
 pub(in crate::gateway) async fn mesh_mail_handler(
     State(state): State<RouterState>,
+    headers: axum::http::HeaderMap,
     Json(mail): Json<MeshMail>,
 ) -> ApiResult<impl IntoResponse> {
     if !state.cloud.enabled() {
         return Err(not_cloud());
     }
-    Ok(Json(accept_mail(&state, &state.mesh, &mail)))
+    let from = match state.cloud.authorize(&headers, "/v1/mesh/mail") {
+        Ok(crate::cloud_node::Caller::Hub) => From::Hub,
+        Ok(crate::cloud_node::Caller::Peer) => From::Peer,
+        Err(status) => return Err((status, "unauthorized".to_string())),
+    };
+    Ok(Json(accept_mail(&state, &state.mesh, &mail, from)))
 }
 
 /// `WS /v1/mesh`: the hub's socket.
@@ -87,7 +146,7 @@ fn on_frame(
                 .unwrap_or_else(PoisonError::into_inner) = map;
         }
         MeshFrame::Mail(mail) => {
-            let _ = tx.send(accept_mail(state, mesh, &mail));
+            let _ = tx.send(accept_mail(state, mesh, &mail, From::Hub));
         }
         MeshFrame::Ping { ms } => {
             let _ = tx.send(MeshFrame::Pong { ms });

@@ -120,7 +120,9 @@ fn an_edit_the_event_loop_never_applied_keeps_the_previews_for_the_text_that_run
     app.process_command(UiCommand::SetQueue(Vec::new()));
     assert_eq!(preview_texts(&app), ["look [image 1]"]);
     app.process_command(UiCommand::TurnStarted {
-        prompt: Some("look [image 1]".to_string()),
+        prompt: Some(aura_ui::events::ShownPrompt::user(
+            "look [image 1]".to_string(),
+        )),
     });
     assert!(preview_texts(&app).is_empty(), "the chat took them");
 }

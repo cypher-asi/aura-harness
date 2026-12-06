@@ -11,7 +11,7 @@ fn reply_with_line_halfway(shown: UiCommand, finish: &[UiCommand]) -> Vec<String
     let (mut app, _rx) = app_with_agents();
     let mut commands = vec![
         UiCommand::TurnStarted {
-            prompt: Some("start".to_string()),
+            prompt: Some(aura_ui::events::ShownPrompt::user("start".to_string())),
         },
         UiCommand::StartStreaming,
         UiCommand::AppendText(

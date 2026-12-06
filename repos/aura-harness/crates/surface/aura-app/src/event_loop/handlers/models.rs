@@ -19,6 +19,7 @@ pub(crate) fn system_message(content: String) -> UiCommand {
         sources: Vec::new(),
         boot: None,
         attachments: Vec::new(),
+        origin: None,
         moved: None,
     })
 }
