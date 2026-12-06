@@ -85,6 +85,7 @@ mod plan;
 mod project_repos;
 mod prompt;
 mod rename;
+mod repo_setup;
 pub(crate) mod summaries;
 pub(crate) mod surface;
 mod update;
@@ -94,7 +95,7 @@ pub(crate) use chat::{
     drop_unanswered, drop_unanswered_from, is_relayed, post_note, post_plan_request, post_replies,
     post_replies_from, route_user_message, send_posts_of, take_digest, ChannelChat,
 };
-pub(crate) use create::create_channel;
+pub(crate) use create::{create_channel, repo_folder};
 pub(super) use handlers::{
     handle_archive, handle_close, handle_create, handle_open, handle_update,
 };

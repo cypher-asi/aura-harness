@@ -25,7 +25,6 @@ use crate::config::GIT_TIMEOUT;
 use crate::error::QueueError;
 use crate::git;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 /// The start commit's message.
 pub const MESSAGE: &str = "Start";
@@ -77,69 +76,9 @@ pub async fn start_commit(dir: &Path) -> Result<String, QueueError> {
 /// # Errors
 /// As [`start_commit`].
 pub fn start_commit_blocking(dir: &Path) -> Result<String, QueueError> {
-    let tree = blocking_git(dir, &["mktree"], &[])?;
-    blocking_git(dir, &commit_args(&tree), &env())
-}
-
-/// `git <args>` in `dir` with `env`, its trimmed standard output.
-fn blocking_git(dir: &Path, args: &[&str], env: &[(String, String)]) -> Result<String, QueueError> {
-    let command = args.first().copied().unwrap_or_default().to_string();
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .envs(env.iter().map(|(key, value)| (key, value)))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| QueueError::Git {
-            command: command.clone(),
-            reason: format!("could not start git: {e}"),
-        })?;
-    if !output.status.success() {
-        return Err(QueueError::Git {
-            command,
-            reason: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    let tree = git::ok_blocking(dir, &["mktree"], &[])?;
+    git::ok_blocking(dir, &commit_args(&tree), &env())
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    fn init(dir: &Path) {
-        let out = Command::new("git")
-            .args(["init", "-q", "-b", "main"])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-    }
-
-    fn refs(dir: &Path) -> String {
-        let out = Command::new("git")
-            .args(["for-each-ref"])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&out.stdout).to_string()
-    }
-
-    #[tokio::test]
-    async fn the_start_commit_has_one_id_in_every_repo_and_writes_no_ref() {
-        let one = tempfile::tempdir().unwrap();
-        let two = tempfile::tempdir().unwrap();
-        init(one.path());
-        init(two.path());
-        let first = start_commit(one.path()).await.unwrap();
-        let second = start_commit_blocking(two.path()).unwrap();
-        assert_eq!(first, second, "the same commit in two fresh repos");
-        assert_eq!(first.len(), 40, "{first}");
-        assert_eq!(start_commit(one.path()).await.unwrap(), first, "again");
-        assert!(refs(one.path()).is_empty(), "no ref written");
-        assert!(refs(two.path()).is_empty(), "no ref written");
-    }
-}
+mod tests;

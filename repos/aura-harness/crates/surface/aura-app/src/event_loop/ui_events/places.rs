@@ -60,6 +60,7 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
             project_id,
             placement,
             target_branch,
+            repo,
         } => {
             let new = aura_store_db::NewChannel {
                 slug,
@@ -69,7 +70,7 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
                 placement: channels::channel_placement(placement),
                 target_branch,
             };
-            channels::handle_create(state, new).await;
+            channels::handle_create(state, new, repo).await;
         }
         UiEvent::OpenChannel(channel_id) => channels::handle_open(state, &channel_id).await,
         UiEvent::CloseChannel => channels::handle_close(state),

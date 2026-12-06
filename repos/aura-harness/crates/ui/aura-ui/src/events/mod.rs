@@ -6,6 +6,7 @@
 
 mod channel_command;
 mod channel_move;
+mod channel_repo;
 mod command;
 mod condense;
 mod event;
@@ -30,6 +31,7 @@ pub use crate::run_log::{
 };
 pub use channel_command::ChannelCommand;
 pub use channel_move::{moved_content, moved_slug, ChannelMove, MoveItem, MovedTo, MOVED_TO};
+pub use channel_repo::{parse_repo_url, ChannelRepoSetup, RepoUrlError};
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
 pub use event::UiEvent;
