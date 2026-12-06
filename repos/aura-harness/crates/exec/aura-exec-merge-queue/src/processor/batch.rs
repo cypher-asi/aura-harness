@@ -150,6 +150,8 @@ impl Processor {
                 self.put_back(ids, why).await
             }
             BatchOutcome::Held(hold) => self.batch_held(ids, hold).await,
+            BatchOutcome::Settled(settled) => self.batch_settled(ids, settled).await,
+            BatchOutcome::Moved => self.batch_moved(ids).await,
             BatchOutcome::Single => {
                 self.planner().run_single();
                 self.put_back(ids, "queued again; the next runs on its own".to_string())
@@ -248,7 +250,7 @@ impl Processor {
 
     /// Put the running entries `ids` back, uncharged, saying `why`; their
     /// steps so far are no run's.
-    async fn put_back(
+    pub(super) async fn put_back(
         &self,
         ids: Vec<EntryId>,
         why: String,

@@ -426,6 +426,7 @@ mod drain;
 mod import;
 mod landed;
 mod lease;
+mod outside;
 mod page;
 #[cfg(test)]
 mod recovery_tests;

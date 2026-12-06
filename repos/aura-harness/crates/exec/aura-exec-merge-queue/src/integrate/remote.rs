@@ -63,15 +63,31 @@ impl GitIntegrator {
         git::ok_with(&self.repo.top, args, self.config.git_timeout, options).await
     }
 
-    /// The target's tip, when `entry`'s branch is gone from its remote and
-    /// its commit is on the target.
-    pub(super) async fn landed_and_gone(&self, entry: &MergeEntry) -> Option<String> {
+    /// How `entry` landed already, when its branch is gone from its
+    /// remote: its commit is on the target, or GitHub says its PR was
+    /// merged another way (a squash, a rebase). `None` when the branch is
+    /// there, or nothing says it landed.
+    pub(super) async fn landed_and_gone(&self, entry: &MergeEntry) -> Option<Gone> {
         let remote = entry.remote.as_deref()?;
         let branch = format!("refs/heads/{}", entry.branch);
         let listed = self.remote_ok(&["ls-remote", remote, &branch]).await.ok()?;
         if !listed.trim().is_empty() {
             return None;
         }
-        crate::Integrator::landed(self, entry).await
+        if let Some(tip) = crate::Integrator::landed(self, entry).await {
+            return Some(Gone::OnTarget(tip));
+        }
+        let forge = self.forge.as_deref();
+        let pr = self.merged_at(forge, entry, &entry.head).await.ok()??;
+        let target = self.tip_of_target(Some(remote)).await.unwrap_or_default();
+        Some(Gone::Merged(super::outside::merged_outside(&pr, &target)))
     }
+}
+
+/// How an entry whose branch is gone landed.
+pub(super) enum Gone {
+    /// Its commit is on the target, whose tip this is
+    OnTarget(String),
+    /// Its PR was merged on the forge: how the entry ends
+    Merged(crate::state::RunOutcome),
 }

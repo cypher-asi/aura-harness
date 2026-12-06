@@ -18,6 +18,8 @@ mod lease;
 #[cfg(unix)]
 mod lease_push;
 mod live_feed;
+mod outside_moves;
+mod outside_pushes;
 mod overlap;
 mod pipeline;
 mod pull_requests;

@@ -30,6 +30,8 @@ impl Processor {
             Ok(outcome) => (outcome, false),
             Err(_) => (self.timed_out(&entry, limit).await, true),
         };
+        let outcome = self.settle_moved(outcome);
+        let requeued = matches!(outcome, RunOutcome::Requeued(_));
         let id = entry.id.clone();
         let held = match &outcome {
             RunOutcome::Held(hold) => Some(hold.clone()),
@@ -39,7 +41,7 @@ impl Processor {
         let verdict = attribute::single(&outcome, &facts, timed_out);
         let stages = queue.inner.feed.take_marks(&id);
         self.end_run(run, verdict, facts, stages.clone()).await;
-        let ended = held.is_none();
+        let ended = held.is_none() && !requeued;
         let finished = queue
             .change(move |state| {
                 if ended {
@@ -53,6 +55,11 @@ impl Processor {
         };
         if let Some(hold) = held {
             self.announce_held(&finished, hold);
+            return Ok(Some(finished));
+        }
+        if requeued {
+            tracing::info!(entry = %finished.id, "The target kept moving under the run; its entry is queued again");
+            queue.announce(QueueEvent::Changed);
             return Ok(Some(finished));
         }
         tracing::info!(entry = %finished.id, status = finished.status.label(), "Merge ended");

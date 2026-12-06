@@ -34,6 +34,10 @@ use crate::git;
 use crate::live::{Stage, Tone};
 use crate::state::RunOutcome;
 
+mod fetch;
+
+pub(super) use fetch::Fetched;
+
 /// Where each entry's branch is fetched to: `<BATCH_REF>/<index>`.
 const BATCH_REF: &str = "refs/aura-queue/batch";
 
@@ -123,11 +127,17 @@ impl GitIntegrator {
                 }
             }
         }
-        BatchOutcome::Single
+        // Nobody's fault: the entries go back and are batched again.
+        BatchOutcome::Moved
     }
 
     async fn attempt_batch(&self, entries: &[MergeEntry], segment: usize) -> Step<BatchOutcome> {
-        let target = self.fetch_batch(entries).await?;
+        let fetched = self.fetch_batch(entries).await?;
+        let settled = self.settled_outside(entries, &fetched).await?;
+        if !settled.is_empty() {
+            return Ok(BatchOutcome::Settled(settled));
+        }
+        let target = fetched.target;
         let config = self.checks_at(&target, &self.repo.worktree()).await?;
         let (segment, total) = sizes(entries.len(), segment, &config);
         let entries = entries.get(..total).unwrap_or(entries);
@@ -160,34 +170,9 @@ impl GitIntegrator {
             .await
     }
 
-    /// Fetch the target and every entry's branch; returns the target's
-    /// tip. Without a remote, the local target's tip.
-    pub(super) async fn fetch_batch(&self, entries: &[MergeEntry]) -> Step<String> {
-        let target = &self.config.target;
-        let (reference, remote) = match entries.first().and_then(|e| e.remote.as_deref()) {
-            Some(remote) => (TARGET_REF.to_string(), remote),
-            None => (format!("refs/heads/{target}"), ""),
-        };
-        if !remote.is_empty() {
-            let mut specs = vec![format!("+refs/heads/{target}:{TARGET_REF}")];
-            for (index, entry) in entries.iter().enumerate() {
-                specs.push(format!("+refs/heads/{}:{BATCH_REF}/{index}", entry.branch));
-            }
-            let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
-            args.push(remote);
-            args.extend(specs.iter().map(String::as_str));
-            if let Err(error) = self.remote_ok(&args).await {
-                return Err(batch_fetch_failed(error, target));
-            }
-        }
-        let tip = self.resolve(&reference).await?.ok_or_else(|| {
-            Stop::fail(
-                crate::report::FailureKind::Other,
-                format!("the target branch {target} does not exist"),
-            )
-        })?;
-        self.facts().base = Some(tip.clone());
-        Ok(tip)
+    /// The tip entry `index`'s branch was fetched at, if it was.
+    pub(super) async fn batch_tip(&self, index: usize) -> Step<Option<String>> {
+        self.resolve(&format!("{BATCH_REF}/{index}")).await
     }
 
     /// The commit `spec` names, if it names one.
@@ -360,8 +345,12 @@ fn sizes(count: usize, segment: usize, config: &crate::config::QueueConfig) -> (
 }
 
 /// Whether every PR of `chain` is still open at the head it was tested
-/// at, read once each. One that was closed, merged or pushed to since
-/// ends the batch, unlanded.
+/// at, read once each. One closed by hand since ends the batch, unlanded
+/// (`false`): closing it says not to merge it, and its entry runs on its
+/// own. One merged or pushed to since, outside the queue, is
+/// [`Stop::Moved`]: nothing lands, and the batch is built again from the
+/// fetch, which settles a PR merged meanwhile ([`super::outside`]) and
+/// tests one pushed to at its new head.
 async fn prs_ready(forge: &dyn Forge, chain: &[Link]) -> Step<bool> {
     for link in chain {
         let Some(pr) = &link.pr else {
@@ -369,17 +358,21 @@ async fn prs_ready(forge: &dyn Forge, chain: &[Link]) -> Step<bool> {
         };
         let number = pr.pr.number;
         let now = forge.pr(number).await.map_err(forge_stop)?;
-        if now.state != PrState::Open || now.head != link.entry.head {
-            tracing::info!(
-                entry = %link.entry.id,
-                pr = number,
-                state = ?now.state,
-                head = %short_sha(&now.head),
-                tested = %short_sha(&link.entry.head),
-                "A PR changed while its batch was tested; landing nothing"
-            );
-            return Ok(false);
+        if now.state == PrState::Open && now.head == link.entry.head {
+            continue;
         }
+        tracing::info!(
+            entry = %link.entry.id,
+            pr = number,
+            state = ?now.state,
+            head = %short_sha(&now.head),
+            tested = %short_sha(&link.entry.head),
+            "A PR changed while its batch was tested; landing nothing"
+        );
+        return match now.state {
+            PrState::Closed => Ok(false),
+            PrState::Open | PrState::Merged => Err(Stop::Moved),
+        };
     }
     Ok(true)
 }
@@ -396,22 +389,6 @@ async fn name_flaky(forge: &dyn Forge, chain: &[Link], checked: &str) {
             tracing::warn!(%error, "Could not name the flaky tests on the PR");
         }
     }
-}
-
-/// How a batch fetch that failed with `error` stops: a `target` the
-/// remote lacks fails the batch, so its first entry runs on its own,
-/// which creates the target on a remote that has none yet
-/// ([`super::first`]) or holds; anything else as any git error.
-fn batch_fetch_failed(error: crate::error::QueueError, target: &str) -> Stop {
-    if let crate::error::QueueError::Git { reason, .. } = &error {
-        if super::trouble::lacks_ref(reason, &format!("refs/heads/{target}")) {
-            return Stop::fail(
-                crate::report::FailureKind::Other,
-                format!("the remote has no branch {target}; the entries run one at a time"),
-            );
-        }
-    }
-    Stop::from(error)
 }
 
 /// What each entry of the landed `chain` records: its own link as the
