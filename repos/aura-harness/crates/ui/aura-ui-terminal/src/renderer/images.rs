@@ -8,12 +8,14 @@ use crate::app::{HoverTarget, ImageHit};
 use crate::components::Message;
 use crate::events::AttachmentKind;
 use crate::{App, Theme};
+use aura_ui_widgets::themes::BorderStyle;
+use aura_ui_widgets::zui_look::cell_lines;
+use aura_ui_widgets::zui_look::frame::{self as zui_frame, BoxLook, Outline};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
     Frame,
 };
 use std::sync::Arc;
@@ -159,6 +161,29 @@ pub(super) fn highlight_caption(buffer: &mut Buffer, area: Rect, theme: &Theme) 
 /// What takes an attachment off the input when clicked.
 const REMOVE: &str = "\u{2715}";
 
+/// The ATTACHED box over `area`, covering what was under it, with
+/// `lines` inside it at `inner`.
+fn draw_attached_box(
+    buf: &mut ratatui::buffer::Buffer,
+    (area, inner): (Rect, Rect),
+    lines: Vec<Line<'static>>,
+    theme: &Theme,
+) {
+    let look = BoxLook {
+        outline: Some(Outline::of(BorderStyle::Plain, theme.colors.muted)),
+        covers: true,
+    };
+    zui_frame::draw_box(buf, area, look, &[]);
+    let title = Rect {
+        x: area.x + 1,
+        width: area.width.saturating_sub(2),
+        height: 1,
+        ..area
+    };
+    cell_lines::paragraph(buf, title, Line::from(" ATTACHED "), (0, false));
+    cell_lines::paragraph(buf, inner, lines, (0, false));
+}
+
 /// The images and files waiting in the input, over the bottom of the chat
 /// panel `chat`: the images as thumbnails, the files as chips, each with
 /// a remove button. Records where each went for clicks.
@@ -197,12 +222,7 @@ pub(super) fn render_pending_images(frame: &mut Frame, chat: Rect, app: &mut App
         width: area.width - 2,
         height: height.saturating_sub(2),
     };
-    let block = Block::default()
-        .title(" ATTACHED ")
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme.colors.muted));
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    draw_attached_box(frame.buffer_mut(), (area, inner), lines, theme);
 
     let removes = remove_areas(inner, &tiles, &previews, (files_top, &files));
     light_hovered_remove(frame.buffer_mut(), app, &removes, theme);
@@ -340,12 +360,7 @@ fn hand_over_thumbs(
         if cells.is_empty() {
             continue;
         }
-        for position in cells.positions() {
-            if let Some(cell) = buffer.cell_mut(position) {
-                cell.reset();
-                cell.set_skip(true);
-            }
-        }
+        cell_lines::host(buffer, cells);
         thumbs.push(crate::view::chat::PendingThumb {
             cells,
             image: Arc::clone(preview),

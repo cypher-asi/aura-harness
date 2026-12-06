@@ -16,12 +16,12 @@ use crate::app::{NoticeLift, NotificationType};
 use crate::components::{notice_fits, notice_layout, render_notice_box, NoticeBox};
 use crate::BorderPanel;
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
 use ratatui::{
     buffer::{Buffer, Cell},
     layout::{Alignment, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
 use std::time::Duration;
@@ -204,14 +204,14 @@ fn lift_cells(buffer: &Buffer, lift: NoticeLift) -> impl Iterator<Item = Option<
 fn render_band(frame: &mut Frame, band: NoticeBand, app: &App, theme: &Theme) -> Option<Duration> {
     let border = band.border();
     let outlined = theme.borders.of(band.kind);
-    frame.render_widget(Clear, band.area());
+    zui_frame::clear(frame.buffer_mut(), band.area());
     if outlined {
         let rule = "─".repeat(usize::from(border.width.saturating_sub(2)));
-        frame.buffer_mut().set_stringn(
-            border.x,
-            border.y,
-            format!("└{rule}┘"),
-            usize::from(border.width),
+        cell_lines::write(
+            frame.buffer_mut(),
+            (border.x, border.y),
+            &format!("└{rule}┘"),
+            border.width,
             Style::default().fg(border_color(theme)),
         );
     }
@@ -279,8 +279,9 @@ fn render_footer_line(
             crate::components::content_text(theme),
         ),
     ]);
-    frame.render_widget(Clear, row);
-    frame.render_widget(Paragraph::new(line).alignment(Alignment::Right), row);
+    zui_frame::clear(frame.buffer_mut(), row);
+    let line = line.alignment(Alignment::Right);
+    cell_lines::paragraph(frame.buffer_mut(), row, line, (0, false));
     if overflow == 0 {
         Duration::ZERO
     } else {

@@ -49,15 +49,23 @@ const WATCHED: &[(&str, &str)] = &[
     ("app::tests::channel_queue", "lists"),
     ("app::tests::wheel_lists::", "lists"),
     ("app::tests::right_panels::", "lists"),
-];
-
-/// Watched tests whose screens show the clock's time, which no golden
-/// can hold.
-const UNWATCHED: &[&str] = &[
-    "app::workflow::sync_tests::",
-    "app::tests::wheel_lists::the_wheel_scrolls_processes_without_moving_the_highlight",
-    "renderer::tests::todos::a_todo_list_with_every_item_closed_hides_the_drawer",
-    "renderer::todo_drawer::tests::the_header_says_working_during_a_turn",
+    ("renderer::hud::", "popups"),
+    ("renderer::swarm::", "popups"),
+    ("renderer::context_indicator::", "popups"),
+    ("renderer::tests::context_card", "popups"),
+    ("renderer::tests::context_panel", "popups"),
+    ("renderer::tests::footer_buttons", "popups"),
+    ("renderer::tests::footer_model_button", "popups"),
+    ("renderer::tests::member_card", "popups"),
+    ("renderer::tests::notice_borders", "popups"),
+    ("renderer::tests::notice_links", "popups"),
+    ("renderer::tests::notifications", "popups"),
+    ("renderer::tests::swarm_graph", "popups"),
+    ("renderer::tests::swarm_input", "popups"),
+    ("renderer::tests::swarm_tab", "popups"),
+    ("app::tests::attached_files", "popups"),
+    ("app::tests::notices", "popups"),
+    ("app::tests::pasted_images", "popups"),
 ];
 
 thread_local! {
@@ -74,10 +82,42 @@ pub(crate) fn witness(buf: &Buffer) {
     let Some((_, folder)) = WATCHED.iter().find(|(module, _)| test.starts_with(module)) else {
         return;
     };
-    if UNWATCHED.iter().any(|module| test.starts_with(module)) || WITNESSED.replace(true) {
+    if WITNESSED.replace(true) {
         return;
     }
-    check_in(folder, &test.replace("::", "."), buf);
+    let rows = rows(buf);
+    if !shows_the_clock(&rows) {
+        check_in(folder, &test.replace("::", "."), buf);
+    }
+}
+
+/// Every cell's symbol, row by row.
+fn rows(buf: &Buffer) -> String {
+    let area = buf.area;
+    let mut out = String::new();
+    for y in area.top()..area.bottom() {
+        let row: String = (area.left()..area.right())
+            .map(|x| buf[(x, y)].symbol())
+            .collect();
+        let _ = writeln!(out, "{row}");
+    }
+    out
+}
+
+/// Whether `text` shows the time of day (`1:33 AM`) or a time since a
+/// fixed past moment (`499033h 48m`): what the clock changes, which no
+/// golden can hold.
+fn shows_the_clock(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    chars.windows(5).any(|w| {
+        w[0] == ':'
+            && w[1].is_ascii_digit()
+            && w[2].is_ascii_digit()
+            && w[3] == ' '
+            && matches!(w[4], 'A' | 'P')
+    }) || chars
+        .windows(6)
+        .any(|w| w[..5].iter().all(char::is_ascii_digit) && w[5] == 'h')
 }
 
 /// Every cell's symbol, row by row, then each run of cells with a look
