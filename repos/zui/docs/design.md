@@ -555,7 +555,11 @@ channel, project, permanent agent, workflow and vault secret) and the
 channel form's edit open through it (`app/form_modal`), its body painted
 by the cell painter inside the ratatui frame, which batch 8 still swaps.
 
-Batch 8 landed (q1272). Batch 11 closes the migration:
+Batch 8 landed together with batch 11, merged with main through
+`aura/zui-land-batches-8-and-11-rus587`: their own entries (q1272 and
+q1283) no longer merged once the context menu at the pointer (q1265)
+and Send Now's words in the content face (q1261) were on main. Batch 11
+closes the migration:
 
 - **One scrollbar.** `components::scrollbar` (the chrome's thumb
   arithmetic and a heavy thumb over an optional light track, as display
@@ -574,6 +578,11 @@ Batch 8 landed (q1272). Batch 11 closes the migration:
   set, and a fade over drawn cells is `cells::fade`.
 - **The allowlist is empty**, and `docs/design-system.md` is rewritten
   around zui.
+- **A buffer's cells are restyled through zui too.** A lit button, a
+  hovered slot, a link's underline, a selection and a jump's flash lay
+  their look over cells with `cell_lines::ground`, and the `zui_only`
+  scan counts a buffer's `set_style` as painting. Words whose colour is
+  settled take the content face with `in_content_face`.
 - **Goldens trimmed by one rule:** each watched test module keeps one
   witnessed screen, its first test's by name (named goldens are kept
   whole). The cell goldens went from about 12 MB in 595 files to
