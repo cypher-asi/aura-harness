@@ -249,9 +249,7 @@ impl App {
             // The stored version follows (`SetWorkflow`), and the edits
             // are replayed onto it.
             SaveRejection::Stale => "Changed elsewhere since you opened it: reloading".to_string(),
-            SaveRejection::Missing => {
-                "This workflow was deleted: your edits are not saved".to_string()
-            }
+            SaveRejection::Missing => "This flow was deleted: your edits are not saved".to_string(),
         });
     }
 

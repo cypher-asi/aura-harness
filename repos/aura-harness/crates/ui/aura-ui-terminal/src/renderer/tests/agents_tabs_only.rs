@@ -22,7 +22,7 @@ fn own_content(tab: AgentsTab) -> &'static str {
         AgentsTab::Bench => "Search benchmarks",
         AgentsTab::Archive => "Search archive",
         AgentsTab::Integrations => "Search integrations",
-        AgentsTab::Workflows => "Search workflows",
+        AgentsTab::Workflows => "Search flows",
     }
 }
 
