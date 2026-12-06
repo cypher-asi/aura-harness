@@ -8,7 +8,7 @@
                                                                                                     
                                                                                                     
                                                                                                     
-                  ┌ NEW WORKFLOW ────────────────────────────────────────────────┐                  
+                  ┌ NEW FLOW ────────────────────────────────────────────────────┐                  
                   │                                                              │                  
                   │  › Name                                                      │                  
                   │       nightly                                                │                  
@@ -41,8 +41,8 @@
 9 0..100 Reset Rgb(25, 25, 25) NONE Reset
 10 0..18 Reset Rgb(25, 25, 25) NONE Reset
 10 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
-10 19..33 Rgb(242, 242, 242) Rgb(25, 25, 25) NONE Reset
-10 33..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+10 19..29 Rgb(242, 242, 242) Rgb(25, 25, 25) NONE Reset
+10 29..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
 10 82..100 Reset Rgb(25, 25, 25) NONE Reset
 11 0..18 Reset Rgb(25, 25, 25) NONE Reset
 11 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
