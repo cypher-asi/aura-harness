@@ -33,7 +33,10 @@
 //! ```
 //!
 //! The terminal draws it in `renderer::member_card`; the desktop shows
-//! those cells.
+//! those cells, setting the prose (the task's title, its description and
+//! the todos' text) in the proportional content face and the rest (who,
+//! the meta lines and the facts) in the monospace terminal face. The
+//! title is shown whole, wrapped onto as many rows as it takes.
 
 use crate::events::{AgentSummary, TodoState, TodoView};
 use crate::host::MachineCostView;
