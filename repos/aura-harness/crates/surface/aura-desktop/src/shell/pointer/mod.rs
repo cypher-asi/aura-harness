@@ -368,11 +368,17 @@ impl Shell {
             }
         }
         if button == MouseButton::Left && self.release_chat() {
+            self.rehover();
             self.settle(started);
             return None;
         }
         if button == MouseButton::Left {
             self.release_input_selection();
+            // What of the chat a drag of the input's or the grid's text
+            // ends on shows at once, its text an I-beam, a link a hand.
+            if let Some(at) = self.pointer.on_grid {
+                self.point_chat(at);
+            }
         }
         let button = mouse_button(button)?;
         if button == Button::Left {

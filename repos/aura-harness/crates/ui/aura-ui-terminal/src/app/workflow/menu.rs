@@ -51,7 +51,7 @@ impl App {
             return false;
         };
         let graph = editor.graph();
-        let (target, items, disabled) = match editor.index().hit(at) {
+        let (target, items, disabled) = match editor.pick_at(column, row) {
             Some(Hit::Node(n) | Hit::Port(n) | Hit::InPort(n)) => {
                 let node = &graph.nodes[n];
                 let ignition = node.is_ignition();
