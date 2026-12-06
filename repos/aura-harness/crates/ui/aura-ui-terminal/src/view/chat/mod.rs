@@ -24,7 +24,7 @@ mod viewer;
 
 pub(crate) use attach::items as attachment_items;
 pub use attach::{AttachmentItem, AttachmentKey};
-pub use input::{HostedInput, InputRow, PendingThumb};
+pub use input::{HostedInput, InputFace, InputRow, PendingThumb};
 pub use viewer::{GalleryImage, HostedImage, ImageSource, MOST_IMAGE_BYTES};
 
 use crate::components::PlanCard;
