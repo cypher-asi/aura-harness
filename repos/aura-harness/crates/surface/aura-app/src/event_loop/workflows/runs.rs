@@ -297,7 +297,7 @@ impl NodeRunner for HubRunner {
         lock(&self.hub.workflows.live.node_agents).insert(agent_id);
         let notice = Notice {
             to: agent_id,
-            shown: format!("Workflow {}: {}", job.workflow_name, job.label),
+            shown: format!("Flow {}: {}", job.workflow_name, job.label),
             prompt: job.prompt.clone(),
             inbox: None,
             topic: None,
