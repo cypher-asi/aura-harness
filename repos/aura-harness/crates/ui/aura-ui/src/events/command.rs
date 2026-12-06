@@ -472,7 +472,6 @@ pub enum UiCommand {
         agent_id: String,
         state: crate::host::PlacementState,
     },
-
     /// The HOST tab of the agent on screen
     SetHost(Box<crate::host::HostView>),
     /// The REPO tab of an agent; dropped unless it is the one on screen
@@ -481,7 +480,6 @@ pub enum UiCommand {
     SetChannels(Vec<ChannelSummary>),
     /// The session finished what it does at startup in the background
     StartupDone,
-
     /// Something for one channel's tabs; see [`crate::events::ChannelCommand`]
     Channel(crate::events::ChannelCommand),
     /// Every integration, in the Integrations panel's order
@@ -497,4 +495,6 @@ pub enum UiCommand {
     },
     /// Something about workflows; see [`crate::events::WorkflowUpdate`]
     WorkflowUpdate(crate::events::WorkflowUpdate),
+    /// The release feed; see [`crate::events::ReleaseFeedUpdate`]
+    ReleaseFeed(crate::events::ReleaseFeedUpdate),
 }

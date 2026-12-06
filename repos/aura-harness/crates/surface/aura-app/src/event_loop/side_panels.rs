@@ -155,7 +155,7 @@ impl SidePanels {
     /// previous agent's records even when this agent's can't be read.
     async fn send_records(&self) {
         let read = ByHead::get_or_read_off_loop(
-            &self.hub.shown_records,
+            &self.hub.shown.records,
             &self.hub.factory.store,
             self.agent_id,
             recent_record_summaries,
