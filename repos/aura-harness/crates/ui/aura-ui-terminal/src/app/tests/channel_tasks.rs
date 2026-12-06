@@ -7,6 +7,7 @@ use crate::events::{PlanView, TaskView, TodoState, TodoView};
 
 fn plan(path: &str, todos: &[&str]) -> PlanView {
     PlanView {
+        step: None,
         path: path.to_string(),
         name: path.trim_end_matches(".plan.md").to_string(),
         todos: todos
