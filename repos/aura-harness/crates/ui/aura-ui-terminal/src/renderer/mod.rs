@@ -358,6 +358,7 @@ fn drop_covered(frame: &mut Frame, app: &mut App) {
     app.cover_list_bands(frame.buffer_mut());
     app.drop_covered_chat(frame.buffer_mut());
     app.flow_mut().take_canvas_marks(frame.buffer_mut());
+    app.swarm_graph_mut().take_clip(frame.buffer_mut());
     app.take_chat_marks(frame.buffer_mut());
     app.take_workflow_canvas_marks(frame.buffer_mut());
     app.collect_content_runs(frame.buffer_mut());
@@ -387,6 +388,7 @@ fn render_content_panels(
     app.clear_pane_chrome();
     app.clear_pane_views();
     app.flow_mut().set_view(None, false);
+    app.swarm_graph_mut().hide();
     app.clear_hosted_chat();
     if !app.shell_app().is_home() {
         return shell::render_shell_screen(frame, (swarm, chat), app, themes);

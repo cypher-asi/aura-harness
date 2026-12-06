@@ -26,7 +26,9 @@ impl App {
         let Some((target, items)) = menu.filter(|(_, items)| !items.is_empty()) else {
             return false;
         };
-        self.context_menu = Some(ContextMenu::new(target, items, Position::new(column, row)));
+        let disabled = self.running_move_items(&target, &items);
+        let menu = ContextMenu::new(target, items, Position::new(column, row));
+        self.context_menu = Some(menu.with_disabled(disabled));
         true
     }
 

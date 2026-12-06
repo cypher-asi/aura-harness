@@ -19,6 +19,7 @@ pub(super) mod policies;
 pub(super) mod processes;
 pub(super) mod programmed;
 pub(super) mod records;
+pub(super) mod release_feed;
 pub(super) mod target_branch;
 pub(super) mod trace;
 pub(super) mod usage;

@@ -101,6 +101,7 @@ impl Node {
             state.start_keepalive();
             state.resume_queue_runner();
             state.start_queue_watchdog();
+            state.start_build_publisher();
         }
         let hosted = state.clone();
         let app = create_router(state);

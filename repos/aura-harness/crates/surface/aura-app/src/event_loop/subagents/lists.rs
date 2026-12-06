@@ -2,6 +2,17 @@ use super::*;
 use crate::event_loop::programmed;
 use crate::event_loop::titles;
 
+/// What [`AgentHub::send_agent_list`] sends, laid out in one walk of the
+/// registry.
+pub(in crate::event_loop) struct AgentLists {
+    /// The projects, the Agents panel rows and the Archive
+    pub(super) commands: [UiCommand; 3],
+    /// The agent the rows mark active
+    pub(super) active: AgentId,
+    /// Rows of the channel members, left out of the Agents panel
+    pub(super) members: HashMap<AgentId, AgentSummary>,
+}
+
 impl AgentHub {
     /// Re-read the permanent agents, returning files that could not be used.
     pub fn reload_definitions(&self) -> Vec<String> {

@@ -48,6 +48,6 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> ModalAr
     modal.render(
         frame.buffer_mut(),
         screen,
-        lines.into_iter().skip(first).collect(),
+        lines.get(first..).unwrap_or_default(),
     )
 }

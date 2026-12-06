@@ -129,6 +129,8 @@ impl App {
             UiCommand::SetVault(view) => self.set_vault(*view),
             UiCommand::CopySecret { name, value } => self.copy_secret(&name, &value),
             UiCommand::WorkflowUpdate(update) => self.workflow_update(update),
+            // Read by the Dev app's Features page, which is not built yet.
+            UiCommand::ReleaseFeed(_) => {}
             UiCommand::BenchUpsert(view) => self.cmd_bench_upsert(*view),
             UiCommand::BenchSessions {
                 agent_id,

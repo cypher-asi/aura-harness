@@ -103,6 +103,16 @@ impl KernelFactory {
     pub(crate) fn run_scratch_of(&self, agent: AgentId) -> Option<RunScratch> {
         lock(&self.run_scratches).get(&agent).cloned()
     }
+
+    /// A kernel for `agent`, a service of the hub's own that no session
+    /// opens (the release feed's), so it stays the agent's one writer:
+    /// its model calls are recorded like every agent's.
+    ///
+    /// # Errors
+    /// The kernel can't be built.
+    pub(crate) fn service_kernel(&self, agent: AgentId) -> anyhow::Result<Kernel> {
+        (self.build_kernel)(agent, Vec::new(), None)
+    }
 }
 
 /// The entry of `agent` in `by_agent`, else of the nearest agent in

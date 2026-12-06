@@ -1,7 +1,7 @@
 //! SWARM's strip: `List` and `Graph`, drawn with the tabs component (see
 //! `renderer::tabs`) as REPO's filters are, the view shown lit as a shown
-//! tab is and the one under the pointer shaded. While the graph is larger
-//! than the panel, the strip's right end says how to see the rest.
+//! tab is and the one under the pointer shaded. While the graph shows,
+//! the strip's right end says how to move it.
 
 use crate::app::tab_bar::{TabCell, TabFit, TabLayout};
 use crate::app::{HoverTarget, SwarmView};
@@ -11,7 +11,7 @@ use crate::{App, ChatTab, PaneTab, Theme};
 use ratatui::text::{Line, Span};
 use ratatui::{buffer::Buffer, layout::Rect, style::Style, Frame};
 
-/// What the strip says while the graph overflows the panel.
+/// What the strip says while the graph shows.
 pub(super) const PAN_HINT: &str = "drag or scroll to pan";
 
 /// Draw the strip into the one-row `strip` of the panel bordered by
@@ -41,8 +41,7 @@ pub(super) fn render_strip(
     let tabs = Tabs::new(layout, Some(app.swarm_view()), hovered);
     let buf = frame.buffer_mut();
     draw_tabs(buf, strip, strip.width, &tabs, theme);
-    let shows_graph = app.swarm_view() == SwarmView::Graph;
-    if shows_graph && app.swarm_graph().overflows() {
+    if app.swarm_view() == SwarmView::Graph {
         draw_hint(buf, strip, end, theme);
     }
     app.set_swarm_strip(chips);

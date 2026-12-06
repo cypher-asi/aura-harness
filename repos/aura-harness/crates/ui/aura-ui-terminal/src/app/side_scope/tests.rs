@@ -332,8 +332,8 @@ fn the_scope_moves_tasks_between_plans_and_shows_no_plan_when_needed() {
     app.toggle_side_scope();
     assert_eq!(
         rows(&app),
-        ["=Earlier", "plan-b", "#plan-b", "@tx", "plan-c", "#plan-c", "No Plan", "tn's"],
-        "tx joins tb's plan, and tn's item needs No Plan"
+        ["=Earlier", "plan-b", "#plan-b", "@tx", "plan-c", "#plan-c", "No Plan"],
+        "tx joins tb's plan, and tn's item needs No Plan, folded as it starts"
     );
 
     app.toggle_side_scope();
