@@ -3374,7 +3374,6 @@ dependencies = [
  "tokio",
  "tracing",
  "wiremock",
- "z-billing-core",
 ]
 
 [[package]]

@@ -2,12 +2,12 @@
 name = "z-billing-client"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 description = "Client SDK for z-billing service"
 
 [dependencies]
-z-billing-core = { path = "../z-billing-core" }
 
 # HTTP client
 reqwest = { workspace = true }
