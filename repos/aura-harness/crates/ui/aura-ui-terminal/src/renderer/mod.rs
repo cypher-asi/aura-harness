@@ -40,6 +40,7 @@ mod images;
 mod inbox;
 mod input;
 mod input_slot;
+mod integration_page;
 mod list_drawer;
 mod markdown;
 mod member_card;
@@ -80,6 +81,7 @@ mod workflow;
 mod workflow_canvas;
 mod workflow_panel;
 mod workflow_run_bar;
+mod zui_form;
 
 #[cfg(test)]
 mod bench;
@@ -263,7 +265,7 @@ fn frame_layout(area: Rect, app: &App) -> FrameLayout {
 
 /// Images, the detail view and the selection over the Chat panel's body.
 fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme) {
-    if !app.shell_app().is_home() {
+    if app.page_in_chat_column() {
         app.set_attached_strip(None);
         return;
     }
@@ -281,7 +283,7 @@ fn render_chat_overlays(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Th
 /// notice. Under a modal the notice is the modal's status instead.
 fn render_below_chat(frame: &mut Frame, layout: &FrameLayout, app: &mut App, theme: &Theme) {
     let chat_column = &layout.chat_column;
-    if app.shell_app().is_home() {
+    if !app.page_in_chat_column() {
         render_input_stack(frame, chat_column, app, theme);
     }
     let footer = context_indicator::place(frame, app, theme, inset_edges(chat_column[6]));
@@ -390,6 +392,9 @@ fn render_content_panels(
     }
     if app.workflow_on_screen() {
         return workflow::render_workflow_screen(frame, (swarm, chat, right), app, themes);
+    }
+    if app.integration_draws_center() {
+        return integration_page::render_integration_screen(frame, (swarm, chat), app, themes);
     }
     let (records, sandbox) = split_right_column(right, app);
     let areas = PanelAreas {

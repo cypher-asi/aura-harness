@@ -16,6 +16,11 @@
 //!   modal's, at the bounds it was laid out at last frame.
 //! - `props`: the modal's props for a body of a given width, each text
 //!   shown from where it started last frame.
+//!
+//! The same host runs a form edited in place in a panel ([`FormPlace::Page`],
+//! zui-kit's `FormPanel`): an integration's page
+//! (`apps::integrations::page`), whose text fields are
+//! [`crate::app::FieldId::Page`].
 
 mod keys;
 mod named;
@@ -27,7 +32,6 @@ mod secret;
 mod tests;
 mod todo;
 
-#[cfg(test)]
 pub(crate) use keys::FormOutcome;
 #[cfg(test)]
 pub(crate) use named::AGENT_NAME_HINT;
@@ -35,16 +39,18 @@ pub(crate) use named::{NameForm, NameTarget};
 pub(crate) use project::ProjectForm;
 #[cfg(test)]
 pub(crate) use project::NOT_A_FOLDER;
+pub(crate) use props::FormView;
 pub(crate) use secret::SecretForm;
 pub(crate) use todo::TodoForm;
 
+use super::apps::integrations::IntegrationForm;
 use super::channel_form::ChannelForm;
 use super::line_select::drag::LineParts;
 use super::line_select::LineSelection;
 use super::{App, Dialog};
 use crate::events::UiEvent;
 use std::path::PathBuf;
-use zui_kit::{ModalField, ModalFocus, ModalState};
+use zui_kit::{Fact, FieldKind, ModalField, ModalFocus, ModalState};
 
 /// The key the modal and its parts are laid out under.
 pub(crate) const FORM_KEY: &str = "form";
@@ -84,6 +90,21 @@ pub(crate) enum FormAction {
     /// Open the folder browser over the form; the folder picked goes to
     /// [`CreateForm::folder_picked`]
     BrowseFolder,
+    /// Run an integration's health check, from its page
+    Test,
+    /// Remove an integration's stored key, from its page
+    Disconnect,
+}
+
+/// Where a form is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum FormPlace {
+    /// In a dialog over the screen (zui-kit's `Modal`)
+    #[default]
+    Dialog,
+    /// In place, in a panel (zui-kit's `FormPanel`): its buttons work
+    /// only once [`CreateForm::changed`]
+    Page,
 }
 
 /// A dialog's fields and what it sends: what each form of [`FormKind`]
@@ -128,6 +149,31 @@ pub(crate) trait CreateForm {
         None
     }
 
+    /// Whether anything differs from what is stored: a page's Cancel and
+    /// Save work only then. A dialog's always do.
+    fn changed(&self) -> bool {
+        true
+    }
+
+    /// The line over the buttons: what the last save said, or that one
+    /// is on its way.
+    fn status(&self) -> Option<String> {
+        None
+    }
+
+    /// Read-only rows a page shows above the fields.
+    fn facts(&self) -> Vec<Fact> {
+        Vec::new()
+    }
+
+    /// Whether field `field` holds a secret, shown as dots: its text is
+    /// never copied or cut.
+    fn is_secret(&self, field: usize) -> bool {
+        self.fields()
+            .get(field)
+            .is_some_and(|row| row.kind == FieldKind::Secret)
+    }
+
     /// The event to send, or the field to fix first.
     ///
     /// # Errors
@@ -148,6 +194,8 @@ pub(crate) enum FormKind {
     Secret(SecretForm),
     /// A new text for an item of an agent's to-do list
     Todo(TodoForm),
+    /// An integration's details, on its page
+    Integration(Box<IntegrationForm>),
 }
 
 impl FormKind {
@@ -159,6 +207,7 @@ impl FormKind {
             Self::Name(form) => form,
             Self::Secret(form) => form,
             Self::Todo(form) => form,
+            Self::Integration(form) => form.as_ref(),
         }
     }
 
@@ -170,6 +219,7 @@ impl FormKind {
             Self::Name(form) => form,
             Self::Secret(form) => form,
             Self::Todo(form) => form,
+            Self::Integration(form) => form.as_mut(),
         }
     }
 }
@@ -187,6 +237,7 @@ pub(crate) struct DrawnForm {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct OpenForm {
     pub(crate) kind: FormKind,
+    pub(crate) place: FormPlace,
     pub(crate) modal: ModalState,
     pub(crate) drawn: Option<DrawnForm>,
 }
@@ -196,11 +247,21 @@ impl OpenForm {
     pub(crate) fn new(kind: FormKind) -> Self {
         let mut open = Self {
             kind,
+            place: FormPlace::Dialog,
             modal: ModalState::default(),
             drawn: None,
         };
         open.settle();
         open
+    }
+
+    /// `kind` shown in place in a panel, on its first field that takes
+    /// focus.
+    pub(crate) fn page(kind: FormKind) -> Self {
+        Self {
+            place: FormPlace::Page,
+            ..Self::new(kind)
+        }
     }
 
     /// Move a focus on a field that no longer takes it to one that does.

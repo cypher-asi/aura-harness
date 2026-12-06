@@ -15,7 +15,10 @@ fn expanded_tool_shows_args_and_result() {
         text.starts_with("▾  ✗ Read main.rs · no such file"),
         "{text}"
     );
-    assert!(text.contains("│ path: src/main.rs"), "{text}");
+    assert!(
+        text.contains("│ tool: read_file\n   │ path: src/main.rs"),
+        "{text}"
+    );
     assert!(text.ends_with("│ no such file"), "{text}");
 }
 
@@ -71,6 +74,7 @@ fn expanded_command_shows_a_prompt_one_statement_to_a_row() {
     assert_eq!(
         texts(&lines)[1..],
         [
+            "   │ tool: run_command",
             "   │ $ cargo fmt --all -- --check &&",
             "   │   echo FMT_OK",
             "   │   cargo clippy --all-targets 2>&1 | grep -E ",
@@ -98,8 +102,9 @@ fn expanded_program_call_quotes_its_args_and_keeps_other_keys() {
     assert_eq!(
         texts(&lines)[1..],
         [
+            "   │ tool: run_command",
             r"   │ $ git commit -m 'fix it'\''s done'",
-            "   │ timeout 1m 30s",
+            "   │ in the workspace root · timeout 1m 30s",
             "   │ extra: 1",
         ]
     );
@@ -115,7 +120,8 @@ fn policy_shows_only_when_expanded() {
     let collapsed = activity_lines(&step, false, None, "⠋", 80, &theme);
     assert_eq!(texts(&collapsed), ["▸  Read main.rs"]);
     let expanded = activity_lines(&step, true, None, "⠋", 80, &theme);
-    assert_eq!(texts(&expanded)[1], "   │ policy: allowed by user.on");
+    assert_eq!(texts(&expanded)[1], "   │ tool: read_file");
+    assert_eq!(texts(&expanded)[2], "   │ policy: allowed by user.on");
 }
 
 #[test]

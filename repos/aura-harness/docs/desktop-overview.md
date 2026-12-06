@@ -10,17 +10,19 @@ hit-tested with the rest of the bar in `tab_bar.rs` and
 
 ## What it does
 
-- **Opening.** Press the overview box. Over 150 ms the desktop shrinks
-  from the whole window into its slot in the row, and the other
-  desktops come in from the sides, shrinking with it and fading in,
-  over the backdrop. That is the zoom. The accent outline shrinks with
-  the desktop. While the overview is open the box is filled, as the
-  front tab is.
+- **Opening.** Press the overview box. Over 350 ms, eased in and out,
+  the desktop shrinks from the whole window into its slot in the row,
+  and the other desktops come in from the sides, shrinking with it and
+  fading in, over the backdrop. That is the zoom. While the overview is
+  open the box is filled, as the front tab is.
 - **The row.** One thumbnail per desktop, in tab order, centred under
   the tab bar, each with its number under it, then a narrower `+` card.
-  The desktop in front is outlined in the theme's accent and its number
-  is in the page's ink. The one under the pointer gets a muted outline.
-  When the row doesn't fit it scrolls to keep the front desktop in view.
+  The desktop in front is drawn 1.4 times the size of the others
+  (`FRONT_SCALE`), with no outline, and its number is in the page's
+  ink. Every slot is centred on one middle line, a gap from the next,
+  so the others sit either side of it without overlapping. The one
+  under the pointer gets a muted outline. When the row doesn't fit it
+  scrolls to keep the front desktop in view.
 - **Switching.** The selection is the tab in front, so the tab bar's
   number follows it.
   - Left/Up and Right/Down step one desktop. Home and End go to the
@@ -32,17 +34,19 @@ hit-tested with the rest of the bar in `tab_bar.rs` and
   - Dragging the row steps one desktop for each slot's width it is
     pulled. Pulling left brings the desktops on the right.
   - Clicking a numbered tab or using a shortcut (Ctrl+Tab, Alt+digit)
-    switches too, and the outline follows.
+    switches too, and the large size follows.
 
-  All of these leave the overview open, and the outline glides to the
-  new slot over 150 ms.
+  All of these leave the overview open, and the large size glides to
+  the new desktop over 150 ms: the two desktops trade size, so the row
+  stays put.
 - **Leaving.** A click on a thumbnail, or a digit 1 to 9, switches to
   that desktop and closes the overview. Esc, Enter, the box again, or a
   click on the backdrop close it on the desktop in front. Closing runs
-  the opening in reverse: the desktop picked grows out of its own slot
-  back to the whole window. Closing while it still opens, or opening
-  while it still closes, turns round from where it got to rather than
-  jumping.
+  the opening in reverse, over the same 350 ms on the same curve: the
+  desktop picked grows out of the slot it is drawn in back to the whole
+  window, the row holding still around it. Closing while it still
+  opens, or opening while it still closes, turns round from where it
+  got to rather than jumping.
 - **Adding.** The `+` card closes the overview and opens the folder
   picker in the desktop, as `+` in the bar does. The bar's `+` also
   closes the overview first.
@@ -68,7 +72,10 @@ scaled by the GPU instead (see **The zoom** below).
   - Zoom 1 is the row (thumbnails, placeholders, numbers, the `+` card),
     scaled around the front slot so the slot is exactly where the
     desktop is. The front desktop's own thumbnail is left out.
-  - The outline and the tab bar are drawn unscaled on top.
+  - The hover outline and the tab bar are drawn unscaled on top.
+  - At rest the zooms are free, and the front's glide uses them: the
+    two desktops it is between are at sizes no thumbnail is kept at, so
+    each is its thumbnail scaled into its slot on a zoom of its own.
   - A zoomed quad covers each pixel by how much of it the scaled quad
     overlaps, so lines thinner than a pixel fade rather than flicker.
     Its texels are averaged over the pixel's footprint when shrunk (up
@@ -87,9 +94,12 @@ scaled by the GPU instead (see **The zoom** below).
   - An image is sampled at the middle of each thumbnail pixel.
   - The tab bar is cropped off.
 - **The desktop in front** is shrunk from the frame the window painted
-  anyway. That happens when the overview opens, when the front desktop
+  anyway, twice: to the large size it is drawn at and to the size of a
+  desktop behind, so it has a picture to shrink to when another comes in
+  front. That happens when the overview opens, when the front desktop
   or the size changes, and otherwise at most every 100 ms while it
-  changes.
+  changes. There is one large thumbnail at a time: the next desktop in
+  front writes over it in place.
 - **A desktop behind** is rendered and painted offscreen (`shot.rs`),
   with a painter and panel chrome of the overview's own so the front
   desktop's caches stay as they are.
@@ -105,8 +115,8 @@ scaled by the GPU instead (see **The zoom** below).
   (`Atlas::rewrite`), so only its rows are sent to the GPU again and it
   never fills the atlas. If the atlas starts over, every thumbnail is
   stored again from its kept pixels.
-  - Thumbnails are at most 28% of the window wide and never wider than
-    the atlas.
+  - Thumbnails behind the front are at most 28% of the window wide, the
+    front's 1.4 times that, and never wider than the atlas.
   - If a size's thumbnails can't fit together, they are refused and
     show as placeholders rather than thrash the atlas.
 - **Frames.**
@@ -115,12 +125,16 @@ scaled by the GPU instead (see **The zoom** below).
   - An overview at rest asks for no frames.
   - The cursor's blink is off while it shows.
   - Frames of the motion itself only compose quads: the live desktop's
-    quads as painted, the row's, the outline and the tab bar, with the
-    two zooms moved. The row is laid out again only when the window,
-    the desktops or the outline's place change, and its ids, layers
-    and labels reuse the room of the frame before.
+    quads as painted, the row's and the tab bar, with the two zooms
+    moved. The row is laid out again only when the window, the desktops
+    or the front's glide change, and its ids, layers and labels reuse
+    the room of the frame before.
 
 ## Measured frame cost
+
+These were measured before the outline was removed and the front
+desktop drawn larger, with the zoom 150 ms long; a zoom now has about
+twice the frames, each costing what it did.
 
 `cargo test --release -p aura-desktop -- --ignored --nocapture timings_overview`
 (`shell/bench/overview.rs`) uses four desktops, each with a turn of tool
@@ -170,8 +184,23 @@ few texel reads per pixel in the fragment shader.
   desktop forward at once, as GNOME does, so the bar, the session's
   focus and the thumbnails agree. The only cost is a render of each
   desktop passed.
-- **The design system's motion.** Opening, closing and the glide all
-  use `FoldMotion`: 150 ms, cubic ease-out.
+- **The front stands out by size, not an outline.** The desktop in
+  front is 1.4 times the others along each side: big enough to read as
+  the one you are on at a glance, small enough that three or four
+  desktops still fit a laptop's window without scrolling. The accent
+  outline it had is gone.
+- **The zoom's motion.** Opening and closing take 350 ms on cubic
+  ease-in-out (`ZOOM_MOTION` in `shell/overview/mod.rs`), the same both
+  ways. The whole window moves, so the fold's 150 ms ease-out felt
+  abrupt: it covered most of the way in its first frames. 350 ms is
+  about what an OS's overview takes, and easing in as well as out
+  starts and lands the zoom gently.
+- **The glide stays on the design system's motion.** Switching while
+  open uses `FoldMotion`: 150 ms, cubic ease-out, which answers a key
+  held down at once.
+- **The row holds still while closing.** The desktop picked grows out
+  of the slot it is drawn in; the large size isn't moved to it first,
+  which would make the row jump as it starts to zoom in.
 - **Backdrop.** `bg` mixed 60% toward `selection`, so thumbnails (on
   `bg`) stand out in every theme.
 - **The box's glyph.** Four outlined squares drawn with quads, rather

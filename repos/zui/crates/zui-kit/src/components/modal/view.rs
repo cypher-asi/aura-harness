@@ -42,7 +42,12 @@ pub(super) fn body(props: &ModalProps, state: &ModalState, cx: &ViewCx<'_>) -> N
 /// Field `index`: a `modal-field` of its label row (a `›` marker while
 /// focused), its value but for an action row, then its detail and the
 /// problem a confirm found.
-fn field_row(props: &ModalProps, state: &ModalState, index: usize, field: &ModalField) -> Node {
+pub(crate) fn field_row(
+    props: &ModalProps,
+    state: &ModalState,
+    index: usize,
+    field: &ModalField,
+) -> Node {
     let focused = state.focus == ModalFocus::Field(index);
     let states = StateSet::EMPTY
         .set(State::Focused, focused)

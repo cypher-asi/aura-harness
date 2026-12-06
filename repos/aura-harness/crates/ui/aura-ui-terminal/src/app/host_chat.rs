@@ -20,7 +20,7 @@ use super::flow::take_marks;
 use super::{App, CopyKey, NotificationType, ToggleTarget};
 use crate::renderer::DocBuilder;
 use crate::view::chat::{
-    ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat, ThoughtRow,
+    ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat, ThoughtRow, ToolRow,
 };
 use crate::Theme;
 use ratatui::buffer::Buffer;
@@ -64,6 +64,18 @@ pub(crate) struct HandOver {
     pub(crate) first: usize,
 }
 
+/// The rows under the conversation's last block, for
+/// [`App::hand_over_chat`]: the working line and what follows it, and
+/// those of them that open or fold something.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct HandedTail<'a> {
+    pub(crate) lines: &'a [Line<'static>],
+    /// The row that opens or folds the running thought
+    pub(crate) thought: Option<ThoughtRow>,
+    /// The row that opens or folds the running tool call
+    pub(crate) tool: Option<ToolRow>,
+}
+
 impl App {
     /// Leave the chat's conversation to the front end (see the module
     /// docs). Off by default.
@@ -97,13 +109,12 @@ impl App {
 
     /// Hand the conversation drawn at `place` to the front end: build
     /// its doc, note where it is scrolled to and leave its cells blank.
-    /// `tail` is the rows under the last block, and `thought` the one of
-    /// them that opens or folds the running thought.
+    /// `tail` is the rows under the last block.
     pub(crate) fn hand_over_chat(
         &mut self,
         buffer: &mut Buffer,
         place: HandOver,
-        (tail, thought): (&[Line<'static>], Option<ThoughtRow>),
+        tail: HandedTail<'_>,
         theme: &Theme,
     ) {
         let doc = self.build_chat_doc(theme);
@@ -123,8 +134,9 @@ impl App {
             input: None,
             anchor,
             following: self.scroll_offset == 0,
-            tail: tail.to_vec(),
-            thought,
+            tail: tail.lines.to_vec(),
+            thought: tail.thought,
+            tool: tail.tool,
             flash: self.chat_flash(),
             copied: self.copied_native_code(),
             copied_row: self.copied_native_row(theme),
@@ -180,6 +192,7 @@ impl App {
             ChatAction::OpenPlan { block } => self.open_plan_card(block),
             ChatAction::TogglePlan { block } => self.toggle_plan_card(block),
             ChatAction::ToggleThought { block } => self.toggle_running_thought(block),
+            ChatAction::ToggleRunningTool { block } => self.toggle_running_tool(block),
             ChatAction::Scroll(request) => {
                 self.scroll_chat(request);
                 true
@@ -339,14 +352,7 @@ impl App {
 /// Leave `area`'s cells blank and marked skipped, so what is drawn over
 /// them later is told apart ([`take_marks`]).
 fn blank(buffer: &mut Buffer, area: Rect) {
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            if let Some(cell) = buffer.cell_mut((x, y)) {
-                cell.reset();
-                cell.set_skip(true);
-            }
-        }
-    }
+    aura_ui_widgets::zui_look::cell_lines::host(buffer, area);
 }
 
 mod input;

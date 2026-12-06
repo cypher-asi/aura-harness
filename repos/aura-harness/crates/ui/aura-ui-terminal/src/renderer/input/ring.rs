@@ -20,7 +20,6 @@ use ratatui::{
     layout::Rect,
     style::{Color, Style},
     text::Span,
-    widgets::Paragraph,
     Frame,
 };
 
@@ -108,5 +107,6 @@ pub(in crate::renderer) fn render_ring(
     // The quarter glyph. A front end that draws the ring itself leaves
     // these cells blank and paints the exact share over them.
     let text = indicator.text();
-    frame.render_widget(Paragraph::new(Span::styled(text, style)), area);
+    let shown = Span::styled(text, style);
+    aura_ui_widgets::zui_look::cell_lines::paragraph(frame.buffer_mut(), area, shown, (0, false));
 }

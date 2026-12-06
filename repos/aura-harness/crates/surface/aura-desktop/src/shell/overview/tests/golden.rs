@@ -1,7 +1,8 @@
 //! The overview's look, pinned in pixel goldens (`crate::golden`): the
-//! row at rest with placeholders, the pointer on `+` and on a desktop
-//! behind, the outline mid-glide, and the zoom half open. Drawn from a
-//! fixed row, a made-up live desktop and the tab bar, on a fixed clock.
+//! row at rest with placeholders, the front one large, the pointer on
+//! `+` and on a desktop behind, the front mid-glide, and the zoom half
+//! open. Drawn from a fixed row, a made-up live desktop and the tab bar,
+//! on a fixed clock.
 
 use super::super::compose::Look;
 use super::super::layout::Spot;
@@ -87,7 +88,6 @@ fn golden(case: &Case) {
         ids: &ids,
         front: case.front,
         open: case.open,
-        at: case.at,
     };
     let (live, bar) = (live(), bar(metrics, case.front));
     crate::text::with(|text| {

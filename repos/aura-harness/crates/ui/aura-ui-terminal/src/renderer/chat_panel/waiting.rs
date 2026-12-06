@@ -16,7 +16,6 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 
@@ -55,6 +54,7 @@ pub(super) fn render_waiting_line(
         return false;
     }
     let row = Rect { height: 1, ..area };
-    frame.render_widget(Paragraph::new(waiting_line(app, &wait, theme)), row);
+    let line = waiting_line(app, &wait, theme);
+    aura_ui_widgets::zui_look::cell_lines::paragraph(frame.buffer_mut(), row, line, (0, false));
     true
 }

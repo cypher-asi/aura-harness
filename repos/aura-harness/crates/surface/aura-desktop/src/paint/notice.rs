@@ -10,7 +10,7 @@
 use super::brush::{Brush, Row};
 use super::{Painter, View};
 use crate::geom::Size;
-use crate::scene::{fill, Layers};
+use crate::scene::Layers;
 use crate::tab_bar;
 use crate::text::{self, TextSystem};
 use aura_ui_terminal::NoticeLift;
@@ -61,7 +61,12 @@ impl Painter {
         brush.piece(&mut border, &row, columns, None, &[]);
         self.scratch.clear();
         let under = &mut self.scratch.under;
-        fill(under, x0, top, x1 - x0, bottom - top, view.palette.bg);
+        crate::zui_paint::solid(
+            under,
+            (x0, top, x1 - x0, bottom - top),
+            view.palette.bg,
+            0.0,
+        );
         self.scratch.extend_lowered(&border, top as i32);
         self.scene.quads.extend_from_slice(&self.scratch.under);
         self.scene.quads.extend_from_slice(&self.scratch.over);

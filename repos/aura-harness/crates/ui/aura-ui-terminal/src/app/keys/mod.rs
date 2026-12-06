@@ -95,7 +95,7 @@ impl App {
         if self.group_rename_key(key) || self.list_search_key(key) {
             return KeyResult::continue_running();
         }
-        if self.shell_key(key) || self.workflow_key(key) {
+        if self.shell_key(key) || self.workflow_key(key) || self.integration_page_key(key) {
             return KeyResult::continue_running();
         }
         if is_cut_key(key) && self.input_selection().is_some() {

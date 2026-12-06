@@ -349,3 +349,26 @@ pub(super) fn render_with_cursor(app: &mut crate::App, width: u16) -> (Vec<Strin
         .collect();
     (rows, (cursor.x, cursor.y))
 }
+
+/// Click the row reading `label` in the chat drawn 120 by 80.
+pub(super) fn click_label(app: &mut crate::App, label: &str) {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 80)).unwrap();
+    terminal
+        .draw(|frame| crate::renderer::render(frame, app, &test_theme()))
+        .unwrap();
+    let buffer = terminal.backend().buffer().clone();
+    let row = row_of(&buffer, label);
+    let (column, _) = find_cell(&buffer, row, label).unwrap();
+    for kind in [
+        MouseEventKind::Down(MouseButton::Left),
+        MouseEventKind::Up(MouseButton::Left),
+    ] {
+        app.handle_mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::empty(),
+        });
+    }
+}
