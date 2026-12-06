@@ -1,6 +1,7 @@
-//! The open channel as machines and slots: where each agent of the SWARM
-//! tree runs, and which machines' agents run which others'. Pure: built
-//! from the tree, a placement lookup and the queue runner
+//! The open channel as boxes and slots: where each agent of the SWARM
+//! tree runs, which machines' agents run which others', and how their
+//! work reaches the target branch ([`super::pipeline`]). Pure: built from
+//! the tree, a placement lookup, the queue runner and the merge queue
 //! ([`GraphSources`]), so the grouping and every slot's state are tested
 //! on their own.
 //!
@@ -8,7 +9,9 @@
 //!
 //! - [`SwarmGraph::machines`] starts with this computer, even with no one
 //!   on it; cloud machines follow in the tree order of their first agent;
-//!   the queue runner's own machine comes last.
+//!   then the merge pipeline's boxes: branches, leaves, the runner and
+//!   the target. With no queue known, the queue runner's own machine
+//!   comes last.
 //! - Every machine holds at least one slot: one that holds no agent gets
 //!   a single [`SlotState::Empty`] slot.
 //! - Slots keep the tree's order, so an agent comes after the agent that
@@ -37,15 +40,34 @@ pub enum Place {
     },
 }
 
-/// What a machine is.
+/// What a box of the graph is: a machine, or a stop of the merge
+/// pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MachineKind {
     /// This computer
     Local,
     /// A cloud machine of a placed agent
     Cloud,
-    /// The merge queue's cloud runner
+    /// A branch an agent works on, with its entries in the merge queue
+    Branch,
+    /// A leaf of the queue's tree of checks: a worker on the runner's
+    /// machine, never a machine of its own
+    Leaf,
+    /// The merge queue's cloud runner: the root of its tree, when it has
+    /// one
     Runner,
+    /// The merge queue testing on this computer
+    Queue,
+    /// The branch the queue lands on
+    Target,
+}
+
+impl MachineKind {
+    /// Whether agents run on it: this computer, or a cloud machine.
+    #[must_use]
+    pub const fn holds_agents(self) -> bool {
+        matches!(self, Self::Local | Self::Cloud)
+    }
 }
 
 /// How a slot stands.
@@ -56,6 +78,8 @@ pub enum SlotState {
     Held,
     Failed,
     Idle,
+    /// On the target branch
+    Landed,
     /// No agent in it, or a stopped runner
     Empty,
 }
@@ -70,6 +94,7 @@ impl SlotState {
             Self::Held => "held",
             Self::Failed => "failed",
             Self::Idle => "idle",
+            Self::Landed => "landed",
             Self::Empty => "empty",
         }
     }
@@ -107,8 +132,22 @@ pub enum SlotFill {
     Node(usize),
     /// The merge queue's runner, with what it does now
     Runner { line: String },
+    /// An entry of the merge queue, with what its second row says
+    Entry { id: String, line: String },
+    /// The branch the queue lands on, with how it stands
+    Target { line: String },
+    /// Words only: a branch not in the queue yet
+    Note { line: String },
     /// Nothing
     Empty,
+}
+
+impl SlotFill {
+    /// Whether a click on it opens anything.
+    #[must_use]
+    pub const fn opens(&self) -> bool {
+        !matches!(self, Self::Empty | Self::Note { .. })
+    }
 }
 
 /// One agent on a machine.
@@ -120,6 +159,9 @@ pub struct Slot {
     /// The permanent agent it is an instance of, else its name
     pub who: String,
     pub state: SlotState,
+    /// The word at its row's end, when it is not its state's (`testing`,
+    /// `3m ago`)
+    pub word: Option<String>,
     /// How deep it is under agents on the same machine: 0 for one whose
     /// parent runs elsewhere, or that has none
     pub depth: usize,
@@ -129,14 +171,26 @@ pub struct Slot {
 
 impl Slot {
     fn empty() -> Self {
+        Self::of(SlotFill::Empty, SlotState::Empty)
+    }
+
+    /// A slot of `fill` in `state`, with no code, name or word yet.
+    pub(super) const fn of(fill: SlotFill, state: SlotState) -> Self {
         Self {
-            fill: SlotFill::Empty,
+            fill,
             code: String::new(),
             who: String::new(),
-            state: SlotState::Empty,
+            state,
+            word: None,
             depth: 0,
             parent_code: None,
         }
+    }
+
+    /// The word at its row's end.
+    #[must_use]
+    pub fn said(&self) -> &str {
+        self.word.as_deref().unwrap_or_else(|| self.state.word())
     }
 }
 
@@ -153,7 +207,7 @@ pub struct Machine {
 }
 
 impl Machine {
-    fn new(kind: MachineKind, key: String, name: String) -> Self {
+    pub(super) const fn new(kind: MachineKind, key: String, name: String) -> Self {
         Self {
             kind,
             key,
@@ -189,7 +243,22 @@ impl RunnerSource {
             None => "nothing to land".to_owned(),
         }
     }
+
+    /// Its slot, saying `line` on its second row.
+    pub(super) fn slot(&self, line: String) -> Slot {
+        Slot {
+            code: self.code.clone(),
+            who: RUNNER_NAME.to_owned(),
+            ..Slot::of(
+                SlotFill::Runner { line },
+                SlotState::of_instance(self.state),
+            )
+        }
+    }
 }
+
+/// What the runner's slot is called.
+pub const RUNNER_NAME: &str = "merge-runner";
 
 /// What the graph is built from.
 pub struct GraphSources<'a> {
@@ -197,13 +266,18 @@ pub struct GraphSources<'a> {
     /// Where the agent with this hex id runs
     pub place_of: &'a dyn Fn(&str) -> Place,
     pub runner: Option<RunnerSource>,
+    /// The channel's merge queue, once known: what the pipeline is drawn
+    /// from
+    pub pipeline: Option<super::pipeline::PipelineSources<'a>>,
 }
 
-/// The open channel's machines, and which run which.
+/// The open channel's machines and which run which, then the stops its
+/// work passes on the way to the target branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SwarmGraph {
     pub machines: Vec<Machine>,
-    /// `(parent machine, child machine)`, each once
+    /// `(from, to)`, each once: a machine to one its agents run agents
+    /// on, and each stop of the pipeline to the next
     pub edges: Vec<(usize, usize)>,
 }
 
@@ -224,8 +298,15 @@ impl SwarmGraph {
         };
         let machine_of = graph.place_nodes(from);
         graph.link(from.tree, &machine_of);
-        if let Some(runner) = &from.runner {
-            graph.place_runner(runner);
+        match &from.pipeline {
+            Some(pipeline) => {
+                graph.add_pipeline(from.tree, &machine_of, from.runner.as_ref(), pipeline);
+            }
+            None => {
+                if let Some(runner) = &from.runner {
+                    graph.place_runner(runner);
+                }
+            }
         }
         for machine in &mut graph.machines {
             if machine.slots.is_empty() {
@@ -253,12 +334,11 @@ impl SwarmGraph {
                 .and_then(|p| tree.nodes.get(p))
                 .map(|p| p.code.clone().unwrap_or_else(|| p.who.clone()));
             self.machines[at].slots.push(Slot {
-                fill: SlotFill::Node(index),
                 code: node.code.clone().unwrap_or_default(),
                 who: node.who.clone(),
-                state: SlotState::of_node(node.state),
                 depth,
                 parent_code,
+                ..Slot::of(SlotFill::Node(index), SlotState::of_node(node.state))
             });
         }
         machine_of
@@ -315,25 +395,21 @@ impl SwarmGraph {
             let (Some(&from), Some(&to)) = (parent, machine_of.get(index)) else {
                 continue;
             };
-            if from != to && !self.edges.contains(&(from, to)) {
-                self.edges.push((from, to));
-            }
+            self.join(from, to);
         }
     }
 
-    /// The runner's slot: on its own machine in the cloud, else on this
-    /// computer.
+    /// An edge from box `from` to box `to`, once, when the two differ.
+    pub(super) fn join(&mut self, from: usize, to: usize) {
+        if from != to && !self.edges.contains(&(from, to)) {
+            self.edges.push((from, to));
+        }
+    }
+
+    /// The runner's slot, with no queue known: on its own machine in the
+    /// cloud, else on this computer.
     fn place_runner(&mut self, runner: &RunnerSource) {
-        let slot = Slot {
-            fill: SlotFill::Runner {
-                line: runner.line(),
-            },
-            code: runner.code.clone(),
-            who: "merge-runner".to_owned(),
-            state: SlotState::of_instance(runner.state),
-            depth: 0,
-            parent_code: None,
-        };
+        let slot = runner.slot(runner.line());
         match &runner.place {
             InstancePlace::Local => self.machines[0].slots.push(slot),
             InstancePlace::Cloud { machine } => {

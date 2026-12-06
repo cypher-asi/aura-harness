@@ -670,22 +670,95 @@ These were open questions, settled here. Change them here first.
   body strip looks the same in both front ends. List is the tree above,
   unchanged.
 - Graph draws each machine as a rounded box: this computer (always
-  first, even with no one on it), each cloud machine (its name from the
-  fleet, else `cloud · CODE` until the fleet names it), and the merge
-  queue's cloud runner. The box's title is its placement mark, name and
-  state; each slot inside is two rows, the agent's icon, code, agent and
-  state word (working, starting, held, failed, idle, empty), then the
-  list's second row. Waiting reads as starting, done as idle with its
-  task's `✓`. A runner on this computer is a slot in its box.
+  first, even with no one on it) and each cloud machine (its name from
+  the fleet, else `cloud · CODE` until the fleet names it). The box's
+  title is its placement mark, name and state; each slot inside is two
+  rows, the agent's icon, code, agent and state word (working, starting,
+  held, failed, idle, empty), then the list's second row. Waiting reads
+  as starting, done as idle with its task's `✓`.
+- Under the machines Graph draws how their work reaches the target
+  branch, as boxes of the same shape in bands, top down
+  (`app/swarm/graph/pipeline.rs`, built from the channel's
+  `MergeQueueView`):
+
+  ```text
+  ╭─ ☁ aura-r1 · ready ────╮   ╭─ ☁ aura-r2 · ready ────╮
+  ╰────────────┬───────────╯   ╰────────────┬───────────╯
+               ▼                            ▼
+  ╭─ ⎇ aura/footer-rus3 ───╮   ╭─ ⎇ aura/header-rus4 ───╮
+  │ ⠧  q17 a1b2c3d testing │   │ ●  q18 9f8e7d6  queued │
+  │    RUS3 · build 42% ·… │   │    RUS4 · leaf 2 pass… │
+  ╰────────────┬───────────╯   ╰────────────┬───────────╯
+               ▼                            ▼
+  ╭─ leaf 1 · checking ────╮   ╭─ leaf 2 · passed ──────╮
+  ╰────────────┬───────────╯   ╰────────────┬───────────╯
+               └──────────────┬─────────────┘
+                              ▼
+                ╭─ ☁ aura-queue-8ca… · running ─╮
+                │ ⠧  MRU1 merge-runner  working │
+                │    root of 2 leaves           │
+                ╰───────────────┬───────────────╯
+                                ▼
+                ╭─ ⎇ main ──────────────────────╮
+                │ ●  cypher-asi/aura-harn… open │
+                │    2 on the way               │
+                │ ●  q16 RUS2            3m ago │
+                │    abe1adc0 · aura/links-rus2 │
+                ╰───────────────────────────────╯
+  ```
+
+  - **Branches.** One box per branch with the branch mark: every waiting
+    or running entry of an agent in the tree; with none, the agent's
+    newest entry while that is a failure still to fix; with neither, the
+    branch the agent has checked out (`AgentSummary::workspace`) when it
+    is not the target and the queue shows no entry of it, as `not
+    shipped`. An entry's slot is its id and commit with `testing`,
+    `queued`, `parked` or `failed`, then its agent, how far it is
+    (`build 42%`, `#2 in line`, why it failed) and where the tree has it
+    (`leaf 2 checking`, `at the root`).
+  - **Leaves**, only when the queue runs a tree of checks
+    (`MergeQueueView::leaves` above 1, or an entry that says a leaf
+    holds it): `leaf N` with `idle`, `waiting`, `checking`, `narrowing`
+    or `passed`, and a slot per entry it holds, of this channel or
+    another on the repo, four listed and then `+N more`. A leaf has no
+    placement mark: it is a check worker on the runner's machine, and
+    is drawn as a machine only once it runs on one.
+  - **The runner**: its cloud machine, or `merge queue · this computer`
+    when the hub tests merges itself. Its first slot is the merge
+    runner (`testing 4 together · build 42% · 3 queued`, and `root of N
+    leaves` with a tree), then every entry under test there: the whole
+    batch without a tree, the entries at the root or running alone with
+    one.
+  - **The target**: the branch with the repo (`owner/name`) and `open`,
+    `held` in `warning` or `broken` in the failure color with the
+    reason, then its three newest landings (the entry and its agent,
+    how long ago, the commit and the branch).
+
+  An agent's machine is wired to its branch, a branch to where its entry
+  is (its leaf, else the runner), every leaf to the runner and the
+  runner to the target. A branch that is not shipped, or whose entry
+  failed, has no wire down. Where the queue is in its tree comes from
+  the queue itself (`MergeEntry::place`, sent as
+  `MergeEntryView::place`), never from the sentence in an entry's
+  detail. With no queue known yet, a cloud runner keeps a box of its
+  own and one on this computer a slot in its box, as before.
 - A slot is an agent on a machine: a placed member, and the subagents it
   spawned there, nested under it. The data has no machine capacity, so
   `empty` shows only on a machine with no one on it (this computer at
   rest, a stopped runner). Archived members are left out, their
   machines gone, and so is the supervisor, which watches the app.
 - Who runs whom is drawn as wires from a machine to the machines of the
-  agents its agents run, layered top down by a breadth-first walk, each
-  parent with a lane of its own under its layer; a relationship no wire
-  shows (same layer or backwards) is `← CODE` on the slot. Placement
+  agents its agents run, layered top down by a breadth-first walk, with
+  the pipeline's bands under the last layer. A wire runs along a lane in
+  the gap under its layer (`app/swarm/graph/route.rs`): boxes that go to
+  the same boxes share a lane (every leaf into the root), and lanes that
+  keep a column clear of each other share a row, so a gap is as tall as
+  its wires need. An edge that skips layers (a member's branch when its
+  machine is above other machines, a branch whose entry is at the root
+  past the leaves) goes out to a gutter right of every box, down it and
+  back in above its box; each such box has a gutter column of its own. A
+  relationship no wire shows (same layer or backwards) is `← CODE` on
+  the slot. Placement
   comes from the app: `PlacementState` carries the machine's name
   (`machine`) and the placed agent whose machine a spawned agent runs
   on (`runs_on`), so nothing is guessed in the UI.
@@ -694,8 +767,11 @@ These were open questions, settled here. Change them here first.
   untouched. Boxes share the panel's width between 24 and 40 columns;
   what overflows pans at zoom 1 by the wheel (sideways with Shift or a
   tilting wheel) or a drag, and the strip then says `drag or scroll to
-  pan`. A click on an agent's slot opens its chat, on the runner's its
-  panel.
+  pan`. A click on an agent's slot opens its chat; on the runner's, or
+  an idle leaf's, the runner's panel; on an entry's, wherever it is
+  drawn, that entry's details as QUEUE opens them; on the target's
+  first slot, the repo's page. While the queue has an entry under test
+  the graph is drawn again every 2 s, as the list is.
 - The choice is the user's: kept in `ui_selection.json` with CHANNELS'
   order and groups (`LastSelection::swarm_view`, List in older files)
   and shared by every desktop tab.

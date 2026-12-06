@@ -18,7 +18,7 @@ todos:
   content: "Phase 2c: the root takes whole groups round-robin, merges and checks them, lands the passing prefix in one fenced push, and sends a failing or conflicting group back to its leaf (integrate/tree.rs)"
   status: completed
 - id: enable
-  content: "Phase 2f: once the runner runs a build with trees, set `leaves = 4` in .aura/merge-queue.toml on a runner machine sized for 5 checks at once, and compare landings per hour with the queue's history"
+  content: "Phase 2f: once the runner runs a build with trees and entry places (`MergeEntry::place`, which SWARM's graph draws the leaves from), set `leaves = 4` in .aura/merge-queue.toml on a runner machine sized for 5 checks at once (16x64; `leaves = 2` on the 8x32), and compare landings per hour with the queue's history"
   status: pending
 - id: ops
   content: "Phase 2g: leaves on machines of their own, started, slept and recycled by the hub's supervisor, each publishing its passed groups as refs; QUEUE tab shows leaves"

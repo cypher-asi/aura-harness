@@ -4,11 +4,13 @@
 pub(crate) mod app;
 mod layout;
 mod model;
+mod pipeline;
 
 use super::super::tree::tests::{by_code, channel};
 use super::super::tree::{AgentLive, SwarmTree, TreeSources};
 use super::model::{GraphSources, Place, RunnerSource, SwarmGraph};
-use crate::events::{AgentSummary, ChannelSummary};
+use super::pipeline::PipelineSources;
+use crate::events::{AgentSummary, ChannelSummary, InstancePlace, InstanceState, MergeQueueView};
 use std::collections::HashMap;
 
 /// What the app knows live: the running flag is working.
@@ -49,6 +51,7 @@ pub(super) fn graph_with(places: &[(&str, Place)], runner: Option<RunnerSource>)
         tree: &tree,
         place_of: &place_of,
         runner,
+        pipeline: None,
     })
 }
 
@@ -61,4 +64,48 @@ pub(super) fn split_places() -> Vec<(&'static str, Place)> {
         ("r3", cloud("r3", None)),
         ("s2", cloud("r3", None)),
     ]
+}
+
+/// The merge runner `MRU1`, running at `place` in `state`.
+pub(super) fn runner(place: InstancePlace, state: InstanceState) -> RunnerSource {
+    RunnerSource {
+        code: "MRU1".into(),
+        state,
+        place,
+        running: Some(("q17".into(), "aura/footer".into(), Some("R1".into()))),
+        queued: 2,
+    }
+}
+
+/// When the pipeline's graphs are built: noon of 2026-01-01, UTC, twelve
+/// hours after `tree::tests::entry` queues its entries.
+pub(super) const NOW: i64 = 1_767_268_800;
+
+/// The graph of the test channel with its merge queue `queue`: each
+/// agent in `places` there and the rest on this computer, and each agent
+/// in `branches` on that branch.
+pub(super) fn piped(
+    places: &[(&str, Place)],
+    runner: Option<RunnerSource>,
+    queue: &MergeQueueView,
+    branches: &[(&str, &str)],
+) -> SwarmGraph {
+    let tree = tree_of(&channel());
+    let places: HashMap<&str, Place> = places.iter().cloned().collect();
+    let place_of = |id: &str| places.get(id).cloned().unwrap_or_default();
+    let branch_of = |id: &str| {
+        let found = branches.iter().find(|(agent, _)| *agent == id);
+        found.map(|(_, branch)| (*branch).to_owned())
+    };
+    SwarmGraph::build(&GraphSources {
+        tree: &tree,
+        place_of: &place_of,
+        runner,
+        pipeline: Some(PipelineSources {
+            queue,
+            now: NOW,
+            agent_of: &by_code,
+            branch_of: &branch_of,
+        }),
+    })
 }

@@ -1,7 +1,8 @@
 //! A repo's merge queue as the QUEUE tab shows it.
 
+use aura_exec_merge_queue::tree::{PlaceAt, TreePlace};
 use aura_exec_merge_queue::{short_sha, MergeEntry, MergeStatus};
-use aura_ui::events::{MergeEntryView, MergeQueueView, MergeStateView};
+use aura_ui::events::{MergeEntryView, MergeQueueView, MergeStateView, TreeAtView, TreePlaceView};
 
 /// The view of `entries` (oldest first) of the queue of the repo at
 /// `repo`, merging into `target`, with `older` finished merges not in
@@ -38,6 +39,7 @@ pub(crate) fn queue_view(
         runner: None,
         live: Vec::new(),
         runner_heard: None,
+        leaves: 0,
     }
 }
 
@@ -95,7 +97,28 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         waiting: None,
         tested_on: tested_on(entry),
         channel: entry.origin.channel.clone(),
+        place: place_view(entry),
     }
+}
+
+/// Where the queue's tree of checks has `entry`, while it waits or runs:
+/// a finished entry has no place, and neither has one a newer queue put
+/// somewhere this build does not know.
+fn place_view(entry: &MergeEntry) -> Option<TreePlaceView> {
+    if !matches!(entry.status, MergeStatus::Queued | MergeStatus::Running) {
+        return None;
+    }
+    let TreePlace { leaf, at } = entry.place?;
+    let at = match at {
+        PlaceAt::Waiting => TreeAtView::Waiting,
+        PlaceAt::Checking => TreeAtView::Checking,
+        PlaceAt::Narrowing => TreeAtView::Narrowing,
+        PlaceAt::Passed => TreeAtView::Passed,
+        PlaceAt::Root => TreeAtView::Root,
+        PlaceAt::Alone => TreeAtView::Alone,
+        PlaceAt::Unknown => return None,
+    };
+    Some(TreePlaceView { leaf, at })
 }
 
 /// What a failure's QUEUE block shows under its tests: their output, or
@@ -164,6 +187,39 @@ mod tests {
         assert_eq!(
             linked.branch_url(&linked.entries[0].branch).as_deref(),
             Some("https://github.com/o/r/tree/aura/new")
+        );
+    }
+
+    #[test]
+    fn an_open_entry_shows_its_place_in_the_tree_a_finished_one_none() {
+        let mut state = QueueState::default();
+        for branch in ["aura/a", "aura/b", "aura/c"] {
+            let push = QueuedPush {
+                branch: branch.to_string(),
+                head: format!("{branch}-head"),
+                remote: None,
+            };
+            let origin = Origin::default();
+            state.enqueue(MergeRequest { push, origin }, chrono::Utc::now());
+        }
+        state.entries[0].place = Some(TreePlace::on(1, PlaceAt::Passed));
+        state.entries[1].place = Some(TreePlace::off(PlaceAt::Unknown));
+        state.entries[2].place = Some(TreePlace::on(0, PlaceAt::Root));
+        state.entries[2].status = MergeStatus::Merged;
+        let view = queue_view("main", "/repo", &state.entries, 0, None);
+        let places: Vec<(&str, Option<TreePlaceView>)> = view
+            .entries
+            .iter()
+            .map(|entry| (entry.id.as_str(), entry.place))
+            .collect();
+        let passed = TreePlaceView {
+            leaf: Some(1),
+            at: TreeAtView::Passed,
+        };
+        assert_eq!(
+            places,
+            [("q3", None), ("q2", None), ("q1", Some(passed))],
+            "a finished entry and a place this build does not know show none"
         );
     }
 

@@ -53,6 +53,7 @@ pub(crate) async fn views(
     let top = &queue.repo().top;
     let repo = top.display().to_string();
     let web = crate::event_loop::repo::github_page(top).await;
+    let leaves = queue.leaves().await;
     let mut read: HashMap<usize, MergeQueueView> = HashMap::new();
     let mut out = Vec::with_capacity(channels.len());
     for channel_id in channels {
@@ -70,6 +71,7 @@ pub(crate) async fn views(
                     .as_ref()
                     .map(|paused| format!("{}: {}", paused.by, paused.reason));
                 view.cleared = page.cleared.as_ref().map(cleared_view);
+                view.leaves = leaves;
                 slot.insert(view).clone()
             }
         };

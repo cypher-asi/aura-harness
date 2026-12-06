@@ -270,6 +270,16 @@ pub struct MergeEntry {
     /// and what later runs' estimates are made of ([`crate::estimate`])
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages: Vec<crate::live::StageMark>,
+    /// Where it is in the queue's tree, while a tree holds it
+    /// ([`crate::tree::place`]): for views only, never read back by the
+    /// queue. An entry a newer queue placed somewhere this one can't read
+    /// reads as unplaced.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::tree::place::lenient"
+    )]
+    pub place: Option<crate::tree::TreePlace>,
 }
 
 impl MergeEntry {
@@ -423,6 +433,7 @@ mod tests {
             superseded_by: Some(EntryId::from_seq(9)),
             tested_by: Some("runner:m1".to_string()),
             stages: Vec::new(),
+            place: None,
         };
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(serde_json::from_str::<MergeEntry>(&json).unwrap(), entry);

@@ -870,6 +870,18 @@ with what it waits for ("passed its leaf's check; waits for the root");
 the processor only remembers which leaf holds it (`tree::forest`), so a
 restart costs checks, never correctness. Only a checked tip lands.
 
+Each entry a tree holds also says where it is, for a view to draw
+(`MergeEntry::place`, `tree::place`): its leaf, and `waiting`,
+`checking`, `narrowing`, `passed`, `root` or `alone`. The processor
+writes it when a round starts and when it puts an entry back, beside the
+sentence above, and it goes when the entry starts a run outside the
+tree, finishes, or is put back by anything else. The queue never reads
+it back: a lost or wrong place changes a picture, not what runs or
+lands. The hub mirrors it with the rest of the runner's record, and the
+SWARM tab's graph draws the leaves and the root from it
+(`docs/design-system.md`, "Swarm view"); `MergeQueue::leaves` gives the
+view the leaf count of the target's config.
+
 Landings per check-time with a busy queue, simulated
 (`scripts/merge_tree_sim.py`) on the same number of check workers: 7
 leaves and the root against a pipeline of 8, `batch = 4`:

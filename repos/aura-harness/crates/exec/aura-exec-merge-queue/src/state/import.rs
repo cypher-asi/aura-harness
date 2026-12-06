@@ -63,6 +63,7 @@ impl QueueState {
             *entry = MergeEntry {
                 id,
                 tested_by: None,
+                place: None,
                 ..incoming
             };
             if !was_finished && entry.status.is_finished() {
@@ -83,6 +84,7 @@ impl QueueState {
             entry.started_at = None;
         }
         entry.tested_by = None;
+        entry.place = None;
         entry.updated_at = Some(now);
         imported.added.push(entry.id.clone());
         self.entries.push(entry);

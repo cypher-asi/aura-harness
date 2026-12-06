@@ -9,9 +9,12 @@
 //!   children, folds or opens them instead, and a click on a `N finished`
 //!   row or on ARCHIVED folds or opens what it heads. The wheel scrolls
 //!   the rows.
-//! - In Graph, a slot under the pointer lights, a click on an agent's
-//!   slot opens its chat and on the runner's its panel, and a press on
-//!   the rest of the canvas starts a drag that pans it. The wheel pans
+//! - In Graph, a slot under the pointer lights. A click on an agent's
+//!   slot opens its chat; on the runner's, or a leaf's with no entry, the
+//!   runner's panel; on an entry's (in its branch's box, a leaf's, the
+//!   runner's or among the target's landings) that entry as QUEUE opens
+//!   it; on the target's, the repo's page. A press on the rest of the
+//!   canvas starts a drag that pans it. The wheel pans
 //!   it up and down, and sideways with Shift held or on a wheel that
 //!   tilts.
 
@@ -109,7 +112,8 @@ impl App {
     }
 
     /// A left click on the graph: an agent's slot opens its chat, the
-    /// runner's its panel, and the rest of the canvas starts a drag.
+    /// runner's its panel, an entry's that entry, the target's the repo's
+    /// page, and the rest of the canvas starts a drag.
     fn click_swarm_graph(&mut self, column: u16, row: u16) -> bool {
         if self.detail.view.is_some() {
             return false;
@@ -131,7 +135,14 @@ impl App {
                     self.open_runner_panel_of(channel);
                 }
             }
-            Some(SlotFill::Empty) | None => {}
+            Some(SlotFill::Entry { id, .. }) => self.open_entry_modal(&id),
+            Some(SlotFill::Target { .. }) => {
+                let page = self.open_channel_queue().and_then(|q| q.web.clone());
+                if let Some(page) = page {
+                    self.open_link(&page);
+                }
+            }
+            Some(SlotFill::Note { .. } | SlotFill::Empty) | None => {}
         }
         true
     }
