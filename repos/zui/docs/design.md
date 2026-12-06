@@ -580,8 +580,7 @@ card title and SWARM slots used the cell marks it makes private:
 - **A buffer's cells are restyled through zui too.** A lit button, a
   hovered slot, a link's underline, a selection and a jump's flash lay
   their look over cells with `cell_lines::ground`, and the `zui_only`
-  scan counts a buffer's `set_style` as painting. Words whose colour is
-  settled take the content face with `in_content_face`.
+  scan counts a buffer's `set_style` as painting.
 - **Goldens trimmed by one rule:** each watched test module keeps one
   witnessed screen, its first test's by name (named goldens are kept
   whole). The cell goldens went from about 12 MB in 595 files to

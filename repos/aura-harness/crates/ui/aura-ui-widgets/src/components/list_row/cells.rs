@@ -87,14 +87,6 @@ pub fn is_centred_icon(style: Style) -> bool {
     style.underline_color == Some(ICON_MARK)
 }
 
-/// `style` as content-face text with its colors as they are, for words
-/// whose color is already settled, such as a button's words set as a
-/// row's headline ([`as_content`] picks a list tier's color instead).
-#[must_use]
-pub fn in_content_face(style: Style) -> Style {
-    style.underline_color(CONTENT_MARK)
-}
-
 /// Content-face text in a list's first tier: what an item is.
 #[must_use]
 pub fn content_text(theme: &Theme) -> Style {
