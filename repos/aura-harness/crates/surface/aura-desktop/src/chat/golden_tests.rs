@@ -77,7 +77,12 @@ fn golden(name: &str, app: &App, view: &HostedChat, pointing: &Pointing) {
     crate::text::with(|text| {
         let mut out = Layers::default();
         let mut painter = ChatPainter::default();
-        painter.paint(&canvas, (text, metrics, palette), Point::new(0.0, 0.0), &mut out);
+        painter.paint(
+            &canvas,
+            (text, metrics, palette),
+            Point::new(0.0, 0.0),
+            &mut out,
+        );
         check_layers(name, page, &out, None, text);
     });
 }
@@ -109,12 +114,11 @@ fn code_chat() -> App {
 /// A message with an image and a file, and a reply with a link.
 fn attachments_chat() -> App {
     let mut app = App::new();
-    let sent = Message::new(MessageRole::User, "see [image 1] and [file 1]").with_attachments(
-        vec![
+    let sent =
+        Message::new(MessageRole::User, "see [image 1] and [file 1]").with_attachments(vec![
             attachment(AttachmentKind::Image, "shot.png"),
             attachment(AttachmentKind::File, "notes.txt"),
-        ],
-    );
+        ]);
     app.add_message(sent);
     let reply = "Read [the docs](https://example.com/docs) first.";
     app.add_message(Message::new(MessageRole::Assistant, reply));
@@ -152,7 +156,11 @@ fn a_code_blocks_copy_button_just_copied() {
     let code = |elements: &[Element]| elements.iter().any(|e| matches!(e, Element::Code(_)));
     let block = block_with(&view, code);
     let element = (view.doc.blocks.iter().find(|b| b.id == block))
-        .and_then(|b| b.elements.iter().position(|e| matches!(e, Element::Code(_))))
+        .and_then(|b| {
+            b.elements
+                .iter()
+                .position(|e| matches!(e, Element::Code(_)))
+        })
         .unwrap_or(0);
     view.copied = Some((block, element));
     golden("chat-code-copied", &app, &view, &Pointing::default());
@@ -198,7 +206,12 @@ fn steps_rows_with_a_row_copy_just_copied() {
     let mut app = exchange_with_content();
     hosted(&mut app);
     let mut view = view(&app);
-    if let Some(block) = view.doc.blocks.iter().find(|block| !block.copies.is_empty()) {
+    if let Some(block) = view
+        .doc
+        .blocks
+        .iter()
+        .find(|block| !block.copies.is_empty())
+    {
         view.copied_row = Some(RowCopied {
             block: block.id,
             index: 0,

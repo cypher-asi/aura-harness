@@ -61,11 +61,12 @@ pub(in crate::renderer) fn pack_prose_mapped(
         .map(|(_, style)| is_terminal_text(*style))
         .collect();
     let (cell, cells) = pack_runs(buffer, runs, (row, indent), measure);
-    for x in cell..row.width {
-        if let Some(slot) = buffer.cell_mut((row.x + x, row.y)) {
-            slot.reset();
-        }
-    }
+    let rest = Rect {
+        x: row.x.saturating_add(cell),
+        width: row.width.saturating_sub(cell),
+        ..row
+    };
+    aura_ui_widgets::zui_look::frame::clear(buffer, rest);
     let code = cells
         .iter()
         .zip(code_runs)

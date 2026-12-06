@@ -80,7 +80,6 @@ const WATCHED: &[(&str, &str)] = &[
     ("renderer::tests::reply_footer", "chat"),
     ("renderer::tests::thinking_", "chat"),
     ("renderer::tests::turn_activity", "chat"),
-    ("renderer::tests::big_paste", "chat"),
     ("renderer::tests::lines_below_clear", "chat"),
     ("app::host_chat", "chat"),
     ("app::selection", "chat"),

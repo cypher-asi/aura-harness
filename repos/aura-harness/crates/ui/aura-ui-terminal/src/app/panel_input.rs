@@ -308,22 +308,9 @@ fn link_index(link: QueueLink) -> usize {
 /// Draw `view` over `out`'s rows, in `theme`.
 fn paste_view(out: &mut Buffer, view: &crate::view::PaneView, theme: &crate::Theme) {
     let (drawn, _) = view.draw(out.area.width, theme);
-    let Rect {
-        x,
-        y,
-        width,
-        height,
-    } = view.rows;
-    for row in 0..height {
-        for column in x..x + width {
-            let Some(cell) = drawn.cell((column, row)) else {
-                continue;
-            };
-            if let Some(slot) = out.cell_mut((column, y + row)) {
-                *slot = cell.clone();
-            }
-        }
-    }
+    let rows = view.rows;
+    let from = Rect { y: 0, ..rows };
+    aura_ui_widgets::zui_look::cell_lines::paste(out, &drawn, from, (rows.x, rows.y));
 }
 
 #[cfg(test)]

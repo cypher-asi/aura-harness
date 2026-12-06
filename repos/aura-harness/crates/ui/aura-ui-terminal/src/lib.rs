@@ -176,8 +176,8 @@ pub enum TerminalError {
 
 // Component re-exports
 pub use components::{
-    Activity, DiffLine, DiffView, HeaderBar, InputField, Message, MessageRole, ProgressBar,
-    StatusBar, ThinkingStep, ToolCard, ToolStatus, ToolStep,
+    Activity, DiffLine, DiffView, HeaderBar, Message, MessageRole, ProgressBar, StatusBar,
+    ThinkingStep, ToolStatus, ToolStep,
 };
 
 /// Library version

@@ -61,6 +61,24 @@ pub fn host(buf: &mut Buffer, area: Area) {
     }
 }
 
+/// Lay the cells of `from` in `area` into `buf` with their top left at
+/// `to`, as they are: a view drawn into a grid of its own and shown in
+/// part of the screen. Cells off either buffer are left out.
+pub fn paste(buf: &mut Buffer, from: &Buffer, area: Area, to: (u16, u16)) {
+    for row in 0..area.height {
+        for column in 0..area.width {
+            let source = (area.x.saturating_add(column), area.y.saturating_add(row));
+            let Some(cell) = from.cell(source) else {
+                continue;
+            };
+            let at = (to.0.saturating_add(column), to.1.saturating_add(row));
+            if let Some(slot) = buf.cell_mut(at) {
+                *slot = cell.clone();
+            }
+        }
+    }
+}
+
 /// A colour no line sets, standing for a look a paragraph left alone.
 const UNTOUCHED: TermColor = TermColor::Rgb(1, 2, 3);
 /// The symbol of a cell a paragraph left alone.
