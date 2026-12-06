@@ -11,9 +11,8 @@
 //!
 //! Nothing running moves: while the agent holding a sent message or a
 //! to-do works, the item shows disabled with "stop it first", and the
-//! newest sent message, or the to-do, offers Stop, which stops that
-//! agent's turn alone (the rest of its channel goes on). An item already
-//! moved offers no move.
+//! same menu offers Stop, which stops that agent's turn alone (the rest
+//! of its channel goes on). An item already moved offers no move.
 
 mod marker;
 mod open;
@@ -22,7 +21,7 @@ use super::text::ChatCopy;
 use super::{ContextMenu, MenuItem, MenuTarget, SubmenuEntry};
 use crate::app::App;
 use crate::components::{Activity, Message};
-use crate::events::{ChannelMove, MessageRole, MoveItem, TodoState, TodoView, UiEvent};
+use crate::events::{ChannelMove, MessageRole, MoveItem, TodoView, UiEvent};
 
 /// What the disabled "Send to channel" says beside it.
 pub(crate) const STOP_FIRST: &str = "  stop it first";
@@ -33,10 +32,9 @@ pub(in crate::app) struct Movable {
     /// The agent whose queue, chat or list holds it (hex id)
     pub agent_id: String,
     pub item: MoveItem,
-    /// Whether its agent works on it now, so it can't move yet
+    /// Whether its agent works now, so it can't move yet; the menu then
+    /// offers Stop, which stops that turn
     pub running: bool,
-    /// Whether Stop stops what runs it
-    pub stoppable: bool,
 }
 
 impl App {
@@ -54,7 +52,6 @@ impl App {
                 agent_id: self.active_agent_id.clone(),
                 item: MoveItem::Queued { id: *id },
                 running: false,
-                stoppable: false,
             }),
             MenuTarget::Sent { message, .. } => self.movable_sent(*message),
             MenuTarget::PlanTodo { message, todo } => {
@@ -76,18 +73,13 @@ impl App {
         if message.moved().is_some() {
             return None;
         }
-        let running = self.is_busy();
-        let newest = (self.messages.iter().rev())
-            .find(|message| message.role() == MessageRole::User && message.author().is_none())
-            .is_some_and(|newest| newest.version().0 == id);
         Some(Movable {
             agent_id: self.active_agent_id.clone(),
             item: MoveItem::Sent {
                 text: message.content().to_string(),
                 at_ms: message.timestamp_ms(),
             },
-            running,
-            stoppable: running && newest,
+            running: self.is_busy(),
         })
     }
 
@@ -96,14 +88,12 @@ impl App {
         if todo.moved_to().is_some() || todo.state.is_closed() {
             return None;
         }
-        let running = self.agent_working(&agent_id);
         Some(Movable {
             item: MoveItem::Todo {
                 todo_id: todo.id.clone()?,
                 text: todo.own_content().to_string(),
             },
-            running,
-            stoppable: running && todo.state == TodoState::InProgress,
+            running: self.agent_working(&agent_id),
             agent_id,
         })
     }
@@ -166,7 +156,7 @@ impl App {
         let Some(movable) = self.movable(target) else {
             return;
         };
-        if movable.stoppable {
+        if movable.running {
             items.push(MenuItem::Stop);
         }
         if self.move_channels(&movable.agent_id).is_empty() {
@@ -214,7 +204,7 @@ impl App {
 
     /// Stop the turn of the agent that works on what `target` is.
     pub(in crate::app) fn stop_moving_item(&mut self, target: &MenuTarget) {
-        if let Some(movable) = self.movable(target).filter(|movable| movable.stoppable) {
+        if let Some(movable) = self.movable(target).filter(|movable| movable.running) {
             self.try_send_event(UiEvent::Cancel(movable.agent_id));
         }
     }

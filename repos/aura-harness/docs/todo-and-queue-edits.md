@@ -101,9 +101,10 @@ minutes.
 
 Nothing running moves. While the agent holding a sent message or a to-do
 is working, **Send to channel** shows disabled, reading "stop it first".
-The newest sent message, and an in-progress to-do, offer **Stop**, which
-sends `UiEvent::Cancel` for that agent alone, so the rest of the channel
-goes on. The session checks again and refuses with a warning:
+The same menu offers **Stop** on any sent message or to-do whose agent
+is working. It sends `UiEvent::Cancel` for that agent alone, so the rest
+of the channel goes on. The session checks again and refuses with a
+warning:
 
 - A queued message that started meanwhile: "That message already started;
   stop it, then move it".

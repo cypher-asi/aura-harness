@@ -165,6 +165,25 @@ fn a_running_message_offers_stop_and_moves_only_once_stopped() {
 }
 
 #[test]
+fn an_older_message_offers_stop_while_the_agent_works() {
+    let (mut app, mut rx) = channel_app();
+    let older = user_says(&mut app, "ship the release notes");
+    user_says(&mut app, "and tag it");
+    app.process_command(UiCommand::TurnStarted { prompt: None });
+    assert!(app.open_chat_message_menu(older, (2, 2), None));
+    assert_eq!(
+        items(&app),
+        [MenuItem::Copy, MenuItem::Stop, MenuItem::SendToChannel],
+        "the greyed item's own menu stops what blocks it"
+    );
+    app.pick_menu_item(MenuItem::Stop);
+    assert!(
+        matches!(events(&mut rx).as_slice(), [UiEvent::Cancel(agent)] if agent == "bb"),
+        "Stop stops this agent's turn alone"
+    );
+}
+
+#[test]
 fn a_moved_message_stays_greyed_with_a_link_that_opens_the_channel() {
     let (mut app, _rx) = channel_app();
     let id = user_says(&mut app, "ship the release notes");
@@ -274,4 +293,36 @@ fn a_plan_cards_todo_moves_while_its_agent_is_at_rest() {
         TodoState::Cancelled,
     )]));
     assert!(!app.open_plan_todo_menu(card, 1, (2, 2)), "moved already");
+}
+
+#[test]
+fn a_pending_todo_offers_stop_while_its_agent_works() {
+    let (mut app, mut rx) = channel_app();
+    let args = r#"{"name":"Ship","overview":"Ship it.","todos":[{"id":"parse","content":"Parse"},{"id":"tag","content":"Tag it"}]}"#;
+    app.process_command(UiCommand::ShowTool(ToolData {
+        id: "t1".into(),
+        name: "create_plan".into(),
+        args: args.into(),
+    }));
+    app.process_command(UiCommand::CompleteTool {
+        id: "t1".into(),
+        result: "saved".into(),
+        success: true,
+    });
+    app.process_command(UiCommand::SetTodos(vec![
+        todo("parse", "Parse", TodoState::InProgress),
+        todo("tag", "Tag it", TodoState::Pending),
+    ]));
+    let card = (app.messages.iter().rev())
+        .find(|message| message.activity_step().is_some())
+        .map(|message| message.version().0)
+        .unwrap();
+    app.process_command(UiCommand::TurnStarted { prompt: None });
+    assert!(app.open_plan_todo_menu(card, 1, (2, 2)));
+    assert_eq!(items(&app), [MenuItem::Stop, MenuItem::SendToChannel]);
+    app.pick_menu_item(MenuItem::Stop);
+    assert!(
+        matches!(events(&mut rx).as_slice(), [UiEvent::Cancel(agent)] if agent == "bb"),
+        "Stop stops this agent's turn alone"
+    );
 }
