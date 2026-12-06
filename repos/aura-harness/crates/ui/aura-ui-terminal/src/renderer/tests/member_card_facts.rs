@@ -160,8 +160,11 @@ fn an_open_card_updates_live_and_draws_only_for_a_change() {
     app.take_redraw();
     app.process_command(on_a_machine(false));
     assert!(!app.take_redraw(), "the same placement draws nothing");
-    app.process_command(totals());
+    // One value sent twice: `totals()` reads the clock, and a tick between
+    // two calls would change the session's start.
+    let same = totals();
+    app.process_command(same.clone());
     app.take_redraw();
-    app.process_command(totals());
+    app.process_command(same);
     assert!(!app.take_redraw(), "the same totals draw nothing");
 }
