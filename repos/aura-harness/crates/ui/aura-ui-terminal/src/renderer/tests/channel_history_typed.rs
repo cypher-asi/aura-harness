@@ -33,6 +33,10 @@ fn typed_app() -> crate::App {
 /// messages.
 fn typed_app_with(more: Vec<MessageData>) -> crate::App {
     let mut app = channels_app();
+    // On a held clock: a jump's flash lasts as long as the test says,
+    // however long the machine takes between the frame that lit it and
+    // the test's look at it.
+    app.hold_frame_time();
     app.process_command(UiCommand::SetActiveAgent("co".to_string()));
     app.open_channel_by_id("c1");
     let mut history = vec![

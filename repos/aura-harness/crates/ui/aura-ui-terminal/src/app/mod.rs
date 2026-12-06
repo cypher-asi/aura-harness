@@ -166,7 +166,7 @@ mod trace_json;
 mod turn;
 mod view_state;
 pub mod vim;
-mod wheel_gesture;
+pub(crate) mod wheel_gesture;
 mod wheel_views;
 pub(crate) mod workflow;
 

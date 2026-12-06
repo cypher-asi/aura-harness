@@ -3,7 +3,9 @@
 //! moves under the pointer.
 
 use super::*;
+use crate::app::wheel_gesture::GESTURE_GAP;
 use crate::events::{MessageData, MessageRole};
+use std::time::Duration;
 
 /// `open` open to-dos, the first in progress, then `done` finished ones.
 fn list(open: usize, done: usize) -> UiCommand {
@@ -42,6 +44,12 @@ fn notch(app: &mut App, (column, row): (usize, usize), kind: MouseEventKind) {
         row: u16::try_from(row).unwrap(),
         modifiers: KeyModifiers::empty(),
     });
+}
+
+/// Pause the wheel for `by` on the held clock.
+fn pause(app: &mut App, by: Duration) {
+    let now = app.input_now();
+    app.set_frame_time(Some(now + by));
 }
 
 /// Scroll the drawer down a notch at a time to its end, each notch its
@@ -84,9 +92,12 @@ fn scrolling_a_hundred_item_history_keeps_the_top_edge_and_height() {
     assert_scrolls_in_place(&mut app);
 }
 
-/// A chat long enough to scroll, under a drawer of 100 loaded items.
+/// A chat long enough to scroll, under a drawer of 100 loaded items, on
+/// a held clock: a gesture lasts as long as the test says, however long
+/// the machine takes to draw between its notches.
 fn chat_under_drawer() -> App {
     let mut app = App::new();
+    app.hold_frame_time();
     let messages = (0..80)
         .map(|i| MessageData::new(MessageRole::Assistant, format!("line {i}")))
         .collect();
@@ -115,11 +126,33 @@ fn a_gesture_started_in_the_drawer_never_scrolls_the_chat() {
     assert_eq!(app.chat_scroll_offset(), chat, "the chat never scrolled");
     assert_eq!(edges(&mut app), (top, height), "held through the gesture");
 
-    // Once the gesture ends the drawer takes its new height, and the wheel
-    // goes where it points again.
-    app.end_wheel_gesture();
+    // Once the gesture ends, a pause of the gap later, the drawer takes
+    // its new height, and the wheel goes where it points again.
+    pause(&mut app, GESTURE_GAP);
     let (_, settled) = edges(&mut app);
     assert!(settled < height, "{settled} < {height}");
+    notch(&mut app, at, MouseEventKind::ScrollUp);
+    assert!(
+        app.chat_scroll_offset() > chat,
+        "a new gesture scrolls the chat"
+    );
+}
+
+#[test]
+fn a_pause_under_the_gap_keeps_the_gesture_and_one_of_the_gap_ends_it() {
+    let mut app = chat_under_drawer();
+    let at = on_drawer(&app);
+    let chat = app.chat_scroll_offset();
+    notch(&mut app, at, MouseEventKind::ScrollDown);
+    app.process_command(list(2, 0));
+    rows_of(&mut app, HEIGHT);
+    pause(&mut app, GESTURE_GAP - Duration::from_millis(1));
+    notch(&mut app, at, MouseEventKind::ScrollUp);
+    rows_of(&mut app, HEIGHT);
+    assert_eq!(app.chat_scroll_offset(), chat, "still the drawer's gesture");
+
+    pause(&mut app, GESTURE_GAP);
+    rows_of(&mut app, HEIGHT);
     notch(&mut app, at, MouseEventKind::ScrollUp);
     assert!(
         app.chat_scroll_offset() > chat,
