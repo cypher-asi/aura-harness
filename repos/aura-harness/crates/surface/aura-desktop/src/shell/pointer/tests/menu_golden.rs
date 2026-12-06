@@ -3,8 +3,9 @@
 //! its "Move to group" row with the submenu open beside it, and the
 //! chat's text menu, whose Copy does nothing with nothing selected. Recorded before
 //! batch 8 of the zui migration (`repos/zui/docs/design.md` §7) moved
-//! `paint/menu_card.rs` onto zui; each golden holds the cards and a few
-//! pixels round them, so the clock and the other panes stay out.
+//! `paint/menu_card.rs` onto zui; each golden holds only the cards'
+//! own pixels, so nothing under them or elsewhere in the window is part
+//! of it.
 
 use super::popups::{chatting, item_point, plain_point};
 use super::support::{cell_of, cell_point};
@@ -12,43 +13,56 @@ use super::todo_rows_open_agent::channel_with_todos;
 use super::*;
 use crate::golden::check_crop;
 
-/// Pixels kept round the cards.
-const MARGIN: f32 = 6.0;
+/// Pixels from each corner of a card, across and down, left out of the
+/// golden: a rounded corner shows what is under the card there.
+const CORNER: u32 = 4;
 
-/// The window's pixels round every menu card painted, against golden
-/// `name`.
+/// The window's pixels of every menu card painted, against golden
+/// `name`: cut to the cards, every pixel off them and in their rounded
+/// corners blanked, so what is under them (the chat, the lists) is no
+/// part of it.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn check_cards(stage: &mut Stage, name: &str) {
     stage.shell.dirty = true;
-    let pixels = stage.pixels();
+    let mut pixels = stage.pixels();
     let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
     let origin = stage.shell.metrics.origin(area, stage.shell.cols);
     let bar = tab_bar::height(&stage.shell.metrics);
-    let cards = (stage.shell.painter.overlay()).menu_cards(origin, cell, area.height);
+    let cards: Vec<[u32; 4]> = (stage.shell.painter.overlay())
+        .menu_cards(origin, cell, area.height)
+        .iter()
+        .map(|(_, [left, top, right, bottom])| {
+            [*left, top + bar, *right, bottom + bar].map(|at| at.max(0.0).round() as u32)
+        })
+        .collect();
     assert!(!cards.is_empty(), "{name}: a menu is painted");
-    let [left, top, right, bottom] = cards.iter().fold(
-        [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
-        |[l, t, r, b], (_, [left, top, right, bottom])| {
+    let width = stage.shell.window.width as u32;
+    let height = stage.shell.window.height as u32;
+    for (index, pixel) in pixels.chunks_mut(4).enumerate() {
+        let (x, y) = (index as u32 % width, index as u32 / width);
+        if !cards.iter().any(|card| on_card(*card, (x, y))) {
+            pixel.copy_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+    let part = cards
+        .iter()
+        .fold([u32::MAX, u32::MAX, 0, 0], |[l, t, r, b], card| {
             [
-                l.min(*left),
-                t.min(top + bar),
-                r.max(*right),
-                b.max(bottom + bar),
+                l.min(card[0]),
+                t.min(card[1]),
+                r.max(card[2]),
+                b.max(card[3]),
             ]
-        },
-    );
-    let edge = |at: f32| (at.max(0.0)) as u32;
-    let part = [
-        edge(left - MARGIN),
-        edge(top - MARGIN),
-        edge(right + MARGIN),
-        edge(bottom + MARGIN),
-    ];
-    let page = (
-        stage.shell.window.width as u32,
-        stage.shell.window.height as u32,
-    );
-    check_crop(name, page, &pixels, part);
+        });
+    check_crop(name, (width, height), &pixels, part);
+}
+
+/// Whether `(x, y)` is on `card`, and not in one of its corners.
+fn on_card([left, top, right, bottom]: [u32; 4], (x, y): (u32, u32)) -> bool {
+    let inside = (left..right).contains(&x) && (top..bottom).contains(&y);
+    let near_side = x < left + CORNER || x + CORNER >= right;
+    let near_end = y < top + CORNER || y + CORNER >= bottom;
+    inside && !(near_side && near_end)
 }
 
 fn right_click(stage: &mut Stage, at: Point) {
