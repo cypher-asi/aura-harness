@@ -1,14 +1,18 @@
-# Workspace toolchain pin (Phase 1 — aura agent-first refactor).
+# The toolchain every project under `repos/` builds, lints and tests with:
+# the merge queue's check (.aura/queue-check.sh), CI
+# (.github/ci-workflows/) and local builds alike.
 #
-# Target MSRV is `rust-version = "1.88.0"` in the workspace `Cargo.toml`.
-# The floor is set by `wgpu 27` (the desktop window), which needs Rust
-# 1.88; `rocksdb 0.24` / `librocksdb-sys 0.17` and the transitive
-# `ratatui-macros 0.7` dep (pulled in by `ratatui` for the TUI surface),
-# which requires `edition2024`, need 1.85.
+# Pinned to a version, not `stable`, so a new Rust release can't add
+# lints that break an unchanged `main`: main is clippy-clean on this one.
+# Bumping it is a deliberate change. It runs every project's full check
+# in the queue, clippy with `-D warnings` included, so the bump fixes the
+# new lints before it lands (repos/aura-harness/docs/merge-queue-runner.md,
+# "Lints next"). rustup installs the pinned version on first use.
 #
-# We use `channel = "stable"` for local builds; CI's `--msrv` job
-# double-checks that the workspace also compiles on 1.88.0.
+# The minimum supported version is separate: `rust-version = "1.88.0"` in
+# the harness's Cargo.toml, set by `wgpu 27` (the desktop window), which
+# CI's MSRV job checks with `cargo +1.88.0 check`.
 [toolchain]
-channel = "stable"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
