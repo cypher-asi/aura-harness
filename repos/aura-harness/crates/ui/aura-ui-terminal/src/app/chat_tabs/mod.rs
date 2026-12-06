@@ -114,11 +114,13 @@ impl App {
         self.areas.chat_tabs = Some(area);
     }
 
-    /// Make `tab` the chat panel's view, with its own input history. The
-    /// flow's mode, GRAPH's or TIME's, is the caller's to set: showing
-    /// TIME moves its timeline to the selected card, coming back on it
-    /// does not.
+    /// Make `tab` the chat panel's view, with its own input history and
+    /// draft: TERMINAL keeps the command typed there, the other tabs the
+    /// message (`chat_drafts`). The flow's mode, GRAPH's or TIME's, is
+    /// the caller's to set: showing TIME moves its timeline to the
+    /// selected card, coming back on it does not.
     fn set_chat_tab(&mut self, tab: ChatTab) {
+        self.switch_draft_kind(tab);
         self.terminal_mode = tab == ChatTab::Terminal;
         self.flow
             .set_open(matches!(tab, ChatTab::Graph | ChatTab::Time));
@@ -169,9 +171,10 @@ impl App {
     /// screen was left on. Unlike [`Self::show_chat_tab`], it neither
     /// scrolls the chat to its bottom nor moves the timeline's selection,
     /// and it asks for nothing: the switch asks for what the tab shows of
-    /// the new agent. The input holds the draft the agent was left with,
-    /// typed under this tab, so Enter does with it what it did then. A tab
-    /// the bar does not show ([`Self::shown_chat_tabs`]) stays put away.
+    /// the new agent. The input comes back with the agent's draft for this
+    /// tab, its command on TERMINAL and its message elsewhere, so Enter
+    /// does with it what it did when it was typed. A tab the bar does not
+    /// show ([`Self::shown_chat_tabs`]) stays put away.
     pub(super) fn restore_chat_tab(&mut self, tab: ChatTab) {
         if tab == self.chat_tab() || self.refuses_chat_tab(tab) {
             return;

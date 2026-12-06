@@ -196,58 +196,6 @@ pub(super) async fn after_list_shrank(state: &mut LoopState<'_>, gone: &[AgentId
     }
 }
 
-/// Move an agent, and the agents under it, to the Archive.
-pub(crate) async fn handle_archive_agent(state: &mut LoopState<'_>, agent_hex: &str) {
-    let Some(agent_id) = parse_agent(state, agent_hex).await else {
-        return;
-    };
-    let (subtree, name) = {
-        let registry = lock(&state.hub.registry);
-        (
-            registry.subtree(agent_id),
-            registry
-                .find(agent_id)
-                .map(|a| a.display_name().into_owned()),
-        )
-    };
-    let Some(name) = name else {
-        show_error(state, "Unknown agent".to_string()).await;
-        return;
-    };
-    // Archiving is reversible, so it does not wait for work in flight to
-    // finish on its own: it stops it and carries on.
-    if let Some(refusal) = super::super::cloud::archive_refusal(state, &subtree) {
-        show_error(state, refusal).await;
-        return;
-    }
-    // Archiving gives up on what they owe, even on a turn the user
-    // already stopped.
-    // Work still queued for them never starts, and what an idle one owes
-    // is given up now; a busy one's is when its turn ends.
-    for &id in &subtree {
-        state.hub.inbox.take_interrupted(id);
-        state.queued.drop_all(id);
-        if !state.hub.is_working(id) {
-            super::super::inbox::give_up_all(&state.hub, id, super::super::inbox::ARCHIVED);
-        }
-    }
-    let stopped = stop_busy(state, &subtree).await;
-    match super::archive::archive_subtree(state, agent_id, &subtree).await {
-        Ok(()) => {
-            info!(%agent_id, %name, stopped = stopped.len(), "Archived agent");
-            super::super::idle_sessions::release_sessions(state, &subtree).await;
-            after_list_shrank(state, &subtree).await;
-            let message = if stopped.is_empty() {
-                format!("Archived {name}")
-            } else {
-                format!("Archived {name}; stopped {}", stopped.join(", "))
-            };
-            show_success(state, message).await;
-        }
-        Err(e) => show_error(state, format!("Could not archive {name}: {e}")).await,
-    }
-}
-
 /// Bring an agent back from the Archive and switch to it.
 pub(crate) async fn handle_restore_agent(state: &mut LoopState<'_>, agent_hex: &str) {
     let Some(agent_id) = parse_agent(state, agent_hex).await else {
