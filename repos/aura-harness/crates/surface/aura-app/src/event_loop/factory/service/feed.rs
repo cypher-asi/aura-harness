@@ -28,10 +28,21 @@ struct Audience {
 }
 
 impl QueueService {
-    /// Follow `repo_queue`'s live feed into its QUEUE tabs until quit.
+    /// Follow `repo_queue`'s live feed into its QUEUE tabs, and its
+    /// landings into the release feed, until quit.
     pub(super) fn spawn_feed(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {
         let (_, events) = repo_queue.queue.feed().subscribe();
         tokio::spawn(Arc::clone(self).follow_feed(Arc::clone(repo_queue), events));
+        crate::event_loop::release_feed::hook::spawn(
+            crate::event_loop::release_feed::hook::FeedJob {
+                hub: Arc::clone(&self.hub),
+                commands: self.commands.clone(),
+                queue: repo_queue.queue.clone(),
+                target: repo_queue.target(),
+                origin: repo_queue.origin.clone(),
+                quit: self.quit.child_token(),
+            },
+        );
     }
 
     async fn follow_feed(

@@ -211,6 +211,10 @@ async fn channel_prompt_tells_a_member_how_members_work_together() {
         "{prompt}"
     );
     assert!(prompt.contains("with `send_to_agent`, by code, only what it alone knows"));
+    assert!(
+        prompt.contains("Never stop or hand work back because context, tokens or budget seem low."),
+        "{prompt}"
+    );
     assert!(prompt.contains(&format!("or ask {lead} to assign it.")));
     assert!(prompt.contains(&format!("Keep {lead} to results, blockers and decisions.")));
     assert_eq!(

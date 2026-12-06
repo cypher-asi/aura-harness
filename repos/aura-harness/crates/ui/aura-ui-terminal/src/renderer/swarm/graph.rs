@@ -35,6 +35,7 @@ use crate::app::HoverTarget;
 use crate::components::StatusDot;
 use crate::host::PlacementView;
 use crate::icon::Icon;
+use crate::zui_look::cell_lines;
 use crate::{App, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -67,7 +68,11 @@ pub(super) fn render_graph(frame: &mut Frame, area: Rect, app: &mut App, theme: 
         };
         let hovered = app.hover() == Some(HoverTarget::SwarmSlot(at));
         if hovered && slot.fill.opens() {
-            buf.set_style(on_screen, Style::default().bg(theme.colors.surface_hover));
+            cell_lines::ground(
+                buf,
+                on_screen,
+                Style::default().bg(theme.colors.surface_hover),
+            );
         }
         draw_slot(buf, pen, (slot, rect), app, theme);
         drawn.push((on_screen, at));

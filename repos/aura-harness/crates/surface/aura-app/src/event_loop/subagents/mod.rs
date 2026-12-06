@@ -94,6 +94,7 @@ use tracing::{debug, info, warn};
 
 mod accounting;
 mod lists;
+pub(super) use lists::AgentLists;
 mod plan_fallback;
 pub(crate) use plan_fallback::{show_plan_fallback, PlanFallbacks};
 mod running;
@@ -397,6 +398,8 @@ pub struct AgentHub {
     /// Workflows: their store (`None` where there is no database) and the
     /// runs under way
     pub(crate) workflows: crate::event_loop::workflows::Workflows,
+    /// The release feed the Dev app reads; `None` where there is no database
+    pub(crate) release_feed: Option<aura_store_db::release_feed::ReleaseFeedStore>,
     /// Every agent in a channel, kept beside the channel store so chat
     /// membership and the channels list don't read the store.
     pub(crate) channel_members: Mutex<HashSet<AgentId>>,
@@ -441,10 +444,16 @@ pub struct AgentHub {
     pub(crate) coordinated: super::coordinator_view::Coordinated,
     /// One-line summaries of the user's long channel posts, kept on disk
     pub(crate) post_summaries: Arc<super::channels::summaries::PostSummaries>,
-    /// The chats of the agents shown last, as read from their records
-    pub(super) shown_chats: Mutex<crate::record_loader::ByHead<Vec<MessageData>>>,
-    /// The Record panel rows of the agents shown last
-    pub(super) shown_records: Mutex<crate::record_loader::ByHead<Vec<RecordSummary>>>,
+    /// The chats and Record panel rows of the agents shown last
+    pub(super) shown: Shown,
+}
+
+/// The chats and Record panel rows of the agents shown last, as read from
+/// their records.
+#[derive(Default)]
+pub(super) struct Shown {
+    pub(super) chats: Mutex<crate::record_loader::ByHead<Vec<MessageData>>>,
+    pub(super) records: Mutex<crate::record_loader::ByHead<Vec<RecordSummary>>>,
 }
 
 /// Parts of an [`AgentHub`] other than the kernel factory.
@@ -478,17 +487,8 @@ pub struct AgentHubParts {
     pub channels: Option<ChannelStore>,
     /// Workflows, in the same database; `None` leaves them out.
     pub workflows: Option<aura_store_db::workflows::WorkflowStore>,
-}
-
-/// What [`AgentHub::send_agent_list`] sends, laid out in one walk of the
-/// registry.
-pub(super) struct AgentLists {
-    /// The projects, the Agents panel rows and the Archive
-    commands: [UiCommand; 3],
-    /// The agent the rows mark active
-    active: AgentId,
-    /// Rows of the channel members, left out of the Agents panel
-    members: HashMap<AgentId, AgentSummary>,
+    /// The release feed, in the same database; `None` leaves it out.
+    pub release_feed: Option<aura_store_db::release_feed::ReleaseFeedStore>,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

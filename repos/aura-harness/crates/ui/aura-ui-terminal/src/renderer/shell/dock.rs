@@ -22,6 +22,7 @@ use crate::app::shell::ShellHover;
 use crate::components::{Button, ButtonContent};
 use crate::design::{ButtonSize, ICON_COLUMNS};
 use crate::renderer::EDGE_INSET;
+use crate::zui_look::cell_lines;
 use crate::{App, ShellApp, Theme};
 use ratatui::{layout::Rect, style::Style, Frame};
 
@@ -119,7 +120,7 @@ pub(in crate::renderer) fn render(frame: &mut Frame, lane: Rect, app: &mut App, 
         let Some(cell) = cell else { continue };
         let button = cell_button(target).with_hover(hovered == Some(target));
         let style = cell_style(&button, target == front, theme);
-        buffer.set_style(cell, style);
+        cell_lines::ground(buffer, cell, style);
         let room = usize::from(cell.width);
         buffer.set_stringn(cell.x, cell.y, button.text(hosted), room, style);
     }

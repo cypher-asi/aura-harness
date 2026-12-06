@@ -89,6 +89,7 @@ mod group_body;
 mod grouping;
 mod items;
 mod lines;
+mod moves;
 mod selection;
 
 /// One row of the tab. `fold` is whether what is under the row shows,

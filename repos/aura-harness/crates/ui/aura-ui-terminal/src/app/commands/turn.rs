@@ -119,6 +119,9 @@ impl App {
                 msg.set_model(model);
             }
             msg.set_usage(data.usage);
+            if let Some(to) = data.moved {
+                msg.set_moved(to);
+            }
             let msg = crate::app::images::with_attachment_views(msg, &data.attachments);
             self.messages.push_back(msg);
         }

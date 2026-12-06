@@ -74,7 +74,7 @@ pub(super) fn read_for_switch(
     let store = hub.factory.store.as_ref();
     let kept = if chat {
         let head = store.get_head_seq(agent_id).ok();
-        head.and_then(|head| lock(&hub.shown_chats).kept(agent_id, head))
+        head.and_then(|head| lock(&hub.shown.chats).kept(agent_id, head))
     } else {
         None
     };
@@ -106,7 +106,7 @@ pub(super) fn read_for_switch(
         (session, rebuilt)
     });
     if let (Some(chat), Some(tail)) = (&rebuilt, &tail) {
-        lock(&hub.shown_chats).keep(agent_id, tail.head(), chat.clone());
+        lock(&hub.shown.chats).keep(agent_id, tail.head(), chat.clone());
     }
     if activate && session.as_ref().is_none_or(Result::is_ok) {
         if let Err(e) = lock(&hub.registry).set_active(agent_id) {
@@ -126,7 +126,7 @@ pub(super) fn read_for_switch(
 /// record: callers on the runtime run it on a blocking thread.
 pub(crate) fn newer_chat(hub: &AgentHub, agent_id: AgentId) -> Option<Vec<MessageData>> {
     let head = hub.factory.store.get_head_seq(agent_id).ok()?;
-    if lock(&hub.shown_chats).kept(agent_id, head).is_some() {
+    if lock(&hub.shown.chats).kept(agent_id, head).is_some() {
         return None;
     }
     current_chat(hub, agent_id)
