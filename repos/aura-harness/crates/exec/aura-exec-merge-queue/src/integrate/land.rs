@@ -34,8 +34,15 @@ impl GitIntegrator {
         let Some(remote) = entry.remote.as_deref() else {
             return self.land_local(&branch, landing, target).await;
         };
+        self.land_remote(remote, landing, &branch).await
+    }
+
+    /// Move `branch` on `remote` to `landing`, never forced: fenced on the
+    /// lease when there is one. A `branch` the remote lacks is created
+    /// ([`super::first`]); one that moved meanwhile is [`Stop::Moved`].
+    pub(super) async fn land_remote(&self, remote: &str, landing: &str, branch: &str) -> Step<()> {
         if let Some(lease) = &self.lease {
-            return self.land_fenced(lease, remote, landing, &branch).await;
+            return self.land_fenced(lease, remote, landing, branch).await;
         }
         let spec = format!("{landing}:{branch}");
         let pushed = match self

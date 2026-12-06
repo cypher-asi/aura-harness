@@ -257,3 +257,45 @@ async fn a_plan_in_the_worktree_never_blocks_a_new_task() {
     assert!(started.is_ok(), "{started:?}");
     assert!(repo.join(".aura/plans/old.plan.md").exists(), "kept");
 }
+
+#[tokio::test]
+async fn a_task_in_a_repo_with_no_commit_starts_at_the_start_commit() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, _origin) = empty_origin_clone().await;
+    let started = start_task_branch(&repo, PIN, "main", Duration::from_secs(20))
+        .await
+        .unwrap();
+    assert_eq!(started.branch, PIN);
+    assert_eq!(started.from, "the start commit (origin has no main yet)");
+    let elsewhere = TempDir::new().unwrap();
+    init_repo(elsewhere.path()).await;
+    let shared = aura_exec_merge_queue::start_commit::start_commit(elsewhere.path())
+        .await
+        .unwrap();
+    assert_eq!(started.base, shared, "every member shares one root");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]).await, shared);
+    assert_eq!(git(&repo, &["log", "--format=%s"]).await, "Start");
+    let parents = git(&repo, &["rev-list", "--parents", "-n1", "HEAD"]).await;
+    assert_eq!(parents, shared, "a root: no parent");
+    let current = git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await;
+    assert_eq!(current, PIN);
+}
+
+#[tokio::test]
+async fn a_task_on_commits_an_empty_origin_lacks_starts_at_head() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, _origin) = repo_with_bare_origin().await;
+    git(&repo, &["checkout", "-q", "-b", "main"]).await;
+    let head = git(&repo, &["rev-parse", "HEAD"]).await;
+    let started = start_task_branch(&repo, PIN, "main", Duration::from_secs(20))
+        .await
+        .unwrap();
+    assert_eq!(started.branch, PIN);
+    assert_eq!(started.base, head, "the unpushed commit comes along");
+    assert_eq!(started.from, "HEAD (origin has no main yet)");
+    assert!(repo.join("a.txt").exists());
+}

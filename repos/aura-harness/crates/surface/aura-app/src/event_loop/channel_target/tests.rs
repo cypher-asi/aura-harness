@@ -27,6 +27,45 @@ async fn a_target_origin_lacks_says_so() {
     assert_eq!(view.source, TargetBranchSource::Setting);
     let note = view.note.unwrap_or_default();
     assert!(note.contains("origin has no branch main"), "{note}");
+    assert!(
+        !note.contains("yet"),
+        "origin has master, so the queue won't make main: {note}"
+    );
+}
+
+/// A clone with no commit of an origin whose only branch is a member's:
+/// the merge queue makes the target there itself.
+#[tokio::test]
+async fn a_target_an_origin_of_member_branches_lacks_is_made_by_the_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = dir.path().join("origin.git");
+    let origin_url = origin.to_str().unwrap();
+    let (seed, clone) = (dir.path().join("seed"), dir.path().join("clone"));
+    git(
+        dir.path(),
+        &["init", "-q", "--bare", "-b", "main", origin_url],
+    );
+    for repo in [&seed, &clone] {
+        std::fs::create_dir_all(repo).unwrap();
+        git(repo, &["init", "-q", "-b", "main"]);
+        git(repo, &["remote", "add", "origin", origin_url]);
+    }
+    crate::local_git::tests::write(&seed, "a.txt", "member work\n");
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-qm", "member work"]);
+    git(
+        &seed,
+        &["push", "-q", "origin", "HEAD:refs/heads/aura/x-0123abcd"],
+    );
+    git(&clone, &["fetch", "-q", "origin"]);
+
+    let view = view_of(&clone, None).await.unwrap();
+    assert_eq!(view.branch, "main");
+    let note = view.note.unwrap_or_default();
+    assert_eq!(
+        note,
+        "origin has no main yet: the merge queue creates it when it lands the first entry"
+    );
 }
 
 #[test]
