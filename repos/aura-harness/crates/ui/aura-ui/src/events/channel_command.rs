@@ -51,4 +51,15 @@ pub enum ChannelCommand {
         channel_id: String,
         reviews: Vec<PlanReviewView>,
     },
+    /// The session refused the slug of an edit of the channel
+    /// ([`UiEvent::UpdateChannel`](crate::UiEvent::UpdateChannel)), and
+    /// changed nothing of it
+    SlugRefused {
+        /// Channel id
+        channel_id: String,
+        /// The slug refused
+        slug: String,
+        /// Why, in a sentence the edit form shows under the slug
+        reason: String,
+    },
 }

@@ -13,6 +13,14 @@
 //!   `origin`: `-2`, `-3`, ... are added until one is free.
 //! - Starting a branch never leaves work behind: uncommitted changes, or
 //!   commits `origin` has nowhere, refuse it.
+//!
+//! An `origin` without the target yet (an empty GitHub repo) still lets
+//! members start and ship: the merge queue makes the target from the
+//! first entry it lands, so waiting for it would deadlock. The branch
+//! starts at `HEAD`, whose commits then come along instead of being left
+//! behind, or, with no commit at all, at the start commit
+//! ([`aura_exec_merge_queue::start_commit`]), the one root every member
+//! shares, so the queue can merge their branches with each other.
 
 use std::path::Path;
 use std::time::Duration;
@@ -103,13 +111,15 @@ pub struct Started {
     pub branch: String,
     /// The commit it starts at
     pub base: String,
-    /// Where that commit came from (`origin/main`, or `main` without
-    /// `origin`)
+    /// Where that commit came from (`origin/main`, `main` without
+    /// `origin`, or `HEAD` / the start commit while origin has no `main`)
     pub from: String,
 }
 
 /// Make `wanted` (or the first free name after it) at the latest
 /// `target` and check it out. Refuses when work would be left behind.
+/// When origin has no `target` yet, starts at `HEAD`, or at the start
+/// commit when there is no commit (see the module doc).
 ///
 /// # Errors
 /// [`GitToolError::WorkLeftBehind`] with uncommitted changes or commits
@@ -124,16 +134,7 @@ pub async fn start_task_branch(
     let has_origin = git_ok(workspace, "remote", &["get-url", "origin"], timeout)
         .await
         .is_ok();
-    let from = if has_origin {
-        let spec = format!("+refs/heads/{target}:refs/remotes/origin/{target}");
-        git_ok(workspace, "fetch", &["--no-tags", "origin", &spec], timeout).await?;
-        format!("origin/{target}")
-    } else {
-        target.to_string()
-    };
-    if has_origin {
-        refuse_unpushed(workspace, timeout).await?;
-    }
+    let start = start_point(workspace, target, has_origin, timeout).await?;
     let mut taken = Vec::new();
     for n in 1..=MAX_SUFFIX {
         let candidate = first_free(wanted, |name| taken.iter().any(|t: &String| t == name));
@@ -142,25 +143,107 @@ pub async fn start_task_branch(
             taken.push(candidate);
             continue;
         }
-        let base = git_ok(workspace, "rev-parse", &["--verify", &from], timeout).await?;
+        let base = git_ok(workspace, "rev-parse", &["--verify", &start.rev], timeout).await?;
         git_ok(
             workspace,
             "checkout",
-            &["-q", "-b", &candidate, &from],
+            &["-q", "-b", &candidate, &start.rev],
             timeout,
         )
         .await?;
-        tracing::info!(branch = %candidate, %from, tries = n, "Started a task branch");
+        tracing::info!(branch = %candidate, from = %start.from, tries = n, "Started a task branch");
         return Ok(Started {
             branch: candidate,
             base,
-            from,
+            from: start.from,
         });
     }
     Err(GitToolError::InvalidArg {
         name: "task",
         reason: format!("no free branch name after {wanted}"),
     })
+}
+
+/// Where a task's branch starts: the revision `checkout` takes, and how
+/// [`Started::from`] names it.
+struct StartPoint {
+    rev: String,
+    from: String,
+}
+
+/// The latest `target` (`origin`'s when there is one, refusing to leave
+/// unpushed commits behind); while origin has no `target`, `HEAD` or
+/// the start commit.
+async fn start_point(
+    workspace: &Path,
+    target: &str,
+    has_origin: bool,
+    timeout: Duration,
+) -> Result<StartPoint, GitToolError> {
+    if !has_origin {
+        return Ok(StartPoint {
+            rev: target.to_string(),
+            from: target.to_string(),
+        });
+    }
+    if fetch_target(workspace, target, timeout).await? {
+        refuse_unpushed(workspace, timeout).await?;
+        let from = format!("origin/{target}");
+        return Ok(StartPoint {
+            rev: from.clone(),
+            from,
+        });
+    }
+    // No refusal of unpushed commits here: the branch starts at them, so
+    // they ship with it.
+    let head = spawn_git(
+        workspace,
+        "rev-parse",
+        &["--verify", "--quiet", "HEAD^{commit}"],
+        timeout,
+        "rev-parse",
+    )
+    .await?;
+    if head.status.success() {
+        return Ok(StartPoint {
+            rev: "HEAD".to_string(),
+            from: format!("HEAD (origin has no {target} yet)"),
+        });
+    }
+    let commit = aura_exec_merge_queue::start_commit::start_commit(workspace)
+        .await
+        .map_err(|error| GitToolError::NonZeroExit {
+            op: "commit-tree",
+            exit_code: -1,
+            stderr: error.to_string(),
+        })?;
+    Ok(StartPoint {
+        rev: commit,
+        from: format!("the start commit (origin has no {target} yet)"),
+    })
+}
+
+/// Fetch `origin`'s `target` into `origin/<target>`. `false` when origin
+/// has no such branch, as an empty remote has none until the merge queue
+/// lands its first entry.
+async fn fetch_target(
+    workspace: &Path,
+    target: &str,
+    timeout: Duration,
+) -> Result<bool, GitToolError> {
+    let spec = format!("+refs/heads/{target}:refs/remotes/origin/{target}");
+    match git_ok(workspace, "fetch", &["--no-tags", "origin", &spec], timeout).await {
+        Ok(_) => Ok(true),
+        Err(GitToolError::NonZeroExit { stderr, .. })
+            if stderr
+                .to_ascii_lowercase()
+                .contains("couldn't find remote ref") =>
+        {
+            tracing::info!(%target, "origin has no target branch yet");
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether `name` is a branch here or on `origin`.
@@ -255,9 +338,10 @@ async fn refuse_unpushed(workspace: &Path, timeout: Duration) -> Result<(), GitT
 /// `origin/<target>` and new commits sit on top, a fresh name
 /// (from `task` when given, else the old name with a number), checked
 /// out at `HEAD`. `None` when the branch is not merged or has nothing
-/// new, or is no agent branch. `allowed` checks the new name (the push
-/// pin, protected branches) before anything is checked out, so a refused
-/// name leaves the workspace where it was.
+/// new, or is no agent branch, or origin has no `target` yet. `allowed`
+/// checks the new name (the push pin, protected branches) before
+/// anything is checked out, so a refused name leaves the workspace where
+/// it was.
 ///
 /// # Errors
 /// A git error, or what `allowed` refuses.
@@ -283,8 +367,10 @@ pub async fn follow_up_branch(
     else {
         return Ok(None);
     };
-    let spec = format!("+refs/heads/{target}:refs/remotes/origin/{target}");
-    git_ok(workspace, "fetch", &["--no-tags", "origin", &spec], timeout).await?;
+    // Nothing has landed while origin has no target, so the branch stays.
+    if !fetch_target(workspace, target, timeout).await? {
+        return Ok(None);
+    }
     let landed = format!("refs/remotes/origin/{target}");
     let is_ancestor = |commit: String| {
         let landed = landed.clone();

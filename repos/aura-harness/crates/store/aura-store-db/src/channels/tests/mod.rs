@@ -4,6 +4,7 @@ mod faults;
 mod links;
 mod members;
 mod posts;
+mod rename;
 mod summaries;
 mod support;
 mod update;

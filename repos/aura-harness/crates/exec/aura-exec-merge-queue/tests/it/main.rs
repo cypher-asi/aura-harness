@@ -9,6 +9,7 @@ mod conflict_probe;
 mod conflicts;
 mod credit;
 mod drain;
+mod empty_remote;
 mod fetch_refs;
 mod git_integration;
 mod github_lag;
