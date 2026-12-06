@@ -1,0 +1,182 @@
+//! The book, the settings, the guard's decision and the restore note,
+//! on fixed clocks.
+
+use super::book::CheckpointBook;
+use super::config::CheckpointConfig;
+use super::guard::{decide, Passed, Transition};
+use super::restore::note_of;
+use aura_core_types::AgentId;
+use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Restore, RestoreState, Saved};
+
+const MIN: u64 = 60_000;
+
+fn failed(kind: FailKind, read: bool) -> Failed {
+    let listed = |line: &str| -> Box<[String]> {
+        if read {
+            vec![line.to_string()].into()
+        } else {
+            Box::default()
+        }
+    };
+    Failed {
+        branch: read.then(|| "aura/x".to_string()),
+        ahead: listed("a1 work"),
+        dirty: listed(" M a.rs"),
+        ..Failed::new(kind, "fatal: Authentication failed")
+    }
+}
+
+fn saved(sha: &str, ahead: usize) -> Saved {
+    Saved {
+        sha: sha.into(),
+        ahead: (0..ahead).map(|n| format!("c{n}")).collect(),
+        ..Saved::default()
+    }
+}
+
+#[test]
+fn work_is_at_risk_after_the_limit_or_repeated_failures() {
+    let book = CheckpointBook::default();
+    let member = AgentId::new([7; 32]);
+    let config = CheckpointConfig::default();
+    let t0 = 1_000 * MIN;
+    book.record(member, &Ok(saved("abc", 2)), t0, config);
+    let entry = book.entry(member).unwrap();
+    assert!(!entry.at_risk(t0 + 60 * MIN, false), "covered and idle");
+    assert!(
+        entry.at_risk(t0 + 31 * MIN, true),
+        "covered, but working for 31 min since"
+    );
+    assert!(!entry.at_risk(t0 + 29 * MIN, true));
+
+    book.record(
+        member,
+        &Err(failed(FailKind::Network, true)),
+        t0 + MIN,
+        config,
+    );
+    let entry = book.entry(member).unwrap();
+    assert!(!entry.at_risk(t0 + 30 * MIN, false), "unsaved for 29 min");
+    assert!(entry.at_risk(t0 + 32 * MIN, false), "unsaved for 31 min");
+
+    book.record(
+        member,
+        &Err(failed(FailKind::Network, true)),
+        t0 + 2 * MIN,
+        config,
+    );
+    book.record(
+        member,
+        &Err(failed(FailKind::Network, true)),
+        t0 + 3 * MIN,
+        config,
+    );
+    assert!(
+        book.entry(member).unwrap().at_risk(t0 + 4 * MIN, false),
+        "3 failures in a row"
+    );
+
+    book.record(member, &Ok(saved("def", 0)), t0 + 5 * MIN, config);
+    let entry = book.entry(member).unwrap();
+    assert_eq!((entry.failures, entry.covered), (0, true));
+    let json = book.json(member, t0 + 6 * MIN, false).unwrap();
+    assert_eq!(json["ahead"], 0);
+    assert_eq!(json["last_checkpoint"], "def");
+    assert_eq!(json["at_risk"], false);
+}
+
+#[test]
+fn a_newly_flagged_file_is_reported_once() {
+    let book = CheckpointBook::default();
+    let member = AgentId::new([8; 32]);
+    let flagged = Saved {
+        flagged: vec!["keys.pem".into()],
+        ..saved("abc", 0)
+    };
+    let config = CheckpointConfig::default();
+    assert_eq!(
+        book.record(member, &Ok(flagged.clone()), 1, config),
+        ["keys.pem"]
+    );
+    assert!(book.record(member, &Ok(flagged), 2, config).is_empty());
+}
+
+#[test]
+fn settings_parse_with_defaults_for_what_they_leave_out() {
+    let config = CheckpointConfig::parse("interval_minutes = 5\nat_risk_minutes = 0\n").unwrap();
+    assert_eq!(config.interval_minutes, 5);
+    assert_eq!(config.at_risk_minutes, 1, "at least a minute");
+    assert_eq!(config.max_checkpoint_mb, 100);
+    assert_eq!(config.keep_days, 7);
+    assert!(CheckpointConfig::parse("nonsense = 1").is_err());
+    let dir = tempfile::TempDir::new().unwrap();
+    assert_eq!(
+        CheckpointConfig::load(dir.path()),
+        CheckpointConfig::default()
+    );
+}
+
+#[test]
+fn a_transition_is_blocked_unless_saved_clean_or_the_loss_is_accepted() {
+    let archive = Transition::Archive;
+    assert_eq!(decide(None, archive, false), Ok(Passed::NotChecked));
+    assert!(matches!(
+        decide(Some(Ok(saved("a", 1))), archive, false),
+        Ok(Passed::Saved(_))
+    ));
+    let clean = Failed {
+        branch: Some("aura/x".into()),
+        ..Failed::new(FailKind::Auth, "denied")
+    };
+    assert_eq!(
+        decide(Some(Err(clean)), archive, false),
+        Ok(Passed::NothingToLose)
+    );
+
+    let blocked = decide(Some(Err(failed(FailKind::Auth, true))), archive, false).unwrap_err();
+    let said = blocked.describe();
+    assert!(said.contains("1 unpushed commit(s): a1 work"), "{said}");
+    assert!(said.contains("1 changed file(s): M a.rs"), "{said}");
+    assert!(said.contains("accept_loss"), "{said}");
+    let unread = decide(Some(Err(failed(FailKind::Network, false))), archive, false).unwrap_err();
+    assert!(
+        unread.describe().contains("couldn't be read"),
+        "{}",
+        unread.describe()
+    );
+    assert!(matches!(
+        decide(Some(Err(failed(FailKind::Auth, true))), archive, true),
+        Ok(Passed::LossAccepted(_))
+    ));
+}
+
+#[test]
+fn a_restore_note_names_the_checkpoint_its_time_and_what_changed() {
+    let restore = Restore {
+        sha: Some("0123456789abcdef".into()),
+        at_ms: Some(10 * MIN),
+        branch: Some("aura/task-ab12".into()),
+        head: Some("aaaaaaaa11".into()),
+        replaced: Some("bbbbbbbb22".into()),
+        ahead: vec!["a".into(), "b".into(), "c".into()],
+        files: vec!["README.md".into(), "lib.rs".into()],
+        ..Restore::only(RestoreState::Restored, "restored")
+    };
+    let note = note_of(&restore, 17 * MIN).unwrap();
+    for part in [
+        "checkpoint 01234567 taken 7 min ago",
+        "branch aura/task-ab12 at aaaaaaaa",
+        "3 commit(s) not on origin and 2 uncommitted file(s) (README.md, lib.rs)",
+        "was at bbbbbbbb before; the checkpoint is newer",
+    ] {
+        assert!(note.contains(part), "{part}: {note}");
+    }
+    assert_eq!(
+        note_of(&Restore::only(RestoreState::AlreadyThere, "x"), 0),
+        None
+    );
+    assert_eq!(
+        note_of(&Restore::only(RestoreState::NoCheckpoint, "x"), 0),
+        None
+    );
+}

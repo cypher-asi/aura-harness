@@ -4,7 +4,7 @@
 //! row's bytes an input method is composing.
 
 use super::{composing, Plan, TextArea};
-use crate::view::chat::{HostedInput, InputRow, Span, SpanStyle};
+use crate::view::chat::{HostedInput, InputFace, InputRow, Span, SpanStyle};
 use crate::App;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -56,11 +56,18 @@ pub(super) fn hosted(
     }
     .intersection(buffer.area);
     aura_ui_widgets::zui_look::cell_lines::host(buffer, area);
+    // Anything typed while the terminal shows is typed into it.
+    let face = if app.terminal_pane() {
+        InputFace::Terminal
+    } else {
+        InputFace::Prose
+    };
     HostedInput {
         text: area,
         rows,
         caret,
         placeholder: plan.placeholder.clone(),
+        face,
     }
 }
 

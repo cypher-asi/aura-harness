@@ -70,7 +70,20 @@ pub(crate) fn spawn(job: FeedJob) {
         Arc::clone(&feed),
         job.quit.clone(),
     ));
-    tokio::spawn(worker(feed, WorkerPace::default(), job.quit));
+    tokio::spawn(backfill_then_work(job.queue, feed, job.quit));
+}
+
+/// Learn the PRs of past landings from the queue's history, which git's
+/// doesn't name, then backfill, catch up and retry ([`worker`]).
+async fn backfill_then_work(queue: MergeQueue, feed: Arc<ReleaseFeed>, quit: CancellationToken) {
+    let pace = WorkerPace::default();
+    let history = queue.page(pace.backfill).await;
+    let learned = feed.learn(&history.entries);
+    debug!(
+        learned,
+        "The release feed learned the queue's past landings"
+    );
+    worker(feed, pace, quit).await;
 }
 
 /// Tells the UI of each record stored or changed. A full channel drops

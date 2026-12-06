@@ -63,6 +63,10 @@ pub(super) fn render_modal_layer(frame: &mut Frame, app: &mut App, theme: &Theme
         Some(ModalKind::Dialog(Dialog::Image)) => image::render(frame, app, theme),
         Some(ModalKind::Dialog(Dialog::MemberCard)) => Some(member_card::render(frame, app, theme)),
     };
+    #[cfg(test)]
+    if area.is_some() || app.modal().is_some() {
+        crate::golden_tests::note_overlay();
+    }
     app.set_modal_area(area);
 }
 

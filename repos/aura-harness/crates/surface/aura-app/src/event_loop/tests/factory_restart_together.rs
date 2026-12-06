@@ -24,6 +24,9 @@ async fn plain_member_mid_turn(
     channels::join_parent_channel(&fixture.hub, coordinator, &joined).unwrap();
     let allowed = Permissions::new(PermissionMode::Agent, ApprovalLevel::Yolo);
     state.hub.set_permissions(agent, allowed);
+    // Its worktree has an origin: its first turn would wait for a
+    // checkpoint restore, which this test is not about.
+    crate::event_loop::subagents::lock(&state.hub.coordinated.checkpoints.restored).insert(agent);
     let args = AssignArgs {
         to: Some(code(fixture, agent).to_lowercase()),
         agent: None,

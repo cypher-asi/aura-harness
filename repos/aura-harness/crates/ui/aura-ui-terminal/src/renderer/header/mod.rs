@@ -19,9 +19,9 @@ use crate::app::{
     AgentsTab, ChatTab, Pane, PaneChrome, PaneTab, RecordsTab, SidePanelTab, TitleStyle,
 };
 use crate::components::{Button, ButtonContent};
-use crate::design::ButtonSize;
+use crate::design::{self, ButtonSize};
 use crate::renderer::text::display_width;
-use crate::Icon;
+use crate::{Icon, Theme};
 pub(super) use agent::{show, show_agent, AgentBar};
 use ratatui::{layout::Rect, style::Color};
 pub(super) use view::render_panel_header;
@@ -307,7 +307,8 @@ impl ScopeButton {
 }
 
 /// Text for a header's info cell. `short` stands in when `text` does not
-/// fit.
+/// fit. A count or fact is secondary terminal text ([`Self::count`],
+/// [`Self::fact`]); a status keeps its own color.
 pub(super) struct HeaderInfo {
     pub text: String,
     pub short: String,
@@ -315,12 +316,20 @@ pub(super) struct HeaderInfo {
 }
 
 impl HeaderInfo {
-    /// `4 AGENTS`, shortened to `4`.
-    pub(super) fn count(count: impl std::fmt::Display, unit: &str, color: Color) -> Self {
+    /// `4 AGENTS`, shortened to `4`, in the header fact's color
+    /// ([`design::header_fact_color`]).
+    pub(super) fn count(count: impl std::fmt::Display, unit: &str, theme: &Theme) -> Self {
+        Self::fact(format!("{count} {unit}"), count.to_string(), theme)
+    }
+
+    /// `text`, shortened to `short`, in the header fact's color
+    /// ([`design::header_fact_color`]): what a header says at its far
+    /// right that is not a status.
+    pub(super) fn fact(text: String, short: String, theme: &Theme) -> Self {
         Self {
-            text: format!("{count} {unit}"),
-            short: count.to_string(),
-            color,
+            text,
+            short,
+            color: design::header_fact_color(theme),
         }
     }
 }

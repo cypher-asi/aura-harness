@@ -61,10 +61,7 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
             let count = app.thread_messages(&view.thread_id).len();
             let unit = if count == 1 { "MESSAGE" } else { "MESSAGES" };
             let title = format!("THREAD {}", truncate_record_info(&view.subject, 40));
-            Some((
-                title,
-                Some(HeaderInfo::count(count, unit, theme.colors.muted)),
-            ))
+            Some((title, Some(HeaderInfo::count(count, unit, theme))))
         }
         DetailView::Plan(doc) => {
             let (closed, total) = doc.progress();
@@ -74,7 +71,7 @@ pub(super) fn detail_header(app: &App, theme: &Theme) -> Option<(String, Option<
                 Some(HeaderInfo::count(
                     format!("{closed}/{total}"),
                     "TODOS",
-                    theme.colors.muted,
+                    theme,
                 )),
             ))
         }
@@ -127,7 +124,7 @@ fn file_header(file: &FileView, theme: &Theme) -> (String, Option<HeaderInfo>) {
         FileBody::Text(text) => {
             let lines = file.body.lines().len();
             let unit = if lines == 1 { "LINE" } else { "LINES" };
-            (!text.is_empty()).then(|| HeaderInfo::count(lines, unit, theme.colors.muted))
+            (!text.is_empty()).then(|| HeaderInfo::count(lines, unit, theme))
         }
         FileBody::Note(_) => None,
     };

@@ -241,7 +241,12 @@ async fn turn_preamble(
             channels::open_todos_block(&session.todos, &on_it)
         })
         .flatten();
-    channels::join_preamble([status, todos, digest])
+    let preamble = channels::join_preamble([status, todos, digest]);
+    // Its work was restored on a new machine or worktree: it hears so first.
+    match (super::checkpoints::restore::take_note(agent_id), preamble) {
+        (Some(note), Some(rest)) => Some(format!("{note}\n{rest}")),
+        (note, rest) => note.or(rest),
+    }
 }
 
 /// Why a turn of `agent_id` can't start, after telling `ui`: its local

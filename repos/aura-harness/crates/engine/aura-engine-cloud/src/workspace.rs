@@ -33,8 +33,11 @@
 //!
 //! ## Invariants
 //!
-//! - `refs/aura/*` is never on a branch and never pushed: git tools push
-//!   branches only.
+//! - `refs/aura/*` is never on a branch and never pushed by these
+//!   scripts or by the git tools' branch pushes; only the checkpoints of
+//!   a member's unshipped work go to `origin`, under `refs/aura/wip/*`
+//!   (`aura_exec_tools::git_tool::checkpoint`), restored after these
+//!   scripts ran so none of them can reset over it.
 //! - Nothing here commits on the agent's branch or touches its index; the
 //!   base is written from a scratch index.
 //! - Every value put into a script is checked first: commit and tree ids

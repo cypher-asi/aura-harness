@@ -49,6 +49,8 @@
 //!   commit-and-push pair the dev-loop relies on).
 //! - [`mod@ship`] — `git_ship_impl` (commit, pull the target branch,
 //!   push, queue: how an agent finishes a task).
+//! - [`mod@first_ship`] — moving a first ship's work off `main` onto the
+//!   agent's own branch while `origin` has no target yet.
 //! - [`mod@sandbox`] — `ToolContext` bridging helpers
 //!   (`workspace_timeout`, `push_policy_for`, `push_branch_for`,
 //!   `str_arg`, `opt_str`, `opt_bool`).
@@ -74,9 +76,11 @@ use crate::error::ToolError;
 
 mod branches;
 mod checkout;
+pub mod checkpoint;
 mod commit;
 mod commit_push;
 mod executor;
+mod first_ship;
 mod fragments;
 mod preship;
 mod push;

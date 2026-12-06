@@ -473,6 +473,42 @@ width:
   in pixels), and the context menu's box is laid out through zui
   (`menu::layout::box_size`). The spacing (`fit.rs`) is unchanged.
 
+Batch 8's second part moves the rest of the menus and dialogs: the
+context menu, the dropdown and the power menu (`components::menu`), the
+dialog's frame, body, status and close button (`components::modal`), the
+emptied screen behind a dialog, the `/` and `@` menus, the CONTEXT
+panel, the image viewer and the desktop's menu card.
+
+- **A box with words on its border.** `zui_look::frame::draw_titled`
+  draws a box with a title from the left end of its top border and words
+  at the right end of its top and bottom borders, placed and cut as a
+  terminal's bordered block placed its titles. `cell_lines::ground` lays
+  a look over cells and keeps their symbols: the menu's lit row running
+  over its frame's sides, a dialog's fill.
+- **One card for menus and popups.** A menu draws the popup card
+  (`popup::draw_card`), its rows through the line bridge; the `/` and
+  `@` menus are a dialog-bordered box (`draw_popup_menu`). The emptied
+  screen is a box in the background colour.
+- **The menus and dialogs keep their modules.** The kit's `menu` and
+  `modal` components are not swapped in whole: their nodes don't give
+  the terminal's cells exactly. What draws each moved onto the bridge,
+  and the goldens decide what is the same. RUS511's spacing
+  (`look::PAD`, `MARK_GAP`, `MIN_WIDTH`, `fit.rs`) and its tests are
+  unchanged.
+- **The desktop's card is two boxes.** `paint/menu_card.rs` paints the
+  card's border and fill and the lit band as display list boxes
+  (`zui_paint::rgba_quads`); its geometry and hit-testing are as before.
+- **A dialog's scrollbar waits for batch 11.** It moved to
+  `modal/scroll.rs`, still the terminal's scrollbar widget, on the
+  allowlist beside the popup's thumb under batch 11.
+- **Goldens of what was open.** The cell goldens watch a second thing:
+  in the test modules that open menus and dialogs, the first screen
+  with one open (`golden/menus`, 80 screens), noted by the renderer as
+  it draws a menu or a dialog. The desktop's card is pinned in pixel
+  goldens cut to the cards (`golden::check_crop`): a channel's menu at
+  rest, its submenu open with its row lit, and a text menu's row that
+  does nothing.
+
 Batch 4b landed the terminal's panel chrome on zui:
 
 - **Bridge pieces every terminal batch uses.** A border runs along the

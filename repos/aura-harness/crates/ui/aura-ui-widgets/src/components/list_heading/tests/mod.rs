@@ -3,6 +3,8 @@ use crate::components::{ButtonContent, CopyVariant, ROW_INSET};
 use crate::design::ButtonSize;
 use ratatui::style::Color;
 
+mod count;
+
 fn text(line: &Line<'_>) -> String {
     line.spans
         .iter()
@@ -162,86 +164,6 @@ fn a_caret_inside_a_char_moves_back_to_its_start() {
     use super::super::line_view::floor_boundary;
     assert_eq!(floor_boundary("é", 1), 0);
     assert_eq!(floor_boundary("ab", 9), 2);
-}
-
-#[test]
-fn a_heading_with_a_count_ends_in_it_one_column_in_from_the_border() {
-    let theme = Theme::cyber();
-    let muted = Some(theme.colors.muted);
-    for (heading, starts) in [
-        (ListHeading::foldable("agents", true), " ▾  AGENTS"),
-        (ListHeading::plain("agents"), "    AGENTS"),
-    ] {
-        let line = heading.with_count(12).title(20, &theme);
-        let shown = text(&line);
-        assert!(shown.starts_with(starts), "{shown:?}");
-        assert!(shown.ends_with(" 12 "), "{shown:?}");
-        assert_eq!(line.width(), 20, "filled across: {shown:?}");
-        let count = line.spans.iter().find(|span| span.content.trim() == "12");
-        assert_eq!(count.map(|span| span.style.fg), Some(muted), "{line:?}");
-    }
-}
-
-#[test]
-fn the_foldable_heading_with_a_count_reads_as_the_left_panels_sections_did() {
-    let theme = Theme::cyber();
-    let line = ListHeading::foldable("AGENTS", true).with_count(12);
-    assert_eq!(text(&line.title(20, &theme)), " ▾  AGENTS       12 ");
-}
-
-#[test]
-fn a_long_label_is_cut_so_the_count_stays() {
-    let theme = Theme::cyber();
-    for heading in [
-        ListHeading::foldable("a very long heading indeed", false),
-        ListHeading::plain("a very long heading indeed"),
-    ] {
-        let line = heading.with_count(345).title(20, &theme);
-        let shown = text(&line);
-        assert!(shown.contains('…'), "the label is cut: {shown:?}");
-        assert!(shown.ends_with(" 345 "), "{shown:?}");
-        assert_eq!(line.width(), 20, "{shown:?}");
-    }
-}
-
-#[test]
-fn a_hovered_heading_fills_under_its_count_too() {
-    let theme = Theme::cyber();
-    let hover = Some(theme.colors.surface_hover);
-    for heading in [
-        ListHeading::plain("today"),
-        ListHeading::foldable("x", true),
-    ] {
-        let line = heading.with_count(3).with_hover(true).title(24, &theme);
-        assert_eq!(line.width(), 24);
-        assert!(text(&line).ends_with(" 3 "), "{line:?}");
-        assert!(
-            line.spans.iter().all(|span| span.style.bg == hover),
-            "{line:?}"
-        );
-    }
-}
-
-#[test]
-fn an_edited_heading_shows_no_count() {
-    let theme = Theme::cyber();
-    let mut heading = ListHeading::foldable("old", true).with_count(7);
-    heading.edit = Some(HeadingEdit {
-        text: "Personal".into(),
-        caret: 8,
-        ..HeadingEdit::default()
-    });
-    let shown = text(&heading.title(30, &theme));
-    assert!(!shown.contains('7'), "{shown:?}");
-}
-
-#[test]
-fn a_heading_without_a_count_ends_in_blanks() {
-    let theme = Theme::cyber();
-    let plain = ListHeading::plain("today").title(20, &theme);
-    assert_eq!(text(&plain).trim_end(), "    TODAY");
-    let folded = text(&ListHeading::foldable("x", false).title(12, &theme));
-    assert_eq!(folded.trim_end(), " ▸  X");
 }
 
 /// The column `needle` starts at in `line`, counted in cells.
