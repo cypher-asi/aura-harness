@@ -12,6 +12,7 @@ const FILE_TOOLS: &[&str] = &[
     "git_commit_push",
     "git_ship",
     "git_start_task",
+    "git_checkpoint",
 ];
 
 /// Whether the lead keeps the tool `name`.

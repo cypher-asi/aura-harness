@@ -25,6 +25,7 @@
 //! - Every value put on a command line is checked first: the member id is
 //!   hex, branch names are git branch names, commit ids are hex.
 
+mod history;
 mod remote;
 mod restore;
 mod scan;
@@ -33,6 +34,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
+pub use history::{adopt, delete_refs, list_checkpoints, Listed, Which};
 pub use remote::checkpoint;
 pub use restore::restore;
 

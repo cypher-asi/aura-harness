@@ -196,3 +196,54 @@ async fn only_a_coordinator_reads_and_only_its_own_members() {
     let (ok, why) = read_as(&tool, site.coordinator, member).await;
     assert!(!ok && why.contains("holds no turn"), "a new member: {why}");
 }
+
+/// A writer the test reads back.
+#[derive(Clone, Default)]
+struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// R8: every checkpoint and failed checkpoint is in the member's app log
+/// with its commit ids, where `member_log source=app` finds it.
+#[test]
+fn checkpoint_audit_lines_name_the_member_and_its_commits_for_member_log() {
+    use crate::event_loop::checkpoints::{audit, Why};
+    use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Saved};
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    let member = AgentId::new([0xab; 32]);
+    let saved = Saved {
+        sha: "1234567890abcdef".into(),
+        head: "fedcba0987654321".into(),
+        branch: "aura/x-ab12".into(),
+        ..Saved::default()
+    };
+    tracing::subscriber::with_default(subscriber, || {
+        audit(member, Why::Commit, &Ok(saved));
+        audit(
+            member,
+            Why::TurnEnd,
+            &Err(Failed::new(FailKind::Auth, "denied")),
+        );
+    });
+    let log = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    let id = member.to_hex();
+    let found = app_lines(&log, &id[..8], "RUS1");
+    assert!(found.starts_with("2 lines about RUS1"), "{found}");
+    assert!(found.contains("sha=1234567890abcdef"), "{found}");
+    assert!(found.contains("head=fedcba0987654321"), "{found}");
+    assert!(found.contains("kind=\"auth\""), "{found}");
+}

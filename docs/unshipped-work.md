@@ -258,5 +258,39 @@ failures_before_at_risk = 3  # failed pushes before "work at risk"
 | 3 Crash | Book on a fixed clock; restore takes the newest checkpoint | Automated in parts; a real VM kill by hand |
 | 4 Ignored and secret | Snapshot and scan tests | Automated |
 | 5 Visibility | `members_now` on a fixed clock | Automated |
-| 6 Cleanup | Phase 2 | |
-| 7 Recovery | Phase 2 | |
+| 6 Cleanup | `checkpoint/tests/history.rs` (a landed branch's refs deleted, another branch's kept, then a member's); `event_loop/checkpoints/tests` (only landings after the first look, once each) | Automated |
+| 7 Recovery | `checkpoint/tests/history.rs` (checkpoints listed newest first; an older one recovered for another member is what its restore brings back); a kept worktree is recovered by checkpointing it as the target | Automated at the git level; the tool by hand |
+| R8 Audit | `member_log/tests.rs`: checkpoint and failure lines carry the member and commit ids where `member_log source=app` finds them | Automated |
+
+## Phase 2 (R5 to R8)
+
+- **R5.1 Recovery window.** Archiving no longer removes a member's
+  worktree. `worktrees::release_archived` (at startup and once a day)
+  removes those archived longer than `keep_days`, when clean, as before.
+  **Left over:** kept cloud VM disks. A destroyed machine's disk is not
+  kept; a confirmed checkpoint holds everything it had, and an
+  unconfirmed one needed `accept_loss`.
+- **R5.2 `recover_work(member, pick?, into?)`** (coordinator and lead):
+  lists the member's checkpoints (every ref's second-parent chain,
+  fetched into the project folder, which only gains `refs/aura/wip/*`)
+  and its kept worktree. `pick` (a checkpoint sha prefix, or
+  `worktree`) becomes the newest checkpoint of `into` (default the
+  member; `adopt` chains it onto that ref), which then restores: an idle
+  cloud member at once, a local one before its next turn.
+- **R6.1 `checkpoint_now(member)`** answers once confirmed, or with the
+  unsaved work and why. **R6.2 `unsaved_work()`** lists members with
+  work no confirmed checkpoint covers, or not checked yet. **R6.3
+  `git_checkpoint`** is a member tool (`aura-exec-tools`) for the
+  caller's own id; it is no push tool (`GIT_REMOTE_TOOL_NAMES`), so the
+  queue never takes it, and an outdated cloud node is held back from it
+  like the other commit tools.
+- **R7.1** A landing (the queue service's `tell_coordinators`) deletes
+  `refs/aura/wip/*/<branch>` on origin and in the project's repo, for
+  landings after the app's first look at the queue; once a day the refs
+  of members archived longer than `keep_days` are deleted. A cloud
+  machine's own local ref can outlive its remote one; it only marks an
+  identical later state `unchanged`.
+- **R7.2** is covered by phase 1's size limit test. **R7.3** GitHub runs
+  no Actions for pushes to non-branch refs unless a workflow names them,
+  and lists no `refs/aura/*` as branches; another forge may need its CI
+  told to ignore `refs/aura/*`.

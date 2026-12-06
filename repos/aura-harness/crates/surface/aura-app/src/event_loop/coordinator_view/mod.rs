@@ -30,6 +30,7 @@ pub(crate) mod queue;
 pub(crate) mod sign_in;
 pub(crate) mod tasks;
 pub(crate) mod troubles;
+pub(crate) mod work;
 
 #[cfg(test)]
 mod tests;
@@ -108,7 +109,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     ]
     .into_iter()
     .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
-    .chain(machines::definitions())
+    .chain(machines::definitions().into_iter().chain(work::definitions()))
     .chain([
         member_log::definition(),
         members::definition(),
