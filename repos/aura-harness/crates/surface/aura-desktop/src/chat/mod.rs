@@ -18,6 +18,8 @@ mod code;
 mod flash_tests;
 mod fold;
 #[cfg(test)]
+mod footer_gap_tests;
+#[cfg(test)]
 mod golden_tests;
 mod header;
 pub mod hits;
