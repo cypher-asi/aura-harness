@@ -63,6 +63,35 @@ pub(crate) async fn create_channel(
     Ok(channel)
 }
 
+/// The folder of the project new channel `new` works in, once it is
+/// clear the channel can be made: its slug is good and free and its
+/// project is listed. Its repo is set up there before the channel is
+/// made, so a repo is never cloned for a channel that is then refused.
+///
+/// # Errors
+/// The slug is invalid or taken, the channel has no project (a repo
+/// needs a folder), the project is unknown or removed, or the hub has no
+/// channel store.
+pub(crate) async fn repo_folder(hub: &AgentHub, new: &NewChannel) -> anyhow::Result<PathBuf> {
+    let slug = new.slug.trim();
+    if !valid_slug(slug) {
+        bail!("invalid channel name `{slug}`: use 1-40 characters of a-z, 0-9 and -");
+    }
+    let Some(store) = hub.channels.clone() else {
+        bail!("channels are not available without the agent database");
+    };
+    ensure_free_slug(&store, slug).await?;
+    let Some(project_id) = trimmed_project(new.project_id.clone()) else {
+        bail!("a repo needs the channel's folder: choose its project");
+    };
+    let registry = lock(&hub.registry);
+    check_project(&registry, &project_id)?;
+    registry
+        .project(&project_id)
+        .map(|project| project.folder.clone())
+        .with_context(|| format!("there is no project {project_id}"))
+}
+
 /// Fail if a channel has `slug`, now or before a rename, saying which.
 async fn ensure_free_slug(store: &ChannelStore, slug: &str) -> anyhow::Result<()> {
     let holder = blocking(store, {

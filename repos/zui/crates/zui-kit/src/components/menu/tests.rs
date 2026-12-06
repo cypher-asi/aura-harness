@@ -125,3 +125,17 @@ fn its_view_names_classes_and_states_only() {
 fn its_rules_name_only_the_kits_tokens() {
     assert!(theme().check().is_empty());
 }
+
+#[test]
+fn a_menu_of_short_items_is_as_wide_as_the_theme_says_while_it_fits() {
+    let theme = theme();
+    let props = MenuProps::new("menu", vec![MenuItem::new("Go")]);
+    let state = MenuState::default();
+    let cx = ViewCx::new(Instant::now(), &theme);
+    let root = zui::Node::stack().child(Menu::view(&props, &state, &cx));
+    let wide = zui::render(&root, &theme, AREA, &MonoMeasure::CELLS);
+    assert_eq!(wide.bounds(&props.key).w, 24.0);
+    let narrow = Rect::new(0.0, 0.0, 10.0, 10.0);
+    let narrow = zui::render(&root, &theme, narrow, &MonoMeasure::CELLS);
+    assert_eq!(narrow.bounds(&props.key).w, 10.0, "the screen's width");
+}

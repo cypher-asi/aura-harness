@@ -128,6 +128,7 @@ impl App {
             project_id: project_id.map(str::to_string),
             placement: PlacementView::Local,
             target_branch: None,
+            repo: aura_ui::events::ChannelRepoSetup::None,
         })
         .await;
         self.wait_for("the channel to be listed", |command| {

@@ -14,6 +14,10 @@
 //!  ▸  PERSONAL
 //! ```
 //!
+//! A new channel whose repo the session is setting up has a row of its
+//! own after the ungrouped channels, where the channel will be listed
+//! once it is made (see `setups`). Nothing acts on it.
+//!
 //! While the search filters the list, only the channels whose slug holds
 //! the query have rows, and a group's heading shows only over a match,
 //! its channels shown whether it is folded or not.
@@ -39,6 +43,9 @@ pub(crate) enum ChannelRow {
     Channel(usize),
     /// A group's heading, by the group's id
     Group(String),
+    /// A new channel whose repo is being set up, by its index in the
+    /// set-ups (see `setups`)
+    Setup(usize),
 }
 
 /// What the highlight is on, to put it back there once the rows move.
@@ -76,6 +83,7 @@ impl ChannelState {
             .filter(shown)
             .map(ChannelRow::Channel)
             .collect();
+        rows.extend(self.setup_rows());
         for (at, group) in self.groups.as_slice().iter().enumerate() {
             let inside: Vec<ChannelRow> = (0..self.list.len())
                 .filter(|&index| section(&self.list[index]) == Some(at))
@@ -114,6 +122,7 @@ impl ChannelState {
                 .get(*index)
                 .map_or(Lit::Row(self.selected), |c| Lit::Channel(c.id.clone())),
             Some(ChannelRow::Group(id)) => Lit::Group(id.clone()),
+            Some(ChannelRow::Setup(_)) => Lit::Row(self.selected),
             None => Lit::NewChannel,
         }
     }
@@ -151,7 +160,7 @@ impl ChannelState {
     pub(super) fn channel_on_row(&self, row: usize) -> Option<&ChannelSummary> {
         match self.rows.get(row)? {
             ChannelRow::Channel(index) => self.list.get(*index),
-            ChannelRow::Group(_) => None,
+            ChannelRow::Group(_) | ChannelRow::Setup(_) => None,
         }
     }
 
@@ -174,7 +183,7 @@ impl ChannelState {
         (upto.iter().rev())
             .find_map(|row| match row {
                 ChannelRow::Group(id) => Some(id.as_str()),
-                ChannelRow::Channel(_) => None,
+                ChannelRow::Channel(_) | ChannelRow::Setup(_) => None,
             })
             .or_else(|| self.groups.first())
     }

@@ -2,8 +2,10 @@
 //! placeholder, per desktop with its number under it, and the `+` card),
 //! faded as far as the overview is open; and over it the hover ring and
 //! the tab bar's backdrop, never faded. Every piece is placed where the
-//! row's layout ([`Row`]) put it, so a click lands on what is drawn. No
-//! ring marks the desktop in front: it is the larger one.
+//! row's layout ([`Row`]) put it, so a click lands on what is drawn. The
+//! one hover ring marks a desktop's thumbnail and the `+` card alike, so
+//! the two are hovered the same way. No ring marks the desktop in front:
+//! it is the larger one.
 
 use super::compose::Look;
 use super::layout::{Row, Spot};
@@ -11,7 +13,7 @@ use crate::geom::{Point, Rectangle, Size};
 use crate::shapes::icon::line_width;
 use crate::zui_paint::icon_square;
 use zui::component::Cursor;
-use zui::{Key, Node, Rect, State};
+use zui::{Key, Node, Rect};
 
 /// The name of the `+` card's icon ([`aura_ui::zui_look::icon_name`]).
 const ADD: &str = "add";
@@ -44,7 +46,7 @@ pub fn key(spot: Spot) -> Key {
 /// desktop's slot shows it, by index; one it doesn't name shows a
 /// placeholder. While zoomed the one in front is the live desktop
 /// instead.
-pub fn row(look: &Look<'_>, row: &Row, hover: Option<Spot>, shown: &[Shown]) -> Node {
+pub fn row(look: &Look<'_>, row: &Row, shown: &[Shown]) -> Node {
     let mut out = Node::stack().class("overview-row").opacity(look.open);
     for (index, (slot, id)) in row.slots.iter().zip(look.ids).enumerate() {
         if !(look.zoomed() && index == look.front) {
@@ -66,7 +68,6 @@ pub fn row(look: &Look<'_>, row: &Row, hover: Option<Spot>, shown: &[Shown]) -> 
     let card = Node::stack()
         .key(key(Spot::New))
         .class("overview-new")
-        .state(State::Hover, hover == Some(Spot::New))
         .place(rect(row.new))
         .hit(Cursor::Pointer)
         .child(Node::icon(ADD).place(icon_square(row.new, line)));
@@ -98,20 +99,19 @@ fn placeholder(slot: Rectangle, index: usize) -> Node {
         )
 }
 
-/// What is drawn over the row: a faint ring round the desktop under the
-/// pointer once open, unless it is the one in front, and the tab bar's
-/// backdrop.
+/// What is drawn over the row: a faint ring round the desktop or the `+`
+/// card under the pointer once open, unless it is the desktop in front,
+/// and the tab bar's backdrop.
 pub fn top(look: &Look<'_>, (row, hover): (&Row, Option<Spot>), width: f32) -> Node {
     let reach = hover_reach(line_width(&look.metrics));
     let mut out = Node::stack();
-    if let Some(Spot::Desktop(index)) = hover.filter(|_| look.open >= 1.0) {
-        if let Some(slot) = row.slots.get(index).filter(|_| index != look.front) {
-            out = out.child(
-                Node::stack()
-                    .class("overview-hover-ring")
-                    .place(rect(grow(*slot, reach))),
-            );
-        }
+    let hovered = hover.filter(|_| look.open >= 1.0);
+    if let Some(card) = hovered.and_then(|spot| ringed(look, row, spot)) {
+        out = out.child(
+            Node::stack()
+                .class("overview-hover-ring")
+                .place(rect(grow(card, reach))),
+        );
     }
     let bar = crate::tab_bar::height(&look.metrics);
     out.child(
@@ -119,6 +119,19 @@ pub fn top(look: &Look<'_>, (row, hover): (&Row, Option<Spot>), width: f32) -> N
             .class("overview-bar-backdrop")
             .place(Rect::new(0.0, 0.0, width, bar)),
     )
+}
+
+/// The card the hover ring goes round with the pointer on `spot`: a
+/// desktop's slot, unless it is the one in front, or the `+` card.
+fn ringed(look: &Look<'_>, row: &Row, spot: Spot) -> Option<Rectangle> {
+    match spot {
+        Spot::Desktop(index) => row
+            .slots
+            .get(index)
+            .filter(|_| index != look.front)
+            .copied(),
+        Spot::New => Some(row.new),
+    }
 }
 
 /// How far out of a slot the hover ring is drawn, for strokes `line`
