@@ -37,11 +37,11 @@ macro_rules! conformance_tests {
             $(
                 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
                 async fn $name() {
-                    let Some(db) = crate::live::TestDb::create().await else {
+                    let Some(db) = z_billing_store::testing::TestDb::create().await.unwrap() else {
                         return;
                     };
                     crate::conformance::$name(db.store()).await;
-                    db.drop_schema().await;
+                    db.drop_schema().await.unwrap();
                 }
             )*
         }
@@ -52,6 +52,8 @@ conformance_tests!(
     account_round_trips,
     create_account_inserts_only_once,
     put_account_leaves_money_and_stamps_alone,
+    concurrent_edits_keep_each_other,
+    edit_account_saves_profile_only,
     get_or_create_account_is_safe_under_contention,
     finds_an_account_by_stripe_customer,
     delete_account_refuses_history,
@@ -66,4 +68,9 @@ conformance_tests!(
     webhook_claims_complete_and_release,
     stale_webhook_claims_can_be_retaken,
     concurrent_webhook_claims_have_one_winner,
+    concurrent_refill_claims_have_one_winner,
+    a_paid_refill_is_credited_once,
+    only_an_unknown_refill_keeps_its_key,
+    stale_refill_claims_can_be_retaken,
+    refill_claims_check_their_inputs,
 );

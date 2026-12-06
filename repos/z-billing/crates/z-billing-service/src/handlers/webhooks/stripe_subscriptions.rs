@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use z_billing_core::{Account, CreditTransaction, Plan, Subscription, SubscriptionStatus, UserId};
-use z_billing_store::{CreditGuard, CreditRequest};
+use z_billing_store::{CreditGuard, CreditRequest, StoreError};
 
 use super::{
     extract_user_id, plan_from_invoice_lines, plan_from_stripe_price_id, str_field,
@@ -69,15 +69,19 @@ pub(super) async fn handle_subscription_update(
         tracing::warn!(subscription_id = %subscription_id, "Subscription update — no user_id in metadata or customer lookup, skipping");
         return Ok(());
     };
-    let mut account = state.store.get_or_create_account(&user_id).await?;
-    if let Some(cid) = str_field(data, "customer") {
-        account.stripe_customer_id = Some(cid.to_string());
-    }
-    let subscription = subscription_from_stripe(data, account.subscription.as_ref());
-    let plan = subscription.plan.clone();
-    account.subscription = Some(subscription);
-    account.updated_at = Utc::now();
-    state.store.put_account(&account).await?;
+    state.store.get_or_create_account(&user_id).await?;
+    // Computed under the row lock from the subscription as it is now.
+    let sync = |a: &mut Account| {
+        if let Some(cid) = str_field(data, "customer") {
+            a.stripe_customer_id = Some(cid.to_string());
+        }
+        a.subscription = Some(subscription_from_stripe(data, a.subscription.as_ref()));
+    };
+    let account = state.store.edit_account(&user_id, &sync).await?;
+    let plan = account
+        .subscription
+        .as_ref()
+        .map_or(Plan::Mortal, |s| s.plan.clone());
 
     grant_subscription_referral(state, &account).await?;
     tracing::info!(user_id = %user_id, subscription_id = %subscription_id, plan = ?plan, status = ?str_field(data, "status"), "Subscription synced to z-billing");
@@ -129,12 +133,15 @@ pub(super) async fn handle_subscription_deleted(
         tracing::warn!(subscription_id = %subscription_id, "Subscription deleted — no user_id, skipping");
         return Ok(());
     };
-    let Some(mut account) = state.store.get_account(&user_id).await? else {
-        return Ok(());
-    };
-    account.subscription = None;
-    account.updated_at = Utc::now();
-    state.store.put_account(&account).await?;
+    match state
+        .store
+        .edit_account(&user_id, &|a| a.subscription = None)
+        .await
+    {
+        Ok(_) => {}
+        Err(StoreError::NotFound { .. }) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
     tracing::info!(user_id = %user_id, subscription_id = %subscription_id, "Subscription ended — reverted to Mortal");
     crate::mixpanel::track(
         state.config.mixpanel_token.as_deref(),
@@ -337,18 +344,13 @@ pub(super) async fn handle_payment_failed(
 ) -> Result<(), ApiError> {
     let invoice_id = str_field(data, "id").unwrap_or("unknown");
     let account = match extract_user_id(data, state).await? {
-        Some(user_id) => state.store.get_account(&user_id).await?,
+        Some(user_id) => mark_past_due(state, &user_id).await?,
         None => None,
     };
-    let Some(mut account) = account.filter(|a| a.subscription.is_some()) else {
+    let Some(account) = account else {
         tracing::warn!(invoice_id = %invoice_id, "Payment failed — could not resolve user");
         return Ok(());
     };
-    if let Some(sub) = account.subscription.as_mut() {
-        sub.status = SubscriptionStatus::PastDue;
-    }
-    account.updated_at = Utc::now();
-    state.store.put_account(&account).await?;
     tracing::warn!(user_id = %account.user_id, invoice_id = %invoice_id, "Payment failed — subscription past_due");
     crate::mixpanel::track(
         state.config.mixpanel_token.as_deref(),
@@ -357,4 +359,19 @@ pub(super) async fn handle_payment_failed(
         serde_json::json!({}),
     );
     Ok(())
+}
+
+/// Mark the user's subscription `past_due`; the account, when it has a
+/// subscription.
+async fn mark_past_due(state: &AppState, user_id: &UserId) -> Result<Option<Account>, ApiError> {
+    let mark = |a: &mut Account| {
+        if let Some(sub) = a.subscription.as_mut() {
+            sub.status = SubscriptionStatus::PastDue;
+        }
+    };
+    match state.store.edit_account(user_id, &mark).await {
+        Ok(account) => Ok(account.subscription.is_some().then_some(account)),
+        Err(StoreError::NotFound { .. }) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }

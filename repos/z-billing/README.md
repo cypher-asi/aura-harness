@@ -83,7 +83,7 @@ curl http://localhost:8080/health
 | `LAGO_API_URL` | No | Lago API endpoint for usage reporting |
 | `LAGO_API_KEY` | No | Lago API key |
 | `FRONTEND_URL` | No | Checkout redirect URL (default: `http://localhost:3000`) |
-| `CORS_ORIGINS` | No | Comma-separated allowed origins (default: `*`) |
+| `CORS_ORIGINS` | No | Comma-separated allowed origins, `https://host[:port]` each. Unset allows any origin and logs a warning at startup (docs/api.md, CORS) |
 | `MAX_BODY_BYTES` | No | Max request body size (default: 1MB) |
 | `REQUEST_TIMEOUT_SECONDS` | No | Request timeout (default: 30) |
 | `MIXPANEL_PROJECT_TOKEN` | No | Mixpanel project token for server-side billing analytics |
@@ -132,7 +132,7 @@ provider-cost and margin metric definitions.
 PostgreSQL, with sqlx migrations in `crates/z-billing-store/migrations`:
 
 - **accounts**: user billing accounts (balance, subscription, Stripe and
-  Lago IDs, grant timestamps)
+  Lago IDs, grant timestamps, auto-refill claims)
 - **credit_transactions**: the ledger of every balance change (ULID IDs)
 - **usage_events**: processed usage events, for idempotency
 - **processed_webhooks**: webhook claims, for idempotency
@@ -140,8 +140,12 @@ PostgreSQL, with sqlx migrations in `crates/z-billing-store/migrations`:
 A balance changes only in one database transaction that locks the account
 row (`SELECT ... FOR UPDATE`), checks the grant's guard or the balance,
 writes the new balance and its ledger row, and commits both or neither.
-Saving an account never touches its balance. Pools wait at most 10 s for
-a connection, and each statement times out after 30 s.
+Saving an account never touches its balance. Settings are edited the same
+way: under the row lock, writing only the profile fields, so concurrent
+edits keep each other. An auto-refill is claimed under the row lock before
+the card is charged, with a Stripe idempotency key per refill, so several
+instances charge it once (docs/api.md, Auto-refill). Pools wait at most
+10 s for a connection, and each statement times out after 30 s.
 
 ---
 

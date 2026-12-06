@@ -12,7 +12,10 @@ use z_billing_core::{
 
 use crate::error::{Result, StoreError};
 use crate::guard::{CreditRequest, GrantState};
+use crate::refill::{RefillClaim, RefillOutcome, RefillState};
 use crate::{Store, WEBHOOK_CLAIM_TTL};
+
+mod refill;
 
 /// A processed webhook: when it was claimed and whether it completed.
 #[derive(Debug, Clone, Copy)]
@@ -27,6 +30,7 @@ struct Tables {
     transactions: Vec<CreditTransaction>,
     usage_events: HashMap<String, UsageEvent>,
     webhooks: HashMap<String, WebhookClaim>,
+    refills: HashMap<UserId, RefillState>,
 }
 
 impl Tables {
@@ -97,6 +101,20 @@ impl Store for MemoryStore {
             }
         }
         Ok(())
+    }
+
+    async fn edit_account(
+        &self,
+        user_id: &UserId,
+        edit: &(dyn for<'a> Fn(&'a mut Account) + Send + Sync),
+    ) -> Result<Account> {
+        let mut tables = self.tables.lock().await;
+        let stored = tables.account_mut(user_id)?;
+        let mut edited = stored.clone();
+        edit(&mut edited);
+        edited.updated_at = Utc::now();
+        update_profile(stored, &edited);
+        Ok(stored.clone())
     }
 
     async fn get_account(&self, user_id: &UserId) -> Result<Option<Account>> {
@@ -267,6 +285,22 @@ impl Store for MemoryStore {
             claim.completed = true;
         }
         Ok(())
+    }
+
+    async fn claim_auto_refill(
+        &self,
+        user_id: &UserId,
+        now: DateTime<Utc>,
+    ) -> Result<Option<RefillClaim>> {
+        refill::claim(&mut *self.tables.lock().await, user_id, now)
+    }
+
+    async fn finish_auto_refill(
+        &self,
+        claim: &RefillClaim,
+        outcome: &RefillOutcome,
+    ) -> Result<Option<i64>> {
+        refill::finish(&mut *self.tables.lock().await, claim, outcome)
     }
 
     async fn release_webhook_event(&self, event_id: &str) -> Result<()> {

@@ -95,7 +95,7 @@ async fn insert_usage_event(db: &mut PgConnection, event: &UsageEvent) -> Result
     Ok(inserted.rows_affected() == 1)
 }
 
-fn account_not_found(user_id: &UserId) -> StoreError {
+pub(super) fn account_not_found(user_id: &UserId) -> StoreError {
     StoreError::NotFound {
         entity: "account",
         id: user_id.to_string(),
@@ -177,7 +177,7 @@ pub(super) async fn referral_exists<'e>(db: impl PgExecutor<'e>, user_id: &UserI
 
 /// Add the credit to the balance and its lifetime counter, and set the
 /// guard's stamp. Returns the new balance.
-async fn apply_credit(db: &mut PgConnection, request: &CreditRequest) -> Result<i64> {
+pub(super) async fn apply_credit(db: &mut PgConnection, request: &CreditRequest) -> Result<i64> {
     let (purchased, granted) = request.lifetime_split();
     let stamps = request.guard.stamps(Utc::now());
     sqlx::query_scalar::<_, i64>(
@@ -207,7 +207,7 @@ async fn apply_credit(db: &mut PgConnection, request: &CreditRequest) -> Result<
 }
 
 /// Write the ledger row with the balance the write produced.
-async fn insert_ledger_row(
+pub(super) async fn insert_ledger_row(
     db: &mut PgConnection,
     tx: &CreditTransaction,
     balance_after_cents: i64,

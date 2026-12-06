@@ -41,6 +41,19 @@ Every error has this body:
 | 500 | `internal_error` | Store or configuration failure. The message is generic and the detail is logged. |
 | 502 | `external_service_error` | Stripe failed, or isn't configured for a payment route. |
 
+## CORS
+
+`CORS_ORIGINS` lists the browser origins allowed to call the API,
+comma-separated: `https://app.zero.tech,https://zos.zero.tech`. Each entry
+must be `http(s)://host[:port]`; it is trimmed, lower-cased and stripped of
+a trailing `/`, and an entry that isn't an origin is ignored with a startup
+warning. Credentials are allowed for the listed origins.
+
+Without the setting, any origin is allowed (the request's origin is
+mirrored, with credentials), as before, and the service warns at startup.
+`*` does the same on purpose. A list whose every entry was ignored allows
+no origin.
+
 ## Health and pages
 
 | Route | Auth | Response |
@@ -93,6 +106,35 @@ Every error has this body:
 `refund`, `bonus`, `autorefill`, `signupgrant`, `dailygrant`,
 `referralbonus` or `monthlyallowance`. These names are lower case with no
 separators, as the API has always sent them.
+
+### Auto-refill
+
+When a usage charge leaves the balance below `trigger_below_cents`, the
+service charges the customer's saved card `refill_amount_cents` (off
+session, through Stripe) and credits it as an `autorefill` transaction.
+It charges at most once per refill however many instances see the low
+balance:
+
+- The account numbers its refills. Before charging, an instance claims
+  the refill under the account's row lock; a refill that is claimed (for
+  less than 10 minutes), not due, or already paid is left alone. A claim
+  left by a crashed instance can be taken after 10 minutes.
+- The charge carries the Stripe `Idempotency-Key`
+  `z-billing-auto-refill-<user_id>-<refill number>`, the same from every
+  instance and every attempt.
+- An answer that rules out a charge (a declined card, a 4xx other than
+  409 and 429) ends the refill; the next one gets a new number and key.
+  An unknown outcome (no answer, a 5xx, 409, 429) is retried once with
+  the same key, and if still unknown the refill keeps its number, key and
+  amount: the next attempt gets Stripe's first answer back instead of a
+  second charge.
+- A paid refill is credited in the same transaction that moves the
+  account to its next refill number, so it is credited once.
+
+Stripe keeps an idempotency key for 24 hours. A charge whose outcome was
+unknown, that went through, and that isn't retried within that time (no
+low-balance usage meanwhile) stays in Stripe without being credited; its
+PaymentIntent has `metadata[type] = auto_refill`.
 
 ### Grants
 
@@ -231,3 +273,30 @@ Behaviour changes, each a bug fix:
   compiled into test builds before.
 - **Balance WebSocket** messages now always carry `balanceFormatted`. A
   message that isn't about the user is never forwarded.
+
+## Changes after the review
+
+The three items the review left open, closed in December 2026. Routes and
+response shapes are unchanged.
+
+- **Auto-refill charges once per refill across instances** (see
+  [Auto-refill](#auto-refill)). Before, only a per-process set guarded it,
+  so two instances could each charge, and a retried call had no
+  idempotency key. The claim lives in three `accounts` columns (migration
+  `0006_auto_refill_claims.sql`: `auto_refill_seq`,
+  `auto_refill_claimed_at`, `auto_refill_amount_cents`); the per-process
+  set stays only to spare the database a burst of claims.
+- **`CORS_ORIGINS` is validated** (see [CORS](#cors)). Missing, it keeps
+  the old allow-any behaviour but warns at startup; set it to the real
+  list when Render deploys from this repo. Entries with a trailing `/`
+  used to match nothing, and bad entries were dropped silently.
+- **Concurrent settings edits keep each other.** Each settings write (the
+  auto-refill route, signup's ZERO Pro flag and referrer, the Stripe
+  subscription and customer webhooks, the zOS subscribe flow) runs as
+  `Store::edit_account`: one transaction that locks the account row,
+  applies the change to the row as it is now and writes only the profile
+  fields. Before, each wrote back the whole profile it had read, so a
+  webhook and a user change at the same moment could undo one another.
+  We chose the row lock over a version check: the handlers only set
+  fields, so nothing needs a retry loop or a new column. The balance is
+  never written by an edit.

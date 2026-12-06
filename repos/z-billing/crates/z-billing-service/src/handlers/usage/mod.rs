@@ -11,14 +11,16 @@ use crate::error::ApiError;
 use crate::handlers::credits::apply_lazy_grants;
 use crate::state::AppState;
 
+mod auto_refill;
 mod charge;
 mod processing;
 mod side_effects;
+use auto_refill::maybe_trigger_auto_refill;
 use charge::{parse_user_id, prepare_charge, process_single_usage, track_usage};
 #[cfg(test)]
 use processing::append_cost_observability_properties;
 use processing::calculate_cost;
-use side_effects::{maybe_forward_to_lago, maybe_trigger_auto_refill};
+use side_effects::maybe_forward_to_lago;
 
 // ============================================================================
 // Constants
