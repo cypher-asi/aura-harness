@@ -25,6 +25,7 @@ mod agent_failures;
 mod agents_header;
 mod agents_tabs_only;
 mod archive_icon;
+mod bar_end;
 mod bench_icon;
 mod bench_rows;
 mod big_paste;

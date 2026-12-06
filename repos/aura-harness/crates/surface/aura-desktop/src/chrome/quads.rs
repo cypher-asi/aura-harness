@@ -257,6 +257,7 @@ mod adapters {
             expand: None,
             scope: None,
             plan: None,
+            end: aura_ui_terminal::BarEnd::Shown,
         };
         let metrics = crate::grid::Metrics::new(14.0);
         let (quads, ink) = painted(&super::super::view::bar(&bar, &pen, None), &pen, &metrics);
