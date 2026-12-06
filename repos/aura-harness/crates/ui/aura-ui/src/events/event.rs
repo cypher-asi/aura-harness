@@ -415,6 +415,8 @@ pub enum UiEvent {
         placement: crate::host::PlacementView,
         /// The branch its merge queue lands on (`None`: detect it)
         target_branch: Option<String>,
+        /// How its folder gets a repo first (`ChannelRepoSetup::None`: as is)
+        repo: super::ChannelRepoSetup,
     },
     /// User opened a channel (channel id)
     OpenChannel(String),

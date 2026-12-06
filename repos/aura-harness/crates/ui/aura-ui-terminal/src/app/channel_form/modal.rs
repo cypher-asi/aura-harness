@@ -1,15 +1,17 @@
 //! The channel form as the dialog host shows it: its fields as the
 //! modal's rows, what each says under it, and its choices.
 
-use super::{ChannelField, ChannelForm, FormMode, NEW_PROJECT_HINT, SLUG_HINT};
+use super::{
+    ChannelField, ChannelForm, FormMode, FOLDER_HINT, FOLDER_REQUIRED, NEW_PROJECT_HINT, SLUG_HINT,
+};
 use crate::app::form_modal::{CreateForm, FieldText, FormAction};
 use crate::events::{TargetBranchSource, UiEvent};
 use crate::host::PlacementView;
 use std::path::PathBuf;
 use zui_kit::ModalField;
 
-/// What the form says under the project while agents are to run in the
-/// cloud without one.
+/// What the edit form says under the project while agents are to run in
+/// the cloud without one.
 pub(crate) const CLOUD_NEEDS_PROJECT: &str = "Needs a project: choose one above";
 
 /// How a channel's placement reads, in the form and in INFO.
@@ -41,22 +43,31 @@ impl ChannelForm {
         ModalField::text(ChannelField::Title.label()).placeholder(placeholder)
     }
 
-    /// The project's row: the chosen one's folder under it, what to do on
-    /// "New project" (then the folder picked while its project is
-    /// listed), and blank for "None", so the box keeps its height.
+    /// The folder's row: the chosen project's folder under it, what to do
+    /// on "New project" (then the folder picked while its project is
+    /// listed), and with neither, for a new channel, that it needs one
+    /// ([`FOLDER_REQUIRED`] once a submit was refused), and blank for an
+    /// edited channel's "None", so the box keeps its height.
     fn project_field(&self) -> ModalField {
         let detail = if self.is_new_project() {
             self.pending_folder()
                 .map_or_else(|| NEW_PROJECT_HINT.to_string(), |f| f.display().to_string())
+        } else if let Some(project) = self.project() {
+            project.folder.clone()
+        } else if self.is_edit() {
+            String::new()
         } else {
-            self.project()
-                .map(|project| project.folder.clone())
-                .unwrap_or_default()
+            FOLDER_HINT.to_string()
         };
-        let needs = self.cloud_without_project() && !self.is_new_project();
+        let error = if self.folder_missing() {
+            Some(FOLDER_REQUIRED.to_string())
+        } else {
+            let needs = self.is_edit() && self.cloud_without_project() && !self.is_new_project();
+            needs.then(|| CLOUD_NEEDS_PROJECT.to_string())
+        };
         ModalField::choice(ChannelField::Project.label(), self.project_label())
             .detail(Some(detail))
-            .error(needs.then(|| CLOUD_NEEDS_PROJECT.to_string()))
+            .error(error)
     }
 
     /// The target branch's row: empty shows what it detects (or, for a
@@ -110,19 +121,15 @@ impl CreateForm for ChannelForm {
     }
 
     fn fields(&self) -> Vec<ModalField> {
-        let shown: &[ChannelField] = if self.is_edit() {
-            &ChannelField::ALL
-        } else {
-            &ChannelField::CREATE
-        };
-        shown
+        self.rows()
             .iter()
-            .copied()
             .map(|field| match field {
                 ChannelField::Slug => self.slug_field(),
                 ChannelField::Title => self.title_field(),
                 ChannelField::Description => ModalField::text(field.label()),
                 ChannelField::Project => self.project_field(),
+                ChannelField::Repo => self.repo_field(),
+                ChannelField::RepoUrl => self.repo_url_field(),
                 ChannelField::TargetBranch => self.target_field(),
                 ChannelField::Placement => self.placement_field(),
             })
@@ -130,11 +137,11 @@ impl CreateForm for ChannelForm {
     }
 
     fn text(&self, field: usize) -> Option<&FieldText> {
-        self.field(ChannelField::from_index(field)?)
+        self.field(self.field_at(field)?)
     }
 
     fn text_mut(&mut self, field: usize) -> Option<&mut FieldText> {
-        let field = ChannelField::from_index(field)?;
+        let field = self.field_at(field)?;
         if !self.is_focusable(field) {
             return None;
         }
@@ -142,12 +149,13 @@ impl CreateForm for ChannelForm {
     }
 
     fn lowercase(&self, field: usize) -> bool {
-        ChannelField::from_index(field) == Some(ChannelField::Slug)
+        self.field_at(field) == Some(ChannelField::Slug)
     }
 
     fn cycle(&mut self, field: usize, forward: bool) {
-        match ChannelField::from_index(field) {
+        match self.field_at(field) {
             Some(ChannelField::Project) => self.cycle_project(forward),
+            Some(ChannelField::Repo) => self.cycle_repo(forward),
             // Two choices: either way is the other one.
             Some(ChannelField::Placement) => self.placement = self.placement.flipped(),
             _ => {}
@@ -156,7 +164,7 @@ impl CreateForm for ChannelForm {
 
     fn action(&self, field: usize) -> Option<FormAction> {
         let new_project =
-            ChannelField::from_index(field) == Some(ChannelField::Project) && self.is_new_project();
+            self.field_at(field) == Some(ChannelField::Project) && self.is_new_project();
         new_project.then_some(FormAction::BrowseFolder)
     }
 
@@ -169,6 +177,7 @@ impl CreateForm for ChannelForm {
     }
 
     fn submit(&mut self) -> Result<UiEvent, usize> {
-        self.submission().map_err(ChannelField::index)
+        self.submit_tried = true;
+        self.submission().map_err(|field| self.row_of(field))
     }
 }

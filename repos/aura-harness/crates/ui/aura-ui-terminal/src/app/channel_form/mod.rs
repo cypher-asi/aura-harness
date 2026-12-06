@@ -1,31 +1,34 @@
 //! The channel form: the search row's "+" opens it to make a channel, and the
 //! channel menu's "Edit channel" opens it on a channel to change it.
 //! Its fields are a slug, a title and a description, each a line edited
-//! as the input line is (see [`edit_line`]), then the project the
-//! channel's agents work in, a chooser of "None", every project of the
-//! session (on the desktop, those of other tabs too), in list order, and
-//! "New project", and where the members it starts run
-//! ("Agents run": locally or in the cloud). Editing a channel adds a
-//! last field, "Target branch": the branch the channel's merge queue
-//! lands on, its members ship to and the local git agent follows; left
-//! empty it is detected (origin's default branch, else `main`), and the
-//! empty line shows what it detects. The session applies it to the
-//! channel's repo (`aura-app`, `event_loop::channel_target`). A new
-//! channel's form leaves it out and the channel detects its branch;
-//! setting it there is a follow-up of the standard create modal.
+//! as the input line is (see [`edit_line`]), then the folder the
+//! channel's agents work in ("Folder": a chooser of the session's
+//! projects, by name, between an empty choice and "New project"; on the
+//! desktop it offers the projects of other tabs too), then, for a new
+//! channel, its repo ("Repo" and "Repo URL", `repo`), and where the
+//! members it starts run ("Agents run": locally or in the cloud). Editing
+//! a channel shows no repo and adds a last field, "Target branch": the
+//! branch the channel's merge queue lands on, its members ship to and the
+//! local git agent follows; left empty it is detected (origin's default
+//! branch, else `main`), and the empty line shows what it detects. The
+//! session applies it to the channel's repo (`aura-app`,
+//! `event_loop::channel_target`). A new channel's form leaves it out and
+//! the channel detects its branch; setting it there is a follow-up of the
+//! standard create modal. Which fields a form shows, on which rows, is
+//! [`ChannelForm::rows`].
 //!
 //! It opens through the dialog host (`form_modal`), so its keys, focus
 //! order, buttons and checks are those of every dialog (`zui_kit::modal`):
 //! Tab, Down or Enter go on through the fields, Cancel and Confirm, and
-//! Left, Right or Space cycle the project and where agents run. Enter on
-//! "New project" opens the folder browser the projects list uses. Esc
-//! there, or a press off it, returns to the form. A picked folder opens
-//! its project without leaving the form, which selects the project the
-//! session names for it (the folder's own, or one whose folder holds it)
-//! once it is listed. Enter on the last field (Agents run) confirms, and
-//! so does Ctrl+Enter from any field; on "New project", before that
-//! project exists, the form stays and sends nothing. Esc closes it and
-//! sends nothing, as does a press off it.
+//! Left, Right or Space cycle the folder, the repo and where agents run.
+//! Enter on "New project" opens the folder browser the projects list
+//! uses. Esc there, or a press off it, returns to the form. A picked
+//! folder opens its project without leaving the form, which selects the
+//! project the session names for it (the folder's own, or one whose
+//! folder holds it) once it is listed. Enter on the last field (Agents
+//! run) confirms, and so does Ctrl+Enter from any field; on "New
+//! project", before that project exists, the form stays and sends
+//! nothing. Esc closes it and sends nothing, as does a press off it.
 //!
 //! The slug must match `[a-z0-9-]{1,40}`. Uppercase letters typed into it
 //! are lowercased as they are typed, so `Release` becomes `release`; any
@@ -33,34 +36,53 @@
 //! A refused slug says so under it, and a submit with one sends nothing
 //! and puts the cursor back in the slug. An empty title becomes the slug.
 //!
-//! Agents run in the cloud only in a project, whose folder their machines
-//! start from: a submit with "In the cloud" and no project sends nothing
-//! and puts the cursor on the project.
+//! # A new channel's defaults
 //!
-//! A new channel's project starts as the one of the agent that was on
-//! screen before CHANNELS took over, when that project is listed, and its
-//! agents run locally. The choices follow the projects list while the
-//! form is open; a chosen project that drops out of it falls back to
-//! "None".
+//! - **No folder.** The folder chooser starts on its empty choice, which
+//!   reads [`CHOOSE_FOLDER`] with [`FOLDER_HINT`] under it. A new channel
+//!   needs a folder: a submit without one, or while "New project" waits
+//!   for its project, sends nothing and puts the cursor on the folder,
+//!   which from then on says [`FOLDER_REQUIRED`] while it has none (not
+//!   before, so the form does not open in red). The project of the agent
+//!   on screen is not preselected.
+//! - **No repo.** The Repo chooser starts on "None", which sends
+//!   [`ChannelRepoSetup::None`]: the folder is used as it is, as every
+//!   channel's was before there was a choice. "Existing repo" and "New
+//!   repo" enable the Repo URL ([`crate::events::parse_repo_url`]: a
+//!   refused one says why under it and blocks the submit) and send
+//!   [`ChannelRepoSetup::Existing`] or [`ChannelRepoSetup::Init`]. What
+//!   the session does with them (clone, link, use as is, `git init`) is
+//!   documented in `aura-app`'s `event_loop::channels::repo_setup`.
+//! - **In the cloud.** Agents run in the cloud unless the user flips the
+//!   choice to "Locally". Machines start from the folder, which a new
+//!   channel always has.
+//!
+//! The choices follow the projects list while the form is open; a chosen
+//! project that drops out of it falls back to the empty choice.
 //!
 //! Submitting a new channel sends [`UiEvent::CreateChannel`] and closes
-//! the form; the session opens the channel once it has made it.
+//! the form; the session sets up its repo, then makes and opens it.
 //!
 //! Editing shows the slug but does not let it change: it is disabled, so
-//! Tab skips it and the cursor starts on the title. The channel's own project stays a
-//! choice even when the projects list leaves it out, so saving without
-//! touching it keeps it. An empty title keeps the one the channel has.
-//! Submitting sends [`UiEvent::UpdateChannel`] with every field, so
-//! "None" clears the project. Where agents run applies to the members the
-//! channel starts from then on; the ones it has stay where they are.
+//! Tab skips it and the cursor starts on the title. The channel's own
+//! project stays a choice even when the projects list leaves it out, so
+//! saving without touching it keeps it. An empty title keeps the one the
+//! channel has. Submitting sends [`UiEvent::UpdateChannel`] with every
+//! field, so "None" clears the project, but agents run in the cloud only
+//! in a project: a submit with "In the cloud" and none puts the cursor on
+//! the folder. Where agents run applies to the members the channel
+//! starts from then on; the ones it has stay where they are.
 
 use super::form_modal::FieldText;
+#[cfg(doc)]
+use crate::events::ChannelRepoSetup;
 use crate::events::{
     ChannelProjectView, ChannelSummary, ProjectSummary, TargetBranchView, UiEvent,
 };
 use crate::host::PlacementView;
 pub(crate) use field::ChannelField;
 pub(crate) use modal::placement_name;
+pub(crate) use repo::RepoPick;
 use std::path::{Path, PathBuf};
 
 /// Longest slug, in characters.
@@ -71,6 +93,16 @@ pub(crate) const SLUG_HINT: &str = "lowercase letters, digits and -, up to 40";
 
 /// What the form says under "New project" before a folder is picked.
 pub(crate) const NEW_PROJECT_HINT: &str = "Enter picks a folder";
+
+/// What a new channel's folder chooser reads while it has no folder.
+pub(crate) const CHOOSE_FOLDER: &str = "Choose a folder";
+
+/// What a new channel's folder chooser says under it while it has none.
+pub(crate) const FOLDER_HINT: &str = "Required: Left/Right picks a project";
+
+/// What a new channel's folder chooser says once a submit without a
+/// folder was refused.
+pub(crate) const FOLDER_REQUIRED: &str = "A channel needs a folder";
 
 /// What the project chooser is on.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -109,9 +141,9 @@ pub(crate) enum FormMode {
 pub(crate) struct ChannelForm {
     /// Whether it makes or changes a channel
     mode: FormMode,
-    /// Slug, title, description and target branch, by
+    /// Slug, title, description, target branch and repo URL, by
     /// [`ChannelField::text_index`]
-    fields: [FieldText; 4],
+    fields: [FieldText; 5],
     /// Projects it offers besides "None" and "New project", in order
     choices: Vec<ChannelProjectView>,
     /// Which project is chosen
@@ -125,6 +157,10 @@ pub(crate) struct ChannelForm {
     placement: PlacementView,
     /// The target branch its repo resolves now, for a channel edited
     target: Option<TargetBranchView>,
+    /// How a new channel's folder gets its repo
+    repo: RepoPick,
+    /// Whether a submit was tried, so a missing folder says so
+    submit_tried: bool,
 }
 
 /// The projects list as the form offers it.
@@ -141,13 +177,14 @@ fn listed_choices(projects: &[ProjectSummary]) -> Vec<ChannelProjectView> {
 }
 
 impl ChannelForm {
-    /// An empty form for a new channel, with `project`
-    /// chosen when it is one of `projects`.
-    fn create(projects: &[ProjectSummary], project: Option<String>) -> Self {
-        let mut form = Self::default();
+    /// An empty form for a new channel offering `projects`: no folder
+    /// and no repo chosen, and agents running in the cloud.
+    fn create(projects: &[ProjectSummary]) -> Self {
+        let mut form = Self {
+            placement: PlacementView::Cloud,
+            ..Self::default()
+        };
         form.set_projects(projects);
-        form.pick = project.map_or(ProjectPick::None, ProjectPick::Listed);
-        form.drop_vanished_project();
         form
     }
 
@@ -165,6 +202,7 @@ impl ChannelForm {
                 FieldText::at_end(&channel.title),
                 FieldText::at_end(&channel.description),
                 FieldText::at_end(channel.target_branch.as_deref().unwrap_or_default()),
+                FieldText::default(),
             ],
             pick: channel
                 .project
@@ -220,15 +258,25 @@ impl ChannelForm {
         matches!(self.pick, ProjectPick::New)
     }
 
-    /// What the chooser shows: "None", "New project", or the project's name.
+    /// What the chooser shows: "New project", the project's name, or,
+    /// with neither, [`CHOOSE_FOLDER`] for a new channel and "None" for
+    /// one being edited.
     pub(crate) fn project_label(&self) -> &str {
         if self.is_new_project() {
             "New project"
         } else if let Some(project) = self.project() {
             project.name.as_str()
-        } else {
+        } else if self.is_edit() {
             "None"
+        } else {
+            CHOOSE_FOLDER
         }
+    }
+
+    /// Whether a new channel's submit was refused for want of a folder,
+    /// and it still has none: the folder then says [`FOLDER_REQUIRED`].
+    pub(crate) fn folder_missing(&self) -> bool {
+        self.submit_tried && !self.is_edit() && self.project().is_none() && !self.is_new_project()
     }
 
     /// Folder of a project just asked for, until that project is listed.
@@ -248,9 +296,13 @@ impl ChannelForm {
     }
 
     /// Whether `field` takes the cursor: all but the slug of a channel
-    /// being edited.
+    /// being edited, and the repo URL while no repo is chosen.
     pub(crate) fn is_focusable(&self, field: ChannelField) -> bool {
-        !(self.is_edit() && field == ChannelField::Slug)
+        match field {
+            ChannelField::Slug => !self.is_edit(),
+            ChannelField::RepoUrl => self.repo_url_enabled(),
+            _ => true,
+        }
     }
 
     /// Whether the slug typed so far would be taken.
@@ -267,16 +319,12 @@ impl ChannelForm {
     }
 
     /// The event the form sends, or the field to fix first: the slug of a
-    /// new channel while it is refused, the project while "New project"
-    /// has no project yet, or the project while agents are to run in the
-    /// cloud without one.
+    /// new channel while it is refused, its folder while it has none (or
+    /// "New project" has no project yet), its repo URL while that is
+    /// refused, and, editing, the project while "New project" has none
+    /// yet or agents are to run in the cloud without one.
     pub(super) fn submission(&self) -> Result<UiEvent, ChannelField> {
-        if !self.is_edit() && !self.slug_is_valid() {
-            return Err(ChannelField::Slug);
-        }
-        if self.is_new_project() || self.cloud_without_project() {
-            return Err(ChannelField::Project);
-        }
+        let repo = self.checked_repo()?;
         let typed_title = self.text(ChannelField::Title).trim();
         let description = self.text(ChannelField::Description).trim().to_string();
         let project_id = self.project().map(|project| project.id.clone());
@@ -298,6 +346,7 @@ impl ChannelForm {
                     placement,
                     // A new channel's form has no target branch field.
                     target_branch: None,
+                    repo,
                 }
             }
             FormMode::Edit {
@@ -321,6 +370,26 @@ impl ChannelForm {
                 }
             }
         })
+    }
+}
+
+impl ChannelForm {
+    /// The repo to send once every field is good, else the field to fix
+    /// first, in the order [`Self::submission`] says.
+    fn checked_repo(&self) -> Result<crate::events::ChannelRepoSetup, ChannelField> {
+        if !self.is_edit() {
+            if !self.slug_is_valid() {
+                return Err(ChannelField::Slug);
+            }
+            if self.project().is_none() {
+                return Err(ChannelField::Project);
+            }
+        }
+        let repo = self.repo_setup().map_err(|_| ChannelField::RepoUrl)?;
+        if self.is_new_project() || self.cloud_without_project() {
+            return Err(ChannelField::Project);
+        }
+        Ok(repo)
     }
 }
 
@@ -348,7 +417,10 @@ pub(crate) fn is_valid_slug(slug: &str) -> bool {
 
 mod app;
 mod chooser;
+#[cfg(test)]
+mod create_tests;
 mod field;
 mod modal;
+mod repo;
 #[cfg(test)]
 mod tests;

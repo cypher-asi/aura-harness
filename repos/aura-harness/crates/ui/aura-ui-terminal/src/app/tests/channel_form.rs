@@ -30,9 +30,7 @@ fn app_with_channel_form_and_projects() -> (App, mpsc::Receiver<UiEvent>) {
 
 pub(super) fn form_focus(app: &App) -> Option<super::super::channel_form::ChannelField> {
     match app.form_focus()? {
-        zui_kit::ModalFocus::Field(index) => {
-            super::super::channel_form::ChannelField::from_index(index)
-        }
+        zui_kit::ModalFocus::Field(index) => app.channel_form()?.field_at(index),
         _ => None,
     }
 }
@@ -69,8 +67,11 @@ fn test_new_channel_row_opens_the_form() {
         "Slug",
         "Title",
         "Description",
-        "Project",
-        "‹ None ›",
+        "Folder",
+        "‹ Choose a folder ›",
+        "Repo",
+        "Repo URL",
+        "‹ In the cloud ›",
     ] {
         assert!(text.contains(label), "{label}:\n{text}");
     }
@@ -148,7 +149,7 @@ fn test_an_invalid_slug_shows_the_hint_and_blocks_submit() {
 
 #[test]
 fn test_a_valid_form_submits_create_channel_and_closes() {
-    let (mut app, mut rx) = app_with_channel_form();
+    let (mut app, mut rx) = app_with_channel_form_and_projects();
     type_keys(&mut app, "Zode-2");
     let text = drawn_text(&mut app);
     assert!(
@@ -165,11 +166,18 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
         Some(super::super::channel_form::ChannelField::Project),
         "Enter on the description goes to the project"
     );
+    app.handle_key(key(KeyCode::Right));
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(
+        form_focus(&app),
+        Some(super::super::channel_form::ChannelField::Repo),
+        "Enter on the folder goes to the repo"
+    );
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(
         form_focus(&app),
         Some(super::super::channel_form::ChannelField::Placement),
-        "Enter on the project goes to where agents run"
+        "Enter on the repo skips its URL while there is none"
     );
     assert!(rx.try_recv().is_err(), "not submitted yet");
     app.handle_key(key(KeyCode::Enter));
@@ -182,35 +190,35 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
             slug,
             title,
             description,
-            project_id: None,
-            placement: PlacementView::Local,
+            project_id: Some(project),
+            placement: PlacementView::Cloud,
+            repo: crate::events::ChannelRepoSetup::None,
             ..
         }) if slug == "zode-2" && title == "Zode two" && description == "Ship it"
+            && project == "p1"
     ));
     assert!(rx.try_recv().is_err(), "exactly one event");
 }
 
 #[test]
-fn test_agents_run_in_the_cloud_only_once_the_form_has_a_project() {
-    use super::super::channel_form::ChannelField;
+fn test_a_new_channel_needs_a_folder_and_says_so_once_refused() {
+    use super::super::channel_form::{ChannelField, FOLDER_HINT, FOLDER_REQUIRED};
     let (mut app, mut rx) = app_with_channel_form_and_projects();
     type_keys(&mut app, "zode");
-    for _ in 0..4 {
-        app.handle_key(key(KeyCode::Tab));
-    }
-    app.handle_key(key(KeyCode::Right));
     let text = drawn_text(&mut app);
-    assert!(text.contains("‹ In the cloud ›"), "{text}");
-    assert!(text.contains("Needs a project"), "{text}");
+    assert!(text.contains(FOLDER_HINT), "{text}");
+    assert!(!text.contains(FOLDER_REQUIRED), "not red on open:\n{text}");
 
-    app.handle_key(key(KeyCode::Enter));
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
     assert_eq!(app.state(), AppState::Form, "still open");
     assert_eq!(form_focus(&app), Some(ChannelField::Project));
     assert!(rx.try_recv().is_err(), "nothing sent");
+    let text = drawn_text(&mut app);
+    assert!(text.contains(FOLDER_REQUIRED), "{text}");
 
     app.handle_key(key(KeyCode::Right));
     let text = drawn_text(&mut app);
-    assert!(!text.contains("Needs a project"), "{text}");
+    assert!(!text.contains(FOLDER_REQUIRED), "{text}");
     assert!(text.contains("on a cloud machine of its own"), "{text}");
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
     assert!(matches!(
@@ -229,17 +237,20 @@ fn test_tab_in_the_form_walks_every_field_and_the_buttons_and_wraps() {
     use zui_kit::ModalFocus;
     let (mut app, _rx) = app_with_channel_form();
     let mut forward = Vec::new();
-    for _ in 0..ChannelField::CREATE.len() + 2 {
+    // The repo URL is skipped while no repo is chosen.
+    for _ in 0..ChannelField::CREATE.len() + 1 {
         app.handle_key(key(KeyCode::Tab));
         forward.extend(app.form_focus());
     }
-    let field = |field: ChannelField| ModalFocus::Field(field.index());
+    let form = app.channel_form().unwrap();
+    let field = |field: ChannelField| ModalFocus::Field(form.row_of(field));
     assert_eq!(
         forward,
         [
             field(ChannelField::Title),
             field(ChannelField::Description),
             field(ChannelField::Project),
+            field(ChannelField::Repo),
             field(ChannelField::Placement),
             ModalFocus::Cancel,
             ModalFocus::Confirm,
@@ -347,8 +358,10 @@ fn test_enter_on_agents_run_submits_the_chosen_project() {
     focus_project(&mut app);
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Right));
-    app.handle_key(key(KeyCode::Enter));
-    assert_eq!(app.state(), AppState::Form, "Enter goes on");
+    for _ in 0..2 {
+        app.handle_key(key(KeyCode::Enter));
+        assert_eq!(app.state(), AppState::Form, "Enter goes on");
+    }
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Idle);
     assert!(matches!(
@@ -360,7 +373,7 @@ fn test_enter_on_agents_run_submits_the_chosen_project() {
 }
 
 #[test]
-fn test_a_new_channel_starts_on_the_project_of_the_agent_on_screen_before_channels() {
+fn test_a_new_channel_starts_without_a_folder_whatever_agent_was_on_screen() {
     let in_project = |id: &str, project: &str| crate::events::AgentSummary {
         project_id: Some(project.to_string()),
         ..agent(id, id)
@@ -375,16 +388,10 @@ fn test_a_new_channel_starts_on_the_project_of_the_agent_on_screen_before_channe
     app.process_command(UiCommand::SetChannels(vec![zode("aa")]));
     app.show_agents_tab(AgentsTab::Channels);
     open_new_channel_form(&mut app);
-    assert_eq!(form_project(&app), Some("p2".to_string()));
-    let text = drawn_text(&mut app);
-    assert!(text.contains("‹ beta ›"), "{text}");
-    assert!(text.contains("/src/beta"), "the folder shows:\n{text}");
-}
-
-#[test]
-fn test_a_new_channel_from_an_agent_without_a_project_starts_on_none() {
-    let (app, _rx) = app_with_channel_form_and_projects();
     assert_eq!(form_project(&app), None);
+    let text = drawn_text(&mut app);
+    assert!(text.contains("‹ Choose a folder ›"), "{text}");
+    assert!(!text.contains("‹ beta ›"), "{text}");
 }
 
 #[test]

@@ -9,11 +9,10 @@ use crate::events::ProjectSummary;
 use std::path::Path;
 
 impl App {
-    /// Open the new-channel form, empty, on its slug, with the project of
-    /// the agent on screen before CHANNELS chosen.
+    /// Open the new-channel form, empty, on its slug: no folder, no repo,
+    /// agents in the cloud.
     pub(crate) fn start_new_channel(&mut self) {
-        let project = self.project_before_channels();
-        let form = ChannelForm::create(self.project_list.every(), project);
+        let form = ChannelForm::create(self.project_list.every());
         self.open_form_dialog(FormKind::Channel(Box::new(form)));
     }
 
@@ -26,24 +25,6 @@ impl App {
         };
         let form = ChannelForm::edit(channel, self.project_list.every());
         self.open_form_dialog(FormKind::Channel(Box::new(form)));
-    }
-
-    /// The listed project of the agent on screen before CHANNELS took
-    /// over (else of the agent on screen), if it has one.
-    fn project_before_channels(&self) -> Option<String> {
-        let agent_id = self.agent_before_channels();
-        let project = self
-            .agents
-            .iter()
-            .chain(&self.archived.items)
-            .find(|agent| agent.id == agent_id)?
-            .project_id
-            .clone()?;
-        self.project_list
-            .every()
-            .iter()
-            .any(|listed| listed.id == project)
-            .then_some(project)
     }
 
     /// Every project of the session, for a front end whose projects list

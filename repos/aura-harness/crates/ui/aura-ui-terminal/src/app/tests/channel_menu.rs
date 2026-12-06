@@ -83,7 +83,7 @@ fn test_the_edit_form_never_focuses_the_slug() {
     open_edit_form(&mut app);
     let mut seen = Vec::new();
     for code in [KeyCode::Tab, KeyCode::Down, KeyCode::BackTab, KeyCode::Up] {
-        for _ in 0..ChannelField::ALL.len() {
+        for _ in 0..ChannelField::EDIT.len() + 2 {
             app.handle_key(key(code));
             seen.extend(form_focus(&app));
         }

@@ -38,6 +38,7 @@ async fn site_in_a(
         project_id: Some(a.clone()),
         placement: aura_ui::host::PlacementView::Local,
         target_branch: None,
+        repo: aura_ui::events::ChannelRepoSetup::None,
     };
     handle_ui_event(state, create, links).await;
     let channel = (fixture.hub.channels.as_ref().unwrap().by_slug("site"))
