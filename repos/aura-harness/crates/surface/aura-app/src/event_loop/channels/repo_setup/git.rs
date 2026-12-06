@@ -17,8 +17,8 @@ use tokio::process::Command;
 /// How long one git command may run before it is killed.
 pub(super) const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a clone may run before it is killed: a big repo takes a
-/// while, and the event loop waits on it (see the module doc of
-/// `repo_setup`).
+/// while. It runs off the event loop, which goes on meanwhile (see the
+/// module doc of `repo_setup`).
 pub(super) const CLONE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// The message of the first commit of a repo it starts.
