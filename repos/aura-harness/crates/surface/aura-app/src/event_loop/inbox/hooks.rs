@@ -54,6 +54,9 @@ fn add_troubles(hub: &AgentHub, agent: AgentId, row: &mut serde_json::Value) {
     if let Some(free) = status.low_disk(agent) {
         row["low_disk"] = serde_json::json!(free);
     }
+    if let Some(work) = crate::event_loop::checkpoints::work_json(hub, agent) {
+        row["work"] = work;
+    }
     let now = aura_core_types::time::now_ms() / 1000;
     if let Some(text) = status.plan_fallbacks.row_text(agent, now) {
         row["plan_fallback"] = serde_json::json!(text);

@@ -43,6 +43,14 @@ pub(crate) enum MemberAction {
     /// took back (`assign` with `withdraw`): the app's own, never a call's
     #[serde(skip_deserializing)]
     CancelReview,
+    /// Archive an agent the user asked to, once its members' work was
+    /// checkpointed: the app's own, never a call's
+    #[serde(skip_deserializing)]
+    ArchiveChecked,
+    /// Archive a member whose task is done, once Aura checked its work is
+    /// on the remote (R4.3): the app's own, never a call's
+    #[serde(skip_deserializing)]
+    ArchiveFinished,
 }
 
 impl MemberAction {
@@ -67,6 +75,8 @@ impl MemberAction {
             Self::FallbackOff => Self::NAMES[5],
             Self::CancelStart => "cancel_start",
             Self::CancelReview => "cancel_review",
+            Self::ArchiveChecked => "archive_checked",
+            Self::ArchiveFinished => "archive_finished",
         }
     }
 }

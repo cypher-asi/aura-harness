@@ -50,6 +50,7 @@ mod coordinated;
 mod finished;
 mod handlers;
 mod kernel;
+mod user_archive;
 mod worktrees;
 pub(crate) use activate::*;
 #[cfg(test)]
@@ -61,6 +62,7 @@ pub(crate) use finished::archive_finished;
 pub(crate) use finished::ARCHIVED_DONE;
 pub(crate) use handlers::*;
 pub use kernel::*;
+pub(crate) use user_archive::{archive_checked, handle_archive_agent};
 pub(crate) use worktrees::{release_archived, session_folder};
 
 #[cfg(test)]

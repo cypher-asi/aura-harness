@@ -18,6 +18,7 @@ mod bench;
 mod bench_source;
 pub(crate) mod channel_target;
 pub(crate) mod channels;
+pub(crate) mod checkpoints;
 mod cloud;
 pub(crate) mod command_output;
 mod compare;
@@ -303,6 +304,7 @@ pub async fn run_event_loop(ctx: EventLoopContext<'_>) -> anyhow::Result<()> {
         integrations.set_transfer_notices(state.hub.notices.clone());
     }
     factory::service::start(Arc::clone(&state.hub), commands.clone(), inbox.quit.clone());
+    checkpoints::start(Arc::clone(&state.hub), commands.clone(), inbox.quit.clone());
     swarm_log::start(&state.hub, inbox.quit.clone());
     programmed::start_supervisor_watch(&state.hub, commands.clone(), inbox.quit.clone());
     local_git::start(&state.hub, commands.clone(), inbox.quit.clone());
