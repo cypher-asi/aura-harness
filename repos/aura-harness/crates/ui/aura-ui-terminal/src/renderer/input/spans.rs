@@ -31,7 +31,8 @@ pub(in crate::renderer) fn chat_spans<'a>(
     spans
 }
 
-/// Typed text in the reply color, with `@path` mentions picked out and
+/// Typed text in the reply color, with `@path` mentions and the `#slug`
+/// of each channel picked for the draft (among `live`) picked out, and
 /// each attachment token (an `[image N]` or `[file N]` among `live`, the
 /// chips of the attachments waiting) in the accent, so it is clear what
 /// will be attached. A chip typed with nothing under it is plain text.
@@ -58,6 +59,8 @@ pub(in crate::renderer) fn prose_spans<'a>(
                 rest.find(char::is_whitespace).unwrap_or(rest.len()),
                 mention,
             )
+        } else if at_word_start && rest.starts_with('#') {
+            (picked_channel_len(rest, live), mention)
         } else {
             (live_chip_len(rest, live), token)
         };
@@ -116,6 +119,19 @@ pub(super) fn select_spans<'a>(
         }
     }
     out
+}
+
+/// Length of the `#slug` word at the start of `text`, its trailing
+/// punctuation left out, when it is one of `live`, a channel picked for
+/// the draft; else 0. A `#` typed without a pick stays plain text.
+fn picked_channel_len(text: &str, live: &[String]) -> usize {
+    let word = text.split(char::is_whitespace).next().unwrap_or_default();
+    let name = word.trim_end_matches([',', '.', ':', ';', '!', '?', ')', '"', '\'']);
+    if name.len() > 1 && live.iter().any(|chip| chip == name) {
+        name.len()
+    } else {
+        0
+    }
 }
 
 /// Length of an `[image N]` or `[file N]` chip at the start of `text`

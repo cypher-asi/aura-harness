@@ -52,13 +52,16 @@ pub enum Dialog {
     /// An image of the chat at full size, with the chat's others a Left
     /// or Right away (`images/viewer.rs`)
     Image,
+    /// A channel member's card, opened by a click on its name in MEMBERS
+    /// (`apps::channels::member_card`)
+    MemberCard,
 }
 
 impl Dialog {
     /// Every dialog, for the tests that go through them all: a dialog
     /// added belongs here.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Help,
         Self::ModelSelector,
         Self::FolderPicker,
@@ -68,6 +71,7 @@ impl Dialog {
         Self::Plan,
         Self::MergeEntry,
         Self::Image,
+        Self::MemberCard,
     ];
 }
 
@@ -84,6 +88,7 @@ impl Dialog {
             Self::Plan => AppState::ShowingPlan,
             Self::MergeEntry => AppState::ShowingMergeEntry,
             Self::Image => AppState::ShowingImage,
+            Self::MemberCard => AppState::ShowingMemberCard,
         }
     }
 }
@@ -114,6 +119,9 @@ pub(crate) struct ModalLayer {
     pub(super) plan: Option<super::plan_card::PlanModal>,
     /// The image viewer's gallery, while it is open
     pub(in crate::app) gallery: Option<super::images::Gallery>,
+    /// The id of the channel member whose card the member card dialog
+    /// shows, so it stays on that member as the list changes
+    pub(in crate::app) member_card: Option<String>,
 }
 
 impl App {
@@ -233,6 +241,7 @@ impl App {
             | Dialog::Context
             | Dialog::Plan
             | Dialog::MergeEntry
+            | Dialog::MemberCard
             | Dialog::Image => return,
         };
         self.panels.wheel.detach(list);
@@ -248,6 +257,7 @@ impl App {
             Some(Dialog::Plan) => self.modals.plan = None,
             Some(Dialog::MergeEntry) => self.drop_entry_modal(),
             Some(Dialog::Image) => self.modals.gallery = None,
+            Some(Dialog::MemberCard) => self.modals.member_card = None,
             Some(Dialog::Help | Dialog::ModelSelector | Dialog::Context) | None => {}
         }
         self.modals.area = None;
@@ -362,11 +372,11 @@ impl App {
         self.wheel_dialog(dialog, down);
     }
 
-    /// A notch of the wheel over `dialog`, `down` or up: the help and the
-    /// plan scroll, the pickers move through their lists.
+    /// A notch of the wheel over `dialog`, `down` or up: the help, the
+    /// plan, a merge's details and a member's card scroll, the pickers move through their lists.
     fn wheel_dialog(&mut self, dialog: Dialog, down: bool) {
         match dialog {
-            Dialog::Help | Dialog::Plan | Dialog::MergeEntry => {
+            Dialog::Help | Dialog::Plan | Dialog::MergeEntry | Dialog::MemberCard => {
                 let scroll = &mut self.modals.help_scroll;
                 *scroll = if down {
                     scroll.saturating_add(WHEEL_LINES)

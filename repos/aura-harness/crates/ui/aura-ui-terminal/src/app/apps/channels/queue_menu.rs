@@ -44,10 +44,10 @@ impl App {
             .collect()
     }
 
-    /// The id of the agent that pushed `entry`, when the app can open it.
+    /// The id of the agent that pushed `entry`, when the app can open it:
+    /// the one its row's code links to.
     fn queue_entry_agent(&self, entry: &MergeEntryView) -> Option<String> {
-        let label = entry.agent.as_deref()?.trim();
-        self.agent_link_target(label)
+        self.queue_owner(entry)?.agent_id
     }
 
     /// The merge of the open channel's queue whose id is `id`.
