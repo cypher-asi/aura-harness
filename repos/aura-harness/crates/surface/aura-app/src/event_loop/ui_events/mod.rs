@@ -6,7 +6,7 @@ mod chat;
 mod keyring;
 mod permissions;
 mod places;
-mod queue;
+pub(super) mod queue;
 mod roster;
 mod session;
 pub(super) mod todos;

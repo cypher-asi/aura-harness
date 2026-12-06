@@ -14,6 +14,10 @@ use tracing::debug;
 /// no answer.
 const EDITED_BY_USER: &str = "the user edited it out of the agent's queued work";
 
+/// What the user is told when the entry they removed already started.
+pub(in crate::event_loop) const ALREADY_STARTED: &str =
+    "That message already started; it can't be removed now";
+
 /// Queue edits.
 pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
     match event {
@@ -52,16 +56,25 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
 
 /// Take queued entry `id` of `agent_id` out. What it carried from the
 /// inbox won't run: its senders hear so, and the stall sweep won't ask
-/// for it back.
+/// for it back. One that started meanwhile can't be: the user is told.
 async fn remove(state: &mut LoopState<'_>, agent_id: AgentId, id: u64) {
-    match state.queued.remove(agent_id, id) {
+    let gone = match state.queued.remove(agent_id, id) {
         Some(Work::Prompt { prompt, .. }) => {
             inbox::settle_dropped(&state.hub, agent_id, (&prompt.text, ""), REMOVED_BY_USER);
+            false
         }
-        Some(_) => {}
-        None => debug!(%agent_id, id, "Queued entry to remove is gone"),
-    }
+        Some(_) => false,
+        None => {
+            debug!(%agent_id, id, "Queued entry to remove is gone");
+            true
+        }
+    };
     hud::send_queued(state, agent_id).await;
+    if gone {
+        AgentUi::new(state.commands.clone(), agent_id)
+            .send(UiCommand::ShowWarning(ALREADY_STARTED.to_string()))
+            .await;
+    }
 }
 
 /// Give queued message `id` of `agent_id` the text `text` and the

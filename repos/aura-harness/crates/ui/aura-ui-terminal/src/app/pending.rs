@@ -38,6 +38,8 @@ pub(crate) struct Pending {
     /// A move to another workspace the menu asked for, until the host
     /// takes it
     pub(crate) workspace_move: Option<WorkspaceMove>,
+    /// A to-do or queued message waiting for `y` to be deleted
+    pub(crate) delete_dock_row: Option<super::context_menu::DockRow>,
     /// Process waiting for `y` to confirm killing it
     pub(crate) kill: Option<String>,
     /// Node to select once the requested graph loads.
