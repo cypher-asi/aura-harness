@@ -40,7 +40,7 @@ fn test_agent_switch_allowed_while_processing() {
 fn stream_to(app: &mut App, id: &str, text: &str) {
     for command in [
         UiCommand::TurnStarted {
-            prompt: Some(format!("ask {id}")),
+            prompt: Some(aura_ui::events::ShownPrompt::user(format!("ask {id}"))),
         },
         UiCommand::StartStreaming,
         UiCommand::AppendText(text.to_string()),
@@ -57,7 +57,7 @@ fn test_steered_message_splits_the_streaming_reply() {
     let (mut app, _rx) = app_with_agents();
     for command in [
         UiCommand::TurnStarted {
-            prompt: Some("start".to_string()),
+            prompt: Some(aura_ui::events::ShownPrompt::user("start".to_string())),
         },
         UiCommand::StartStreaming,
         UiCommand::AppendText("first half".to_string()),

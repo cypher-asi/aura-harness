@@ -31,8 +31,7 @@ use aura_ui::events::{MailDelivery, SteeredMail};
 use aura_ui::UiCommand;
 
 /// The line the turn an interrupting follow-up starts opens with.
-pub(crate) const INTERRUPT_LABEL: &str =
-    "Your last turn was stopped so you read this follow-up first:\n";
+pub(crate) const INTERRUPT_LABEL: &str = aura_ui::inbox::INTERRUPT_LABEL;
 
 /// How a message of `kind` from `from`, in `thread`, for the sender's
 /// todo `todo`, reaches its recipient, which owes `owed`, when the sender

@@ -5,6 +5,7 @@ use super::category::{stored_category, Difficulty, PromptCategory};
 use super::route::Route;
 use super::to_json;
 use crate::attachments::AttachmentRef;
+use crate::provenance::PromptOrigin;
 use serde::{Deserialize, Serialize};
 
 /// Payload of a `UserPrompt` transaction.
@@ -46,6 +47,11 @@ pub struct PromptPayload {
     /// [`crate::attachments`]). Empty for prompts recorded before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<AttachmentRef>,
+    /// Who the prompt is from, as the harness that made it says (see
+    /// [`crate::provenance`]); `None` for prompts recorded before it was
+    /// kept, and from callers that don't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<PromptOrigin>,
 }
 
 impl PromptPayload {
@@ -62,7 +68,14 @@ impl PromptPayload {
             difficulty: None,
             assessment: None,
             attachments: Vec::new(),
+            origin: None,
         }
+    }
+
+    /// This payload from `origin`.
+    #[must_use]
+    pub fn from_origin(self, origin: Option<PromptOrigin>) -> Self {
+        Self { origin, ..self }
     }
 
     /// The payload as stored on the transaction.

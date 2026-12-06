@@ -26,7 +26,6 @@ mod tests {
     use super::super::RepoSlug;
     use super::*;
     use crate::forge::Forge;
-    use std::os::unix::fs::PermissionsExt;
 
     #[tokio::test]
     async fn the_default_branch_is_set_with_one_api_patch() {
@@ -34,8 +33,9 @@ mod tests {
         let said = dir.path().join("args");
         let program = dir.path().join("gh");
         let script = format!("#!/bin/sh\necho \"$@\" > '{}'\n", said.display());
-        std::fs::write(&program, script).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Written from a child process, so no fork here holds it open
+        // ("Text file busy").
+        aura_core_types::test_support::write_executable(&program, &script).unwrap();
         let slug = RepoSlug::from_remote_url("https://github.com/o/r.git").unwrap();
         let forge = GhForge::new(slug).with_program(program);
         forge.set_default_branch("main").await.unwrap();

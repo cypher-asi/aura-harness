@@ -23,6 +23,7 @@ impl Clone for Message {
             author: self.author.clone(),
             moved: self.moved.clone(),
             delivery: self.delivery,
+            origin: self.origin.clone(),
             id: next_message_id(),
             revision: 0,
         }

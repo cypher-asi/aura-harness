@@ -24,11 +24,13 @@
 //!   with no ranking and no book.
 
 mod book;
+mod fresh;
 mod notice;
 
 pub use book::{limits_model, AccountStatus, Hold, Limit, PlanBook, WindowReading, SWITCH_AT};
 pub use notice::{usage_text, PlanSwitchNotice, SwitchReason, PLAN_SWITCH_STAGE, REASON_SWITCH};
 
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -37,7 +39,7 @@ use aura_core_types::{Plan, PlanUsage};
 use futures_util::StreamExt;
 use tracing::{info, warn};
 
-use crate::credentialed::{auth_to_reasoner, sign};
+use crate::credentialed::auth_to_reasoner;
 use crate::routed::fallback::{send_complete, send_streaming, Sender};
 use crate::{
     emit_retry, LimitReached, ModelProvider, ModelRequest, ModelResponse, ReasonerError,
@@ -64,6 +66,8 @@ pub struct PlanPool {
     resolver: Arc<dyn CredentialResolver>,
     book: Arc<PlanBook>,
     clock: Clock,
+    /// The resolver's routes generation as of the last call.
+    routes_seen: AtomicU64,
 }
 
 /// An account a call left, and why.
@@ -142,6 +146,7 @@ impl PlanPool {
             ProviderKind::Chatgpt => Plan::Chatgpt,
             _ => Plan::Claude,
         };
+        let routes_seen = AtomicU64::new(resolver.routes_generation());
         Self {
             kind,
             plan,
@@ -149,6 +154,7 @@ impl PlanPool {
             resolver,
             book,
             clock: Arc::new(crate::limit::now_unix),
+            routes_seen,
         }
     }
 
@@ -175,7 +181,7 @@ impl PlanPool {
                 .inference_credential(self.kind)
                 .await
                 .map_err(auth_to_reasoner)?;
-            let out = send(self.inner.as_ref(), sign(request, credential)).await?;
+            let out = self.send_fresh(&request, credential, send).await?;
             return Ok((out, None));
         }
         let now = (self.clock)();
@@ -201,7 +207,7 @@ impl PlanPool {
             // Kept to name the refused token on a 401: a newer one the
             // vault holds by then is not thrown away.
             let bearer = credential.bearer.clone();
-            match send(self.inner.as_ref(), sign(request.clone(), credential)).await {
+            match self.send_fresh(&request, credential, send).await {
                 Ok(out) => {
                     self.book
                         .served(&account.id, &model, affinity.as_deref(), now);
@@ -399,5 +405,7 @@ impl ModelProvider for PlanPool {
 
 #[cfg(test)]
 mod book_tests;
+#[cfg(test)]
+mod fresh_tests;
 #[cfg(test)]
 mod tests;

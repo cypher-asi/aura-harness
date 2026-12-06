@@ -113,7 +113,11 @@ pub(crate) fn prompts_of(history: &[MessageData]) -> Vec<(u64, String)> {
     history
         .iter()
         .filter(|m| m.role == MessageRole::User && m.command.is_none() && m.activity.is_none())
-        .filter(|m| is_typed_prompt(&m.content))
+        .filter(|m| match &m.origin {
+            // The harness's word on who sent it, when it gave one, is final.
+            Some(origin) => origin.is_user() && !m.content.trim().is_empty(),
+            None => is_typed_prompt(&m.content),
+        })
         .map(|m| (prompt_key(&m.content), m.content.clone()))
         .collect()
 }

@@ -47,6 +47,22 @@ async fn observer_sees_the_spawn_record_and_the_childs_entries() {
             && e.tx.tx_type == aura_core_types::TransactionType::Reasoning),
         "the child's turn should be observed"
     );
+    let prompt = seen
+        .iter()
+        .find(|e| {
+            e.tx.agent_id == child && e.tx.tx_type == aura_core_types::TransactionType::UserPrompt
+        })
+        .and_then(|e| e.tx.prompt_payload())
+        .expect("the child's prompt is recorded");
+    assert_eq!(
+        prompt.origin,
+        Some(aura_core_types::PromptOrigin::agent(
+            Some(h.root.to_hex()),
+            "root",
+            "root"
+        )),
+        "recorded as from the agent that gave the task, never the user"
+    );
 }
 
 #[tokio::test]
