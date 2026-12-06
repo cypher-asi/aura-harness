@@ -171,15 +171,23 @@ impl App {
 
     /// Report the outcome of copying `chars` characters to the clipboard.
     ///
+    /// The count of characters is the one amount here, so it takes
+    /// thousands separators as every count the app shows does
+    /// ([`format::format_count`]): `Copied 12,345 characters`. The text
+    /// copied is never rewritten: the chat shows a message's numbers as
+    /// they were written, and a copy matches the screen, so years, PR and
+    /// queue numbers, hashes, versions, ports, ids, times and code all
+    /// paste as they read.
     pub fn notify_copied(&mut self, chars: usize, result: &std::io::Result<()>) {
         self.ticks.redraw = true;
         let what = self.select.copy_label.take();
+        let count = format::format_count(u64::try_from(chars).unwrap_or(u64::MAX));
         self.notifications.show(Some(match result {
             Ok(()) => (
                 match what {
-                    Some(what) => format!("Copied {what} ({chars} characters)"),
+                    Some(what) => format!("Copied {what} ({count} characters)"),
                     None => format!(
-                        "Copied {chars} character{}",
+                        "Copied {count} character{}",
                         if chars == 1 { "" } else { "s" }
                     ),
                 },
