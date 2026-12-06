@@ -222,20 +222,23 @@ pub struct AgentLoopConfig {
     /// [`AgentError::IterationBudgetExceeded`](crate::AgentError::IterationBudgetExceeded).
     pub max_iterations_per_task: u32,
     /// Layer E.3: per-event boundary timeout for the streaming
-    /// sampling pump (Rule 6.2). Each `stream.try_next().await`
-    /// is wrapped with `tokio::time::timeout(stream_event_timeout, …)`
-    /// so a genuinely silent stream surfaces as an
+    /// sampling pump (Rule 6.2). Each `stream.next().await` is wrapped
+    /// with `tokio::time::timeout`, so a genuinely silent stream
+    /// surfaces as an
     /// [`AgentError::StreamTimeout`](crate::AgentError::StreamTimeout)
-    /// instead of hanging the turn forever. This measures the gap
-    /// between *liveness frames*, not completed blocks: pings and
-    /// intra-block deltas surface as [`aura_model::ResponseEvent::Keepalive`]
-    /// and reset the window, so a long extended-thinking block (which
-    /// streams thinking deltas but completes no top-level item for a
-    /// while) does NOT trip the timeout. Default `90s` — comfortably
-    /// above the typical inter-frame gap (Anthropic ping cadence is
-    /// 10–15s) but below the parent `stream_timeout` (`300s`) so the
-    /// per-event timeout fires first and the operator sees the more
-    /// specific error.
+    /// instead of hanging the turn forever. It measures the wait for
+    /// the first frame after the response headers and every gap
+    /// between frames after it: pings and intra-block deltas surface
+    /// as [`aura_model::ResponseEvent::Keepalive`] or deltas and reset
+    /// the window, so a thinking block that streams deltas does not
+    /// trip it.
+    ///
+    /// Default `90s`. Anthropic documents no ping cadence, and it
+    /// buffers each tool-input value until it is complete, so while a
+    /// `tool_use` block is open the pump allows at least 240 s
+    /// (`stream_pump::driver::TOOL_INPUT_SILENCE`). A stall before any
+    /// tool call was admitted is retried inside the request; see
+    /// "Silent streams" in the `stream_pump` module docs.
     pub stream_event_timeout: Duration,
     /// Layer E.3: per-tool execution timeout enforced inside the
     /// streaming pump's `spawn_tool_call` wrapper (Rule 6.2).

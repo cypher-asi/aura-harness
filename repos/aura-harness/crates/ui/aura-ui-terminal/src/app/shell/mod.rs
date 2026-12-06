@@ -1,22 +1,24 @@
-//! The app shell: Home, Profile and Settings, and the dock, their icons
-//! in the footer lane under the left panel, that switches between them.
+//! The app shell: Home, Profile, Dev and Settings, and the dock, their
+//! icons in the footer lane under the left panel, that switches between
+//! them.
 //!
 //! - **Home** is the agents panel, the chat and the right column, as
 //!   they have always been.
-//! - **Profile** and **Settings** each list their areas in the left panel
-//!   and show the chosen area's page in one main panel that runs down to
-//!   the footer: no input, plan bar, queue or right column.
+//! - **Profile**, **Dev** and **Settings** each list their areas in the
+//!   left panel and show the chosen area's page in one main panel that
+//!   runs down to the footer: no input, plan bar, queue or right column.
+//!   Dev's one area, Features, is the release feed (`app::dev`).
 //!
 //! Leaving Home keeps everything it had (the agent on screen, the app in
 //! front, the chat's scroll), so coming back shows exactly what was there;
 //! only the context menu and the confirmations waiting on a key are put
-//! away. Profile and Settings each keep the area and row they were left
-//! on. The app always starts on Home; the app in front is not saved
+//! away. Profile, Dev and Settings each keep the area and row they were
+//! left on. The app always starts on Home; the app in front is not saved
 //! between runs.
 //!
-//! Switching: a click on a dock cell, Alt+Shift+H, Alt+Shift+P or
-//! Alt+Shift+S, the `/home`, `/profile` and `/settings [area]` commands,
-//! and Esc in Profile or Settings, which goes back to Home.
+//! Switching: a click on a dock cell, Alt+Shift+H, P, D or S, the
+//! `/home`, `/profile`, `/dev` and `/settings [area]` commands, and Esc
+//! in Profile, Dev or Settings, which goes back to Home.
 
 mod dock;
 mod keys;
@@ -33,7 +35,7 @@ use super::App;
 use aura_ui::icon::Icon;
 use ratatui::layout::Rect;
 
-/// The three apps of the dock.
+/// The apps of the dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ShellApp {
     /// Channels, projects, agents and the chat: the main experience.
@@ -41,13 +43,19 @@ pub enum ShellApp {
     Home,
     /// Who is signed in, their plans, model and activity.
     Profile,
+    /// What the team ships: the release feed (Features).
+    Dev,
     /// Every setting the UI can change, by area.
     Settings,
 }
 
 impl ShellApp {
-    /// Every app, in the dock's order, left to right.
-    pub const ALL: [Self; 3] = [Self::Home, Self::Profile, Self::Settings];
+    /// How many apps the dock holds.
+    pub const COUNT: usize = 4;
+
+    /// Every app, in the dock's order, left to right: Dev sits just left
+    /// of Settings.
+    pub const ALL: [Self; Self::COUNT] = [Self::Home, Self::Profile, Self::Dev, Self::Settings];
 
     /// The app's name, as the title bars show it. The dock shows the
     /// icon alone and writes no name, not even under the pointer.
@@ -56,6 +64,7 @@ impl ShellApp {
         match self {
             Self::Home => "HOME",
             Self::Profile => "PROFILE",
+            Self::Dev => "DEV",
             Self::Settings => "SETTINGS",
         }
     }
@@ -66,6 +75,7 @@ impl ShellApp {
         match self {
             Self::Home => Some(Icon::Home),
             Self::Profile => Some(Icon::User),
+            Self::Dev => Some(Icon::Code),
             Self::Settings => Some(Icon::Settings),
         }
     }
@@ -76,6 +86,7 @@ impl ShellApp {
         match self {
             Self::Home => 'h',
             Self::Profile => 'p',
+            Self::Dev => 'd',
             Self::Settings => 's',
         }
     }
@@ -86,7 +97,8 @@ impl ShellApp {
         match self {
             Self::Home => 0,
             Self::Profile => 1,
-            Self::Settings => 2,
+            Self::Dev => 2,
+            Self::Settings => 3,
         }
     }
 
@@ -97,7 +109,7 @@ impl ShellApp {
     }
 }
 
-/// Where Profile or Settings is: the area picked in the left panel, the
+/// Where Profile, Dev or Settings is: the area picked in the left panel, the
 /// row picked on its page, and which of the two takes the arrow keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Screen {
@@ -111,7 +123,7 @@ pub(crate) struct Screen {
 pub(crate) struct ShellAreas {
     /// The dock's cells, one per app in [`ShellApp::ALL`]'s order, when
     /// the dock is drawn
-    pub(crate) dock: [Option<Rect>; 3],
+    pub(crate) dock: [Option<Rect>; ShellApp::COUNT],
     /// The left panel's area rows, each with its area's index
     pub(crate) list: Vec<(Rect, usize)>,
     /// The page's rows that can be picked, each with its row's index
@@ -126,13 +138,16 @@ pub(crate) enum ShellHover {
     Row(usize),
 }
 
-/// The app in front, where Profile and Settings were left, and where
-/// the shell's parts were drawn.
+/// The app in front, where Profile, Dev and Settings were left, and
+/// where the shell's parts were drawn.
 #[derive(Debug, Default)]
 pub(crate) struct ShellState {
     pub(crate) app: ShellApp,
     pub(crate) profile: Screen,
+    pub(crate) dev: Screen,
     pub(crate) settings: Screen,
+    /// What Dev's Features page holds: the release feed
+    pub(crate) feed: super::dev::DevState,
     pub(crate) areas: ShellAreas,
     pub(crate) hover: Option<ShellHover>,
 }
@@ -160,6 +175,9 @@ impl App {
         self.shell.hover = None;
         self.shell.areas.list.clear();
         self.shell.areas.page.clear();
+        if app == ShellApp::Dev {
+            self.open_release_feed();
+        }
         self.request_redraw();
     }
 
@@ -176,11 +194,13 @@ impl App {
         self.switch_shell_app(ShellApp::ALL[next]);
     }
 
-    /// Where Profile or Settings is, for the app in front; `None` on Home.
+    /// Where Profile, Dev or Settings is, for the app in front; `None` on
+    /// Home.
     pub(crate) const fn shell_screen(&self) -> Option<&Screen> {
         match self.shell.app {
             ShellApp::Home => None,
             ShellApp::Profile => Some(&self.shell.profile),
+            ShellApp::Dev => Some(&self.shell.dev),
             ShellApp::Settings => Some(&self.shell.settings),
         }
     }
@@ -189,6 +209,7 @@ impl App {
         match self.shell.app {
             ShellApp::Home => None,
             ShellApp::Profile => Some(&mut self.shell.profile),
+            ShellApp::Dev => Some(&mut self.shell.dev),
             ShellApp::Settings => Some(&mut self.shell.settings),
         }
     }
@@ -204,7 +225,7 @@ impl App {
     }
 
     /// Record where the dock's cells were drawn this frame.
-    pub(crate) fn set_dock_areas(&mut self, cells: [Option<Rect>; 3]) {
+    pub(crate) fn set_dock_areas(&mut self, cells: [Option<Rect>; ShellApp::COUNT]) {
         self.shell.areas.dock = cells;
     }
 

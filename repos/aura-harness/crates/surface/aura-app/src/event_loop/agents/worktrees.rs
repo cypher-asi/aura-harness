@@ -44,8 +44,7 @@ pub(crate) async fn release_archived(hub: &AgentHub) {
         .into_iter()
         .filter(|(agent, at)| {
             let keep = crate::event_loop::checkpoints::config_of(hub, *agent).keep_days;
-            let keep = chrono::Duration::days(i64::try_from(keep).unwrap_or(36_500));
-            at.is_none_or(|at| now.signed_duration_since(at) >= keep)
+            crate::event_loop::checkpoints::config::past_window(*at, keep, now)
         })
         .map(|(agent, _)| agent)
         .collect();

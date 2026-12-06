@@ -17,6 +17,7 @@
 //!   makes boxd kill the remote command.
 
 mod delete_after;
+mod end;
 mod named_proxy;
 mod provider;
 mod proxy_port;
