@@ -8,13 +8,19 @@
 //! failing fails the page; the payments fail on their own
 //! ([`PaymentsView::Unavailable`]), and a user without a Stripe customer
 //! (z-billing's `404`) simply has none.
+//!
+//! The subscription is changed over the gateway's `POST
+//! /v1/billing/subscription/*` routes ([`Gateway::checkout`],
+//! [`Gateway::portal`], [`Gateway::cancel`]); `actions` runs them.
 
 use std::time::Duration;
 
 use super::map::{self, Reads};
-use super::wire::{AccountWire, ErrorWire, PaymentsWire, SubscriptionWire, TransactionsWire};
-use aura_ui::events::{BillingUpdate, PaymentsView};
-use reqwest::StatusCode;
+use super::wire::{
+    AccountWire, ErrorWire, LinkWire, PaymentsWire, SubscriptionWire, TransactionsWire,
+};
+use aura_ui::events::{BillingUpdate, PaidPlan, PaymentsView};
+use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 
 /// How long one read may take, the gateway's own 10 s to z-billing
@@ -64,6 +70,19 @@ impl ReadError {
             Self::NotFound(why) => format!("No billing account was found: {why}"),
             Self::Unavailable => "Billing is unavailable right now.".to_string(),
             Self::Other(why) => format!("Billing could not be read: {why}"),
+        }
+    }
+
+    /// What the page says when `what` (`Stripe Checkout could not be
+    /// opened`) failed for this reason; z-billing's own words, such as
+    /// `You already have a subscription.`, are shown as they are.
+    pub(crate) fn action_message(&self, base: &str, what: &str) -> String {
+        match self {
+            Self::Unauthorized | Self::Unavailable => self.message(base),
+            Self::NotServed => {
+                format!("{what}: the gateway at {base} does not offer subscriptions yet.")
+            }
+            Self::NotFound(why) | Self::Other(why) => format!("{what}: {why}"),
         }
     }
 }
@@ -118,13 +137,25 @@ impl Gateway {
 
     /// GET `path` on the gateway and read its JSON.
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, ReadError> {
-        let response = self
+        self.call(Method::GET, path, None).await
+    }
+
+    /// `method` `path` on the gateway, with `body` as JSON if any, and
+    /// read its JSON.
+    async fn call<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<T, ReadError> {
+        let mut request = self
             .http
-            .get(format!("{}{path}", self.base))
-            .bearer_auth(&self.token)
-            .send()
-            .await
-            .map_err(|_| ReadError::Unavailable)?;
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(&self.token);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.map_err(|_| ReadError::Unavailable)?;
         let status = response.status();
         let body = response.bytes().await.map_err(|_| ReadError::Unavailable)?;
         if status.is_success() {
@@ -132,6 +163,46 @@ impl Gateway {
                 .map_err(|e| ReadError::Other(format!("an answer that did not read ({e})")));
         }
         Err(status_error(status, &body))
+    }
+
+    /// The subscription as z-billing has it now.
+    pub(crate) async fn subscription(&self) -> Result<SubscriptionWire, ReadError> {
+        self.get("/v1/billing/subscription").await
+    }
+
+    /// A Stripe Checkout link for `plan`. Nothing is charged until the
+    /// user pays there.
+    pub(crate) async fn checkout(&self, plan: PaidPlan) -> Result<String, ReadError> {
+        let body = serde_json::json!({ "plan": plan.id() });
+        let link: LinkWire = self
+            .call(
+                Method::POST,
+                "/v1/billing/subscription/checkout",
+                Some(body),
+            )
+            .await?;
+        Ok(link.url)
+    }
+
+    /// A Stripe Customer Portal link, to change the plan or the card.
+    pub(crate) async fn portal(&self) -> Result<String, ReadError> {
+        let link: LinkWire = self
+            .call(Method::POST, "/v1/billing/subscription/portal", None)
+            .await?;
+        Ok(link.url)
+    }
+
+    /// Cancel the subscription at the end of its period.
+    pub(crate) async fn cancel(&self) -> Result<(), ReadError> {
+        let _: serde::de::IgnoredAny = self
+            .call(Method::POST, "/v1/billing/subscription/cancel", None)
+            .await?;
+        Ok(())
+    }
+
+    /// The gateway's address, for messages.
+    pub(crate) fn base(&self) -> &str {
+        &self.base
     }
 }
 

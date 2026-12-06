@@ -20,13 +20,30 @@
 //! lays the columns out and cuts what does not fit [`BillingProps::width`].
 //! Section headings are zui-kit's [`ListHeading`](zui_kit::ListHeading).
 //! The page has three other bodies: loading, signed out and failed. It
-//! holds no state; the host scrolls it by rows. Under the plan's facts is
-//! an empty, keyed actions row ([`actions_key`]) where subscribing and
-//! cancelling will go.
+//! holds no state; the host scrolls it by rows.
+//!
+//! Under the plan's facts are its actions ([`PlanActions`], keyed
+//! [`actions_key`]): a row per paid plan offered to a free account, each
+//! with a Subscribe button, then a question, a row of buttons and a toned
+//! status line, each there only when the host gives it. Buttons are
+//! zui-kit [`Button`](zui_kit::Button)s numbered offers first, keyed
+//! [`action_key`]; a press on an enabled one is
+//! [`BillingMessage::Pressed`].
+//!
+//! ```text
+//!  PLAN
+//!    Mortal (free)
+//!    No subscription: free plan, 2,500 credits each month.
+//!    Pro                $20 a month        5,000 credits    Subscribe
+//!    Crusader           $60 a month        12,000 credits   Subscribe
+//! ```
 
+mod actions;
 mod style;
 mod view;
 
+#[cfg(test)]
+mod action_tests;
 #[cfg(test)]
 mod tests;
 
@@ -141,6 +158,83 @@ pub struct PlanCard {
     pub facts: Vec<Fact>,
     /// A line under the facts: what having no subscription means
     pub note: Option<String>,
+    /// What can be done about the plan, under the note
+    pub actions: PlanActions,
+}
+
+/// A button of the plan's actions.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ActionButton {
+    pub label: String,
+    /// Shown faint, and a press does nothing
+    pub disabled: bool,
+}
+
+impl ActionButton {
+    /// An enabled button with the words `label`.
+    #[must_use]
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            disabled: false,
+        }
+    }
+
+    /// `self`, disabled when `disabled`.
+    #[must_use]
+    pub const fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+/// A paid plan offered to a free account: its row.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Offer {
+    /// The plan's name (`Pro`), in the label column
+    pub name: String,
+    /// What it costs (`$20 a month`)
+    pub price: String,
+    /// What it grants, muted (`5,000 credits`)
+    pub credits: String,
+    /// Its button, at the row's end
+    pub button: ActionButton,
+}
+
+/// The plan's actions: the offers, a question, a row of buttons and a
+/// status line, each shown only when there is one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PlanActions {
+    /// A row per plan offered, its button numbered first
+    pub offers: Vec<Offer>,
+    /// A question over the buttons (`Cancel your Pro plan? …`)
+    pub prompt: Option<String>,
+    /// A row of buttons, numbered after the offers'
+    pub buttons: Vec<ActionButton>,
+    /// A line under them: what is under way, what came of it, why it
+    /// failed
+    pub status: Option<(String, Tone)>,
+    /// The button picked with the keys, lit in the accent
+    pub picked: Option<usize>,
+    /// The button under the pointer, on the hover fill
+    pub hovered: Option<usize>,
+}
+
+impl PlanActions {
+    /// How many buttons there are.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.offers.len() + self.buttons.len()
+    }
+
+    /// Button `index`, offers first.
+    #[must_use]
+    pub fn button(&self, index: usize) -> Option<&ActionButton> {
+        match index.checked_sub(self.offers.len()) {
+            None => self.offers.get(index).map(|offer| &offer.button),
+            Some(row) => self.buttons.get(row),
+        }
+    }
 }
 
 /// One credit transaction's row.
@@ -224,11 +318,23 @@ pub fn section_key(name: &str) -> Key {
     billing_key().child(name)
 }
 
-/// The key of the plan's actions row, empty until subscribing and
-/// cancelling are added.
+/// The key of the plan's actions.
 #[must_use]
 pub fn actions_key() -> Key {
     section_key("plan").child("actions")
+}
+
+/// The key of the plan's action button `index`, offers first.
+#[must_use]
+pub fn action_key(index: usize) -> Key {
+    actions_key().child(index)
+}
+
+/// What the page tells its host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BillingMessage {
+    /// The plan's action button `index` was pressed, offers first
+    Pressed(usize),
 }
 
 /// The billing page component.
@@ -237,11 +343,28 @@ pub struct Billing;
 impl Component for Billing {
     type Props = BillingProps;
     type State = ();
-    type Message = ();
+    type Message = BillingMessage;
 
-    /// Nothing on the page takes the pointer yet.
-    fn update(_props: &BillingProps, _state: &mut (), _event: &Event, _cx: &Cx<'_>) -> Option<()> {
-        None
+    /// A press on an enabled action button presses it; the buttons are
+    /// found in the last frame, `cx.frame`.
+    fn update(
+        props: &BillingProps,
+        _state: &mut (),
+        event: &Event,
+        cx: &Cx<'_>,
+    ) -> Option<BillingMessage> {
+        let Event::PointerDown { at, .. } = event else {
+            return None;
+        };
+        let BillingBody::Loaded(summary) = &props.body else {
+            return None;
+        };
+        let frame = cx.frame?;
+        let actions = &summary.plan.actions;
+        (0..actions.count())
+            .filter(|&index| actions.button(index).is_some_and(|b| !b.disabled))
+            .find(|&index| frame.bounds(&action_key(index)).contains(*at))
+            .map(BillingMessage::Pressed)
     }
 
     fn view(props: &BillingProps, _state: &(), cx: &ViewCx<'_>) -> Node {

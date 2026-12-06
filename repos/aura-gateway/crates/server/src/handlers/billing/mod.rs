@@ -1,5 +1,8 @@
 //! A signed-in user's own billing, read from z-billing: `GET
-//! /v1/billing/account`, `/subscription`, `/transactions` and `/payments`.
+//! /v1/billing/account`, `/subscription`, `/transactions` and `/payments`;
+//! and the subscription changed there: `POST
+//! /v1/billing/subscription/checkout`, `/portal` and `/cancel`
+//! ([`actions`]).
 //!
 //! Each route checks the caller's JWT ([`AuthUser`]), then forwards the
 //! same bearer token to z-billing's matching user endpoint and passes its
@@ -12,6 +15,10 @@
 //! - z-billing gets [`UPSTREAM_TIMEOUT`] to answer; unreachable or too
 //!   slow is `503 BILLING_UNAVAILABLE`.
 
+pub mod actions;
+
+#[cfg(test)]
+mod action_tests;
 #[cfg(test)]
 mod tests;
 
@@ -19,9 +26,10 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde::Deserialize;
+use serde_json::Value;
 
 use aura_gateway_auth::AuthUser;
 use aura_gateway_core::AppError;
@@ -123,19 +131,32 @@ fn bearer(headers: &HeaderMap) -> Result<&str, AppError> {
 /// GET `path` on z-billing with the caller's token and hand its status
 /// and body back.
 async fn forward(state: &AppState, headers: &HeaderMap, path: &str) -> Result<Response, AppError> {
+    send(state, headers, Method::GET, path, None).await
+}
+
+/// `method` `path` on z-billing with the caller's token and `body` as
+/// JSON, if any, and hand its status and body back.
+async fn send(
+    state: &AppState,
+    headers: &HeaderMap,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> Result<Response, AppError> {
     let token = bearer(headers)?;
     let url = format!("{}{path}", state.z_billing_url.trim_end_matches('/'));
-    let upstream = state
+    let mut request = state
         .http_client
-        .get(&url)
+        .request(method, &url)
         .bearer_auth(token)
-        .timeout(UPSTREAM_TIMEOUT)
-        .send()
-        .await
-        .map_err(|e| {
-            tracing::warn!(error = %e, path, "z-billing unreachable for a billing read");
-            AppError::BillingError(format!("z-billing unreachable: {e}"))
-        })?;
+        .timeout(UPSTREAM_TIMEOUT);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let upstream = request.send().await.map_err(|e| {
+        tracing::warn!(error = %e, path, "z-billing unreachable for a billing call");
+        AppError::BillingError(format!("z-billing unreachable: {e}"))
+    })?;
     let status = StatusCode::from_u16(upstream.status().as_u16())
         .map_err(|e| AppError::Internal(format!("z-billing status: {e}")))?;
     let body = upstream

@@ -1,6 +1,8 @@
 //! The billing page's rules: a blank row between sections, every row
 //! inset like a list row with one column between its cells, labels,
-//! dates and details muted, and each value in its tone's colour.
+//! dates and details muted, and each value in its tone's colour. A row
+//! of the plan's buttons has no inset of its own: each zui-kit button's
+//! padding puts its words where a row's text starts.
 
 use zui::style::token::*;
 use zui::style::{Declarations as D, Selector as S, StyleSheet};
@@ -25,6 +27,7 @@ fn layout_rules() -> StyleSheet {
                 .type_style(TYPE_BODY),
         )
         .rule(S::class("billing-plan-name"), D::new().text(COLOR_TEXT))
+        .rule(S::class("billing-buttons"), D::new().gap(SPACE_S))
         .rule(
             S::class("billing-date"),
             D::new().text(COLOR_TEXT_FAINT).type_style(TYPE_LABEL),

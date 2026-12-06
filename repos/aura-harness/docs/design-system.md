@@ -745,8 +745,39 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   in `COLOR_ERROR`, then `Press r to try again.`); empty history and
   payments say so in their sections, and a free account's plan reads
   `No subscription: free plan, N credits each month.` Under the plan's
-  facts is an empty row keyed `billing/plan/actions` (`actions_key`),
-  kept for the subscribe and cancel buttons.
+  facts and note are its actions (`PlanActions`, keyed
+  `billing/plan/actions`):
+
+  ```text
+   PLAN
+   Mortal (free)
+   No subscription: free plan, 2,500 credits each month.
+   Pro                $20 a month        5,000 credits       Subscribe
+   Crusader           $60 a month        12,000 credits      Subscribe
+   Sage               $200 a month       40,000 credits      Subscribe
+   Opening Stripe Checkout for Crusader…
+
+   PLAN
+   Pro                active
+   Cancel your Pro plan? It stays on until Jul 15, 2025, then does not
+   renew. Nothing is charged.
+   Keep plan   Cancel plan
+  ```
+
+  An offer row per paid plan is its name in the label column (plain),
+  its price (`VALUE_COLUMNS`), its credits muted and a button; the texts
+  are cut so the button stays on the page. Then an optional question in
+  the text colour, an optional row of buttons (`billing-buttons`, no
+  inset of its own: each button's `SPACE_S` padding puts its words where
+  a row's text starts, `SPACE_S` between buttons) and an optional status
+  line in its tone: pending muted, an opened Stripe page plain, done
+  `success`, not yet `warning`, failed `error`. Every button is zui-kit's
+  `Button` (`ButtonSize::Small`), keyed `action_key(i)` with offers
+  numbered first: the one picked with the keys is `Selected` (the
+  accent), the one under the pointer `Hover` (the hover fill), a
+  disabled one faint and pressing nothing. A press on an enabled one is
+  `BillingMessage::Pressed(i)`; the terminal hands each button's cells
+  to the shell as the page's targets.
 
 ## Decisions
 - A channel's agents at work are counted at the right end of its

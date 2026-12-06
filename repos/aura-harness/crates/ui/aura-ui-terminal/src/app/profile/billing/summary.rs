@@ -4,7 +4,7 @@
 //! plan names as z-billing's tiers read, and a tone for each state.
 
 use crate::components::billing::{
-    BillingSummary, Fact, HistoryRow, PaymentRow, PaymentsBody, PlanCard, Tone,
+    BillingSummary, Fact, HistoryRow, PaymentRow, PaymentsBody, PlanActions, PlanCard, Tone,
 };
 use crate::events::{
     BillingSnapshot, CreditKind, CreditTransactionView, PaymentView, PaymentsView,
@@ -140,6 +140,7 @@ fn plan(sub: &SubscriptionView) -> PlanCard {
                 "No subscription: free plan, {} each month.",
                 credits_text(sub.monthly_credits)
             )),
+            actions: PlanActions::default(),
         };
     }
     let mut facts = Vec::new();
@@ -165,6 +166,7 @@ fn plan(sub: &SubscriptionView) -> PlanCard {
         state,
         facts,
         note: None,
+        actions: PlanActions::default(),
     }
 }
 

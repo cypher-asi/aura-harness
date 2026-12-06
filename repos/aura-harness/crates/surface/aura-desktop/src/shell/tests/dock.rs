@@ -214,11 +214,8 @@ fn profile_plans_in_the_window_show_each_plan_with_its_token_masked() {
     }
 }
 
-#[test]
-fn profile_billing_in_the_window_shows_the_balance_the_session_sent() {
-    use aura_ui::events::{
-        BillingSnapshot, BillingUpdate, CreditsView, PaymentsView, SubscriptionView,
-    };
+/// Profile › Billing in the window, the session's first read asked.
+fn on_billing() -> super::Stage {
     let mut stage = stage();
     stage.seed(false);
     stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
@@ -233,10 +230,17 @@ fn profile_billing_in_the_window_shows_the_balance_the_session_sent() {
             .key_pressed(&Press::of(NamedKey::ArrowDown), stage.now);
     }
     stage.shell.frame(stage.now);
-    assert!(stage.shell.text().contains("Loading your billing"));
+    stage
+}
+
+/// A free account's billing with `balance_cents`, as the session sends it.
+fn free_billing(balance_cents: i64) -> aura_ui::UiCommand {
+    use aura_ui::events::{
+        BillingSnapshot, BillingUpdate, CreditsView, PaymentsView, SubscriptionView,
+    };
     let snapshot = BillingSnapshot {
         credits: CreditsView {
-            balance_cents: 123_456,
+            balance_cents,
             ..CreditsView::default()
         },
         subscription: SubscriptionView {
@@ -252,11 +256,14 @@ fn profile_billing_in_the_window_shows_the_balance_the_session_sent() {
             more: false,
         },
     };
-    stage
-        .shell
-        .commands([aura_ui::UiCommand::Billing(BillingUpdate::Loaded(
-            Box::new(snapshot),
-        ))]);
+    aura_ui::UiCommand::Billing(BillingUpdate::Loaded(Box::new(snapshot)))
+}
+
+#[test]
+fn profile_billing_in_the_window_shows_the_balance_the_session_sent() {
+    let mut stage = on_billing();
+    assert!(stage.shell.text().contains("Loading your billing"));
+    stage.shell.commands([free_billing(123_456)]);
     stage.shell.frame(stage.now);
     let text = stage.shell.text();
     for shown in [
@@ -267,4 +274,32 @@ fn profile_billing_in_the_window_shows_the_balance_the_session_sent() {
     ] {
         assert!(text.contains(shown), "{shown} missing:\n{text}");
     }
+}
+
+#[test]
+fn subscribing_in_the_window_asks_the_session_and_says_so() {
+    let mut stage = on_billing();
+    stage.shell.commands([free_billing(0)]);
+    stage.shell.frame(stage.now);
+    assert!(stage.shell.text().contains("$200 a month"));
+    stage.asked();
+    // Into the page, which picks Pro's Subscribe, and press it.
+    for _ in 0..2 {
+        stage
+            .shell
+            .key_pressed(&Press::of(NamedKey::Enter), stage.now);
+    }
+    let asked = stage.asked();
+    assert!(
+        asked
+            .iter()
+            .any(|event| event.contains("Act(Subscribe(Pro))")),
+        "{asked:?}"
+    );
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    assert!(
+        text.contains("Opening Stripe Checkout for Pro…"),
+        "pending line missing:\n{text}"
+    );
 }

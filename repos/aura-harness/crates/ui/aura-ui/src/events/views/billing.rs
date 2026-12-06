@@ -13,6 +13,9 @@ pub enum BillingRequest {
     /// payments: answered by [`BillingUpdate::Loaded`], `SignedOut` or
     /// `Failed`
     Load,
+    /// Change the subscription: answered by [`BillingUpdate::Action`]
+    /// (`docs/billing.md`, Subscribing and cancelling)
+    Act(super::billing_actions::BillingAction),
 }
 
 /// The session's word to the UI about billing.
@@ -26,6 +29,13 @@ pub enum BillingUpdate {
     Failed {
         /// Why, for the user
         message: String,
+    },
+    /// What came of a [`BillingRequest::Act`]
+    Action {
+        /// What was asked
+        action: super::billing_actions::BillingAction,
+        /// What came of it
+        outcome: super::billing_actions::ActionOutcome,
     },
 }
 

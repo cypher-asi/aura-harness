@@ -218,6 +218,9 @@ pub(super) struct LoopState<'a> {
     /// The job filling the panels beside the chat of the agent on screen
     /// (see [`side_panels`])
     side_panels: Option<tokio::task::JoinHandle<()>>,
+    /// The billing action running, with its watch; a new one aborts it
+    /// (see [`billing`])
+    billing_watch: Option<tokio::task::AbortHandle>,
 }
 
 impl LoopState<'_> {
@@ -395,6 +398,7 @@ impl<'a> LoopState<'a> {
             open_channel: None,
             terminals: Arc::new(terminals),
             side_panels: None,
+            billing_watch: None,
             idle_order: std::collections::VecDeque::new(),
         };
         (state, process_completions, quit)

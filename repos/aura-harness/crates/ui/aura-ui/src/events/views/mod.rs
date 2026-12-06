@@ -5,6 +5,7 @@ pub(super) mod account;
 pub(super) mod agents;
 pub(super) mod attachments;
 pub(super) mod billing;
+pub(super) mod billing_actions;
 pub(super) mod boot;
 pub(super) mod channels;
 pub(super) mod hud;

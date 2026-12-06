@@ -48,4 +48,16 @@ pub fn create_router() -> Router<AppState> {
             get(handlers::billing::transactions),
         )
         .route("/v1/billing/payments", get(handlers::billing::payments))
+        .route(
+            "/v1/billing/subscription/checkout",
+            post(handlers::billing::actions::checkout),
+        )
+        .route(
+            "/v1/billing/subscription/portal",
+            post(handlers::billing::actions::portal),
+        )
+        .route(
+            "/v1/billing/subscription/cancel",
+            post(handlers::billing::actions::cancel),
+        )
 }
