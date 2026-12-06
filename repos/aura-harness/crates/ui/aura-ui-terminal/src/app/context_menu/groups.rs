@@ -32,12 +32,12 @@ impl App {
                 self.context_menu = Some(ContextMenu::new(target, items, anchor));
                 true
             }
-            None if self.on_channel_list(column, row) => {
+            None | Some(ChannelRow::Setup(_)) if self.on_channel_list(column, row) => {
                 let items = vec![MenuItem::NewGroup];
                 self.context_menu = Some(ContextMenu::new(MenuTarget::ChannelList, items, anchor));
                 true
             }
-            None => false,
+            None | Some(ChannelRow::Setup(_)) => false,
         }
     }
 

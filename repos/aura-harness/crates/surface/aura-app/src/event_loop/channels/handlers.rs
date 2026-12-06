@@ -1,18 +1,112 @@
+use super::repo_setup::{RepoOutcome, SetUpDone};
 use super::*;
+use aura_ui::events::{ChannelCommand, ChannelRepoSetup};
 
-/// `UiEvent::CreateChannel`: make the channel, list it and open it. The
-/// agent list goes out too, as a coordinator in a project is listed
-/// under it.
-pub(in crate::event_loop) async fn handle_create(state: &mut LoopState<'_>, new: NewChannel) {
+/// `UiEvent::CreateChannel`: with no repo asked for, make the channel,
+/// list it and open it. With one, check the channel could be made, then
+/// set the repo up in its project's folder off the loop (see
+/// `repo_setup`): [`handle_repo_set_up`] makes it once that ends. A slug
+/// whose repo is being set up is refused, repo or not.
+pub(in crate::event_loop) async fn handle_create(
+    state: &mut LoopState<'_>,
+    new: NewChannel,
+    repo: ChannelRepoSetup,
+) {
+    if let Err(busy) = state.hub.loop_work.repo_setups.check_slug(new.slug.trim()) {
+        show_error(state, format!("Could not create the channel: {busy}")).await;
+        return;
+    }
+    if repo == ChannelRepoSetup::None {
+        make_channel(state, new, None).await;
+        return;
+    }
+    if let Err(error) = start_repo_setup(state, new, repo).await {
+        let message = format!("Could not set up the channel's repo: {error:#}");
+        show_error(state, message).await;
+    }
+}
+
+/// Start setting up the repo `repo` asks of channel `new`, once the
+/// channel could be made, and list it as under way.
+///
+/// # Errors
+/// The channel couldn't be made (see `repo_folder`), or another set-up
+/// runs for its slug or folder.
+async fn start_repo_setup(
+    state: &LoopState<'_>,
+    new: NewChannel,
+    repo: ChannelRepoSetup,
+) -> anyhow::Result<()> {
+    let folder = repo_folder(&state.hub, &new).await?;
+    let setups = &state.hub.loop_work.repo_setups;
+    setups.begin(new.slug.trim(), &folder)?;
+    send_repo_setups(state).await;
+    setups.start(new, folder, repo);
+    Ok(())
+}
+
+/// A new channel's repo set-up ended: make the channel when it worked,
+/// else say why and make none. The set-ups under way go out after the
+/// channels, so the new channel takes its row's place. The user waits on
+/// it as on what they did, so its lists go at once.
+pub(in crate::event_loop) async fn handle_repo_set_up(state: &mut LoopState<'_>, done: SetUpDone) {
+    let SetUpDone {
+        new,
+        folder,
+        outcome,
+    } = done;
+    let hub = Arc::clone(&state.hub);
+    hub.loop_work.lists.set_urgent(true);
+    hub.loop_work.repo_setups.end(new.slug.trim());
+    match outcome {
+        Ok(outcome) => make_channel(state, new, Some((folder, outcome))).await,
+        Err(error) => {
+            let message = format!("Could not set up the channel's repo: {error:#}");
+            show_error(state, message).await;
+        }
+    }
+    send_repo_setups(state).await;
+    hub.loop_work.lists.set_urgent(false);
+}
+
+/// Make channel `new`, list it and open it, then say what its repo
+/// set-up did, if it ran. The agent list goes out too, as a coordinator
+/// in a project is listed under it.
+async fn make_channel(
+    state: &mut LoopState<'_>,
+    new: NewChannel,
+    set_up: Option<(PathBuf, RepoOutcome)>,
+) {
     match create_channel(&state.hub, new).await {
         Ok(channel) => {
             state.hub.send_agent_list().await;
             handle_open(state, &channel.id).await;
             let retargeted = channel.target_branch.is_some();
             crate::event_loop::channel_target::handle_edit(state, &channel.id, retargeted).await;
+            if let Some((folder, outcome)) = set_up {
+                tell_repo_outcome(state, &folder, &outcome).await;
+            }
         }
         Err(error) => show_error(state, format!("Could not create the channel: {error:#}")).await,
     }
+}
+
+/// Tell the UI which new channels' repos are being set up.
+async fn send_repo_setups(state: &LoopState<'_>) {
+    let setups = state.hub.loop_work.repo_setups.views();
+    let command = UiCommand::Channel(ChannelCommand::RepoSetups(setups));
+    let _ = state.commands.send(command).await;
+}
+
+/// Tell the user what the repo set-up did in `folder`, and what went
+/// wrong without stopping it.
+async fn tell_repo_outcome(state: &LoopState<'_>, folder: &Path, outcome: &RepoOutcome) {
+    let command = match (outcome.warning(), outcome.summary(folder)) {
+        (Some(warning), _) => UiCommand::ShowWarning(warning.to_string()),
+        (None, Some(summary)) => UiCommand::ShowSuccess(summary),
+        (None, None) => return,
+    };
+    let _ = state.commands.send(command).await;
 }
 
 /// `UiEvent::UpdateChannel`: change the channel, then send the agent list

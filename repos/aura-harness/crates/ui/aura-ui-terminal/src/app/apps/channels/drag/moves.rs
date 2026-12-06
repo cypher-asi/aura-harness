@@ -114,6 +114,7 @@ impl App {
             ChannelRow::Group(group) => Some(ChannelMove::LastIn(
                 state.groups.previous(group).map(str::to_owned),
             )),
+            ChannelRow::Setup(_) => None,
         }
     }
 

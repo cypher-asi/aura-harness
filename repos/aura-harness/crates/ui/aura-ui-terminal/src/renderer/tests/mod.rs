@@ -55,6 +55,7 @@ mod channel_queue_paging;
 mod channel_queue_rows;
 mod channel_queue_scrollbar;
 mod channel_sections;
+mod channel_setups;
 mod channel_side_toggle;
 mod channel_tasks;
 mod channel_welcome;

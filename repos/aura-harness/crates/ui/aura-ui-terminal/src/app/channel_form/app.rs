@@ -10,11 +10,10 @@ use crate::events::ProjectSummary;
 use std::path::Path;
 
 impl App {
-    /// Open the new-channel form, empty, on its slug, with the project of
-    /// the agent on screen before CHANNELS chosen.
+    /// Open the new-channel form, empty, on its slug: no folder, no repo,
+    /// agents in the cloud.
     pub(crate) fn start_new_channel(&mut self) {
-        let project = self.project_before_channels();
-        let mut form = ChannelForm::create(self.project_list.every(), project);
+        let mut form = ChannelForm::create(self.project_list.every());
         form.set_taken(self.slugs_but(""));
         self.open_form_dialog(FormKind::Channel(Box::new(form)));
     }
@@ -28,16 +27,19 @@ impl App {
         };
         let mut form = ChannelForm::edit(channel, self.project_list.every());
         form.set_taken(self.slugs_but(channel_id));
+        let title = form.row_of(super::ChannelField::Title);
         self.open_form_dialog(FormKind::Channel(Box::new(form)));
         // Most edits are of the title; the slug is a Shift+Tab away.
-        self.focus_form_field(super::ChannelField::Title.index());
+        self.focus_form_field(title);
     }
 
-    /// The slugs of the listed channels but `channel_id`.
+    /// The slugs of the listed channels but `channel_id`, and of the new
+    /// channels whose repos are being set up.
     fn slugs_but(&self, channel_id: &str) -> Vec<String> {
         (self.channels().iter())
             .filter(|channel| channel.id != channel_id)
             .map(|channel| channel.slug.clone())
+            .chain(self.channel_setups().iter().map(|setup| setup.slug.clone()))
             .collect()
     }
 
@@ -70,26 +72,9 @@ impl App {
         form.set_projects(self.project_list.every());
         form.set_taken(self.slugs_but(channel_id));
         form.refuse_slug(slug, reason);
+        let slug_row = form.row_of(super::ChannelField::Slug);
         self.open_form_dialog(FormKind::Channel(form));
-        self.focus_form_field(super::ChannelField::Slug.index());
-    }
-
-    /// The listed project of the agent on screen before CHANNELS took
-    /// over (else of the agent on screen), if it has one.
-    fn project_before_channels(&self) -> Option<String> {
-        let agent_id = self.agent_before_channels();
-        let project = self
-            .agents
-            .iter()
-            .chain(&self.archived.items)
-            .find(|agent| agent.id == agent_id)?
-            .project_id
-            .clone()?;
-        self.project_list
-            .every()
-            .iter()
-            .any(|listed| listed.id == project)
-            .then_some(project)
+        self.focus_form_field(slug_row);
     }
 
     /// Every project of the session, for a front end whose projects list
