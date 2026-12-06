@@ -129,7 +129,7 @@ impl Overview {
             thumbs: &self.thumbs,
             generation,
         };
-        let row_view = view::row(look, &self.row, self.hover, &self.shown);
+        let row_view = view::row(look, &self.row, &self.shown);
         draw_with(&row_view, window, colors, (text, &mut images), &mut row);
         let top_view = view::top(look, (&self.row, self.hover), window.w);
         // The tab bar, on the page as ever, over the live frame's.

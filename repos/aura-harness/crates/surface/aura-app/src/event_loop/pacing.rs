@@ -26,14 +26,16 @@ pub(crate) const LIST_EVERY: Duration = Duration::from_millis(250);
 pub(crate) const SAVE_EVERY: Duration = Duration::from_millis(200);
 
 /// What the hub keeps for the event loop's own work: its timings, the
-/// pacing of the agent lists and of its inbox saves, and the windows
-/// that gather a coordinator's messages into one turn.
+/// pacing of the agent lists and of its inbox saves, the windows that
+/// gather a coordinator's messages into one turn, and the new channels'
+/// repo set-ups it runs off itself.
 #[derive(Default)]
 pub(crate) struct LoopWork {
     pub(crate) timings: super::timing::LoopTimings,
     pub(crate) lists: Pacing,
     pub(crate) saves: Pacing,
     pub(crate) gather: super::gather::Gathering,
+    pub(crate) repo_setups: super::channels::RepoSetups,
 }
 
 impl LoopWork {
@@ -46,6 +48,7 @@ impl LoopWork {
             lists: Pacing::every(paced(LIST_EVERY)),
             saves: Pacing::every(paced(SAVE_EVERY)),
             gather: super::gather::Gathering::every(paced(super::gather::GATHER)),
+            repo_setups: super::channels::RepoSetups::default(),
         }
     }
 }

@@ -63,13 +63,16 @@ fn take_command(args: &mut Map<String, Value>) -> Option<String> {
 }
 
 /// How a `run_command` call runs (`in web`, `background`, `timeout 2m 00s`),
-/// taken out of `args`.
+/// taken out of `args`. It always names the folder: `in the workspace
+/// root` when the call gives none.
 fn take_how(args: &mut Map<String, Value>) -> Vec<String> {
     let mut take = |key: &str| args.remove(key);
     let background = take("background").and_then(|v| v.as_bool()) == Some(true);
     let mut how = Vec::new();
-    if let Some(Value::String(dir)) = take("cwd").or_else(|| take("working_dir")) {
-        how.push(format!("in {dir}"));
+    let dir = take("cwd").or_else(|| take("working_dir"));
+    match dir {
+        Some(Value::String(dir)) if !dir.trim().is_empty() => how.push(format!("in {dir}")),
+        _ => how.push("in the workspace root".to_string()),
     }
     if background {
         how.push("background".to_string());

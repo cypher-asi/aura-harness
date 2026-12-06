@@ -212,6 +212,10 @@ pub struct MemberFactoryView {
     /// it (a cloud member's); `None` leaves it to the member's todos
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<(usize, usize)>,
+    /// How far the step under way is, from its finished sub-work
+    /// ([`crate::events::StepShare`]); `None` while it has none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<crate::events::StepShare>,
 }
 
 /// The step an agent's start on its cloud machine, its reconnect to it, or

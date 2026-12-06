@@ -25,7 +25,7 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::Layers;
 use crate::tab_bar::label_size;
 use crate::text::{TextSystem, LABEL_LINE_EM};
-use aura_ui::design::{icon_button_side, IconSize, ICON_BUTTON_RADIUS};
+use aura_ui::design::{icon_button_side, IconSize, ICON_BUTTON_RADIUS, MENU_MIN_WIDTH};
 use std::cell::RefCell;
 use std::rc::Rc;
 use zui::layout::TextMeasure;
@@ -79,6 +79,10 @@ fn lengths(metrics: &Metrics) -> Tokens {
         .with(SIZE_ICON_BUTTON, TokenValue::Length(side))
         .with(SIZE_ROW, TokenValue::Length(side))
         .with(SIZE_INPUT, TokenValue::Length(side))
+        .with(
+            SIZE_MENU_MIN_WIDTH,
+            TokenValue::Length(menu_min_width(cell.width)),
+        )
         .with(
             RADIUS_BUTTON,
             TokenValue::Length(f32::from(ICON_BUTTON_RADIUS)),
@@ -174,6 +178,13 @@ pub fn draw(
     out: &mut Layers,
 ) -> Frame {
     draw_with(root, area, look, (text, &mut NoImages), out)
+}
+
+/// A menu's least width in pixels at cells `cell_w` wide: the inside's
+/// least columns and the frame's two, as the grid's menu is.
+fn menu_min_width(cell_w: f32) -> f32 {
+    let columns = u16::try_from(MENU_MIN_WIDTH + 2).unwrap_or(u16::MAX);
+    f32::from(columns) * cell_w
 }
 
 /// A box at `x`, `y`, `width` across and `height` down in `color`, its

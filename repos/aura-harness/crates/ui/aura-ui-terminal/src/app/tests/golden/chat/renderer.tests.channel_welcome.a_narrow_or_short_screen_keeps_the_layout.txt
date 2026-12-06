@@ -3,9 +3,9 @@
  │CHN │PRJ│AGT│FLW│ 📦  │ 🔌  │ 🔧  │ │   CHAT   │ TERMINAL │  SWARM   │                Zode release   │ ⤢ │ │ MBR  │QUEUE │TASKS│INFO │ HIS │ 
  └────┴───┴───┴───┴────┴────┴────┘ └──────────┴──────────┴──────────┴───────────────────────────────┴───┘ └──────┴──────┴─────┴─────┴─────┘ 
  ┌───────────────────────────────┐ ┌────────────────────────────────────────────────────────────────────┐ ┌───────────────────────────────┐ 
- │ ⌕  Search channels          + │ │       #zode                                                        │ │ ▾  ACTIVE                   2 │ 
+ │ ⌕  Search channels          + │ │ #zode                                                              │ │ ▾  ACTIVE                   2 │ 
  │ #  zode                       │ │                                                                    │ │ ▾  Coordinator                │ 
- │                               │ │       Welcome to #zode: Ship it.                                   │ │    Idle                       │ 
+ │                               │ │ Welcome to #zode: Ship it.                                         │ │    Idle                       │ 
  │                               │ ├────────────────────────────────────────────────────────────────────┤ │    └── subagent               │ 
  │                               │ │ +  Message #zode                                                   │ │        Idle                   │ 
  └───────────────────────────────┘ └────────────────────────────────────────────────────────────────────┘ └───────────────────────────────┘ 
@@ -75,7 +75,7 @@
 5 30..33 Rgb(128, 128, 128) Reset NONE Reset
 5 33..34 Rgb(90, 90, 90) Reset NONE Reset
 5 35..36 Rgb(90, 90, 90) Reset NONE Reset
-5 43..48 Rgb(242, 242, 242) Reset NONE Reset
+5 37..42 Rgb(242, 242, 242) Reset NONE Reset
 5 104..105 Rgb(90, 90, 90) Reset NONE Reset
 5 106..107 Rgb(90, 90, 90) Reset NONE Reset
 5 108..109 Rgb(128, 128, 128) Reset NONE Reset
@@ -101,7 +101,7 @@
 7 1..2 Rgb(90, 90, 90) Reset NONE Reset
 7 33..34 Rgb(90, 90, 90) Reset NONE Reset
 7 35..36 Rgb(90, 90, 90) Reset NONE Reset
-7 43..69 Rgb(242, 242, 242) Reset NONE Reset
+7 37..63 Rgb(242, 242, 242) Reset NONE Reset
 7 104..105 Rgb(90, 90, 90) Reset NONE Reset
 7 106..107 Rgb(90, 90, 90) Reset NONE Reset
 7 107..111 Rgb(90, 90, 90) Rgb(56, 56, 56) NONE Reset

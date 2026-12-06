@@ -3,14 +3,14 @@
  │ CHN │PRJ │AGT │FLW │ 📦  │ 🔌  │ 🔧  │ │   CHAT   │ TERMINAL │  SWARM   │                                           │ ⤢ │ │MEMBERS│QUEUE │TASKS │ INFO │ HIS  │ 
  └─────┴────┴────┴────┴────┴────┴────┘ └──────────┴──────────┴──────────┴───────────────────────────────────────────┴───┘ └───────┴──────┴──────┴──────┴──────┘ 
  ┌───────────────────────────────────┐ ┌────────────────────────────────────────────────────────────────────────────────┐ ┌───────────────────────────────────┐ 
- │ ⌕  Search channels              + │ │        #zode                                                                   │ │ ▾  ACTIVE                       3 │ 
+ │ ⌕  Search channels              + │ │ #zode                                                                          │ │ ▾  ACTIVE                       3 │ 
  │ #  zode                           │ │                                                                                │ │ ●  coordinator               COO2 │ 
- │                                   │ │        Welcome to #zode.                                                       │ │    Idle                           │ 
+ │                                   │ │ Welcome to #zode.                                                              │ │    Idle                           │ 
  │                                   │ │                                                                                │ │ ●  rust-engineer           RUS433 │ 
- │                                   │ │        I'm COO2, the coordinator. Tell me what you need and I'll hand          │ │    Member hover card              │ 
- │                                   │ │        it to an agent, then report back here.                                  │ │ ●  reviewer                  REV1 │ 
+ │                                   │ │ I'm COO2, the coordinator. Tell me what you need and I'll hand it to an agent, │ │    Member hover card              │ 
+ │                                   │ │ then report back here.                                                         │ │ ●  reviewer                  REV1 │ 
  │                                   │ │                                                                                │ │    Idle                           │ 
- │                                   │ │        Mention a member with @CODE to talk to it directly.                     │ │                                   │ 
+ │                                   │ │ Mention a member with @CODE to talk to it directly.                            │ │                                   │ 
  │                                   │ │                                                                                │ │                                   │ 
  │                                   │ ├────────────────────────────────────────────────────────────────────────────────┤ │                                   │ 
  │                                   │ │ +  Message #zode                                                               │ │                                   │ 
@@ -80,7 +80,7 @@
 5 34..37 Rgb(128, 128, 128) Reset NONE Reset
 5 37..38 Rgb(90, 90, 90) Reset NONE Reset
 5 39..40 Rgb(90, 90, 90) Reset NONE Reset
-5 48..53 Rgb(242, 242, 242) Reset NONE Reset
+5 41..46 Rgb(242, 242, 242) Reset NONE Reset
 5 120..121 Rgb(90, 90, 90) Reset NONE Reset
 5 122..123 Rgb(90, 90, 90) Reset NONE Reset
 5 124..125 Rgb(128, 128, 128) Reset NONE Reset
@@ -107,7 +107,7 @@
 7 1..2 Rgb(90, 90, 90) Reset NONE Reset
 7 37..38 Rgb(90, 90, 90) Reset NONE Reset
 7 39..40 Rgb(90, 90, 90) Reset NONE Reset
-7 48..65 Rgb(242, 242, 242) Reset NONE Reset
+7 41..58 Rgb(242, 242, 242) Reset NONE Reset
 7 120..121 Rgb(90, 90, 90) Reset NONE Reset
 7 122..123 Rgb(90, 90, 90) Reset NONE Reset
 7 123..127 Rgb(90, 90, 90) Rgb(56, 56, 56) NONE Reset
@@ -126,7 +126,7 @@
 9 1..2 Rgb(90, 90, 90) Reset NONE Reset
 9 37..38 Rgb(90, 90, 90) Reset NONE Reset
 9 39..40 Rgb(90, 90, 90) Reset NONE Reset
-9 48..110 Rgb(242, 242, 242) Reset NONE Reset
+9 41..119 Rgb(242, 242, 242) Reset NONE Reset
 9 120..121 Rgb(90, 90, 90) Reset NONE Reset
 9 122..127 Rgb(90, 90, 90) Reset NONE Reset
 9 127..144 Rgb(128, 128, 128) Reset NONE Reset
@@ -134,7 +134,7 @@
 10 1..2 Rgb(90, 90, 90) Reset NONE Reset
 10 37..38 Rgb(90, 90, 90) Reset NONE Reset
 10 39..40 Rgb(90, 90, 90) Reset NONE Reset
-10 48..86 Rgb(242, 242, 242) Reset NONE Reset
+10 41..63 Rgb(242, 242, 242) Reset NONE Reset
 10 120..121 Rgb(90, 90, 90) Reset NONE Reset
 10 122..124 Rgb(90, 90, 90) Reset NONE Reset
 10 124..125 Rgb(128, 128, 128) Reset NONE Reset
@@ -151,7 +151,7 @@
 12 1..2 Rgb(90, 90, 90) Reset NONE Reset
 12 37..38 Rgb(90, 90, 90) Reset NONE Reset
 12 39..40 Rgb(90, 90, 90) Reset NONE Reset
-12 48..99 Rgb(128, 128, 128) Reset NONE Reset
+12 41..92 Rgb(128, 128, 128) Reset NONE Reset
 12 120..121 Rgb(90, 90, 90) Reset NONE Reset
 12 122..123 Rgb(90, 90, 90) Reset NONE Reset
 12 158..159 Rgb(90, 90, 90) Reset NONE Reset

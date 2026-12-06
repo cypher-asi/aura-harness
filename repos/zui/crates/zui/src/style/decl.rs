@@ -36,6 +36,8 @@ pub struct Declarations {
     pub padding: [Option<Value<f32>>; 4],
     pub gap: Option<Value<f32>>,
     pub width: Option<Value<f32>>,
+    /// The least a hugging box is wide, while its parent has the room
+    pub min_width: Option<Value<f32>>,
     pub height: Option<Value<f32>>,
     pub type_style: Option<Value<TextStyle>>,
     pub text_align: Option<TextAlign>,
@@ -131,6 +133,15 @@ impl Declarations {
         self
     }
 
+    /// The least width a box hugging its content takes, as CSS's
+    /// `min-width`, though never more than the room its parent gives it:
+    /// on a narrow screen it falls back to its content's width.
+    #[must_use]
+    pub fn min_width(mut self, value: impl Into<Value<f32>>) -> Self {
+        self.min_width = Some(value.into());
+        self
+    }
+
     /// A fixed height.
     #[must_use]
     pub fn height(mut self, value: impl Into<Value<f32>>) -> Self {
@@ -197,6 +208,7 @@ impl Declarations {
         }
         take(&mut self.gap, over.gap);
         take(&mut self.width, over.width);
+        take(&mut self.min_width, over.min_width);
         take(&mut self.height, over.height);
         take(&mut self.type_style, over.type_style);
         take(&mut self.text_align, over.text_align);
@@ -209,7 +221,13 @@ impl Declarations {
     #[must_use]
     pub fn tokens(&self) -> Vec<(Token, TokenKind)> {
         let colors = [self.fill, self.text, self.border.map(|b| b.color)];
-        let mut lengths = vec![self.radius, self.gap, self.width, self.height];
+        let mut lengths = vec![
+            self.radius,
+            self.gap,
+            self.width,
+            self.min_width,
+            self.height,
+        ];
         lengths.extend(self.padding);
         lengths.push(self.border.map(|b| b.width));
         let mut named: Vec<(Token, TokenKind)> = Vec::new();
