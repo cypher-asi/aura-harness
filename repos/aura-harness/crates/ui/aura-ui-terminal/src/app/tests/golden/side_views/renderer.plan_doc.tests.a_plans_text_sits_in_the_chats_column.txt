@@ -1,6 +1,6 @@
   AURA CLI                                                                  ☰   
  ┌────┬───┬───┬───┐ ┌──────┬──────┬──────┬──────┬──────┬───┐ ┌───┬───┬───┬───┬┐ 
- │CHN │PRJ│AGT│WFL│ │ CHAT │ TRM  │GRAPH │ TIME │ LOG  │ ⤢ │ │KRN│MEM│POL│INB││ 
+ │CHN │PRJ│AGT│FLW│ │ CHAT │ TRM  │GRAPH │ TIME │ LOG  │ ⤢ │ │KRN│MEM│POL│INB││ 
  └────┴───┴───┴───┘ └──────┴──────┴──────┴──────┴──────┴───┘ └───┴───┴───┴───┴┘ 
  ┌────────────────┐ ┌──────────────────────────────────────┐ ┌────────────────┐ 
  │ ⌕  Search…   + │ │    across the chat's whole           │ │  No records ye…│ 

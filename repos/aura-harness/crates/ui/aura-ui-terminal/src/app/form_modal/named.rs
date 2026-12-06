@@ -70,7 +70,7 @@ impl CreateForm for NameForm {
     fn title(&self) -> String {
         match self.target {
             NameTarget::Agent => "NEW AGENT",
-            NameTarget::Workflow => "NEW WORKFLOW",
+            NameTarget::Workflow => "NEW FLOW",
         }
         .to_string()
     }

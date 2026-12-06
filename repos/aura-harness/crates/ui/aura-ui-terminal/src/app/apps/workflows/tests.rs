@@ -262,8 +262,8 @@ fn a_click_opens_the_workflow_in_the_main_area() {
 fn a_click_on_new_workflow_asks_for_a_name() {
     let (mut app, _rx) = workflows_app();
     click(&mut app, 2);
-    assert_eq!(app.selected_workflow(), 2, "+ New workflow");
-    assert_eq!(app.state(), AppState::Form, "in NEW WORKFLOW");
+    assert_eq!(app.selected_workflow(), 2, "+ New flow");
+    assert_eq!(app.state(), AppState::Form, "in NEW FLOW");
     app.handle_key(key(KeyCode::Esc));
     assert!(
         !app.open_row_menu(Pane::Agents, NEW_ROW.x + 1, NEW_ROW.y),
@@ -461,13 +461,13 @@ fn the_app_has_no_keys_or_hints_of_its_own() {
     );
     assert_eq!(
         app.app_placeholder().as_deref(),
-        Some("A workflow has no chat; / runs a command")
+        Some("A flow has no chat; / runs a command")
     );
-    assert_eq!(app.app_send_refusal(), "A workflow has no chat");
+    assert_eq!(app.app_send_refusal(), "A flow has no chat");
 
     app.close_workflow_graph();
     assert_eq!(
         app.app_empty_message(),
-        "Pick a workflow on the left to open it."
+        "Pick a flow on the left to open it."
     );
 }

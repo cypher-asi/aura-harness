@@ -20,7 +20,7 @@ pub(in crate::event_loop) async fn handle(state: &mut LoopState<'_>, request: Wo
             .send(aura_ui::UiCommand::WorkflowUpdate(
                 WorkflowUpdate::ActionFailed {
                     id,
-                    message: "Workflows need the agent database, which this session has not".into(),
+                    message: "Flows need the agent database, which this session has not".into(),
                 },
             ))
             .await;
@@ -88,7 +88,7 @@ async fn get(session: &Session, id: &WorkflowId) -> anyhow::Result<Workflow> {
     session
         .blocking(move |store| Ok(store.get(&key)?))
         .await?
-        .ok_or_else(|| anyhow::anyhow!("No workflow {id}"))
+        .ok_or_else(|| anyhow::anyhow!("No flow {id}"))
 }
 
 async fn send_detail(session: &Session, workflow: Workflow) {
@@ -108,7 +108,7 @@ async fn open(session: &Session, id: WorkflowId) -> anyhow::Result<()> {
 /// manual ignition when `None`).
 async fn create(session: &Session, name: String, graph: Option<Graph>) -> anyhow::Result<()> {
     let name = name.trim().to_string();
-    anyhow::ensure!(!name.is_empty(), "A workflow needs a name");
+    anyhow::ensure!(!name.is_empty(), "A flow needs a name");
     let now = now_ms();
     let id = WorkflowId::new(format!("wf-{}", uuid::Uuid::new_v4().simple()))?;
     let graph = match graph {
@@ -204,7 +204,7 @@ async fn rename(
     description: Option<String>,
 ) -> anyhow::Result<()> {
     let name = name.trim().to_string();
-    anyhow::ensure!(!name.is_empty(), "A workflow needs a name");
+    anyhow::ensure!(!name.is_empty(), "A flow needs a name");
     edit(session, id, move |workflow| {
         workflow.name = name;
         if let Some(description) = description {
@@ -235,7 +235,7 @@ async fn delete(session: &Session, id: WorkflowId) -> anyhow::Result<()> {
     let deleted = session
         .blocking(move |store| Ok(store.delete(&key)?))
         .await?;
-    anyhow::ensure!(deleted, "No workflow {id}");
+    anyhow::ensure!(deleted, "No flow {id}");
     send_list(session).await
 }
 

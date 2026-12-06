@@ -1,6 +1,6 @@
   AURA CLI                                                          ☰   
  ┌──────────────┐ ┌──────────────────────────────┬───┐ ┌──────────────┐ 
- │CHN PRJ AGT W…│ │ CHAT   TRM  GRAPH TIME   LOG │ ⤢ │ │KRN MEM POL I…│ 
+ │CHN PRJ AGT F…│ │ CHAT   TRM  GRAPH TIME   LOG │ ⤢ │ │KRN MEM POL I…│ 
  └──────────────┘ └──────────────────────────────┴───┘ └──────────────┘ 
  ┌──────────────┐ ┌──────────────────────────────────┐ ┌──────────────┐ 
  │ ⌕  Searc…  + │ │   No messages yet. Type below    │ │  No records… │ 
