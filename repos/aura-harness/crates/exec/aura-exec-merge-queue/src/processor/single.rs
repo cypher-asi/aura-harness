@@ -30,9 +30,9 @@ impl Processor {
             Ok(outcome) => (outcome, false),
             Err(_) => (self.timed_out(&entry, limit).await, true),
         };
+        let id = entry.id.clone();
         let outcome = self.settle_moved(outcome);
         let requeued = matches!(outcome, RunOutcome::Requeued(_));
-        let id = entry.id.clone();
         let held = match &outcome {
             RunOutcome::Held(hold) => Some(hold.clone()),
             _ => None,
