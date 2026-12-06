@@ -136,3 +136,20 @@ fn the_header_and_show_less_fill_under_the_pointer() {
     let buffer = drawn(&mut app);
     assert!(!filled(&buffer, less) && !filled(&buffer, header));
 }
+
+#[test]
+fn at_the_desktop_pitch_a_collapsed_panel_under_the_chat_clears_both_lines() {
+    let mut app = queued(3, DESKTOP);
+    let open = band_at(&app, header(&app)).expect("the open panel's band");
+    assert!(open.clears_top && !open.clears_foot, "{open:?}");
+
+    app.toggle_queue_collapsed();
+    let _ = rows_in(&mut app, TALL);
+    let folded = band_at(&app, header(&app)).expect("the collapsed panel's band");
+    assert_eq!(
+        (folded.shown, folded.rows.len()),
+        (1, 1),
+        "its header alone"
+    );
+    assert!(folded.clears_top && folded.clears_foot, "{folded:?}");
+}
