@@ -25,7 +25,11 @@ pub(super) fn blank_span(cells: &[Cell], slide: &TextSlide) -> Vec<Cell> {
     let start = usize::from(slide.x).min(blank.len());
     let end = (start + usize::from(slide.width)).min(blank.len());
     for cell in &mut blank[start..end] {
-        cell.set_symbol(" ");
+        // A blank in the cell's own look, as a space set over it is.
+        let (style, skip) = (cell.style(), cell.skip);
+        *cell = Cell::EMPTY;
+        cell.set_style(style);
+        cell.skip = skip;
     }
     blank
 }

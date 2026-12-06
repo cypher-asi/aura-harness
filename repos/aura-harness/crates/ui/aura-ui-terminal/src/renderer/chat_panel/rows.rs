@@ -14,7 +14,8 @@ use crate::{
     app::{CodeCopyHit, HoverTarget, ImageHit, LinkHit, ProseRow, ToggleRow, ToggleTarget},
     App, Theme,
 };
-use ratatui::{buffer::Buffer, layout::Rect, text::Line, widgets::Paragraph, Frame};
+use aura_ui_widgets::zui_look::cell_lines;
+use ratatui::{buffer::Buffer, layout::Rect, text::Line, Frame};
 
 /// The prose rows packed into a proportional face, by their row on
 /// screen, with where each one's columns went.
@@ -400,7 +401,7 @@ fn draw_rows(
         .into_iter()
         .map(|(row, indent)| (row, indent.min(padded.width), lines[row].clone()))
         .collect();
-    frame.render_widget(Paragraph::new(lines), padded);
+    cell_lines::paragraph(frame.buffer_mut(), padded, lines, (0, false));
     let buffer = frame.buffer_mut();
     let rows = prose_lines
         .into_iter()

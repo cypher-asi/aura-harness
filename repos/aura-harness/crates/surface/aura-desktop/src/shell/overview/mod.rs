@@ -6,19 +6,24 @@
 //!   and so does Esc or Enter once open.
 //! - One row of thumbnails, centred under the tab bar ([`layout`]), a
 //!   narrower `+` card at its end that adds a desktop. The desktop in
-//!   front is outlined in the accent. The row scrolls to keep it in view
-//!   when it doesn't fit.
+//!   front is drawn [`FRONT_SCALE`](layout::FRONT_SCALE) times the size of
+//!   the others, with no outline round it. The row scrolls to keep it in
+//!   view when it doesn't fit.
 //! - The selection *is* the tab in front: arrows, Home and End, a swipe
 //!   or the wheel, and dragging the row switch desktops at once, with the
-//!   overview left open; the outline glides to the new one. A click on a
-//!   thumbnail (or a digit) switches and closes.
-//! - Opening and closing are a zui [`Presence`] and the glide a zui
-//!   [`Transition`], both on the fold's motion ([`FOLD_MOTION`]): 150 ms,
-//!   eased out. Opening scales the live desktop
-//!   down from the whole area into its slot while the row of the others
-//!   scales in around it and fades in, which is the zoom; closing scales
-//!   the desktop picked back up. Turning round midway goes back from
-//!   where it got to.
+//!   overview left open; the large size glides to the new one, the two
+//!   desktops trading size, on the fold's motion ([`FOLD_MOTION`], 150 ms
+//!   eased out, quick to answer a key held down). A click on a thumbnail
+//!   (or a digit) switches and closes.
+//! - Opening and closing are a zui [`Presence`] on [`ZOOM_MOTION`]:
+//!   350 ms, cubic ease-in-out, the same both ways. Opening scales the
+//!   live desktop down from the whole area into its slot while the row
+//!   of the others scales in around it and fades in, which is the zoom;
+//!   closing scales the desktop picked back up out of the slot it is
+//!   drawn in. It is slower than the fold, about what an OS's overview
+//!   takes, because the whole window moves: eased in and out, it starts
+//!   and lands gently rather than snapping away on its first frame.
+//!   Turning round midway goes back from where it got to.
 //!
 //! It is cheap because nothing is drawn at full size per frame. Each
 //! thumbnail is a small picture kept in the atlas ([`cache`]), shrunk
@@ -28,7 +33,8 @@
 //! painted offscreen ([`shot`]), one a frame, once the overview has
 //! opened, and again only when its UI changed, at most every
 //! [`BACK_EVERY`]. A frame of the open overview is the backdrop, a quad
-//! per thumbnail, the outlines, labels and the tab bar. A frame of the
+//! per thumbnail, the labels and the tab bar; the two desktops a glide
+//! is between are their thumbnails scaled by the GPU. A frame of the
 //! zoom is the live desktop's quads as painted and the row's, scaled by
 //! the GPU from two [`Zoom`](crate::scene::Zoom)s of the scene
 //! ([`compose`]): no quad is laid out, shaped or shrunk for it.
@@ -55,8 +61,13 @@ use crate::scene::{Layers, Scene};
 use aura_ui::design::FOLD_MOTION;
 use layout::{Row, Spot};
 use std::time::{Duration, Instant};
-use zui::motion::{Phase, Presence};
+use zui::motion::{Easing, MotionSpec, Phase, Presence};
 use zui::Transition;
+
+/// The zoom's motion, opening and closing alike: 350 ms on cubic
+/// ease-in-out. See the module's docs for why.
+pub(super) const ZOOM_MOTION: MotionSpec =
+    MotionSpec::new(Duration::from_millis(350), Easing::CubicInOut);
 
 /// Most often the thumbnail of the desktop in front is shrunk again
 /// while it changes.
@@ -85,8 +96,8 @@ pub struct Overview {
     /// Whether it is on screen: open, or closing until [`Self::settle`]
     /// finds the closing over
     visible: bool,
-    /// The slot the accent outline is on, gliding from one desktop to
-    /// another
+    /// The desktop drawn large, gliding from one desktop to another: its
+    /// index, fractional on the way
     glide: Transition<f32>,
     row: Row,
     /// The pointer, in the window, while it is under the tab bar
@@ -102,6 +113,9 @@ pub struct Overview {
     scene: Scene,
     /// The desktops' ids, gathered again each frame into the same room
     ids: Vec<u64>,
+    /// How each desktop's slot shows it, chosen each frame into the
+    /// same room
+    shown: Vec<view::Shown>,
     /// The row's quads and those over it, built each frame into the
     /// same room
     row_layers: Layers,
@@ -114,7 +128,7 @@ pub struct Overview {
 impl Default for Overview {
     fn default() -> Self {
         Self {
-            presence: Presence::hidden(FOLD_MOTION),
+            presence: Presence::hidden(ZOOM_MOTION),
             visible: false,
             glide: Transition::settled(0.0, FOLD_MOTION),
             row: Row::default(),
@@ -127,6 +141,7 @@ impl Default for Overview {
             shot: shot::Shot::default(),
             scene: Scene::default(),
             ids: Vec::new(),
+            shown: Vec::new(),
             row_layers: Layers::default(),
             top_layers: Layers::default(),
             moving: false,
@@ -165,10 +180,16 @@ impl Overview {
             || self.glide.running(now)
     }
 
-    /// The slot the accent outline is on at `now`, between two while it
-    /// glides.
+    /// The slot the desktop drawn large is in at `now`, fractional while
+    /// it glides from one to another.
     fn glide_at(&self, now: Instant) -> f32 {
         self.glide.value(now)
+    }
+
+    /// The sizes of the thumbnails of a desktop behind the front one and
+    /// of the desktop in front, as the row is laid out.
+    const fn thumb_sizes(&self) -> cache::Sizes {
+        (self.row.thumb, self.row.front_thumb)
     }
 }
 
@@ -230,26 +251,25 @@ impl Shell {
         &self.overview.scene
     }
 
-    /// Glide the outline to the tab in front when it changed, however it
-    /// was brought forward: here, from the tab bar or by a shortcut.
-    /// While closing it moves there at once, so the desktop picked grows
-    /// out of its own slot.
+    /// Glide the large size to the tab in front when it changed, however
+    /// it was brought forward: here, from the tab bar or by a shortcut.
+    /// While closing the row holds still, so the desktop picked grows out
+    /// of the slot it is drawn in and every other desktop keeps the
+    /// picture it shows.
     fn follow_front(&mut self, now: Instant) {
+        if !self.overview.is_open() {
+            return;
+        }
         #[allow(clippy::cast_precision_loss)]
         let front = self.tabs.front_index() as f32;
-        let closing = !self.overview.is_open();
         let glide = &mut self.overview.glide;
         if (glide.target() - front).abs() > f32::EPSILON {
-            if closing {
-                glide.jump(front);
-            } else {
-                glide.retarget(front, now);
-            }
+            glide.retarget(front, now);
         }
     }
 
-    /// The row for the window as it is, scrolled to the outline; laid
-    /// out again only when that changed.
+    /// The row for the window as it is, the desktop gliding in front
+    /// drawn large; laid out again only when that changed.
     fn lay_out_overview(&mut self, now: Instant) {
         let area = self.overview_area();
         let label = (crate::tab_bar::box_height(&self.metrics) * 1.2).round();
@@ -265,24 +285,28 @@ impl Shell {
         Rectangle::new(Point::new(0.0, bar), Size::new(size.width, size.height))
     }
 
-    /// Bring thumbnails up to date: the front one from the frame just
-    /// painted when that was `repainted` and it is due, and one behind
-    /// it once the overview is open.
+    /// Bring thumbnails up to date: the front one's, at both sizes, from
+    /// the frame just painted when that was `repainted` and it is due,
+    /// and one behind it once the overview is open. While closing the
+    /// front's are left alone: the live desktop stands in for them, and
+    /// the large one is the picture of the desktop the row still shows
+    /// large.
     fn take_thumbnails(&mut self, now: Instant, repainted: bool) {
         let mut ids = std::mem::take(&mut self.overview.ids);
         ids.clear();
         ids.extend(self.tabs.iter().map(|tab| tab.id));
         self.overview.thumbs.retain(&ids);
         self.overview.ids = ids;
-        let size = self.overview.row.thumb;
+        let sizes = self.overview.thumb_sizes();
         let crop = self.overview_crop();
         let front = self.tabs.front().id;
+        let open = self.overview.is_open();
         let thumbs = &mut self.overview.thumbs;
         if repainted {
             thumbs.mark_front_stale();
         }
-        if thumbs.front_due(front, size, now) {
-            thumbs.shrink_front(front, self.painter.scene(), (crop, size), now);
+        if open && thumbs.front_due(front, sizes, now) {
+            thumbs.shrink_front(front, self.painter.scene(), (crop, sizes), now);
         }
         if self.overview.is_at_rest_open(now) {
             if let Some(index) = self.next_shot(now) {
@@ -333,9 +357,12 @@ impl Shell {
             return false;
         }
         let front = self.tabs.front().id;
-        let thumbs = &self.overview.thumbs;
-        thumbs.front_due(front, self.overview.row.thumb, now)
-            || thumbs.front_stale()
-            || (self.overview.is_at_rest_open(now) && self.next_shot(now).is_some())
+        let overview = &self.overview;
+        let front_due = overview
+            .thumbs
+            .front_due(front, overview.thumb_sizes(), now)
+            || overview.thumbs.front_stale();
+        (overview.is_open() && front_due)
+            || (overview.is_at_rest_open(now) && self.next_shot(now).is_some())
     }
 }

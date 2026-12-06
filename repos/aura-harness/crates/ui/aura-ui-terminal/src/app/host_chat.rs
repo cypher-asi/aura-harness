@@ -352,14 +352,7 @@ impl App {
 /// Leave `area`'s cells blank and marked skipped, so what is drawn over
 /// them later is told apart ([`take_marks`]).
 fn blank(buffer: &mut Buffer, area: Rect) {
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            if let Some(cell) = buffer.cell_mut((x, y)) {
-                cell.reset();
-                cell.set_skip(true);
-            }
-        }
-    }
+    aura_ui_widgets::zui_look::cell_lines::host(buffer, area);
 }
 
 mod input;

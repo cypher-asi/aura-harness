@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod files;
 mod inbox;
-mod render;
 
 use files::Attached;
 

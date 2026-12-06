@@ -87,7 +87,7 @@ fn prose_selected(text: &mut TextSystem, selected: Range<u16>) -> (Layers, Palet
     let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, 1));
     buffer.set_string(0, 0, "Wavy AV text", Style::default());
     for x in selected {
-        aura_ui_terminal::components::select_cell(&mut buffer[(x, 0)], &theme);
+        buffer[(x, 0)].set_style(aura_ui_terminal::components::selected_cell_style(&theme));
     }
     let mut brush = Brush {
         text,

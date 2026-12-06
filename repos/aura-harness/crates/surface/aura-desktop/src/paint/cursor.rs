@@ -15,6 +15,7 @@ use super::brush::{content_columns, Brush, Row};
 use super::{bands, panels, Painter, View};
 use crate::geom::rgba;
 use crate::scene::Quad;
+use crate::zui_paint;
 use ratatui::layout::Position;
 use std::ops::Range;
 
@@ -100,7 +101,11 @@ fn caret(
     let (y0, y1) = (row_top(at.y) as f32, row_top(at.y + 1) as f32);
     let height = (view.metrics.cell.height - 2.0 * CARET_INSET).min(y1 - y0);
     let y = (y0 + (y1 - y0 - height) / 2.0).round();
-    Quad::solid(x, y, x + CARET_WIDTH, y + height, rgba(view.palette.fg))
+    zui_paint::rgba_quad(
+        [x, y, x + CARET_WIDTH, y + height],
+        rgba(view.palette.fg),
+        0,
+    )
 }
 
 /// The content-face columns of the cursor's row: the panel list's that
