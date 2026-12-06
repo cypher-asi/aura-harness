@@ -1,7 +1,8 @@
 //! The sign-in fix: the way members held on a refused plan sign-in go on,
 //! asked for by a coordinator (`refresh_sign_in`) or by the user signing
 //! in. Each plan account is asked of its provider (a refused token is
-//! renewed), every cloud machine's plan secret set again, and, once boxd
+//! renewed), every cloud machine's plan secret set again and its routes
+//! sent again when it is awake (at work too), and, once boxd
 //! serves them, one held member (the canary) tried; the rest follow in
 //! waves once one of its calls works.
 //!
@@ -40,7 +41,7 @@ pub(crate) async fn start(state: &mut LoopState<'_>, asker: Asker) {
                 "a sign-in fix is under way; held members go on once it is done".to_string()
             }
             Busy::Wait(wait) => format!(
-                "the sign-in was fixed less than 2 minutes ago; try again in {} s",
+                "a coordinator fixed the sign-in less than 2 minutes ago; try again in {} s",
                 wait.as_secs().max(1)
             ),
         };
@@ -102,8 +103,8 @@ async fn pushed(state: &mut LoopState<'_>, done: Pushed) {
     let works = accounts.is_empty() || accounts.len() > refused.len();
     match &machines {
         Ok(done) if done.machines > 0 => lines.push(format!(
-            "Set the plan secrets of {} machine(s) again; {} idle one(s) got their routes at \
-             once, the rest before their next work.",
+            "Set the plan secrets of {} machine(s) again; {} awake one(s), at work or idle, got \
+             their routes at once, the rest before their next work.",
             done.machines, done.sent_now
         )),
         Ok(_) => {}

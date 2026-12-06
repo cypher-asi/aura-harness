@@ -25,9 +25,9 @@ impl AnthropicProvider {
         let token = request_ctx.auth_token.as_deref();
 
         let client = if streaming {
-            &self.streaming_client
+            self.streaming_client.get()
         } else {
-            &self.client
+            self.client.get()
         };
         let mut req_builder = client
             .post(format!("{}/v1/messages", self.config.base_url))
