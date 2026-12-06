@@ -124,7 +124,9 @@ impl App {
         match modal {
             ModalKind::Power => self.power_key(key),
             ModalKind::Approval => self.handle_approval_key(key),
-            ModalKind::Dialog(Dialog::Help | Dialog::Plan | Dialog::MergeEntry) => {
+            ModalKind::Dialog(
+                Dialog::Help | Dialog::Plan | Dialog::MergeEntry | Dialog::MemberCard,
+            ) => {
                 self.help_key(key);
             }
             ModalKind::Dialog(Dialog::ProjectInfo | Dialog::Context) => self.close_dialog(),

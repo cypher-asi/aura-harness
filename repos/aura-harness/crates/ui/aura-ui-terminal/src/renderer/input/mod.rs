@@ -144,7 +144,7 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, (visible, host): (usize, bo
     let spans = if shape.command {
         super::command::command_spans(&shape.display, theme)
     } else if shape.prompt == CHAT_PROMPT {
-        chat_spans(&shape.display, theme, &app.live_chips())
+        chat_spans(&shape.display, theme, &app.input_chips())
     } else {
         prose_spans(&shape.display, theme, &[])
     };
