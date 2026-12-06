@@ -82,3 +82,15 @@ fn junctions_on_a_border_are_still_a_bare_stroke() {
         "on the stroke, as with no junction"
     );
 }
+
+#[test]
+fn a_band_that_clears_its_top_stops_under_a_bare_stroke_too() {
+    let (buffer, mut band) = boxed(3);
+    band.clears_top = true;
+    let bare = tops(&buffer, &band);
+    assert_eq!(bare[1], 18, "under the top stroke's row, not on its stroke");
+    assert_eq!(bare[4], 80, "a pixel over the bare bottom stroke");
+    let (buffer, mut band) = labelled(3, 0, " ↓ 3 below ");
+    band.clears_top = true;
+    assert_eq!(tops(&buffer, &band), bare, "the label moves no row");
+}

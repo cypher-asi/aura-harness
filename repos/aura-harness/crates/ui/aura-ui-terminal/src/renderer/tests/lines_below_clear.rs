@@ -1,10 +1,14 @@
 //! The chat's `↓ N lines below` and the list docked under the chat: the
 //! label is on the chat's bottom line, the list's header (`+N more` and
 //! its buttons at its right end, under the label) on the row under it,
-//! so the two never share a row, at any height that shows the chat.
+//! so the two never share a row, at any height that shows the chat, and
+//! the label coming or going moves no row under the chat. A front end
+//! drawing lists taller is told to start that list under the line, label
+//! or not ([`crate::ListBand::clears_top`]).
 
 use super::chat_edge_gaps::notes;
 use super::*;
+use crate::app::ListPitch;
 use crate::events::{QueuedItemView, TodoState, UiCommand};
 
 /// Heights from the shortest that leaves the chat a row of text over an
@@ -95,5 +99,72 @@ fn the_more_count_sits_under_the_label_on_a_row_of_its_own() {
         let start = char_column(&rows[label], "lines below");
         let under: String = rows[more].chars().skip(start).take(11).collect();
         assert!(!under.contains("lines"), "at {height} rows:\n{screen}");
+    }
+}
+
+/// The grid row the chat panel's bottom line is on.
+fn chat_line(app: &crate::App) -> usize {
+    let chat = app.areas.chat.expect("the chat is drawn");
+    usize::from(chat.bottom() - 1)
+}
+
+#[test]
+fn showing_the_label_moves_no_row_under_the_chat() {
+    for docked in [Docked::DrawerOpen, Docked::DrawerFolded, Docked::Queue] {
+        for height in HEIGHTS {
+            let mut app = docked.app();
+            let at_end = render_rows_sized(&mut app, 100, height);
+            let line = chat_line(&app);
+            assert!(!at_end[line].contains("lines below"), "no label");
+            app.scroll_up(20);
+            let scrolled = render_rows_sized(&mut app, 100, height);
+            let case = format!("{docked:?} at {height} rows:\n{}", scrolled.join("\n"));
+            assert_eq!(chat_line(&app), line, "the chat's line moved: {case}");
+            assert!(scrolled[line].contains("lines below"), "the label: {case}");
+            assert_eq!(scrolled[line + 1..], at_end[line + 1..], "{case}");
+        }
+    }
+}
+
+/// At a front end's taller pitch, the list right under the chat's line
+/// starts under it with or without the label; the queue under the drawer
+/// still reaches into the border it shares with the drawer.
+#[test]
+fn only_the_list_under_the_chat_clears_its_top() {
+    let mut app = Docked::DrawerOpen.app();
+    app.set_list_pitch(ListPitch { cell: 18, gap: 9 });
+    let queue = (1..=2).map(|id| QueuedItemView {
+        id,
+        text: format!("m{id}"),
+        editable: true,
+        urgent: false,
+    });
+    app.process_command(UiCommand::SetQueue(queue.collect()));
+    for scrolled in [false, true] {
+        if scrolled {
+            app.scroll_up(20);
+        }
+        let rows = render_rows_sized(&mut app, 100, 40);
+        let chat = app.areas.chat.expect("the chat is drawn");
+        assert_eq!(
+            rows[usize::from(chat.bottom() - 1)].contains("lines below"),
+            scrolled
+        );
+        let bands = app.list_bands();
+        let under = bands.iter().find(|band| band.rows.start == chat.bottom());
+        assert!(
+            under.is_some_and(|band| band.clears_top),
+            "scrolled {scrolled}"
+        );
+        let queue = line_with(&rows, "QUEUE");
+        let below = bands
+            .iter()
+            .find(|band| usize::from(band.rows.start) == queue);
+        assert!(
+            below.is_some_and(|band| !band.clears_top),
+            "scrolled {scrolled}"
+        );
+        let flagged = bands.iter().filter(|band| band.clears_top).count();
+        assert_eq!(flagged, 1, "scrolled {scrolled}");
     }
 }

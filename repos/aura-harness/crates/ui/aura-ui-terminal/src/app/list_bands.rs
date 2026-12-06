@@ -131,6 +131,9 @@ pub struct ListBand {
     /// scrolls to inside the band with headings painted taller than
     /// lines, as MEMBERS does by scrolling a whole member per heading.
     pub keeps_pitch: bool,
+    /// The band starts under the border row above it, never on its
+    /// stroke: the list right under the chat's line (`App::clear_chat_line`)
+    pub clears_top: bool,
     /// The band's cells as the panels drew them, row after row
     cells: Vec<Cell>,
     /// Spans drawn over the band later, by grid row
@@ -153,6 +156,7 @@ impl ListBand {
             lead: None,
             pinned: false,
             keeps_pitch: false,
+            clears_top: false,
             cells: Vec::new(),
             covered: Vec::new(),
         }
