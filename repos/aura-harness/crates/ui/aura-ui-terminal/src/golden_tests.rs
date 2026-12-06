@@ -3,13 +3,24 @@
 //! (`repos/zui/docs/design.md`). A blank cell's foreground colour shows
 //! nowhere, so it is left out of the comparison.
 //!
-//! Besides the goldens a test checks by name ([`check_in`]), every
-//! screen [`crate::render`] draws in a watched test module is checked
-//! ([`witness`]): the first screen of each of its tests, named after the
-//! test, in the folder of the batch that moves what it shows.
+//! Besides the goldens a test checks by name ([`check_in`]), screens
+//! [`crate::render`] draws in a watched test module are checked
+//! ([`witness`]): the first screen of a test, or its first with a menu or
+//! a dialog open, named after the test, in the folder of the batch that
+//! moved what it shows.
 //!
-//! A missing golden is written; `AURA_UPDATE_GOLDENS=1` writes them all
-//! again.
+//! The rule the witnessed goldens are trimmed by: **each watched test
+//! module keeps one witnessed screen, its first test's by name.** One
+//! screen a module pins what its tests draw through zui; the rest drew
+//! the same parts in other states and grew the goldens past 10 MB. A
+//! witnessed screen is checked only while its golden is kept, and
+//! [`the_witnessed_goldens_keep_one_screen_per_module`] fails on any
+//! other (`AURA_TRIM_GOLDENS=1` deletes them). Goldens checked by name
+//! (`chrome`, `primitives`) are kept whole.
+//!
+//! A missing golden checked by name is written; `AURA_UPDATE_GOLDENS=1`
+//! writes every golden again, the witnessed ones too, which the trim then
+//! cuts back to one a module.
 
 use ratatui::buffer::Buffer;
 use std::cell::Cell;
@@ -154,7 +165,7 @@ pub(crate) fn witness(buf: &Buffer) {
         && !OVERLAY_WITNESSED.replace(true)
         && !shows_the_clock(&rows(buf))
     {
-        check_in("menus", &test.replace("::", "."), buf);
+        check_kept("menus", &test.replace("::", "."), buf);
     }
     let Some((_, folder)) = WATCHED.iter().find(|(module, _)| test.starts_with(module)) else {
         return;
@@ -164,7 +175,7 @@ pub(crate) fn witness(buf: &Buffer) {
     }
     let rows = rows(buf);
     if !shows_the_clock(&rows) {
-        check_in(folder, &test.replace("::", "."), buf);
+        check_kept(folder, &test.replace("::", "."), buf);
     }
 }
 
@@ -233,12 +244,29 @@ fn look(buf: &Buffer, x: u16, y: u16) -> String {
     )
 }
 
+/// The folders of witnessed goldens, which the trim rule cuts.
+const WITNESSED_FOLDERS: &[&str] = &["side_views", "lists", "popups", "chat", "menus"];
+
+/// The goldens' folder `folder`.
+fn golden_dir(folder: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/app/tests/golden")
+        .join(folder)
+}
+
+/// [`check_in`] for a witnessed screen: only while its golden is kept,
+/// or when goldens are being recorded again.
+fn check_kept(folder: &str, name: &str, buf: &Buffer) {
+    let kept = golden_dir(folder).join(format!("{name}.txt")).exists();
+    if kept || std::env::var_os("AURA_UPDATE_GOLDENS").is_some() {
+        check_in(folder, name, buf);
+    }
+}
+
 /// Compare `buf` with the golden `name` of `folder`, writing it when it
 /// is missing or goldens are being recorded again.
 pub(crate) fn check_in(folder: &str, name: &str, buf: &Buffer) {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src/app/tests/golden")
-        .join(folder);
+    let dir = golden_dir(folder);
     let path = dir.join(format!("{name}.txt"));
     let got = dump(buf);
     let update = std::env::var_os("AURA_UPDATE_GOLDENS").is_some();
@@ -296,4 +324,58 @@ fn shown(dump: &str) -> String {
         }
     }
     out
+}
+
+/// The test module a witnessed golden's file name `name` belongs to: its
+/// test's path without the test's own name.
+fn module_of(name: &str) -> &str {
+    let name = name.strip_suffix(".txt").unwrap_or(name);
+    name.rsplit_once('.').map_or(name, |(module, _)| module)
+}
+
+/// The witnessed goldens of `folder` past the first of each module, by
+/// name: those the trim rule cuts.
+fn extra_goldens(folder: &str) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(golden_dir(folder)) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".txt"))
+        .collect();
+    names.sort();
+    let mut seen = std::collections::BTreeSet::new();
+    names
+        .iter()
+        .filter(|name| !seen.insert(module_of(name).to_string()))
+        .map(|name| golden_dir(folder).join(name))
+        .collect()
+}
+
+#[test]
+fn the_witnessed_goldens_keep_one_screen_per_module() {
+    let extra: Vec<std::path::PathBuf> = WITNESSED_FOLDERS
+        .iter()
+        .flat_map(|folder| extra_goldens(folder))
+        .collect();
+    if std::env::var_os("AURA_TRIM_GOLDENS").is_some() {
+        for path in &extra {
+            std::fs::remove_file(path).expect("an extra golden deleted");
+        }
+        return;
+    }
+    assert!(
+        extra.is_empty(),
+        "each watched module keeps one witnessed golden, its first test's by name; \
+         run with AURA_TRIM_GOLDENS=1 to delete these: {extra:#?}"
+    );
+}
+
+#[test]
+fn a_golden_belongs_to_its_tests_module() {
+    assert_eq!(
+        module_of("renderer.tests.chat_view.a_reply_wraps.txt"),
+        "renderer.tests.chat_view"
+    );
 }
