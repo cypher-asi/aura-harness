@@ -10,6 +10,7 @@ use crate::event_loop::inbox::{assign, AssignArgs, HubLink, PeerHooks};
 use crate::event_loop::notices::Notice;
 use aura_exec_tools::todo::task_report_line;
 use aura_exec_tools::{AgentControlHook, AgentMessage, DeliveryMode};
+use aura_ui::events::{MailDelivery, SteeredMail};
 
 const KEEP_TABS: &str = "Keep the text tabs, only remove the repeated headers.";
 
@@ -63,9 +64,29 @@ fn chat_lines(
         .into_iter()
         .filter(|(to, _)| to.as_deref() == Some(hex.as_str()))
         .filter_map(|(_, command)| match command {
-            UiCommand::ShowMessage(message) if message.content.contains(about) => {
-                Some(message.content)
-            }
+            UiCommand::ShowMessage(message) => Some(message.content),
+            UiCommand::MailSteered(mail) => Some(mail_line(&mail)),
+            _ => None,
+        })
+        .filter(|line| line.contains(about))
+        .collect()
+}
+
+/// `mail` as its chat's folded line reads: `✉ <its first line> · <how it
+/// went>`.
+fn mail_line(mail: &SteeredMail) -> String {
+    let first = mail.prompt.lines().next().unwrap_or_default();
+    format!("✉ {first} · {}", mail.delivery.outcome())
+}
+
+/// The follow-ups `agent`'s chat got, whole, with how they went.
+fn steered_mail(commands: &mut mpsc::Receiver<UiCommand>, agent: AgentId) -> Vec<SteeredMail> {
+    let hex = agent.to_hex();
+    drain(commands)
+        .into_iter()
+        .filter(|(to, _)| to.as_deref() == Some(hex.as_str()))
+        .filter_map(|(_, command)| match command {
+            UiCommand::MailSteered(mail) => Some(mail),
             _ => None,
         })
         .collect()
@@ -123,7 +144,7 @@ async fn a_follow_up_on_the_task_under_way_goes_into_its_turn_by_default() {
 
 #[tokio::test]
 async fn an_injected_message_on_a_new_subject_goes_into_the_turn_too() {
-    let (fixture, _commands) = fixture();
+    let (fixture, mut commands) = fixture();
     let member = fixture.second;
     let mut notices = fixture.hub.take_notices();
     let mut b = borrowed(&fixture);
@@ -135,6 +156,14 @@ async fn an_injected_message_on_a_new_subject_goes_into_the_turn_too() {
     write(&fixture, coordinator, &worker, Some("Headers"), inject).await;
     notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
     assert_eq!(state.queued.len(member), 0);
+    // The chat gets the whole message, to open from its headline.
+    let mail = steered_mail(&mut commands, member);
+    let [mail] = mail.as_slice() else {
+        panic!("one follow-up: {mail:?}");
+    };
+    assert_eq!(mail.delivery, MailDelivery::Injected);
+    assert!(mail.prompt.contains(KEEP_TABS), "{}", mail.prompt);
+    assert!(mail.prompt.contains(": Headers\n"), "{}", mail.prompt);
 
     fixture.gate.add_permits(2);
     let finished = next_done(&mut done).await;

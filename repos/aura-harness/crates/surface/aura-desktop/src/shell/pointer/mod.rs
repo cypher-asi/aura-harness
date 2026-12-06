@@ -21,6 +21,7 @@ mod press;
 #[cfg(test)]
 mod tests;
 mod turn;
+mod workflow;
 
 use super::{glide, Effect, Shell};
 use crate::chrome;
@@ -228,6 +229,7 @@ impl Shell {
         if !self.pointer.left_down && self.point_chat(in_grid) {
             return;
         }
+        self.drag_workflow_node(in_grid, started);
         let cell = self.cell_at(in_grid);
         if self.pointer.cell == Some(cell) {
             return;
@@ -287,6 +289,7 @@ impl Shell {
             return;
         };
         self.send_mouse(kind);
+        self.hold_workflow_node(kind);
         self.settle(started);
     }
 

@@ -141,13 +141,7 @@ pub(crate) async fn run_with(
     timeout: Duration,
     options: Options<'_>,
 ) -> Result<GitOutput, QueueError> {
-    let subcommand = args.first().copied().unwrap_or_default();
-    if !ALLOWED_SUBCOMMANDS.contains(&subcommand) {
-        return Err(QueueError::Git {
-            command: subcommand.to_string(),
-            reason: "not a subcommand the merge queue runs".to_string(),
-        });
-    }
+    let subcommand = allowed(args)?;
     let mut command = git_command(dir, args, options);
     let output = tokio::time::timeout(timeout, command.output())
         .await
@@ -175,9 +169,18 @@ pub(crate) async fn run_with(
 
 /// `git <args>` in `dir`, never prompting, as `options` say: the
 /// queue's committer, the author, and the login's helper and token.
+/// Killed when its future is dropped (a timeout).
 fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
+    let mut command = Command::from(std_command(dir, args, options));
+    command.kill_on_drop(true);
+    command
+}
+
+/// The one place the queue builds a `git` process, for [`git_command`]
+/// and [`ok_blocking`] alike.
+fn std_command(dir: &Path, args: &[&str], options: Options<'_>) -> std::process::Command {
     let author = options.author;
-    let mut command = Command::new("git");
+    let mut command = std::process::Command::new("git");
     for (key, value) in crate::MERGE_ACROSS_MOVES {
         command.arg("-c").arg(format!("{key}={value}"));
     }
@@ -207,9 +210,56 @@ fn git_command(dir: &Path, args: &[&str], options: Options<'_>) -> Command {
             author.map_or(COMMITTER_EMAIL, |author| author.email.as_str()),
         )
         .envs(options.env.iter().map(|(key, value)| (key, value)))
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
+        .stdin(Stdio::null());
     command
+}
+
+/// [`ok`], blocking and with `env` set last: for callers on a blocking
+/// thread. It has no timeout, so it is only for local plumbing that reads
+/// nothing from a remote or a terminal (`mktree` with empty stdin,
+/// `commit-tree`).
+///
+/// # Errors
+/// The subcommand isn't allowed, git can't start, or it exited non-zero
+/// (its stderr is the reason).
+pub(crate) fn ok_blocking(
+    dir: &Path,
+    args: &[&str],
+    env: &[(String, String)],
+) -> Result<String, QueueError> {
+    let subcommand = allowed(args)?;
+    let options = Options {
+        env,
+        ..Options::default()
+    };
+    let output = std_command(dir, args, options)
+        .output()
+        .map_err(|e| QueueError::Git {
+            command: subcommand.to_string(),
+            reason: format!("could not start git: {e}"),
+        })?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() {
+        return Ok(stdout);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    Err(QueueError::Git {
+        command: subcommand.to_string(),
+        reason: if stderr.is_empty() { stdout } else { stderr },
+    })
+}
+
+/// `args`' subcommand, when it is one the queue runs
+/// ([`ALLOWED_SUBCOMMANDS`]).
+fn allowed<'a>(args: &[&'a str]) -> Result<&'a str, QueueError> {
+    let subcommand = args.first().copied().unwrap_or_default();
+    if ALLOWED_SUBCOMMANDS.contains(&subcommand) {
+        return Ok(subcommand);
+    }
+    Err(QueueError::Git {
+        command: subcommand.to_string(),
+        reason: "not a subcommand the merge queue runs".to_string(),
+    })
 }
 
 /// [`run`], failing on a non-zero exit; returns standard output.

@@ -6,6 +6,7 @@
 //! [`Index::pick`]: crate::canvas::Index::pick
 //! [`Index::drop_target`]: crate::canvas::Index::drop_target
 
+use super::drag::middle;
 use super::{Editor, Gesture, Selected};
 use crate::canvas::graph::{Edge, Edit};
 use crate::canvas::index::Hit;
@@ -68,10 +69,10 @@ impl Editor {
                 let picked = self.edge_into(node);
                 match picked.and_then(|edge| self.pick_up(edge, node, at)) {
                     Some(gesture) => gesture,
-                    None => self.grab(node, at),
+                    None => self.grab(node, middle(column, row)),
                 }
             }
-            Some(Hit::Node(index)) => self.grab(index, at),
+            Some(Hit::Node(index)) => self.grab(index, middle(column, row)),
             Some(Hit::Edge(index)) => {
                 self.selected = Some(Selected::Edge(index));
                 return;
@@ -84,19 +85,6 @@ impl Editor {
             }
         };
         self.gesture = Some(gesture);
-    }
-
-    /// Select node `index` and start moving it, held at canvas cell `at`.
-    fn grab(&mut self, index: usize, at: (u16, u16)) -> Gesture {
-        self.selected = Some(Selected::Node(index));
-        let corner = self.graph.nodes.get(index).map_or(at, |node| node.at);
-        // A near miss may be just outside the card: held at its edge.
-        let grip = (at.0.saturating_sub(corner.0), at.1.saturating_sub(corner.1));
-        Gesture::Move {
-            index,
-            grip,
-            at: corner,
-        }
     }
 
     /// Select edge `edge`, which ends on node `node`, and pick it up by
@@ -124,24 +112,24 @@ impl Editor {
             }
             return;
         }
-        match self.gesture.as_mut() {
-            Some(Gesture::Move {
-                grip, at: ghost, ..
-            }) => {
-                if let Some(at) = at {
-                    *ghost = (at.0.saturating_sub(grip.0), at.1.saturating_sub(grip.1));
+        if let Some(Gesture::Move { precise, .. }) = self.gesture.as_ref() {
+            // A front end that gives the pointer in fractions moves the
+            // node itself (`drag_node_to`); its whole cells are ignored.
+            if !precise {
+                if let Some(at) = self.view.canvas_point(middle(column, row)) {
+                    self.move_held(at);
                 }
             }
-            Some(Gesture::Pan { last }) => {
-                let by = (
-                    f32::from(last.0) - f32::from(column),
-                    f32::from(last.1) - f32::from(row),
-                );
-                *last = (column, row);
-                self.view.pan_by(by);
-                self.view.clamp(self.index.bounds());
-            }
-            Some(Gesture::Connect { .. }) | None => {}
+            return;
+        }
+        if let Some(Gesture::Pan { last }) = self.gesture.as_mut() {
+            let by = (
+                f32::from(last.0) - f32::from(column),
+                f32::from(last.1) - f32::from(row),
+            );
+            *last = (column, row);
+            self.view.pan_by(by);
+            self.view.clamp(self.index.bounds());
         }
     }
 
@@ -173,12 +161,7 @@ impl Editor {
     /// anywhere else, or one the graph would refuse, does nothing.
     pub fn release(&mut self, column: u16, row: u16) {
         match self.gesture.take() {
-            Some(Gesture::Move { index, at, .. }) => {
-                if let Some(node) = self.graph.nodes.get(index).filter(|n| n.at != at) {
-                    let id = node.id.clone();
-                    let _ = self.edit(Edit::MoveNode { id, at });
-                }
-            }
+            Some(Gesture::Move { index, at, .. }) => self.drop_node(index, at),
             Some(Gesture::Connect { from, rewires, .. }) => {
                 self.connect(from, rewires, (column, row));
             }

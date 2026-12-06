@@ -66,6 +66,7 @@ pub(crate) mod queue_rows;
 mod rename;
 mod rows;
 mod runner_panel;
+mod setups;
 mod side;
 mod welcome;
 
@@ -158,6 +159,8 @@ pub(crate) struct ChannelState {
     /// The list's rows: its channels in their sections, and each group's
     /// gap and heading (see `rows`)
     rows: Vec<ChannelRow>,
+    /// New channels whose repos the session is setting up (see `setups`)
+    setups: Vec<crate::events::ChannelSetupView>,
     /// What a channel's slug must hold to have a row, while the list's
     /// search filters it (see `rows`)
     filter: Option<String>,
