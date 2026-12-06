@@ -233,10 +233,11 @@ impl App {
     }
 
     /// How far the chat on screen has faded in since its history arrived,
-    /// as milliseconds of [`super::run_log::FADE_IN`], while it still is.
+    /// as of the frame being drawn ([`Self::frame_now`]), as milliseconds
+    /// of [`super::run_log::FADE_IN`], while it still is.
     #[must_use]
     pub fn chat_fading(&self) -> Option<(usize, usize)> {
-        fade_progress(self.switching.chat_revealed_at)
+        fade_progress(self.switching.chat_revealed_at, self.frame_now())
     }
 
     /// Whether the chat on screen changes from frame to frame: it loads, or

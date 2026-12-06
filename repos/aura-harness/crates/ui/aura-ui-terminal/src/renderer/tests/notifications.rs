@@ -2,6 +2,15 @@ use super::*;
 use crate::app::NotificationType;
 use std::time::{Duration, Instant};
 
+/// An app whose FILES tab never says it is loading: its wait for the tree
+/// runs on the real clock, so a frame drawn late on a loaded machine would
+/// show "Loading files…" where the frame before it showed nothing.
+fn held_app() -> crate::App {
+    let mut app = app_with_model(None);
+    app.hold_loading_waits();
+    app
+}
+
 fn long_text() -> String {
     (0..40)
         .map(|i| format!("w{i}"))
@@ -13,6 +22,18 @@ fn long_warning(app: &mut crate::App) {
     app.notifications
         .show(Some((long_text(), NotificationType::Warning)));
     app.notifications.settle();
+}
+
+/// Post the long warning and draw the frame that starts its border
+/// moving, then time the next frame a quarter of the move later: it draws
+/// the border partway up however long the test takes.
+fn partway_up(app: &mut crate::App) {
+    let start = Instant::now();
+    app.set_frame_time(Some(start));
+    app.notifications
+        .show(Some((long_text(), NotificationType::Warning)));
+    render_rows(app, 120);
+    app.set_frame_time(Some(start + Duration::from_millis(50)));
 }
 
 fn rows_of(buffer: &ratatui::buffer::Buffer) -> Vec<String> {
@@ -71,7 +92,7 @@ fn notice_box(rows: &[String], (foot, left): (usize, usize)) -> (usize, usize) {
 
 #[test]
 fn test_a_notice_opens_its_own_box_and_leaves_the_rows_above_alone() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     let before = render_rows(&mut app, 120);
     let (foot, left, right) = panel_foot(&before);
     app.notify_copied(4, &Ok(()));
@@ -114,7 +135,7 @@ fn test_a_notice_opens_its_own_box_and_leaves_the_rows_above_alone() {
 
 #[test]
 fn test_a_long_notice_wraps_in_its_box_under_the_panels_rows() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     let before = render_rows(&mut app, 120);
     let (foot, left, right) = panel_foot(&before);
     long_warning(&mut app);
@@ -141,12 +162,10 @@ fn test_a_long_notice_wraps_in_its_box_under_the_panels_rows() {
 
 #[test]
 fn test_the_border_rises_over_the_rows_without_moving_them() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     let before = render_rows(&mut app, 120);
     let (foot, left, right) = panel_foot(&before);
-    app.notifications
-        .show(Some((long_text(), NotificationType::Warning)));
-    app.notifications.rewind(Duration::from_millis(50));
+    partway_up(&mut app);
     let rows = render_rows(&mut app, 120);
     let raised = (0..foot)
         .rev()
@@ -161,7 +180,7 @@ fn test_the_border_rises_over_the_rows_without_moving_them() {
         );
     }
 
-    let mut settled = app_with_model(None);
+    let mut settled = held_app();
     long_warning(&mut settled);
     let open = render_rows(&mut settled, 120);
     let (open_raised, _) = notice_box(&open, (foot, left));
@@ -173,12 +192,10 @@ fn test_the_border_rises_over_the_rows_without_moving_them() {
 
 #[test]
 fn test_a_front_end_drawing_by_the_pixel_gets_the_border_between_rows() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     app.set_host_chrome(true);
     render_rows(&mut app, 120);
-    app.notifications
-        .show(Some((long_text(), NotificationType::Warning)));
-    app.notifications.rewind(Duration::from_millis(50));
+    partway_up(&mut app);
     let rows = render_rows(&mut app, 120);
     let lift = *app.notice_lift().expect("the border is between two rows");
     assert!(lift.up > 0.0 && lift.up < 1.0, "{lift:?}");
@@ -210,12 +227,10 @@ fn test_a_front_end_drawing_by_the_pixel_gets_the_border_between_rows() {
 
 #[test]
 fn test_a_card_over_the_moving_border_keeps_it_on_its_row() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     app.set_host_chrome(true);
     render_rows(&mut app, 120);
-    app.notifications
-        .show(Some((long_text(), NotificationType::Warning)));
-    app.notifications.rewind(Duration::from_millis(50));
+    partway_up(&mut app);
     let frame = render_buffer(&mut app, 120);
     let lift = *app.notice_lift().expect("the border is between two rows");
     assert!(lift.row < lift.bottom, "{lift:?}");
@@ -238,7 +253,7 @@ fn test_a_notice_over_a_tall_list_covers_every_cell_of_it() {
     for n in 0..30 {
         std::fs::write(dir.path().join(format!("file{n:02}.txt")), "").unwrap();
     }
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     app.process_command(crate::events::UiCommand::SetSandboxRoot(
         dir.path().to_path_buf(),
     ));
@@ -264,7 +279,7 @@ fn test_a_notice_over_a_tall_list_covers_every_cell_of_it() {
 
 #[test]
 fn test_wrapped_notification_scrolls_up_to_its_end_and_stays_until_read() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     long_warning(&mut app);
     let rows = render_rows(&mut app, 120);
     let notice = rows.join("\n");
@@ -289,7 +304,7 @@ fn test_wrapped_notification_scrolls_up_to_its_end_and_stays_until_read() {
 
 #[test]
 fn test_long_notification_scrolls_along_the_footer_without_a_right_column() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     app.panels.record_visible = false;
     app.panels.sandbox_visible = false;
     long_warning(&mut app);
@@ -319,7 +334,7 @@ fn test_long_notification_scrolls_along_the_footer_without_a_right_column() {
 
 #[test]
 fn test_notification_uses_the_footer_gap_without_a_right_column() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     app.panels.record_visible = false;
     app.panels.sandbox_visible = false;
     app.notify_copied(4, &Ok(()));

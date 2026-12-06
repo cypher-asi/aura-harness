@@ -46,7 +46,7 @@ fn test_clearing_the_history_asks_first_and_sends_one_action_on_y() {
     assert_eq!(app.input(), "", "the answer is not typed");
 
     // The notices raise the panel's bottom border over the docked target
-    // row on the real clock: by the next frame on a loaded machine it
+    // row as the frames go by: by the next frame on a loaded machine it
     // covers the row. Let that time pass every run, then let the notices
     // go, as the user waits for them, before clicking again.
     app.notifications.rewind(Duration::from_millis(50));

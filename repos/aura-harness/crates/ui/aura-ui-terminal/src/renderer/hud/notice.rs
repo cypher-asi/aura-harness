@@ -127,7 +127,8 @@ pub(in crate::renderer) fn notice_band(right: Option<Rect>, app: &mut App) -> Op
         .map_or(0, |(panel, (text, _))| {
             notice_layout(text, LEAD, panel.width, max_rows(panel)).rows
         });
-    let lift = app.notifications.band(need);
+    let now = app.frame_now();
+    let lift = app.notifications.band(need, now);
     let by_pixel = app.host_chrome();
     lowest.map(|(panel, kind)| {
         let lift = lift.clamp(0.0, f32::from(max_rows(panel)));
@@ -238,7 +239,12 @@ fn render_band(frame: &mut Frame, band: NoticeBand, app: &App, theme: &Theme) ->
         },
         theme,
     );
-    crate::animation::fade_area(frame.buffer_mut(), area, notices.fade(), theme);
+    crate::animation::fade_area(
+        frame.buffer_mut(),
+        area,
+        notices.fade(app.frame_now()),
+        theme,
+    );
     #[allow(clippy::cast_precision_loss)]
     let read = NOTICE_LEAD + Duration::from_secs_f32(layout.overflow as f32 * row_read);
     Some(if layout.overflow == 0 {
