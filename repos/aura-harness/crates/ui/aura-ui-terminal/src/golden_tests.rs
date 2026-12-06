@@ -95,9 +95,8 @@ const WATCHED: &[(&str, &str)] = &[
 
 /// Watched tests whose first screen hangs on a timer (a flash, a slide)
 /// rather than the clock's face: drawn a moment later, it differs.
-const TIMED: &[&str] = &[
-    "renderer::tests::copy_buttons::clicking_copy_log_copies_the_log_and_says_so",
-];
+const TIMED: &[&str] =
+    &["renderer::tests::copy_buttons::clicking_copy_log_copies_the_log_and_says_so"];
 
 thread_local! {
     /// Whether this test's first screen was witnessed already.
