@@ -1,7 +1,7 @@
   AURA CLI                                                                                                                                                                                          ☰   
- ┌───────┬───────┬───────┬──────┬────┬────┬────┐ ┌──────────┬──────────┬──────────┬───────────────────────────────────────────────────────────────┬───┐ ┌─────────┬────────┬────────┬────────┬────────┐ 
- │  CHN  │  PRJ  │AGENTS │ WFL  │ 📦  │ 🔌  │ 🔧  │ │   CHAT   │ TERMINAL │  SWARM   │                                                Zode release   │ ⤢ │ │ MEMBERS │ QUEUE  │ TASKS  │  INFO  │HISTORY │ 
- └───────┴───────┴───────┴──────┴────┴────┴────┘ └──────────┴──────────┴──────────┴───────────────────────────────────────────────────────────────┴───┘ └─────────┴────────┴────────┴────────┴────────┘ 
+ ┌─────────┬────────┬────────┬────────┬──┬──┬──┐ ┌──────────┬──────────┬──────────┬───────────────────────────────────────────────────────────────┬───┐ ┌─────────┬────────┬────────┬────────┬────────┐ 
+ │CHANNELS │PROJECTS│ AGENTS │ FLOWS  │📦 │🔌 │🔧 │ │   CHAT   │ TERMINAL │  SWARM   │                                                Zode release   │ ⤢ │ │ MEMBERS │ QUEUE  │ TASKS  │  INFO  │HISTORY │ 
+ └─────────┴────────┴────────┴────────┴──┴──┴──┘ └──────────┴──────────┴──────────┴───────────────────────────────────────────────────────────────┴───┘ └─────────┴────────┴────────┴────────┴────────┘ 
  ┌─────────────────────────────────────────────┐ ┌────────────────────────────────────────────────────────────────────────────────────────────────────┐ ┌─────────────────────────────────────────────┐ 
  │ ⌕  Search channels                        + │ │          No messages yet. Type below to start.                                                     │ │    No merges yet. Every push from an agent  │ 
  │ #  zode                                     │ │                                                                                                    │ │    of this channel lands here and merges    │ 
@@ -32,30 +32,27 @@
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset
 0 195..198 Rgb(128, 128, 128) Reset NONE Reset
-1 1..10 Rgb(1, 244, 203) Reset NONE Reset
-1 10..48 Rgb(90, 90, 90) Reset NONE Reset
+1 1..12 Rgb(1, 244, 203) Reset NONE Reset
+1 12..48 Rgb(90, 90, 90) Reset NONE Reset
 1 49..61 Rgb(1, 244, 203) Reset NONE Reset
 1 61..151 Rgb(90, 90, 90) Reset NONE Reset
 1 152..162 Rgb(90, 90, 90) Reset NONE Reset
 1 162..172 Rgb(1, 244, 203) Reset NONE Reset
 1 172..199 Rgb(90, 90, 90) Reset NONE Reset
 2 1..2 Rgb(1, 244, 203) Reset NONE Reset
-2 2..9 Rgb(242, 242, 242) Reset NONE Reset
-2 9..10 Rgb(1, 244, 203) Reset NONE Reset
-2 10..17 Rgb(128, 128, 128) Reset NONE Reset
-2 17..18 Rgb(90, 90, 90) Reset NONE Reset
-2 18..25 Rgb(128, 128, 128) Reset NONE Reset
-2 25..26 Rgb(90, 90, 90) Reset NONE Reset
-2 26..32 Rgb(128, 128, 128) Reset NONE Reset
-2 32..33 Rgb(90, 90, 90) Reset NONE Reset
-2 33..35 Rgb(128, 128, 128) Reset NONE Reset
-2 36..37 Rgb(128, 128, 128) Reset NONE Reset
-2 37..38 Rgb(90, 90, 90) Reset NONE Reset
-2 38..40 Rgb(128, 128, 128) Reset NONE Reset
-2 41..42 Rgb(128, 128, 128) Reset NONE Reset
-2 42..43 Rgb(90, 90, 90) Reset NONE Reset
-2 43..45 Rgb(128, 128, 128) Reset NONE Reset
-2 46..47 Rgb(128, 128, 128) Reset NONE Reset
+2 2..11 Rgb(242, 242, 242) Reset NONE Reset
+2 11..12 Rgb(1, 244, 203) Reset NONE Reset
+2 12..20 Rgb(128, 128, 128) Reset NONE Reset
+2 20..21 Rgb(90, 90, 90) Reset NONE Reset
+2 21..29 Rgb(128, 128, 128) Reset NONE Reset
+2 29..30 Rgb(90, 90, 90) Reset NONE Reset
+2 30..38 Rgb(128, 128, 128) Reset NONE Reset
+2 38..39 Rgb(90, 90, 90) Reset NONE Reset
+2 39..40 Rgb(128, 128, 128) Reset NONE Reset
+2 41..42 Rgb(90, 90, 90) Reset NONE Reset
+2 42..43 Rgb(128, 128, 128) Reset NONE Reset
+2 44..45 Rgb(90, 90, 90) Reset NONE Reset
+2 45..46 Rgb(128, 128, 128) Reset NONE Reset
 2 47..48 Rgb(90, 90, 90) Reset NONE Reset
 2 49..50 Rgb(1, 244, 203) Reset NONE Reset
 2 50..60 Rgb(242, 242, 242) Reset NONE Reset
@@ -79,8 +76,8 @@
 2 189..190 Rgb(90, 90, 90) Reset NONE Reset
 2 190..198 Rgb(128, 128, 128) Reset NONE Reset
 2 198..199 Rgb(90, 90, 90) Reset NONE Reset
-3 1..10 Rgb(1, 244, 203) Reset NONE Reset
-3 10..48 Rgb(90, 90, 90) Reset NONE Reset
+3 1..12 Rgb(1, 244, 203) Reset NONE Reset
+3 12..48 Rgb(90, 90, 90) Reset NONE Reset
 3 49..61 Rgb(1, 244, 203) Reset NONE Reset
 3 61..151 Rgb(90, 90, 90) Reset NONE Reset
 3 152..162 Rgb(90, 90, 90) Reset NONE Reset

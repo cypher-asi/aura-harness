@@ -25,7 +25,7 @@ pub struct RunRequest {
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
     /// Its graph doesn't validate; nothing was recorded.
-    #[error("the workflow can't run: {}", .0.first().map(ToString::to_string).unwrap_or_default())]
+    #[error("the flow can't run: {}", .0.first().map(ToString::to_string).unwrap_or_default())]
     Invalid(Vec<GraphError>),
     /// Its events could not be recorded; the run stopped there.
     #[error("could not record the run: {0}")]
