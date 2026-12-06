@@ -474,14 +474,7 @@ impl App {
 
 /// Leave `rows` blank and skipped, so a front end does not paint them.
 fn blank_rows(buffer: &mut Buffer, rows: Rect) {
-    for y in rows.y..rows.bottom() {
-        for x in rows.x..rows.right() {
-            if let Some(cell) = buffer.cell_mut((x, y)) {
-                cell.reset();
-                cell.set_skip(true);
-            }
-        }
-    }
+    aura_ui_widgets::zui_look::cell_lines::host(buffer, rows);
 }
 
 /// The list pitch and this frame's bands.

@@ -96,8 +96,9 @@ impl PanelList {
             .map_or(&[], Vec::as_slice)
     }
 
-    /// The cell at column `x` of screen row `y`, when the list has it.
-    pub fn cell_mut(&mut self, x: u16, y: u16) -> Option<&mut Cell> {
+    /// The cell the list holds at column `x` of screen row `y`, when it
+    /// has it: its data, which the brush paints.
+    pub fn held_mut(&mut self, x: u16, y: u16) -> Option<&mut Cell> {
         if !self.holds_cell(x, y) {
             return None;
         }
@@ -122,7 +123,7 @@ pub fn lists(views: &[PaneView], cols: u16, theme: &Theme) -> Vec<PanelList> {
 pub fn highlight(lists: &mut [PanelList], selection: &Selection, theme: &Theme) {
     for at in selection.cells() {
         for list in lists.iter_mut() {
-            if let Some(cell) = list.cell_mut(at.x, at.y) {
+            if let Some(cell) = list.held_mut(at.x, at.y) {
                 select_cell(cell, theme);
             }
         }

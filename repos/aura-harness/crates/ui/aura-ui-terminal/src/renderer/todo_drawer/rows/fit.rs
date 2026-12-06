@@ -97,7 +97,7 @@ pub(in crate::renderer::todo_drawer) fn fit_drawer(
     // height. A picked view with nothing to fill it pads nothing.
     let scrolls = more;
     let cut = scrolls
-        .then(|| fill(entries, &mut shown, (room, measure)))
+        .then(|| fill_room(entries, &mut shown, (room, measure)))
         .flatten();
     let units = if scrolls && (start.is_some() || cut.is_some()) {
         room
@@ -120,7 +120,7 @@ pub(in crate::renderer::todo_drawer) fn fit_drawer(
 /// it, or above the history row when that is shown last. Returns that
 /// entry and its lines; `None` when no line is left, or no item or merge
 /// comes next.
-pub(in crate::renderer::todo_drawer) fn fill(
+pub(in crate::renderer::todo_drawer) fn fill_room(
     entries: &[Entry<'_>],
     shown: &mut Vec<usize>,
     (room, measure): (usize, Measure),
@@ -183,7 +183,7 @@ fn fit_loaded(
         };
     }
     let mut shown = scrolled(entries, app.todo_history_scroll(), (room, measure));
-    let cut = fill(entries, &mut shown, (room, measure));
+    let cut = fill_room(entries, &mut shown, (room, measure));
     Fitted {
         shown,
         hidden,

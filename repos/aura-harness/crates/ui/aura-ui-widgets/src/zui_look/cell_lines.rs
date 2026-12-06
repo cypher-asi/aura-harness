@@ -111,6 +111,13 @@ fn hidden_cells(buf: &Buffer, laid: &Buffer, (area, y): (Area, u16)) -> Vec<((u1
     out
 }
 
+/// [`paragraph`] on `ground`: its look laid over every cell of `area`
+/// first, as a styled paragraph's is, symbols kept, then `shown` over it.
+pub fn paragraph_on<'a>(buf: &mut Buffer, area: Area, shown: impl Into<Text<'a>>, ground: Style) {
+    buf.set_style(area.intersection(buf.area), ground);
+    paragraph(buf, area, shown, (0, false));
+}
+
 /// `shown` laid out by a terminal's paragraph in a grid `width` by
 /// `height`, every cell it leaves alone holding the untouched mark.
 fn lay_out<'a>(
@@ -233,6 +240,18 @@ mod tests {
             paragraph(&mut got, area, sample(), (scroll, wrap));
             assert_eq!(got, want, "wrap {wrap} scroll {scroll}");
         }
+    }
+
+    #[test]
+    fn a_paragraph_on_a_ground_draws_as_the_styled_paragraph_does() {
+        let area = Area::new(1, 1, 12, 3);
+        let look = Style::default().bg(TermColor::DarkGray);
+        let mut want = ground();
+        want.set_string(0, 1, "under everything", Style::default());
+        let mut got = want.clone();
+        Paragraph::new(sample()).style(look).render(area, &mut want);
+        paragraph_on(&mut got, area, sample(), look);
+        assert_eq!(got, want);
     }
 
     #[test]
