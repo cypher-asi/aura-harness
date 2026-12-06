@@ -29,6 +29,7 @@
 //! - [`tests`] — wire/round-trip tests for [`DebugEvent`].
 
 pub mod mapper;
+mod model_call;
 mod types;
 mod wire;
 
@@ -41,6 +42,9 @@ pub const PROGRESS_TODOS_UPDATED: &str = "todos_updated";
 /// `Progress` stage sent after the transcript was summarized to free
 /// context; `message` is a short human-readable description.
 pub const PROGRESS_CONTEXT_SUMMARIZED: &str = "context_summarized";
+/// `Progress` stage sent by a node after each model call of a turn;
+/// `message` is a [`ModelCallNotice`] as JSON.
+pub const PROGRESS_MODEL_CALL: &str = "model_call";
 
 /// `Error` code sent when the model's route refused the sign-in or plan
 /// behind the request (401 or 403); a 402 is `insufficient_credits`.
@@ -59,5 +63,6 @@ pub const PROGRESS_PLAN_FALLBACK: &str = aura_model::plan_fallback::PLAN_FALLBAC
 pub const PROGRESS_PLAN_SWITCH: &str = aura_model::plan_pool::PLAN_SWITCH_STAGE;
 pub use aura_model::{PlanFallbackNotice, PlanSwitchNotice};
 pub use mapper::{map_agent_loop_event, TurnEventSink};
+pub use model_call::ModelCallNotice;
 pub use types::{AgentLoopEvent, TurnEvent};
 pub use wire::DebugEvent;

@@ -60,14 +60,18 @@ impl App {
         }
     }
 
-    /// Whether `cmd` lists the agents, projects or processes just as the
-    /// app has them. The session sends its lists again whenever any
-    /// agent's state moves, mostly unchanged.
+    /// Whether `cmd` lists the agents, projects or processes, or places an
+    /// agent, just as the app has them. The session sends its lists again
+    /// whenever any agent's state moves, mostly unchanged.
     fn lists_nothing_new(&self, cmd: &UiCommand) -> bool {
         match cmd {
             UiCommand::SetAgents(agents) => *agents == self.agents,
             UiCommand::SetProjects(projects) => *projects == self.project_list.projects,
             UiCommand::SetProcesses(processes) => *processes == self.side.all_processes,
+            // Sent every few seconds for each cloud agent, mostly as it was.
+            UiCommand::SetPlacement { agent_id, state } => {
+                self.placement_unchanged(agent_id, state)
+            }
             _ => false,
         }
     }

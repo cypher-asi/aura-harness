@@ -301,3 +301,22 @@ async fn a_turn_is_marked_before_its_prompt_goes_out_and_unmarked_if_it_never_di
         "a prompt never sent started no turn"
     );
 }
+
+#[test]
+fn a_model_calls_usage_comes_through_and_a_bad_one_is_dropped() {
+    let notice = aura_agent::ModelCallNotice {
+        model: "claude-sonnet-4-5".into(),
+        input_tokens: 900,
+        output_tokens: 40,
+        ..aura_agent::ModelCallNotice::default()
+    };
+    let json = serde_json::to_string(&notice).expect("json");
+    assert_eq!(
+        map_outbound(progress(aura_agent::PROGRESS_MODEL_CALL, Some(&json))),
+        Some(RemoteEvent::ModelCall(notice))
+    );
+    assert_eq!(
+        map_outbound(progress(aura_agent::PROGRESS_MODEL_CALL, Some("not json"))),
+        None
+    );
+}

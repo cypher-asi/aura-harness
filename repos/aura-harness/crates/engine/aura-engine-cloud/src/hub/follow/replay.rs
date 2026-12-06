@@ -92,8 +92,13 @@ impl Showing {
     }
 
     /// Keep `event`, replayed while quiet: a step boundary starts the
-    /// tail afresh, since the record holds what came before it.
+    /// tail afresh, since the record holds what came before it. A model
+    /// call's usage is dropped: it may have been counted before the
+    /// socket dropped, and the copy at the turn's end has it.
     pub(super) fn keep(&mut self, event: RemoteEvent) {
+        if matches!(event, RemoteEvent::ModelCall(_)) {
+            return;
+        }
         let boundary = matches!(
             event,
             RemoteEvent::ModelCallEnd | RemoteEvent::ToolResult { .. }
@@ -154,6 +159,7 @@ mod tests {
                 is_error: false,
             },
             RemoteEvent::Thinking("hm".into()),
+            RemoteEvent::ModelCall(aura_agent::ModelCallNotice::default()),
             text("second call"),
         ] {
             showing.keep(event);

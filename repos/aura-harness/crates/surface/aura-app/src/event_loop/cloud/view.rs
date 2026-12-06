@@ -53,10 +53,15 @@ pub(super) fn placement_state(
     };
     let machine = cloud.and_then(|hub| hub.fleet().view(&agent.to_hex()));
     let in_cloud = placement == PlacementView::Cloud;
+    let asleep = in_cloud && machine.as_ref().is_some_and(|view| !view.state.is_awake());
+    // A machine's cost is counted once, on the agent placed on it.
+    let machine_cost = (cloud.filter(|_| in_cloud && agent == spawned))
+        .and_then(|hub| hub.cost(agent))
+        .map(|cost| host_info::machine_cost_view(&cost, asleep));
     PlacementState {
         placement,
         moving: moving.then(|| placement.moving_label().to_string()),
-        asleep: in_cloud && machine.as_ref().is_some_and(|view| !view.state.is_awake()),
+        asleep,
         machine: machine
             .as_ref()
             .map(|view| view.machine.name.clone())
@@ -65,6 +70,7 @@ pub(super) fn placement_state(
         cloud_ready: cloud.is_some() || crate::integrations::cloud::cloud_configured(),
         owner: foreign_label(cloud, agent, current),
         runs_on: (agent != spawned).then(|| agent.to_hex()),
+        machine_cost,
     }
 }
 
@@ -90,6 +96,7 @@ fn saved_state(
             .then(|| owner_text(Some(&saved.owner), saved.owner_name.clone())),
         machine: None,
         runs_on: (saved.root != agent).then(|| saved.root.to_hex()),
+        machine_cost: None,
     }
 }
 

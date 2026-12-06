@@ -6,6 +6,10 @@
 //! the host samples taken after the reading's end with the same rules
 //! boxd bills by: active vCPU only, memory in use, disk written.
 //!
+//! [`CostMeter`] keeps a machine's running total as samples come, for
+//! as long as the machine lives: what was recorded on its ledger (an
+//! `accrued` row) or boxd's reading, plus what was priced since.
+//!
 //! ## Determinism
 //!
 //! The total is a pure function of the latest `usage` ledger row and the
@@ -19,6 +23,9 @@ use crate::provider::UsageReading;
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MS_PER_HOUR: f64 = 3_600_000.0;
+
+mod meter;
+pub use meter::{CostMeter, MAX_GAP_MS};
 
 /// One host sample, as far as cost is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -168,112 +175,4 @@ pub fn latest_reading(rows: &[VmPayload]) -> Option<UsageReading> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const HOUR: u64 = 3_600_000;
-
-    fn sample(at_ms: u64, cpu: f64, mem_gib: u64, disk_gib: u64) -> CostSample {
-        CostSample {
-            at_ms,
-            cpu_busy_secs: cpu,
-            mem_used_bytes: mem_gib << 30,
-            disk_used_bytes: disk_gib << 30,
-        }
-    }
-
-    #[test]
-    fn an_hour_at_known_use_costs_exactly_the_list_price() {
-        let model = CostModel::new(PriceRates::boxd_list());
-        // One full vCPU busy for an hour, 2 GiB in use, 20 GiB written.
-        let cost = model.between(&sample(0, 0.0, 2, 20), &sample(HOUR, 3600.0, 2, 20));
-        let expected = 0.039 + 2.0 * 0.012 + 20.0 * 0.000_08;
-        assert!((cost - expected).abs() < 1e-12, "{cost} vs {expected}");
-    }
-
-    #[test]
-    fn idle_reserved_cores_cost_nothing() {
-        let model = CostModel::new(PriceRates::boxd_list());
-        let cost = model.between(&sample(0, 100.0, 0, 0), &sample(HOUR, 100.0, 0, 0));
-        assert!(cost.abs() < 1e-12);
-    }
-
-    #[test]
-    fn the_estimate_starts_where_the_meter_ends() {
-        let model = CostModel::new(PriceRates::boxd_list());
-        let reading = UsageReading {
-            usage: VmUsage {
-                cost_micro: 410_000,
-                until_ms: HOUR,
-                ..VmUsage::default()
-            },
-            currency: "eur".into(),
-        };
-        let samples = [
-            sample(0, 0.0, 2, 20),
-            sample(HOUR, 3600.0, 2, 20),
-            sample(2 * HOUR, 7200.0, 2, 20),
-        ];
-        let estimate = model.estimate(Some(&reading), &samples);
-        let hour = 0.039 + 0.024 + 0.0016;
-        assert!((estimate.metered - 0.41).abs() < 1e-12);
-        assert!((estimate.estimated - hour).abs() < 1e-12, "{estimate:?}");
-        assert!((estimate.per_hour - hour).abs() < 1e-12);
-        assert!((estimate.total() - (0.41 + hour)).abs() < 1e-12);
-        // Replaying the same inputs gives the same figure.
-        assert_eq!(model.estimate(Some(&reading), &samples), estimate);
-    }
-
-    #[test]
-    fn a_complete_reading_is_final() {
-        let model = CostModel::new(PriceRates::boxd_list());
-        let reading = UsageReading {
-            usage: VmUsage {
-                cost_micro: 1_000_000,
-                complete: true,
-                until_ms: 0,
-                ..VmUsage::default()
-            },
-            currency: "usd".into(),
-        };
-        let estimate = model.estimate(
-            Some(&reading),
-            &[sample(0, 0.0, 1, 1), sample(HOUR, 3600.0, 1, 1)],
-        );
-        assert!(estimate.estimated.abs() < 1e-12);
-        assert_eq!(estimate.currency, "usd");
-    }
-
-    #[test]
-    fn overrides_apply() {
-        let config = CloudConfig {
-            price_vcpu_hour: Some(1.0),
-            ..CloudConfig::defaults()
-        };
-        let model = CostModel::from_config(&config);
-        assert!((model.rates().vcpu_hour - 1.0).abs() < f64::EPSILON);
-        assert!((model.rates().mem_gib_hour - 0.012).abs() < f64::EPSILON);
-    }
-
-    #[test]
-    fn the_latest_complete_reading_wins() {
-        let row = |event, until_ms, cost_micro, complete| VmPayload {
-            usage: Some(VmUsage {
-                cost_micro,
-                until_ms,
-                complete,
-                ..VmUsage::default()
-            }),
-            currency: Some("eur".into()),
-            ..VmPayload::new(event, "id", "m")
-        };
-        let rows = vec![
-            row(VmEvent::Usage, 10, 100, false),
-            row(VmEvent::Destroyed, 20, 300, true),
-            row(VmEvent::Usage, 30, 200, false),
-            VmPayload::new(VmEvent::Hibernated, "id", "m"),
-        ];
-        assert_eq!(latest_reading(&rows).map(|r| r.usage.cost_micro), Some(300));
-        assert_eq!(latest_reading(&[]), None);
-    }
-}
+mod tests;
