@@ -38,6 +38,7 @@ mod input_slide;
 mod lines_below_clear;
 mod list_folds;
 mod lists;
+mod member_terminal;
 mod menu_at_pointer;
 mod menu_golden;
 mod menus;
