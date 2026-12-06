@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CloudError, CloudResult};
 use crate::proxy_port::ProxyPort;
 
+pub use crate::host_secret::HostSecret;
+
 /// A named HTTPS proxy of a machine: a preview link's route.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedProxy {
@@ -322,31 +324,6 @@ pub struct Balance {
 
 /// A machine host. Every call has its own timeout inside the
 /// implementation (rules.md §6.2).
-/// A boxd secret bound to the hosts it may be sent to: machines listing
-/// it hold only a `bxds_` placeholder, and boxd's egress proxy puts the
-/// value into requests to `domains`.
-#[derive(Clone, PartialEq, Eq)]
-pub struct HostSecret {
-    /// Secret name.
-    pub name: String,
-    /// Its value; never logged.
-    pub value: zeroize::Zeroizing<String>,
-    /// Hosts it may be sent to (`api.anthropic.com`).
-    pub domains: Vec<String>,
-    /// Parts of a request it is replaced in (`headers`); empty = all.
-    pub replace_in: Vec<String>,
-}
-
-impl std::fmt::Debug for HostSecret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HostSecret")
-            .field("name", &self.name)
-            .field("domains", &self.domains)
-            .field("replace_in", &self.replace_in)
-            .finish_non_exhaustive()
-    }
-}
-
 #[async_trait]
 pub trait VmProvider: Send + Sync {
     /// Create a machine from `origin`.
@@ -357,6 +334,11 @@ pub trait VmProvider: Send + Sync {
     async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>>;
     /// Destroy a machine. A machine that is already gone is not an error.
     async fn destroy(&self, machine: &str) -> CloudResult<()>;
+    /// Rename a machine to `new_name`, which must be free; its old name
+    /// is free again.
+    async fn rename(&self, machine: &str, new_name: &str) -> CloudResult<()>;
+    /// Add or overwrite the machine's labels `set`, keeping the others.
+    async fn set_labels(&self, machine: &str, set: &BTreeMap<String, String>) -> CloudResult<()>;
     /// Hibernate a machine (memory to disk).
     async fn hibernate(&self, machine: &str) -> CloudResult<()>;
     /// Wake a machine from standby or hibernation.

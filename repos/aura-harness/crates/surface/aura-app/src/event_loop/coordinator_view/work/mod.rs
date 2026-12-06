@@ -19,6 +19,8 @@ use crate::event_loop::subagents::{lock, AgentHub};
 use crate::event_loop::{inbox, HubLink};
 use async_trait::async_trait;
 use aura_core_types::{AgentId, ToolDefinition, ToolResult};
+use aura_engine_cloud::fleet::KeptMachine;
+use aura_engine_cloud::hub::CheckpointResult;
 use aura_exec_tools::git_tool::checkpoint::{
     adopt, checkpoint, list_checkpoints, CheckpointRequest, Listed,
 };
@@ -50,9 +52,9 @@ pub(crate) fn definitions() -> Vec<ToolDefinition> {
         ),
         ToolDefinition::new(
             RECOVER_WORK_TOOL_NAME,
-            "A member's (archived too) checkpoints and kept worktree. With `pick` (a checkpoint \
-             sha, or `worktree`) it becomes the newest checkpoint of `into` (default the member), \
-             restored before its next turn.",
+            "A member's (archived too) checkpoints, kept worktree and kept cloud machines. With \
+             `pick` (a checkpoint sha, `worktree`, or a kept machine's name) it becomes the \
+             newest checkpoint of `into` (default the member), restored before its next turn.",
             json!({"type": "object", "properties": {
                 "member": {"type": "string"},
                 "pick": {"type": "string"},
@@ -210,40 +212,18 @@ async fn recover(
         Ok(found) => found,
         Err(_) => inbox::archived_member(hub, caller, member_name).await?,
     };
-    let folder = lock(&hub.registry)
-        .project_of(member)
-        .map(|project| project.folder.clone())
-        .ok_or("it has no project")?;
-    let listed = list_checkpoints(&folder, &member.to_hex())
-        .await
-        .map_err(|failed| format!("its checkpoints couldn't be read: {}", failed.message))?;
-    let kept: Vec<PathBuf> = crate::event_loop::agents::kept_worktrees(hub, &[member])
-        .into_iter()
-        .map(|(_, path)| path)
-        .collect();
+    let sources = Sources::of(hub, member).await?;
     let Some(pick) = args.pick.as_deref() else {
-        return Ok(listing(&name, &listed, &kept));
+        return Ok(sources.listing(&name));
     };
     let into = match args.into.as_deref() {
         Some(into) => inbox::channel_member(hub, caller, into).await?.0,
         None => member,
     };
-    let result = if pick == WORKTREE {
-        let worktree = kept.first().ok_or("it has no kept worktree")?;
-        checkpoint(worktree, &CheckpointRequest::new(into.to_hex())).await
-    } else {
-        let found = listed
-            .iter()
-            .find(|l| l.sha.starts_with(pick))
-            .ok_or_else(|| format!("no checkpoint {pick} of {name}"))?;
-        adopt(
-            &folder,
-            &found.sha,
-            &into.to_hex(),
-            aura_core_types::time::now_ms(),
-        )
+    let result = sources
+        .take(hub, pick, into)
         .await
-    };
+        .map_err(|why| format!("{why} of {name}"))?;
     audit_recover(member, into, pick, &result);
     let saved = result
         .map_err(|failed| format!("not recovered: {}", checkpoints::unsaved_text(&failed)))?;
@@ -256,36 +236,112 @@ async fn recover(
     }))
 }
 
+/// Where a member's work can be recovered from (R5).
+struct Sources {
+    /// Its project's folder, where its checkpoints are fetched
+    folder: PathBuf,
+    /// Its checkpoints, newest first
+    listed: Vec<Listed>,
+    /// Its worktrees kept here
+    worktrees: Vec<PathBuf>,
+    /// Its cloud machines kept for recovery
+    machines: Vec<KeptMachine>,
+}
+
+impl Sources {
+    /// `member`'s.
+    async fn of(hub: &AgentHub, member: AgentId) -> Result<Self, String> {
+        let folder = lock(&hub.registry)
+            .project_of(member)
+            .map(|project| project.folder.clone())
+            .ok_or("it has no project")?;
+        let listed = list_checkpoints(&folder, &member.to_hex())
+            .await
+            .map_err(|failed| format!("its checkpoints couldn't be read: {}", failed.message))?;
+        let worktrees = crate::event_loop::agents::kept_worktrees(hub, &[member])
+            .into_iter()
+            .map(|(_, path)| path)
+            .collect();
+        let machines = match checkpoints::cloud_of(hub) {
+            Some(cloud) => cloud.kept_machines(member).await.unwrap_or_else(|error| {
+                tracing::debug!(member = %member.to_hex(), %error, "Could not list a member's kept machines");
+                Vec::new()
+            }),
+            None => Vec::new(),
+        };
+        Ok(Self {
+            folder,
+            listed,
+            worktrees,
+            machines,
+        })
+    }
+
+    /// Make `pick` the newest checkpoint of `into`: a kept worktree or
+    /// machine checkpointed for it, or a checkpoint adopted.
+    ///
+    /// # Errors
+    /// When nothing is named `pick`.
+    async fn take(
+        &self,
+        hub: &AgentHub,
+        pick: &str,
+        into: AgentId,
+    ) -> Result<CheckpointResult, String> {
+        if pick == WORKTREE {
+            let worktree = self.worktrees.first().ok_or("no kept worktree")?;
+            return Ok(checkpoint(worktree, &CheckpointRequest::new(into.to_hex())).await);
+        }
+        if let Some(machine) = self.machines.iter().find(|m| m.name == pick) {
+            let cloud = checkpoints::cloud_of(hub)
+                .ok_or("the cloud isn't connected to wake kept machine")?;
+            let max_mb = checkpoints::config_of(hub, into).max_checkpoint_mb;
+            let limit = checkpoints::CLOUD_LIMIT;
+            return Ok(cloud
+                .checkpoint_kept(&machine.name, into, max_mb, limit)
+                .await);
+        }
+        let found = self
+            .listed
+            .iter()
+            .find(|l| l.sha.starts_with(pick))
+            .ok_or_else(|| format!("no checkpoint or kept machine {pick}"))?;
+        let now = aura_core_types::time::now_ms();
+        Ok(adopt(&self.folder, &found.sha, &into.to_hex(), now).await)
+    }
+
+    /// What `recover_work` lists of `name`'s.
+    fn listing(&self, name: &str) -> Value {
+        let listed = &self.listed;
+        json!({
+            "member": name,
+            "checkpoints": listed.iter().take(LISTED).map(|l| json!({
+                "sha": l.sha,
+                "taken_ms": l.at_ms,
+                "branch": l.branch,
+                "head": l.head,
+                "uncommitted_files": l.files,
+            })).collect::<Vec<_>>(),
+            "more": listed.len().saturating_sub(LISTED),
+            "kept_worktrees": self.worktrees.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "kept_machines": self.machines.iter().map(|m| json!({
+                "name": m.name,
+                "was": m.was,
+                "kept_until_ms": m.until_ms,
+            })).collect::<Vec<_>>(),
+        })
+    }
+}
+
 /// Write a recovery of `from`'s work, `pick`, into `into` to the app log
 /// of both (R8): the checkpoint it made `into`'s newest, or why not.
-pub(crate) fn audit_recover(
-    from: AgentId,
-    into: AgentId,
-    pick: &str,
-    result: &aura_engine_cloud::hub::CheckpointResult,
-) {
+pub(crate) fn audit_recover(from: AgentId, into: AgentId, pick: &str, result: &CheckpointResult) {
     checkpoints::audit(into, Why::Recover, result);
     let sha = result.as_ref().map_or("-", |saved| saved.sha.as_str());
     tracing::info!(
         member = %into.to_hex(), from = %from.to_hex(), pick, sha, recovered = result.is_ok(),
         "recover_work: a member's work was recovered into a member"
     );
-}
-
-/// `name`'s checkpoints and kept worktrees.
-fn listing(name: &str, listed: &[Listed], kept: &[PathBuf]) -> Value {
-    json!({
-        "member": name,
-        "checkpoints": listed.iter().take(LISTED).map(|l| json!({
-            "sha": l.sha,
-            "taken_ms": l.at_ms,
-            "branch": l.branch,
-            "head": l.head,
-            "uncommitted_files": l.files,
-        })).collect::<Vec<_>>(),
-        "more": listed.len().saturating_sub(LISTED),
-        "kept_worktrees": kept.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-    })
 }
 
 /// Have `member` restore its newest checkpoint: on its idle cloud machine

@@ -22,6 +22,7 @@ use aura_core_types::{AgentId, Placement, PlacementPayload};
 use super::node_client::NodeClient;
 use super::store::record_placement;
 use super::{CloudHub, PatchOutcome, PlacedAgent, PullOutcome};
+use crate::fleet::MachineEnd;
 use crate::{names, BootReporter, BootStage, CloudError, CloudResult};
 
 impl CloudHub {
@@ -110,7 +111,8 @@ impl CloudHub {
     /// Make `agent` local without copying from its machine, which no
     /// route reaches: keep the records copied so far, apply the changes
     /// saved at its last sleep, fetch what commits can still be fetched,
-    /// then destroy the machine. Only for a move the user confirmed after
+    /// then end the machine as `end` says: destroyed, or kept for
+    /// recovery. Only for a move the user confirmed after
     /// [`CloudError::Unreachable`] said what it loses.
     ///
     /// # Errors
@@ -121,6 +123,7 @@ impl CloudHub {
         &self,
         agent: AgentId,
         reason: &str,
+        end: MachineEnd,
         boot: &BootReporter,
     ) -> CloudResult<PullOutcome> {
         let hex = agent.to_hex();
@@ -145,7 +148,8 @@ impl CloudHub {
         )?;
         tracing::warn!(agent = %hex, machine = %placed.machine, %reason, "moved without a copy from its machine, as the user confirmed");
         self.forget_placement(&hex, &placed.project);
-        self.destroy_recalled(&hex, &placed, reason, boot).await?;
+        self.destroy_recalled(&hex, &placed, (reason, end), boot)
+            .await?;
         Ok(outcome)
     }
 
