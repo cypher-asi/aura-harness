@@ -100,6 +100,11 @@ pub enum ChatHit {
     Thought {
         block: u64,
     },
+    /// The tail's working line while a tool call runs, for the call in
+    /// block `block`
+    RunningTool {
+        block: u64,
+    },
     /// Text that links nowhere: byte `byte` of text `part` of element
     /// `element`
     Text {
@@ -125,6 +130,7 @@ impl ChatHit {
             }
             Self::PlanFold { block } => Some(ChatAction::TogglePlan { block }),
             Self::Thought { block } => Some(ChatAction::ToggleThought { block }),
+            Self::RunningTool { block } => Some(ChatAction::ToggleRunningTool { block }),
             Self::Text { .. } => None,
         }
     }

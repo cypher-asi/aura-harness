@@ -3,11 +3,12 @@
 use chrono::{DateTime, Local, Utc};
 
 use crate::components::{Activity, BootConsole, LiveOutput};
-use aura_ui::events::{CallUsage, FileDiffData, MessageRole, MovedTo, SourceUsage};
+use aura_ui::events::{CallUsage, FileDiffData, MailDelivery, MessageRole, MovedTo, SourceUsage};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod clone;
 mod files;
+mod inbox;
 
 use files::Attached;
 
@@ -55,6 +56,9 @@ pub struct Message {
     /// Where the user moved it, a message they sent to another channel:
     /// drawn greyed, marked with a link to the channel
     moved: Option<MovedTo>,
+    /// How it reached a running turn, when it is another agent's inbox
+    /// message given to one ([`Self::mail`])
+    delivery: Option<MailDelivery>,
     /// Unique to this message, clones included
     id: u64,
     /// Bumped on every change
@@ -131,6 +135,7 @@ impl Message {
             attached: Attached::default(),
             author: None,
             moved: None,
+            delivery: None,
             id: next_message_id(),
             revision: 0,
         }
@@ -254,33 +259,6 @@ impl Message {
             self.expanded = expanded;
             self.touch();
         }
-    }
-
-    /// What this message folds to when another agent sent it through the
-    /// inbox (see [`aura_ui::inbox::fold`]); `None` for any other message.
-    #[must_use]
-    pub fn inbox_fold(&self) -> Option<aura_ui::inbox::Folded<'_>> {
-        if self.role != MessageRole::User || self.shell.is_some() || self.author.is_some() {
-            return None;
-        }
-        aura_ui::inbox::fold(&self.content)
-    }
-
-    /// The lines the chat draws for this message when it is a notice the
-    /// harness gave the agent, which started a turn (see
-    /// [`aura_ui::notice::readable`]); `None` for any other message,
-    /// including an inbox message, which folds instead. Only how it is
-    /// drawn changes: [`Self::content`] keeps the full text.
-    #[must_use]
-    pub fn harness_notice(&self) -> Option<Vec<String>> {
-        if self.role != MessageRole::User
-            || self.shell.is_some()
-            || self.author.is_some()
-            || self.inbox_fold().is_some()
-        {
-            return None;
-        }
-        aura_ui::notice::readable(&self.content)
     }
 
     /// Lines shown of `section` past where it is cut.

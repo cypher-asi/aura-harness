@@ -22,6 +22,7 @@ impl Clone for Message {
             attached: self.attached.clone(),
             author: self.author.clone(),
             moved: self.moved.clone(),
+            delivery: self.delivery,
             id: next_message_id(),
             revision: 0,
         }

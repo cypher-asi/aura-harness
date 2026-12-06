@@ -187,3 +187,42 @@ fn the_replys_chevron_closed_mid_turn_turns_back_from_where_it_is() {
     let right = chevron_quads(&painter, id, &mut text, 0.0);
     assert!(shows(&end, &right), "folded again, it points right");
 }
+
+#[test]
+fn a_follow_up_given_to_the_running_turn_opens_on_a_click_to_its_facts_and_body() {
+    use aura_ui_terminal::events::{MailDelivery, SteeredMail, UiCommand};
+    let mut app = App::new();
+    let header = header(
+        InboxKind::Request,
+        "7a",
+        "COO7",
+        "coordinator",
+        "PQ hardening",
+    );
+    app.process_command(UiCommand::MailSteered(SteeredMail {
+        prompt: format!("{header}\n\nHarden phases 2 to 6."),
+        delivery: MailDelivery::Injected,
+    }));
+    hosted(&mut app);
+    let id = inbox_block(&app).id;
+    let mut painter = ChatPainter::default();
+    paint(&app, &mut painter);
+    let at = painter
+        .find(|hit| matches!(hit, ChatHit::Toggle { .. }))
+        .expect("the headline toggles");
+    let action = painter.hit(at).and_then(ChatHit::action);
+    assert_eq!(action, Some(ChatAction::ToggleGroup { block: id }));
+
+    toggle(&mut app, &mut painter, id);
+    let paragraphs: Vec<String> = (inbox_block(&app).elements.iter())
+        .filter_map(|element| match element {
+            Element::Paragraph(spans) => Some(spans.iter().map(|s| s.text.as_str()).collect()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        paragraphs[0].starts_with("From COO7, coordinator · delivery: inject · arrived "),
+        "{paragraphs:?}"
+    );
+    assert_eq!(paragraphs[1], "Harden phases 2 to 6.");
+}
