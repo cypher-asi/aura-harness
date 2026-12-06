@@ -1415,6 +1415,17 @@ the coordinator's own calls work. The app rechecks refused tokens and
 pushes renewed ones by itself (`recover/renewal.rs`); this is the way to
 make sure, at once (`recover/resync.rs`, `coordinator_view/sign_in.rs`).
 
+**A renewed token reaches a machine while it works.** A node keeps its
+connections to the provider open through boxd's proxy, so setting the
+secret alone left a member mid-turn on the revoked token. Whenever a
+plan secret holds another value (a refresh, a `/login`, or the 30-second
+sync finding another process's refresh), the hub sends every awake
+machine of the owner its routes again, at work or idle
+(`hub/plan_push.rs`), on the tokens its node holds, so the turn goes on.
+The node opens new connections for its next model call, and tries a
+call refused with a 401 once more on a new connection before the
+account counts as refused (`plan_pool/fresh.rs`).
+
 **Held members go on a few at a time.** Due holds are let go in waves
 of 3, 5 seconds apart, the longest due first, so neither boxd nor the
 provider sees every member call at the same instant.
@@ -1426,8 +1437,8 @@ user's `/login` or a newly linked account runs it too:
    call); a refused token is renewed and asked again.
 2. Every plan secret of the owner is set again, unchanged or not; each
    machine's secrets are read again and its routes renewed, sent at
-   once to idle awake nodes, 4 at a time. A node being woken or updated
-   is skipped: it gets them before its next work.
+   once to awake nodes, at work or idle, 4 at a time. A node being
+   woken or updated is skipped: it gets them before its next work.
 3. After 20 seconds, for boxd to serve them, the member waiting longest
    goes on first, as the canary. The others wait for one of its calls
    to work; another's call working (the coordinator's, which reads
@@ -1439,7 +1450,8 @@ It answers what each account said, how many machines were renewed, and
 who goes first and how many follow. With no account working, or the
 secrets not set, nobody goes on, and it names the accounts only `/login`
 fixes. One fix runs at a time; a coordinator's at most once every 2
-minutes.
+minutes after the last one a coordinator started (the user's sign-in
+doesn't count).
 
 ## 16. The channel keeps going
 
