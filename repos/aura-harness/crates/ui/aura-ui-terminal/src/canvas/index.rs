@@ -36,6 +36,8 @@ pub enum Hit {
 pub struct Index {
     rects: Vec<CanvasRect>,
     routes: Vec<Route>,
+    /// Whether each node has an in-pin: all but the ignition
+    in_pins: Vec<bool>,
     nodes: HashMap<(u16, u16), Vec<usize>>,
     edges: HashMap<(u16, u16), Vec<usize>>,
     bounds: CanvasRect,
@@ -84,6 +86,7 @@ impl Index {
             index.routes.push(path);
         }
         index.rects = rects;
+        index.in_pins = graph.nodes.iter().map(|n| !n.is_ignition()).collect();
         index
     }
 
@@ -91,6 +94,13 @@ impl Index {
     #[must_use]
     pub fn rect(&self, index: usize) -> Option<CanvasRect> {
         self.rects.get(index).copied()
+    }
+
+    /// Whether node `index` has an in-pin: every node but the ignition,
+    /// which nothing leads into.
+    #[must_use]
+    pub fn has_in_pin(&self, index: usize) -> bool {
+        self.in_pins.get(index).copied().unwrap_or(false)
     }
 
     /// Edge `index`'s route.
@@ -129,8 +139,9 @@ impl Index {
         found.into_iter().collect()
     }
 
-    /// What is at canvas cell `at`: a node's pins, a node, then an edge.
-    /// Nodes drawn later are on top.
+    /// What is exactly at canvas cell `at`: a node's pins, a node, then an
+    /// edge. Nodes drawn later are on top. The pointer picks with some
+    /// reach instead ([`Index::pick`]).
     #[must_use]
     pub fn hit(&self, at: (u16, u16)) -> Option<Hit> {
         let cell = CanvasRect {
