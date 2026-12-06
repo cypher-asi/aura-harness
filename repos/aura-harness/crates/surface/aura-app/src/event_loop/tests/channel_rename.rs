@@ -12,6 +12,7 @@ fn create(slug: &str) -> UiEvent {
         project_id: None,
         placement: aura_ui::host::PlacementView::Local,
         target_branch: None,
+        repo: aura_ui::events::ChannelRepoSetup::None,
     }
 }
 
