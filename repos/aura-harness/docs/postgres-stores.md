@@ -61,6 +61,7 @@ it declares.
 | 28-29 | Secrets vault | `vault_entries`, `vault_audit` |
 | 30 | Spend ledgers | `integration_spend` |
 | 40-41 | Merge queue | `merge_queues`, `merge_history` |
+| 42 | Release feed | `release_feed` |
 | 110-112 | Traces | `trace_runs`, `trace_steps`, `trace_index` |
 
 ## What each store copies
@@ -94,5 +95,7 @@ it declares.
 - **Spend ledgers** (30: `integration_spend`). Copied and verified: each job in `integrations/render-network-ledger.json` by `render-network/<job id>`, as compact JSON, so the month's spending limit can follow the user once primary mode covers keyed stores. A ledger that doesn't parse fails the pass rather than delete the copy's rows.
 
 - **Merge queue** (40-41: `merge_queues`, `merge_history`). Copied and verified; the queue runs from its files under its file locks as before; in Phase 5 it is only copied and verified: its file locks stay, and a row lock is a separate change, opt-in behind its own setting, once primary has run cleanly for a while.
+
+- **Release feed** (42: `release_feed`). Copied and verified: each record row of the `release_feed` family (`c/{sha}`, `docs/release-feed.md`), keyed as stored, its body the opened record JSON. The time, kind and due index rows are skipped before they are read: the records rebuild them. A record is keyed by its merge commit, so a pass that runs again sends nothing, and a reclassified record replaces its one row. A record that doesn't open fails the pass rather than delete the copy's rows. Reads stay local.
 
 - **Traces** (110-112: `trace_runs`, `trace_steps`, `trace_index`). Copied and verified, each family's rows as stored, with two changes (D6): a run that started more than 90 days ago leaves the copy (the local store keeps it), and a record row that is exactly what its record entry derives to is copied as a reference to that entry.

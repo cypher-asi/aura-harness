@@ -119,7 +119,7 @@ async fn a_free_coordinator_is_asked_to_start_todos_nobody_is_on_while_a_member_
     );
     let prompted = commands.iter().any(|(_, command)| {
         matches!(command, UiCommand::TurnStarted { prompt: Some(prompt) }
-            if prompt.contains("Nobody is on these open todos"))
+            if prompt.text.contains("Nobody is on these open todos"))
     });
     assert!(prompted, "the chat shows the ask as its turn's prompt");
 }

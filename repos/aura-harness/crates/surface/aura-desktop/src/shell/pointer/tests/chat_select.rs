@@ -368,3 +368,13 @@ fn ctrl_c_copies_the_input_selected_after_the_chat() {
         "then the chat was"
     );
 }
+
+#[test]
+fn the_copy_notice_counts_characters_with_thousands_separators() {
+    let mut stage = native();
+    stage.shell.copied(12_345, Ok(()));
+    stage.shell.tabs.front_mut().tui.settle_notification();
+    stage.draw();
+    let text = stage.shell.text();
+    assert!(text.contains("Copied 12,345 characters"), "{text}");
+}

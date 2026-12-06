@@ -3,7 +3,9 @@
 
 use crate::event_loop::agents::AgentSession;
 use crate::event_loop::turns::record_prompt;
-use aura_core_types::{Assessment, Difficulty, Hash, PromptCategory, PromptPayload, Route};
+use aura_core_types::{
+    Assessment, Difficulty, Hash, PromptCategory, PromptOrigin, PromptPayload, Route,
+};
 use aura_gate::live;
 use tokio_util::sync::CancellationToken;
 
@@ -59,6 +61,7 @@ impl SubtaskLabel {
     pub(crate) async fn record(
         &self,
         session: &AgentSession,
+        origin: &PromptOrigin,
     ) -> Result<Option<(Hash, PromptCategory)>, String> {
         let payload = PromptPayload {
             text: self.text.clone(),
@@ -73,6 +76,7 @@ impl SubtaskLabel {
             difficulty: self.difficulty,
             assessment: self.assessment.clone(),
             attachments: Vec::new(),
+            origin: Some(origin.clone()),
         };
         let (tx, _) = record_prompt(session, &payload).await?;
         Ok(self.category.map(|category| (tx.hash, category)))

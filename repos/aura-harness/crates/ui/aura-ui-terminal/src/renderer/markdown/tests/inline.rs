@@ -25,7 +25,7 @@ fn inline_bold_italic_strike_and_code() {
         Some(theme().colors.secondary),
         "secondary terminal text"
     );
-    assert_eq!(code.bg, None, "no shade");
+    assert_eq!(code.bg, Some(theme().colors.surface), "the code box's gray");
     assert!(crate::design::is_terminal_text(code));
 }
 
@@ -108,6 +108,15 @@ fn identifiers_in_prose_are_secondary_terminal_text() {
         assert_eq!(style.fg, Some(theme.colors.secondary), "{identifier}");
         assert!(crate::design::is_terminal_text(style), "{identifier}");
     }
+    for identifier in ["src/lib.rs", "6f1c3aa", "q1061"] {
+        let style = span_style(&spans, identifier);
+        assert_eq!(style.bg, None, "{identifier}: identifiers have no shade");
+    }
+    assert_eq!(
+        span_style(&spans, "cargo test").bg,
+        Some(theme.colors.surface),
+        "inline code is on the code box's gray"
+    );
     assert_eq!(span_style(&spans, " at "), base(), "prose keeps its style");
     assert_eq!(span_style(&spans, ", or "), base());
     let label = span_style(&spans, "see docs/x.md");

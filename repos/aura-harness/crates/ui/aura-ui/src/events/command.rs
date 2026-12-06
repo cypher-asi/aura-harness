@@ -177,8 +177,8 @@ pub enum UiCommand {
     /// The agent started a turn the chat didn't start itself (a queued
     /// message, or a task from the agent that spawned it)
     TurnStarted {
-        /// Message to show as the user's, when the chat doesn't show it yet
-        prompt: Option<String>,
+        /// Message to show, and who sent it, when the chat doesn't show it yet
+        prompt: Option<ShownPrompt>,
     },
 
     /// A message the user sent to a busy agent went into its running turn

@@ -2,10 +2,10 @@
 //! ([`crate::live`]): its merge step starts each attempt, the checks and
 //! the landing say their own steps, and how it ended closes the run.
 
+use super::remote::Gone;
 use super::{GitIntegrator, Stop, LAND_ATTEMPTS};
 use crate::entry::MergeEntry;
 use crate::live::{Stage, Tone};
-use crate::report::{Failure, FailureKind};
 use crate::state::RunOutcome;
 
 impl GitIntegrator {
@@ -33,6 +33,10 @@ impl GitIntegrator {
                 self.feed
                     .say(format!("waits: {}", first(&hold.reason)), Tone::Plain);
             }
+            RunOutcome::Requeued(why) => {
+                self.feed
+                    .say(format!("queued again: {}", first(why)), Tone::Plain);
+            }
         }
         self.feed.end(matches!(outcome, RunOutcome::Merged { .. }));
     }
@@ -42,17 +46,21 @@ impl GitIntegrator {
         // already (it landed, and a copy of it was queued again) is merged:
         // there is nothing to fetch, test or blame it for. A branch that
         // still exists takes the usual path, which also closes its PR.
-        if let Some(tip) = self.landed_and_gone(entry).await {
-            let merged = self.landing_of(&entry.head, &tip).await;
-            return RunOutcome::Merged {
-                merged: merged.unwrap_or(tip),
-                note: format!(
-                    "{} is on {} already; nothing to merge",
-                    entry.short_head(),
-                    self.config.target
-                ),
-                pr: entry.pr.clone(),
-            };
+        match self.landed_and_gone(entry).await {
+            Some(Gone::OnTarget(tip)) => {
+                let merged = self.landing_of(&entry.head, &tip).await;
+                return RunOutcome::Merged {
+                    merged: merged.unwrap_or(tip),
+                    note: format!(
+                        "{} is on {} already; nothing to merge",
+                        entry.short_head(),
+                        self.config.target
+                    ),
+                    pr: entry.pr.clone(),
+                };
+            }
+            Some(Gone::Merged(outcome)) => return outcome,
+            None => {}
         }
         for _ in 0..LAND_ATTEMPTS {
             let target = &self.config.target;
@@ -80,12 +88,12 @@ impl GitIntegrator {
                 }
             }
         }
-        RunOutcome::Failed(Failure::new(
-            FailureKind::Other,
-            format!(
-                "{} or the branch kept moving; tried {LAND_ATTEMPTS} times",
-                self.config.target
-            ),
+        // Nobody's fault, least of all the entry's: pushes from outside
+        // the queue kept moving the target. It goes back to its place.
+        RunOutcome::Requeued(format!(
+            "{} or the branch moved under each of {LAND_ATTEMPTS} tries (pushes from outside the \
+             queue); queued again",
+            self.config.target
         ))
     }
 }

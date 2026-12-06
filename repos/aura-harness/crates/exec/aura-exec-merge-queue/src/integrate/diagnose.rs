@@ -8,7 +8,10 @@
 //!    the entry goes on (its note names them);
 //! 2. else run on the plain target: failing there too, the target is
 //!    broken and the entry is not to blame ([`HoldKind::TargetBroken`],
-//!    with the target's commits since it last passed as suspects);
+//!    with the target's commits since it last passed as suspects). Tests
+//!    that passed there before, on the same tip, aren't run there again:
+//!    each round narrowing down a failed batch would otherwise check out
+//!    the target and run them on it once more;
 //! 3. else the entry broke them, and fails with their names and output.
 //!
 //! An entry that fails the same tests on a target tip already found
@@ -94,6 +97,10 @@ impl GitIntegrator {
                 tests.join(", ")
             ));
         }
+        if self.known_green_at(target, &tests) {
+            tracing::info!(tests = %tests.join(", "), "These tests passed on this target tip already; not running them there again");
+            return Err(self.merge_broke(target, &tests, failure));
+        }
         let rerun = match rerun_command(command, &tests) {
             Some(rerun) => Rerun::Command(rerun),
             None => Rerun::Script(command.to_string()),
@@ -112,7 +119,7 @@ impl GitIntegrator {
         config: &QueueConfig,
         target: &str,
         tests: &[String],
-        mut failure: Box<crate::report::Failure>,
+        failure: Box<crate::report::Failure>,
     ) -> Stop {
         let worktree = self.repo.worktree();
         let log = self.repo.check_log().with_extension("rerun.log");
@@ -146,14 +153,8 @@ impl GitIntegrator {
         .await
         .is_ok()
         {
-            failure.reason = format!(
-                "{} fail on the merge and pass on {} at {}: {}",
-                tests.join(", "),
-                self.config.target,
-                short_sha(target),
-                failure.reason
-            );
-            return Stop::Fail(failure);
+            self.keep_green(target, tests);
+            return self.merge_broke(target, tests, failure);
         }
         let on_target = read_log(&log).await;
         let hold = self.broken(target, tests, &on_target).await;
@@ -162,6 +163,57 @@ impl GitIntegrator {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hold.clone());
         Stop::Hold(Box::new(hold))
+    }
+
+    /// The merge broke `tests`, which pass on the target at `target`:
+    /// `failure`, reworded to say so.
+    fn merge_broke(
+        &self,
+        target: &str,
+        tests: &[String],
+        mut failure: Box<crate::report::Failure>,
+    ) -> Stop {
+        failure.reason = format!(
+            "{} fail on the merge and pass on {} at {}: {}",
+            tests.join(", "),
+            self.config.target,
+            short_sha(target),
+            failure.reason
+        );
+        Stop::Fail(failure)
+    }
+
+    /// Whether every one of `tests` passed on the target at `target` when
+    /// run there again before. A narrowing down of a failed batch runs on
+    /// one target tip until something lands, so only its first round
+    /// runs them there.
+    fn known_green_at(&self, target: &str, tests: &[String]) -> bool {
+        let known = self
+            .known_green
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        known.as_ref().is_some_and(|(tip, passed)| {
+            tip == target && tests.iter().all(|test| passed.contains(test))
+        })
+    }
+
+    /// Remember that `tests` passed on the target at `target`, with those
+    /// already known to pass on the same tip.
+    fn keep_green(&self, target: &str, tests: &[String]) {
+        let mut known = self
+            .known_green
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut passed = match known.take() {
+            Some((tip, passed)) if tip == target => passed,
+            _ => Vec::new(),
+        };
+        for test in tests {
+            if !passed.contains(test) {
+                passed.push(test.clone());
+            }
+        }
+        *known = Some((target.to_string(), passed));
     }
 
     /// The broken target found before, when it was at `target` and

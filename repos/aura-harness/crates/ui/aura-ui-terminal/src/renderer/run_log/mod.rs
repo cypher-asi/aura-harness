@@ -71,8 +71,9 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
     // copied.
     let copy = CopyButton::new(CopyVariant::Labeled, ButtonSize::Large)
         .with_copied(app.copied_recently(CopyKey::RunLog));
+    let now = app.frame_now();
     let state = app.run_log();
-    let fade = state.fading();
+    let fade = state.fading(now);
     let Some(view) = state.shown(app.active_agent_id()) else {
         // Nothing before the log: no title, no loading line, no keys.
         // Only a notice, once one came, says why there is none.

@@ -150,6 +150,7 @@ mod tests {
             face,
             color: [200, 200, 200, 255],
             link: None,
+            boxed: false,
         }]
     }
 
