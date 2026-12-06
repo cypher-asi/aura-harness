@@ -10,10 +10,8 @@ use std::path::PathBuf;
 pub enum UiCommand {
     /// Set the status message
     SetStatus(String),
-
     /// Append text to the current streaming message (the model's output).
     AppendText(String),
-
     /// Start a new streaming message (clears any pending streaming content).
     StartStreaming,
 
@@ -300,6 +298,8 @@ pub enum UiCommand {
 
     /// Set the sandbox directory shown in the Sandbox panel (the active agent's workspace)
     SetSandboxRoot(PathBuf),
+    /// The folder the active chat's terminal is in, for its prompt
+    SetShellDir(PathBuf),
 
     /// Show the active agent's machine in the Sandbox panel, its
     /// workspace there at this path: directories are listed by asking

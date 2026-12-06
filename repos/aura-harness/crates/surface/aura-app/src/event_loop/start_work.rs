@@ -60,7 +60,11 @@ pub(super) async fn start_work(state: &mut LoopState<'_>, agent_id: AgentId, wor
             }
         }
         Work::Command { command, cols } => Launch {
-            task: Task::Command { command, cols },
+            task: Task::Command {
+                command,
+                cols,
+                terminals: Arc::clone(&state.terminals),
+            },
             steering: None,
             row: None,
         },

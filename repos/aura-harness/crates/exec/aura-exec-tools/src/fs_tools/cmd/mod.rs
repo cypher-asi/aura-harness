@@ -15,6 +15,7 @@ mod run;
 mod spawn;
 mod stop;
 mod tags;
+mod user_terminal;
 mod wait;
 #[cfg(windows)]
 mod windows;
@@ -30,6 +31,7 @@ pub use stop::{
     stop_commands, OverdueCommand, PastDeadline,
 };
 pub use tags::{ProcessTags, AGENT_ID_VAR, HARNESS_PID_VAR, TOOL_USE_ID_VAR};
+pub use user_terminal::{run_user_command, UserCommand, UserCommandRun};
 pub use wait::cmd_run_with_threshold;
 
 /// Result of a threshold-based wait operation.
