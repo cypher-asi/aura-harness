@@ -240,7 +240,9 @@ fn source_view(source: TargetSource) -> TargetBranchSource {
 }
 
 /// What to say when the repo at `top` lacks `branch`: on origin when it
-/// has one (as last fetched), else locally.
+/// has one (as last fetched), else locally. An origin with no branch
+/// but `aura/` ones is one the merge queue makes `branch` on itself,
+/// from the first entry it lands, so nothing needs doing but to wait.
 async fn missing_note(top: &Path, branch: &str) -> Option<String> {
     use crate::local_git::git;
     let has_origin = git::ok(top, &["remote", "get-url", "origin"]).await.is_ok();
@@ -250,9 +252,37 @@ async fn missing_note(top: &Path, branch: &str) -> Option<String> {
         (format!("refs/heads/{branch}"), "the repository")
     };
     let commit = format!("{reference}^{{commit}}");
-    let found = git::ok(top, &["rev-parse", "--verify", "--quiet", &commit]).await;
-    found.is_err().then(|| {
-        format!("{place} has no branch {branch}: merges wait until it exists or the target changes")
+    if git::ok(top, &["rev-parse", "--verify", "--quiet", &commit])
+        .await
+        .is_ok()
+    {
+        return None;
+    }
+    if has_origin && !origin_has_own_branch(top).await {
+        return Some(format!(
+            "origin has no {branch} yet: the merge queue creates it when it lands the first entry"
+        ));
+    }
+    Some(format!(
+        "{place} has no branch {branch}: merges wait until it exists or the target changes"
+    ))
+}
+
+/// Whether origin, as last fetched, has a branch outside `aura/` (its
+/// `HEAD` aside): the merge queue makes the target only on an origin
+/// without one. Git failing to list them counts as one, so the note
+/// then promises nothing.
+async fn origin_has_own_branch(top: &Path) -> bool {
+    let args = [
+        "for-each-ref",
+        "--format=%(refname)",
+        "refs/remotes/origin/",
+    ];
+    let Ok(refs) = crate::local_git::git::ok(top, &args).await else {
+        return true;
+    };
+    refs.lines().any(|name| {
+        name != "refs/remotes/origin/HEAD" && !name.starts_with("refs/remotes/origin/aura/")
     })
 }
 

@@ -315,3 +315,31 @@ async fn ship_takes_the_merge_the_queue_put_on_its_branch_before_pushing() {
         "{files}"
     );
 }
+
+/// Ship twice from a task branch while origin has no `main`: from the
+/// start commit (a clone with no commit) and from `HEAD` (local commits
+/// only). The second ship checks for follow-up work against `main`.
+#[tokio::test]
+async fn ships_before_origin_has_its_target_push_the_branch_every_time() {
+    if !git_available() {
+        return;
+    }
+    let branch = "aura/first-task-rus1";
+    for (parent, repo, origin) in [empty_origin_clone().await, repo_with_bare_origin().await] {
+        let timeout = Duration::from_secs(20);
+        crate::git_tool::start_task_branch(&repo, branch, "main", timeout)
+            .await
+            .unwrap();
+        for file in ["one.txt", "two.txt"] {
+            std::fs::write(repo.join(file), file).unwrap();
+            let shipped = git_ship_impl(&repo, request(file)).await.unwrap();
+            assert_eq!(shipped.branch, branch, "{file}");
+            assert!(shipped.pulled.starts_with("skipped"), "{}", shipped.pulled);
+            let pushed = git(&origin, &["rev-parse", &format!("refs/heads/{branch}")]).await;
+            assert_eq!(pushed, shipped.head, "{file}");
+        }
+        let heads = git(&origin, &["for-each-ref", "--format=%(refname)"]).await;
+        assert_eq!(heads, format!("refs/heads/{branch}"), "no main made");
+        drop(parent);
+    }
+}
