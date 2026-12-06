@@ -194,7 +194,7 @@
 19 28..29 Rgb(90, 90, 90) Reset NONE Reset
 19 30..31 Rgb(90, 90, 90) Reset NONE Reset
 19 37..63 Rgb(242, 242, 242) Reset NONE Reset
-19 63..71 Rgb(128, 128, 128) Reset NONE Reset
+19 63..71 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
 19 71..78 Rgb(242, 242, 242) Reset NONE Reset
 19 89..90 Rgb(90, 90, 90) Reset NONE Reset
 19 91..92 Rgb(90, 90, 90) Reset NONE Reset
