@@ -186,6 +186,21 @@ impl Shell {
         true
     }
 
+    /// After a drag the chat took is let go: what is under the pointer
+    /// is worked out again, as a move there would, so it lights and sets
+    /// the cursor (a link's hand, a tab, an edge) without waiting for the
+    /// next motion.
+    pub(super) fn rehover(&mut self) {
+        // Off the chat nothing of it is under the pointer any more.
+        self.dirty |= lit(self.pointer.chat_hover.take()).is_some();
+        let Some(in_grid) = self.pointer.on_grid else {
+            return;
+        };
+        // The terminal UI hears of the cell anew, to light what is there.
+        self.pointer.cell = None;
+        self.pointer_moved(self.chat_point(in_grid));
+    }
+
     /// The link of the chat the window draws under the pointer, by its
     /// block and its index there, which the chat underlines.
     pub(in crate::shell) fn chat_link_hover(&self) -> Option<(u64, usize)> {
