@@ -148,3 +148,46 @@ user's "stop and commit" until it ended, and the agent looked deaf.
     own terminal lines (registered without a `tool_use_id`), background
     jobs and a foreground `task` subagent keep running: stopping a
     subagent would lose its work, and Cancel still stops everything.
+
+## A force-sent message reaches the model at once
+
+After the change above a force-sent message (Send Now, Enter on the
+empty prompt, Send Now on one queue row) still took 7 to 10 seconds to
+reach the model. Where the time went:
+
+| Where | Wait before | After |
+| --- | --- | --- |
+| The model call under way (thinking, writing a reply or a tool call) | Until the call ended: the input drain only runs between calls. This was the 7 to 10 seconds, the length of a typical thinking call. | The call stops at once. |
+| Opening the call (time to first token) and the backoff before a retry | Until the stream opened, or the backoff ended | Stops at once |
+| A foreground `run_command` | Until it ended | Cut short (decision 11) |
+| UI to event loop, event loop to the turn, hub to node (`turn_input`) | Milliseconds: channels and one websocket frame, no polling | Unchanged |
+| Other tools still running (a `task` subagent, a fetch, a call waiting for approval) | Until they end | Unchanged (decision 15) |
+
+Measured by the tests, with a model call held open: before, the model
+was told the message only when the call ended (2 s in the node test,
+which holds each call 2 s; never, in the app test, whose call waits for
+the test); after, about 10 ms (the tests poll every 10 ms), local and
+cloud alike. The tests assert under a second:
+`a_force_sent_message_reaches_a_thinking_model_within_a_second` (app),
+`a_user_s_input_stops_the_model_call_under_way` (node) and
+`urgent_input::*` (agent loop).
+
+16. **A user's message sent into a turn is urgent.** The app's steering
+    (`Steering::send`) and the node (`turn_input` with `stop_commands`)
+    send it with `AgentRunnerHandle::send_urgent_input`. The stream
+    pump races urgent input against opening the stream, the retry
+    backoff and every streamed event (`stream_pump::urgent_input`), and
+    stops the call when it comes. Notices and other agents' follow-ups
+    are not urgent and still wait for the step (decision 12).
+17. **A stopped call keeps what it finished and nothing else.** Text and
+    thinking blocks it closed stay in the conversation; each tool call
+    it finished writing is paired with an `[INTERRUPTED] Not run`
+    result (tools only start once the stream ends, so none ran); the
+    block it was still writing is dropped. A call that finished nothing
+    leaves no trace. The chat's streamed reply ends with "Stopped to
+    read your message", and the turn's next model call reads the
+    message and answers it: no nudge is needed.
+18. **Tools already running are not raced.** They may have side
+    effects; `run_command` is cut short by the app (decision 11), and the
+    rest end as before. A turn that no longer takes input, or a message
+    with attachments, still stops the turn and runs next (decision 4).

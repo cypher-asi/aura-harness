@@ -174,10 +174,11 @@ impl<'a> StreamDrive<'a> {
 }
 
 /// E.3 input-drain granularity: once per `OutputItemDone(tool_use)`.
-/// See module-level docs.
+/// See module-level docs. Urgent input is left in the queue: the pump's
+/// next step stops the call for it ([`super::super::urgent_input`]).
 async fn drain_input_queue(input_queue: Option<&InputQueue>, state: &mut LoopState) {
     if let Some(queue) = input_queue {
-        if queue.has_pending() {
+        if queue.has_pending() && !queue.is_urgent() {
             let drained = queue.drain().await;
             if !drained.is_empty() {
                 crate::agent_loop::turn::apply_user_inputs_to_messages(

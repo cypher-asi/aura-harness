@@ -34,6 +34,8 @@ pub(super) enum Opened {
     Retry,
     /// Cancellation fired while opening.
     Cancelled,
+    /// Urgent input arrived while opening ([`super::urgent_input`]).
+    Interrupted,
     /// The open failed with a non-retryable error.
     Failed(ReasonerError),
 }
@@ -107,14 +109,13 @@ impl Attempts {
         // future cap raise.
         let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
         self.announce_retry(ctx, attempt, delay_ms);
-        if let Some(token) = ctx.cancellation_token {
-            tokio::select! {
-                biased;
-                () = token.cancelled() => return Err(StreamPumpOutcome::Cancelled),
-                () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+        tokio::select! {
+            biased;
+            () = cancelled(ctx) => return Err(StreamPumpOutcome::Cancelled),
+            () = super::urgent_input(ctx.input_queue) => {
+                return Err(super::driver::stopped_before_output(ctx));
             }
-        } else {
-            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
         }
         self.reset_stream(ctx, attempt, request);
         Ok(())
@@ -189,14 +190,11 @@ impl Attempts {
         request: &ModelRequest,
         attempt_started: Instant,
     ) -> Opened {
-        let opened = if let Some(token) = ctx.cancellation_token {
-            tokio::select! {
-                biased;
-                () = token.cancelled() => return Opened::Cancelled,
-                opened = provider.complete_response_stream(request.clone()) => opened,
-            }
-        } else {
-            provider.complete_response_stream(request.clone()).await
+        let opened = tokio::select! {
+            biased;
+            () = cancelled(ctx) => return Opened::Cancelled,
+            () = super::urgent_input(ctx.input_queue) => return Opened::Interrupted,
+            opened = provider.complete_response_stream(request.clone()) => opened,
         };
         match opened {
             Ok(s) => Opened::Stream(s),
@@ -287,7 +285,8 @@ impl Attempts {
                 thinking_bytes,
             } => {
                 let bytes = (text_bytes, thinking_bytes);
-                self.record_partial(bytes, attempt_started, reason, partial_tool_use);
+                let partial = partial_tool_use.map(|partial| *partial);
+                self.record_partial(bytes, attempt_started, reason, partial);
                 None
             }
             StreamPumpOutcome::RetryableTransport {
@@ -307,8 +306,8 @@ impl Attempts {
             } => self.record_stall(
                 (text_bytes, thinking_bytes),
                 attempt_started,
-                error,
-                partial_tool_use,
+                *error,
+                partial_tool_use.map(|partial| *partial),
             ),
             StreamPumpOutcome::Completed {
                 response,
@@ -355,6 +354,14 @@ impl Attempts {
                 partial_tool_use: None,
             },
         ))
+    }
+}
+
+/// Resolves when `ctx`'s cancellation token fires; never without one.
+async fn cancelled(ctx: StreamPumpCtx<'_>) {
+    match ctx.cancellation_token {
+        Some(token) => token.cancelled().await,
+        None => std::future::pending().await,
     }
 }
 
