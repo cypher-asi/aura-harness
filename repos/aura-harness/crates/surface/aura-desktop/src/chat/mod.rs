@@ -15,6 +15,8 @@ mod block;
 mod chevron;
 mod code;
 #[cfg(test)]
+mod code_look_tests;
+#[cfg(test)]
 mod flash_tests;
 mod fold;
 #[cfg(test)]
@@ -25,6 +27,7 @@ mod header;
 pub mod hits;
 mod hover;
 mod inbox;
+mod inline_code;
 pub mod input;
 mod kept;
 pub mod layout;

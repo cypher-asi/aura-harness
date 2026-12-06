@@ -28,7 +28,7 @@ mod rich;
 pub use atlas::{Atlas, AtlasRows, Bitmap, Pixels, ShapeKey, Slot};
 pub use cosmic_text::Shaping;
 pub(crate) use lru::Lru;
-pub use rich::{RichLayout, RichMetrics, RichSpan};
+pub use rich::{RichLayout, RichLine, RichMetrics, RichSpan};
 
 /// Shaped runs kept.
 const MAX_RUNS: usize = 4096;

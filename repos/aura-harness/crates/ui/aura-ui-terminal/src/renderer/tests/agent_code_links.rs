@@ -62,7 +62,11 @@ fn a_known_code_is_secondary_terminal_text_and_unknown_ones_stay_plain() {
     assert_eq!(buffer[(x, y)].fg, theme.colors.text, "prose");
     let (x, y) = cell_after(&buffer, "and ", "RUS207");
     assert_eq!(buffer[(x, y)].fg, theme.colors.secondary, "inline code");
-    assert_ne!(buffer[(x, y)].bg, theme.colors.surface, "no shade");
+    assert_eq!(
+        buffer[(x, y)].bg,
+        theme.colors.surface,
+        "the code box's gray"
+    );
     mouse_at(&mut app, MouseEventKind::Moved, (x + 1, y));
     assert!(app.hovers_link(), "a backticked code links too");
 }
