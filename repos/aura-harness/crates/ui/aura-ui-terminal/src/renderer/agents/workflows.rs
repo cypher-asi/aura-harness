@@ -63,7 +63,7 @@ pub(super) fn render_workflows(
         })
         .collect();
     let text = if app.workflows_loaded() {
-        "No workflows yet."
+        "No flows yet."
     } else {
         "Loading…"
     };
