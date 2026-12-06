@@ -315,6 +315,63 @@ fn on_status(h: &Stage) -> Point {
     on_row(h, MEMBERS, 4)
 }
 
+/// A title too long for one row of the card.
+const LONG_TITLE: &str =
+    "Release feed: classify landings with an LLM, group them by project and post one weekly digest";
+
+/// The first screen row whose cells say `text`.
+fn row_saying(h: &Stage, text: &str) -> u16 {
+    (0..h.shell.rows)
+        .find(|&y| {
+            let line: String = h.shell.shown_row(y).iter().map(|c| c.symbol()).collect();
+            line.contains(text)
+        })
+        .unwrap_or_else(|| panic!("no {text:?} on screen"))
+}
+
+#[test]
+fn a_long_title_shows_whole_in_the_proportional_face_and_the_facts_stay_on_the_grid() {
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    let mut long = channel();
+    if let Some(task) = long.members[1].task.as_mut() {
+        task.title = LONG_TITLE.into();
+    }
+    h.apply([UiCommand::SetChannels(vec![long])]);
+    h.shell.frame(h.now);
+    h.shell.pointer_moved(on_code(&h));
+    h.shell.frame(h.now);
+    assert!(card_open(&h));
+    let screen: Vec<String> = (0..h.shell.rows)
+        .map(|y| h.shell.shown_row(y).iter().map(|c| c.symbol()).collect())
+        .collect();
+    let screen = screen.join("\n");
+    for text in ["Release feed: classify", "group them by project", "digest"] {
+        assert!(grid_says(&h, text), "no {text:?} in the card:\n{screen}");
+    }
+    let runs = h.shell.tabs.front().tui.overlay().content_runs().to_vec();
+    let prose = |text: &str| {
+        let y = row_saying(&h, text);
+        runs.iter().any(|run| run.y == y)
+    };
+    for text in [
+        "group them by project",
+        "digest",
+        "Show a member's work",
+        "Draw the member card",
+    ] {
+        assert!(prose(text), "{text:?} is set in the proportional face");
+    }
+    for text in [
+        "Todos · 1 of 2 done",
+        "2 messages queued",
+        "No model calls yet",
+    ] {
+        assert!(!prose(text), "{text:?} stays on the grid");
+    }
+}
+
 fn click(h: &mut Stage, at: Point) {
     h.shell.pointer_moved(at);
     h.shell.button(MouseButton::Left, true, h.now);

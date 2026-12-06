@@ -293,6 +293,7 @@ async fn emit_response_to_ui(
                 sources: Vec::new(),
                 boot: None,
                 attachments: Vec::new(),
+                moved: None,
             }))
             .await;
         }

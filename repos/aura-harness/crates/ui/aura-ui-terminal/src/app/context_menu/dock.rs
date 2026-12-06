@@ -47,6 +47,7 @@ pub(super) const fn label(item: MenuItem) -> &'static str {
     match item {
         MenuItem::Copy => "Copy",
         MenuItem::Edit => "Edit",
+        MenuItem::SendToChannel => "Send to channel",
         _ => "Delete",
     }
 }
@@ -75,21 +76,44 @@ impl App {
     /// A right click on a docked row with a menu: its menu there. Returns
     /// whether one opened.
     pub(in crate::app) fn open_dock_row_menu(&mut self, column: u16, row: u16) -> bool {
-        let Some((target, editable)) = self.dock_row_at(column, row) else {
+        let Some((target, _)) = self.dock_row_at(column, row) else {
             return false;
+        };
+        self.open_dock_menu(target, Position::new(column, row))
+    }
+
+    /// The menu of docked row `row` at `anchor`: Copy while text is
+    /// selected, Edit where it can be edited, Send to channel for a
+    /// queued message when there is a channel to send it to, Delete.
+    pub(in crate::app) fn open_dock_menu(&mut self, row: DockRow, anchor: Position) -> bool {
+        let editable = match &row {
+            DockRow::Queued(id) => {
+                (self.queue().iter()).any(|item| item.id == *id && item.editable)
+            }
+            DockRow::Todo { .. } => true,
         };
         // The selection stays on screen while the menu is open.
         let copy = (self.select.selection.clone())
             .filter(|selection| !selection.is_empty())
             .map(ChatCopy::Grid);
-        let items = (copy.as_ref().map(|_| MenuItem::Copy).into_iter())
+        let mut items: Vec<MenuItem> = (copy.as_ref().map(|_| MenuItem::Copy).into_iter())
             .chain(editable.then_some(MenuItem::Edit))
-            .chain([MenuItem::Delete])
             .collect();
+        let target = MenuTarget::Dock { row, copy };
+        let mut disabled = Vec::new();
+        self.add_move_items(&target, &mut items, &mut disabled);
+        items.push(MenuItem::Delete);
         self.hover = None;
-        let target = MenuTarget::Dock { row: target, copy };
-        self.context_menu = Some(ContextMenu::new(target, items, Position::new(column, row)));
+        self.context_menu = Some(ContextMenu::new(target, items, anchor).with_disabled(disabled));
         true
+    }
+
+    /// The id of the queued entry the queue panel's keys selected, and
+    /// the cell its menu opens at: its row's start.
+    pub(in crate::app) fn selected_queued_spot(&self) -> Option<(u64, Position)> {
+        let id = self.queue().get(self.queue_selected()?)?.id;
+        let area = (self.queue_areas().rows.iter()).find(|row| row.id == id)?;
+        Some((id, Position::new(area.row.x, area.row.y)))
     }
 
     /// Run `item` of a docked row's menu on `row`.
