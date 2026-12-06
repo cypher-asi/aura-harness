@@ -40,9 +40,10 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     // The menus open over the input box; with the box minimized on SWARM
     // there is nothing under them to type into.
     let menus = home && !app.input_hidden();
-    if menus {
-        areas.extend(slash_menu::render_slash_menu(frame, chat, app, theme));
-    }
+    let slash = menus
+        .then(|| slash_menu::render_slash_menu(frame, chat, app, theme))
+        .flatten();
+    areas.extend(slash);
     let mention = menus
         .then(|| mention_menu::render_mention_menu(frame, chat, app, theme))
         .flatten();
@@ -50,7 +51,12 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     areas.extend(mention);
     areas.extend(channel_active_card::render(frame, app, theme));
     areas.extend(member_card::render(frame, app, theme));
-    areas.extend(context_menu::render_context_menu(frame, app, theme));
+    let context = context_menu::render_context_menu(frame, app, theme);
+    #[cfg(test)]
+    if mention.is_some() || slash.is_some() || !context.is_empty() {
+        crate::golden_tests::note_overlay();
+    }
+    areas.extend(context);
     app.set_overlay(Overlay::new(&under, areas));
 }
 
@@ -62,6 +68,10 @@ pub(super) fn render_over_modal(frame: &mut Frame, app: &mut App, theme: &Theme)
     }
     let under = frame.buffer_mut().clone();
     let areas = context_menu::render_context_menu(frame, app, theme);
+    #[cfg(test)]
+    if !areas.is_empty() {
+        crate::golden_tests::note_overlay();
+    }
     app.set_overlay(Overlay::new(&under, areas));
 }
 

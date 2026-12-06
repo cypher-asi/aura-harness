@@ -401,7 +401,7 @@ pub async fn follow_up_branch(
 
 /// The first free name from `wanted` on, here and on origin, other than
 /// `current`.
-async fn free_name(
+pub(super) async fn free_name(
     workspace: &Path,
     wanted: &str,
     current: &str,

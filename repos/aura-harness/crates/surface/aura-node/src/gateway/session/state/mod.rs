@@ -78,7 +78,11 @@ pub struct Session {
     /// hub chose for the agent (`ModelSelection::plan_limit_fallback`);
     /// `None` leaves it to this node's `AURA_PLAN_LIMIT_FALLBACK`.
     pub(crate) plan_limit_fallback: Option<aura_model::PlanLimitFallback>,
-    /// Maximum agentic steps per turn.
+    /// Maximum agentic steps per turn, [`aura_core_types::MAX_TURNS`]
+    /// unless the request sets `ModelSelection::max_turns`. `u32::MAX`
+    /// lifts every step limit (see [`Self::agent_loop_config`]); the hub
+    /// sends it for cloud members, whose turns ran out of steps on long
+    /// tasks at the 300 default.
     pub(crate) max_turns: u32,
     /// Installed tools registered for this session.
     pub(crate) installed_tools: Vec<InstalledToolDefinition>,
@@ -324,14 +328,27 @@ impl Session {
             _ => base_prompt,
         };
 
-        let max_iterations = if self.max_turns == u32::MAX {
+        // `u32::MAX` asks for no step limit at all: the per-turn cap and
+        // the two per-task caps, which would otherwise stop the turn at
+        // `MAX_TURNS` model calls anyway. The hub asks for it on every
+        // cloud member's turn, as its own members run uncapped
+        // (`aura-app`'s `LongRunSettings::apply`).
+        let unlimited = self.max_turns == u32::MAX;
+        let max_iterations = if unlimited {
             usize::MAX
         } else {
             self.max_turns as usize
         };
+        let per_task = if unlimited {
+            u32::MAX
+        } else {
+            aura_core_types::MAX_TURNS
+        };
 
         AgentLoopConfig {
             max_iterations,
+            max_turns_per_task: per_task,
+            max_iterations_per_task: per_task,
             system_prompt,
             max_context_tokens: Some(self.context_window_tokens),
             stream_timeout: agent_loop_stream_timeout(),

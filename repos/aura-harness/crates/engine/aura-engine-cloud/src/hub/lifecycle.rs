@@ -316,6 +316,9 @@ impl MachineParts {
             },
             home.to_path_buf(),
         ));
+        if let Some(binary) = snapshots.binary_path() {
+            fleet.set_build_sidecar(crate::build_cache::sidecar_path(&binary));
+        }
         Self {
             fleet,
             repos,

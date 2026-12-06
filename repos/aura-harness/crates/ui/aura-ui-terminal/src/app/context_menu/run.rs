@@ -19,6 +19,7 @@ impl App {
         };
         match (entry, menu.target) {
             (SubmenuEntry::Vault(pick), target) => self.run_vault_pick(pick, &target),
+            (SubmenuEntry::Channel(id), target) => self.send_to_channel(&target, id),
             (SubmenuEntry::Definition(name), MenuTarget::Canvas { at }) => {
                 self.add_canvas_agent(&name, at);
             }
@@ -86,6 +87,9 @@ impl App {
             MenuTarget::Integration(id) => self.run_integration_item(item, &id),
             MenuTarget::Text(target) => self.run_text_item(item, target),
             MenuTarget::Dock { row, copy } => self.run_dock_item(item, row, copy),
+            target @ (MenuTarget::Sent { .. } | MenuTarget::PlanTodo { .. }) => {
+                self.run_move_target_item(item, target);
+            }
             target @ (MenuTarget::Vault | MenuTarget::VaultEntry(_)) => {
                 self.run_vault_item(item, target);
             }

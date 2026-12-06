@@ -17,6 +17,7 @@
 //! - `hosted` is never set without a view, and the clip is empty until
 //!   the frame that drew the view takes its marks.
 
+use crossterm::event::MouseEventKind;
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
 use ratatui::style::Color;
@@ -24,6 +25,26 @@ use ratatui::style::Color;
 /// How far the view zooms out and in.
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 2.0;
+
+/// Canvas columns a notch of the wheel pans sideways, on every canvas.
+pub const WHEEL_COLUMNS: f32 = 8.0;
+
+/// How far a notch of the wheel pans a canvas, in canvas cells: `rows`
+/// up or down, [`WHEEL_COLUMNS`] sideways with Shift held (`sideways`)
+/// or on a wheel that tilts. `None` for an event that is not the wheel.
+/// The one rule the GRAPH tab's canvas and SWARM's graph pan by.
+#[must_use]
+pub fn wheel_pan(kind: MouseEventKind, sideways: bool, rows: f32) -> Option<(f32, f32)> {
+    Some(match kind {
+        MouseEventKind::ScrollUp if sideways => (-WHEEL_COLUMNS, 0.0),
+        MouseEventKind::ScrollDown if sideways => (WHEEL_COLUMNS, 0.0),
+        MouseEventKind::ScrollUp => (0.0, -rows),
+        MouseEventKind::ScrollDown => (0.0, rows),
+        MouseEventKind::ScrollLeft => (-WHEEL_COLUMNS, 0.0),
+        MouseEventKind::ScrollRight => (WHEEL_COLUMNS, 0.0),
+        _ => return None,
+    })
+}
 
 /// Where a canvas was drawn in the last frame, for the mouse.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -275,7 +296,6 @@ impl Viewport {
 /// ratatui sends no skipped cell to the backend and the front end's grid
 /// would keep what was there before.
 pub(crate) fn take_marks(buffer: &mut Buffer, area: Rect) -> Vec<Rect> {
-    let mut clip = Vec::new();
     // Drawn over without being cleared first, a cell keeps its mark.
     let marked = |cell: &mut Cell| {
         let blank = cell.skip
@@ -286,11 +306,19 @@ pub(crate) fn take_marks(buffer: &mut Buffer, area: Rect) -> Vec<Rect> {
         cell.set_skip(false);
         blank
     };
+    cell_runs(area, |x, y| marked(&mut buffer[(x, y)]))
+}
+
+/// The cells of `area` that `keep` takes, as few rectangles, sorted by
+/// row then column: each row's runs, a run under the same run of the row
+/// above making it taller. `keep` is asked of every cell, row by row.
+pub(crate) fn cell_runs(area: Rect, mut keep: impl FnMut(u16, u16) -> bool) -> Vec<Rect> {
+    let mut clip = Vec::new();
     let mut open: Vec<Rect> = Vec::new();
     for y in area.top()..area.bottom() {
         let mut runs: Vec<(u16, u16)> = Vec::new();
         for x in area.left()..area.right() {
-            if !marked(&mut buffer[(x, y)]) {
+            if !keep(x, y) {
                 continue;
             }
             match runs.last_mut() {

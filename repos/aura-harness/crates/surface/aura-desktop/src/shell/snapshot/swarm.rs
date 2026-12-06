@@ -25,7 +25,7 @@ fn member(id: &str, depth: usize, definition: Option<&str>) -> AgentSummary {
 /// Channel `#zode` open with SWARM in front: a coordinator, a lead
 /// running a member that builds `Footer` with a subagent, and two
 /// archived members.
-fn swarm_stage() -> Stage {
+pub(super) fn swarm_stage() -> Stage {
     let mut stage = stage();
     let building = AgentSummary {
         running: true,

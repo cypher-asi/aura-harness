@@ -62,7 +62,10 @@ impl Tool for GitShipTool {
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
         let message = str_arg(&args, "message").map_err(ToolError::from)?;
-        check_tool(ctx, Act::Commit).await?;
+        // Not `Act::Commit`: `git_ship_hooked` checks the branch it will
+        // commit on itself, guarded or not, after moving a first ship's
+        // work off a target `origin` lacks ([`super::first_ship`]).
+        check_tool(ctx, Act::Other).await?;
         let workspace = ctx.sandbox.root().to_path_buf();
         let target = match opt_str(&args, "target") {
             Some(target) => target.to_string(),

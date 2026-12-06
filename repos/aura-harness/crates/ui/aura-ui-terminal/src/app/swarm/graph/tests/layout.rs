@@ -1,6 +1,6 @@
-use super::{graph_with, piped, runner, split_places};
+use super::{graph_with, laid, piped, runner, split_places};
 use crate::app::swarm::graph::layout::{
-    junction, GraphLayout, DOWN, GAP_X, LEFT, MIN_BOX_W, RIGHT, SLOT_ROWS, UP,
+    junction, GraphLayout, DOWN, GAP_X, LEFT, MAX_BOX_W, MIN_BOX_W, RIGHT, UP,
 };
 use crate::app::swarm::graph::model::{
     Machine, MachineKind, Slot, SlotFill, SlotState, SwarmGraph,
@@ -10,6 +10,7 @@ use crate::events::{
     InstancePlace, InstanceState, MergeEntryView, MergeQueueView, MergeStateView, TreeAtView,
     TreePlaceView,
 };
+use ratatui::layout::Rect;
 
 /// A graph of `count` machines of one slot each, joined by `edges`.
 fn bare(count: usize, edges: &[(usize, usize)]) -> SwarmGraph {
@@ -40,7 +41,7 @@ fn bare(count: usize, edges: &[(usize, usize)]) -> SwarmGraph {
 #[test]
 fn the_coordinators_machine_is_on_top_and_its_members_machines_under_it() {
     let graph = graph_with(&split_places(), None);
-    let layout = GraphLayout::new(&graph, 80);
+    let layout = laid(&graph, 80);
     assert_eq!(layout.layers, [vec![0], vec![1, 2]]);
     let (top, left, right) = (layout.boxes[0], layout.boxes[1], layout.boxes[2]);
     assert!(
@@ -51,18 +52,35 @@ fn the_coordinators_machine_is_on_top_and_its_members_machines_under_it() {
         left.right() + GAP_X <= right.x,
         "no overlap: {left:?} {right:?}"
     );
-    for (machine, rect) in graph.machines.iter().zip(&layout.boxes) {
-        let slots = u16::try_from(machine.slots.len()).unwrap();
-        assert_eq!(rect.height, 2 + SLOT_ROWS * slots, "{}", machine.name);
-    }
     let slots: usize = graph.machines.iter().map(|m| m.slots.len()).sum();
     assert_eq!(layout.slots.len(), slots);
+    assert_eq!(layout.details.len(), slots);
+    for (at, rect) in layout.boxes.iter().enumerate() {
+        let mine: Vec<Rect> = (layout.slots.iter())
+            .filter(|(machine, _, _)| *machine == at)
+            .map(|&(_, _, slot)| slot)
+            .collect();
+        // The frame, the slots and a blank row between each two.
+        let rows: u16 = mine.iter().map(|slot| slot.height).sum();
+        let gaps = u16::try_from(mine.len() - 1).unwrap();
+        assert_eq!(rect.height, 2 + rows + gaps, "{}", graph.machines[at].name);
+        for pair in mine.windows(2) {
+            assert_eq!(pair[0].bottom() + 1, pair[1].y, "a blank row between");
+        }
+        for slot in &mine {
+            assert!(
+                slot.x > rect.x && slot.right() < rect.right(),
+                "{slot:?} in {rect:?}"
+            );
+            assert!(slot.y > rect.y && slot.bottom() < rect.bottom());
+        }
+    }
 }
 
 #[test]
 fn every_wire_leaves_its_parents_bottom_border_and_ends_over_its_child() {
     let graph = graph_with(&split_places(), None);
-    let layout = GraphLayout::new(&graph, 80);
+    let layout = laid(&graph, 80);
     assert_eq!(layout.wires.len(), 2);
     for wire in &layout.wires {
         let (from, to) = (layout.boxes[wire.from], layout.boxes[wire.to]);
@@ -83,19 +101,19 @@ fn every_wire_leaves_its_parents_bottom_border_and_ends_over_its_child() {
 fn wires_that_would_cross_get_lanes_of_their_own_and_a_back_edge_no_wire() {
     let lane = |layout: &GraphLayout, at: usize| layout.wires[at].points[1].1;
     // 0 over 2 and 1 over 3: each wire straight down, clear of the other.
-    let layout = GraphLayout::new(&bare(4, &[(0, 2), (1, 3)]), 120);
+    let layout = laid(&bare(4, &[(0, 2), (1, 3)]), 120);
     assert_eq!(layout.layers, [vec![0, 1], vec![2, 3]]);
     assert_eq!(lane(&layout, 0), lane(&layout, 1), "side by side");
     // 0 to both and 1 to the first: 1's wire would run along 0's.
-    let layout = GraphLayout::new(&bare(4, &[(0, 2), (0, 3), (1, 2)]), 120);
+    let layout = laid(&bare(4, &[(0, 2), (0, 3), (1, 2)]), 120);
     assert_eq!(layout.wires.len(), 3);
     assert_ne!(lane(&layout, 0), lane(&layout, 2));
     // Both to the same box: one lane into it.
-    let layout = GraphLayout::new(&bare(3, &[(0, 2), (1, 2)]), 120);
+    let layout = laid(&bare(3, &[(0, 2), (1, 2)]), 120);
     assert_eq!(layout.layers, [vec![0, 1], vec![2]]);
     assert_eq!(lane(&layout, 0), lane(&layout, 1), "joined");
 
-    let layout = GraphLayout::new(&bare(2, &[(0, 1), (1, 0)]), 120);
+    let layout = laid(&bare(2, &[(0, 1), (1, 0)]), 120);
     assert_eq!(
         layout.layers,
         [vec![0], vec![1]],
@@ -106,17 +124,52 @@ fn wires_that_would_cross_get_lanes_of_their_own_and_a_back_edge_no_wire() {
 }
 
 #[test]
-fn a_narrow_panel_keeps_boxes_readable_and_the_size_covers_them() {
-    let layout = GraphLayout::new(&bare(4, &[(0, 1), (0, 2), (0, 3)]), 30);
+fn boxes_are_as_wide_as_their_words_whatever_the_panel() {
+    let layout = laid(&bare(4, &[(0, 1), (0, 2), (0, 3)]), 30);
     assert!(layout.boxes.iter().all(|rect| rect.width == MIN_BOX_W));
     let (width, height) = layout.size;
     assert!(width > 30, "wider than the panel: it pans");
     for rect in &layout.boxes {
         assert!(rect.right() <= width && rect.bottom() <= height, "{rect:?}");
     }
-    let wide = GraphLayout::new(&bare(1, &[]), 300);
-    assert_eq!(wide.boxes[0].width, super::super::layout::MAX_BOX_W);
+    let wide = laid(&bare(1, &[]), 300);
+    assert_eq!(wide.boxes[0].width, MIN_BOX_W, "no wider than its words");
     assert_eq!(wide.size.0, 300, "centred in the panel");
+
+    // A long name widens every box, up to the most.
+    let mut graph = bare(2, &[(0, 1)]);
+    graph.machines[1].name = "aura/a-branch-with-a-rather-long-name-rus559".into();
+    let layout = laid(&graph, 40);
+    let want = u16::try_from(3 + graph.machines[1].name.len() + 6).unwrap();
+    assert!(
+        layout.boxes.iter().all(|rect| rect.width == want),
+        "{:?}",
+        layout.boxes
+    );
+    graph.machines[1].name = "x".repeat(200);
+    let layout = laid(&graph, 40);
+    assert!(layout.boxes.iter().all(|rect| rect.width == MAX_BOX_W));
+}
+
+#[test]
+fn a_slot_is_its_head_its_word_and_its_detail_wrapped() {
+    let mut graph = bare(1, &[]);
+    graph.machines[0].slots[0].who = "rust-engineer".into();
+    graph.machines[0].slots[0].word = Some("working".into());
+    let mut texts = crate::app::swarm::graph::text::measure(&graph, &|_| None);
+    texts[0].slots[0].detail = "word ".repeat(30);
+    let layout = GraphLayout::new(&graph, &texts, 80);
+    let detail = &layout.details[0];
+    assert_eq!(
+        layout.boxes[0].width, MAX_BOX_W,
+        "the detail asks for the most"
+    );
+    assert!(detail.len() > 1, "wrapped: {detail:?}");
+    assert!(detail
+        .iter()
+        .all(|row| row.len() <= usize::from(MAX_BOX_W - 7)));
+    let rect = layout.slots[0].2;
+    assert_eq!(rect.height, 2 + u16::try_from(detail.len()).unwrap());
 }
 
 #[test]
@@ -138,7 +191,7 @@ fn wires_meet_in_the_box_character_joining_them() {
     for (bits, want) in cases {
         assert_eq!(junction(bits), want, "{bits:04b}");
     }
-    let layout = GraphLayout::new(&bare(3, &[(0, 1), (0, 2)]), 80);
+    let layout = laid(&bare(3, &[(0, 1), (0, 2)]), 80);
     let cells = layout.wire_cells();
     let lane = layout.wires[0].points[1];
     assert_eq!(
@@ -190,7 +243,7 @@ fn the_pipelines_bands_come_under_the_machines_in_their_order() {
         "main",
     ];
     assert_eq!(names, want);
-    let layout = GraphLayout::new(&graph, 120);
+    let layout = laid(&graph, 120);
     assert_eq!(
         layout.layers,
         [
@@ -219,14 +272,14 @@ fn the_pipelines_bands_come_under_the_machines_in_their_order() {
         ..MergeQueueView::default()
     };
     let graph = piped(&[], None, &none, &[]);
-    let layout = GraphLayout::new(&graph, 120);
+    let layout = laid(&graph, 120);
     assert_eq!(layout.layers, [vec![0], vec![1], vec![2], vec![3]]);
 }
 
 #[test]
 fn an_edge_that_skips_layers_runs_down_a_gutter_right_of_every_box() {
     let graph = tree_graph();
-    let layout = GraphLayout::new(&graph, 120);
+    let layout = laid(&graph, 120);
     let wire = |from: usize, to: usize| {
         let found = layout.wires.iter().find(|w| (w.from, w.to) == (from, to));
         found.unwrap_or_else(|| panic!("no wire {from} to {to}"))
@@ -266,7 +319,7 @@ fn an_edge_that_skips_layers_runs_down_a_gutter_right_of_every_box() {
 
 #[test]
 fn no_wire_runs_through_a_box() {
-    let layout = GraphLayout::new(&tree_graph(), 120);
+    let layout = laid(&tree_graph(), 120);
     let starts: Vec<(u16, u16)> = (layout.wires.iter())
         .filter_map(|wire| wire.points.first().copied())
         .collect();

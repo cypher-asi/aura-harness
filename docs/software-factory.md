@@ -755,6 +755,14 @@ or `<cloud home>/bin/aura`, read again only when that file changes):
   rebuilding the hub after pulling is what triggers it. A hub without
   its source tree only warns, and the hub's own executable is never
   rebuilt over.
+- A stale cloud build is first **adopted from the merge queue runner's
+  build cache** when the source tree is clean at a commit the runner
+  built after its landing (`snapshots/adopt.rs`): the runner's build,
+  checked by its blake3 digest and sha256, becomes the cloud build.
+  New machines then fetch it from the runner in a second or two
+  instead of an upload from the user's computer, and fall back to the
+  upload on any miss (`fleet/build_fetch.rs`;
+  [merge-queue-runner.md §3, "Cloud build cache"](../repos/aura-harness/docs/merge-queue-runner.md#cloud-build-cache)).
 - A cloud build a **base build refuses** (it says it speaks an older
   node protocol, needs a newer glibc, or doesn't start on the image) is
   asked its protocol on the hub's computer first, so most refusals need

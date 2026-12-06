@@ -47,17 +47,54 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
     };
     let agent_id = state.agent_or_active(&edit.agent_id);
     let note = note_of(&edit);
+    match apply_note(state, agent_id, &note).await {
+        NoteOutcome::Applied | NoteOutcome::Unchanged => {}
+        NoteOutcome::Steered => {
+            debug!(%agent_id, todo = %edit.todo_id, "Todo edit sent into the running turn");
+        }
+        NoteOutcome::NotNow => {
+            AgentUi::new(state.commands.clone(), agent_id)
+                .send(UiCommand::ShowWarning(NOT_NOW.to_string()))
+                .await;
+            send_session_of(state, agent_id).await;
+        }
+    }
+}
+
+/// What became of a note that changes an agent's todo list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::event_loop) enum NoteOutcome {
+    /// The agent is at rest here and its list changed
+    Applied,
+    /// The agent is at rest here and the note changed nothing (an item
+    /// gone already, the same text)
+    Unchanged,
+    /// It went into the agent's running turn, which applies it
+    Steered,
+    /// The agent can't take it now (a cloud agent at rest, a session not
+    /// opened here)
+    NotNow,
+}
+
+/// Give `agent_id` the `note` that changes its todo list: applied at
+/// once at rest, sent into its running turn, or not taken now.
+pub(in crate::event_loop) async fn apply_note(
+    state: &mut LoopState<'_>,
+    agent_id: AgentId,
+    note: &str,
+) -> NoteOutcome {
     let ui = AgentUi::new(state.commands.clone(), agent_id);
     if let Some(session) = state.idle.get_mut(&agent_id) {
-        apply_at_rest(session, &ui, &note).await;
-        return;
+        return if apply_at_rest(session, &ui, note).await {
+            NoteOutcome::Applied
+        } else {
+            NoteOutcome::Unchanged
+        };
     }
-    if steer(state, agent_id, SteerSource::Harness, &note).await {
-        debug!(%agent_id, todo = %edit.todo_id, "Todo edit sent into the running turn");
-        return;
+    if steer(state, agent_id, SteerSource::Harness, note).await {
+        return NoteOutcome::Steered;
     }
-    ui.send(UiCommand::ShowWarning(NOT_NOW.to_string())).await;
-    send_session_of(state, agent_id).await;
+    NoteOutcome::NotNow
 }
 
 /// The note that tells the agent of `edit` and applies it.
@@ -72,12 +109,12 @@ fn note_of(edit: &TodoEdit) -> String {
 /// Make the change `note` says to `session`'s list, at rest, and keep the
 /// note in its conversation. A note that changes nothing (an item gone
 /// already, the same text) only sends the list again, so the UI drops
-/// what it changed ahead of the answer.
-async fn apply_at_rest(session: &mut AgentSession, ui: &AgentUi, note: &str) {
+/// what it changed ahead of the answer. Returns whether the list changed.
+async fn apply_at_rest(session: &mut AgentSession, ui: &AgentUi, note: &str) -> bool {
     let Some(next) = apply_reports(&session.todos, note) else {
         ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
             .await;
-        return;
+        return false;
     };
     session.todos = next;
     session.messages.push(Message::user(format!(
@@ -88,6 +125,7 @@ async fn apply_at_rest(session: &mut AgentSession, ui: &AgentUi, note: &str) {
     ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
         .await;
     session.save_checkpoint().await;
+    true
 }
 
 /// Show `session`'s new list where its turns show theirs: the plan file
