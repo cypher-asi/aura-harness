@@ -5,11 +5,15 @@
 //!
 //! - A queued entry: Edit loads the message into the input, as its `✎`
 //!   does, and only a message the user may edit has it; Delete removes
-//!   the entry, as its `✕` does.
+//!   the entry, as its `✕` does. One that started meanwhile is not
+//!   removed, and the session says so.
 //! - A to-do with an id on its agent's list: Edit opens EDIT TO-DO on its
 //!   text (`form_modal/todo.rs`), Delete takes it off the list. Either
 //!   shows at once and goes to the agent as [`UiEvent::EditTodo`]; the
 //!   list the agent sends back settles it.
+//!
+//! Delete asks first, as archiving a channel does: a notice names the
+//! row and `y` deletes it; any other key cancels.
 //!
 //! A merge of the drawer, an item with no id and the drawer's other rows
 //! keep the chat's text menu. The labels end in no "…", and the menu is
@@ -21,8 +25,13 @@ use crate::app::form_modal::{FormKind, TodoForm};
 use crate::app::queue_panel::QueueSpot;
 use crate::app::todo_drawer::TodoHit;
 use crate::app::App;
+use crate::app::NotificationType;
 use crate::events::{TodoChange, TodoEdit, UiEvent};
+use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Position;
+
+/// Characters of a row's text its confirmation quotes.
+const QUOTED_CHARS: usize = 48;
 
 /// A row docked under the chat that has a menu of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,9 +97,54 @@ impl App {
         match (item, row) {
             (MenuItem::Copy, _) => self.run_text_item(MenuItem::Copy, TextTarget::Chat(copy)),
             (MenuItem::Edit, DockRow::Queued(id)) => self.start_queue_edit(id),
-            (MenuItem::Delete, DockRow::Queued(id)) => self.remove_queued(id),
             (MenuItem::Edit, DockRow::Todo { id }) => self.ask_todo_edit(id),
-            (MenuItem::Delete, DockRow::Todo { id }) => {
+            (MenuItem::Delete, row) => self.request_dock_delete(row),
+            _ => {}
+        }
+    }
+
+    /// Ask whether to delete `row`, naming it.
+    fn request_dock_delete(&mut self, row: DockRow) {
+        let (what, text) = match &row {
+            DockRow::Queued(id) => (
+                "queued message",
+                (self.queue().iter())
+                    .find(|item| item.id == *id)
+                    .map(|item| item.text.as_str()),
+            ),
+            DockRow::Todo { id } => (
+                "to-do",
+                (self.hud.todos.iter())
+                    .find(|todo| todo.id.as_ref() == Some(id))
+                    .map(crate::events::TodoView::own_content),
+            ),
+        };
+        let Some(text) = text else {
+            return;
+        };
+        let quoted = quoted(text);
+        self.notifications.show(Some((
+            format!("Delete {what} \"{quoted}\"? Press y to confirm"),
+            NotificationType::Warning,
+        )));
+        self.pending.delete_dock_row = Some(row);
+    }
+
+    /// Resolve a pending delete of a docked row with `key`: `y` deletes
+    /// it, any other key cancels. Returns `false` when none was pending.
+    pub(in crate::app) fn handle_pending_dock_delete(&mut self, key: KeyEvent) -> bool {
+        let Some(row) = self.pending.delete_dock_row.take() else {
+            return false;
+        };
+        if !matches!(key.code, KeyCode::Char('y' | 'Y')) {
+            self.notifications
+                .show(Some(("Cancelled".to_string(), NotificationType::Warning)));
+            return true;
+        }
+        self.notifications.show(None);
+        match row {
+            DockRow::Queued(id) => self.remove_queued(id),
+            DockRow::Todo { id } => {
                 let edit = TodoEdit {
                     agent_id: self.active_agent_id.clone(),
                     todo_id: id,
@@ -99,8 +153,8 @@ impl App {
                 self.note_todo_edit(&edit);
                 self.try_send_event(UiEvent::EditTodo(edit));
             }
-            _ => {}
         }
+        true
     }
 
     /// Open EDIT TO-DO on to-do `id` of the list on screen.
@@ -136,4 +190,17 @@ impl App {
         self.cmd_set_todos(todos);
         self.ticks.redraw = true;
     }
+}
+
+/// The first line of `text`, cut to [`QUOTED_CHARS`].
+fn quoted(text: &str) -> String {
+    let line = (text.lines())
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default()
+        .trim();
+    if line.chars().count() <= QUOTED_CHARS {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(QUOTED_CHARS - 1).collect();
+    format!("{}…", cut.trim_end())
 }

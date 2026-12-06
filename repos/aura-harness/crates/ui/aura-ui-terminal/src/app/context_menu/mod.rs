@@ -85,6 +85,7 @@ use crate::components::Dropdown;
 use crate::components::MenuStep;
 pub(crate) use agent::AgentAction;
 use crossterm::event::KeyCode;
+pub(crate) use dock::DockRow;
 pub(crate) use lists::RowMenu;
 use ratatui::layout::{Position, Rect};
 pub(crate) use text::TextTarget;

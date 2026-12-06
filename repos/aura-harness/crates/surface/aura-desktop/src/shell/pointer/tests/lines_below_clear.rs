@@ -1,9 +1,9 @@
 //! The chat's `↓ N lines below` on the line over a list docked under
 //! the chat, and that list's header with `+N more` and its buttons right
-//! under it: the list starts under the labelled row rather than on its
-//! stroke, so a clear gap of window pixels parts the two however the
-//! list is drawn, and at the chat's end, with no label, it runs up to the
-//! stroke as before.
+//! under it: the list starts under the chat's line rather than on its
+//! stroke, label or not, so a clear gap of window pixels parts the two
+//! however the list is drawn, and the label coming or going moves
+//! neither the list nor its rows.
 
 use super::fold_motion::header_button;
 use super::native_edges::{body, with_notes};
@@ -13,6 +13,7 @@ use crate::geom::Size;
 use aura_ui::events::QueuedItemView;
 use aura_ui_terminal::ListBand;
 use ratatui::layout::Position;
+use std::ops::Range;
 
 /// Scroll the chat up far enough for the label to show, and draw.
 fn scroll_up(stage: &mut Stage) {
@@ -91,15 +92,64 @@ fn the_drawer_header_keeps_clear_of_the_lines_below_label() {
     assert_clear(&mut stage, "the drawer open");
 }
 
+/// Where the docked list is: its grid rows, how many it drew, and where
+/// each of its drawn rows, and the one under them, starts in pixels.
+fn placed(stage: &Stage) -> (Range<u16>, u16, Vec<f32>) {
+    let band = docked(stage);
+    let grid = (stage.shell.cells.as_slice(), usize::from(stage.shell.cols));
+    let metrics = stage.shell.metrics;
+    let tops = (0..=band.shown)
+        .map(|k| crate::paint::band_row_span(&band, metrics, grid, k).0)
+        .collect();
+    (band.rows.clone(), band.shown, tops)
+}
+
+/// The chat with 40 notes, eight messages queued under it.
+fn with_queue() -> Stage {
+    let mut stage = with_notes(false);
+    let queue = (1..=8)
+        .map(|id| QueuedItemView {
+            id,
+            text: format!("m{id}"),
+            editable: true,
+            urgent: false,
+        })
+        .collect();
+    stage.shell.commands([UiCommand::SetQueue(queue)]);
+    stage.draw();
+    stage
+}
+
+/// The drawer open, the drawer folded and the queue, each under the chat.
+fn docked_cases() -> Vec<(&'static str, Stage)> {
+    let mut folded = with_notes(true);
+    let fold = header_button(&folded, "TO-DO", 0);
+    click_at(&mut folded, fold);
+    folded.pass(Duration::from_secs(2));
+    folded.draw();
+    assert!(cell_of(&folded, "Item 0").is_none(), "folded");
+    vec![
+        ("the drawer open", with_notes(true)),
+        ("the drawer folded", folded),
+        ("the queue", with_queue()),
+    ]
+}
+
 #[test]
-fn at_the_chats_end_the_drawer_still_runs_up_to_the_line() {
-    let stage = with_notes(true);
-    assert!(cell_of(&stage, "lines below").is_none(), "no label");
-    let band = docked(&stage);
-    assert!(
-        first_row_top(&stage, &band) < 0.0,
-        "the list reaches into the bare line"
-    );
+fn showing_the_label_moves_neither_the_docked_list_nor_its_rows() {
+    for (case, mut stage) in docked_cases() {
+        assert!(cell_of(&stage, "lines below").is_none(), "{case}: no label");
+        let at_end = placed(&stage);
+        assert!(
+            at_end.2[0].abs() < 0.01,
+            "{case}: under the bare line's row, not on its stroke: {at_end:?}"
+        );
+        scroll_up(&mut stage);
+        stage.pass(Duration::from_secs(2));
+        stage.draw();
+        assert!(cell_of(&stage, "lines below").is_some(), "{case}: label");
+        assert_eq!(placed(&stage), at_end, "{case}: the label moved the list");
+    }
 }
 
 #[test]
@@ -118,17 +168,7 @@ fn a_folded_drawer_keeps_clear_of_the_label() {
 
 #[test]
 fn the_queue_under_the_chat_keeps_clear_of_the_label() {
-    let mut stage = with_notes(false);
-    let queue = (1..=8)
-        .map(|id| QueuedItemView {
-            id,
-            text: format!("m{id}"),
-            editable: true,
-            urgent: false,
-        })
-        .collect();
-    stage.shell.commands([UiCommand::SetQueue(queue)]);
-    stage.draw();
+    let mut stage = with_queue();
     scroll_up(&mut stage);
     assert!(cell_of(&stage, "more").is_some(), "+N more in the header");
     assert_clear(&mut stage, "the queue");
