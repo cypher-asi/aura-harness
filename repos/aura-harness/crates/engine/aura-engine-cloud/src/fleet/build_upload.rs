@@ -1,8 +1,12 @@
-//! Sending the hub's aura build to a machine: packed, and a few machines
-//! at a time.
+//! Sending the hub's aura build to a machine: fetched from the merge
+//! queue runner's build cache when the hub's build came from there
+//! (`build_fetch.rs`), else packed and uploaded from this computer, a
+//! few machines at a time.
 //!
 //! ## Invariants
 //!
+//! - The upload is the fallback for every way the fetch can miss: a
+//!   boot never fails, nor gets another build, because of the cache.
 //! - At most [`BUILD_UPLOADS_AT_ONCE`] builds are uploaded at once across
 //!   the hub: every upload shares this computer's link and has its own
 //!   limit, so a channel's members all uploading together all run out of
@@ -10,7 +14,6 @@
 //! - A build is packed once per digest, and unpacked on the machine at
 //!   [`STAGED_BINARY`], where the install steps find it.
 
-use std::io::Write as _;
 use std::sync::Arc;
 
 use tokio::sync::SemaphorePermit;
@@ -35,7 +38,8 @@ pub(super) type PackedBuild = Option<(String, Arc<Vec<u8>>)>;
 
 impl VmFleet {
     /// Put `binary`, the hub's build with digest `digest`, at
-    /// [`STAGED_BINARY`] on `machine` under `stage`: packed, uploaded once
+    /// [`STAGED_BINARY`] on `machine` under `stage`: fetched from the
+    /// runner's build cache when it can be, else packed, uploaded once
     /// one of the [`BUILD_UPLOADS_AT_ONCE`] turns is free, showing the
     /// bytes sent, then unpacked there.
     pub(super) async fn stage_build(
@@ -45,6 +49,12 @@ impl VmFleet {
         stage: BootStage,
         boot: &BootReporter,
     ) -> CloudResult<()> {
+        if self
+            .fetch_cached(machine, (binary, digest), stage, boot)
+            .await
+        {
+            return Ok(());
+        }
         let packed = self.packed_build(binary, digest).await?;
         boot.log(
             stage,
@@ -136,7 +146,7 @@ impl VmFleet {
             return Ok(Arc::clone(packed));
         }
         let owned = binary.to_vec();
-        let packed = tokio::task::spawn_blocking(move || pack(&owned))
+        let packed = tokio::task::spawn_blocking(move || crate::build_cache::store::pack(&owned))
             .await
             .map_err(|err| CloudError::io("pack the hub's aura build", std::io::Error::other(err)))?
             .map_err(|err| CloudError::io("pack the hub's aura build", err))?;
@@ -171,16 +181,6 @@ impl VmFleet {
             )
         })
     }
-}
-
-/// `binary` gzipped, fast: the machine unpacks it with `gzip -d`.
-fn pack(binary: &[u8]) -> std::io::Result<Vec<u8>> {
-    let mut encoder = flate2::write::GzEncoder::new(
-        Vec::with_capacity(binary.len() / 2),
-        flate2::Compression::fast(),
-    );
-    encoder.write_all(binary)?;
-    encoder.finish()
 }
 
 #[cfg(test)]
