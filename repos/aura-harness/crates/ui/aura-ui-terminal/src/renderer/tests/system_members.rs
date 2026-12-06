@@ -141,7 +141,8 @@ fn each_rows_panel_opens_over_the_chat_and_neither_opens_a_chat() {
 }
 
 /// Click the MEMBERS row named `name`, the side panel drawn by the
-/// terminal.
+/// terminal: its second row, under the name, which opens it as the rest
+/// of the row does; a click on an agent's name opens its card instead.
 fn click_member(app: &mut crate::App, name: &str) {
     use crate::app::{PaneTab, SidePanelTab};
     use crossterm::event::{MouseButton, MouseEventKind};
@@ -151,7 +152,7 @@ fn click_member(app: &mut crate::App, name: &str) {
     let y = row_of(&rows, name);
     let tail: String = rows[y].chars().skip(side).collect();
     let x = side + char_column(&tail, name);
-    let at = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    let at = (u16::try_from(x).unwrap(), u16::try_from(y + 1).unwrap());
     mouse_at(app, MouseEventKind::Down(MouseButton::Left), at);
     mouse_at(app, MouseEventKind::Up(MouseButton::Left), at);
 }

@@ -14,7 +14,9 @@
 //! placement, its run status, its pins, and each wire's head.
 //!
 //! A wire being drawn from an out-pin goes, in the accent, to the
-//! pointer's cell, and snaps to the route into an in-pin it may end on.
+//! pointer's cell, and snaps to the route into the node it may end on,
+//! whose border and in-pin light. An edge the pointer would take is drawn
+//! in the text's color; one picked up by its end is drawn as that wire.
 //!
 //! Only what is on screen is drawn, found through the canvas's index.
 
@@ -123,11 +125,20 @@ impl Pen<'_, '_> {
         let editor = self.canvas.hosted.editor;
         let index = editor.index();
         let visible = editor.view.visible();
+        let rewired = match editor.gesture() {
+            Some(&Gesture::Connect { rewires, .. }) => rewires,
+            _ => None,
+        };
         for edge in index.edges_in(visible) {
-            let selected = editor.selected() == Some(Selected::Edge(edge));
-            self.edge(edge, selected);
+            // An edge picked up by its end is drawn as the loose wire.
+            if rewired != Some(edge) {
+                self.edge(edge);
+            }
         }
-        if let Some(&Gesture::Connect { from, to, target }) = editor.gesture() {
+        if let Some(&Gesture::Connect {
+            from, to, target, ..
+        }) = editor.gesture()
+        {
             self.loose_edge(from, to, target);
         }
         for node in index.nodes_in(visible) {
@@ -135,14 +146,19 @@ impl Pen<'_, '_> {
         }
     }
 
-    /// Edge `edge` along its route, ending in its head at its target.
-    fn edge(&mut self, edge: usize, selected: bool) {
-        let Some(route) = self.canvas.hosted.editor.index().route(edge) else {
+    /// Edge `edge` along its route, ending in its head at its target: the
+    /// accent when selected, the text's color when a press would take
+    /// it, else muted.
+    fn edge(&mut self, edge: usize) {
+        let editor = self.canvas.hosted.editor;
+        let Some(route) = editor.index().route(edge) else {
             return;
         };
         let colors = self.canvas.colors;
-        let color = if selected {
+        let color = if editor.selected() == Some(Selected::Edge(edge)) {
             colors.primary
+        } else if editor.hovered_edge() == Some(edge) {
+            colors.fg
         } else {
             colors.muted
         };

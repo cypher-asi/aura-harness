@@ -7,8 +7,9 @@ use super::hits::{Spot, SpotKind};
 use super::kept::Kept;
 use super::look::{plain, rich_spans};
 use crate::geom::{Point, Rectangle, Size};
-use crate::scene::{Layers, Quad};
+use crate::scene::Layers;
 use crate::text::{Face, Family};
+use crate::zui_paint;
 use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, RowCopied, TableView};
 use ratatui::buffer::Buffer;
@@ -52,7 +53,7 @@ impl Cursor<'_, '_> {
             self.y += space.cell_h;
         }
         let bottom = self.y + space.cell_w / 2.0;
-        let shade = Quad::solid(left, top, left + width, bottom, colors.surface);
+        let shade = zui_paint::rgba_quad([left, top, left + width, bottom], colors.surface, 0);
         if let Some(shade) = shade {
             self.out.under.insert(start, shade.rounded(6));
         }
@@ -73,12 +74,10 @@ impl Cursor<'_, '_> {
             at,
             Size::new(self.pen.space.cell_w, side),
         ));
-        crate::shapes::icon::icon_in(
-            &mut self.out.over,
-            self.pen.text.atlas_mut(),
+        zui_paint::icon(
+            (&mut *self.pen.text, &mut self.out.over),
             Icon::Copy,
-            rect,
-            size,
+            (rect, size),
             self.pen.colors.muted,
         );
     }
@@ -168,17 +167,18 @@ fn spot_of(
 /// passes.
 pub(super) fn paint_copied(pen: &mut Pen<'_>, rect: [f32; 4], out: &mut Layers) {
     let [x0, y0, x1, y1] = rect;
-    out.over
-        .extend(Quad::solid(x0, y0, x1, y1, pen.colors.surface));
+    out.over.extend(zui_paint::rgba_quad(
+        [x0, y0, x1, y1],
+        pen.colors.surface,
+        0,
+    ));
     let at = Point::new(x0, y0);
     let size =
         crate::shapes::icon::cell_size(Rectangle::new(at, Size::new(pen.space.cell_w, y1 - y0)));
-    crate::shapes::icon::icon_in(
-        &mut out.over,
-        pen.text.atlas_mut(),
+    zui_paint::icon(
+        (&mut *pen.text, &mut out.over),
         Icon::Checkmark,
-        Rectangle::new(at, Size::new(x1 - x0, y1 - y0)),
-        size,
+        (Rectangle::new(at, Size::new(x1 - x0, y1 - y0)), size),
         pen.colors.accent,
     );
 }
@@ -189,13 +189,19 @@ pub(super) fn paint_copied(pen: &mut Pen<'_>, rect: [f32; 4], out: &mut Layers) 
 fn paint_copied_row(pen: &mut Pen<'_>, rect: [f32; 4], button: &Line<'_>, out: &mut Layers) {
     let [x0, y0, x1, y1] = rect;
     let background = crate::geom::rgba(pen.palette.bg);
-    out.over.extend(Quad::solid(x0, y0, x1, y1, background));
+    out.over
+        .extend(zui_paint::rgba_quad([x0, y0, x1, y1], background, 0));
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let cells = ((x1 - x0) / pen.space.cell_w)
         .round()
         .clamp(1.0, f32::from(u16::MAX)) as u16;
     let mut buffer = Buffer::empty(Rect::new(0, 0, cells, 1));
-    buffer.set_line(0, 0, button, cells);
+    aura_ui_terminal::zui_look::cell_lines::paragraph(
+        &mut buffer,
+        Rect::new(0, 0, cells, 1),
+        button.clone(),
+        (0, false),
+    );
     let mut mark = Layers::default();
     let style = (pen.metrics, pen.palette);
     crate::paint::paint_cells(pen.text, style, x0, &buffer.content, &mut mark);

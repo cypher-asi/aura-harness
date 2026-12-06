@@ -16,8 +16,9 @@ use super::select::ink_selected;
 use super::thumbs::Thumbs;
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;
-use crate::scene::{Layers, Quad};
+use crate::scene::Layers;
 use crate::text::{RichLayout, RichSpan, TextSystem};
+use crate::zui_paint;
 use aura_ui_terminal::view::chat::{HostedInput, InputRow, PendingThumb};
 use aura_ui_terminal::InputDragPoint;
 use ratatui::layout::Rect;
@@ -260,7 +261,7 @@ fn paint_row(
     let inside = |x: f32| x.min(right - 2.0).max(left);
     let caret = caret_byte.map(|byte| (inside(left + layout.caret(byte).1).round(), y, bottom - y));
     if let Some((x, _, _)) = caret.filter(|_| canvas.caret_on || canvas.composing) {
-        let bar = Quad::solid(x, y + 2.0, x + 2.0, bottom - 2.0, pen.colors.fg);
+        let bar = zui_paint::rgba_quad([x, y + 2.0, x + 2.0, bottom - 2.0], pen.colors.fg, 0);
         drawn.over.extend(bar);
     }
     (layout, caret)
@@ -300,7 +301,7 @@ fn shade(
         origin.y + line.top + 1.0,
         origin.y + line.top + line.height - 1.0,
     );
-    let quad = Quad::solid(origin.x + x0 - 2.0, y0, origin.x + x1 + 2.0, y1, color);
+    let quad = zui_paint::rgba_quad([origin.x + x0 - 2.0, y0, origin.x + x1 + 2.0, y1], color, 0);
     out.under.extend(quad.map(|quad| quad.rounded(3)));
 }
 
@@ -308,7 +309,7 @@ fn shade(
 fn thumbnail(pen: &mut InputPen<'_>, thumb: &PendingThumb, out: &mut Layers) {
     let [x0, y0, x1, y1] = pixels_of(thumb.cells, (pen.origin, &pen.metrics));
     let rect = Rectangle::new(Point::new(x0, y0), Size::new(x1 - x0, y1 - y0));
-    let fill = Quad::solid(x0, y0, x1, y1, pen.colors.card);
+    let fill = zui_paint::rgba_quad([x0, y0, x1, y1], pen.colors.card, 0);
     out.under.extend(fill.map(|quad| quad.rounded(4)));
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let size = (rect.width as u32, rect.height as u32);

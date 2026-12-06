@@ -228,6 +228,7 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::RepoRow(_)
         | HoverTarget::ChannelMemberRow(_)
         | HoverTarget::ChannelMemberCode(_)
+        | HoverTarget::ChannelMemberName(_)
         | HoverTarget::ChannelHistoryRow(_)
         | HoverTarget::ChannelQueueLink(_)
         | HoverTarget::ChannelQueueRow(_)
@@ -267,6 +268,7 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
         | HoverTarget::RepoRow(index)
         | HoverTarget::ChannelMemberRow(index)
         | HoverTarget::ChannelMemberCode(index)
+        | HoverTarget::ChannelMemberName(index)
         | HoverTarget::ChannelHistoryRow(index)
         | HoverTarget::ChannelQueueRow(index)
         | HoverTarget::ChannelQueueTime(index)
@@ -308,22 +310,9 @@ fn link_index(link: QueueLink) -> usize {
 /// Draw `view` over `out`'s rows, in `theme`.
 fn paste_view(out: &mut Buffer, view: &crate::view::PaneView, theme: &crate::Theme) {
     let (drawn, _) = view.draw(out.area.width, theme);
-    let Rect {
-        x,
-        y,
-        width,
-        height,
-    } = view.rows;
-    for row in 0..height {
-        for column in x..x + width {
-            let Some(cell) = drawn.cell((column, row)) else {
-                continue;
-            };
-            if let Some(slot) = out.cell_mut((column, y + row)) {
-                *slot = cell.clone();
-            }
-        }
-    }
+    let rows = view.rows;
+    let from = Rect { y: 0, ..rows };
+    aura_ui_widgets::zui_look::cell_lines::paste(out, &drawn, from, (rows.x, rows.y));
 }
 
 #[cfg(test)]

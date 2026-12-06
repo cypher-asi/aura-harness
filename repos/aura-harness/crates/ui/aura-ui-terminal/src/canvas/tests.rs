@@ -116,7 +116,8 @@ fn an_edge_is_drawn_from_a_port_and_deleted_by_selecting_it() {
         Some(Gesture::Connect {
             from: 1,
             to: (80, 4),
-            target: Some(2)
+            target: Some(2),
+            rewires: None,
         })
     ));
     editor.release(80, 4);

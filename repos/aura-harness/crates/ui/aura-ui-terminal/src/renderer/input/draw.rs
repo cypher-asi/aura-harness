@@ -10,11 +10,11 @@ use crate::{
     components::Button,
     App, Theme,
 };
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 
@@ -48,19 +48,14 @@ pub(super) fn render_prompt(
     theme: &Theme,
 ) {
     let prompt_width = plan.typing_x - plan.prompt_x;
-    frame.render_widget(
-        Paragraph::new(Line::from(prompt_spans(
-            plan.prompt,
-            theme.colors.muted,
-            theme,
-        ))),
-        Rect {
-            x: plan.prompt_x,
-            y: inner.y,
-            width: prompt_width.min(right.saturating_sub(plan.prompt_x)),
-            height: 1,
-        },
-    );
+    let prompt = Line::from(prompt_spans(plan.prompt, theme.colors.muted, theme));
+    let area = Rect {
+        x: plan.prompt_x,
+        y: inner.y,
+        width: prompt_width.min(right.saturating_sub(plan.prompt_x)),
+        height: 1,
+    };
+    cell_lines::paragraph(frame.buffer_mut(), area, prompt, (0, false));
 }
 
 pub(super) fn render_placeholder(
@@ -71,18 +66,14 @@ pub(super) fn render_placeholder(
 ) {
     // Start one column past the cursor so its blink lands on a blank
     // cell instead of covering the placeholder's first letter.
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            placeholder,
-            Style::default().fg(theme.colors.muted),
-        )),
-        Rect {
-            x: text.x.saturating_add(PLACEHOLDER_GAP),
-            y: text.y,
-            width: text.width.saturating_sub(PLACEHOLDER_GAP),
-            height: 1,
-        },
-    );
+    let shown = Span::styled(placeholder, Style::default().fg(theme.colors.muted));
+    let area = Rect {
+        x: text.x.saturating_add(PLACEHOLDER_GAP),
+        y: text.y,
+        width: text.width.saturating_sub(PLACEHOLDER_GAP),
+        height: 1,
+    };
+    cell_lines::paragraph(frame.buffer_mut(), area, shown, (0, false));
 }
 
 pub(super) fn render_rows(
@@ -94,15 +85,13 @@ pub(super) fn render_rows(
     // `rows` are the shown ones already, from the first shown on.
     for (i, row) in rows.into_iter().take(shown.visible).enumerate() {
         let y = text.y + u16::try_from(i).unwrap_or(u16::MAX);
-        frame.render_widget(
-            Paragraph::new(Line::from(row)),
-            Rect {
-                x: text.x,
-                y,
-                width: text.width,
-                height: 1,
-            },
-        );
+        let area = Rect {
+            x: text.x,
+            y,
+            width: text.width,
+            height: 1,
+        };
+        cell_lines::paragraph(frame.buffer_mut(), area, Line::from(row), (0, false));
     }
 }
 
@@ -146,7 +135,7 @@ pub(super) fn render_attach_button(
     let x = x.saturating_sub(button_pad()).max(inner.x);
     let cell = button_cell(&button, x, inner);
     let span = button.span(theme, app.host_icons(), Style::default());
-    frame.render_widget(Paragraph::new(span), cell);
+    cell_lines::paragraph(frame.buffer_mut(), cell, span, (0, false));
     cell
 }
 
@@ -166,7 +155,12 @@ pub(super) fn render_stop_button(
         .style(theme)
         .fg(crate::renderer::failure_color(theme));
     let text = button.text(app.host_icons());
-    frame.render_widget(Paragraph::new(Span::styled(text, style)), cell);
+    cell_lines::paragraph(
+        frame.buffer_mut(),
+        cell,
+        Span::styled(text, style),
+        (0, false),
+    );
     cell
 }
 
