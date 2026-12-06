@@ -21,7 +21,7 @@ There is no workspace at the top: run `cargo` in a project's folder.
 ```sh
 cd repos/aura-harness && cargo run        # the harness's desktop window
 cd repos/aura-gateway && cargo run         # the gateway, on :3000
-cd repos/z-billing && cargo test --all-features   # the billing service's tests
+cd repos/z-billing && cargo test          # the billing service's tests
 ```
 
 One `rust-toolchain.toml` at the top pins the toolchain for every project.

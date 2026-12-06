@@ -79,9 +79,8 @@
 # from the build check's run, so it costs seconds there). The harness
 # lints the crates it picks (`-p` flags or `--workspace`); the gateway,
 # aura-db, zui and z-billing lint their whole workspace with the flags
-# their build uses (`SQLX_OFFLINE` for aura-db, `--all-features` for
-# z-billing). `-D warnings` goes to clippy, not `RUSTFLAGS`, so the build
-# cache is kept. Any warning fails the entry, the target's own included:
+# their build uses (`SQLX_OFFLINE` for aura-db). `-D warnings` goes to
+# clippy, not `RUSTFLAGS`, so the build cache is kept. Any warning fails the entry, the target's own included:
 # with the toolchain pinned (rust-toolchain.toml), a new warning comes
 # from code or from a bump of the pin, and a bump runs every check. The
 # output ends with the fix. Without clippy the step exits 127, the
@@ -122,10 +121,10 @@
 # `repos/z-billing/`, the billing service (imported,
 # docs/monorepo.md section 10.7b), is a project of its own too, which no
 # other project builds with: a change there runs `cargo fmt --check` and
-# its own build or test with `--all-features` (its HTTP tests need the
-# `test-auth` feature), skipped while `repos/z-billing/Cargo.toml`
-# doesn't exist. Its `changelog.d/` and `CHANGELOG.md` run the fragment
-# check alone.
+# its own build or test (plain: it has no features), skipped while
+# `repos/z-billing/Cargo.toml` doesn't exist. Its test check gets the
+# throwaway Postgres too, for its store's live tests. Its `changelog.d/`
+# and `CHANGELOG.md` run the fragment check alone.
 #
 # `aura-db/`, the Postgres data layer, is a project of its own too (its own
 # workspace, docs/monorepo.md section 10.7): a change there runs its own
@@ -137,8 +136,9 @@
 # `CHANGELOG.md` are no aura-db code: changing only them runs the fragment
 # check alone.
 #
-# A test check of aura-db, or of a harness crate that is it or depends
-# on it directly, gets a throwaway Postgres of its own for the live suites
+# A test check of aura-db, of a harness crate that is it or depends on it
+# directly, or of z-billing, gets a throwaway Postgres of its own for the
+# live suites
 # (queue-postgres.sh, next to this script): `AURA_DB_TEST_URL` names it. Without Docker
 # or podman they skip, with a note in the queue's result; a build needs
 # no database.
@@ -680,7 +680,7 @@ needs_clippy() {
 # retry. On a warning the output ends with the fix. Without clippy: exit
 # 127, the runner's trouble.
 clippy_gate() {
-    local name=$1 dir=$2 status=0 features=''
+    local name=$1 dir=$2 status=0
     shift 2
     if ! cargo clippy --version >/dev/null 2>&1; then
         echo "queue-check: ${name}: clippy is not installed, so the lint check can't run"
@@ -690,8 +690,7 @@ clippy_gate() {
     echo "queue-check: ${name}: $* -- -D warnings"
     cargo_build "$@" -- -D warnings || status=$?
     ((status != 0)) || return 0
-    [[ " $* " == *" --all-features "* ]] && features=' --all-features'
-    echo "queue-check: ${name}: clippy failed: fix the warnings above (\`cargo clippy --workspace --all-targets${features} -- -D warnings\` in ${dir}), commit and ship again"
+    echo "queue-check: ${name}: clippy failed: fix the warnings above (\`cargo clippy --workspace --all-targets -- -D warnings\` in ${dir}), commit and ship again"
     return "$status"
 }
 
@@ -712,14 +711,18 @@ check_lints() {
         clippy_gate zui "$ZUI_DIR" cargo clippy --all-targets --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
     fi
     if $billing && [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
-        clippy_gate z-billing "$BILLING_DIR" cargo clippy --all-targets --all-features --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
+        clippy_gate z-billing "$BILLING_DIR" cargo clippy --all-targets --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
     fi
 }
 
-# Whether this check runs tests that use aura-db.
+# Whether this check runs tests that use a live Postgres: aura-db's, its
+# harness users', or z-billing's store tests.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
     if $db && [[ -f "$DB_DIR/Cargo.toml" ]]; then
+        return 0
+    fi
+    if $billing && [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
         return 0
     fi
     $harness && [[ -n "$selection" ]] && (cd "$HARNESS_DIR" && selection_uses_db "$selection")
@@ -892,10 +895,7 @@ if $billing; then
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
-        # `--all-features`: its HTTP tests sign in through the `test-auth`
-        # feature's bypass (docs/monorepo.md, 10.7b).
-        all+=(--all-features)
-        echo "queue-check: z-billing: cargo $check ${all[*]} --manifest-path $BILLING_DIR/Cargo.toml --workspace"
+        echo "queue-check: z-billing: cargo $check ${all[*]:+${all[*]} }--manifest-path $BILLING_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
         else

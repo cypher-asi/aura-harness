@@ -137,8 +137,7 @@ fn test_a_dropped_member_gives_way_even_when_the_session_cannot_be_told() {
     let (_dir, mut app, rx) = app_in_channel_with_events("co");
     // The coordinator's chat still waits for its history as the member's
     // opens; that wait goes off screen with it.
-    app.switching.chat_loaded = false;
-    app.switching.chat_loading_since = Some(std::time::Instant::now());
+    app.wait_for_chat_since(std::time::Duration::ZERO);
     app.open_channel_member(1);
     assert_eq!(app.active_agent_id(), "re");
     drop(rx);

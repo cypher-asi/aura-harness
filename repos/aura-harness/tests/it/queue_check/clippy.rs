@@ -10,10 +10,10 @@ use super::*;
 const RECORD: (&str, &str) = ("QUEUE_CHECK_RECORD_CLIPPY", "1");
 const WARNS: (&str, &str) = ("QUEUE_CHECK_CLIPPY_WARNS", "1");
 
-/// The lint step of a project other than the harness: its manifest, its
-/// whole workspace, and `flags` before the manifest.
-fn project_lint(dir: &str, flags: &str) -> String {
-    format!("clippy --all-targets {flags}--manifest-path repos/{dir}/Cargo.toml --workspace -- -D warnings")
+/// The lint step of a project other than the harness: its manifest and
+/// its whole workspace.
+fn project_lint(dir: &str) -> String {
+    format!("clippy --all-targets --manifest-path repos/{dir}/Cargo.toml --workspace -- -D warnings")
 }
 
 /// The harness beside the gateway, aura-db, zui and z-billing.
@@ -48,12 +48,12 @@ fn a_harness_change_lints_the_picked_crates_before_building_them() {
 #[test]
 fn each_project_lints_its_own_workspace_with_its_build_flags() {
     let cases = [
-        ("gateway/src/main.rs", project_lint("aura-gateway", "")),
-        ("aura-db/src/lib.rs", project_lint("aura-db", "")),
-        ("zui/crates/zui/src/lib.rs", project_lint("zui", "")),
+        ("gateway/src/main.rs", project_lint("aura-gateway")),
+        ("aura-db/src/lib.rs", project_lint("aura-db")),
+        ("zui/crates/zui/src/lib.rs", project_lint("zui")),
         (
             "z-billing/crates/z-billing-core/src/lib.rs",
-            project_lint("z-billing", "--all-features "),
+            project_lint("z-billing"),
         ),
     ];
     for (file, lint) in cases {
@@ -75,10 +75,10 @@ fn the_toolchain_pin_lints_every_project_first() {
     assert!(ok);
     let lints = [
         "clippy --all-targets --workspace -- -D warnings".to_string(),
-        project_lint("aura-gateway", ""),
-        project_lint("aura-db", ""),
-        project_lint("zui", ""),
-        project_lint("z-billing", "--all-features "),
+        project_lint("aura-gateway"),
+        project_lint("aura-db"),
+        project_lint("zui"),
+        project_lint("z-billing"),
     ];
     assert_eq!(calls[..5], lints, "{calls:?}");
     assert!(calls[5..].iter().all(|call| call.starts_with("build ")));
@@ -91,7 +91,7 @@ fn a_warning_fails_the_entry_with_the_fix_and_nothing_is_built() {
         (
             "z-billing/crates/z-billing-core/src/lib.rs",
             "z-billing",
-            "--all-features -- -D warnings` in repos/z-billing",
+            "--all-targets -- -D warnings` in repos/z-billing",
         ),
     ];
     for (file, project, fix) in cases {

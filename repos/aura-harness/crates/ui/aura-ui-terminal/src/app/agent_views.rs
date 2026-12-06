@@ -27,6 +27,7 @@
 //! on screen still ends its wait.
 
 use super::chat_view::EarlyPolicy;
+use super::chat_waiting::ChatWait;
 use super::run_log::{fade_progress, LOADING_DELAY};
 use super::sandbox::SandboxTree;
 use super::scroll::ChatPlace;
@@ -61,8 +62,8 @@ pub(crate) struct AgentView {
     /// needs no reload. A chat built only from what the agent sent while
     /// off screen does not.
     pub(super) loaded: bool,
-    /// When the chat started waiting for its history
-    loading_since: Option<Instant>,
+    /// Since when the chat has waited for its history
+    waiting: Option<ChatWait>,
     /// When the history it waited for arrived, to fade it in
     revealed_at: Option<Instant>,
     /// The Record panel's records, highlight and scroll
@@ -95,7 +96,7 @@ impl Default for AgentView {
             chat_tab: ChatTab::Chat,
             busy: false,
             loaded: false,
-            loading_since: None,
+            waiting: None,
             revealed_at: None,
             records: VecDeque::new(),
             selected_record: 0,
@@ -184,10 +185,7 @@ impl App {
         mem::swap(&mut self.pending.approvals, &mut view.pending_approvals);
         mem::swap(&mut self.hud, &mut view.hud);
         mem::swap(&mut self.switching.chat_loaded, &mut view.loaded);
-        mem::swap(
-            &mut self.switching.chat_loading_since,
-            &mut view.loading_since,
-        );
+        mem::swap(&mut self.switching.chat_wait, &mut view.waiting);
         mem::swap(&mut self.switching.chat_revealed_at, &mut view.revealed_at);
         mem::swap(&mut self.records.items, &mut view.records);
         mem::swap(&mut self.records.selected, &mut view.selected_record);
@@ -201,7 +199,8 @@ impl App {
     /// never shows a partial or out-of-date chat that then jumps.
     pub(super) fn start_chat_loading(&mut self) {
         if !self.switching.chat_loaded {
-            self.switching.chat_loading_since = Some(Instant::now());
+            // Timed from the first frame that draws it waiting.
+            self.switching.chat_wait = Some(ChatWait::Asked);
             self.switching.chat_revealed_at = None;
         }
     }
@@ -213,7 +212,7 @@ impl App {
     pub(super) fn reveal_chat(&mut self) {
         self.switching.chat_loaded = true;
         let waited = self.chat_loading_shown();
-        self.switching.chat_loading_since = None;
+        self.switching.chat_wait = None;
         if waited {
             self.switching.chat_revealed_at = Some(Instant::now());
         }
@@ -222,7 +221,7 @@ impl App {
     /// Whether the chat on screen waits for its agent's history.
     #[must_use]
     pub const fn chat_loading(&self) -> bool {
-        self.switching.chat_loading_since.is_some()
+        self.switching.chat_wait.is_some()
     }
 
     /// Whether the chat has waited long enough to say it is loading, so a

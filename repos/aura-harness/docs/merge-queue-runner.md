@@ -1055,7 +1055,7 @@ test check alike:
 | gateway | `cargo clippy --all-targets --manifest-path repos/aura-gateway/Cargo.toml --workspace -- -D warnings` |
 | aura-db | the same for `repos/aura-db`, under `SQLX_OFFLINE=true` as its build |
 | zui | the same for `repos/zui` |
-| z-billing | the same for `repos/z-billing`, with `--all-features` as its build |
+| z-billing | the same for `repos/z-billing` |
 
 - **The build's cache serves it.** It uses each project's build flags
   and target folder, and `-D warnings` goes to clippy after `--`, not into

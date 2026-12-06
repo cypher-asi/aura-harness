@@ -106,14 +106,14 @@ impl App {
         self.switching.switch_sent = None;
         // The failed agent's chat keeps `loaded` unset, so the next
         // switch to it asks for its history again.
-        self.switching.chat_loading_since = None;
+        self.switching.chat_wait = None;
         let back = self.switching.confirmed_agent.clone();
         if !back.is_empty() && back != self.active_agent_id {
             self.apply_active_agent(&back);
             // The session sends nothing more for the agent it kept, so a
             // chat of it still waiting shows what it holds, and so does
             // its bar's end.
-            self.switching.chat_loading_since = None;
+            self.switching.chat_wait = None;
             self.reveal_plan_end();
         }
     }

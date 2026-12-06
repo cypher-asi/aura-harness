@@ -55,7 +55,7 @@ impl AgentView {
         self.selected_record = 0;
         self.records_scroll = 0;
         self.loaded = false;
-        self.loading_since = None;
+        self.waiting = None;
         self.revealed_at = None;
         self.shed = true;
     }

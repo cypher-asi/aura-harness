@@ -189,7 +189,7 @@ impl App {
             && !self.switch_on_screen(&coordinator)
         {
             self.apply_active_agent(&coordinator);
-            self.switching.chat_loading_since = None;
+            self.switching.chat_wait = None;
         }
     }
 }

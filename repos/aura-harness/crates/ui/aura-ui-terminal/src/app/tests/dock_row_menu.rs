@@ -31,6 +31,9 @@ fn queued(id: u64, text: &str, editable: bool) -> QueuedItemView {
 fn docked_app(todos: Vec<TodoView>, queue: Vec<QueuedItemView>) -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, rx) = mpsc::channel(16);
     let mut app = App::new().with_event_sender(tx);
+    // On a held clock: the golden of the first screen with a menu open
+    // shows the FILES tab still blank, however long the machine takes.
+    app.hold_frame_time();
     app.process_command(UiCommand::SetAgents(vec![crate::events::AgentSummary {
         id: "aa".to_string(),
         name: "AA".to_string(),

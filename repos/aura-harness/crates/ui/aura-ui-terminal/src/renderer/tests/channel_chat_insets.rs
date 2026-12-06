@@ -1,6 +1,6 @@
-//! A channel's chat keeps the to-do drawer's insets, full width, as a
-//! messaging app does; an agent's own chat, a channel member's too,
-//! keeps its narrower, centered reading column.
+//! A channel's chat runs full width, as a messaging app does, inset three
+//! times as far as the to-do drawer's rows; an agent's own chat, a
+//! channel member's too, keeps its narrower, centered reading column.
 
 use super::channel_member_chat::channels_app_with_events;
 use super::*;
@@ -60,7 +60,7 @@ fn padded_chat(app: &crate::App) -> Rect {
 }
 
 #[test]
-fn a_channels_chat_lines_up_with_its_to_do_drawer() {
+fn a_channels_chat_is_inset_three_times_the_drawers_rows() {
     let (mut app, _events) = channels_app_with_events();
     app.open_channel_by_id("c1");
     load(&mut app);
@@ -68,12 +68,17 @@ fn a_channels_chat_lines_up_with_its_to_do_drawer() {
     let drawer = drawer_row(&buffer);
     let padded = padded_chat(&app);
     let row_inset = u16::try_from(ROW_INSET).unwrap();
+    let channel_inset = 3 * row_inset;
 
-    assert_eq!(padded.x, drawer.icon, "avatars start in the icon column");
     assert_eq!(drawer.icon, drawer.left_border + 1 + row_inset);
     assert_eq!(
+        padded.x,
+        drawer.left_border + 1 + channel_inset,
+        "avatars start three row insets in"
+    );
+    assert_eq!(
         padded.right(),
-        drawer.right_border - row_inset,
+        drawer.right_border - channel_inset,
         "the same blank before the right border"
     );
     // The avatar is drawn where the column says.
