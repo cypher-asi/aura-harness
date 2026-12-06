@@ -97,7 +97,7 @@ pub fn render_popup_scrolled(
 /// A popup card's box over `area`: its fill covering what was under it
 /// and its edges, the hosted characters when `hosted`, in the card's
 /// border colour.
-fn draw_card(buf: &mut Buffer, area: Rect, hosted: bool, theme: &Theme) {
+pub(crate) fn draw_card(buf: &mut Buffer, area: Rect, hosted: bool, theme: &Theme) {
     lines::draw_styled(buf, area, &[], Style::default().bg(card_fill(theme)));
     if area.width < 2 || area.height < 2 {
         return;
