@@ -102,8 +102,9 @@ struct QueueSelection {
     at: usize,
 }
 
-/// What the input held, set aside: during a queue edit, or while another
-/// agent is on screen.
+/// What the input held, set aside: during a queue edit, while another
+/// agent is on screen, or while a tab of the other prompt is (a message
+/// on TERMINAL, a command elsewhere).
 #[derive(Debug, Default)]
 pub(crate) struct Draft {
     text: String,

@@ -76,6 +76,7 @@ mod status_model;
 mod strip_slide;
 mod support;
 mod taller_rows;
+mod terminal_draft;
 mod terminal_paste;
 mod text_cursor;
 mod todo_hover;

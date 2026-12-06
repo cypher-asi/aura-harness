@@ -208,7 +208,7 @@ impl MentionMenu {
 impl App {
     /// Close the picker, as when another agent's draft comes into the
     /// input; the next key opens it again on a mention word there.
-    pub(super) fn close_mentions(&mut self) {
+    pub(in crate::app) fn close_mentions(&mut self) {
         self.input.mentions.query = None;
         self.input.mentions.matches.clear();
         self.input.mentions.cursor = 0;
