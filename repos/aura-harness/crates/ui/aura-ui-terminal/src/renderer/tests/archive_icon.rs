@@ -17,7 +17,7 @@ fn the_box_is_the_first_icon_after_the_labels() {
     for width in [120, 160, 240] {
         let rows = render_rows(&mut app, width);
         let bar = rows.iter().find(|row| row.contains("🔧")).unwrap();
-        let labels_end = bar.find("WFL").or_else(|| bar.find("WORKFLOWS")).unwrap();
+        let labels_end = bar.find("FLW").or_else(|| bar.find("FLOWS")).unwrap();
         let archive = bar.find("📦").expect("the box is drawn");
         let plug = bar.find("🔌").unwrap();
         let wrench = bar.find("🔧").unwrap();

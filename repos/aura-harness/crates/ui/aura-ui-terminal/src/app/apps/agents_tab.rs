@@ -1,5 +1,10 @@
 //! The agents panel's lists: which app is in front, how its header bar
 //! lays out their tabs, and the order keys move through them.
+//!
+//! The app the user sees as FLOWS is [`AgentsTab::Workflows`] in code.
+//! The rename from Workflows to Flows is user-facing only: modules,
+//! types, files (`canvas/workflow/`), stored keys and ids keep the
+//! workflow name, so existing data still loads.
 
 use super::super::tab_bar::TabLayout;
 use crate::icon::Icon;
@@ -23,7 +28,7 @@ pub enum AgentsTab {
     /// Every integration with an external service, and its status. Its
     /// tab is an icon just before BENCH's.
     Integrations,
-    /// Workflows: steps that run on a schedule, a webhook or an event.
+    /// Flows: steps that run on a schedule, a webhook or an event.
     Workflows,
 }
 
@@ -66,7 +71,7 @@ impl AgentsTab {
             Self::Bench => "BENCH",
             Self::Archive => "ARCHIVE",
             Self::Integrations => "INTEGRATIONS",
-            Self::Workflows => "WORKFLOWS",
+            Self::Workflows => "FLOWS",
         }
     }
 
@@ -80,7 +85,7 @@ impl AgentsTab {
             Self::Bench => "BEN",
             Self::Archive => "ARC",
             Self::Integrations => "INT",
-            Self::Workflows => "WFL",
+            Self::Workflows => "FLW",
         }
     }
 
